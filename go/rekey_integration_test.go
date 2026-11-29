@@ -723,11 +723,19 @@ func tryExec(ctx context.Context, conn adbc.ConnectionWithContext, sql string) (
 }
 
 // Detect actual admission conditions rather than require unbounded writes past
-// the segment limit or the compactor's short installation gate.
-func rekeyWriterBackpressure(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, table string) bool {
+// the segment limit or the compactor's short installation gate. catalogPin is
+// the paused rekey's own writer pin.
+func rekeyWriterBackpressure(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, table, catalogPin string) bool {
 	t.Helper()
 	current := h.inspectTable(raw, defaultSchema, table)
 	if len(current.snapshotSegments()) >= snapshotMaxSegments {
+		return true
+	}
+	now, err := raw.Time(h.ctx).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rekeyCatalogAdmissionHeld(t, h, raw, current, catalogPin, now.UnixMilli()) {
 		return true
 	}
 	payload, err := raw.HGet(h.ctx, snapshotCatalogKey, "compaction").Bytes()
@@ -759,17 +767,68 @@ func rekeyWriterBackpressure(t *testing.T, h *sqlHarness, raw goredis.UniversalC
 	if err := json.Unmarshal(payload, &work); err != nil {
 		t.Fatal(err)
 	}
-	now, err := raw.Time(h.ctx).Result()
+	return work.State == "compacting" && work.Expires > now.UnixMilli() && work.PublishUntil > now.UnixMilli()
+}
+
+// admit_ingest refuses every table writer while another live writing pin holds
+// catalog admission. Require that exact pin, and prove that no writer holds
+// ingest admission for this table, so a pending DML statement is still waiting.
+func rekeyCatalogAdmissionHeld(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, meta *tableMeta, catalogPin string, now int64) bool {
+	t.Helper()
+	type writerPin struct {
+		Writing      bool   `json:"writing"`
+		Catalog      bool   `json:"catalog"`
+		IngestTarget string `json:"ingest_target"`
+		Expires      int64  `json:"expires"`
+	}
+	payload, err := raw.HGet(h.ctx, snapshotCatalogKey, "p:"+catalogPin).Bytes()
+	if err == goredis.Nil {
+		return false
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return work.State == "compacting" && work.Expires > now.UnixMilli() && work.PublishUntil > now.UnixMilli()
+	var pin writerPin
+	if err := json.Unmarshal(payload, &pin); err != nil {
+		t.Fatal(err)
+	}
+	if !pin.Writing || !pin.Catalog || pin.Expires <= now {
+		return false
+	}
+	target := snapshotIngestAdmissionTarget(meta)
+	var cursor uint64
+	for {
+		fields, next, err := raw.HScan(h.ctx, snapshotCatalogKey, cursor, "p:*", 256).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i+1 < len(fields); i += 2 {
+			var other writerPin
+			if err := json.Unmarshal([]byte(fields[i+1]), &other); err != nil {
+				t.Fatal(err)
+			}
+			if other.Writing && other.Expires > now && other.IngestTarget == target {
+				return false
+			}
+		}
+		if cursor = next; cursor == 0 {
+			return true
+		}
+	}
 }
 
 // Continuous writers overlap a real paused copy. Changed input must conflict;
 // bounded admission may wait for that copy to finish. No acknowledged write may
 // disappear, and no rejected INSERT may reach the renamed table.
 func TestSQLRekeyConcurrentWriters(t *testing.T) {
+	// Background compaction may still be copying when the rekey pauses.
+	t.Run("overlapping_compaction", func(t *testing.T) { testSQLRekeyConcurrentWriters(t, false) })
+	// No compaction is in flight, so only the paused rekey's own catalog
+	// admission can hold the writer. Hosted arm64 runs reached this state.
+	t.Run("no_compaction_in_flight", func(t *testing.T) { testSQLRekeyConcurrentWriters(t, true) })
+}
+
+func testSQLRekeyConcurrentWriters(t *testing.T, quiesce bool) {
 	const from, to = "it_rk_cw", "it_rk_cw2"
 	h := newRekeyHarness(t, map[string]string{OptionStringRenameRekey: "true"})
 	h.dropTables(from, to)
@@ -812,12 +871,20 @@ func TestSQLRekeyConcurrentWriters(t *testing.T) {
 		}
 		return isStatus(err, adbc.StatusNotFound)
 	}
+	// The writer accepts a hold only between statements, when it has no pin.
+	park := make(chan chan struct{})
 	go func() {
 		defer close(stopped)
 		for i := int64(1); ; i++ {
 			select {
 			case <-stop:
 				return
+			case release := <-park:
+				select {
+				case <-release:
+				case <-stop:
+					return
+				}
 			default:
 			}
 			value := 100000 + i
@@ -847,6 +914,23 @@ func TestSQLRekeyConcurrentWriters(t *testing.T) {
 		}
 	}()
 	waitFor(t, "writer progress", func() bool { return progress.Load() >= 5 })
+	release := make(chan struct{})
+	if quiesce {
+		select {
+		case park <- release:
+		case <-time.After(5 * time.Second):
+			t.Fatal("writer did not reach a statement boundary")
+		}
+		stopMatviewTestMaintenance(t, h)
+		stopMatviewTestMaintenance(t, writer)
+		snapshotDrainCompactionTest(t, &store{client: raw, snapshots: true})
+		if exists, err := raw.HExists(h.ctx, snapshotCatalogKey, "compaction").Result(); err != nil || exists {
+			t.Fatal("compaction remained in flight", err)
+		}
+		if n := len(h.inspectTable(raw, defaultSchema, from).snapshotSegments()); n >= snapshotMaxSegments {
+			t.Fatal("drained source still at the segment limit", n)
+		}
+	}
 	// The source can span changing segment UUIDs; match its native schema prefix.
 	sourceMeta := h.inspectTable(raw, defaultSchema, from)
 	prefix := sourceMeta.SnapshotAccessID + "~" + snapshotSchemaPart(defaultSchema) + snapshotRowMarker
@@ -862,13 +946,16 @@ func TestSQLRekeyConcurrentWriters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if quiesce {
+		close(release) // The writer's next statement now overlaps the paused copy.
+	}
 	sourceChanged, backpressure := false, false
 	waitFor(t, "intervening source change or verified writer admission", func() bool {
 		if h.storedTableJSON(raw, defaultSchema, from) != input {
 			sourceChanged = true
 			return true
 		}
-		if pending.Load() && rekeyWriterBackpressure(t, h, raw, from) {
+		if pending.Load() && rekeyWriterBackpressure(t, h, raw, from, scope.pin.token) {
 			backpressure = true
 			return true
 		}
