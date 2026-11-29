@@ -48,47 +48,103 @@ type ctePushdown struct {
 
 // ctePushdowns returns the shared pushdown of each CTE reference among sel's
 // FROM items whose every reference has pushable WHERE conjuncts.
+//
+// A LEFT JOIN's NULL-supplying item takes no WHERE conjunct: WHERE filters
+// its NULL-extended rows. It takes an implied one instead: when its ON has a
+// top-level equality `n.a = p.b` with a preserved item p, and WHERE's
+// conjuncts pushed into p include `p.b = c` for a constant c, every row that
+// WHERE keeps has p.b = c, so only n's rows with n.a = c can join one
+// (TPC-DS Q78's ws and cs, joined to ss_sold_year = 2000 by year). A
+// conjunct's unqualified columns name the FROM item whose output has them,
+// when every FROM item is a WITH query of sel with known output names.
 func ctePushdowns(sel *SelectStmt) map[*TableName]*ctePushdown {
 	if !ctePushdownEnabled || sel.Where == nil || sel.SetOp != nil || sel.FromGroup != nil || sel.FromFunc != nil ||
 		sel.FromLateral || sel.FromColumns != nil {
 		return nil
 	}
 	type ref struct {
-		table *TableName
-		name  string
+		table    *TableName
+		name     string
+		nullable bool
+		on       Expr
 	}
 	var refs []ref
 	count := map[string]int{}
-	add := func(t *TableName, alias string) {
+	outputs := map[string]map[string]bool{}
+	known := true
+	add := func(t *TableName, alias string, nullable bool, on Expr) {
 		name := alias
 		if t != nil && name == "" {
 			name = t.Name
 		}
 		count[name]++
+		if cols := cteOutputNames(sel.With, t); cols != nil && outputs[name] == nil {
+			outputs[name] = cols
+		} else {
+			known = false
+		}
 		if t != nil && t.Schema == "" && t.Catalog == "" {
-			refs = append(refs, ref{t, name})
+			refs = append(refs, ref{t, name, nullable, on})
 		}
 	}
-	add(sel.From, sel.FromAlias)
+	add(sel.From, sel.FromAlias, false, nil)
 	for _, jc := range sel.Joins {
+		nullable := false
 		switch jc.Kind {
 		case "", "INNER", "CROSS":
+		case "LEFT":
+			nullable = true
 		default:
-			return nil // an outer join: its WHERE filters NULL-extended rows
+			return nil // RIGHT or FULL: WHERE filters NULL-extended rows of either side
 		}
 		if jc.Lateral || jc.Natural || len(jc.Using) > 0 || jc.Group != nil || jc.Func != nil || jc.Columns != nil {
 			return nil
 		}
-		add(jc.Table, jc.Alias)
+		add(jc.Table, jc.Alias, nullable, jc.On)
+	}
+	// owner is the FROM item every column of x reads.
+	owner := func(x Expr) (string, bool) {
+		if q, ok := soleQualifier(x); ok {
+			return q, true
+		}
+		if !known {
+			return "", false
+		}
+		q, ok, cols := "", true, 0
+		walkExpr(x, func(n Expr) {
+			c, isCol := n.(*ColumnRef)
+			if !isCol {
+				return
+			}
+			cols++
+			if c.Qualifier != "" || c.Schema != "" || c.Catalog != "" || c.Outer != 0 {
+				ok = false
+				return
+			}
+			item := ""
+			for name, outs := range outputs {
+				if outs[c.writtenName()] {
+					if item != "" {
+						ok = false // ambiguous
+					}
+					item = name
+				}
+			}
+			if item == "" || q != "" && item != q {
+				ok = false
+			}
+			q = item
+		})
+		return q, ok && cols > 0 && q != ""
 	}
 	conds := map[*TableName][]Expr{}
 	for _, c := range conjuncts(sel.Where, nil) {
-		q, ok := soleQualifier(c)
+		q, ok := owner(c)
 		if !ok || count[q] != 1 {
 			continue
 		}
 		for _, r := range refs {
-			if r.name != q {
+			if r.name != q || r.nullable {
 				continue
 			}
 			p, ok := pushableCopy(c, func(col *ColumnRef) (Expr, bool) {
@@ -96,6 +152,55 @@ func ctePushdowns(sel *SelectStmt) map[*TableName]*ctePushdown {
 			})
 			if ok {
 				conds[r.table] = append(conds[r.table], p)
+			}
+		}
+	}
+	// constantOf is c when one of p's pushed conjuncts is `column = c`.
+	constantOf := func(p *TableName, column string) Expr {
+		for _, x := range conds[p] {
+			b, ok := x.(*Binary)
+			if !ok || b.Op != "=" {
+				continue
+			}
+			for _, side := range [][2]Expr{{b.L, b.R}, {b.R, b.L}} {
+				if col, ok := side[0].(*ColumnRef); ok && col.Name == column && isConstantTree(side[1]) {
+					return side[1]
+				}
+			}
+		}
+		return nil
+	}
+	for _, n := range refs {
+		if !n.nullable || count[n.name] != 1 {
+			continue
+		}
+		for _, x := range conjuncts(n.on, nil) {
+			b, ok := x.(*Binary)
+			if !ok || b.Op != "=" {
+				continue
+			}
+			l, lok := b.L.(*ColumnRef)
+			r, rok := b.R.(*ColumnRef)
+			if !lok || !rok {
+				continue
+			}
+			for _, pair := range [][2]*ColumnRef{{l, r}, {r, l}} {
+				a, other := pair[0], pair[1]
+				qa, ok1 := owner(a)
+				qb, ok2 := owner(other)
+				if !ok1 || !ok2 || qa != n.name || count[qb] != 1 {
+					continue
+				}
+				for _, p := range refs {
+					if p.name != qb || p.nullable {
+						continue
+					}
+					if c := constantOf(p.table, other.writtenName()); c != nil {
+						if cp, ok := pushableCopy(c, nil); ok {
+							conds[n.table] = append(conds[n.table], &Binary{Op: "=", L: &ColumnRef{Name: a.writtenName()}, R: cp})
+						}
+					}
+				}
 			}
 		}
 	}
@@ -129,6 +234,43 @@ func ctePushdowns(sel *SelectStmt) map[*TableName]*ctePushdown {
 		}
 	}
 	return out
+}
+
+// cteOutputNames returns the output column names of the WITH query of with
+// that t names, or nil when t is not one or a name is unknown (a star or an
+// unnamed expression).
+func cteOutputNames(with []CTE, t *TableName) map[string]bool {
+	if t == nil || t.Schema != "" || t.Catalog != "" {
+		return nil
+	}
+	for i := range with {
+		def := &with[i]
+		if def.Name != t.Name || def.Select == nil || def.Recursive || def.Statement != nil {
+			continue
+		}
+		out := map[string]bool{}
+		if len(def.Columns) > 0 {
+			for _, c := range def.Columns {
+				out[c] = true
+			}
+			return out
+		}
+		if def.Select.SetOp != nil {
+			return nil
+		}
+		for _, it := range def.Select.Items {
+			name := it.Alias
+			if c, ok := it.Expr.(*ColumnRef); ok && name == "" {
+				name = c.writtenName()
+			}
+			if it.Star || name == "" || name == "*" {
+				return nil
+			}
+			out[name] = true
+		}
+		return out
+	}
+	return nil
 }
 
 // soleQualifier returns the qualifier every column of x is read through,
