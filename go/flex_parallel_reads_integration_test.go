@@ -168,3 +168,63 @@ func TestSQLFlexEagerJoinParallelInputs(t *testing.T) {
 		t.Fatalf("eager Flex join inputs were not read in parallel: %v", diag)
 	}
 }
+
+// With Flex, a partitioned aggregate's filter used to be checked on every row
+// of the table's directory, and a HAVING with an uncorrelated scalar subquery
+// kept the serial aggregate (TPC-DS Q44: four reads of all of store_sales for
+// a sixth of it). The partitions now read the filter's complete Search
+// candidates when they fit the shared budget, and HAVING filters the merged
+// groups. Over the budget they read the directory, as before. Both return the
+// RAM path's rows.
+func TestSQLFlexPartitionedAggregateCandidates(t *testing.T) {
+	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
+	ram := newSQLHarness(t)
+	h.dropTables("it_fpc")
+	ram.dropTables("it_fpc_ram")
+	t.Cleanup(func() { h.dropTables("it_fpc"); ram.dropTables("it_fpc_ram") })
+	const n = 2*aggregatePartitionRows + 500
+	for _, c := range []struct {
+		h     *sqlHarness
+		table string
+	}{{h, "it_fpc"}, {ram, "it_fpc_ram"}} {
+		c.h.exec("CREATE TABLE " + c.table + " (id BIGINT, s INTEGER, item INTEGER, v DECIMAL(7,2), a INTEGER)")
+		c.h.exec(fmt.Sprintf(`INSERT INTO %s SELECT i, i %% 6, i %% 300, CAST((i %% 1000) * 0.01 - 3 AS DECIMAL(7,2)),
+			CASE WHEN i %% 7 = 0 THEN NULL ELSE i END FROM generate_series(1,%d) AS g(i)`, c.table, n))
+	}
+	const q44 = `SELECT item, AVG(v) FROM it_fpc WHERE s = 4 GROUP BY item
+		HAVING AVG(v) > 0.9 * (SELECT AVG(v) FROM it_fpc WHERE s = 4 AND a IS NULL GROUP BY s) ORDER BY item`
+	want, _ := flexPlan(t, ram, strings.ReplaceAll(q44, "it_fpc", "it_fpc_ram"))
+	if len(want) == 0 || len(want) >= 300 {
+		t.Fatalf("RAM reference has %d groups; want some of the 300 filtered out", len(want))
+	}
+	check := func(candidates bool) {
+		t.Helper()
+		rows, diag := flexPlan(t, h, q44)
+		if strings.Join(rows, "\n") != strings.Join(want, "\n") {
+			t.Fatalf("candidates=%v: Flex rows differ:\n%s\nwant:\n%s", candidates, strings.Join(rows, "\n"), strings.Join(want, "\n"))
+		}
+		plan, _ := diag["plan"].(map[string]any)
+		if plan["kind"] != "partitioned_exact" || plan["complete_flex_candidates"] != candidates {
+			t.Fatalf("candidates=%v: plan %v", candidates, plan)
+		}
+		// The aggregate and its HAVING subquery each read their filter's
+		// candidates (a sixth of the rows), or every row of the directory.
+		processed, _ := diag["processed_rows"].(float64)
+		if candidates && processed > float64(n)/2 || !candidates && processed < float64(n) {
+			t.Fatalf("candidates=%v: %v rows read of %d", candidates, processed, n)
+		}
+	}
+	check(true)
+	// A HAVING subquery that fails (more than one row) fails only where a
+	// group exists, as on RAM, where the serial aggregate evaluates it.
+	const many = `SELECT item, AVG(v) FROM it_fpc WHERE s = %d GROUP BY item HAVING AVG(v) > (SELECT v FROM it_fpc WHERE s = 4)`
+	for _, c := range []*sqlHarness{h, ram} {
+		table := map[*sqlHarness]string{h: "it_fpc", ram: "it_fpc_ram"}[c]
+		c.expectRows(strings.ReplaceAll(fmt.Sprintf(many, 99), "it_fpc", table))
+		c.expectError(strings.ReplaceAll(fmt.Sprintf(many, 4), "it_fpc", table), "more than one row")
+	}
+	shared := flexSharedCandidates
+	flexSharedCandidates = flexCandidateBudget{rows: 100, bytes: shared.bytes}
+	t.Cleanup(func() { flexSharedCandidates = shared })
+	check(false)
+}
