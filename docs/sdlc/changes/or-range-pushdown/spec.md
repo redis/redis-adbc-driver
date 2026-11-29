@@ -13,7 +13,8 @@ Nothing is pushed for an `OR` with any part that `comparisonTerm` rejects, that 
 - an unindexed column;
 - an arithmetic operand;
 - `NOT`;
-- a nested `OR`.
+- a nested `OR`;
+- more than `maxUnionTerms` (1,000) disjuncts, the limit `unionTerm` keeps. A longer literal row `IN` list is read whole, and its rows probe the list's hash set, as before.
 
 The conjunct then stays a residual, as before. A same-column `OR` of equalities keeps its existing `unionTerm`. A row comparison, which the parser writes as such an `OR` (`a > x OR (a = x AND b > y)`), keeps its existing single range on its first item (`keysetBound`), which is checked first.
 

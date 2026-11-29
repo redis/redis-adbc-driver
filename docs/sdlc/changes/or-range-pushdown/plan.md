@@ -17,4 +17,5 @@
 7. After the PR's ordinary Go shards failed in CI:
    - update the integration expectations of two same-field ranges to their intersection;
    - add unit cases for numeric row comparisons, record their failure, and check `keysetBound` before `disjunctionTerm`;
+   - add a unit case for a row `IN` list longer than `maxUnionTerms`, record its failure, and cap `disjunctionTerm` at that limit;
    - run the ordinary and snapshot suites on a local Software RAM fixture with verified 4x QPF.

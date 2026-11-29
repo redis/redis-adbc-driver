@@ -133,7 +133,8 @@ func TestSnapshotPartitionFilteredCandidates(t *testing.T) {
 				hook.mu.Lock()
 				queries := slices.Clone(hook.queries)
 				hook.mu.Unlock()
-				lo, hi := "["+strconv.FormatInt(d.Lo, 10)+" +inf]", "[-inf "+strconv.FormatInt(d.Hi, 10)+"]"
+				// The span's two bounds, merged into one closed range.
+				span := "@" + rowIDField + ":[" + strconv.FormatInt(d.Lo, 10) + " " + strconv.FormatInt(d.Hi, 10) + "]"
 				spanned := false
 				for _, q := range queries {
 					if !strings.Contains(q, "@"+rowIDField+":") {
@@ -145,7 +146,7 @@ func TestSnapshotPartitionFilteredCandidates(t *testing.T) {
 					for _, m := range searchFieldTerm.FindAllStringSubmatch(q, -1) {
 						filtered = filtered || m[1] != rowIDField
 					}
-					if filtered && strings.Contains(q, lo) && strings.Contains(q, hi) {
+					if filtered && strings.Contains(q, span) {
 						spanned = true
 					}
 				}
