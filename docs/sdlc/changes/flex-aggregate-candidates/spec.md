@@ -31,4 +31,4 @@ Counting first costs one more evaluation of the filter when the candidates fit. 
 ## Not covered
 
 - **The two identical derived tables** of Q44 are still evaluated separately.
-- **Serial aggregates** (`parallelAggregate`) still read their filter's candidates serially, within the single-scan budget.
+- **Ungrouped aggregates** (`parallelAggregate`) on Flex still read their exact row-ID directory ranges.
