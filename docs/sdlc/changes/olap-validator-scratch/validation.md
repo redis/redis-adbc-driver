@@ -25,7 +25,7 @@ Only the JSON status files in `failed-artifacts/tpcds-q72-duckdb-20261126T224859
 
 ## Bind-mount stress
 
-[`evidence/scratch_stress.py`](evidence/scratch_stress.py), in `adbc-olap-release-client:20261123` (`446def603bd9`, Python 3.14.10). Host: Docker Desktop 29.9.3 on macOS 26.7.3, Apple silicon, VM with 16 CPUs, 31.5 GiB, kernel 7.0.14-linuxkit. Two Redis Software fixtures and another client container from other sessions were running.
+[`evidence/scratch_stress.py`](evidence/scratch_stress.py), in `adbc-olap-release-client:20261123` (`446def603bd9`, Python 3.14.10). Host: Docker Desktop 4.100.0 (engine 29.9.3) on macOS 26.7.3, Apple silicon, Docker VMM with 16 CPUs, 31.5 GiB, kernel 7.0.14-linuxkit. Two Redis Software fixtures and another client container from other sessions were running.
 - The bind mount is `host on /mnt/bind type virtiofs` (a folder under `go/build/` in this worktree).
 - The container's `/tmp` is on its `overlay` root.
 
@@ -103,6 +103,9 @@ Thirty queries make about 720 scratch reads. At run 1's empty-read rate (37 in 1
 ## Not established
 
 - **Why virtiofs on Docker Desktop shows an unsynced file empty after close:** the defect is outside this repository and was not traced further.
+  - It is reported upstream as [docker/desktop-feedback#884](https://github.com/docker/desktop-feedback/issues/884), with a standalone reproducer and a diagnostics bundle.
+  - The bundle was gathered right after a reproducer run that failed again on 2026-11-28.
+  - That host runs Docker Desktop 4.100.0 with Docker VMM.
 - **Engine result files** still cross processes on the bind mount. Run 3 found no empty reads once 1 ms had passed, but that bounds the rate rather than proving it zero, and heavier host load might widen the window. They are still digest-verified, so a recurrence would be `validation_failed` with `role` `reference` or `result` and `bytes_consumed`, never a pass or a `mismatch`. If one appears, move the per-query artifact directory off the mount as well and copy only failed files into `failed-artifacts/`.
 - **Live harness runs:** no TPC-DS rerun on a Flex fixture was made with this change. A recurrence would now show `bytes_consumed` and `validation_scratch_filesystem` in the record.
 - **Review:** human review is pending.
