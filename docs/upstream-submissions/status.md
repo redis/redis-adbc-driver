@@ -59,6 +59,12 @@ No duplicate submissions or recurring monitoring were created.
 - DuckDB `adbc_scanner` #21 was retargeted to the `v2.0` branch on 2026-11-10
   after the maintainer asked for that base, then closed without merge on
   2026-11-24. No replacement documentation PR was open when checked.
+- Separately from the eighteen documentation contributions, scanner code PR
+  [adbc_scanner #22](https://github.com/Query-farm/adbc_scanner/pull/22) merged
+  on 2026-11-29 (checked that day) as `ec1f2c2c06`. Before merging, the
+  maintainer replaced its opt-in `scan_threads` option with automatic partition
+  selection for `READ_ONLY` autocommit table scans; see the
+  [DuckDB guide](../duckdb.md#partitioned-reads-from-read_only-attachments).
 - Airflow's generic-hook work remains in #272; the upstream report is
   [apache/airflow#76273](https://github.com/apache/airflow/issues/76273) (open,
   needs-triage). Dask's worker-local Arrow write API merged in

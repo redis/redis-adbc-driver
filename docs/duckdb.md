@@ -24,6 +24,8 @@ Python integration CI selects the latest stable DuckDB **2.0.x** with
 `duckdb==2.0.*`. It builds a pinned commit of
 [Query.Farm's v2.0 source](https://github.com/Query-farm/adbc_scanner/tree/v2.0)
 against the selected DuckDB release to validate a known source and matching ABI.
+The pinned commit, `ec1f2c2c06`, includes the automatic
+[partitioned reads](#partitioned-reads-from-read_only-attachments) described below.
 End users can first try the signed Query.Farm
 repository below; its DuckDB 2.0.0 packages were verified on macOS ARM64 and
 Linux ARM64 in an isolated installation journey. `ADBC_SCANNER_EXTENSION` points
@@ -111,6 +113,42 @@ predicate when remote execution matters, and inspect/measure your own queries.
 [Columnar's separate adbc extension](https://github.com/columnar-tech/duckdb-adbc-client)
 (`read_adbc`) has not been tested here. Its commands and capabilities are not
 interchangeable with these examples.
+
+## Partitioned reads from READ_ONLY attachments
+
+Scanner revision `ec1f2c2c06` (merged upstream on 2026-11-29 as
+[adbc_scanner #22](https://github.com/Query-farm/adbc_scanner/pull/22)) and later
+read the tables of a `READ_ONLY` attachment through the driver's
+[partitioned reads](driver-reference.md#adbc-partitioned-reads) in autocommit.
+`SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'adbc_scanner'`
+reports the loaded revision. No scanner option is needed: the earlier candidate's
+`scan_threads` option was removed, and the Redis driver now rejects it as an
+unknown database option. The driver splits each generated single-table SELECT into up to
+`adbc.redis.partition_count` partitions (default 8). DuckDB reads at most the
+smaller of that count and its `threads` setting at once, and each active reader
+opens another Redis connection with the attachment's options. Extra ATTACH
+options are passed to the driver, for example
+`"adbc.redis.partition_count" '4'`.
+
+Read-write attachments, explicit transactions, `adbc_scan`, `adbc_scan_table` and
+pipelines that can stop early (such as streaming `LIMIT`) keep one stream. A
+table or query the driver cannot partition returns `NOT_IMPLEMENTED`, and the
+scanner falls back to one stream. Any other refusal fails the query without a
+retry: for example, a Search index that is still indexing, or an ACL user without
+`FT.INFO` (part of the documented
+[read-only command profile](driver-reference.md#acl-users)). Partitioned
+results have no order, so use `ORDER BY` where order matters. Each table scan
+keeps its own statement snapshot; DuckDB does not get one snapshot across tables.
+
+## Driver loading and credentials
+
+Current scanner builds refuse `ATTACH ... (TYPE adbc)` while DuckDB's
+`enable_external_access` is false. The global `adbc_allowed_drivers` setting can
+restrict which `driver` values ATTACH loads. Entries must match exactly, so
+`redis` and an absolute library path are separate entries. While it is set,
+connection profiles and `search_paths` are refused. The scanner masks URI
+passwords and credential values such as `password=` and `token=` in secrets,
+`duckdb_databases()` and driver error messages.
 
 ## Rerun the guide SQL
 

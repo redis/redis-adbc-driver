@@ -103,7 +103,18 @@ above one add that scanner option alongside `READ_ONLY` and
 This setting is independent of `client_threads` and Redis driver options such as
 `db_kwargs["adbc.redis.partition_count"]`, which are forwarded unchanged.
 Provenance records numeric `requested_scan_threads`; effective readers and
-partition concurrency require separate verification. A matching custom build
+partition concurrency require separate verification.
+
+Scanner revision `ec1f2c2c06` (Query-farm/adbc_scanner#22 as merged on
+2026-11-29) and later removed `scan_threads`. They read this `READ_ONLY`,
+autocommit attachment through Redis partitions automatically. Concurrency is
+bounded by `client_threads` and the forwarded `adbc.redis.partition_count`
+(default 8). With those builds, keep `duckdb_adbc_scan_threads` at 1: a larger
+value passes `scan_threads` to the Redis driver, which rejects the unknown
+option and the attach fails. Values above one apply only to the superseded
+PR #22 candidate build used for earlier recorded runs. Results from the default
+profile are therefore single-stream for revision `98ff0a39fc` and partitioned
+for `ec1f2c2c06` or later; compare them only with the recorded `extension_version`. A matching custom build
 that needs the already imported DuckDB runtime's symbols may separately opt into
 `"duckdb_adbc_global_symbols": true` (default false). It requires
 `ADBC_SCANNER_EXTENSION`, promotes only the loaded `_duckdb` module before LOAD,

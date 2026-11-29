@@ -6,6 +6,7 @@ Query.Farm repository; installation/loading errors are never silently skipped.
 """
 
 import os
+from decimal import Decimal
 
 import pytest
 
@@ -102,6 +103,14 @@ def test_duckdb_read_join_ingest_execute_and_transaction_rejection(
                 "EXPLAIN SELECT country FROM r.public.it_python_duckdb WHERE id=1"
             ).fetchall()
             print("DuckDB filter plan:", plan)
+            # Enough rows for each of the driver's default eight partitions,
+            # with NULL strings and exact decimals.
+            db.execute(
+                "SELECT * FROM adbc_insert('r', 'it_python_duckdb_parts', (SELECT i AS id, "
+                "CASE WHEN i % 7 = 0 THEN NULL ELSE ['US', 'CA', 'GB'][i % 3 + 1] END AS country, "
+                "CASE WHEN i % 11 = 0 THEN NULL ELSE CAST(i * 0.01 AS DECIMAL(18, 2)) END AS amount "
+                "FROM range(1, 2001) t(i)), mode := 'create')"
+            ).fetchall()
             db.execute("DETACH r")
             db.execute(
                 f"ATTACH {literal(uri)} AS r (TYPE adbc, driver 'redis', READ_ONLY)"
@@ -109,6 +118,42 @@ def test_duckdb_read_join_ingest_execute_and_transaction_rejection(
             assert db.execute(
                 "SELECT count(*) FROM r.public.it_python_duckdb"
             ).fetchall() == [(4,)]
+            # Scanner ec1f2c2c06 and later read READ_ONLY tables in autocommit
+            # through ExecutePartitions/ReadPartition on separate connections.
+            # Older builds stream serially; the results must be identical.
+            db.execute("SET threads = 4")
+            expected = [
+                (
+                    i,
+                    None if i % 7 == 0 else ("US", "CA", "GB")[i % 3],
+                    None if i % 11 == 0 else Decimal(i).scaleb(-2),
+                )
+                for i in range(1, 2001)
+            ]
+            assert db.execute(
+                "SELECT id, country, amount FROM r.public.it_python_duckdb_parts ORDER BY id"
+            ).fetchall() == expected
+            window = [row for row in expected if 100 <= row[0] <= 1500]
+            assert db.execute(
+                "SELECT count(*), count(country), sum(amount) "
+                "FROM r.public.it_python_duckdb_parts WHERE id BETWEEN 100 AND 1500"
+            ).fetchall() == [
+                (
+                    len(window),
+                    sum(row[1] is not None for row in window),
+                    sum(row[2] for row in window if row[2] is not None),
+                )
+            ]
+            assert db.execute(
+                "SELECT count(*) FROM r.public.it_python_duckdb_parts WHERE country IS NULL"
+            ).fetchall() == [(sum(row[1] is None for row in expected),)]
+            assert db.execute(
+                "SELECT p.country, count(*) FROM r.public.it_python_duckdb_parts p "
+                "JOIN r.public.it_python_duckdb o USING (country) GROUP BY ALL ORDER BY 1"
+            ).fetchall() == sorted(
+                (country, sum(row[1] == country for row in expected))
+                for country in {"US", "CA", "GB"}
+            )
             with pytest.raises(duckdb.Error, match="(?i)read.only"):
                 db.execute(
                     "CALL adbc_execute('r', 'DELETE FROM it_python_duckdb')"
@@ -117,5 +162,6 @@ def test_duckdb_read_join_ingest_execute_and_transaction_rejection(
             with connection.cursor() as cur:
                 cur.execute("DROP TABLE IF EXISTS it_python_duckdb")
                 cur.execute("DROP TABLE IF EXISTS it_python_duckdb_ctas")
+                cur.execute("DROP TABLE IF EXISTS it_python_duckdb_parts")
     finally:
         db.close()
