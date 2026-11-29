@@ -4,6 +4,7 @@ package redis
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -87,6 +88,16 @@ func TestOrPushdownKeepsUnsafeDisjunctions(t *testing.T) {
 		if wp.residual == nil && c.query == "*" {
 			t.Errorf("%s: no residual", c.where)
 		}
+	}
+	// Like unionTerm, at most maxUnionTerms disjuncts: a longer literal row
+	// IN list is read whole and probes its hash set (TestSQLRowValueScale).
+	var rows []string
+	for i := 0; i <= maxUnionTerms; i++ {
+		rows = append(rows, fmt.Sprintf("(%d, %d)", i, i))
+	}
+	where := "(q, d) IN (" + strings.Join(rows, ", ") + ")"
+	if wp := orPlan(t, where); wp.query != "*" || wp.residual == nil {
+		t.Errorf("row IN list of %d rows: query %.80q…, residual %v; want \"*\" and a residual", len(rows), wp.query, wp.residual != nil)
 	}
 }
 
