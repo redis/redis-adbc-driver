@@ -56,7 +56,8 @@ type ctePushdown struct {
 // WHERE keeps has p.b = c, so only n's rows with n.a = c can join one
 // (TPC-DS Q78's ws and cs, joined to ss_sold_year = 2000 by year). A
 // conjunct's unqualified columns name the FROM item whose output has them,
-// when every FROM item is a WITH query of sel with known output names.
+// in a FROM list with a LEFT JOIN whose every item is a WITH query of sel
+// with known output names.
 func ctePushdowns(sel *SelectStmt) map[*TableName]*ctePushdown {
 	if !ctePushdownEnabled || sel.Where == nil || sel.SetOp != nil || sel.FromGroup != nil || sel.FromFunc != nil ||
 		sel.FromLateral || sel.FromColumns != nil {
@@ -88,12 +89,13 @@ func ctePushdowns(sel *SelectStmt) map[*TableName]*ctePushdown {
 		}
 	}
 	add(sel.From, sel.FromAlias, false, nil)
+	outer := false
 	for _, jc := range sel.Joins {
 		nullable := false
 		switch jc.Kind {
 		case "", "INNER", "CROSS":
 		case "LEFT":
-			nullable = true
+			nullable, outer = true, true
 		default:
 			return nil // RIGHT or FULL: WHERE filters NULL-extended rows of either side
 		}
@@ -107,7 +109,10 @@ func ctePushdowns(sel *SelectStmt) map[*TableName]*ctePushdown {
 		if q, ok := soleQualifier(x); ok {
 			return q, true
 		}
-		if !known {
+		if !known || !outer {
+			// Without a LEFT JOIN, unqualified columns keep their WITH
+			// queries unpushed, as before: a single reference stays a
+			// deferred UNION view, for instance.
 			return "", false
 		}
 		q, ok, cols := "", true, 0

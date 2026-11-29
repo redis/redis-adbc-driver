@@ -30,7 +30,7 @@ var ctePushdownCases = []struct {
 	{"single reference", `SELECT k, s FROM inv WHERE inv.m = 3`, []int{1}},
 	{"aggregate output stays above the GROUP BY", `SELECT a.k, a.s FROM inv a, inv b WHERE a.k = b.k AND a.s > 15 AND b.m = 1`, []int{7, 7}},
 	{"not on the NULL-supplying side", `SELECT a.k, b.s FROM inv a LEFT JOIN inv b ON a.k = b.k WHERE a.m = 1 AND b.m = 2`, []int{8, 8}},
-	{"an unqualified column of one WITH query", `SELECT a.k FROM inv a, f WHERE a.k = f.k AND s = 21`, []int{1, 9}},
+	{"not an unqualified reference", `SELECT a.k FROM inv a, f WHERE a.k = f.k AND s = 21`, []int{8, 9}},
 	{"not with a subquery", `SELECT a.k FROM inv a WHERE a.m = (SELECT MIN(m) FROM f)`, []int{8}},
 }
 
