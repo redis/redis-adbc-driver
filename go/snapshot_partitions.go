@@ -81,9 +81,11 @@ func (e *executor) snapshotPartitionFiltered(ctx context.Context, meta *tableMet
 		}
 		terms = append(terms, term)
 	}
-	span := strings.Join(terms, " ")
-	// planWhere joins conjunct terms in order, and the bound is the last
-	// conjunct: the query must end with exactly these span terms.
+	// planWhere joins conjunct terms in order, merging one field's ranges at
+	// its first (mergeRangeTerms), and the bound is the last conjunct: the
+	// query must end with exactly the merged span term. A caller's own row-ID
+	// range merges into the span before it, and keeps exact directories.
+	span := strings.Join(mergeRangeTerms(terms), " ")
 	if !strings.HasSuffix(wp.query, " "+span) {
 		return false
 	}
