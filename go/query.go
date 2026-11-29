@@ -28,6 +28,7 @@ package redis
 //     fetched from the HASHes.
 
 import (
+	"cmp"
 	"container/heap"
 	"context"
 	"errors"
@@ -35,6 +36,8 @@ import (
 	"io"
 	"maps"
 	"math"
+	"math/big"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -255,6 +258,13 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 			addResidual(c)
 			continue
 		}
+		if term, ok := e.disjunctionTerm(c, meta, env); ok {
+			// An OR across columns: the union of its disjuncts' terms,
+			// re-checked exactly on the fetched rows.
+			terms = append(terms, term)
+			addResidual(c)
+			continue
+		}
 		if term, ok := likePrefixTerm(c, meta, env); ok {
 			// A prefix whose tags the index doesn't all expand is checked
 			// on the rows alone (see tags.go).
@@ -289,7 +299,7 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 		}
 	}
 	if len(terms) > 0 {
-		wp.query = strings.Join(terms, " ")
+		wp.query = strings.Join(mergeRangeTerms(terms), " ")
 	}
 	wp.residual = andAll(residual)
 	if meta.Unmanaged {
@@ -297,6 +307,147 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 	}
 	wp.none = slices.Contains(terms, noMatchQuery)
 	return wp, nil
+}
+
+// disjunctionTerm is the index union of an OR whose every disjunct is a
+// conjunction of comparisons the index answers (comparisonTerm), over any
+// columns, such as TPC-DS Q28's `ss_list_price BETWEEN … OR ss_coupon_amt
+// BETWEEN … OR ss_wholesale_cost BETWEEN …`. Each disjunct's terms are
+// intersected and the disjuncts united. Every term matches a superset of
+// its comparison's rows, so the union matches one of the OR's, and the
+// caller re-checks the OR on the fetched rows. ok is false when any part is
+// not such a comparison, matches nothing (noMatchQuery), or fails to
+// evaluate: the OR is then a residual, as before. A same-column OR of
+// equalities is unionTerm's.
+func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (string, bool) {
+	if b, ok := c.(*Binary); !ok || b.Op != "OR" || b.nested || b.keyDemand {
+		return "", false
+	}
+	var parts []string
+	for _, d := range orDisjuncts(c, nil) {
+		var ands []string
+		for _, x := range conjuncts(d, nil) {
+			term, _, ok, err := e.comparisonTerm(x, meta, env)
+			if err != nil || !ok || term == "" || term == "*" || term == noMatchQuery {
+				return "", false
+			}
+			ands = append(ands, term)
+		}
+		parts = append(parts, "("+strings.Join(mergeRangeTerms(ands), " ")+")")
+	}
+	return "(" + strings.Join(parts, " | ") + ")", true
+}
+
+// orDisjuncts appends the disjuncts of a tree of ORs to out.
+func orDisjuncts(x Expr, out []Expr) []Expr {
+	if b, ok := x.(*Binary); ok && b.Op == "OR" && !b.nested && !b.keyDemand {
+		return orDisjuncts(b.R, orDisjuncts(b.L, out))
+	}
+	return append(out, x)
+}
+
+// rangeTermPattern is a plain numeric range term, @field:[lo hi], each
+// bound optionally exclusive, as comparisonTerm writes them.
+var rangeTermPattern = regexp.MustCompile(`^@([A-Za-z_][A-Za-z0-9_]*):\[(\(?)([^\s\[\]()]+) (\(?)([^\s\[\]()]+)\]$`)
+
+// rangeBound is one bound of a range term: a finite decimal value, or inf
+// (-1 for -inf, +1 for +inf), with its exclusivity and its written text.
+type rangeBound struct {
+	v    *big.Rat
+	inf  int
+	excl bool
+	text string
+}
+
+func parseRangeBound(s string, excl bool) (rangeBound, bool) {
+	b := rangeBound{excl: excl, text: s}
+	switch s {
+	case "+inf", "inf":
+		b.inf = 1
+		return b, true
+	case "-inf":
+		b.inf = -1
+		return b, true
+	}
+	r, ok := new(big.Rat).SetString(s)
+	if !ok {
+		return b, false
+	}
+	b.v = r
+	return b, true
+}
+
+// cmp compares two bounds' values, not their exclusivity.
+func (b rangeBound) cmp(o rangeBound) int {
+	if b.inf != 0 || o.inf != 0 {
+		return cmp.Compare(b.inf, o.inf)
+	}
+	return b.v.Cmp(o.v)
+}
+
+func (b rangeBound) String() string {
+	if b.excl {
+		return "(" + b.text
+	}
+	return b.text
+}
+
+// mergeRangeTerms replaces a conjunction's plain range terms of the same
+// field by their intersection, one closed range, at the first one's place.
+// A BETWEEN is the AND of two half-open ranges, and on a Flex disk index each
+// walks most of its field's entries before they are intersected: TPC-DS
+// Q28's union took 12 s of Search per subquery, 1.5 s merged. Bounds compare
+// exactly, as decimals; at equal values, an exclusive bound wins. A field
+// whose ranges do not intersect keeps its terms, which Search answers as
+// before, and so does any term that is not a plain range.
+func mergeRangeTerms(terms []string) []string {
+	type merged struct {
+		lo, hi rangeBound
+		first  int
+		count  int
+	}
+	fields := map[string]*merged{}
+	parsed := make([]string, len(terms)) // the field of each plain range term
+	for i, t := range terms {
+		m := rangeTermPattern.FindStringSubmatch(t)
+		if m == nil {
+			continue
+		}
+		lo, ok1 := parseRangeBound(m[3], m[2] == "(")
+		hi, ok2 := parseRangeBound(m[5], m[4] == "(")
+		if !ok1 || !ok2 {
+			continue
+		}
+		parsed[i] = m[1]
+		f, ok := fields[m[1]]
+		if !ok {
+			fields[m[1]] = &merged{lo: lo, hi: hi, first: i, count: 1}
+			continue
+		}
+		f.count++
+		if c := lo.cmp(f.lo); c > 0 || c == 0 && lo.excl {
+			f.lo = lo
+		}
+		if c := hi.cmp(f.hi); c < 0 || c == 0 && hi.excl {
+			f.hi = hi
+		}
+	}
+	out := make([]string, 0, len(terms))
+	for i, t := range terms {
+		f := fields[parsed[i]]
+		if parsed[i] == "" || f.count < 2 {
+			out = append(out, t)
+			continue
+		}
+		if c := f.lo.cmp(f.hi); c > 0 || c == 0 && (f.lo.excl || f.hi.excl) {
+			out = append(out, t) // empty: keep the terms as written
+			continue
+		}
+		if i == f.first {
+			out = append(out, "@"+parsed[i]+":["+f.lo.String()+" "+f.hi.String()+"]")
+		}
+	}
+	return out
 }
 
 // comparisonTerm returns the index term for a comparison `col op constant`

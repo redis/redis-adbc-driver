@@ -1,0 +1,35 @@
+# Spec
+
+2026-11-28; see [intent](intent.md), [plan](plan.md), [validation](validation.md).
+
+## OR across columns (`disjunctionTerm`)
+
+In `planWhere`, a top-level conjunct that `unionTerm` does not answer, and that is an `OR` (not a row comparison or key demand), is pushed when every one of its disjuncts is a conjunction of comparisons `comparisonTerm` answers:
+- Each disjunct's terms are intersected: `(t1 t2 …)`.
+- The disjuncts are united: `((…) | (…) | …)`.
+- The whole `OR` always stays in the residual, re-checked on the fetched rows. Each term matches a superset of its comparison's rows (some are widened to missing values or rechecked), so the union matches a superset of the `OR`'s rows.
+
+Nothing is pushed for an `OR` with any part that `comparisonTerm` rejects, that has no rows (`noMatchQuery`) or whose constant fails to evaluate:
+- an unindexed column;
+- an arithmetic operand;
+- `NOT`;
+- a nested `OR`.
+
+The conjunct then stays a residual, as before. A same-column `OR` of equalities keeps its existing `unionTerm`.
+
+## One closed range per field (`mergeRangeTerms`)
+
+Within a conjunction, applied to `planWhere`'s top-level terms and to each disjunct:
+- **Merging:** plain range terms `@field:[lo hi]` of the same field are replaced by their intersection, at the first one's place.
+- **Bounds:** each bound may be exclusive, `(`. Values compare exactly as decimals (`big.Rat`), with `±inf`. At equal values, the exclusive bound wins.
+- **Empty intersections:** the field's terms are kept as written.
+- **Other terms:** unions, tags, negations, widened or other shapes pass through unchanged.
+
+The merged range matches exactly the rows of the terms it replaces, so the candidates are unchanged; only Search's evaluation is cheaper. Every caller still re-checks what it rechecked before.
+
+`TestNaNPushdown`'s `x BETWEEN 2 AND 'NaN'` now expects `@x:[2 +inf]`, the intersection of the two terms it expected before.
+
+## Not covered
+
+- An `OR` whose disjuncts read several tables, as in Q13, Q48 or Q85. Join planning decides those per table.
+- Single-table aggregates on Flex still read their candidates serially, and the parallel aggregate does not admit `COUNT(DISTINCT)`.
