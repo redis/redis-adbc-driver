@@ -324,8 +324,14 @@ func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (strin
 	if b, ok := c.(*Binary); !ok || b.Op != "OR" || b.nested || b.keyDemand {
 		return "", false
 	}
+	disjuncts := orDisjuncts(c, nil)
+	if len(disjuncts) > maxUnionTerms {
+		// As in unionTerm: a longer list (a literal row IN list) is read
+		// whole, its rows probing the list's hash set (inlist.go).
+		return "", false
+	}
 	var parts []string
-	for _, d := range orDisjuncts(c, nil) {
+	for _, d := range disjuncts {
 		var ands []string
 		for _, x := range conjuncts(d, nil) {
 			term, _, ok, err := e.comparisonTerm(x, meta, env)
