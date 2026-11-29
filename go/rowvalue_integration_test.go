@@ -169,8 +169,8 @@ func TestSQLRowValuePushdown(t *testing.T) {
 		{"(k1, k2) <= (1, 'b')", "@k1:[-inf 1]", true},
 		{"(1, 'a') < (k1, k2)", "@k1:[1 +inf]", true},
 		{"(v, k1, k2) > (20, 1, 'a')", "@v:[20 +inf]", true},
-		{"(k1, k2) BETWEEN (1, 'b') AND (2, 'a')", "@k1:[1 +inf] @k1:[-inf 2]", true},
-		{"(k1, k2) > (1, 'a') AND (k1, k2) < (3, 'a') AND k2 = 'a'", "@k1:[1 +inf] @k1:[-inf 3] @k2:{a}", true},
+		{"(k1, k2) BETWEEN (1, 'b') AND (2, 'a')", "@k1:[1 2]", true},
+		{"(k1, k2) > (1, 'a') AND (k1, k2) < (3, 'a') AND k2 = 'a'", "@k1:[1 3] @k2:{a}", true},
 		{"(k1, k2) > (1.5, 'a')", "@k1:[2 +inf]", true}, // inclusive at the rounded value
 		{"(k1, k2) > (CAST(1 AS DOUBLE PRECISION), 'a')", "@k1:[1 +inf]", true},
 		{"(k1, k2) > (CAST(NULL AS INTEGER), 'a')", "*", true},

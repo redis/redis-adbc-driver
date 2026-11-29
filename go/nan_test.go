@@ -160,7 +160,7 @@ func TestNaNPushdown(t *testing.T) {
 		{"r < '-Infinity'", "@r:[-inf (-inf]", false},
 		{"x IN (1.5, 'NaN', 'Infinity')", "(@x:[1.5 1.5] | @x:[+inf +inf] | @x:[+inf +inf])", true},
 		{"x = 'NaN' OR x = '-Infinity'", "(@x:[+inf +inf] | @x:[-inf -inf])", true},
-		{"x BETWEEN 2 AND 'NaN'", "@x:[2 +inf] @x:[-inf +inf]", true},
+		{"x BETWEEN 2 AND 'NaN'", "@x:[2 +inf]", true}, // [2 +inf] ∩ [-inf +inf] (mergeRangeTerms)
 		{"n = 'NaN'", "*", true},
 		{"x <> 'NaN'", "*", true},
 	} {

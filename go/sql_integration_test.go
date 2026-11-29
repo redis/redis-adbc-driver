@@ -2221,7 +2221,7 @@ func TestSQLScalarFunctions(t *testing.T) {
 	}{
 		{`SELECT id FROM it_fn WHERE n > ROUND(1000.4) ORDER BY id`, "@n:[(1000 +inf]", false, []string{"1"}},
 		{`SELECT id FROM it_fn WHERE code = LOWER('AB-12-X') ORDER BY id`, `@code:{ab\-12\-x}`, false, []string{"1"}},
-		{`SELECT id FROM it_fn WHERE amt BETWEEN LEAST(-3, 0) AND ABS(-3) ORDER BY id`, "@amt:[-3.000 +inf] @amt:[-inf 3.000]", false, []string{"1", "2"}},
+		{`SELECT id FROM it_fn WHERE amt BETWEEN LEAST(-3, 0) AND ABS(-3) ORDER BY id`, "@amt:[-3.000 3.000]", false, []string{"1", "2"}},
 		{`SELECT id FROM it_fn WHERE ROUND(amt) = 2 ORDER BY id`, "*", true, []string{"1"}},
 		{`SELECT id FROM it_fn WHERE STARTS_WITH(code, 'cd') ORDER BY id`, "*", true, []string{"2"}},
 		{`SELECT id FROM it_fn WHERE id < 3 AND SPLIT_PART(code, '-', 3) = 'y' ORDER BY id`, "@id:[-inf (3]", true, []string{"2"}},
