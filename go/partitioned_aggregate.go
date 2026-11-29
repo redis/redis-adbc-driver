@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -615,6 +616,77 @@ func tupleInputExpr(x Expr, types map[string]ColType) bool {
 	}
 	return false
 }
+
+// havingSubqueryValues copies a HAVING that tupleHavingExpr admits, with each
+// uncorrelated scalar subquery replaced by its value. Aggregates keep their
+// nodes, which the merge's groups map to their results.
+func (e *executor) havingSubqueryValues(ctx context.Context, x Expr, types map[string]ColType, params []Value) (Expr, error) {
+	switch x := x.(type) {
+	case *Binary:
+		l, err := e.havingSubqueryValues(ctx, x.L, types, params)
+		if err != nil {
+			return nil, err
+		}
+		r, err := e.havingSubqueryValues(ctx, x.R, types, params)
+		if err != nil {
+			return nil, err
+		}
+		c := *x
+		c.L, c.R = l, r
+		return &c, nil
+	case *Unary:
+		inner, err := e.havingSubqueryValues(ctx, x.X, types, params)
+		if err != nil {
+			return nil, err
+		}
+		c := *x
+		c.X = inner
+		return &c, nil
+	case *Subquery:
+		v, err := e.newEnv(ctx, types, params).eval(x)
+		if err != nil {
+			return nil, err
+		}
+		return &Literal{V: v}, nil
+	}
+	return x, nil
+}
+
+// flexAggregateCandidateRows is a partitioned aggregate's candidate chunk:
+// TPC-DS Q44's 480k candidates in store_sales make about 117 chunks for its
+// 32 workers.
+const flexAggregateCandidateRows = 4096
+
+// flexAggregateCandidates returns, with Flex, the complete Search candidates
+// of a partitioned aggregate's filter and their row-ID chunks, when they fit
+// the shared candidate budget: the partitions then read only those rows,
+// where exact directory partitions read every row of the table (TPC-DS Q44's
+// ss_store_sk = 4, a sixth of store_sales). The filter is counted first, so
+// one that selects most of a large table costs a count, not a refused fetch
+// of the budget's rows. nil keeps the directory partitions: no filter, no
+// plain index, a count Search refuses, or a set over the budget.
+func (e *executor) flexAggregateCandidates(ctx context.Context, meta *tableMeta, query string) (*snapshotCandidateScan, [][2]string, error) {
+	if query == "" || query == "*" {
+		return nil, nil, nil
+	}
+	counts, err := e.store.completeFlexCandidateCounts(ctx, meta, query)
+	if err != nil || counts == nil || counts.refused(flexSharedCandidates) {
+		return nil, nil, err
+	}
+	cands, err := openFlexSnapshotCandidatesCounted(ctx, e.store, meta, query, nil, nil, flexSharedCandidates, counts)
+	if err != nil || cands == nil {
+		return nil, nil, err
+	}
+	return cands, cands.chunkBounds(flexAggregateCandidateRows), nil
+}
+
+// tupleHavingExpr reports whether HAVING may filter merged groups: it holds
+// only the plan's aggregates, constants, comparisons, logic and arithmetic,
+// and uncorrelated scalar subqueries. The merge evaluates it once per final
+// group, as the serial aggregate does, and a statement evaluates an
+// uncorrelated subquery once (TPC-DS Q44's `avg(ss_net_profit) > 0.9 *
+// (SELECT avg(ss_net_profit) …)`). An evaluation error re-runs the serial
+// aggregate, which reports it in scan order.
 func tupleHavingExpr(x Expr, aggs []*Func) bool {
 	if x == nil {
 		return true
@@ -629,9 +701,13 @@ func tupleHavingExpr(x Expr, aggs []*Func) bool {
 		return true
 	case *Binary:
 		switch x.Op {
-		case "AND", "OR", "=", "!=", "<>", "<", "<=", ">", ">=":
+		case "AND", "OR", "=", "!=", "<>", "<", "<=", ">", ">=", "+", "-", "*", "/":
 			return tupleHavingExpr(x.L, aggs) && tupleHavingExpr(x.R, aggs)
 		}
+	case *Unary:
+		return (x.Op == "-" || x.Op == "+" || x.Op == "NOT") && tupleHavingExpr(x.X, aggs)
+	case *Subquery:
+		return x.Kind == SubqueryScalar && !x.correlated && x.semi == nil && !x.Not
 	}
 	return false
 }
@@ -761,6 +837,14 @@ func (e *executor) scanFlexPartialGroups(ctx context.Context, req scanRequest, p
 // occur on a later cursor page: discard that attempt before splitting or
 // scanning, otherwise partial rows would be counted twice.
 func (e *executor) aggregateTuplePartition(ctx context.Context, plan *selectPlan, p *tupleAggregatePlan, wp wherePlan, params []Value, lo, hi int64, tail bool, visit func(spillTuple) error) error {
+	return e.aggregateTupleSource(ctx, plan, p, wp, params, lo, hi, tail, nil, visit)
+}
+
+// aggregateTupleSource is aggregateTuplePartition. With Flex, a non-nil cands
+// replaces the exact directory range with that slice of the query's complete
+// Search candidates (partitionedAggregate), each still checked against the
+// complete predicate with the same newest-version visibility.
+func (e *executor) aggregateTupleSource(ctx context.Context, plan *selectPlan, p *tupleAggregatePlan, wp wherePlan, params []Value, lo, hi int64, tail bool, cands *snapshotCandidateScan, visit func(spillTuple) error) error {
 	flex := e.store.flexSnapshotTable(plan.meta)
 	if plan.meta.SnapshotOverlay && !p.visibilityReady && !flex {
 		// Coordinators prepare once before starting workers. Independently
@@ -808,9 +892,14 @@ func (e *executor) aggregateTuplePartition(ctx context.Context, plan *selectPlan
 		}
 		req := scanRequest{meta: plan.meta, where: part, need: need}
 		if flex {
-			// Exact directory range, complete predicate on every row.
+			// Exact directory range, or a candidate slice, and the complete
+			// predicate on every row.
 			req.where = flexDirectoryWhere(wp)
-			req.ranges = &rowIDRangeScan{lo: lo, hi: boundHi}
+			if cands != nil {
+				req.flexCandidates = cands
+			} else {
+				req.ranges = &rowIDRangeScan{lo: lo, hi: boundHi}
+			}
 		} else if plan.meta.SnapshotOverlay {
 			req.ranges = &rowIDRangeScan{lo: lo, hi: boundHi}
 		}
@@ -966,6 +1055,7 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 	if !ok || wp.none || wp.keys != nil {
 		return nil, false, nil
 	}
+	query := wp.query
 	if flex {
 		if wp.original == nil && wp.query != "*" {
 			return nil, false, nil
@@ -1017,10 +1107,15 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 	if (!force && last < aggregatePartitionRows) || last >= exactDoubleLimit {
 		return nil, false, nil
 	}
+	var cands *snapshotCandidateScan
+	var candBounds [][2]string
 	if flex {
 		// No Search tuples, compact probes or visibility queries: exact
 		// directories resolve visibility in every partition.
 		p.server, p.visibilityReady = false, true
+		if cands, candBounds, err = e.flexAggregateCandidates(ctx, plan.meta, query); err != nil {
+			return nil, true, err
+		}
 	} else if err := e.prepareTupleVisibility(ctx, plan.meta, p); err != nil {
 		return nil, true, err
 	}
@@ -1045,14 +1140,24 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 		return nil, true, wrapRedis(err, "creating aggregate spill directory failed")
 	}
 	defer os.RemoveAll(dir)
+	// releaseWorkers returns the worker grant once the partitions are read:
+	// the merge runs on this goroutine, and a HAVING subquery it evaluates
+	// may need workers of its own (a partitioned aggregate of its own).
+	releaseWorkers := func() {}
 	workers := min(effectiveQueryWorkers(e.queryWorkers), int((last+aggregatePartitionRows-1)/aggregatePartitionRows))
+	if cands != nil {
+		workers = max(1, min(effectiveQueryWorkers(e.queryWorkers), len(candBounds)))
+	}
 	if e.workerBudget != nil {
 		grant, err := e.workerBudget.acquireBounded(ctx, e.queryWorkers, workers)
 		if err != nil {
 			return nil, true, cancelled(ctx)
 		}
 		workers = grant
-		defer e.workerBudget.release(grant)
+		budget := e.workerBudget
+		var once sync.Once
+		releaseWorkers = func() { once.Do(func() { budget.release(grant) }) }
+		defer releaseWorkers()
 	}
 	if e.workerGrant != nil {
 		e.workerGrant.Store(int64(workers))
@@ -1066,7 +1171,8 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 		"client_compact_tuples": p.compactRows, "compact_probe_max_seconds": compactRTT.Seconds(),
 		"partial_groups": p.partialGroups, "count_groups": p.countGroups, "group_expressions": p.groupExprs,
 		"encoded_group_key_mask": p.groupKeyMask,
-		"input_columns":          p.cols, "residual": wp.residual, "search_query": wp.query, "partition_rows": aggregatePartitionRows})
+		"input_columns":          p.cols, "residual": wp.residual, "search_query": wp.query, "partition_rows": aggregatePartitionRows,
+		"complete_flex_candidates": cands != nil, "candidate_chunks": len(candBounds)})
 	if e.workerBudget != nil && (e.queryWorkers == 0 || e.workerBudget.automatic()) {
 		stats := &scanTelemetry{}
 		local := *e
@@ -1084,6 +1190,7 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	var tuples atomic.Int64
 	jobs := make(chan int64)
 	spills := make([][]tupleSpill, workers)
 	errs := make([]error, workers)
@@ -1101,14 +1208,20 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 			local.cache = newExecCache()
 			for lo := range jobs {
 				hi := min(last, lo+aggregatePartitionRows-1)
+				var slice *snapshotCandidateScan
+				if cands != nil {
+					// lo is a candidate chunk's position.
+					slice, lo, hi = cands.split(candBounds[lo][0], candBounds[lo][1], nil), 0, 0
+				}
 				started := time.Now()
-				errs[w] = local.aggregateTuplePartition(ctx, plan, p, wp, params, lo, hi, hi == last, func(row spillTuple) error {
+				errs[w] = local.aggregateTupleSource(ctx, plan, p, wp, params, lo, hi, cands == nil && hi == last, slice, func(row spillTuple) error {
 					if local.telemetry != nil {
 						local.telemetry.rows.Add(row.count)
 					}
 					if local.aggregateMetrics != nil {
 						local.aggregateMetrics.rows.Add(row.count)
 					}
+					tuples.Add(1)
 					return spills[w][aggregateSpillShard(row.groupKey)].add(ctx, row)
 				})
 				if local.aggregateMetrics != nil {
@@ -1128,8 +1241,12 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 			}
 		}(w)
 	}
+	first, step, end := int64(1), aggregatePartitionRows, last
+	if cands != nil {
+		first, step, end = 0, 1, int64(len(candBounds))-1
+	}
 dispatch:
-	for lo := int64(1); lo <= last; lo += aggregatePartitionRows {
+	for lo := first; lo <= end; lo += step {
 		select {
 		case jobs <- lo:
 		case <-ctx.Done():
@@ -1138,12 +1255,35 @@ dispatch:
 	}
 	close(jobs)
 	wg.Wait()
+	releaseWorkers()
+	if cands != nil && ctx.Err() == nil {
+		// Candidate slices resolve visibility under the statement's pin, as
+		// a streamed join's do (scanParallelStarCandidates).
+		if scope := snapshotOf(ctx); scope != nil && scope.pin != nil {
+			if err := scope.pin.valid(ctx); err != nil {
+				return nil, true, err
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		cause := context.Cause(ctx)
 		if cause != ctx.Err() {
 			return nil, true, wrapRedis(cause, "partitioned aggregate failed")
 		}
 		return nil, true, cancelled(ctx)
+	}
+	// The merge shards evaluate HAVING concurrently, sharing this statement's
+	// cache: its uncorrelated subqueries are evaluated here once, as values,
+	// when the serial aggregate would evaluate HAVING at all (a group exists).
+	mergePlan := plan
+	if containsSubquery(plan.having) && (len(plan.sel.GroupBy) == 0 || tuples.Load() > 0) {
+		having, err := e.havingSubqueryValues(ctx, plan.having, plan.meta.types(), params)
+		if err != nil {
+			return nil, true, err
+		}
+		copy := *plan
+		copy.having = having
+		mergePlan = &copy
 	}
 	started := time.Now()
 	e.diagnostics.setPhase("aggregate_merge")
@@ -1166,7 +1306,7 @@ dispatch:
 			if len(combined.runs) == 0 {
 				return
 			}
-			shardGroups[shard], shardErrs[shard] = e.reduceTupleRuns(ctx, plan, p, aggs, params, &combined)
+			shardGroups[shard], shardErrs[shard] = e.reduceTupleRuns(ctx, mergePlan, p, aggs, params, &combined)
 			if shardErrs[shard] != nil {
 				cancel(shardErrs[shard])
 			}
