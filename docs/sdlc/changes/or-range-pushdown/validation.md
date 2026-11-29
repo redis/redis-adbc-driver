@@ -83,8 +83,26 @@ The single-table scan budget is 131,072 candidates, so the quantity range alone 
 - **Q29 and Q59** were checked because the suite pass timed them at 1.37 s and 2.66 s, against 0.55–0.61 s and 1.41 s in earlier passes on this fixture. The A/B shows no difference from main.
 - **Q13, Q48 and Q85** have `OR`s across tables, which this change does not push.
 
+## CI fixes
+
+The PR's first CI run failed the three ordinary Go shards and one snapshot shard. Its logs and artifacts were not reachable from the development session, so the suites were reproduced on a local Software RAM fixture: Redis 8.8.0, 3 shards, verified 4x QPF, a dedicated Compose project and ports. The branch was first merged with main `5c16e118`, which includes [#732](https://github.com/redis/redis-adbc-driver/pull/732).
+
+| Failure | Cause | Fix |
+|---|---|---|
+| `TestSQLRowValuePushdown`: numeric row comparisons with parameters, such as `(k1, id) > ($1, $2)`, pushed a union instead of `@k1:[2 +inf]` | The parser writes a row comparison as `a > x OR (a = x AND b > y)`, and `disjunctionTerm` ran before `keysetBound` | `keysetBound` first, as the spec said; unit cases `(q, d) > (1, 3)` and `(q, d) <= (1, 3)` failed before it |
+| `TestSQLRowValuePushdown`, `TestSQLScalarFunctions`: a `BETWEEN`'s two half-open terms | Expected before `mergeRangeTerms` | Now expect the intersection |
+| `TestSQLRowValueScale`: the 2,000-row literal row `IN` list answered 2,000 rows from its hash set, want 20,000 | `disjunctionTerm` had no limit, and pushed the list that `unionTerm` declines above 1,000 disjuncts | Cap at `maxUnionTerms`; a 1,001-row unit case failed before it |
+| `TestSnapshotPartitionFilteredCandidates`: 0 of 4 filtered partitions read span-bounded Search candidates | `snapshotPartitionFiltered` required the query to end with the span's two half-open row-ID terms, which are now merged | Compare with the merged span; the test expects `@__rowid:[lo hi]` |
+
+[#733](https://github.com/redis/redis-adbc-driver/pull/733) was merged at `818544d3`, with the first two fixes. The last two, the disjunct cap and the merged partition span, reached its branch after the merge and follow in their own PR.
+
+After the fixes, on the same fixture, with the code of this follow-up:
+- **The four tests** pass, and so do the unit tests.
+- **The complete ordinary suite** passes in every package: `software-setup.sh --exec python3 ../scripts/ci_go_suites.py run --suite ordinary --shard 0 --shards 1`, 2,067 tests, the main package in 961 s.
+- **The snapshot suite** (`--suite snapshot`, 474 tests, with `REDIS_SNAPSHOT_URI` set to the fixture) failed one test, `TestSharedSnapshotRejectsUnsupportedUse`: its connection pool could not dial the fixture before the deadline while a TPC-DS client with an 8 GiB limit ran on the same Docker host. Run alone, it passes. Every other test passed.
+
 ## Not covered
 
 - **Cross-table `OR`s** and parallel single-table aggregates with `COUNT(DISTINCT)` on Flex.
-- **The integration suite and the PostgreSQL differential corpus** were not run locally; see the PR's CI.
+- **The PostgreSQL differential corpus** was not run locally; see the PR's CI.
 - **Review:** human review is pending.
