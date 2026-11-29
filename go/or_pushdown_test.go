@@ -75,6 +75,10 @@ func TestOrPushdownKeepsUnsafeDisjunctions(t *testing.T) {
 		{"p = 1 OR NOT (c = 2)", "*"},
 		{"q = 1 AND (p = 1 OR n = 2)", "@q:[1 1]"},
 		{"q = 1 OR q = 2", "(@q:[1 1] | @q:[2 2])"},
+		// A row comparison is written as such an OR; keyset pagination
+		// keeps its one range on the first item (keysetBound).
+		{"(q, d) > (1, 3)", "@q:[1 +inf]"},
+		{"(q, d) <= (1, 3)", "@q:[-inf 1]"},
 	} {
 		wp := orPlan(t, c.where)
 		if wp.query != c.query {

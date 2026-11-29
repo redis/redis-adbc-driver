@@ -14,3 +14,7 @@
 4. Run the unit-only suite.
 5. Run Q28 on SF1 with this change and with main.
 6. Run all 99 TPC-DS queries at SF 0.1, then an A/B against main for range-heavy queries.
+7. After the PR's ordinary Go shards failed in CI:
+   - update the integration expectations of two same-field ranges to their intersection;
+   - add unit cases for numeric row comparisons, record their failure, and check `keysetBound` before `disjunctionTerm`;
+   - run the ordinary and snapshot suites on a local Software RAM fixture with verified 4x QPF.

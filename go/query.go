@@ -258,13 +258,6 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 			addResidual(c)
 			continue
 		}
-		if term, ok := e.disjunctionTerm(c, meta, env); ok {
-			// An OR across columns: the union of its disjuncts' terms,
-			// re-checked exactly on the fetched rows.
-			terms = append(terms, term)
-			addResidual(c)
-			continue
-		}
 		if term, ok := likePrefixTerm(c, meta, env); ok {
 			// A prefix whose tags the index doesn't all expand is checked
 			// on the rows alone (see tags.go).
@@ -284,6 +277,14 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 			if ok {
 				terms = append(terms, term)
 			}
+			addResidual(c)
+			continue
+		}
+		if term, ok := e.disjunctionTerm(c, meta, env); ok {
+			// An OR across columns: the union of its disjuncts' terms,
+			// re-checked exactly on the fetched rows. After keysetBound,
+			// since a row comparison is written as such an OR.
+			terms = append(terms, term)
 			addResidual(c)
 			continue
 		}

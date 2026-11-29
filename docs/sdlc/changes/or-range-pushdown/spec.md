@@ -15,7 +15,7 @@ Nothing is pushed for an `OR` with any part that `comparisonTerm` rejects, that 
 - `NOT`;
 - a nested `OR`.
 
-The conjunct then stays a residual, as before. A same-column `OR` of equalities keeps its existing `unionTerm`.
+The conjunct then stays a residual, as before. A same-column `OR` of equalities keeps its existing `unionTerm`. A row comparison, which the parser writes as such an `OR` (`a > x OR (a = x AND b > y)`), keeps its existing single range on its first item (`keysetBound`), which is checked first.
 
 ## One closed range per field (`mergeRangeTerms`)
 
@@ -27,7 +27,10 @@ Within a conjunction, applied to `planWhere`'s top-level terms and to each disju
 
 The merged range matches exactly the rows of the terms it replaces, so the candidates are unchanged; only Search's evaluation is cheaper. Every caller still re-checks what it rechecked before.
 
-`TestNaNPushdown`'s `x BETWEEN 2 AND 'NaN'` now expects `@x:[2 +inf]`, the intersection of the two terms it expected before.
+Expectations of the two terms are now their intersection:
+- `TestNaNPushdown`'s `x BETWEEN 2 AND 'NaN'`: `@x:[2 +inf]`.
+- `TestSQLRowValuePushdown`'s row `BETWEEN` and bounded row comparisons: `@k1:[1 2]` and `@k1:[1 3] @k2:{a}`.
+- `TestSQLScalarFunctions`'s `amt BETWEEN LEAST(-3, 0) AND ABS(-3)`: `@amt:[-3.000 3.000]`.
 
 ## Not covered
 
