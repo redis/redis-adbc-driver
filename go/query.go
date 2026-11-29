@@ -2974,10 +2974,45 @@ const flexDemandTerms = 4096
 // its 1,987-supplier demand made each run's Search calls take about 32 ms,
 // about 80 s in all, where each run's own part key selects four rows.
 func (e *executor) demandTermLimit() int {
-	if e.store != nil && e.store.flexEnabled() && e.outer == nil {
+	if e.largeFactDemand() {
 		return flexDemandTerms
 	}
 	return maxUnionTerms
+}
+
+// largeFactDemand reports whether a streamed join's fact key demand may
+// exceed flexDemandTerms for a large fact (flexFactDemandLimit): with Flex,
+// outside a correlated subquery's streamed join (demandTermLimit).
+func (e *executor) largeFactDemand() bool {
+	return e.store != nil && e.store.flexEnabled() && e.outer == nil
+}
+
+// flexDemandTermsMax bounds a large fact's key demand with Flex. On the
+// TPC-DS SF1 Flex shard a union of n numeric point terms took about 0.2-0.3
+// ms of Search per term to count or fetch (16,384 terms: 3.6-4.2 s), while
+// customer_demographics' 1.92M rows took 9.7 s to read warm and far longer
+// from flash (TPC-DS Q18, which needs 7,062 of them).
+const flexDemandTermsMax = 16384
+
+// flexDemandRowsPerTerm is the fact rows a demand term must spare: one term
+// costs about as much Search time as reading 50-60 fact rows warm from the
+// RAM tier, and much less than reading them from flash.
+const flexDemandRowsPerTerm = 64
+
+// flexFactDemandLimit is the key demand a fact of factRows rows accepts from
+// a dimension of dimRows rows with Flex: above flexDemandTerms, up to
+// flexDemandTermsMax and factRows/flexDemandRowsPerTerm terms, while the
+// demand's expected candidates, a fact row per term for each dimension row
+// the fact has (factRows/dimRows, rounded up), fit the shared candidate
+// budget. A demand that selects more candidates than expected only costs its
+// Search evaluation before the fact is read whole, as without it.
+func flexFactDemandLimit(factRows, dimRows int64) int {
+	if factRows <= 0 || dimRows <= 0 {
+		return flexDemandTerms
+	}
+	fanout := factRows/dimRows + min(1, factRows%dimRows)
+	limit := min(int64(flexDemandTermsMax), factRows/flexDemandRowsPerTerm, flexSharedCandidates.rows/fanout)
+	return int(max(int64(flexDemandTerms), limit))
 }
 
 // unionTerm turns a membership predicate on an indexed column into a
@@ -3034,7 +3069,11 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 		limit := maxUnionTerms
 		ranges := false
 		if x.keyDemand {
+			// starFactDimensionDemand already applied each dimension's limit.
 			limit = e.demandTermLimit()
+			if e.largeFactDemand() {
+				limit = flexDemandTermsMax
+			}
 			ranges = e.store != nil && e.store.flexEnabled()
 		}
 		if len(leaves) > limit {

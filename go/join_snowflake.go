@@ -351,6 +351,23 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 				}
 			}
 		}
+		// A large table (at least half the largest's rows) that another
+		// table of this layer also joins hangs off that table, one layer
+		// later, instead: its branch then reads it by that table's keys
+		// (starFactDimensionDemand), where a dimension of this layer reads
+		// it whole. TPC-DS Q85 joins its second customer_demographics to the
+		// first by OR-common status equalities, and to web_returns by key.
+		for v := range best {
+			if sourceRows[v]*2 < largest {
+				continue
+			}
+			for w := range best {
+				if w != v && neighbours[v][w] && sourceRows[w]*2 < largest {
+					delete(best, v)
+					break
+				}
+			}
+		}
 		var next []int
 		for v, u := range best {
 			parent[v] = u
