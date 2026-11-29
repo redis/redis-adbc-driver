@@ -11,7 +11,8 @@ import (
 // result. Cross-combinations may pass these filters; the original compound
 // bucket probes still enforce correlation and duplicate multiplicity.
 //
-// limit caps each key set. A dimension proven unfiltered keeps maxUnionTerms:
+// limit caps each key set, or a dimension's larger demandLimit (a large
+// fact's with Flex). A dimension proven unfiltered keeps maxUnionTerms:
 // its keys exclude only fact rows the inner join drops anyway, yet with Flex
 // each key costs a Search term (SSB Q2.x would push all 2,556 dates).
 func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDimension, limit int) (Expr, error) {
@@ -25,7 +26,7 @@ func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDi
 		if len(dim.buckets) == 0 {
 			return &Literal{V: boolValue(false)}, nil
 		}
-		dimLimit := limit
+		dimLimit := max(limit, dim.demandLimit)
 		if dim.unfiltered {
 			dimLimit = min(limit, maxUnionTerms)
 		}

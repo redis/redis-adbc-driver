@@ -28,6 +28,10 @@ type starDimension struct {
 	// inner join drops anyway: with Flex it keeps maxUnionTerms
 	// (starFactDimensionDemand). False when not proven.
 	unfiltered bool
+	// demandLimit, when larger than the limit starFactDimensionDemand is
+	// given, caps this dimension's fact key demand instead: a large fact's
+	// demand with Flex (flexFactDemandLimit).
+	demandLimit int
 	// outer marks the NULL-supplying table of a LEFT JOIN, a leaf joined to
 	// the fact by its own ON equalities (planSnowflakeShape): a fact row
 	// without a match, or with a NULL key, continues without its columns.
@@ -680,6 +684,15 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 			plan["spilled_dimension"], plan["spill_partitions"] = spill.dim, len(spillDimRows)
 		}
 		e.diagnostics.setPlan(plan)
+	}
+	if e.largeFactDemand() {
+		if factRows, ok := starRows(jp.items[shape.fact].base); ok {
+			for i := range shape.dims {
+				if dimRows, ok := starRows(jp.items[shape.dims[i].item].base); ok {
+					shape.dims[i].demandLimit = flexFactDemandLimit(factRows, dimRows)
+				}
+			}
+		}
 	}
 	demand, err := starFactDimensionDemand(ctx, jp.items[shape.fact].view(), shape.dims, e.demandTermLimit())
 	if err != nil {
