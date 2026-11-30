@@ -258,6 +258,12 @@ func (e *executor) noteInlineFacts(sel *SelectStmt) {
 			}
 		}
 		e.cache.inlineFacts[def] = probe.refs == 1 && def.Statement == nil && !def.Recursive
+		if probe.refs > 0 && probe.setRefs == probe.refs && def.Statement == nil && !def.Recursive {
+			if e.cache.setOnly == nil {
+				e.cache.setOnly = map[*CTE]bool{}
+			}
+			e.cache.setOnly[def] = true
+		}
 	}
 }
 func (e *executor) cteAllowsFacts(key any) bool {

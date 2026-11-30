@@ -126,6 +126,9 @@ type execCache struct {
 	semi          map[*Subquery]*semiResult
 	ctes          map[*CTE]*tableMeta
 	inlineFacts   map[*CTE]bool
+	// setOnly marks the WITH queries that every reference reads as a set
+	// (noteInlineFacts): they are materialized without duplicate rows.
+	setOnly       map[*CTE]bool
 	derived       map[*SelectStmt]*tableMeta
 	materializing map[any]bool
 	// working is the working table of each recursive CTE being evaluated.
@@ -1153,9 +1156,18 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		}
 		return meta, err
 	}
-	rows, err := e.runSelect(ctx, plan, e.params)
-	if err != nil {
-		return nil, err
+	var rows [][]Value
+	handled := false
+	if def, ok := key.(*CTE); ok && e.cache.setOnly[def] {
+		rows, handled, err = e.distinctSetRows(ctx, plan, e.params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !handled {
+		if rows, err = e.runSelect(ctx, plan, e.params); err != nil {
+			return nil, err
+		}
 	}
 	meta, err := e.retainedMemTable(ctx, name, cols, rows, rename)
 	if err == nil && e.cteAllowsFacts(key) {

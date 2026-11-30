@@ -416,6 +416,12 @@ type recursionCheck struct {
 	// that read the CTE (computed while planning, so planned again for each
 	// run of the recursive term).
 	stale []any
+	// setBody is the body of the [NOT] IN, EXISTS, ANY or ALL subquery being
+	// entered, and setRefs counts the references that are direct FROM
+	// tables of such a body when it is a setSemanticsBody: the rows it reads
+	// matter as a set, not as a bag (noteInlineFacts).
+	setBody *SelectStmt
+	setRefs int
 }
 
 // checkRecursion checks a CTE of a WITH RECURSIVE list against Postgres's
@@ -497,6 +503,10 @@ func (rc *recursionCheck) query(sel *SelectStmt, hidden map[string]bool) {
 	}
 	rc.depth++
 	defer func() { rc.depth-- }()
+	set := rc.setBody == sel && setSemanticsBody(sel)
+	savedSet := rc.setBody
+	rc.setBody = nil
+	defer func() { rc.setBody = savedSet }()
 	hidden = shadowCTEs(hidden, sel.With)
 	for i := range sel.With {
 		before := rc.refs
@@ -535,8 +545,12 @@ func (rc *recursionCheck) query(sel *SelectStmt, hidden map[string]bool) {
 		if nullSupplying(items, i) {
 			rc.ctx = recursionOuterJoin
 		}
+		before := rc.refs
 		if rc.fromItem(jc, hidden) {
 			direct = true
+			if set && jc.Table != nil && !jc.Lateral {
+				rc.setRefs += rc.refs - before
+			}
 		}
 		if jc.Func != nil {
 			for _, a := range jc.Func.Args {
@@ -648,10 +662,53 @@ func (rc *recursionCheck) fromItem(jc JoinClause, hidden map[string]bool) bool {
 func (rc *recursionCheck) expr(x Expr, hidden map[string]bool) {
 	walkExpr(x, func(n Expr) {
 		if sq, ok := n.(*Subquery); ok {
-			saved := rc.ctx
+			saved, savedSet := rc.ctx, rc.setBody
 			rc.ctx = recursionSubquery
+			switch sq.Kind {
+			case SubqueryExists, SubqueryIn, SubqueryAny, SubqueryAll:
+				rc.setBody = sq.Select
+			default:
+				rc.setBody = nil
+			}
 			rc.query(sq.Select, hidden)
-			rc.ctx = saved
+			rc.ctx, rc.setBody = saved, savedSet
 		}
 	})
+}
+
+// setSemanticsBody reports whether duplicate rows of the tables in a
+// subquery body's FROM cannot change what an [NOT] IN, EXISTS, ANY or ALL
+// over it computes: they only repeat its rows, which those use as a set. So
+// it may not aggregate, group, window, number or limit rows, or combine
+// queries (TPC-DS Q95's `IN (SELECT wr_order_number FROM web_returns, ws_wh
+// WHERE …)`).
+func setSemanticsBody(sel *SelectStmt) bool {
+	if sel == nil || sel.SetOp != nil || len(sel.With) > 0 || len(sel.GroupBy) > 0 || len(sel.GroupingSets) > 0 ||
+		sel.Having != nil || sel.Qualify != nil || len(sel.Windows) > 0 || len(sel.DistinctOn) > 0 || sel.Values != nil ||
+		sel.Limit != nil || sel.Offset != nil || sel.LimitExpr != nil || sel.OffsetExpr != nil || sel.FromFunc != nil {
+		return false
+	}
+	exprs := []Expr{}
+	for _, it := range sel.Items {
+		exprs = append(exprs, it.Expr)
+	}
+	for _, o := range sel.OrderBy {
+		exprs = append(exprs, o.Expr)
+	}
+	for _, x := range exprs {
+		ok := true
+		walkExpr(x, func(n Expr) {
+			switch f := n.(type) {
+			case *Func:
+				// Aggregates, and set-returning functions, which multiply rows.
+				ok = ok && !aggregateFuncs[f.Name] && !isSRF(f.Name)
+			case *WindowFunc:
+				ok = false
+			}
+		})
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
