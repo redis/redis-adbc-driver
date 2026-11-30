@@ -72,29 +72,38 @@ func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDi
 			if len(values) == 0 {
 				return &Literal{V: boolValue(false)}, nil
 			}
-			// Stable native query construction despite randomized bucket-map order.
-			keys := make([]string, 0, len(values))
-			for key := range values {
-				keys = append(keys, key)
-			}
-			sort.Strings(keys)
-			var demand Expr
-			// literalInList identifies the shared left operand by pointer.
-			// Keep one node so residual evaluation can build/reuse its set.
-			ref := &ColumnRef{Name: factName}
-			for _, key := range keys {
-				term := &Binary{Op: "=", L: ref, R: &Literal{V: values[key]}}
-				if demand == nil {
-					demand = term
-				} else {
-					demand = &Binary{Op: "OR", L: demand, R: term}
-				}
-			}
-			if or, ok := demand.(*Binary); ok && or.Op == "OR" {
-				or.keyDemand = true
-			}
-			combined = andAll([]Expr{combined, demand})
+			combined = andAll([]Expr{combined, keyDemandExpr(factName, values)})
 		}
 	}
 	return combined, nil
+}
+
+// keyDemandExpr is col's membership in values, keyed by joinKey: an OR of
+// equalities marked keyDemand, or FALSE for no values.
+func keyDemandExpr(col string, values map[string]Value) Expr {
+	if len(values) == 0 {
+		return &Literal{V: boolValue(false)}
+	}
+	// Stable native query construction despite randomized bucket-map order.
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var demand Expr
+	// literalInList identifies the shared left operand by pointer.
+	// Keep one node so residual evaluation can build/reuse its set.
+	ref := &ColumnRef{Name: col}
+	for _, key := range keys {
+		term := &Binary{Op: "=", L: ref, R: &Literal{V: values[key]}}
+		if demand == nil {
+			demand = term
+		} else {
+			demand = &Binary{Op: "OR", L: demand, R: term}
+		}
+	}
+	if or, ok := demand.(*Binary); ok && or.Op == "OR" {
+		or.keyDemand = true
+	}
+	return demand
 }

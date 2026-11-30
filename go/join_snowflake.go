@@ -58,7 +58,7 @@ func snowflakePurePredicate(x Expr, types map[string]ColType) bool {
 // compared date column plus or minus an integer literal when guard is set,
 // as in TPC-DS Q72's d3.d_date > d1.d_date + 5. That can fail only for a date
 // within its offset of the date32 range, so guard reports each operand: the
-// streamed join first checks the operand's rows (snowflakeDateGuardsHold).
+// streamed join first checks the operand's rows (streamJoinPages).
 func snowflakeGuardedPredicate(x Expr, types map[string]ColType, guard func(col string, delta int64)) bool {
 	switch v := x.(type) {
 	case nil:
@@ -192,9 +192,166 @@ func snowflakeEdgeOf(jp *joinPlan, x Expr) (snowflakeEdge, bool) {
 // (planSnowflakeShape).
 const snowflakeCrossRows = 64
 
+// snowflakeCrossKey is a residual equality between column aCol of inner
+// dimension a's rows and bCol of dimension b's (planSnowflakeShape).
+type snowflakeCrossKey struct {
+	a, b         int // indexes in starShape.dims
+	aItem, bItem int // the items holding aCol and bCol
+	aCol, bCol   string
+}
+
+// snowflakeSideways reads dimension dst after src, through src's values:
+// only dst rows whose dstCol value src's rows have (a cross key).
+type snowflakeSideways struct {
+	src, dst       int // indexes in starShape.dims
+	dstItem        int
+	srcCol, dstCol string
+}
+
+// snowflakeSidewaysPlan picks the cross keys whose one dimension has no
+// filter or condition of its own and the other has (starDimensionConstrained):
+// the unconstrained one reads sideways, after the other, as TPC-DS Q72's d2
+// (or the inventory branch holding it) then reads only d1's weeks. Either
+// choice is exact; this one reads the fewer rows. A dimension read sideways
+// is not also a source. order prepares every sideways target last.
+func snowflakeSidewaysPlan(shape *starShape) (ways []snowflakeSideways, order []int) {
+	target := map[int]bool{}
+	for _, k := range shape.crossKeys {
+		a, b := shape.dims[k.a], shape.dims[k.b]
+		switch {
+		case !a.constrained && b.constrained:
+			ways = append(ways, snowflakeSideways{src: k.b, dst: k.a, dstItem: k.aItem, srcCol: k.bCol, dstCol: k.aCol})
+			target[k.a] = true
+		case !b.constrained && a.constrained:
+			ways = append(ways, snowflakeSideways{src: k.a, dst: k.b, dstItem: k.bItem, srcCol: k.aCol, dstCol: k.bCol})
+			target[k.b] = true
+		}
+	}
+	ways = slices.DeleteFunc(ways, func(w snowflakeSideways) bool { return target[w.src] })
+	for d := range shape.dims {
+		if !target[d] {
+			order = append(order, d)
+		}
+	}
+	for d := range shape.dims {
+		if target[d] {
+			order = append(order, d)
+		}
+	}
+	return ways, order
+}
+
+// snowflakeSidewaysFilter is dstCol's membership in the values of a
+// prepared dimension's srcCol (keyDemandExpr), ignoring NULLs: a dst row
+// with another value, or a NULL, joins no src row and so no complete row.
+// ok is false for a spilled source, a value without an exact key, or more
+// than limit values.
+func snowflakeSidewaysFilter(ctx context.Context, src *starDimension, srcCol, dstCol string, limit int) (Expr, bool, error) {
+	if src.buckets == nil {
+		return nil, false, nil
+	}
+	values := map[string]Value{}
+	for _, rows := range src.buckets {
+		if err := cancelled(ctx); err != nil {
+			return nil, false, err
+		}
+		for _, row := range rows {
+			v, present := row[srcCol]
+			if !present {
+				return nil, false, nil
+			}
+			if v.Null {
+				continue
+			}
+			key, exact := joinKey(v)
+			if !exact {
+				return nil, false, nil
+			}
+			values[key] = v
+			if len(values) > limit {
+				return nil, false, nil
+			}
+		}
+	}
+	return keyDemandExpr(dstCol, values), true, nil
+}
+
+// reduceSnowflakeCrossKeys drops each prepared dimension row whose crossKeys
+// value no row of the other dimension has, or that is NULL: every complete
+// row holds one row of each inner dimension and must pass the equality, so
+// such a row joins nothing. The fact's key demand then reads only the kept
+// rows, as TPC-DS Q72's inventory dates follow d1's year through d2's week.
+// The residual still checks every complete row. A spilled dimension, or a
+// value without an exact key, is left as it is. It returns the rows dropped.
+func reduceSnowflakeCrossKeys(ctx context.Context, shape *starShape) (int, error) {
+	dropped := 0
+	for _, k := range shape.crossKeys {
+		for _, pair := range [][2]int{{k.a, k.b}, {k.b, k.a}} {
+			from, to := &shape.dims[pair[0]], &shape.dims[pair[1]]
+			fromCol, toCol := k.aCol, k.bCol
+			if pair[0] == k.b {
+				fromCol, toCol = k.bCol, k.aCol
+			}
+			if from.buckets == nil || to.buckets == nil {
+				continue
+			}
+			keys, ok := map[string]bool{}, true
+		collect:
+			for _, rows := range from.buckets {
+				if err := cancelled(ctx); err != nil {
+					return dropped, err
+				}
+				for _, row := range rows {
+					v, present := row[fromCol]
+					if !present {
+						ok = false
+						break collect
+					}
+					if v.Null {
+						continue
+					}
+					key, exact := joinKey(v)
+					if !exact {
+						ok = false
+						break collect
+					}
+					keys[key] = true
+				}
+			}
+			if !ok {
+				continue
+			}
+			for bk, rows := range to.buckets {
+				if err := cancelled(ctx); err != nil {
+					return dropped, err
+				}
+				kept := rows[:0]
+				for _, row := range rows {
+					v, present := row[toCol]
+					key, exact := joinKey(v)
+					if !present || !v.Null && (!exact || keys[key]) {
+						kept = append(kept, row)
+					}
+				}
+				if n := len(rows) - len(kept); n > 0 {
+					dropped += n
+					to.unfiltered = false
+					clear(rows[len(kept):])
+				}
+				if len(kept) == 0 {
+					delete(to.buckets, bk)
+				} else {
+					to.buckets[bk] = kept
+				}
+			}
+		}
+	}
+	return dropped, nil
+}
+
 // snowflakeDateGuard is a residual's date arithmetic operand: item's date
 // column col plus delta days (snowflakeGuardedPredicate). It can fail only
-// for a date within delta of the date32 range, which snowflakeDateGuardsHold
+// for a date within delta of the date32 range, which streamJoinPages
 // rules out before a streamed join reads its fact.
 type snowflakeDateGuard struct {
 	item  int
@@ -531,7 +688,23 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 		}
 		// cross holds every condition but the tree edges (and filters).
 		dim.unfiltered = starDimensionUnfiltered(jp, s.filters, members, cross)
+		dim.constrained = starDimensionConstrained(jp, s.filters, members, cross)
 		s.dims = append(s.dims, dim)
+	}
+	// A residual equality between two inner branches (TPC-DS Q72's
+	// d1.d_week_seq = d2.d_week_seq) also reduces their rows once both are
+	// prepared (reduceSnowflakeCrossKeys).
+	dimOf := map[int]int{}
+	for d, dim := range s.dims {
+		dimOf[dim.item] = d
+	}
+	for _, edge := range edges {
+		if isTree(edge) || edge.a == s.fact || edge.b == s.fact || outer[edge.a] || outer[edge.b] {
+			continue
+		}
+		if ra, rb := branchOf(edge.a), branchOf(edge.b); ra != rb {
+			s.crossKeys = append(s.crossKeys, snowflakeCrossKey{a: dimOf[ra], b: dimOf[rb], aItem: edge.a, bItem: edge.b, aCol: edge.aCol, bCol: edge.bCol})
+		}
 	}
 	// Conditions inside one branch are joined there; the rest span branches.
 	var rest []Expr

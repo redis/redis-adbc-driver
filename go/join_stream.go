@@ -29,6 +29,10 @@ type starDimension struct {
 	// inner join drops anyway: with Flex it keeps maxUnionTerms
 	// (starFactDimensionDemand). False when not proven.
 	unfiltered bool
+	// constrained is set when an item of the dimension has a filter of its
+	// own or a condition lies within its items (starDimensionConstrained):
+	// an unconstrained one reads sideways (snowflakeSidewaysPlan).
+	constrained bool
 	// demandLimit, when larger than the limit starFactDimensionDemand is
 	// given, caps this dimension's fact key demand instead: a large fact's
 	// demand with Flex (flexFactDemandLimit).
@@ -57,8 +61,11 @@ type starShape struct {
 	// residual's); retained snowflake dimension rows are compacted to them.
 	outNeed map[string]bool
 	// dateGuards are a snowflake residual's date arithmetic operands, checked
-	// before any dimension or fact row is read (snowflakeDateGuardsHold).
+	// before any dimension or fact row is read (streamJoinPages).
 	dateGuards []snowflakeDateGuard
+	// crossKeys are residual equalities between two inner dimensions, which
+	// reduce each other's prepared rows (reduceSnowflakeCrossKeys).
+	crossKeys []snowflakeCrossKey
 }
 
 // smallRowEntries is the most entries a Go map holds in its single first
@@ -406,10 +413,21 @@ func (e *executor) planStarShape(ctx context.Context, jp *joinPlan, need map[str
 // no other condition (conds) lies within the items. Only the branch's tree
 // edges join them.
 func starDimensionUnfiltered(jp *joinPlan, filters map[int][]Expr, items []int, conds []Expr) bool {
+	for _, i := range items {
+		if base := jp.items[i].base; base.isMem || base.view != nil {
+			return false
+		}
+	}
+	return !starDimensionConstrained(jp, filters, items, conds)
+}
+
+// starDimensionConstrained reports whether one of a dimension's items has a
+// filter of its own, or a condition (conds) lies within the items.
+func starDimensionConstrained(jp *joinPlan, filters map[int][]Expr, items []int, conds []Expr) bool {
 	member := map[int]bool{}
 	for _, i := range items {
-		if base := jp.items[i].base; len(filters[i]) > 0 || base.isMem || base.view != nil {
-			return false
+		if len(filters[i]) > 0 {
+			return true
 		}
 		member[i] = true
 	}
@@ -420,10 +438,10 @@ func starDimensionUnfiltered(jp *joinPlan, filters map[int][]Expr, items []int, 
 			inside = inside && member[i]
 		}
 		if inside {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 func starRowKey(row map[string]Value, cols []string) (string, bool) {
 	var b strings.Builder
@@ -588,8 +606,37 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 	// The spilled join (joinSpilledFacts) keeps only facts that match their
 	// partition, so a shape with an outer dimension falls back over the cap.
 	spillable := shape.snowflake && !testNoJoinSpill && !shape.hasOuter()
-	for d := range shape.dims {
+	// A dimension read sideways (snowflakeSidewaysPlan) is prepared after its
+	// sources, through their values: an exact filter on its own rows, which
+	// also bounds the key demand it then derives for its branch or the fact.
+	ways, order := snowflakeSidewaysPlan(shape)
+	sideways := 0
+	for _, d := range order {
 		dim := &shape.dims[d]
+		for _, w := range ways {
+			if w.dst != d {
+				continue
+			}
+			filter, ok, err := snowflakeSidewaysFilter(ctx, &shape.dims[w.src], w.srcCol, w.dstCol, e.demandTermLimit())
+			if err != nil {
+				return true, err
+			}
+			if !ok {
+				continue
+			}
+			if dim.branch == nil {
+				shape.filters[dim.item] = append(slices.Clone(shape.filters[dim.item]), filter)
+			} else {
+				for k, i := range dim.branchItems {
+					if i == w.dstItem {
+						it := dim.branch.items[k]
+						it.pushed = append(slices.Clone(it.pushed), filter)
+					}
+				}
+			}
+			dim.unfiltered = false
+			sideways++
+		}
 		dim.buckets = map[string][]map[string]Value{}
 		fresh := dim.branch == nil && freshDimensionRows(jp.items[dim.item].base)
 		keep := func(rows []map[string]Value) error {
@@ -708,9 +755,13 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 			joinSpillStats.dimRows.Add(n)
 		}
 	}
+	crossDropped, err := reduceSnowflakeCrossKeys(ctx, shape)
+	if err != nil {
+		return true, err
+	}
 	if shape.snowflake {
 		e.diagnostics.setPhase(kind)
-		plan := map[string]any{"kind": kind, "fact": shape.fact, "dimension_rows": branchRows,
+		plan := map[string]any{"kind": kind, "fact": shape.fact, "dimension_rows": branchRows, "cross_key_dropped": crossDropped, "sideways_filters": sideways,
 			"dimension_cap": shape.dimensionCap(), "residual": shape.residual != nil, "output_page_rows": starOutputPage,
 			"parallel_dimensions": shape.parallelDimensions, "outer_dimensions": shape.outerCount()}
 		if spill != nil {

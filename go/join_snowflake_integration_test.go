@@ -135,6 +135,9 @@ func TestSQLSnowflakeJoinsManaged(t *testing.T) {
 			if n, _ := plan["parallel_dimensions"].(float64); n > 0 {
 				kind += "+parallel_dimensions"
 			}
+			if n, _ := plan["cross_key_dropped"].(float64); n > 0 {
+				kind += "+cross_keys"
+			}
 		}
 		return rows, kind
 	}
@@ -150,7 +153,15 @@ func TestSQLSnowflakeJoinsManaged(t *testing.T) {
 				if kind != "parallel_streaming_star_join+parallel_dimensions" {
 					t.Fatalf("plan kind %q, want parallel fact and dimension readers", kind)
 				}
-			case "q5", "q3":
+			case "q5":
+				// c_nationkey = s_nationkey drops the orders of customers outside
+				// the ASIA suppliers' nations (reduceSnowflakeCrossKeys). The rest
+				// fit the fact's key demand, so lineitem is read through Search,
+				// restricted to their keys, rather than all of it in parallel.
+				if !strings.HasPrefix(kind, "streaming_snowflake_join") || !strings.HasSuffix(kind, "+cross_keys") {
+					t.Fatalf("plan kind %q, want the streamed join with dimensions reduced", kind)
+				}
+			case "q3":
 				// q3's broad ship-date filter also reads its fact in parallel.
 				if !strings.HasPrefix(kind, "parallel_streaming_star_join") {
 					t.Fatalf("plan kind %q, want the parallel fact reader", kind)
