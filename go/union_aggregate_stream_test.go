@@ -54,3 +54,38 @@ func TestStreamedUnionAggregate(t *testing.T) {
 		})
 	}
 }
+
+// UNION, INTERSECT and EXCEPT without ALL keep each branch's distinct rows
+// as its joined rows stream (TPC-DS Q14's cross_items), and return the
+// same rows as when each branch is collected whole; the ALL forms keep
+// every row.
+func TestSetOperationBranchesStreamDistinct(t *testing.T) {
+	for _, c := range []struct {
+		name, q  string
+		streamed bool
+	}{
+		{"INTERSECT", `SELECT y FROM s, dd WHERE s.d = dd.d INTERSECT SELECT y FROM c, dd WHERE c.d = dd.d ORDER BY y`, true},
+		{"three-way INTERSECT", `SELECT y FROM s, dd WHERE s.d = dd.d INTERSECT SELECT y FROM c, dd WHERE c.d = dd.d
+			INTERSECT SELECT y FROM w, dd WHERE w.d = dd.d ORDER BY y`, true},
+		{"EXCEPT", `SELECT s.d, y FROM s, dd WHERE s.d = dd.d EXCEPT SELECT w.d, y FROM w, dd WHERE w.d = dd.d ORDER BY 1`, true},
+		{"UNION", `SELECT y, q FROM s, dd WHERE s.d = dd.d UNION SELECT y, q FROM c, dd WHERE c.d = dd.d ORDER BY y, q`, true},
+		{"converted types", `SELECT q FROM s, dd WHERE s.d = dd.d UNION SELECT p FROM c, dd WHERE c.d = dd.d ORDER BY 1`, true},
+		{"INTERSECT ALL", `SELECT y FROM s, dd WHERE s.d = dd.d INTERSECT ALL SELECT y FROM c, dd WHERE c.d = dd.d ORDER BY y`, false},
+		{"EXCEPT ALL", `SELECT y FROM s, dd WHERE s.d = dd.d EXCEPT ALL SELECT y FROM c, dd WHERE c.d = dd.d ORDER BY y`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			q := unionAggregateFixture + c.q
+			setOpDistinctBranches = false
+			want := memQuery(q)
+			setOpDistinctBranches = true
+			runs := setCTEStats.runs.Load()
+			got := memQuery(q)
+			if got != want {
+				t.Fatalf("streamed %q\nwant %q", got, want)
+			}
+			if streamed := setCTEStats.runs.Load() > runs; streamed != c.streamed {
+				t.Fatalf("streamed %v, want %v (%s)", streamed, c.streamed, got)
+			}
+		})
+	}
+}
