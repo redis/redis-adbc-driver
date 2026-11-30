@@ -223,8 +223,9 @@ func TestSQLFlexPartitionedAggregateCandidates(t *testing.T) {
 		c.expectRows(strings.ReplaceAll(fmt.Sprintf(many, 99), "it_fpc", table))
 		c.expectError(strings.ReplaceAll(fmt.Sprintf(many, 4), "it_fpc", table), "more than one row")
 	}
-	shared := flexSharedCandidates
+	shared, top := flexSharedCandidates, flexSharedCandidatesMax
 	flexSharedCandidates = flexCandidateBudget{rows: 100, bytes: shared.bytes}
-	t.Cleanup(func() { flexSharedCandidates = shared })
+	flexSharedCandidatesMax = flexSharedCandidates
+	t.Cleanup(func() { flexSharedCandidates, flexSharedCandidatesMax = shared, top })
 	check(false)
 }

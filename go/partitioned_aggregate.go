@@ -659,9 +659,10 @@ const flexAggregateCandidateRows = 4096
 
 // flexAggregateCandidates returns, with Flex, the complete Search candidates
 // of a partitioned aggregate's filter and their row-ID chunks, when they fit
-// the shared candidate budget: the partitions then read only those rows,
-// where exact directory partitions read every row of the table (TPC-DS Q44's
-// ss_store_sk = 4, a sixth of store_sales). The filter is counted first, so
+// the table's shared candidate budget (flexSharedFor): the partitions then
+// read only those rows, where exact directory partitions read every row of
+// the table (TPC-DS Q44's ss_store_sk = 4, a sixth of store_sales). The
+// filter is counted first, so
 // one that selects most of a large table costs a count, not a refused fetch
 // of the budget's rows. nil keeps the directory partitions: no filter, no
 // plain index, a count Search refuses, or a set over the budget.
@@ -669,11 +670,12 @@ func (e *executor) flexAggregateCandidates(ctx context.Context, meta *tableMeta,
 	if query == "" || query == "*" {
 		return nil, nil, nil
 	}
+	budget := flexSharedFor(meta)
 	counts, err := e.store.completeFlexCandidateCounts(ctx, meta, query)
-	if err != nil || counts == nil || counts.refused(flexSharedCandidates) {
+	if err != nil || counts == nil || counts.refused(budget) {
 		return nil, nil, err
 	}
-	cands, err := openFlexSnapshotCandidatesCounted(ctx, e.store, meta, query, nil, nil, flexSharedCandidates, counts)
+	cands, err := openFlexSnapshotCandidatesCounted(ctx, e.store, meta, query, nil, nil, budget, counts)
 	if err != nil || cands == nil {
 		return nil, nil, err
 	}
