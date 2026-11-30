@@ -274,8 +274,10 @@ func TestSnowflakeBranchCapFallsBackBeforeFacts(t *testing.T) {
 
 func TestSnowflakeRejectsUnsafeShapes(t *testing.T) {
 	for name, q := range map[string]string{
-		"outer join":         `SELECT COUNT(*) FROM lineitem LEFT JOIN orders ON l_orderkey = o_orderkey JOIN customer ON o_custkey = c_custkey`,
-		"cross product":      `SELECT COUNT(*) FROM lineitem, orders, region WHERE l_orderkey = o_orderkey`,
+		"outer join": `SELECT COUNT(*) FROM lineitem LEFT JOIN orders ON l_orderkey = o_orderkey JOIN customer ON o_custkey = c_custkey`,
+		// A small in-memory relation joined to nothing is streamed
+		// (TestSnowflakeSmallCrossRelation); a larger one is not.
+		"cross product":      `SELECT COUNT(*) FROM lineitem, orders, partsupp WHERE l_orderkey = o_orderkey`,
 		"function residual":  `SELECT COUNT(*) FROM lineitem, orders, customer WHERE l_orderkey = o_orderkey AND o_custkey = c_custkey AND l_qty + c_nationkey > 3`,
 		"date against text":  `SELECT COUNT(*) FROM lineitem, orders, customer WHERE l_orderkey = o_orderkey AND o_custkey = c_custkey AND o_orderdate < CAST(c_custkey AS VARCHAR)`,
 		"mixed type key":     `SELECT COUNT(*) FROM lineitem, orders, customer WHERE l_orderkey = o_orderkey AND CAST(o_custkey AS DOUBLE) = c_custkey`,

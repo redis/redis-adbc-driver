@@ -152,6 +152,11 @@ func snowflakeEdgeOf(jp *joinPlan, x Expr) (snowflakeEdge, bool) {
 	return snowflakeEdge{a: li, b: ri, aCol: l.Name, bCol: r.Name, expr: x}, true
 }
 
+// snowflakeCrossRows is the most rows of an in-memory relation that no
+// equality joins and that a streamed snowflake joins to every fact row
+// (planSnowflakeShape).
+const snowflakeCrossRows = 64
+
 func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need map[string]bool, residual Expr) (*starShape, bool) {
 	if len(jp.items) < 2 || len(jp.merged) > 0 {
 		return nil, false
@@ -376,10 +381,28 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 		sort.Ints(next)
 		layer = next
 	}
-	for _, p := range parent {
-		if p == -2 {
+	// An item no equality joins is a cross product, never streamed, unless it
+	// is a small in-memory relation that no condition relates to another
+	// item, in a shape without outer joins: a dimension that every fact row
+	// matches, as TPC-DS Q23's best_ss_customer joins store_sales and
+	// customer with the one row of max_store_sales, read only by its HAVING.
+	related := map[int]bool{}
+	for _, x := range cross {
+		idx, _ := jp.itemsOf(x)
+		for _, i := range idx {
+			related[i] = true
+		}
+	}
+	crossDims := map[int]bool{}
+	for i, p := range parent {
+		if p != -2 {
+			continue
+		}
+		it := jp.items[i]
+		if !it.base.isMem || len(it.base.mem) > snowflakeCrossRows || len(neighbours[i]) > 0 || related[i] || len(outer) > 0 {
 			return nil, false // a cross product, never streamed
 		}
+		parent[i], crossDims[i] = s.fact, true
 	}
 	isTree := func(edge snowflakeEdge) bool { return parent[edge.b] == edge.a || parent[edge.a] == edge.b }
 	for _, edge := range edges {
@@ -420,7 +443,7 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 		for _, c := range dim.dimCols {
 			s.outNeed[c] = true // bucket keys also derive fact demand
 		}
-		if len(dim.dimCols) == 0 {
+		if len(dim.dimCols) == 0 && !crossDims[root] {
 			return nil, false
 		}
 		if len(members) > 1 {
