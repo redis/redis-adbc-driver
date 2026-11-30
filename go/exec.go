@@ -74,7 +74,10 @@ type executor struct {
 	// ctePush holds, while a SELECT's FROM items are resolved, the WHERE
 	// conjuncts each CTE reference among them can evaluate (cte_pushdown.go).
 	ctePush map[*TableName]*ctePushdown
-	now     time.Time // CURRENT_TIMESTAMP etc., fixed per statement
+	// unionAggregateFrom is the derived UNION ALL that the SELECT being planned
+	// aggregates over as its only FROM item (streamedUnion).
+	unionAggregateFrom *SelectStmt
+	now                time.Time // CURRENT_TIMESTAMP etc., fixed per statement
 	// noTemp stops unqualified names from resolving to temporary objects
 	// (inside permanent views).
 	noTemp bool
@@ -1132,7 +1135,13 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		plan.meta, rels, jp = joined, jrels, plan2
 		types = joined.types()
 	} else {
+		savedUnion := e.unionAggregateFrom
+		e.unionAggregateFrom = nil
+		if unionAggregateConsumer(sel) {
+			e.unionAggregateFrom = sel.FromSelect
+		}
 		rel, err := e.fromRelation(e.recursiveConsumerContext(ctx, sel), sel)
+		e.unionAggregateFrom = savedUnion
 		if err != nil {
 			return nil, err
 		}

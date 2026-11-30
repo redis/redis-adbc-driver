@@ -189,12 +189,31 @@ func writeKey(b *strings.Builder, v Value) {
 	b.WriteString(k)
 }
 
+// setOpDistinctBranches lets tests compare set operations with and without
+// streaming each branch's distinct rows (runSetOp).
+var setOpDistinctBranches = true
+
 func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
 	sp := plan.setop
 	branch := func(p *selectPlan) ([][]Value, error) {
-		rows, err := e.runSelect(ctx, p, params)
-		if err != nil {
-			return nil, err
+		var rows [][]Value
+		handled := false
+		var err error
+		if !sp.all && setOpDistinctBranches {
+			// UNION, INTERSECT and EXCEPT read each branch as a set: keep its
+			// distinct rows as they stream (TPC-DS Q14's cross_items
+			// intersects three years of each channel's joined rows, a few
+			// thousand distinct tuples). Exact duplicates convert alike, and
+			// the combined rows are still made distinct after conversion.
+			rows, handled, err = e.distinctSetRows(ctx, p, params)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !handled {
+			if rows, err = e.runSelect(ctx, p, params); err != nil {
+				return nil, err
+			}
 		}
 		for _, row := range rows {
 			if err := cancelled(ctx); err != nil {

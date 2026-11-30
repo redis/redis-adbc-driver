@@ -37,6 +37,9 @@ func (e *executor) scanPages(ctx context.Context, req scanRequest, params []Valu
 			return err
 		}
 	}
+	if handled, err := e.scanStreamedUnionPages(ctx, req, params, visit); handled {
+		return err
+	}
 	if handled, err := e.scanDeferredUnionPages(ctx, req, params, visit); handled {
 		return err
 	}

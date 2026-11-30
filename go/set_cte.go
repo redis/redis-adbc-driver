@@ -11,11 +11,13 @@ import (
 // they skipped; tests read it to tell which path a query took.
 var setCTEStats struct{ runs, duplicates atomic.Int64 }
 
-// distinctSetRows evaluates a WITH query that every reference reads as a set
-// (execCache.setOnly): an [NOT] IN, EXISTS, ANY or ALL subquery reads it
-// directly in its FROM, without aggregating, grouping or limiting its rows
-// (setSemanticsBody). Such a reference computes the same result over its
-// rows without duplicates, so each distinct row is kept once while the
+// distinctSetRows evaluates a query read as a set: a WITH query that every
+// reference reads so (execCache.setOnly), or a branch of UNION, INTERSECT or
+// EXCEPT without ALL (runSetOp). A WITH query is read so when each [NOT] IN,
+// EXISTS, ANY or ALL subquery that reads it directly in its FROM neither
+// aggregates, groups nor limits its rows (setSemanticsBody). Such a reader
+// computes the same result over its rows without duplicates, so each
+// distinct row is kept once while the
 // query's rows stream past (a join a page at a time), instead of collecting
 // every row first. TPC-DS Q95's ws_wh pairs the lines of each web order with
 // those of the order's other warehouses: about 6.9M rows at SF1, of about
