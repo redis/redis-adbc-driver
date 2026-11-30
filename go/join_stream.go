@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/apache/arrow-adbc/go/adbc"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,6 +56,9 @@ type starShape struct {
 	// outNeed are the columns output rows must keep (the consumer's and the
 	// residual's); retained snowflake dimension rows are compacted to them.
 	outNeed map[string]bool
+	// dateGuards are a snowflake residual's date arithmetic operands, checked
+	// before any dimension or fact row is read (snowflakeDateGuardsHold).
+	dateGuards []snowflakeDateGuard
 }
 
 // smallRowEntries is the most entries a Go map holds in its single first
@@ -492,16 +496,11 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 		}
 		shape.newEnv = func() *evalEnv { return e.newEnv(ctx, types, params) }
 	}
-	scanItem := func(i int, consume func([]map[string]Value) error) error {
+	// scanItemWhere reads item i's need columns through filters.
+	scanItemWhere := func(i int, filters []Expr, need map[string]bool, consume func([]map[string]Value) error) error {
 		it := jp.items[i]
 		view := it.view()
-		need := map[string]bool{}
-		for c := range shape.need {
-			if strings.HasPrefix(c, it.prefix) {
-				need[c] = true
-			}
-		}
-		wp, err := e.planWhere(ctx, andAll(shape.filters[i]), view, params)
+		wp, err := e.planWhere(ctx, andAll(filters), view, params)
 		if err != nil {
 			return err
 		}
@@ -544,6 +543,40 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 			}
 		}
 		return nil
+	}
+	scanItem := func(i int, consume func([]map[string]Value) error) error {
+		need := map[string]bool{}
+		for c := range shape.need {
+			if strings.HasPrefix(c, jp.items[i].prefix) {
+				need[c] = true
+			}
+		}
+		return scanItemWhere(i, shape.filters[i], need, consume)
+	}
+	// A residual's date arithmetic fails only for an operand date within its
+	// offset of the date32 range. Every plan reads an operand's item through
+	// at least the filters the eager join pushes into its scan, so when none
+	// of those rows is that close, no plan's evaluation fails. Otherwise the
+	// eager join runs instead, with its own evaluation order and errors.
+	for _, g := range shape.dateGuards {
+		safe := true
+		err := scanItemWhere(g.item, jp.items[g.item].pushed, map[string]bool{g.col: true}, func(rows []map[string]Value) error {
+			for _, row := range rows {
+				if v, ok := row[g.col]; ok && !v.Null && !snowflakeDateShiftFits(v.I, g.delta) {
+					safe = false
+					return errSnowflakeDateGuard
+				}
+			}
+			return nil
+		})
+		if !safe {
+			e.diagnostics.setPhase("serial_aggregate")
+			e.diagnostics.setPlan(map[string]any{"kind": "eager_join_fallback", "reason": "date_arithmetic_range", "snowflake": shape.snowflake})
+			return false, nil
+		}
+		if err != nil {
+			return true, err
+		}
 	}
 	observed := 0
 	branchRows := make([]int, len(shape.dims))
@@ -828,3 +861,14 @@ func starPredicateValue(x Expr, types map[string]ColType) bool {
 }
 
 var errStarDimensionCap = errors.New("filtered streamed join dimension cap")
+
+// errSnowflakeDateGuard stops a date guard's scan at its first unsafe date.
+var errSnowflakeDateGuard = errors.New("streamed join date guard")
+
+// snowflakeDateShiftFits reports whether days plus delta stays a date32.
+func snowflakeDateShiftFits(days, delta int64) bool {
+	if delta >= 0 {
+		return days <= math.MaxInt32-delta
+	}
+	return days >= math.MinInt32-delta
+}
