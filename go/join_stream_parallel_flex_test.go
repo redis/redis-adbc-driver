@@ -136,9 +136,9 @@ func overBudgetParallelFixture(t *testing.T, n int64) (*executor, context.Contex
 
 func TestParallelStarProvenOverBudgetFlexUsesOnlyCountThenRanges(t *testing.T) {
 	// Over the shared budget too, so no shared materialization applies.
-	shared := flexSharedCandidates
-	flexSharedCandidates = flexScanCandidates
-	t.Cleanup(func() { flexSharedCandidates = shared })
+	shared, top := flexSharedCandidates, flexSharedCandidatesMax
+	flexSharedCandidates, flexSharedCandidatesMax = flexScanCandidates, flexScanCandidates
+	t.Cleanup(func() { flexSharedCandidates, flexSharedCandidatesMax = shared, top })
 	n := int64(snapshotFlexCandidateCap + 1)
 	e, ctx, req, h := overBudgetParallelFixture(t, n)
 	count := 0

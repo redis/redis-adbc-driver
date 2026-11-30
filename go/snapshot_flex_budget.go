@@ -20,7 +20,32 @@ var (
 	// discovers the complete set once and gives each worker a row-ID slice
 	// (sharedFlexCandidates).
 	flexSharedCandidates = flexCandidateBudget{rows: snapshotFlexSharedCandidateCap, bytes: snapshotFlexSharedCandidateBytes}
+	// flexSharedCandidatesMax caps flexSharedFor: Search's default result
+	// limit (search-max-search-results, 1,000,000), with key bytes in
+	// proportion to flexSharedCandidates'.
+	flexSharedCandidatesMax = flexCandidateBudget{rows: 1_000_000,
+		bytes: snapshotFlexSharedCandidateBytes * 1_000_000 / snapshotFlexSharedCandidateCap}
 )
+
+// flexSharedFor is the shared budget of a parallel reader of m: up to half
+// of m's rows (starRows) for a table with more than twice
+// flexSharedCandidates' rows, at most flexSharedCandidatesMax, with key bytes
+// in proportion; flexSharedCandidates otherwise. A filter that keeps half of a
+// large table still reads half its rows as candidates instead of all of its
+// directory: TPC-DS Q78's year 2000 is 576,000 of store_sales' 2.88M rows at
+// SF1, over flexSharedCandidates' 524,288. Each candidate costs about as much
+// to fetch from Search as a row ID in a directory page, so the budget never
+// admits more than half of the rows. Search refusing a larger LIMIT (a lower
+// search-max-search-results) still falls back, as before.
+func flexSharedFor(m *tableMeta) flexCandidateBudget {
+	b, top := flexSharedCandidates, flexSharedCandidatesMax
+	rows, ok := starRows(m)
+	if !ok || rows/2 <= b.rows || top.rows <= b.rows {
+		return b
+	}
+	n := min(rows/2, top.rows)
+	return flexCandidateBudget{rows: n, bytes: max(b.bytes, top.bytes/top.rows*n)}
+}
 
 // Share the exact complete-result admission policy between candidate execution
 // and parallel directory-fallback proof. Saturation prevents int64 overflow;
