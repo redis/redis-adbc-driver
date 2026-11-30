@@ -412,6 +412,9 @@ type lazyView struct {
 	plan        *selectPlan // the view body, bound to its base table
 	names       []string    // view column names, one per plan item
 	unionDemand bool        // guarded single-consumer UNION ALL projection tree
+	// streamOnly marks a derived UNION ALL that one aggregate reads: its
+	// branches stream as written, with no predicate pushed (streamedUnion).
+	streamOnly bool
 }
 
 // viewRelation plans a view referenced in FROM.
@@ -575,6 +578,19 @@ func substitute(e Expr, repl map[string]Expr) (Expr, bool) {
 // runView scans a lazy view: the view's WHERE plus every outer predicate
 // that can be rewritten over the base table run in the base table's index.
 func (e *executor) runView(ctx context.Context, lv *lazyView, outerWhere Expr, need map[string]bool, params []Value) ([]map[string]Value, error) {
+	if lv.streamOnly {
+		// Every row, as the materialized UNION held them; the caller
+		// re-checks its residual.
+		var out []map[string]Value
+		err := e.streamUnionRows(ctx, lv, params, func(rows []map[string]Value) error {
+			if err := retainedAllocate(ctx, int64(len(rows)), int64(len(lv.names))*512+128); err != nil {
+				return err
+			}
+			out = append(out, rows...)
+			return nil
+		})
+		return out, err
+	}
 	if lv.unionDemand {
 		// Only total, typed constraints cross this materialization boundary.
 		// The caller retains the complete original residual.

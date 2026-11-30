@@ -1115,6 +1115,7 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	}
 	e.cache.materializing[key] = true
 	defer delete(e.cache.materializing, key)
+	streamUnion := sel != nil && sel == e.unionAggregateFrom
 	sq := &Subquery{Select: sel, Kind: SubqueryLateral}
 	restore := e.fromQuery(level, sq)
 	plan, err := e.planSelect(ctx, sel, e.paramTypes)
@@ -1153,6 +1154,19 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 				names[i] = c.Name
 			}
 			meta.view = &lazyView{plan: plan, names: names, unionDemand: true}
+		}
+		return meta, err
+	}
+	if streamUnion && e.cteAllowsFacts(key) && streamedUnionSafe(plan) {
+		// An aggregate reads it once: its branches stream into the
+		// aggregate as written (streamedUnion).
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			names := make([]string, len(meta.Columns))
+			for i, c := range meta.Columns {
+				names[i] = c.Name
+			}
+			meta.view = &lazyView{plan: plan, names: names, streamOnly: true}
 		}
 		return meta, err
 	}
