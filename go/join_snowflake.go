@@ -5,6 +5,8 @@ package redis
 import (
 	"context"
 	"maps"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -49,13 +51,22 @@ func snowflakeKeyType(t ColType) bool {
 // (numbers, strings, dates or booleans), so evaluating them before, after or
 // without the eager join order can't raise a different error.
 func snowflakePurePredicate(x Expr, types map[string]ColType) bool {
+	return snowflakeGuardedPredicate(x, types, nil)
+}
+
+// snowflakeGuardedPredicate is snowflakePurePredicate, also admitting a
+// compared date column plus or minus an integer literal when guard is set,
+// as in TPC-DS Q72's d3.d_date > d1.d_date + 5. That can fail only for a date
+// within its offset of the date32 range, so guard reports each operand: the
+// streamed join first checks the operand's rows (streamJoinPages).
+func snowflakeGuardedPredicate(x Expr, types map[string]ColType, guard func(col string, delta int64)) bool {
 	switch v := x.(type) {
 	case nil:
 		return true
 	case *Literal:
 		return v.V.Null || v.V.T.Kind == KindBool
 	case *Unary:
-		return v.Op == "NOT" && snowflakePurePredicate(v.X, types)
+		return v.Op == "NOT" && snowflakeGuardedPredicate(v.X, types, guard)
 	case *IsNull:
 		// A column's [NOT] NULL test can't fail (TPC-DS Q78's anti-join on
 		// the NULL-extended returns key).
@@ -68,19 +79,17 @@ func snowflakePurePredicate(x Expr, types map[string]ColType) bool {
 	case *Binary:
 		switch v.Op {
 		case "AND", "OR":
-			return snowflakePurePredicate(v.L, types) && snowflakePurePredicate(v.R, types)
+			return snowflakeGuardedPredicate(v.L, types, guard) && snowflakeGuardedPredicate(v.R, types, guard)
 		case "=", "!=", "<>", "<", "<=", ">", ">=":
-			l, lok := snowflakePredicateClass(v.L, types)
-			r, rok := snowflakePredicateClass(v.R, types)
+			l, lok := snowflakePredicateClass(v.L, types, guard)
+			r, rok := snowflakePredicateClass(v.R, types, guard)
 			return lok && rok && (l == r || l == 0 || r == 0)
 		}
 	}
 	return false
 }
 
-// snowflakePredicateClass is a comparison operand's value class: 1 numbers,
-// 2 strings, 3 dates, 4 booleans; 0 for a NULL literal, which matches any.
-func snowflakePredicateClass(x Expr, types map[string]ColType) (int, bool) {
+func snowflakePredicateClass(x Expr, types map[string]ColType, guard func(col string, delta int64)) (int, bool) {
 	class := func(t ColType) (int, bool) {
 		switch {
 		case t.Kind == KindBool:
@@ -114,6 +123,32 @@ func snowflakePredicateClass(x Expr, types map[string]ColType) (int, bool) {
 			return 0, false
 		}
 		return class(v.V.T)
+	case *Binary:
+		// date ± integer literal, or integer literal + date (guarded).
+		if guard == nil || v.Op != "+" && v.Op != "-" {
+			return 0, false
+		}
+		c, lit := v.L, v.R
+		if _, ok := c.(*Literal); ok && v.Op == "+" {
+			c, lit = lit, c
+		}
+		col, cok := c.(*ColumnRef)
+		n, nok := lit.(*Literal)
+		if !cok || !nok || col.Outer != 0 || col.whole != nil || n.V.Null || n.Unknown || !n.V.T.Kind.isInteger() {
+			return 0, false
+		}
+		if t, ok := types[col.Name]; !ok || t.Kind != KindDate {
+			return 0, false
+		}
+		delta := n.V.I
+		if v.Op == "-" {
+			if delta == math.MinInt64 {
+				return 0, false
+			}
+			delta = -delta
+		}
+		guard(col.Name, delta)
+		return 3, true
 	}
 	return 0, false
 }
@@ -157,6 +192,173 @@ func snowflakeEdgeOf(jp *joinPlan, x Expr) (snowflakeEdge, bool) {
 // (planSnowflakeShape).
 const snowflakeCrossRows = 64
 
+// snowflakeCrossKey is a residual equality between column aCol of inner
+// dimension a's rows and bCol of dimension b's (planSnowflakeShape).
+type snowflakeCrossKey struct {
+	a, b         int // indexes in starShape.dims
+	aItem, bItem int // the items holding aCol and bCol
+	aCol, bCol   string
+}
+
+// snowflakeSideways reads dimension dst after src, through src's values:
+// only dst rows whose dstCol value src's rows have (a cross key).
+type snowflakeSideways struct {
+	src, dst       int // indexes in starShape.dims
+	dstItem        int
+	srcCol, dstCol string
+}
+
+// snowflakeSidewaysPlan picks the cross keys whose one dimension has no
+// filter or condition of its own and the other has (starDimensionConstrained):
+// the unconstrained one reads sideways, after the other, as TPC-DS Q72's d2
+// (or the inventory branch holding it) then reads only d1's weeks. Either
+// choice is exact; this one reads the fewer rows. A dimension read sideways
+// is not also a source. order prepares every sideways target last.
+func snowflakeSidewaysPlan(shape *starShape) (ways []snowflakeSideways, order []int) {
+	target := map[int]bool{}
+	for _, k := range shape.crossKeys {
+		a, b := shape.dims[k.a], shape.dims[k.b]
+		switch {
+		case !a.constrained && b.constrained:
+			ways = append(ways, snowflakeSideways{src: k.b, dst: k.a, dstItem: k.aItem, srcCol: k.bCol, dstCol: k.aCol})
+			target[k.a] = true
+		case !b.constrained && a.constrained:
+			ways = append(ways, snowflakeSideways{src: k.a, dst: k.b, dstItem: k.bItem, srcCol: k.aCol, dstCol: k.bCol})
+			target[k.b] = true
+		}
+	}
+	ways = slices.DeleteFunc(ways, func(w snowflakeSideways) bool { return target[w.src] })
+	for d := range shape.dims {
+		if !target[d] {
+			order = append(order, d)
+		}
+	}
+	for d := range shape.dims {
+		if target[d] {
+			order = append(order, d)
+		}
+	}
+	return ways, order
+}
+
+// snowflakeSidewaysFilter is dstCol's membership in the values of a
+// prepared dimension's srcCol (keyDemandExpr), ignoring NULLs: a dst row
+// with another value, or a NULL, joins no src row and so no complete row.
+// ok is false for a spilled source, a value without an exact key, or more
+// than limit values.
+func snowflakeSidewaysFilter(ctx context.Context, src *starDimension, srcCol, dstCol string, limit int) (Expr, bool, error) {
+	if src.buckets == nil {
+		return nil, false, nil
+	}
+	values := map[string]Value{}
+	for _, rows := range src.buckets {
+		if err := cancelled(ctx); err != nil {
+			return nil, false, err
+		}
+		for _, row := range rows {
+			v, present := row[srcCol]
+			if !present {
+				return nil, false, nil
+			}
+			if v.Null {
+				continue
+			}
+			key, exact := joinKey(v)
+			if !exact {
+				return nil, false, nil
+			}
+			values[key] = v
+			if len(values) > limit {
+				return nil, false, nil
+			}
+		}
+	}
+	return keyDemandExpr(dstCol, values), true, nil
+}
+
+// reduceSnowflakeCrossKeys drops each prepared dimension row whose crossKeys
+// value no row of the other dimension has, or that is NULL: every complete
+// row holds one row of each inner dimension and must pass the equality, so
+// such a row joins nothing. The fact's key demand then reads only the kept
+// rows, as TPC-DS Q72's inventory dates follow d1's year through d2's week.
+// The residual still checks every complete row. A spilled dimension, or a
+// value without an exact key, is left as it is. It returns the rows dropped.
+func reduceSnowflakeCrossKeys(ctx context.Context, shape *starShape) (int, error) {
+	dropped := 0
+	for _, k := range shape.crossKeys {
+		for _, pair := range [][2]int{{k.a, k.b}, {k.b, k.a}} {
+			from, to := &shape.dims[pair[0]], &shape.dims[pair[1]]
+			fromCol, toCol := k.aCol, k.bCol
+			if pair[0] == k.b {
+				fromCol, toCol = k.bCol, k.aCol
+			}
+			if from.buckets == nil || to.buckets == nil {
+				continue
+			}
+			keys, ok := map[string]bool{}, true
+		collect:
+			for _, rows := range from.buckets {
+				if err := cancelled(ctx); err != nil {
+					return dropped, err
+				}
+				for _, row := range rows {
+					v, present := row[fromCol]
+					if !present {
+						ok = false
+						break collect
+					}
+					if v.Null {
+						continue
+					}
+					key, exact := joinKey(v)
+					if !exact {
+						ok = false
+						break collect
+					}
+					keys[key] = true
+				}
+			}
+			if !ok {
+				continue
+			}
+			for bk, rows := range to.buckets {
+				if err := cancelled(ctx); err != nil {
+					return dropped, err
+				}
+				kept := rows[:0]
+				for _, row := range rows {
+					v, present := row[toCol]
+					key, exact := joinKey(v)
+					if !present || !v.Null && (!exact || keys[key]) {
+						kept = append(kept, row)
+					}
+				}
+				if n := len(rows) - len(kept); n > 0 {
+					dropped += n
+					to.unfiltered = false
+					clear(rows[len(kept):])
+				}
+				if len(kept) == 0 {
+					delete(to.buckets, bk)
+				} else {
+					to.buckets[bk] = kept
+				}
+			}
+		}
+	}
+	return dropped, nil
+}
+
+// snowflakeDateGuard is a residual's date arithmetic operand: item's date
+// column col plus delta days (snowflakeGuardedPredicate). It can fail only
+// for a date within delta of the date32 range, which streamJoinPages
+// rules out before a streamed join reads its fact.
+type snowflakeDateGuard struct {
+	item  int
+	col   string
+	delta int64
+}
+
 func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need map[string]bool, residual Expr) (*starShape, bool) {
 	if len(jp.items) < 2 || len(jp.merged) > 0 {
 		return nil, false
@@ -169,10 +371,14 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 	s.fact = -1
 	// outer holds the NULL-supplying items of LEFT JOINs (TPC-DS Q40/Q75/
 	// Q78/Q80's returns tables). One is admitted only as a leaf that its own
-	// ON joins to the fact by equalities: its dimension NULL-extends a fact
-	// row it does not match (starDimension.outer). Its ON conjuncts on it
-	// alone build it; any other condition on it is a residual, checked on
-	// complete rows after the extension. No RIGHT or FULL join is admitted.
+	// ON joins to one other item by equalities. Joined to the fact, its
+	// dimension NULL-extends a fact row it does not match (starDimension.
+	// outer). Joined to another table of a branch (TPC-DS Q72's promotion and
+	// catalog_returns, off catalog_sales), the branch's own join keeps it a
+	// LEFT JOIN (snowflakeBranchPlan): its ON reads only that table, so the
+	// inner joins around it reassociate. Its ON conjuncts on it alone build
+	// it; any other condition on it is a residual, checked on complete rows
+	// after the extension. No RIGHT or FULL join is admitted.
 	outer := map[int]bool{}
 	for i, it := range jp.items {
 		left := it.kind == "LEFT" && it.nullable && it.on != nil
@@ -223,6 +429,17 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 		}
 	}
 	var edges, outerEdges []snowflakeEdge
+	var outerOwner []int // the outer item whose ON holds outerEdges[k]
+	// guard records a residual's date arithmetic operand (snowflakeDateGuard).
+	guard := func(col string, delta int64) {
+		for i, it := range jp.items {
+			if _, ok := it.view().column(col); ok && strings.HasPrefix(col, it.prefix) {
+				s.dateGuards = append(s.dateGuards, snowflakeDateGuard{item: i, col: col, delta: delta})
+				return
+			}
+		}
+		s.dateGuards = append(s.dateGuards, snowflakeDateGuard{item: -1})
+	}
 	var cross []Expr
 	seen := map[Expr]bool{}
 	for _, x := range conds {
@@ -236,7 +453,7 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 		}
 		if r, on := onOf[x]; on {
 			// The outer item's own filter, or an equality to one other item
-			// (the fact, checked once it is chosen). A condition on the
+			// (checked once the fact is chosen). A condition on the
 			// preserved side alone, or any other one, decides which rows are
 			// NULL-extended rather than which are kept: never streamed.
 			if len(idx) == 1 && idx[0] == r {
@@ -252,7 +469,7 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 				return nil, false
 			}
 			edges = append(edges, edge)
-			outerEdges = append(outerEdges, edge)
+			outerEdges, outerOwner = append(outerEdges, edge), append(outerOwner, r)
 			continue
 		}
 		onOuter := false
@@ -262,7 +479,7 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 		if onOuter {
 			// WHERE (or a later inner join's ON) applies to the joined rows,
 			// after NULL-extension: a residual, never a filter or an edge.
-			if !snowflakePurePredicate(x, types) {
+			if !snowflakeGuardedPredicate(x, types, guard) {
 				return nil, false
 			}
 			cross = append(cross, x)
@@ -282,7 +499,7 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 				continue
 			}
 		}
-		if !snowflakePurePredicate(x, types) {
+		if !snowflakeGuardedPredicate(x, types, guard) {
 			return nil, false
 		}
 		cross = append(cross, x)
@@ -318,13 +535,33 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 	if sourceRows[s.fact] < snowflakeMinFactRows {
 		return nil, false
 	}
-	// The fact is the preserved side, and an outer item joins only it, so
-	// it is a leaf branch probed by fact columns alone.
+	// A guarded operand is read once more before the join, through its own
+	// pushed filters: never the streamed fact, which that would read twice.
+	for _, g := range s.dateGuards {
+		if g.item < 0 || g.item == s.fact {
+			return nil, false
+		}
+	}
+	// The fact is the preserved side. An outer item's ON joins it to one
+	// partner: the fact, which probes it as a leaf branch by fact columns
+	// alone, or an inner table that no other item joins it to, so that it is
+	// a leaf of that table's branch.
 	if outer[s.fact] {
 		return nil, false
 	}
-	for _, edge := range outerEdges {
-		if edge.a != s.fact && edge.b != s.fact {
+	partner := map[int]int{}
+	for k, edge := range outerEdges {
+		r, p := outerOwner[k], edge.a
+		if p == r {
+			p = edge.b
+		}
+		if q, ok := partner[r]; ok && q != p {
+			return nil, false
+		}
+		partner[r] = p
+	}
+	for r, p := range partner {
+		if p != s.fact && (outer[p] || len(neighbours[r]) != 1) {
 			return nil, false
 		}
 	}
@@ -447,11 +684,27 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 			return nil, false
 		}
 		if len(members) > 1 {
-			dim.branch, dim.branchItems = snowflakeBranchPlan(jp, members, root, s.filters, edges, cross, isTree)
+			dim.branch, dim.branchItems = snowflakeBranchPlan(jp, members, root, s.filters, edges, cross, isTree, outer)
 		}
 		// cross holds every condition but the tree edges (and filters).
 		dim.unfiltered = starDimensionUnfiltered(jp, s.filters, members, cross)
+		dim.constrained = starDimensionConstrained(jp, s.filters, members, cross)
 		s.dims = append(s.dims, dim)
+	}
+	// A residual equality between two inner branches (TPC-DS Q72's
+	// d1.d_week_seq = d2.d_week_seq) also reduces their rows once both are
+	// prepared (reduceSnowflakeCrossKeys).
+	dimOf := map[int]int{}
+	for d, dim := range s.dims {
+		dimOf[dim.item] = d
+	}
+	for _, edge := range edges {
+		if isTree(edge) || edge.a == s.fact || edge.b == s.fact || outer[edge.a] || outer[edge.b] {
+			continue
+		}
+		if ra, rb := branchOf(edge.a), branchOf(edge.b); ra != rb {
+			s.crossKeys = append(s.crossKeys, snowflakeCrossKey{a: dimOf[ra], b: dimOf[rb], aItem: edge.a, bItem: edge.b, aCol: edge.aCol, bCol: edge.bCol})
+		}
 	}
 	// Conditions inside one branch are joined there; the rest span branches.
 	var rest []Expr
@@ -465,8 +718,10 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 				roots[branchOf(i)] = true
 			}
 		}
+		// A condition on a branch's outer item applies after its
+		// NULL-extension: never inside the branch's join (snowflakeBranchPlan).
 		inBranch := false
-		if len(roots) == 1 {
+		if len(roots) == 1 && !slices.ContainsFunc(idx, func(i int) bool { return outer[i] }) {
 			for r := range roots {
 				inBranch = r >= 0 && snowflakeBranchHasPlan(s.dims, r)
 			}
@@ -771,21 +1026,40 @@ func snowflakeBranchHasPlan(dims []starDimension, root int) bool {
 
 // snowflakeBranchPlan copies a branch's items into a join of their own: each
 // item's filters stay pushed into its scan, and every tree edge and residual
-// among the branch's items is a WHERE condition of that join.
-func snowflakeBranchPlan(jp *joinPlan, members []int, root int, filters map[int][]Expr, edges []snowflakeEdge, cross []Expr, isTree func(snowflakeEdge) bool) (*joinPlan, []int) {
-	order := append([]int{root}, nil...)
+// among the branch's inner items is a WHERE condition of that join. An outer
+// member, a leaf whose ON joins only its parent (planSnowflakeShape), follows
+// them as a LEFT JOIN on its tree edges and own filters; conditions on it
+// stay residuals of the whole shape.
+func snowflakeBranchPlan(jp *joinPlan, members []int, root int, filters map[int][]Expr, edges []snowflakeEdge, cross []Expr, isTree func(snowflakeEdge) bool, outer map[int]bool) (*joinPlan, []int) {
+	order := []int{root}
+	var outerMembers []int
 	for _, i := range members {
-		if i != root {
+		switch {
+		case i == root:
+		case outer[i]:
+			outerMembers = append(outerMembers, i)
+		default:
 			order = append(order, i)
 		}
 	}
+	inner := len(order)
+	order = append(order, outerMembers...)
 	member := map[int]bool{}
 	for _, i := range order {
 		member[i] = true
 	}
 	var conds []Expr
+	on := map[int][]Expr{}
 	for _, edge := range edges {
-		if member[edge.a] && member[edge.b] && isTree(edge) {
+		if !member[edge.a] || !member[edge.b] || !isTree(edge) {
+			continue
+		}
+		switch {
+		case outer[edge.a]:
+			on[edge.a] = append(on[edge.a], edge.expr)
+		case outer[edge.b]:
+			on[edge.b] = append(on[edge.b], edge.expr)
+		default:
 			conds = append(conds, edge.expr)
 		}
 	}
@@ -793,7 +1067,7 @@ func snowflakeBranchPlan(jp *joinPlan, members []int, root int, filters map[int]
 		idx, _ := jp.itemsOf(x)
 		inside := len(idx) > 0
 		for _, i := range idx {
-			inside = inside && member[i]
+			inside = inside && member[i] && !outer[i]
 		}
 		if inside {
 			conds = append(conds, x)
@@ -806,9 +1080,13 @@ func snowflakeBranchPlan(jp *joinPlan, members []int, root int, filters map[int]
 		if k == 0 {
 			it.kind = ""
 		}
+		if k >= inner {
+			it.kind, it.nullable = "LEFT", true
+			it.on = andAll(append(append([]Expr(nil), on[i]...), filters[i]...))
+		}
 		it.pushed = append([]Expr(nil), filters[i]...)
 		sub.items = append(sub.items, &it)
 	}
-	sub.items[len(sub.items)-1].extra = conds
+	sub.items[inner-1].extra = conds
 	return sub, order
 }
