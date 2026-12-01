@@ -107,6 +107,40 @@ func TestSQLFlexPartitionedAggregate(t *testing.T) {
 	}
 }
 
+// The partitioned aggregate's merge shards evaluate HAVING on goroutines of
+// their own. When they shared the statement's cache, an OR chain (IN lists,
+// as in TPC-DS Q48's ca_state IN ('CO','OH','TX')) or an untyped literal
+// operand made every shard's first group write the cache at once: "fatal
+// error: concurrent map writes", or groups lost to a half-built IN-list hash
+// set. Each run is a new statement, so a new cache for its shards to fill. The
+// 4,096 groups have 48 rows each and SUM(q) = 48g; the short list matches no
+// group, the long one matches g = 0, 10, …, 310, and + '1' drops g = 0.
+func TestSQLFlexPartitionedAggregateHavingInLists(t *testing.T) {
+	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
+	h.dropTables("it_fpa_having")
+	t.Cleanup(func() { h.dropTables("it_fpa_having") })
+	const groups, rows, runs = 4096, 3 * aggregatePartitionRows, 8
+	h.exec("CREATE TABLE it_fpa_having (id BIGINT, g INTEGER, q BIGINT)")
+	h.exec(fmt.Sprintf("INSERT INTO it_fpa_having SELECT i, i %% %d, i %% %d FROM generate_series(1,%d) AS s(i)", groups, groups, rows))
+	var sums, wantRows []string
+	for g := int64(0); g < 32*10; g += 10 {
+		sums = append(sums, strconv.FormatInt(48*g, 10))
+		if g > 0 {
+			wantRows = append(wantRows, fmt.Sprintf("%d|%d|%d", g, rows/groups, 48*g))
+		}
+	}
+	query := fmt.Sprintf("SELECT g, COUNT(*), SUM(q) FROM it_fpa_having GROUP BY g HAVING (COUNT(*) IN (1, 2, 3) OR SUM(q) IN (%s)) AND SUM(q) + '1' > 1 ORDER BY g", strings.Join(sums, ", "))
+	for run := range runs {
+		got, diag := flexPlan(t, h, query)
+		if strings.Join(got, "\n") != strings.Join(wantRows, "\n") {
+			t.Fatalf("run %d: Flex partitioned aggregate HAVING:\n%s\nwant:\n%s", run, strings.Join(got, "\n"), strings.Join(wantRows, "\n"))
+		}
+		if plan, _ := diag["plan"].(map[string]any); plan["kind"] != "partitioned_exact" {
+			t.Fatalf("run %d: HAVING aggregate did not use the partitioned aggregate: %v", run, diag)
+		}
+	}
+}
+
 // With Flex, an eager join's large input (TPC-H Q19's lineitem) was read whole
 // and serially (#636). It is now read by the parallel chunk readers, and the
 // join's rows are unchanged, with NULL and duplicate keys.
