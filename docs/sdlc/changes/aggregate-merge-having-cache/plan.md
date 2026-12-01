@@ -15,3 +15,7 @@
    Run it on main's code, with and without `-race`, and record the failures.
 4. Give each shard a copy of the executor with its own `execCache`, made before the shards start. Rerun the test with `-race`.
 5. Run the unit-only suite, the aggregate and IN-list tests with `-race`, `go vet` and `gofmt`.
+6. Follow-up after #748 merged (2026-12-01, base main `a3ed3db0`):
+   - Add `TestSQLFlexPartitionedAggregateHavingInLists`, a SQL query with Q48-style IN lists and an untyped literal in `HAVING`, over a Flex managed table large enough for the partitioned aggregate.
+   - Start a dedicated Software Flex fixture and verify 4x QPF.
+   - Run the test on pre-fix and fixed builds, with and without `-race`, then remove the fixture.

@@ -39,4 +39,4 @@ A shard evaluates three kinds of expression. `tupleAggregateShape` admits only t
 ## Not covered
 
 - **Other parallel evaluation paths** are not changed or re-audited here. #747 audited the streamed join residuals, and the parallel top-K, aggregate partition and dimension readers already copy the executor with a new cache per worker.
-- **A SQL-level reproduction against Redis.** The test drives the merge shards in-process with a hand-built plan. See [validation](validation.md).
+- **A SQL-level reproduction against Redis** was not part of #748, whose test drives the merge shards in-process with a hand-built plan. A follow-up reproduced the race with SQL on Software Flex; see [validation](validation.md#sql-on-software-flex-follow-up).
