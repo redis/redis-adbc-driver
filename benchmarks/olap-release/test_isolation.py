@@ -38,8 +38,10 @@ class Statement:
             f.write(json.dumps({'engine': engine, 'options': options}) + '\\n')
         self.conn.options.update(options)
 class Connection:
-    description = [('n',)]
     sql = ''
+    @property
+    def description(self):
+        return [('n',)] * (10 if os.environ.get('FAKE_Q78') else 1)
     def __init__(self):
         self.options = {}
     @property
@@ -72,6 +74,18 @@ class Connection:
                         f.flush()
             while True:
                 hog.append(b'x' * (1 << 20))
+        if os.environ.get('FAKE_Q78'):
+            # TPC-DS SF1 Q78's two tie rows (#749). DuckDB's planner divides in
+            # DOUBLE and rounds 0.575 and 1.025 down; the driver keeps numeric.
+            from decimal import Decimal
+            rows = [[2000, 6133, 24941, 0.57, 23, Decimal('70.89'), Decimal('56.56'), 40, Decimal('80.27'), Decimal('1.26')],
+                    [2000, 8861, 40885, 1.02, 41, Decimal('69.21'), Decimal('24.83'), 40, Decimal('43.22'), Decimal('59.55')]]
+            if engine == 'redis':
+                for row, ratio in zip(rows, ['0.58', '1.03']):
+                    row[3], row[4], row[7] = Decimal(ratio), Decimal(row[4]), Decimal(row[7])
+                if os.environ['FAKE_Q78'] == 'wrong':
+                    rows[0][3] = Decimal('0.60')
+            return [tuple(row) for row in rows]
         if os.environ.get('MISMATCH_ENGINE') == engine:
             return [(99,)]
         return [(2,), (1,), (1,), (None,)]
@@ -89,7 +103,7 @@ def connect(*args, **kwargs):
 '''
 
 
-def synthetic_profile(private, **profile):
+def synthetic_profile(private, suite='tpch', query='19', **profile):
     """Fake engine modules, a private profile and one exported query."""
     fake = private / 'modules'
     fake.mkdir()
@@ -104,10 +118,10 @@ def synthetic_profile(private, **profile):
         'uri': 'rediss://test:private-secret@localhost',
         'db_kwargs': {'adbc.redis.flex': 'true', 'adbc.redis.default_schema': 'public'}, **profile}))
     output = private / 'results'
-    queries = output / 'tpch' / 'queries'
+    queries = output / suite / 'queries'
     queries.mkdir(parents=True)
-    (queries / '19.sql').write_text('SELECT synthetic')
-    args = argparse.Namespace(private=private, output=output, suite='tpch', query='19',
+    (queries / f'{query}.sql').write_text('SELECT synthetic')
+    args = argparse.Namespace(private=private, output=output, suite=suite, query=query,
                               duckdb_only=False, include_duckdb_adbc=True)
     return args, {'PYTHONPATH': str(fake), 'FAKE_LIBRARY': str(library)}
 
@@ -143,10 +157,11 @@ class IsolationTests(unittest.TestCase):
 
     def exercise_workers(self, failure=None, mismatch=None, validator_timeout=False,
                          worker_artifact=None, validator_artifact=False, oom_counts=None,
-                         corrupt=None, inspect=None, engines_run=3, extra_env=None, on_command=None):
+                         corrupt=None, inspect=None, engines_run=3, extra_env=None, on_command=None,
+                         query=('tpch', '19')):
         with tempfile.TemporaryDirectory() as tmp:
             private = Path(tmp)
-            args, env = synthetic_profile(private)
+            args, env = synthetic_profile(private, *query)
             env.update(extra_env or {})
             output, library = args.output, Path(env['FAKE_LIBRARY'])
             if failure:
@@ -203,7 +218,7 @@ class IsolationTests(unittest.TestCase):
                 inspect(private, record)
             with self.assertRaisesRegex(ValueError, 'already recorded'):
                 isolation.run_query(args)
-            historical = output / 'tpch' / 'queries.jsonl'
+            historical = output / args.suite / 'queries.jsonl'
             historical.write_text(json.dumps({'query': '1'}) + '\n')
             with self.assertRaisesRegex(ValueError, 'historical'):
                 isolation.run_query(args)
@@ -247,6 +262,30 @@ class IsolationTests(unittest.TestCase):
         # The shared reference is copied, so the third engine still validates.
         self.assertEqual(record['duckdb_adbc_status'], 'ok')
         self.assertNotIn('duckdb_adbc_retained_artifacts', record)
+
+    def test_q78_reference_correction_applies_only_to_the_direct_redis_route(self):
+        # #749: the driver's numeric ratio validates against the corrected
+        # reference. DuckDB over ADBC divides in DOUBLE like the reference and
+        # validates against the raw one.
+        record = self.exercise_workers(query=('tpcds', '78'), extra_env={'FAKE_Q78': '1'})
+        for engine in isolation.ENGINES:
+            self.assertEqual(record[f'{engine}_status'], 'ok', record.get(f'{engine}_error'))
+        self.assertEqual(record['redis_reference_correction'], {**Q78_CORRECTION, 'cells': 2})
+        self.assertNotIn('duckdb_reference_correction', record)
+        self.assertNotIn('duckdb_adbc_reference_correction', record)
+
+    def test_corrected_reference_still_rejects_a_wrong_ratio(self):
+        record = self.exercise_workers(query=('tpcds', '78'), extra_env={'FAKE_Q78': 'wrong'})
+        self.assertEqual(record['redis_status'], 'mismatch')
+        # The rule was in force; a failed pass has no complete cell count.
+        self.assertEqual(record['redis_reference_correction'], Q78_CORRECTION)
+        self.assertEqual(record['duckdb_adbc_status'], 'ok')
+
+    def test_other_queries_keep_the_raw_reference(self):
+        record = self.exercise_workers(query=('tpcds', '77'), extra_env={'FAKE_Q78': '1'})
+        self.assertEqual(record['redis_status'], 'mismatch')
+        self.assertNotIn('redis_reference_correction', record)
+        self.assertEqual(record['duckdb_adbc_status'], 'ok')
 
     def test_validator_timeout_is_not_engine_oom(self):
         record = self.exercise_workers(validator_timeout=True)
@@ -588,6 +627,117 @@ class IsolationTests(unittest.TestCase):
             record['duckdb_adbc_status'] = 'mismatch'
             (folder / 'queries.jsonl').write_text(json.dumps(record) + '\n')
             self.assertIn('DuckDB over Redis ADBC | — | — | mismatch', report.render(folder))
+
+
+Q78_CORRECTION = {'column': 'ratio', 'rule': 'numeric_round_half_away_from_zero', 'issue': 749}
+
+
+class ReferenceCorrectionTests(unittest.TestCase):
+    """#749: TPC-DS SF1 Q78 on Software Flex, the two rows that failed validation."""
+    DUCKDB = [(2000, 6133, 24941, 0.57, 23, Decimal('70.89'), Decimal('56.56'), 40, Decimal('80.27'), Decimal('1.26')),
+              (2000, 8861, 40885, 1.02, 41, Decimal('69.21'), Decimal('24.83'), 40, Decimal('43.22'), Decimal('59.55'))]
+    REDIS = [(2000, 6133, 24941, Decimal('0.58'), Decimal('23'), Decimal('70.89'), Decimal('56.56'),
+              Decimal('40'), Decimal('80.27'), Decimal('1.26')),
+             (2000, 8861, 40885, Decimal('1.03'), Decimal('41'), Decimal('69.21'), Decimal('24.83'),
+              Decimal('40'), Decimal('43.22'), Decimal('59.55'))]
+
+    @staticmethod
+    def q78(ratio, store, other):
+        return (2000, 1, 1, ratio, store, Decimal('1'), Decimal('1'), other, Decimal('1'), Decimal('1'))
+
+    def test_double_division_rounds_these_ties_down(self):
+        # DuckDB's DOUBLE quotient, reproduced with Python floats: neither tie
+        # is representable, and each lies just below its half-cent.
+        self.assertEqual(round(23 * 1.00 / 40, 2), 0.57)
+        self.assertEqual(round(41 * 1.00 / 40, 2), 1.02)
+
+    def test_q78_ratio_rounds_exact_ties_half_away_from_zero(self):
+        rule = isolation.tpcds_q78_ratio
+        for duck, want in zip(self.DUCKDB, ['0.58', '1.03']):
+            row, changed = rule(duck)
+            self.assertTrue(changed)
+            self.assertEqual(row, duck[:3] + (Decimal(want),) + duck[4:])
+            self.assertEqual(str(row[3]), want)  # scale 2, like round(numeric, 2)
+        # PostgreSQL also rounds a negative tie away from zero: round(-0.575, 2) = -0.58.
+        self.assertEqual(rule(self.q78(-0.57, -23, 40)), (self.q78(Decimal('-0.58'), -23, 40), True))
+
+    def test_q78_ratio_changes_nothing_else(self):
+        rule = isolation.tpcds_q78_ratio
+        unchanged = [
+            self.q78(0.33, 1, 3),                # not a tie: DOUBLE and numeric round alike
+            self.q78(0.32, 1, 3),                # one cent off without a tie: a real difference
+            self.q78(0.13, 1, 8),                # 0.125 is exact in binary and already rounded away
+            self.q78(0.40, 23, 40),              # more than a rounding difference: let it fail
+            self.q78(0.59, 23, 40),              # a tie rounded the other way: not DOUBLE's error
+            self.q78(Decimal('0.57'), 23, 40),   # not a DOUBLE cell
+            self.q78(None, 23, 40),
+            self.q78(0.57, 23, 0),
+            self.q78(0.57, Decimal('23'), 40),
+            self.q78(0.57, True, 40),
+            (0.57, 23, 40),                      # another shape
+        ]
+        for row in unchanged:
+            self.assertEqual(rule(row), (row, False), row)
+
+    def test_validate_files_corrects_only_the_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            isolation.dump_rows(root / 'ref', 10, self.DUCKDB)
+            isolation.dump_rows(root / 'actual', 10, self.REDIS)
+            # The SF1 failure: the raw reference rejects the driver's numeric result.
+            with self.assertRaisesRegex(ValueError, 'result mismatch'):
+                isolation.validate_files(root / 'ref', root / 'actual', root)
+            self.assertEqual(isolation.validate_files(root / 'ref', root / 'actual', root,
+                                                      correct=isolation.tpcds_q78_ratio), 2)
+            self.assertEqual(isolation.validate_files(root / 'ref', root / 'ref', root), 0)
+            # The result side is never corrected: DOUBLE rounding fails against it.
+            isolation.dump_rows(root / 'actual', 10, self.DUCKDB)
+            with self.assertRaisesRegex(ValueError, 'result mismatch'):
+                isolation.validate_files(root / 'ref', root / 'actual', root, correct=isolation.tpcds_q78_ratio)
+
+    def validate(self, engine, query, result):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as local:
+            artifacts = Path(tmp)
+            for name, rows in (('duckdb', self.DUCKDB), (engine, result)):
+                status = {'artifacts': {str(repeat): isolation.dump_rows(artifacts / f'{name}-{repeat}.pickle', 10, rows)
+                                        for repeat in range(4)}}
+                (artifacts / f'{name}.json').write_text(json.dumps(status))
+            args = argparse.Namespace(artifacts=artifacts, scratch=Path(local), engine=engine,
+                                      suite='tpcds', query=query)
+            code = isolation.validation_worker(args)
+            path = artifacts / f'{engine}-validation.json'
+            return code, json.loads(path.read_text()) if path.exists() else None
+
+    def test_validator_applies_the_rule_only_to_the_direct_redis_route(self):
+        self.assertEqual(self.validate('redis', '78', self.REDIS),
+                         (0, {'status': 'ok', 'reference_correction': {**Q78_CORRECTION, 'cells': 2}}))
+        self.assertEqual(self.validate('duckdb_adbc', '78', self.DUCKDB), (0, None))
+        code, detail = self.validate('duckdb_adbc', '78', self.REDIS)
+        self.assertEqual((code, detail['status']), (1, 'mismatch'))
+        self.assertNotIn('reference_correction', detail)
+        code, detail = self.validate('redis', '77', self.REDIS)
+        self.assertEqual((code, detail['status']), (1, 'mismatch'))
+        self.assertNotIn('reference_correction', detail)
+        wrong = [self.REDIS[0][:3] + (Decimal('0.60'),) + self.REDIS[0][4:], self.REDIS[1]]
+        self.assertEqual(self.validate('redis', '78', wrong),
+                         (1, {'status': 'mismatch', 'error': 'result mismatch against DuckDB warm-up',
+                              'reference_correction': Q78_CORRECTION}))
+
+    def test_record_keeps_only_a_known_correction(self):
+        record = isolation.reference_correction_record
+        self.assertEqual(record({'reference_correction': {**Q78_CORRECTION, 'cells': 2, 'note': 'x'}}),
+                         {**Q78_CORRECTION, 'cells': 2})
+        for cells in (-1, True, '2', None):
+            self.assertEqual(record({'reference_correction': {**Q78_CORRECTION, 'cells': cells}}), Q78_CORRECTION)
+        for bad in (None, [], {}, {'reference_correction': 'ratio'},
+                    {'reference_correction': {**Q78_CORRECTION, 'rule': 'other'}},
+                    {'reference_correction': {**Q78_CORRECTION, 'issue': '749'}}):
+            self.assertIsNone(record(bad), bad)
+
+    def test_metadata_lists_the_suite_corrections(self):
+        self.assertEqual(isolation.reference_correction_metadata('tpcds'),
+                         [{'query': '78', **Q78_CORRECTION, 'engines': ['redis']}])
+        self.assertEqual(isolation.reference_correction_metadata('tpch'), [])
 
 
 class ScannerThreadOptionTests(unittest.TestCase):

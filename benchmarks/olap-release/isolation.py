@@ -5,11 +5,14 @@ directories. Never point this module at untrusted result files.
 """
 
 from contextlib import contextmanager
+from decimal import Decimal
 import errno
+from fractions import Fraction
 import hashlib
 import heapq
 import itertools
 import json
+import math
 import os
 from pathlib import Path
 import pickle
@@ -26,6 +29,77 @@ import diagnostics
 
 
 ENGINES = ("duckdb", "redis", "duckdb_adbc")
+
+
+def _round_half_away(value, places):
+    """PostgreSQL's round(numeric, places) of an exact Fraction: ties away from zero."""
+    whole = math.floor(abs(value) * 10 ** places + Fraction(1, 2))
+    return Decimal(-whole if value < 0 else whole).scaleb(-places)
+
+
+def tpcds_q78_ratio(row):
+    """TPC-DS Q78's round((ss_qty*1.00)/(coalesce(ws_qty,0)+coalesce(cs_qty,0)),2).
+
+    DuckDB divides the decimal by the integer sum in DOUBLE, so an exact
+    half-cent tie such as 23/40 = 0.575 lies just below 0.575 and rounds down.
+    PostgreSQL's numeric quotient is exact here and rounds half away from zero
+    (#749). The quotient is recomputed from the row's own store_qty (column 4)
+    and other_chan_qty (column 7), exact integer sums validated as usual. Only
+    a DOUBLE cell one cent toward zero from an exact tie changes; any other
+    difference still fails validation. Returns (row, changed).
+    """
+    if len(row) != 10:
+        return row, False
+    ratio, store, other = row[3], row[4], row[7]
+    if type(ratio) is not float or type(store) is not int or type(other) is not int or not other:
+        return row, False
+    if Fraction(store * 100, other).denominator != 2:
+        return row, False  # not a tie: DOUBLE and numeric round alike
+    exact = _round_half_away(Fraction(store, other), 2)
+    if Decimal(str(ratio)) != exact - Decimal("0.01").copy_sign(exact):
+        return row, False
+    return row[:3] + (exact,) + row[4:], True
+
+
+# Reference cells DuckDB computes with other numeric semantics than the
+# PostgreSQL ones the direct Redis route implements. The duckdb and duckdb_adbc
+# engines run DuckDB's planner and keep the raw reference.
+POSTGRESQL_ENGINES = ("redis",)
+REFERENCE_CORRECTIONS = {
+    ("tpcds", "78"): {"column": "ratio", "rule": "numeric_round_half_away_from_zero", "issue": 749,
+                      "correct": tpcds_q78_ratio},
+}
+
+
+def reference_correction(suite, query, engine):
+    """The correction for validating engine's result for one query, if any."""
+    entry = REFERENCE_CORRECTIONS.get((suite, query))
+    return entry if entry is not None and engine in POSTGRESQL_ENGINES else None
+
+
+def _correction_fields(entry):
+    return {k: entry[k] for k in ("column", "rule", "issue")}
+
+
+def reference_correction_metadata(suite):
+    """Setup metadata: the suite's corrections and the engines they apply to."""
+    return [{"query": query, **_correction_fields(entry), "engines": list(POSTGRESQL_ENGINES)}
+            for (name, query), entry in sorted(REFERENCE_CORRECTIONS.items()) if name == suite]
+
+
+def reference_correction_record(detail):
+    """Public copy of a validator's correction: a known rule and a cell count."""
+    value = detail.get("reference_correction") if isinstance(detail, dict) else None
+    if not isinstance(value, dict):
+        return None
+    known = [_correction_fields(entry) for entry in REFERENCE_CORRECTIONS.values()]
+    fields = {k: value.get(k) for k in ("column", "rule", "issue")}
+    if fields not in known or type(fields["issue"]) is not int:
+        return None
+    if type(value.get("cells")) is int and value["cells"] >= 0:
+        fields["cells"] = value["cells"]
+    return fields
+
 
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 HARNESS_LEAF = "olap-harness"
@@ -219,12 +293,13 @@ def merge_runs(runs, target):
                         sync=False)
 
 
-def sorted_rows(path, scratch, chunk_size=4096, fan_in=32, expected=None, role="result"):
+def sorted_rows(path, scratch, chunk_size=4096, fan_in=32, expected=None, role="result", transform=None):
     # Sort normalized rows externally: bounded chunks and bounded open files.
     # This retains the old comparator's multiset/tolerance semantics, duplicates
     # included, without loading both complete reference/result sets in memory.
     # Yields the (columns, count) header first, after the whole source has been
-    # read and verified, then the sorted rows.
+    # read and verified, then the sorted rows. transform maps each raw row
+    # before normalization (a reference correction).
     from run import cell
 
     runs = []
@@ -238,6 +313,8 @@ def sorted_rows(path, scratch, chunk_size=4096, fan_in=32, expected=None, role="
         if any(len(row) != columns for row in chunk):
             raise ValueError("result row width does not match header")
         observed += len(chunk)
+        if transform is not None:
+            chunk = [transform(row) for row in chunk]
         normalized = sorted(tuple(cell(v) for v in row) for row in chunk)
         target = scratch / f"sort-{len(runs)}"
         runs.append((target, dump_objects(target, normalized, sync=False)))
@@ -259,11 +336,23 @@ def sorted_rows(path, scratch, chunk_size=4096, fan_in=32, expected=None, role="
         yield from verified_objects(*runs[0], "validator scratch")
 
 
-def validate_files(reference, actual, scratch, digests=(None, None)):
+def validate_files(reference, actual, scratch, digests=(None, None), correct=None):
+    """Compare the result with the reference; return the reference cells corrected.
+
+    correct(row) -> (row, changed) applies to reference rows only."""
     from run import equal_cells
 
+    corrected = 0
+
+    def transform(row):
+        nonlocal corrected
+        row, changed = correct(row)
+        corrected += changed
+        return row
+
     with tempfile.TemporaryDirectory(dir=scratch) as a, tempfile.TemporaryDirectory(dir=scratch) as b:
-        left = sorted_rows(reference, Path(a), expected=digests[0], role="reference")
+        left = sorted_rows(reference, Path(a), expected=digests[0], role="reference",
+                           transform=transform if correct is not None else None)
         right = sorted_rows(actual, Path(b), expected=digests[1], role="result")
         try:
             if next(left) != next(right):
@@ -275,6 +364,7 @@ def validate_files(reference, actual, scratch, digests=(None, None)):
         finally:
             left.close()
             right.close()
+    return corrected
 
 
 def literal(value):
@@ -655,15 +745,21 @@ def validation_worker(args):
     The result files cross processes through args.artifacts (the private
     profile). The sort/merge scratch never leaves this process, so it uses the
     coordinator's local args.scratch: on a macOS Docker Desktop bind mount, an
-    unsynced scratch run reopened empty (TPC-DS SF1 Q72, SF 0.1 Q78)."""
+    unsynced scratch run reopened empty (TPC-DS SF1 Q72, SF 0.1 Q78).
+
+    A reference correction for this query and engine is recorded in the
+    validation detail, with its cell count only after a complete pass."""
     from run import safe_error
 
+    entry = reference_correction(getattr(args, "suite", None), getattr(args, "query", None), args.engine)
+    correction = _correction_fields(entry) if entry is not None else None
     try:
         reference = recorded_digest(args.artifacts, "duckdb", 0, role="reference")
         for repeat in range(4):
-            validate_files(args.artifacts / "duckdb-0.pickle",
-                           args.artifacts / f"{args.engine}-{repeat}.pickle", args.scratch,
-                           digests=(reference, recorded_digest(args.artifacts, args.engine, repeat)))
+            cells = validate_files(args.artifacts / "duckdb-0.pickle",
+                                   args.artifacts / f"{args.engine}-{repeat}.pickle", args.scratch,
+                                   digests=(reference, recorded_digest(args.artifacts, args.engine, repeat)),
+                                   correct=entry["correct"] if entry is not None else None)
     except Exception as exc:
         message = safe_error(str(exc))
         artifact = isinstance(exc, ArtifactError)
@@ -671,8 +767,14 @@ def validation_worker(args):
         detail = {"status": "mismatch" if mismatch else "validation_failed", "error": message}
         if artifact:
             detail["artifact"] = exc.detail
+        if correction is not None:
+            detail["reference_correction"] = correction
         atomic_json(args.artifacts / f"{args.engine}-validation.json", detail)
         return 1
+    if correction is not None:
+        # Every pass reads the same digest-verified reference, so the count is one pass's.
+        atomic_json(args.artifacts / f"{args.engine}-validation.json",
+                    {"status": "ok", "reference_correction": {**correction, "cells": cells}})
     return 0
 
 
@@ -848,6 +950,10 @@ def run_query(args, runner=None):
                             record[f"{engine}_artifact_problem"] = problem
                     else:
                         record[f"{engine}_status"] = "ok"
+                        detail, _ = read_status(artifacts / f"{engine}-validation.json")
+                    correction = reference_correction_record(detail)
+                    if correction is not None:
+                        record[f"{engine}_reference_correction"] = correction
                 except subprocess.TimeoutExpired:
                     record[f"{engine}_status"] = "validation_failed"
                     record[f"{engine}_error"] = "validator exceeded 120-second process limit"

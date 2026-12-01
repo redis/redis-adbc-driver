@@ -134,7 +134,8 @@ def parse_args():
 
 def setup(args):
     # This process always exits before any timed worker starts.
-    from isolation import cgroup_limit, client_threads, redis_options, worker_memory_limit
+    from isolation import (cgroup_limit, client_threads, redis_options, reference_correction_metadata,
+                           worker_memory_limit)
     threads = client_threads(args.private)
     worker_limit = worker_memory_limit(args.private)
     out = args.output / args.suite
@@ -163,6 +164,7 @@ def setup(args):
         "engine_isolation": "sequential fresh processes; separate disk-backed validation",
         "engines": ["duckdb"] if args.duckdb_only else (["duckdb", "redis", "duckdb_adbc"] if args.include_duckdb_adbc else ["duckdb", "redis"]),
         "numeric_tolerance": {"relative": 1e-7, "absolute": 1e-6},
+        "reference_corrections": reference_correction_metadata(args.suite),
         "ordering_validation": "row multiset (duplicates preserved); output ordering not validated",
         "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
