@@ -24,6 +24,7 @@ Applies to `benchmarks/olap-release/run.py` (and so to `supervise.py`, which cal
 - Each exempt index records `num_docs`, `gc_total_cycles` and the largest `disk_num_keys`. It also records `ft_create_utc` and `minutes_since_ft_create`, from a caller-supplied `flex-index-created.json` of shard-log times, and `point_term_profile`: one `FT.PROFILE` of an existing point term on the table's first NUMERIC column, with total and iterator milliseconds. A missing time or a failed profile refuses the exemption.
 - A table small enough to be exempt that has compacted is listed under `exemption.not_needed`. Exempt ones are listed under `exemption.applied_to`.
 - The setup gate and every per-query recheck record the evidence again, so each query record carries its own.
+- Amended 2026-12-01 by [`flex-gate-content-probe`](../flex-gate-content-probe/spec.md) ([#762](https://github.com/redis/redis-adbc-driver/issues/762)). The point term's value now comes from the row HASH, not from Search content loading. Each exempt index also passes a `NOCONTENT`/`RETURN` content-loading comparison, and a confirmed loss refuses at once.
 
 **Tables.** An index belongs to the loaded table whose columns contain all of its public fields (fields not starting with `__`).
 - Every loaded table needs at least one index, and all of its indexes must pass.
