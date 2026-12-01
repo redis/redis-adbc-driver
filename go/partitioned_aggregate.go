@@ -1274,9 +1274,11 @@ dispatch:
 		}
 		return nil, true, cancelled(ctx)
 	}
-	// The merge shards evaluate HAVING concurrently, sharing this statement's
-	// cache: its uncorrelated subqueries are evaluated here once, as values,
-	// when the serial aggregate would evaluate HAVING at all (a group exists).
+	// The merge shards evaluate HAVING concurrently, each with a statement
+	// cache of its own (mergeAggregateShards): its uncorrelated subqueries are
+	// evaluated here once, on this statement's cache, as values, when the
+	// serial aggregate would evaluate HAVING at all (a group exists). Shards
+	// have runs only when a tuple was spilled, so they see no subquery.
 	mergePlan := plan
 	if containsSubquery(plan.having) && (len(plan.sel.GroupBy) == 0 || tuples.Load() > 0) {
 		having, err := e.havingSubqueryValues(ctx, plan.having, plan.meta.types(), params)
@@ -1293,28 +1295,7 @@ dispatch:
 	if e.aggregateMetrics != nil {
 		endMerge = e.aggregateMetrics.merge.start()
 	}
-	shardGroups := make([][]aggGroup, aggregateMergeShards)
-	shardErrs := make([]error, aggregateMergeShards)
-	var mergeWG sync.WaitGroup
-	for shard := range aggregateMergeShards {
-		mergeWG.Add(1)
-		go func(shard int) {
-			defer mergeWG.Done()
-			combined := tupleSpill{dir: dir, prefix: fmt.Sprintf("merge-%d", shard), metrics: e.aggregateMetrics,
-				combine: p.combine, fanIn: aggregateSpillFanIn}
-			for w := range spills {
-				combined.runs = append(combined.runs, spills[w][shard].runs...)
-			}
-			if len(combined.runs) == 0 {
-				return
-			}
-			shardGroups[shard], shardErrs[shard] = e.reduceTupleRuns(ctx, mergePlan, p, aggs, params, &combined)
-			if shardErrs[shard] != nil {
-				cancel(shardErrs[shard])
-			}
-		}(shard)
-	}
-	mergeWG.Wait()
+	shardGroups, shardErrs := e.mergeAggregateShards(ctx, cancel, mergePlan, p, aggs, params, dir, spills)
 	if endMerge != nil {
 		endMerge()
 	}
@@ -1376,6 +1357,53 @@ dispatch:
 		}
 	}
 	return out, true, nil
+}
+
+// mergeAggregateShards reduces each merge shard's runs (spills[worker][shard])
+// on a goroutine of its own, and returns each shard's groups and error. A
+// shard's error cancels the others.
+//
+// Each shard reduces with a copy of e that has a statement cache of its own,
+// as each partition worker reads with; the copies are made here, before the
+// shards start. HAVING fills the cache as it is evaluated: every OR chain is recorded in
+// inLists on first use (with a long list's hash set and type checks built
+// lazily), and an untyped literal operand of arithmetic in literalTypes.
+// Shards sharing e's cache wrote those maps at once ("concurrent map
+// writes"), and a shard could drop groups by reading a half-built hash set.
+// The copy holds nothing else the merge needs from the cache: plan.having's
+// uncorrelated subqueries are values by then (havingSubqueryValues), and
+// tupleHavingExpr, tupleInputExpr and the simple output expressions admit no
+// other subquery, CASE or relation.
+func (e *executor) mergeAggregateShards(ctx context.Context, cancel context.CancelCauseFunc, plan *selectPlan, p *tupleAggregatePlan, aggs []*Func, params []Value, dir string, spills [][]tupleSpill) ([][]aggGroup, []error) {
+	shardGroups := make([][]aggGroup, aggregateMergeShards)
+	shardErrs := make([]error, aggregateMergeShards)
+	locals := make([]*executor, aggregateMergeShards)
+	for shard := range locals {
+		local := *e
+		local.cache = newExecCache()
+		locals[shard] = &local
+	}
+	var mergeWG sync.WaitGroup
+	for shard := range aggregateMergeShards {
+		mergeWG.Add(1)
+		go func(shard int) {
+			defer mergeWG.Done()
+			combined := tupleSpill{dir: dir, prefix: fmt.Sprintf("merge-%d", shard), metrics: e.aggregateMetrics,
+				combine: p.combine, fanIn: aggregateSpillFanIn}
+			for w := range spills {
+				combined.runs = append(combined.runs, spills[w][shard].runs...)
+			}
+			if len(combined.runs) == 0 {
+				return
+			}
+			shardGroups[shard], shardErrs[shard] = locals[shard].reduceTupleRuns(ctx, plan, p, aggs, params, &combined)
+			if shardErrs[shard] != nil {
+				cancel(shardErrs[shard])
+			}
+		}(shard)
+	}
+	mergeWG.Wait()
+	return shardGroups, shardErrs
 }
 
 func (e *executor) reduceTupleRuns(ctx context.Context, plan *selectPlan, p *tupleAggregatePlan, aggs []*Func, params []Value, spill *tupleSpill) ([]aggGroup, error) {
