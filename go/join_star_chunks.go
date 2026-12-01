@@ -63,6 +63,12 @@ func parallelStarJoinChunksMode(ctx context.Context, shape *starShape, workers, 
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()
 	queues := make([]chan starChunkEvent, workers)
+	// Probes, and their residual evaluators, are made here: newEnv copies the
+	// executor, which this goroutine keeps using while the workers run.
+	probes := make([]*starRowProbe, workers)
+	for w := range probes {
+		probes[w] = newStarRowProbe(shape)
+	}
 	var stop atomic.Bool
 	for w := range queues {
 		queues[w] = make(chan starChunkEvent, 1)
@@ -70,7 +76,7 @@ func parallelStarJoinChunksMode(ctx context.Context, shape *starShape, workers, 
 		go func(w int) {
 			defer wg.Done()
 			defer close(queues[w])
-			probe := newStarRowProbe(shape)
+			probe := probes[w]
 			probeRow := probe.row
 			if ownedFacts {
 				probeRow = probe.ownedRow

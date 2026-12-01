@@ -49,7 +49,8 @@ type starShape struct {
 	filters  map[int][]Expr
 	filtered bool
 	// Snowflake shapes check residual on every complete output row, with an
-	// evaluator per probing worker (newEnv), and retain up to dimensionRows
+	// evaluator and statement cache per probing worker (newEnv, residualEnvs;
+	// called before the workers start), and retain up to dimensionRows
 	// dimension rows (0 means starDimensionRows).
 	snowflake     bool
 	residual      Expr
@@ -512,7 +513,7 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 				types[k] = t
 			}
 		}
-		shape.newEnv = func() *evalEnv { return e.newEnv(ctx, types, params) }
+		shape.newEnv = e.residualEnvs(ctx, types, params)
 	}
 	// scanItemWhere reads item i's need columns through filters.
 	scanItemWhere := func(i int, filters []Expr, need map[string]bool, consume func([]map[string]Value) error) error {
@@ -866,6 +867,25 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 		return true, err
 	}
 	return true, pending
+}
+
+// residualEnvs is a streamed shape's evaluator factory (starShape.newEnv).
+// Each evaluator has a copy of e with a statement cache of its own, as the
+// parallel fact readers do: a residual's literal IN lists are built in that
+// cache on first use (inLists, and each list's inSet and type checks), and
+// parallel probing workers sharing one cache wrote it concurrently (TPC-DS
+// Q48's fatal "concurrent map read and map write"; a long list could also
+// lose rows to a half-built set). A residual is a guarded pure predicate
+// (snowflakeGuardedPredicate: typed date offsets at most), so it reads
+// nothing else of the cache: no subquery, WITH query, table, CASE or untyped
+// literal operand. Call it on the goroutine that owns e: the copy reads e's
+// fields.
+func (e *executor) residualEnvs(ctx context.Context, types map[string]ColType, params []Value) func() *evalEnv {
+	return func() *evalEnv {
+		local := *e
+		local.cache = newExecCache()
+		return local.newEnv(ctx, types, params)
+	}
 }
 
 // starResidualPasses evaluates a snowflake residual on a complete output row.
