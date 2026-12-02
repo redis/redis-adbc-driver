@@ -13,12 +13,18 @@ name a caller-owned command (flex_tier_sampler) that prints the split; its
 output is whitelisted like the sidecar. The bundled flex_tier_sampler.py reads
 the management API; this module and run.py never do.
 
+The DuckDB-over-ADBC route can opt into the same driver files with the profile's
+duckdb_adbc_execution_diagnostics (#770). ATTACH options last for the whole
+attachment, so they then cover the warm-up and the timed runs. Each run is
+recorded by counts and sums only (summarize_run), never by plan.
+
 This module imports neither engine; redis-py is imported only when sampling.
 """
 
 import datetime
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -27,11 +33,21 @@ import time
 
 OPTION = "adbc.redis.execution_diagnostics_file"
 WARMUP_SIDECAR = "{engine}-warmup-diagnostics.json"
-DUCKDB_ADBC_UNAVAILABLE = ("not recorded: the diagnostics file is a statement option, adbc_scanner opens its "
-                           "own statements, and the driver rejects it as an ATTACH (database) option")
+# Off by default: an ATTACH option applies to every run, so it would sample the
+# timed runs, which stay uninstrumented on the direct route.
+DUCKDB_ADBC_UNAVAILABLE = ("not recorded: an ATTACH (database) option applies to every run, so recording would "
+                           "sample the timed runs; set duckdb_adbc_execution_diagnostics in the profile to opt in")
+DUCKDB_ADBC_PROFILE_OPTION = "duckdb_adbc_execution_diagnostics"
+# Inside the private per-query folder: one subfolder per run (run-<repeat>).
+DUCKDB_ADBC_DIRECTORY = "duckdb_adbc-diagnostics"
 
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,63}")
-STATUSES = frozenset({"running", "execute_returned", "execute_failed"})
+# A partition read's file ends stream_closed or stream_failed (driver #767).
+STATUSES = frozenset({"running", "execute_returned", "execute_failed", "stream_closed", "stream_failed"})
+STREAM_STATUSES = frozenset({"stream_closed", "stream_failed"})
+# Summed over a run's execution files: counts and seconds only.
+RUN_SUMS = ("processed_rows", "matched_rows", "redis_commands", "redis_round_trip_worker_seconds",
+            "socket_read_worker_seconds", "connection_read_bytes", "connection_written_bytes")
 METRICS = ("version", "execute_elapsed_seconds", "worker_grant", "processed_rows", "matched_rows",
            "redis_commands", "redis_round_trip_worker_seconds", "socket_read_worker_seconds",
            "connection_read_bytes", "connection_written_bytes", "process_allocated_bytes_during_execute",
@@ -134,6 +150,52 @@ def sanitize(snapshot):
         if aggregate:
             clean["aggregate_metrics"] = aggregate
     return clean
+
+
+def summarize_run(paths):
+    """One run's driver execution files, by counts and sums only (#770).
+
+    Statuses outside the driver's known set count as "other", undecodable files
+    as "unreadable". Partition reads are the stream_* files. No plan, phase,
+    name or value reaches the summary."""
+    summary = {"files": 0, "statuses": {}, "partition_reads": 0, **{key: 0 for key in RUN_SUMS},
+               "max_execute_elapsed_seconds": 0}
+    for path in paths:
+        summary["files"] += 1
+        try:
+            snapshot = json.loads(Path(path).read_text())
+        except (OSError, ValueError):
+            snapshot = None
+        if not isinstance(snapshot, dict):
+            summary["statuses"]["unreadable"] = summary["statuses"].get("unreadable", 0) + 1
+            continue
+        status = snapshot.get("status") if snapshot.get("status") in STATUSES else "other"
+        summary["statuses"][status] = summary["statuses"].get(status, 0) + 1
+        if status in STREAM_STATUSES:
+            summary["partition_reads"] += 1
+        for key in RUN_SUMS:
+            if _number(snapshot.get(key)):
+                summary[key] += snapshot[key]
+        if _number(snapshot.get("execute_elapsed_seconds")):
+            summary["max_execute_elapsed_seconds"] = max(summary["max_execute_elapsed_seconds"],
+                                                         snapshot["execute_elapsed_seconds"])
+    return summary
+
+
+def collect_run(directory, repeat):
+    """Move the files one run left in the ATTACH directory into run-<repeat>/, and summarize them.
+
+    The files stay private: the per-query folder is removed after the query,
+    and a failed validation moves them to failed-artifacts/."""
+    directory = Path(directory)
+    target = directory / f"run-{repeat}"
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    moved = []
+    for path in sorted(directory.glob("*.execution.json")):
+        destination = target / path.name
+        os.replace(path, destination)
+        moved.append(destination)
+    return summarize_run(moved)
 
 
 def utc_now():
