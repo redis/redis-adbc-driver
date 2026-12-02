@@ -82,6 +82,17 @@ evaluation. A larger key demand can cost far more than reading the rows it
 excludes, so the 4,096-key limit is unchanged
 ([measurements](sdlc/changes/flex-search-union-cost/validation.md#rejected-a-wider-flex-key-demand)).
 
+One `FT.SEARCH` is evaluated by one Search worker. So a complete candidate
+read whose key union has at least 512 terms runs as batches of 256 terms, 6
+at a time. Each batch is an ordinary complete read with its own index proofs.
+Their merged reply is exactly the single query's: count, keys, refusals and
+errors. Only disjoint integer ranges on one field, in a query that is
+otherwise an intersection, are split. A row matches at most one range, so it
+is in exactly one batch. At SF1, a sparse 10,664-key `l_partkey` union (the
+size of TPC-H Q9's demand) took 122 s as one query and 26 s as batches, and
+Q9 went from 151 s to 47 s
+([record](sdlc/changes/tpch-q9-flex-union-batches/validation.md)).
+
 With Flex, an integer key demand is pushed as one range term per run of
 consecutive keys: SSB's dates of one month are one `@lo_orderdate:[lo hi]`
 term. A term costs about the same, point or range, almost whatever it
