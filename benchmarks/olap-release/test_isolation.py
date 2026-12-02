@@ -59,6 +59,13 @@ class Connection:
             snapshot['status'] = 'running' if crash else 'execute_returned'
             Path(sidecar).write_text(json.dumps(snapshot))
         if crash:
+            # Like a Go runtime fatal error: the cause first, then a trace that
+            # can echo SQL literals. Only the coordinator's private copy keeps it.
+            sys.stderr.write("fatal error: concurrent map read and map write\\n")
+            sys.stderr.write("goroutine 1 [running]: executing " + sql + " WHERE note = 'secret-literal'\\n")
+            sys.stderr.flush()
+            if os.environ.get('FAIL_MODE') == 'abort':
+                os.abort()
             os._exit(42)
         return self
     def fetchall(self):
@@ -228,6 +235,9 @@ class IsolationTests(unittest.TestCase):
         def nothing_retained(private, record):
             self.assertFalse((private / 'failed-artifacts').exists())
             self.assertFalse(any(k.endswith('_retained_artifacts') for k in record))
+            # A passing worker's stderr is discarded and never mentioned.
+            self.assertEqual(list(private.rglob('*-stderr.log')), [])
+            self.assertFalse(any('stderr' in record[f'{e}_worker'] for e in isolation.ENGINES))
 
         record = self.exercise_workers(inspect=nothing_retained)
         for engine in isolation.ENGINES:
@@ -244,6 +254,58 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(record['duckdb_status'], 'ok')
         self.assertEqual(record['duckdb_adbc_status'], 'ok')
         self.assertNotIn('redis_over_duckdb', record)
+
+    def test_failed_worker_keeps_its_stderr_privately(self):
+        # 2026-11-30: TPC-DS SF1 Q48's worker aborted with SIGABRT and the Go
+        # runtime's trace went to /dev/null (#755).
+        for mode, code in (('exit', 42), ('abort', -6)):
+            def kept(private, record):
+                worker = record['redis_worker']
+                self.assertEqual(worker['returncode'], code)
+                stderr = worker['stderr']
+                self.assertTrue(stderr['retained'].startswith('failed-artifacts/tpch-q19-redis-'), stderr)
+                self.assertTrue(stderr['retained'].endswith('/redis-stderr.log'), stderr)
+                text = (private / stderr['retained']).read_text()
+                self.assertTrue(text.startswith('fatal error: concurrent map read and map write\n'), text)
+                self.assertEqual(stderr['bytes'], len(text.encode()))
+                self.assertEqual(stderr['kept_bytes'], stderr['bytes'])
+                self.assertEqual((private / 'failed-artifacts').stat().st_mode & 0o777, 0o700)
+                # The trace stays private: no content reaches the public record.
+                self.assertNotIn('secret-literal', json.dumps(record))
+                self.assertNotIn('concurrent map', json.dumps(record))
+                # Only the failed worker's stderr is kept.
+                self.assertEqual(len(list(private.rglob('*-stderr.log'))), 1)
+                for engine in ('duckdb', 'duckdb_adbc'):
+                    self.assertNotIn('stderr', record[f'{engine}_worker'])
+            with self.subTest(mode=mode):
+                record = self.exercise_workers(failure='redis', extra_env={'FAIL_MODE': mode}, inspect=kept)
+                self.assertEqual(record['redis_status'], 'worker_failed')
+                self.assertEqual(record['duckdb_adbc_status'], 'ok')
+
+    def test_worker_stderr_keeps_its_head_and_tail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            private = Path(tmp)
+            source = private / 'redis-stderr.log'
+            # Small: kept whole.
+            source.write_bytes(b'fatal error: x\n')
+            kept = isolation.retain_worker_stderr(private, source, 'tpcds', '48', 'redis')
+            self.assertEqual((kept['bytes'], kept['kept_bytes']), (15, 15))
+            self.assertEqual((private / kept['retained']).read_bytes(), b'fatal error: x\n')
+            # Large: the first and last STDERR_KEEP_BYTES, with the gap named.
+            half = isolation.STDERR_KEEP_BYTES
+            source.write_bytes(b'H' * half + b'M' * (3 * half) + b'T' * half)
+            kept = isolation.retain_worker_stderr(private, source, 'tpcds', '48', 'redis')
+            data = (private / kept['retained']).read_bytes()
+            marker = f'\n[... {3 * half} bytes omitted ...]\n'.encode()
+            self.assertEqual(data, b'H' * half + marker + b'T' * half)
+            self.assertEqual(kept['bytes'], 5 * half)
+            self.assertEqual(kept['kept_bytes'], 2 * half)
+            # Empty: nothing kept, only the size.
+            source.write_bytes(b'')
+            self.assertEqual(isolation.retain_worker_stderr(private, source, 'tpcds', '48', 'redis'), {'bytes': 0})
+            # Missing (a worker that never started): nothing to keep.
+            source.unlink()
+            self.assertEqual(isolation.retain_worker_stderr(private, source, 'tpcds', '48', 'redis'), {'bytes': 0})
 
     def test_mismatch_has_no_ratio(self):
         def retained(private, record):
