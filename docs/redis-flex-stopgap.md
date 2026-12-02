@@ -177,7 +177,13 @@ Driver-owned tables use no SORTABLE or UNF fields. Numeric/TAG filtering remains
 in Search, with existing SQL residual checks. Projection loads authoritative
 HASH values. Sorting, top-K, scalar and grouped aggregates run in the driver;
 COUNT(*) is also kept off the aggregate-cursor path. No FT.AGGREGATE, WITHCURSOR
-or FT.CURSOR is needed by this reader, including string-level checks.
+or FT.CURSOR is needed by this reader, including string-level checks. An
+unfiltered, ungrouped `COUNT(*)` on a managed table reads no rows when its
+pinned descriptor proves the count: one published segment without an overlay,
+whose directory and index acquisition validated against the descriptor's row
+count ([#743](https://github.com/redis/redis-adbc-driver/issues/743)). Overlays
+(tombstones, superseded versions, appended or compacted histories), predicates
+and other aggregates keep the exact row scan.
 
 The initial restrictions are deliberate:
 

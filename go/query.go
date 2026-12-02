@@ -2757,6 +2757,9 @@ func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp whe
 	if e.gpu != nil {
 		return e.serialDriverAggregate(ctx, plan, wp, aggs, params)
 	}
+	if groups, handled, err := e.snapshotMetadataCount(ctx, plan, wp, aggs); handled {
+		return groups, err
+	}
 	if groups, handled, err := e.parallelAggregate(ctx, plan, wp, aggs, params); handled {
 		return groups, err
 	}
