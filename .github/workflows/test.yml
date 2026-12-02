@@ -359,6 +359,18 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
+      # Any gofmt output or vet finding fails this required gate.
+      - name: Go formatting and vet
+        working-directory: go
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt -l lists files that need formatting:"
+            echo "$unformatted"
+            exit 1
+          fi
+          go vet ./...
+          go vet -tags driverlib ./pkg
       - name: C bridge holder ownership with strict pointer checks
         working-directory: go
         run: env -u REDIS_URI -u REDIS_SNAPSHOT_URI GOEXPERIMENT=cgocheck2 go test -count=1 -p 1 -race -gcflags=all=-d=checkptr=2 -tags driverlib ./pkg

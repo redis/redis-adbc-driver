@@ -33,6 +33,8 @@ Check the runner without a live server with
 For catalog changes, CI also runs `uv run --with 'sqlalchemy>=2.1' python
 check_catalog_reflection.py` from `go/validation`, with `REDIS_ADBC_LIBRARY` pointing
 to the built library. Format changed Go files with `gofmt`; no `make lint` exists.
+The Test workflow's bridge job fails on any `gofmt -l` output and on any `go vet ./...`
+or `go vet -tags driverlib ./pkg` finding ([#759](https://github.com/redis/redis-adbc-driver/issues/759)).
 
 ## Choose checks by change
 

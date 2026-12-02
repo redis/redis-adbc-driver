@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import textwrap
 import unittest
 
@@ -60,6 +61,39 @@ class ParallelSuiteTests(unittest.TestCase):
         for moved in ('Ray worker datasource', 'Airflow integration', 'dlt integration on Redis Software'):
             self.assertNotIn(f'- name: {moved}', integrations)
         self.assertIn('uses: ./.github/actions/build-adbc-scanner', integrations)
+
+    def test_bridge_gate_fails_on_any_gofmt_output_or_vet_finding(self):
+        # Execute the actual step with stub tools: formatting output, a gofmt
+        # error and each vet invocation's failure must all fail the gate.
+        match = re.search(r'- name: Go formatting and vet\n        working-directory: go\n'
+                          r'        run: \|\n((?:          .*\n)+)', job('bridge'))
+        self.assertIsNotNone(match, 'bridge job must run gofmt and go vet')
+        shell = textwrap.dedent(match[1])
+        self.assertIn('gofmt -l .', shell)
+        self.assertIn('go vet ./...', shell)
+        self.assertIn('go vet -tags driverlib ./pkg', shell)
+        cases = [(dict(), True),
+                 (dict(GOFMT_OUT='infoschema_test.go'), False),
+                 (dict(GOFMT_CODE='2'), False),
+                 (dict(VET_FAIL='./...'), False),
+                 (dict(VET_FAIL='./pkg'), False)]
+        for env, ok in cases:
+            with self.subTest(env=env), tempfile.TemporaryDirectory() as bin_dir:
+                stubs = {'gofmt': '[ -n "$GOFMT_OUT" ] && echo "$GOFMT_OUT"; exit "${GOFMT_CODE:-0}"',
+                         'go': 'echo "$@" >> "$CALLS"; case "$*" in *"$VET_FAIL"*) [ -n "$VET_FAIL" ] && exit 1;; esac; exit 0'}
+                for name, body in stubs.items():
+                    path = Path(bin_dir) / name
+                    path.write_text('#!/bin/bash\n' + body + '\n')
+                    path.chmod(0o755)
+                calls = Path(bin_dir) / 'calls'
+                result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', shell],
+                                        env=dict(os.environ, PATH=f'{bin_dir}:{os.environ["PATH"]}',
+                                                 CALLS=str(calls), **env),
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+                if ok:
+                    self.assertEqual(calls.read_text().splitlines(),
+                                     ['vet ./...', 'vet -tags driverlib ./pkg'])
 
     def test_original_check_names_wait_for_every_suite_and_verify_coverage(self):
         gate = job('linux')

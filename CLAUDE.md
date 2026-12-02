@@ -27,7 +27,8 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.4).
   (uv, Python >=3.14). Success is zero failures; report skips explicitly.
 - Differential harness tests: `make -C go pgdiff-test`. Full comparison:
   `REDIS_URI=redis://localhost:6379/0 make -C go pgdiff` (Docker, uv).
-- Format changed Go files with `gofmt`; there is no Makefile lint target.
+- Format changed Go files with `gofmt`; there is no Makefile lint target. CI
+  fails on `gofmt -l` output and `go vet` findings.
 
 ## Architecture and invariants
 
