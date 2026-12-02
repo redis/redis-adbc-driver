@@ -144,6 +144,7 @@ func (s *statementImpl) executeUnmanagedPartitions(ctx context.Context) (*arrow.
 		return fail(err)
 	}
 	e := s.executor()
+	ctx = adoptDiagnostics(ctx, e)
 	e.params, e.paramTypes = params, types
 	plan, target, err := e.unmanagedPartitionPlan(ctx, sel)
 	if err != nil {
@@ -284,6 +285,7 @@ func (c *connectionImpl) readUnmanagedPartition(ctx context.Context, data []byte
 		return nil, err
 	}
 	e := c.executor()
+	ctx = adoptDiagnostics(ctx, e)
 	e.params, e.paramTypes = params, types
 	e.tz, e.tzKnown = zone.zone, true
 	// Foreign registrations are resolved only through this descriptor's pinned

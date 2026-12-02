@@ -16,6 +16,7 @@ package redis
 
 import (
 	"context"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -59,6 +60,15 @@ func (s *statementImpl) ExecutePartitions(ctx context.Context) (*arrow.Schema, a
 	if s.incremental && s.partitionExecution != nil {
 		return s.partitionExecution.schema, adbc.Partitions{}, -1, s.partitionExecution.err
 	}
+	// Planning is one execution with its own diagnostics file (#767): the
+	// statement's path, else a new file in the connection's directory.
+	ctx, slot := withDiagnosticsSlot(ctx, statementDiagnosticsPath(s, time.Now()), s.conn.clientCfg, "partition_planning")
+	schema, parts, n, err := s.planPartitions(ctx)
+	slot.endWith(err)
+	return schema, parts, n, err
+}
+
+func (s *statementImpl) planPartitions(ctx context.Context) (*arrow.Schema, adbc.Partitions, int64, error) {
 	previousSnapshot := s.partitionSnapshotID
 	ctx, transport := s.conn.executionContext(ctx, &s.streams, &s.conn.streams)
 	if transport != nil {
