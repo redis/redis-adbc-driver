@@ -18,3 +18,35 @@
   - One, `TestUnmanagedArrowReplacePermissionPreflight`, passes without Redis. The scan over-selects it, so it now runs in both suites.
 
 **Not run yet:** the newly selected tests against Redis. A disposable Software fixture was available, but it shares the local cluster with another session's TPC-H SF1 run, so it was not used. The run, its failures (#753 reports `TestManagedCandidatePagesBoundedAndComplete` seeing 4 Search queries against a limit of 3 on 2026-11-26) and refreshed timings are still open.
+
+## Follow-up: the candidate-page bound
+
+2026-12-02, with [#782](https://github.com/redis/redis-adbc-driver/pull/782).
+
+**The failure.**
+- **Locally,** `TestManagedCandidatePagesBoundedAndComplete` fails deterministically on a dedicated RAM test database (`redundant candidate queries: 4, maximum 3`).
+- **In CI,** once selected, it sat in the snapshot shard that failed on #781 (shard 1) and on #782 (shard 2). Main's `94248c23` run also failed snapshot shard 1.
+  - The placement comes from `ci_go_suites.py partition` on each PR's inventory.
+  - The CI logs weren't readable from the sandbox.
+- **Reproduced:** run locally, #782's shard 2 selection failed only this test.
+
+**Cause: the test's bound predates #599.**
+- The test was written in #408, when candidate pages were open-ended keyset pages.
+- Since [#599](../snapshot-candidate-windows/spec.md), pages read bounded row-ID windows up to the table's row sequence, and "one open-ended tail page … completes the source".
+- The test never ran with a snapshot fixture after that, so its bound was never updated.
+- A log of its Search calls shows the windows `(0 8194]`, `(4097 8194]` and `(8193 8194]`, then the tail `(8194 +inf]`. That is exactly the windowed design, with no repeated page.
+
+**Fix: the test, not the driver.**
+- The test now counts the open-ended pages separately (`snapshotCandidateReads.tails`).
+- Its bound on bounded windows is unchanged.
+- It now also requires exactly one open-ended page.
+
+**Mutation checks** (temporary edits to `snapshot_candidates.go`, reverted):
+- With the row-sequence bound disabled, the test fails with 2 open-ended pages. That is the pre-#599 behavior.
+- With an initial window of page/8, it fails with 6 windows against a maximum of 3.
+
+**Runs.** All on the dedicated RAM test database:
+- the fixed test passes;
+- the 11 tests that use `snapshotCandidateReads` pass under `-race`;
+- CI snapshot shard 2's 156-test selection (#782's inventory) passes under `-race`: 133 passed and 23 skipped, with no race reports. The skips are multi-shard cluster, opt-in profile and admin-permission tests. Before the fix, the same selection failed only this test.
+
