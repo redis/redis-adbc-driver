@@ -643,7 +643,7 @@ func (r *streamReader) closeLocked() {
 		o.remove(r)
 	}
 	if r.transport != nil {
-		r.transport.finish()
+		r.transport.finishWith(r.err)
 	}
 }
 

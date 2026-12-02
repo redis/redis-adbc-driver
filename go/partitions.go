@@ -248,6 +248,7 @@ func (s *statementImpl) executePartitions(ctx context.Context) (*arrow.Schema, a
 		return s.executeLiveHashPartitions(ctx, sel, encoded, params, types)
 	}
 	e := s.executor()
+	ctx = adoptDiagnostics(ctx, e)
 	e.params, e.paramTypes = params, types
 	plan, err := e.partitionPlan(ctx, sel, 1, exactDoubleLimit-1)
 	if err != nil {
@@ -385,6 +386,20 @@ func (c *connectionImpl) ReadPartition(ctx context.Context, data []byte) (result
 			}
 		}()
 	}
+	// Each partition read is one execution, sampled until its stream closes
+	// (#767), in this connection's diagnostics directory.
+	ctx, slot := withDiagnosticsSlot(ctx, connectionDiagnosticsPath(c, time.Now()), c.clientCfg, "partition_read")
+	if slot != nil {
+		// Registered after the transport's defer, so it runs first: it sees the
+		// final reader, and the transport then attaches to that reader's close.
+		defer func() {
+			if resultErr != nil || result == nil {
+				slot.endWith(resultErr)
+			} else {
+				slot.endWithStream(transport)
+			}
+		}()
+	}
 	if len(data) > 0 && len(data) <= maxPartitionBytes {
 		var version struct {
 			Version int `json:"version"`
@@ -401,6 +416,7 @@ func (c *connectionImpl) ReadPartition(ctx context.Context, data []byte) (result
 			if err != nil {
 				return nil, err
 			}
+			ctx := adoptDiagnostics(ctx, c.executor())
 			reader, err := newRetainedReader(ctx, store, descriptor.Reference, descriptor.Start, descriptor.End, c.stream.rows(), &c.streams)
 			if err != nil {
 				return nil, err
@@ -497,6 +513,7 @@ func (c *connectionImpl) ReadPartition(ctx context.Context, data []byte) (result
 		return nil, err
 	}
 	e := c.executor()
+	ctx = adoptDiagnostics(ctx, e)
 	if d.Snapshot != nil && d.Schema == foreignSchema {
 		// acquirePartitionSnapshot above already validated and pinned the
 		// capability. partitionPlan still requires native managed ownership.

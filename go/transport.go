@@ -36,6 +36,9 @@ type executionTransport struct {
 	done        chan struct{}
 	owners      []*streams
 	matviews    *matviewReads
+	// ended and endHooks (under mu) run onEnd callbacks once, inside finish.
+	ended    bool
+	endHooks []func(error)
 }
 
 // A completed execution can lend its fully drained pool to the next execution.
@@ -152,7 +155,11 @@ func (t *executionTransport) closeClient(allowReuse bool) {
 
 // Socket interruption may finish before SQL/Arrow unwinds its abort and reader
 // lease defers. Keep that operation registered until its normal owner finishes.
-func (t *executionTransport) finish() {
+func (t *executionTransport) finish() { t.finishWith(nil) }
+
+// finishWith is finish from a result reader's close path, with the error the
+// reader closed with (nil at its end). onEnd callbacks receive it.
+func (t *executionTransport) finishWith(err error) {
 	t.closeClient(true)
 	t.finished.Do(func() {
 		if t.owner != nil {
@@ -160,10 +167,32 @@ func (t *executionTransport) finish() {
 			delete(t.owner.executions, t)
 			t.owner.mu.Unlock()
 		}
+		t.mu.Lock()
+		t.ended = true
+		hooks := t.endHooks
+		t.endHooks = nil
+		t.mu.Unlock()
+		for _, hook := range hooks {
+			hook(err)
+		}
 		if t.done != nil {
 			close(t.done)
 		}
 	})
+}
+
+// onEnd runs hook once when the execution finishes, synchronously in finish
+// (a reader's close path may hold the reader's lock, so hook must not call the
+// reader), or at once with nil if it already has.
+func (t *executionTransport) onEnd(hook func(error)) {
+	t.mu.Lock()
+	if !t.ended {
+		t.endHooks = append(t.endHooks, hook)
+		t.mu.Unlock()
+		return
+	}
+	t.mu.Unlock()
+	hook(nil)
 }
 
 func (s *store) activeExecutions() []*executionTransport {

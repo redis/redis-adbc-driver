@@ -128,8 +128,21 @@ func (d *executionDiagnostics) snapshot(status string) map[string]any {
 // busy ADBC connection. Atomic replacement leaves the last complete sample
 // usable after SIGKILL. File failures are optional diagnostic failures only.
 func (e *executor) startDiagnostics(path string, cfg *clientConfig) func(error) {
+	finish := e.startDiagnosticsStatus(path, cfg)
+	return func(err error) {
+		status := "execute_returned"
+		if err != nil {
+			status = "execute_failed"
+		}
+		finish(status)
+	}
+}
+
+// startDiagnosticsStatus is startDiagnostics with the final status chosen by
+// the caller; partitioned reads end with their stream (see partition_diagnostics.go).
+func (e *executor) startDiagnosticsStatus(path string, cfg *clientConfig) func(string) {
 	if path == "" {
-		return func(error) {}
+		return func(string) {}
 	}
 	var active *atomic.Pointer[executionDiagnostics]
 	if cfg != nil {
@@ -173,13 +186,9 @@ func (e *executor) startDiagnostics(path string, cfg *clientConfig) func(error) 
 			}
 		}
 	}()
-	return func(err error) {
+	return func(status string) {
 		close(stop)
 		<-done
-		status := "execute_returned"
-		if err != nil {
-			status = "execute_failed"
-		}
 		write(status)
 		if active != nil {
 			active.CompareAndSwap(d, nil)

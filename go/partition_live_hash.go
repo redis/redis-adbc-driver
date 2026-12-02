@@ -68,6 +68,7 @@ func (s *statementImpl) executeLiveHashPartitions(ctx context.Context, sel *Sele
 		return fail(errorf(adbc.StatusNotImplemented, "live_hash partitions use stable key-hash buckets, not numeric balancing"))
 	}
 	e := s.executor()
+	ctx = adoptDiagnostics(ctx, e)
 	e.params, e.paramTypes = params, types
 	plan, err := e.liveHashPartitionPlan(ctx, sel)
 	if err != nil {
@@ -175,6 +176,7 @@ func (c *connectionImpl) readLiveHashPartition(ctx context.Context, data []byte)
 		return nil, errorf(adbc.StatusInvalidArgument, "invalid live partition time zone")
 	}
 	e := c.executor()
+	ctx = adoptDiagnostics(ctx, e)
 	e.params, e.paramTypes = params, types
 	e.tz, e.tzKnown = zone.zone, true
 	plan, err := e.liveHashPartitionPlan(ctx, sel)

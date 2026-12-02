@@ -43,11 +43,25 @@ connection option ([#756](https://github.com/redis/redis-adbc-driver/issues/756)
   - A new connection starts from the database's value, as it was when the connection opened.
   - A statement's own value replaces both and remains an exact file path. A statement value of `""` turns diagnostics off for that statement. A connection value of `""` turns the database's directory off for that connection.
 - **The directory is not cleaned up.** Executions add files, and remove nothing.
-- **Partitioned reads record nothing yet.** `ExecutePartitions` and
-  `ReadPartition` record no diagnostics, and DuckDB uses them for `READ_ONLY`
-  attachments ([#767](https://github.com/redis/redis-adbc-driver/issues/767)).
-  Read-write attachments, `adbc_scan` and `adbc_scan_table` use one stream per
-  scan and do write files.
+- **Partitioned reads** ([#767](https://github.com/redis/redis-adbc-driver/issues/767)),
+  which DuckDB uses for `READ_ONLY` attachments, are recorded too:
+  - **Planning.** `ExecutePartitions` is one execution, with phase
+    `partition_planning` until planning sets its own. It writes to the
+    statement's path, else a new file in the connection's directory, and ends
+    `execute_returned` or `execute_failed`.
+  - **Reads.** Each `ReadPartition` is its own execution, in the reading
+    connection's directory. A read has no statement, so only a database or
+    connection value applies.
+  - **A read is sampled until its stream closes,** not only until
+    `ReadPartition` returns, so its counters cover the whole partition. The
+    final status is written before the reader's close returns:
+    - `stream_closed`: at its end, on `Release`, or when closed early;
+    - `stream_failed`: the reader closed with an error, such as a cancellation;
+    - `execute_failed`: the read failed before it returned a reader.
+  - **A reader that is never released** keeps its sampler running, as it keeps
+    its other resources.
+- Read-write attachments, `adbc_scan` and `adbc_scan_table` use one stream per
+  scan, which records as a statement execution.
 - **Overlapping executions undercount some metrics.** The connection-level
   byte and command counters (`connection_read_bytes`,
   `connection_written_bytes`, `redis_commands`) go to the execution that
