@@ -381,6 +381,32 @@ def redis_options(config):
             "adbc.redis.telemetry.enabled": "false"}
 
 
+def redis_library():
+    """The native library the Redis routes load (#754): its file name and SHA-256, never its path."""
+    from adbc_driver_redis import _driver_path
+    library = Path(_driver_path())
+    digest = hashlib.sha256()
+    with library.open("rb") as source:
+        for block in iter(lambda: source.read(1 << 20), b""):
+            digest.update(block)
+    return {"file": library.name, "sha256": digest.hexdigest(),
+            "source": "REDIS_ADBC_LIBRARY" if os.environ.get("REDIS_ADBC_LIBRARY") else "package"}
+
+
+DRIVER_INFO = ("vendor_name", "vendor_version", "driver_name", "driver_version",
+               "driver_arrow_version", "driver_adbc_version")
+
+
+def driver_info(conn):
+    """The driver's own ADBC GetInfo answer. driver_version is the version linked into the build."""
+    from run import safe_error
+    try:
+        info = conn.adbc_get_info()
+    except Exception as exc:
+        return {"error": safe_error(str(exc))[:200]}
+    return {key: info[key] for key in DRIVER_INFO if isinstance(info.get(key), (str, int))}
+
+
 def client_threads(private):
     profile = Path(private) / "connection.json"
     config = json.loads(profile.read_text()) if profile.exists() else {}
@@ -599,11 +625,16 @@ def connect_engine(args):
     """Import/open only the selected engine; no local source DB in ADBC mode."""
     if args.engine == "redis":
         from adbc_driver_redis import dbapi
+        library = redis_library()
         config = json.loads((args.private / "connection.json").read_text())
         conn = dbapi.connect(config["uri"], db_kwargs=redis_options(config))
-        with conn.cursor() as cur:
-            cur.execute("SET statement_timeout = '60s'")
-        return conn, {}
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SET statement_timeout = '60s'")
+            return conn, {"redis_library": library, "driver_info": driver_info(conn)}
+        except BaseException:
+            conn.close()
+            raise
 
     threads = client_threads(args.private)
     scan_threads = duckdb_adbc_scan_threads(args.private) if args.engine == "duckdb_adbc" else 1
@@ -615,7 +646,9 @@ def connect_engine(args):
     import duckdb
 
     if args.engine == "duckdb":
-        conn = duckdb.connect(str(args.private / f"{args.suite}-sf1.duckdb"), read_only=True)
+        from run import source_path
+        conn = duckdb.connect(str(source_path(args.private, args.suite, getattr(args, "scale_factor", None))),
+                              read_only=True)
         conn.execute(f"SET threads={threads}; SET memory_limit='8GB'")
         return conn, {"client_threads": threads}
 
@@ -667,10 +700,11 @@ def connect_engine(args):
         # Public provenance excludes library paths, attach SQL and credentials.
         extension = conn.execute("SELECT extension_version FROM duckdb_extensions() "
                                  "WHERE extension_name='adbc_scanner' AND loaded").fetchone()
+        loaded = redis_library()
         return conn, {"client_threads": threads, "requested_scan_threads": scan_threads, "custom_scanner_global_symbols": global_symbols, "execution": "DuckDB planner over Redis ADBC attached catalog",
                       "query_pushdown": False, "extension": "adbc_scanner",
                       "extension_version": extension[0] if extension else None,
-                      "redis_library_sha256": hashlib.sha256(library.read_bytes()).hexdigest()}
+                      "redis_library": loaded, "redis_library_sha256": loaded["sha256"]}
     except BaseException:
         conn.close()
         raise
@@ -961,6 +995,10 @@ def run_query(args, runner=None):
         base = [sys.executable, "-u", str(Path(__file__).with_name("run.py")), args.suite,
                 "--private", str(args.private), "--output", str(args.output),
                 "--query", args.query, "--artifacts", str(artifacts)]
+        if getattr(args, "scale_factor", None) is not None:
+            # The DuckDB worker opens the source of this scale (run.source_path).
+            from run import scale_label
+            base += ["--scale-factor", scale_label(args.scale_factor)]
         for engine in engines:
             if flex and engine != "duckdb":
                 # The server's RAM/flash object split, sampled just before timing.
