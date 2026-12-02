@@ -59,6 +59,9 @@ type statementImpl struct {
 	// aggPushdown overrides the connection's aggregate pushdown mode.
 	aggPushdown     string
 	diagnosticsFile string
+	// diagnosticsSet records an explicit statement value, which replaces the
+	// connection's diagnostics directory; "" then turns diagnostics off.
+	diagnosticsSet bool
 	// stream is adbc.redis.stream_results and stream_batch_rows, from the
 	// connection unless set here.
 	stream streamSettings
@@ -461,7 +464,7 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		s.aggPushdown = val
 		return nil
 	case OptionStringExecutionDiagnosticsFile:
-		s.diagnosticsFile = val
+		s.diagnosticsFile, s.diagnosticsSet = val, true
 		return nil
 	case OptionStringStreamResults, OptionIntStreamBatchRows, OptionIntStreamBatchBytes:
 		return s.stream.set(key, val)
@@ -719,7 +722,7 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 		exec.diagnostics = &executionDiagnostics{metricsOnly: true}
 	}
 	s.conn.workerGrant.Store(0)
-	finishDiagnostics := exec.startDiagnostics(s.diagnosticsFile, s.conn.clientCfg)
+	finishDiagnostics := exec.startDiagnostics(statementDiagnosticsPath(s, time.Now()), s.conn.clientCfg)
 	defer func() { finishDiagnostics(resultErr) }()
 	if op != nil {
 		op.diagnostics, op.metrics = exec.diagnostics, exec.aggregateMetrics

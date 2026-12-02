@@ -53,6 +53,10 @@ type connectionImpl struct {
 	// rekey is adbc.redis.rename_rekey (from the database unless set on the
 	// connection).
 	rekey bool
+	// diagnosticsDir is adbc.redis.execution_diagnostics_file as a directory
+	// (from the database unless set on the connection; see
+	// execution_diagnostics_dir.go).
+	diagnosticsDir string
 	// stream is adbc.redis.stream_results and stream_batch_rows, from the
 	// database; streams are the results being streamed (see stream.go).
 	stream  streamSettings
@@ -110,6 +114,8 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return strconv.Itoa(effectiveQueryWorkers(c.queryWorkers)), nil
 	case OptionStringRenameRekey:
 		return strconv.FormatBool(c.rekey), nil
+	case OptionStringExecutionDiagnosticsFile:
+		return c.diagnosticsDir, nil
 	case OptionStringStatementTimeout:
 		return formatTimeout(c.sess.statementTimeout()), nil
 	case OptionStringReadTimeout:
@@ -225,6 +231,12 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 			return err
 		}
 		c.rekey = rekey
+		return nil
+	case OptionStringExecutionDiagnosticsFile:
+		if err := checkDiagnosticsDirectory(key, value); err != nil {
+			return err
+		}
+		c.diagnosticsDir = value
 		return nil
 	case OptionStringStatementTimeout:
 		d, err := parseTimeout(key, value)
