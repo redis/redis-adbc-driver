@@ -2078,6 +2078,73 @@ func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selec
 	return e.selectRows(ctx, plan, sc, rows, nil, params)
 }
 
+// visitSelectRows calls visit with each row of plan's result, in the order
+// runSelect would return them. A plain SELECT on one stored table (see
+// streamable, with no ORDER BY, LIMIT or OFFSET) reads its index scan a
+// cursor page at a time and keeps no rows, so a large result costs only what
+// visit keeps: a semi-join's whole build of TPC-H Q21's 6M lineitem rows held
+// every decoded row first and needed more than 8 GB. Any other plan runs as
+// runSelect.
+func (e *executor) visitSelectRows(ctx context.Context, plan *selectPlan, params []Value, visit func([]Value) error) error {
+	sel := plan.sel
+	if !plan.streamable() || e.gpuRequested || plan.recursive != nil || len(plan.order) > 0 || sel.Limit != nil || sel.Offset != nil ||
+		sel.LimitExpr != nil || sel.OffsetExpr != nil || ctx.Value(retainedAllocationKey{}) != nil {
+		return visitRows(e.runSelect(ctx, plan, params))(visit)
+	}
+	if err := cancelled(ctx); err != nil {
+		return err
+	}
+	sc, err := e.prepareScan(ctx, plan, params)
+	if err != nil {
+		return err
+	}
+	req := sc.req
+	// The cases scan reads otherwise than through a cursor keep its path.
+	if req.where.none || req.meta.isMem || req.hashScan || req.meta.Live || len(req.meta.PendingCleanup) > 0 || req.where.keys != nil || req.late != nil {
+		return visitRows(e.selectScanned(ctx, plan, sc, params))(visit)
+	}
+	it, err := e.openScan(ctx, req, params)
+	if err != nil {
+		return err
+	}
+	defer it.close(ctx)
+	env := e.newEnv(ctx, plan.meta.types(), params)
+	for {
+		_, rows, err := it.next(ctx)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			env.row = r
+			vals, err := evalItems(env, plan.items)
+			if err != nil {
+				return err
+			}
+			if err := visit(vals); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// visitRows adapts a materialized result to visitSelectRows.
+func visitRows(rows [][]Value, err error) func(func([]Value) error) error {
+	return func(visit func([]Value) error) error {
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if err := visit(r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
 // selectRows is selectScanned after its scan: windows, sort, limit and the
 // select list over rows. keys, if set, are the rows' ORDER BY keys, already
 // evaluated in order (sortSpillSelect evaluates them while buffering).

@@ -42,6 +42,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -354,13 +355,14 @@ func semiResidualConjunct(c Expr) (op string, inner, outer *ColumnRef, innerLeft
 	return "", nil, nil, false, false
 }
 
-// residualsHold reports whether every residual conjunct is TRUE for an inner
-// row, given the outer values (NULL compares as NULL, never TRUE). ok is
-// false when a comparison fails, which same-class columns never do; the
-// per-row path then reports the original outcome.
+// residualsHold reports whether every residual conjunct is TRUE for a kept
+// inner row (its residual values, see keepResidualRow), given the outer
+// values (NULL compares as NULL, never TRUE). ok is false when a comparison
+// fails, which same-class columns never do; the per-row path then reports
+// the original outcome.
 func (sj *semiJoin) residualsHold(row []Value, outer []Value, z tzZone) (hold, ok bool) {
 	for i, rc := range sj.resid {
-		l, r := row[rc.col], outer[i]
+		l, r := row[i], outer[i]
 		if !rc.innerLeft {
 			l, r = r, l
 		}
@@ -373,6 +375,85 @@ func (sj *semiJoin) residualsHold(row []Value, outer []Value, z tzZone) (hold, o
 		}
 	}
 	return true, true
+}
+
+// keepResidualRow records an inner row in g, the group of a decorrelated
+// EXISTS with residual conjuncts, as its residual values only (in resid
+// order), and only if the rows kept so far don't already decide every outer
+// row's check. Each residual compares two values of one class, which
+// compare by their eqKey (sameEqClass), so a value whose key equals a kept
+// one's answers every comparison as it does:
+//   - A NULL residual value never compares TRUE: its row is dropped.
+//   - One `<>` conjunct: two kept values with different keys decide it,
+//     since an outer value equals at most one of them.
+//   - One `<`, `<=`, `>` or `>=` conjunct: the least inner value decides
+//     `inner < outer` and `inner <= outer`, the greatest the others.
+//   - Otherwise each distinct tuple of values is kept once.
+//
+// Without this, the whole build of TPC-H Q21's `l2.l_suppkey <>
+// l1.l_suppkey` kept all 6M lineitem rows. ok is false when two values fail
+// to compare or hash, which values of one class never do.
+func (sj *semiJoin) keepResidualRow(g *inSet, row []Value) (ok bool) {
+	vals := make([]Value, len(sj.resid))
+	for i, rc := range sj.resid {
+		if row[rc.col].Null {
+			return true
+		}
+		vals[i] = row[rc.col]
+	}
+	if len(sj.resid) == 1 {
+		v := vals[0]
+		switch op, least := sj.resid[0].op, sj.resid[0].innerLeft; op {
+		case "<>":
+			c, k := eqKey(v)
+			if c == clsNone {
+				return false
+			}
+			for _, kept := range g.rows {
+				if _, kk := eqKey(kept[0]); kk == k {
+					return true
+				}
+			}
+			if len(g.rows) < 2 {
+				g.rows = append(g.rows, vals)
+			}
+			return true
+		case "<", "<=", ">", ">=":
+			if op == ">" || op == ">=" {
+				least = !least
+			}
+			if len(g.rows) == 0 {
+				g.rows = append(g.rows, vals)
+				return true
+			}
+			c, ok := compareValues(v, g.rows[0][0])
+			if !ok {
+				return false
+			}
+			if least && c < 0 || !least && c > 0 {
+				g.rows[0] = vals
+			}
+			return true
+		}
+	}
+	var buf []byte
+	for _, v := range vals {
+		c, k := eqKey(v)
+		if c == clsNone {
+			return false
+		}
+		buf = appendKey(buf, k)
+	}
+	// keys is unused by an EXISTS group otherwise (it is not an IN set).
+	if g.keys == nil {
+		g.keys = map[string]struct{}{}
+	}
+	if _, dup := g.keys[string(buf)]; dup {
+		return true
+	}
+	g.keys[string(buf)] = struct{}{}
+	g.rows = append(g.rows, vals)
+	return true
 }
 
 // residualOuter returns an outer row's values for the residual conjuncts; ok
@@ -796,7 +877,12 @@ func (e *executor) probeSemiJoin(ctx context.Context, sq *Subquery, rows []map[s
 					g = &inSet{col: n, zone: e.zone()}
 					r.groups[string(buf)] = g
 				}
-				g.rows = append(g.rows, row)
+				if len(sj.resid) == 0 {
+					g.rows = append(g.rows, row)
+				} else if !sj.keepResidualRow(g, row) {
+					r.probeFailed = true
+					return
+				}
 			} else if !ok {
 				r.groups[string(buf)] = nil
 			}
@@ -1139,72 +1225,87 @@ func (e *executor) isolatedChild() *executor {
 func (e *executor) buildSemiJoin(ctx context.Context, sq *Subquery, r *semiResult) {
 	sj := sq.semi
 	subqueryStats.semiJoins.Add(1)
-	rows, err := e.isolatedChild().runSelect(ctx, sj.plan, e.params)
-	if err != nil {
-		// The body may fail on rows the per-row path never reads (its
-		// conjuncts are no longer narrowed by the outer values); that path
-		// reports any error the original query has.
-		r.failed = true
-		return
-	}
 	n := len(sj.outer)
-	r.groups = map[string]*inSet{}
+	groups := map[string]*inSet{}
 	rowX, isRow := sq.X.(*RowExpr)
+	var rowGroups map[string]*rowSet
 	if isRow {
-		r.rowGroups = map[string]*rowSet{}
+		rowGroups = map[string]*rowSet{}
 	}
-	r.distinct = make([][]Value, n)
+	distinct := make([][]Value, n)
 	seen := make([]map[string]bool, n)
 	for i := range seen {
 		seen[i] = map[string]bool{}
 	}
 	keys := make([]string, n)
 	var buf []byte
-next:
-	for _, row := range rows {
+	rows := 0
+	// The rows stream past (visitSelectRows): only the groups are kept.
+	err := e.isolatedChild().visitSelectRows(ctx, sj.plan, e.params, func(row []Value) error {
 		for i := 0; i < n; i++ {
 			if row[i].Null {
-				continue next // never equal to anything
+				return nil // never equal to anything
 			}
 		}
 		buf = buf[:0]
 		for i := 0; i < n; i++ {
 			k, ok := semiKey(row[i], sj.types[i])
 			if !ok {
-				r.failed, r.groups, r.distinct = true, nil, nil
-				return
+				return errSemiUnhashable
 			}
 			keys[i] = k
 			buf = appendKey(buf, k)
 		}
-		r.rows++
+		rows++
 		for i, k := range keys {
-			if len(r.distinct[i]) <= maxUnionTerms && !seen[i][k] {
+			if len(distinct[i]) <= maxUnionTerms && !seen[i][k] {
 				seen[i][k] = true
-				r.distinct[i] = append(r.distinct[i], row[i])
+				distinct[i] = append(distinct[i], row[i])
 			}
 		}
-		g, ok := r.groups[string(buf)]
-		if isRow {
-			rg := r.rowGroups[string(buf)]
+		g, ok := groups[string(buf)]
+		switch {
+		case isRow:
+			rg := rowGroups[string(buf)]
 			if rg == nil {
 				rg = &rowSet{col: n, n: len(rowX.Items), zone: e.zone()}
-				r.rowGroups[string(buf)] = rg
-				r.groups[string(buf)] = nil
+				rowGroups[string(buf)] = rg
+				groups[string(buf)] = nil
 			}
 			rg.rows = append(rg.rows, row)
-		} else if sq.Kind == SubqueryIn || len(sj.resid) > 0 {
+		case len(sj.resid) > 0:
 			if !ok {
 				g = &inSet{col: n, zone: e.zone()}
-				r.groups[string(buf)] = g
+				groups[string(buf)] = g
+			}
+			if !sj.keepResidualRow(g, row) {
+				return errSemiUnhashable
+			}
+		case sq.Kind == SubqueryIn:
+			if !ok {
+				g = &inSet{col: n, zone: e.zone()}
+				groups[string(buf)] = g
 			}
 			g.rows = append(g.rows, row)
-		} else if !ok {
-			r.groups[string(buf)] = nil
+		case !ok:
+			groups[string(buf)] = nil
 		}
+		return nil
+	})
+	if err != nil {
+		// The body may fail on rows the per-row path never reads (its
+		// conjuncts are no longer narrowed by the outer values); that path
+		// reports any error the original query has. So does a key it can't
+		// hash.
+		r.failed = true
+		return
 	}
-	r.built = true
+	r.groups, r.rowGroups, r.distinct, r.rows, r.built = groups, rowGroups, distinct, rows, true
 }
+
+// errSemiUnhashable stops a semi-join build whose body returned a key or
+// residual value it can't compare exactly; the subquery then runs per row.
+var errSemiUnhashable = errors.New("semi-join key outside its class")
 
 // evalSemiJoin evaluates a decorrelated subquery for env's row. ok is false
 // when it must be evaluated per row instead: running per row is still
