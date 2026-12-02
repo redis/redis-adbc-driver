@@ -66,6 +66,9 @@ var subqueryStats struct {
 	// scalarProbes counts grouped bodies run by scalar probes
 	// (scalar_probe.go).
 	scalarProbes atomic.Int64
+	// sharedSemiJoins counts semi-join bodies built from a sibling's scan
+	// (semijoin_shared.go); semiJoins counts them too.
+	sharedSemiJoins atomic.Int64
 }
 
 // ---- equality keys ----
@@ -320,6 +323,9 @@ type semiJoin struct {
 	resid []semiResidual
 	// joined is set for a body that joins tables.
 	joined bool
+	// siblings are the decorrelated EXISTS / IN conjuncts of the WHERE
+	// clause this one is a conjunct of, itself included (linkSemiSiblings).
+	siblings []*Subquery
 }
 
 // semiResidual is a correlation conjunct `inner op outer` (or `outer op
@@ -1221,78 +1227,17 @@ func (e *executor) isolatedChild() *executor {
 	return &child
 }
 
-// buildSemiJoin runs a semi-join's body and groups its rows by key.
+// buildSemiJoin runs a semi-join's body and groups its rows by key. Its
+// eager siblings over the same table are built from the same scan
+// (buildSharedSemiJoins).
 func (e *executor) buildSemiJoin(ctx context.Context, sq *Subquery, r *semiResult) {
-	sj := sq.semi
+	if e.buildSharedSemiJoins(ctx, sq, r) {
+		return
+	}
 	subqueryStats.semiJoins.Add(1)
-	n := len(sj.outer)
-	groups := map[string]*inSet{}
-	rowX, isRow := sq.X.(*RowExpr)
-	var rowGroups map[string]*rowSet
-	if isRow {
-		rowGroups = map[string]*rowSet{}
-	}
-	distinct := make([][]Value, n)
-	seen := make([]map[string]bool, n)
-	for i := range seen {
-		seen[i] = map[string]bool{}
-	}
-	keys := make([]string, n)
-	var buf []byte
-	rows := 0
+	b := newSemiBuilder(e, sq, r)
 	// The rows stream past (visitSelectRows): only the groups are kept.
-	err := e.isolatedChild().visitSelectRows(ctx, sj.plan, e.params, func(row []Value) error {
-		for i := 0; i < n; i++ {
-			if row[i].Null {
-				return nil // never equal to anything
-			}
-		}
-		buf = buf[:0]
-		for i := 0; i < n; i++ {
-			k, ok := semiKey(row[i], sj.types[i])
-			if !ok {
-				return errSemiUnhashable
-			}
-			keys[i] = k
-			buf = appendKey(buf, k)
-		}
-		rows++
-		for i, k := range keys {
-			if len(distinct[i]) <= maxUnionTerms && !seen[i][k] {
-				seen[i][k] = true
-				distinct[i] = append(distinct[i], row[i])
-			}
-		}
-		g, ok := groups[string(buf)]
-		switch {
-		case isRow:
-			rg := rowGroups[string(buf)]
-			if rg == nil {
-				rg = &rowSet{col: n, n: len(rowX.Items), zone: e.zone()}
-				rowGroups[string(buf)] = rg
-				groups[string(buf)] = nil
-			}
-			rg.rows = append(rg.rows, row)
-		case len(sj.resid) > 0:
-			if !ok {
-				g = &inSet{col: n, zone: e.zone()}
-				groups[string(buf)] = g
-			}
-			if !sj.keepResidualRow(g, row) {
-				return errSemiUnhashable
-			}
-		case sq.Kind == SubqueryIn:
-			if !ok {
-				g = &inSet{col: n, zone: e.zone()}
-				groups[string(buf)] = g
-			}
-			g.rows = append(g.rows, row)
-		case !ok:
-			groups[string(buf)] = nil
-		}
-		return nil
-	})
-	if err != nil {
+	if err := e.isolatedChild().visitSelectRows(ctx, sq.semi.plan, e.params, b.add); err != nil {
 		// The body may fail on rows the per-row path never reads (its
 		// conjuncts are no longer narrowed by the outer values); that path
 		// reports any error the original query has. So does a key it can't
@@ -1300,7 +1245,97 @@ func (e *executor) buildSemiJoin(ctx context.Context, sq *Subquery, r *semiResul
 		r.failed = true
 		return
 	}
-	r.groups, r.rowGroups, r.distinct, r.rows, r.built = groups, rowGroups, distinct, rows, true
+	b.finish()
+}
+
+// semiBuilder groups the rows of a semi-join's body by key, as they are read.
+type semiBuilder struct {
+	sq        *Subquery
+	r         *semiResult
+	n         int // key columns
+	zone      tzZone
+	rowX      *RowExpr // a row IN's operand
+	groups    map[string]*inSet
+	rowGroups map[string]*rowSet
+	distinct  [][]Value
+	seen      []map[string]bool
+	keys      []string
+	buf       []byte
+	rows      int
+}
+
+func newSemiBuilder(e *executor, sq *Subquery, r *semiResult) *semiBuilder {
+	n := len(sq.semi.outer)
+	b := &semiBuilder{sq: sq, r: r, n: n, zone: e.zone(), groups: map[string]*inSet{},
+		distinct: make([][]Value, n), seen: make([]map[string]bool, n), keys: make([]string, n)}
+	if rowX, ok := sq.X.(*RowExpr); ok {
+		b.rowX, b.rowGroups = rowX, map[string]*rowSet{}
+	}
+	for i := range b.seen {
+		b.seen[i] = map[string]bool{}
+	}
+	return b
+}
+
+// add adds one row of the body (its plan's items). The row is kept, not
+// copied.
+func (b *semiBuilder) add(row []Value) error {
+	sj, n := b.sq.semi, b.n
+	for i := 0; i < n; i++ {
+		if row[i].Null {
+			return nil // never equal to anything
+		}
+	}
+	b.buf = b.buf[:0]
+	for i := 0; i < n; i++ {
+		k, ok := semiKey(row[i], sj.types[i])
+		if !ok {
+			return errSemiUnhashable
+		}
+		b.keys[i] = k
+		b.buf = appendKey(b.buf, k)
+	}
+	b.rows++
+	for i, k := range b.keys {
+		if len(b.distinct[i]) <= maxUnionTerms && !b.seen[i][k] {
+			b.seen[i][k] = true
+			b.distinct[i] = append(b.distinct[i], row[i])
+		}
+	}
+	g, ok := b.groups[string(b.buf)]
+	switch {
+	case b.rowX != nil:
+		rg := b.rowGroups[string(b.buf)]
+		if rg == nil {
+			rg = &rowSet{col: n, n: len(b.rowX.Items), zone: b.zone}
+			b.rowGroups[string(b.buf)] = rg
+			b.groups[string(b.buf)] = nil
+		}
+		rg.rows = append(rg.rows, row)
+	case len(sj.resid) > 0:
+		if !ok {
+			g = &inSet{col: n, zone: b.zone}
+			b.groups[string(b.buf)] = g
+		}
+		if !sj.keepResidualRow(g, row) {
+			return errSemiUnhashable
+		}
+	case b.sq.Kind == SubqueryIn:
+		if !ok {
+			g = &inSet{col: n, zone: b.zone}
+			b.groups[string(b.buf)] = g
+		}
+		g.rows = append(g.rows, row)
+	case !ok:
+		b.groups[string(b.buf)] = nil
+	}
+	return nil
+}
+
+// finish stores the groups of a body read to its end.
+func (b *semiBuilder) finish() {
+	r := b.r
+	r.groups, r.rowGroups, r.distinct, r.rows, r.built = b.groups, b.rowGroups, b.distinct, b.rows, true
 }
 
 // errSemiUnhashable stops a semi-join build whose body returned a key or

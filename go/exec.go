@@ -1305,6 +1305,7 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		if err != nil {
 			return nil, err
 		}
+		linkSemiSiblings(sel.Where)
 	}
 	if jp != nil {
 		jp.reduceOuterJoins(sel.Where)
