@@ -801,16 +801,52 @@ def artifact_problem(detail):
     return problem
 
 
+def _failure_folder(private, suite, query, engine):
+    """A new mode-0700 folder under the private profile's failed-artifacts/."""
+    root = private / "failed-artifacts"
+    root.mkdir(mode=0o700, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    return Path(tempfile.mkdtemp(prefix=f"{suite}-q{query}-{engine}-{stamp}-", dir=root))
+
+
+# A failed worker keeps at most this many bytes from each end of its stderr. A
+# Go runtime fatal error prints its cause and the failing goroutine first.
+STDERR_KEEP_BYTES = 512 * 1024
+
+
+def retain_worker_stderr(private, source, suite, query, engine):
+    """Keep a failed engine worker's stderr privately; return its record entry.
+
+    Stderr can echo SQL literals, so only the file's name and sizes reach the
+    record. Output beyond twice STDERR_KEEP_BYTES keeps its head and tail with
+    the omitted byte count between them."""
+    try:
+        size = source.stat().st_size
+    except FileNotFoundError:
+        return {"bytes": 0}
+    if size == 0:
+        return {"bytes": 0}
+    target = _failure_folder(private, suite, query, engine) / f"{engine}-stderr.log"
+    with source.open("rb") as src, target.open("wb") as dst:
+        if size <= 2 * STDERR_KEEP_BYTES:
+            shutil.copyfileobj(src, dst)
+            kept = size
+        else:
+            dst.write(src.read(STDERR_KEEP_BYTES))
+            dst.write(f"\n[... {size - 2 * STDERR_KEEP_BYTES} bytes omitted ...]\n".encode())
+            src.seek(size - STDERR_KEEP_BYTES)
+            dst.write(src.read(STDERR_KEEP_BYTES))
+            kept = 2 * STDERR_KEEP_BYTES
+    return {"retained": f"failed-artifacts/{target.parent.name}/{target.name}", "bytes": size, "kept_bytes": kept}
+
+
 def retain_artifacts(private, artifacts, suite, query, engine):
     """Keep a failed validation's inputs; the per-query directory is removed.
 
     Engine files move; the shared DuckDB reference is copied because later
     engines still validate against it. The result stays in the private profile
     (mode 0700) and is named relative to it, never by absolute path."""
-    root = private / "failed-artifacts"
-    root.mkdir(mode=0o700, exist_ok=True)
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    target = Path(tempfile.mkdtemp(prefix=f"{suite}-q{query}-{engine}-{stamp}-", dir=root))
+    target = _failure_folder(private, suite, query, engine)
     for name in ("duckdb.json", "duckdb-0.pickle"):
         if (artifacts / name).exists():
             shutil.copy2(artifacts / name, target / name)
@@ -887,10 +923,12 @@ def run_query(args, runner=None):
             before, started = oom_kills(), time.perf_counter()
             failure = None
             returncode = None
-            with worker_leaf(memory, leaf_label(args.query, engine)) as leaf:
+            # Private, inside the per-query folder; kept only if the worker fails (#755).
+            stderr_path = artifacts / f"{engine}-stderr.log"
+            with worker_leaf(memory, leaf_label(args.query, engine)) as leaf, stderr_path.open("wb") as stderr:
                 try:
                     child = runner(leaf.wrap(base + ["--phase", "engine", "--engine", engine]), timeout=270,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                   stdout=subprocess.DEVNULL, stderr=stderr)
                     returncode = child.returncode
                     if child.returncode:
                         failure = f"{engine} worker exited with code {child.returncode}"
@@ -966,6 +1004,14 @@ def run_query(args, runner=None):
             elif f"{engine}_status" not in record:
                 record[f"{engine}_status"] = "worker_failed"
                 record[f"{engine}_error"] = "worker returned without a status artifact"
+            if record.get(f"{engine}_status") == "worker_failed":
+                try:
+                    record[f"{engine}_worker"]["stderr"] = retain_worker_stderr(
+                        args.private, stderr_path, args.suite, args.query, engine)
+                except OSError as exc:
+                    record[f"{engine}_worker"]["stderr"] = {
+                        "retention_error": f"{type(exc).__name__}: {exc.strerror or 'retention failed'}"}
+            stderr_path.unlink(missing_ok=True)
             if engine == "duckdb":
                 record.update({k: status[k] for k in ["columns", "rows"] if k in status})
             if record.get(f"{engine}_status") == "ok" and engine != "duckdb":
