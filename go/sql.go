@@ -92,6 +92,9 @@ type Subquery struct {
 	outerUses int
 	// semi is set when the subquery runs as a semi-join (see semijoin.go).
 	semi *semiJoin
+	// scalar is set when a correlated scalar aggregate can be answered for
+	// many outer keys at once (see scalar_probe.go).
+	scalar *scalarProbe
 }
 
 type SubqueryKind int

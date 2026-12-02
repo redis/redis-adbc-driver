@@ -124,8 +124,11 @@ type execCache struct {
 	inLists       map[*Binary]*inList // nil: evaluate the OR chain as written
 	memo          map[*Subquery]map[string][][]Value
 	semi          map[*Subquery]*semiResult
-	ctes          map[*CTE]*tableMeta
-	inlineFacts   map[*CTE]bool
+	// scalarProbes are the batched correlated aggregates' states
+	// (scalar_probe.go), made on first use.
+	scalarProbes map[*Subquery]*scalarProbeState
+	ctes         map[*CTE]*tableMeta
+	inlineFacts  map[*CTE]bool
 	// setOnly marks the WITH queries that every reference reads as a set
 	// (noteInlineFacts): they are materialized without duplicate rows.
 	setOnly       map[*CTE]bool
@@ -981,7 +984,7 @@ func (e *executor) planSubquery(ctx context.Context, sq *Subquery) error {
 	}
 	// Planned again (a shared node, a cached statement), it finds its outer
 	// references again.
-	sq.outerUses, sq.semi, sq.outerRefs, sq.correlated = 0, nil, nil, false
+	sq.outerUses, sq.semi, sq.scalar, sq.outerRefs, sq.correlated = 0, nil, nil, nil, false
 	e.pendingSq = sq
 	plan, err := e.planSelect(ctx, sq.Select, e.paramTypes)
 	e.pendingSq = nil
@@ -1010,6 +1013,7 @@ func (e *executor) planSubquery(ctx context.Context, sq *Subquery) error {
 	}
 	sq.plan = plan
 	e.planSemiJoin(ctx, sq)
+	e.planScalarProbe(ctx, sq)
 	return nil
 }
 
@@ -1423,19 +1427,11 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 	e.ensureCache()
 	key := ""
 	if sq.correlated {
-		var b strings.Builder
-		for _, ref := range sq.outerRefs {
-			v, err := env.lookupUp(ref.name, ref.up)
-			if err != nil {
-				return nil, err
-			}
-			if v.Null {
-				b.WriteString("N\x00")
-			} else {
-				fmt.Fprintf(&b, "V%s\x00", v.Text())
-			}
+		var err error
+		key, err = subqueryMemoKey(sq, func(ref outerRef) (Value, error) { return env.lookupUp(ref.name, ref.up) })
+		if err != nil {
+			return nil, err
 		}
-		key = b.String()
 		if rows, ok := e.cache.memo[sq][key]; ok {
 			return rows, nil
 		}
@@ -1474,6 +1470,25 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 		e.cache.sub[sq] = rows
 	}
 	return rows, nil
+}
+
+// subqueryMemoKey is the memo key of a correlated subquery's run: its outer
+// values, in outerRefs order, read by lookup. Scalar probes (scalar_probe.go)
+// memoize runs under the same keys.
+func subqueryMemoKey(sq *Subquery, lookup func(outerRef) (Value, error)) (string, error) {
+	var b strings.Builder
+	for _, ref := range sq.outerRefs {
+		v, err := lookup(ref)
+		if err != nil {
+			return "", err
+		}
+		if v.Null {
+			b.WriteString("N\x00")
+		} else {
+			fmt.Fprintf(&b, "V%s\x00", v.Text())
+		}
+	}
+	return b.String(), nil
 }
 
 // lazyRows computes the rows of a lazy relation (see lazyRelation), with

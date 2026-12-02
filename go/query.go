@@ -798,8 +798,10 @@ type scanIter struct {
 	meta          *tableMeta
 	need          map[string]bool
 	residual      Expr
-	// semiProbes are the residual's decorrelated subqueries (probeSemiJoin).
+	// semiProbes are the residual's decorrelated subqueries (probeSemiJoin)
+	// and scalarSites its batched correlated aggregates (probeScalar).
 	semiProbes      []*Subquery
+	scalarSites     []*scalarProbeSite
 	semiProbesReady bool
 	env             *evalEnv
 	cur             *aggCursor
@@ -1450,13 +1452,15 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 		it.raw, it.kept = fetched, it.kept[:0]
 	}
 	// Decorrelated EXISTS / IN conjuncts of the residual read the inner
-	// groups of the whole page at once (probeSemiJoin) before rows are kept.
+	// groups of the whole page at once (probeSemiJoin), and correlated
+	// scalar aggregates the groups of its keys (probeScalar), before rows
+	// are kept.
 	var decoded []map[string]Value
 	if it.residual != nil && it.projection == nil && it.env.exec != nil {
 		if !it.semiProbesReady {
-			it.semiProbes, it.semiProbesReady = semiProbeSubqueries(it.residual), true
+			it.semiProbes, it.scalarSites, it.semiProbesReady = semiProbeSubqueries(it.residual), scalarProbeSites(it.residual), true
 		}
-		if len(it.semiProbes) > 0 {
+		if len(it.semiProbes) > 0 || len(it.scalarSites) > 0 {
 			decoded = make([]map[string]Value, len(fetched))
 			page := make([]map[string]Value, 0, len(fetched))
 			for i, raw := range fetched {
@@ -1472,6 +1476,9 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 			}
 			for _, sq := range it.semiProbes {
 				it.env.exec.probeSemiJoin(it.env.ctx, sq, page, it.env.types)
+			}
+			for _, site := range it.scalarSites {
+				it.env.exec.probeScalar(it.env.ctx, site, page, it.env)
 			}
 		}
 	}
@@ -1652,6 +1659,7 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	// rows at once (probeSemiJoin), as scanned pages do (scanIter.keep). A
 	// join's rows are filtered here (TPC-H Q21).
 	probes := semiProbeSubqueries(req.where.residual)
+	sites := scalarProbeSites(req.where.residual)
 	// Every outer key is known here, so a semi-join with more distinct keys
 	// than probing pays for is built once instead (#662).
 	for _, sq := range probes {
@@ -1663,10 +1671,13 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		if err := cancelled(ctx); err != nil {
 			return nil, nil, err
 		}
-		if len(probes) > 0 && i%semiProbePage == 0 {
+		if (len(probes) > 0 || len(sites) > 0) && i%semiProbePage == 0 {
 			page := source[i:min(i+semiProbePage, len(source))]
 			for _, sq := range probes {
 				e.probeSemiJoin(ctx, sq, page, env.types)
+			}
+			for _, site := range sites {
+				e.probeScalar(ctx, site, page, env)
 			}
 		}
 		env.row = r

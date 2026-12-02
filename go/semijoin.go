@@ -62,6 +62,9 @@ var subqueryStats struct {
 	parallelProbes atomic.Int64
 	// costBuilds counts inner sides built once by wholeBuildByCost.
 	costBuilds atomic.Int64
+	// scalarProbes counts grouped bodies run by scalar probes
+	// (scalar_probe.go).
+	scalarProbes atomic.Int64
 }
 
 // ---- equality keys ----
@@ -748,7 +751,7 @@ func (e *executor) probeSemiJoin(ctx context.Context, sq *Subquery, rows []map[s
 		plan.sel = &sel
 		batches = append(batches, &semiProbeBatch{plan: &plan, firstKeys: firstKeys[start:end]})
 	}
-	e.runSemiProbes(ctx, batches)
+	e.runSemiProbes(ctx, batches, &subqueryStats.semiJoins)
 	if err := cancelled(ctx); err != nil {
 		return // the evaluation itself reports cancellation
 	}
@@ -824,13 +827,13 @@ type semiProbeBatch struct {
 // the statement's context and never cancel a context of their own: a
 // cancelled command context interrupts every socket of the execution
 // (executionTransport.arm), which would break the per-row fallback.
-func (e *executor) runSemiProbes(ctx context.Context, batches []*semiProbeBatch) {
+func (e *executor) runSemiProbes(ctx context.Context, batches []*semiProbeBatch, runs *atomic.Int64) {
 	var stop atomic.Bool
 	run := func(ex *executor, b *semiProbeBatch) bool {
 		if stop.Load() || cancelled(ctx) != nil {
 			return false
 		}
-		subqueryStats.semiJoins.Add(1)
+		runs.Add(1)
 		b.rows, b.err = ex.runSelect(ctx, b.plan, e.params)
 		b.ran = true
 		if b.err != nil {
