@@ -16,6 +16,25 @@ Install DuckDB, the Redis ADBC release wheel, PyArrow and ADBC driver manager, p
 
 The caller owns server topology, resource limits, source/release checksums, and provenance. `run.py` does not provision servers or verify their management API itself. Preparation/loading is separate from query timing. SQL is exported unchanged into `OUTPUT/SUITE/queries/`; the query-only path requires that export to exist. To avoid silently loading additional tables, focused debugging should preload only the referenced tables independently.
 
+### Host memory on macOS
+
+On a macOS host running the server or client in the Docker Desktop VM, check host memory before trusting a timing.
+- **What happened:** on 2026-12-01, macOS compressed and swapped the VM's memory, and TPC-DS SF1 Q16 on a local Flex fixture went from 12.6–15.0 s to 24–211 s. Nothing in Redis or driver diagnostics showed it, and lowering the VM's memory, rebooting and reloading did not restore it.
+- **Details:** see the [record](../../docs/sdlc/changes/mac-host-memory-timing/validation.md).
+- **The client route doesn't matter:** this happens on the Linux namespace route too.
+
+Sample `vm_stat` with the fixture idle, then again around each timed query or pass, and record the rates with the result:
+
+```bash
+page=$(vm_stat | sed -n 's/.*page size of \([0-9]*\) bytes.*/\1/p')
+sample() { vm_stat | awk '/^Decompressions/ {d = $2} /^Compressions/ {c = $2} END {sub(/\./, "", d); sub(/\./, "", c); print d, c}'; }
+read d0 c0 < <(sample); sleep 20; read d1 c1 < <(sample)
+echo "decompress $(( (d1 - d0) * page / 20 / 1048576 )) MiB/s, compress $(( (c1 - c0) * page / 20 / 1048576 )) MiB/s"
+sysctl vm.swapusage
+```
+
+While host decompression during a query stays above about 100 MiB/s, treat the timing as host-limited. Report it with the rates, not as driver or server performance. Every sampled slow run decompressed 383 MiB/s or more. No valid run has been sampled yet, so this threshold is a proposal. Use a Linux host for SF1 Flex timings that must be valid. Earlier macOS timings keep their recorded environment: they were not sampled, so whether they were host-limited is unknown.
+
 ## Flex index compaction gate
 
 On Redis Software Flex, a new Search index keeps one disk entry per document per field until the disk GC's first cycle compacts it. Until then every NUMERIC term scans all of a field's entries: about 0.6 s per term at 6.0M documents, against 6–11 ms afterwards. The first cycle came 5.9–9.4 minutes after `FT.CREATE` on the measured fixture, and Redis Software gives clients no way to start it. See [flex-index-compaction](../../docs/sdlc/changes/flex-index-compaction/spec.md).
