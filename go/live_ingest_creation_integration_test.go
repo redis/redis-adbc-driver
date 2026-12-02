@@ -232,7 +232,7 @@ func TestSnapshotLiveArrowReplaceScopeRefusals(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "other_registration":
-				r := *st.(*statementImpl).conn.store
+				r := st.(*statementImpl).conn.store
 				_, record, err := r.readLiveRecord(h.ctx, liveRef{schema: liveSchema}, "live")
 				if err != nil {
 					t.Fatal(err)

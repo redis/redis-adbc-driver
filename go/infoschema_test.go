@@ -45,7 +45,7 @@ func TestInformationSchemaColumnsPostgresNames(t *testing.T) {
 
 func TestPostgresTypeNames(t *testing.T) {
 	for _, c := range []struct {
-		t        ColType
+		t         ColType
 		data, udt string
 	}{
 		{typeInt32, "integer", "int4"},
