@@ -20,6 +20,9 @@ import (
 type snapshotCandidateReads struct {
 	snapshotHook
 	search, rows, info, masks atomic.Int64
+	// tails counts the open-ended `@__rowid:[(after +inf]` Search pages
+	// among search.
+	tails atomic.Int64
 }
 
 func (h *snapshotCandidateReads) record(c goredis.Cmder) {
@@ -33,6 +36,9 @@ func (h *snapshotCandidateReads) record(c goredis.Cmder) {
 	}
 	if name == "ft.search" {
 		h.search.Add(1)
+		if len(a) > 2 && strings.Contains(fmt.Sprint(a[2]), "@"+rowIDField+":[(") && strings.HasSuffix(fmt.Sprint(a[2]), " +inf]") {
+			h.tails.Add(1)
+		}
 	}
 	if name == "zrangebylex" {
 		h.masks.Add(1)

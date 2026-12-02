@@ -51,6 +51,7 @@ func TestManagedCandidatePagesBoundedAndComplete(t *testing.T) {
 	}
 	for _, end := range []int64{8193, 8194} {
 		guard.search.Store(0)
+		guard.tails.Store(0)
 		guard.rows.Store(0)
 		records, err := followupFetch(hooked, h.conn, fmt.Sprintf("SELECT id,v FROM candidate_page WHERE id BETWEEN 2 AND %d", end))
 		if err != nil {
@@ -70,9 +71,13 @@ func TestManagedCandidatePagesBoundedAndComplete(t *testing.T) {
 		if id != end || guard.rows.Load() != end-1 {
 			t.Fatal("candidate omission/repeated HASH fetch", id, guard.rows.Load())
 		}
-		// Check exact multiples (final empty seek) and a one-row partial tail.
-		if got, max := guard.search.Load(), (end-1)/int64(want)+1; got > max {
-			t.Fatalf("redundant candidate queries: %d, maximum %d", got, max)
+		// Pages read bounded row-ID windows up to the table's row sequence,
+		// then one open-ended page past it proves that no later candidate
+		// exists (#599; docs/sdlc/changes/snapshot-candidate-windows). Check
+		// exact multiples (final empty window) and a one-row partial tail.
+		tails := guard.tails.Load()
+		if windows, max := guard.search.Load()-tails, (end-1)/int64(want)+1; windows > max || tails != 1 {
+			t.Fatalf("redundant candidate queries: %d windows (maximum %d) and %d open-ended pages (want 1)", windows, max, tails)
 		}
 	}
 }

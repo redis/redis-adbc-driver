@@ -208,8 +208,9 @@ func fetchCompleteFlexCandidates(ctx context.Context, s *store, m *tableMeta, qu
 
 // The LIMIT 0 count probe and complete LIMIT n fetch use no sorting, numeric
 // row-ID bounds, cursor, or offset traversal. Unknown/ACL/transport failures
-// fail closed rather than being reinterpreted as lack of capability.
-func completeSnapshotSearch(ctx context.Context, s *store, seg snapshotSegment, query string, n int) (any, error) {
+// fail closed rather than being reinterpreted as lack of capability. A large
+// key union runs as batches (completeSnapshotSearch).
+func completeSnapshotSearchOnce(ctx context.Context, s *store, seg snapshotSegment, query string, n int) (any, error) {
 	node, err := s.search(ctx, seg.Index)
 	if err != nil {
 		return nil, err
