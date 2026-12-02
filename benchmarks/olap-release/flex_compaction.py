@@ -18,6 +18,13 @@ have not been compacted: on 2026-11-26 the SSB date_ and supplier indexes, each
 loaded in one Arrow batch, got no first cycle in 26 and 19.5 minutes. An exempt
 index needs its caller-supplied FT.CREATE time and records one point-term
 FT.PROFILE to show its uncompacted cost. Larger indexes are never exempt.
+
+The point term's value comes from the row HASH of a NOCONTENT match, because
+Search content loading can fail on its own: after the 2026-12-01 Flex fixture
+restarted from its AOF base, RETURN pages lost documents and total_results
+shrank to match, while NOCONTENT pages kept them all. An exempt index therefore
+also compares one NOCONTENT page with a RETURN page. A confirmed loss refuses
+at once, naming the cause, since waiting does not restore it.
 """
 
 import datetime
@@ -37,6 +44,11 @@ GC_THRESHOLD_DEFAULT = 100
 EXEMPT_MAX_DOCS_LIMIT = 10_000
 EXEMPT_OPTION = "flex_compaction_exempt_max_docs"
 CREATED_FILE = "flex-index-created.json"
+# The content-loading comparison reads this many documents from an exempt index.
+CONTENT_PAGE = 100
+# An explicit per-command Search timeout for the gate's own reads, so a server
+# default (5 s on the 2026-12-01 fixture) does not decide them.
+SEARCH_TIMEOUT_MS = 30_000
 
 
 class CompactionGateError(RuntimeError):
@@ -189,14 +201,18 @@ def evaluate(infos, tables, gc_threshold=GC_THRESHOLD_DEFAULT, exempt_max_docs=0
 
 
 def wait_until_compacted(fetch, tables, gc_threshold=GC_THRESHOLD_DEFAULT, wait_seconds=None,
-                         poll_seconds=None, clock=time.monotonic, sleep=time.sleep, progress=None,
+                         poll_seconds=None, clock=None, sleep=None, progress=None,
                          exempt_max_docs=0, inspect=None):
     """Poll fetch() (FT.INFO replies) until evaluate() is ready; refuse after wait_seconds.
 
     inspect(table, index_name, state) records an exempt index's evidence and
-    returns its problems; it runs only once everything else is ready."""
+    returns its problems; it runs only once everything else is ready. An index
+    whose recorded content_loading is not ok refuses at once: waiting does not
+    restore lost documents."""
     wait_seconds = WAIT_SECONDS if wait_seconds is None else wait_seconds
     poll_seconds = POLL_SECONDS if poll_seconds is None else poll_seconds
+    clock = time.monotonic if clock is None else clock
+    sleep = time.sleep if sleep is None else sleep
     started, polls = clock(), 0
     while True:
         state = evaluate(fetch(), tables, gc_threshold, exempt_max_docs)
@@ -207,11 +223,16 @@ def wait_until_compacted(fetch, tables, gc_threshold=GC_THRESHOLD_DEFAULT, wait_
                 if found:
                     state["tables"][table]["ready"] = state["ready"] = False
                     state["problems"].extend(f"{table}: {p}" for p in found)
+        lost = any(index.get("content_loading", {}).get("ok") is False for _, _, index in exempt)
         polls += 1
         waited = clock() - started
         state.update(polls=polls, waited_seconds=round(waited, 1), wait_limit_seconds=wait_seconds)
         if state["ready"]:
             return state
+        if lost:
+            raise CompactionGateError(
+                f"Flex Search content loading lost documents after {round(waited, 1)} s; refusing to time "
+                "without waiting further: " + "; ".join(state["problems"]), state)
         if waited >= wait_seconds:
             raise CompactionGateError(
                 f"Flex Search indexes not compacted after {round(waited, 1)} s; refusing to time: "
@@ -256,11 +277,67 @@ def _escape(field):
     return "".join(c if c.isalnum() or c == "_" else "\\" + c for c in field)
 
 
+def describe(exc, index):
+    """An exception's class and message for a recorded problem, without the index name."""
+    text = str(exc).replace(index, "<index>")
+    text = text if len(text) <= 300 else text[:297] + "..."
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+
+
+def _search(client, index, query, *options):
+    """FT.SEARCH with the gate's timeout. A reply with a warning (a partial result under
+    a "return" timeout policy) fails the read rather than passing as a short page."""
+    reply = _mapping(client.execute_command("FT.SEARCH", index, query, *options,
+                                            "TIMEOUT", SEARCH_TIMEOUT_MS, "DIALECT", 2))
+    if reply.get("warning"):
+        raise RuntimeError(f"FT.SEARCH warning: {reply['warning']}")
+    return reply
+
+
+def _ids(reply):
+    return [_text(_mapping(r)["id"]) for r in reply["results"]]
+
+
+def content_loading(client, index, field, page=CONTENT_PAGE, comparisons=2):
+    """Compare a NOCONTENT page of every document with a RETURN page of the same query.
+
+    A loss (a NOCONTENT document missing from the RETURN page, or a different
+    total_results) is confirmed by another comparison before it is reported, so
+    a document deleted between the two reads cannot refuse the gate alone. The
+    record has counts only, never document keys."""
+    for n in range(1, comparisons + 1):
+        everything = _search(client, index, "*", "NOCONTENT", "LIMIT", 0, page)
+        loaded = _search(client, index, "*", "RETURN", 1, field, "LIMIT", 0, page)
+        ids, returned = _ids(everything), set(_ids(loaded))
+        missing = sum(i not in returned for i in ids)
+        result = {"field": field, "page": len(ids), "returned": len(returned), "missing": missing,
+                  "nocontent_total": _count(everything["total_results"]),
+                  "return_total": _count(loaded["total_results"]), "comparisons": n}
+        result["ok"] = not missing and result["return_total"] == result["nocontent_total"]
+        if result["ok"]:
+            break
+    return result
+
+
+def point_term_value(client, index, field):
+    """An existing value of a NUMERIC field, read from the row HASH of a NOCONTENT match.
+
+    Row HASHes are authoritative, and this read does not depend on Search content loading."""
+    found = _search(client, index, f"@{_escape(field)}:[-inf +inf]", "NOCONTENT", "LIMIT", 0, 1)
+    ids = _ids(found)
+    if not ids:
+        raise LookupError(f"no indexed document has a {field} value "
+                          f"(total_results {_count(found['total_results'])})")
+    value = _text(client.execute_command("HGET", ids[0], field))
+    if value is None:
+        raise LookupError(f"the matched row HASH has no {field} value")
+    float(value)
+    return value
+
+
 def point_term_profile(client, index, field):
     """FT.PROFILE of one point term (an existing value) on a NUMERIC field, per shard."""
-    found = _mapping(client.execute_command("FT.SEARCH", index, "*", "LIMIT", 0, 1, "RETURN", 1, field, "DIALECT", 2))
-    value = _text(_mapping(_mapping(found["results"][0])["extra_attributes"])[field])
-    float(value)
+    value = point_term_value(client, index, field)
     reply = _mapping(client.execute_command("FT.PROFILE", index, "SEARCH", "QUERY",
                                             f"@{_escape(field)}:[{value} {value}]",
                                             "NOCONTENT", "LIMIT", 0, 0, "DIALECT", 2))
@@ -293,9 +370,18 @@ def gate(private, tables, wait_seconds=None, progress=None):
             problems.append("exemption needs a NUMERIC column to profile")
         else:
             try:
+                state["content_loading"] = check = content_loading(client, index, field)
+            except Exception as exc:  # recorded as a refusal, never as evidence
+                problems.append(f"content-loading check failed ({describe(exc, index)})")
+            else:
+                if not check["ok"]:
+                    problems.append(
+                        f"Search content loading drops documents (RETURN {check['returned']} of {check['page']}, "
+                        f"total_results {check['return_total']} of {check['nocontent_total']}); reload the fixture")
+            try:
                 state["point_term_profile"] = point_term_profile(client, index, field)
             except Exception as exc:  # recorded as a refusal, never as evidence
-                problems.append(f"exemption point-term FT.PROFILE failed ({type(exc).__name__})")
+                problems.append(f"exemption point-term FT.PROFILE failed ({describe(exc, index)})")
         return problems
 
     try:

@@ -272,20 +272,34 @@ DATE_PROFILE = {
 
 
 class FakeClient:
-    """FT._LIST/FT.INFO/FT.SEARCH/FT.PROFILE over synthetic replies; records commands."""
+    """FT._LIST/FT.INFO/FT.SEARCH/FT.PROFILE and row HGET over synthetic replies; records commands.
 
-    def __init__(self, infos):
-        self.infos, self.commands = infos, []
+    lost drops that many documents from each page that loads content (RETURN),
+    and reduces total_results to match, as the restarted 2026-12-01 Flex fixture
+    did; NOCONTENT pages keep every document. hash holds the row HASH values."""
+
+    def __init__(self, infos, lost=0, hash=None):
+        self.infos, self.commands, self.lost = infos, [], lost
+        self.hash = {"d_datekey": "19920101"} if hash is None else hash
 
     def execute_command(self, *args):
         self.commands.append(args)
         if args[0] == "FT._LIST":
             return [info["index_name"] for info in self.infos]
+        if args[0] == "HGET":
+            return self.hash.get(args[2])
         info = next(i for i in self.infos if i["index_name"] == args[1])
         if args[0] == "FT.INFO":
             return info
         if args[0] == "FT.SEARCH":
-            return {"results": [{"id": "row-key", "extra_attributes": {args[-3]: "19920101"}}], "total_results": 1}
+            docs = info["num_docs"]
+            ids = [f"row-key-{n}" for n in range(min(args[args.index("LIMIT") + 2], docs))]
+            if "NOCONTENT" in args:
+                return {"results": [{"id": i, "values": []} for i in ids], "total_results": docs}
+            field = args[args.index("RETURN") + 2]
+            kept = ids[min(self.lost, len(ids)):]
+            return {"results": [{"id": i, "extra_attributes": {field: self.hash.get(field)}} for i in kept],
+                    "total_results": docs - (len(ids) - len(kept))}
         if args[0] == "FT.PROFILE":
             return DATE_PROFILE
         raise AssertionError(args)
@@ -315,8 +329,8 @@ class ExemptionTests(unittest.TestCase):
             (private / "flex-index-created.json").write_text(json.dumps(created))
         return private
 
-    def gate(self, private, infos, now="2026-11-26T04:29:40Z", wait_seconds=0):
-        client = FakeClient(infos)
+    def gate(self, private, infos, now="2026-11-26T04:29:40Z", wait_seconds=0, client=None):
+        client = client or FakeClient(infos)
         clock = flex_compaction.datetime.datetime.fromisoformat(now.replace("Z", "+00:00"))
         with patch.object(flex_compaction, "redis_fetch", fake_redis(client)), \
                 patch.object(flex_compaction, "utc_now", lambda: clock):
@@ -370,10 +384,84 @@ class ExemptionTests(unittest.TestCase):
             # The point term is on the table's first NUMERIC column, read-only.
             profile = next(c for c in client.commands if c[0] == "FT.PROFILE")
             self.assertEqual(profile[2:5], ("SEARCH", "QUERY", "@d_datekey:[19920101 19920101]"))
-            self.assertEqual({c[0] for c in client.commands}, {"FT._LIST", "FT.INFO", "FT.SEARCH", "FT.PROFILE"})
+            self.assertEqual({c[0] for c in client.commands}, {"FT._LIST", "FT.INFO", "FT.SEARCH", "HGET", "FT.PROFILE"})
+            # Its value comes from the row HASH of a NOCONTENT match, not from Search content loading.
+            self.assertIn(("HGET", "row-key-0", "d_datekey"), client.commands)
+            value_search = next(c for c in client.commands if c[0] == "FT.SEARCH" and "@d_datekey:[-inf +inf]" in c)
+            self.assertIn("NOCONTENT", value_search)
+            # Content loading was compared once and kept every document.
+            self.assertEqual(index["content_loading"], {"field": "d_datekey", "page": 100, "returned": 100, "missing": 0,
+                                                        "nocontent_total": 2_556, "return_total": 2_556,
+                                                        "comparisons": 1, "ok": True})
+            searches = [c for c in client.commands if c[0] == "FT.SEARCH"]
+            self.assertTrue(all("TIMEOUT" in c for c in searches))
             text = json.dumps(state)
             self.assertNotIn("dddddddd", text)
             self.assertNotIn("private-secret", text)
+
+    def test_content_loading_loss_refuses_at_once_with_its_cause(self):
+        # After the 2026-12-01 restart, RETURN pages lost documents and total_results
+        # shrank to match, while NOCONTENT pages kept them all. The old probe read its
+        # value through RETURN and refused after 900 s with a bare IndexError.
+        with tempfile.TemporaryDirectory() as tmp:
+            private = self.private(tmp, created={"date_": "2026-11-26T04:03:16Z"})
+            infos = [date_index(), lineorder(cycles=1, keys=COMPACTED_KEYS)]
+            for lost, message in ((71, "RETURN 29 of 100, total_results 2485 of 2556"),
+                                  (100, "RETURN 0 of 100, total_results 2456 of 2556")):
+                with self.subTest(lost=lost), self.assertRaises(flex_compaction.CompactionGateError) as caught:
+                    self.gate(private, infos, client=FakeClient(infos, lost=lost))
+                text = str(caught.exception)
+                self.assertIn(f"date_: Search content loading drops documents ({message}); reload the fixture", text)
+                self.assertNotIn("IndexError", text)
+                index = caught.exception.state["tables"]["date_"]["indexes"][0]
+                self.assertFalse(index["content_loading"]["ok"])
+                self.assertEqual(index["content_loading"]["comparisons"], 2)
+                # The point-term evidence no longer depends on content loading.
+                self.assertEqual(index["point_term_profile"][0]["iterator"], "DISK_NUMERIC")
+            # Waiting cannot heal it: a bounded gate refuses on its first poll.
+            with patch.object(flex_compaction.time, "sleep", side_effect=AssertionError("the gate waited")), \
+                    self.assertRaises(flex_compaction.CompactionGateError) as caught:
+                self.gate(private, infos, wait_seconds=900, client=FakeClient(infos, lost=71))
+            self.assertEqual(caught.exception.state["polls"], 1)
+            self.assertIn("Search content loading drops documents", str(caught.exception))
+
+    def test_probe_failures_name_their_cause(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            private = self.private(tmp, created={"date_": "2026-11-26T04:03:16Z"})
+            infos = [date_index(), lineorder(cycles=1, keys=COMPACTED_KEYS)]
+            # The matched row HASH has no value for the field.
+            with self.assertRaises(flex_compaction.CompactionGateError) as caught:
+                self.gate(private, infos, client=FakeClient(infos, hash={}))
+            self.assertIn("date_: exemption point-term FT.PROFILE failed (LookupError: the matched row HASH "
+                          "has no d_datekey value)", str(caught.exception))
+            # Problems stay free of key names and prefixes.
+            self.assertNotIn("row-key", json.dumps(caught.exception.state))
+
+            class Timeouts(FakeClient):
+                def execute_command(self, *args):
+                    if args[0] == "FT.PROFILE":
+                        self.commands.append(args)
+                        raise RuntimeError("SEARCH_TIMEOUT Timeout limit was reached")
+                    return super().execute_command(*args)
+            with self.assertRaises(flex_compaction.CompactionGateError) as caught:
+                self.gate(private, infos, client=Timeouts(infos))
+            self.assertIn("date_: exemption point-term FT.PROFILE failed "
+                          "(RuntimeError: SEARCH_TIMEOUT Timeout limit was reached)", str(caught.exception))
+
+            # A partial RETURN page with a warning fails the check; it is not a confirmed
+            # loss, so the gate keeps its bounded wait instead of refusing at once.
+            class Partial(FakeClient):
+                def execute_command(self, *args):
+                    reply = super().execute_command(*args)
+                    if args[0] == "FT.SEARCH" and "RETURN" in args:
+                        reply = {**reply, "warning": ["Timeout limit was reached"]}
+                    return reply
+            with self.assertRaises(flex_compaction.CompactionGateError) as caught:
+                self.gate(private, infos, client=Partial(infos, lost=50))
+            self.assertIn("date_: content-loading check failed (RuntimeError: FT.SEARCH warning: "
+                          "['Timeout limit was reached'])", str(caught.exception))
+            self.assertIn("not compacted after", str(caught.exception))
+            self.assertNotIn("content_loading", caught.exception.state["tables"]["date_"]["indexes"][0])
 
     def test_compacted_small_index_drops_the_exemption(self):
         with tempfile.TemporaryDirectory() as tmp:
