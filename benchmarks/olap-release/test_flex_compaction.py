@@ -6,6 +6,7 @@ The reply shape is the RESP3 FT.INFO map that Redis Software 8.8.0 Flex
 
 import argparse
 from contextlib import redirect_stdout
+from decimal import Decimal
 import io
 import json
 from pathlib import Path
@@ -513,6 +514,11 @@ class ExemptionTests(unittest.TestCase):
             self.assertIn("minutes_since_ft_create", index)
 
 
+def source_rows(sql):
+    # SSB at SF1 has 2,000 suppliers; setup checks the scale factor against them.
+    return 2_000 if '"supplier"' in sql else 10
+
+
 class FakeDuckDB:
     """The setup phase's source connection: two tables and their columns."""
 
@@ -530,7 +536,7 @@ class FakeDuckDB:
             table = self.sql.split('"')[1]
             return [(c, "INTEGER", "YES", None, None, None) for c in COLUMNS[table]]
         if "COUNT" in self.sql:
-            return [(10,)]
+            return [(source_rows(self.sql),)]
         raise AssertionError(self.sql)
 
     def close(self):
@@ -551,7 +557,10 @@ class FakeRedis:
         self.sql = sql
 
     def fetchone(self):
-        return (10,)
+        return (source_rows(self.sql),)
+
+    def adbc_get_info(self):
+        return {"vendor_name": "Redis", "driver_version": "v0.0.0-test"}
 
     def close(self):
         pass
@@ -563,12 +572,15 @@ class HarnessTests(unittest.TestCase):
             "uri": "rediss://test:private-secret@localhost:12000/0",
             "db_kwargs": {"adbc.redis.flex": "true" if flex else "false"}}))
         (private / "server.json").write_text(json.dumps({"search_on_bigstore": flex}))
+        (private / "driver.so").write_bytes(b"synthetic library, never loaded")
         return argparse.Namespace(suite="ssb", private=private, output=private / "results", prepare_only=False,
                                   load_only=True, reuse_loaded=True, query=None, duckdb_only=False,
-                                  include_duckdb_adbc=False)
+                                  include_duckdb_adbc=False, scale_factor=Decimal(1))
 
     def setup(self, args, fetch, gated=True):
-        modules = {"adbc_driver_redis": types.SimpleNamespace(dbapi=types.SimpleNamespace(connect=lambda *a, **k: FakeRedis()))}
+        modules = {"adbc_driver_redis": types.SimpleNamespace(
+            dbapi=types.SimpleNamespace(connect=lambda *a, **k: FakeRedis()),
+            _driver_path=lambda: str(args.private / "driver.so"))}
         closed = []
         def fetcher(config):
             self.assertEqual(config["uri"], "rediss://test:private-secret@localhost:12000/0")
