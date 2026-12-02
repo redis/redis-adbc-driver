@@ -1,7 +1,8 @@
 # Execution diagnostics
 
 Issue [#155](https://github.com/redis/redis-adbc-driver/issues/155) adds the optional statement setting
-`adbc.redis.execution_diagnostics_file`. The driver atomically replaces this
+`adbc.redis.execution_diagnostics_file`. It is also a database and connection
+option that names a directory; see [below](#database-and-connection-option). The driver atomically replaces this
 JSON file once per second during execute, then writes `execute_returned` or
 `execute_failed` when execute ends.
 
@@ -21,6 +22,38 @@ file permissions. Connection credentials and URIs are not serialized from the
 configuration, and snapshots contain no result rows.
 File failures cannot replace the query outcome. Use a distinct path for each
 trial to preserve earlier measurements.
+
+## Database and connection option
+
+Clients that create their own statements and expose no statement options,
+such as DuckDB's `adbc_scanner` with an attached catalog, can set the same key
+as a database option (for example in `ATTACH ... (TYPE adbc, ...)`) or as a
+connection option ([#756](https://github.com/redis/redis-adbc-driver/issues/756)).
+
+- **It names a directory.** Every SQL execution that sets no statement path
+  writes its own file there, `<start UTC>-<pid>-<sequence>.execution.json`
+  (for example `20261202T010203.456Z-4242-000017.execution.json`). Names sort
+  by start time and never collide. Statements running at the same time on one
+  connection therefore never overwrite one another.
+- **The driver creates the directory** (mode 0700) when it is missing. An
+  existing non-directory is refused with `InvalidArgument`. The files are
+  owner-only, as before.
+- **Precedence:**
+  - A connection value replaces the database's.
+  - A new connection starts from the database's value, as it was when the connection opened.
+  - A statement's own value replaces both and remains an exact file path. A statement value of `""` turns diagnostics off for that statement. A connection value of `""` turns the database's directory off for that connection.
+- **The directory is not cleaned up.** Executions add files, and remove nothing.
+- **Partitioned reads record nothing yet.** `ExecutePartitions` and
+  `ReadPartition` record no diagnostics, and DuckDB uses them for `READ_ONLY`
+  attachments ([#767](https://github.com/redis/redis-adbc-driver/issues/767)).
+  Read-write attachments, `adbc_scan` and `adbc_scan_table` use one stream per
+  scan and do write files.
+- **Overlapping executions undercount some metrics.** The connection-level
+  byte and command counters (`connection_read_bytes`,
+  `connection_written_bytes`, `redis_commands`) go to the execution that
+  started most recently on that connection, and stop when it ends. Executions
+  that overlap on one connection therefore undercount them. The other fields
+  are per execution.
 
 `execute_returned` records the end of execute, not successful Arrow fetch,
 independent output validation, or valid LIMIT ties. For streamed results the
