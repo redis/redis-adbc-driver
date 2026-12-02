@@ -63,10 +63,14 @@ and verifies active 4x QPF before tests. Packages remain sequential within a sha
 
 [The shard runner](../../scripts/ci_go_suites.py) discovers current test names
 using Go and distributes them with historical timing hints. New tests are always
-included. Ordinary shards preserve the full previous suite; snapshot shards
-preserve `-run Snapshot` with `-race`. The runner retains `-count=1`, `-p 1` and
+included. Ordinary shards preserve the full previous suite. Snapshot shards run,
+with `-race`, every test named `Snapshot` and every test whose declarations reach
+a read of `REDIS_SNAPSHOT_URI`, found by scanning each package's Go source
+([#753](https://github.com/redis/redis-adbc-driver/issues/753)). The runner retains `-count=1`, `-p 1` and
 30-minute package timeouts. Each original Linux aggregate check requires every
-job to pass and verifies complete disjoint shard reports. Skips are reported;
+job to pass and verifies complete disjoint shard reports. It also fails when a
+test that skipped for `REDIS_SNAPSHOT_URI` on an ordinary shard is not selected
+by any snapshot shard. Skips are reported;
 they do not establish compatibility. See the [scheduling record](changes/core-ci-shards/validation.md)
 for baseline timings and actual measurements.
 

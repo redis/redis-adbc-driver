@@ -1,5 +1,6 @@
 """Protect shard completeness, balancing and real runner failure propagation."""
 import argparse
+from contextlib import redirect_stdout
 import copy
 import io
 import itertools
@@ -7,10 +8,13 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import textwrap
 import unittest
 from unittest.mock import patch
 
 import ci_go_suites as suites
+
+GO_PACKAGE = Path(__file__).resolve().parents[1] / "go"
 
 
 class ShardTests(unittest.TestCase):
@@ -44,6 +48,80 @@ class ShardTests(unittest.TestCase):
             self.assertLessEqual(max(loads) - min(loads), 0.25)
         self.assertEqual(len(suites.select_suite(inventory, "ordinary")), 60)
         self.assertEqual(len(suites.select_suite(inventory, "snapshot")), 30)
+
+    def test_snapshot_suite_adds_fixture_tests_whatever_their_names(self):
+        inventory = [("p", "TestSnapshotNamed"), ("p", "TestLiveSchemaRename"), ("p", "TestUnit"), ("q", "TestLiveSchemaRename")]
+        fixture = {("p", "TestLiveSchemaRename")}
+        self.assertEqual(suites.select_suite(inventory, "snapshot", fixture),
+                         [("p", "TestSnapshotNamed"), ("p", "TestLiveSchemaRename")])
+        self.assertEqual(suites.select_suite(inventory, "ordinary", fixture), inventory)
+
+    def test_fixture_scan_follows_helpers_closures_values_methods_and_groups(self):
+        source = textwrap.dedent('''
+            package p
+
+            import "os"
+
+            // TestCommentOnly mentions newSnapshotHarness only in comments and strings.
+            func newSnapshotHarness(t *testing.T) *h {
+                if os.Getenv("REDIS_SNAPSHOT_URI") == "" {
+                    t.Skip("set REDIS_SNAPSHOT_URI to a disposable Redis Software database")
+                }
+                return &h{}
+            }
+
+            func liveSchemaHarness(t *testing.T) *h { return newSnapshotHarness(t) }
+
+            func (x *h) reopen(t *testing.T) *h { return liveSchemaHarness(t) }
+
+            var cases = []struct{ open func(*testing.T) *h }{
+                {open: newSnapshotHarness},
+            }
+
+            var (
+                snapshotOpen = newSnapshotHarness
+            )
+
+            type opener func(*testing.T) *h
+
+            const lua = `
+            func TestRaw(t *testing.T) { newSnapshotHarness(t) }
+            `
+
+            func TestDirect(t *testing.T) { newSnapshotHarness(t) }
+            func TestHelperChain(t *testing.T) { liveSchemaHarness(t) }
+            func TestClosure(t *testing.T) { t.Run("x", func(t *testing.T) { liveSchemaHarness(t) }) }
+            func TestFunctionValue(t *testing.T) { for _, c := range cases { c.open(t) } }
+            func TestGroupVar(t *testing.T) { snapshotOpen(t) }
+            func TestMethod(t *testing.T) { var x *h; x.reopen(t) }
+            func TestDirectEnv(t *testing.T) { _ = os.Getenv("REDIS_SNAPSHOT_URI") }
+            func TestCommentOnly(t *testing.T) { // newSnapshotHarness(t)
+                /* liveSchemaHarness(t) */ _ = "newSnapshotHarness"
+            }
+            func TestUnrelated(t *testing.T) { var f opener; _ = f; _ = lua }
+            func TestBraces(t *testing.T) { _ = map[string]interface{}{"}": `{`, "\\"}": '}'} }
+            func TestAfterBraces(t *testing.T) { liveSchemaHarness(t) }
+        ''')
+        self.assertEqual(suites.snapshot_fixture_tests([source]), {
+            "TestDirect", "TestHelperChain", "TestClosure", "TestFunctionValue", "TestGroupVar",
+            "TestMethod", "TestDirectEnv", "TestAfterBraces"})
+        # Declarations in another file of the same package count too.
+        other = "package p\n\nfunc TestOtherFile(t *testing.T) { liveSchemaHarness(t) }\n"
+        self.assertIn("TestOtherFile", suites.snapshot_fixture_tests([source, other]))
+        self.assertEqual(suites.snapshot_fixture_tests([other]), set())
+
+    @unittest.skipUnless(GO_PACKAGE.is_dir(), "needs the repository's go/ package")
+    def test_repository_fixture_tests_that_lack_snapshot_in_their_names_are_selected(self):
+        # #753: these used the snapshot fixture but ran on no CI shard.
+        found = suites.package_fixture_tests({"github.com/adbc-drivers/redis/go": GO_PACKAGE})
+        names = {name for _, name in found}
+        for name in ("TestManagedCandidatePagesBoundedAndComplete", "TestManagedSingleGenerationDirectoryScan",
+                     "TestManagedDirectoryPagesRetainTail", "TestNativeReaderHashVisibility",
+                     "TestManagedStatementTimeoutSQL", "TestStatementTimeoutStreamLifetime"):
+            self.assertIn(name, names)
+        self.assertGreaterEqual(sum(n.startswith("TestLiveSchema") for n in names), 8)
+        self.assertGreaterEqual(sum("Snapshot" not in n for n in names), 100)
+        self.assertNotIn("TestPostgresTypeNames", names)
 
     def test_long_tests_land_on_distinct_shards_and_invalid_plans_fail(self):
         tests = [("p", f"Test{i}") for i in range(12)]
@@ -87,6 +165,82 @@ class ShardTests(unittest.TestCase):
                 report = json.loads(args.report.read_text())
                 self.assertEqual(report.get("complete", False), code == 0 and action is not None)
                 self.assertNotIn("secret", args.report.read_text())
+
+    def run_listed(self, suite, events, listing, packages="", env=None):
+        """run_shard with a fake go test -list / go list and one fake package run."""
+        with tempfile.TemporaryDirectory() as directory:
+            args = argparse.Namespace(suite=suite, shard=0, shards=1, report=Path(directory) / f"ci-{suite}.json")
+            process = unittest.mock.Mock()
+            process.stdout = io.StringIO("".join(json.dumps(e) + "\n" for e in events))
+            process.wait.return_value = process.poll.return_value = 0
+            listed = "\n".join(json.dumps(dict(Action="output", Package="p", Output=n + "\n")) for n in listing)
+            def run(command, **kwargs):
+                return argparse.Namespace(stdout=packages if command[:2] == ["go", "list"] else listed)
+            with patch.dict(os.environ, env or {"REDIS_URI": "rediss://test:secret@localhost:1"}, clear=True), \
+                 patch.object(suites.subprocess, "run", side_effect=run), \
+                 patch.object(suites.subprocess, "Popen", return_value=process) as popen, \
+                 patch.object(suites, "TIMINGS") as timings:
+                timings.read_text.return_value = json.dumps({"seconds": {suite: {}}})
+                self.assertEqual(suites.run_shard(args), 0)
+            text = args.report.read_text()
+            self.assertNotIn("secret", text)
+            return json.loads(text), popen
+
+    def test_ordinary_shards_flag_tests_skipped_for_the_snapshot_fixture(self):
+        events = [dict(Action="output", Test="TestFixture",
+                       Output="    x_test.go:5: set REDIS_SNAPSHOT_URI to a disposable Redis Software database\n"),
+                  dict(Action="skip", Test="TestFixture"),
+                  dict(Action="output", Test="TestParent/case", Output="    needs REDIS_SNAPSHOT_URI\n"),
+                  dict(Action="skip", Test="TestParent/case"), dict(Action="pass", Test="TestParent"),
+                  dict(Action="output", Test="TestOtherGate", Output="    set REDIS_FLEX_URI\n"),
+                  dict(Action="skip", Test="TestOtherGate"),
+                  dict(Action="output", Test="TestMentions", Output="    REDIS_SNAPSHOT_URI is unset; ran anyway\n"),
+                  dict(Action="pass", Test="TestMentions")]
+        report, _ = self.run_listed("ordinary", events, ["TestFixture", "TestParent", "TestOtherGate", "TestMentions"])
+        flags = {e["test"]: e.get("snapshot_fixture_skip", False) for e in report["results"]}
+        self.assertEqual(flags, {"TestFixture": True, "TestParent": True, "TestOtherGate": False, "TestMentions": False})
+        self.assertNotIn("disposable", json.dumps(report))
+
+    def test_snapshot_shards_select_fixture_tests_from_package_sources(self):
+        with tempfile.TemporaryDirectory() as package:
+            (Path(package) / "x_test.go").write_text(textwrap.dedent('''
+                package p
+
+                func newSnapshotHarness(t *testing.T) { _ = os.Getenv("REDIS_SNAPSHOT_URI") }
+
+                func TestLiveSchemaX(t *testing.T) { newSnapshotHarness(t) }
+                func TestUnit(t *testing.T) {}
+            '''))
+            events = [dict(Action="pass", Test=n) for n in ("TestLiveSchemaX", "TestSnapshotA")]
+            report, popen = self.run_listed(
+                "snapshot", events, ["TestLiveSchemaX", "TestSnapshotA", "TestUnit"], packages=f"p\t{package}\n",
+                env={"REDIS_URI": "rediss://test:secret@localhost:1", "REDIS_SNAPSHOT_URI": "rediss://test:secret@localhost:1"})
+        self.assertEqual([e["test"] for e in report["selected"]], ["TestLiveSchemaX", "TestSnapshotA"])
+        self.assertEqual(popen.call_args.args[0][-3:], ["-run", "^(TestLiveSchemaX|TestSnapshotA)$", "p"])
+
+    def test_verifier_refuses_a_fixture_test_that_no_snapshot_shard_runs(self):
+        def reports(snapshot_tests):
+            ordinary = [dict(package="p", test="TestUnit", action="pass"),
+                        dict(package="p", test="TestLiveSchemaX", action="skip", snapshot_fixture_skip=True)]
+            data = [dict(suite="ordinary", shards=3, shard=i, complete=True, plan_hash="o", inventory_count=3,
+                         selected=[{k: e[k] for k in ("package", "test")}], results=[e])
+                    for i, e in enumerate(ordinary + [dict(package="p", test="TestSnapshotA", action="skip",
+                                                           snapshot_fixture_skip=True)])]
+            data += [dict(suite="snapshot", shards=4, shard=i, complete=True, plan_hash="s", inventory_count=4,
+                          selected=[dict(package="p", test=n)], results=[dict(package="p", test=n, action="pass")])
+                     for i, n in enumerate(snapshot_tests)]
+            return data
+        for snapshot_tests, ok in ((["TestSnapshotA", "TestLiveSchemaX", "TestSnapshotB", "TestSnapshotC"], True),
+                                   (["TestSnapshotA", "TestSnapshotD", "TestSnapshotB", "TestSnapshotC"], False)):
+            with self.subTest(ok=ok), tempfile.TemporaryDirectory() as directory:
+                for i, report in enumerate(reports(snapshot_tests)):
+                    (Path(directory) / f"ci-{i}.json").write_text(json.dumps(report))
+                with redirect_stdout(io.StringIO()):
+                    if ok:
+                        suites.verify_reports(Path(directory))
+                    else:
+                        with self.assertRaisesRegex(ValueError, "TestLiveSchemaX"):
+                            suites.verify_reports(Path(directory))
 
     def test_verifier_refuses_missing_duplicate_inconsistent_or_unexecuted_shards(self):
         reports = []
