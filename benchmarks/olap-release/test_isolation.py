@@ -51,6 +51,26 @@ class Connection:
         self.sql = sql
         with (private / 'calls.jsonl').open('a') as f:
             f.write(json.dumps({'engine': engine, 'sql': sql, 'pid': os.getpid()}) + '\\n')
+        if sql.startswith('ATTACH') and DIAGNOSTICS in sql:
+            # An older driver refuses the option at ATTACH; a current one writes a
+            # planning file and one file per partition read for each query (#770).
+            if os.environ.get('FAKE_ATTACH_DIAGNOSTICS') == 'reject':
+                raise RuntimeError("Not implemented Error: [redis] Failed to initialize ADBC database: [redis] "
+                                   "Unknown database option 'adbc.redis.execution_diagnostics_file' at rediss://test:private-secret@localhost")
+            import re
+            self.diagnostics_dir = Path(re.search(r'"adbc\\.redis\\.execution_diagnostics_file" \\'([^\\']*)\\'', sql).group(1))
+        if sql == 'SELECT synthetic' and getattr(self, 'diagnostics_dir', None):
+            self.diagnostics_dir.mkdir(mode=0o700, exist_ok=True)
+            Connection.executions = getattr(Connection, 'executions', 0)
+            plan = {'kind': 'select_scan', 'search_query': '@n_name:{secret-literal}'}
+            sidecars = [{'status': 'execute_returned', 'phase': 'partition_planning', 'processed_rows': 0, 'redis_commands': 19}]
+            sidecars += [{'status': 'stream_closed', 'phase': 'select_scan', 'processed_rows': 2, 'matched_rows': 2,
+                          'redis_commands': 24, 'redis_round_trip_worker_seconds': 0.25, 'execute_elapsed_seconds': 0.5,
+                          'plan': plan, 'index': 'idx:secret-index'} for _ in range(2)]
+            for sidecar in sidecars:
+                Connection.executions += 1
+                name = f"20261202T000000.000Z-{os.getpid()}-{Connection.executions:06d}.execution.json"
+                (self.diagnostics_dir / name).write_text(json.dumps({'version': 1, **sidecar}))
         crash = sql == 'SELECT synthetic' and os.environ.get('FAIL_ENGINE') == engine
         # Like the driver, write the sidecar while executing; a crash leaves 'running'.
         sidecar = self.options.pop(DIAGNOSTICS, None)
@@ -165,10 +185,10 @@ class IsolationTests(unittest.TestCase):
     def exercise_workers(self, failure=None, mismatch=None, validator_timeout=False,
                          worker_artifact=None, validator_artifact=False, oom_counts=None,
                          corrupt=None, inspect=None, engines_run=3, extra_env=None, on_command=None,
-                         query=('tpch', '19')):
+                         query=('tpch', '19'), profile=None):
         with tempfile.TemporaryDirectory() as tmp:
             private = Path(tmp)
-            args, env = synthetic_profile(private, *query)
+            args, env = synthetic_profile(private, *query, **(profile or {}))
             env.update(extra_env or {})
             output, library = args.output, Path(env['FAKE_LIBRARY'])
             if failure:

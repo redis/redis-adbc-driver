@@ -23,6 +23,7 @@ All new fields are additive. Existing fields, timings, statuses, validation and 
   - A sidecar that is not a JSON object is recorded as `{"unreadable": "<reason>"}`. No sidecar (the warm-up never reached execute) means no field.
 - **Record field `redis_execution_diagnostics_error`:** a driver that rejects the option still runs the query; the redacted message (at most 200 characters) is recorded.
 - **DuckDB over Redis ADBC:** the option is a statement option, and the scanner opens its own statements. As an ATTACH (database) option the driver rejects it. So `duckdb_adbc_execution_diagnostics_unavailable` states that, instead of a measurement.
+  - Amended 2026-12-02 by [`olap-duckdb-adbc-diagnostics`](../olap-duckdb-adbc-diagnostics/spec.md) (#770). Current drivers accept it as an ATTACH option (#756, #767), and a profile can opt in with `duckdb_adbc_execution_diagnostics`. That samples the timed runs too, so it is off by default.
 - **Retention:** after a failed validation, the raw sidecar moves with the engine's other files into the private `failed-artifacts/` folder. It contains literals and is never public.
 
 ## Flex RAM/flash object split

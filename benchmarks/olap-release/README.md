@@ -80,7 +80,16 @@ Every query record also keeps what the SF1 Flex failure issues ([#696](https://g
   - The metrics cover execute, not Arrow fetch; the driver's [metric scope](../../docs/execution-diagnostics.md#metric-scope) applies. A sidecar that does not parse is `{"unreadable": "<reason>"}`. No field means the warm-up never reached execute.
   - A driver that rejects the option still runs the query, with the redacted message in `redis_execution_diagnostics_error`.
   - After a failed validation, the raw sidecar moves to the private `failed-artifacts/` folder with the engine's other files. It contains SQL literals; never publish it.
-- **`duckdb_adbc_execution_diagnostics_unavailable`:** the option is a statement option, `adbc_scanner` opens its own statements, and the driver rejects it as an ATTACH option. So the third engine records why it has no diagnostics.
+- **`duckdb_adbc_execution_diagnostics` (DuckDB over Redis ADBC; opt-in, #770):** a private profile can set `"duckdb_adbc_execution_diagnostics": true` (a strict boolean; absent means off).
+  - **What the worker does.** It adds the driver option to `ATTACH`, naming a private directory in the per-query folder. The driver then writes one file per execution there: partition planning, each partition read, or a single-stream statement (see [the driver's database and connection option](../../docs/execution-diagnostics.md#database-and-connection-option)).
+  - **Why it's off by default.** An ATTACH option lasts for the whole attachment, so it covers **the warm-up and the timed runs**, and `scope` says so. The direct route samples only its warm-up, to keep the timed runs comparable with earlier records. Leave this off for timings you will compare.
+  - **Per run.** After each run, the worker moves that run's files into `run-<repeat>/` and records `runs[]`, one entry per run (`repeat` 0 is the warm-up). Each entry has `files`, `statuses` (counts by driver status, with `other` and `unreadable`) and `partition_reads` (the `stream_*` files). It also sums `processed_rows`, `matched_rows`, `redis_commands`, `redis_round_trip_worker_seconds`, `socket_read_worker_seconds`, `connection_read_bytes` and `connection_written_bytes`, and keeps `max_execute_elapsed_seconds`.
+  - **No plan, phase, name or value reaches the record.** The raw files stay in the per-query folder and are removed with it. After a failed validation they move with the engine's other files into `failed-artifacts/`, under `duckdb_adbc-diagnostics/run-<repeat>/`. They contain SQL literals; never publish them.
+  - **A failed or timed-out run** still records the files it left.
+- **`duckdb_adbc_execution_diagnostics_unavailable`:** says why there is no `duckdb_adbc_execution_diagnostics`:
+  - off by default (above);
+  - rejected by an older driver at `ATTACH`, with the redacted message: the query then runs without the option;
+  - opted in, but the worker returned no diagnostics.
 - **`<engine>_flex_tiers_before` (Flex profiles; `redis` and `duckdb_adbc`):** the coordinator samples `INFO keyspace`, `INFO Bigredis-Keyspace` and `INFO memory` with `redis-py` over RESP3 just before starting each Redis-backed engine. It does not call the management API.
   - Fields: `captured_utc`, `keys` (`db0`), `endpoint_used_memory`, `ram_objects` and `flash_objects` (the shard's `bigdb0` `ram=` and `disk=` counts), and `split_available`.
   - The two counts overlap. On the measured shard `ram` was `clean + dirty`, and a clean object also has a flash copy, so they do not add up to `keys`.

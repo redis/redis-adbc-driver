@@ -429,7 +429,7 @@ class WorkerDiagnosticsTests(unittest.TestCase):
             self.assertNotIn(leak, json.dumps(record))
         self.assertNotIn("redis_execution_diagnostics_error", record)
         self.assertNotIn("duckdb_warmup_execution_diagnostics", record)
-        self.assertIn("own statements", record["duckdb_adbc_execution_diagnostics_unavailable"])
+        self.assertIn("set duckdb_adbc_execution_diagnostics", record["duckdb_adbc_execution_diagnostics_unavailable"])
 
     def test_crashed_worker_keeps_the_last_running_sample(self):
         record = self.exercise_workers(failure="redis", extra_env={"FAKE_SIDECAR": json.dumps(RAW)})
@@ -451,6 +451,123 @@ class WorkerDiagnosticsTests(unittest.TestCase):
         record = self.exercise_workers(corrupt=corrupt, extra_env={"FAKE_SIDECAR": json.dumps(RAW)})
         self.assertEqual(record["redis_warmup_execution_diagnostics"], {"unreadable": "malformed"})
         self.assertEqual(record["redis_status"], "ok")
+
+
+# One run as the synthetic driver writes it (test_isolation.FAKE): a planning
+# file and two partition reads, each with plan literals and an index name.
+RUN_SUMMARY = {"files": 3, "statuses": {"execute_returned": 1, "stream_closed": 2}, "partition_reads": 2,
+               "processed_rows": 4, "matched_rows": 4, "redis_commands": 67,
+               "redis_round_trip_worker_seconds": 0.5, "socket_read_worker_seconds": 0,
+               "connection_read_bytes": 0, "connection_written_bytes": 0, "max_execute_elapsed_seconds": 0.5}
+
+
+class DuckdbAdbcDiagnosticsTests(unittest.TestCase):
+    """The DuckDB-over-ADBC route's opt-in driver diagnostics (#770)."""
+
+    exercise_workers = test_isolation.IsolationTests.exercise_workers
+
+    def attaches(self, private):
+        return [json.loads(line)["sql"] for line in (private / "calls.jsonl").read_text().splitlines()
+                if json.loads(line)["sql"].startswith("ATTACH")]
+
+    def test_off_by_default_so_the_timed_runs_stay_unsampled(self):
+        seen = {}
+        record = self.exercise_workers(inspect=lambda private, record: seen.update(attach=self.attaches(private)))
+        self.assertEqual(len(seen["attach"]), 1)
+        self.assertNotIn(diagnostics.OPTION, seen["attach"][0])
+        self.assertNotIn("duckdb_adbc_execution_diagnostics", record)
+        reason = record["duckdb_adbc_execution_diagnostics_unavailable"]
+        self.assertIn("timed runs", reason)
+        self.assertIn("set duckdb_adbc_execution_diagnostics", reason)
+
+    def test_opt_in_records_each_run_by_counts_only(self):
+        seen = {}
+
+        def inspect(private, record):
+            seen["attach"] = self.attaches(private)
+            seen["left"] = list(private.rglob("*.execution.json"))
+        record = self.exercise_workers(inspect=inspect, profile={"duckdb_adbc_execution_diagnostics": True})
+        self.assertEqual(record["duckdb_adbc_status"], "ok")
+        recorded = record["duckdb_adbc_execution_diagnostics"]
+        self.assertEqual(recorded["scope"], "warm-up and timed runs")
+        self.assertEqual([run["repeat"] for run in recorded["runs"]], [0, 1, 2, 3])
+        for run in recorded["runs"]:
+            self.assertEqual({k: v for k, v in run.items() if k != "repeat"}, RUN_SUMMARY)
+        self.assertNotIn("duckdb_adbc_execution_diagnostics_unavailable", record)
+        # The directory is an ATTACH option inside the private per-query folder.
+        self.assertEqual(len(seen["attach"]), 1)
+        self.assertIn(f'"{diagnostics.OPTION}" \'', seen["attach"][0])
+        self.assertIn("/query-", seen["attach"][0])
+        self.assertIn(diagnostics.DUCKDB_ADBC_DIRECTORY, seen["attach"][0])
+        # No plan, literal or name reaches the record, and a pass keeps no files.
+        for leak in ("secret", "n_name", "idx:", "select_scan"):
+            self.assertNotIn(leak, json.dumps(record))
+        self.assertEqual(seen["left"], [])
+
+    def test_an_older_driver_refusing_the_option_still_runs(self):
+        seen = {}
+        record = self.exercise_workers(inspect=lambda private, record: seen.update(attach=self.attaches(private)),
+                                       profile={"duckdb_adbc_execution_diagnostics": True},
+                                       extra_env={"FAKE_ATTACH_DIAGNOSTICS": "reject"})
+        self.assertEqual(record["duckdb_adbc_status"], "ok")
+        self.assertEqual(len(record["duckdb_adbc_seconds"]), 3)
+        self.assertEqual(len(seen["attach"]), 2)
+        self.assertIn(diagnostics.OPTION, seen["attach"][0])
+        self.assertNotIn(diagnostics.OPTION, seen["attach"][1])
+        reason = record["duckdb_adbc_execution_diagnostics_unavailable"]
+        self.assertIn("rejected by the driver at ATTACH", reason)
+        self.assertIn("Unknown database option", reason)
+        self.assertNotIn("private-secret", json.dumps(record))
+        self.assertNotIn("duckdb_adbc_execution_diagnostics", record)
+
+    def test_a_failed_validation_keeps_the_raw_files_privately(self):
+        def retained(private, record):
+            folder = private / record["duckdb_adbc_retained_artifacts"] / diagnostics.DUCKDB_ADBC_DIRECTORY
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ["run-0", "run-1", "run-2", "run-3"])
+            self.assertEqual(len(list((folder / "run-1").glob("*.execution.json"))), 3)
+            # The private copies keep the driver's full files, literals included.
+            self.assertTrue(any("secret-literal" in p.read_text() for p in (folder / "run-1").glob("*.execution.json")))
+        record = self.exercise_workers(mismatch="duckdb_adbc", inspect=retained,
+                                       profile={"duckdb_adbc_execution_diagnostics": True})
+        self.assertEqual(record["duckdb_adbc_status"], "mismatch")
+        self.assertEqual(len(record["duckdb_adbc_execution_diagnostics"]["runs"]), 4)
+
+    def test_profile_value_is_a_strict_boolean(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            private = Path(tmp)
+            self.assertFalse(isolation.duckdb_adbc_execution_diagnostics(private))
+            for value in (True, False):
+                (private / "connection.json").write_text(json.dumps({"duckdb_adbc_execution_diagnostics": value}))
+                self.assertIs(isolation.duckdb_adbc_execution_diagnostics(private), value)
+            for value in ("true", 1, None, [True]):
+                (private / "connection.json").write_text(json.dumps({"duckdb_adbc_execution_diagnostics": value}))
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "true or false"):
+                    isolation.duckdb_adbc_execution_diagnostics(private)
+
+    def test_run_summary_keeps_counts_and_sums_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = {
+                "a.execution.json": {"version": 1, "status": "execute_returned", "phase": "partition_planning",
+                                     "processed_rows": 0, "redis_commands": 19, "execute_elapsed_seconds": 0.1},
+                "b.execution.json": {**RAW, "status": "stream_closed"},
+                "c.execution.json": {"version": 1, "status": "stream_failed", "processed_rows": 5,
+                                     "redis_commands": 7, "execute_elapsed_seconds": 2.5},
+                "d.execution.json": {"version": 1, "status": "secret-status", "processed_rows": "lots"},
+            }
+            for name, value in files.items():
+                (root / name).write_text(json.dumps(value))
+            (root / "e.execution.json").write_text('{"plan": {"search_query": "BRAZIL"')
+            summary = diagnostics.summarize_run(sorted(root.glob("*.execution.json")))
+            self.assertEqual(summary, {
+                "files": 5, "statuses": {"execute_returned": 1, "stream_closed": 1, "stream_failed": 1,
+                                         "other": 1, "unreadable": 1},
+                "partition_reads": 2, "processed_rows": 6001220, "matched_rows": 909455, "redis_commands": 1260,
+                "redis_round_trip_worker_seconds": 40.25, "socket_read_worker_seconds": 30.5,
+                "connection_read_bytes": 123456789, "connection_written_bytes": 98765,
+                "max_execute_elapsed_seconds": 12.5})
+            for leak in LEAKS + ("secret-status",):
+                self.assertNotIn(leak, json.dumps(summary))
 
 
 if __name__ == "__main__":

@@ -399,6 +399,16 @@ def duckdb_adbc_scan_threads(private):
     return threads
 
 
+def duckdb_adbc_execution_diagnostics(private):
+    """The profile's opt-in for the DuckDB-over-ADBC route's driver diagnostics (#770); off when absent."""
+    profile = Path(private) / "connection.json"
+    config = json.loads(profile.read_text()) if profile.exists() else {}
+    value = config.get(diagnostics.DUCKDB_ADBC_PROFILE_OPTION, False)
+    if type(value) is not bool:
+        raise ValueError(f"{diagnostics.DUCKDB_ADBC_PROFILE_OPTION} must be true or false")
+    return value
+
+
 def worker_memory_limit(private):
     """Per-child memory limit from the private profile; None keeps the shared cgroup."""
     profile = Path(private) / "connection.json"
@@ -597,6 +607,7 @@ def connect_engine(args):
 
     threads = client_threads(args.private)
     scan_threads = duckdb_adbc_scan_threads(args.private) if args.engine == "duckdb_adbc" else 1
+    diagnose = duckdb_adbc_execution_diagnostics(args.private) if args.engine == "duckdb_adbc" else False
     global_symbols = duckdb_adbc_global_symbols(args.private) if args.engine == "duckdb_adbc" else False
     scanner = os.environ.get("ADBC_SCANNER_EXTENSION") if args.engine == "duckdb_adbc" else None
     if global_symbols and not scanner:
@@ -629,11 +640,28 @@ def connect_engine(args):
             conn.execute("INSTALL adbc_scanner FROM query_farm")
             conn.execute("LOAD adbc_scanner FROM query_farm")
         options = redis_options(config)
-        extra = ", ".join(f"{identifier(k)} {literal(v)}" for k, v in options.items())
         library = Path(_driver_path())
         scan_option = f", scan_threads {scan_threads}" if scan_threads > 1 else ""
-        conn.execute(f"ATTACH {literal(config['uri'])} AS r "
-                     f"(TYPE adbc, driver {literal(library)}, READ_ONLY, query_pushdown false{scan_option}, {extra})")
+        def attach(options):
+            extra = ", ".join(f"{identifier(k)} {literal(v)}" for k, v in options.items())
+            conn.execute(f"ATTACH {literal(config['uri'])} AS r "
+                         f"(TYPE adbc, driver {literal(library)}, READ_ONLY, query_pushdown false{scan_option}, {extra})")
+        if diagnose:
+            # One private directory for the attachment's executions; the worker
+            # moves each run's files into run-<repeat>/ (diagnostics.collect_run).
+            directory = args.artifacts / diagnostics.DUCKDB_ADBC_DIRECTORY
+            try:
+                attach({**options, diagnostics.OPTION: str(directory)})
+                args.duckdb_adbc_diagnostics = {"dir": directory}
+            except Exception as exc:
+                if diagnostics.OPTION not in str(exc):
+                    raise
+                from run import safe_error
+                # A driver before #756 refuses the option; run without it.
+                attach(options)
+                args.duckdb_adbc_diagnostics = {"rejected": safe_error(str(exc))[:200]}
+        else:
+            attach(options)
         schema = options.get("adbc.redis.default_schema", "public")
         conn.execute(f"USE r.{identifier(schema)}")
         # Public provenance excludes library paths, attach SQL and credentials.
@@ -655,12 +683,20 @@ def engine_worker(args):
     path = args.artifacts / f"{args.engine}.json"
     conn = None
     deadline_fired = None
+    diagnostics_dir = None
     # Only the warm-up is instrumented, so the timed runs stay comparable with
     # earlier records. The coordinator reads and sanitizes the private sidecar.
     sidecar = args.artifacts / diagnostics.WARMUP_SIDECAR.format(engine=args.engine)
     try:
         conn, provenance = connect_engine(args)
         status["provenance"] = provenance
+        attached = getattr(args, "duckdb_adbc_diagnostics", None) if args.engine == "duckdb_adbc" else None
+        diagnostics_dir = attached.get("dir") if attached else None
+        if diagnostics_dir is not None:
+            status["duckdb_adbc_execution_diagnostics"] = {"scope": "warm-up and timed runs", "runs": []}
+        elif attached:
+            status["duckdb_adbc_execution_diagnostics_unavailable"] = (
+                "rejected by the driver at ATTACH: " + attached["rejected"])
         sql = (args.output / args.suite / "queries" / f"{args.query}.sql").read_text()
         for repeat in range(4):
             status["phase"] = "execute"
@@ -698,6 +734,9 @@ def engine_worker(args):
             # as successful just because the engine returned without raising.
             if deadline_fired.is_set():
                 raise TimeoutError("60-second statement deadline exceeded: DuckDB interrupt timer fired")
+            if diagnostics_dir is not None:
+                status["duckdb_adbc_execution_diagnostics"]["runs"].append(
+                    {"repeat": repeat, **diagnostics.collect_run(diagnostics_dir, repeat)})
             if repeat:
                 status[f"{args.engine}_seconds"].append(seconds)
             else:
@@ -724,6 +763,12 @@ def engine_worker(args):
         try:
             if conn is not None:
                 conn.close()
+            # A run that failed or timed out still records the files it left.
+            if diagnostics_dir is not None and any(Path(diagnostics_dir).glob("*.execution.json")):
+                status["duckdb_adbc_execution_diagnostics"]["runs"].append(
+                    {"repeat": status.get("repeat"), **diagnostics.collect_run(diagnostics_dir, status.get("repeat"))})
+        except OSError:
+            pass
         finally:
             atomic_json(path, status)
 
@@ -852,6 +897,8 @@ def retain_artifacts(private, artifacts, suite, query, engine):
             shutil.copy2(artifacts / name, target / name)
     # The raw diagnostics sidecar keeps the plan's literals; it stays private.
     moved = [f"{engine}.json", f"{engine}-validation.json", diagnostics.WARMUP_SIDECAR.format(engine=engine)]
+    if engine == "duckdb_adbc":
+        moved.append(diagnostics.DUCKDB_ADBC_DIRECTORY)  # the opt-in driver files, by run
     moved += sorted(p.name for p in artifacts.glob(f"{engine}-*.pickle") if p.name != "duckdb-0.pickle")
     for name in moved:
         if (artifacts / name).exists():
@@ -956,8 +1003,12 @@ def run_query(args, runner=None):
                 if problem != "missing":
                     record["redis_warmup_execution_diagnostics"] = (
                         {"unreadable": problem} if problem else diagnostics.sanitize(sidecar))
-            elif engine == "duckdb_adbc":
-                record["duckdb_adbc_execution_diagnostics_unavailable"] = diagnostics.DUCKDB_ADBC_UNAVAILABLE
+            elif (engine == "duckdb_adbc" and "duckdb_adbc_execution_diagnostics" not in record
+                  and "duckdb_adbc_execution_diagnostics_unavailable" not in record):
+                # Opted in, but no worker status carried them (for example, a crash before ATTACH).
+                record["duckdb_adbc_execution_diagnostics_unavailable"] = (
+                    "not recorded: the worker returned no diagnostics"
+                    if duckdb_adbc_execution_diagnostics(args.private) else diagnostics.DUCKDB_ADBC_UNAVAILABLE)
             if failure:
                 record[f"{engine}_status"] = "worker_failed"
                 record[f"{engine}_error"] = failure
