@@ -332,6 +332,14 @@ func (s *store) checkpointSnapshotCompaction(ctx context.Context, j *snapshotCom
 	}
 	return nil
 }
+
+// snapshotCompactionRetiresIncomplete reports whether an incomplete copy batch
+// is retired rather than resumed in place: in Flex mode, or for a table that
+// Flex mode created (a plain index), whichever mode the worker's connection uses.
+func snapshotCompactionRetiresIncomplete(s *store, j *snapshotCompactionJob) bool {
+	return s.flexEnabled() || j.Source.PlainIndex
+}
+
 func (s *store) finishSnapshotCompaction(ctx context.Context, j *snapshotCompactionJob) error {
 	n, err := s.snapshotControl(ctx, "compact_finish", j.Token, j.ID, "").Int()
 	if err != nil {
@@ -385,6 +393,15 @@ func (s *store) snapshotCompactionStep(ctx context.Context, token string) (progr
 	}
 	switch j.Phase {
 	case "copy":
+		if j.CopyPending != nil && snapshotCompactionRetiresIncomplete(s, j) {
+			// Resuming would copy the interrupted batch again into output HASHes
+			// that already exist, under the output's final index. On Search on
+			// Flex, a second write to a HASH over 8 MiB leaves a duplicate
+			// document, so the index phase's count proof could never pass and
+			// this job would block compaction. Retire the private output; the
+			// retained candidate is copied again into a fresh prefix and index.
+			return true, s.finishSnapshotCompaction(ctx, j)
+		}
 		return true, s.copySnapshotCompactionBurst(ctx, j, pin.root)
 	case "index":
 		return s.indexSnapshotCompaction(ctx, j)

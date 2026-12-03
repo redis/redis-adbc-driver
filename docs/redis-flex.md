@@ -177,6 +177,18 @@ use registered reference-owned data, rather than legacy prefix deletion.
 Managed physical prefixes remain immutable driver-owned namespaces; direct
 application writes inside them are unsupported.
 
+Search on Flex `FT.SEARCH ... INKEYS` misses a HASH whose own write indexed it
+over 8 MiB ([#796](https://github.com/redis/redis-adbc-driver/issues/796)). Managed
+rows written under an existing index, by an early Arrow append index or a
+compaction copy, can be such HASHes; rows indexed by row-ID notification are not.
+Managed Flex reads don't use INKEYS: exact directories and complete Search
+candidates return these rows, and the document-count proofs count each once. A
+second write to such a HASH leaves a duplicate document, which those proofs
+refuse. So a Flex table's compaction copy batch interrupted after some of its
+writes isn't copied again into the same output: the driver retires that output
+and copies the retained sources into a fresh prefix and index. See the
+[change record](sdlc/changes/flex-managed-large-hashes/intent.md).
+
 Managed foreign imports, materialized views, CREATE INDEX and general ALTER
 remain unsupported. Managed-copy HASH imports (`redis-adbc adopt` in its default
 mode) aren't refused; Flex coverage is one small import with filtered reads.
