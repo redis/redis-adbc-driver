@@ -50,3 +50,48 @@
 - the 11 tests that use `snapshotCandidateReads` pass under `-race`;
 - CI snapshot shard 2's 156-test selection (#782's inventory) passes under `-race`: 133 passed and 23 skipped, with no race reports. The skips are multi-shard cluster, opt-in profile and admin-permission tests. Before the fix, the same selection failed only this test.
 
+
+## Follow-up: the timings
+
+2026-12-03, from main's Linux CI run of `d76ee305`
+([run 47076585944](https://github.com/redis/redis-adbc-driver/actions/runs/47076585944)),
+which includes #774 and #782.
+
+**First Redis run of the new selection.** Both architectures' shard reports
+passed `verify_reports`: ordinary 2,108 tests (457 skipped), snapshot 604 (91
+skipped). On the snapshot shards, the 128 tests whose names lack `Snapshot`
+had 106 passes, 22 skips (their own opt-in gates) and no failures on each
+architecture.
+
+**Refresh.** `ci_go_suites.py timings` over the 14 downloaded reports
+(amd64 and arm64):
+- snapshot: 66 → 104 entries, 40 added (for example
+  `TestUnmanagedWideFullAggregateProjection`, 64 s). Two were dropped:
+  `TestSharedSnapshotStreamOwnership` now takes 0.96 s, and
+  `TestSnapshotBatchScriptCacheColdHotFlush` was deleted with the legacy
+  script fallbacks in `94e123d6`.
+- ordinary: 107 → 147 entries, 42 added (for example
+  `TestSQLScalarProbeMatchesPerRowRuns`, 183 s). Two were dropped:
+  `TestSQLQuotedNamedIndexes` now takes 0.98 s, and `TestSQLRBACSelect` skips
+  on the shards. The `driver` job runs it with `REDIS_RBAC_TEST_API` and fails
+  CI if it fails, so no coverage is lost.
+
+**Placement check.** Partitioning this run's inventory with the old timings
+reproduces its actual shard loads exactly. With the new timings, using each
+test's measured time, the slowest shard becomes:
+
+| Suite | Architecture | Old timings | New timings |
+|---|---|---|---|
+| ordinary (3 shards) | amd64 | 256 s | 259 s |
+| ordinary (3 shards) | arm64 | 402 s | 310 s |
+| snapshot (4 shards) | amd64 | 239 s | 231 s |
+| snapshot (4 shards) | arm64 | 297 s | 272 s |
+
+These are in-sample estimates from the run the timings came from; later runs
+vary.
+
+**Tests.** `python3 -m unittest discover -s scripts -p test_ci_go_suites.py`:
+14 passed, including
+`test_timings_keep_each_suites_slowest_architecture_and_refuse_incomplete_runs`
+(maximum across architectures, rounding, the one-second floor, the output
+shape `partition` reads, and refusal of an incomplete report set).
