@@ -72,8 +72,8 @@ func flexProbeName() string { return "adbc:flex-probe:" + uuid.NewString() }
 
 // flexProbePermissionLua reports whether the caller may create the detection
 // index and drop it again, without running either command or writing the ACL
-// log. Search also refuses FT.DROPINDEX to a user who can't read the index's
-// key prefix, so read access to the prefix itself stands in for that check.
+// log. The user must also be able to read the probe's keys, so it checks
+// read access to the prefix.
 const flexProbePermissionLua = `return (redis.acl_check_cmd('FT.CREATE',ARGV[1],'ON','HASH','PREFIX','1',ARGV[2],'SCHEMA','n','NUMERIC','SORTABLE') and redis.acl_check_cmd('FT.DROPINDEX',ARGV[1]) and redis.acl_check_cmd('HGETALL',ARGV[2])) and 1 or 0`
 
 // detectSearchOnFlex tells Search on Flex (disk indexes) from RAM Search for

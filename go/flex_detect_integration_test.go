@@ -195,8 +195,7 @@ func TestACLFlexDetection(t *testing.T) {
 	}{
 		{"it_acl_fd_driver", append(a.driverCommands(), "~adbc:*", "~public:*"), true},
 		{"it_acl_fd_ro", append(a.readOnlyCommands(), "%R~adbc:*", "%R~public:*"), false},
-		// May run FT.CREATE and FT.DROPINDEX, but Search would refuse to drop
-		// an index whose keys the user can't read.
+		// Has FT.CREATE and FT.DROPINDEX, but no access to the probe's keys.
 		{"it_acl_fd_nokeys", append(a.driverCommands(), "~adbc:{meta}:*", "~adbc_snapshot17_{meta}_*", "~public:*"), false},
 	}
 	for _, u := range users {

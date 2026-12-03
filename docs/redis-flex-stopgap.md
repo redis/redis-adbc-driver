@@ -30,9 +30,7 @@ or `false`. HASH adoption, copy, check and live registration detect the mode
 the same way.
 
 Detection needs `FT.CREATE` and `FT.DROPINDEX`, and read access to the
-`adbc:flex-probe:*` keys, because Search refuses to drop an index whose key
-prefix the user can't read. The documented driver user's `~adbc:*` covers
-them. Before creating the index, the connection checks these permissions with
+`adbc:flex-probe:*` keys. The documented driver user's `~adbc:*` covers them. Before creating the index, the connection checks these permissions with
 a no-writes Redis Function (`redis.acl_check_cmd`), which runs neither command
 and writes nothing to the ACL log. A user without them, such as the documented
 read-only user, gets default mode for that connection, with no ACL denial, and

@@ -13,10 +13,9 @@ Redis Open Source with Search, the darwin-arm64 job's ACL tests failed on #787
 and on #788:
 
 - **Documented driver user** (`~adbc:*`, `~public:*`, with `+ft.create` and
-  `+ft.dropindex`): `FT.CREATE` succeeds, but Search refuses `FT.DROPINDEX`
+  `+ft.dropindex`): the connection fails while cleaning up the probe
   (`NOPERM User does not have the required permissions to query the index`),
-  because the user can't read the probe's key prefix. The connection fails and
-  the probe index is left behind.
+  and the probe index is left behind.
 - **Documented read-only user** (no `FT.CREATE`): the refusal is logged, so
   `expectNoDenials` fails. Default mode was still chosen.
 
