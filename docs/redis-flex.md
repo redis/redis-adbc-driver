@@ -198,10 +198,31 @@ Unmanaged Arrow creation and dedicated replacement build their membership index
 with a `TAG` attribute on `__adbc_membership`, a field that no row has, since
 Search on Flex refuses `NOINDEX`.
 
+Search on Flex can miss a HASH over 8 MiB in FT.SEARCH INKEYS
+([#796](https://github.com/redis/redis-adbc-driver/issues/796)). The size is
+the HASH's serialized form: a length prefix and the bytes of each field name and
+value, plus TTL metadata when fields have TTLs; the key name doesn't count. The
+write that takes a HASH over 8 MiB leaves a document that INKEYS never matches,
+though queries without INKEYS still return it and FT.INFO counts it. A later
+write while the HASH stays over 8 MiB makes INKEYS match it again, and the index
+keeps the earlier document as a duplicate. So in Flex mode a count of 0 doesn't
+by itself exclude a key. The driver measures each such key with a bounded,
+read-only Redis Function (TYPE and HLEN, then HSCAN NOVALUES and HSTRLEN, at
+most 1,024 fields per call; no values are returned). A key that is no longer a
+HASH, or a HASH certainly under 8 MiB (its field names and values plus 24 bytes
+per field and 32 per HASH), stays excluded. Otherwise the read fails with
+NotImplemented, naming the key, instead of omitting it. An error or a malformed
+reply also fails the read. A HASH that INKEYS matches is read at any size.
+Unmanaged INSERT refuses a row that would reach that bound, before sending it
+(InvalidArgument). An UPDATE or an application write can still take a HASH over
+8 MiB; reads that reach it then fail until a later write makes INKEYS match it.
+
 These rows remain live, without source snapshots or atomic multi-row writes.
 Native source ACLs and the unmanaged operation exclusions still apply. Readers
-need SCAN, FT.SEARCH and FT.INFO; their key deduplication memory grows with source
-cardinality. See [current unmanaged validation](sdlc/changes/flex-unmanaged/validation.md).
+need SCAN, FT.SEARCH and FT.INFO, and FCALL_RO with TYPE, HLEN, HSCAN and
+HSTRLEN for keys INKEYS doesn't match. Their key deduplication memory grows with
+source cardinality. See [current unmanaged validation](sdlc/changes/flex-unmanaged/validation.md)
+and the [8 MiB INKEYS limit](sdlc/changes/flex-inkeys-hash-limit/validation.md).
 
 ## Historical pre-snapshot implementation
 
@@ -281,6 +302,12 @@ The initial restrictions are deliberate:
   INSERT, and import journal pages.
   A heap that other scripts fill can still make Redis refuse a smaller call;
   that refusal is a direct error and the input is not replayed.
+- Unmanaged source HASHes over 8 MiB can be missed by Search on Flex's
+  FT.SEARCH INKEYS. Reads fail rather than omit such a HASH, and unmanaged
+  INSERT refuses a row that would reach 8 MiB
+  ([unmanaged application tables](#unmanaged-application-tables),
+  [#796](https://github.com/redis/redis-adbc-driver/issues/796)). Retained
+  partition capture checks application-index sources the same way.
 - No automatic migration of plain indexes to sortable indexes when server
   capabilities change. Plain-index metadata requires opting in on later opens.
 

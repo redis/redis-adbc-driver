@@ -138,7 +138,9 @@ Go ExecuteUpdate/ExecuteQuery also return that count with the error. This is a
 The count includes all acknowledged successes and need not describe a contiguous
 prefix of input. INSERT uses pipelines of at most 128 single-key scripts with a
 1 MiB request target and a 64 MiB single-row ceiling
-(24 MiB in [Flex mode](redis-flex.md#capabilities-and-scope)). After a conflict,
+(24 MiB in [Flex mode](redis-flex.md#capabilities-and-scope), which also
+refuses a row whose HASH would reach 8 MiB; see [below](#redis-software-flex)).
+After a conflict,
 cancellation or lost reply, already-submitted rows may still apply; no further
 pipeline is submitted. The original ADBC status and SQLSTATE are retained. Failures before target resolution or
 unsupported-operation admission may have the usual unknown count instead of a
@@ -296,8 +298,28 @@ FILTERs, multiple/overlapping prefixes and adopted collections' nested-key
 exclusions; HASHes omitted by the application index remain invisible. Source
 indexing lag, application changes and expiry retain ordinary live semantics.
 
+The exception is a HASH over 8 MiB. Search on Flex can leave such a HASH out of
+`FT.SEARCH ... INKEYS` while still indexing it
+([#796](https://github.com/redis/redis-adbc-driver/issues/796); see
+[Flex](redis-flex.md#unmanaged-application-tables) for what counts toward the
+size). So when INKEYS doesn't match a key, the driver measures it with a bounded
+read-only Redis Function that returns no values: one more pipelined call per such
+key, or more for a HASH with over about 1,000 fields. Keys an index FILTER or
+prefix excludes therefore cost an extra round trip per membership batch. A key
+that is no longer a HASH,
+or a HASH certainly under 8 MiB, stays excluded. Otherwise the statement fails
+with NotImplemented and names the key: a read never silently omits a HASH that
+Search may have missed. Scans fail when they reach such a key; only a single
+`__key = '...'` equality is a direct lookup. A HASH that INKEYS matches is read
+at any size. A legitimately excluded HASH over 8 MiB (for example, one an index
+FILTER rejects) also fails reads that reach it, because the two cases can't be
+told apart. In Flex mode, unmanaged INSERT refuses a row whose HASH would reach
+8 MiB before sending it, so the driver doesn't write a row its reads can't find.
+An UPDATE or an application write can still take a HASH over 8 MiB.
+
 Enumeration requires SCAN permission; reads also require FT.INFO, FT.SEARCH and
-HASH read permissions. Flex mode's normal temporary capability-probe
+HASH read permissions, and FCALL_RO with TYPE, HLEN, HSCAN and HSTRLEN for keys
+INKEYS doesn't match. Flex mode's normal temporary capability-probe
 permissions also apply. Membership checks use pipelines of at most 128 singleton
 queries, with a 1 MiB request target and a 64 MiB single-key ceiling. Each query
 returns a count, so data enumeration does not depend on Search result caps,
@@ -322,8 +344,8 @@ Typed aggregate scans may fetch disjoint chunks of a discovered page concurrentl
 within the shared query worker budget. All fetches finish before the scan returns
 or releases its grant; reduction retains source-page order. HMGET permission enables
 selected-field acceleration; an exact native command/key-permission refusal retains
-the existing HGETALL path. No TYPE/HSTRLEN or Lua permissions are needed, and
-large source values avoid an extra Lua copy. Requests retain bounded field and
+the existing HGETALL path. These fetches need no TYPE/HSTRLEN or Lua
+permissions, and large source values avoid an extra Lua copy. Requests retain bounded field and
 pipeline sizes. Unknown command/pipeline outcomes fail without replay; application
 HASHes/indexes are not modified, and permissions/values are not cached across
 statements. See [the current concurrency work](sdlc/changes/unmanaged-concurrency-20261114/validation.md).

@@ -31,13 +31,15 @@ var auditedReadOnlyRedisFunctions = map[string]string{
 	"search admission":           snapshotSearchAdmission,
 	"flex probe permission":      flexProbePermissionLua,
 	"flex capability permission": flexCapabilityPermissionLua,
+	"flex HASH size":             flexHashSizeLua,
 }
 
 // Commands without the write or may-replicate flag; Redis refuses either kind
 // from a no-writes function.
 var redisReadOnlyFunctionCommands = map[string]bool{
-	"DUMP": true, "EXISTS": true, "HGET": true, "HGETALL": true, "HMGET": true,
-	"MEMORY": true, "PEXPIRETIME": true, "SCARD": true, "SSCAN": true,
+	"DUMP": true, "EXISTS": true, "HGET": true, "HGETALL": true, "HLEN": true,
+	"HMGET": true, "HSCAN": true, "HSTRLEN": true, "MEMORY": true,
+	"PEXPIRETIME": true, "SCARD": true, "SSCAN": true,
 	"TIME": true, "TYPE": true, "ZCARD": true, "ZSCORE": true,
 }
 

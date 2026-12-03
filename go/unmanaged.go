@@ -239,9 +239,9 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	choice := chooseAppIndex(indexes, a.cols, a.o.Prefix, a.stats.keys, a.o.Index, false)
 	cl := Checklist{Name: ChecklistSQLInPlace, Title: "SQL, unmanaged live HASHes"}
 	if probed {
-		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN and FT.SEARCH INKEYS", "")
+		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
 	} else if a.c.st.flexEnabled() {
-		cl.add(CheckWarn, "plain-index Flex probe skipped: this user may not create, write and drop its objects under adbc:flex-probe:*; source reads also require SCAN and FT.SEARCH INKEYS", "")
+		cl.add(CheckWarn, "plain-index Flex probe skipped: this user may not create, write and drop its objects under adbc:flex-probe:*; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
 	} else {
 		a.c.checkServer(&cl, a.res.Report)
 	}

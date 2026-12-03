@@ -1,0 +1,191 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+package redis
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+)
+
+// Search on Flex FT.SEARCH INKEYS misses a HASH that the write taking it over
+// 8 MiB indexed (#796). Unmanaged reads of such a HASH must fail rather than
+// omit it, and a HASH that INKEYS matches is returned at any size. RAM
+// databases match every HASH. Run on Flex (REDIS_SNAPSHOT_FLEX=true) and RAM.
+func TestFlexUnmanagedLargeHashes(t *testing.T) {
+	flex := os.Getenv("REDIS_SNAPSHOT_FLEX") == "true"
+	h, raw, _ := newSnapshotHarnessOptions(t, false, false, map[string]string{OptionStringFlex: strconv.FormatBool(flex)})
+	// The index exists before the rows, so each HSET (re)indexes its HASH.
+	if err := raw.Do(h.ctx, "FT.CREATE", "app_idx", "ON", "HASH", "PREFIX", 1, "app:", "SCHEMA", "n", "NUMERIC").Err(); err != nil {
+		t.Fatal(err)
+	}
+	// One HSET each: 1 KiB, 7 MiB, 8 MiB - 1 KiB, 8 MiB and 9 MiB blobs.
+	sizes := []int{1 << 10, 7 << 20, 8<<20 - 1<<10, 8 << 20, 9 << 20}
+	for i, size := range sizes {
+		if err := raw.HSet(h.ctx, fmt.Sprintf("app:%d", i+1), "n", i+1, "blob", strings.Repeat("x", size)).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "source indexed", func() bool {
+		n, err := (&store{client: raw}).countMatches(h.ctx, "app_idx", "*")
+		return err == nil && n == int64(len(sizes))
+	})
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: strconv.FormatBool(flex)}
+	if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Mode: "unmanaged", Prefix: "app:", Index: "app_idx", Table: "t", Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	missed := func(key string) bool {
+		t.Helper()
+		reply, err := raw.Do(h.ctx, "FT.SEARCH", "app_idx", "*", "INKEYS", 1, key, "LIMIT", 0, 0, "TIMEOUT", 0, "DIALECT", 2).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := parseSearchCount(reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n == 0
+	}
+	// A read returns every row in its scope, or fails naming the Flex limit when
+	// INKEYS misses one of them. It never returns a partial result.
+	expect := func(sql string, scope []int, want ...string) {
+		t.Helper()
+		var lost []string
+		for _, i := range scope {
+			if key := fmt.Sprintf("app:%d", i); missed(key) {
+				lost = append(lost, key)
+			}
+		}
+		if len(lost) == 0 {
+			h.expectRows(sql, want...)
+			return
+		}
+		if !flex {
+			t.Fatalf("RAM INKEYS missed %v", lost)
+		}
+		err := h.queryErr(sql)
+		var ae adbc.Error
+		if err == nil || !strings.Contains(err.Error(), "Search on Flex FT.SEARCH INKEYS can miss") || !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented {
+			t.Fatalf("%s with INKEYS missing %v: got %v, want the Flex limit error", sql, lost, err)
+		}
+	}
+	all := []int{1, 2, 3, 4, 5}
+	check := func() {
+		t.Helper()
+		expect("SELECT COUNT(*) FROM t", all, "5")
+		expect("SELECT n FROM t WHERE n >= 3 ORDER BY n", all, "3", "4", "5")
+		expect("SELECT n FROM t WHERE __key = 'app:5'", []int{5}, "5")
+		expect("SELECT n FROM t WHERE __key = 'app:4'", []int{4}, "4")
+		expect("SELECT n FROM t WHERE __key = 'app:3'", []int{3}, "3")
+		// Only single-key equality is a direct lookup; this scan reaches every key.
+		expect("SELECT n FROM t WHERE __key IN ('app:1', 'app:2', 'app:3') ORDER BY n", all, "1", "2", "3")
+	}
+	var lost []string
+	for i := range sizes {
+		if missed(fmt.Sprintf("app:%d", i+1)) {
+			lost = append(lost, fmt.Sprintf("app:%d", i+1))
+		}
+	}
+	switch {
+	case !flex && len(lost) > 0:
+		t.Fatalf("RAM INKEYS missed %v", lost)
+	case flex && !slices.Equal(lost, []string{"app:4", "app:5"}):
+		// The failure path below is exercised only while the server misses them.
+		t.Logf("Search on Flex INKEYS missed %v; #796 observed app:4 and app:5", lost)
+	}
+	check()
+
+	// A later write to a HASH that stays over 8 MiB makes INKEYS match it again.
+	// Either way, reads stay complete or fail.
+	for _, i := range []int{4, 5} {
+		if err := raw.HSet(h.ctx, fmt.Sprintf("app:%d", i), "n", i).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "rewritten source indexed", func() bool {
+		n, err := (&store{client: raw}).countMatches(h.ctx, "app_idx", "@n:[4 5]")
+		return err == nil && n >= 2
+	})
+	if docs, err := (&store{client: raw}).countMatches(h.ctx, "app_idx", "*"); err == nil {
+		t.Logf("after rewriting app:4 and app:5: INKEYS misses app:4=%v app:5=%v; the index counts %d documents", missed("app:4"), missed("app:5"), docs)
+	}
+	check()
+
+	// Flex refuses an INSERT whose HASH would reach 8 MiB before sending it. A
+	// row under the limit is written and read back in both modes.
+	big := "INSERT INTO t (__key, n, blob) VALUES ('app:6', 6, repeat('x', 9437184))"
+	if flex {
+		err := h.execErr(big)
+		var ae adbc.Error
+		if err == nil || !strings.Contains(err.Error(), "unmanaged INSERT row reaches 8 MiB") || !errors.As(err, &ae) || ae.Code != adbc.StatusInvalidArgument {
+			t.Fatalf("Flex INSERT of a 9 MiB row: %v", err)
+		}
+		if raw.Exists(h.ctx, "app:6").Val() != 0 {
+			t.Fatal("refused Flex INSERT wrote its HASH")
+		}
+	} else {
+		h.exec(big)
+		h.expectRows("SELECT n FROM t WHERE __key = 'app:6'", "6")
+	}
+	h.exec("INSERT INTO t (__key, n, blob) VALUES ('app:7', 7, repeat('x', 8387584))")
+	if missed("app:7") {
+		t.Fatal("INKEYS missed a driver INSERT under the limit")
+	}
+	h.expectRows("SELECT n, length(blob) FROM t WHERE __key = 'app:7'", "7|8387584")
+}
+
+// The server-side size bound of a key that INKEYS doesn't match: exact at the
+// limit, resumable across calls, and refusing very wide HASHes from HLEN.
+func TestFlexHashSizeCheck(t *testing.T) {
+	h, raw, _ := newSnapshotHarnessOptions(t, false, false, nil)
+	s := snapshotTestStore(t, raw)
+	ctx := h.ctx
+	one := flexInkeysHashBytes - flexHashBytes(1, len("v"))
+	for key, value := range map[string]string{"size:under": strings.Repeat("x", one-1), "size:at": strings.Repeat("x", one)} {
+		if err := raw.HSet(ctx, key, "v", value).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := raw.Set(ctx, "size:string", strings.Repeat("x", 9<<20), 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	// More fields than one call's budget: the check resumes from its cursor.
+	wide := make([]any, 0, 6000)
+	for i := 0; i < 3000; i++ {
+		wide = append(wide, fmt.Sprintf("f%d", i), "1")
+	}
+	if err := raw.HSet(ctx, "size:wide", wide...).Err(); err != nil {
+		t.Fatal(err)
+	}
+	// 32 + 24 per field reaches the limit at 349,524 fields, before any HSCAN.
+	pipe := raw.Pipeline()
+	for first := 0; first < 349524; first += 4096 {
+		fields := make([]any, 0, 8192)
+		for i := first; i < min(first+4096, 349524); i++ {
+			fields = append(fields, strconv.Itoa(i), "")
+		}
+		pipe.HSet(ctx, "size:fields", fields...)
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := raw.HLen(ctx, "size:fields").Val(); n != 349524 {
+		t.Fatalf("size:fields has %d fields", n)
+	}
+	if err := s.flexInkeysMisses(ctx, []string{"size:missing", "size:string", "size:under", "size:wide"}); err != nil {
+		t.Fatal("small or non-HASH keys:", err)
+	}
+	for _, key := range []string{"size:at", "size:fields"} {
+		err := s.flexInkeysMisses(ctx, []string{"size:under", key})
+		if err == nil || !strings.Contains(err.Error(), strconv.Quote(key)) {
+			t.Fatalf("%s: got %v, want the Flex limit error", key, err)
+		}
+	}
+}
