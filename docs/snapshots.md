@@ -582,7 +582,9 @@ only the durable error field, preserving any progress committed before a lost re
 An uncertain copy reply is resolved by reading the durable checkpoint, without
 resending the mutation. Another managed connection resumes after cooperative
 release or crash-lease expiration; it can repair registered incomplete images from
-the retained immutable source. These optional job outcome fields retain storage
+the retained immutable source. In Flex mode it retires an output with an
+incomplete batch instead, and a new job copies the retained sources into a fresh
+output ([Flex](redis-flex.md)). These optional job outcome fields retain storage
 protocol 17. Background recovery does not resume public SQL plans or unread Arrow input;
 explicit retained operations have the separate contract above.
 Connection close stops its worker and releases ownership when reachable. With all

@@ -220,8 +220,14 @@ func TestSnapshotSelectiveCompactionRepairsIncompleteTombstoneBatch(t *testing.T
 	}
 	current := snapshotTableTest(t, resumed, ctx, "t")
 	pin.release()
-	if current.prefix() != job.Prefix || raw.HGet(h.ctx, job.Prefix+"2", snapshotDeletedField).Val() != "1" {
-		t.Fatal("takeover replaced durable output or lost its tombstone")
+	// Flex retires the interrupted output and copies the same selective range
+	// into a fresh one (see TestFlexCompactionIncompleteCopyLargeRow); default
+	// mode repairs it in place. Either output keeps the winning tombstone.
+	if retire := snapshotCompactionRetiresIncomplete(resumed, job); (current.prefix() != job.Prefix) != retire {
+		t.Fatalf("takeover output %s, interrupted output %s (retire %v)", current.prefix(), job.Prefix, retire)
+	}
+	if raw.HGet(h.ctx, current.prefix()+"2", snapshotDeletedField).Val() != "1" {
+		t.Fatal("takeover lost its tombstone")
 	}
 }
 
