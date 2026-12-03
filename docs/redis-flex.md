@@ -266,6 +266,18 @@ The initial restrictions are deliberate:
   Allocation beyond the limit fails atomically before advancing the sequence
   or writing rows, so existing rows remain readable. Writer ACLs require EVAL,
   GET and INCRBY on the metadata-slot keys. Other failed writes can leave gaps.
+- One row is limited to 24 MiB of Redis Function keys and arguments, not the
+  default 64 MiB ([#785](https://github.com/redis/redis-adbc-driver/issues/785)).
+  On the Flex test database (1 GiB, 256 MiB in RAM), Redis refused a call when
+  its keys and arguments plus the Lua heap already in use came to more than
+  about 57.5 MiB ("keys and arguments would exceed Lua memory limit"). The
+  heap can still hold the previous call's arguments: back-to-back 30 MiB calls
+  were refused, while 28 MiB calls passed. So two calls at the ceiling must fit
+  together. Flex mode refuses a larger call before sending it: managed SQL DML
+  and Arrow row batches, rekeying and import output, unmanaged and live source
+  INSERT, and import journal pages.
+  A heap that other scripts fill can still make Redis refuse a smaller call;
+  that refusal is a direct error and the input is not replayed.
 - No automatic migration of plain indexes to sortable indexes when server
   capabilities change. Plain-index metadata requires opting in on later opens.
 

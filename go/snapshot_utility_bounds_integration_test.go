@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -188,29 +189,51 @@ func TestSnapshotUtilitySingleRowByteBoundary(t *testing.T) {
 	// The native admission contract counts KEYS + ARGV bytes, excluding the Lua
 	// script. Every operation ID is 32 bytes. Both numeric row suffixes have
 	// equal length, so the second packet is exactly one byte over the ceiling.
+	// Search on Flex accepts less than 64 MiB; Flex mode refuses above its own
+	// ceiling before sending (#785).
+	ceiling := s.rowCallBytes()
 	fixed := 0
 	for _, value := range []string{snapshotCatalogKey, snapshotMetadataGraph, snapshotMembers(data), row.key,
 		id, pin.token, data, strings.Repeat("0", 32), "insert", row.member, "4", rowIDField, "1", "payload"} {
 		fixed += len(value)
 	}
-	payload := strings.Repeat("x", int(snapshotMaxBytes)-fixed+1)
+	payload := strings.Repeat("x", ceiling-fixed+1)
 	row.fields = []any{rowIDField, "1", "payload", payload[:len(payload)-1]}
 	if err := s.insertSnapshotBatch(ctx, meta.prefix(), []snapshotInsertRow{row}); err != nil {
-		t.Fatal("exact 64 MiB packet rejected", err)
+		t.Fatalf("exact %d MiB packet rejected: %v", ceiling>>20, err)
+	}
+	written := []string{row.key}
+	if s.flexEnabled() {
+		// The Lua heap can still hold the previous call's arguments, so a
+		// second call at the ceiling right after the first must also fit.
+		next := snapshotInsertRow{key: meta.prefix() + "3", member: fmt.Sprintf("%020d", 3), fields: []any{rowIDField, "3", "payload", payload[:len(payload)-1]}}
+		if err := s.insertSnapshotBatch(ctx, meta.prefix(), []snapshotInsertRow{next}); err != nil {
+			t.Fatalf("back-to-back %d MiB packet rejected: %v", ceiling>>20, err)
+		}
+		written = append(written, next.key)
 	}
 	oversized := snapshotInsertRow{key: meta.prefix() + "2", member: fmt.Sprintf("%020d", 2), fields: []any{rowIDField, "2", "payload", payload}}
-	if err := s.insertSnapshotBatch(ctx, meta.prefix(), []snapshotInsertRow{oversized}); err == nil || !strings.Contains(err.Error(), "batch byte limit exceeded") {
+	err = s.insertSnapshotBatch(ctx, meta.prefix(), []snapshotInsertRow{oversized})
+	if err == nil || !strings.Contains(err.Error(), "batch byte limit exceeded") {
 		t.Fatal("one-byte-over packet accepted or wrong refusal", err)
 	}
-	if raw.ZCard(h.ctx, snapshotMembers(data)).Val() != 1 || raw.Exists(h.ctx, oversized.key).Val() != 0 ||
-		raw.HStrLen(h.ctx, row.key, "payload").Val() != int64(len(payload)-1) {
+	var refusal adbc.Error
+	if s.flexEnabled() && (!errors.As(err, &refusal) || refusal.Code != adbc.StatusInvalidArgument) {
+		t.Fatal("Flex call over the ceiling was not refused by the driver", err)
+	}
+	if raw.ZCard(h.ctx, snapshotMembers(data)).Val() != int64(len(written)) || raw.Exists(h.ctx, oversized.key).Val() != 0 {
 		t.Fatal("byte refusal partially mutated the private directory or images")
+	}
+	for _, key := range written {
+		if raw.HStrLen(h.ctx, key, "payload").Val() != int64(len(payload)-1) {
+			t.Fatal("wide row image is incomplete", key)
+		}
 	}
 	s.abortSnapshot(pin, id)
 	for range 32 {
 		s.reapSnapshot(h.ctx)
 	}
-	if raw.Exists(h.ctx, row.key, oversized.key, snapshotMembers(data)).Val() != 0 {
+	if raw.Exists(h.ctx, append(written, oversized.key, snapshotMembers(data))...).Val() != 0 {
 		t.Fatal("wide private row was not reclaimed")
 	}
 }

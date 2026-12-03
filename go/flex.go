@@ -31,6 +31,41 @@ import (
 
 func (s *store) flexEnabled() bool { return s != nil && s.flex }
 
+// flexRowCallBytes is the Flex ceiling for one row-carrying Redis Function
+// call's keys and arguments. Search on Flex refuses a call whose keys and
+// arguments, plus the Lua heap already in use, exceed about 57.5 MiB ("keys and
+// arguments would exceed Lua memory limit"); RAM databases accept 64 MiB. The
+// heap can still hold the previous call's arguments (back-to-back 30 MiB calls
+// were refused), so two calls at the ceiling must fit together, with margin.
+const flexRowCallBytes = 24 << 20
+
+// rowCallBytes is the largest single-row Redis Function call this mode sends.
+// Flex mode refuses a larger call before sending it, so a row is either within
+// the ceiling or never reaches Redis; there is no uncertain outcome to resolve.
+func (s *store) rowCallBytes() int {
+	if s.flexEnabled() {
+		return flexRowCallBytes
+	}
+	return snapshotMaxBytes
+}
+
+// functionArgBytes counts a Redis Function call's keys and arguments as the
+// server does: the bytes of each value, without RESP framing.
+func functionArgBytes(values []any) int {
+	n := 0
+	for _, value := range values {
+		switch v := value.(type) {
+		case string:
+			n += len(v)
+		case []byte:
+			n += len(v)
+		default:
+			n += len(fmt.Sprint(v))
+		}
+	}
+	return n
+}
+
 // Published Flex snapshots use exact directories even for a single baseline.
 func (s *store) flexSnapshotTable(meta *tableMeta) bool {
 	return s.flexEnabled() && s.snapshots && snapshotDataID(meta.prefix()) != ""

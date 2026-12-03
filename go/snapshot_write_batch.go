@@ -229,6 +229,13 @@ func (s *store) snapshotRowBatch(ctx context.Context, prefix string, rows []snap
 		args = append(args, row.member, len(row.fields))
 		args = append(args, row.fields...)
 	}
+	// The function applies the 64 MiB ceiling itself. Flex accepts less, so
+	// refuse a larger call here: nothing is sent and no outcome needs reading.
+	if s.flexEnabled() {
+		if bytes := functionArgBytes(args[3:]); bytes > flexRowCallBytes {
+			return errorf(adbc.StatusInvalidArgument, "snapshot insert batch byte limit exceeded: %d bytes of keys and arguments; Flex mode sends at most %d MiB per call", bytes, flexRowCallBytes>>20)
+		}
+	}
 	n, err := s.rowBatchScript.runScript(ctx, s.client, snapshotWriteBatchDigest, args).Int64()
 	if err == nil {
 		if n != int64(len(rows)) {
