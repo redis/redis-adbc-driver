@@ -79,8 +79,15 @@ func TestUnmanagedStatementChecksIndexOncePerFreshPin(t *testing.T) {
 			calls = stats.Calls
 		}
 		profile.mu.Unlock()
-		if calls != sample+1 {
-			t.Fatalf("FT.INFO calls=%d after %d statements, want once per fresh pin", calls, sample+1)
+		// Flex mode's SCAN and INKEYS reader also checks the definition
+		// before and after its one page and again at the end, so each
+		// statement there sends four: one for the fresh pin and three.
+		perStatement := 1
+		if h.isFlex() {
+			perStatement = 4
+		}
+		if calls != perStatement*(sample+1) {
+			t.Fatalf("FT.INFO calls=%d after %d statements, want %d per statement (one per fresh pin)", calls, sample+1, perStatement)
 		}
 	}
 	if err := raw.Do(h.ctx, "FT.DROPINDEX", "live_once_idx").Err(); err != nil {

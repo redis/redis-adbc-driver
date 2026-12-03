@@ -30,9 +30,8 @@ func setLiveSource(t *testing.T, h *sqlHarness, st adbc.StatementWithContext, cf
 }
 func enableLiveIngest(t *testing.T, h *sqlHarness) {
 	t.Helper()
-	if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringLiveTables, "true"); err != nil {
-		t.Fatal(err)
-	}
+	// Flex mode refuses live tables: assert that, and skip the rest.
+	skipFlexRefusal(t, h.isFlex(), h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringLiveTables, "true"), "live HASH tables")
 	t.Cleanup(func() { _ = UnregisterLiveHashes(h.ctx, unmanagedArrowDatabaseOptions(), "live") })
 }
 

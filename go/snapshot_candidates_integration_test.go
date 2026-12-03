@@ -72,7 +72,10 @@ func TestSnapshotCandidatesFilterBeforeHashFetch(t *testing.T) {
 	if len(result.rows) != 1 || result.rows[0][0].I != 4098 || result.rows[0][1].I != 9007199254740993 {
 		t.Fatal("old matching version resurfaced", result.rows)
 	}
-	if guard.search.Load() == 0 || guard.rows.Load() > 8 {
+	// Flex mode has no sorted index candidates: it reads exact row
+	// directories. Its results are checked; only the read counts are skipped.
+	flex := h.isFlex()
+	if !flex && (guard.search.Load() == 0 || guard.rows.Load() > 8) {
 		t.Fatalf("selective query did not use bounded index candidates: searches=%d fetched=%d", guard.search.Load(), guard.rows.Load())
 	}
 	// Match several keyset pages and reduce with exact scalar accumulators.
@@ -102,7 +105,7 @@ func TestSnapshotCandidatesFilterBeforeHashFetch(t *testing.T) {
 	guard.search.Store(0)
 	guard.rows.Store(0)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t SET exact=42 WHERE v=100")
-	if guard.search.Load() == 0 || guard.rows.Load() > 16 {
+	if !flex && (guard.search.Load() == 0 || guard.rows.Load() > 16) {
 		t.Fatalf("selective UPDATE scanned the table: searches=%d fetched=%d", guard.search.Load(), guard.rows.Load())
 	}
 	h.expectRows("SELECT id,exact FROM t WHERE v=100", "4098|42")
@@ -136,6 +139,7 @@ func TestSnapshotCandidatesRejectMissingShadowingVersion(t *testing.T) {
 	}
 	defer it.close(ctx)
 	if it.candidates == nil {
+		skipFlexPlan(t, h.isFlex(), "sorted index candidates")
 		t.Fatal("test did not exercise candidate visibility")
 	}
 	if _, _, err := it.next(ctx); err == nil {
@@ -158,7 +162,9 @@ func TestSnapshotLookupJoinUsesVisibleCandidates(t *testing.T) {
 	if len(result.rows) != 1 || result.rows[0][0].I != 4098 {
 		t.Fatal("lookup join used a superseded value", result.rows)
 	}
-	if guard.rows.Load() > 16 {
+	// Flex mode has no sorted index candidates, so the lookup reads the
+	// table's exact row directory.
+	if !h.isFlex() && guard.rows.Load() > 16 {
 		t.Fatal("lookup join fetched unrelated row images", guard.rows.Load())
 	}
 	h.expectRows("SELECT id FROM right_t r WHERE EXISTS(SELECT 1 FROM left_t l WHERE l.k=r.v) ORDER BY id", "4098")

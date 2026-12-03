@@ -1,0 +1,149 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//         http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package redis
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+	goredis "github.com/redis/go-redis/v9"
+)
+
+// Helpers that let the integration suites run against a Flex database
+// (REDIS_SNAPSHOT_URI with Search on Flex) as well as a RAM one.
+
+// harnessEndpoint is the address and logical database of the harness's driver
+// connection.
+func (h *sqlHarness) harnessEndpoint() (addr string, db int, ok bool) {
+	if h.conn == nil {
+		return "", 0, false
+	}
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		return "", 0, false
+	}
+	defer st.Close(h.ctx)
+	impl, isImpl := st.(*statementImpl)
+	if !isImpl || impl.conn == nil || impl.conn.store == nil {
+		return "", 0, false
+	}
+	switch c := impl.conn.store.client.(type) {
+	case *goredis.Client:
+		return c.Options().Addr, c.Options().DB, true
+	case *goredis.ClusterClient:
+		if addrs := c.Options().Addrs; len(addrs) > 0 {
+			return addrs[0], 0, true
+		}
+	}
+	return "", 0, false
+}
+
+// inspectionURI is the URI rawClient inspects: the first configured test URI
+// that names the harness connection's database. REDIS_ADMIN_URI comes first
+// so the ordinary database keeps its administrative user. A harness on another
+// database (REDIS_SNAPSHOT_URI) is inspected there, not through REDIS_URI.
+func (h *sqlHarness) inspectionURI() string {
+	addr, db, ok := h.harnessEndpoint()
+	if !ok {
+		return adminURI()
+	}
+	for _, name := range []string{"REDIS_ADMIN_URI", "REDIS_URI", "REDIS_SNAPSHOT_URI", "REDIS_FLEX_URI"} {
+		uri := os.Getenv(name)
+		if uri == "" {
+			continue
+		}
+		opts, err := goredis.ParseURL(uri)
+		if err == nil && opts.Addr == addr && opts.DB == db {
+			return uri
+		}
+	}
+	return adminURI()
+}
+
+// isFlex reports whether the harness connection runs in Flex mode.
+func (h *sqlHarness) isFlex() bool {
+	h.t.Helper()
+	if h.conn == nil {
+		return false
+	}
+	options, ok := h.conn.(adbc.GetSetOptionsWithContext)
+	if !ok {
+		h.t.Fatal("connection has no options")
+	}
+	value, err := options.GetOption(h.ctx, OptionStringFlex)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return value == "true"
+}
+
+// skipFlexRefusal ends a test of a feature that Flex mode refuses. In Flex
+// mode, err must be that refusal (NotImplemented, naming operation), and the
+// rest of the test is skipped. Otherwise err must be nil.
+func skipFlexRefusal(t testing.TB, flex bool, err error, operation string) {
+	t.Helper()
+	if !flex {
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err == nil {
+		t.Fatalf("Flex mode accepted %s, which it refuses", operation)
+	}
+	var ae adbc.Error
+	if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented ||
+		!strings.Contains(err.Error(), "experimental Flex mode does not support "+operation) {
+		t.Fatalf("Flex mode's refusal of %s: %v", operation, err)
+	}
+	t.Skipf("Flex mode refuses %s, as asserted: %v", operation, err)
+}
+
+// execOrSkipFlex runs sql. In Flex mode the statement must be refused as
+// operation, and the rest of the test is skipped.
+func (h *sqlHarness) execOrSkipFlex(sql, operation string) int64 {
+	h.t.Helper()
+	if !h.isFlex() {
+		return h.exec(sql)
+	}
+	skipFlexRefusal(h.t, true, h.execErr(sql), operation)
+	return 0
+}
+
+// skipFlexStatement checks, in Flex mode only, that sql is refused as
+// operation, and then skips the rest of the test. In default mode it runs
+// nothing: the test sends the statement its own way (through a store, staged
+// work or concurrent connections).
+func (h *sqlHarness) skipFlexStatement(sql, operation string) {
+	h.t.Helper()
+	if h.isFlex() {
+		skipFlexRefusal(h.t, true, h.execErr(sql), operation)
+	}
+}
+
+// skipFlexPlan skips the rest of a test whose subject is a plan Flex mode
+// doesn't use, such as Search index candidates, reducers or projections. Call
+// it where the test finds that its fixture didn't select that plan, just
+// before failing: in default mode it does nothing, so the failure stands. If
+// Flex mode ever selects the plan, the test's full assertions run there too.
+func skipFlexPlan(t testing.TB, flex bool, plan string) {
+	t.Helper()
+	if flex {
+		t.Skipf("Flex mode doesn't use %s", plan)
+	}
+}

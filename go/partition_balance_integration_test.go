@@ -165,7 +165,9 @@ func TestSnapshotBalancedPartitionCountBudget(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(spans, equalPartitionSpans(1, last, partitions)) {
 		t.Fatalf("partial count budget did not discard quantiles: %v %v", spans, err)
 	}
-	if requests := guard.search.Load(); requests < 1 || requests > partitionBalanceRequests {
+	// Flex mode has no index masks to count segments with, so balancing
+	// keeps equal spans and sends no counts.
+	if requests := guard.search.Load(); h.isFlex() && requests != 0 || !h.isFlex() && (requests < 1 || requests > partitionBalanceRequests) {
 		t.Fatalf("segmented counts escaped the shared request budget: %d", requests)
 	}
 	if guard.rows.Load() != 0 || guard.masks.Load() != 0 {
