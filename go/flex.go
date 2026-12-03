@@ -37,7 +37,7 @@ func (s *store) flexSnapshotTable(meta *tableMeta) bool {
 }
 
 func flexUnsupported(operation string) error {
-	return errorf(adbc.StatusNotImplemented, "experimental Flex mode does not support %s", operation)
+	return errorf(adbc.StatusNotImplemented, "Flex mode does not support %s", operation)
 }
 
 // flexTableRequired refuses a plain-index table, which only Flex mode

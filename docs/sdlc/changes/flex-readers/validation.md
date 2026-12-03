@@ -58,7 +58,7 @@ permissions to run the 'FT.CREATE' command`.
 - **Software Flex, focused** (`-run 'TestFlex|TestACL' -v .`): 46 passed, 21
   skipped, none failed. They include `TestFlexAutoDetectOnFlex`,
   `TestFlexProbeNoMetadata` (now also checking that a full-access user runs
-  the probe) and `TestFlexStopgap`.
+  the probe) and `TestFlexMode` (under its earlier name).
 - **Software Flex, full suite** (`-count=1 -p 1 -timeout=30m -v ./...`), 774 s:
   1314 passed, 782 skipped and 17 failed at the top level. The failures are
   the same 17 tests as in #788's run (#784's 15, #785's one and the #577
@@ -74,6 +74,11 @@ permissions to run the 'FT.CREATE' command`.
   Software's `ACL SETUSER` refusal skips. `TestFlexAutoDetectOnRAM` passed.
 - `gofmt -l` printed nothing, `go vet ./...` was clean, and
   `go run ./internal/cmd/genfunctions -check` passed.
+- **After merging main with #792** (`e9b8e274`): `gofmt -l`, `go vet ./...`
+  and `genfunctions -check` were clean again, the unit-only pass passed, and
+  the focused Software Flex run (`-run 'TestFlex|TestACL' -v .`) had 46
+  passes, 22 skips (the three `TestACLFlex*` tests among them) and no
+  failures. The full suites weren't rerun; #792 changed only names and text.
 
 ## Limitations
 

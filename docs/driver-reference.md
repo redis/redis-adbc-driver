@@ -552,7 +552,7 @@ take (see "Indexes the driver didn't create are left alone" below).
 [Redis Flex](https://redis.io/docs/latest/operate/rs/flex/) (formerly Auto
 Tiering) keeps most of a database on SSD, for datasets of a terabyte and more.
 On a Flex v2 database with Search on disk (Search on Flex), the driver runs
-managed tables in its experimental [Flex mode](redis-flex-stopgap.md), with
+managed tables in its [Flex mode](redis-flex.md), with
 statement snapshots. Flex mode uses plain indexes, reads exact row directories
 and evaluates SQL in the driver. It still refuses some operations, such as
 general ALTER TABLE, CREATE INDEX, materialized views, managed foreign indexes
@@ -560,7 +560,7 @@ and live tables.
 
 The driver detects Search on Flex when a connection opens, so no option is
 needed (`adbc.redis.flex=auto`); `true` and `false` force a mode. See
-[selecting the mode](redis-flex-stopgap.md#selecting-the-mode). Default mode
+[selecting the mode](redis-flex.md#selecting-the-mode). Default mode
 can't run there: every table's index has a `NUMERIC SORTABLE` row-ID field,
 and Search on Flex refuses SORTABLE fields, aggregate cursors, `FT.ALTER` and
 `FT.DROPINDEX … DD`. Older Flex builds are unsupported. A database without
@@ -4514,7 +4514,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 
 | Option | Level | Meaning |
 |-|-|-|
-| `adbc.redis.flex` | database (connection: read-only) | `auto` (default) detects Search on Flex when each connection opens and uses [Flex mode](redis-flex-stopgap.md#selecting-the-mode) there, default mode elsewhere; a definitive result is kept for the database handle. `true` forces Flex mode and `false` default mode, without detection. A connection reports the mode it uses, `true` or `false`. |
+| `adbc.redis.flex` | database (connection: read-only) | `auto` (default) detects Search on Flex when each connection opens and uses [Flex mode](redis-flex.md#selecting-the-mode) there, default mode elsewhere; a definitive result is kept for the database handle. `true` forces Flex mode and `false` default mode, without detection. A connection reports the mode it uses, `true` or `false`. |
 | `adbc.redis.live_tables` | database, connection | `false` by default. Enables registered live HASH tables in `redis_live`, including SQL SELECT/INSERT/UPDATE/DELETE/MERGE and Arrow append/create-or-append over original keys. Creation and dedicated replacement require explicit `ingest.live_source` configuration and replacement consent. See [live HASH tables](live-hash-tables.md). |
 | `adbc.redis.schema_ownership` | database, connection | `managed` by default. `live` makes SQL `CREATE SCHEMA` create a [live schema](live-hash-tables.md#live-schemas-and-sql-ddl) for live registrations; it requires `adbc.redis.live_tables=true` and the `redis` catalog. Existing schemas keep their ownership. |
 | `adbc.redis.ingest.live_source` | statement | JSON application prefix and optional field encodings for live Arrow creation. Dedicated replacement also requires exact current index identity and schema/table, exclusive quiescence, TTL-loss and index-reset consent. Persists until cleared. See [live ingestion](live-hash-tables.md#write-arrow-data-to-live-hashes). |
@@ -4533,7 +4533,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.cluster` | database | `auto` (default) / `true` / `false`: OSS Cluster API client or single endpoint |
 | `adbc.redis.default_schema` | database | Schema for unqualified names (default `public`). `SET search_path` and the ADBC current schema change it for one connection; `RESET search_path` goes back to it |
 | `adbc.redis.aggregate_pushdown` | database, statement | `exact` / `all` / `none` |
-| `adbc.redis.query_workers` | database | Per-query ceiling: `auto` (default) permits measured exploration up to `min(32, 2 × GOMAXPROCS)`; explicit values are 1 through 32. In Flex mode (detected, or `adbc.redis.flex=true`) the unset default is 32 ([Flex](redis-flex-stopgap.md#statement-snapshot-implementation)). Eligible ungrouped COUNT/SUM/AVG/MIN/MAX over direct columns on driver-owned tables scan disjoint row-ID ranges. Native managed Flex/nonindexable/high-ID layouts use exact immutable directory ranges with full predicate rechecks and newest-version/tombstone resolution; Search-safe layouts retain their existing path. The shared worker budget may grant fewer workers. DISTINCT, FILTER, grouped queries, complex expressions and small tables retain the serial path. Exact SUM/AVG results are preserved. Each worker owns a cursor and bounded pages. |
+| `adbc.redis.query_workers` | database | Per-query ceiling: `auto` (default) permits measured exploration up to `min(32, 2 × GOMAXPROCS)`; explicit values are 1 through 32. In Flex mode (detected, or `adbc.redis.flex=true`) the unset default is 32 ([Flex](redis-flex.md#statement-snapshot-implementation)). Eligible ungrouped COUNT/SUM/AVG/MIN/MAX over direct columns on driver-owned tables scan disjoint row-ID ranges. Native managed Flex/nonindexable/high-ID layouts use exact immutable directory ranges with full predicate rechecks and newest-version/tombstone resolution; Search-safe layouts retain their existing path. The shared worker budget may grant fewer workers. DISTINCT, FILTER, grouped queries, complex expressions and small tables retain the serial path. Exact SUM/AVG results are preserved. Each worker owns a cursor and bounded pages. |
 | `adbc.redis.query_worker_budget` | database | Maximum active eligible aggregate scan/reduce workers across connections opened from this database handle. `auto` (default) starts at `min(32, GOMAXPROCS)` workers and adapts from completed scan measurements; a positive integer sets an explicit budget. In Flex mode (detected, or `adbc.redis.flex=true`) the unset default is a fixed budget of 32. A lone query can use the learned budget up to its ceiling. Explicit budgets remain fixed shared limits; automatic per-query grants still learn within them. Setting both options explicitly selects fixed allocation. FIFO admission assigns available tokens fairly to queued queries; no query starts without at least one token. Grants last until the query's workers finish, including error/cancellation cleanup. Lowering capacity constrains future grants without preempting running workers. |
 | `adbc.redis.query_workers_active`, `adbc.redis.query_workers_queued` | database or connection, read-only | Current shared active worker grants and number of queries waiting for admission. `query_worker_budget` also reads the currently resolved budget on either handle. |
 | `adbc.redis.query_workers_last_grant` | connection, read-only | Worker grant for this connection's most recently admitted eligible aggregate, or 0 before its first admission. `query_workers` reads the per-query ceiling, which can be larger than the grant. |

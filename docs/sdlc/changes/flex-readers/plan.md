@@ -19,13 +19,13 @@
   entry point.
 - `go/flex_detect_test.go`: `TestFlexCapabilityPermission` and
   `TestFlexTableRequired`.
-- `go/flex_stopgap_test.go`: `TestFlexRejectsUnsupportedCapabilities` answers
+- `go/flex_mode_test.go`: `TestFlexRejectsUnsupportedCapabilities` answers
   the check first.
 - `go/flex_integration_test.go`: `TestFlexProbeNoMetadata` checks that a
   full-access user runs the probe.
 - `go/flex_detect_integration_test.go`: `TestACLFlexReadOnlyUser` and
   `TestACLFlexCapabilityProbe`.
-- `docs/redis-flex-stopgap.md`: permissions for Flex mode.
+- `docs/redis-flex.md`: permissions for Flex mode.
 - `docs/sdlc/changes/flex-detect-acl/spec.md`: a pointer to this record.
 
 ## Order
@@ -37,5 +37,7 @@
 3. Run the ACL and Flex tests, then the full suite, on Open Source; the Flex
    tests and the full suite on the Software Flex test database; the full suite
    on the Software RAM test database.
-4. Static checks; open a PR against main. Merge main once #792, which renames
-   the Flex doc and `go/flex_stopgap_test.go`, lands.
+4. Static checks; open a PR against main. After #792, which renamed the Flex
+   doc to `docs/redis-flex.md` and the test file to `go/flex_mode_test.go`,
+   merge main and rerun the static checks, the unit-only pass and the focused
+   Flex tests.

@@ -45,11 +45,11 @@ source partition workers and retained-output readers are different operations.
 | Ownership and deployment | Independent ordinary SELECTs | Deferred source partitions | Retained coordinator and replay | Automatic aggregate range workers |
 |---|---|---|---|---|
 | Driver owns data and indexes; standard Software | Supported; each statement pins its own generation | Supported for the restricted managed query subset | Bounded managed capture; immutable output replay | Eligible queries; exact directory ranges cover unsafe Search layouts |
-| Driver owns data and indexes; compatible Software Flex with explicit stopgap | Supported; exact snapshot directories | Supported; exact directories, same descriptor/query limits | Flex-aware managed capture; independently stored replay | Eligible ungrouped aggregates use bounded exact directory ranges |
+| Driver owns data and indexes; compatible Software Flex in Flex mode | Supported; exact snapshot directories | Supported; exact directories, same descriptor/query limits | Flex-aware managed capture; independently stored replay | Eligible ungrouped aggregates use bounded exact directory ranges |
 | Application owns data and indexes; unmanaged registrations on supported Software/Flex | Supported; source remains live | Opt-in [raw-key hash buckets](unmanaged-partitions.md); fixed-source exact coverage, live values | Existing external-key capture path; no managed source snapshot; see qualification below | Numeric managed range workers do not apply; bounded typed aggregate page fetches can run concurrently |
 | Application owns data; driver owns indexes; live HASH registrations | Supported; source remains live | Opt-in bounded key buckets; source remains live; [#550 evidence](sdlc/changes/issue-550-live-partitions/verification.md) | Explicitly rejected | Managed row-ID range workers do not apply |
 
-Live HASH registrations themselves are unsupported in experimental Flex mode;
+Live HASH registrations themselves are unsupported in Flex mode;
 this is a deployment exclusion, not a supported mode with reduced parallelism.
 Managed copies of application/foreign data belong to the first two rows, since
 the driver owns the captured copy and its private indexes.

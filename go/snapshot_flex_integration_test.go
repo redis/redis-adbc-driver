@@ -50,7 +50,7 @@ func TestSnapshotFlexLifecycle(t *testing.T) {
 }
 
 // Reuse the existing correctness/fault oracles in explicit Flex mode. These
-// tests deliberately exclude ALTER, adoption and other stopgap exclusions.
+// tests deliberately exclude ALTER, adoption and other Flex mode exclusions.
 func TestSnapshotFlexContracts(t *testing.T) {
 	t.Setenv("REDIS_SNAPSHOT_FLEX", "true")
 	for _, tc := range []struct {

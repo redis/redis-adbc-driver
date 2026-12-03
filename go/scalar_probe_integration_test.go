@@ -18,7 +18,7 @@ import (
 // about 430 s at SF1 on Flex.
 func TestSQLScalarProbeMatchesPerRowRuns(t *testing.T) {
 	t.Run("default", func(t *testing.T) { testScalarProbe(t, newSQLHarness(t)) })
-	// The Flex stopgap reads managed tables from their exact row-ID
+	// Flex mode reads managed tables from their exact row-ID
 	// directories (query.go's snapshot scan), the path Q20 takes there.
 	t.Run("flex", func(t *testing.T) {
 		testScalarProbe(t, newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true"}))

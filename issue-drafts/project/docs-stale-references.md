@@ -27,7 +27,7 @@ The only closing comment says Superset 7.x works. No Superset 7.x run is recorde
 ### Closed issues described as open
 
 - `benchmarks/olap-release/README.md:67`: "…tracked in #599". #599 closed on 10% subset results after #637; say the SF1 third-path rerun is still pending.
-- `docs/redis-flex-stopgap.md:263-264`: "#329 remains excluded". #329 is closed; reword as "#329 (closed) was excluded".
+- `docs/redis-flex.md:263-264`: "#329 remains excluded". #329 is closed; reword as "#329 (closed) was excluded".
 - `docs/postgresql18-compatibility.md:17` and `docs/postgresql18-query-profile.md:10`: describe #118 as open. It is closed; list the open feature issues instead (#93, #98, #107, #110, #113, #114, #116, #360, #362, #363).
 - `docs/postgresql18-query-profile.md:75`: "Five #361 cases remain open." #361 is closed, and `docs/sdlc/changes/postgresql18-final-query-gaps/validation.md:19` says all nineteen retained cases pass.
 - `docs/partitioned-reads.md:408`, `:428`: remaining gaps "tracked in #170". #170 is closed; name a current tracker or say there is none.

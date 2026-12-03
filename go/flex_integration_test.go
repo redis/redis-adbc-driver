@@ -15,7 +15,7 @@
 package redis
 
 // Capability probes must clean up their temporary objects without initializing
-// driver metadata, whether a deployment meets the stopgap requirements or not.
+// driver metadata, whether a deployment meets Flex mode's requirements or not.
 
 import (
 	"context"
@@ -61,7 +61,7 @@ func TestFlexProbeNoMetadata(t *testing.T) {
 		if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented {
 			t.Fatal(err)
 		}
-		t.Logf("target lacks stopgap capabilities: %v", err)
+		t.Logf("target lacks Flex mode capabilities: %v", err)
 	} else if !st.flex {
 		t.Fatal("probe succeeded without enabling bounded execution")
 	}

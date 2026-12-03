@@ -30,7 +30,7 @@ one permanent registered table, deterministic projections and predicates, with
 optional typed single-row parameters. Joins, aggregates, views, global ordering,
 LIMIT/OFFSET and managed balanced row-ID planning are rejected. The explicit
 source selector cannot be combined with retained result mode. Compatible Redis
-Software Flex works with its required experimental option; workers need no
+Software Flex works in Flex mode; workers need no
 aggregate cursor or SORTABLE attributes.
 
 ## Splits and cost

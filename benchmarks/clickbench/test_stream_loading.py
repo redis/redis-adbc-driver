@@ -387,7 +387,7 @@ class NativeStreamLoading(unittest.TestCase):
         uri = os.environ["CLICKBENCH_STREAM_TEST_URI"]
         driver = os.environ["CLICKBENCH_STREAM_TEST_DRIVER"]
         namespace = "clickbench_" + uuid.uuid4().hex[:12]
-        options = {"uri": uri, **driver_options("flex-stopgap")}
+        options = {"uri": uri, **driver_options("flex")}
         types = {pa.int64(): "BIGINT", pa.date32(): "DATE", pa.timestamp("us"): "TIMESTAMP", pa.string(): "TEXT"}
         with dbapi.connect(driver=driver, autocommit=True, db_kwargs=options) as coordinator:
             with coordinator.cursor() as cursor:

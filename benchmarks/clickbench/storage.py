@@ -4,13 +4,13 @@ FULL_ROWS = 99_997_497
 
 
 def storage_mode(rows, requested=None):
-    mode = requested or ("flex-stopgap" if rows == FULL_ROWS else "ram")
-    if mode not in ("ram", "flex-stopgap"):
-        raise ValueError("Storage must be ram or flex-stopgap")
+    mode = requested or ("flex" if rows == FULL_ROWS else "ram")
+    if mode not in ("ram", "flex"):
+        raise ValueError("Storage must be ram or flex")
     return mode
 
 
 def driver_options(mode):
-    if mode not in ("ram", "flex-stopgap"):
-        raise ValueError("Storage must be ram or flex-stopgap")
-    return {"adbc.redis.flex": "true" if mode == "flex-stopgap" else "false"}
+    if mode not in ("ram", "flex"):
+        raise ValueError("Storage must be ram or flex")
+    return {"adbc.redis.flex": "true" if mode == "flex" else "false"}

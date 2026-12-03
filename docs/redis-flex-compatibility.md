@@ -1,6 +1,6 @@
 # Redis Flex compatibility test report
 
-The current [experimental Flex mode](redis-flex-stopgap.md), which the driver
+The current [Flex mode](redis-flex.md), which the driver
 selects when it detects Search on Flex, has separate validation. Results below
 describe historical default-mode behavior, including a connection guard that
 has since been removed.
@@ -231,8 +231,8 @@ limitations on sortable fields and cursors.
 
 These settings, commands and API responses describe the historical attempt,
 not current provisioning requirements or a current test procedure. The current
-driver requires RESP3 and offers experimental Software Flex snapshot execution; see the separate
-[experimental stopgap scope](redis-flex-stopgap.md). Cloud SQL remains unvalidated.
+driver requires RESP3 and supports Software Flex snapshot execution in Flex mode; see the separate
+[Flex mode scope](redis-flex.md). Cloud SQL remains unvalidated.
 
 Resource names, numeric IDs, endpoint names, and credentials are omitted
 because this report may be stored in a public repository. Database passwords

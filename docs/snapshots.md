@@ -5,7 +5,7 @@ do not participate in managed statement snapshots.
 
 Statement snapshots are **always enabled for managed tables**, including temporary
 managed tables and imported copies of application data. No option is required.
-The experimental [Software Flex mode](redis-flex-stopgap.md), which the driver
+The [Software Flex mode](redis-flex.md), which the driver
 selects when it detects Search on Flex, reads exact row directories with
 client-side SQL evaluation; its narrower feature and permission scope still applies.
 
@@ -524,8 +524,8 @@ dependencies can still cause a publication conflict; input is never automaticall
 replayed. This gate coordinates statements, not multi-statement transactions,
 and does not guarantee fairness or conflict-free arbitrary SQL.
 
-Parallel appends work in standard managed mode and the explicitly enabled
-[Flex stopgap](redis-flex-stopgap.md). Initial creation and replacement remain
+Parallel appends work in standard managed mode and in
+[Flex mode](redis-flex.md). Initial creation and replacement remain
 exclusive, as do retained prepared-operation ingests. The optional process-local
 writer queue is bypassed for parallel append inputs; native coordination still
 applies. Unmanaged and live tables keep their own direct-write contracts.

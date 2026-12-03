@@ -13,7 +13,7 @@ Files:
   equivalence against a fake index, with no Redis.
 - `go/flex_union_batches_integration_test.go` (new): a Flex streamed join with
   a 1,000-key demand, through SQL.
-- `docs/redis-flex-stopgap.md`: the key-union cost paragraph.
+- `docs/redis-flex.md`: the key-union cost paragraph.
 
 Order:
 1. **Profile Q9's pieces on SF1 Flex** with a main-equivalent build. The

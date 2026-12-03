@@ -6,7 +6,7 @@ Inputs: [intent](intent.md), [spec](spec.md). Status: checks complete; ready for
 ## Files and work
 
 1. Correct the [README](../../../../README.md) support row and feature summary.
-2. Refresh the [guide](../../../redis-flex-stopgap.md) from merged PR #331 evidence.
+2. Refresh the [guide](../../../redis-flex.md) from merged PR #331 evidence.
 3. Distinguish the [initial report](../../../../benchmarks/redis-flex/2026-11-05/README.md)
    from the [follow-up](../../../../benchmarks/redis-flex/2026-11-05/followups/README.md),
    and explain ratio calculation and RAM control variability.

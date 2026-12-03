@@ -45,10 +45,10 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.4).
   transactions remain outside this change.
 - Autocommit only; Search is required. "Flex" means Flex v2 with Search on disk
   (`search_on_bigstore`). Connections detect it with a one-shot SORTABLE probe
-  (`adbc.redis.flex=auto`; `true`/`false` force a mode) and use the experimental
-  stopgap with exact-directory managed reads or SCAN/INKEYS unmanaged reads;
-  older Flex builds are unsupported. Only a direct native refusal decides; never
-  resend the probe. See [Flex scope](docs/redis-flex-stopgap.md). Do not imply full
+  (`adbc.redis.flex=auto`; `true`/`false` force a mode) and use Flex mode, the
+  supported mode there, with exact-directory managed reads or SCAN/INKEYS
+  unmanaged reads; older Flex builds are unsupported. Only a direct native
+  refusal decides; never resend the probe. See [Flex scope](docs/redis-flex.md). Do not imply full
   PostgreSQL compatibility or support for Valkey / Redis 7.2 derivatives.
 - Opt-in live HASH tables (`adbc.redis.live_tables`, `redis_live`) are a separate
   application-owned mode; see [live tables](docs/live-hash-tables.md). Their
@@ -274,7 +274,7 @@ from another distribution are not Redis Software performance evidence.
 
 For explicitly requested Redis Cloud deployments, use Redis Cloud Pro.
 Redis Software with 4x QPF remains the development default. The 2026-11-12
-user request makes Redis Software Flex stopgap (`adbc.redis.flex=true`) with verified 4x QPF the default for
+user request makes Redis Software Flex in Flex mode (`adbc.redis.flex=true`) with verified 4x QPF the default for
 100-million-row ClickBench reruns. Verify the selected driver's Flex support and
 full-scale backup compatibility before provisioning or timing. The v0.0.25
 managed-table snapshot driver rejects Flex; record that blocker instead of

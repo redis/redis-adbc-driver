@@ -259,9 +259,9 @@ historical results apply to their recorded server and settings.
 [SQL SELECT grants](docs/sql-rbac.md) provide a restricted, administrator-configured
 Redis Software role/ACL mapping. They do not implement general SQL privileges.
 
-On Redis Flex with Search on disk, the driver detects Flex when it connects and
-uses its experimental Flex mode, which has a separate
-[scope and evidence](docs/redis-flex-stopgap.md). The new driver-index-owned live
+The driver supports Redis Flex v2 with Search on disk: it detects Flex when it
+connects and uses its Flex mode, which has a separate
+[scope and evidence](docs/redis-flex.md). The new driver-index-owned live
 mode is not supported on Flex.
 
 ## Apache Arrow feature matrix

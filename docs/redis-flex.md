@@ -1,10 +1,11 @@
-# Experimental Redis Flex stopgap
+# Redis Flex
 
-Flex mode supports managed-table statement snapshots on Redis Software Flex
-v2 databases with Search on disk (Search on Flex). The driver detects Search on
-Flex when it connects, so no option is needed; see
-[selecting the mode](#selecting-the-mode). Flex mode remains experimental and
-requires RESP3, plain NUMERIC/TAG Search support and noeviction. See the
+The driver supports Redis Flex v2 databases with Search on disk (Search on
+Flex) through Flex mode, which runs managed tables with statement snapshots.
+The driver detects Search on Flex when it connects, so no option is needed; see
+[selecting the mode](#selecting-the-mode). Flex mode requires RESP3, plain
+NUMERIC/TAG Search support and noeviction, and refuses some SQL operations; see
+[capabilities and scope](#capabilities-and-scope). See the
 [current implementation and validation](sdlc/changes/flex-snapshots/validation.md).
 
 ## Selecting the mode
@@ -74,7 +75,7 @@ HASH values. Newest versions and tombstones are resolved before predicates,
 sorting, aggregation and SQL limits. This applies to single-segment baselines
 as well as overlays; the sorted Search candidate path is disabled. Filtering,
 sorting and aggregation execute in the driver. Broad reads can therefore cost
-more than the earlier Search-filtered stopgap; no performance parity is claimed.
+more than the earlier Search-filtered reader; no performance parity is claimed.
 
 Approximate `GetStatistics` row counts don't read every row ID: they count each
 segment's rows with the same exact visibility queries (NUMERIC row-ID ranges
@@ -187,7 +188,7 @@ established by the focused snapshot validation.
 
 ## Unmanaged application tables
 
-The explicit Flex mode also supports [unmanaged HASH tables](unmanaged-tables.md#experimental-software-flex-stopgap)
+Flex mode also supports [unmanaged HASH tables](unmanaged-tables.md#redis-software-flex)
 through existing application indexes, including unmanaged foreign discovery.
 SCAN enumerates candidate keys; singleton FT.SEARCH INKEYS counts establish
 application index membership, including FILTERs and multiple prefixes, before
@@ -199,7 +200,7 @@ Native source ACLs and the unmanaged operation exclusions still apply. Readers
 need SCAN, FT.SEARCH and FT.INFO; their key deduplication memory grows with source
 cardinality. See [current unmanaged validation](sdlc/changes/flex-unmanaged/validation.md).
 
-## Historical upstream stopgap
+## Historical pre-snapshot implementation
 
 The remainder records the pre-snapshot implementation and its dated evidence.
 Its mutable-source consistency and indexing descriptions do not describe the
@@ -298,7 +299,7 @@ pending split stack is bounded by the 53-bit ID domain. Fetched rows are sorted 
 exact ID before delivery. HASH field size is not byte-bounded. ORDER BY without
 LIMIT and some other SQL operators still materialize results; their memory grows
 with input size. There is no new general external sort implementation in this
-stopgap. Large sorts should be sized accordingly.
+reader. Large sorts should be sized accordingly.
 
 This is **not snapshot isolation**. Inserts allocated above the captured boundary
 are excluded. Inserts allocated earlier but written/indexed later may appear or
@@ -310,7 +311,7 @@ outside the driver are unsupported. Only primary reads are used, as before.
 
 ## Validated deployment and evidence
 
-The stopgap is merged in [PR #323](https://github.com/redis/redis-adbc-driver/pull/323),
+The pre-snapshot Flex mode was merged in [PR #323](https://github.com/redis/redis-adbc-driver/pull/323),
 with retained replay, TRUNCATE, rename/rekey and bounded-page improvements merged
 in [PR #331](https://github.com/redis/redis-adbc-driver/pull/331). The measurements
 below were recorded on 2026-11-05; this documentation refresh does not rerun them.
@@ -354,8 +355,8 @@ go test -count=1 -p 1 -race -run '^TestFlex' -v .
 
 ## Software Flex follow-up
 
-In the latest matched warm comparison, **Flex stopgap averaged 6.9x RAM-default
-latency**, and **RAM stopgap averaged 3.1x RAM-default latency**. These are ratios
+In the latest matched warm comparison, the pre-snapshot Flex mode **averaged
+6.9x RAM-default latency on Flex and 3.1x on RAM**. These are ratios
 of the arithmetic means of seven per-workload median latencies. Individual
 workloads vary. The [follow-up report](../benchmarks/redis-flex/2026-11-05/followups/README.md)
 provides the formula, raw samples, before/after controls and resource limits.
@@ -379,7 +380,7 @@ in-memory paths.
   intentionally skipped: the existing ALTER/CREATE INDEX paths require FT.ALTER,
   unavailable on the tested Software Flex build.
 - Cloud-only [#329](https://github.com/redis/redis-adbc-driver/issues/329) (closed
-  2026-11-10, citing stopgap PR #323) was excluded from Software Flex work. An earlier disposable Cloud Pro target
+  2026-11-10, citing PR #323) was excluded from Software Flex work. An earlier disposable Cloud Pro target
   authenticated but rejected FT._LIST, so Cloud SQL was not established. Its
   database/subscription were removed; PR #331 created no Cloud resources.
 - Physical-host outage behavior, cold physical-SSD amplification and general sort

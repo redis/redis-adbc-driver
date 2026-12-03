@@ -45,11 +45,11 @@
 
 ## Docs
 
-- `docs/redis-flex-stopgap.md`, `docs/driver-reference.md`,
+- `docs/redis-flex.md`, `docs/driver-reference.md`,
   `docs/unmanaged-tables.md`, `docs/redis-flex-compatibility.md`, the
   README and CLAUDE.md: Flex mode is detected by default; `true` and `false`
   force a mode; older Flex builds are unsupported.
-- `docs/redis-flex-stopgap.md` and `docs/driver-reference.md` no longer say
+- `docs/redis-flex.md` and `docs/driver-reference.md` no longer say
   Flex mode refuses managed-copy HASH imports or that copying needs a
   non-Flex database: neither was true on 8.2.6 with `true`.
 - Benchmark harnesses (`benchmarks/clickbench`, `benchmarks/olap-release`)

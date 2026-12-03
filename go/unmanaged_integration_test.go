@@ -122,7 +122,7 @@ func TestUnmanagedLiveSourceWrites(t *testing.T) {
 			h.expectError("ALTER TABLE "+table+" ADD COLUMN bad INTEGER", "unmanaged")
 			h.expectError("TRUNCATE "+table, "unmanaged")
 			if h.isFlex() {
-				h.expectError("CREATE INDEX bad ON "+table+"(n)", "experimental Flex mode does not support CREATE INDEX")
+				h.expectError("CREATE INDEX bad ON "+table+"(n)", "Flex mode does not support CREATE INDEX")
 			} else {
 				h.expectError("CREATE INDEX bad ON "+table+"(n)", "application-owned")
 			}
