@@ -13,7 +13,6 @@ import (
 
 const unmanagedInsertPipelineRows = 128
 const unmanagedInsertPipelineBytes = 1 << 20
-const unmanagedInsertRowBytes = 64 << 20
 
 // Each script touches one application key, so pipelines can route arbitrary
 // source slots without involving managed row fences. Already submitted commands
@@ -61,8 +60,8 @@ func (s *store) writeSourceKeyRows(ctx context.Context, meta *tableMeta, rows []
 			for _, arg := range command {
 				size += len(fmt.Sprint(arg)) + 32
 			}
-			if size > unmanagedInsertRowBytes {
-				return written, errorf(adbc.StatusInvalidArgument, "%s INSERT row exceeds 64 MiB", mode)
+			if limit := s.rowCallBytes(); size > limit {
+				return written, errorf(adbc.StatusInvalidArgument, "%s INSERT row exceeds %d MiB", mode, limit>>20)
 			}
 			if len(args) > 0 && bytes+size > unmanagedInsertPipelineBytes {
 				break

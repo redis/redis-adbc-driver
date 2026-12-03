@@ -137,7 +137,8 @@ Go ExecuteUpdate/ExecuteQuery also return that count with the error. This is a
 **lower bound**, since a lost reply can hide applied rows in a submitted pipeline.
 The count includes all acknowledged successes and need not describe a contiguous
 prefix of input. INSERT uses pipelines of at most 128 single-key scripts with a
-1 MiB request target and a 64 MiB single-row ceiling. After a conflict,
+1 MiB request target and a 64 MiB single-row ceiling
+(24 MiB in [Flex mode](redis-flex.md#capabilities-and-scope)). After a conflict,
 cancellation or lost reply, already-submitted rows may still apply; no further
 pipeline is submitted. The original ADBC status and SQLSTATE are retained. Failures before target resolution or
 unsupported-operation admission may have the usual unknown count instead of a

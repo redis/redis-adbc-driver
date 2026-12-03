@@ -487,7 +487,8 @@ those tails. Failed candidate checks are deferred so other due work can progress
 Discovery considers at most 16 due candidates per pass. It starts at four
 segments and copies an immutable contiguous range in resumable batches of at most
 64 merged row IDs, targeting 1 MiB of write data per batch. One oversized row may
-exceed that target within the 64 MiB single-row packet ceiling. Source fetches
+exceed that target within the single-row packet ceiling (64 MiB; 24 MiB in
+[Flex mode](redis-flex.md#capabilities-and-scope)). Source fetches
 remain bounded by row count, rather than the soft write-byte target. The complete
 job uses per-copy-batch limits rather than a whole-job row/byte quota or the
 configured statement deadline (15 minutes by default).
@@ -615,12 +616,12 @@ read instead of exposing an older replacement or a partial successful result.
 | 16 catalog manifests | Includes current, retained, staging and pending manifest cleanup; physical table generations have separate lifetimes and can outlive their creator manifests |
 | Eight segments per table | Soft compaction trigger at four; writes return retryable backpressure at eight instead of compacting synchronously |
 | One compaction job per catalog | Durable, resumable; holds a work record and protected source/output references |
-| 64 merged IDs / 1 MiB target per copy batch | One oversized row may exceed the byte target, within the 64 MiB single-row packet ceiling |
+| 64 merged IDs / 1 MiB target per copy batch | One oversized row may exceed the byte target, within the single-row packet ceiling (64 MiB; 24 MiB in Flex mode) |
 | 128 active pins | Includes readers, writer base snapshots and metadata operations |
-| 256 row images / 1 MiB target per atomic write batch | INSERT/UPDATE/DELETE, Arrow ingestion and ALTER/rekey stage complete images or tombstones plus exact directory registration; a single wide row may exceed the target up to 64 MiB of command arguments |
+| 256 row images / 1 MiB target per atomic write batch | INSERT/UPDATE/DELETE, Arrow ingestion and ALTER/rekey stage complete images or tombstones plus exact directory registration; a single wide row may exceed the target up to 64 MiB of command arguments (24 MiB in [Flex mode](redis-flex.md#capabilities-and-scope)) |
 | 4,096 converted Arrow rows per slice | Bounds the driver's additional row conversion; the caller's original Arrow record remains retained while consumed |
 | 64 MiB cumulative metadata/control-command data per writer | Includes private metadata and row-ID allocation commands. Native row images and capture/copy batches have independent packet limits; not a Redis memory estimate or an unlimited-size operation guarantee |
-| 128 captured rows / 1 MiB target per import apply group | Payload lengths are inspected before fetching; a single payload may exceed the target within the 64 MiB ceiling. Source capture/decode is page-bounded, not a whole-process memory guarantee |
+| 128 captured rows / 1 MiB target per import apply group | Payload lengths are inspected before fetching; a single payload may exceed the target within the 64 MiB ceiling (24 MiB in Flex mode). Source capture/decode is page-bounded, not a whole-process memory guarantee |
 | Configurable statement/ingest deadline; default 15 minutes | `adbc.redis.statement_timeout` at database/connection/statement scope or SQL session `statement_timeout`; `0` unlimited. Includes admission and complete streamed consumption. Earlier caller cancellation/deadlines win; leases and cleanup remain independently bounded. See [precedence](driver-reference.md#timeouts) |
 | Two-minute lease, renewed every 30 seconds | Ownership loss fails the operation; expired pins cannot be resurrected |
 
