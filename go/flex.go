@@ -65,16 +65,38 @@ const (
 // flexDiskRefusal is in Search on Flex's reply to a SORTABLE field.
 const flexDiskRefusal = "Disk index does not support"
 
+// flexProbeName is a new probe index name; the probe's key prefix is the
+// name followed by ":". Both are under adbc:, which the documented driver
+// user's key pattern covers, and outside every driver storage namespace.
+func flexProbeName() string { return "adbc:flex-probe:" + uuid.NewString() }
+
+// flexProbePermissionLua reports whether the caller may create the detection
+// index and drop it again, without running either command or writing the ACL
+// log. Search also refuses FT.DROPINDEX to a user who can't read the index's
+// key prefix, so read access to the prefix itself stands in for that check.
+const flexProbePermissionLua = `return (redis.acl_check_cmd('FT.CREATE',ARGV[1],'ON','HASH','PREFIX','1',ARGV[2],'SCHEMA','n','NUMERIC','SORTABLE') and redis.acl_check_cmd('FT.DROPINDEX',ARGV[1]) and redis.acl_check_cmd('HGETALL',ARGV[2])) and 1 or 0`
+
 // detectSearchOnFlex tells Search on Flex (disk indexes) from RAM Search for
 // adbc.redis.flex=auto. Read-only commands reply identically on both, so it
 // creates an empty, uniquely named index with a SORTABLE field, which only
-// disk indexes refuse. The command is sent once and never replayed. Only a
-// direct native reply decides; an index that was or may have been created
-// is dropped. It does not detect Flex storage itself: a Flex database whose
-// Search keeps RAM indexes accepts the field and keeps default mode.
+// disk indexes refuse. A caller without permission to create and drop that
+// index keeps default mode, and nothing is sent that its ACL would refuse.
+// The command is sent once and never replayed. Only a direct native reply
+// decides; an index that was or may have been created is dropped. It does
+// not detect Flex storage itself: a Flex database whose Search keeps RAM
+// indexes accepts the field and keeps default mode.
 func (s *store) detectSearchOnFlex(ctx context.Context) (flexDetection, error) {
-	name := "adbc-flex-probe:" + uuid.NewString()
-	err := s.searchDo(ctx, name, "FT.CREATE", name, "ON", "HASH", "PREFIX", 1, name+":", "SCHEMA", "n", "NUMERIC", "SORTABLE").Err()
+	name := flexProbeName()
+	prefix := name + ":"
+	permitted, err := s.searchDo(ctx, name, append(newReadOnlyRedisFunction(flexProbePermissionLua).Args(0), name, prefix)...).Int()
+	if err != nil {
+		// Nothing was created, and the check is not resent.
+		return flexUndecided, errorf(adbc.StatusIO, "Flex detection permission check for %s failed: %v", name, err)
+	}
+	if permitted != 1 {
+		return flexUndecided, nil
+	}
+	err = s.searchDo(ctx, name, "FT.CREATE", name, "ON", "HASH", "PREFIX", 1, prefix, "SCHEMA", "n", "NUMERIC", "SORTABLE").Err()
 	drop := func() error {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -108,7 +130,7 @@ func (s *store) configureSearch(ctx context.Context, flex bool) (resultErr error
 	if !flex {
 		return nil
 	}
-	name := "adbc-flex-probe:" + uuid.NewString()
+	name := flexProbeName()
 	meta := &tableMeta{IndexName: name, KeyPrefix: name + ":", PlainIndex: true,
 		Columns: []columnMeta{{Name: "n", Type: typeInt64, Indexed: true, PlainIndex: true}, {Name: "s", Type: typeString, Indexed: true, PlainIndex: true}}}
 	if err := s.searchDo(ctx, name, indexCreateArgs(meta)...).Err(); err != nil {

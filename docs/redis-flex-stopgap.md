@@ -12,24 +12,33 @@ requires RESP3, plain NUMERIC/TAG Search support and noeviction. See the
 `adbc.redis.flex` is a database option:
 
 - `auto` (the default): each connection that initializes Search tries to create
-  an empty, uniquely named `adbc-flex-probe:<uuid>` index with a SORTABLE
+  an empty, uniquely named `adbc:flex-probe:<uuid>` index with a SORTABLE
   NUMERIC field.
   - Search on Flex refuses it (`Disk index does not support SORTABLE fields`),
     so the connection uses Flex mode.
   - RAM Search accepts it, so the driver drops it and uses default mode.
-  - Only a direct server reply decides. Another refusal, such as a missing
-    permission, keeps default mode for that connection. An unknown outcome, such
-    as a transport error, fails the connection after one attempt to drop the
-    index. The command is never resent.
+  - Only a direct server reply decides. Another refusal keeps default mode for
+    that connection. An unknown outcome, such as a transport error, fails the
+    connection after one attempt to drop the index. The command is never
+    resent.
   - A definitive result is kept for the database handle's later connections.
 - `true`: Flex mode without detection, also on RAM databases.
 - `false`: default mode without detection.
 
 A connection's `GetOption("adbc.redis.flex")` returns the mode it uses, `true`
-or `false`. Detection needs `FT.CREATE` and `FT.DROPINDEX` on
-`adbc-flex-probe:*`, as Flex mode's capability probe does. Users without them
-must set `true` on Flex. HASH adoption, copy, check and live registration
-detect the mode the same way.
+or `false`. HASH adoption, copy, check and live registration detect the mode
+the same way.
+
+Detection needs `FT.CREATE` and `FT.DROPINDEX`, and read access to the
+`adbc:flex-probe:*` keys, because Search refuses to drop an index whose key
+prefix the user can't read. The documented driver user's `~adbc:*` covers
+them. Before creating the index, the connection checks these permissions with
+a no-writes Redis Function (`redis.acl_check_cmd`), which runs neither command
+and writes nothing to the ACL log. A user without them, such as the documented
+read-only user, gets default mode for that connection, with no ACL denial, and
+nothing is kept. On Flex such a user must set `true`; Flex mode's capability
+probe then also writes, searches, reads and deletes one HASH under
+`adbc:flex-probe:*` (`HSET`, `FT.SEARCH`, `HMGET`, `DEL`).
 
 The probe detects Search's disk indexes (`search_on_bigstore` in the management
 API), not Flex storage. A Flex v2 database whose Search keeps RAM indexes gets
