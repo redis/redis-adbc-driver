@@ -239,9 +239,9 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	choice := chooseAppIndex(indexes, a.cols, a.o.Prefix, a.stats.keys, a.o.Index, false)
 	cl := Checklist{Name: ChecklistSQLInPlace, Title: "SQL, unmanaged live HASHes"}
 	if probed {
-		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN and FT.SEARCH INKEYS", "")
+		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
 	} else if a.c.st.flexEnabled() {
-		cl.add(CheckWarn, "plain-index Flex probe skipped: this user may not create, write and drop its objects under adbc:flex-probe:*; source reads also require SCAN and FT.SEARCH INKEYS", "")
+		cl.add(CheckWarn, "plain-index Flex probe skipped: this user may not create, write and drop its objects under adbc:flex-probe:*; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
 	} else {
 		a.c.checkServer(&cl, a.res.Report)
 	}
@@ -350,19 +350,35 @@ func (s *store) updateUnmanagedRows(ctx context.Context, meta *tableMeta, change
 	if err := s.checkKeyRowsKept(ctx, meta, changes); err != nil {
 		return err
 	}
-	for _, change := range changes {
+	// Search on Flex INKEYS could miss a HASH that an UPDATE grows to 8 MiB,
+	// and Flex reads would then fail on it (see flexKeyRowUpdateLua).
+	update := keyRowUpdateScript
+	if s.flexEnabled() {
+		if err := s.checkFlexKeyRowSizes(ctx, changes); err != nil {
+			return err
+		}
+		update = flexKeyRowUpdateScript
+	}
+	for i, change := range changes {
 		rowCtx, err := unmanagedRowContext(ctx, meta, []string{change.key})
 		if err != nil {
 			return err
 		}
-		args := []any{"FCALL", redisFunctionName(keyRowUpdateLua), 1, change.key}
+		args := append(update.Args(1), change.key)
 		args = append(args, keyRowArgs(change)...)
-		n, err := once(rowCtx, s.client, args...).Int()
+		n, err := once(rowCtx, s.client, args...).Int64()
 		if err != nil {
 			return wrapRedis(err, "unmanaged UPDATE failed; source writes may be partially applied")
 		}
-		if n == -1 {
+		switch n {
+		case 0, 1:
+		case -1:
 			return errEmptiesRow(meta, change.key)
+		default:
+			if s.flexEnabled() {
+				return flexKeyRowSizeError(change.key, n, i > 0)
+			}
+			return errorf(adbc.StatusIO, "unexpected unmanaged UPDATE acknowledgment")
 		}
 	}
 	return s.checkKeys(ctx, meta, true)

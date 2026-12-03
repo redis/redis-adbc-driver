@@ -222,7 +222,7 @@ func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys 
 	if _, err := pipe.Exec(ctx); err != nil {
 		return nil, wrapRedis(err, "Flex unmanaged membership check failed")
 	}
-	var members []string
+	var members, misses []string
 	for i, command := range commands {
 		reply, err := command.Result()
 		if err != nil {
@@ -237,10 +237,18 @@ func (s *store) flexUnmanagedMembers(ctx context.Context, meta *tableMeta, keys 
 		}
 		switch n {
 		case 0:
+			misses = append(misses, keys[i])
 		case 1:
 			members = append(members, keys[i])
 		default:
 			return nil, errorf(adbc.StatusIO, "invalid Flex unmanaged singleton membership count")
+		}
+	}
+	// On Search on Flex, a count of 0 is not proof of non-membership for a HASH
+	// over 8 MiB. Unmanaged partitions also use this check in default mode.
+	if s.flexEnabled() {
+		if err := s.flexInkeysMisses(ctx, misses); err != nil {
+			return nil, err
 		}
 	}
 	return members, nil

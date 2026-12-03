@@ -30,6 +30,9 @@ return 0
 	`local n=redis.call('SCARD',KEYS[1]);for _,v in ipairs(ARGV) do if redis.call('SISMEMBER',KEYS[1],v)==0 then n=n+1 end end;if n>128 then return redis.error_reply('RBAC reader domain limit (128) exceeded; administrator reconciliation required') end;return redis.call('SADD',KEYS[1],unpack(ARGV))`,
 	flexAllocateRowIDs,
 	flexCapabilityPermissionLua,
+	flexHashSizeLua,
+	flexKeyRowCheckLua,
+	flexKeyRowUpdateLua,
 	flexProbePermissionLua,
 	keyRowInsertLua,
 	keyRowUpdateLua,
@@ -78,6 +81,8 @@ return 0
 var redisReadOnlyFunctionBodies = []string{
 	"return 1",
 	flexCapabilityPermissionLua,
+	flexHashSizeLua,
+	flexKeyRowCheckLua,
 	flexProbePermissionLua,
 	snapshotCatalogWriteProbeLua,
 	snapshotNamespaceRead,

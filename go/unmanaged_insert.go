@@ -63,6 +63,11 @@ func (s *store) writeSourceKeyRows(ctx context.Context, meta *tableMeta, rows []
 			if limit := s.rowCallBytes(); size > limit {
 				return written, errorf(adbc.StatusInvalidArgument, "%s INSERT row exceeds %d MiB", mode, limit>>20)
 			}
+			// Search on Flex INKEYS could miss the new HASH, and Flex reads
+			// would then fail on the row (see flexInkeysHashBytes).
+			if s.flexEnabled() && flexHashBytes((len(command)-4)/2, functionArgBytes(command[4:])) >= flexInkeysHashBytes {
+				return written, errorf(adbc.StatusInvalidArgument, "%s INSERT row reaches 8 MiB; Search on Flex FT.SEARCH INKEYS can miss such HASHes, so Flex reads could not return it", mode)
+			}
 			if len(args) > 0 && bytes+size > unmanagedInsertPipelineBytes {
 				break
 			}
