@@ -35,9 +35,17 @@ Detection needs `FT.CREATE` and `FT.DROPINDEX`, and read access to the
 a no-writes Redis Function (`redis.acl_check_cmd`), which runs neither command
 and writes nothing to the ACL log. A user without them, such as the documented
 read-only user, gets default mode for that connection, with no ACL denial, and
-nothing is kept. On Flex such a user must set `true`; Flex mode's capability
-probe then also writes, searches, reads and deletes one HASH under
-`adbc:flex-probe:*` (`HSET`, `FT.SEARCH`, `HMGET`, `DEL`).
+nothing is kept. Default mode refuses tables created in Flex mode; the error
+names the table and `adbc.redis.flex=true`, and says when detection was
+inconclusive.
+
+On Flex such a user must set `true`. A Flex-mode connection first runs a
+capability probe: it creates a plain index, writes, searches, reads and deletes
+one HASH under `adbc:flex-probe:*` (`HSET`, `FT.SEARCH`, `HMGET`, `DEL`), and
+drops the index. The same kind of no-writes check comes first. A user who may
+not run the probe, such as the documented read-only user, gets Flex mode
+without it, with no ACL denial, and reads Flex tables; its ACL still refuses
+writes. Unmanaged HASH adoption reports a skipped probe as a warning.
 
 The probe detects Search's disk indexes (`search_on_bigstore` in the management
 API), not Flex storage. A Flex v2 database whose Search keeps RAM indexes gets

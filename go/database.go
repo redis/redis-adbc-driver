@@ -371,7 +371,7 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 			return nil, err
 		}
 		d.applyFlexWorkers(flex)
-		if err := st.configureSearch(ctx, flex); err != nil {
+		if _, err := st.configureSearch(ctx, flex); err != nil {
 			_ = client.Close()
 			return nil, err
 		}
@@ -491,6 +491,7 @@ func (d *databaseImpl) resolveFlex(ctx context.Context, st *store) (bool, error)
 	}
 	found, err := st.detectSearchOnFlex(ctx)
 	if err != nil || found == flexUndecided {
+		st.flexUndecided = err == nil
 		return false, err
 	}
 	d.flexMemo.mu.Lock()

@@ -52,7 +52,10 @@ func TestFlexProbeNoMetadata(t *testing.T) {
 	}
 
 	st := &store{client: raw}
-	err = st.configureSearch(ctx, true)
+	probed, err := st.configureSearch(ctx, true)
+	if err == nil && !probed {
+		t.Fatal("the capability probe was skipped for a user who may run it")
+	}
 	if err != nil {
 		var ae adbc.Error
 		if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented {

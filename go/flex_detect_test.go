@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow/memory"
@@ -191,6 +192,80 @@ func TestFlexDetectionReplies(t *testing.T) {
 				t.Fatalf("want an I/O error naming %s, got %v", index, err)
 			}
 		})
+	}
+}
+
+// #790: Flex mode's capability probe writes. A user who may not run it, such
+// as the documented read-only user, gets Flex mode without it and is sent
+// nothing else. A check that doesn't answer fails; nothing was created.
+func TestFlexCapabilityPermission(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name   string
+		reply  any
+		failed bool
+	}{
+		{"not permitted", flexProbeDenied, false},
+		{"check refused", redisErr("NOPERM User has no permissions to run the 'fcall_ro' command"), true},
+		{"check transport", io.EOF, true},
+		{"check reply not an integer", "OK", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, hook := flexDetectStore(t, tc.reply)
+			probed, err := s.configureSearch(ctx, true)
+			if probed || len(hook.cmds) != 1 || len(hook.replies) != 0 {
+				t.Fatalf("probed %v, commands %v, unused replies %v (err %v)", probed, hook.names(), hook.replies, err)
+			}
+			check := hook.cmds[0]
+			fn := newReadOnlyRedisFunction(flexCapabilityPermissionLua)
+			if len(check) < 7 || fmt.Sprint(check[:3]) != fmt.Sprint(fn.Args(0)) {
+				t.Fatalf("permission check %v, want %v with the probe's names and FT.CREATE arguments", check, fn.Args(0))
+			}
+			index := fmt.Sprint(check[3])
+			if !strings.HasPrefix(index, "adbc:flex-probe:") || strings.Count(index, ":") != 2 || fmt.Sprint(check[4]) != index+":" || fmt.Sprint(check[5]) != index+":1" {
+				t.Fatalf("permission check %v outside the probe namespace", check)
+			}
+			// The check covers the probe's exact FT.CREATE.
+			meta := &tableMeta{IndexName: index, KeyPrefix: index + ":", PlainIndex: true,
+				Columns: []columnMeta{{Name: "n", Type: typeInt64, Indexed: true, PlainIndex: true}, {Name: "s", Type: typeString, Indexed: true, PlainIndex: true}}}
+			if got, want := fmt.Sprint(check[6:]), fmt.Sprint(indexCreateArgs(meta)[1:]); got != want {
+				t.Fatalf("checked FT.CREATE arguments %s, want %s", got, want)
+			}
+			if !tc.failed {
+				if err != nil || !s.flex {
+					t.Fatalf("flex %v, err %v; want Flex mode without the probe", s.flex, err)
+				}
+				return
+			}
+			var ae adbc.Error
+			if s.flex || !errors.As(err, &ae) || ae.Code != adbc.StatusIO || !strings.Contains(err.Error(), index) {
+				t.Fatalf("flex %v; want an I/O error naming %s, got %v", s.flex, index, err)
+			}
+		})
+	}
+}
+
+// A plain-index table on a default-mode connection names the table and the
+// option, and says when auto detection didn't decide.
+func TestFlexTableRequired(t *testing.T) {
+	meta := &tableMeta{Schema: defaultSchema, Name: "t", PlainIndex: true}
+	for _, undecided := range []bool{false, true} {
+		err := (&store{flexUndecided: undecided}).hydrateTableMetadata(context.Background(), meta, time.Time{})
+		var ae adbc.Error
+		if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented {
+			t.Fatalf("undecided %v: %v", undecided, err)
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, `table "public"."t" was created in Flex mode: plain-index tables require adbc.redis.flex=true`) || strings.Contains(msg, "does not support") {
+			t.Fatalf("undecided %v: %q", undecided, msg)
+		}
+		if strings.Contains(msg, "detection") != undecided {
+			t.Fatalf("undecided %v: detection hint in %q", undecided, msg)
+		}
+	}
+	// Flex mode reads it.
+	if err := (&store{flex: true}).hydrateTableMetadata(context.Background(), meta, time.Time{}); err != nil {
+		t.Fatal(err)
 	}
 }
 

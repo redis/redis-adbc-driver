@@ -40,6 +40,16 @@ func flexUnsupported(operation string) error {
 	return errorf(adbc.StatusNotImplemented, "Flex mode does not support %s", operation)
 }
 
+// flexTableRequired refuses a plain-index table, which only Flex mode
+// creates, on a connection in default mode.
+func (s *store) flexTableRequired(meta *tableMeta) error {
+	hint := ""
+	if s.flexUndecided {
+		hint = "; this connection's Flex detection was inconclusive, so it uses default mode (a user who may not create and drop the detection index must set the option)"
+	}
+	return errorf(adbc.StatusNotImplemented, "table %s was created in Flex mode: plain-index tables require adbc.redis.flex=true%s", qualifiedName(meta.Schema, meta.Name), hint)
+}
+
 // Resource, permission and transport errors are not evidence that a feature
 // is absent. Preserve their ordinary I/O diagnostic instead of advertising a
 // false capability rejection.
@@ -124,28 +134,56 @@ func (s *store) detectSearchOnFlex(ctx context.Context) (flexDetection, error) {
 	return flexUndecided, nil
 }
 
-// configureSearch probes the exact plain schema that Flex mode uses.
-// Probe objects have unique names and are removed before metadata initialization.
-func (s *store) configureSearch(ctx context.Context, flex bool) (resultErr error) {
+// flexCapabilityPermissionLua reports whether the caller may run Flex mode's
+// capability probe, without running any of its commands or writing the ACL
+// log. ARGV holds the probe index, its key prefix, its one key, and then the
+// FT.CREATE arguments after the command name.
+const flexCapabilityPermissionLua = `local c=redis.acl_check_cmd;return (c('FT.CREATE',unpack(ARGV,4)) and c('HSET',ARGV[3],'n','10') and c('FT.SEARCH',ARGV[1],'@n:[10 10]') and c('HMGET',ARGV[3],'n') and c('DEL',ARGV[3]) and c('FT.DROPINDEX',ARGV[1]) and c('HGETALL',ARGV[2])) and 1 or 0`
+
+// configureSearch selects Flex mode when flex is set. It first probes the
+// exact plain schema that Flex mode uses: it creates a plain index, writes,
+// searches, reads and deletes one HASH, and drops the index. Probe objects
+// have unique names and are removed before metadata initialization. A user
+// who may not run the probe, such as a read-only user, gets Flex mode without
+// it, and nothing is sent that its ACL would refuse. probed reports whether
+// the probe ran.
+func (s *store) configureSearch(ctx context.Context, flex bool) (probed bool, resultErr error) {
 	if !flex {
-		return nil
+		return false, nil
 	}
 	name := flexProbeName()
 	meta := &tableMeta{IndexName: name, KeyPrefix: name + ":", PlainIndex: true,
 		Columns: []columnMeta{{Name: "n", Type: typeInt64, Indexed: true, PlainIndex: true}, {Name: "s", Type: typeString, Indexed: true, PlainIndex: true}}}
-	if err := s.searchDo(ctx, name, indexCreateArgs(meta)...).Err(); err != nil {
+	key := meta.prefix() + "1"
+	create := indexCreateArgs(meta)
+	check := append(newReadOnlyRedisFunction(flexCapabilityPermissionLua).Args(0), name, meta.prefix(), key)
+	permitted, err := s.searchDo(ctx, name, append(check, create[1:]...)...).Int()
+	if err != nil {
+		// Nothing was created, and the check is not resent.
+		return false, errorf(adbc.StatusIO, "Flex capability probe permission check for %s failed: %v", name, err)
+	}
+	if permitted != 1 {
+		s.flex = true
+		return false, nil
+	}
+	return true, s.probeFlexCapabilities(ctx, meta, key, create)
+}
+
+// probeFlexCapabilities runs configureSearch's probe once.
+func (s *store) probeFlexCapabilities(ctx context.Context, meta *tableMeta, key string, create []any) (resultErr error) {
+	name := meta.index()
+	if err := s.searchDo(ctx, name, create...).Err(); err != nil {
 		return flexProbeError(err, "plain NUMERIC and TAG indexes")
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		delErr := s.redis(cleanup).Del(cleanup, meta.prefix()+"1").Err()
+		delErr := s.redis(cleanup).Del(cleanup, key).Err()
 		dropErr := s.searchDo(cleanup, name, "FT.DROPINDEX", name).Err()
 		if resultErr == nil && (delErr != nil || dropErr != nil) {
 			resultErr = errorf(adbc.StatusIO, "Flex probe cleanup failed: %v", errors.Join(delErr, dropErr))
 		}
 	}()
-	key := meta.prefix() + "1"
 	if err := s.redis(ctx).HSet(ctx, key, rowIDField, "1", "n", "10", "s", "hello").Err(); err != nil {
 		return wrapRedis(err, "Flex capability probe write failed")
 	}

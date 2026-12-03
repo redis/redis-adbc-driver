@@ -252,7 +252,12 @@ func (h *flexRejectProbeHook) ProcessPipelineHook(_ goredis.ProcessPipelineHook)
 func (h *flexRejectProbeHook) ProcessHook(_ goredis.ProcessHook) goredis.ProcessHook {
 	return func(_ context.Context, cmd goredis.Cmder) error {
 		h.calls++
-		if cmd.Name() != "ft.create" {
+		// The permission check allows the probe.
+		if h.calls == 1 && cmd.Name() == "fcall_ro" {
+			cmd.(onceCmd).SetVal(int64(1))
+			return nil
+		}
+		if h.calls != 2 || cmd.Name() != "ft.create" {
 			return fmt.Errorf("unexpected command %s", cmd.Name())
 		}
 		return errors.New(h.reason)
@@ -263,14 +268,14 @@ func TestFlexRejectsUnsupportedCapabilities(t *testing.T) {
 		client := goredis.NewClient(&goredis.Options{})
 		hook := &flexRejectProbeHook{reason: reason}
 		client.AddHook(hook)
-		err := (&store{client: client}).configureSearch(context.Background(), true)
+		probed, err := (&store{client: client}).configureSearch(context.Background(), true)
 		client.Close()
 		var ae adbc.Error
 		expected := adbc.StatusNotImplemented
 		if strings.HasPrefix(reason, "NOPERM") || strings.HasPrefix(reason, "SEARCH_DISK_CREATION") {
 			expected = adbc.StatusIO
 		}
-		if !errors.As(err, &ae) || ae.Code != expected || hook.calls != 1 {
+		if !probed || !errors.As(err, &ae) || ae.Code != expected || hook.calls != 2 {
 			t.Fatalf("%s: %v, calls %d", reason, err, hook.calls)
 		}
 	}

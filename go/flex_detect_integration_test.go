@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/adbc-drivers/driverbase-go/driverbase"
+	"github.com/adbc-drivers/redis/go/internal/tlstrust"
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	goredis "github.com/redis/go-redis/v9"
@@ -226,4 +227,95 @@ func TestACLFlexDetection(t *testing.T) {
 			t.Fatalf("%s: probe indexes left behind: %v", u.name, left)
 		}
 	}
+}
+
+// #790: the documented driver user runs Flex mode's capability probe; the
+// read-only user and a driver user without the probe's keys get Flex mode
+// without it. None of them logs an ACL denial or leaves a probe index.
+func TestACLFlexCapabilityProbe(t *testing.T) {
+	a := newACLHarness(t)
+	users := []struct {
+		name   string
+		rules  []string
+		probed bool
+	}{
+		{"it_acl_fc_driver", append(a.driverCommands(), "~adbc:*", "~public:*"), true},
+		{"it_acl_fc_ro", append(a.readOnlyCommands(), "%R~adbc:*", "%R~public:*"), false},
+		{"it_acl_fc_nokeys", append(a.driverCommands(), "~adbc:{meta}:*", "~adbc_snapshot17_{meta}_*", "~public:*"), false},
+	}
+	for _, u := range users {
+		a.user(u.name, u.rules...)
+	}
+	for _, u := range users {
+		opts, err := goredis.ParseURL(a.userURI(u.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.Protocol, opts.DisableIdentity = 3, true // the driver's default
+		if opts.TLSConfig != nil {
+			if opts.TLSConfig.RootCAs, err = tlstrust.Roots(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		client := goredis.NewClient(opts)
+		st := &store{client: client}
+		probed, err := st.configureSearch(a.ctx, true)
+		_ = client.Close()
+		if err != nil || probed != u.probed || !st.flex {
+			t.Errorf("%s: probed %v, flex %v, err %v; want probed %v and Flex mode", u.name, probed, st.flex, err, u.probed)
+		}
+		a.expectNoDenials(u.name)
+		if left := flexProbeIndexes(t, a.ctx, a.raw); len(left) != 0 {
+			t.Fatalf("%s: probe indexes left behind: %v", u.name, left)
+		}
+	}
+}
+
+// #790: the documented read-only user can't run Flex mode's capability probe,
+// which writes. With adbc.redis.flex=true it still connects in Flex mode and
+// reads tables created in Flex mode, without an ACL denial. With auto, its
+// detection is undecided, and the refusal says which table needs Flex mode.
+func TestACLFlexReadOnlyUser(t *testing.T) {
+	a := newACLHarness(t)
+	admin := openWith(t, adminURI(), map[string]string{OptionStringFlex: "true", OptionStringReadTimeout: "60s"})
+	admin.dropTables("it_acl_flex")
+	t.Cleanup(func() { admin.dropTables("it_acl_flex") })
+	admin.exec(`CREATE TABLE it_acl_flex (id INTEGER, v BIGINT, s VARCHAR)`)
+	admin.exec(`INSERT INTO it_acl_flex VALUES (1, 10, 'a'), (2, 20, 'b'), (3, NULL, 'c'), (4, 20, 'a')`)
+	a.user("it_acl_flex_ro", append(a.readOnlyCommands(), "%R~adbc:*", "%R~public:*")...)
+
+	u := a.connect("it_acl_flex_ro", map[string]string{OptionStringFlex: "true", OptionStringReadTimeout: "60s"})
+	if got := u.getConnOption(OptionStringFlex); got != "true" {
+		t.Fatalf("connection flex %q, want true", got)
+	}
+	u.expectRows(`SELECT count(*), sum(v) FROM it_acl_flex`, "4|50")
+	u.expectRows(`SELECT id, s FROM it_acl_flex ORDER BY id`, "1|a", "2|b", "3|c", "4|a")
+	u.expectRows(`SELECT id FROM it_acl_flex WHERE v = 20 ORDER BY id`, "2", "4")
+	u.expectRows(`SELECT id FROM it_acl_flex ORDER BY v DESC NULLS LAST, id LIMIT 2`, "2", "4")
+	u.expectRows(`SELECT s, count(*) FROM it_acl_flex GROUP BY s ORDER BY s`, "a|2", "b|1", "c|1")
+	a.expectNoDenials("it_acl_flex_ro")
+	// Skipping the probe grants nothing: writes keep the reader's refusal.
+	a.expectSnapshotWriteDenied(u, `INSERT INTO it_acl_flex VALUES (5, 50, 'd')`)
+	if left := flexProbeIndexes(t, a.ctx, a.raw); len(left) != 0 {
+		t.Fatalf("probe indexes left behind: %v", left)
+	}
+
+	auto := a.connect("it_acl_flex_ro", map[string]string{OptionStringReadTimeout: "60s"})
+	if got := auto.getConnOption(OptionStringFlex); got != "false" {
+		t.Fatalf("auto connection flex %q, want false", got)
+	}
+	err := auto.queryErr(`SELECT count(*) FROM it_acl_flex`)
+	if !isStatus(err, adbc.StatusNotImplemented) {
+		t.Fatalf("default-mode read of a Flex table: %v", err)
+	}
+	t.Logf("default-mode refusal: %v", err)
+	for _, want := range []string{`"public"."it_acl_flex"`, "plain-index tables require adbc.redis.flex=true", "detection"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("default-mode refusal %q lacks %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "does not support") {
+		t.Errorf("default-mode refusal %q says Flex mode doesn't support the table", err)
+	}
+	a.expectNoDenials("it_acl_flex_ro")
 }

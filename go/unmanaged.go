@@ -213,9 +213,11 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	if !unmanagedSourceKey(a.o.Prefix) || prefixesOverlap(a.o.Prefix, metaPrefix) {
 		return nil, errorf(adbc.StatusInvalidArgument, "unmanaged source overlaps driver storage")
 	}
+	probed := false
 	if a.c.st.flexEnabled() {
 		probe := context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
-		if err := a.c.st.configureSearch(probe, true); err != nil {
+		var err error
+		if probed, err = a.c.st.configureSearch(probe, true); err != nil {
 			return nil, err
 		}
 	}
@@ -236,8 +238,10 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	}
 	choice := chooseAppIndex(indexes, a.cols, a.o.Prefix, a.stats.keys, a.o.Index, false)
 	cl := Checklist{Name: ChecklistSQLInPlace, Title: "SQL, unmanaged live HASHes"}
-	if a.c.st.flexEnabled() {
+	if probed {
 		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN and FT.SEARCH INKEYS", "")
+	} else if a.c.st.flexEnabled() {
+		cl.add(CheckWarn, "plain-index Flex probe skipped: this user may not create, write and drop its objects under adbc:flex-probe:*; source reads also require SCAN and FT.SEARCH INKEYS", "")
 	} else {
 		a.c.checkServer(&cl, a.res.Report)
 	}

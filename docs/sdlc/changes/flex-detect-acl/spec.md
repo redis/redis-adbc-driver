@@ -2,6 +2,10 @@
 
 2026-12-02; see [intent](intent.md), [plan](plan.md), [validation](validation.md).
 
+Amended by [flex-readers](../flex-readers/intent.md): Flex mode's capability
+probe now has its own permission check, and a user who may not run it gets
+Flex mode without it.
+
 ## Contract
 
 - **Namespace.** Both Flex probes (detection and Flex mode's capability probe)

@@ -20,16 +20,17 @@ func redisFunctionRegistered(code, name string) bool {
 // read, and redis.acl_check_cmd only inspects permissions. Adding a body here
 // requires the same audit; a body that writes on any path stays unflagged.
 var auditedReadOnlyRedisFunctions = map[string]string{
-	"connection probe":         "return 1",
-	"replacement permission":   unmanagedReplacePermissionLua,
-	"replacement inspection":   unmanagedReplaceInspectLua,
-	"reader domain discovery":  snapshotReaderDomainProbeLua,
-	"catalog write capability": snapshotCatalogWriteProbeLua,
-	"reader namespace read":    snapshotNamespaceRead,
-	"operation status":         snapshotOperationStatusLua,
-	"point read":               snapshotPointReadLua,
-	"search admission":         snapshotSearchAdmission,
-	"flex probe permission":    flexProbePermissionLua,
+	"connection probe":           "return 1",
+	"replacement permission":     unmanagedReplacePermissionLua,
+	"replacement inspection":     unmanagedReplaceInspectLua,
+	"reader domain discovery":    snapshotReaderDomainProbeLua,
+	"catalog write capability":   snapshotCatalogWriteProbeLua,
+	"reader namespace read":      snapshotNamespaceRead,
+	"operation status":           snapshotOperationStatusLua,
+	"point read":                 snapshotPointReadLua,
+	"search admission":           snapshotSearchAdmission,
+	"flex probe permission":      flexProbePermissionLua,
+	"flex capability permission": flexCapabilityPermissionLua,
 }
 
 // Commands without the write or may-replicate flag; Redis refuses either kind
