@@ -918,12 +918,13 @@ func adminURI() string {
 	return os.Getenv("REDIS_URI")
 }
 
-// rawClient connects to adminURI directly (cluster-aware) so tests can
-// inspect row HASHes. The given hooks see every command once, before the
-// snapshot hook, on a single endpoint and on a cluster alike.
+// rawClient connects directly (cluster-aware) to the harness's database (see
+// inspectionURI) so tests can inspect row HASHes. The given hooks see every
+// command once, before the snapshot hook, on a single endpoint and on a
+// cluster alike.
 func (h *sqlHarness) rawClient(hooks ...goredis.Hook) goredis.UniversalClient {
 	h.t.Helper()
-	opts, err := goredis.ParseURL(adminURI())
+	opts, err := goredis.ParseURL(h.inspectionURI())
 	if err != nil {
 		h.t.Fatal(err)
 	}

@@ -64,7 +64,12 @@ func TestUnmanagedArrowInputActualNULSoftware(t *testing.T) {
 		t.Fatal("expected streaming wide source", count, reader.Err())
 	}
 	stream, ok := inspectionReader(reader).(*streamReader)
-	if !ok || stream.it == nil || stream.it.meta == nil || !stream.it.meta.Unmanaged || stream.arrow == nil || len(stream.arrow.input) != 105 || stream.arrow.input[104] == nil {
+	if !ok || stream.it == nil || stream.it.meta == nil || !stream.it.meta.Unmanaged {
+		t.Fatal("expected an unmanaged scan")
+	}
+	// Flex mode reads unmanaged tables through SCAN and INKEYS without the
+	// direct Arrow binding; the zero-byte checks below apply to both.
+	if !h.isFlex() && (stream.arrow == nil || len(stream.arrow.input) != 105 || stream.arrow.input[104] == nil) {
 		t.Fatal("eligible unmanaged string binding absent")
 	}
 	var retainedString *array.String

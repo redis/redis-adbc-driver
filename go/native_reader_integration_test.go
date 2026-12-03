@@ -138,7 +138,7 @@ func TestNativeReaderHashVisibility(t *testing.T) {
 	if found, err := r.Exists(ctx, "public", "customers", 3); err != nil || found {
 		t.Fatalf("tombstone: %v, %v", found, err)
 	}
-	h.exec("ALTER TABLE customers RENAME COLUMN name TO label")
+	h.execOrSkipFlex("ALTER TABLE customers RENAME COLUMN name TO label", "ALTER TABLE")
 	h.exec("ALTER TABLE customers ADD COLUMN extra TEXT DEFAULT 'added'")
 	if v, err := r.HGet(ctx, "public", "customers", 1, "label"); err != nil || string(v) != "Bob" {
 		t.Fatalf("rename: %q, %v", v, err)

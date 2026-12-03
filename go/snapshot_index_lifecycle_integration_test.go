@@ -66,6 +66,9 @@ func TestSnapshotBuildsOnlySealedDDLAndIngestIndexes(t *testing.T) {
 			s := snapshotTestStore(t, raw)
 			counter := &snapshotIndexBuildCounter{}
 			s.client.AddHook(counter)
+			if strings.HasPrefix(sql, "ALTER TABLE") {
+				h.skipFlexStatement(sql, "ALTER TABLE")
+			}
 			snapshotExecuteTest(t, s, h.ctx, sql)
 			if n := counter.creates.Load(); n != 1 {
 				t.Fatalf("%s built %d indexes; require one final index", sql, n)

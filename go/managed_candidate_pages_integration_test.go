@@ -43,6 +43,7 @@ func TestManagedCandidatePagesBoundedAndComplete(t *testing.T) {
 	}
 	defer it.close(ctx)
 	if it.candidates == nil || !it.hashFetch || len(it.candidates.sources) != 1 {
+		skipFlexPlan(t, h.isFlex(), "sorted index candidates")
 		t.Fatal("fixture did not use single published candidate HASH fetch")
 	}
 	want := int(min(int64(wideFetchChunk), scan.caps[0]))

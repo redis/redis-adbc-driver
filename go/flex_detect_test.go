@@ -28,10 +28,11 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// flexDetectHook answers each command with the next scripted reply (nil is
-// OK) and records the commands. It refuses pipelines and extra commands.
+// flexDetectHook answers each command with the next scripted reply (an
+// error, nil for OK, or a value) and records the commands. It refuses
+// pipelines and extra commands.
 type flexDetectHook struct {
-	replies []error
+	replies []any
 	cmds    [][]any
 }
 
@@ -45,15 +46,21 @@ func (h *flexDetectHook) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
 		if len(h.replies) == 0 {
 			return fmt.Errorf("unexpected command %v", cmd.Args())
 		}
-		err := h.replies[0]
+		reply := h.replies[0]
 		h.replies = h.replies[1:]
 		if _, retries := cmd.(interface{ NoRetry() bool }); !retries {
 			return fmt.Errorf("%v could be resent", cmd.Args())
 		}
-		if err == nil {
+		switch v := reply.(type) {
+		case error:
+			cmd.SetErr(v)
+			return v
+		case nil:
 			cmd.(onceCmd).SetVal("OK")
+		default:
+			cmd.(onceCmd).SetVal(v)
 		}
-		return err
+		return nil
 	}
 }
 
@@ -65,7 +72,7 @@ func (h *flexDetectHook) names() []string {
 	return names
 }
 
-func flexDetectStore(t *testing.T, replies ...error) (*store, *flexDetectHook) {
+func flexDetectStore(t *testing.T, replies ...any) (*store, *flexDetectHook) {
 	t.Helper()
 	client := goredis.NewClient(&goredis.Options{})
 	hook := &flexDetectHook{replies: replies}
@@ -75,6 +82,12 @@ func flexDetectStore(t *testing.T, replies ...error) (*store, *flexDetectHook) {
 }
 
 const flexSortableRefusal = "SEARCH_QUERY_BAD Disk index does not support SORTABLE fields"
+
+// Replies to the detection permission check.
+var (
+	flexProbePermitted = int64(1)
+	flexProbeDenied    = int64(0)
+)
 
 func TestFlexOptionValues(t *testing.T) {
 	ctx := context.Background()
@@ -109,28 +122,36 @@ func TestFlexOptionValues(t *testing.T) {
 
 func TestFlexDetectionReplies(t *testing.T) {
 	ctx := context.Background()
+	ok := flexProbePermitted
 	for _, tc := range []struct {
 		name    string
-		replies []error
+		replies []any
 		want    flexDetection
 		failed  bool     // Open fails with an I/O error naming the probe index
 		cmds    []string // commands sent, in order
 	}{
-		{"ram", []error{nil, nil}, flexNotDetected, false, []string{"FT.CREATE", "FT.DROPINDEX"}},
-		{"ram drop fails", []error{nil, redisErr("ERR drop failed")}, flexUndecided, true, []string{"FT.CREATE", "FT.DROPINDEX"}},
-		{"ram drop transport", []error{nil, io.EOF}, flexUndecided, true, []string{"FT.CREATE", "FT.DROPINDEX"}},
-		{"search on flex", []error{redisErr(flexSortableRefusal)}, flexDetected, false, []string{"FT.CREATE"}},
+		{"ram", []any{ok, nil, nil}, flexNotDetected, false, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		{"ram drop fails", []any{ok, nil, redisErr("ERR drop failed")}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		{"ram drop transport", []any{ok, nil, io.EOF}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		{"search on flex", []any{ok, redisErr(flexSortableRefusal)}, flexDetected, false, []string{"FCALL_RO", "FT.CREATE"}},
 		// Older Flex builds are unsupported; their generic refusal decides nothing.
-		{"older flex build", []error{redisErr("SORTABLE is not supported in Redis Flex")}, flexUndecided, false, []string{"FT.CREATE"}},
-		{"noperm", []error{redisErr("NOPERM User has no permissions to run the 'FT.CREATE' command")}, flexUndecided, false, []string{"FT.CREATE"}},
-		{"unknown command", []error{redisErr("ERR unknown command 'FT.CREATE'")}, flexUndecided, false, []string{"FT.CREATE"}},
-		{"other refusal", []error{redisErr("SEARCH_DISK_CREATION write-buffer budget exceeds Search disk maximum memory")}, flexUndecided, false, []string{"FT.CREATE"}},
+		{"older flex build", []any{ok, redisErr("SORTABLE is not supported in Redis Flex")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
+		{"noperm", []any{ok, redisErr("NOPERM User has no permissions to run the 'FT.CREATE' command")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
+		{"unknown command", []any{ok, redisErr("ERR unknown command 'FT.CREATE'")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
+		{"other refusal", []any{ok, redisErr("SEARCH_DISK_CREATION write-buffer budget exceeds Search disk maximum memory")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
 		// Not a direct native reply: the index may exist, so drop it once.
-		{"transport", []error{io.EOF, nil}, flexUndecided, true, []string{"FT.CREATE", "FT.DROPINDEX"}},
-		{"transport cleanup fails", []error{io.EOF, io.EOF}, flexUndecided, true, []string{"FT.CREATE", "FT.DROPINDEX"}},
-		{"wrapped refusal", []error{fmt.Errorf("reply: %w", redisErr(flexSortableRefusal)), nil}, flexUndecided, true, []string{"FT.CREATE", "FT.DROPINDEX"}},
-		{"joined refusal", []error{errors.Join(redisErr(flexSortableRefusal), io.EOF), nil}, flexUndecided, true, []string{"FT.CREATE", "FT.DROPINDEX"}},
-		{"plain-text refusal", []error{errors.New(flexSortableRefusal), nil}, flexUndecided, true, []string{"FT.CREATE", "FT.DROPINDEX"}},
+		{"transport", []any{ok, io.EOF, nil}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		{"transport cleanup fails", []any{ok, io.EOF, io.EOF}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		{"wrapped refusal", []any{ok, fmt.Errorf("reply: %w", redisErr(flexSortableRefusal)), nil}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		{"joined refusal", []any{ok, errors.Join(redisErr(flexSortableRefusal), io.EOF), nil}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		{"plain-text refusal", []any{ok, errors.New(flexSortableRefusal), nil}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		// A user who may not create, drop or read the probe gets default
+		// mode, and is sent nothing its ACL would refuse.
+		{"probe not permitted", []any{flexProbeDenied}, flexUndecided, false, []string{"FCALL_RO"}},
+		// Nothing was created, but the check didn't answer: fail the connection.
+		{"check refused", []any{redisErr("NOPERM User has no permissions to run the 'fcall_ro' command")}, flexUndecided, true, []string{"FCALL_RO"}},
+		{"check transport", []any{io.EOF}, flexUndecided, true, []string{"FCALL_RO"}},
+		{"check reply not an integer", []any{"OK"}, flexUndecided, true, []string{"FCALL_RO"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, hook := flexDetectStore(t, tc.replies...)
@@ -141,16 +162,23 @@ func TestFlexDetectionReplies(t *testing.T) {
 			if len(hook.replies) != 0 {
 				t.Fatalf("unused replies %v", hook.replies)
 			}
-			index := fmt.Sprint(hook.cmds[0][1])
-			if !strings.HasPrefix(index, "adbc-flex-probe:") {
-				t.Fatalf("probe index %q outside the probe namespace", index)
+			check := hook.cmds[0]
+			fn := newReadOnlyRedisFunction(flexProbePermissionLua)
+			if len(check) != 5 || fmt.Sprint(check[:3]) != fmt.Sprint(fn.Args(0)) {
+				t.Fatalf("permission check %v, want %v with the index and its prefix", check, fn.Args(0))
 			}
-			create := fmt.Sprint(hook.cmds[0])
-			if want := fmt.Sprintf("[FT.CREATE %s ON HASH PREFIX 1 %s: SCHEMA n NUMERIC SORTABLE]", index, index); create != want {
-				t.Fatalf("probe %s, want %s", create, want)
+			index := fmt.Sprint(check[3])
+			if !strings.HasPrefix(index, "adbc:flex-probe:") || strings.Count(index, ":") != 2 || fmt.Sprint(check[4]) != index+":" {
+				t.Fatalf("permission check %v outside the probe namespace", check)
 			}
-			if len(hook.cmds) == 2 && fmt.Sprint(hook.cmds[1]) != fmt.Sprintf("[FT.DROPINDEX %s]", index) {
-				t.Fatalf("cleanup %v does not drop only the probe index", hook.cmds[1])
+			if len(hook.cmds) > 1 {
+				create := fmt.Sprint(hook.cmds[1])
+				if want := fmt.Sprintf("[FT.CREATE %s ON HASH PREFIX 1 %s: SCHEMA n NUMERIC SORTABLE]", index, index); create != want {
+					t.Fatalf("probe %s, want %s", create, want)
+				}
+			}
+			if len(hook.cmds) == 3 && fmt.Sprint(hook.cmds[2]) != fmt.Sprintf("[FT.DROPINDEX %s]", index) {
+				t.Fatalf("cleanup %v does not drop only the probe index", hook.cmds[2])
 			}
 			var ae adbc.Error
 			if !tc.failed {
@@ -180,13 +208,14 @@ func TestFlexDetectionRemembered(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		option  string
-		replies []error // per connection: one reply list each
+		replies []any // every connection's replies, in order
 		flex    []bool
 		probes  []int // commands sent by each connection
 	}{
-		{"ram remembered", "", []error{nil, nil}, []bool{false, false}, []int{2, 0}},
-		{"flex remembered", "", []error{redisErr(flexSortableRefusal)}, []bool{true, true}, []int{1, 0}},
-		{"undecided probes again", "", []error{redisErr("NOPERM denied"), redisErr("NOPERM denied")}, []bool{false, false}, []int{1, 1}},
+		{"ram remembered", "", []any{flexProbePermitted, nil, nil}, []bool{false, false}, []int{3, 0}},
+		{"flex remembered", "", []any{flexProbePermitted, redisErr(flexSortableRefusal)}, []bool{true, true}, []int{2, 0}},
+		{"undecided probes again", "", []any{flexProbePermitted, redisErr("NOPERM denied"), flexProbePermitted, redisErr("NOPERM denied")}, []bool{false, false}, []int{2, 2}},
+		{"not permitted probes again", "", []any{flexProbeDenied, flexProbeDenied}, []bool{false, false}, []int{1, 1}},
 		{"explicit true", "true", nil, []bool{true, true}, []int{0, 0}},
 		{"explicit false", "false", nil, []bool{false, false}, []int{0, 0}},
 	} {
@@ -217,7 +246,7 @@ func TestFlexDetectionRemembered(t *testing.T) {
 	}
 	// An uncertain probe fails Open and is not remembered.
 	d := newDB(t, map[string]string{})
-	s, _ := flexDetectStore(t, io.EOF, nil)
+	s, _ := flexDetectStore(t, flexProbePermitted, io.EOF, nil)
 	if _, err := d.resolveFlex(ctx, s); err == nil {
 		t.Fatal("uncertain probe opened a connection")
 	}
@@ -250,7 +279,7 @@ func TestFlexDetectedWorkerDefaults(t *testing.T) {
 		if workers, _ := d.GetOption(ctx, OptionStringQueryWorkers); tc.opts[OptionStringQueryWorkers] == "" && workers != auto {
 			t.Fatalf("%s: query_workers %s before detection, want %s", tc.name, workers, auto)
 		}
-		s, _ := flexDetectStore(t, tc.reply)
+		s, _ := flexDetectStore(t, flexProbePermitted, tc.reply)
 		flex, err := d.resolveFlex(ctx, s)
 		if err != nil {
 			t.Fatal(err)

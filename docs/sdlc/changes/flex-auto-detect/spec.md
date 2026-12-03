@@ -2,6 +2,9 @@
 
 2026-12-02; see [intent](intent.md), [plan](plan.md), [validation](validation.md).
 
+Amended by [flex-detect-acl](../flex-detect-acl/intent.md): the probe moved to
+`adbc:flex-probe:<uuid>`, and a permission check now runs before it.
+
 ## The option (`adbc.redis.flex`, database)
 
 | Value | Meaning |

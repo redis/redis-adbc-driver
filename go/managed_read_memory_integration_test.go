@@ -100,7 +100,13 @@ func TestManagedHashReplyReleaseArrowOwnership(t *testing.T) {
 					t.Fatal("fixture did not stream", count, reader.Err())
 				}
 				stream := inspectionReader(reader).(*streamReader)
-				if stream.it == nil || !stream.it.hashFetch || (stream.it.prefetch != nil) != scanPrefetchEnabled {
+				if stream.it == nil {
+					t.Fatal("fixture did not stream a scan")
+				}
+				// Flex mode has no index candidates: it reads the filtered
+				// query from exact row directories. The Arrow ownership checks
+				// below still apply to that reader.
+				if !(candidate && h.isFlex()) && (!stream.it.hashFetch || (stream.it.prefetch != nil) != scanPrefetchEnabled) {
 					t.Fatal("fixture did not select the build's expected raw HASH lookahead")
 				}
 				retained := reader.RecordBatch()

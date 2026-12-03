@@ -29,6 +29,7 @@ var auditedReadOnlyRedisFunctions = map[string]string{
 	"operation status":         snapshotOperationStatusLua,
 	"point read":               snapshotPointReadLua,
 	"search admission":         snapshotSearchAdmission,
+	"flex probe permission":    flexProbePermissionLua,
 }
 
 // Commands without the write or may-replicate flag; Redis refuses either kind
