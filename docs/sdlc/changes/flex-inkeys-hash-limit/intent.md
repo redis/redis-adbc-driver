@@ -37,7 +37,9 @@ Linux container in the server's network namespace:
   A later write while the HASH stays over 8 MiB (1 MiB growth steps beyond the
   crossing one, or an unchanged `HSET n 1`) makes INKEYS match again. So does a
   write that shrinks it. A HASH loaded by an index's initial scan matched at
-  9 MiB.
+  9 MiB. A write from a Redis Function counts the same way: the unguarded
+  unmanaged UPDATE function growing an 8 MiB − 1 KiB blob to 9 MiB left a HASH
+  INKEYS didn't match.
 - **Duplicates.** Each rewrite of a missed HASH leaves the earlier document in
   the index: `FT.SEARCH <index> *` listed 13 documents for 7 keys, with the
   rewritten keys more than once. The driver's test saw 7 documents for 5
@@ -54,7 +56,8 @@ on the size alone.
   INKEYS matches it) or fails with an error that names the limit. It never
   silently omits one. The check is bounded and decided only by direct replies.
 - Flex mode refuses an unmanaged INSERT row whose HASH would reach 8 MiB,
-  before sending it.
+  before sending it, and an unmanaged UPDATE that would grow a HASH to 8 MiB or
+  more, before writing it.
 - Retained partition capture of application-index and foreign sources, which
   uses the same INKEYS check, gets the same protection in Flex mode.
 - Default mode is unchanged: INKEYS matches every HASH on RAM.
@@ -63,8 +66,9 @@ on the size alone.
 
 - Search on Flex itself, and the duplicate documents it keeps (reported
   upstream).
-- Unmanaged UPDATE and application writes that take a HASH over 8 MiB. Reads
-  that reach such a HASH fail, as above, until a later write.
+- Application writes that take a HASH over 8 MiB. Reads that reach such a
+  HASH fail, as above, until a later write.
+- Live tables, which Flex mode refuses.
 - Telling a missed HASH from one an index FILTER rejects: both fail reads that
   reach them when over the bound.
 - Managed tables: their Flex reads take candidates from queries without INKEYS

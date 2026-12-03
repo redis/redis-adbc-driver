@@ -9,6 +9,8 @@
 - `go/flex_unmanaged.go`, `go/partition_retained_capture.go`: measure the keys
   INKEYS doesn't match, in Flex mode.
 - `go/unmanaged_insert.go`: the Flex INSERT refusal.
+- `go/keyrows.go`, `go/unmanaged.go`: `keyRowUpdateLua` split into its checks
+  and writes (same bytes), and the Flex UPDATE check and function.
 - `go/unmanaged.go`: the adoption checklist names the added read permissions.
 - `go/redis_functions_manifest.go`: regenerated (`go generate .`).
 - `go/flex_inkeys_test.go`: unit tests with a fake pipeline client.
@@ -26,3 +28,6 @@
    unit tests fail with the call sites disabled.
 4. Unit-only pass, static checks, focused unmanaged tests on Flex and RAM, and
    the Flex full suite.
+5. Follow-up in the same PR: capture an UPDATE that grows a HASH to 8 MiB on
+   Flex, add the UPDATE check and function, and rerun the unit pass, static
+   checks and focused unmanaged tests on Flex and RAM.

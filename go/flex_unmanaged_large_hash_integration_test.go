@@ -5,6 +5,7 @@ package redis
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -139,6 +140,33 @@ func TestFlexUnmanagedLargeHashes(t *testing.T) {
 		t.Fatal("INKEYS missed a driver INSERT under the limit")
 	}
 	h.expectRows("SELECT n, length(blob) FROM t WHERE __key = 'app:7'", "7|8387584")
+
+	// Flex refuses an UPDATE that would grow a HASH to 8 MiB or more before
+	// writing any row; RAM applies it. app:1 would stay small, but app:3
+	// (8 MiB - 1 KiB) would reach 8 MiB.
+	h.exec("UPDATE t SET blob = repeat('y', 2048) WHERE __key = 'app:1'")
+	grow := "UPDATE t SET blob = blob || repeat('z', 1024) WHERE __key IN ('app:1', 'app:3')"
+	if flex {
+		err := h.execErr(grow)
+		var ae adbc.Error
+		if err == nil || !strings.Contains(err.Error(), "unmanaged UPDATE would grow HASH \"app:3\" to 8 MiB") || !errors.As(err, &ae) || ae.Code != adbc.StatusInvalidArgument {
+			t.Fatalf("Flex UPDATE growing app:3 to 8 MiB: %v", err)
+		}
+		for key, want := range map[string]int64{"app:1": 2048, "app:3": 8<<20 - 1<<10} {
+			if n := raw.HStrLen(h.ctx, key, "blob").Val(); n != want {
+				t.Fatalf("refused Flex UPDATE changed %s: blob is %d bytes, want %d", key, n, want)
+			}
+		}
+	} else {
+		h.exec(grow)
+		h.expectRows("SELECT length(blob) FROM t WHERE __key IN ('app:1', 'app:3') ORDER BY n", "3072", "8388608")
+	}
+	// An UPDATE that doesn't grow a HASH over the limit is applied in both
+	// modes, and so is one that removes a large field.
+	h.exec("UPDATE t SET n = 9 WHERE __key = 'app:5'")
+	expect("SELECT n FROM t WHERE __key = 'app:5'", []int{5}, "9")
+	h.exec("UPDATE t SET blob = NULL WHERE __key = 'app:4'")
+	expect("SELECT n, blob IS NULL FROM t WHERE __key = 'app:4'", []int{4}, "4|true")
 }
 
 // The server-side size bound of a key that INKEYS doesn't match: exact at the
@@ -187,5 +215,102 @@ func TestFlexHashSizeCheck(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), strconv.Quote(key)) {
 			t.Fatalf("%s: got %v, want the Flex limit error", key, err)
 		}
+	}
+}
+
+// The Flex UPDATE function refuses a change that would grow a HASH's bound to
+// 8 MiB or more, before writing it; its read-only check gives the same answer.
+// Changes that don't grow a HASH are applied without measuring it. Run on Flex
+// and RAM: the functions don't depend on the mode.
+func TestFlexKeyRowUpdateSizeCheck(t *testing.T) {
+	h, raw, _ := newSnapshotHarnessOptions(t, false, false, nil)
+	ctx := h.ctx
+	if !strings.Contains(flexKeyRowSizeLua, strconv.Itoa(flexInkeysHashBytes)) || !strings.Contains(flexKeyRowSizeLua, strconv.Itoa(flexKeyRowSizeBudget)) {
+		t.Fatal("flexKeyRowSizeLua's literals don't match flexInkeysHashBytes and flexKeyRowSizeBudget")
+	}
+	hset := func(key string, fields ...any) {
+		t.Helper()
+		pipe := raw.Pipeline()
+		pipe.Del(ctx, key)
+		for start := 0; start < len(fields); start += 8192 {
+			pipe.HSet(ctx, key, fields[start:min(start+8192, len(fields))]...)
+		}
+		if _, err := pipe.Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wide := func(n int, name func(int) string, value string) []any {
+		fields := make([]any, 0, 2*n)
+		for i := range n {
+			fields = append(fields, name(i), value)
+		}
+		return fields
+	}
+	// at makes blob's length put {n: "1", blob} exactly at the bound's limit.
+	at := flexInkeysHashBytes - flexHashBytes(2, len("n")+len("1")+len("blob"))
+	check := func(name, key string, ch rowChange, want int64) {
+		t.Helper()
+		ch.key = key
+		before := raw.HGetAll(ctx, key).Val()
+		// The check leaves keeping a field to the update (-1).
+		wantCheck := want
+		if want == -1 {
+			wantCheck = 1
+		}
+		got, err := flexKeyRowCheckScript.Run(ctx, raw, []string{key}, keyRowArgs(ch)...).Int64()
+		if err != nil || got != wantCheck {
+			t.Fatalf("%s: check returned %d, %v; want %d", name, got, err, wantCheck)
+		}
+		got, err = flexKeyRowUpdateScript.Run(ctx, raw, []string{key}, keyRowArgs(ch)...).Int64()
+		if err != nil || got != want {
+			t.Fatalf("%s: update returned %d, %v; want %d", name, got, err, want)
+		}
+		if after := raw.HGetAll(ctx, key).Val(); want != 1 && !maps.Equal(before, after) {
+			t.Fatalf("%s: refused update changed the HASH", name)
+		}
+	}
+	hset("upd:hash", "n", "1", "blob", "x")
+	check("growth under the limit", "upd:hash", rowChange{set: []any{"blob", strings.Repeat("x", at-1)}}, 1)
+	check("growth to the limit", "upd:hash", rowChange{set: []any{"blob", strings.Repeat("x", at)}}, -2)
+	check("a new field to the limit", "upd:hash", rowChange{set: []any{"c", strings.Repeat("x", 1)}}, -2)
+	check("growth deleted in the same change", "upd:hash", rowChange{set: []any{"blob", strings.Repeat("x", at)}, del: []string{"blob"}}, 1)
+	if raw.HExists(ctx, "upd:hash", "blob").Val() {
+		t.Fatal("a field both set and deleted was kept")
+	}
+	// The last value of a repeated field decides.
+	check("repeated field ending over", "upd:hash", rowChange{set: []any{"blob", "x", "blob", strings.Repeat("x", at)}}, -2)
+	check("repeated field ending under", "upd:hash", rowChange{set: []any{"blob", strings.Repeat("x", at), "blob", "x"}}, 1)
+
+	// A HASH already over the limit takes changes that don't grow it.
+	hset("upd:over", "n", "1", "blob", strings.Repeat("x", 9<<20))
+	check("same-size change over the limit", "upd:over", rowChange{set: []any{"n", "2"}}, 1)
+	check("growth over the limit", "upd:over", rowChange{set: []any{"n", "22"}}, -2)
+	check("shrinking over the limit", "upd:over", rowChange{set: []any{"blob", strings.Repeat("x", 8<<20)}}, 1)
+	check("deleting a large field", "upd:over", rowChange{del: []string{"blob"}}, 1)
+	check("deleting the last field", "upd:over", rowChange{del: []string{"n"}}, -1)
+
+	// Within the budget the measurement finishes; beyond it a growing change is
+	// refused, and other changes are still applied.
+	field := func(i int) string { return fmt.Sprintf("f%d", i) }
+	hset("upd:3000", wide(3000, field, "1")...)
+	check("growth of a 3,000-field HASH", "upd:3000", rowChange{set: []any{"f0", "12"}}, 1)
+	hset("upd:9000", wide(9000, field, "1")...)
+	check("growth past the budget", "upd:9000", rowChange{set: []any{"f0", "12"}}, -3)
+	check("same size past the budget", "upd:9000", rowChange{set: []any{"f0", "2"}}, 1)
+	check("deletion past the budget", "upd:9000", rowChange{del: []string{"f1"}}, 1)
+	// 24 bytes a field reaches the limit from HLEN alone, before any HSCAN.
+	hset("upd:fields", wide(349524, strconv.Itoa, "")...)
+	check("growth of 349,524 fields", "upd:fields", rowChange{set: []any{"0", "1"}}, -2)
+
+	// A key that isn't a HASH is left to the update: missing keys aren't made.
+	if err := raw.Set(ctx, "upd:string", "x", 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := flexKeyRowCheckScript.Run(ctx, raw, []string{"upd:string"}, keyRowArgs(rowChange{set: []any{"n", "1"}})...).Int64(); err != nil || got != 0 {
+		t.Fatalf("check of a string key: %d, %v", got, err)
+	}
+	check("missing key", "upd:missing", rowChange{set: []any{"n", "1"}}, 0)
+	if raw.Exists(ctx, "upd:missing").Val() != 0 {
+		t.Fatal("update made a missing HASH")
 	}
 }

@@ -350,19 +350,35 @@ func (s *store) updateUnmanagedRows(ctx context.Context, meta *tableMeta, change
 	if err := s.checkKeyRowsKept(ctx, meta, changes); err != nil {
 		return err
 	}
-	for _, change := range changes {
+	// Search on Flex INKEYS could miss a HASH that an UPDATE grows to 8 MiB,
+	// and Flex reads would then fail on it (see flexKeyRowUpdateLua).
+	update := keyRowUpdateScript
+	if s.flexEnabled() {
+		if err := s.checkFlexKeyRowSizes(ctx, changes); err != nil {
+			return err
+		}
+		update = flexKeyRowUpdateScript
+	}
+	for i, change := range changes {
 		rowCtx, err := unmanagedRowContext(ctx, meta, []string{change.key})
 		if err != nil {
 			return err
 		}
-		args := []any{"FCALL", redisFunctionName(keyRowUpdateLua), 1, change.key}
+		args := append(update.Args(1), change.key)
 		args = append(args, keyRowArgs(change)...)
-		n, err := once(rowCtx, s.client, args...).Int()
+		n, err := once(rowCtx, s.client, args...).Int64()
 		if err != nil {
 			return wrapRedis(err, "unmanaged UPDATE failed; source writes may be partially applied")
 		}
-		if n == -1 {
+		switch n {
+		case 0, 1:
+		case -1:
 			return errEmptiesRow(meta, change.key)
+		default:
+			if s.flexEnabled() {
+				return flexKeyRowSizeError(change.key, n, i > 0)
+			}
+			return errorf(adbc.StatusIO, "unexpected unmanaged UPDATE acknowledgment")
 		}
 	}
 	return s.checkKeys(ctx, meta, true)

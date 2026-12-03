@@ -214,7 +214,13 @@ per field and 32 per HASH), stays excluded. Otherwise the read fails with
 NotImplemented, naming the key, instead of omitting it. An error or a malformed
 reply also fails the read. A HASH that INKEYS matches is read at any size.
 Unmanaged INSERT refuses a row that would reach that bound, before sending it
-(InvalidArgument). An UPDATE or an application write can still take a HASH over
+(InvalidArgument). Unmanaged UPDATE refuses a change that would grow a HASH's
+bound to 8 MiB or more (InvalidArgument), first with a read-only check of every
+changed row before writing any, then again atomically as it writes each row. A
+change that doesn't grow a HASH is applied without measuring it, so a HASH
+already over 8 MiB still takes same-size and shrinking changes. A growing change
+to a HASH with more fields than one atomic check measures (about 8,000) is
+refused with NotImplemented. An application write can still take a HASH over
 8 MiB; reads that reach it then fail until a later write makes INKEYS match it.
 
 These rows remain live, without source snapshots or atomic multi-row writes.
@@ -304,7 +310,7 @@ The initial restrictions are deliberate:
   that refusal is a direct error and the input is not replayed.
 - Unmanaged source HASHes over 8 MiB can be missed by Search on Flex's
   FT.SEARCH INKEYS. Reads fail rather than omit such a HASH, and unmanaged
-  INSERT refuses a row that would reach 8 MiB
+  INSERT and UPDATE refuse a row that would reach or grow past 8 MiB
   ([unmanaged application tables](#unmanaged-application-tables),
   [#796](https://github.com/redis/redis-adbc-driver/issues/796)). Retained
   partition capture checks application-index sources the same way.

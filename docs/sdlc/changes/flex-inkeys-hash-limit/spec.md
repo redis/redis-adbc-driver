@@ -32,7 +32,26 @@
   `<mode> INSERT row reaches 8 MiB; ...`, before the row's pipeline is sent,
   with the acknowledged count of earlier pipelines, like the 24 MiB check before
   it. A row over 24 MiB keeps that diagnostic.
+- **UPDATE.** In Flex mode, `updateUnmanagedRows` checks every change before
+  writing any row, then writes each row with `flexKeyRowUpdateLua`, which is
+  `keyRowUpdateLua` (unchanged) with `flexKeyRowSizeLua` between its checks and
+  its writes. `flexKeyRowSizeLua` computes how the change moves the bound,
+  using HEXISTS and HSTRLEN on the changed fields (a field both set and deleted
+  ends deleted; a repeated field's last value decides). A change that doesn't
+  grow the bound is allowed without measuring. Otherwise it adds
+  `24 * (unchanged fields)` from HLEN, then HSCAN NOVALUES and HSTRLEN of the
+  unchanged fields until the limit, the end, or a budget of 8,192 units. It
+  returns -2 at or above the limit (InvalidArgument, `unmanaged UPDATE would
+  grow HASH %.256q to 8 MiB or more; ...`) and -3 when the budget runs out first
+  (NotImplemented); a refused change writes nothing. The check before writing
+  is `flexKeyRowCheckLua`, the same computation in a read-only function
+  (FCALL_RO, `no-writes`), pipelined per 128 changes: 1 allows a change, 0
+  leaves a non-HASH to the update, and an error, an outer pipeline error or
+  any other reply fails the statement. A refusal while writing rows adds
+  `; earlier row changes may have applied` after the first row. Default mode
+  keeps `keyRowUpdateLua` and sends no check.
 - **Permissions.** Flex reads that meet a non-member also need FCALL_RO and
-  TYPE, HLEN, HSCAN and HSTRLEN on the key. A refusal fails the read.
+  TYPE, HLEN, HSCAN and HSTRLEN on the key. A refusal fails the read. Flex
+  UPDATE also needs FCALL_RO, TYPE, HEXISTS, HSCAN and HSTRLEN.
 - **Unchanged.** A HASH that INKEYS matches is read at any size. Managed
   tables, default mode, and the 24 MiB row-call ceiling.

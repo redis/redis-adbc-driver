@@ -93,7 +93,9 @@ For foreign indexes, INSERT is supported only without an index FILTER. UPDATE
 and DELETE use the source index's membership, including filters and multiple
 prefixes. Writes can change index membership according to the application
 index's normal behavior. Native Redis ACLs must permit the required source
-reads/writes and scripts; registration does not grant source-key access.
+reads/writes and scripts; registration does not grant source-key access. In
+[Flex mode](#redis-software-flex), UPDATE's size check also needs HEXISTS,
+HSCAN and HSTRLEN (with FCALL_RO for the check before writing).
 
 DROP removes only the table registration. Source HASHes, TTLs and Search indexes
 remain application-owned and survive managed sweep/compaction. Foreign indexes
@@ -315,7 +317,15 @@ at any size. A legitimately excluded HASH over 8 MiB (for example, one an index
 FILTER rejects) also fails reads that reach it, because the two cases can't be
 told apart. In Flex mode, unmanaged INSERT refuses a row whose HASH would reach
 8 MiB before sending it, so the driver doesn't write a row its reads can't find.
-An UPDATE or an application write can still take a HASH over 8 MiB.
+UPDATE likewise refuses a change that would grow a HASH to 8 MiB or more: a
+read-only check of every changed row runs before any row is written, and each
+row's update checks again atomically, so a concurrent application write can
+still make the statement fail after earlier rows changed. The check costs one
+more pipelined call per changed row. Changes that don't grow a HASH are applied
+without measuring it; growing ones measure the HASH's unchanged fields in both
+calls. A growing change to a HASH with more than about 8,000 fields fails with
+NotImplemented, because one atomic call can't measure it. An application write
+can still take a HASH over 8 MiB.
 
 Enumeration requires SCAN permission; reads also require FT.INFO, FT.SEARCH and
 HASH read permissions, and FCALL_RO with TYPE, HLEN, HSCAN and HSTRLEN for keys

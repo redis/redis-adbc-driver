@@ -20,8 +20,10 @@ type flexInkeysHook struct {
 	t        *testing.T
 	inkeys   map[string]int64
 	sizes    map[string][]any
+	checks   map[string]any // UPDATE size check replies
 	failExec error
 	rounds   [][][]any // size-call arguments per pipeline
+	checked  [][]any   // UPDATE size check arguments
 }
 
 func (*flexInkeysHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
@@ -64,6 +66,12 @@ func (h *flexInkeysHook) ProcessPipelineHook(goredis.ProcessPipelineHook) goredi
 					h.t.Fatalf("unexpected size check %v", args[2:])
 				}
 				reply, h.sizes[key] = h.sizes[key][0], h.sizes[key][1:]
+			case args[0] == "FCALL_RO" && args[1] == flexKeyRowCheckScript.Name():
+				h.checked = append(h.checked, args)
+				var ok bool
+				if reply, ok = h.checks[args[3].(string)]; !ok {
+					h.t.Fatalf("unexpected UPDATE size check %v", args[2:])
+				}
 			default:
 				h.t.Fatalf("unexpected command %v", args)
 			}
@@ -238,4 +246,87 @@ func TestFlexSourceInsertHashLimit(t *testing.T) {
 	s.flex = true
 	_, err = s.writeUnmanagedKeyRows(context.Background(), meta, [][]Value{{stringValue("app:1"), stringValue(strings.Repeat("x", flexRowCallBytes))}})
 	wantInvalidArgument(t, err, "unmanaged INSERT row exceeds 24 MiB")
+}
+
+// Flex unmanaged UPDATE checks every change before writing any row (#796): a
+// change that would grow a HASH to 8 MiB, or that it can't measure, is refused,
+// and only direct replies allow a change.
+func TestFlexUpdateSizeCheckBeforeWriting(t *testing.T) {
+	changes := []rowChange{
+		{key: "app:a", set: []any{"v", "1"}},
+		{key: "app:b", set: []any{"v", "2"}, del: []string{"w"}},
+		{key: "app:c", del: []string{"w"}},
+	}
+	s, hook := flexInkeysStore(t, true, nil, nil)
+	hook.checks = map[string]any{"app:a": int64(1), "app:b": int64(0), "app:c": int64(1)}
+	if err := s.checkFlexKeyRowSizes(context.Background(), changes); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{"FCALL_RO", flexKeyRowCheckScript.Name(), int64(1), "app:b", int64(1), "v", "2", "w"}
+	if len(hook.checked) != 3 || fmt.Sprint(hook.checked[1]) != fmt.Sprint(want) {
+		t.Fatalf("checks %v; want three, the second %v", hook.checked, want)
+	}
+	for name, tc := range map[string]struct {
+		reply any
+		code  adbc.Status
+		text  string
+	}{
+		"limit":     {int64(-2), adbc.StatusInvalidArgument, `unmanaged UPDATE would grow HASH "app:b" to 8 MiB or more`},
+		"budget":    {int64(-3), adbc.StatusNotImplemented, `cannot check whether unmanaged UPDATE would grow HASH "app:b" to 8 MiB`},
+		"code":      {int64(2), adbc.StatusIO, "invalid Flex unmanaged UPDATE size reply"},
+		"empties":   {int64(-1), adbc.StatusIO, "invalid Flex unmanaged UPDATE size reply"},
+		"string":    {"1", adbc.StatusIO, "invalid Flex unmanaged UPDATE size reply"},
+		"array":     {[]any{int64(1)}, adbc.StatusIO, "invalid Flex unmanaged UPDATE size reply"},
+		"refusal":   {errors.New("NOPERM this user has no permissions to run the 'hscan' command"), adbc.StatusIO, "NOPERM"},
+		"redis nil": {goredis.Nil, adbc.StatusIO, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, hook := flexInkeysStore(t, true, nil, nil)
+			hook.checks = map[string]any{"app:a": int64(1), "app:b": tc.reply, "app:c": int64(1)}
+			err := s.checkFlexKeyRowSizes(context.Background(), changes)
+			var ae adbc.Error
+			if err == nil || !strings.Contains(err.Error(), tc.text) || strings.Contains(err.Error(), "earlier row changes") {
+				t.Fatalf("reply %v: got %v, want %q before any write", tc.reply, err, tc.text)
+			}
+			if tc.code != adbc.StatusIO && (!errors.As(err, &ae) || ae.Code != tc.code) {
+				t.Fatalf("reply %v: got %v, want status %v", tc.reply, err, tc.code)
+			}
+		})
+	}
+	// Direct replies with an unaccounted outer pipeline error still fail.
+	s, hook = flexInkeysStore(t, true, nil, nil)
+	hook.checks = map[string]any{"app:a": int64(1), "app:b": int64(1), "app:c": int64(1)}
+	hook.failExec = errors.New("connection reset")
+	if err := s.checkFlexKeyRowSizes(context.Background(), changes); err == nil {
+		t.Fatal("outer pipeline error allowed the UPDATE")
+	}
+}
+
+// A refusal found while writing rows says that earlier rows may have changed.
+func TestFlexKeyRowSizeErrorAfterWrites(t *testing.T) {
+	for code, status := range map[int64]adbc.Status{-2: adbc.StatusInvalidArgument, -3: adbc.StatusNotImplemented, 7: adbc.StatusIO} {
+		err := flexKeyRowSizeError("app:\xff", code, true)
+		var ae adbc.Error
+		if !errors.As(err, &ae) || ae.Code != status || !strings.HasSuffix(err.Error(), "; earlier row changes may have applied") {
+			t.Fatalf("code %d: %v; want status %v noting earlier changes", code, err, status)
+		}
+	}
+	key := "app:" + string([]byte{0xff, 0})
+	if err := flexKeyRowSizeError(key, -2, false); !strings.Contains(err.Error(), fmt.Sprintf("%q", key)) {
+		t.Fatalf("%v doesn't quote the binary key", err)
+	}
+}
+
+// Only Flex mode uses the size-checking update function; the default function
+// is unchanged.
+func TestFlexKeyRowUpdateFunction(t *testing.T) {
+	if flexKeyRowUpdateLua != keyRowUpdateHead+flexKeyRowSizeLua+keyRowUpdateApply || keyRowUpdateLua != keyRowUpdateHead+keyRowUpdateApply {
+		t.Fatal("update functions are not composed from their parts")
+	}
+	if strings.Contains(keyRowUpdateLua, "HSCAN") || flexKeyRowUpdateScript.Name() == keyRowUpdateScript.Name() {
+		t.Fatal("the default update function measures sizes")
+	}
+	if flexKeyRowUpdateScript.Command() != "FCALL" || flexKeyRowCheckScript.Command() != "FCALL_RO" {
+		t.Fatalf("commands %s and %s", flexKeyRowUpdateScript.Command(), flexKeyRowCheckScript.Command())
+	}
 }

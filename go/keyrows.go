@@ -116,7 +116,11 @@ func (s *store) fetchKeyRows(ctx context.Context, keys []string, _ []string) ([]
 // since the scan isn't made again: 0. A change that would delete the HASH's
 // last field is refused, and changes nothing: -1 (Redis deletes an empty
 // HASH, and with it the row). Otherwise it applies the change: 1.
-const keyRowUpdateLua = `
+const keyRowUpdateLua = keyRowUpdateHead + keyRowUpdateApply
+
+// keyRowUpdateHead and keyRowUpdateApply are keyRowUpdateLua's checks and its
+// writes, so flexKeyRowUpdateLua can check sizes between them.
+const keyRowUpdateHead = `
 if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
 local n = tonumber(ARGV[1])
 local del = {}
@@ -126,7 +130,9 @@ if n == 0 then
   for _, f in ipairs(del) do left = left - redis.call('HEXISTS', KEYS[1], f) end
   if left <= 0 then return -1 end
 end
-if n > 0 then redis.call('HSET', KEYS[1], unpack(ARGV, 2, 1 + 2 * n)) end
+`
+
+const keyRowUpdateApply = `if n > 0 then redis.call('HSET', KEYS[1], unpack(ARGV, 2, 1 + 2 * n)) end
 if #del > 0 then redis.call('HDEL', KEYS[1], unpack(del)) end
 return 1
 `
