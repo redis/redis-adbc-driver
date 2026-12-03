@@ -1023,6 +1023,7 @@ type store struct {
 	snapshots           bool
 	compactor           *snapshotCompactor
 	flex                bool
+	flexUndecided       bool // auto detection didn't decide; default mode (see resolveFlex)
 	foreignIndexes      bool
 	foreignIndexesMode  string
 	searchCapsOnce      sync.Once
@@ -1202,7 +1203,7 @@ func (s *store) hydrateTableMetadata(ctx context.Context, meta *tableMeta, readA
 		return flexUnsupported("materialized views")
 	}
 	if meta.PlainIndex && !s.flex {
-		return flexUnsupported("plain-index tables require adbc.redis.flex=true")
+		return s.flexTableRequired(meta)
 	}
 	meta.readAt = readAt
 	hydrateCatalogOIDs(meta)
