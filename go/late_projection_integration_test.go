@@ -192,6 +192,9 @@ func TestSnapshotLateProjectionRetainsDeletedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc, err := e.prepareScan(ctx, plan, nil)
+	if err == nil && sc.req.late == nil {
+		skipFlexPlan(t, h.isFlex(), "late projection")
+	}
 	if err != nil || sc.req.late == nil {
 		t.Fatalf("expected late projection: %v", err)
 	}

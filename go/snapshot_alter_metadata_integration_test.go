@@ -14,6 +14,7 @@ func TestSnapshotMetadataOnlyAlterSharesRowsAndIndexes(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	h.exec("CREATE TABLE t(id INTEGER,v VARCHAR(4) NOT NULL DEFAULT 'ab',n INTEGER DEFAULT 5 CONSTRAINT n_pos CHECK(n>=0))")
 	h.exec("INSERT INTO t SELECT i,'ab',5 FROM generate_series(1,1001) AS g(i)")
+	h.skipFlexStatement("ALTER TABLE t ALTER COLUMN v TYPE VARCHAR(8)", "ALTER TABLE")
 	s := snapshotTestStore(t, raw)
 	counter := &snapshotDeltaWrites{prefixes: map[string]bool{}, indexes: map[string]bool{}}
 	s.client.AddHook(counter)
@@ -82,6 +83,7 @@ func TestSnapshotMetadataOnlyAlterStaysPrivateAndConflicts(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	h.exec("CREATE TABLE t(v VARCHAR(4))")
 	h.exec("INSERT INTO t VALUES('ab')")
+	h.skipFlexStatement("ALTER TABLE t ALTER COLUMN v TYPE VARCHAR(8)", "ALTER TABLE")
 	s := snapshotTestStore(t, raw)
 	ctx, pin, work := snapshotStageSQL(t, s, h.ctx, "", "ALTER TABLE t ALTER COLUMN v TYPE VARCHAR(8)")
 	staged, err := s.getTable(ctx, "public", "t")

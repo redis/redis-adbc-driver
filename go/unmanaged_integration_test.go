@@ -121,7 +121,11 @@ func TestUnmanagedLiveSourceWrites(t *testing.T) {
 			h.expectError("INSERT INTO "+table+" (__key,n) VALUES ('other:1',99)", "prefix")
 			h.expectError("ALTER TABLE "+table+" ADD COLUMN bad INTEGER", "unmanaged")
 			h.expectError("TRUNCATE "+table, "unmanaged")
-			h.expectError("CREATE INDEX bad ON "+table+"(n)", "application-owned")
+			if h.isFlex() {
+				h.expectError("CREATE INDEX bad ON "+table+"(n)", "experimental Flex mode does not support CREATE INDEX")
+			} else {
+				h.expectError("CREATE INDEX bad ON "+table+"(n)", "application-owned")
+			}
 			setter := h.conn.(adbc.GetSetOptionsWithContext)
 			if err := setter.SetOption(h.ctx, OptionStringReadSnapshotAction, "acquire"); err != nil {
 				t.Fatal(err)

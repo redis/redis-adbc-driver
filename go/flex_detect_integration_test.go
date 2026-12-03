@@ -44,13 +44,17 @@ func flexOptionOf(t *testing.T, ctx context.Context, conn adbc.ConnectionWithCon
 	return c, d
 }
 
-func flexProbeIndexes(t *testing.T, ctx context.Context, raw *goredis.Client) []string {
+// flexProbeIndexes lists detection probe indexes, including any under the
+// adbc-flex-probe: namespace that earlier builds used.
+func flexProbeIndexes(t *testing.T, ctx context.Context, raw goredis.UniversalClient) []string {
 	t.Helper()
 	indexes, err := raw.Do(ctx, "FT._LIST").StringSlice()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return slices.DeleteFunc(indexes, func(index string) bool { return !strings.HasPrefix(index, "adbc-flex-probe:") })
+	return slices.DeleteFunc(indexes, func(index string) bool {
+		return !strings.HasPrefix(index, "adbc:flex-probe:") && !strings.HasPrefix(index, "adbc-flex-probe:")
+	})
 }
 
 // Without adbc.redis.flex, a connection to Search on Flex selects Flex mode.
@@ -173,5 +177,54 @@ func TestFlexAutoDetectOnRAM(t *testing.T) {
 	}
 	if left := flexProbeIndexes(t, h.ctx, raw); len(left) != 0 {
 		t.Fatalf("probe indexes left behind: %v", left)
+	}
+}
+
+// Detection runs on every connection with adbc.redis.flex=auto, so restricted
+// users must connect without an ACL denial or a probe index left behind. The
+// documented driver user can create and drop the probe; the read-only user
+// and a driver user without the probe's keys keep default mode, undecided,
+// and are sent nothing their ACL would refuse. The ACL harness fails or skips
+// through its own test, so this runs without subtests.
+func TestACLFlexDetection(t *testing.T) {
+	a := newACLHarness(t)
+	users := []struct {
+		name    string
+		rules   []string
+		decided bool
+	}{
+		{"it_acl_fd_driver", append(a.driverCommands(), "~adbc:*", "~public:*"), true},
+		{"it_acl_fd_ro", append(a.readOnlyCommands(), "%R~adbc:*", "%R~public:*"), false},
+		// May run FT.CREATE and FT.DROPINDEX, but Search would refuse to drop
+		// an index whose keys the user can't read.
+		{"it_acl_fd_nokeys", append(a.driverCommands(), "~adbc:{meta}:*", "~adbc_snapshot17_{meta}_*", "~public:*"), false},
+	}
+	for _, u := range users {
+		a.user(u.name, u.rules...)
+	}
+	for _, u := range users {
+		impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(a.ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: a.userURI(u.name)}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		impl.snapshotCompactionDisabled = true
+		db := driverbase.NewDatabase(impl)
+		conn, err := db.Open(a.ctx)
+		if err != nil {
+			t.Errorf("%s: %v", u.name, err)
+		} else {
+			if c, d := flexOptionOf(t, a.ctx, conn, db); c != "false" || d != "auto" {
+				t.Errorf("%s: connection flex %q, database flex %q; want false and auto", u.name, c, d)
+			}
+			if _, known := impl.flexMode(); known != u.decided {
+				t.Errorf("%s: detection decided %v, want %v", u.name, known, u.decided)
+			}
+			_ = conn.Close(a.ctx)
+		}
+		_ = db.Close(a.ctx)
+		a.expectNoDenials(u.name)
+		if left := flexProbeIndexes(t, a.ctx, a.raw); len(left) != 0 {
+			t.Fatalf("%s: probe indexes left behind: %v", u.name, left)
+		}
 	}
 }

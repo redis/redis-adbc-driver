@@ -64,6 +64,8 @@ func TestSnapshotConcurrentCatalogStatements(t *testing.T) {
 		for i := range statements {
 			h.expectRows(fmt.Sprintf("SELECT id FROM public.view_%d_%d", trial, i), fmt.Sprint(i))
 		}
+		// Flex mode refuses ALTER TABLE without adbc.redis.rename_rekey.
+		h.skipFlexStatement(fmt.Sprintf("ALTER TABLE public.model_%d_0 RENAME TO renamed_%d_0", trial, trial), "ALTER TABLE")
 		run(fmt.Sprintf("ALTER TABLE public.model_%d_%%d RENAME TO renamed_%d_%%[1]d", trial, trial))
 		run(fmt.Sprintf("DROP VIEW public.view_%d_%%d", trial))
 		run(fmt.Sprintf("DROP TABLE public.renamed_%d_%%d", trial))

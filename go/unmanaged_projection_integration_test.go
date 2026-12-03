@@ -84,6 +84,9 @@ func unmanagedWideProjectionKey(id int64) string {
 
 func TestUnmanagedWideProjectionArrowLifetime(t *testing.T) {
 	h, query, _ := unmanagedWideProjectionFixture(t, 9001)
+	// Flex mode reads unmanaged tables through SCAN and INKEYS without the
+	// direct Arrow projection. The Arrow ownership checks apply to both.
+	flex := h.isFlex()
 	for _, action := range []string{"finish", "release", "cancel"} {
 		t.Run(action, func(t *testing.T) {
 			st, reader, count := h.openStmtStream(h.ctx, h.conn, query, nil, map[string]string{OptionIntStreamBatchRows: "127"})
@@ -97,7 +100,10 @@ func TestUnmanagedWideProjectionArrowLifetime(t *testing.T) {
 				t.Fatal("fixture did not stream", count, reader.Err())
 			}
 			stream, ok := inspectionReader(reader).(*streamReader)
-			if !ok || stream.it == nil || stream.it.projection == nil || stream.arrow == nil || stream.it.hashFetch || stream.it.unmanagedHashFetch || len(stream.pending) != 0 {
+			if !ok || stream.it == nil {
+				t.Fatal("fixture did not stream a scan")
+			}
+			if !flex && (stream.it.projection == nil || stream.arrow == nil || stream.it.hashFetch || stream.it.unmanagedHashFetch || len(stream.pending) != 0) {
 				t.Fatal("unfiltered unmanaged LOAD* did not choose direct Arrow projection")
 			}
 			retained := reader.RecordBatch()
@@ -139,11 +145,14 @@ func TestUnmanagedWideProjectionArrowLifetime(t *testing.T) {
 
 func TestUnmanagedProjectionKeyAndPredicateFallback(t *testing.T) {
 	h, _, table := unmanagedWideProjectionFixture(t, 257)
+	// Flex mode reads unmanaged tables through SCAN and INKEYS without the
+	// direct projections; the keys and rows are checked in both modes.
+	flex := h.isFlex()
 	// Full scans expose the real source key through the direct projection.
 	query := "SELECT __key,id,c104 FROM " + table
 	r, _ := h.openStream(h.ctx, h.conn, query, nil, map[string]string{OptionIntStreamBatchRows: "7"})
 	stream, ok := inspectionReader(r).(*streamReader)
-	if !ok || stream.it == nil || stream.it.projection == nil || stream.arrow == nil {
+	if !ok || stream.it == nil || !flex && (stream.it.projection == nil || stream.arrow == nil) {
 		r.Release()
 		t.Fatal("full live HASH scan did not choose key projection")
 	}
@@ -192,7 +201,7 @@ func TestUnmanagedProjectionKeyAndPredicateFallback(t *testing.T) {
 	// accepted rows directly, rather than retaining decoded row maps.
 	r, _ = h.openStream(h.ctx, h.conn, "SELECT id FROM "+table+" WHERE id >= 2", nil, map[string]string{OptionIntStreamBatchRows: "7"})
 	stream, ok = inspectionReader(r).(*streamReader)
-	if !ok || stream.it.projection == nil || stream.it.projection.predicate == nil || stream.arrow == nil || !stream.it.unmanagedHashFetch {
+	if !ok || stream.it == nil || !flex && (stream.it.projection == nil || stream.it.projection.predicate == nil || stream.arrow == nil || !stream.it.unmanagedHashFetch) {
 		r.Release()
 		t.Fatal("eligible live residual did not use filtered Arrow projection")
 	}

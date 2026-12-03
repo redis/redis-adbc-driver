@@ -300,6 +300,14 @@ func TestSnapshotIndexProofPermissionFallback(t *testing.T) {
 					t.Fatal("unknown query outcome selected compatibility replay", err, scans.full.Load())
 				}
 				h.expectRows("SELECT v FROM t", "1")
+			} else if h.isFlex() {
+				// Flex mode has no initial-scan index to rebuild (Search on
+				// Flex lacks it), so a typed permission refusal stops
+				// publication and nothing is replayed.
+				if !isStatus(err, adbc.StatusUnauthorized) || !strings.Contains(err.Error(), "Flex snapshot publication requires FT.SEARCH permission") || scans.full.Load() != 0 {
+					t.Fatal("Flex mode's typed permission refusal", err, scans.full.Load())
+				}
+				h.expectRows("SELECT v FROM t", "1")
 			} else {
 				if err != nil || scans.full.Load() != 1 {
 					t.Fatal("typed permission refusal did not retain original completion proof", err, scans.full.Load())

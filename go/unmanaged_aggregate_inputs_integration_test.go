@@ -16,7 +16,17 @@ import (
 
 func TestUnmanagedAggregateInputVectors(t *testing.T) {
 	h, raw, _ := unmanagedIngestFixture(t, false)
-	if err := raw.Do(h.ctx, "FT.ALTER", "app_idx", "SCHEMA", "ADD", "extra", "TAG").Err(); err != nil {
+	// Give the application index a field the registration doesn't use. Search
+	// on Flex has no FT.ALTER, so there the index is recreated with the field;
+	// FT.DROPINDEX without DD keeps the HASHes.
+	if h.isFlex() {
+		if err := raw.Do(h.ctx, "FT.DROPINDEX", "app_idx").Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err := raw.Do(h.ctx, "FT.CREATE", "app_idx", "ON", "HASH", "PREFIX", 1, "app:", "SCHEMA", "n", "NUMERIC", "extra", "TAG").Err(); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := raw.Do(h.ctx, "FT.ALTER", "app_idx", "SCHEMA", "ADD", "extra", "TAG").Err(); err != nil {
 		t.Fatal(err)
 	}
 	binaryKey := "app:" + string([]byte{'a', 0, 'b'})
@@ -53,7 +63,11 @@ func TestUnmanagedAggregateInputVectors(t *testing.T) {
 		}
 		var profile map[string]any
 		if p := e.diagnostics.plan.Load(); p == nil {
-			t.Fatal("scalar input vector has no plan evidence")
+			// Flex mode reads unmanaged tables through SCAN and INKEYS,
+			// without typed input vectors; the results above still hold.
+			if !h.isFlex() {
+				t.Fatal("scalar input vector has no plan evidence")
+			}
 		} else if err := json.Unmarshal(*p, &profile); err != nil || profile["kind"] != "typed_aggregate_inputs" {
 			t.Fatal("scalar input vector not used", profile, err)
 		}
@@ -71,6 +85,9 @@ func TestUnmanagedAggregateInputVectors(t *testing.T) {
 		got = append(got, slices.Clone(values))
 		return nil
 	})
+	if !handled && err == nil {
+		skipFlexPlan(t, h.isFlex(), "typed aggregate input vectors for unmanaged tables")
+	}
 	if !handled || err != nil || len(got) != 4 || len(pointers) != 1 {
 		t.Fatal("group vector contents/reuse", handled, err, len(got), len(pointers))
 	}

@@ -87,7 +87,9 @@ func TestUnmanagedWideFullAggregateProjection(t *testing.T) {
 			if !reflect.DeepEqual(snapshotResultStrings(got), snapshotResultStrings(want)) {
 				t.Fatal(got, want)
 			}
-			if observer.counts()["hmget"] == 0 {
+			// Flex mode reads unmanaged tables through SCAN and INKEYS, which
+			// fetch complete HASHes.
+			if !h.isFlex() && observer.counts()["hmget"] == 0 {
 				t.Fatal("narrow full aggregate still transfers complete 105-column HASHes")
 			}
 			// Exercise the public Arrow path and its shared worker admission too.
@@ -95,7 +97,9 @@ func TestUnmanagedWideFullAggregateProjection(t *testing.T) {
 			options := h.conn.(adbc.GetSetOptionsWithContext)
 			last, err := options.GetOption(h.ctx, OptionIntQueryWorkersLastGrant)
 			grant, parseErr := strconv.Atoi(last)
-			if err != nil || parseErr != nil || grant < 1 || grant > 32 {
+			// Flex mode's SCAN and INKEYS reader is serial and reserves no
+			// fetch workers.
+			if err != nil || parseErr != nil || h.isFlex() && grant != 0 || !h.isFlex() && (grant < 1 || grant > 32) {
 				t.Fatal("unmanaged aggregate did not reserve a bounded grant", last, err, parseErr)
 			}
 			active, err := options.GetOption(h.ctx, OptionIntQueryWorkersActive)
@@ -141,6 +145,12 @@ func TestUnmanagedCountDistinctSpillAndCleanup(t *testing.T) {
 	// A spill error must fail the query and clean the private directory rather
 	// than returning an incomplete cardinality or replaying input.
 	t.Setenv("TMPDIR", dir+"/missing")
+	if h.isFlex() {
+		// Flex mode reads unmanaged tables through SCAN and INKEYS and counts
+		// DISTINCT values in memory, so it needs no spill directory.
+		h.expectRows("SELECT COUNT(DISTINCT n) FROM live", fmt.Sprint(distinct+1))
+		skipFlexPlan(t, true, "the spilling unmanaged COUNT(DISTINCT) merge")
+	}
 	h.expectError("SELECT COUNT(DISTINCT n) FROM live", "creating distinct spill directory failed")
 	h.expectRows("SELECT COUNT(DISTINCT n) FROM live WHERE FALSE", "0")
 }

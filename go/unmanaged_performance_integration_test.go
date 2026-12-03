@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -155,7 +156,15 @@ func TestUnmanagedCandidateRechecksLiveHASH(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer it.close(ctx)
-			if !it.unmanagedHashFetch {
+			// Flex mode reads unmanaged tables through SCAN and INKEYS, not
+			// Search candidates, and checks the whole predicate on each HASH
+			// as it reads it. Here that read follows the mutation, so Flex
+			// mode checks only that no stale or non-HASH row comes back.
+			flex := h.isFlex()
+			if flex && it.flexUnmanaged == nil {
+				t.Fatal("Flex mode did not choose its SCAN read")
+			}
+			if !flex && !it.unmanagedHashFetch {
 				t.Fatal("scan still loads full Search documents")
 			}
 			switch change {
@@ -170,6 +179,18 @@ func TestUnmanagedCandidateRechecksLiveHASH(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if flex {
+				for {
+					keys, rows, err := it.next(ctx)
+					if errors.Is(err, io.EOF) {
+						break
+					}
+					if err != nil || len(keys) != 0 || len(rows) != 0 {
+						t.Fatalf("stale/non-HASH row survived Flex mode's recheck: keys=%v err=%v", keys, err)
+					}
+				}
+				return
 			}
 			keys, rows, err := it.nextPage(ctx)
 			if err != nil {
@@ -331,7 +352,9 @@ func TestUnmanagedRangePrunesCandidates(t *testing.T) {
 	}
 	defer it.close(ctx)
 	keys, rows, err := it.nextPage(ctx)
-	if err != nil || len(keys) != 2 || len(rows) != 2 || e.diagnostics.processed.Load() != 2 {
+	// Flex mode reads unmanaged tables through SCAN and INKEYS, so it
+	// processes every HASH under the prefix; Search prunes the others.
+	if err != nil || len(keys) != 2 || len(rows) != 2 || !h.isFlex() && e.diagnostics.processed.Load() != 2 {
 		t.Fatalf("keys=%d rows=%d processed=%d err=%v", len(keys), len(rows), e.diagnostics.processed.Load(), err)
 	}
 }

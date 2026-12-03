@@ -28,6 +28,9 @@ func TestUnmanagedClientRowFilterRefusesChangedPrefix(t *testing.T) {
 
 func TestUnmanagedClientRowFilterMatchesSearch(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
+	if h.isFlex() {
+		t.Skip("Flex mode filters unmanaged row keys only in the client (SCAN and INKEYS reads); this compares that filter with Search's FILTER through an aggregate cursor, which Search on Flex refuses")
+	}
 	for i, prefix := range []string{"filter:", "filter:λ:", "filter:" + string([]byte{0}) + ":"} {
 		index := fmt.Sprintf("filter_membership_%d", i)
 		if err := raw.Do(h.ctx, "FT.CREATE", index, "ON", "HASH", "PREFIX", 1, prefix, "SCHEMA", "n", "NUMERIC").Err(); err != nil {

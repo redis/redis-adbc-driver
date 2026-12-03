@@ -54,7 +54,7 @@ func TestSharedSnapshotMetadataAndSequentialReads(t *testing.T) {
 	writer.exec("INSERT INTO items VALUES (3,30)")
 	writer.exec("DELETE FROM items WHERE id=2")
 	writer.exec("UPDATE items SET v=99 WHERE id=1")
-	writer.exec("ALTER TABLE items ADD COLUMN newer INTEGER")
+	writer.execOrSkipFlex("ALTER TABLE items ADD COLUMN newer INTEGER", "ALTER TABLE")
 	writer.exec("DROP VIEW item_view")
 	writer.exec("CREATE VIEW item_view AS SELECT id FROM items")
 	schema, err := h.conn.GetTableSchema(h.ctx, nil, nil, "items")

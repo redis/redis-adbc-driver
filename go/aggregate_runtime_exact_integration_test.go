@@ -33,11 +33,15 @@ func TestSnapshotRuntimeExactBigIntAggregates(t *testing.T) {
 	if want := []string{"1|2|5|-20|25|2.5000000000000000", "2|2|5|5|5|5.0000000000000000", "NULL|1|NULL|NULL|NULL|NULL"}; !slices.Equal(got, want) {
 		t.Fatal("runtime-proven groups differ", got, want)
 	}
-	if guard.rows.Load() != 0 {
-		t.Fatal("small exact BIGINT reducers fetched HASH images", guard.rows.Load())
-	}
-	if _, _, ok := h.planOf(query); !ok {
-		t.Fatal("output casts suppressed eligible index reducers")
+	// Flex mode aggregates in the driver from exact row directories, so it
+	// reads the row images; only Search reducers avoid them.
+	if !h.isFlex() {
+		if guard.rows.Load() != 0 {
+			t.Fatal("small exact BIGINT reducers fetched HASH images", guard.rows.Load())
+		}
+		if _, _, ok := h.planOf(query); !ok {
+			t.Fatal("output casts suppressed eligible index reducers")
+		}
 	}
 	h.expectRows("SELECT CAST(COUNT(*) AS BIGINT),CAST(SUM(v) AS BIGINT) FROM t WHERE id<0", "0|NULL")
 	h.expectRows("SELECT g,SUM(v) FROM t WHERE id<0 GROUP BY g")
@@ -97,6 +101,14 @@ func TestSnapshotRuntimeExactBigIntGroupCapFallback(t *testing.T) {
 	guard := &runtimeBigIntGroupCap{}
 	s.client.AddHook(guard)
 	got := snapshotResultStrings(snapshotExecuteTest(t, s, h.ctx, "SELECT g,CAST(COUNT(*) AS BIGINT),CAST(SUM(v) AS BIGINT) FROM t GROUP BY g ORDER BY g").rows)
+	if h.isFlex() {
+		// Flex mode aggregates in the driver and sends no FT.AGGREGATE, so
+		// the group-cap refusal this injects never happens.
+		if guard.refused.Load() || !slices.Equal(got, []string{"1|1|10", "2|1|20", "3|1|NULL"}) {
+			t.Fatal("Flex mode's driver aggregate", guard.refused.Load(), got)
+		}
+		skipFlexPlan(t, true, "Search reducers (FT.AGGREGATE GROUPBY)")
+	}
 	if !guard.refused.Load() || !slices.Equal(got, []string{"1|1|10", "2|1|20", "3|1|NULL"}) {
 		t.Fatal("optional reducer group cap changed supported SQL", got)
 	}

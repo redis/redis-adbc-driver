@@ -144,6 +144,12 @@ func TestSnapshotDirtyDescriptorReuseRetainsRefusals(t *testing.T) {
 				meta.SnapshotAccessID = "bad"
 				want = "invalid snapshot table access identity"
 			case "plain_index":
+				if h.isFlex() {
+					if !meta.PlainIndex {
+						t.Fatal("Flex mode created a table without a plain index")
+					}
+					t.Skip("Flex mode creates plain-index tables, so this descriptor is valid there")
+				}
 				meta.PlainIndex = true
 				want = "plain-index tables require"
 			case "missing":

@@ -55,9 +55,10 @@ func (c *flexFaultSocket) Read(b []byte) (int, error) {
 			_ = c.Close()
 			return 0, io.ErrUnexpectedEOF
 		case "timeout":
-			// Let the real socket deadline expire before permitting the next read.
+			// Let the real socket deadline (500 ms) expire before permitting
+			// the next read.
 			select {
-			case <-time.After(200 * time.Millisecond):
+			case <-time.After(time.Second):
 			case <-c.closed:
 				return 0, net.ErrClosed
 			}
@@ -92,9 +93,11 @@ func TestFlexReadRobustness(t *testing.T) {
 	for _, mode := range []string{"disconnect", "timeout", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			options := h.conn.(adbc.GetSetOptionsWithContext)
+			// The deadline applies to every read in the subtest, not only
+			// the faulted one, so it stays well above a real reply's time.
 			timeout := "5s"
 			if mode == "timeout" {
-				timeout = "50ms"
+				timeout = "500ms"
 			}
 			if err := options.SetOption(h.ctx, OptionStringReadTimeout, timeout); err != nil {
 				t.Fatal(err)
@@ -112,6 +115,10 @@ func TestFlexReadRobustness(t *testing.T) {
 				}
 				return &flexFaultSocket{Conn: conn, fault: fault, closed: make(chan struct{})}, nil
 			}
+			// An idle execution pool is reused while its timeouts match and
+			// keeps the dialer it was made with, so drop it: this statement
+			// must dial through this subtest's fault.
+			c.store.closeIdleExecutionPool()
 			defer func() {
 				c.clientCfg.single.Dialer = original
 				_ = options.SetOption(h.ctx, OptionStringReadTimeout, "5s")
@@ -188,11 +195,16 @@ func TestFlexReadRobustness(t *testing.T) {
 			reader = nil
 			// A whole new SQL statement is the retry contract. Check every row once;
 			// partial results from the failed statement must not leak into the retry.
+			// It runs with the ordinary read timeout.
+			if err := options.SetOption(h.ctx, OptionStringReadTimeout, "5s"); err != nil {
+				t.Fatal(err)
+			}
 			var want []string
 			for i := 1; i <= 25000; i++ {
 				want = append(want, strconv.Itoa(i))
 			}
-			h.expectRows("SELECT n FROM "+name, want...)
+			retry := &sqlHarness{t: t, ctx: h.ctx, conn: h.conn}
+			retry.expectRows("SELECT n FROM "+name, want...)
 		})
 	}
 	h.expectRows("SELECT count(*),sum(n) FROM "+name, fmt.Sprint("25000|312512500"))

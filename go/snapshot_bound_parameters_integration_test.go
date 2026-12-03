@@ -42,6 +42,8 @@ func TestSnapshotBoundParametersRejectDeclaredSchemaChange(t *testing.T) {
 	h, _, db := newSnapshotHarness(t)
 	h.exec("CREATE TABLE bound_schema(id INTEGER,v INTEGER)")
 	h.exec("INSERT INTO bound_schema VALUES(1,10),(2,20)")
+	// The schema change below is an ALTER, which Flex mode refuses.
+	h.skipFlexStatement("ALTER TABLE bound_schema ALTER COLUMN v TYPE TEXT", "ALTER TABLE")
 	conn, err := db.Open(h.ctx)
 	if err != nil {
 		t.Fatal(err)

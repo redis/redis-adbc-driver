@@ -389,7 +389,8 @@ func TestSnapshotDeltaExactRowIDsBeyondDoublePrecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.exec("INSERT INTO t VALUES(1)")
-	h.exec("INSERT INTO t VALUES(2)")
+	// Flex mode allocates row IDs only up to 2^53, the last exact double.
+	h.execOrSkipFlex("INSERT INTO t VALUES(2)", "row IDs beyond 2^53")
 	h.expectRows("SELECT __rowid,v FROM t", "9007199254740992|1", "9007199254740993|2")
 	h.exec("UPDATE t SET v=22 WHERE __rowid=9007199254740993")
 	h.exec("DELETE FROM t WHERE __rowid=9007199254740992")

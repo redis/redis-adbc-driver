@@ -4,6 +4,8 @@
 package redis
 
 import (
+	"errors"
+	"io"
 	"testing"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -37,9 +39,20 @@ func TestUnmanagedFilteredProjectionLiveMutation(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer it.close(ctx)
-			it.projection = newScanProjection(it, []planItem{{expr: &ColumnRef{Name: "n"}}})
-			if !it.unmanagedHashFetch || it.projection == nil || it.projection.predicate == nil {
-				t.Fatal("live residual was not bound before source mutation")
+			// Flex mode reads unmanaged tables through SCAN and INKEYS, with
+			// no bound projection, and checks the whole predicate on each
+			// HASH as it reads it. Here that read follows the mutation, so
+			// Flex mode checks only that no stale or non-HASH row comes back.
+			flex := h.isFlex()
+			if flex {
+				if it.flexUnmanaged == nil {
+					t.Fatal("Flex mode did not choose its SCAN read")
+				}
+			} else {
+				it.projection = newScanProjection(it, []planItem{{expr: &ColumnRef{Name: "n"}}})
+				if !it.unmanagedHashFetch || it.projection == nil || it.projection.predicate == nil {
+					t.Fatal("live residual was not bound before source mutation")
+				}
 			}
 			switch change {
 			case "changed":
@@ -54,6 +67,21 @@ func TestUnmanagedFilteredProjectionLiveMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if flex {
+				for {
+					keys, rows, err := it.next(ctx)
+					if errors.Is(err, io.EOF) {
+						break
+					}
+					if err != nil || len(keys) != 0 || len(rows) != 0 {
+						t.Fatalf("stale/non-HASH row survived Flex mode's recheck: keys=%v rows=%v err=%v", keys, rows, err)
+					}
+				}
+				if e.diagnostics.matched.Load() != 0 {
+					t.Fatal("Flex mode counted a stale/non-HASH row as matched", e.diagnostics.matched.Load())
+				}
+				return
+			}
 			keys, rows, err := it.nextPage(ctx)
 			if err != nil || len(keys) != 0 || len(rows) != 0 || len(it.projection.rows) != 0 || e.diagnostics.matched.Load() != 0 {
 				t.Fatalf("stale/non-HASH candidate survived filtered projection: keys=%v rows=%v err=%v", keys, rows, err)
@@ -65,6 +93,9 @@ func TestUnmanagedFilteredProjectionLiveMutation(t *testing.T) {
 func TestUnmanagedFilteredArrowLifetime(t *testing.T) {
 	h, query, _ := unmanagedWideProjectionFixture(t, 9001)
 	query += " WHERE id >= 2 AND id <= 9000"
+	// Flex mode reads unmanaged tables through SCAN and INKEYS without the
+	// direct Arrow projection. The Arrow ownership checks apply to both.
+	flex := h.isFlex()
 	for _, action := range []string{"finish", "release", "cancel"} {
 		t.Run(action, func(t *testing.T) {
 			st, reader, count := h.openStmtStream(h.ctx, h.conn, query, nil, map[string]string{OptionIntStreamBatchRows: "127"})
@@ -78,7 +109,10 @@ func TestUnmanagedFilteredArrowLifetime(t *testing.T) {
 				t.Fatal("filtered fixture did not stream", count, reader.Err())
 			}
 			stream, ok := inspectionReader(reader).(*streamReader)
-			if !ok || stream.it.projection == nil || stream.it.projection.predicate == nil || stream.arrow == nil || !stream.it.unmanagedHashFetch || len(stream.pending) != 0 {
+			if !ok || stream.it == nil {
+				t.Fatal("filtered fixture did not stream a scan")
+			}
+			if !flex && (stream.it.projection == nil || stream.it.projection.predicate == nil || stream.arrow == nil || !stream.it.unmanagedHashFetch || len(stream.pending) != 0) {
 				t.Fatal("filtered HGETALL did not choose direct Arrow projection")
 			}
 			retained := reader.RecordBatch()
