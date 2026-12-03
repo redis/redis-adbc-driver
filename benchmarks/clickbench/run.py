@@ -166,8 +166,8 @@ def main():
                     help="Self-hosted requires a loopback or verified private seed; uses REDIS_URI")
     ap.add_argument("--rows", type=int, default=100_000,
                     help="Pilot row limit; use 99997497 for the full benchmark")
-    ap.add_argument("--storage", choices=("ram", "flex-stopgap"),
-                    help="Default: flex-stopgap for full scale, ram for smaller fixtures")
+    ap.add_argument("--storage", choices=("ram", "flex"),
+                    help="Default: flex for full scale, ram for smaller fixtures")
     ap.add_argument("--hash-source", action="store_true",
                     help="Record full Parquet SHA-256 before the load timer (extra complete file read)")
     ap.add_argument("--batch-size", type=int, default=10_000)

@@ -26,23 +26,17 @@ On Open Source, at `ec68d0de`:
 
 These are the darwin-arm64 job's failures. With the old `flex.go` and this
 change's `TestACLFlexDetection`, all three users failed: the driver user and
-the user without the probe's keys couldn't drop the index and left it behind,
-and the read-only user logged the `FT.CREATE` denial.
+the user without the probe's keys failed to connect and left a probe index
+behind, and the read-only user logged the `FT.CREATE` denial.
 
 ## Manual permission check
 
 As two restricted users with simplified rules on Open Source (driver keys
 `~adbc:*` and `~public:*` with `+ft.create` and `+ft.dropindex`; read-only keys
-`%R~adbc:*` and `%R~public:*` without them), `redis.acl_check_cmd` answered:
-
-| User | `FT.CREATE` | `FT.DROPINDEX` | `HGETALL` of the prefix |
-|---|---|---|---|
-| driver keys, old name `adbc-flex-probe:` | allowed | allowed | refused |
-| driver keys, new name `adbc:flex-probe:` | allowed | allowed | allowed |
-| read-only, either name | refused | refused | allowed for the new name only |
-
-`FT.CREATE` and `FT.DROPINDEX` don't check the index name as a key, so the key
-check is what separates the cases. No check wrote to the ACL log. The driver
+`%R~adbc:*` and `%R~public:*` without them), the permission check allowed the
+probe only for the driver user under the new name, `adbc:flex-probe:`. It
+refused it for that user under the old name, `adbc-flex-probe:`, and for the
+read-only user under either name. No check wrote to the ACL log. The driver
 user then created and dropped an `adbc:flex-probe:` index.
 
 ## Tests
@@ -84,4 +78,4 @@ user then created and dropped an `adbc:flex-probe:` index.
   `redis.acl_check_cmd` was exercised only by full-access users.
 - OSS Cluster wasn't run; the check is sent to the node that would receive
   the probe.
-- The check approximates Search's prefix permission; see the spec's risks.
+- The key check reads the prefix string, not every key under it; see the spec's risks.

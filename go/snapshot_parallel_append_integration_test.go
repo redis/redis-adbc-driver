@@ -575,7 +575,7 @@ func TestSnapshotParallelAppendCoordinatesExclusiveWriters(t *testing.T) {
 	for _, sql := range []string{"INSERT INTO t VALUES(2)", "TRUNCATE t", "ALTER TABLE t ADD COLUMN v BIGINT"} {
 		t.Run(sql, func(t *testing.T) {
 			if os.Getenv("REDIS_SNAPSHOT_FLEX") == "true" && sql == "ALTER TABLE t ADD COLUMN v BIGINT" {
-				t.Skip("general ALTER is outside the experimental Flex contract")
+				t.Skip("general ALTER is outside the Flex mode contract")
 			}
 			h, raw, db := newSnapshotHarnessMode(t, false, false)
 			h.exec("CREATE TABLE t(id BIGINT NOT NULL)")

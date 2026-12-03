@@ -14,7 +14,7 @@
   refused check, a transport error and a non-integer reply.
 - `go/flex_detect_integration_test.go`: probe listing covers both namespaces;
   new `TestACLFlexDetection`.
-- `docs/redis-flex-stopgap.md`: permissions for detection.
+- `docs/redis-flex.md`: permissions for detection.
 - `docs/sdlc/changes/flex-auto-detect/spec.md`: a pointer to this record.
 
 ## Order

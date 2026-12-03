@@ -59,8 +59,8 @@ def main():
     ap.add_argument('--output', type=Path, required=True)
     ap.add_argument('--data-directory', type=Path, required=True)
     ap.add_argument('--deadline', type=float, required=True)
-    ap.add_argument('--storage', choices=['ram', 'flex-stopgap'],
-                    help='Default: flex-stopgap for 99,997,497 rows, ram for smaller fixtures')
+    ap.add_argument('--storage', choices=['ram', 'flex'],
+                    help='Default: flex for 99,997,497 rows, ram for smaller fixtures')
     ap.add_argument('--skip-capability-probes', action='store_true',
                     help='Retest scan measurements only; do not repeat full-SQL capability probes')
     ap.add_argument('--resume', action='store_true', help='Preserve completed measurements and retry failures')

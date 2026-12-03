@@ -16,7 +16,7 @@ For Q9, moving from 16 to 32 workers turned a 300 s timeout into a validated 266
 
 Possible direction: allow a higher Flex reader count, through the option range or the Flex default, after measuring its connection and memory cost.
 
-**2. No Search pushdown after DML overlays.** "After DML, a table's overlay filters are not pushed to Search, so these candidate paths apply to single-segment published tables" (`docs/redis-flex-stopgap.md:57-60`; `docs/sdlc/changes/tpch-flex-q7-q8/spec.md:18`, `validation.md:71`).
+**2. No Search pushdown after DML overlays.** "After DML, a table's overlay filters are not pushed to Search, so these candidate paths apply to single-segment published tables" (`docs/redis-flex.md:57-60`; `docs/sdlc/changes/tpch-flex-q7-q8/spec.md:18`, `validation.md:71`).
 
 So the shared-candidate path that brought SF1 Q8 to 17–38 s (`docs/sdlc/changes/tpch-flex-q7-q8/validation.md:45-53`) is lost once a table receives an UPDATE or DELETE, and reads go back to exact-directory scans. `TestSQLFlexSnowflakeSharedCandidates` checks only the rows after DML, not the plan (`go/join_star_candidates_integration_test.go:121-126`).
 

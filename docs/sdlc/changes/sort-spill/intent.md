@@ -8,7 +8,7 @@ A `SELECT … ORDER BY` that Search cannot sort reads every matching row into a
 `map[string]Value` (about 1.4 KB per row), evaluates its keys, sorts in memory
 (`selectScanned`), and then materializes the whole result. Exact grouped aggregation already
 spills to query-local files (`aggregate_spill.go`); sorts had no spill path
-(`docs/redis-flex-stopgap.md`). A full sort of the 600,093-row subset `lineitem` peaked at
+(`docs/redis-flex.md`). A full sort of the 600,093-row subset `lineitem` peaked at
 1.4–1.7 GB of client RSS.
 
 When a streamed sort's buffered input exceeds a memory budget, write sorted runs to

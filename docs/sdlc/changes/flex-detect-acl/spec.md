@@ -15,8 +15,8 @@
   arguments. It returns 1 only if `redis.acl_check_cmd` allows all of:
   - the exact `FT.CREATE` probe;
   - `FT.DROPINDEX` of the index;
-  - `HGETALL` of the prefix, standing in for Search's check that the
-    dropping user can read the index's keys.
+  - `HGETALL` of the prefix: the user must be able to read the probe's
+    keys.
 
   `redis.acl_check_cmd` runs neither command and writes nothing to the ACL
   log. It runs on the node that would receive the probe.
@@ -48,9 +48,9 @@
 
 ## Risks
 
-- `HGETALL` of the prefix approximates Search's prefix check. A key pattern
-  that matches the prefix string but not every key under it (for example one
-  ending in `:`) passes the check, and then the drop fails as before: the
+- `HGETALL` checks the prefix string itself, not every key under it. A key
+  pattern that matches that string but not the keys under it (for example one
+  ending in `:`) passes the check, and detection can then fail as before: the
   connection fails and names the index.
 - Redis Software evaluates `redis.acl_check_cmd` on the shard, under the
   shard's view of the user. The Software fixtures here use full-access users,

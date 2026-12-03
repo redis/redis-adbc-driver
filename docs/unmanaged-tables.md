@@ -263,7 +263,7 @@ Choose a [managed copy](snapshots.md) when typed immutable generations,
 statement snapshots or atomic SQL/Arrow publication are needed. See the
 [ownership comparison](managed-vs-unmanaged-tables.md) for tradeoffs.
 
-## Experimental Software Flex stopgap
+## Redis Software Flex
 
 Unmanaged registrations work in Flex mode, which the driver detects, on
 compatible Redis Software Flex deployments. Both entry paths are supported: unmanaged HASH
@@ -291,7 +291,7 @@ exclusions; HASHes omitted by the application index remain invisible. Source
 indexing lag, application changes and expiry retain ordinary live semantics.
 
 Enumeration requires SCAN permission; reads also require FT.INFO, FT.SEARCH and
-HASH read permissions. The stopgap's normal temporary capability-probe
+HASH read permissions. Flex mode's normal temporary capability-probe
 permissions also apply. Membership checks use pipelines of at most 128 singleton
 queries, with a 1 MiB request target and a 64 MiB single-key ceiling. Each query
 returns a count, so data enumeration does not depend on Search result caps,

@@ -37,7 +37,7 @@ func (s *store) flexSnapshotTable(meta *tableMeta) bool {
 }
 
 func flexUnsupported(operation string) error {
-	return errorf(adbc.StatusNotImplemented, "experimental Flex mode does not support %s", operation)
+	return errorf(adbc.StatusNotImplemented, "Flex mode does not support %s", operation)
 }
 
 // Resource, permission and transport errors are not evidence that a feature
@@ -72,8 +72,8 @@ func flexProbeName() string { return "adbc:flex-probe:" + uuid.NewString() }
 
 // flexProbePermissionLua reports whether the caller may create the detection
 // index and drop it again, without running either command or writing the ACL
-// log. Search also refuses FT.DROPINDEX to a user who can't read the index's
-// key prefix, so read access to the prefix itself stands in for that check.
+// log. The user must also be able to read the probe's keys, so it checks
+// read access to the prefix.
 const flexProbePermissionLua = `return (redis.acl_check_cmd('FT.CREATE',ARGV[1],'ON','HASH','PREFIX','1',ARGV[2],'SCHEMA','n','NUMERIC','SORTABLE') and redis.acl_check_cmd('FT.DROPINDEX',ARGV[1]) and redis.acl_check_cmd('HGETALL',ARGV[2])) and 1 or 0`
 
 // detectSearchOnFlex tells Search on Flex (disk indexes) from RAM Search for
@@ -124,7 +124,7 @@ func (s *store) detectSearchOnFlex(ctx context.Context) (flexDetection, error) {
 	return flexUndecided, nil
 }
 
-// configureSearch probes the exact plain schema used by the Flex stopgap.
+// configureSearch probes the exact plain schema that Flex mode uses.
 // Probe objects have unique names and are removed before metadata initialization.
 func (s *store) configureSearch(ctx context.Context, flex bool) (resultErr error) {
 	if !flex {
