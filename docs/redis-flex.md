@@ -192,8 +192,11 @@ Flex mode also supports [unmanaged HASH tables](unmanaged-tables.md#redis-softwa
 through existing application indexes, including unmanaged foreign discovery.
 SCAN enumerates candidate keys; singleton FT.SEARCH INKEYS counts establish
 application index membership, including FILTERs and multiple prefixes, before
-HASH retrieval. Direct key lookups also check membership. No source index is
-created or rebuilt, and no managed row-ID directory is required.
+HASH retrieval. Direct key lookups also check membership. Registration creates
+or rebuilds no source index, and no managed row-ID directory is required.
+Unmanaged Arrow creation and dedicated replacement build their membership index
+with a `TAG` attribute on `__adbc_membership`, a field that no row has, since
+Search on Flex refuses `NOINDEX`.
 
 These rows remain live, without source snapshots or atomic multi-row writes.
 Native source ACLs and the unmanaged operation exclusions still apply. Readers

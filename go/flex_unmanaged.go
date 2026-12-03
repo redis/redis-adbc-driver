@@ -5,11 +5,49 @@ package redis
 import (
 	"context"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
 )
+
+// flexMembershipField names the one attribute of the membership index that
+// unmanaged Arrow creation and replacement build in Flex mode. Search on Flex
+// refuses NOINDEX ("Disk index does not support NOINDEX fields"), so the
+// attribute is a TAG on a field that no row has: unmanaged creation rejects
+// column names beginning with "__". Search still counts every HASH under the
+// prefix as a document, and no application value is indexed.
+const flexMembershipField = "__adbc_membership"
+
+// unmanagedMembershipSchema returns the SCHEMA arguments of the membership
+// index that unmanaged Arrow creation and replacement build: the first
+// column's field as a NOINDEX TAG, or flexMembershipField in Flex mode.
+func (s *store) unmanagedMembershipSchema(meta *tableMeta) []any {
+	if s.flexEnabled() {
+		return []any{flexMembershipField, "TAG"}
+	}
+	return []any{meta.Columns[0].field(), "TAG", "NOINDEX"}
+}
+
+// unmanagedMembershipAttr reports whether attrs describe exactly the index
+// unmanagedMembershipSchema builds, and whether its options are unchanged.
+func (s *store) unmanagedMembershipAttr(meta *tableMeta, attrs []indexAttr) (shape, options bool) {
+	field, flag := meta.Columns[0].field(), "NOINDEX"
+	if s.flexEnabled() {
+		field, flag = flexMembershipField, ""
+	}
+	if len(attrs) != 1 || attrs[0].identifier != field || attrs[0].name != field || attrs[0].typ != "TAG" ||
+		flag != "" && !slices.Contains(attrs[0].options, flag) {
+		return false, false
+	}
+	for _, option := range attrs[0].options {
+		if option != "SEPARATOR ," && (flag == "" || option != flag) {
+			return true, false
+		}
+	}
+	return true, true
+}
 
 // Flex has no driver-owned row-ID directory for unmanaged data. Enumerate HASH
 // candidates with SCAN, but let the application index decide membership using

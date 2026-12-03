@@ -271,9 +271,11 @@ func (s *statementImpl) executeUnmanagedSourceIngest(ctx context.Context) (int64
 		if err := pin.valid(readCtx); err != nil {
 			return fail(err)
 		}
-		// NOINDEX retains matching HASHes in Search's document table, including
-		// rows whose first field is NULL. No hidden row-ID fields are required.
-		args := []any{"FT.CREATE", cfg.Index, "ON", "HASH", "PREFIX", 1, cfg.Prefix, "SKIPINITIALSCAN", "SCHEMA", meta.Columns[0].field(), "TAG", "NOINDEX"}
+		// A membership index retains matching HASHes in Search's document table,
+		// including rows whose first field is NULL, without indexing their
+		// values (see unmanagedMembershipSchema). No hidden row-ID fields are
+		// required.
+		args := append([]any{"FT.CREATE", cfg.Index, "ON", "HASH", "PREFIX", 1, cfg.Prefix, "SKIPINITIALSCAN", "SCHEMA"}, st.unmanagedMembershipSchema(meta)...)
 		attempted := func(err error) (int64, error) {
 			var ae adbc.Error
 			if !errors.As(err, &ae) {
