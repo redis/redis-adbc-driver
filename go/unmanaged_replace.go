@@ -243,6 +243,11 @@ func (s *store) checkUnmanagedReplaceScope(ctx context.Context, meta *tableMeta)
 		if meta.Live && attr.identifier == rowIDField {
 			continue
 		}
+		// The membership attribute of an index built by Flex mode's unmanaged
+		// creation or replacement names no column (see flexMembershipField).
+		if s.flexEnabled() && attr.identifier == flexMembershipField && attr.name == flexMembershipField && attr.typ == "TAG" {
+			continue
+		}
 		if !slices.ContainsFunc(meta.Columns, func(c columnMeta) bool { return c.field() == attr.identifier && c.Name == attr.name }) {
 			return unmanagedUnsupported("replacement of unmodeled or aliased index attributes")
 		}
@@ -387,7 +392,7 @@ func (s *statementImpl) executeSourceReplace(ctx context.Context, cfg *unmanaged
 		}
 		return nil
 	}
-	createArgs := []any{"FT.CREATE", cfg.Index, "ON", "HASH", "PREFIX", 1, cfg.Prefix, "SKIPINITIALSCAN", "SCHEMA", meta.Columns[0].field(), "TAG", "NOINDEX"}
+	createArgs := append([]any{"FT.CREATE", cfg.Index, "ON", "HASH", "PREFIX", 1, cfg.Prefix, "SKIPINITIALSCAN", "SCHEMA"}, st.unmanagedMembershipSchema(meta)...)
 	if live {
 		createArgs = liveIndexArgs(meta)
 	}
@@ -466,15 +471,12 @@ func (s *statementImpl) executeSourceReplace(ctx context.Context, cfg *unmanaged
 		if err != nil {
 			return 0, err
 		}
-		if len(newInfo.attrs) != 1 || newInfo.attrs[0].identifier != meta.Columns[0].field() ||
-			newInfo.attrs[0].name != meta.Columns[0].field() || newInfo.attrs[0].typ != "TAG" ||
-			!slices.Contains(newInfo.attrs[0].options, "NOINDEX") {
+		shape, options := st.unmanagedMembershipAttr(meta, newInfo.attrs)
+		if !shape {
 			return 0, stateErrorf("40001", "replacement membership index changed during creation")
 		}
-		for _, option := range newInfo.attrs[0].options {
-			if option != "NOINDEX" && option != "SEPARATOR ," {
-				return 0, stateErrorf("40001", "replacement membership index options changed")
-			}
+		if !options {
+			return 0, stateErrorf("40001", "replacement membership index options changed")
 		}
 	}
 	definition, err = st.unmanagedReplaceIndexDefinition(ctx, cfg.Index)

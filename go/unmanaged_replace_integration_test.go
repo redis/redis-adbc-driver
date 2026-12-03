@@ -94,14 +94,37 @@ func TestUnmanagedArrowReplaceSchemaDataTTLAndOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	attrs := indexInfoOf(info).attrs
-	if len(attrs) != 1 || attrs[0].identifier != "label" || !slicesContainStringFold(attrs[0].options, "NOINDEX") {
+	if h.isFlex() {
+		// Search on Flex refuses NOINDEX; the membership attribute names a
+		// field that no row has.
+		if len(attrs) != 1 || attrs[0].identifier != flexMembershipField || attrs[0].typ != "TAG" || slicesContainStringFold(attrs[0].options, "NOINDEX") {
+			t.Fatalf("index not reset: %+v", attrs)
+		}
+	} else if len(attrs) != 1 || attrs[0].identifier != "label" || !slicesContainStringFold(attrs[0].options, "NOINDEX") {
 		t.Fatalf("index not reset: %+v", attrs)
 	}
+	// A second replacement starts from the membership index the first built.
+	st2, _ := unmanagedArrowInput(t, h, schema, adbc.OptionValueIngestModeReplace, nil, nil)
+	consentUnmanagedReplace(t, h, st2)
+	b2 := array.NewRecordBuilder(memory.DefaultAllocator, rec.Schema())
+	defer b2.Release()
+	b2.Field(0).(*array.StringBuilder).AppendValues([]string{"app:again"}, nil)
+	b2.Field(1).(*array.StringBuilder).AppendValues([]string{"again"}, nil)
+	rec2 := b2.NewRecordBatch()
+	defer rec2.Release()
+	bindUnmanagedCustom(t, h, st2, rec2.Schema().Fields(), rec2.Columns())
+	if n, err := st2.ExecuteUpdate(h.ctx); err != nil || n != 1 {
+		t.Fatalf("second replacement: n=%d err=%v", n, err)
+	}
+	if raw.Exists(h.ctx, "app:keep", key).Val() != 0 {
+		t.Fatal("second replacement retained earlier rows")
+	}
+	h.expectRows("SELECT label FROM live", "again")
 	h.exec("DROP TABLE live")
 	if _, err := SweepReleased(h.ctx, unmanagedArrowDatabaseOptions(), SweepOptions{Apply: true}); err != nil {
 		t.Fatal(err)
 	}
-	if raw.Exists(h.ctx, "app:keep", key).Val() != 2 || raw.Do(h.ctx, "FT.INFO", "app_idx").Err() != nil {
+	if raw.Exists(h.ctx, "app:again").Val() != 1 || raw.Do(h.ctx, "FT.INFO", "app_idx").Err() != nil {
 		t.Fatal("DROP/GC reclaimed application resources")
 	}
 }

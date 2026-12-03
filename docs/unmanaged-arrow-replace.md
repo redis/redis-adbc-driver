@@ -76,7 +76,9 @@ offered. An empty input removes all old rows and retains the supplied schema.
 
 `reset_index` authorizes dropping only the named index **without DD**, then
 creating a membership-only `TAG NOINDEX` index on the new schema's first public
-field. Old attribute types/options, aliases, SORTABLE settings and other index
+field. In Flex mode, where Search refuses `NOINDEX`, the index instead has one
+`TAG` attribute on `__adbc_membership`, a field that no row has (unmanaged
+column names can't begin with `__`). Old attribute types/options, aliases, SORTABLE settings and other index
 configuration are discarded; field pushdown indexes are not recreated. No
 hidden managed fields are installed. This changes every consumer of that index,
 which is why exclusive-use attestation is required. Other indexes are preserved.

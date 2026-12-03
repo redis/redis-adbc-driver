@@ -172,8 +172,9 @@ with conn.cursor() as cursor:
 `create` requires an unused table name, an empty prefix across all key types
 (including nested keys), and an unused index name. The Arrow schema defines the
 public fields and SQL types; `__key` is input-only. The driver creates a minimal
-application-owned Search index for row discovery: one `TAG NOINDEX` attribute,
-no hidden row-ID fields, and no field indexes for predicate pushdown. Creation
+application-owned Search index for row discovery: one `TAG NOINDEX` attribute
+(in Flex mode, a `TAG` attribute on `__adbc_membership`, a field that no row
+has, since Search on Flex refuses `NOINDEX`), no hidden row-ID fields, and no field indexes for predicate pushdown. Creation
 uses `SKIPINITIALSCAN` and rechecks prefix emptiness after index creation, so a
 concurrent row that might have missed indexing causes refusal before registration
 or input consumption. SQL
@@ -268,7 +269,10 @@ statement snapshots or atomic SQL/Arrow publication are needed. See the
 Unmanaged registrations work in Flex mode, which the driver detects, on
 compatible Redis Software Flex deployments. Both entry paths are supported: unmanaged HASH
 adoption and foreign indexes with `adbc.redis.foreign_indexes_mode=unmanaged`.
-For example:
+Unmanaged Arrow `create`, `create_append` and
+[dedicated replacement](unmanaged-arrow-replace.md) also work; the membership
+index they build has a `TAG` attribute on `__adbc_membership`, a field that no
+row has, because Search on Flex refuses `NOINDEX`. For example:
 
 ```sh
 redis-adbc adopt -prefix app:user: -table users -index idx_users \
@@ -281,8 +285,9 @@ mode on the connection before enabling foreign indexes. Managed-copy foreign
 imports remain unsupported on Flex; an enabled Flex connection cannot switch
 foreign discovery to managed mode.
 
-The application must supply a ready, compatible HASH Search index. The driver
-never creates, repairs, reindexes or takes ownership of that index. Registration
+For adoption and foreign discovery, the application must supply a ready,
+compatible HASH Search index. The driver never creates, repairs, reindexes or
+takes ownership of that index. Registration
 verifies singleton `FT.SEARCH ... INKEYS` support. Reads enumerate source HASHes
 using `SCAN`, check each candidate's index membership, and fetch authoritative
 HASH values. Even direct `__key` lookups check membership. This preserves index
