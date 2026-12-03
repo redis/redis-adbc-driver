@@ -4,7 +4,7 @@ Date: 2026-11-05. Status: experimental. See [intent](intent.md) and [plan](plan.
 
 The public option, positive capability checks, schema, bounded range protocol,
 consistency contract, ownership checks, feature restrictions and measured scope
-are specified in [the stopgap guide](../../../redis-flex-stopgap.md).
+are specified in [the stopgap guide](../../../redis-flex.md).
 
 Correctness requires complete fetches on unchanged data, exact HASH decoding,
 no range output before overflow is resolved, and terminal errors on ambiguous

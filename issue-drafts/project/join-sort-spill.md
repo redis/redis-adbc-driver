@@ -6,7 +6,7 @@ Labels: enhancement
 
 Exact grouped aggregation already spills to query-local files with bounded per-worker buffers (`go/aggregate_spill.go:16-34`). Joins and sorts have no equivalent:
 
-- "Full sorts still materialize results and have no general spill path" (`docs/redis-flex-stopgap.md:256-257`). Driver sorts are in-memory slice sorts with cancellation checks (`go/sort_cancel.go:18-21`).
+- "Full sorts still materialize results and have no general spill path" (`docs/redis-flex.md:256-257`). Driver sorts are in-memory slice sorts with cancellation checks (`go/sort_cancel.go:18-21`).
 - The eager join "materializes every intermediate row as maps". Before snowflake streaming, it needed 6–10 GB on a 10% TPC-H subset (`docs/sdlc/changes/tpch-snowflake-joins/intent.md:5`).
 - Snowflake streaming caps retained branch rows at 4,000,000. Above that it "falls back to the eager join before any fact row is read" (`docs/sdlc/changes/tpch-snowflake-joins/spec.md:24`, `go/join_snowflake.go:36`).
 - "General join streaming/spill are separate changes" (`docs/sdlc/changes/lazy-cte-join-views/intent.md:14-15`), but no issue tracks that work.

@@ -34,7 +34,9 @@ import (
 )
 
 const (
-	// OptionStringFlex enables the experimental plain-index, bounded-range reader.
+	// OptionStringFlex selects Flex mode, the plain-index, bounded-range reader for
+	// Redis Flex v2 with Search: auto (the default) detects it, true and false force
+	// a mode.
 	OptionStringFlex = "adbc.redis.flex"
 	// OptionStringDefaultSchema sets the schema (key namespace) used for
 	// unqualified table names. Defaults to "public".

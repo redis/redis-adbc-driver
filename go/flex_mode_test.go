@@ -62,14 +62,14 @@ func TestFlexBoundedReplies(t *testing.T) {
 }
 
 // Tests only use the disposable deployment selected by REDIS_FLEX_URI.
-func TestFlexStopgap(t *testing.T) {
+func TestFlexMode(t *testing.T) {
 	uri := os.Getenv("REDIS_FLEX_URI")
 	if uri == "" {
 		t.Skip("set REDIS_FLEX_URI to a disposable Software Flex database")
 	}
 	t.Setenv("REDIS_SNAPSHOT_URI", uri)
 	h, raw, _ := newSnapshotHarnessOptions(t, false, true, map[string]string{OptionStringFlex: "true"})
-	name := "it_flex_stopgap"
+	name := "it_flex_mode"
 	h.exec("DROP TABLE IF EXISTS " + name)
 	h.exec("CREATE TABLE " + name + " (n BIGINT, d DECIMAL(20,2), s VARCHAR)")
 	defer h.exec("DROP TABLE IF EXISTS " + name)

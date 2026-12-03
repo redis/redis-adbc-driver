@@ -37,7 +37,7 @@ func (s *store) flexSnapshotTable(meta *tableMeta) bool {
 }
 
 func flexUnsupported(operation string) error {
-	return errorf(adbc.StatusNotImplemented, "experimental Flex mode does not support %s", operation)
+	return errorf(adbc.StatusNotImplemented, "Flex mode does not support %s", operation)
 }
 
 // Resource, permission and transport errors are not evidence that a feature
@@ -124,7 +124,7 @@ func (s *store) detectSearchOnFlex(ctx context.Context) (flexDetection, error) {
 	return flexUndecided, nil
 }
 
-// configureSearch probes the exact plain schema used by the Flex stopgap.
+// configureSearch probes the exact plain schema that Flex mode uses.
 // Probe objects have unique names and are removed before metadata initialization.
 func (s *store) configureSearch(ctx context.Context, flex bool) (resultErr error) {
 	if !flex {

@@ -15,7 +15,7 @@ was cancelled during registration; no ClickBench queries ran.
 ## Deployment and placement
 
 The default target for **100-million-row repeat query runs is Redis Software
-Flex stopgap (`adbc.redis.flex=true`) with verified 4× QPF**, per the November 12, 2026 user request. This is a
+Flex in Flex mode (`adbc.redis.flex=true`) with verified 4× QPF**, per the November 12, 2026 user request. This is a
 deployment preference, not a declaration of driver compatibility. The v0.0.25
 managed-table snapshot driver rejects Flex execution. A rerun therefore requires
 a driver that supports the actual Flex target and a verified compatible
@@ -72,7 +72,7 @@ verification; the script itself cannot independently attest infrastructure
 placement. Include instance shape, RAM, shards, QPF, replication, TLS, and
 network path in `--machine` and save the control-plane configuration with the
 results. Use a dedicated benchmark database with Search and the selected storage
-mode. The CLI selects `flex-stopgap` at 99,997,497 rows and `ram` for smaller
+mode. The CLI selects `flex` at 99,997,497 rows and `ram` for smaller
 fixtures; `--storage` overrides that intent explicitly. The same selection is
 passed to isolated statement and partition readers and recorded in results.
 It selects driver options; it does not provision or verify a Flex database.

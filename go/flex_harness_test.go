@@ -108,7 +108,7 @@ func skipFlexRefusal(t testing.TB, flex bool, err error, operation string) {
 	}
 	var ae adbc.Error
 	if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented ||
-		!strings.Contains(err.Error(), "experimental Flex mode does not support "+operation) {
+		!strings.Contains(err.Error(), "Flex mode does not support "+operation) {
 		t.Fatalf("Flex mode's refusal of %s: %v", operation, err)
 	}
 	t.Skipf("Flex mode refuses %s, as asserted: %v", operation, err)
