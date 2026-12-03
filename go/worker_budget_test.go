@@ -271,7 +271,8 @@ func TestFlexQueryWorkerDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d.applyFlexWorkers() // as openConnection does before dialing
+		flex, _ := d.flexMode()
+		d.applyFlexWorkers(flex) // as openConnection does before dialing
 		return d
 	}
 	auto := strconv.Itoa(effectiveQueryWorkers(0))

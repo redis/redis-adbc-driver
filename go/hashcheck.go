@@ -21,9 +21,9 @@ package redis
 // making them a driver table needs:
 //
 //   - Copying (CopyHashes, hashcopy.go): a bulk ingest makes a new table.
-//     That needs what every table needs (the Query Engine, a database that
-//     isn't Redis Flex), an available logical target, and memory for a second
-//     copy of the data. Physical storage uses a fresh private generation.
+//     That needs what every table needs (the Query Engine), an available
+//     logical target, and memory for a second copy of the data. Physical
+//     storage uses a fresh private generation.
 //   - Importing a managed copy (AdoptHashes, adopt.go; see inplace.go).
 //
 // Application HASHes are unchanged. Existing snapshot catalogs use control
@@ -95,7 +95,9 @@ type HashServer struct {
 	// SearchError why not.
 	Search      bool   `json:"search"`
 	SearchError string `json:"search_error,omitempty"`
-	Flex        bool   `json:"flex"`
+	// Flex is whether the inspecting connection runs in Flex mode: Search on
+	// Flex was detected, or adbc.redis.flex=true.
+	Flex bool `json:"flex"`
 }
 
 // HashColumn is a guessed column.
@@ -318,7 +320,7 @@ func (c *hashConn) server(ctx context.Context, s *HashServer) {
 		return
 	}
 	s.Search = true
-	s.Flex = c.st.refuseFlex(ctx) != nil
+	s.Flex = c.st.flexEnabled() // resolved when the connection was dialed
 }
 
 // infoField returns a field of an INFO reply.
@@ -522,8 +524,7 @@ func (c *hashConn) checkCopy(ctx context.Context, r *HashReport, cols []*guessed
 	return cl, nil
 }
 
-// checkServer checks for the Query Engine, and that the database isn't
-// Redis Flex.
+// checkServer checks for the Query Engine.
 func (c *hashConn) checkServer(cl *Checklist, r *HashReport) {
 	if !r.Server.Search {
 		cl.add(CheckBlocker, "the server has no Query Engine (RediSearch): "+r.Server.SearchError,
@@ -531,10 +532,6 @@ func (c *hashConn) checkServer(cl *Checklist, r *HashReport) {
 		return
 	}
 	cl.add(CheckOK, "the Query Engine (RediSearch) is available", "")
-	if r.Server.Flex {
-		cl.add(CheckBlocker, "this is a Redis Flex database, whose search has no FT.AGGREGATE or NUMERIC fields",
-			"use a database that isn't Flex")
-	}
 }
 
 // checkColumnNames checks which columns a table can index.

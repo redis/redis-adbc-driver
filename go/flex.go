@@ -51,11 +51,62 @@ func flexProbeError(err error, capability string) error {
 	return wrapRedis(err, "Flex capability probe failed")
 }
 
-// configureSearch probes the exact plain schema used by the opt-in stopgap.
+// flexDetection is the outcome of one detectSearchOnFlex probe.
+type flexDetection int
+
+const (
+	// flexUndecided: the server refused the probe for another reason, such
+	// as a permission. The connection keeps default mode; nothing is cached.
+	flexUndecided flexDetection = iota
+	flexNotDetected
+	flexDetected
+)
+
+// flexDiskRefusal is in Search on Flex's reply to a SORTABLE field.
+const flexDiskRefusal = "Disk index does not support"
+
+// detectSearchOnFlex tells Search on Flex (disk indexes) from RAM Search for
+// adbc.redis.flex=auto. Read-only commands reply identically on both, so it
+// creates an empty, uniquely named index with a SORTABLE field, which only
+// disk indexes refuse. The command is sent once and never replayed. Only a
+// direct native reply decides; an index that was or may have been created
+// is dropped. It does not detect Flex storage itself: a Flex database whose
+// Search keeps RAM indexes accepts the field and keeps default mode.
+func (s *store) detectSearchOnFlex(ctx context.Context) (flexDetection, error) {
+	name := "adbc-flex-probe:" + uuid.NewString()
+	err := s.searchDo(ctx, name, "FT.CREATE", name, "ON", "HASH", "PREFIX", 1, name+":", "SCHEMA", "n", "NUMERIC", "SORTABLE").Err()
+	drop := func() error {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return s.searchDo(cleanup, name, "FT.DROPINDEX", name).Err()
+	}
+	if err == nil {
+		if dropErr := drop(); dropErr != nil {
+			return flexUndecided, errorf(adbc.StatusIO, "dropping the Flex detection index %s failed: %v", name, dropErr)
+		}
+		return flexNotDetected, nil
+	}
+	native, ok := err.(interface {
+		error
+		RedisError()
+	})
+	if !ok {
+		// A wrapped or joined reply, or a transport or context error: the
+		// index may exist. Drop it once; never resend the FT.CREATE.
+		dropErr := drop()
+		return flexUndecided, errorf(adbc.StatusIO, "Flex detection (FT.CREATE %s) had an unknown outcome: %v; dropping the index: %v", name, err, dropErr)
+	}
+	if strings.Contains(native.Error(), flexDiskRefusal) {
+		return flexDetected, nil
+	}
+	return flexUndecided, nil
+}
+
+// configureSearch probes the exact plain schema used by the Flex stopgap.
 // Probe objects have unique names and are removed before metadata initialization.
 func (s *store) configureSearch(ctx context.Context, flex bool) (resultErr error) {
 	if !flex {
-		return s.refuseFlex(ctx)
+		return nil
 	}
 	name := "adbc-flex-probe:" + uuid.NewString()
 	meta := &tableMeta{IndexName: name, KeyPrefix: name + ":", PlainIndex: true,

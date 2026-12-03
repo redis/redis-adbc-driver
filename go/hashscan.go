@@ -72,7 +72,11 @@ func dialHashesWithPin(ctx context.Context, options map[string]string, reap, pin
 		_ = db.Base().Close(ctx)
 		return nil, err
 	}
-	c := &hashConn{db: db, client: client, st: &store{client: client, flex: db.flex, foreignIndexesMode: db.foreignIndexesMode}}
+	c := &hashConn{db: db, client: client, st: &store{client: client, foreignIndexesMode: db.foreignIndexesMode}}
+	if c.st.flex, err = db.resolveFlex(ctx, c.st); err != nil {
+		c.close(ctx)
+		return nil, err
+	}
 	n, err := client.Exists(ctx, snapshotCatalogKey).Result()
 	if err != nil {
 		c.close(ctx)

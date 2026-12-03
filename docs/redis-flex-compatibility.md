@@ -1,7 +1,9 @@
 # Redis Flex compatibility test report
 
-The current [opt-in experimental stopgap](redis-flex-stopgap.md) has separate
-validation. Results below describe historical default-mode behavior.
+The current [experimental Flex mode](redis-flex-stopgap.md), which the driver
+selects when it detects Search on Flex, has separate validation. Results below
+describe historical default-mode behavior, including a connection guard that
+has since been removed.
 
 
 Historical tests below ran on 2026-10-06 against commit `40da0bf`.
