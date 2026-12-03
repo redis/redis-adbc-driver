@@ -191,6 +191,11 @@ func TestSQLRekeyDbtPattern(t *testing.T) {
 		h.expectError(`SELECT * FROM it_rk_model__dbt_tmp`, "does not exist")
 
 		// Row IDs continue; new deltas leave the immutable renamed base unchanged.
+		// The base and these three deltas are four segments, which background
+		// compaction can merge and then reclaim at any time. A pin on the
+		// renamed generation keeps the base's rows for the count below.
+		_, _, basePin := h.inspectionSnapshot(raw)
+		t.Cleanup(basePin.release)
 		h.exec(`INSERT INTO it_rk_model (id, label) VALUES (5, 'e')`)
 		h.exec(`UPDATE it_rk_model SET label = 'B' WHERE id = 2`)
 		h.exec(`DELETE FROM it_rk_model WHERE id = 3`)
@@ -199,6 +204,7 @@ func TestSQLRekeyDbtPattern(t *testing.T) {
 		if n := h.prefixKeyCount(raw, prefix); n != 4 {
 			t.Errorf("run %d: %d keys under %q after writes, want 4", run, n, prefix)
 		}
+		basePin.release()
 	}
 
 	// Views are renamed in the metadata, as before.
@@ -212,10 +218,20 @@ func TestSQLRekeyDbtPattern(t *testing.T) {
 	h.expectError(`ALTER TABLE it_rk_model RENAME TO it_rk_model__dbt_tmp`, "already exists")
 	h.expectError(`ALTER TABLE it_rk_model RENAME TO it_rk_view`, "already exists as a view")
 	h.expectError(`ALTER TABLE it_rk_model RENAME TO secondary.x`, "another schema")
-	before, _ := h.tableNames(raw, "public", "it_rk_model")
+	// Renaming to the same name keeps every segment's rows and index. Background
+	// compaction replaces the segments of a table that has four (here the base
+	// and three deltas), including the newest, whose prefix tableNames reports.
+	// Stop this connection's worker and finish compaction first, so only the
+	// rename could change them.
+	stopMatviewTestMaintenance(t, h)
+	snapshotDrainCompactionTest(t, &store{client: raw, snapshots: true})
+	before := h.inspectTable(raw, defaultSchema, "it_rk_model").snapshotSegments()
+	if len(before) >= snapshotCompactionTrigger {
+		t.Fatalf("draining compaction left %d segments, want fewer than %d", len(before), snapshotCompactionTrigger)
+	}
 	h.exec(`ALTER TABLE it_rk_model RENAME TO it_rk_model`)
-	if prefix, _ := h.tableNames(raw, "public", "it_rk_model"); prefix != before {
-		t.Errorf("renaming to the same name moved the rows from %q to %q", before, prefix)
+	if after := h.inspectTable(raw, defaultSchema, "it_rk_model").snapshotSegments(); !reflect.DeepEqual(after, before) {
+		t.Errorf("renaming to the same name moved the rows from %v to %v", before, after)
 	}
 }
 
