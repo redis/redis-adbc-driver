@@ -31,10 +31,14 @@ import (
 )
 
 type databaseImpl struct {
-	writerAdmissionQueue        bool // process-local managed writer scheduling, opt-in
-	snapshots                   bool
-	snapshotCompactionDisabled  bool // internal deterministic protocol-test fixture only
-	flex                        bool
+	writerAdmissionQueue       bool // process-local managed writer scheduling, opt-in
+	snapshots                  bool
+	snapshotCompactionDisabled bool // internal deterministic protocol-test fixture only
+	// flexOption is adbc.redis.flex: "" (auto, the default), "true" or
+	// "false". flexMemo keeps a definitive auto detection for later
+	// connections (see resolveFlex).
+	flexOption                  string
+	flexMemo                    flexMemo
 	usage                       usageState
 	rbac                        *rbacManager
 	retainedNamespace           string
@@ -323,11 +327,9 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 	if d.liveTables && d.readerOnly {
 		return nil, errorf(adbc.StatusInvalidArgument, "live tables cannot be enabled on a retained-result-only connection")
 	}
-	if d.flex && d.liveTables {
-		return nil, flexUnsupported("live tables")
-	}
-	if d.flex && d.foreignIndexes && d.foreignIndexesMode != "unmanaged" {
-		return nil, flexUnsupported("foreign_indexes")
+	flex, _ := d.flexMode()
+	if err := d.flexRefusals(flex); err != nil {
+		return nil, err
 	}
 	u, err := d.usage.start()
 	if err != nil {
@@ -350,7 +352,7 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 	if d.readerOnly && d.retainedNamespace == "" {
 		return nil, errorf(adbc.StatusInvalidArgument, "reader-only partitions require an explicit result namespace")
 	}
-	d.applyFlexWorkers()
+	d.applyFlexWorkers(flex)
 	client, cfg, t, writeFollows, err := d.dial(ctx)
 	if err != nil {
 		return nil, err
@@ -361,7 +363,15 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 			_ = client.Close()
 			return nil, errorf(adbc.StatusNotImplemented, "the Redis server does not provide the search (RediSearch) module: %v", err)
 		}
-		if err := st.configureSearch(ctx, d.flex); err != nil {
+		if flex, err = d.resolveFlex(ctx, st); err == nil {
+			err = d.flexRefusals(flex)
+		}
+		if err != nil {
+			_ = client.Close()
+			return nil, err
+		}
+		d.applyFlexWorkers(flex)
+		if err := st.configureSearch(ctx, flex); err != nil {
 			_ = client.Close()
 			return nil, err
 		}
@@ -428,7 +438,8 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 		retainedNamespace:  d.retainedNamespace, retainedLimits: d.resultLimits(), readerOnly: d.readerOnly, partitionControlPersistence: d.partitionControlPersistence,
 		sess:         d.newSession(),
 		pushdown:     d.pushdown,
-		queryWorkers: d.connectionQueryWorkers(),
+		queryWorkers: d.connectionQueryWorkers(flex),
+		flex:         flex,
 		workerBudget: d.workerBudget,
 		rekey:        d.rekey,
 		stream:       d.stream,
@@ -451,17 +462,50 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 	return conn, nil
 }
 
-// flexProbeIndex is an index name the driver never creates.
-const flexProbeIndex = "adbc:{meta}:probe"
+// flexMemo is a database handle's definitive adbc.redis.flex=auto result.
+type flexMemo struct {
+	mu          sync.Mutex
+	known, flex bool
+}
 
-// refuseFlex preserves the legacy default-mode guard for older deployments.
-// A missing-index reply does not certify sortable/cursor support on newer Flex
-// builds. Flex users must select the explicit, positively probed stopgap mode.
-func (s *store) refuseFlex(ctx context.Context) error {
-	err := s.searchDo(ctx, flexProbeIndex, "FT.AGGREGATE", flexProbeIndex, "*", "LIMIT", 0, 0).Err()
-	if err != nil && strings.Contains(err.Error(), "not supported in Redis Flex") {
-		return errorf(adbc.StatusNotImplemented, "default execution requires sortable indexes and aggregate cursors; "+
-			"set adbc.redis.flex=true to probe the experimental Flex stopgap (%v)", err)
+// flexMode reports whether connections use Flex mode, and whether that is
+// already decided: explicitly, or by an earlier connection's detection.
+func (d *databaseImpl) flexMode() (flex, known bool) {
+	switch d.flexOption {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	}
+	d.flexMemo.mu.Lock()
+	defer d.flexMemo.mu.Unlock()
+	return d.flexMemo.flex, d.flexMemo.known
+}
+
+// resolveFlex decides a connection's mode, probing with adbc.redis.flex=auto
+// until one probe is definitive. An undecided probe keeps default mode for
+// this connection only; an uncertain one fails the connection.
+func (d *databaseImpl) resolveFlex(ctx context.Context, st *store) (bool, error) {
+	if flex, known := d.flexMode(); known {
+		return flex, nil
+	}
+	found, err := st.detectSearchOnFlex(ctx)
+	if err != nil || found == flexUndecided {
+		return false, err
+	}
+	d.flexMemo.mu.Lock()
+	defer d.flexMemo.mu.Unlock()
+	d.flexMemo.known, d.flexMemo.flex = true, found == flexDetected
+	return d.flexMemo.flex, nil
+}
+
+// flexRefusals rejects options that Flex mode doesn't support.
+func (d *databaseImpl) flexRefusals(flex bool) error {
+	if flex && d.liveTables {
+		return flexUnsupported("live tables")
+	}
+	if flex && d.foreignIndexes && d.foreignIndexesMode != "unmanaged" {
+		return flexUnsupported("foreign_indexes")
 	}
 	return nil
 }
@@ -530,7 +574,10 @@ func (d *databaseImpl) Close(ctx context.Context) error {
 
 func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error) {
 	if key == OptionStringFlex {
-		return strconv.FormatBool(d.flex), nil
+		if d.flexOption == "" {
+			return "auto", nil
+		}
+		return d.flexOption, nil
 	}
 	if strings.HasPrefix(key, usagePrefix) {
 		return d.usage.get(key)
@@ -582,7 +629,8 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 	case OptionIntPartitionCount:
 		return strconv.Itoa(effectivePartitionCount(d.partitionCount)), nil
 	case OptionStringQueryWorkers:
-		return strconv.Itoa(effectiveQueryWorkers(d.connectionQueryWorkers())), nil
+		flex, _ := d.flexMode()
+		return strconv.Itoa(effectiveQueryWorkers(d.connectionQueryWorkers(flex))), nil
 	case OptionStringTLSCAFile:
 		return d.tlsCAFile, nil
 	case OptionStringCluster:
@@ -670,10 +718,14 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 		}
 		d.retainedLimits = limits
 	case OptionStringFlex:
-		if value != "true" && value != "false" {
-			return errorf(adbc.StatusInvalidArgument, "flex must be true or false")
+		switch value {
+		case "auto":
+			d.flexOption = ""
+		case "true", "false":
+			d.flexOption = value
+		default:
+			return errorf(adbc.StatusInvalidArgument, "flex must be auto, true or false")
 		}
-		d.flex = value == "true"
 	case OptionStringLiveTables:
 		if value != "true" && value != "false" {
 			return errorf(adbc.StatusInvalidArgument, "live_tables must be true or false")
@@ -817,25 +869,26 @@ func (d *databaseImpl) SetOptions(ctx context.Context, options map[string]string
 	return nil
 }
 
-// flexQueryWorkers is the parallel reader count with adbc.redis.flex. Flex
-// reads every row HASH from the server, so its readers mostly wait on
-// replies, and a pool sized to the client's CPUs leaves the shard idle.
+// flexQueryWorkers is the parallel reader count in Flex mode. Flex reads
+// every row HASH from the server, so its readers mostly wait on replies,
+// and a pool sized to the client's CPUs leaves the shard idle.
 const flexQueryWorkers = 32
 
 // connectionQueryWorkers is the query_workers value new connections start
-// with: an explicit option, else flexQueryWorkers with Flex, else auto.
-func (d *databaseImpl) connectionQueryWorkers() int {
-	if d.flex && !d.queryWorkersSet {
+// with: an explicit option, else flexQueryWorkers in Flex mode, else auto.
+func (d *databaseImpl) connectionQueryWorkers(flex bool) int {
+	if flex && !d.queryWorkersSet {
 		return flexQueryWorkers
 	}
 	return d.queryWorkers
 }
 
 // applyFlexWorkers sizes the shared worker budget for Flex on the first
-// connection, unless query_worker_budget was set explicitly. It uses the
-// same fixed budget as an explicit option, so no CPU-based tuning applies.
-func (d *databaseImpl) applyFlexWorkers() {
-	if !d.flex || d.workerBudgetSet {
+// Flex-mode connection, unless query_worker_budget was set explicitly. It
+// uses the same fixed budget as an explicit option, so no CPU-based tuning
+// applies.
+func (d *databaseImpl) applyFlexWorkers(flex bool) {
+	if !flex || d.workerBudgetSet {
 		return
 	}
 	d.flexWorkers.Do(func() {

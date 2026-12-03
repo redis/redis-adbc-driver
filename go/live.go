@@ -91,7 +91,7 @@ func RegisterLiveHashes(ctx context.Context, options map[string]string, o HashAd
 	}
 	defer c.close(ctx)
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
-	if c.db.flex {
+	if c.st.flexEnabled() {
 		return nil, flexUnsupported("live HASH tables")
 	}
 	ref, err := c.st.liveAPIRef(ctx, o.Schema)

@@ -5,9 +5,9 @@ do not participate in managed statement snapshots.
 
 Statement snapshots are **always enabled for managed tables**, including temporary
 managed tables and imported copies of application data. No option is required.
-The experimental [Software Flex stopgap](redis-flex-stopgap.md) requires
-`adbc.redis.flex=true` and reads exact row directories with client-side SQL
-evaluation; its narrower feature and permission scope still applies.
+The experimental [Software Flex mode](redis-flex-stopgap.md), which the driver
+selects when it detects Search on Flex, reads exact row directories with
+client-side SQL evaluation; its narrower feature and permission scope still applies.
 
 Explicit [unmanaged registrations](unmanaged-tables.md) expose live source
 HASHes without managed row snapshots. They own only catalog metadata, never

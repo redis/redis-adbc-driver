@@ -45,7 +45,8 @@ type connectionImpl struct {
 	sess             *session
 	pushdown         string
 	queryWorkers     int
-	partitionCount   int // default copied into new statements
+	flex             bool // the mode adbc.redis.flex selected or detected
+	partitionCount   int  // default copied into new statements
 	workerBudget     *workerBudget
 	workerGrant      atomic.Int64
 	aggregateMetrics atomic.Pointer[partitionMetrics]
@@ -88,6 +89,8 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return c.readSnapshotOption(ctx, key)
 	case OptionStringStatementSnapshots:
 		return strconv.FormatBool(c.store != nil && c.store.snapshots), nil
+	case OptionStringFlex:
+		return strconv.FormatBool(c.flex), nil
 	case OptionStringPartitionResultNamespace:
 		return c.retainedNamespace, nil
 	case OptionStringPartitionReaderOnly:

@@ -1,9 +1,40 @@
 # Experimental Redis Flex stopgap
 
-The opt-in `adbc.redis.flex=true` mode supports managed-table statement
-snapshots on compatible Redis Software Flex deployments. It remains experimental
-and requires RESP3, plain NUMERIC/TAG Search support and noeviction. See the
+Flex mode supports managed-table statement snapshots on Redis Software Flex
+v2 databases with Search on disk (Search on Flex). The driver detects Search on
+Flex when it connects, so no option is needed; see
+[selecting the mode](#selecting-the-mode). Flex mode remains experimental and
+requires RESP3, plain NUMERIC/TAG Search support and noeviction. See the
 [current implementation and validation](sdlc/changes/flex-snapshots/validation.md).
+
+## Selecting the mode
+
+`adbc.redis.flex` is a database option:
+
+- `auto` (the default): each connection that initializes Search tries to create
+  an empty, uniquely named `adbc-flex-probe:<uuid>` index with a SORTABLE
+  NUMERIC field.
+  - Search on Flex refuses it (`Disk index does not support SORTABLE fields`),
+    so the connection uses Flex mode.
+  - RAM Search accepts it, so the driver drops it and uses default mode.
+  - Only a direct server reply decides. Another refusal, such as a missing
+    permission, keeps default mode for that connection. An unknown outcome, such
+    as a transport error, fails the connection after one attempt to drop the
+    index. The command is never resent.
+  - A definitive result is kept for the database handle's later connections.
+- `true`: Flex mode without detection, also on RAM databases.
+- `false`: default mode without detection.
+
+A connection's `GetOption("adbc.redis.flex")` returns the mode it uses, `true`
+or `false`. Detection needs `FT.CREATE` and `FT.DROPINDEX` on
+`adbc-flex-probe:*`, as Flex mode's capability probe does. Users without them
+must set `true` on Flex. HASH adoption, copy, check and live registration
+detect the mode the same way.
+
+The probe detects Search's disk indexes (`search_on_bigstore` in the management
+API), not Flex storage. A Flex v2 database whose Search keeps RAM indexes gets
+default mode; that isn't tested. Older Flex builds are unsupported. See the
+[change record](sdlc/changes/flex-auto-detect/spec.md).
 
 ## Statement-snapshot implementation
 
@@ -50,7 +81,7 @@ cursor or SORTABLE field. Unsupported aggregate shapes retain their established
 fallback, and no general throughput parity is implied. See the
 [focused evidence](sdlc/changes/issue-551-directory-aggregates/validation.md).
 
-With `adbc.redis.flex=true`, `adbc.redis.query_workers` and
+In Flex mode, `adbc.redis.query_workers` and
 `adbc.redis.query_worker_budget` default to 32 (the driver maximum) when they are not set
 explicitly. Each parallel directory reader mostly waits on server replies here,
 so the CPU-sized automatic start (one worker per client CPU) leaves the shard
@@ -130,9 +161,10 @@ use registered reference-owned data, rather than legacy prefix deletion.
 Managed physical prefixes remain immutable driver-owned namespaces; direct
 application writes inside them are unsupported.
 
-Managed-copy HASH adoption and foreign imports, materialized views, CREATE
-INDEX and general ALTER remain unsupported. Unmanaged registrations have the
-separate live-source contract below. Explicit
+Managed foreign imports, materialized views, CREATE INDEX and general ALTER
+remain unsupported. Managed-copy HASH imports (`redis-adbc adopt` in its default
+mode) aren't refused; Flex coverage is one small import with filtered reads.
+Unmanaged registrations have the separate live-source contract below. Explicit
 rename/rekey, TRUNCATE, Arrow ingestion and live snapshot partitions retain
 snapshot semantics. Reader-only retained-result replay keeps its independent
 contract. Cloud compatibility and current restart/failover coverage are not
@@ -160,10 +192,11 @@ statement-snapshot implementation above. Historical measurements have not been
 rerun or relabeled.
 
 Implementation for [issue #322](https://github.com/redis/redis-adbc-driver/issues/322).
-Enable database option `adbc.redis.flex=true` together with the usual `uri`.
-The default remains the sortable-index / aggregate-cursor execution mode.
+It was enabled with database option `adbc.redis.flex=true` together with the
+usual `uri`; the default was the sortable-index / aggregate-cursor execution
+mode. (The default is now detection; see [selecting the mode](#selecting-the-mode).)
 RESP3 is required.
-Selecting Flex mode is explicit: it also exercises the fallback on RAM databases.
+Explicit `true` also exercises the fallback on RAM databases.
 
 ```go
 options := map[string]string{
@@ -174,15 +207,15 @@ options := map[string]string{
 
 ## Capabilities and scope
 
-Before initializing driver metadata, the opt-in mode creates a uniquely named
+Before initializing driver metadata, Flex mode creates a uniquely named
 probe index with plain NUMERIC row IDs and numeric columns, and TAG strings with
 SEPARATOR, CASESENSITIVE and INDEXEMPTY. It writes one temporary HASH, verifies
 numeric filtering and HASH retrieval, and deletes both objects. Failed probes
 fail the connection; no successful connection is advertised on an empty reply.
 Probe creation, deletion and HASH read/write permissions are required in addition
-to normal driver permissions. The default mode's legacy missing-index guard is
-not a positive Flex compatibility check; do not use default-mode connection
-success as evidence of Flex support (see also #314).
+to normal driver permissions. The default mode's legacy missing-index guard,
+since removed, was not a positive Flex compatibility check; default-mode
+connection success was never evidence of Flex support (see also #314).
 
 Driver-owned tables use no SORTABLE or UNF fields. Numeric/TAG filtering remains
 in Search, with existing SQL residual checks. Projection loads authoritative
@@ -198,9 +231,10 @@ and other aggregates keep the exact row scan.
 
 The initial restrictions are deliberate:
 
-- Driver-created tables only. Adoption, application indexes, foreign-index
-  discovery and schema rewrites are rejected. Copying into a fresh
-  driver-created table remains the alternative to adoption.
+- Driver-owned tables only: created by SQL or Arrow ingestion, copied, or
+  imported as a managed copy. Application indexes, managed foreign-index
+  discovery and schema rewrites are rejected. Unmanaged registrations have
+  their own contract ([above](#unmanaged-application-tables)).
 - ALTER TABLE schema changes, CREATE INDEX and materialized views are unsupported.
   Rejected SQL operations return ADBC NotImplemented. A single table rename with
   `adbc.redis.rename_rekey=true` uses the bounded Flex reader and copies HASH fields

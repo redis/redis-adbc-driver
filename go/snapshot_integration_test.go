@@ -101,7 +101,8 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(ctx); _ = db.Close(ctx) })
-	if impl.flex {
+	flex, _ := impl.flexMode() // as this connection resolved it
+	if flex {
 		stmt, err := conn.NewStatement(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -112,7 +113,7 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 	h := &sqlHarness{t: t, ctx: ctx, conn: conn}
 	if drain {
 		maintenance := snapshotTestStore(t, raw)
-		maintenance.flex = impl.flex
+		maintenance.flex = flex
 		h.afterExec = func() { snapshotDrainCompactionTest(t, maintenance) }
 	}
 	return h, raw, db

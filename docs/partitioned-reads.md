@@ -86,12 +86,12 @@ time zone is the only supported session setting used by expressions. Temporary
 tables, live external HASH/index layouts and legacy tables without persistent
 managed row IDs are unsupported. Managed application/foreign copies use the native
 partition path described above. Compatible Redis Software Flex deployments also
-support this managed snapshot path with `adbc.redis.flex=true`; workers use exact
+support this managed snapshot path in Flex mode; workers use exact
 row-ID directories and HASH reads, without Search aggregate cursors or SORTABLE.
 The same query-shape and below-2^53 descriptor admission limits still apply. See
 [current Flex validation](sdlc/changes/flex-snapshots/validation.md) and the
 [retained runtime contract](retained-partition-results.md) for global SQL,
-additional layouts and stable replay in the opt-in mode.
+additional layouts and stable replay in Flex mode.
 
 Current managed version-3 workers, including Flex workers, use the exact
 snapshot directory path in [snapshot_partitions.go](../go/snapshot_partitions.go).

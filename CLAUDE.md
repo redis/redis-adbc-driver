@@ -43,9 +43,12 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.4).
 - The 2026-11-02 user request authorizes managed-table statement snapshots and
   supersedes the earlier consistency-feature scope restriction. Multi-statement
   transactions remain outside this change.
-- Autocommit only; Search is required. Flex requires the explicit experimental
+- Autocommit only; Search is required. "Flex" means Flex v2 with Search on disk
+  (`search_on_bigstore`). Connections detect it with a one-shot SORTABLE probe
+  (`adbc.redis.flex=auto`; `true`/`false` force a mode) and use the experimental
   stopgap with exact-directory managed reads or SCAN/INKEYS unmanaged reads;
-  see [Flex scope](docs/redis-flex-stopgap.md). Do not imply full
+  older Flex builds are unsupported. Only a direct native refusal decides; never
+  resend the probe. See [Flex scope](docs/redis-flex-stopgap.md). Do not imply full
   PostgreSQL compatibility or support for Valkey / Redis 7.2 derivatives.
 - Opt-in live HASH tables (`adbc.redis.live_tables`, `redis_live`) are a separate
   application-owned mode; see [live tables](docs/live-hash-tables.md). Their

@@ -547,30 +547,30 @@ table refuses `INSERT` and `TRUNCATE`. The driver doesn't touch
 indexes it didn't create, even one with the name a new table's index would
 take (see "Indexes the driver didn't create are left alone" below).
 
-#### Redis Flex experimental stopgap
-
-On this always-on statement-snapshot branch, managed Flex source execution is
-currently rejected. The upstream stopgap below does not yet implement the
-snapshot index/publication contract. Its integration remains a feature-parity
-gate; independent reader-only retained-result replay is separate.
-
-Use `adbc.redis.flex=true` for the [experimental bounded-reader stopgap](redis-flex-stopgap.md).
-The following compatibility discussion describes default mode and historical
-probes; it does not describe the opt-in stopgap.
-
+#### Redis Flex
 
 [Redis Flex](https://redis.io/docs/latest/operate/rs/flex/) (formerly Auto
-Tiering) keeps most of a database on SSD, for datasets of a terabyte and
-more. Search on Flex can't index tables the way the driver needs. Every
-table's index has a `NUMERIC SORTABLE` row-ID field, and every query reads
-rows through `FT.AGGREGATE` cursors. Older Flex builds with Search enabled
-fail with `Redis Flex databases are not supported`, before writing anything.
-Software 8.2.6-25 / Redis 8.8 passes the connection guard and writes metadata,
-but table creation fails because `SORTABLE` is unsupported.
-A database without Search fails earlier with an error that the Redis server
-does not provide the search (RediSearch) module.
+Tiering) keeps most of a database on SSD, for datasets of a terabyte and more.
+On a Flex v2 database with Search on disk (Search on Flex), the driver runs
+managed tables in its experimental [Flex mode](redis-flex-stopgap.md), with
+statement snapshots. Flex mode uses plain indexes, reads exact row directories
+and evaluates SQL in the driver. It still refuses some operations, such as
+general ALTER TABLE, CREATE INDEX, materialized views, managed foreign indexes
+and live tables.
 
-| Flex database | Search on Flex | Missing for the driver |
+The driver detects Search on Flex when a connection opens, so no option is
+needed (`adbc.redis.flex=auto`); `true` and `false` force a mode. See
+[selecting the mode](redis-flex-stopgap.md#selecting-the-mode). Default mode
+can't run there: every table's index has a `NUMERIC SORTABLE` row-ID field,
+and Search on Flex refuses SORTABLE fields, aggregate cursors, `FT.ALTER` and
+`FT.DROPINDEX … DD`. Older Flex builds are unsupported. A database without
+Search fails with an error that the Redis server does not provide the search
+(RediSearch) module.
+
+Earlier tests of Flex databases, before Flex mode, recorded what default mode
+lacks:
+
+| Flex database | Search on Flex | Missing for default mode |
 |-|-|-|
 | Redis Cloud Essentials | Not available | Search itself (the driver reports that search is missing) |
 | Redis Cloud Pro without Search enabled, Redis 8.6 | Unavailable on the newly created test database | `FT._LIST`, `FT.CREATE`, `FT.SEARCH`, and `FT.AGGREGATE` were not registered. The driver reports that search is missing. |
@@ -581,10 +581,9 @@ does not provide the search (RediSearch) module.
 A 2026-11-04 retest of Redis Software **8.2.6-25**, Redis **8.8.0**, and
 Search **8.8.8** confirmed `NUMERIC`, `GEO`, basic `FT.AGGREGATE`, and field
 retrieval now work. `SORTABLE`, aggregate cursors, `FT.ALTER`, and
-`FT.DROPINDEX ... DD` remain unsupported. The connection guard now passes
-and writes metadata, but table creation fails on `SORTABLE`. Consequently
-`TestFlexRefused` fails on this release: connecting does not establish driver
-compatibility. See the report for exact commands and results.
+`FT.DROPINDEX ... DD` remain unsupported. Default mode's connection guard
+passed and wrote metadata, but table creation failed on `SORTABLE`. See the
+report for exact commands and results.
 
 The historical local and Cloud tests ran on 2026-10-06 against commit `40da0bf`.
 See the [compatibility report](redis-flex-compatibility.md) or its
@@ -603,8 +602,8 @@ and says what is missing:
 - **Copy.** `redis-adbc copy` reads the HASHes and bulk-ingests them into a
   new driver table, through the driver. The originals are left as they
   are. The table is a snapshot: copy again with `-mode replace` to refresh
-  it. It needs the Query Engine, a database that isn't Redis Flex, and
-  memory for a second copy of the data.
+  it. It needs the Query Engine and memory for a second copy of the data.
+  On Search on Flex it runs in Flex mode, like any other connection.
 - **Adopt.** `redis-adbc adopt` makes the HASHes themselves a driver table:
   SQL reads what the application writes, including HASHes it writes later,
   without a copy. It writes nothing into the HASHes, and reads them through
@@ -4515,6 +4514,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 
 | Option | Level | Meaning |
 |-|-|-|
+| `adbc.redis.flex` | database (connection: read-only) | `auto` (default) detects Search on Flex when each connection opens and uses [Flex mode](redis-flex-stopgap.md#selecting-the-mode) there, default mode elsewhere; a definitive result is kept for the database handle. `true` forces Flex mode and `false` default mode, without detection. A connection reports the mode it uses, `true` or `false`. |
 | `adbc.redis.live_tables` | database, connection | `false` by default. Enables registered live HASH tables in `redis_live`, including SQL SELECT/INSERT/UPDATE/DELETE/MERGE and Arrow append/create-or-append over original keys. Creation and dedicated replacement require explicit `ingest.live_source` configuration and replacement consent. See [live HASH tables](live-hash-tables.md). |
 | `adbc.redis.schema_ownership` | database, connection | `managed` by default. `live` makes SQL `CREATE SCHEMA` create a [live schema](live-hash-tables.md#live-schemas-and-sql-ddl) for live registrations; it requires `adbc.redis.live_tables=true` and the `redis` catalog. Existing schemas keep their ownership. |
 | `adbc.redis.ingest.live_source` | statement | JSON application prefix and optional field encodings for live Arrow creation. Dedicated replacement also requires exact current index identity and schema/table, exclusive quiescence, TTL-loss and index-reset consent. Persists until cleared. See [live ingestion](live-hash-tables.md#write-arrow-data-to-live-hashes). |
@@ -4533,8 +4533,8 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.cluster` | database | `auto` (default) / `true` / `false`: OSS Cluster API client or single endpoint |
 | `adbc.redis.default_schema` | database | Schema for unqualified names (default `public`). `SET search_path` and the ADBC current schema change it for one connection; `RESET search_path` goes back to it |
 | `adbc.redis.aggregate_pushdown` | database, statement | `exact` / `all` / `none` |
-| `adbc.redis.query_workers` | database | Per-query ceiling: `auto` (default) permits measured exploration up to `min(32, 2 × GOMAXPROCS)`; explicit values are 1 through 32. With `adbc.redis.flex=true` the unset default is 32 ([Flex](redis-flex-stopgap.md#statement-snapshot-implementation)). Eligible ungrouped COUNT/SUM/AVG/MIN/MAX over direct columns on driver-owned tables scan disjoint row-ID ranges. Native managed Flex/nonindexable/high-ID layouts use exact immutable directory ranges with full predicate rechecks and newest-version/tombstone resolution; Search-safe layouts retain their existing path. The shared worker budget may grant fewer workers. DISTINCT, FILTER, grouped queries, complex expressions and small tables retain the serial path. Exact SUM/AVG results are preserved. Each worker owns a cursor and bounded pages. |
-| `adbc.redis.query_worker_budget` | database | Maximum active eligible aggregate scan/reduce workers across connections opened from this database handle. `auto` (default) starts at `min(32, GOMAXPROCS)` workers and adapts from completed scan measurements; a positive integer sets an explicit budget. With `adbc.redis.flex=true` the unset default is a fixed budget of 32. A lone query can use the learned budget up to its ceiling. Explicit budgets remain fixed shared limits; automatic per-query grants still learn within them. Setting both options explicitly selects fixed allocation. FIFO admission assigns available tokens fairly to queued queries; no query starts without at least one token. Grants last until the query's workers finish, including error/cancellation cleanup. Lowering capacity constrains future grants without preempting running workers. |
+| `adbc.redis.query_workers` | database | Per-query ceiling: `auto` (default) permits measured exploration up to `min(32, 2 × GOMAXPROCS)`; explicit values are 1 through 32. In Flex mode (detected, or `adbc.redis.flex=true`) the unset default is 32 ([Flex](redis-flex-stopgap.md#statement-snapshot-implementation)). Eligible ungrouped COUNT/SUM/AVG/MIN/MAX over direct columns on driver-owned tables scan disjoint row-ID ranges. Native managed Flex/nonindexable/high-ID layouts use exact immutable directory ranges with full predicate rechecks and newest-version/tombstone resolution; Search-safe layouts retain their existing path. The shared worker budget may grant fewer workers. DISTINCT, FILTER, grouped queries, complex expressions and small tables retain the serial path. Exact SUM/AVG results are preserved. Each worker owns a cursor and bounded pages. |
+| `adbc.redis.query_worker_budget` | database | Maximum active eligible aggregate scan/reduce workers across connections opened from this database handle. `auto` (default) starts at `min(32, GOMAXPROCS)` workers and adapts from completed scan measurements; a positive integer sets an explicit budget. In Flex mode (detected, or `adbc.redis.flex=true`) the unset default is a fixed budget of 32. A lone query can use the learned budget up to its ceiling. Explicit budgets remain fixed shared limits; automatic per-query grants still learn within them. Setting both options explicitly selects fixed allocation. FIFO admission assigns available tokens fairly to queued queries; no query starts without at least one token. Grants last until the query's workers finish, including error/cancellation cleanup. Lowering capacity constrains future grants without preempting running workers. |
 | `adbc.redis.query_workers_active`, `adbc.redis.query_workers_queued` | database or connection, read-only | Current shared active worker grants and number of queries waiting for admission. `query_worker_budget` also reads the currently resolved budget on either handle. |
 | `adbc.redis.query_workers_last_grant` | connection, read-only | Worker grant for this connection's most recently admitted eligible aggregate, or 0 before its first admission. `query_workers` reads the per-query ceiling, which can be larger than the grant. |
 | `adbc.redis.query_worker_tuning` | database or connection, read-only | JSON snapshot: effective shared budget, target and retained workers, latest candidate, comparison phase, cached models, exploration ceiling, completed observations, last measured signals, and reason for the most recent allocation decision. See [worker autotuning](../docs/worker-autotuning.md). |
@@ -4944,21 +4944,22 @@ listens on localhost only, with fixed test credentials.
 ./flex-setup.sh
 ```
 
-Flex remains unsupported (see [Server requirements](#server-requirements)).
-`TestFlexRefused` checks the older builds' refusal before writing metadata.
-On Software 8.2.6-25 / Redis 8.8 this test fails because the connection now
-succeeds; table creation still fails on unsupported `SORTABLE` fields. The test is skipped unless
-`REDIS_FLEX_URI` is set:
+Flex mode is the supported path on this database; default mode can't create
+tables there. `flex-setup.sh` writes the TLS, ACL-user URI to
+`build/flex-test.env`. The Flex tests are skipped unless `REDIS_FLEX_URI` is
+set, and they modify the database:
 
 ```bash
-REDIS_FLEX_URI=redis://localhost:12000/0 go test -count=1 -run TestFlex -v ./...
+source build/flex-test.env
+go test -count=1 -p 1 -race -run '^TestFlex' -v .
 ```
 
 Remove the cluster with `docker compose --profile flex down redis-flex`.
 Name the service: without it, `down` also removes the `redis` container.
 
-#### Verified local result
+#### Historical local results
 
+These predate Flex mode, and `TestFlexRefused` no longer exists.
 On 2026-11-04, the latest Software 8.2.6-25 image with Redis 8.8.0 and
 Search 8.8.8 passed the basic aggregate, numeric, geo, and field retrieval
 probes. `TestFlexRefused` failed because connection now succeeds;
@@ -4975,7 +4976,8 @@ removed.
 
 #### Redis Cloud Pro Flex
 
-Run the same test from `go` using an authenticated database URI. The Redis
+Historical: this run predates Flex mode. Run the Flex tests from `go` using an
+authenticated database URI. The Redis
 Cloud account and user API keys authenticate the management API; use the
 database password for the Redis connection. Keep the URI in an environment
 variable and out of source control. For example, in a shell with history

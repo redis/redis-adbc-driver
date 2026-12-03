@@ -265,17 +265,17 @@ statement snapshots or atomic SQL/Arrow publication are needed. See the
 
 ## Experimental Software Flex stopgap
 
-Unmanaged registrations work with `adbc.redis.flex=true` on compatible Redis
-Software Flex deployments. Both entry paths are supported: unmanaged HASH
+Unmanaged registrations work in Flex mode, which the driver detects, on
+compatible Redis Software Flex deployments. Both entry paths are supported: unmanaged HASH
 adoption and foreign indexes with `adbc.redis.foreign_indexes_mode=unmanaged`.
 For example:
 
 ```sh
 redis-adbc adopt -prefix app:user: -table users -index idx_users \
-  -mode unmanaged -option adbc.redis.flex=true -apply
+  -mode unmanaged -apply
 ```
 
-Use the normal URI/TLS connection flags. For foreign discovery, set the Flex,
+Use the normal URI/TLS connection flags. For foreign discovery, set the
 foreign-index and unmanaged-mode database options before Open, or set unmanaged
 mode on the connection before enabling foreign indexes. Managed-copy foreign
 imports remain unsupported on Flex; an enabled Flex connection cannot switch

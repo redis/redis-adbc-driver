@@ -47,7 +47,7 @@ func EvolveLiveHashes(ctx context.Context, options map[string]string, o LiveHash
 
 func evolveLiveHashes(ctx context.Context, c *hashConn, o LiveHashEvolutionOptions) (*LiveHashRegistration, error) {
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
-	if c.db.flex {
+	if c.st.flexEnabled() {
 		return nil, flexUnsupported("live HASH tables")
 	}
 	ref, err := c.st.liveAPIRef(ctx, o.Schema)
