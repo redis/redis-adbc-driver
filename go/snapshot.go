@@ -2129,17 +2129,13 @@ func (s *store) snapshotCatalogInitialized(ctx context.Context) (bool, error) {
 const snapshotCatalogWriteProbeLua = `return redis.acl_check_cmd('HSET',KEYS[1],'root','') and 1 or 0`
 
 // openSnapshotCatalog validates the storage format before recovery or any driver write.
-func (s *store) openSnapshotCatalog(ctx context.Context, enabled bool, importing ...bool) error {
-	allowExternal := len(importing) > 0 && importing[0]
+// allowExternal lets a database without a catalog initialize one in import mode
+// beside existing application search indexes (managed imports, foreign indexes
+// and live tables); otherwise existing indexes refuse initialization.
+func (s *store) openSnapshotCatalog(ctx context.Context, allowExternal bool) error {
 	n, err := s.client.Exists(ctx, snapshotCatalogKey).Result()
 	if err != nil {
 		return err
-	}
-	if !enabled {
-		if n != 0 {
-			return errorf(adbc.StatusInvalidState, "database uses the statement-snapshot storage format")
-		}
-		return nil
 	}
 	if n == 0 && !allowExternal {
 		indexes, err := s.searchDo(ctx, "", "FT._LIST").Slice()

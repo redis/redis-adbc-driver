@@ -182,3 +182,7 @@ func TestHashPrefetchCancelDuringConsumerCallback(t *testing.T) {
 		t.Fatalf("conversion cancellation error=%v, worker joined=%v", got, it.prefetch == nil)
 	}
 }
+
+func newHashPagePrefetch(ctx context.Context, fetch func(context.Context) hashPage) *hashPagePrefetch {
+	return newHashPagePrefetchWithCleanup(ctx, fetch, nil)
+}

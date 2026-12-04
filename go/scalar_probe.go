@@ -113,7 +113,7 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 	}
 	// Each pair holds one outer reference; any other (in the rest of the
 	// WHERE, the item or a nested subquery) keeps the per-row path.
-	if len(pairs) == 0 || sq.outerUses != len(pairs) || hasSubquery(andAll(rest)) {
+	if len(pairs) == 0 || sq.outerUses != len(pairs) || containsSubquery(andAll(rest)) {
 		return
 	}
 	probe := false

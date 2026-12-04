@@ -92,7 +92,7 @@ func literalInList(or *Binary) ([]Expr, [][]Expr, bool) {
 		values[len(rev)-1-i] = row
 	}
 	for _, x := range xs {
-		if hasVolatile(x) || hasSubquery(x) {
+		if hasVolatile(x) || containsSubquery(x) {
 			return nil, nil, false // x is evaluated once here, once per row before
 		}
 	}

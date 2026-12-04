@@ -168,13 +168,10 @@ func (e *executor) planGeneralTableFunc(ctx context.Context, f *Func, alias stri
 	return m, ts[0], nil
 }
 func containsSRF(x Expr) bool {
-	has := false
-	walkExpr(x, func(e Expr) {
-		if f, ok := e.(*Func); ok && isSRF(f.Name) {
-			has = true
-		}
+	return exprContains(x, func(e Expr) bool {
+		f, ok := e.(*Func)
+		return ok && isSRF(f.Name)
 	})
-	return has
 }
 
 // srfRows is shared by FROM and ProjectSet. Each call is bounded and checks

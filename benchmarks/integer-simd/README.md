@@ -1,5 +1,11 @@
 # Exact integer SIMD experiment (#296)
 
+The prototype (`go/internal/intpredicate`) and its profile tests
+(`TestIntegerSIMDProfile`, `TestIntegerSIMDPrefetchProfile`,
+`BenchmarkIntegerBatchConversion`) were removed on 2026-12-03 after the no-go
+decision ([driver house cleaning](../../docs/sdlc/changes/driver-house-cleaning/intent.md)).
+The commands below need a checkout of a recorded source revision.
+
 This isolated prototype does not enable a SQL backend. It measures signed int64
 comparison masks, NULL bitmap intersection, and conversion of decoded maps.
 The existing lazy DAG and exact CPU reductions remain in use.

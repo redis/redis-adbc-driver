@@ -8,12 +8,13 @@ import (
 	"os"
 	"reflect"
 
-	"github.com/apache/arrow-adbc/go/adbc"
-	"github.com/apache/arrow-go/v18/arrow/array"
-	goredis "github.com/redis/go-redis/v9"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow/array"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func retainOperationFixture(t *testing.T, count int) (*sqlHarness, *store, context.Context, *tableMeta, *snapshotImportSpool, string) {
@@ -520,4 +521,19 @@ func TestSnapshotClusterOperationAlterAndTemporaryTarget(t *testing.T) {
 		t.Fatal("temporary target detached", err)
 	}
 	h.expectRows("SELECT COUNT(*) FROM information_schema.tables WHERE table_name='operation_temporary'", "0")
+}
+
+func (s *store) retainSnapshotOperation(ctx context.Context, plan *snapshotOperationPlan, retention time.Duration) (string, error) {
+	scope := snapshotOf(ctx)
+	if scope == nil || scope.pin == nil || plan == nil {
+		return "", errorf(adbc.StatusInvalidState, "operation has no private checkpoint")
+	}
+	// The caller learns the fixed identity even after an unknown retention reply.
+	// Its status can be inspected explicitly; capture/SQL is never replayed here.
+	id := scope.id
+	_, err := s.operationControl(ctx, "create", id, scope.pin.token, scope.pin.root, retention, plan).Int64()
+	if err != nil {
+		return id, wrapRedis(err, "operation retention outcome unavailable; inspect the handle before further action")
+	}
+	return id, nil
 }

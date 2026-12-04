@@ -257,10 +257,6 @@ func completeSnapshotSearchOnce(ctx context.Context, s *store, seg snapshotSegme
 	return search.Val(), nil
 }
 
-func completeSnapshotIDs(reply any, seg snapshotSegment, expected int64) ([]string, error) {
-	return completeSnapshotIDsWithin(reply, seg, expected, snapshotFlexCandidateCap)
-}
-
 func completeSnapshotIDsWithin(reply any, seg snapshotSegment, expected, limit int64) ([]string, error) {
 	if snapshotReplyWarning(reply) {
 		return nil, errorf(adbc.StatusIO, "partial complete snapshot candidate reply")

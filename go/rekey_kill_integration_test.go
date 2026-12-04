@@ -115,15 +115,6 @@ func rekeyChild(args string) int {
 	return 3
 }
 
-// expectErrorExact runs a statement and checks its whole error message.
-func (h *sqlHarness) expectErrorExact(sql, want string) {
-	h.t.Helper()
-	_, err := tryExec(h.ctx, h.conn, sql)
-	if err == nil || err.Error() != want {
-		h.t.Errorf("%s:\n got: %v\nwant: %s", sql, err, want)
-	}
-}
-
 // Issue #87: SIGKILL before publication rolls private output back, while
 // SIGKILL after publication preserves the committed generation. Owner control
 // expiry is advanced only after Wait confirms process death; natural lease

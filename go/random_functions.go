@@ -170,13 +170,10 @@ func voidCallError(f *Func, args []ColType) error {
 	return nil
 }
 func containsSetseed(x Expr) bool {
-	found := false
-	walkExpr(x, func(e Expr) {
-		if f, ok := e.(*Func); ok && f.Name == "SETSEED" {
-			found = true
-		}
+	return exprContains(x, func(e Expr) bool {
+		f, ok := e.(*Func)
+		return ok && f.Name == "SETSEED"
 	})
-	return found
 }
 
 // RANDOM_NORMAL's two defaulted named arguments are PostgreSQL's mean and

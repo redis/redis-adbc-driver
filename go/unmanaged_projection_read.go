@@ -137,14 +137,6 @@ func (r *unmanagedProjectionRead) inputRows(keys []string, inputs []unmanagedPro
 	return out
 }
 
-func (r *unmanagedProjectionRead) batch(ctx context.Context, keys []string) ([]aggRow, bool, error) {
-	inputs, denied, err := r.batchInputs(ctx, keys)
-	if err != nil {
-		return nil, false, err
-	}
-	return r.inputRows(keys, inputs), denied, nil
-}
-
 func (r *unmanagedProjectionRead) nativeInputs(ctx context.Context, keys []string) ([]unmanagedProjectionInput, error) {
 	rows, err := r.native(ctx, keys)
 	if err != nil {

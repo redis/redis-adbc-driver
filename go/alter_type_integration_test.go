@@ -131,17 +131,6 @@ func (h *sqlHarness) attrTypes(raw goredis.UniversalClient, table string) string
 	return strings.Join(out, ", ")
 }
 
-// lastNames returns the names a table's name was last given (by CREATE,
-// TRUNCATE, a re-key or a rewrite).
-func (h *sqlHarness) lastNames(raw goredis.UniversalClient, table string) tableNames {
-	h.t.Helper()
-	n, err := (&store{client: raw}).lastNames(h.ctx, raw, defaultSchema, table)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return namesFor(defaultSchema, table, n)
-}
-
 // expectRolledBack checks that a failed ALTER left a table as it was: its
 // metadata (meta, as stored before), and consistent row ownership after
 // bounded reclamation of its private rewrite.

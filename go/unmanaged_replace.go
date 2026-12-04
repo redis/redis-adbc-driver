@@ -67,12 +67,12 @@ func (p *unmanagedReplaceProgress) failure(written int64, err error) error {
 		// The append path already attached acknowledged_rows.
 		found := false
 		for _, existing := range ae.Details {
-			if existing.Key() == "adbc.redis.ingest."+d[0] {
+			if existing.Key() == ingestDetailPrefix+d[0] {
 				found = true
 			}
 		}
 		if !found {
-			ae.Details = append(ae.Details, &adbc.TextErrorDetail{Name: "adbc.redis.ingest." + d[0], Detail: d[1]})
+			ae.Details = append(ae.Details, &adbc.TextErrorDetail{Name: ingestDetailPrefix + d[0], Detail: d[1]})
 		}
 	}
 	return ae

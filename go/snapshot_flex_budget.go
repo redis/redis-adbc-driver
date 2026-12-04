@@ -4,6 +4,7 @@ package redis
 
 import (
 	"context"
+
 	"github.com/apache/arrow-adbc/go/adbc"
 )
 
@@ -47,13 +48,6 @@ func flexSharedFor(m *tableMeta) flexCandidateBudget {
 	return flexCandidateBudget{rows: n, bytes: max(b.bytes, top.bytes/top.rows*n)}
 }
 
-// Share the exact complete-result admission policy between candidate execution
-// and parallel directory-fallback proof. Saturation prevents int64 overflow;
-// callers still validate every remaining source after a planning refusal.
-func completeSnapshotBudget(prefix string, count, total, keyBytes int64) (int64, int64, bool) {
-	return flexScanCandidates.add(prefix, count, total, keyBytes)
-}
-
 func (b flexCandidateBudget) add(prefix string, count, total, keyBytes int64) (int64, int64, bool) {
 	if count < 0 || total > b.rows || keyBytes > b.bytes {
 		return b.rows + 1, b.bytes + 1, true
@@ -86,20 +80,8 @@ func completeSnapshotCount(reply any, seg snapshotSegment) (int64, error) {
 	return count, nil
 }
 
-// True proves the existing complete-candidate path must fall back solely due
-// to its current count/byte budgets. It never fetches candidate rows, guesses a
-// hidden native limit, or converts an uncertain reply into fallback. All source
-// identities/counts and the shared lease are checked before returning true.
-func (s *store) completeFlexOverBudget(ctx context.Context, m *tableMeta, query string) (bool, error) {
-	counts, err := s.completeFlexCandidateCounts(ctx, m, query)
-	if err != nil || counts == nil {
-		return false, err
-	}
-	return counts.refused(flexScanCandidates), nil
-}
-
 // flexCandidateCounts are every source's complete candidate count for one
-// query, checked as completeFlexOverBudget checks them.
+// query, read between two key checks (completeFlexCandidateCounts).
 type flexCandidateCounts struct {
 	segments []snapshotSegment
 	counts   []int64

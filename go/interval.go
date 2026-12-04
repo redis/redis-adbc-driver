@@ -243,11 +243,6 @@ func (it *itmIn) negate() bool {
 	return true
 }
 
-// value is the interval read. Its years and months together must fit in
-// 32 bits, as in Postgres (itmin2interval), and its time in the driver's
-// int64 nanoseconds.
-func (it itmIn) value() (Value, error) { return it.typedValue(fullTypmod) }
-
 // typedValue is the interval read, of typmod tm: without the fields tm
 // doesn't have (intervalTypmod.adjust), which are dropped before its time
 // must fit in nanoseconds, as Postgres drops them from its microseconds.

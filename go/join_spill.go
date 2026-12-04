@@ -51,11 +51,10 @@ type joinPartWriter struct {
 
 type joinSpill struct {
 	spillRowCodec
-	exec    *executor
-	dir     string
-	dim     int // index of the spilled dimension in shape.dims
-	parts   []joinPartWriter
-	dimRows []int64 // rows written to each dimension partition
+	exec  *executor
+	dir   string
+	dim   int // index of the spilled dimension in shape.dims
+	parts []joinPartWriter
 }
 
 func (e *executor) newJoinSpill(dim int) (*joinSpill, error) {

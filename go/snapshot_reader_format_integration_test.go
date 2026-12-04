@@ -47,7 +47,7 @@ func TestSnapshotReaderFormatFencesPreviousStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := &store{client: raw}
-	if err := fresh.openSnapshotCatalog(h.ctx, true); err == nil || !strings.Contains(err.Error(), "unsupported snapshot catalog format") {
+	if err := fresh.openSnapshotCatalog(h.ctx, false); err == nil || !strings.Contains(err.Error(), "unsupported snapshot catalog format") {
 		t.Fatal("old storage was not refused", err)
 	}
 	after, err := raw.HGetAll(h.ctx, snapshotCatalogKey).Result()

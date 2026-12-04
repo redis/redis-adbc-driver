@@ -307,13 +307,10 @@ func errWindowPlacement() error {
 }
 
 func containsWindow(e Expr) bool {
-	found := false
-	walkExpr(e, func(x Expr) {
-		if _, ok := x.(*WindowFunc); ok {
-			found = true
-		}
+	return exprContains(e, func(x Expr) bool {
+		_, ok := x.(*WindowFunc)
+		return ok
 	})
-	return found
 }
 
 // ---- planning ----

@@ -23,7 +23,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -65,32 +64,6 @@ func skipReason(res *Sweep, prefix string) string {
 		}
 	}
 	return ""
-}
-
-// keysByNode counts the keys under a prefix on each primary.
-func (h *sqlHarness) keysByNode(c goredis.UniversalClient, prefix string) map[string]int {
-	h.t.Helper()
-	var mu sync.Mutex
-	out := map[string]int{}
-	count := func(ctx context.Context, n *goredis.Client) error {
-		keys, err := n.Keys(ctx, globEscape(prefix)+"*").Result()
-		mu.Lock()
-		defer mu.Unlock()
-		if len(keys) > 0 {
-			out[n.Options().Addr] = len(keys)
-		}
-		return err
-	}
-	var err error
-	if cc, ok := c.(*goredis.ClusterClient); ok {
-		err = cc.ForEachMaster(h.ctx, count)
-	} else {
-		err = count(h.ctx, c.(*goredis.Client))
-	}
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return out
 }
 
 // Preserve the legacy deletion-time reservation guard on an independent raw

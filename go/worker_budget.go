@@ -157,10 +157,6 @@ func (b *workerBudget) dispatch() {
 	}
 }
 
-func (b *workerBudget) acquire(ctx context.Context, ceiling int) (int, error) {
-	return b.acquireBounded(ctx, ceiling, 0)
-}
-
 func (b *workerBudget) acquireBounded(ctx context.Context, ceiling, partitions int) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err

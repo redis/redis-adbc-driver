@@ -204,42 +204,28 @@ func (s *store) abortSnapshotOperation(ctx context.Context, id string) (*Snapsho
 
 // GetOperationStatus reads a handle without replaying input or publishing work.
 func GetOperationStatus(ctx context.Context, options map[string]string, handle string) (*SnapshotOperationStatus, error) {
-	if !snapshotMetadataID(handle) {
-		return nil, errorf(adbc.StatusInvalidArgument, "invalid operation handle")
-	}
-	c, err := dialHashesWithPin(ctx, options, false, false)
-	if err != nil {
-		return nil, err
-	}
-	defer c.close(ctx)
-	if !c.st.snapshots {
-		return nil, errorf(adbc.StatusNotFound, "operation catalog does not exist")
-	}
-	return c.st.snapshotOperationStatus(ctx, handle)
+	return withOperationCatalog(ctx, options, handle, (*store).snapshotOperationStatus)
 }
 
 // ResumeOperation explicitly finishes one completed capture. It never reads
 // application input again. Interrupted unsafe phases require explicit abort.
 func ResumeOperation(ctx context.Context, options map[string]string, handle string) (*SnapshotOperationStatus, error) {
-	if !snapshotMetadataID(handle) {
-		return nil, errorf(adbc.StatusInvalidArgument, "invalid operation handle")
-	}
-	c, err := dialHashesWithPin(ctx, options, false, false)
-	if err != nil {
-		return nil, err
-	}
-	defer c.close(ctx)
-	if !c.st.snapshots {
-		return nil, errorf(adbc.StatusNotFound, "operation catalog does not exist")
-	}
-	ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
-	defer cancel()
-	return c.st.resumeSnapshotOperation(ctx, handle)
+	return withOperationCatalog(ctx, options, handle, func(s *store, ctx context.Context, handle string) (*SnapshotOperationStatus, error) {
+		ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
+		defer cancel()
+		return s.resumeSnapshotOperation(ctx, handle)
+	})
 }
 
 // AbortOperation retires only unpublished private work. A committed operation
 // returns its original outcome; abort cannot undo a committed publication.
 func AbortOperation(ctx context.Context, options map[string]string, handle string) (*SnapshotOperationStatus, error) {
+	return withOperationCatalog(ctx, options, handle, (*store).abortSnapshotOperation)
+}
+
+// withOperationCatalog validates handle and runs action on a fresh connection
+// to an existing snapshot catalog, closing it afterwards.
+func withOperationCatalog(ctx context.Context, options map[string]string, handle string, action func(*store, context.Context, string) (*SnapshotOperationStatus, error)) (*SnapshotOperationStatus, error) {
 	if !snapshotMetadataID(handle) {
 		return nil, errorf(adbc.StatusInvalidArgument, "invalid operation handle")
 	}
@@ -251,7 +237,7 @@ func AbortOperation(ctx context.Context, options map[string]string, handle strin
 	if !c.st.snapshots {
 		return nil, errorf(adbc.StatusNotFound, "operation catalog does not exist")
 	}
-	return c.st.abortSnapshotOperation(ctx, handle)
+	return action(c.st, ctx, handle)
 }
 
 func (s *statementImpl) operationOption(ctx context.Context, key string) (string, error) {

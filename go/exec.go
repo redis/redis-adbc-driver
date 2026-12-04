@@ -1054,17 +1054,6 @@ type selectPlan struct {
 // filters with QUALIFY) before its ORDER BY and LIMIT.
 func (p *selectPlan) windowed() bool { return len(p.windows) > 0 || p.qualify != nil }
 
-// withoutFrom reports whether the query has no FROM clause.
-func (p *selectPlan) withoutFrom() bool {
-	switch {
-	case p.setop != nil:
-		return false
-	case p.grouping != nil:
-		return p.grouping.base.meta == nil
-	}
-	return p.meta == nil
-}
-
 func (p *selectPlan) columns() []resultColumn {
 	cols := make([]resultColumn, len(p.items))
 	for i, it := range p.items {
@@ -1492,7 +1481,7 @@ func distinctAsGroupBy(sel *SelectStmt) (*SelectStmt, bool) {
 	g := *sel
 	g.Distinct, g.With, g.GroupBy = false, nil, nil
 	for _, it := range sel.Items {
-		if it.Star || isAggregate(it.Expr) || containsWindow(it.Expr) || hasVolatile(it.Expr) || hasSubquery(it.Expr) {
+		if it.Star || isAggregate(it.Expr) || containsWindow(it.Expr) || hasVolatile(it.Expr) || containsSubquery(it.Expr) {
 			return nil, false
 		}
 		g.GroupBy = append(g.GroupBy, it.Expr)
@@ -1503,16 +1492,6 @@ func distinctAsGroupBy(sel *SelectStmt) (*SelectStmt, bool) {
 		}
 	}
 	return &g, true
-}
-
-func hasSubquery(e Expr) bool {
-	found := false
-	walkExpr(e, func(x Expr) {
-		if _, ok := x.(*Subquery); ok {
-			found = true
-		}
-	})
-	return found
 }
 
 // checkDistinctOrder enforces Postgres's rule that with SELECT DISTINCT

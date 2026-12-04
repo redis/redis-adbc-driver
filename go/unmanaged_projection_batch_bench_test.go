@@ -62,3 +62,11 @@ func (h unmanagedProjectionBatchBenchHook) ProcessPipelineHook(next goredis.Proc
 		return nil
 	}
 }
+
+func (r *unmanagedProjectionRead) batch(ctx context.Context, keys []string) ([]aggRow, bool, error) {
+	inputs, denied, err := r.batchInputs(ctx, keys)
+	if err != nil {
+		return nil, false, err
+	}
+	return r.inputRows(keys, inputs), denied, nil
+}

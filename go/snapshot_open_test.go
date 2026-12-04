@@ -60,7 +60,7 @@ func TestSnapshotOpenConcurrentInitialization(t *testing.T) {
 			hook := &snapshotStaleOpen{databaseSize: databaseSize}
 			client.AddHook(hook)
 			s := &store{client: client}
-			if err := s.openSnapshotCatalog(h.ctx, true); err != nil {
+			if err := s.openSnapshotCatalog(h.ctx, false); err != nil {
 				t.Fatal("concurrent initializer rejected a compatible catalog:", err)
 			}
 			if !hook.observed {
@@ -100,7 +100,7 @@ func TestSnapshotOpenConcurrentInitializationRefusals(t *testing.T) {
 			client := goredis.NewClient(raw.Options())
 			defer client.Close()
 			client.AddHook(&snapshotStaleOpen{formatError: tc.fault})
-			err = (&store{client: client}).openSnapshotCatalog(h.ctx, true)
+			err = (&store{client: client}).openSnapshotCatalog(h.ctx, false)
 			if tc.fault != nil {
 				if !errors.Is(err, tc.fault) {
 					t.Fatal("lost format-read failure:", err)

@@ -214,12 +214,6 @@ func lexUnicodeString(s string, quote byte) (string, int, error) {
 	return b.String(), n, nil
 }
 
-func foldIdentifier(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + 'a' - 'A'
-		}
-	}
-	return string(b)
-}
+// foldIdentifier folds an unquoted identifier as Postgres does: ASCII
+// letters only (lowerASCII).
+func foldIdentifier(s string) string { return lowerASCII(s) }

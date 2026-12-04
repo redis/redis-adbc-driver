@@ -28,10 +28,6 @@ type hashPagePrefetch struct {
 	cancel context.CancelFunc
 }
 
-func newHashPagePrefetch(ctx context.Context, fetch func(context.Context) hashPage) *hashPagePrefetch {
-	return newHashPagePrefetchWithCleanup(ctx, fetch, nil)
-}
-
 func newHashPagePrefetchWithCleanup(ctx context.Context, fetch func(context.Context) hashPage, cleanup func(context.Context)) *hashPagePrefetch {
 	ctx, cancel := context.WithCancel(ctx)
 	p := &hashPagePrefetch{pages: make(chan hashPage), done: make(chan struct{}), cancel: cancel}

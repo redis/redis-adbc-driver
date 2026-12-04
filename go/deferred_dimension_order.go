@@ -8,10 +8,6 @@ import "context"
 // admission grant. Runtime retained-memory/work limits still own actual rows.
 const nativeDimensionProductRows = int64(8192)
 
-func deferredDimensionProduct(product, count int64) int64 {
-	return boundedDimensionProduct(product, count, int64(maxUnionTerms))
-}
-
 func boundedDimensionProduct(product, count, cap int64) int64 {
 	if product == 0 || count == 0 {
 		return 0

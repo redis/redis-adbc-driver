@@ -91,7 +91,7 @@ func (s *statementImpl) executeLiveIngest(ctx context.Context) (count int64, res
 		var ae adbc.Error
 		if errors.As(resultErr, &ae) {
 			for _, d := range ae.Details {
-				if d.Key() == "adbc.redis.ingest.acknowledged_rows" {
+				if d.Key() == ingestDetailAcknowledgedRows {
 					return
 				}
 			}
