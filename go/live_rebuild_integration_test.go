@@ -95,6 +95,9 @@ func TestLiveManagedWritesReadLiveTables(t *testing.T) {
 	// snapshot still cannot read them, even through a managed view.
 	h.expectError("CREATE INDEX ON redis_live.users815 (age)", "live")
 	h.expectError("COMMENT ON TABLE redis_live.users815 IS 'x'", "live")
+	// A shared read snapshot cannot start while the connection holds
+	// temporary objects.
+	h.exec("DROP TABLE tmp815")
 	opts := h.conn.(adbc.GetSetOptionsWithContext)
 	if err := opts.SetOption(h.ctx, OptionStringReadSnapshotAction, "acquire"); err != nil {
 		t.Fatal(err)
