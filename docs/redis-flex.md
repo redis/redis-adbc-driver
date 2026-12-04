@@ -190,6 +190,15 @@ first six windows, holds a union, or gets a warning is counted whole, as
 before. Either way the rows read, their visibility and the results are the
 same ([record](sdlc/changes/flex-aggregate-window-counts/validation.md)).
 
+A large semi-join inner side (`EXISTS`, `IN`) is built whole, once, with
+Flex. A plain inner read of one table reads disjoint 16,384-row-ID ranges
+on parallel workers when its filter and select list use only columns,
+literals and comparisons and at least two workers are free now; otherwise
+it reads serially. Each range resolves newest versions and tombstones and
+checks the complete predicate, and the builder visits the ranges in row-ID
+order, as the serial read returns them. See the
+[change record](sdlc/changes/flex-parallel-semijoin-build/validation.md).
+
 Final plain indexes retain `SKIPINITIALSCAN`. After private row images are
 complete, bounded guarded row-ID HSET notifications populate the fresh index.
 Publication requires readiness, no indexing failures, exact prefix/cardinality

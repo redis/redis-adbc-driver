@@ -299,3 +299,47 @@ func TestFlexQueryWorkerDefaults(t *testing.T) {
 func (b *workerBudget) acquire(ctx context.Context, ceiling int) (int, error) {
 	return b.acquireBounded(ctx, ceiling, 0)
 }
+
+// tryAcquireBounded never waits: it grants from the capacity free now, up to
+// the ceiling and partitions, and nothing while the budget is used up or
+// another request is queued, so a nested build cannot wait for workers its
+// own statement holds.
+func TestWorkerBudgetTryAcquire(t *testing.T) {
+	b := &workerBudget{configured: 4}
+	if n := b.tryAcquireBounded(32, 3); n != 3 {
+		t.Fatalf("partitions bound the grant: %d", n)
+	}
+	if n := b.tryAcquireBounded(32, 0); n != 1 {
+		t.Fatalf("only the free capacity is granted: %d", n)
+	}
+	if n := b.tryAcquireBounded(32, 0); n != 0 {
+		t.Fatalf("a used-up budget grants nothing: %d", n)
+	}
+	// A queued request keeps its place: the try grants nothing, even once
+	// capacity is free.
+	queued := make(chan int, 1)
+	go func() {
+		n, err := b.acquire(context.Background(), 4)
+		if err != nil {
+			t.Error(err)
+		}
+		queued <- n
+	}()
+	waitQueued(t, b, 1)
+	b.mu.Lock()
+	b.active-- // free one token without dispatching the queue
+	b.mu.Unlock()
+	if n := b.tryAcquireBounded(1, 0); n != 0 {
+		t.Fatalf("a try passed a queued request: %d", n)
+	}
+	b.release(3)
+	n := <-queued
+	b.release(n)
+	if n := b.tryAcquireBounded(2, 0); n != 2 {
+		t.Fatalf("the ceiling bounds the grant: %d", n)
+	}
+	b.release(2)
+	if got := b.option(OptionIntQueryWorkersActive); got != "0" {
+		t.Fatalf("leaked grants: %s active", got)
+	}
+}
