@@ -1,6 +1,6 @@
 # Validation
 
-2026-12-04 (UTC). Base: main `17573a06` (driver code as at `42ef6b47`). Change: `c300b62e`; the branch's later commit adds these records and edits one test comment. See [intent](intent.md), [spec](spec.md), [plan](plan.md).
+2026-12-04 (UTC). Base: main `17573a06` (driver code as at `42ef6b47`). Change: `c300b62e`. The branch's later commits add these records, merge main `ad721b72` (as `e0853702`) and update one test from main ([below](#after-merging-main)). See [intent](intent.md), [spec](spec.md), [plan](plan.md).
 
 **Result.**
 - **TPC-H SF1 Q5 on Software Flex** already validated on main, since [#801](https://github.com/redis/redis-adbc-driver/issues/801). With the change it is faster: in ABBA order, the change's medians were **26.49 s and 26.18 s**, main's 31.75 s and 32.14 s: 5.6 s, or 17%, less. All runs validated against DuckDB.
@@ -8,6 +8,7 @@
 - **No union read more than 0.1 s slower than main,** on any of three hosts (this one, a clean load and a second rewritten load), across Q5's, Q9's, Q7's and Q2's demands ([below](#batch-size-rule)).
 - **Q2:** unchanged in ABBA order (41.59 s and 41.57 s against main's 41.58 s and 41.47 s), with the same Redis commands. A first version, batches of at most 32 ranges, made it 2.0 s slower ([below](#first-version-batches-of-at-most-32)).
 - **Whole TPC-H SF1 suite:** the same 13 of 22 queries validated with each build, with the same rows read and plans. Q5 (31.51 → 26.24 s), Q7 (17.25 → 13.60 s) and Q8 (22.80 → 15.35 s) were faster; no other validated query was slower beyond run-to-run variation ([below](#the-rule-harness-protocol)).
+- **After merging main** (`ad721b72`), in ABBA order: Q5 26.22 s and 26.29 s against new main's 31.72 s and 31.86 s; Q2 41.68 s and 41.73 s against 41.88 s and 41.48 s. A test that main added expected main's batch sizes; it now follows the rule ([below](#after-merging-main)).
 - **Per-row commands** were not the lever. In main's Q5 the row reads, after the candidate read, keep the shard's main thread at one core. The orders date filter's demand (about 227,000 order keys) is far over the 16,384-term limit for a fact's key demand, so it stays a residual predicate.
 - **This host's `lineitem` Search is slower than a clean load's:** 3× the Search work for Q5's demand, 5× for Q7's, 19× for Q9's. Its `orders` and `partsupp` unions cost the same as the clean load's. Timings here are on that index.
   - Its index had the operator-approved 20,000-row rewrite ([Deployment](#deployment)).
@@ -163,6 +164,34 @@ All validated, with the same Redis commands (959,052–959,055) and round trips:
 - **Q20** sends the same Search batches with each build (3 more commands). Its runs fall in two groups on every build and pass, about 50.3–51.9 s and 54.2–54.9 s: main 51.47 / 51.85 / 54.15 s, the rule 54.86 / 54.73 / 50.90 s (first version and main earlier: 54.85 / 50.30 / 54.70 s and 50.78 / 54.72 / 50.91 s).
 - **Rows read before a timeout** differed by up to 6% either way (Q18 fewer with the rule, Q21 more); none of those reads candidates differently.
 
+## After merging main
+
+Main moved from `17573a06` to `ad721b72` before the PR, with Flex changes among others (#818, #819, #821, #822, #825). It merged without conflicts, as `e0853702`.
+
+- **Unit-only suite** (the command [below](#unit-and-integration-tests)), `gofmt -l` and `go vet ./...` pass at the merge.
+- **Q5 and Q2, ABBA,** new main `ad721b72` against the merged head, with the same single-query protocol (20:55–21:14Z). Active 4x QPF was verified at 20:54:58Z, 21:02:56Z and 21:14:09Z.
+
+| Query | Run | Library | Warm-up | Timed runs | Median | Redis round trips (worker-seconds) |
+|---|---|---|---|---|---|---|
+| Q5 | 1 | main | 36.36 s | 31.76 / 31.72 / 31.66 s | 31.72 s | 495.0 |
+| | 2 | merged | 26.51 s | 26.22 / 26.12 / 26.22 s | **26.22 s** | 407.3 |
+| | 3 | merged | 26.22 s | 26.29 / 26.47 / 26.24 s | **26.29 s** | 402.5 |
+| | 4 | main | 31.73 s | 31.85 / 31.86 / 31.93 s | 31.86 s | 408.4 |
+| Q2 | 1 | main | 42.02 s | 41.89 / 41.88 / 41.80 s | 41.88 s | 39.7 |
+| | 2 | merged | 41.97 s | 41.74 / 41.56 / 41.68 s | 41.68 s | 39.6 |
+| | 3 | merged | 41.57 s | 41.77 / 41.73 / 41.66 s | 41.73 s | 39.1 |
+| | 4 | main | 41.49 s | 41.24 / 41.48 / 41.51 s | 41.48 s | 39.1 |
+
+All runs validated.
+- **Q5** read 1,580,719 rows in 4,692 chunks with each build; the merged head sent 123–126 more Redis commands.
+- **Q2** read 925,162 rows with each build, with the same commands to within 9 (959,046–959,055).
+
+**Flex integration suite at the merge,** on a new test database set up as [below](#unit-and-integration-tests) (21:14–21:17Z): 81 tests passed, 14 skipped and 1 failed.
+- The failure was `TestSQLFlexSnowflakeFactPrefetch`, which #825 added to main. It identifies the prefetched fact's demand as an FT.SEARCH of at least 100 union terms. Main reads that 1,000-key demand in batches of about 250 terms; the rule reads it in batches of 31–32. So the test found no fact union and reported "command 0".
+- `245942e3` makes the test look for at least half of `flexUnionBatchTerms` terms, as `TestSQLFlexKeyUnionBatches` does. Its ordering assertion is unchanged ([spec](spec.md#tests)).
+- At `245942e3`, on another new test database (21:19–21:23Z): **82 passed, 14 skipped, 0 failed.** These are the 66 tests that passed at the change, plus 16 that came with main, including `TestSQLFlexSnowflakeFactPrefetch`. The 14 skips are the same as at the change.
+- Both test databases were deleted afterwards (21:17:29Z and 21:23:10Z), and no timing ran during either test run.
+
 ## Unit and integration tests
 
 - **Fail-first:** each changed or new batch-count test fails with batches fixed at 32 (the first version) or at 256 (main's size), and passes with the rule:
@@ -188,14 +217,16 @@ The `tpch-q5` workstream host of the EC2 TPC-H SF1 fleet:
 - **Server:** Redis Software 8.8.0 Flex (bigstore v2, Search on disk), one database holding only TPC-H SF1.
   - 1 shard, 8 GiB RAM tier of 64 GiB, `noeviction`, TLS, AOF every second.
   - Search disk settings 8% / 2% / 3 MiB; `search-max-search-results` at its default, 1,000,000.
-  - Active 4x QPF verified through the management API (6 Search workers, `mnp`, 32 connections) before and after every timed series: 18:02Z, 18:09Z, 18:10Z, 18:35Z, 19:01Z, 19:07Z, 19:19Z, 19:22Z, 19:29Z, 19:30Z, 19:38Z, 19:50Z, 20:16Z and 20:40Z.
+  - Active 4x QPF verified through the management API (6 Search workers, `mnp`, 32 connections) before and after every timed series: 18:02Z, 18:09Z, 18:10Z, 18:35Z, 19:01Z, 19:07Z, 19:19Z, 19:22Z, 19:29Z, 19:30Z, 19:38Z, 19:50Z, 20:16Z, 20:40Z, 20:54Z, 21:02Z and 21:14Z.
 - **Host:** EC2 `m7gd.4xlarge` (16 vCPUs, Graviton3), Ubuntu 24.04, Docker 29. Docker and the Flex flash path on the NVMe instance store.
 - **Client:** a 4-CPU / 8 GiB Linux container in the server's network namespace (Linux host, no published port; TLS to localhost), DuckDB 2.0.1, 60 s statement deadline. Each run in a fresh client.
 - **Driver:** `adbc.redis.flex` at its default, `auto`, which chose Flex mode; Flex default workers (grant 32); managed tables.
 - **Libraries,** Linux ARM64, built on the host with `make build` and the version linker flag:
   - main `42ef6b47` (`v0.0.32-132-g42ef6b47`): `d320e095…`;
   - the first version, `00accef7` (`v0.0.32-136-g00accef7`): `307f18ce…`;
-  - the change, `c300b62e` (`v0.0.32-136-gc300b62e`): `f2919126…`.
+  - the change, `c300b62e` (`v0.0.32-136-gc300b62e`): `f2919126…`;
+  - new main `ad721b72` (`v0.0.32-170-gad721b72`): `915c63a6…`;
+  - the merged head, `e0853702` (`v0.0.32-173-ge0853702`): `45f3eb17…`.
 - **Data:** TPC-H SF1 (8,661,245 rows), loaded by the fleet's coordinator with the harness at main `42ef6b47`, as managed tables; the compaction gate passed at each label's setup.
   - **Operator-approved rewrite:** `lineitem`'s index was still uncompacted after its first disk GC cycle, so the coordinator rewrote one field (`l_orderkey`) of its 20,000 lowest-row-ID rows with their own bytes, as approved by the user ([#809](https://github.com/redis/redis-adbc-driver/issues/809)), at 17:24Z. Every row read back unchanged, and a second GC cycle compacted the index; the gate passed at 17:29Z (`gc_total_cycles` 2 in every record here). The rewrite is outside the harness protocol; see [ec2-flex-suites](../ec2-flex-suites/validation.md#rewrite-before-pass-3).
 

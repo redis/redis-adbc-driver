@@ -49,7 +49,10 @@ Unions under 512 ranges within the limit stay one query.
     - A 90-range union makes as many batches as the limit needs (3 or 4).
     - 1,924 terms alone make 47.
   - `TestCompleteSnapshotSearchBatchesMatchOneQuery`: 1,200 terms read as 38 batches return exactly one query's reply. A lost reply in the first round still comes before another batch's result-limit refusal.
-- **Flex integration:** `TestSQLFlexKeyUnionBatches` reads its 1,000-key demand as full batches of 32. `TestSQLFlexStarSplitsCandidatesOverResultLimit` is unchanged.
+- **Flex integration:**
+  - `TestSQLFlexKeyUnionBatches` reads its 1,000-key demand as 32 batches of 31–32 keys, none over 32.
+  - `TestSQLFlexSnowflakeFactPrefetch` (from main, #825) finds the prefetched fact's demand as an FT.SEARCH of at least half of `flexUnionBatchTerms` union terms. It had looked for at least 100, which main's batches of about 250 reached and the rule's 31–32 do not. Its assertion, that the fact's union starts before the last dimension's final read, is unchanged.
+  - `TestSQLFlexStarSplitsCandidatesOverResultLimit` is unchanged.
 
 ## Not covered
 
