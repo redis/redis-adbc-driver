@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	goredis "github.com/redis/go-redis/v9"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -26,6 +27,11 @@ type overBudgetParallelReplies struct {
 	limit int
 	// fetches counts FT.SEARCH calls with a nonzero LIMIT.
 	fetches atomic.Int64
+	// answer, when set, evaluates each FT.SEARCH query itself: its count
+	// and every matching key, in order.
+	answer func(query string) (int64, []string)
+	// queries records each FT.SEARCH query, in order.
+	queries []string
 	// fetched counts HASH reads, by key.
 	fetched map[string]int
 }
@@ -48,13 +54,19 @@ func (h *overBudgetParallelReplies) replyProof(c goredis.Cmder) error {
 			return h.failure
 		}
 		n := c.Args()[6].(int)
+		h.mu.Lock()
+		h.queries = append(h.queries, fmt.Sprint(c.Args()[2]))
+		h.mu.Unlock()
 		if h.limit > 0 && n > h.limit {
 			return completeLimitError(fmt.Sprintf("LIMIT exceeds maximum of %d", h.limit))
 		}
-		reply := []any{h.count}
+		count, keys := h.count, h.keys
+		if h.answer != nil {
+			count, keys = h.answer(fmt.Sprint(c.Args()[2]))
+		}
+		reply := []any{count}
 		if n > 0 {
 			h.fetches.Add(1)
-			keys := h.keys
 			if keys == nil {
 				seg := h.segments[fmt.Sprint(c.Args()[1])]
 				for i := int64(1); i <= min(int64(n), h.count); i++ {
@@ -262,4 +274,116 @@ func TestParallelStarSharedFlexLimitRefusalCountsThenFetches(t *testing.T) {
 	if !handled || err != nil || rows != 2*k || e.workerGrant.Load() != 2 || h.searches.Load() != 3 || h.fetches.Load() != 1 || h.rangeReads != 0 {
 		t.Fatalf("limit refusal: handled%v err%v rows%d grant%d searches%d fetches%d ranges%d", handled, err, rows, e.workerGrant.Load(), h.searches.Load(), h.fetches.Load(), h.rangeReads)
 	}
+}
+
+// A fact filter whose complete set exceeds Search's result limit used to
+// read every row of the fact's directory: SSB SF1 Q3.1's ASIA suppliers and
+// dates keep 1.23M of lineorder's 6.0M rows, over the 1M limit, and its warm-up
+// read 5.8M rows before the 60 s deadline (#801). When the filter's key
+// union splits, the reader fetches the set again as batches under the limit,
+// within flexSharedSplitFor, and reads only candidate rows, each once and
+// checked against the complete predicate. A batch still over the limit is
+// Search's refusal: the reader keeps its directory ranges, with the same rows.
+func TestParallelStarFlexSplitsCandidatesOverResultLimit(t *testing.T) {
+	// Scaled down 1,000×, in the production order: scan < shared < split.
+	limit, scan, shared, top, split := flexSearchResultLimit, flexScanCandidates, flexSharedCandidates, flexSharedCandidatesMax, flexSharedCandidatesSplitMax
+	flexSearchResultLimit = 1000
+	flexScanCandidates = flexCandidateBudget{rows: 131, bytes: scan.bytes}
+	flexSharedCandidates = flexCandidateBudget{rows: 1000, bytes: shared.bytes}
+	flexSharedCandidatesMax = flexSharedCandidates
+	flexSharedCandidatesSplitMax = flexCandidateBudget{rows: 2000, bytes: shared.bytes}
+	t.Cleanup(func() {
+		flexSearchResultLimit, flexScanCandidates, flexSharedCandidates, flexSharedCandidatesMax, flexSharedCandidatesSplitMax = limit, scan, shared, top, split
+	})
+	run := func(t *testing.T, runs [][2]int64) (rows map[int64]int, h *overBudgetParallelReplies, ranges bool) {
+		e, ctx, req, h := overBudgetParallelFixture(t, 4097)
+		fact := req.meta.join.items[1].base
+		fact.Columns[1].Indexed = true
+		seg := fact.snapshotSegments()[0]
+		values := map[string]Value{}
+		for _, r := range runs {
+			for v := r[0]; v <= r[1]; v++ {
+				values[fmt.Sprint(v)] = intValue(typeInt64, v)
+			}
+		}
+		demand := keyDemandExpr("f.v", values)
+		req.meta.join.items[1].pushed = append(req.meta.join.items[1].pushed, demand)
+		req.where.residual = &Binary{Op: "AND", L: req.where.residual, R: demand}
+		// The fixture's rows all have id 1, and v is the row ID.
+		term := regexp.MustCompile(`@v:\[(\d+) (\d+)\]`)
+		h.limit, h.fetched = flexSearchResultLimit, map[string]int{}
+		// Each top-level group of @v ranges is a union; the groups intersect.
+		group := regexp.MustCompile(`\((@v:[^()]*)\)`)
+		h.answer = func(q string) (int64, []string) {
+			var keys []string
+			for v := int64(1); v <= 4097; v++ {
+				in := true
+				for _, g := range group.FindAllStringSubmatch(q, -1) {
+					hit := false
+					for _, m := range term.FindAllStringSubmatch(g[1], -1) {
+						lo, _ := strconv.ParseInt(m[1], 10, 64)
+						hi, _ := strconv.ParseInt(m[2], 10, 64)
+						hit = hit || v >= lo && v <= hi
+					}
+					in = in && hit
+				}
+				if in {
+					keys = append(keys, seg.Prefix+fmt.Sprint(v))
+				}
+			}
+			return int64(len(keys)), keys
+		}
+		rows = map[int64]int{}
+		handled, err := e.scanStarJoinPages(ctx, req, nil, func(page []map[string]Value) error {
+			for _, row := range page {
+				if row["f.id"].I != 1 {
+					t.Error("complete predicate lost")
+				}
+				rows[row["f.v"].I]++
+			}
+			return nil
+		})
+		if !handled || err != nil || e.workerGrant.Load() != 2 || e.workerBudget.option(OptionIntQueryWorkersActive) != "0" {
+			t.Fatalf("handled%v err%v grant%d queries %.300q", handled, err, e.workerGrant.Load(), h.queries)
+		}
+		for v := int64(1); v <= 4097; v++ {
+			want := 0
+			if _, ok := values[fmt.Sprint(v)]; ok {
+				want = 2
+			}
+			if rows[v] != want {
+				t.Fatalf("row %d produced %d outputs, want %d", v, rows[v], want)
+			}
+		}
+		return rows, h, h.rangeReads != 0
+	}
+
+	t.Run("split", func(t *testing.T) {
+		_, h, ranges := run(t, [][2]int64{{1, 700}, {1001, 1700}})
+		if ranges || len(h.fetched) != 1400 {
+			t.Fatalf("read %d rows (ranges %v), want only the 1,400 candidates", len(h.fetched), ranges)
+		}
+		for key, n := range h.fetched {
+			if n != 1 {
+				t.Fatalf("read %s %d times", key, n)
+			}
+		}
+		// One batch per range of the demand, without first evaluating the
+		// whole demand.
+		batches := map[string]bool{}
+		for _, q := range h.queries {
+			batches[fmt.Sprint(strings.Contains(q, "(@v:[1 700])"), strings.Contains(q, "(@v:[1001 1700])"))] = true
+		}
+		if len(h.queries) != 2 || !batches["true false"] || !batches["false true"] {
+			t.Fatalf("Search queries %q", h.queries)
+		}
+	})
+	t.Run("batch over the limit", func(t *testing.T) {
+		_, h, ranges := run(t, [][2]int64{{1, 1200}, {1501, 1700}})
+		// The refused batches, then one count of the whole demand, over
+		// flexSharedFor: the batches are not read again.
+		if !ranges || len(h.queries) != 3 || strings.Count(h.queries[2], "(@v:[1 1200] | @v:[1501 1700])") != 2 {
+			t.Fatalf("ranges %v after Search queries %q; want the directory after the refused batches and a count", ranges, h.queries)
+		}
+	})
 }

@@ -51,3 +51,45 @@ func TestFlexSharedFor(t *testing.T) {
 		t.Fatalf("shrunk budget: %d rows", got.rows)
 	}
 }
+
+// A parallel reader's query with a splittable key union is read in batches
+// under Search's result limit, so its budget is up to half of a large table,
+// at most flexSharedCandidatesSplitMax: SSB SF1 Q3.1 keeps 1.23M of
+// lineorder's 6.0M rows. A query without a splittable key union, a table
+// whose half already fits flexSharedFor, and a table of unknown size keep
+// flexSharedFor.
+func TestFlexSharedSplitFor(t *testing.T) {
+	table := func(rows int64) *tableMeta { return &tableMeta{Schema: "s", Name: "t", SnapshotRows: &rows} }
+	union := "@lo_orderdate:[19920101 19971231] (@lo_suppkey:[3 3] | @lo_suppkey:[5 9])"
+	top := flexSharedCandidatesSplitMax
+	for _, c := range []struct {
+		name  string
+		m     *tableMeta
+		query string
+		rows  int64
+	}{
+		{"SF1 lineorder", table(6001171), union, top.rows},
+		{"3M rows", table(3000000), union, 1500000},
+		{"half fits the limit", table(2000000), union, 1000000},
+		{"no key union", table(6001171), "@lo_suppkey:[3 9]", flexSharedCandidatesMax.rows},
+		{"unknown size", &tableMeta{Schema: "s", Name: "t"}, union, flexSharedCandidates.rows},
+	} {
+		got := flexSharedSplitFor(c.m, c.query)
+		if got.rows != c.rows {
+			t.Errorf("%s: %d rows, want %d", c.name, got.rows, c.rows)
+		}
+		if want := flexSharedFor(c.m); got.bytes < want.bytes || got.rows > want.rows && got.bytes < top.bytes/top.rows*got.rows {
+			t.Errorf("%s: %d key bytes for %d rows", c.name, got.bytes, got.rows)
+		}
+	}
+	prefix := "adbc:{meta}:rows:0123456789abcdef0123456789abcdef:ssb:lineorder:"
+	if _, _, refused := flexSharedFor(table(6001171)).add(prefix, 1227000, 0, 0); !refused {
+		t.Fatal("flexSharedFor admitted 1.23M candidates")
+	}
+	if _, _, refused := flexSharedSplitFor(table(6001171), union).add(prefix, 1227000, 0, 0); refused {
+		t.Fatal("1.23M split candidates of 6.0M rows refused")
+	}
+	if _, _, refused := flexSharedSplitFor(table(6001171), union).add(prefix, top.rows+1, 0, 0); !refused {
+		t.Fatal("over flexSharedCandidatesSplitMax admitted")
+	}
+}
