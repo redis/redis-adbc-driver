@@ -77,6 +77,11 @@ by any snapshot shard. Skips are reported;
 they do not establish compatibility. See the [scheduling record](changes/core-ci-shards/validation.md)
 for baseline timings and actual measurements.
 
+A single slow runner can fail a timing bound such as `TestSQLCancel`'s 1 s
+cancel lag. Before treating that as a regression, compare the job's test
+timings with its sibling jobs and re-run the same commit; keep the bound
+unchanged ([2026-12-04 record](changes/ci-cancel-lag-slow-runner-20261204/plan.md)).
+
 The native DuckDB extension and Python framework adapters have independent
 repositories and release pipelines; this workflow retains the upstream
 `adbc_scanner` integration. To validate a driver release candidate, manually
