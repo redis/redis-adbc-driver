@@ -740,24 +740,23 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 // operands that hold no subquery, such as TPC-H's CAST('1995-03-15' AS date):
 // every worker evaluates them identically, and none can run a subquery once
 // per worker (parallel workers own fresh executor caches).
+//
+// NOT, the comparison and logical operators and LIKE are admitted exactly when
+// their operands are, so the constant check runs only below them. It would
+// not change their answer: walkExpr visits their operands, so a constant one
+// has constant, subquery-free operands that the recursion admits anyway.
+// Checking it at every node walked each node's whole subtree again, which made
+// a Flex fact key demand quadratic: a left-deep OR chain of one equality per
+// key took about 50 s at 57,069 keys before its fact was read (#636, #658).
 func snowflakeParallelPredicate(x Expr) bool {
 	if x == nil {
 		return true
 	}
-	if isConstant(x) {
-		subquery := false
-		walkExpr(x, func(n Expr) {
-			if _, ok := n.(*Subquery); ok {
-				subquery = true
-			}
-		})
-		if !subquery {
-			return true
-		}
-	}
 	switch v := x.(type) {
 	case *Unary:
-		return v.Op == "NOT" && snowflakeParallelPredicate(v.X)
+		if v.Op == "NOT" {
+			return snowflakeParallelPredicate(v.X)
+		}
 	case *Binary:
 		switch v.Op {
 		case "AND", "OR", "=", "!=", "<>", "<", "<=", ">", ">=":
@@ -770,6 +769,17 @@ func snowflakeParallelPredicate(x Expr) bool {
 					return false
 				}
 			}
+			return true
+		}
+	}
+	if isConstant(x) {
+		subquery := false
+		walkExpr(x, func(n Expr) {
+			if _, ok := n.(*Subquery); ok {
+				subquery = true
+			}
+		})
+		if !subquery {
 			return true
 		}
 	}
