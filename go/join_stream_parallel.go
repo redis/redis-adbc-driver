@@ -52,12 +52,20 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 		if predicate == nil {
 			return false, nil
 		}
-		cands, bounds, over, err := e.flexReaderPlan(ctx, view, wp.query)
+		var cands *snapshotCandidateScan
+		var bounds [][2]string
+		var over bool
+		pre, prefetched := shape.factPrefetch.result(wp.query)
+		if prefetched {
+			cands, bounds, over, err = pre.cands, pre.bounds, pre.over, pre.err
+		} else {
+			cands, bounds, over, err = e.flexReaderPlan(ctx, view, wp.query)
+		}
 		if err != nil {
 			return true, err
 		}
 		if cands != nil {
-			return e.scanParallelStarCandidates(ctx, shape, view, wp, predicate, need, params, cands, bounds, visit)
+			return e.scanParallelStarCandidates(ctx, shape, view, wp, predicate, need, params, cands, bounds, prefetched, visit)
 		}
 		if !over && shape.snowflake {
 			// A snowflake fact whose filter keeps a large share of its rows
