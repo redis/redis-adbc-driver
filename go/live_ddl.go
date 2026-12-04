@@ -59,6 +59,8 @@ func (e *executor) tryLiveDDL(ctx context.Context, ps ParsedStmt) (bool, execRes
 		return e.tryDropLiveTables(ctx, st)
 	case *AlterTableStmt:
 		return e.tryAlterLiveTable(ctx, st)
+	case *TruncateStmt:
+		return e.tryTruncateLiveTables(ctx, st)
 	}
 	return false, execResult{}, nil
 }

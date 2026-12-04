@@ -120,7 +120,12 @@ func TestLiveSchemaDDLLifecycle(t *testing.T) {
 	h.exec("CREATE TABLE public.managed_side (a INTEGER)")
 	setConnOption(t, h, OptionStringSchemaOwnership, "live")
 	h.expectError("DROP TABLE app.pets, public.managed_side", "cannot combine")
-	h.expectError("INSERT INTO public.managed_side SELECT age FROM app.users", "managed writes cannot access live tables")
+	// #815: managed writes read live tables as sources.
+	if n := h.exec("INSERT INTO public.managed_side SELECT age FROM app.users"); n != 2 {
+		t.Fatal("managed INSERT … SELECT from a live table inserted", n)
+	}
+	h.expectRows("SELECT a FROM public.managed_side ORDER BY a", "5", "38")
+	h.exec("DROP TABLE public.managed_side")
 
 	// Table rename moves only the SQL registration.
 	h.expectError("ALTER TABLE app.users ADD COLUMN z INTEGER", "only ALTER TABLE")
@@ -502,14 +507,18 @@ func TestLiveSchemaCreateTable(t *testing.T) {
 	h.expectError("CREATE TABLE app.users (x INTEGER)", "already exists")
 	h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_schema='app' AND table_name='users' AND column_name <> '__key' ORDER BY ordinal_position", "name", "age", "note", "ok")
 
+	usersPrefix := livePrefixOf(t, h, "app", "users")
+	if !strings.HasPrefix(usersPrefix, "app:users-") || strings.Count(usersPrefix, ":") != 2 {
+		t.Fatal("default live prefix", usersPrefix)
+	}
 	rows, _ := h.query("INSERT INTO app.users (name, age, note) VALUES ('Ada', 37, 'n') RETURNING __key")
-	if len(rows) != 1 || !strings.HasPrefix(rows[0], "app:users:") {
+	if len(rows) != 1 || !strings.HasPrefix(rows[0], usersPrefix) {
 		t.Fatal(rows)
 	}
 	if got := raw.HGetAll(ctx, rows[0]).Val(); len(got) != 3 || got["name"] != "Ada" || got["age"] != "37" || got["note"] != "n" {
 		t.Fatalf("SQL-created live row %v", got)
 	}
-	if err := raw.HSet(ctx, "app:users:direct", "name", "Bo", "age", "5").Err(); err != nil {
+	if err := raw.HSet(ctx, usersPrefix+"direct", "name", "Bo", "age", "5").Err(); err != nil {
 		t.Fatal(err)
 	}
 	h.expectRows("SELECT name FROM app.users WHERE age = 5", "Bo")
@@ -522,7 +531,7 @@ func TestLiveSchemaCreateTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta.prefix() != "app:users:" || meta.Comment != "people" || meta.Columns[2].Indexed || !meta.Columns[1].Indexed {
+	if meta.prefix() != usersPrefix || meta.Comment != "people" || meta.Columns[2].Indexed || !meta.Columns[1].Indexed {
 		t.Fatalf("SQL-created live descriptor %+v", meta)
 	}
 	info := indexInfoOf(raw.Do(ctx, "FT.INFO", meta.index()).Val())
@@ -555,9 +564,14 @@ func TestLiveSchemaCreateTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.expectError("CREATE TABLE app.busy (v TEXT) WITH (prefix = 'busy:')", "already holds keys")
+	// #816: a new table never reuses a renamed table's default prefix.
 	h.exec("CREATE TABLE app.empty (v TEXT)")
+	oldEmpty := livePrefixOf(t, h, "app", "empty")
 	h.exec("ALTER TABLE app.empty RENAME TO empty_old")
-	h.expectError("CREATE TABLE app.empty (v TEXT)", "already covers live prefix")
+	h.exec("CREATE TABLE app.empty (v TEXT)")
+	if newEmpty := livePrefixOf(t, h, "app", "empty"); newEmpty == oldEmpty || prefixesOverlap(newEmpty, oldEmpty) || livePrefixOf(t, h, "app", "empty_old") != oldEmpty {
+		t.Fatal("recreated live table prefix", newEmpty, oldEmpty)
+	}
 	if err := raw.Do(ctx, "FT.CREATE", "app_owned_idx", "ON", "HASH", "PREFIX", 1, "appidx:", "SCHEMA", "v", "TEXT").Err(); err != nil {
 		t.Fatal(err)
 	}
@@ -577,15 +591,18 @@ func TestLiveSchemaCreateTable(t *testing.T) {
 	}
 	h.expectRows("SELECT name, age FROM app.adults", "Ada|37")
 	var keys []string
-	iter := raw.Scan(ctx, 0, "app:adults:*", 1000).Iterator()
+	iter := raw.Scan(ctx, 0, livePrefixOf(t, h, "app", "adults")+"*", 1000).Iterator()
 	for iter.Next(ctx) {
 		keys = append(keys, iter.Val())
 	}
 	if err := iter.Err(); err != nil || len(keys) != 1 {
 		t.Fatal(keys, err)
 	}
-	h.expectError("CREATE TABLE app.frommanaged AS SELECT a FROM public.m", "live writes may read only live tables")
-	h.expectError("SELECT * FROM app.frommanaged", "does not exist")
+	// #816: a live CREATE TABLE AS may read managed and temporary tables.
+	if n := h.exec("CREATE TABLE app.frommanaged AS SELECT a FROM public.m"); n != 1 {
+		t.Fatal("live CREATE TABLE AS from a managed table inserted", n)
+	}
+	h.expectRows("SELECT a FROM app.frommanaged", "1")
 	h.expectError("CREATE TABLE app.nulls AS SELECT NULL AS a", "only NULL values")
 	h.expectError("SELECT * FROM app.nulls", "does not exist")
 	if n := h.exec("CREATE TABLE app.consts WITH (prefix = 'consts:') AS SELECT 1 AS one, 'x' AS s"); n != 1 {
@@ -594,10 +611,11 @@ func TestLiveSchemaCreateTable(t *testing.T) {
 	h.expectRows("SELECT one, s FROM app.consts", "1|x")
 	h.expectRows("SELECT count(*) FROM (SELECT 1 FROM app.consts) q", "1")
 
-	// Arrow appends to a SQL-created table; DROP keeps its HASHes, so the
-	// default prefix cannot be reused while they remain.
+	// Arrow appends to a SQL-created table; DROP keeps its HASHes, and a new
+	// table of that name gets a new default prefix.
 	h.exec("CREATE TABLE app.nums (n BIGINT)")
-	appendRows, _ := unmanagedArrowInput(t, h, "app", adbc.OptionValueIngestModeAppend, []string{"app:nums:a"}, []int64{7})
+	numsPrefix := livePrefixOf(t, h, "app", "nums")
+	appendRows, _ := unmanagedArrowInput(t, h, "app", adbc.OptionValueIngestModeAppend, []string{numsPrefix + "a"}, []int64{7})
 	if err := appendRows.SetOption(ctx, adbc.OptionKeyIngestTargetTable, "nums"); err != nil {
 		t.Fatal(err)
 	}
@@ -606,18 +624,19 @@ func TestLiveSchemaCreateTable(t *testing.T) {
 	}
 	h.expectRows("SELECT n FROM app.nums", "7")
 	h.exec("DROP TABLE app.nums")
-	if raw.HGet(ctx, "app:nums:a", "n").Val() != "7" {
+	if raw.HGet(ctx, numsPrefix+"a", "n").Val() != "7" {
 		t.Fatal("DROP TABLE removed the SQL-created table's HASH")
 	}
-	h.expectError("CREATE TABLE app.nums (n BIGINT)", "already holds keys")
+	h.exec("CREATE TABLE app.nums (n BIGINT)")
+	h.expectRows("SELECT count(*) FROM app.nums", "0")
 
 	h.exec("CREATE TABLE redis_live.sql_made (v TEXT)")
-	if made, _ := h.query("INSERT INTO redis_live.sql_made (v) VALUES ('a') RETURNING __key"); len(made) != 1 || !strings.HasPrefix(made[0], "redis_live:sql_made:") {
+	if made, _ := h.query("INSERT INTO redis_live.sql_made (v) VALUES ('a') RETURNING __key"); len(made) != 1 || !strings.HasPrefix(made[0], "redis_live:sql_made-") {
 		t.Fatal(made)
 	}
 	h.exec("DROP TABLE redis_live.sql_made")
 	h.exec("DROP SCHEMA app CASCADE")
-	if raw.Exists(ctx, rows[0], "app:users:direct", "app:nums:a").Val() != 3 {
+	if raw.Exists(ctx, rows[0], usersPrefix+"direct", numsPrefix+"a").Val() != 3 {
 		t.Fatal("DROP SCHEMA CASCADE removed source HASHes")
 	}
 }
