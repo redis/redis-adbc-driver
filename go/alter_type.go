@@ -533,12 +533,6 @@ func (e *executor) viewReads(ctx context.Context, v *viewMeta, meta *tableMeta) 
 
 // ---- the rewrite ----
 
-// testHookRewriteStep, when set by a test, runs at two steps of a rewrite:
-// "copy" before each page of rows is copied, and "switched" once the
-// metadata names the new keys. ctx is the rewrite's, which a cancel or
-// Close cancels.
-var testHookRewriteStep func(ctx context.Context, step string)
-
 var (
 	// errLostRewrite means that this connection may no longer own the
 	// rewrite: it could not renew the lease in time.
@@ -598,9 +592,6 @@ func (e *executor) rewriteTable(ctx context.Context, meta *tableMeta, cmds []Alt
 	err = e.copyRewritten(mctx, job, rw, fence)
 	if err == nil {
 		err = e.switchRewrite(mctx, job, rw)
-	}
-	if err == nil && testHookRewriteStep != nil {
-		testHookRewriteStep(mctx, "switched")
 	}
 	bg := context.WithoutCancel(ctx)
 	if err != nil {
@@ -904,9 +895,6 @@ func (e *executor) copyRewrittenPageScan(ctx context.Context, job *rekeyJob, rw 
 			if k, ok := r["__key"]; ok && strings.HasPrefix(k, job.OldPrefix) {
 				keys = append(keys, k)
 			}
-		}
-		if testHookRewriteStep != nil {
-			testHookRewriteStep(ctx, "copy")
 		}
 		if retry {
 			keys, err = s.missingRewriteKeys(ctx, job, keys)

@@ -3,12 +3,14 @@
 package redis
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	goredis "github.com/redis/go-redis/v9"
 	"math"
 	"strings"
 	"testing"
+
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func TestCompleteFlexOverBudgetCountAndByteBoundaries(t *testing.T) {
@@ -135,4 +137,23 @@ func TestCompleteSnapshotBudgetSaturatesWithoutOverflow(t *testing.T) {
 	if !over || total <= snapshotFlexCandidateCap || bytes <= snapshotFlexCandidateBytes {
 		t.Fatal("continued proof overflowed budget state")
 	}
+}
+
+// Share the exact complete-result admission policy between candidate execution
+// and parallel directory-fallback proof. Saturation prevents int64 overflow;
+// callers still validate every remaining source after a planning refusal.
+func completeSnapshotBudget(prefix string, count, total, keyBytes int64) (int64, int64, bool) {
+	return flexScanCandidates.add(prefix, count, total, keyBytes)
+}
+
+// True proves the existing complete-candidate path must fall back solely due
+// to its current count/byte budgets. It never fetches candidate rows, guesses a
+// hidden native limit, or converts an uncertain reply into fallback. All source
+// identities/counts and the shared lease are checked before returning true.
+func (s *store) completeFlexOverBudget(ctx context.Context, m *tableMeta, query string) (bool, error) {
+	counts, err := s.completeFlexCandidateCounts(ctx, m, query)
+	if err != nil || counts == nil {
+		return false, err
+	}
+	return counts.refused(flexScanCandidates), nil
 }

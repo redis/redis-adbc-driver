@@ -49,11 +49,22 @@ type evalEnv struct {
 }
 
 func isAggregate(e Expr) bool {
+	return exprContains(e, func(x Expr) bool {
+		f, ok := x.(*Func)
+		return ok && aggregateFuncs[f.Name]
+	})
+}
+
+// exprContains reports whether pred holds for e or any expression walkExpr
+// visits under it. It stops walking at the first match; pred must not have
+// side effects.
+func exprContains(e Expr, pred func(Expr) bool) bool {
 	found := false
-	walkExpr(e, func(x Expr) {
-		if f, ok := x.(*Func); ok && aggregateFuncs[f.Name] {
+	walkExprPruned(e, func(x Expr) bool {
+		if !found && pred(x) {
 			found = true
 		}
+		return !found
 	})
 	return found
 }

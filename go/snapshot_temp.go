@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -25,31 +24,6 @@ func (s *store) registerSnapshotTemp(ctx context.Context, schema string) error {
 		return nil
 	}
 	return s.redis(ctx).SAdd(ctx, snapshotTempSchemasKey, schema).Err()
-}
-
-// Internal manifest traversal includes every session's temporary schema. Public
-// schema discovery continues to expose only the caller's temporary objects.
-func (s *store) snapshotSchemas(ctx context.Context) ([]string, error) {
-	schemas, err := s.listSchemas(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.Contains(schemas, foreignSchema) {
-		schemas = append(schemas, foreignSchema)
-	}
-	temps, err := scanSet(ctx, s.redis(ctx), snapshotTempSchemasKey).Result()
-	if err != nil {
-		return nil, err
-	}
-	for _, schema := range temps {
-		if !isTempSchema(schema) {
-			return nil, errorf(adbc.StatusIO, "invalid temporary snapshot schema")
-		}
-		if !slices.Contains(schemas, schema) {
-			schemas = append(schemas, schema)
-		}
-	}
-	return schemas, nil
 }
 
 func (s *store) refreshSnapshotTemp(ctx context.Context) error {

@@ -16,7 +16,7 @@ import "context"
 
 // flexReaderPlan evaluates a parallel reader's Flex filter once
 // (fetchCompleteFlexCandidates). over proves the ordinary scan budget refuses
-// its complete candidates (completeFlexOverBudget), so the reader uses
+// its complete candidates (flexCandidateCounts.refused), so the reader uses
 // exact-directory ranges. Otherwise, a set within flexSharedFor(view) that
 // fills at least two chunks is materialized once (cands, bounds). Neither: the
 // reader keeps its existing plan. If Search refuses the fetch size, the

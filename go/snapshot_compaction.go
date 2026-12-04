@@ -298,13 +298,6 @@ func snapshotCompactionPrefix(current *tableMeta, j *snapshotCompactionJob) (mat
 	}
 	return true, false
 }
-func (s *store) snapshotCompactionCurrent(ctx context.Context, j *snapshotCompactionJob) (*tableMeta, bool, error) {
-	cctx, pin, err := s.acquireCompactionCatalog(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	return s.snapshotCompactionPinnedCurrent(cctx, pin, j)
-}
 func (s *store) snapshotCompactionPinnedCurrent(ctx context.Context, pin *snapshotPin, j *snapshotCompactionJob) (*tableMeta, bool, error) {
 	defer pin.release()
 	meta, err := s.getTable(ctx, j.Source.Schema, j.Source.Name)

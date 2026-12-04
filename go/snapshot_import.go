@@ -54,7 +54,7 @@ func (s *store) initializeSnapshotImport(ctx context.Context) error {
 	if s.snapshots {
 		return nil
 	}
-	return s.openSnapshotCatalog(ctx, true, true)
+	return s.openSnapshotCatalog(ctx, true)
 }
 
 // External scans freeze the rows observed during refresh; concurrent application

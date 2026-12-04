@@ -2050,18 +2050,6 @@ func (p *parser) parseFromList() ([]JoinClause, error) {
 	}
 }
 
-func (p *parser) parseCount() (int64, error) {
-	t := p.next()
-	if t.kind != tokNumber {
-		return 0, syntaxErr("expected a number near %q", t.text)
-	}
-	n, err := strconv.ParseInt(t.text, 10, 64)
-	if err != nil || n < 0 {
-		return 0, syntaxErr("invalid count %q", t.text)
-	}
-	return n, nil
-}
-
 func (p *parser) parseInsert() (Stmt, error) {
 	if err := p.expectKeyword("INSERT", "INTO"); err != nil {
 		return nil, err

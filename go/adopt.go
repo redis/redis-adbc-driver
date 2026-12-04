@@ -16,16 +16,12 @@ package redis
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
-	goredis "github.com/redis/go-redis/v9"
 )
 
 // HashAdoptOptions selects the HASHes that AdoptHashes adopts, and the
@@ -89,17 +85,6 @@ type HashAdoption struct {
 	AppIndex bool `json:"app_index,omitempty"`
 }
 
-// adoptingKey (HASH) records adoptions in progress, by key prefix, so that
-// running adopt again finishes one that stopped half-way.
-const adoptingKey = metaPrefix + "adopting"
-
-// adoptRecord is an adoptingKey entry.
-type adoptRecord struct {
-	Schema string `json:"schema"`
-	Table  string `json:"table"`
-	Index  string `json:"index"`
-}
-
 // AdoptHashes defaults to importing HASHes under o.Prefix into an immutable
 // managed copy. Mode "unmanaged" registers live source HASHes through an existing
 // application index instead. Repeating Apply refreshes the copy or registration;
@@ -147,101 +132,6 @@ type adopter struct {
 	// app is the application's index the table reads its rows through,
 	// or nil.
 	app *searchIndex
-}
-
-func (a *adopter) run(ctx context.Context) (*HashAdoption, error) {
-	if a.c.st.flex {
-		return nil, flexUnsupported("HASH adoption")
-	}
-	c, o, r := a.c, a.o, a.res.Report
-	c.server(ctx, &r.Server)
-	if o.Apply && r.Server.Search {
-		// Writing needs a registry with every table's prefix in it.
-		if err := c.st.ensureRegistry(ctx); err != nil {
-			return nil, err
-		}
-	}
-	tables, err := c.driverTables(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var indexes []searchIndex
-	if r.Server.Search {
-		if indexes, r.UnreadableIndexes, err = c.searchIndexes(ctx); err != nil {
-			return nil, err
-		}
-	}
-	a.schema, a.table = o.Schema, o.Table
-	if a.schema == "" {
-		a.schema = c.db.schema
-	}
-	var existing *tableMeta
-	for _, tm := range tables {
-		if tm.Adopted && tm.prefix() == o.Prefix {
-			existing = tm
-		}
-	}
-	if existing != nil && (o.Table == "" || (existing.Name == o.Table && existing.Schema == a.schema)) {
-		a.schema, a.table = existing.Schema, existing.Name
-	}
-	if a.table == "" {
-		a.table = TableNameForPrefix(o.Prefix)
-	}
-	r.Schema, r.Table = a.schema, a.table
-	a.res.Table = displaySchema(a.schema) + "." + a.table
-	for _, ix := range indexes {
-		if ix.keyType == "HASH" && slices.ContainsFunc(ix.prefixes, func(p string) bool { return prefixesOverlap(p, o.Prefix) }) {
-			r.Indexes = append(r.Indexes, HashIndex{Name: ix.name, Prefixes: ix.prefixes, Filter: ix.filter,
-				Documents: ix.numDocs, Failures: ix.failures})
-		}
-	}
-	if existing != nil {
-		if existing.Schema != a.schema || existing.Name != a.table {
-			return nil, errorf(adbc.StatusAlreadyExists, "the HASHes under %q are already the adopted table %s.%s",
-				o.Prefix, displaySchema(existing.Schema), existing.Name)
-		}
-		return a.adopted(ctx, existing, tables, indexes)
-	}
-
-	if err := a.read(ctx); err != nil {
-		return nil, err
-	}
-	choice := chooseAppIndex(indexes, a.cols, o.Prefix, a.stats.keys, o.Index, o.OwnIndex)
-	a.app = choice.index
-	a.index = adoptIndexName(a.schema, a.table)
-	if a.app != nil {
-		a.index = a.app.name
-	}
-	a.res.Index, a.res.AppIndex = a.index, a.app != nil
-	command := adoptCommand(o.Prefix, a.schema, a.table, c.db.schema, o.Types, o.Renames)
-	switch {
-	case o.Index != "":
-		command += " -index " + shellQuote(o.Index)
-	case o.OwnIndex:
-		command += " -own-index"
-	}
-	t := inPlaceTarget{prefix: o.Prefix, schema: a.schema, table: a.table, full: true, sampled: r.Sampled,
-		command: command + " -apply", app: choice}
-	cl, err := c.checkInPlace(ctx, r, a.cols, &a.stats, tables, indexes, t)
-	if err != nil {
-		return nil, err
-	}
-	r.Checks = []Checklist{cl}
-	if !cl.Ready {
-		return a.res, nil
-	}
-	meta, err := a.plan()
-	if err != nil {
-		return nil, err
-	}
-	if !o.Apply {
-		return a.res, nil
-	}
-	if err := a.apply(ctx, meta); err != nil {
-		return a.res, err
-	}
-	a.res.Applied = true
-	return a.res, nil
 }
 
 // read counts every HASH key, and guesses the columns from every HASH that
@@ -400,126 +290,6 @@ func argText(args []any) []string {
 	return out
 }
 
-func (a *adopter) apply(ctx context.Context, meta *tableMeta) error {
-	c, o := a.c, a.o
-	rec, err := json.Marshal(adoptRecord{Schema: a.schema, Table: a.table, Index: a.index})
-	if err != nil {
-		return err
-	}
-	resumed, err := a.reserve(ctx, string(rec))
-	if err != nil {
-		return err
-	}
-	created := false
-	undo := func(cause error) error {
-		bg := context.WithoutCancel(ctx)
-		if created {
-			// Without DD: the HASHes are the application's.
-			if err := c.st.searchDo(bg, a.index, "FT.DROPINDEX", a.index).Err(); err != nil && !isUnknownIndex(err) {
-				return fmt.Errorf("%w (and dropping the index failed, so its names stay reserved: run FT.DROPINDEX %s, without DD, and run adopt -apply again: %v)",
-					cause, a.index, err)
-			}
-		}
-		pipe := c.client.TxPipeline()
-		pipe.SRem(bg, prefixesKey, o.Prefix)
-		pipe.SRem(bg, adoptedKey, o.Prefix)
-		if a.app == nil {
-			pipe.SRem(bg, indexesKey, a.index)
-		}
-		pipe.HDel(bg, adoptingKey, o.Prefix)
-		_, _ = pipe.Exec(bg)
-		return cause
-	}
-
-	if a.app == nil {
-		if resumed {
-			// The adopt that stopped may have created the index, maybe as an
-			// earlier version did: make it again (without DD).
-			if err := c.st.searchDo(ctx, a.index, "FT.DROPINDEX", a.index).Err(); err != nil && !isUnknownIndex(err) {
-				return wrapRedis(err, "failed to drop the index of the adopt that stopped")
-			}
-		}
-		if err := c.st.searchDo(ctx, a.index, adoptIndexArgs(meta)...).Err(); err != nil {
-			return undo(wrapRedis(err, "failed to create the search index"))
-		}
-		created = true
-		a.progress(fmt.Sprintf("created the index %s; indexing %s", a.index, plural(a.stats.rows, "HASH", "HASHes")))
-	}
-	if err := a.waitIndexed(ctx); err != nil {
-		return undo(err)
-	}
-	if err := a.commit(ctx, meta); err != nil {
-		return undo(err)
-	}
-	return nil
-}
-
-// reserve reserves the prefix and the name of the index adopt creates, in
-// one transaction that checks again that no driver prefix overlaps the
-// prefix. It reports whether an earlier adopt of the same prefix and table
-// had reserved them (and stopped).
-func (a *adopter) reserve(ctx context.Context, rec string) (resumed bool, err error) {
-	c, prefix := a.c, a.o.Prefix
-	for attempt := 0; attempt < 20; attempt++ {
-		err = c.client.Watch(ctx, func(tx *goredis.Tx) error {
-			prev, err := tx.HGet(ctx, adoptingKey, prefix).Result()
-			if err != nil && !errors.Is(err, goredis.Nil) {
-				return err
-			}
-			if prev != "" {
-				if prev != rec {
-					var p adoptRecord
-					_ = json.Unmarshal([]byte(prev), &p)
-					return errorf(adbc.StatusAlreadyExists, "an adopt of %q into %s.%s stopped before it finished (or is running): run it again with -table %s to finish it",
-						prefix, displaySchema(p.Schema), p.Table, p.Table)
-				}
-				resumed = true
-				return nil
-			}
-			used, err := scanSet(ctx, tx, prefixesKey).Result()
-			if err != nil {
-				return err
-			}
-			adopted, err := scanSet(ctx, tx, adoptedKey).Result()
-			if err != nil {
-				return err
-			}
-			// A released prefix doesn't count: a statement still writing
-			// rows there finds out (checkKeys) by its generation.
-			for _, set := range [][]string{used, adopted} {
-				if p := adoptedOverlap(set, prefix); p != "" {
-					return errorf(adbc.StatusAlreadyExists, "keys under %q can be under %q, a driver table's key prefix", prefix, p)
-				}
-			}
-			if a.app == nil { // the application's index isn't the driver's to name
-				if ok, err := tx.SIsMember(ctx, indexesKey, a.index).Result(); err != nil || ok {
-					if err == nil {
-						err = errorf(adbc.StatusAlreadyExists, "the index name %s is taken", a.index)
-					}
-					return err
-				}
-			}
-			_, err = tx.TxPipelined(ctx, func(p goredis.Pipeliner) error {
-				p.SAdd(ctx, prefixesKey, prefix)
-				p.SAdd(ctx, adoptedKey, prefix)
-				if a.app == nil {
-					p.SAdd(ctx, indexesKey, a.index)
-				}
-				p.HSet(ctx, adoptingKey, prefix, rec)
-				return nil
-			})
-			return err
-		}, adoptingKey, prefixesKey, adoptedKey, indexesKey)
-		if !errors.Is(err, goredis.TxFailedErr) {
-			break
-		}
-	}
-	if err != nil {
-		return false, wrapRedis(err, "failed to reserve the key prefix")
-	}
-	return resumed, nil
-}
-
 // waitIndexed waits until the index (the new one, or the application's) has
 // indexed every existing HASH, and fails if it couldn't index some (a value
 // that a NUMERIC attribute can't hold, written since the HASHes were read),
@@ -557,62 +327,4 @@ func (a *adopter) waitIndexed(ctx context.Context) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-}
-
-// commit writes the table's metadata, and finishes the adoption record.
-func (a *adopter) commit(ctx context.Context, meta *tableMeta) error {
-	c := a.c
-	if err := c.st.assignCatalogOIDs(ctx, meta); err != nil {
-		return err
-	}
-	key := metaKey(a.schema, a.table)
-	for attempt := 0; attempt < 20; attempt++ {
-		err := c.client.Watch(ctx, func(tx *goredis.Tx) error {
-			if n, err := tx.Exists(ctx, key, viewKey(a.schema, a.table)).Result(); err != nil || n > 0 {
-				if err == nil {
-					err = errorf(adbc.StatusAlreadyExists, "%s.%s was created meanwhile", displaySchema(a.schema), a.table)
-				}
-				return err
-			}
-			gen, err := tx.HGet(ctx, releasedKey, meta.KeyPrefix).Int64()
-			if err != nil && !errors.Is(err, goredis.Nil) {
-				return err
-			}
-			meta.PrefixGen = gen
-			raw, err := marshalMeta(meta)
-			if err != nil {
-				return err
-			}
-			_, err = tx.TxPipelined(ctx, func(p goredis.Pipeliner) error {
-				p.Set(ctx, key, raw, 0)
-				p.SAdd(ctx, tablesKey(a.schema), a.table)
-				p.SAdd(ctx, schemasKey, a.schema)
-				p.HDel(ctx, adoptingKey, meta.KeyPrefix)
-				return nil
-			})
-			return err
-		}, key, viewKey(a.schema, a.table), releasedKey, adoptingKey)
-		if !errors.Is(err, goredis.TxFailedErr) {
-			return wrapRedis(err, "failed to write the table's metadata")
-		}
-	}
-	return errorf(adbc.StatusIO, "the table's metadata is being changed concurrently; try again")
-}
-
-// adopted reports on HASHes that are the adopted table meta already.
-func (a *adopter) adopted(ctx context.Context, meta *tableMeta, tables []*tableMeta, indexes []searchIndex) (*HashAdoption, error) {
-	a.index, a.res.Index = meta.index(), meta.index()
-	a.res.AlreadyAdopted = true
-	r := a.res.Report
-	for _, cm := range meta.Columns {
-		r.Columns = append(r.Columns, HashColumn{Name: cm.Name, Field: cm.Field, Type: cm.Type.SQLName(),
-			SourceType: cm.Type.SQLName(), Encoding: cm.Encoding})
-	}
-	t := inPlaceTarget{prefix: meta.prefix(), schema: meta.Schema, table: meta.Name, full: true, existing: meta}
-	cl, err := a.c.checkInPlace(ctx, r, nil, &a.stats, tables, indexes, t)
-	if err != nil {
-		return nil, err
-	}
-	r.Checks = []Checklist{cl}
-	return a.res, nil
 }

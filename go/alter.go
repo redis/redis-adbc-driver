@@ -396,10 +396,6 @@ type alterInputs struct {
 	views      map[string]string
 }
 
-// testHookAltered, when set by a test, runs once alterTable has changed the
-// index (step 3), before it commits.
-var testHookAltered func(meta *tableMeta)
-
 // alterTable runs the actions of an ALTER TABLE other than RENAME, one or
 // several, as one change of the table's metadata:
 //
@@ -517,9 +513,6 @@ func (e *executor) alterTable(ctx context.Context, meta *tableMeta, cmds []Alter
 		if err := e.store.awaitIndexReady(ctx, meta.index()); err != nil {
 			return err
 		}
-	}
-	if testHookAltered != nil {
-		testHookAltered(meta)
 	}
 	// The rows that exist when a column with a missing value is added, those
 	// with ids up to the last one allocated, read it (see defaults.go).
@@ -1079,20 +1072,6 @@ func (s *store) startCleanup(schema, table string) {
 		}()
 		_ = worker.runCleanup(context.Background(), schema, table)
 	}()
-}
-
-// resumeCleanups restarts the cleanups recorded by earlier connections.
-func (s *store) resumeCleanups(ctx context.Context) error {
-	members, err := scanSet(ctx, s.redis(ctx), cleanupKey).Result()
-	if err != nil {
-		return wrapRedis(err, "failed to read pending cleanups")
-	}
-	for _, m := range members {
-		if schema, table, ok := strings.Cut(m, "\x00"); ok {
-			s.startCleanup(schema, table)
-		}
-	}
-	return nil
 }
 
 func (s *store) runCleanup(ctx context.Context, schema, table string) error {

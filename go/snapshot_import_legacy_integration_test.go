@@ -109,3 +109,10 @@ func TestSnapshotImportRejectsLegacyStorage(t *testing.T) {
 		})
 	}
 }
+
+// adoptingKey is the in-place adoption journal that releases before managed
+// imports wrote; the legacy fixture seeds it to prove rejection.
+const adoptingKey = metaPrefix + "adopting"
+
+// adoptIndexName is the index name in-place adoption gave an adopted table.
+func adoptIndexName(schema, table string) string { return indexName(schema, table) + ":adopted" }

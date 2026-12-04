@@ -5,11 +5,12 @@ package redis
 import (
 	"errors"
 	"fmt"
-	goredis "github.com/redis/go-redis/v9"
 	"io"
 	"reflect"
 	"strings"
 	"testing"
+
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func TestFlexCompleteCandidatesUsePlainCompleteSearch(t *testing.T) {
@@ -262,4 +263,8 @@ func TestFlexCompleteCandidateByteCapPrecedesFetch(t *testing.T) {
 	if err != nil || c != nil || len(h.searches) != 1 {
 		t.Fatalf("key-byte cap should precede full reply: %v %v", c, err)
 	}
+}
+
+func completeSnapshotIDs(reply any, seg snapshotSegment, expected int64) ([]string, error) {
+	return completeSnapshotIDsWithin(reply, seg, expected, snapshotFlexCandidateCap)
 }

@@ -298,3 +298,10 @@ func TestStarChunkBalancedPrefixBounds(t *testing.T) {
 		}
 	}
 }
+
+// Round-robin workers retain one page queue each. End markers distinguish empty
+// chunks from EOF and make source errors authoritative in global chunk order.
+// Output order is unchanged; smaller chunks shorten head-of-line blocking.
+func parallelStarJoinChunks(ctx context.Context, shape *starShape, workers, chunks int, scan func(context.Context, int, func([]map[string]Value) error) error, visit func([]map[string]Value) error) (sourceErr, consumerErr error) {
+	return parallelStarJoinChunksMode(ctx, shape, workers, chunks, false, scan, visit)
+}

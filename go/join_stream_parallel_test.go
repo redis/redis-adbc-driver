@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	goredis "github.com/redis/go-redis/v9"
 	"math"
 	"reflect"
 	"strconv"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func parallelStarShape() *starShape {
@@ -421,4 +422,13 @@ func TestParallelStarParsedExactAggregateMatchesEstablishedSerial(t *testing.T) 
 	if !reflect.DeepEqual(got, want) || len(got) != 1 || got[0][1].Text() != "82349.70" || got[0][2].I != 8194 {
 		t.Fatalf("parallel decimal/CASE results differ from established serial: got%v want%v", got, want)
 	}
+}
+
+// Legacy shared-safe entry points retain coarse chunk compatibility.
+func parallelStarJoinPages(ctx context.Context, shape *starShape, workers int, scan func(context.Context, int, func([]map[string]Value) error) error, visit func([]map[string]Value) error) (error, error) {
+	return parallelStarJoinPagesMode(ctx, shape, workers, false, scan, visit)
+}
+
+func parallelStarJoinPagesMode(ctx context.Context, shape *starShape, workers int, ownedFacts bool, scan func(context.Context, int, func([]map[string]Value) error) error, visit func([]map[string]Value) error) (error, error) {
+	return parallelStarJoinChunksMode(ctx, shape, workers, workers, ownedFacts, scan, visit)
 }

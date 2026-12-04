@@ -1336,13 +1336,10 @@ func (jp *joinPlan) reduceOuterJoins(where Expr) {
 
 // containsSubquery reports whether e has a subquery anywhere.
 func containsSubquery(e Expr) bool {
-	found := false
-	walkExpr(e, func(x Expr) {
-		if _, ok := x.(*Subquery); ok {
-			found = true
-		}
+	return exprContains(e, func(x Expr) bool {
+		_, ok := x.(*Subquery)
+		return ok
 	})
-	return found
 }
 
 // strictIn reports whether e is NULL or false whenever every column of the

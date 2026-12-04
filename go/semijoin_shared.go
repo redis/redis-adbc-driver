@@ -54,10 +54,10 @@ func (e *executor) sharedSemiBody(ctx context.Context, plan *selectPlan) bool {
 	if m == nil || m.isMem || m.view != nil || m.lazy != nil || m.join != nil || m.Live || m.Unmanaged || len(m.PendingCleanup) > 0 ||
 		len(sel.Joins) > 0 || sel.FromSelect != nil || len(sel.FromGroup) > 0 || !plan.streamable() || e.gpuRequested ||
 		plan.recursive != nil || len(plan.order) > 0 || sel.Limit != nil || sel.Offset != nil || sel.LimitExpr != nil ||
-		sel.OffsetExpr != nil || ctx.Value(retainedAllocationKey{}) != nil || hasSubquery(sel.Where) {
+		sel.OffsetExpr != nil || ctx.Value(retainedAllocationKey{}) != nil || containsSubquery(sel.Where) {
 		return false
 	}
-	return !slices.ContainsFunc(plan.items, func(it planItem) bool { return hasSubquery(it.expr) })
+	return !slices.ContainsFunc(plan.items, func(it planItem) bool { return containsSubquery(it.expr) })
 }
 
 // sameSemiTable reports whether two bodies read the same rows: the same

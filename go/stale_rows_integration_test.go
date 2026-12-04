@@ -35,28 +35,6 @@ import (
 // srRows keeps racing writes large enough to cross multiple native batches.
 const srRows = 3 * pipelineChunk
 
-// namesN checks that a table's key prefix and index name are those of
-// the name named with some N (namesFor), and returns N. N depends on the
-// names earlier runs used, since they are never reused.
-func (h *sqlHarness) namesN(raw goredis.UniversalClient, schema, table, named string) int64 {
-	h.t.Helper()
-	prefix, index := h.tableNames(raw, schema, table)
-	base := rowPrefix(schema, named)
-	n := int64(1)
-	if prefix != base {
-		digits, ok := strings.CutPrefix(prefix, strings.TrimSuffix(base, ":")+"~")
-		digits, ok2 := strings.CutSuffix(digits, ":")
-		var err error
-		if n, err = strconv.ParseInt(digits, 10, 64); !ok || !ok2 || err != nil || n < 2 {
-			h.t.Fatalf("table %s.%s: key prefix %q is not one of %q", schema, table, prefix, named)
-		}
-	}
-	if want := namesFor(schema, named, n); prefix != want.prefix || index != want.index {
-		h.t.Fatalf("table %s.%s: names %q, %q, want %q, %q", schema, table, prefix, index, want.prefix, want.index)
-	}
-	return n
-}
-
 func (h *sqlHarness) setupStaleRows() {
 	h.t.Helper()
 	h.dropTables("it_sr_src", "it_sr_t")

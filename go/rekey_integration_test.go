@@ -81,34 +81,6 @@ func (h *sqlHarness) rekeyNativeLayout(raw goredis.UniversalClient, schema, tabl
 	return meta.prefix(), meta.index()
 }
 
-// expectReleased checks that a prefix and index name are free in the
-// registry, and that neither keys nor an index use them.
-func (h *sqlHarness) expectReleased(raw goredis.UniversalClient, prefix, index string) {
-	h.t.Helper()
-	if ok, err := raw.SIsMember(h.ctx, prefixesKey, prefix).Result(); err != nil || ok {
-		h.t.Errorf("prefix %q still reserved (%v)", prefix, err)
-	}
-	if ok, err := raw.SIsMember(h.ctx, indexesKey, index).Result(); err != nil || ok {
-		h.t.Errorf("index name %q still reserved (%v)", index, err)
-	}
-	if n := h.prefixKeyCount(raw, prefix); n != 0 {
-		h.t.Errorf("%d keys left under %q", n, prefix)
-	}
-	if h.indexExists(raw, index) {
-		h.t.Errorf("index %q still exists", index)
-	}
-}
-
-// rekeyPending reports whether a re-key of the old prefix is recorded.
-func (h *sqlHarness) rekeyPending(raw goredis.UniversalClient, oldPrefix string) bool {
-	h.t.Helper()
-	ok, err := raw.HExists(h.ctx, rekeyKey, oldPrefix).Result()
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return ok
-}
-
 // dbt's table materialization: build <name>__dbt_tmp, drop <name>, rename.
 func TestSQLRekeyDbtPattern(t *testing.T) {
 	h := newRekeyHarness(t, map[string]string{OptionStringRenameRekey: "true"})

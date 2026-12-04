@@ -422,3 +422,17 @@ func TestArrowLayoutExpansionRejectedBeforeRows(t *testing.T) {
 		}
 	}
 }
+
+func containsTaggedNested(dt arrow.DataType) bool {
+	if dt.ID() == arrow.MAP || dt.ID() == arrow.DENSE_UNION || dt.ID() == arrow.SPARSE_UNION {
+		return true
+	}
+	if n, ok := dt.(arrow.NestedType); ok {
+		for _, f := range n.Fields() {
+			if containsTaggedNested(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
+}

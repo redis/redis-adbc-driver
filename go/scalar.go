@@ -43,13 +43,10 @@ import (
 
 // hasVolatile reports whether an expression calls a volatile function.
 func hasVolatile(e Expr) bool {
-	found := false
-	walkExpr(e, func(x Expr) {
-		if f, ok := x.(*Func); ok && volatileFuncs[f.Name] {
-			found = true
-		}
+	return exprContains(e, func(x Expr) bool {
+		f, ok := x.(*Func)
+		return ok && volatileFuncs[f.Name]
 	})
-	return found
 }
 
 // checkArity checks a call of a scalar function: its argument count, no *

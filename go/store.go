@@ -474,11 +474,10 @@ func indexAttrArgs(c columnMeta) []any {
 // namesNextKey holds, for each table name (its plain key prefix), the last N
 // its prefixes were given.
 const (
-	prefixesKey    = metaPrefix + "prefixes"
-	indexesKey     = metaPrefix + "indexes"
-	registryMarker = metaPrefix + "registry"
-	cleanupKey     = metaPrefix + "cleanup"
-	namesNextKey   = metaPrefix + "names:next"
+	prefixesKey  = metaPrefix + "prefixes"
+	indexesKey   = metaPrefix + "indexes"
+	cleanupKey   = metaPrefix + "cleanup"
+	namesNextKey = metaPrefix + "names:next"
 	// adoptedKey (SET) lists the key prefixes of adopted tables, which no
 	// new table's prefix may overlap (see adoptedOverlap).
 	adoptedKey = metaPrefix + "adopted"
@@ -878,41 +877,6 @@ func indexAttrOf(reply any) indexAttr {
 		}
 	}
 	return at
-}
-
-// ensureRegistry records the prefixes and indexes of tables created before
-// the registry existed (once per database).
-func (s *store) ensureRegistry(ctx context.Context) error {
-	n, err := s.redis(ctx).Exists(ctx, registryMarker).Result()
-	if err != nil || n > 0 {
-		return wrapRedis(err, "failed to check the table registry")
-	}
-	schemas, err := s.listSchemas(ctx)
-	if err != nil {
-		return err
-	}
-	for _, schema := range schemas {
-		tables, err := s.listTables(ctx, schema)
-		if err != nil {
-			return err
-		}
-		for _, t := range tables {
-			meta, err := s.getTable(ctx, schema, t)
-			if err != nil {
-				continue
-			}
-			if err := s.redis(ctx).SAdd(ctx, prefixesKey, meta.prefix()).Err(); err != nil {
-				return wrapRedis(err, "failed to build the table registry")
-			}
-			if meta.AppIndex {
-				continue // the application's index isn't the driver's to name
-			}
-			if err := s.redis(ctx).SAdd(ctx, indexesKey, meta.index()).Err(); err != nil {
-				return wrapRedis(err, "failed to build the table registry")
-			}
-		}
-	}
-	return wrapRedis(s.redis(ctx).Set(ctx, registryMarker, "1", 0).Err(), "failed to build the table registry")
 }
 
 // updateTable applies fn to a table's metadata with optimistic locking
@@ -1387,10 +1351,6 @@ type truncation struct {
 	oldPrefix, oldIndex string
 }
 
-// testHookTruncating, when set by a test, runs once truncateTables has
-// created the new indexes, before it switches the tables to them.
-var testHookTruncating func()
-
 // truncateTables empties tables, all of them or none. Each table moves to a
 // key prefix and index name that no table has had (claimNames), as if it
 // were dropped and created again with the same metadata:
@@ -1462,10 +1422,6 @@ func (s *store) truncateTables(ctx context.Context, metas []*tableMeta, restartI
 			}
 		}
 	}
-	if testHookTruncating != nil {
-		testHookTruncating()
-	}
-
 	keys := make([]string, len(ts))
 	for i, t := range ts {
 		keys[i] = metaKey(t.meta.Schema, t.meta.Name)

@@ -174,3 +174,7 @@ func TestDeferredCompositeDemandPerPairCapAndUnsafeTypes(t *testing.T) {
 		t.Fatalf("empty proven keyset should be FALSE: %#v %v", demand, err)
 	}
 }
+
+func deferredDimensionProduct(product, count int64) int64 {
+	return boundedDimensionProduct(product, count, int64(maxUnionTerms))
+}

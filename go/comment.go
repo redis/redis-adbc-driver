@@ -98,14 +98,6 @@ func (e *executor) runComment(ctx context.Context, st *CommentStmt) error {
 	return relationNotFound(st.Table)
 }
 
-// name is the object's name as written.
-func (st *CommentStmt) name() string {
-	if st.Object == CommentOnColumn {
-		return st.Table.String() + "." + st.Column
-	}
-	return st.Table.String()
-}
-
 // relationNotFound is Postgres's error for a COMMENT ON a table or view that
 // doesn't exist.
 func relationNotFound(t TableName) error {

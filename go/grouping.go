@@ -294,13 +294,10 @@ func usesGrouping(sel *SelectStmt) bool {
 }
 
 func hasGrouping(e Expr) bool {
-	found := false
-	walkExpr(e, func(x Expr) {
-		if f, ok := x.(*Func); ok && f.Name == "GROUPING" {
-			found = true
-		}
+	return exprContains(e, func(x Expr) bool {
+		f, ok := x.(*Func)
+		return ok && f.Name == "GROUPING"
 	})
-	return found
 }
 
 // slotOf returns the slot of a grouping expression, or -1. Constants only

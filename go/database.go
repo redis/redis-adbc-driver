@@ -32,7 +32,6 @@ import (
 
 type databaseImpl struct {
 	writerAdmissionQueue       bool // process-local managed writer scheduling, opt-in
-	snapshots                  bool
 	snapshotCompactionDisabled bool // internal deterministic protocol-test fixture only
 	// flexOption is adbc.redis.flex: "" (auto, the default), "true" or
 	// "false". flexMemo keeps a definitive auto detection for later
@@ -138,9 +137,7 @@ func (d *databaseImpl) clientConfig() (*clientConfig, error) {
 	opts.DisableIdentity = true
 	// Snapshot leases, cleanup and statement lifetimes need their context
 	// deadlines enforced on socket I/O, independently of ordinary timeouts.
-	if d.snapshots {
-		opts.ContextTimeoutEnabled = true
-	}
+	opts.ContextTimeoutEnabled = true
 	cfg := newClientConfig(opts)
 	cfg.clusterParams = params
 	if extra != nil {
@@ -375,28 +372,11 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 			_ = client.Close()
 			return nil, err
 		}
-		if err := st.openSnapshotCatalog(ctx, d.snapshots, d.foreignIndexes || d.liveTables); err != nil {
+		// Statement snapshots are always enabled: a successful open leaves
+		// st.snapshots set. Only reader-only connections skip the catalog.
+		if err := st.openSnapshotCatalog(ctx, d.foreignIndexes || d.liveTables); err != nil {
 			_ = client.Close()
 			return nil, err
-		}
-		if !st.snapshots {
-			if err := st.ensureRegistry(ctx); err != nil {
-				_ = client.Close()
-				return nil, err
-			}
-			// Finish removing dropped columns' fields left over by earlier connections.
-			if err := st.resumeCleanups(ctx); err != nil {
-				_ = client.Close()
-				return nil, err
-			}
-			// Roll back or finish renames that were moving rows when their
-			// connection went away, before any statement runs (see rekey.go).
-			if err := st.recoverDead(ctx); err != nil {
-				_ = client.Close()
-				return nil, err
-			}
-			// Drop temporary objects of connections that exited without closing.
-			st.sweepTemp(ctx)
 		}
 	}
 	if d.liveTables {
@@ -585,7 +565,7 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 	}
 	switch key {
 	case OptionStringStatementSnapshots:
-		return strconv.FormatBool(d.snapshots), nil
+		return "true", nil
 	case OptionStringWriterAdmissionQueue:
 		return strconv.FormatBool(d.writerAdmissionQueue), nil
 	case OptionStringPartitionControlPersistence:
@@ -684,7 +664,6 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 		if value != "true" {
 			return errorf(adbc.StatusInvalidArgument, "managed-table statement snapshots are always enabled; %s cannot be disabled", key)
 		}
-		d.snapshots = true
 	case OptionStringRBAC:
 		r, err := newRBAC(value)
 		if err != nil {

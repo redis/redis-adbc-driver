@@ -215,20 +215,6 @@ func decodeNested(s string, t ColType) (Value, error) {
 	return validateNestedValue(Value{T: t, I: in.Tag, rec: &fields})
 }
 
-func containsTaggedNested(dt arrow.DataType) bool {
-	if dt.ID() == arrow.MAP || dt.ID() == arrow.DENSE_UNION || dt.ID() == arrow.SPARSE_UNION {
-		return true
-	}
-	if n, ok := dt.(arrow.NestedType); ok {
-		for _, f := range n.Fields() {
-			if containsTaggedNested(f.Type) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // Check the serialized schema before recursive ColType decoding and interning.
 // A schema level uses up to three JSON objects/arrays; the Arrow input depth
 // limit remains 16. This also bounds corrupt metadata read from Redis.

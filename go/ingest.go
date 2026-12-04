@@ -407,6 +407,13 @@ func unmanagedIngestError(acknowledged int64, err error) error {
 	return sourceIngestError("unmanaged", acknowledged, err)
 }
 
+// Arrow ingestion failures carry public error details named under
+// ingestDetailPrefix (see docs/unmanaged-arrow-replace.md).
+const (
+	ingestDetailPrefix           = "adbc.redis.ingest."
+	ingestDetailAcknowledgedRows = ingestDetailPrefix + "acknowledged_rows"
+)
+
 func sourceIngestError(mode string, acknowledged int64, err error) error {
 	var ae adbc.Error
 	if !errors.As(err, &ae) {
@@ -414,7 +421,7 @@ func sourceIngestError(mode string, acknowledged int64, err error) error {
 	}
 	ae.Msg = mode + " Arrow write stopped after " + strconv.FormatInt(acknowledged, 10) +
 		" acknowledged rows; source writes may be partially applied; inspect source state before retrying: " + ae.Msg
-	ae.Details = append(slices.Clone(ae.Details), &adbc.TextErrorDetail{Name: "adbc.redis.ingest.acknowledged_rows", Detail: strconv.FormatInt(acknowledged, 10)})
+	ae.Details = append(slices.Clone(ae.Details), &adbc.TextErrorDetail{Name: ingestDetailAcknowledgedRows, Detail: strconv.FormatInt(acknowledged, 10)})
 	return ae
 }
 

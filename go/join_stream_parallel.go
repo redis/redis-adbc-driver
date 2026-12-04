@@ -5,29 +5,13 @@ package redis
 import (
 	"context"
 	"errors"
-	goredis "github.com/redis/go-redis/v9"
 	"math"
 	"strings"
+
+	goredis "github.com/redis/go-redis/v9"
 )
 
-// Probe immutable prepared buckets with worker-owned maps. No evaluator/cache,
-// accumulator, AST or source row is shared for mutation.
-func probeStarRow(ctx context.Context, shape *starShape, row map[string]Value, emit func(map[string]Value) error) error {
-	return newStarRowProbe(shape).row(ctx, row, emit)
-}
-
 var errStarProbeStopped = errors.New("star probing stopped after consumer failure")
-
-// Legacy shared-safe entry points retain coarse chunk compatibility.
-func parallelStarJoinPages(ctx context.Context, shape *starShape, workers int, scan func(context.Context, int, func([]map[string]Value) error) error, visit func([]map[string]Value) error) (error, error) {
-	return parallelStarJoinPagesMode(ctx, shape, workers, false, scan, visit)
-}
-func parallelOwnedStarJoinPages(ctx context.Context, shape *starShape, workers int, scan func(context.Context, int, func([]map[string]Value) error) error, visit func([]map[string]Value) error) (error, error) {
-	return parallelStarJoinPagesMode(ctx, shape, workers, true, scan, visit)
-}
-func parallelStarJoinPagesMode(ctx context.Context, shape *starShape, workers int, ownedFacts bool, scan func(context.Context, int, func([]map[string]Value) error) error, visit func([]map[string]Value) error) (error, error) {
-	return parallelStarJoinChunksMode(ctx, shape, workers, workers, ownedFacts, scan, visit)
-}
 
 // This first parallel path is deliberately limited to broad direct published
 // native facts. Selective queries enter only after a coordinator proof that

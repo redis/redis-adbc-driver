@@ -83,7 +83,7 @@ func dialHashesWithPin(ctx context.Context, options map[string]string, reap, pin
 		return nil, err
 	}
 	if n != 0 {
-		if err := c.st.openSnapshotCatalog(ctx, true); err != nil {
+		if err := c.st.openSnapshotCatalog(ctx, false); err != nil {
 			c.close(ctx)
 			return nil, err
 		}

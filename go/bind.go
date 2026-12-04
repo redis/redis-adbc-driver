@@ -690,7 +690,7 @@ func (e *executor) correlate(name string, depth int) {
 		sq.correlated = true
 		sq.outerUses++
 		ref := outerRef{name: name, up: depth - k - 1}
-		if !containsRef(sq.outerRefs, ref) {
+		if !slices.Contains(sq.outerRefs, ref) {
 			sq.outerRefs = append(sq.outerRefs, ref)
 		}
 	}
@@ -950,15 +950,6 @@ func (e *executor) visibleAt(i, j int) bool {
 		}
 		if hit >= 0 {
 			return k == i && hit == j
-		}
-	}
-	return false
-}
-
-func containsRef(refs []outerRef, r outerRef) bool {
-	for _, x := range refs {
-		if x == r {
-			return true
 		}
 	}
 	return false

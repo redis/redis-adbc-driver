@@ -168,12 +168,6 @@ func (j *rekeyJob) mayAct() error {
 	return nil
 }
 
-// testHookRekeyStep, when set by a test, runs at two steps of a re-key that
-// rekeyTable runs: "copy" before each page of rows is copied, and
-// "switched" once the metadata names the new keys. ctx is the move's, which
-// Close cancels.
-var testHookRekeyStep func(ctx context.Context, step string)
-
 // rekeyTable renames a table and moves its rows and index to the new name's.
 func (e *executor) rekeyTable(ctx context.Context, meta *tableMeta, to string) error {
 	s := e.store
@@ -205,9 +199,6 @@ func (e *executor) rekeyTable(ctx context.Context, meta *tableMeta, to string) e
 	var next *tableMeta
 	if err == nil {
 		next, err = s.switchRekey(mctx, job, start)
-	}
-	if err == nil && testHookRekeyStep != nil {
-		testHookRekeyStep(mctx, "switched")
 	}
 	bg := context.WithoutCancel(ctx)
 	if err != nil {
@@ -583,9 +574,6 @@ func (s *store) moveRows(ctx context.Context, job *rekeyJob, start *tableMeta, f
 	}
 	if job.PlainIndex {
 		return s.walkFlexKeys(ctx, start, func(keys []string) error {
-			if testHookRekeyStep != nil {
-				testHookRekeyStep(ctx, "copy")
-			}
 			return s.copyRows(ctx, job, keys)
 		})
 	}
@@ -608,9 +596,6 @@ func (s *store) moveRows(ctx context.Context, job *rekeyJob, start *tableMeta, f
 			if k, ok := r["__key"]; ok && strings.HasPrefix(k, job.OldPrefix) {
 				keys = append(keys, k)
 			}
-		}
-		if testHookRekeyStep != nil {
-			testHookRekeyStep(ctx, "copy")
 		}
 		if err := s.copyRows(ctx, job, keys); err != nil {
 			if cursor != 0 {
