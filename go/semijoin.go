@@ -69,6 +69,9 @@ var subqueryStats struct {
 	// sharedSemiJoins counts semi-join bodies built from a sibling's scan
 	// (semijoin_shared.go); semiJoins counts them too.
 	sharedSemiJoins atomic.Int64
+	// flexParallelReads counts whole reads of a Flex table visited from
+	// parallel row-ID ranges (visitFlexParallelRows).
+	flexParallelReads atomic.Int64
 	// keyedSemiJoins counts semi-join bodies whose outer keys' groups a Flex
 	// keyed build read (semijoin_flex_keyed.go); semiJoins counts them too.
 	keyedSemiJoins atomic.Int64

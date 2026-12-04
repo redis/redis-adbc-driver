@@ -70,7 +70,9 @@ func TestLiveHashesSQLAndRedis(t *testing.T) {
 	h.exec("UPDATE redis_live.it_live_users SET age=61 WHERE __key='" + f.prefix + "nul\x00key'")
 	h.expectRows("SELECT name,age FROM redis_live.it_live_users WHERE age>=60", "Binary|61")
 	h.expectRows("SELECT table_name FROM information_schema.tables WHERE table_schema='redis_live'", "it_live_users")
-	h.expectError("TRUNCATE redis_live.it_live_users", "live")
+	// TRUNCATE of live tables is covered by TestLiveTruncate; it cannot mix
+	// live and other tables.
+	h.expectError("TRUNCATE redis_live.it_live_users, it_live_not_live", "cannot combine")
 	// DROP TABLE unregisters the driver-owned index and registration only.
 	index := r.Index
 	h.exec("DROP TABLE redis_live.it_live_users")
@@ -191,8 +193,19 @@ func TestLiveIsolationAndManagedTables(t *testing.T) {
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_live_managed") })
 	h.exec("INSERT INTO it_live_managed VALUES(10)")
 	h.expectRows("SELECT l.n,m.n FROM redis_live.it_live_isolation l JOIN it_live_managed m ON l.n=m.n", "10|10")
-	h.expectError("UPDATE redis_live.it_live_isolation SET n=(SELECT n FROM it_live_managed)", "live writes may read only live tables")
-	h.expectError("CREATE TABLE it_live_bad AS SELECT * FROM redis_live.it_live_isolation", "managed writes cannot access live tables")
+	// #816: a live write reads a managed source under a read snapshot.
+	h.exec("UPDATE redis_live.it_live_isolation SET n=(SELECT n + 1 FROM it_live_managed)")
+	if f.raw.HGet(h.ctx, f.prefix+"one", "n").Val() != "11" {
+		t.Fatal("live UPDATE did not read the managed source")
+	}
+	h.exec("UPDATE redis_live.it_live_isolation SET n=(SELECT n FROM it_live_managed)")
+	// #815: a managed write reads a live source; the managed target publishes.
+	h.exec("DROP TABLE IF EXISTS it_live_copy")
+	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_live_copy") })
+	if n := h.exec("CREATE TABLE it_live_copy AS SELECT n FROM redis_live.it_live_isolation"); n != 1 {
+		t.Fatal("managed CREATE TABLE AS from a live table inserted", n)
+	}
+	h.expectRows("SELECT n FROM it_live_copy", "10")
 	h.expectError("ALTER TABLE redis_live.it_live_isolation ADD COLUMN bad INTEGER", "live")
 	opts := h.conn.(adbc.GetSetOptionsWithContext)
 	if err := opts.SetOption(h.ctx, OptionStringReadSnapshotAction, "acquire"); err != nil {

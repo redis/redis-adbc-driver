@@ -76,8 +76,14 @@ func TestLiveMergePreflightAndIsolation(t *testing.T) {
 	h.expectError(`MERGE INTO redis_live.it_live_merge t USING (SELECT 4 AS id) s ON t.id=s.id WHEN NOT MATCHED THEN INSERT(__key,id) VALUES('`+f.prefix+`one',s.id)`, "already exists")
 	h.exec("CREATE TABLE it_merge_managed(id INTEGER)")
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_merge_managed") })
-	h.expectError(`MERGE INTO redis_live.it_live_merge t USING it_merge_managed s ON t.id=s.id WHEN MATCHED THEN DELETE`, "live writes may read only live tables")
-	h.expectError(`MERGE INTO it_merge_managed t USING redis_live.it_live_merge s ON t.id=s.id WHEN MATCHED THEN DELETE`, "managed writes cannot access live tables")
+	// #816: a live MERGE may read a managed source (read under a snapshot).
+	h.exec("INSERT INTO it_merge_managed VALUES (2), (5)")
+	h.expectAffected(`MERGE INTO redis_live.it_live_merge t USING it_merge_managed s ON t.id=s.id WHEN MATCHED THEN UPDATE SET n=t.n+1 WHEN NOT MATCHED THEN INSERT(id,n) VALUES(s.id,50)`, 2)
+	h.expectRows("SELECT id,n FROM redis_live.it_live_merge ORDER BY id", "1|10", "2|21", "3|30", "5|50")
+	h.expectAffected(`MERGE INTO redis_live.it_live_merge t USING it_merge_managed s ON t.id=s.id AND s.id=5 WHEN MATCHED THEN DELETE`, 1)
+	// #815: a managed MERGE may read a live source.
+	h.expectAffected(`MERGE INTO it_merge_managed t USING redis_live.it_live_merge s ON t.id=s.id WHEN NOT MATCHED THEN INSERT(id) VALUES(s.id)`, 2)
+	h.expectRows("SELECT id FROM it_merge_managed ORDER BY id", "1", "2", "3", "5")
 	h.expectError(`WITH changed AS (DELETE FROM redis_live.it_live_merge RETURNING id) MERGE INTO redis_live.it_live_merge t USING changed s ON t.id=s.id WHEN MATCHED THEN DELETE`, "modifying CTEs")
 }
 func TestLiveMergeUncertainDeleteAndCancellation(t *testing.T) {

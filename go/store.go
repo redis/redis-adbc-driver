@@ -1122,7 +1122,7 @@ func (s *store) getTableMetadata(ctx context.Context, schema, table string) (*ta
 		} else if ok {
 			return s.liveTable(ctx, ref, table)
 		}
-		return nil, errorf(adbc.StatusNotImplemented, "live writes may read only live tables")
+		return nil, errLiveManagedSource()
 	}
 	if sharedSnapshotScope(ctx) && (isTempSchema(schema) || isTempAlias(schema)) {
 		return nil, sharedSnapshotUnsupported()

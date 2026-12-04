@@ -4957,6 +4957,20 @@ go test -count=1 -p 1 -race -run '^TestFlex' -v .
 Remove the cluster with `docker compose --profile flex down redis-flex`.
 Name the service: without it, `down` also removes the `redis` container.
 
+The container is named `redis-adbc-flex` by default, and container names are
+global to the Docker daemon, even for a stopped container. For a second checkout
+on the same daemon, select a dedicated Compose project, container name and ports;
+`flex-setup.sh` refuses a fixture that another checkout or Compose project owns:
+
+```bash
+COMPOSE_PROJECT_NAME=adbc-flex-b FLEX_CONTAINER_NAME=redis-adbc-flex-b \
+  FLEX_API_PORT=9444 FLEX_DB_PORT=12100 ./flex-setup.sh
+```
+
+Pass the same variables to later `docker compose --profile flex` commands for that
+fixture, and use `--network container:<FLEX_CONTAINER_NAME>` for clients in the
+server's network namespace.
+
 #### Historical local results
 
 These predate Flex mode, and `TestFlexRefused` no longer exists.

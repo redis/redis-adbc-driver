@@ -164,15 +164,39 @@ func TestParseCreateTableStorageOptions(t *testing.T) {
 }
 
 func TestLiveCreatePrefix(t *testing.T) {
-	if got := defaultLivePrefix("app", "users"); got != "app:users:" {
+	if got := defaultLivePrefix("app", "users", "0a1b2c3d"); got != "app:users-0a1b2c3d:" {
 		t.Fatal(got)
 	}
 	// Escaped parts never add another ':' and keep adbc outside driver storage.
-	if got := defaultLivePrefix("a:b", "c*d"); got != "a%3Ab:c%2Ad:" {
+	if got := defaultLivePrefix("a:b", "c*d", "0a1b2c3d"); got != "a%3Ab:c%2Ad-0a1b2c3d:" {
 		t.Fatal(got)
 	}
-	if got := defaultLivePrefix("adbc", "t"); got != "%61dbc:t:" || validLivePrefix(got) != nil {
+	if got := defaultLivePrefix("adbc", "t", "0a1b2c3d"); got != "%61dbc:t-0a1b2c3d:" || validLivePrefix(got) != nil {
 		t.Fatal(got)
+	}
+	// #816: each default prefix is new, so a created table never collides
+	// with a renamed one, and no default prefix (including the earlier
+	// "<schema>:<table>:" form) covers another.
+	a, err := liveCreatePrefix("redis_live", "t__dbt_tmp", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := liveCreatePrefix("redis_live", "t__dbt_tmp", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{a, b} {
+		if !strings.HasPrefix(p, "redis_live:t__dbt_tmp-") || strings.Count(p, ":") != 2 || len(p) != len("redis_live:t__dbt_tmp-")+9 {
+			t.Fatal(p)
+		}
+	}
+	if a == b {
+		t.Fatal("default live prefixes repeat", a)
+	}
+	for _, other := range []string{b, "redis_live:t__dbt_tmp:", "redis_live:t:", "redis_live:t__dbt_tmp-:"} {
+		if prefixesOverlap(a, other) {
+			t.Fatal("overlapping default prefixes", a, other)
+		}
 	}
 	if got, err := liveCreatePrefix("app", "t", []StorageOption{{Name: "prefix", Value: "ev:"}}); err != nil || got != "ev:" {
 		t.Fatal(got, err)

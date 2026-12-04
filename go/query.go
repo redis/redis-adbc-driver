@@ -2106,6 +2106,9 @@ func (e *executor) visitSelectRows(ctx context.Context, plan *selectPlan, params
 	if req.where.none || req.meta.isMem || req.hashScan || req.meta.Live || len(req.meta.PendingCleanup) > 0 || req.where.keys != nil || req.late != nil {
 		return visitRows(e.selectScanned(ctx, plan, sc, params))(visit)
 	}
+	if handled, err := e.visitFlexParallelRows(ctx, plan, req, params, visit); handled {
+		return err
+	}
 	it, err := e.openScan(ctx, req, params)
 	if err != nil {
 		return err

@@ -1382,7 +1382,9 @@ func (e *executor) resolveFromItem(ctx context.Context, table *TableName, sub *S
 				return rel, err
 			}
 		}
-		meta, err := e.loadTable(ctx, *table)
+		// A FROM item is a read source, so a managed write may read a live
+		// table here (see liveSourceRead).
+		meta, err := e.loadTable(liveSourceRead(ctx), *table)
 		var ae adbc.Error
 		if err != nil && asAdbc(err, &ae) && ae.Code == adbc.StatusNotFound {
 			// Not a table: maybe a view.
