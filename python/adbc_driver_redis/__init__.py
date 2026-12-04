@@ -63,6 +63,7 @@ class DatabaseOptions(str, enum.Enum):
     RENAME_REKEY = "adbc.redis.rename_rekey"
     FOREIGN_INDEXES = "adbc.redis.foreign_indexes"
     FOREIGN_INDEXES_MODE = "adbc.redis.foreign_indexes_mode"
+    FOREIGN_INDEXES_DISCOVERY = "adbc.redis.foreign_indexes_discovery"
     STREAM_RESULTS = "adbc.redis.stream_results"
     STREAM_BATCH_ROWS = "adbc.redis.stream_batch_rows"
     PARTITION_RESULT_NAMESPACE = "adbc.redis.partition_result_namespace"
