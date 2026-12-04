@@ -10,6 +10,7 @@ import (
 
 	"github.com/adbc-drivers/driverbase-go/driverbase"
 	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 )
 
@@ -50,6 +51,12 @@ func TestSharedSnapshotDiscoveryWithLiveTables(t *testing.T) {
 	h.exec("INSERT INTO public.m VALUES (1, 'one')")
 	h.exec("CREATE TABLE redis_live.l (id BIGINT, label TEXT) WITH (prefix = 'app:l:')")
 	h.exec("INSERT INTO redis_live.l (id, label) VALUES (1, 'one')")
+	// A foreign key makes depth-all discovery look up constraint targets in
+	// every schema, live schemas included.
+	h.exec("CREATE TABLE public.parent (id BIGINT, PRIMARY KEY (id))")
+	h.exec("CREATE TABLE public.child (p BIGINT, CONSTRAINT child_fk FOREIGN KEY (p) REFERENCES public.parent (id))")
+	liveTablesSQL := "SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema IN ('redis_live', 'app') ORDER BY 1, 2"
+	h.expectRows(liveTablesSQL, "app|users", "redis_live|l")
 	// Unbound discovery lists live tables.
 	unbound := h.objects(adbc.ObjectDepthTables, nil, nil)
 	for _, want := range []string{"redis.public.m TABLE", "redis.sales.orders TABLE", "redis.redis_live.l TABLE", "redis.app.users TABLE"} {
@@ -80,9 +87,15 @@ func TestSharedSnapshotDiscoveryWithLiveTables(t *testing.T) {
 			}
 		}
 	}
-	if got := h.objects(adbc.ObjectDepthAll, &public, nil); !slices.Contains(got, "redis.public.m TABLE id label") {
+	if got := h.objects(adbc.ObjectDepthAll, &public, nil); !slices.Contains(got, "redis.public.m TABLE id label") || !hasObject(got, "redis.public.child TABLE p") {
 		t.Fatalf("managed columns: %v", got)
 	}
+	// Live schemas are still listed, without tables.
+	if got := h.objects(adbc.ObjectDepthDBSchemas, nil, nil); !slices.Contains(got, "redis.redis_live") || !slices.Contains(got, "redis.app") || !slices.Contains(got, "redis.sales") {
+		t.Fatalf("bound schemas: %v", got)
+	}
+	h.expectRows(liveTablesSQL)
+	h.expectRows("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('m', 'child') ORDER BY 1", "child", "m")
 	if got, err := h.conn.GetTableSchema(h.ctx, nil, nil, "m"); err != nil || !got.Equal(managed) {
 		t.Fatalf("managed schema %v, %v", got, err)
 	}
@@ -115,8 +128,24 @@ func TestSharedSnapshotDescribesUnmanagedTables(t *testing.T) {
 			if !hasObject(wantObjects, entry) {
 				t.Fatalf("unbound discovery omitted %q: %v", entry, wantObjects)
 			}
+			columnsSQL := "SELECT column_name FROM information_schema.columns WHERE table_schema = '" + schema + "' AND table_name = '" + table + "' ORDER BY ordinal_position"
+			wantColumns, _ := h.query(columnsSQL)
+			if len(wantColumns) == 0 {
+				t.Fatal("unbound information_schema.columns listed no columns")
+			}
+			// Statistics omit unmanaged registrations.
+			wantStats := statisticTables(t, h, schema)
+			if slices.Contains(wantStats, table) || schema == "public" && !slices.Contains(wantStats, "m") {
+				t.Fatalf("unbound statistics tables %v", wantStats)
+			}
 
 			acquireSharedReadView(t, h)
+			if got, _ := h.query(columnsSQL); !slices.Equal(got, wantColumns) {
+				t.Fatalf("bound information_schema.columns %v, want %v", got, wantColumns)
+			}
+			if got := statisticTables(t, h, schema); !slices.Equal(got, wantStats) {
+				t.Fatalf("bound statistics tables %v, want %v", got, wantStats)
+			}
 			for _, depth := range []adbc.ObjectDepth{adbc.ObjectDepthTables, adbc.ObjectDepthAll} {
 				if got := h.objects(depth, &schema, nil); !hasObject(got, entry) {
 					t.Fatalf("depth %d omitted %q: %v", depth, entry, got)
@@ -161,11 +190,36 @@ func TestSharedSnapshotDescribesUnmanagedTables(t *testing.T) {
 			if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringReadSnapshotAction, "release"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := h.conn.GetTableSchema(h.ctx, nil, &schema, table); err == nil {
-				t.Fatal("unbound lookup found the dropped registration")
+			if _, err := h.conn.GetTableSchema(h.ctx, nil, &schema, table); !isStatus(err, adbc.StatusNotFound) {
+				t.Fatalf("unbound lookup of the dropped registration: %v", err)
 			}
 		})
 	}
+}
+
+func statisticTables(t *testing.T, h *sqlHarness, schema string) []string {
+	t.Helper()
+	r, err := h.conn.(adbc.ConnectionGetStatistics).GetStatistics(h.ctx, nil, &schema, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Release()
+	var out []string
+	for r.Next() {
+		schemas := r.RecordBatch().Column(1).(*array.List).ListValues().(*array.Struct)
+		values := schemas.Field(1).(*array.List).ListValues().(*array.Struct)
+		names := values.Field(0).(*array.String)
+		for i := 0; i < values.Len(); i++ {
+			if !slices.Contains(out, names.Value(i)) {
+				out = append(out, names.Value(i))
+			}
+		}
+	}
+	if r.Err() != nil {
+		t.Fatal(r.Err())
+	}
+	slices.Sort(out)
+	return out
 }
 
 func openSnapshotPeer(t *testing.T, h *sqlHarness) *sqlHarness {
