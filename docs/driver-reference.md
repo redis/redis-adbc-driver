@@ -1264,6 +1264,33 @@ need the documented read-only ACL commands plus `+ft.info` and access to the
 application key prefixes. An index the ACL user cannot inspect is omitted.
 Unbounded foreign-index queries require an unrestricted aggregate result cap.
 
+#### When indexes are registered
+
+`adbc.redis.foreign_indexes_discovery` (database or connection) chooses when a
+connection with `adbc.redis.foreign_indexes=true` registers (unmanaged mode) or
+imports (managed mode) an application index that has no `redis_foreign`
+registration yet:
+
+| Value | Behavior |
+|---|---|
+| `open` (default) | Every new application index, when a connection opens or enables `foreign_indexes`. Opening lists all Search indexes. |
+| `reference` | Only the `redis_foreign` tables that a statement, `GetTableSchema` or an Arrow append names, just before it runs. Opening lists no indexes. Unqualified names count when the current schema is `redis_foreign`; `WITH` query names and `DROP` targets do not. |
+| `existing` | None. The connection reads existing registrations only and writes no foreign metadata. |
+
+`information_schema` and ADBC metadata list registered tables only, so with
+`reference` or `existing` an index appears there after something registers it.
+Explicit `adbc.redis.foreign_indexes_refresh=true` (or `RefreshForeignIndexes`)
+still registers and refreshes every index in any of these modes. A restricted
+reader, whose ACL user cannot write the snapshot catalog, skips registration at
+open and before statements, whatever the value.
+
+Discovery never registers the driver's own indexes, including the short-lived
+`adbc:flex-probe:<uuid>` index that each connection's Flex detection creates and
+drops. An index dropped between discovery's listing and its registration is
+skipped; explicit refresh removes its old registration. A registration in the
+other ownership mode does not fail a connection open: discovery leaves it as it
+is, and only statements that name it fail with `ownership mode differs`.
+
 ### Metadata and key naming
 
 - **Metadata**, all in one hash slot: `adbc:{meta}:table:<schema>:<table>`
@@ -4566,7 +4593,8 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.time_zone` | database, connection | The session time zone, with the values `SET TIME ZONE` takes (default `UTC`; see Session time zone), and what `RESET timezone` and `SET TIME ZONE DEFAULT` go back to. The connection option overrides the database's and replaces a `SET`'s value; reading it gives the current value, as `SHOW timezone` does |
 | `adbc.redis.temporary_objects` | connection, read-only | `true` while the connection owns at least one temporary table or view, otherwise `false`. The value is read from connection-local state without a Redis round trip, so a Flight server can decide whether it is safe to move a scan to another pooled connection. |
 | `adbc.redis.foreign_indexes` | database, connection | `false` (default); `true` imports application HASH indexes into `redis_foreign`, using the selected ownership mode. |
-| `adbc.redis.foreign_indexes_mode` | database, connection | `managed` (default) creates read-only copies; `unmanaged` registers live source HASHes with SQL INSERT/UPDATE/DELETE. Set before enabling discovery. Existing registrations cannot silently change modes. |
+| `adbc.redis.foreign_indexes_mode` | database, connection | `managed` (default) creates read-only copies; `unmanaged` registers live source HASHes with SQL INSERT/UPDATE/DELETE. Set before enabling discovery. Existing registrations cannot silently change modes; statements that name one in the other mode fail. |
+| `adbc.redis.foreign_indexes_discovery` | database, connection | When new application indexes are registered or imported: `open` (default) at connection open or when enabling `foreign_indexes`; `reference` only for the `redis_foreign` tables a statement, `GetTableSchema` or Arrow append names; `existing` never. See [when indexes are registered](#when-indexes-are-registered). |
 
 Aggregate worker tokens control concurrency; a token does not reserve a
 physical CPU. Connections should reuse one ADBC database handle to share

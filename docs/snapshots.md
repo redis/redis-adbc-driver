@@ -281,6 +281,9 @@ an incompatible declared result schema change between executions returns an erro
   indexes block Apply with a complete report and preserve the previous copy.
 - `adbc.redis.foreign_indexes=true` imports missing managed copies into the
   read-only `redis_foreign` schema. Existing copies are reused on later Open.
+  With `adbc.redis.foreign_indexes_discovery=reference`, only the tables that
+  statements name are imported, before they run; `existing` imports none. See
+  [when indexes are registered](driver-reference.md#when-indexes-are-registered).
   Set the connection option `adbc.redis.foreign_indexes_refresh=true`, or call
   the Go `RefreshForeignIndexes` API, to refresh existing copies explicitly.
   Each index refresh publishes separately; explicit refresh also removes copies
