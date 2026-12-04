@@ -134,7 +134,10 @@ type unionSearchReplies struct {
 	inFlight, maxLive atomic.Int64
 	// fail, when set, gives a batch containing a key its error or warning.
 	fail func(query string) (error, bool)
-	mu   sync.Mutex
+	// maxResults, when nonzero, is Search's result limit: a larger LIMIT
+	// gets its native refusal.
+	maxResults int
+	mu         sync.Mutex
 }
 
 var unionRange = regexp.MustCompile(`^@(\w+):\[(-?\d+) (-?\d+)\]$`)
@@ -195,6 +198,9 @@ func (h *unionSearchReplies) reply(c goredis.Cmder) error {
 		}
 		time.Sleep(5 * time.Millisecond) // let batches overlap
 		q, n := fmt.Sprint(c.Args()[2]), c.Args()[6].(int)
+		if h.maxResults > 0 && n > h.maxResults {
+			return completeLimitError(fmt.Sprintf("LIMIT exceeds maximum of %d", h.maxResults))
+		}
 		terms := int64(strings.Count(q, "|") + 1)
 		for {
 			m := h.maxTerm.Load()
@@ -348,5 +354,141 @@ func TestCompleteSnapshotSearchBatchesMatchOneQuery(t *testing.T) {
 	h.fail = func(string) (error, bool) { return limit, false }
 	if _, err := completeSnapshotSearch(ctx, s, h.seg, q, 5000); err != errCompleteSnapshotLimit {
 		t.Fatalf("every batch refused its LIMIT: %v", err)
+	}
+}
+
+// A complete read over Search's result limit can't be one FT.SEARCH. At SSB
+// SF1, Q3.1's lineorder filter is 72 monthly date ranges and 350 ASIA
+// supplier ranges, which keep 1.23M rows: the larger union splits into 3
+// batches, each keeping the rest of the query, and holds every supplier
+// range once. Within the limit, the query keeps its batching by terms alone.
+func TestFlexUnionBatchesForSplitsOverResultLimit(t *testing.T) {
+	var dates []string
+	for m := 0; m < 72; m++ {
+		d := (1992+m/12)*10000 + (m%12+1)*100
+		dates = append(dates, fmt.Sprintf("@lo_orderdate:[%d %d]", d+1, d+31))
+	}
+	pre, post := "("+strings.Join(dates, " | ")+") ", ` -@b:[0 0]`
+	keys := sparseKeys(350)
+	q := pre + keyUnion("lo_suppkey", keys) + post
+	if !flexUnionSplittable(q) {
+		t.Fatal("Q3.1's filter is not splittable")
+	}
+	if b := flexUnionBatchesFor(q, flexSearchResultLimit); b != nil {
+		t.Fatalf("within the limit: %d batches, want one query", len(b))
+	}
+	term := regexp.MustCompile(`@lo_suppkey:\[(-?\d+) (-?\d+)\]`)
+	for _, c := range []struct{ n, batches int }{{1_227_000, 3}, {2_000_000, 4}, {flexSearchResultLimit + 1, 3}} {
+		b := flexUnionBatchesFor(q, c.n)
+		if len(b) != c.batches {
+			t.Fatalf("%d keys: %d batches, want %d", c.n, len(b), c.batches)
+		}
+		var got []int64
+		for _, x := range b {
+			if !strings.HasPrefix(x, pre+"(") || !strings.HasSuffix(x, ")"+post) {
+				t.Fatalf("a batch lost the rest of the query: %.120s", x)
+			}
+			ms := term.FindAllStringSubmatch(x, -1)
+			if len(ms) > (len(keys)+c.batches-1)/c.batches {
+				t.Fatalf("a batch of %d of %d ranges", len(ms), len(keys))
+			}
+			for _, m := range ms {
+				k, _ := strconv.ParseInt(m[1], 10, 64)
+				got = append(got, k)
+			}
+		}
+		if !slices.Equal(got, keys) {
+			t.Fatalf("%d keys: batches hold %d ranges, want the union's %d once each", c.n, len(got), len(keys))
+		}
+	}
+	// A large union keeps batches of at most flexUnionBatchTerms.
+	if b := flexUnionBatchesFor(keyUnion("k", sparseKeys(1924)), 2_000_000); len(b) != 8 {
+		t.Fatalf("1,924 terms over the limit: %d batches, want 8", len(b))
+	}
+	// One alternative, or no exact union, can't be split under the limit.
+	for name, x := range map[string]string{
+		"one range":    "@a:[1 5] (@lo_suppkey:[1 400])" + post,
+		"top-level OR": keyUnion("k", keys) + " | @a:[1 1]",
+		"no union":     "@a:[1 5]",
+	} {
+		if flexUnionSplittable(x) || flexUnionBatchesFor(x, 2_000_000) != nil {
+			t.Errorf("%s: split over the limit", name)
+		}
+	}
+}
+
+// Over Search's result limit, a union's batches each ask at most the limit
+// and reply together as one unlimited query would. A batch whose count still
+// exceeds the limit gets Search's own result-limit refusal, as one query
+// does, so callers keep their directory fallback, never a short set. Within
+// the limit nothing changes: one query.
+func TestCompleteSnapshotSearchSplitsOverResultLimit(t *testing.T) {
+	limit := flexSearchResultLimit
+	flexSearchResultLimit = 200
+	t.Cleanup(func() { flexSearchResultLimit = limit })
+	ctx := context.Background()
+	h := &unionSearchReplies{seg: snapshotSegment{Prefix: "p:", Index: "idx", Rows: 5000}}
+	c := goredis.NewClient(&goredis.Options{Addr: "unused.invalid:1"})
+	t.Cleanup(func() { _ = c.Close() })
+	c.AddHook(h)
+	s := &store{client: c, flex: true}
+	q := "@a:[0 2] " + keyUnion("k", sparseKeys(300))
+	all, err := completeSnapshotSearchOnce(ctx, s, h.seg, q, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCount, wantKeys := searchReplyKeys(t, all)
+	if wantCount <= 2*200 || wantCount != int64(len(wantKeys)) {
+		t.Fatalf("fixture: %d candidates, %d keys", wantCount, len(wantKeys))
+	}
+
+	h.maxResults = flexSearchResultLimit
+	if _, err := completeSnapshotSearchOnce(ctx, s, h.seg, q, int(wantCount)); err != errCompleteSnapshotLimit {
+		t.Fatalf("one query over the limit: %v", err)
+	}
+	h.searches.Store(0)
+	reply, err := completeSnapshotSearch(ctx, s, h.seg, q, int(wantCount))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count, keys := searchReplyKeys(t, reply)
+	if count != wantCount || !slices.Equal(keys, wantKeys) {
+		t.Fatalf("batches: %d candidates (%d keys), one unlimited query: %d", count, len(keys), wantCount)
+	}
+	if want := int64(len(flexUnionBatchesFor(q, int(wantCount)))); want < 3 || h.searches.Load() != want {
+		t.Fatalf("%d FT.SEARCH calls, want %d batches", h.searches.Load(), want)
+	}
+	if _, err := completeSnapshotIDsWithin(reply, h.seg, count, wantCount); err != nil {
+		t.Fatalf("batched reply did not materialize: %v", err)
+	}
+
+	// Within the limit: one query, as before.
+	small := "@a:[0 2] " + keyUnion("k", sparseKeys(30))
+	h.searches.Store(0)
+	if reply, err = completeSnapshotSearch(ctx, s, h.seg, small, flexSearchResultLimit); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := searchReplyKeys(t, reply); n == 0 || n > 200 || h.searches.Load() != 1 {
+		t.Fatalf("within the limit: %d candidates in %d FT.SEARCH calls", n, h.searches.Load())
+	}
+
+	// A batch still over the limit: k = 0..999 is most of the rows.
+	skew := "@a:[0 4] (@k:[0 999] | @k:[1000 1000])"
+	h.maxResults = 0
+	all, err = completeSnapshotSearchOnce(ctx, s, h.seg, skew, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	skewCount, _ := searchReplyKeys(t, all)
+	h.maxResults = flexSearchResultLimit
+	if _, err := completeSnapshotSearch(ctx, s, h.seg, skew, int(skewCount)); err != errCompleteSnapshotLimit {
+		t.Fatalf("a batch over the limit: %v, want Search's result-limit refusal", err)
+	}
+	// Over n, the reply keeps no keys and callers refuse it, as before.
+	if reply, err = completeSnapshotSearch(ctx, s, h.seg, q, int(wantCount)-1); err != nil {
+		t.Fatal(err)
+	}
+	if n, k := searchReplyKeys(t, reply); n != wantCount || len(k) != 0 {
+		t.Fatalf("over n: %d candidates, %d keys", n, len(k))
 	}
 }

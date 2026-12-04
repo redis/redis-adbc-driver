@@ -26,6 +26,10 @@ var (
 	// proportion to flexSharedCandidates'.
 	flexSharedCandidatesMax = flexCandidateBudget{rows: 1_000_000,
 		bytes: snapshotFlexSharedCandidateBytes * 1_000_000 / snapshotFlexSharedCandidateCap}
+	// flexSharedCandidatesSplitMax caps flexSharedSplitFor: twice
+	// flexSharedCandidatesMax, which bounds one materialization's client
+	// memory, not Search's reply.
+	flexSharedCandidatesSplitMax = flexCandidateBudget{rows: 2 * flexSharedCandidatesMax.rows, bytes: 2 * flexSharedCandidatesMax.bytes}
 )
 
 // flexSharedFor is the shared budget of a parallel reader of m: up to half
@@ -42,6 +46,22 @@ func flexSharedFor(m *tableMeta) flexCandidateBudget {
 	b, top := flexSharedCandidates, flexSharedCandidatesMax
 	rows, ok := starRows(m)
 	if !ok || rows/2 <= b.rows || top.rows <= b.rows {
+		return b
+	}
+	n := min(rows/2, top.rows)
+	return flexCandidateBudget{rows: n, bytes: max(b.bytes, top.bytes/top.rows*n)}
+}
+
+// flexSharedSplitFor is a parallel reader's shared budget for query: when its
+// key union can be read as batches under Search's result limit
+// (flexUnionSplittable), which caps flexSharedFor (flexSharedCandidatesMax),
+// the budget is up to half of m's rows, at most flexSharedCandidatesSplitMax.
+// SSB Q3.1's ASIA suppliers and dates keep 1.23M of lineorder's 6.0M rows at
+// SF1; over the limit, it read all 6.0M. Otherwise it is flexSharedFor(m).
+func flexSharedSplitFor(m *tableMeta, query string) flexCandidateBudget {
+	b, top := flexSharedFor(m), flexSharedCandidatesSplitMax
+	rows, ok := starRows(m)
+	if !ok || !flexUnionSplittable(query) || rows/2 <= b.rows || top.rows <= b.rows {
 		return b
 	}
 	n := min(rows/2, top.rows)

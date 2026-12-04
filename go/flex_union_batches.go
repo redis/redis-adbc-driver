@@ -30,6 +30,12 @@ const (
 	flexUnionWorkers = 6
 )
 
+// flexSearchResultLimit is Search's default result limit
+// (search-max-search-results): one FT.SEARCH returns at most this many keys,
+// and refuses a larger LIMIT. A batch of a read over it is sized for half of
+// it, so a batch holding twice its share still fits. Tests may lower it.
+var flexSearchResultLimit = 1_000_000
+
 // flexUnionRange is one alternative of a key union, `@field:[lo hi]` with
 // integer bounds, as unionQuery and integerRunUnionQuery write it.
 var flexUnionRange = regexp.MustCompile(`^@([A-Za-z0-9_]+):\[(-?[0-9]+) (-?[0-9]+)\]$`)
@@ -51,6 +57,45 @@ var flexUnionRange = regexp.MustCompile(`^@([A-Za-z0-9_]+):\[(-?[0-9]+) (-?[0-9]
 // Every other query, and a union of fewer than 2*size alternatives, isn't
 // split. A backslash escapes the next byte, and quoted text is skipped.
 func flexUnionBatches(query string, size int) []string {
+	pre, post, alts := flexUnionSplit(query)
+	if len(alts) < 2*size {
+		return nil
+	}
+	return flexUnionJoin(pre, post, alts, size)
+}
+
+// flexUnionBatchesFor is flexUnionBatches for a read of up to n keys. A read
+// over flexSearchResultLimit can't be one FT.SEARCH, so a union of two or
+// more alternatives is then split into about n/(flexSearchResultLimit/2)
+// batches, each expected to fit the limit: a demand's keys are sorted, and a
+// foreign key's rows spread over them (SSB SF1 Q3.1's 350 supplier ranges
+// make 4 batches under lineorder's 2,000,000-row budget, of 1.23M rows in
+// all). The batches are exact either way; completeSnapshotSearch refuses a
+// batch over the limit.
+func flexUnionBatchesFor(query string, n int) []string {
+	if n <= flexSearchResultLimit {
+		return flexUnionBatches(query, flexUnionBatchTerms)
+	}
+	pre, post, alts := flexUnionSplit(query)
+	if len(alts) < 2 {
+		return nil
+	}
+	half := max(1, flexSearchResultLimit/2)
+	batches := (n + half - 1) / half
+	size := min(flexUnionBatchTerms, (len(alts)+batches-1)/batches)
+	return flexUnionJoin(pre, post, alts, size)
+}
+
+// flexUnionSplittable reports whether completeSnapshotSearch can split
+// query's complete read under Search's result limit (flexUnionBatchesFor).
+func flexUnionSplittable(query string) bool {
+	_, _, alts := flexUnionSplit(query)
+	return len(alts) >= 2
+}
+
+// flexUnionSplit finds query's largest key union that flexUnionBatches may
+// split: query is pre (alts) post. No alternatives: there is none.
+func flexUnionSplit(query string) (pre, post string, alts []flexUnionAlt) {
 	type group struct{ start, end int }
 	var groups []group
 	var stack []byte // the open brackets
@@ -71,17 +116,17 @@ func flexUnionBatches(query string, size int) []string {
 			stack = append(stack, c)
 		case c == ')' || c == ']' || c == '}':
 			if len(stack) == 0 || stack[len(stack)-1] != map[byte]byte{')': '(', ']': '[', '}': '{'}[c] {
-				return nil
+				return "", "", nil
 			}
 			if stack = stack[:len(stack)-1]; len(stack) == 0 && c == ')' {
 				groups = append(groups, group{open, i})
 			}
 		case len(stack) == 0 && (c == '|' || c == '~'):
-			return nil
+			return "", "", nil
 		}
 	}
 	if len(stack) != 0 || quoted {
-		return nil
+		return "", "", nil
 	}
 	var best []flexUnionAlt
 	at := group{-1, -1}
@@ -93,14 +138,18 @@ func flexUnionBatches(query string, size int) []string {
 			best, at = alts, g
 		}
 	}
-	if len(best) < 2*size {
-		return nil
+	if best == nil {
+		return "", "", nil
 	}
-	pre, post := query[:at.start], query[at.end+1:]
+	return query[:at.start], query[at.end+1:], best
+}
+
+// flexUnionJoin writes pre (alts) post as batches of at most size of alts.
+func flexUnionJoin(pre, post string, alts []flexUnionAlt, size int) []string {
 	var out []string
-	for i := 0; i < len(best); i += size {
+	for i := 0; i < len(alts); i += size {
 		terms := make([]string, 0, size)
-		for _, a := range best[i:min(i+size, len(best))] {
+		for _, a := range alts[i:min(i+size, len(alts))] {
 			terms = append(terms, fmt.Sprintf("@%s:[%d %d]", a.field, a.lo, a.hi))
 		}
 		out = append(out, pre+"("+strings.Join(terms, " | ")+")"+post)
@@ -141,22 +190,25 @@ func flexUnionAlts(content string) []flexUnionAlt {
 }
 
 // completeSnapshotSearch is completeSnapshotSearchOnce, except that a query
-// flexUnionBatches splits runs as its batches, flexUnionWorkers at a time.
+// flexUnionBatchesFor splits runs as its batches, flexUnionWorkers at a time.
 // Each batch is an ordinary complete read with its own index proofs and
-// LIMIT 0 n. Their rows are disjoint, so the merged reply's count is the sum
-// of theirs, exactly the query's count. Its keys are theirs, unless that
-// count exceeds n: then every caller refuses or rejects the read, as with
-// one query, and no keys are kept. A batch that finishes after the counts so
-// far exceed n drops its keys at once, so at most n keys and the replies in
-// flight are held. A batch's warning is returned as its
-// reply, which callers reject. Any other error fails the read, before Search's
-// own result-limit refusal, which is returned only when no batch failed
-// otherwise. Batches not yet started don't run once one has failed.
+// LIMIT 0 min(n, flexSearchResultLimit). Their rows are disjoint, so the
+// merged reply's count is the sum of theirs, exactly the query's count. Its
+// keys are theirs, unless that count exceeds n: then every caller refuses or
+// rejects the read, as with one query, and no keys are kept. A batch that
+// finishes after the counts so far exceed n drops its keys at once, so at
+// most n keys and the replies in flight are held. A batch's warning is
+// returned as its reply, which callers reject. Any other error fails the
+// read, before Search's own result-limit refusal, which is returned only when
+// no batch failed otherwise. Batches not yet started don't run once one has
+// failed. A batch whose count exceeds its own LIMIT, while the merged count
+// fits n, is that same refusal: Search can't return its keys in one reply.
 func completeSnapshotSearch(ctx context.Context, s *store, seg snapshotSegment, query string, n int) (any, error) {
-	batches := flexUnionBatches(query, flexUnionBatchTerms)
+	batches := flexUnionBatchesFor(query, n)
 	if batches == nil {
 		return completeSnapshotSearchOnce(ctx, s, seg, query, n)
 	}
+	limit := min(n, flexSearchResultLimit)
 	type outcome struct {
 		count   int64
 		keys    []string
@@ -178,7 +230,7 @@ func completeSnapshotSearch(ctx context.Context, s *store, seg snapshotSegment, 
 		go func() {
 			defer func() { <-slots; wg.Done() }()
 			r := &results[i]
-			reply, err := completeSnapshotSearchOnce(ctx, s, seg, q, n)
+			reply, err := completeSnapshotSearchOnce(ctx, s, seg, q, limit)
 			if err == nil && snapshotReplyWarning(reply) {
 				r.warning = reply
 			} else if err == nil {
@@ -209,9 +261,13 @@ func completeSnapshotSearch(ctx context.Context, s *store, seg snapshotSegment, 
 	if limited {
 		return nil, errCompleteSnapshotLimit
 	}
-	total := int64(0)
+	total, over := int64(0), false
 	for _, r := range results {
 		total += r.count
+		over = over || r.count > int64(limit)
+	}
+	if over && total <= int64(n) {
+		return nil, errCompleteSnapshotLimit
 	}
 	keys := make([]any, 0)
 	if total <= int64(n) {
