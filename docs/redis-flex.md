@@ -140,6 +140,19 @@ size of TPC-H Q9's demand) took 122 s as one query and 26 s as batches, and
 Q9 went from 151 s to 47 s
 ([record](sdlc/changes/tpch-q9-flex-union-batches/validation.md)).
 
+A streamed snowflake join prepares its dimensions one at a time and then
+reads the fact. With Flex, it starts the fact's complete candidate read while
+the last dimensions are still being read, once every dimension left is outer
+or unfiltered with more than 1,000 stored rows: those usually add no key
+demand. The join uses that read only if the fact's final query is the same
+text, and otherwise reads the fact again; every row is still checked against
+every dimension. TPC-H Q9's `l_partkey` union then runs during the supplier,
+partsupp and orders reads. Checking that a fact predicate is safe for the
+parallel readers is linear in its size; for Q9's 10,664-key demand it had
+taken about a second of serial CPU. On a fresh EC2 Flex fixture, the two
+took Q9 from 29.4 s to 25.3 s
+([record](sdlc/changes/tpch-q9-snowflake-fact-read/validation.md)).
+
 With Flex, an integer key demand is pushed as one range term per run of
 consecutive keys: SSB's dates of one month are one `@lo_orderdate:[lo hi]`
 term. A term costs about the same, point or range, almost whatever it
