@@ -81,6 +81,12 @@ were mandatory:
   the restore now also wait until every primary shard reports a matching
   `maxmemory` in `GET /v1/shards?extra_info_keys=maxmemory`. Before, the tests
   that followed could run against the lowered limit.
+- `TestAdoptIndexFailure` checked after one reaper step that its failed
+  private index was gone. A step reclaims at most one zero-reference prefix,
+  oldest first, so older dropped tables from earlier tests could still be
+  queued ahead. PR CI hit this on amd64. The test now repeats steps until the
+  index is gone, for at most 30 seconds. It still fails if the index is never
+  reclaimed.
 - `scripts/snapshot_reader_acl_model.py` used a model prefix without the
   protocol version. The Go model requires the prefix to start with
   `snapshotPrefix` (`adbc:{meta}:snapshot:17:`), so all six cases skipped while

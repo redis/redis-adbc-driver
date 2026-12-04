@@ -141,6 +141,17 @@ Before their fixes, these were the results:
   skipped.
 - `snapshot_acl_scope.py` failed its own positive control with `NOPERM`.
 
+## PR CI
+
+The first full PR run at `abecc246` had one test failure: `TestAdoptIndexFailure/refresh_false`
+on `linux-amd64-software-cluster-go-0`, with "failed private index not
+reclaimed: <nil>". The test isn't new, and it passed in the EC2 run above. Its
+single reaper step can reclaim an older queued prefix instead of this one; see
+[spec](spec.md#other-test-fixes). No Software fixture was available to
+reproduce it, so the fix has only PR CI as evidence. Every other job that
+didn't pass in both workflows was cancelled at the same time, a minute later,
+and not by a push.
+
 ## Not run
 
 - **Cluster API snapshot tests**, 33 per suite: `snapshot_software_cluster.py`

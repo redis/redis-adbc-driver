@@ -19,6 +19,8 @@
 - `go/partition_retained_api_integration_test.go`,
   `go/timeout_integration_test.go`: current snapshot-protocol expectations.
 - `go/redis_functions_oom_integration_test.go`: wait for per-shard maxmemory.
+- `go/snapshot_import_failure_integration_test.go`: drain the reaper queue
+  before checking that the failed index was reclaimed.
 - `scripts/snapshot_reader_acl_model.py`, `scripts/snapshot_acl_scope.py`:
   the protocol-17 layout, and fail instead of passing on skips.
 - `docs/driver-reference.md`, `docs/sql-rbac.md`: protocol-17 key and index
