@@ -141,9 +141,14 @@ func TestSQLFlexSnowflakeSharedCandidates(t *testing.T) {
 	flexScanCandidates = flexCandidateBudget{rows: 500, bytes: scan.bytes}
 	flexSharedCandidates = flexCandidateBudget{rows: 1000, bytes: shared.bytes}
 	flexSharedCandidatesMax = flexSharedCandidates
+	// Without an orders filter, orders' 2,500 keys exceed an unfiltered
+	// dimension's 1,000-key demand, so the fact's Search filter is the ship
+	// dates alone, as at SF1 (Q3's 727,000 orders exceed any key demand). A
+	// key union would keep the exact count (flexWindowUnion).
 	broad := strings.Replace(query, "l_shipdate BETWEEN DATE '1995-03-01' AND DATE '1995-06-30'", "l_shipdate >= DATE '1995-07-01'", 1)
-	if broad == query {
-		t.Fatal("fixture: the broad query is the selective one")
+	broad = strings.Replace(broad, " AND o_orderdate >= DATE '1994-04-01'", "", 1)
+	if strings.Contains(broad, "BETWEEN") || strings.Contains(broad, "o_orderdate") {
+		t.Fatal("fixture: the broad query keeps a selective filter")
 	}
 	sample := sameSample("broad", broad)
 	plan := planOf(sample)

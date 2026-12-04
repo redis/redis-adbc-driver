@@ -87,6 +87,11 @@ caller's fetch stage.
   client waits do not measure server CPU or isolate a Redis execution stage.
 - `processed_rows` counts fetched scan candidates, including disappeared
   HASHes; `matched_rows` counts decoded rows passing residual predicates.
+- `flex_window_counts` counts the Flex row-ID windows of Search filters the
+  execution counted, and `flex_window_refusals` the filters whose candidate
+  budget they proved exceeded, so that the reader used exact directories
+  without counting or fetching the whole set
+  ([Flex](redis-flex.md)). Both are 0 without Flex.
   Partitioned server tuples instead report `represented_rows` in aggregate
   metrics. Failed/replayed attempts can contribute to counters more than once.
 - `logical_value_bytes` counts returned tuple field/value content, not wire
