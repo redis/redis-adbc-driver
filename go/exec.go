@@ -29,15 +29,18 @@ import (
 
 // executor runs parsed statements against a store.
 type executor struct {
-	rbac               *rbacManager
-	gpuRequested       bool
-	cudaDevice         int
-	gpuMetrics         *gpuMetrics
-	gpu                *cudaPredicate
-	dmlSnapshots       map[string]*tableMeta
-	dmlRunning         map[*CTE]bool
-	identityOverride   string
-	store              *store
+	rbac             *rbacManager
+	gpuRequested     bool
+	cudaDevice       int
+	gpuMetrics       *gpuMetrics
+	gpu              *cudaPredicate
+	dmlSnapshots     map[string]*tableMeta
+	dmlRunning       map[*CTE]bool
+	identityOverride string
+	store            *store
+	// liveSources reads the managed and temporary FROM items of a live write
+	// (set only on the isolated live executor; see liveManagedSources).
+	liveSources        *liveManagedSources
 	retained           *retainedExecution
 	partitionNamespace string
 	// A validated live capability resolves its one captured foreign copy
@@ -224,6 +227,11 @@ func (e *executor) loadTable(ctx context.Context, t TableName) (*tableMeta, erro
 		}
 	}
 	meta, err := e.store.getTable(ctx, schema, name)
+	if _, managed := err.(liveManagedSourceError); managed && e.liveSources != nil {
+		// A live write's managed or temporary source, read under its own
+		// read snapshot by the parent executor (see liveManagedSources).
+		return e.liveSources.load(ctx, t)
+	}
 	if err == nil {
 		meta, err = e.store.pinMatview(ctx, meta)
 	}

@@ -151,15 +151,35 @@ cause queries to fail rather than silently accept that index as complete. Field
 names beginning with `__` are reserved. Do not change or delete driver-owned
 indexes or control metadata directly.
 
-This mode supports SELECT, INSERT, UPDATE, DELETE, MERGE and RETURNING. SQL
-writes may read other live tables, but cannot read managed tables in the same
-write statement. Managed writes cannot consume live tables. Shared managed read
-snapshots, retained execution, modifying CTEs and TRUNCATE are not supported for
-live tables. The only SQL DDL for live tables is `CREATE TABLE` (including `AS
-SELECT`), `DROP TABLE` (unregister) and `ALTER TABLE … RENAME TO`, plus schema-level
-DDL for [live schemas](#live-schemas-and-sql-ddl).
+This mode supports SELECT, INSERT, UPDATE, DELETE, MERGE, RETURNING and TRUNCATE.
+SQL writes to live tables may read live, managed and temporary tables, and views
+over them. Each managed or temporary source is read once into memory, under one
+read snapshot shared by all of the statement's managed sources. One statement may
+read at most 100,000 such rows (SQLSTATE 54000 beyond that), and its predicates
+are not pushed into that read.
+
+Managed writes may read live tables as sources too: `CREATE TABLE … AS SELECT`,
+`INSERT … SELECT`, MERGE sources, `UPDATE … FROM`, `CREATE VIEW` and materialized
+views, managed or temporary. Live rows are read as they are when the statement
+runs; they are not frozen, but the managed target still publishes atomically. A
+managed view over a live table reads current live rows on each query. Live tables
+are never targets of managed DDL or DML such as CREATE INDEX or COMMENT ON. Shared
+managed read snapshots, retained execution and modifying CTEs are not supported
+for live tables. The only SQL DDL for live tables is `CREATE TABLE` (including `AS
+SELECT`), `DROP TABLE` (unregister), `ALTER TABLE … RENAME TO` and `TRUNCATE`,
+plus schema-level DDL for [live schemas](#live-schemas-and-sql-ddl).
 Compatible column and index changes use the explicit [evolution workflow](#evolve-a-live-registration). Ordinary SELECTs may
 join live and managed tables; only the managed portion is frozen.
+
+TRUNCATE on a live table deletes every row HASH directly under its registered
+prefix. It uses the same type-checked delete as DELETE, in pipelined batches of
+128, with a registration identity check before each batch. Nested-collection keys,
+non-HASH keys, the registration and the index stay. TRUNCATE is not atomic:
+application writes can add rows meanwhile, and a failure can leave earlier batches
+deleted. An uncertain reply is never resent. The error reports the acknowledged
+deletions as a lower bound. A live table cannot be truncated in one statement with
+a table that is not live. `RESTART IDENTITY` has no effect, because live tables
+have no row-ID sequence.
 
 MERGE uses the same live-source write paths. It evaluates the join, WHEN clauses,
 type checks, duplicate-target checks and RETURNING expressions before mutations,
@@ -170,8 +190,9 @@ a complete RETURNING result or a reliable count of earlier source changes;
 inspect application data before deciding how to recover. Each source UPDATE or
 DELETE checks registration identity before its row mutation. An uncertain reply
 stops the statement without replay. Concurrent application edits can still
-interleave between those checks and mutations. Managed sources and modifying
-CTEs remain excluded from live writes.
+interleave between those checks and mutations. Managed and temporary MERGE
+sources are read into memory as described above. Modifying CTEs remain excluded
+from live writes.
 
 ## Evolve a live registration
 
@@ -295,8 +316,9 @@ with dbapi.connect(uri, db_kwargs={
 | `CREATE SCHEMA [IF NOT EXISTS] s` | Creates a live schema when `schema_ownership=live`. `IF NOT EXISTS` is a no-op for any existing schema, live or managed, and never changes its ownership; without it an existing name is SQLSTATE 42P06. `CREATE SCHEMA IF NOT EXISTS redis_live` succeeds when live tables are enabled. |
 | `DROP SCHEMA [IF EXISTS] s [CASCADE]` | A non-empty schema needs `CASCADE` (otherwise 2BP01). `CASCADE` unregisters every table first, then removes the schema. Source HASHes are never changed. |
 | `ALTER SCHEMA s RENAME TO n` | Renames a live schema. Its tables, indexes and in-flight live statements are unaffected. Managed schemas cannot be renamed. |
-| `CREATE TABLE [IF NOT EXISTS] t (col TYPE [NOINDEX] [COMMENT '…'], …) [WITH (prefix = '…')]` | Creates an empty live table in `redis_live` or a live schema, with a driver-owned index. Keys default to `<schema>:<table>:<uuid>`. See [SQL-created live tables](#sql-created-live-tables). |
-| `CREATE TABLE t [WITH (prefix = '…')] AS SELECT …` | Runs the query first (it may read only live tables), then creates the table and inserts the rows as live HASHes. |
+| `CREATE TABLE [IF NOT EXISTS] t (col TYPE [NOINDEX] [COMMENT '…'], …) [WITH (prefix = '…')]` | Creates an empty live table in `redis_live` or a live schema, with a driver-owned index. Keys default to `<schema>:<table>-<id>:<uuid>`, with a new `<id>` for each table. See [SQL-created live tables](#sql-created-live-tables). |
+| `CREATE TABLE t [WITH (prefix = '…')] AS SELECT …` | Runs the query first, then creates the table and inserts the rows as live HASHes. The query may read live, managed and temporary tables, under the [live write rules](#consistency-and-schema). |
+| `TRUNCATE t [, …]` | Deletes each live table's row HASHes. Its registration, index, nested-collection keys and non-HASH keys stay. Live and other tables cannot be truncated in one statement. See [consistency](#consistency-and-schema). |
 | `DROP TABLE [IF EXISTS] t [, …]` | Unregisters each table after checking all of them: the driver-owned index (without DD) and registration are removed, and source HASHes, TTLs and unknown fields stay. Live and managed tables cannot be dropped in one statement. |
 | `ALTER TABLE [IF EXISTS] t RENAME TO u` | Renames the SQL registration within its schema (42P07 if `u` exists). The prefix, keys and index are unchanged; statements still using the old name fail their identity check. Other `ALTER TABLE` actions are 0A000. |
 
@@ -305,17 +327,30 @@ NUL, at most 1,024 bytes, and cannot be `public`, `redis_live`, `redis_foreign`,
 `information_schema`, start with `pg_` or name a temporary schema. A database
 holds at most 1,024 live schemas. Managed and live schemas share one namespace:
 a live schema cannot reuse a managed schema's name, and managed tables, views,
-sequences and imports cannot be created in a live schema.
+sequences and imports cannot be created in a live schema. The error names the
+live schema. A view over live tables belongs in a managed schema.
 
 Without `live_tables=true`, a live schema is listed as a schema with no tables
 and cannot be dropped or renamed through SQL. Live schema DDL requires the `redis`
 catalog.
 
-A replace-by-swap needs care, because `DROP TABLE` keeps data. One pattern is:
-Arrow-create a staging table under a fresh, empty `live_source` prefix, `DELETE FROM`
-the old table, `DROP TABLE` it, then `ALTER TABLE stage RENAME TO target`. These
-statements are separate live operations with the usual per-row, partial-failure
-semantics; there is no transaction around the swap.
+A replace-by-swap needs care, because `DROP TABLE` keeps data. Truncate a table
+before dropping it to delete its rows. A dbt-style rebuild works as:
+
+```sql
+CREATE TABLE analytics.t__tmp AS SELECT …;   -- a new default prefix
+ALTER TABLE analytics.t RENAME TO t__backup;
+ALTER TABLE analytics.t__tmp RENAME TO t;
+TRUNCATE analytics.t__backup;
+DROP TABLE analytics.t__backup;
+```
+
+Each table gets its own default prefix, so a rebuild never mixes its rows with an
+earlier table's, and repeated rebuilds leave only the current table's HASHes. An
+Arrow-created staging table needs a fresh, empty `live_source` prefix instead.
+These statements are separate live operations with the usual per-row,
+partial-failure semantics. There is no transaction around the swap: between
+statements, readers can see the old table, the new one or no table of that name.
 
 ### SQL-created live tables
 
@@ -324,14 +359,19 @@ The application owns the HASHes it writes; the driver owns the definition and in
 
 ```sql
 CREATE TABLE analytics.users (name TEXT, age BIGINT, bio TEXT NOINDEX);
--- keys: analytics:users:<uuid>
+-- keys: analytics:users-<id>:<uuid>
 CREATE TABLE analytics.events (kind TEXT) WITH (prefix = 'app:events:');
 CREATE TABLE analytics.adults AS SELECT name, age FROM analytics.users WHERE age >= 18;
 ```
 
-- **Prefix.** The default is `<schema>:<table>:`, with `:` and other special
-  characters in each part percent-escaped (a schema named `adbc` becomes
-  `%61dbc`). `WITH (prefix = '…')` chooses another. The prefix must hold no keys,
+- **Prefix.** The default is `<schema>:<table>-<id>:`, where `<id>` is eight
+  random hexadecimal characters chosen when the table is created. A table
+  re-created or rebuilt under the same name therefore never reuses an earlier
+  table's prefix, and two default prefixes never cover each other.
+  `information_schema.tables.key_prefix` reports a table's prefix. `:` and other
+  special characters in the schema and table parts are percent-escaped (a schema
+  named `adbc` becomes `%61dbc`). Tables created before this default keep their
+  `<schema>:<table>:` prefix. `WITH (prefix = '…')` chooses another. The prefix must hold no keys,
   including nested and non-HASH keys, and no Search index may cover or sit inside
   it. That includes the index of a renamed live table, which keeps its original
   prefix. Inserted rows without `__key` get `<prefix><uuid>`.
@@ -342,7 +382,8 @@ CREATE TABLE analytics.adults AS SELECT name, age FROM analytics.users WHERE age
   them. Indexing follows live registration: eligible columns are indexed unless
   marked `NOINDEX`. All values use native encoding.
 - **`CREATE TABLE … AS SELECT`.** The query runs before anything is created, under
-  the live write rule: it may read live tables only (or none). Rows are then
+  the live write rules: it may read live tables, and managed and temporary tables
+  through the bounded in-memory read. Rows are then
   written with the ordinary non-replaying live inserts, so a failure can leave the
   new table with some of its rows. A row whose values are all NULL is refused,
   because a HASH needs a field. Parameters are not supported.
@@ -351,7 +392,8 @@ CREATE TABLE analytics.adults AS SELECT name, age FROM analytics.users WHERE age
 - Creation is not atomic across registration and index creation; on failure use
   `redis-adbc live resume` or `DROP TABLE` as for Arrow creation. `IF NOT EXISTS`
   is a no-op for an existing live table of that name. Temporary live tables are
-  not supported; `CREATE TEMP TABLE` still creates a managed temporary table.
+  not supported; `CREATE TEMP TABLE` still creates a managed temporary table,
+  which live writes may read.
   Managed `CREATE TABLE` refuses `WITH (…)`.
 
 `DROP SCHEMA` fences new registrations while it runs. If it is interrupted, the
