@@ -76,11 +76,14 @@ services:
   # A single-node Redis Software cluster with flash storage, for testing on
   # Redis Flex (RAM + SSD). flex-setup.sh starts it, creates the cluster and a
   # Flex database with Search, and prints its URI. Uses the built-in trial
-  # license.
+  # license. Container names are global to the Docker daemon: a second
+  # checkout sets FLEX_CONTAINER_NAME with its own COMPOSE_PROJECT_NAME and
+  # FLEX_API_PORT/FLEX_DB_PORT. The default keeps the documented
+  # `--network container:redis-adbc-flex` client route.
   redis-flex:
     image: redislabs/redis:latest
     pull_policy: always
-    container_name: redis-adbc-flex
+    container_name: ${FLEX_CONTAINER_NAME:-redis-adbc-flex}
     profiles: ["flex"]
     cap_add: [SYS_RESOURCE]
     ports:

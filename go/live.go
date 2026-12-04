@@ -343,7 +343,9 @@ func (s *store) liveTable(ctx context.Context, ref liveRef, name string) (*table
 	if sharedSnapshotScope(ctx) {
 		return nil, errorf(adbc.StatusNotImplemented, "live tables do not participate in shared read snapshots")
 	}
-	if scope := snapshotOf(ctx); scope != nil && scope.write {
+	if scope := snapshotOf(ctx); scope != nil && scope.write && !isLiveSourceRead(ctx) {
+		// A managed write may read a live table only as a FROM item (see
+		// liveSourceRead). Live tables are never managed DDL or DML targets.
 		return nil, errorf(adbc.StatusNotImplemented, "managed writes cannot access live tables")
 	}
 	_, r, err := s.readLiveRecord(ctx, ref, name)
@@ -359,6 +361,23 @@ func (s *store) liveTable(ctx context.Context, ref liveRef, name string) (*table
 	r.Meta.readAt = time.Now()
 	hydrateCatalogOIDs(r.Meta)
 	return r.Meta, nil
+}
+
+type liveSourceReadKey struct{}
+
+// liveSourceRead marks the lookup of a FROM item (including MERGE USING,
+// UPDATE … FROM and view bodies). A managed write may read a live table there
+// with the semantics of other application-owned sources: the live rows are
+// read as they are, without a point-in-time snapshot, and only the managed
+// target is published atomically. The marker is never set for write targets,
+// so managed DDL/DML still cannot address a live table.
+func liveSourceRead(ctx context.Context) context.Context {
+	return context.WithValue(ctx, liveSourceReadKey{}, true)
+}
+
+func isLiveSourceRead(ctx context.Context) bool {
+	v, _ := ctx.Value(liveSourceReadKey{}).(bool)
+	return v
 }
 
 func (s *store) liveNames(ctx context.Context, ref liveRef) ([]string, error) {
@@ -511,7 +530,9 @@ func (s *store) deleteLiveKeys(ctx context.Context, m *tableMeta, keys []string)
 }
 
 // Live writes deliberately run outside managed publication. The isolated store
-// can resolve only live tables, so even nested SQL cannot mutate managed rows.
+// can resolve only live tables, so even nested SQL cannot mutate managed rows;
+// managed and temporary FROM items are read into memory under a separate read
+// snapshot (see liveManagedSources).
 // The execution's original transport still owns cancellation and connection Close.
 // redis_live targets are recognized here without a catalog read; named live
 // schemas are recognized under the managed write pin (see liveWriteRoute).
@@ -566,6 +587,8 @@ func (e *executor) runLiveWrite(ctx context.Context, ps ParsedStmt, params []Val
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
 	local := *e
 	local.store = e.store.liveExecutionStore(ctx)
+	local.liveSources = newLiveManagedSources(e)
+	defer local.liveSources.release()
 	return local.execute(ctx, ps, params, types, nil)
 }
 

@@ -24,8 +24,46 @@
 #
 #   ./flex-setup.sh; source build/flex-test.env
 #   docker compose --profile flex down redis-flex  # removes the cluster
+#
+# A second checkout on the same Docker daemon selects its own fixture with
+# COMPOSE_PROJECT_NAME, FLEX_CONTAINER_NAME and FLEX_API_PORT/FLEX_DB_PORT; setup
+# refuses a fixture that another checkout or Compose project owns.
 set -euo pipefail
 cd "$(dirname "$0")"
+for tool in docker curl jq openssl python3; do
+    command -v "$tool" >/dev/null || { echo "Required tool not found: $tool" >&2; exit 1; }
+done
+
+# Compose's default project name is just "go" across all repository worktrees,
+# and the container name is global to the Docker daemon, even for a stopped
+# container. Refuse another checkout's (or another Compose project's) fixture
+# before generating/replacing trust material or changing its database. Labels
+# are read-only ownership evidence.
+container_name=${FLEX_CONTAINER_NAME:-redis-adbc-flex}
+project=$(docker compose --profile flex config --format json | jq -er .name)
+refuse_fixture() {
+    echo "Refusing Redis Flex container $1: it is owned by another checkout or Compose project, or its ownership is unverifiable. Select a dedicated COMPOSE_PROJECT_NAME, FLEX_CONTAINER_NAME and FLEX_API_PORT/FLEX_DB_PORT." >&2
+    exit 1
+}
+owned_fixture() { # container
+    local labels
+    labels=$(docker inspect --format '{{json .Config.Labels}}' "$1") || return 1
+    python3 - "$PWD" "$project" "$labels" <<'PYOWNER'
+from pathlib import Path
+import json, sys
+here, project, labels = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]) or {}
+owner = labels.get("com.docker.compose.project.working_dir", "")
+sys.exit(0 if owner and Path(here).resolve() == Path(owner).resolve()
+         and labels.get("com.docker.compose.project") == project
+         and labels.get("com.docker.compose.service") == "redis-flex" else 1)
+PYOWNER
+}
+for fixture_id in $(docker compose --profile flex ps --all --quiet redis-flex); do
+    owned_fixture "$fixture_id" || refuse_fixture "$fixture_id"
+done
+if docker container inspect "$container_name" >/dev/null 2>&1; then
+    owned_fixture "$container_name" || refuse_fixture "$container_name"
+fi
 
 api_port=${FLEX_API_PORT:-9443}
 db_port=${FLEX_DB_PORT:-12000}
@@ -68,7 +106,7 @@ wait_for() { # what, command...
 	exit 1
 }
 
-FLEX_API_PORT=$api_port FLEX_DB_PORT=$db_port docker compose --profile flex up --detach --wait redis-flex >&2
+FLEX_CONTAINER_NAME=$container_name FLEX_API_PORT=$api_port FLEX_DB_PORT=$db_port docker compose --profile flex up --detach --wait redis-flex >&2
 
 # Before the cluster exists the API rejects credentials; afterwards it may
 # require them.

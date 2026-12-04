@@ -203,8 +203,12 @@ func (s *store) ownTempSchema(schema string) bool {
 // other than this connection's own temporary schema, or in a live schema.
 // Under a statement scope the live check is a publication dependency.
 func (s *store) checkWritableSchema(ctx context.Context, schema string) error {
-	if schema == foreignSchema || schema == pgCatalog || schema == liveSchema {
+	if schema == foreignSchema || schema == pgCatalog {
 		return virtualReadOnly(schema)
+	}
+	if schema == liveSchema {
+		// CREATE TABLE works here (as a live table); name the real restriction.
+		return liveSchemaHoldsLiveTables(schema)
 	}
 	if isInfoSchema(schema) {
 		return infoSchemaReadOnly()

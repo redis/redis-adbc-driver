@@ -1,6 +1,6 @@
 # Specification
 
-2026-12-04 (base main `17573a06`); see [intent](intent.md), [plan](plan.md), [validation](validation.md). Status: validated on the EC2 Flex fixture.
+2026-12-04 (base main `17573a06`, merged with main `ad721b72`); see [intent](intent.md), [plan](plan.md), [validation](validation.md). Status: validated on the EC2 Flex fixture.
 
 ## Findings that shape the change
 
@@ -14,7 +14,9 @@ On main, both queries read `lineitem` whole, about one Redis command per fact ro
 
 ## Contract
 
-**Linear predicate check** (`go/join_snowflake.go`). `snowflakeParallelPredicate` recurses through `NOT`, comparisons, `AND`/`OR` and `LIKE` first, and runs the constant check only at other nodes. The answer is unchanged: those operators' results are constant whenever their operands are, so the shortcut can't change the outcome. `TestSnowflakeParallelPredicateMatchesPerNodeConstantCheck` compares the new check with the old per-node algorithm over composed predicates. `TestSnowflakeParallelPredicateLongKeyDemandIsLinear` checks a 200,000-key demand in under 5 s; on main it does not finish within 60 s.
+**Linear predicate check** (`go/join_snowflake.go`). This branch first made `snowflakeParallelPredicate` linear on its own (`1dbf3876`). Main then fixed the same function independently for TPC-H Q9 (`snowflakeParallelCheck`, #825), and the merge keeps main's implementation. This change adds two tests that run against it:
+- `TestSnowflakeParallelPredicateMatchesPerNodeConstantCheck` compares it with the walked check (`walkedSnowflakeParallelPredicate`) over composed predicates: outer references, subqueries, volatile calls, `LIKE`, `COALESCE` and refused operators.
+- `TestSnowflakeParallelPredicateLongKeyDemandIsLinear` checks a 200,000-key demand, a mirror-sized one, in under 5 s. Before the fix, Q10's 57,069 keys took about 50 s.
 
 **TAG key mirror** (`go/store.go`). For each integer column (INT16/32/64) of a Flex plain index (`PlainIndex`), `indexAttrArgs` adds `field AS __adbc_ktag_<field> TAG SEPARATOR \x1f CASESENSITIVE` after the column's NUMERIC attribute (`keyTagAttr`).
 - **Same field, no new column.** The mirror indexes the column's own HASH field a second time. It adds no HASH field and no column, and leaves row images unchanged.

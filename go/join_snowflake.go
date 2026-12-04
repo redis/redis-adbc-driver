@@ -740,50 +740,52 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 // operands that hold no subquery, such as TPC-H's CAST('1995-03-15' AS date):
 // every worker evaluates them identically, and none can run a subquery once
 // per worker (parallel workers own fresh executor caches).
-//
-// NOT, the comparison and logical operators and LIKE are admitted exactly when
-// their operands are, so the constant check runs only below them. It would
-// not change their answer: walkExpr visits their operands, so a constant one
-// has constant, subquery-free operands that the recursion admits anyway.
-// Checking it at every node walked each node's whole subtree again, which made
-// a Flex fact key demand quadratic: a left-deep OR chain of one equality per
-// key took about 50 s at 57,069 keys before its fact was read (#636, #658).
 func snowflakeParallelPredicate(x Expr) bool {
-	if x == nil {
-		return true
-	}
+	ok, _ := snowflakeParallelCheck(x)
+	return ok
+}
+
+// snowflakeParallelCheck returns snowflakeParallelPredicate(x) and whether x
+// is a constant that holds no subquery. walkExpr visits only the operands of
+// a Unary or Binary node, and neither node kind makes an expression
+// non-constant, so both answers are combined from their operands. A key
+// demand's left-deep OR of 10,664 equalities (TPC-H Q9) is then walked once:
+// checking each level's constness with its own walk took about a second.
+// Other nodes are checked with walks, as before.
+func snowflakeParallelCheck(x Expr) (ok, constant bool) {
 	switch v := x.(type) {
+	case nil:
+		return true, true
 	case *Unary:
-		if v.Op == "NOT" {
-			return snowflakeParallelPredicate(v.X)
+		ok, constant := snowflakeParallelCheck(v.X)
+		if constant {
+			return true, true
 		}
+		return v.Op == "NOT" && ok, false
 	case *Binary:
+		okL, constL := snowflakeParallelCheck(v.L)
+		okR, constR := snowflakeParallelCheck(v.R)
+		if constL && constR {
+			return true, true
+		}
 		switch v.Op {
 		case "AND", "OR", "=", "!=", "<>", "<", "<=", ">", ">=":
-			return snowflakeParallelPredicate(v.L) && snowflakeParallelPredicate(v.R)
+			return okL && okR, false
 		}
-	case *Func:
-		if v.Name == "LIKE" || v.Name == "ILIKE" {
-			for _, a := range v.Args {
-				if !snowflakeParallelPredicate(a) {
-					return false
-				}
-			}
-			return true
-		}
+		return parallelPredicate(x), false
 	}
-	if isConstant(x) {
-		subquery := false
-		walkExpr(x, func(n Expr) {
-			if _, ok := n.(*Subquery); ok {
-				subquery = true
-			}
-		})
-		if !subquery {
-			return true
-		}
+	if isConstant(x) && !exprContains(x, func(n Expr) bool { _, ok := n.(*Subquery); return ok }) {
+		return true, true
 	}
-	return parallelPredicate(x)
+	if v, ok := x.(*Func); ok && (v.Name == "LIKE" || v.Name == "ILIKE") {
+		for _, a := range v.Args {
+			if !snowflakeParallelPredicate(a) {
+				return false, false
+			}
+		}
+		return true, false
+	}
+	return parallelPredicate(x), false
 }
 
 // snowflakeBroadFactShare: a filtered snowflake fact matching at least

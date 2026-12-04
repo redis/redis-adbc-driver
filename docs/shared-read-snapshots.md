@@ -41,6 +41,28 @@ unsupported on the bound connection. Use another connection for publications.
 Volatile expressions (time, random values and session settings), sequence counter
 inspection and live server/system information are not frozen catalog data.
 
+### Live and unmanaged tables
+
+The view versions managed data only. Discovery still works with
+[live tables](live-hash-tables.md) enabled or
+[unmanaged registrations](unmanaged-tables.md) in a listed schema; v0.0.32 and
+earlier failed GetObjects and GetTableSchema in those cases
+([#813](https://github.com/redis/redis-adbc-driver/issues/813),
+[#814](https://github.com/redis/redis-adbc-driver/issues/814)).
+
+| Table kind | GetObjects while bound | GetTableSchema while bound | SELECT / ExecuteSchema while bound |
+|---|---|---|---|
+| Live (`redis_live`, named live schemas) | Not listed. Live registrations are application state outside the generation; their schemas are listed without tables. | Refused (`NOT_IMPLEMENTED`) | Refused (`NOT_IMPLEMENTED`) |
+| Unmanaged registration, including unmanaged `redis_foreign` | Listed, with columns from the bound generation | The registration's schema from the bound generation | Refused (`NOT_IMPLEMENTED`): the source HASHes are outside the view |
+
+`information_schema` follows GetObjects: it lists no live table, and
+`information_schema.columns` describes an unmanaged registration from the bound
+generation. GetStatistics omits unmanaged registrations, bound or not.
+
+A client that describes every listed table can therefore finish discovery, but
+reading an unmanaged table on the bound connection fails. Read live and
+unmanaged tables on an unbound connection, with their per-statement semantics.
+
 ## Boundary, authority and bounds
 
 The boundary is the existing managed catalog and its storage protocol 17 in one

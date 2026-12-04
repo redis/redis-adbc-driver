@@ -140,6 +140,19 @@ size of TPC-H Q9's demand) took 122 s as one query and 26 s as batches, and
 Q9 went from 151 s to 47 s
 ([record](sdlc/changes/tpch-q9-flex-union-batches/validation.md)).
 
+A streamed snowflake join prepares its dimensions one at a time and then
+reads the fact. With Flex, it starts the fact's complete candidate read while
+the last dimensions are still being read, once every dimension left is outer
+or unfiltered with more than 1,000 stored rows: those usually add no key
+demand. The join uses that read only if the fact's final query is the same
+text, and otherwise reads the fact again; every row is still checked against
+every dimension. TPC-H Q9's `l_partkey` union then runs during the supplier,
+partsupp and orders reads. Checking that a fact predicate is safe for the
+parallel readers is linear in its size; for Q9's 10,664-key demand it had
+taken about a second of serial CPU. On a fresh EC2 Flex fixture, the two
+took Q9 from 29.4 s to 25.3 s
+([record](sdlc/changes/tpch-q9-snowflake-fact-read/validation.md)).
+
 With Flex, an integer key demand is pushed as one range term per run of
 consecutive keys: SSB's dates of one month are one `@lo_orderdate:[lo hi]`
 term. A term costs about the same, point or range, almost whatever it
@@ -181,11 +194,45 @@ through the same parallel readers, shared candidates or exact-directory
 ranges, unless the query reads that input's presence tag. See the
 [change record](sdlc/changes/flex-q1-q19/validation.md).
 
+A grouped aggregate with a Search filter reads that filter's complete
+candidates in 4,096-row chunks instead of the directory when they fit the
+shared budget (524,288 rows, or half of a larger table's rows up to
+1,000,000), as for TPC-DS Q44
+([record](sdlc/changes/flex-aggregate-candidates/validation.md)).
+Counting a broad filter whole costs about one Search worker's visit per
+match: 21.5 s for TPC-H Q1's 5.9M lineitem rows at SF1. On tables of more
+than 196,608 row IDs, the driver first counts the filter in 65,536-row-ID
+windows, six at a time. A row has one row ID, so once the windows counted
+exceed the budget, the complete set does too, and the aggregate reads the
+directories without the complete count. A filter that looks small after the
+first six windows, holds a union, or gets a warning is counted whole, as
+before. Either way the rows read, their visibility and the results are the
+same ([record](sdlc/changes/flex-aggregate-window-counts/validation.md)).
+
+A large semi-join inner side (`EXISTS`, `IN`) is built whole, once, with
+Flex. A plain inner read of one table reads disjoint 16,384-row-ID ranges
+on parallel workers when its filter and select list use only columns,
+literals and comparisons and at least two workers are free now; otherwise
+it reads serially. Each range resolves newest versions and tombstones and
+checks the complete predicate, and the builder visits the ranges in row-ID
+order, as the serial read returns them. See the
+[change record](sdlc/changes/flex-parallel-semijoin-build/validation.md).
+
 Final plain indexes retain `SKIPINITIALSCAN`. After private row images are
 complete, bounded guarded row-ID HSET notifications populate the fresh index.
 Publication requires readiness, no indexing failures, exact prefix/cardinality
 and a warning-free indexed-row count. Flex writers require FT.SEARCH permission
 for this proof; the RAM write-only initial-scan fallback is unavailable.
+
+A Search disk GC cycle that runs while a query is open on a Flex index merges
+nothing, and no later cycle runs until enough new changes arrive. On a large
+uncompacted index the proof holds its query open for tens of seconds. So for an
+output of at least 1,000,000 rows the driver first waits, after readiness, for
+`FT.INFO` to report one more completed GC cycle. The wait lasts at most 15
+minutes and ends at least 2 minutes before the statement deadline. The driver
+then rechecks readiness and runs the unchanged proof. A large Flex load returns
+later, by up to one GC interval, and its table is compacted. See the
+[change record](sdlc/changes/flex-proof-gc-809/spec.md).
 
 Compaction creates its final index before copying complete images. If a populated
 private output has lost its index, the driver retires that job and rebuilds fresh

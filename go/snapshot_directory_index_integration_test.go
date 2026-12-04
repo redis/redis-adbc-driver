@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type snapshotFullIndexScanCounter struct{ full atomic.Int64 }
@@ -332,4 +334,96 @@ func TestSnapshotIndexNotificationsBoundLongKeys(t *testing.T) {
 		t.Fatal("long row keys exceeded bounded notification arguments", observer.rows.Load(), observer.calls.Load(), observer.maxBytes.Load())
 	}
 	h.expectRows("SELECT COUNT(*),MIN(v),MAX(v) FROM "+schema+".t", "256|2|2")
+}
+
+// Rewrites gc_stats.total_cycles in private final-index FT.INFO replies that
+// show readiness for `rows` documents: the server's count for the first
+// `advanceAfter` of them, one more afterwards, as if a disk GC cycle completed
+// then. Records the replies and the proof order.
+type snapshotIndexGCObserver struct {
+	rows         int64
+	advanceAfter int
+	infos        int
+	events       []string
+}
+
+func (*snapshotIndexGCObserver) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+func (*snapshotIndexGCObserver) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
+func (h *snapshotIndexGCObserver) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		args := cmd.Args()
+		private := len(args) > 1 && strings.HasPrefix(fmt.Sprint(args[1]), "adbc_snapshot17_")
+		if private && cmd.Name() == "ft.search" && len(args) > 2 && args[2] == "@"+rowIDField+":[1 +inf]" {
+			h.events = append(h.events, "proof")
+		}
+		err := next(ctx, cmd)
+		if err != nil || !private || cmd.Name() != "ft.info" {
+			return err
+		}
+		reply, ok := cmd.(interface{ Val() any })
+		if !ok {
+			return err
+		}
+		fields, _ := redisReplyFields(reply.Val())
+		gc, ok := fields["gc_stats"].(map[any]any)
+		if !ok {
+			h.events = append(h.events, "info:no-gc")
+			return err
+		}
+		info := indexInfoOf(reply.Val())
+		if info.indexing || info.percent < 1 || info.numDocs != h.rows {
+			h.events = append(h.events, "info:pending")
+			return err
+		}
+		h.infos++
+		n := info.gcCycles
+		if h.infos > h.advanceAfter {
+			n++
+			gc["total_cycles"] = n
+		}
+		h.events = append(h.events, fmt.Sprintf("info:%d", n))
+		return err
+	}
+}
+
+// #809: on Flex, publication waits for the large fresh final index's next GC
+// cycle before its indexed-row-ID proof, so the proof's query snapshot cannot
+// overlap that cycle. The proof still runs once and decides publication.
+func TestSnapshotFlexIndexProofFollowsGCCycle(t *testing.T) {
+	h, raw, _ := newSnapshotHarnessMode(t, false, false)
+	h.exec("CREATE TABLE t(v INTEGER)")
+	h.exec("INSERT INTO t VALUES(1),(2),(3)")
+	s := snapshotTestStore(t, raw)
+	rows, poll := flexIndexGCWaitRows, flexIndexGCPoll
+	flexIndexGCWaitRows, flexIndexGCPoll = 1, 10*time.Millisecond
+	t.Cleanup(func() { flexIndexGCWaitRows, flexIndexGCPoll = rows, poll })
+	work, pin, id := snapshotStageSQL(t, s, h.ctx, "t", "UPDATE t SET v=v+1")
+	observer := &snapshotIndexGCObserver{rows: 3, advanceAfter: 4}
+	if !s.flexEnabled() {
+		observer.advanceAfter = 1 << 30
+	}
+	s.client.AddHook(observer)
+	if err := s.publishSnapshot(work, pin, id); err != nil {
+		t.Fatal(err)
+	}
+	proof := slices.Index(observer.events, "proof")
+	if proof < 0 || slices.Index(observer.events[proof+1:], "proof") >= 0 {
+		t.Fatalf("events %v; want exactly one indexed-row-ID proof", observer.events)
+	}
+	before := slices.DeleteFunc(slices.Clone(observer.events[:proof]), func(e string) bool { return e == "info:pending" })
+	if len(before) == 0 || slices.Contains(before, "info:no-gc") {
+		t.Fatalf("events %v; want gc_stats in every readiness reply", observer.events)
+	}
+	base := before[0]
+	if s.flexEnabled() {
+		// Readiness, wait polls until the injected cycle, then a readiness recheck.
+		if len(before) != observer.advanceAfter+2 || before[len(before)-1] == base || before[len(before)-2] == base {
+			t.Fatalf("events %v; want the proof only after a completed cycle and a readiness recheck", observer.events)
+		}
+	} else if len(before) != 1 {
+		t.Fatalf("events %v; RAM mode must not wait for a disk GC cycle", observer.events)
+	}
+	h.expectRows("SELECT v FROM t ORDER BY v", "2", "3", "4")
 }

@@ -1,12 +1,12 @@
 # Plan
 
-2026-12-04 (base main `17573a06`); see [intent](intent.md), [spec](spec.md), [validation](validation.md).
+2026-12-04 (base main `17573a06`, merged with main `ad721b72`); see [intent](intent.md), [spec](spec.md), [validation](validation.md).
 
 ## Files
 
 | File | Change |
 |---|---|
-| `go/join_snowflake.go`, `go/join_snowflake_test.go` | Linear `snowflakeParallelPredicate`; equivalence and 200,000-key tests |
+| `go/join_snowflake_test.go` | Equivalence and 200,000-key tests of the linear predicate check (main's `snowflakeParallelCheck` after the merge) |
 | `go/store.go` | `keyTagAttr`, `keyTagMirrors`, the mirror in `indexAttrArgs`, the store's `keyTags` cache |
 | `go/flex_key_tags.go` (new) | Mirror detection, `keyTagUnionQuery`, `flexKeyTagDemandLimit`, `keyTagDemandLimits` |
 | `go/query.go`, `go/sql.go` | `unionTerm` and `orUnionTerms` use the mirror for a marked demand |
@@ -21,7 +21,7 @@
 ## Work
 
 1. **Measure main and diagnose.** On the EC2 Flex fixture, measure main with long deadlines, then find where the commands come from. Probe row batching, and measure NUMERIC and TAG term costs on scratch copy indexes. Keep the prototype on an unmerged branch.
-2. **Fix the quadratic predicate check.**
+2. **Fix the quadratic predicate check.** Main later fixed it independently (#825); the merge keeps main's version and this change's tests.
 3. **Add the mirror and its use.** Implement the mirror, its detection and the TAG demand.
 4. **Remove Q3's blocker.** Q3 then still fell back: its 1.2 MB union exceeded the 1 MiB cap. Add TAG batches and the size gate. Fix the splitter's handling of an exclusive range bound beside a union.
 5. **Fix the harness gate.** Key it by attribute name.

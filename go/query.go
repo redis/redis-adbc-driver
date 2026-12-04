@@ -1660,8 +1660,11 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	// join's rows are filtered here (TPC-H Q21).
 	probes := semiProbeSubqueries(req.where.residual)
 	sites := scalarProbeSites(req.where.residual)
-	// Every outer key is known here, so a semi-join with more distinct keys
-	// than probing pays for is built once instead (#662).
+	// Every outer key is known here. With Flex, a semi-join built whole for
+	// Flex alone reads only these keys' inner rows when that costs less
+	// (semijoin_flex_keyed.go, TPC-H Q21). Otherwise, one with more distinct
+	// keys than probing pays for is built once instead (#662).
+	e.flexKeyedSemiJoins(ctx, probes, source, env.types)
 	for _, sq := range probes {
 		e.wholeBuildByCost(ctx, sq, source, env.types)
 	}
@@ -2102,6 +2105,9 @@ func (e *executor) visitSelectRows(ctx context.Context, plan *selectPlan, params
 	// The cases scan reads otherwise than through a cursor keep its path.
 	if req.where.none || req.meta.isMem || req.hashScan || req.meta.Live || len(req.meta.PendingCleanup) > 0 || req.where.keys != nil || req.late != nil {
 		return visitRows(e.selectScanned(ctx, plan, sc, params))(visit)
+	}
+	if handled, err := e.visitFlexParallelRows(ctx, plan, req, params, visit); handled {
+		return err
 	}
 	it, err := e.openScan(ctx, req, params)
 	if err != nil {

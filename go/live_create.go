@@ -14,16 +14,26 @@ import (
 )
 
 // defaultLivePrefix is the application prefix of a SQL-created live table:
-// "<schema>:<table>:", with each part escaped like managed key parts so it
+// "<schema>:<table>-<id>:", with each part escaped like managed key parts so it
 // contains no other ':' and a schema named adbc stays outside driver storage.
-func defaultLivePrefix(schema, table string) string {
-	return snapshotSchemaPart(schema) + ":" + escapeKeyPart(table) + ":"
+// The id is chosen at creation, so a new table never reuses the prefix of a
+// renamed or dropped one (whose HASHes may remain). Every default prefix,
+// including the earlier "<schema>:<table>:" form, has exactly two ':' and
+// ends with one, so two of them are equal or neither covers the other.
+func defaultLivePrefix(schema, table, id string) string {
+	return snapshotSchemaPart(schema) + ":" + escapeKeyPart(table) + "-" + escapeKeyPart(id) + ":"
+}
+
+// newLivePrefixID is the random part of a default live prefix: 32 bits, in
+// hex. A collision is refused by the empty-prefix and index-overlap checks.
+func newLivePrefixID() string {
+	return strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
 }
 
 // liveCreatePrefix applies the WITH (prefix = '…') storage parameter, the only
 // one live tables accept.
 func liveCreatePrefix(schema, table string, opts []StorageOption) (string, error) {
-	prefix := defaultLivePrefix(schema, table)
+	prefix := defaultLivePrefix(schema, table, newLivePrefixID())
 	seen := false
 	for _, o := range opts {
 		if o.Name != "prefix" {
@@ -239,8 +249,9 @@ func liveConstraintUnsupported() error {
 }
 
 // createLiveTableAs runs CREATE TABLE … AS SELECT into a live schema. Like
-// other live writes, the query may read only live tables; it is planned and
-// evaluated in the isolated live executor before anything is created. Rows
+// other live writes, the query is planned and evaluated in the isolated live
+// executor before anything is created; managed and temporary FROM items are
+// read into memory under a read snapshot (see liveManagedSources). Rows
 // are then inserted with the ordinary non-replaying live key-row writes, so
 // a failure can leave the new table with some of its rows.
 func (e *executor) createLiveTableAs(ctx context.Context, st *CreateTableStmt, ref liveRef, name, prefix string, numParams int) (int64, error) {
@@ -252,6 +263,8 @@ func (e *executor) createLiveTableAs(ctx context.Context, st *CreateTableStmt, r
 	}
 	local := *e
 	local.store = e.store.liveExecutionStore(ctx)
+	local.liveSources = newLiveManagedSources(e)
+	defer local.liveSources.release()
 	plan, err := local.planSelect(ctx, st.AsSelect, nil)
 	if err != nil {
 		return 0, err

@@ -433,48 +433,10 @@ func TestSnowflakeParallelPredicate(t *testing.T) {
 	}
 }
 
-// snowflakeParallelPredicateNaive is the check before #636/#658: the constant
-// shortcut at every node, which walks each node's subtree again.
-func snowflakeParallelPredicateNaive(x Expr) bool {
-	if x == nil {
-		return true
-	}
-	if isConstant(x) {
-		subquery := false
-		walkExpr(x, func(n Expr) {
-			if _, ok := n.(*Subquery); ok {
-				subquery = true
-			}
-		})
-		if !subquery {
-			return true
-		}
-	}
-	switch v := x.(type) {
-	case *Unary:
-		return v.Op == "NOT" && snowflakeParallelPredicateNaive(v.X)
-	case *Binary:
-		switch v.Op {
-		case "AND", "OR", "=", "!=", "<>", "<", "<=", ">", ">=":
-			return snowflakeParallelPredicateNaive(v.L) && snowflakeParallelPredicateNaive(v.R)
-		}
-	case *Func:
-		if v.Name == "LIKE" || v.Name == "ILIKE" {
-			for _, a := range v.Args {
-				if !snowflakeParallelPredicateNaive(a) {
-					return false
-				}
-			}
-			return true
-		}
-	}
-	return parallelPredicate(x)
-}
-
-// Checking the constant shortcut only below NOT, comparisons, AND/OR and LIKE
-// gives the per-node check's answer on every combination of these leaves and
-// operators, including constant subtrees, subqueries, volatile calls and
-// operators parallelPredicate refuses.
+// snowflakeParallelCheck gives the walked check's answer
+// (walkedSnowflakeParallelPredicate) on every combination of these leaves and
+// operators, including constant subtrees, outer references, subqueries,
+// volatile calls, LIKE, COALESCE and operators parallelPredicate refuses.
 func TestSnowflakeParallelPredicateMatchesPerNodeConstantCheck(t *testing.T) {
 	ship := &ColumnRef{Name: "l.l_shipdate"}
 	outer := &ColumnRef{Name: "o.o_orderdate", Outer: 1}
@@ -514,7 +476,7 @@ func TestSnowflakeParallelPredicateMatchesPerNodeConstantCheck(t *testing.T) {
 	}
 	admitted := 0
 	for _, x := range exprs {
-		want := snowflakeParallelPredicateNaive(x)
+		want := walkedSnowflakeParallelPredicate(x)
 		if got := snowflakeParallelPredicate(x); got != want {
 			t.Fatalf("%#v: got %v, want %v", x, got, want)
 		}
@@ -528,8 +490,9 @@ func TestSnowflakeParallelPredicateMatchesPerNodeConstantCheck(t *testing.T) {
 }
 
 // A Flex fact key demand is a left-deep OR chain of one equality per key
-// (keyDemandExpr). Checking it is linear: 200,000 keys took minutes when every
-// node walked its whole subtree again.
+// (keyDemandExpr). On a column with a TAG key mirror it may hold up to
+// flexKeyTagTermsMax keys (200,000 for TPC-H SF1 lineitem), and checking it
+// stays linear: the walked check took about 50 s for Q10's 57,069 keys.
 func TestSnowflakeParallelPredicateLongKeyDemandIsLinear(t *testing.T) {
 	values := map[string]Value{}
 	for i := range 200_000 {

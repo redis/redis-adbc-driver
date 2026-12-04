@@ -43,6 +43,12 @@ func (c *connectionImpl) GetStatisticNames(ctx context.Context) (array.RecordRea
 	return array.NewRecordReader(adbc.GetStatisticNamesSchema, nil)
 }
 
+// Adopted, application/foreign-index, moving and cleanup-pending tables
+// have no statistics.
+func statisticsOmitted(meta *tableMeta) bool {
+	return meta.Adopted || meta.AppIndex || meta.Foreign || meta.RekeyTo != "" || len(meta.PendingCleanup) > 0
+}
+
 // GetStatistics exposes pinned row counts and authoritative column NULL counts
 // for permanent managed tables. Other quantities/layouts are omitted.
 func (c *connectionImpl) GetStatistics(ctx context.Context, catalog, dbSchema, tableName *string, approximate bool) (array.RecordReader, error) {
@@ -90,11 +96,22 @@ func (c *connectionImpl) GetStatistics(ctx context.Context, catalog, dbSchema, t
 				if !matchPattern(table, tableName) {
 					continue
 				}
+				if sharedSnapshotScope(ctx) {
+					// A shared read view refuses to open unmanaged sources, and
+					// they are omitted anyway: decide from the descriptor (#814).
+					desc, err := c.store.describeTable(ctx, catalogSchema(catalogName, name), table)
+					if err != nil {
+						return nil, err
+					}
+					if statisticsOmitted(desc) {
+						continue
+					}
+				}
 				meta, err := c.store.getTable(ctx, catalogSchema(catalogName, name), table)
 				if err != nil {
 					return nil, err
 				}
-				if meta.Adopted || meta.AppIndex || meta.Foreign || meta.RekeyTo != "" || len(meta.PendingCleanup) > 0 {
+				if statisticsOmitted(meta) {
 					continue
 				}
 				var n int64
