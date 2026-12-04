@@ -18,7 +18,7 @@ import (
 )
 
 // unionTermsHook records the largest key union one FT.SEARCH sends, and how
-// many send more than 100 terms.
+// many send more than half of flexUnionBatchTerms terms.
 type unionTermsHook struct{ most, large atomic.Int64 }
 
 func (h *unionTermsHook) see(c goredis.Cmder) {
@@ -26,7 +26,7 @@ func (h *unionTermsHook) see(c goredis.Cmder) {
 		return
 	}
 	n := int64(strings.Count(fmt.Sprint(c.Args()[2]), " | ") + 1)
-	if n > 100 {
+	if n > flexUnionBatchTerms/2 {
 		h.large.Add(1)
 	}
 	for {
@@ -123,7 +123,7 @@ func TestSQLFlexKeyUnionBatches(t *testing.T) {
 	if m := hook.most.Load(); m > flexUnionBatchTerms {
 		t.Errorf("one FT.SEARCH sent %d key terms, want at most %d", m, flexUnionBatchTerms)
 	}
-	if n := hook.large.Load(); n < 4 {
-		t.Errorf("%d FT.SEARCH calls of over 100 terms, want the demand's 4 batches", n)
+	if n, want := hook.large.Load(), int64(1000/flexUnionBatchTerms); n < want {
+		t.Errorf("%d FT.SEARCH calls of over %d terms, want the demand's %d full batches", n, flexUnionBatchTerms/2, want)
 	}
 }
