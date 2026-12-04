@@ -999,6 +999,7 @@ type store struct {
 	flexUndecided       bool // auto detection didn't decide; default mode (see resolveFlex)
 	foreignIndexes      bool
 	foreignIndexesMode  string
+	foreignDiscovery    string // foreign_indexes_discovery: "" or "open", "reference", "existing"
 	searchCapsOnce      sync.Once
 	searchCaps          [2]int64
 

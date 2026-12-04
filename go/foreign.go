@@ -7,11 +7,13 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/google/uuid"
 )
 
 const foreignSchema = "redis_foreign"
@@ -43,7 +45,7 @@ func (s *store) foreignNames(ctx context.Context) ([]string, error) {
 	}
 	var names []string
 	for _, ix := range indexes {
-		if ix.keyType != "HASH" || snapshotDataID(ix.name) != "" || strings.HasPrefix(ix.name, liveIndexPrefix) {
+		if ix.keyType != "HASH" || driverIndexName(ix.name) {
 			continue
 		}
 		owned, err := s.redis(ctx).SIsMember(ctx, indexesKey, ix.name).Result()
@@ -58,45 +60,96 @@ func (s *store) foreignNames(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+// flexProbePrefix starts every Flex detection index name (flexProbeName).
+const flexProbePrefix = "adbc:flex-probe:"
+
+// driverIndexName reports whether a Search index name is one the driver
+// creates for itself: snapshot data, live tables, or another connection's
+// short-lived Flex detection probe (#812). None is an application index.
+func driverIndexName(name string) bool {
+	if snapshotDataID(name) != "" || strings.HasPrefix(name, liveIndexPrefix) {
+		return true
+	}
+	id, ok := strings.CutPrefix(name, flexProbePrefix)
+	if !ok {
+		return false
+	}
+	parsed, err := uuid.Parse(id)
+	return err == nil && parsed.String() == id
+}
+
+// errNoForeignIndex means a name is not an application HASH index: it is a
+// driver index or not a HASH index, or a direct native reply said that the
+// index does not exist. Any other failure leaves the question open.
+var errNoForeignIndex = errors.New("no application HASH index")
+
+// indexMissing accepts only a direct native unknown-index reply. A wrapped
+// or joined error can also carry a lost reply, so it never decides.
+func indexMissing(err error) bool {
+	native, ok := err.(interface {
+		error
+		RedisError()
+	})
+	return ok && isUnknownIndex(native)
+}
+
 func (s *store) foreignTable(ctx context.Context, name string) (*tableMeta, error) {
 	if !s.foreignIndexes {
 		return nil, tableNotFound(foreignSchema, name)
 	}
+	m, _, err := s.inspectForeign(ctx, name)
+	if errors.Is(err, errNoForeignIndex) {
+		return nil, tableNotFound(foreignSchema, name)
+	}
+	return m, err
+}
+
+// inspectForeign infers a foreign table from an application HASH index and
+// returns the index definition it read, with one FT.INFO. It returns
+// errNoForeignIndex when there is no such application index, including one
+// dropped since it was listed.
+func (s *store) inspectForeign(ctx context.Context, name string) (*tableMeta, indexInfo, error) {
+	if driverIndexName(name) {
+		return nil, indexInfo{}, errNoForeignIndex
+	}
 	owned, err := s.redis(ctx).SIsMember(ctx, indexesKey, name).Result()
 	if err != nil {
-		return nil, wrapRedis(err, "failed to check index ownership")
+		return nil, indexInfo{}, wrapRedis(err, "failed to check index ownership")
 	}
 	if owned {
-		return nil, tableNotFound(foreignSchema, name)
+		return nil, indexInfo{}, errNoForeignIndex
 	}
 	raw, err := s.searchDo(ctx, name, "FT.INFO", name).Result()
 	if err != nil {
-		if isUnknownIndex(err) {
-			return nil, tableNotFound(foreignSchema, name)
+		if indexMissing(err) {
+			return nil, indexInfo{}, errNoForeignIndex
 		}
-		return nil, wrapRedis(err, "failed to inspect foreign index")
+		return nil, indexInfo{}, wrapRedis(err, "failed to inspect foreign index")
 	}
 	info := indexInfoOf(raw)
 	if info.keyType != "HASH" {
-		return nil, tableNotFound(foreignSchema, name)
+		return nil, indexInfo{}, errNoForeignIndex
 	}
 	// Search document IDs preserve binary key identity. Redis 8.6 can return
 	// NULL attributes for an aggregate LOAD @__key when that key contains NUL.
 	// Keep discovery bounded and fetch authoritative HASH fields separately.
 	sample, err := s.searchDo(ctx, name, "FT.SEARCH", name, "*", "NOCONTENT", "LIMIT", 0, 128, "TIMEOUT", 0, "DIALECT", 2).Result()
 	if err != nil {
-		return nil, wrapRedis(err, "failed to sample foreign index keys")
+		if indexMissing(err) {
+			return nil, indexInfo{}, errNoForeignIndex
+		}
+		return nil, indexInfo{}, wrapRedis(err, "failed to sample foreign index keys")
 	}
 	if snapshotReplyWarning(sample) {
-		return nil, errorf(adbc.StatusIO, "foreign index sample returned a partial-result warning")
+		return nil, indexInfo{}, errorf(adbc.StatusIO, "foreign index sample returned a partial-result warning")
 	}
 	keys, err := parseSearchKeys(sample)
 	if err != nil {
-		return nil, err
+		return nil, indexInfo{}, err
 	}
 	fetched, err := s.fetchKeyRows(ctx, keys, nil)
 	if err != nil {
-		return nil, err
+		return nil, indexInfo{}, err
 	}
 	var hashes []hashRow
 	for _, r := range fetched {
@@ -114,7 +167,7 @@ func (s *store) foreignTable(ctx context.Context, name string) (*tableMeta, erro
 	}
 	cols, _, err := guessTable(hashes, guessOptions{})
 	if err != nil {
-		return nil, err
+		return nil, indexInfo{}, err
 	}
 	m := &tableMeta{Schema: foreignSchema, Name: name, IndexName: name, Foreign: true, Adopted: true, KeyRows: true, AppIndex: true, readAt: time.Now()}
 	if len(info.prefixes) > 0 {
@@ -142,5 +195,5 @@ func (s *store) foreignTable(ctx context.Context, name string) (*tableMeta, erro
 	}
 	sort.Slice(m.Columns, func(i, j int) bool { return m.Columns[i].Name < m.Columns[j].Name })
 	applyAppAttrs(m, info.attrs)
-	return m, nil
+	return m, info, nil
 }

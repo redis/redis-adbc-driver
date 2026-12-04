@@ -80,6 +80,12 @@ func (s *statementImpl) planPartitions(ctx context.Context) (*arrow.Schema, adbc
 		}
 		return nil, adbc.Partitions{}, -1, err
 	}
+	if err := s.registerForeignReferences(ctx); err != nil {
+		if s.incremental {
+			s.partitionExecution = &incrementalPartitions{err: err}
+		}
+		return nil, adbc.Partitions{}, -1, err
+	}
 	if s.conn.store.snapshots {
 		var pin *snapshotPin
 		var err error

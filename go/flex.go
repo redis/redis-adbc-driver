@@ -113,7 +113,7 @@ const flexDiskRefusal = "Disk index does not support"
 // flexProbeName is a new probe index name; the probe's key prefix is the
 // name followed by ":". Both are under adbc:, which the documented driver
 // user's key pattern covers, and outside every driver storage namespace.
-func flexProbeName() string { return "adbc:flex-probe:" + uuid.NewString() }
+func flexProbeName() string { return flexProbePrefix + uuid.NewString() }
 
 // flexProbePermissionLua reports whether the caller may create the detection
 // index and drop it again, without running either command or writing the ACL

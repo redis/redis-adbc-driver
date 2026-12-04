@@ -46,6 +46,7 @@ type databaseImpl struct {
 	readerOnly                  bool
 	foreignIndexes              bool
 	foreignIndexesMode          string
+	foreignDiscovery            string
 	liveTables                  bool
 	schemaOwnershipLive         bool
 	driverbase.DatabaseImplBase
@@ -403,7 +404,8 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 	}
 	st.foreignIndexes = d.foreignIndexes
 	st.foreignIndexesMode = d.foreignIndexesMode
-	if st.snapshots && d.foreignIndexes && !st.restrictedReader {
+	st.foreignDiscovery = d.foreignDiscovery
+	if st.snapshots && d.foreignIndexes && !st.restrictedReader && st.discoversAtOpen() {
 		if err := st.refreshSnapshotForeign(ctx, false); err != nil {
 			_ = client.Close()
 			return nil, err
@@ -592,6 +594,9 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 	if key == OptionStringForeignIndexesMode {
 		return parseTableMode(d.foreignIndexesMode)
 	}
+	if key == OptionStringForeignIndexesDiscovery {
+		return parseForeignDiscovery(d.foreignDiscovery)
+	}
 	switch key {
 	case adbc.OptionKeyURI:
 		return d.uri, nil
@@ -729,6 +734,12 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 			return err
 		}
 		d.foreignIndexesMode = mode
+	case OptionStringForeignIndexesDiscovery:
+		discovery, err := parseForeignDiscovery(value)
+		if err != nil {
+			return err
+		}
+		d.foreignDiscovery = discovery
 	case adbc.OptionKeyURI:
 		d.uri = value
 	case adbc.OptionKeyUsername:

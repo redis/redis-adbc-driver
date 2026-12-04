@@ -594,6 +594,9 @@ func (s *statementImpl) GetParameterSchema(ctx context.Context) (*arrow.Schema, 
 	if err := s.checkExecution(); err != nil {
 		return nil, err
 	}
+	if err := s.registerForeignReferences(ctx); err != nil {
+		return nil, err
+	}
 	ctx, pin, snapshotErr := s.conn.store.acquireSnapshot(ctx)
 	if snapshotErr != nil {
 		return nil, snapshotErr
@@ -693,6 +696,9 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	ctx = s.statementTimeoutContext(ctx)
 	parsed, err := s.parse()
 	if err != nil {
+		return execResult{}, err
+	}
+	if err := s.registerForeignReferences(ctx); err != nil {
 		return execResult{}, err
 	}
 	s.gpuMetrics = nil
@@ -945,6 +951,9 @@ func (s *statementImpl) ExecuteUpdate(ctx context.Context) (count int64, resultE
 
 func (s *statementImpl) ExecuteSchema(ctx context.Context) (*arrow.Schema, error) {
 	if err := s.checkExecution(); err != nil {
+		return nil, err
+	}
+	if err := s.registerForeignReferences(ctx); err != nil {
 		return nil, err
 	}
 	ctx, pin, snapshotErr := s.conn.store.acquireSnapshot(ctx)
