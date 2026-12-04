@@ -300,6 +300,29 @@ def verify_reports(directory):
                          f"{sorted(needed - covered)}")
 
 
+def collect_timings(directories, minimum=1.0):
+    """Each suite's maximum top-level seconds per test name across complete report sets.
+
+    Each directory holds one architecture's shard reports and must pass
+    verify_reports. Tests under the minimum keep partition's default weight.
+    """
+    if not directories:
+        raise ValueError("at least one report directory is required")
+    seconds = {"snapshot": {}, "ordinary": {}}
+    for directory in directories:
+        verify_reports(directory)
+        for path in directory.rglob("ci-*.json"):
+            report = json.loads(path.read_text())
+            tests = seconds[report["suite"]]
+            for entry in report["results"]:
+                value = float(entry["seconds"])
+                if not 0 <= value < float("inf"):
+                    raise ValueError(f"invalid elapsed time for {entry['test']}")
+                tests[entry["test"]] = max(tests.get(entry["test"], 0.0), value)
+    return {suite: {test: round(value, 2) for test, value in sorted(tests.items()) if value >= minimum}
+            for suite, tests in seconds.items()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -313,7 +336,18 @@ def main():
     run.add_argument("--report", required=True, type=Path)
     verify = commands.add_parser("verify")
     verify.add_argument("--reports", required=True, type=Path)
+    refresh = commands.add_parser("timings", help=f"rewrite {TIMINGS.name} from downloaded shard reports")
+    refresh.add_argument("--reports", required=True, type=Path, nargs="+",
+                         help="one directory of complete shard reports per architecture")
+    refresh.add_argument("--source-run", required=True)
+    refresh.add_argument("--description", required=True)
+    refresh.add_argument("--output", type=Path, default=TIMINGS)
     args = parser.parse_args()
+    if args.command == "timings":
+        timings = {"source_run": args.source_run, "description": args.description,
+                   "seconds": collect_timings(args.reports)}
+        args.output.write_text(json.dumps(timings, indent=2) + "\n")
+        return 0
     if args.command == "matrix":
         print(json.dumps(expand_matrix(args.coverage, args.shards), separators=(",", ":")))
         return 0

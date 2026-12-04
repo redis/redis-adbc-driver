@@ -268,6 +268,37 @@ class ShardTests(unittest.TestCase):
                 else:
                     suites.verify_reports(Path(directory))
 
+    def test_timings_keep_each_suites_slowest_architecture_and_refuse_incomplete_runs(self):
+        def report_set(directory, seconds):
+            directory.mkdir()
+            for suite, count in (("ordinary", 3), ("snapshot", 4)):
+                for i in range(count):
+                    entry = dict(package="p", test=f"Test{i}")
+                    report = dict(suite=suite, shards=count, shard=i, complete=True, plan_hash=suite,
+                                  inventory_count=count, selected=[entry],
+                                  results=[dict(entry, action="pass", seconds=seconds[suite][i])])
+                    # The layout actions/download-artifact gives one artifact per directory.
+                    path = directory / f"go-tests-{suite}-{i}" / f"ci-{suite}.json"
+                    path.parent.mkdir()
+                    path.write_text(json.dumps(report))
+        with tempfile.TemporaryDirectory() as root:
+            amd, arm, output = Path(root, "amd64"), Path(root, "arm64"), Path(root, "timings.json")
+            report_set(amd, {"snapshot": [12.344, 0.99, 3.0, 1.0], "ordinary": [2.5, 0.2, 7.0]})
+            report_set(arm, {"snapshot": [11.0, 0.98, 4.256, 1.0], "ordinary": [2.75, 0.3, 6.0]})
+            argv = ["ci_go_suites.py", "timings", "--reports", str(amd), str(arm),
+                    "--source-run", "run", "--description", "d", "--output", str(output)]
+            with patch("sys.argv", argv), redirect_stdout(io.StringIO()):
+                self.assertEqual(suites.main(), 0)
+            self.assertEqual(json.loads(output.read_text()), {
+                "source_run": "run", "description": "d",
+                "seconds": {"snapshot": {"Test0": 12.34, "Test2": 4.26, "Test3": 1.0},
+                            "ordinary": {"Test0": 2.75, "Test2": 7.0}}})
+            # A failed or incomplete architecture can't become the source.
+            failed = next(arm.rglob("ci-snapshot.json"))
+            failed.write_text(json.dumps(dict(json.loads(failed.read_text()), complete=False)))
+            with redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
+                suites.collect_timings([amd, arm])
+
 
 if __name__ == "__main__":
     unittest.main()

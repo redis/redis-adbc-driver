@@ -18,3 +18,5 @@
 **Workflow:** no change to `test.yml`; the snapshot job already runs `ci_go_suites.py run --suite snapshot`.
 
 **Timings:** the new tests have no entry in `ci_go_timings.json` and get the 0.25 s default until a CI run measures them.
+
+**Timings refresh:** `ci_go_suites.py timings --reports DIR [DIR ...] --source-run URL --description TEXT` rewrites `ci_go_timings.json`. Each directory holds one architecture's downloaded shard reports and must pass `verify_reports`, so a failed or incomplete run can't become the source. For each suite it keeps the maximum top-level seconds per test name across the directories, rounded to hundredths, and omits tests under one second, which keep the default weight.
