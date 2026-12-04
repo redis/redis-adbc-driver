@@ -21,9 +21,11 @@ import (
 // its orders branch's sub-fact filter discover their complete Search
 // candidates once and split them across parallel workers
 // (sharedFlexCandidates). Results match the eager join over the same
-// snapshot, with NULL and duplicate keys. After an UPDATE and a DELETE the
-// overlay's filters are not pushed to Search, so it keeps its existing plan;
-// both plans still agree.
+// snapshot, with NULL and duplicate keys. A broad fact filter over lowered
+// budgets (TPC-H Q3's ship dates keep half of lineitem) is refused by row-ID
+// windows before the shared fetch, and the fact reads exact-directory ranges.
+// After an UPDATE and a DELETE the overlay's filters are not pushed to
+// Search, so it keeps its existing plan; both plans still agree.
 func TestSQLFlexSnowflakeSharedCandidates(t *testing.T) {
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
 	tables := []string{"it_fsc_lineitem", "it_fsc_orders", "it_fsc_customer"}
@@ -69,7 +71,7 @@ func TestSQLFlexSnowflakeSharedCandidates(t *testing.T) {
 		WHERE l_orderkey = o_orderkey AND o_custkey = c_custkey
 		AND l_shipdate BETWEEN DATE '1995-03-01' AND DATE '1995-06-30' AND o_orderdate >= DATE '1994-04-01'
 		GROUP BY c_nationkey ORDER BY c_nationkey`
-	run := func(snowflake bool) ([]string, map[string]any) {
+	run := func(query string, snowflake bool) ([]string, map[string]any) {
 		t.Helper()
 		oldFact, oldDim := snowflakeMinFactRows, snowflakeParallelDimensionRows
 		snowflakeMinFactRows, snowflakeParallelDimensionRows = math.MaxInt64, math.MaxInt64
@@ -102,14 +104,17 @@ func TestSQLFlexSnowflakeSharedCandidates(t *testing.T) {
 		if err := json.Unmarshal(b, &sample); err != nil {
 			t.Fatal(err)
 		}
-		plan, _ := sample["plan"].(map[string]any)
-		return rows, plan
+		return rows, sample
 	}
-	same := func(label string) map[string]any {
+	planOf := func(sample map[string]any) map[string]any {
+		plan, _ := sample["plan"].(map[string]any)
+		return plan
+	}
+	sameSample := func(label, query string) map[string]any {
 		t.Helper()
-		eager, eagerPlan := run(false)
-		streamed, plan := run(true)
-		if eagerPlan["complete_flex_candidates"] == true {
+		eager, eagerSample := run(query, false)
+		streamed, sample := run(query, true)
+		if eagerPlan := planOf(eagerSample); eagerPlan["complete_flex_candidates"] == true {
 			t.Fatalf("%s: eager baseline used shared candidates: %v", label, eagerPlan)
 		}
 		sort.Strings(eager)
@@ -117,11 +122,39 @@ func TestSQLFlexSnowflakeSharedCandidates(t *testing.T) {
 		if len(eager) == 0 || strings.Join(eager, "\n") != strings.Join(streamed, "\n") {
 			t.Fatalf("%s: snowflake differs from eager join:\n%s\nwant:\n%s", label, strings.Join(streamed, "\n"), strings.Join(eager, "\n"))
 		}
-		return plan
+		return sample
 	}
+	same := func(label string) map[string]any { return planOf(sameSample(label, query)) }
 	if plan := same("published"); plan["kind"] != "parallel_streaming_star_join" || plan["complete_flex_candidates"] != true || plan["snowflake"] != true {
 		t.Fatalf("selective Flex snowflake fact did not split shared candidates: %v", plan)
 	}
+
+	// Six windows of 1,000 row IDs, and budgets in production's order: the
+	// scan budget within the shared one (flexReaderPlan's over). Half of
+	// lineitem, 3,000 rows, is over the 1,000-row shared budget; about three
+	// windows prove it, without the fetch of 1,000 keys.
+	windowRows, scan, shared, top := flexWindowRows, flexScanCandidates, flexSharedCandidates, flexSharedCandidatesMax
+	t.Cleanup(func() {
+		flexWindowRows, flexScanCandidates, flexSharedCandidates, flexSharedCandidatesMax = windowRows, scan, shared, top
+	})
+	flexWindowRows = 1000
+	flexScanCandidates = flexCandidateBudget{rows: 500, bytes: scan.bytes}
+	flexSharedCandidates = flexCandidateBudget{rows: 1000, bytes: shared.bytes}
+	flexSharedCandidatesMax = flexSharedCandidates
+	broad := strings.Replace(query, "l_shipdate BETWEEN DATE '1995-03-01' AND DATE '1995-06-30'", "l_shipdate >= DATE '1995-07-01'", 1)
+	if broad == query {
+		t.Fatal("fixture: the broad query is the selective one")
+	}
+	sample := sameSample("broad", broad)
+	plan := planOf(sample)
+	if plan["kind"] != "parallel_streaming_star_join" || plan["exact_directory_ranges"] != true || plan["complete_flex_candidates"] == true {
+		t.Fatalf("broad Flex snowflake fact did not read exact directories: %v", plan)
+	}
+	if refusals, counted := sample["flex_window_refusals"].(float64), sample["flex_window_counts"].(float64); refusals < 1 || counted < 2 || counted >= 6 {
+		t.Fatalf("broad fact: %v window refusals after %v windows, want one before all 6", refusals, counted)
+	}
+	flexWindowRows, flexScanCandidates, flexSharedCandidates, flexSharedCandidatesMax = windowRows, scan, shared, top
+
 	h.exec("UPDATE it_fsc_lineitem SET l_price = l_price + 1000 WHERE l_suppkey % 10 = 0")
 	h.exec("DELETE FROM it_fsc_lineitem WHERE l_suppkey % 10 = 1")
 	same("overlay")

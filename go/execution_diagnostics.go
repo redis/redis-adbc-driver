@@ -75,6 +75,9 @@ type executionDiagnostics struct {
 	metrics                                               *partitionMetrics
 	grant                                                 *atomic.Int64
 	allocatedBefore                                       uint64
+	// windowCounts and windowRefusals record Flex row-ID window counts
+	// (flexCandidatesOverBudget) and the refusals they proved.
+	windowCounts, windowRefusals atomic.Int64
 }
 
 func (d *executionDiagnostics) setPhase(phase string) {
@@ -91,6 +94,17 @@ func (d *executionDiagnostics) setPlan(plan any) {
 	if err == nil {
 		raw := json.RawMessage(b)
 		d.plan.Store(&raw)
+	}
+}
+
+// addWindows records a flexCandidatesOverBudget outcome.
+func (d *executionDiagnostics) addWindows(o flexWindowOutcome) {
+	if d == nil {
+		return
+	}
+	d.windowCounts.Add(int64(o.counted))
+	if o.over {
+		d.windowRefusals.Add(1)
 	}
 }
 
@@ -121,6 +135,8 @@ func (d *executionDiagnostics) snapshot(status string) map[string]any {
 		"redis_server_profile":                   nil,
 		"process_allocated_bytes_during_execute": mem.TotalAlloc - d.allocatedBefore,
 		"process_heap_bytes":                     mem.HeapAlloc,
+		"flex_window_counts":                     d.windowCounts.Load(),
+		"flex_window_refusals":                   d.windowRefusals.Load(),
 	}
 }
 
