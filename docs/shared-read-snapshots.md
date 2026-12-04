@@ -55,6 +55,10 @@ earlier failed GetObjects and GetTableSchema in those cases
 | Live (`redis_live`, named live schemas) | Not listed. Live registrations are application state outside the generation; their schemas are listed without tables. | Refused (`NOT_IMPLEMENTED`) | Refused (`NOT_IMPLEMENTED`) |
 | Unmanaged registration, including unmanaged `redis_foreign` | Listed, with columns from the bound generation | The registration's schema from the bound generation | Refused (`NOT_IMPLEMENTED`): the source HASHes are outside the view |
 
+`information_schema` follows GetObjects: it lists no live table, and
+`information_schema.columns` describes an unmanaged registration from the bound
+generation. GetStatistics omits unmanaged registrations, bound or not.
+
 A client that describes every listed table can therefore finish discovery, but
 reading an unmanaged table on the bound connection fails. Read live and
 unmanaged tables on an unbound connection, with their per-statement semantics.

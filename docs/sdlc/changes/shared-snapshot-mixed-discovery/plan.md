@@ -5,9 +5,13 @@
 ## Files
 
 - `go/store.go`: `listTables` lists no live tables in a shared view;
-  `hydrateTableMetadata` accepts unmanaged descriptors for catalog discovery.
-- `go/shared_snapshot.go`: `catalogDescriptorContext` / `catalogDescriptorOnly`.
-- `go/connection.go`: GetTableSchema and GetTablesForDBSchema use that context.
+  `describeTable` loads descriptors for catalog discovery, and only its call
+  lets `hydrateTableMetadata` accept an unmanaged descriptor in a shared view.
+- `go/shared_snapshot.go`: the `catalogDescriptorKey` context value.
+- `go/connection.go`: GetTableSchema and GetTablesForDBSchema use `describeTable`.
+- `go/infoschema.go`: `information_schema.columns` uses it in a bound view.
+- `go/statistics.go`: in a bound view, GetStatistics skips omitted tables
+  (`statisticsOmitted`) from their descriptor before `getTable`.
 - `go/shared_snapshot_discovery_integration_test.go`: the two regressions,
   in the snapshot suite (they need a disposable database).
 - `docs/shared-read-snapshots.md`, `docs/unmanaged-tables.md`.
@@ -21,3 +25,7 @@
 3. Apply the fix; rerun both on the fixed tree.
 4. Unit-only pass, gofmt and vet, then the complete CI shard layout (four
    snapshot shards, three ordinary shards) on the same host.
+5. Independent review. Its follow-up (FK lookup, schema listing,
+   `information_schema` and GetStatistics in bound views) adds assertions in
+   their own commit first, run on the unfixed tree, then the fix, then the
+   complete layout again on the final commit.
