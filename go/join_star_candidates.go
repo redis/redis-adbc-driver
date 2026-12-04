@@ -28,21 +28,27 @@ import "context"
 // counted first, then fetched within flexSharedFor(view), so a skewed union
 // is not split again.
 func (e *executor) flexReaderPlan(ctx context.Context, view *tableMeta, query string) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
-	if e.store == nil || !e.store.flexEnabled() || query == "" || query == "*" {
+	return flexReaderPlanOn(ctx, e.store, view, query)
+}
+
+// flexReaderPlanOn is flexReaderPlan for store s. It uses no executor state,
+// so a prefetch (startFactPrefetch) may run it on its own goroutine.
+func flexReaderPlanOn(ctx context.Context, s *store, view *tableMeta, query string) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
+	if s == nil || !s.flexEnabled() || query == "" || query == "*" {
 		return nil, nil, false, nil
 	}
 	budget := flexSharedSplitFor(view, query)
-	cands, counts, err := fetchCompleteFlexCandidates(ctx, e.store, view, query, budget)
+	cands, counts, err := fetchCompleteFlexCandidates(ctx, s, view, query, budget)
 	if err != nil {
 		return nil, nil, false, err
 	}
 	if counts == nil {
 		budget = flexSharedFor(view)
-		if counts, err = e.store.completeFlexCandidateCounts(ctx, view, query); err != nil || counts == nil {
+		if counts, err = s.completeFlexCandidateCounts(ctx, view, query); err != nil || counts == nil {
 			return nil, nil, false, err
 		}
 		if !counts.refused(budget) && counts.total() >= 2*starChunkRows {
-			cands, bounds, err = e.sharedFlexCandidates(ctx, view, query, counts, budget)
+			cands, bounds, err = sharedFlexCandidates(ctx, s, view, query, counts, budget)
 			return cands, bounds, counts.refused(flexScanCandidates), err
 		}
 		cands = nil
@@ -63,8 +69,8 @@ func (e *executor) flexReaderPlan(ctx context.Context, view *tableMeta, query st
 // budget or Search's own result limit, or when it fills fewer than two
 // chunks. counts are flexReaderPlan's, so the fetch is the only further
 // evaluation of query (openFlexSnapshotCandidatesCounted).
-func (e *executor) sharedFlexCandidates(ctx context.Context, view *tableMeta, query string, counts *flexCandidateCounts, budget flexCandidateBudget) (*snapshotCandidateScan, [][2]string, error) {
-	cands, err := openFlexSnapshotCandidatesCounted(ctx, e.store, view, query, nil, nil, budget, counts)
+func sharedFlexCandidates(ctx context.Context, s *store, view *tableMeta, query string, counts *flexCandidateCounts, budget flexCandidateBudget) (*snapshotCandidateScan, [][2]string, error) {
+	cands, err := openFlexSnapshotCandidatesCounted(ctx, s, view, query, nil, nil, budget, counts)
 	if err != nil || cands == nil {
 		return nil, nil, err
 	}
@@ -77,7 +83,9 @@ func (e *executor) sharedFlexCandidates(ctx context.Context, view *tableMeta, qu
 
 // scanParallelStarCandidates is scanParallelStarFacts over a fact's shared
 // complete Flex candidates: one ordered chunk per candidate row-ID slice.
-func (e *executor) scanParallelStarCandidates(ctx context.Context, shape *starShape, view *tableMeta, wp wherePlan, predicate Expr, need map[string]bool, params []Value, cands *snapshotCandidateScan, bounds [][2]string, visit func([]map[string]Value) error) (bool, error) {
+// prefetched marks candidates read while the dimensions were prepared
+// (factPrefetch).
+func (e *executor) scanParallelStarCandidates(ctx context.Context, shape *starShape, view *tableMeta, wp wherePlan, predicate Expr, need map[string]bool, params []Value, cands *snapshotCandidateScan, bounds [][2]string, prefetched bool, visit func([]map[string]Value) error) (bool, error) {
 	scope := snapshotOf(ctx)
 	grant, err := e.workerBudget.acquireBounded(ctx, e.queryWorkers, min(len(bounds), 32))
 	if err != nil {
@@ -104,6 +112,9 @@ func (e *executor) scanParallelStarCandidates(ctx context.Context, shape *starSh
 	marker := map[string]any{"kind": "parallel_streaming_star_join", "workers": grant, "dimension_count": len(shape.dims), "output_page_rows": starOutputPage, "complete_flex_candidates": true, "chunk_count": len(bounds), "chunk_row_target": starChunkRows, "source_cache_per_worker": true}
 	if shape.snowflake {
 		marker["snowflake"], marker["parallel_dimensions"] = true, shape.parallelDimensions
+	}
+	if prefetched {
+		marker["prefetched_candidates"] = true
 	}
 	e.diagnostics.setPlan(marker)
 	sourceErr, consumerErr := parallelStarJoinChunksMode(ctx, shape, grant, len(bounds), ownedFacts, func(workerCtx context.Context, chunk int, consume func([]map[string]Value) error) error {
