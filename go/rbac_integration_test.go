@@ -5,6 +5,7 @@ package redis
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -29,14 +30,19 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// Requires an explicitly disposable Software database and its management API.
-// The test provisions and deletes its own ACL, role and user; preserves all
-// existing database role bindings. The local TLS proxy trusts the disposable
-// Software API's self-signed certificate; production clients verify TLS.
+// Requires an explicitly disposable Software database and its management API:
+// REDIS_RBAC_TEST_API, or the owned fixture's REDIS_SOFTWARE_API that
+// software-setup.sh writes. The test provisions and deletes its own ACL, role
+// and user; preserves all existing database role bindings. The local TLS proxy
+// trusts the disposable Software API's self-signed certificate; production
+// clients verify TLS.
 func TestSQLRBACSelect(t *testing.T) {
 	api := os.Getenv("REDIS_RBAC_TEST_API")
 	if api == "" {
-		t.Skip("set REDIS_RBAC_TEST_API and REDIS_URI for disposable Software RBAC tests")
+		api = os.Getenv("REDIS_SOFTWARE_API")
+	}
+	if api == "" {
+		t.Skip("set REDIS_RBAC_TEST_API (or REDIS_SOFTWARE_API) and REDIS_URI for disposable Software RBAC tests")
 	}
 	if os.Getenv("REDIS_URI") == "" {
 		t.Skip("set REDIS_URI")
@@ -64,7 +70,7 @@ func TestSQLRBACSelect(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := rbacConfig{APIURL: server.URL, Username: os.Getenv("REDIS_RBAC_TEST_USER"), Password: os.Getenv("REDIS_RBAC_TEST_PASSWORD"), CAFile: ca, DatabaseUID: 1, Roles: map[string]rbacBinding{"placeholder": {1, 1}}}
+	cfg := rbacConfig{APIURL: server.URL, Username: cmp.Or(os.Getenv("REDIS_RBAC_TEST_USER"), os.Getenv("SOFTWARE_ADMIN_USER")), Password: cmp.Or(os.Getenv("REDIS_RBAC_TEST_PASSWORD"), os.Getenv("SOFTWARE_ADMIN_PASSWORD")), CAFile: ca, DatabaseUID: 1, Roles: map[string]rbacBinding{"placeholder": {1, 1}}}
 	if cfg.Username == "" {
 		cfg.Username = "admin@example.com"
 	}

@@ -71,7 +71,7 @@ management API and OSS `ACL SETUSER` are not implemented by this feature.
    ACLs, and permission to update ACLs. Redis Software's `user_manager` or
    `admin` management role supplies these API permissions. Query credentials
    need ordinary driver permissions plus `GET`, `SET` (including `NX`) and
-   `DEL` on `adbc:{meta}:snapshot:16:rbac:*`, and control access to
+   `DEL` on `adbc:{meta}:snapshot:17:rbac:*`, and control access to
    the reader-domain registry. Keep management credentials on trusted
    administrative handles; ordinary readers need only their Redis credentials.
    Reading this driver option never returns its secret configuration.
@@ -157,10 +157,10 @@ grant writers and reconcile API state before resuming. Never expire or manually
 modify reserved RBAC keys while writers are active.
 
 All driver grant writers sharing a Redis database serialize through the durable
-key `adbc:{meta}:snapshot:16:rbac:lock`. A second writer fails while it exists. There is no
+key `adbc:{meta}:snapshot:17:rbac:lock`. A second writer fails while it exists. There is no
 lease expiry: a delayed API request must not overwrite a newer writer after
 its lock expires. No atomic transaction spans Redis metadata and the management
-API. The ledger at `adbc:{meta}:snapshot:16:rbac:grants:<DATABASE_UID>:<ACL_UID>` is committed
+API. The ledger at `adbc:{meta}:snapshot:17:rbac:grants:<DATABASE_UID>:<ACL_UID>` is committed
 after verifying the API update. An uncertain API write, failed verification or
 failed ledger commit leaves the lock in place and returns an error.
 

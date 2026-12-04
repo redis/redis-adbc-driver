@@ -18,7 +18,9 @@ package redis
 // documents ("ACL permissions"), a read-only user, the errors of commands
 // refused inside MULTI, and what key patterns don't cover. The tests create
 // users it_acl_* (on every master of a cluster) and delete them afterwards,
-// so the user at adminURI needs the ACL command.
+// so the user at adminURI needs the ACL command. Redis Software refuses ACL
+// SETUSER on the data path; there the tests create the same users through its
+// management API instead (see acl_software_integration_test.go).
 //
 // To run the whole suite as a user with only the driver's commands, set
 // REDIS_URI to that user and REDIS_ADMIN_URI to one that can do everything
@@ -70,6 +72,10 @@ type aclHarness struct {
 	*sqlHarness
 	raw     goredis.UniversalClient
 	cluster bool
+	// software creates the users through the Redis Software management API,
+	// once the server refused ACL SETUSER; people maps test names to them.
+	software *softwareACLs
+	people   map[string]*softwarePrincipal
 }
 
 func newACLHarness(t *testing.T) *aclHarness {
@@ -101,32 +107,95 @@ func (a *aclHarness) user(name string, rules ...string) {
 	args := append([]any{"ACL", "SETUSER", name, "reset", "on", ">" + aclPassword, "resetchannels"}, anySlice(rules)...)
 	// Also clean partial node setup or a failed domain registration.
 	a.t.Cleanup(func() {
-		_ = a.eachNode(func(n *goredis.Client) error { return n.Do(context.Background(), "ACL", "DELUSER", name).Err() })
+		if a.software == nil {
+			_ = a.eachNode(func(n *goredis.Client) error { return n.Do(context.Background(), "ACL", "DELUSER", name).Err() })
+		}
 		if namespace != "" {
 			_ = a.raw.SRem(context.Background(), snapshotReaderDomains, namespace).Err()
 			_ = a.raw.SRem(context.Background(), snapshotReaderDirectory, namespace).Err()
 			_ = a.raw.Del(context.Background(), snapshotReaderPrefix+namespace).Err()
 		}
 	})
-	err := a.eachNode(func(n *goredis.Client) error {
-		if err := n.Do(a.ctx, args...).Err(); err != nil {
-			return err
+	var err error
+	if a.software == nil {
+		err = a.eachNode(func(n *goredis.Client) error {
+			if err := n.Do(a.ctx, args...).Err(); err != nil {
+				return err
+			}
+			return n.Do(a.ctx, "ACL", "LOG", "RESET").Err()
+		})
+	}
+	// Redis Software manages users through its management API. WHOAMI is
+	// available there, but the proxy refuses SETUSER. Keep other permission
+	// errors as failures: they need REDIS_ADMIN_URI.
+	if err != nil && strings.Contains(err.Error(), "command 'acl|setuser' is not allowed") {
+		if a.software, err = newSoftwareACLs(a.t, a.ctx); err != nil {
+			a.t.Fatalf("the server refuses ACL SETUSER and its management API is not configured: %v", err)
 		}
-		return n.Do(a.ctx, "ACL", "LOG", "RESET").Err()
-	})
+	}
 	if err != nil {
-		// Redis Software manages users through its management API. WHOAMI
-		// is available there, but SETUSER is explicitly blocked by the proxy.
-		// Keep other permission errors as failures: they need REDIS_ADMIN_URI.
-		if strings.Contains(err.Error(), "command 'acl|setuser' is not allowed") {
-			a.t.Skipf("server manages ACL users outside the Redis protocol: %v", err)
-		}
 		a.t.Fatal(err)
+	}
+	if a.software != nil {
+		a.softwareUser(name, rules)
 	}
 	if namespace != "" {
 		if err := a.raw.SAdd(a.ctx, snapshotReaderDomains, namespace).Err(); err != nil {
 			a.t.Fatal(err)
 		}
+	}
+}
+
+// softwareUser creates the user through the management API with the same
+// rules as ACL SETUSER … reset on >password resetchannels, waits until the
+// proxy accepts its password and every primary knows it, and clears the
+// shards' ACL LOGs. Redefining a name creates a new principal: connections
+// opened before keep the old rules, so change a connected user's rules with
+// setRules instead.
+func (a *aclHarness) softwareUser(name string, rules []string) {
+	a.t.Helper()
+	p := a.software.create(name, append([]string{"resetchannels"}, rules...), aclPassword)
+	if a.people == nil {
+		a.people = map[string]*softwarePrincipal{}
+	}
+	a.people[name] = p
+	opts, err := goredis.ParseURL(a.userURI(name))
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	opts.Protocol, opts.DisableIdentity, opts.MaxRetries = 3, true, -1
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		c := goredis.NewClient(opts)
+		err := c.Ping(a.ctx).Err()
+		_ = c.Close()
+		if err == nil {
+			break
+		}
+		// Only an authentication refusal means the user has not arrived yet.
+		if !strings.HasPrefix(err.Error(), "WRONGPASS") || time.Now().After(deadline) {
+			a.t.Fatalf("connect as new Software user %s: %v", name, err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	a.software.waitKnown(p)
+	a.software.resetLog()
+}
+
+// setRules appends rules to an existing user, on every node.
+func (a *aclHarness) setRules(name string, rules ...string) {
+	a.t.Helper()
+	if a.software != nil {
+		p := a.people[name]
+		if p == nil {
+			a.t.Fatalf("no Software ACL user %s", name)
+		}
+		a.software.setRules(p, rules...)
+		return
+	}
+	args := append([]any{"ACL", "SETUSER", name}, anySlice(rules)...)
+	if err := a.eachNode(func(n *goredis.Client) error { return n.Do(a.ctx, args...).Err() }); err != nil {
+		a.t.Fatal(err)
 	}
 }
 
@@ -222,8 +291,17 @@ func (a *aclHarness) userURI(name string) string {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	u.User = url.UserPassword(name, aclPassword)
+	u.User = url.UserPassword(a.username(name), aclPassword)
 	return u.String()
+}
+
+// username is the name an ACL user authenticates with: on Redis Software,
+// the email of the principal created for it.
+func (a *aclHarness) username(name string) string {
+	if p := a.people[name]; p != nil {
+		return p.email
+	}
+	return name
 }
 
 // connect opens a driver connection as an ACL user.
@@ -235,6 +313,15 @@ func (a *aclHarness) connect(name string, opts map[string]string) *sqlHarness {
 // denials returns what the ACL log recorded for a user: "reason object".
 func (a *aclHarness) denials(name string) []string {
 	a.t.Helper()
+	if a.software != nil {
+		p := a.people[name]
+		if p == nil {
+			a.t.Fatalf("no Software ACL user %s", name)
+		}
+		out := a.software.denials(p)
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
 	var out []string
 	err := a.eachNode(func(n *goredis.Client) error {
 		entries, err := n.ACLLog(a.ctx, 1000).Result()
@@ -394,6 +481,12 @@ func TestACLClientName(t *testing.T) {
 	}
 	_, err = db.Open(a.ctx)
 	want := "I/O: [redis] failed to connect to Redis: NOPERM User it_acl_noname has no permissions to run the 'client|setname' command"
+	if a.software != nil {
+		// The Software proxy answers CLIENT SETNAME itself, in its own words
+		// and without the user's name. Its refusals don't reach the shards'
+		// ACL LOGs, which expectNoDenials reads there.
+		want = "I/O: [redis] failed to connect to Redis: NOPERM this user has no permissions to run the 'client|setname' command or its sub-commands"
+	}
 	if err == nil || err.Error() != want {
 		t.Errorf("without +client|setname: %v\nwant: %s", err, want)
 	}

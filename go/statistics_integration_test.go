@@ -126,11 +126,7 @@ func TestStatisticsReadOnlyPermissions(t *testing.T) {
 		t.Fatal(r.Err())
 	}
 	r.Release()
-	if err := a.eachNode(func(n *goredis.Client) error {
-		return n.Do(a.ctx, "ACL", "SETUSER", user, "-ft.search").Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	a.setRules(user, "-ft.search")
 	// Redis command denials use the shared I/O wrapper, preserving NOPERM.
 	// Require that denial, not just any error, and never accept a result reader.
 	r, err = stats.GetStatistics(a.ctx, nil, nil, &filter, true)

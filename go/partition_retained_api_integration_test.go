@@ -318,10 +318,25 @@ func TestRetainedPartitionAPIControlPolicyAdmission(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	// Snapshot catalogs verify noeviction when a connection opens, so open the
+	// publisher first: a policy changed afterwards must still be refused when
+	// a retained result is admitted.
+	publisher := retainedAPIConnection(t, storage.namespace, false)
 	if err := client.ConfigSet(h.ctx, "maxmemory-policy", "allkeys-lru").Err(); err != nil {
 		t.Skip("requires CONFIG policy control")
 	}
-	publisher := retainedAPIConnection(t, storage.namespace, false)
+	database, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, retainedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringPartitionResultNamespace: storage.namespace}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close(h.ctx)
+	if late, err := database.Open(h.ctx); !isStatus(err, adbc.StatusInvalidState) || !strings.Contains(err.Error(), "snapshot catalogs require maxmemory-policy noeviction") {
+		if late != nil {
+			_ = late.Close(h.ctx)
+		}
+		t.Fatal("a connection opened on an evicting server", err)
+	}
 	statement, err := publisher.NewStatement(h.ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -332,23 +332,15 @@ func TestPartitionReaderPermissions(t *testing.T) {
 	if err != nil || !slices.Equal(vals, []int64{1, 2}) {
 		t.Fatalf("read-only reader: %v %v", vals, err)
 	}
-	if err := a.eachNode(func(n *goredis.Client) error { return n.Do(a.ctx, "ACL", "SETUSER", user, "-ft.info").Err() }); err != nil {
-		t.Fatal(err)
-	}
+	a.setRules(user, "-ft.info")
 	if r, err := worker.conn.ReadPartition(a.ctx, parts.PartitionIDs[0]); !isStatus(err, adbc.StatusUnauthorized) {
 		if r != nil {
 			r.Release()
 		}
 		t.Fatalf("missing readiness permission must fail explicitly: %v", err)
 	}
-	if err := a.eachNode(func(n *goredis.Client) error { return n.Do(a.ctx, "ACL", "SETUSER", user, "+ft.info").Err() }); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.eachNode(func(n *goredis.Client) error {
-		return n.Do(a.ctx, "ACL", "SETUSER", user, "-ft.aggregate").Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	a.setRules(user, "+ft.info")
+	a.setRules(user, "-ft.aggregate")
 	// Managed partitions seek their exact row directory, so FT.AGGREGATE is
 	// not a data dependency. Prove the command is really denied, then require
 	// complete directory replay with the remaining row-read permissions.

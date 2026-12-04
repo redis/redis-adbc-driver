@@ -558,12 +558,12 @@ func TestRetainedPartitionIndependentACL(t *testing.T) {
 	var client goredis.UniversalClient
 	if cc, ok := s.client.(*goredis.ClusterClient); ok {
 		opts := *cc.Options()
-		opts.Username, opts.Password = user, aclPassword
+		opts.Username, opts.Password = a.username(user), aclPassword
 		opts.PushNotificationProcessor = nil
 		client = goredis.NewClusterClient(&opts)
 	} else {
 		opts := *s.client.(*goredis.Client).Options()
-		opts.Username, opts.Password = user, aclPassword
+		opts.Username, opts.Password = a.username(user), aclPassword
 		opts.PushNotificationProcessor = nil
 		client = goredis.NewClient(&opts)
 	}

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -363,14 +364,38 @@ func lowerSoftwareMemory(t *testing.T, api string) (int64, func(int64)) {
 	if limit >= original {
 		t.Fatal("fixture memory_size is already at or below the test limit")
 	}
-	wait := func(size int64) {
+	// Software applies memory_size to the shards after the database reports
+	// active again, so also wait for every primary's own maxmemory.
+	primaries := func() []int64 {
+		t.Helper()
+		var shards []struct {
+			BDB  int    `json:"bdb_uid"`
+			Role string `json:"role"`
+			Info struct {
+				MaxMemory int64 `json:"maxmemory"`
+			} `json:"redis_info"`
+		}
+		if err := call("GET", "shards?extra_info_keys=maxmemory", nil, &shards); err != nil {
+			t.Fatal(err)
+		}
+		var out []int64
+		for _, shard := range shards {
+			if shard.BDB == db.UID && shard.Role == "master" {
+				out = append(out, shard.Info.MaxMemory)
+			}
+		}
+		return out
+	}
+	wait := func(size int64, applied func(maxmemory int64) bool) {
 		t.Helper()
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
 			if db := read(); db.Status == "active" && db.MemorySize == size {
-				return
+				if shards := primaries(); int64(len(shards)) == db.Shards && !slices.ContainsFunc(shards, func(m int64) bool { return !applied(m) }) {
+					return
+				}
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("database did not become active with memory_size %d", size)
+				t.Fatalf("database did not become active with memory_size %d on every primary: %v", size, primaries())
 			}
 		}
 	}
@@ -379,14 +404,16 @@ func lowerSoftwareMemory(t *testing.T, api string) (int64, func(int64)) {
 			t.Errorf("restore memory_size %d: %v", original, err)
 			return
 		}
-		wait(original)
+		// A primary still at or below the test's first limit would refuse
+		// the next test's writes.
+		wait(original, func(m int64) bool { return m > limit })
 	})
 	set := func(size int64) {
 		t.Helper()
 		if err := call("PUT", path, map[string]any{"memory_size": size}, nil); err != nil {
 			t.Fatal(err)
 		}
-		wait(size)
+		wait(size, func(m int64) bool { return m > 0 && m <= size })
 	}
 	set(limit)
 	return limit, set

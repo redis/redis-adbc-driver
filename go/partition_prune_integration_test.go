@@ -13,7 +13,6 @@ import (
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
-	goredis "github.com/redis/go-redis/v9"
 )
 
 func TestPrunedPartitionReads(t *testing.T) {
@@ -195,9 +194,7 @@ func TestPrunedPartitionPermissions(t *testing.T) {
 	if err != nil || !slices.Equal(vals, []int64{1, 3}) {
 		t.Fatal(vals, err)
 	}
-	if err := a.eachNode(func(n *goredis.Client) error { return n.Do(a.ctx, "ACL", "SETUSER", user, "-hmget").Err() }); err != nil {
-		t.Fatal(err)
-	}
+	a.setRules(user, "-hmget")
 	r, err = worker.conn.ReadPartition(a.ctx, parts.PartitionIDs[0])
 	if err == nil {
 		if r == nil {
