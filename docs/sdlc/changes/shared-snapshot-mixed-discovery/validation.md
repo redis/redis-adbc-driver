@@ -43,14 +43,44 @@ On `157fac99`:
 - Unit-only pass (`env -u REDIS_URI go test -count=1 -p 1 ./...`), `gofmt -l`
   and `go vet` are clean.
 
+## Review follow-up
+
+An independent review found no blocking issues. Its minor findings added
+assertions in `28c91425`: depth-`all` discovery with a foreign key (which looks
+up constraint targets in every schema), live schemas listed without tables,
+`information_schema.tables` and `.columns`, GetStatistics, and a NotFound status
+after release. `b8cdce6c` routes descriptor loads through `store.describeTable`
+and fixes the two that still failed. On one fixture:
+
+- On `28c91425`, both `TestSharedSnapshotDescribesUnmanagedTables` subtests
+  failed at bound `information_schema.columns`, which returned no rows. With
+  that check removed, they failed at bound GetStatistics: `shared read
+  snapshots is not supported for unmanaged tables`.
+- On `b8cdce6c`, the two discovery tests, `TestStatistics*`,
+  `TestSQLInfoSchema*` and `TestLiveIsolationAndManagedTables` pass (9 tests).
+- Unit-only pass, `gofmt -l` and `go vet` are clean.
+
 ## Complete suite
 
-The complete CI shard layout (four snapshot shards, then three ordinary
-shards, each on a fresh fixture) is running on the same host at `157fac99`;
-its results replace this paragraph.
+The CI shard layout: four snapshot shards in parallel, then three ordinary
+shards in parallel, each on its own fresh fixture with its own Compose project
+and ports, then `scripts/ci_go_suites.py verify`.
+
+- `33380993` (final code, `b8cdce6c` plus records): all seven shards pass
+  (snapshot 510-624 s, ordinary 348-436 s, 17.8 min wall). Verify passes:
+  ordinary 2129 unique tests completed, 442 skipped; snapshot 960 completed,
+  107 skipped (skips are reported explicitly by the CI script).
+- `157fac99` (first fix): ordinary shards and snapshot shards 0, 2 and 3 pass.
+  Snapshot shard 1 failed `TestSQLPartitionedWorkersTopKAndCleanup` (`spill
+  directory leak`): the test checks `os.TempDir()` for leftover aggregate spill
+  directories, and the parallel shards shared `/tmp`. Rerun alone with a
+  private `TMPDIR` it passes, and verify then passes with the same counts.
+  The final run gave each shard a private `TMPDIR`. CI runs shards on separate
+  runners, so this is a property of the one-host layout, not of the change.
 
 ## Docs
 
-`mkdocs build --strict` and `scripts/check_docs.py` pass (45 pages). The two
+`scripts/prepare_docs.py`, `mkdocs build --strict` and `scripts/check_docs.py`
+pass on `33380993` (45 pages). The two
 edited pages are not in the published site, so their relative links and the
 new `#live-and-unmanaged-tables` anchor were checked separately.
