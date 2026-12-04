@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/adbc-drivers/driverbase-go/driverbase"
 	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow/memory"
 )
 
 func acquireSharedReadView(t *testing.T, h *sqlHarness) {
@@ -143,6 +145,40 @@ func TestSharedSnapshotDescribesUnmanagedTables(t *testing.T) {
 				t.Fatalf("ExecuteSchema planned unmanaged rows in the shared view: %v", err)
 			}
 			h.expectRows("SELECT id, label FROM public.m", "1|one")
+			if foreign {
+				return
+			}
+			// The description comes from the bound generation: another connection
+			// drops the registration, and only an unbound lookup sees that.
+			peer := openSnapshotPeer(t, h)
+			peer.exec("DROP TABLE public." + table)
+			if got, err := h.conn.GetTableSchema(h.ctx, nil, &schema, table); err != nil || !got.Equal(wantSchema) {
+				t.Fatalf("bound schema after a concurrent DROP: %v, %v", got, err)
+			}
+			if got := h.objects(adbc.ObjectDepthAll, &schema, nil); !hasObject(got, entry) {
+				t.Fatalf("bound discovery after a concurrent DROP omitted %q: %v", entry, got)
+			}
+			if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringReadSnapshotAction, "release"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.conn.GetTableSchema(h.ctx, nil, &schema, table); err == nil {
+				t.Fatal("unbound lookup found the dropped registration")
+			}
 		})
 	}
+}
+
+func openSnapshotPeer(t *testing.T, h *sqlHarness) *sqlHarness {
+	t.Helper()
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, testUsageOptions(unmanagedArrowDatabaseOptions()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := driverbase.NewDatabase(impl)
+	conn, err := db.Open(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(h.ctx); _ = db.Close(h.ctx) })
+	return &sqlHarness{t: t, ctx: h.ctx, conn: conn}
 }
