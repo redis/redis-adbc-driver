@@ -14,7 +14,7 @@
 | `go/flex_union_batches.go` | TAG mirror batches, opaque range bounds, `snapshotQueryFits` |
 | `go/snapshot_page_filter.go`, `go/snapshot_flex_candidates.go`, `go/snapshot_flex_budget.go` | `completeFlexSources` size gate for complete reads |
 | `go/flex_key_tags_test.go`, `go/flex_key_tags_integration_test.go` (new), `go/flex_mode_test.go` | Unit and Flex integration coverage |
-| `go/flex_key_demand_integration_test.go`, `go/flex_union_batches_integration_test.go`, `go/join_star_candidates_integration_test.go`, `go/alter_multi_integration_test.go` | Keep NUMERIC coverage on unmirrored tables; accept the TAG form where only a demand's presence is checked; list fields without mirrors |
+| `go/flex_key_demand_integration_test.go`, `go/flex_union_batches_integration_test.go`, `go/join_star_candidates_integration_test.go`, `go/alter_multi_integration_test.go`, `go/join_fact_prefetch_integration_test.go` | Keep NUMERIC coverage on unmirrored tables; accept the TAG form where only a demand's presence or order is checked; list fields without mirrors |
 | `benchmarks/olap-release/flex_compaction.py`, `test_flex_compaction.py` | Gate keyed by attribute name |
 | `docs/redis-flex.md` | The mirror, its demand limits and batches, and the SF1 result |
 

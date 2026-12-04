@@ -1,6 +1,6 @@
 # Validation
 
-2026-12-04 (UTC). Change: `9bed3111` on base main `17573a06`. See [intent](intent.md), [spec](spec.md), [plan](plan.md).
+2026-12-04 (UTC). Change: `9bed3111` on base main `17573a06`, then merged with main `ad721b72` as `f9ae9b4c` and timed again ([after merging main](#after-merging-main)). See [intent](intent.md), [spec](spec.md), [plan](plan.md).
 
 **Result.** On Redis Software Flex v2 with Search on disk and verified 4x QPF, TPC-H SF1 Q3 and Q10 now finish well inside the 60 s statement deadline, each fully fetched and validated against DuckDB. Main timed out in warm-up on the same tables.
 
@@ -9,10 +9,11 @@
 | Q3, 1st and 2nd ABBA runs | warm-up timeout, both | **7.35 s**, **7.40 s** median |
 | Q10, 1st and 2nd ABBA runs | warm-up timeout, both | **6.44 s**, **6.37 s** median |
 
+- **After merging main.** The merged change `f9ae9b4c` gave the same times: Q3 7.40 s and 7.42 s, Q10 6.58 s and 6.38 s. Current main `ad721b72` now finishes Q10 at 51.9 s and 50.5 s medians, still reading `lineitem` whole, and still times out on Q3.
 - **Fewer rows read.** Q3 now reads 207,787 `lineitem` rows instead of 6,758,662, and Q10 reads 321,799 instead of 6,208,309. Redis commands fell from 6.8M to 211k (Q3) and from 6.3M to 326k (Q10).
 - **Load cost.** Loading SF1 with the mirrors took 12.8% longer: 1,280 s of table loads against 1,135 s for main's load on the same host. After compaction, the mirrors were 7.6% of the tables' Search disk bytes.
 - **Issues.** This meets #636's and #658's goal for these two queries, but not the rest of either issue, so the PR only refs #636, #658 and #677. #677's RAM-mode lookup sites (native join lookups, semi-join terms and probes) are unchanged.
-- **Flex integration tests.** 26 passed and none skipped, including the new `TestSQLFlexTagKeyMirror`. They ran on a separate test database in the same cluster with verified 4x QPF, never the benchmark database; see [Flex integration tests](#flex-integration-tests).
+- **Flex integration tests.** At `9bed3111`, 26 passed and none skipped, including the new `TestSQLFlexTagKeyMirror`. After the merge, a wider selection passed at `69f37688`, once a test hook from main learned the TAG demand's form. Two `default` subtests that need a RAM database failed, and failed the same way on main. The tests ran on a separate test database in the same cluster with verified 4x QPF, never the benchmark database; see [Flex integration tests](#flex-integration-tests).
 
 ## Deployment
 
@@ -26,7 +27,7 @@
 
 ### QPF
 
-A verification script read the management API before the timed sequence (19:21:58Z) and after it (19:34:22Z). Both times it found active 4x QPF, 6 Search workers, `mnp` routing, 32 connections, 1 shard, noeviction, TLS, Flex v2 with Search on disk, and the 8 / 2 / 3 Search disk settings, with no failed check. Setup verified the same settings before its load (18:52:44Z).
+A verification script read the management API before the timed sequence (19:21:58Z) and after it (19:34:22Z). Both times it found active 4x QPF, 6 Search workers, `mnp` routing, 32 connections, 1 shard, noeviction, TLS, Flex v2 with Search on disk, and the 8 / 2 / 3 Search disk settings, with no failed check. Setup verified the same settings before its load (18:52:44Z). The sequence after merging main was verified the same way ([below](#after-merging-main)). So was the benchmark database after the test database was deleted (20:20:20Z).
 
 ## Load and compaction
 
@@ -109,6 +110,34 @@ Single profiled runs with a 300 s deadline, fully fetched and validated in order
 - **The change does not vary much.** It reads only the demand's candidates, and its four runs per query agree within 0.4 s. All of them use `parallel_streaming_star_join`. Q3's snowflaked `orders ⋈ customer` branch takes about 2 s before the fact read.
 - **Client allocation** is cumulative bytes allocated during execution, not peak memory.
 
+## After merging main
+
+Main had moved on by the time of the PR (#818, #819, #821, #822, #825 and #826), and the branch conflicted in `go/join_snowflake.go` and `go/join_stream.go`.
+- **Predicate check.** Main had made `snowflakeParallelPredicate` linear independently (#825). The merge keeps main's version.
+- **Demand limits.** Main had moved the large-fact demand limits ahead of the dimension reads, for its fact prefetch. The merge sets the mirror limits in that block too.
+
+Both builds were then measured on the same mirrored tables: current main `ad721b72` (`v0.0.32-170-gad721b72`, SHA-256 `2098b1be…`) and the merge `f9ae9b4c` (`v0.0.32-175-gf9ae9b4c`, SHA-256 `8600eb5d…`). The sequence was the harness protocol in ABBA order, then one 300 s profile per build and query, with QPF verified before (19:47:16Z) and after (20:00:48Z) and no failed check.
+
+| Pass | Status | Warm-up | Timed runs | Median | Rows processed |
+|---|---|---:|---|---:|---:|
+| Q3 main 1 | warm-up timeout | | | | 4,409,287 at the deadline |
+| Q3 merged 1 | validated | 7.56 s | 7.49 / 7.40 / 7.23 s | **7.40 s** | 207,787 |
+| Q3 merged 2 | validated | 7.56 s | 7.48 / 7.42 / 7.38 s | **7.42 s** | 207,787 |
+| Q3 main 2 | warm-up timeout | | | | 4,551,111 at the deadline |
+| Q10 main 1 | validated | 54.95 s | 52.26 / 51.75 / 51.88 s | **51.88 s** | 6,208,309 |
+| Q10 merged 1 | validated | 6.51 s | 6.58 / 6.62 / 6.46 s | **6.58 s** | 321,799 |
+| Q10 merged 2 | validated | 6.54 s | 6.46 / 6.38 / 6.34 s | **6.38 s** | 321,799 |
+| Q10 main 2 | validated | 50.80 s | 51.54 / 50.45 / 50.47 s | **50.47 s** | 6,208,309 |
+
+| 300 s profile | main `ad721b72` | merged `f9ae9b4c` |
+|---|---:|---:|
+| Q3 | 75.5 s, 6,816,198 commands | **7.34 s**, 210,953 commands |
+| Q10 | 53.5 s, 6,258,295 commands | **6.58 s**, 326,493 commands |
+
+- **Q10 on main.** Current main finishes Q10 within 60 s in this sequence, at about 8 times the merged change's time. It still reads every `lineitem` row, so its margin depends on the cache. The rows main read before its Q3 deadline also rose, from 1.4–2.1M to 4.4–4.6M. This record does not separate main's changes from the cache warmed by the earlier sequence.
+- **Plans unchanged.** The merged change's rows and commands are the same as `9bed3111`'s.
+- **Integration tests.** The Flex integration tests were run again with the merged build; see [Flex integration tests](#flex-integration-tests).
+
 ## Diagnosis on main
 
 Measured earlier the same day on main-loaded tables of the same fixture, before the database was recreated. Probe records stay in the coordinator's private host results.
@@ -144,7 +173,9 @@ Measured earlier the same day on main-loaded tables of the same fixture, before 
 
 ## Flex integration tests
 
-The tests ran from `9bed3111` on the host (Go 1.27.4, linux/arm64), as one compiled test binary in the server container's network namespace. The target was a separate database created for them in the same cluster, `adbc-flex-test`: Flex v2 with Search on disk, 1 GiB with 256 MiB in RAM, 1 shard, noeviction, TLS. The management API verified active 4x QPF, 6 Search workers, `mnp` routing and 32 connections before each pass. The database was deleted afterwards, and the benchmark database's settings were then verified unchanged. A 512 MiB-RAM test database was refused for lack of node memory (`insufficient_resources`), so the test database used `flex-setup.sh`'s default size.
+The tests ran on the host (Go 1.27.4, linux/arm64), as one compiled test binary in the server container's network namespace. They ran first from `9bed3111`, then again after merging main. The target was a separate database created for them in the same cluster, `adbc-flex-test`: Flex v2 with Search on disk, 1 GiB with 256 MiB in RAM, 1 shard, noeviction, TLS. The management API verified active 4x QPF, 6 Search workers, `mnp` routing and 32 connections before each pass. The database was deleted afterwards, and the benchmark database's settings were then verified unchanged. A 512 MiB-RAM test database was refused for lack of node memory (`insufficient_resources`), so the test database used `flex-setup.sh`'s default size.
+
+At `9bed3111`:
 
 | Pass | Selection (`-test.run`) | Result |
 |---|---|---|
@@ -160,6 +191,18 @@ The tests ran from `9bed3111` on the host (Go 1.27.4, linux/arm64), as one compi
 - **Index layouts.** The snapshot tests create, compact, rebuild and prove indexes with the mirror attributes: `TestSnapshotFlexContracts`, `TestSnapshotFlexCompactionMissingIndexRecovery`, `TestFlexCompactionIncompleteCopyLargeRow` and `TestSnapshotParallelAppendFlex`. `TestFlexAutoDetectOnFlex` shows that Flex accepts the probe index's definition with the mirror.
 - **Not run.** Restart and failover tests (`TestFlexServerRestart`, `TestFlexServerFailover`) would have restarted the shared cluster. ACL tests need an administrative user. Neither depends on the index layout change.
 
+After merging main, at `69f37688` (the merge `f9ae9b4c` plus a test fix, below), with a wider selection that adds main's new Flex join tests, the semi-join tests, the unmanaged tests and the exact-directory aggregates:
+
+| Pass | Selection (`-test.run`) | Result |
+|---|---|---|
+| Ordinary | `^(TestSQLFlex.*\|TestFlexAutoDetectOnFlex\|TestFlexParallelWholeRead\|TestSQLScalarProbeMatchesPerRowRuns\|TestSemiJoinSiblingsShareOneScan\|TestVisitSelectRowsStreamsPlainScans\|TestFlexUnmanaged.*\|TestFlexHashSizeCheck\|TestFlexKeyRowUpdateSizeCheck)$` | 18 passed, 2 failed (the environment, below), 6 skipped |
+| Snapshot | `^(TestSnapshotFlex.*\|TestFlexManagedLargeHashes\|TestFlexUnmanagedLargeHashes\|TestFlexCompactionIncompleteCopyLargeRow\|TestSnapshotParallelAppendFlex\|TestSnapshotDirectoryAggregate.*\|TestDirectoryAggregateBarrierEarlyCancellation)$` | 22 passed, 2 skipped |
+| Snapshot, unmanaged | `^(TestFlexUnmanaged.*\|TestFlexHashSizeCheck\|TestFlexKeyRowUpdateSizeCheck)$` | 8 passed, 0 skipped |
+
+- **Prefetch test fixed.** At `f9ae9b4c`, main's `TestSQLFlexSnowflakeFactPrefetch` failed: "the fact's key union (command 0) did not start before the orders dimension's last read". Its command hook found the fact's demand by counting the ` | ` separators of a NUMERIC union. With the mirror, that demand is one TAG union (`{k1|k2|…}`), so the hook found none. `69f37688` makes the hook recognize both forms. The test's order, plan and result assertions are unchanged, and it then passed.
+- **Two `default` subtests need a RAM database.** `TestVisitSelectRowsStreamsPlainScans/default` and `TestSemiJoinSiblingsShareOneScan/default` failed with "plain-index tables require adbc.redis.flex=true". They open `REDIS_URI` without Flex mode, and here `REDIS_URI` was the Flex test database. Current main `ad721b72` failed both the same way on the same database. Both `/flex` subtests passed with each build.
+- **Skips.** In the ordinary pass, 6 unmanaged tests skipped because they need `REDIS_SNAPSHOT_URI`. They passed in the unmanaged snapshot pass. In the snapshot pass, `TestSnapshotDirectoryAggregateHighRowIDs` skips on Flex ("Flex allocator retains its 2^53 ceiling"), and `TestSnapshotDirectoryAggregateProfile` is an opt-in profile.
+
 ## Other checks
 
 Run locally at `9bed3111` (macOS arm64, Go 1.27.4):
@@ -167,6 +210,8 @@ Run locally at `9bed3111` (macOS arm64, Go 1.27.4):
 - `env -u REDIS_URI -u REDIS_SNAPSHOT_URI -u REDIS_FLEX_URI go test -count=1 -p 1 ./...`: every package passed. Integration tests skip without a database.
 - `go run ./internal/cmd/genfunctions -check`: the server function inventory is unchanged.
 - `python3 -m unittest discover -s benchmarks/olap-release -p 'test_*.py'`: 125 tests passed. One was skipped: `WorkerMemoryCgroupTests`, which needs a disposable container with a writable cgroup.
+
+The same checks passed again at `69f37688`, after merging main. The harness count rose to 126 passed, with the same skip.
 
 ## Commands
 
