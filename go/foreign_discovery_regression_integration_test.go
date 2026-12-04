@@ -10,6 +10,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -256,6 +258,13 @@ func TestForeignDiscoverySkipsVanishedIndexes(t *testing.T) {
 // Foreign-index connections open while other connections create and drop
 // their Flex detection probes (#812). Each plain open uses a new database
 // handle, because a handle remembers a definitive detection.
+//
+// The loops count opens instead of running for a fixed time. Every open makes
+// new TCP connections, and an unpaced loop exhausts the client host's
+// ephemeral ports (behind Docker's userland proxy, each connection also holds
+// a proxy port in TIME_WAIT); the server is then unreachable for reasons that
+// have nothing to do with discovery, for this test and for any test sharing
+// the host. Failures are reported by kind, with UUIDs and numbers masked.
 func TestForeignDiscoveryDuringConcurrentFlexProbes(t *testing.T) {
 	h, raw, _ := newSnapshotHarness(t)
 	if h.isFlex() {
@@ -263,21 +272,27 @@ func TestForeignDiscoveryDuringConcurrentFlexProbes(t *testing.T) {
 	}
 	createAppIndex(t, raw, "app_idx", 1)
 	uri := os.Getenv("REDIS_SNAPSHOT_URI")
-	duration := 20 * time.Second
+	foreignOpens := 100 // per foreign-index goroutine
 	if testing.Short() {
-		duration = 3 * time.Second
+		foreignOpens = 20
 	}
-	deadline := time.Now().Add(duration)
+	deadline := time.Now().Add(2 * time.Minute)
 	var probes, opens, failures atomic.Int64
+	var finished atomic.Bool
 	var mu sync.Mutex
-	var errs []string
+	kinds := map[string]int{}
+	var examples []string
+	mask := regexp.MustCompile(`[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9]+`)
 	record := func(kind string, err error) {
 		failures.Add(1)
+		message := kind + ": " + err.Error()
+		key := mask.ReplaceAllString(message, "#")
 		mu.Lock()
 		defer mu.Unlock()
-		if len(errs) < 10 {
-			errs = append(errs, kind+": "+err.Error())
+		if kinds[key] == 0 {
+			examples = append(examples, message)
 		}
+		kinds[key]++
 	}
 	open := func(options map[string]string) (adbc.ConnectionWithContext, func(), error) {
 		ctx := context.Background()
@@ -298,10 +313,11 @@ func TestForeignDiscoveryDuringConcurrentFlexProbes(t *testing.T) {
 		}
 		return conn, func() { _ = conn.Close(ctx); _ = db.Close(ctx) }, nil
 	}
-	var wg sync.WaitGroup
+	// Probing connections run until the foreign-index opens finish.
+	var probing, foreign sync.WaitGroup
 	for range 6 {
-		wg.Go(func() {
-			for time.Now().Before(deadline) {
+		probing.Go(func() {
+			for !finished.Load() && time.Now().Before(deadline) {
 				_, closeConn, err := open(nil)
 				if err != nil {
 					record("probe", err)
@@ -313,8 +329,11 @@ func TestForeignDiscoveryDuringConcurrentFlexProbes(t *testing.T) {
 		})
 	}
 	for range 3 {
-		wg.Go(func() {
-			for time.Now().Before(deadline) {
+		foreign.Go(func() {
+			for range foreignOpens {
+				if time.Now().After(deadline) {
+					return
+				}
 				conn, closeConn, err := open(map[string]string{OptionStringForeignIndexesMode: "unmanaged", OptionStringForeignIndexes: "true"})
 				if err != nil {
 					record("foreign open", err)
@@ -328,10 +347,17 @@ func TestForeignDiscoveryDuringConcurrentFlexProbes(t *testing.T) {
 			}
 		})
 	}
-	wg.Wait()
+	foreign.Wait()
+	finished.Store(true)
+	probing.Wait()
 	t.Logf("%d probing opens, %d foreign-index opens, %d failures", probes.Load(), opens.Load(), failures.Load())
 	if failures.Load() != 0 {
-		t.Fatalf("%d failures, including:\n%s", failures.Load(), strings.Join(errs, "\n"))
+		var counts []string
+		for key, n := range kinds {
+			counts = append(counts, fmt.Sprintf("%6d  %s", n, key))
+		}
+		sort.Strings(counts)
+		t.Fatalf("%d failures by kind:\n%s\nfirst of each kind:\n%s", failures.Load(), strings.Join(counts, "\n"), strings.Join(examples, "\n"))
 	}
 	if probes.Load() == 0 || opens.Load() == 0 {
 		t.Fatal("no concurrent opens ran")
