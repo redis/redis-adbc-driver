@@ -12,8 +12,9 @@
 - `go/semijoin_build_integration_test.go`: `visitTestPlan` and
   `testVisitSelectRows` take the mode from the harness connection.
 - `go/semijoin_shared_scan_integration_test.go`,
-  `go/semijoin_flex_keyed_integration_test.go`: the new `visitTestPlan`
-  signature.
+  `go/semijoin_flex_keyed_integration_test.go`,
+  `go/semijoin_parallel_build_integration_test.go` (from #826, after a merge
+  of `main`): the new `visitTestPlan` signature.
 - `go/acl_software_integration_test.go`, `go/acl_integration_test.go`:
   `searchOnFlex`.
 - `go/flex_detect_integration_test.go`: `TestACLFlexDetection`'s expected mode.

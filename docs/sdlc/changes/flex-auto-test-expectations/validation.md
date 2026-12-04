@@ -56,8 +56,21 @@ harness's "management API is not configured" check, because it hadn't set
 | Flex fixture, 12 tests | `46d50b0f` + change | 12 pass (all subtests pass) |
 | RAM fixture, 12 tests | `46d50b0f` + change | 12 pass (all subtests pass) |
 
+| Flex fixture, 13 tests | merge of `main` `ad721b72` (`e1bf1fdc`) + caller fix | 13 pass (all subtests pass) |
+| RAM fixture, 13 tests | merge of `main` `ad721b72` (`e1bf1fdc`) + caller fix | 13 pass (all subtests pass) |
+
 A last edit restructured `TestSQLSemiJoinWholeBuildByCost`'s `switch` without
 changing its checks. That test then passed again on both fixtures.
+
+PR CI's first run failed `go vet`. #826 had added `TestFlexParallelWholeRead`
+on `main`, and it still called `visitTestPlan` with the removed `true`
+argument. After `main` was merged and its four calls updated, `gofmt -l`
+printed nothing, and `go vet ./...` and `go vet -tags driverlib ./pkg` (CI's
+gate) both passed. The 13-test runs added `TestFlexParallelWholeRead` and used
+recreated fixtures with the same verified settings. The merged
+`flex-setup.sh` takes the container name from `FLEX_CONTAINER_NAME` and
+refuses containers that another project owns, so the Flex fixture no longer
+needed a Compose override.
 
 On RAM every default-mode assertion ran unchanged. `TestACLFlexDetection`
 took its expectation from the management API on both fixtures: Flex on the
