@@ -55,6 +55,11 @@ func (h *unionTermsHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) g
 // with one FT.SEARCH and 47 s with batches.
 func TestSQLFlexKeyUnionBatches(t *testing.T) {
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
+	// An index created as before TAG key mirrors (keyTagMirrors), as an older
+	// driver's is: the key demand stays a NUMERIC union, whose batches this
+	// test covers. TestSQLFlexTagKeyMirror covers mirrored indexes.
+	defer func(v bool) { keyTagMirrors = v }(keyTagMirrors)
+	keyTagMirrors = false
 	hook := &unionTermsHook{}
 	st, err := h.conn.NewStatement(h.ctx)
 	if err != nil {

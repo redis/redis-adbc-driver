@@ -148,6 +148,11 @@ func TestSQLFlexStarSplitsCandidatesOverResultLimit(t *testing.T) {
 		flexSearchResultLimit, flexScanCandidates, flexSharedCandidates, flexSharedCandidatesMax, flexSharedCandidatesSplitMax = limit, scan, shared, top, split
 	})
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
+	// An index created as before TAG key mirrors (keyTagMirrors), as an older
+	// driver's is: the key demand stays a NUMERIC union, whose batches this
+	// test covers. TestSQLFlexTagKeyMirror covers mirrored indexes.
+	defer func(v bool) { keyTagMirrors = v }(keyTagMirrors)
+	keyTagMirrors = false
 	tables := []string{"it_fsr_lineorder", "it_fsr_date", "it_fsr_supplier"}
 	h.dropTables(tables...)
 	t.Cleanup(func() { h.dropTables(tables...) })

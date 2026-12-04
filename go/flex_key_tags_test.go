@@ -133,7 +133,13 @@ func TestKeyTagUnionQuery(t *testing.T) {
 	for i := int64(0); i < 2*keyTagRunMin; i++ {
 		dense = append(dense, 100+i, 1000+i)
 	}
-	if q, ok := keyTagUnionQuery(cm, "__adbc_ktag_a", keyValues(dense...), utcZone); !ok || q != "(@a:[100 227] | @a:[1000 1127])" {
+	want := fmt.Sprintf("(@a:[100 %d] | @a:[1000 %d])", 100+2*keyTagRunMin-1, 1000+2*keyTagRunMin-1)
+	if q, ok := keyTagUnionQuery(cm, "__adbc_ktag_a", keyValues(dense...), utcZone); !ok || q != want {
+		t.Fatalf("%v %s", ok, q)
+	}
+	// Shorter runs are TAG keys: two runs averaging just under the minimum.
+	short := dense[:2*keyTagRunMin-2]
+	if q, ok := keyTagUnionQuery(cm, "__adbc_ktag_a", keyValues(short...), utcZone); !ok || !strings.HasPrefix(q, "@__adbc_ktag_a:{100|101|") {
 		t.Fatalf("%v %s", ok, q)
 	}
 	// A column with missing values is widened as its NUMERIC union is.

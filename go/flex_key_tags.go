@@ -34,10 +34,12 @@ const flexKeyTagTermsMax = 1 << 18
 const flexKeyTagRowsPerTerm = 8
 
 // keyTagRunMin is the average run of consecutive keys at which a mirrored
-// demand is written as NUMERIC ranges instead (integerRunUnionQuery): one
-// range term on the compacted index costs about as much as this many TAG
-// terms, and a range's cost does not grow with the keys it covers.
-const keyTagRunMin = 64
+// demand is written as NUMERIC ranges instead (integerRunUnionQuery). A range
+// term costs about as much as 60 TAG terms on the compacted index, so from
+// here the two forms cost within a small factor of each other (SSB's 1993
+// dates: 12 monthly ranges, about 30 ms, or 365 TAG terms, about 15 ms), and
+// such demands keep the range form their plans were measured with.
+const keyTagRunMin = 16
 
 // flexKeyTagDemandLimit is flexFactDemandLimit for a fact column with a TAG
 // key mirror: up to flexKeyTagTermsMax and factRows/flexKeyTagRowsPerTerm

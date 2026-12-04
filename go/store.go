@@ -452,6 +452,10 @@ func (t *tableMeta) prefix() string {
 // Flex plain index (keyTagAttr).
 const keyTagPrefix = "__adbc_ktag_"
 
+// keyTagMirrors: new Flex plain indexes have TAG key mirrors. Tests clear it
+// to create indexes as drivers before the mirror did.
+var keyTagMirrors = true
+
 // keyTagAttr is the TAG attribute that mirrors an integer column of a Flex
 // plain index (#677): the column's own HASH field indexed a second time, as
 // the exact decimal text the driver stores. With Search on disk a NUMERIC
@@ -482,7 +486,7 @@ func indexAttrArgs(c columnMeta) []any {
 			return append(attr, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
 		}
 		attr = append(attr, "NUMERIC")
-		if tag, ok := keyTagAttr(c); ok {
+		if tag, ok := keyTagAttr(c); ok && keyTagMirrors {
 			attr = append(attr, c.field(), "AS", tag, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
 		}
 		return attr
