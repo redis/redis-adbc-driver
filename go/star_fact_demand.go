@@ -12,7 +12,8 @@ import (
 // bucket probes still enforce correlation and duplicate multiplicity.
 //
 // limit caps each key set, or a dimension's larger demandLimit (a large
-// fact's with Flex). A dimension proven unfiltered keeps maxUnionTerms:
+// fact's with Flex), or its keyTagLimits for a fact column with a TAG key
+// mirror. A dimension proven unfiltered keeps maxUnionTerms:
 // its keys exclude only fact rows the inner join drops anyway, yet with Flex
 // each key costs a Search term (SSB Q2.x would push all 2,556 dates).
 func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDimension, limit int) (Expr, error) {
@@ -38,6 +39,10 @@ func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDi
 			if !ok || !(cm.Type.Kind.isInteger() || cm.Type.Kind == KindDate) {
 				continue
 			}
+			pairLimit := dimLimit
+			if !dim.unfiltered && pair < len(dim.keyTagLimits) {
+				pairLimit = max(pairLimit, dim.keyTagLimits[pair])
+			}
 			values := map[string]Value{}
 			safe := true
 		collect:
@@ -60,7 +65,7 @@ func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDi
 						break collect
 					}
 					values[key] = v
-					if len(values) > dimLimit {
+					if len(values) > pairLimit {
 						safe = false
 						break collect
 					}

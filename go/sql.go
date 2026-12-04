@@ -152,7 +152,8 @@ type Binary struct {
 	// keyDemand marks the root OR of a streamed join's fact key demand
 	// (starFactDimensionDemand). With Flex its union may exceed
 	// maxUnionTerms, up to flexDemandTerms, or flexDemandTermsMax for a
-	// large fact (flexFactDemandLimit, unionTerm).
+	// large fact (flexFactDemandLimit, unionTerm), or flexKeyTagTermsMax
+	// on a column with a TAG key mirror (keyTagUnionQuery).
 	keyDemand bool
 }
 type IsNull struct {

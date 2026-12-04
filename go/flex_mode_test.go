@@ -31,7 +31,9 @@ import (
 func TestFlexPlainSchema(t *testing.T) {
 	meta := &tableMeta{PlainIndex: true, Columns: []columnMeta{{Name: "n", Type: typeInt64, Indexed: true}, {Name: "s", Type: typeString, Indexed: true}}}
 	args := fmt.Sprint(indexCreateArgs(meta))
-	if strings.Contains(args, "SORTABLE") || strings.Contains(args, "UNF") || strings.Contains(args, "INDEXEMPTY") || !strings.Contains(args, "__rowid NUMERIC n NUMERIC s TAG") {
+	// An integer column's NUMERIC attribute is followed by its TAG key mirror.
+	if strings.Contains(args, "SORTABLE") || strings.Contains(args, "UNF") || strings.Contains(args, "INDEXEMPTY") ||
+		!strings.Contains(args, "__rowid NUMERIC n NUMERIC n AS __adbc_ktag_n TAG SEPARATOR "+tagSeparator+" CASESENSITIVE s TAG") {
 		t.Fatal(args)
 	}
 	c := columnMeta{Indexed: true, PlainIndex: true, Type: typeInt64}
@@ -39,8 +41,8 @@ func TestFlexPlainSchema(t *testing.T) {
 		t.Fatal("plain index qualified for sortable pushdown")
 	}
 	meta.PlainIndex = false
-	if args := fmt.Sprint(indexCreateArgs(meta)); !strings.Contains(args, "SORTABLE") || !strings.Contains(args, "INDEXEMPTY") {
-		t.Fatal("standard schema lost SORTABLE or INDEXEMPTY", args)
+	if args := fmt.Sprint(indexCreateArgs(meta)); !strings.Contains(args, "SORTABLE") || !strings.Contains(args, "INDEXEMPTY") || strings.Contains(args, keyTagPrefix) {
+		t.Fatal("standard schema lost SORTABLE or INDEXEMPTY, or has a key mirror", args)
 	}
 }
 

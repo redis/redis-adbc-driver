@@ -448,8 +448,28 @@ func (t *tableMeta) prefix() string {
 	return rowPrefix(t.Schema, t.Name)
 }
 
+// keyTagPrefix starts the name of an integer column's TAG key mirror in a
+// Flex plain index (keyTagAttr).
+const keyTagPrefix = "__adbc_ktag_"
+
+// keyTagAttr is the TAG attribute that mirrors an integer column of a Flex
+// plain index (#677): the column's own HASH field indexed a second time, as
+// the exact decimal text the driver stores. With Search on disk a NUMERIC
+// point term reads a whole range of entries, about 2-30 ms on SF1 lineitem,
+// while a TAG term is one lookup, about 40 us, so a key union is a union of
+// TAG terms (keyTagUnionQuery). The mirror adds no HASH field and no column.
+// Columns with a Search alias or an unsafe field name keep NUMERIC alone.
+func keyTagAttr(c columnMeta) (string, bool) {
+	if !c.PlainIndex || !c.Type.Kind.isInteger() || c.SearchAlias != "" || c.Encoding != "" || c.App != nil ||
+		!simpleName(c.field()) || strings.HasPrefix(c.field(), "__") {
+		return "", false
+	}
+	return keyTagPrefix + c.field(), true
+}
+
 // indexAttrArgs returns the FT.CREATE / FT.ALTER attribute definition of an
-// indexed column.
+// indexed column: with a Flex plain index, an integer column's NUMERIC
+// attribute is followed by its TAG key mirror (keyTagAttr).
 func indexAttrArgs(c columnMeta) []any {
 	attr := []any{c.field()}
 	if c.SearchAlias != "" {
@@ -461,7 +481,11 @@ func indexAttrArgs(c columnMeta) []any {
 			// values in their HASHes without creating native empty-term postings.
 			return append(attr, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
 		}
-		return append(attr, "NUMERIC")
+		attr = append(attr, "NUMERIC")
+		if tag, ok := keyTagAttr(c); ok {
+			attr = append(attr, c.field(), "AS", tag, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
+		}
+		return attr
 	}
 	if c.Type.Kind == KindString {
 		return append(attr, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE", "INDEXEMPTY", "SORTABLE", "UNF")
@@ -988,6 +1012,7 @@ type store struct {
 	compactor           *snapshotCompactor
 	flex                bool
 	flexUndecided       bool // auto detection didn't decide; default mode (see resolveFlex)
+	keyTags             keyTagCache
 	foreignIndexes      bool
 	foreignIndexesMode  string
 	searchCapsOnce      sync.Once
