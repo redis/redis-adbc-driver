@@ -56,8 +56,9 @@ or `go vet -tags driverlib ./pkg` finding ([#759](https://github.com/redis/redis
 ## CI facts
 
 [Test](../../.github/workflows/test.yml) runs on matching PRs and nightly,
-release and manual events. The complete PR diff selects amd64 for routine changes
-and amd64/arm64 for sensitive changes; non-PR events retain both architectures.
+release and manual events. PRs run arm64 only, whatever they change; non-PR
+events run amd64 and arm64, so an amd64-only failure shows up in the next nightly
+run at the latest ([change record](changes/ci-pr-arm64-only/intent.md)).
 Each architecture runs three ordinary Go shards, four snapshot race shards,
 C bridge ownership checks, native ADBC/RBAC/TLS validation and core Python
 integrations independently. Every mutating job owns a separate Software fixture
@@ -82,10 +83,12 @@ repositories and release pipelines; this workflow retains the upstream
 run Test against its branch or tag. A published release triggers checks rather
 than waiting for them as an approval gate.
 
-[Release binaries](../../.github/workflows/release.yml) retains its full build
-and platform validation for releases, manual rebuilds and PRs changing release
-builds, packaging, installers or runtime Python package files. Python test-only
-and partition-validation-script-only PRs no longer trigger release builds.
+[Release binaries](../../.github/workflows/release.yml) builds and tests the
+binaries on PRs that change release builds, packaging, installers or runtime
+Python package files. Python test-only and partition-validation-script-only PRs
+don't trigger it. The installs on five Linux distributions × two architectures
+run only nightly, on releases and on manual rebuilds. The nightly run of `main`
+neither publishes nor repeats the Go suite, which Test runs nightly.
 
 Nightly workflows run on the default branch once these changes are merged.
 A configured job is not evidence that its latest run passed or is required by

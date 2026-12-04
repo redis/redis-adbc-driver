@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import tempfile
 import unittest
@@ -112,6 +113,35 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_release_wheels.verify(self.args)
         self.assertFalse(self.args.dist.exists())
+
+
+def release_job(name):
+    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    match = re.search(rf"(?ms)^  {name}:\n(.*?)(?=^  [a-z][a-z0-9_-]*:\n|\Z)", workflow)
+    if match is None:
+        raise AssertionError(f"release.yml has no {name} job")
+    return match.group(1)
+
+
+class ReleaseWorkflowTests(unittest.TestCase):
+    def test_distribution_installs_skip_pull_requests(self):
+        platforms = release_job("platforms")
+        self.assertIn("    if: github.event_name != 'pull_request'\n", platforms)
+        arches = re.search(r"(?m)^        arch: \[(.*)\]$", platforms).group(1)
+        images = re.search(r"(?m)^        image: \[(.*)\]$", platforms).group(1)
+        self.assertEqual([a.strip() for a in arches.split(",")], ["amd64", "arm64"])
+        self.assertEqual([i.strip().strip("'") for i in images.split(",")],
+                         ["ubuntu:20.04", "ubuntu:22.04", "almalinux:8", "almalinux:9",
+                          "amazonlinux:2023"])
+
+    def test_nightly_run_installs_without_publishing_or_source_suite(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertRegex(workflow, r"(?m)^  schedule:\n    - cron: ")
+        published = "(github.event_name == 'release' || github.event_name == 'workflow_dispatch')"
+        self.assertIn(published, " ".join(release_job("upload").split()))
+        suite = re.search(r"- name: Test \(Redis Software\)\n        if: (.*)\n",
+                          release_job("linux")).group(1)
+        self.assertEqual(f"({suite})", published)
 
 
 class ReleasePythonTests(unittest.TestCase):

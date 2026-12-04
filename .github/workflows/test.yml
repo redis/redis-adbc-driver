@@ -13,8 +13,9 @@
 # limitations under the License.
 
 # Integration jobs use an authenticated TLS Redis Enterprise cluster.
-# Sensitive, nightly, release and manual runs retain both architectures.
-# Both architectures matter because floating-point behavior differs.
+# Pull requests run arm64 only; nightly, release and manual runs add amd64.
+# Both architectures matter because floating-point behavior differs, so an
+# amd64-only failure appears at the latest in the next nightly run.
 name: Test
 
 on:
@@ -85,16 +86,12 @@ jobs:
       snapshot_matrix: ${{ steps.select.outputs.snapshot_matrix }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Select Redis coverage from the complete PR diff
+      - name: Select Redis coverage for the event
         id: select
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          matrix=$(python3 scripts/ci_test_matrix.py --event "$EVENT" --base "$BASE" --head "$HEAD")
+          matrix=$(python3 scripts/ci_test_matrix.py --event "$EVENT")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "$matrix" >> "$GITHUB_STEP_SUMMARY"
           echo "go_matrix=$(python3 scripts/ci_go_suites.py matrix --coverage "$matrix" --shards 3)" >> "$GITHUB_OUTPUT"
