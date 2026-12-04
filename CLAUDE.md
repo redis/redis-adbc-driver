@@ -174,6 +174,9 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.4).
   keep the deferred create/notification path. Both paths require readiness, zero
   failures, exact prefix/cardinality and the existing warning-free indexed-row-ID
   proof before publication; do not backfill or retry an uncertain early create.
+  On Flex, outputs of at least 1M rows run that proof only after one more
+  completed disk GC cycle (bounded wait, then recheck readiness): a cycle during
+  a query merges nothing (#809). The proof itself stays unchanged and decisive.
   Deferred outputs populate their final index from exact directories with bounded
   lease/ownership/identity/permission-checked unchanged row-ID notifications.
   Unknown notification replies abort without replay; never recreate a missing HASH.

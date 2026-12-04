@@ -61,7 +61,7 @@ PLAN_VALUES = frozenset({
     "spill_partitions", "order", "checked_integer_inputs", "partition_rows", "server_source_tuples",
     "client_compact_tuples", "compact_probe_max_seconds", "partial_groups", "count_groups",
     "encoded_group_key_mask", "live_unmanaged", "input_slots", "bound_residual", "cohort_members",
-    "physical_fields", "visible_index_queries"})
+    "physical_fields", "visible_index_queries", "fact_prefetch_after_dimensions", "prefetched_candidates"})
 PLAN_IDENTIFIERS = ("kind", "reason", "source")
 # Literal-bearing lists are recorded only by their length.
 PLAN_COUNTS = {"columns": "column_count", "sort": "sort_key_count", "input_columns": "input_column_count",

@@ -137,3 +137,13 @@ Each warm-up had grant 32 and read 6,151,671 rows with 6,154,606–6,154,609 com
   - The probe and the later runs failed with `Flex capability probe failed: EOF`.
 - **Reload.** The AOF reload took 357 s (ready at 18:01:13Z). Search rebuilt its disk indexes from the keyspace, so every index restarted uncompacted, and the harness's compaction gate refused until the disk GC's first cycle had run on its own: still refused at 18:02Z, ready by 18:09Z. No unchanged-row rewrite was used.
 - **Reported** to the user for an upstream ticket. The runs after the restart are below; the interrupted profiling set is not used.
+
+## Merge with main `46d50b0f` (2026-12-04)
+
+- **Conflicts:** two additions at the same place. In `go/semijoin.go`, this change's `flexParallelReads` counter and main's `keyedSemiJoins` counter now sit side by side. In [the Flex guide](../../../redis-flex.md), this change's paragraph follows main's grouped-aggregate paragraph.
+- **Keyed semi-join builds** (TPC-H Q21, `semijoin_flex_keyed.go`):
+  - That build's chunk workers run on executors with no worker budget. `parallelTableEligible` refuses those, so a whole read nested there keeps the serial read.
+  - A whole build that the keyed build leaves in place, or falls back to, can use the parallel read.
+- **Cost model, not re-measured:** the keyed build is chosen when its modelled cost is below a serial whole build's, taken as 16 µs per inner row (`flexWholeBuildRowCost`). That favours it when its keys are fewer than about 4.6% of the inner rows. An eligible whole build is now parallel: Q4's whole profiled run took 37.95 s for 6,058,433 rows, at most about 6.3 µs per row, for which the break-even would be about 1.8%. Between those two shares the model may pick a keyed build where a parallel whole build would be cheaper. Q21 has not been rerun on the merged tree.
+- **Measurements:** everything above was measured before the merge, with the library built at `e281868e`. The keyed build runs only in `scanMem`, which filters in-memory relations such as a join's rows. Q4's `EXISTS` filters the scanned rows of `orders`.
+- **Checks on the merged tree:** `gofmt -l` and `go vet ./...` are clean. The unit-only suite (`env -u REDIS_URI -u REDIS_FLEX_URI -u REDIS_SNAPSHOT_URI go test -count=1 -p 1 ./...`) passes. The Redis integration tests were not rerun.

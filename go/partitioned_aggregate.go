@@ -664,22 +664,27 @@ const flexAggregateCandidateRows = 4096
 // the table (TPC-DS Q44's ss_store_sk = 4, a sixth of store_sales). The
 // filter is counted first, so
 // one that selects most of a large table costs a count, not a refused fetch
-// of the budget's rows. nil keeps the directory partitions: no filter, no
-// plain index, a count Search refuses, or a set over the budget.
-func (e *executor) flexAggregateCandidates(ctx context.Context, meta *tableMeta, query string) (*snapshotCandidateScan, [][2]string, error) {
+// of the budget's rows. Row-ID windows of the count may prove the refusal
+// first (flexCandidatesOverBudget): TPC-H Q1's count of 5.9M lineitem rows
+// took 21.5 s. nil keeps the directory partitions: no filter, no plain index,
+// a count Search refuses, or a set over the budget. windows is the windowed
+// count's outcome, for diagnostics; last bounds the table's row IDs.
+func (e *executor) flexAggregateCandidates(ctx context.Context, meta *tableMeta, query string, last int64) (cands *snapshotCandidateScan, bounds [][2]string, windows flexWindowOutcome, err error) {
 	if query == "" || query == "*" {
-		return nil, nil, nil
+		return nil, nil, windows, nil
 	}
 	budget := flexSharedFor(meta)
+	if windows, err = e.store.flexCandidatesOverBudget(ctx, meta, query, budget, last); err != nil || windows.over {
+		return nil, nil, windows, err
+	}
 	counts, err := e.store.completeFlexCandidateCounts(ctx, meta, query)
 	if err != nil || counts == nil || counts.refused(budget) {
-		return nil, nil, err
+		return nil, nil, windows, err
 	}
-	cands, err := openFlexSnapshotCandidatesCounted(ctx, e.store, meta, query, nil, nil, budget, counts)
-	if err != nil || cands == nil {
-		return nil, nil, err
+	if cands, err = openFlexSnapshotCandidatesCounted(ctx, e.store, meta, query, nil, nil, budget, counts); err != nil || cands == nil {
+		return nil, nil, windows, err
 	}
-	return cands, cands.chunkBounds(flexAggregateCandidateRows), nil
+	return cands, cands.chunkBounds(flexAggregateCandidateRows), windows, nil
 }
 
 // tupleHavingExpr reports whether HAVING may filter merged groups: it holds
@@ -1111,11 +1116,12 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 	}
 	var cands *snapshotCandidateScan
 	var candBounds [][2]string
+	var windows flexWindowOutcome
 	if flex {
 		// No Search tuples, compact probes or visibility queries: exact
 		// directories resolve visibility in every partition.
 		p.server, p.visibilityReady = false, true
-		if cands, candBounds, err = e.flexAggregateCandidates(ctx, plan.meta, query); err != nil {
+		if cands, candBounds, windows, err = e.flexAggregateCandidates(ctx, plan.meta, query, last); err != nil {
 			return nil, true, err
 		}
 	} else if err := e.prepareTupleVisibility(ctx, plan.meta, p); err != nil {
@@ -1174,7 +1180,8 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 		"partial_groups": p.partialGroups, "count_groups": p.countGroups, "group_expressions": p.groupExprs,
 		"encoded_group_key_mask": p.groupKeyMask,
 		"input_columns":          p.cols, "residual": wp.residual, "search_query": wp.query, "partition_rows": aggregatePartitionRows,
-		"complete_flex_candidates": cands != nil, "candidate_chunks": len(candBounds)})
+		"complete_flex_candidates": cands != nil, "candidate_chunks": len(candBounds),
+		"candidate_window_counts": windows.counted, "candidate_windows_over_budget": windows.over})
 	if e.workerBudget != nil && (e.queryWorkers == 0 || e.workerBudget.automatic()) {
 		stats := &scanTelemetry{}
 		local := *e

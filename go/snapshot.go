@@ -1599,6 +1599,7 @@ func (s *store) validateSnapshotTables(ctx context.Context, tables []*tableMeta)
 			return wrapRedis(err, "failed to validate snapshot directory")
 		}
 
+		gcOrdered := false
 		for {
 			reply, err := s.searchDo(ctx, meta.index(), "FT.INFO", meta.index()).Result()
 			if err != nil && !snapshotPublicationTransient(err) {
@@ -1628,6 +1629,18 @@ func (s *store) validateSnapshotTables(ctx context.Context, tables []*tableMeta)
 					scope.mu.Unlock()
 					if count == 0 || scanned {
 						break
+					}
+					// Flex: let the fresh index's next disk GC cycle run with no
+					// query open on it, then recheck readiness (#809).
+					if !gcOrdered {
+						gcOrdered = true
+						polled, err := s.awaitFlexIndexGCCycle(ctx, meta.index(), count, info)
+						if err != nil {
+							return err
+						}
+						if polled {
+							continue
+						}
 					}
 					indexed, err := s.snapshotIndexedRowCount(ctx, meta.index())
 					if err != nil {

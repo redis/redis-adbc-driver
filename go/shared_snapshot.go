@@ -193,6 +193,14 @@ func sharedSnapshotScope(ctx context.Context) bool {
 	return scope != nil && scope.pin != nil && scope.pin.shared != nil
 }
 
+// Set only by store.describeTable, for the one getTableMetadata call it makes.
+type catalogDescriptorKey struct{}
+
+func catalogDescriptorOnly(ctx context.Context) bool {
+	only, _ := ctx.Value(catalogDescriptorKey{}).(bool)
+	return only
+}
+
 // Loss is terminal for the binding, including a transient failure to establish
 // whether its authority is still valid. Only an explicit new attempt can bind
 // another generation; a successful later network request cannot revive it.
