@@ -56,6 +56,7 @@
 
 ## Remaining work
 
-- Run the Redis Software (4x QPF) integration suite on a dedicated fixture
-  before merge. The unit-only pass skips integration tests.
+- Done: the Redis Software (4x QPF) integration suite ran on dedicated
+  fixtures; see [validation](validation.md). The Cluster API snapshot tests
+  were not run.
 - Decide on the exclusions listed in [intent](intent.md).
