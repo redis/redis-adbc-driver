@@ -280,7 +280,7 @@ func TestSQLFlexPartitionedAggregateCandidates(t *testing.T) {
 	// them do. Results equal RAM's.
 	flexSharedCandidates = flexCandidateBudget{rows: 10_000, bytes: shared.bytes}
 	flexSharedCandidatesMax = flexSharedCandidates
-	const q1 = `SELECT s, COUNT(*), SUM(v), AVG(v), MIN(v), MAX(v), SUM(v * (1 - v)) FROM it_fpc
+	const q1 = `SELECT s, SUM(v), SUM(v * (1 - v)), SUM(v * (1 - v) * (1 + v)), AVG(v), AVG(a), COUNT(*) FROM it_fpc
 		WHERE item <= 296 GROUP BY s ORDER BY s`
 	q1Want, _ := flexPlan(t, ram, strings.ReplaceAll(q1, "it_fpc", "it_fpc_ram"))
 	rows, diag := flexPlan(t, h, q1)
@@ -289,7 +289,7 @@ func TestSQLFlexPartitionedAggregateCandidates(t *testing.T) {
 	}
 	plan, _ := diag["plan"].(map[string]any)
 	if plan["kind"] != "partitioned_exact" || plan["complete_flex_candidates"] != false || plan["candidate_windows_over_budget"] != true {
-		t.Fatalf("broad filter: plan %v", plan)
+		t.Fatalf("broad filter: plan %v (diagnostics %v)", plan, diag)
 	}
 	if counted := plan["candidate_window_counts"].(float64); counted < 1 || counted >= 17 {
 		t.Fatalf("broad filter: %v windows counted to prove the refusal, want fewer than all 17", counted)

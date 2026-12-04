@@ -162,6 +162,21 @@ through the same parallel readers, shared candidates or exact-directory
 ranges, unless the query reads that input's presence tag. See the
 [change record](sdlc/changes/flex-q1-q19/validation.md).
 
+A grouped aggregate with a Search filter reads that filter's complete
+candidates in 4,096-row chunks instead of the directory when they fit the
+shared budget (524,288 rows, or half of a larger table's rows up to
+1,000,000), as for TPC-DS Q44
+([record](sdlc/changes/flex-aggregate-candidates/validation.md)).
+Counting a broad filter whole costs about one Search worker's visit per
+match: 21.5 s for TPC-H Q1's 5.9M lineitem rows at SF1. On tables of more
+than 196,608 row IDs, the driver first counts the filter in 65,536-row-ID
+windows, six at a time. A row has one row ID, so once the windows counted
+exceed the budget, the complete set does too, and the aggregate reads the
+directories without the complete count. A filter that looks small after the
+first six windows, holds a union, or gets a warning is counted whole, as
+before. Either way the rows read, their visibility and the results are the
+same ([record](sdlc/changes/flex-aggregate-window-counts/validation.md)).
+
 Final plain indexes retain `SKIPINITIALSCAN`. After private row images are
 complete, bounded guarded row-ID HSET notifications populate the fresh index.
 Publication requires readiness, no indexing failures, exact prefix/cardinality
