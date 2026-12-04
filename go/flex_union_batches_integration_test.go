@@ -50,9 +50,9 @@ func (h *unionTermsHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) g
 }
 
 // With Flex, a streamed join's large fact key demand reads its complete
-// candidates as batches of at most flexUnionBatchTerms keys, and returns
-// exactly the join's rows. At SF1, TPC-H Q9's 10,664 green parts took 151 s
-// with one FT.SEARCH and 47 s with batches.
+// candidates as batches, a 1,000-key demand's of flexUnionBatchTerms keys
+// (flexUnionBatchSize), and returns exactly the join's rows. At SF1, TPC-H
+// Q9's 10,664 green parts took 151 s with one FT.SEARCH and 47 s with batches.
 func TestSQLFlexKeyUnionBatches(t *testing.T) {
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
 	hook := &unionTermsHook{}
