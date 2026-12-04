@@ -2,7 +2,9 @@
 
 Date: 2026-12-04. Source base: `17573a06` (`main`). Failing tests: `13cd8f0e`.
 Fix: `32c9a664`, test correction `8acaa292`, docs `6165a8dc`, bound test
-`1a895f68`. Author: Claude.
+`1a895f68`. These are the commits as tested, on `17573a06`; rebased onto `main`
+at `c17e1155` they are `0a888cca`, `0c54efc4`, `7e7f43e7`, `c149ef68` and
+`75732c3a` (see [after the rebase](#after-the-rebase)). Author: Claude.
 Requestor: Albert Wong. Status: verified on dedicated EC2 hosts; human review
 pending. See [intent](intent.md), [spec](spec.md) and [plan](plan.md).
 
@@ -94,6 +96,21 @@ environment gates on this fixture (such as `TestRedisReadOnlyFunctionsOverMaxmem
 Snapshot: 37 Cluster API, 42 opt-in profiles, 4 Flex, 3 helpers, 1
 snapshot-fixture and 20 of those environment-gated tests. On the snapshot shards
 the only skipped live-table test is the opt-in `TestLiveHashPartitionProfile`.
+
+## After the rebase
+
+`main` moved to `c17e1155`, which includes the shared-snapshot discovery change
+for #813/#814 (#820). The branch rebased without conflicts. On a fresh tagged EC2
+`m7i.4xlarge` with a new `make redis-up` fixture (verified 4x QPF), at the rebased
+head, `bash software-setup.sh --exec go test -count=1 -v -p 1 -run
+'^(TestLive|TestSharedSnapshot|TestUnmanaged|TestTemp|TestView|TestTruncate|TestSnapshotTemp)' .`
+(snapshot URI set): 201 pass, 11 skip, 0 fail, exit 0 (177 s). This includes
+`TestLiveManagedWritesReadLiveTables`, `TestLiveRebuildSequence` and
+`TestLiveManagedSourceRowBound`. Skips are the subprocess helpers and opt-in
+profiles listed above, plus `TestLiveHashPartitionProcessHelper` and
+`TestLiveHashPartitionProfile`. `go vet .`, `gofmt -l` and `genfunctions -check`
+are clean at the rebased head. The full CI shard layout was not rerun after the
+rebase; the pull request's CI runs it.
 
 ## Static checks
 

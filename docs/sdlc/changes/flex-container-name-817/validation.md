@@ -1,6 +1,7 @@
 # Validation
 
-Date: 2026-12-04. Source base: `17573a06` (`main`). Change: `c92a1a38`.
+Date: 2026-12-04. Source base: `17573a06` (`main`). Change: `c92a1a38` as tested
+(`614cc0b3` after the rebase onto `c17e1155`, which does not touch these files).
 Author: Claude. Requestor: Albert Wong. Status: verified on a dedicated EC2 host;
 human review pending. See [intent](intent.md), [spec](spec.md) and [plan](plan.md).
 
