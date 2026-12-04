@@ -42,7 +42,7 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		h.exec("INSERT INTO " + table + " (id,label) VALUES " + strings.Join(rows, ","))
 	}
 	h.exec("DELETE FROM " + table + " WHERE __rowid IN (4,4000)")
-	h.exec("ALTER TABLE " + table + " ADD COLUMN stamp TIMESTAMP DEFAULT TIMESTAMP '2026-10-21 12:34:56.123456'")
+	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN stamp TIMESTAMP DEFAULT TIMESTAMP '2026-10-21 12:34:56.123456'", "ALTER TABLE")
 	h.exec("UPDATE " + table + " SET p0=NULL,stamp=NULL WHERE __rowid=3")
 	var nulls []string
 	for _, field := range append([]string{"id", "label", "stamp"}, outputs[2:]...) {

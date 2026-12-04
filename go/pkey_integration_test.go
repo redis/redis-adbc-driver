@@ -211,6 +211,7 @@ func TestSQLPrimaryKeyAlter(t *testing.T) {
 	h.exec(`CREATE TABLE it_pk_alt (id integer, v integer, w integer)`)
 	h.exec(`INSERT INTO it_pk_alt VALUES (1, 10, NULL), (NULL, 20, 2)`)
 	meta := h.rawMeta(raw, defaultSchema, "it_pk_alt")
+	h.skipFlexStatement(`ALTER TABLE it_pk_alt ADD PRIMARY KEY (id)`, "ALTER TABLE")
 	h.expectQueryError(`ALTER TABLE it_pk_alt ADD PRIMARY KEY (id)`, adbc.StatusIntegrity,
 		`column "id" of relation "it_pk_alt" contains null values`)
 	h.expectQueryError(`ALTER TABLE it_pk_alt ADD CONSTRAINT k PRIMARY KEY (v, w)`, adbc.StatusIntegrity,
@@ -297,7 +298,7 @@ func TestSQLPrimaryKeyLifetime(t *testing.T) {
 	raw := h.rawClient()
 	h.exec(`CREATE TABLE it_pk_life (a integer, b integer, c integer, primary key (c, a))`)
 	h.exec(`INSERT INTO it_pk_life VALUES (1, 2, 3)`)
-	h.exec(`ALTER TABLE it_pk_life RENAME COLUMN a TO aa`)
+	h.execOrSkipFlex(`ALTER TABLE it_pk_life RENAME COLUMN a TO aa`, "ALTER TABLE")
 	h.expectKey("public", "it_pk_life", "it_pk_life_pkey (c, aa)")
 	h.expectQueryError(`ALTER TABLE it_pk_life ALTER COLUMN aa DROP NOT NULL`, adbc.StatusInvalidArgument, `column "aa" is in a primary key`)
 	h.exec(`ALTER TABLE it_pk_life RENAME TO it_pk_life2`)
@@ -400,6 +401,8 @@ func TestSQLPrimaryKeyConcurrent(t *testing.T) {
 			}
 		}
 	}
+	// staleKey stages an ALTER TABLE, which Flex mode refuses.
+	h.skipFlexStatement(`ALTER TABLE it_pk_race ADD PRIMARY KEY (id)`, "ALTER TABLE")
 	staleKey(`INSERT INTO it_pk_race VALUES (NULL, 2)`)
 	h.expectKey("public", "it_pk_race", "")
 	h.expectRows(`SELECT id,v FROM it_pk_race ORDER BY v`, "1|1", "NULL|2")

@@ -308,7 +308,7 @@ func TestPartitionReaderPermissions(t *testing.T) {
 	parts.PartitionIDs[0], _ = json.Marshal(d)
 	const user = "it_acl_partitions"
 	a.user(user, append(a.readOnlyCommands(), "+ft.info", "%R~adbc:*", "%R~public:*")...)
-	worker := a.connect(user, nil)
+	worker := a.connectReader(user, nil)
 	hidden := d
 	hidden.ScanCap = 0
 	unknown, _ := json.Marshal(hidden)

@@ -62,7 +62,7 @@ func TestSQLRenamedColumnNames(t *testing.T) {
 	t.Cleanup(drop)
 	h.exec(`CREATE TABLE it_ren (a INTEGER, b VARCHAR, n INTEGER)`)
 	h.exec(`INSERT INTO it_ren VALUES (1, 'x', 10), (2, 'y', 20), (2, 'z', 30)`)
-	h.exec(`ALTER TABLE it_ren RENAME COLUMN a TO renamed`)
+	h.execOrSkipFlex(`ALTER TABLE it_ren RENAME COLUMN a TO renamed`, "ALTER TABLE")
 	h.exec(`CREATE TABLE it_ren_o (oid INTEGER, note VARCHAR)`)
 	h.exec(`INSERT INTO it_ren_o VALUES (1, 'one'), (2, 'two')`)
 	h.exec(`ALTER TABLE it_ren_o RENAME COLUMN oid TO rid`)

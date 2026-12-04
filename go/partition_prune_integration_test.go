@@ -184,7 +184,7 @@ func TestPrunedPartitionPermissions(t *testing.T) {
 	_, parts := planPartitions(t, a.sqlHarness, "SELECT id FROM "+table+" WHERE __rowid IN(1,1,3)", 1)
 	const user = "it_acl_pruned_partitions"
 	a.user(user, append(a.readOnlyCommands(), "%R~adbc:*", "%R~public:*", "-ft.info", "-ft.search", "-ft.aggregate", "-ft.cursor", "-ft.profile")...)
-	worker := a.connect(user, nil)
+	worker := a.connectReader(user, nil)
 	r, err := worker.conn.ReadPartition(a.ctx, parts.PartitionIDs[0])
 	if err != nil {
 		t.Fatal(err)

@@ -38,7 +38,7 @@ func TestSQLNarrowExactScan(t *testing.T) {
 	h.expectRows("SELECT v FROM it_narrow WHERE v = 9007199254740993", "9007199254740993")
 	h.expectRows("SELECT v FROM it_narrow ORDER BY v LIMIT 1 OFFSET 1", "9007199254740992")
 
-	h.exec("ALTER TABLE it_narrow ADD COLUMN later BIGINT DEFAULT 9007199254740993")
+	h.execOrSkipFlex("ALTER TABLE it_narrow ADD COLUMN later BIGINT DEFAULT 9007199254740993", "ALTER TABLE")
 	h.exec("UPDATE it_narrow SET later = NULL WHERE id = 2")
 	h.expectRows("SELECT later FROM it_narrow ORDER BY id", "9007199254740993", "NULL", "9007199254740993", "9007199254740993", "9007199254740993")
 	h.exec("ALTER TABLE it_narrow RENAME COLUMN later TO renamed")

@@ -401,7 +401,7 @@ func TestRetainedPartitionAPIPrepublicationSnapshotLifetime(t *testing.T) {
 				case "cardinality":
 					h.exec("INSERT INTO " + table + " VALUES (4)")
 				case "schema":
-					h.exec("ALTER TABLE " + table + " ADD COLUMN added TEXT")
+					h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN added TEXT", "ALTER TABLE")
 				case "replace":
 					// Same schema/cardinality, different physical table identity.
 					h.exec("DROP TABLE " + table)

@@ -281,7 +281,7 @@ func TestSQLLengthDefaults(t *testing.T) {
 	h.exec(`INSERT INTO it_len_d VALUES (2, DEFAULT, DEFAULT)`)
 	h.exec(`INSERT INTO it_len_d DEFAULT VALUES`)
 	h.expectRows(`SELECT id, v, LENGTH(v), c FROM it_len_d ORDER BY id`, "1|ab |3|x  ", "2|ab |3|x  ", "NULL|ab |3|x  ")
-	h.exec(`ALTER TABLE it_len_d ALTER COLUMN v SET DEFAULT 'wxyz'`)
+	h.execOrSkipFlex(`ALTER TABLE it_len_d ALTER COLUMN v SET DEFAULT 'wxyz'`, "ALTER TABLE")
 	h.expectTooLong(`INSERT INTO it_len_d(id) VALUES (4)`, "character varying(3)")
 	h.exec(`ALTER TABLE it_len_d ALTER COLUMN v SET DEFAULT 'ab   '`)
 	h.expectTooLong(`ALTER TABLE it_len_d ADD COLUMN w char(2) DEFAULT 'abc'`, "character(2)")
@@ -507,7 +507,7 @@ func TestSQLLengthMetadata(t *testing.T) {
 	h.expectRows(`SELECT a, c, ic FROM it_len_v`, "abc|cd  |lo")
 
 	// ADD COLUMN.
-	h.exec(`ALTER TABLE it_len_m ADD COLUMN m varchar(2)`)
+	h.execOrSkipFlex(`ALTER TABLE it_len_m ADD COLUMN m varchar(2)`, "ALTER TABLE")
 	h.expectRows(`SELECT driver_data_type, character_maximum_length FROM information_schema.columns WHERE table_name = 'it_len_m' AND column_name = 'm'`,
 		"VARCHAR(2)|2")
 	h.expectTooLong(`UPDATE it_len_m SET m = 'abc'`, "character varying(2)")

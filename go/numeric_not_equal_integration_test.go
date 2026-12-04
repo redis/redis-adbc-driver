@@ -31,7 +31,7 @@ func TestSQLNumericNotEqualIndex(t *testing.T) {
 	for _, pred := range []string{"s <> 0.5", "s <> 32767.1", "s <> 32768", "b <> 9007199254740992"} {
 		h.expectRows("SELECT COUNT(*) FROM it_numeric_neq WHERE "+pred, "5")
 	}
-	h.exec("ALTER TABLE it_numeric_neq ADD COLUMN d SMALLINT DEFAULT 3")
+	h.execOrSkipFlex("ALTER TABLE it_numeric_neq ADD COLUMN d SMALLINT DEFAULT 3", "ALTER TABLE")
 	h.exec("UPDATE it_numeric_neq SET d=NULL WHERE id=2")
 	h.exec("UPDATE it_numeric_neq SET d=0 WHERE id=3")
 	h.expectRows("SELECT COUNT(*) FROM it_numeric_neq WHERE d <> 0", "4")

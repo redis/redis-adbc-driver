@@ -159,7 +159,7 @@ func TestAdoptHashes(t *testing.T) {
 	// Managed copies support normal writes/DDL while preserving source data.
 	h.exec(`INSERT INTO it_ad_users (name) VALUES ('private only')`)
 	h.expectRows(`SELECT name FROM it_ad_users WHERE __key IS NULL`, "private only")
-	h.exec(`ALTER TABLE it_ad_users ADD COLUMN private_note VARCHAR`)
+	h.execOrSkipFlex(`ALTER TABLE it_ad_users ADD COLUMN private_note VARCHAR`, "ALTER TABLE")
 	if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +341,7 @@ func TestACLAdopt(t *testing.T) {
 	copyMeta := a.inspectTable(a.raw, defaultSchema, "it_ad_acl")
 	copyGrant := snapshotAccessPrefix(copyMeta) + "*"
 	a.user("it_ad_reader", slices.Concat(a.readOnlyCommands(), []string{"%R~adbc:*", "%R~" + copyGrant, "%R~it:ad:acl:*"})...)
-	reader := a.connect("it_ad_reader", nil)
+	reader := a.connectReader("it_ad_reader", nil)
 	reader.expectRows(`SELECT name FROM it_ad_acl WHERE __key = 'it:ad:acl:2'`, "User 2")
 	reader.expectRows(`SELECT COUNT(*) FROM it_ad_acl WHERE active = 'true'`, "2")
 	a.expectNoDenials("it_ad_reader")

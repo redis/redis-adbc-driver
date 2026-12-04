@@ -48,9 +48,7 @@ func TestPartitionManagedCopyOwnership(t *testing.T) {
 				f.appIndex(sourceIndex, "SCHEMA", "name", "TAG", "n", "NUMERIC", "exact", "NUMERIC")
 			}
 			if mode == "foreign_index" {
-				if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
-					t.Fatal(err)
-				}
+				skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
 				schema, name = foreignSchema, sourceIndex
 			} else {
 				if mode == "application_index" {

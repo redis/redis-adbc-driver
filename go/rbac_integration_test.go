@@ -95,6 +95,17 @@ func TestSQLRBACSelect(t *testing.T) {
 		t.Fatal("RBAC test requires an isolated, single-database Software instance")
 	}
 	cfg.DatabaseUID = dbs[0].UID
+	// A reader that may not create the detection index must set Flex mode on
+	// a Flex database (docs/redis-flex.md). The management API says which.
+	var bdb struct {
+		Bigstore         bool `json:"bigstore"`
+		SearchOnBigstore bool `json:"search_on_bigstore"`
+	}
+	call("GET", "bdbs/"+strconv.Itoa(cfg.DatabaseUID), nil, &bdb)
+	readerOptions := map[string]string{}
+	if bdb.Bigstore && bdb.SearchOnBigstore {
+		readerOptions[OptionStringFlex] = "true"
+	}
 	roleName := "adbc_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	var role struct {
 		UID int `json:"uid"`
@@ -154,7 +165,11 @@ func TestSQLRBACSelect(t *testing.T) {
 	// User provisioning is propagated asynchronously to the data proxy.
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		db, e := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{adbc.OptionKeyURI: uri.String()})
+		opts := map[string]string{adbc.OptionKeyURI: uri.String()}
+		for k, v := range readerOptions {
+			opts[k] = v
+		}
+		db, e := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, opts)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -338,7 +353,7 @@ func TestSQLRBACSelect(t *testing.T) {
 	for _, view := range []string{"role_table_grants", "table_privileges"} {
 		admin.expectRows(`SELECT grantee, privilege_type FROM information_schema.`+view+` WHERE table_schema='public' AND table_name='it_rbac_allowed'`, roleName+"|SELECT")
 	}
-	admin.exec(`ALTER TABLE it_rbac_allowed RENAME TO it_rbac_renamed`)
+	admin.execOrSkipFlex(`ALTER TABLE it_rbac_allowed RENAME TO it_rbac_renamed`, "ALTER TABLE")
 	waitRows(`SELECT id FROM it_rbac_renamed`, "42")
 	// A long-lived read view retains data, never SQL grant authority. The old
 	// generation remains readable after DML and is refused after REVOKE below.

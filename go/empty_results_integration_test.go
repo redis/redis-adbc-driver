@@ -821,7 +821,13 @@ func TestSQLEmptyReadsNothing(t *testing.T) {
 	if got := h.rowReads(func() { h.query("SELECT * FROM it_empty_t") }); got["hmget"] == 0 {
 		t.Fatalf("a directory scan read %v, want HMGET", got)
 	}
-	if got := h.rowReads(func() { h.query("SELECT * FROM it_empty_t ORDER BY __rowid") }); got["ft.aggregate"] == 0 {
+	// Flex mode sorts in the driver: its ordered scan reads the directory
+	// with HMGET and sends no FT.AGGREGATE.
+	if got := h.rowReads(func() { h.query("SELECT * FROM it_empty_t ORDER BY __rowid") }); h.isFlex() {
+		if got["hmget"] == 0 || got["ft.aggregate"] != 0 {
+			t.Fatalf("a Flex mode ordered scan read %v, want HMGET and no FT.AGGREGATE", got)
+		}
+	} else if got["ft.aggregate"] == 0 {
 		t.Fatalf("an ordered scan read %v, want FT.AGGREGATE", got)
 	}
 	if got := h.rowReads(func() { h.query("SELECT * FROM it_empty_t WHERE __rowid = 1") }); got["hmget"] == 0 {

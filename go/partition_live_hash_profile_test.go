@@ -38,9 +38,7 @@ func TestLiveHashPartitionProfile(t *testing.T) {
 		expected[i] = fmt.Sprintf("%s|%d|row-%d", key, i, i)
 	}
 	sort.Strings(expected)
-	if _, err := RegisterLiveHashes(f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}}); err != nil {
-		t.Fatal(err)
-	}
+	registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(context.Background(), f.opts, name); err != nil {
 			t.Error(err)

@@ -72,9 +72,40 @@ func TestSnapshotOrderedLateProjectionGlobalLimits(t *testing.T) {
 		t.Run(tc.tail, func(t *testing.T) {
 			h := &sqlHarness{t: t, ctx: h.ctx, conn: h.conn}
 			query := "SELECT id,payload,spare FROM " + table + " WHERE url LIKE '%match%' " + tc.tail
+			var want []string
+			for _, id := range tc.ids {
+				payload, spare := fmt.Sprintf("row-%d", id)+strings.Repeat("p", 4096), "NULL"
+				if id == 4 {
+					payload, spare = "changed", "x"
+				}
+				want = append(want, fmt.Sprint(id)+"|"+payload+"|"+spare)
+			}
 			counter := &snapshotLatePayloadReads{}
 			e, plan, _ := distinctTestPlan(t, h, query, counter)
 			sc, err := e.prepareScan(h.ctx, plan, nil)
+			if h.isFlex() {
+				// Flex mode has no late projection and no sorted Search
+				// candidates: it reads the exact row-ID directories, then
+				// sorts and limits in the driver (docs/redis-flex.md).
+				if err != nil || !plan.meta.SnapshotOverlay || sc.req.late != nil || sc.req.sortBy != nil || sc.pushLimit {
+					t.Fatal("Flex mode planned a late projection or a Search sort", err)
+				}
+				it, err := e.openScan(h.ctx, sc.req, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ordered, directory := it.ordered != nil, it.delta != nil
+				it.close(h.ctx)
+				if ordered || !directory {
+					t.Fatal("Flex scan left its exact-directory read")
+				}
+				rows, err := e.selectScanned(h.ctx, plan, sc, nil)
+				if err != nil || !slices.Equal(valueRows(rows), want) {
+					t.Fatal("Flex global rows differ", tc.ids, err)
+				}
+				h.expectRows(query, want...)
+				return
+			}
 			if err != nil || !plan.meta.SnapshotOverlay || sc.req.late == nil {
 				t.Fatal("segmented late plan missing", err)
 			}
@@ -110,14 +141,6 @@ func TestSnapshotOrderedLateProjectionGlobalLimits(t *testing.T) {
 					got = append(got, text(row["id"])+"|"+text(row["payload"])+"|"+text(row["spare"]))
 				}
 			}
-			var want []string
-			for _, id := range tc.ids {
-				payload, spare := fmt.Sprintf("row-%d", id)+strings.Repeat("p", 4096), "NULL"
-				if id == 4 {
-					payload, spare = "changed", "x"
-				}
-				want = append(want, fmt.Sprint(id)+"|"+payload+"|"+spare)
-			}
 			if !slices.Equal(got, want) {
 				t.Fatal("global late rows differ", tc.ids)
 			}
@@ -141,6 +164,15 @@ func TestSnapshotOrderedLateProjectionGlobalLimits(t *testing.T) {
 	// Compare actual wide-field transfers in the parallel heap with an eager
 	// baseline on the same pinned data, independently checking complete output.
 	h.sparseSnapshotTable(table, aggregatePartitionRows*2, nil)
+	want := []string{"8|row-8" + strings.Repeat("p", 4096), "10|row-10" + strings.Repeat("p", 4096)}
+	if h.isFlex() {
+		// Flex mode has no parallel top-K heap, whose workers read Search
+		// row-ID ranges, and no late projection: it sorts and limits the
+		// exact-directory read in the driver (docs/redis-flex.md). Check its
+		// complete output.
+		h.expectRows(query, want...)
+		return
+	}
 	counter := &snapshotLatePayloadReads{}
 	e, plan, _ = distinctTestPlan(t, h, query, counter)
 	e.queryWorkers = 2
@@ -160,7 +192,6 @@ func TestSnapshotOrderedLateProjectionGlobalLimits(t *testing.T) {
 		t.Fatal("eager comparison unavailable", handled, err)
 	}
 	eagerReads := counter.rows.Load()
-	want := []string{"8|row-8" + strings.Repeat("p", 4096), "10|row-10" + strings.Repeat("p", 4096)}
 	if !slices.Equal(snapshotResultStrings(optimized), want) || !slices.Equal(snapshotResultStrings(baseline), want) {
 		t.Fatal("parallel comparison changed complete output")
 	}

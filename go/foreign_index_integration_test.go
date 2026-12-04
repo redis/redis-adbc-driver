@@ -133,16 +133,17 @@ func TestSQLLeftoverIndexOwnership(t *testing.T) {
 	h := newSQLHarness(t)
 	h.dropTables("it_fi_left")
 	raw := h.rawClient()
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	nm := namesFor("public", "it_fi_left", 1)
-	app := &tableMeta{Schema: "public", Name: "it_fi_left", Columns: []columnMeta{{Name: "a", Type: typeInt32, Indexed: true}}, KeyPrefix: nm.prefix, IndexName: nm.index}
+	// A plain index in Flex mode, as the driver builds one there.
+	app := &tableMeta{Schema: "public", Name: "it_fi_left", Columns: []columnMeta{{Name: "a", Type: typeInt32, Indexed: true}}, KeyPrefix: nm.prefix, IndexName: nm.index, PlainIndex: h.isFlex()}
 	if err := st.searchDo(h.ctx, app.index(), indexCreateArgs(app)...).Err(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.searchDo(h.ctx, app.index(), "FT.DROPINDEX", app.index()).Err() })
 	hook := &managedImportIndexFailure{}
 	privateRaw := h.rawClient(hook)
-	privateStore := &store{client: privateRaw, snapshots: true}
+	privateStore := &store{client: privateRaw, snapshots: true, flex: h.isFlex()}
 	root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	wctx, pin, work := snapshotStageSQL(t, privateStore, h.ctx, "", "CREATE TABLE it_fi_left (a INTEGER)")
 	private, err := privateStore.getTable(wctx, defaultSchema, "it_fi_left")

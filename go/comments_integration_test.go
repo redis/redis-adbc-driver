@@ -239,7 +239,7 @@ func TestSQLCommentRename(t *testing.T) {
 	h.exec(`COMMENT ON COLUMN it_cmt_r.label IS 'Label'`)
 	h.exec(`COMMENT ON COLUMN it_cmt_r.qty IS 'Quantity'`)
 
-	h.exec(`ALTER TABLE it_cmt_r RENAME COLUMN label TO name`)
+	h.execOrSkipFlex(`ALTER TABLE it_cmt_r RENAME COLUMN label TO name`, "ALTER TABLE")
 	h.expectComments("public", "it_cmt_r", "Orders", "id=NULL", "name=Label", "qty=Quantity")
 	h.exec(`COMMENT ON COLUMN it_cmt_r.name IS 'Name'`)
 	h.expectError(`COMMENT ON COLUMN it_cmt_r.label IS 'x'`, `column "label" of relation "it_cmt_r" does not exist`)
@@ -505,7 +505,7 @@ func TestSQLCreateTableComment(t *testing.T) {
 	h.expectComments("public", "it_cmt_ct", "Created with comments", "id=Key", "s=Has a default", "n=NULL")
 	h.expectRows(`SELECT column_name, column_default, is_nullable, is_indexed FROM information_schema.columns
 		WHERE table_name = 'it_cmt_ct' ORDER BY ordinal_position`, "id|NULL|NO|YES", "s|'a'|YES|NO", "n|NULL|YES|YES")
-	h.exec(`ALTER TABLE it_cmt_ct ADD COLUMN extra VARCHAR COMMENT 'Added later'`)
+	h.execOrSkipFlex(`ALTER TABLE it_cmt_ct ADD COLUMN extra VARCHAR COMMENT 'Added later'`, "ALTER TABLE")
 	h.expectComments("public", "it_cmt_ct", "Created with comments", "id=Key", "s=Has a default", "n=NULL", "extra=Added later")
 	h.exec(`INSERT INTO it_cmt_ct (id, extra) VALUES (1, 'e')`)
 	h.expectRows(`SELECT id, s, n, extra FROM it_cmt_ct WHERE extra = 'e'`, "1|a|NULL|e")
@@ -538,7 +538,7 @@ func TestSQLCommentConcurrent(t *testing.T) {
 	h.exec(`CREATE TABLE it_cmt_conc (` + strings.Join(cols, ", ") + `)`)
 	// Stage individual autocommit statements against the same definition,
 	// then race publication. A descriptor change must never be silently lost.
-	st := &store{client: h.rawClient(), snapshots: true}
+	st := &store{client: h.rawClient(), snapshots: true, flex: h.isFlex()}
 	if os.Getenv("REDIS_SNAPSHOT_ADMISSION_DIAGNOSTICS") != "" {
 		snapshotAdmissionDiagnostics(t, st, h.ctx)
 	}
@@ -582,6 +582,8 @@ func TestSQLCommentConcurrent(t *testing.T) {
 		sqls[i] = fmt.Sprintf(`COMMENT ON COLUMN it_cmt_conc.c%d IS 'comment %d'`, i, i)
 	}
 	sqls[n] = `ALTER TABLE it_cmt_conc ADD COLUMN added INTEGER`
+	// The race needs a staged ALTER TABLE, which Flex mode refuses.
+	h.skipFlexStatement(sqls[n], "ALTER TABLE")
 	winner := race(sqls)
 	partial := []string{"NULL"}
 	for i := range n {

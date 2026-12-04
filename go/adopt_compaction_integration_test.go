@@ -92,7 +92,7 @@ func TestAdoptBlockedRefreshDuringCompaction(t *testing.T) {
 	if err := statement.Close(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	s := &store{client: f.raw, snapshots: true}
+	s := &store{client: f.raw, snapshots: true, flex: h.isFlex()}
 	snapshotDrainCompactionTest(t, s)
 	h.dropTables("it_ad_compact")
 	t.Cleanup(func() { h.dropTables("it_ad_compact") })

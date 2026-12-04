@@ -19,10 +19,7 @@ func TestLiveHashesSQLAndRedis(t *testing.T) {
 	h := f.h
 	f.hset(f.prefix+"one", "name", "Alice", "age", "30", "extra", "keep")
 	f.hset(f.prefix+"one:prefs", "theme", "dark")
-	r, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_users", Apply: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_users", Apply: true})
 	if !r.Applied {
 		t.Fatal("not applied")
 	}
@@ -94,9 +91,7 @@ func TestLiveGeneratedInsertKeys(t *testing.T) {
 	f := newHashFixture(t, "it:live:gen'\\key:")
 	h := f.h
 	f.hset(f.prefix+"seed", "v", "0")
-	if _, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_generated", Apply: true}); err != nil {
-		t.Fatal(err)
-	}
+	registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_generated", Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_generated"); err != nil {
 			t.Error(err)
@@ -152,9 +147,7 @@ func TestLiveExactValuesAndSchema(t *testing.T) {
 	f := newHashFixture(t, "it:live:exact:")
 	h := f.h
 	f.hset(f.prefix+"one", "n", "9007199254740993", "v", "  mixed\x1ftext\x00tail")
-	if _, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_exact", Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}}); err != nil {
-		t.Fatal(err)
-	}
+	registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_exact", Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_exact"); err != nil {
 			t.Error(err)
@@ -176,10 +169,7 @@ func TestLiveIsolationAndManagedTables(t *testing.T) {
 	f := newHashFixture(t, "it:live:isolation:")
 	h := f.h
 	f.hset(f.prefix+"one", "n", "10")
-	r, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_isolation", Apply: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_isolation", Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_isolation"); err != nil {
 			t.Error(err)
@@ -236,10 +226,7 @@ func TestLiveIndexFailuresAndRecovery(t *testing.T) {
 	f := newHashFixture(t, "it:live:failure:")
 	h := f.h
 	f.hset(f.prefix+"one", "n", "10")
-	r, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_failure", Apply: true, Types: map[string]string{"n": "BIGINT"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_failure", Apply: true, Types: map[string]string{"n": "BIGINT"}})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_failure"); err != nil {
 			t.Error(err)
@@ -257,7 +244,7 @@ func TestLiveIndexFailuresAndRecovery(t *testing.T) {
 	if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_failure"); err != nil {
 		t.Fatal(err)
 	}
-	r, err = RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_failure", Apply: true})
+	r, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_failure", Apply: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,9 +271,7 @@ func TestLiveUpdateMissingRowRefusesResurrection(t *testing.T) {
 	f := newHashFixture(t, "it:live:missing:")
 	h := f.h
 	f.hset(f.prefix+"one", "v", "10")
-	if _, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_missing", Apply: true}); err != nil {
-		t.Fatal(err)
-	}
+	registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_missing", Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_missing"); err != nil {
 			t.Error(err)
@@ -324,10 +309,7 @@ func TestLiveUpdateMissingRowRefusesResurrection(t *testing.T) {
 func TestLiveUnregisterPreservesSource(t *testing.T) {
 	f := newHashFixture(t, "it:live:remove:")
 	f.hset(f.prefix+"one", "v", "1")
-	r, err := RegisterLiveHashes(f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_remove", Apply: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_remove", Apply: true})
 	if err := UnregisterLiveHashes(f.h.ctx, f.opts, "it_live_remove"); err != nil {
 		t.Fatal(err)
 	}

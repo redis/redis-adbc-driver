@@ -175,7 +175,7 @@ func TestTimeTZColumns(t *testing.T) {
 	h.dropTables("it_ttz_ctas")
 	h.exec(`CREATE TABLE it_ttz_ctas AS SELECT id, t, t3 FROM it_ttz`)
 	h.expectRows(`SELECT id, t, t3 FROM it_ttz_ctas WHERE id IN (1, 6) ORDER BY id`, "1|10:00:00+02|10:00:00.123+02", "6|10:00:00+02|24:00:00+00")
-	h.exec(`ALTER TABLE it_ttz ADD COLUMN d TIMETZ(0) DEFAULT '12:00:00.6+05'`)
+	h.execOrSkipFlex(`ALTER TABLE it_ttz ADD COLUMN d TIMETZ(0) DEFAULT '12:00:00.6+05'`, "ALTER TABLE")
 	h.expectRows(`SELECT COUNT(*), MIN(d), MAX(d) FROM it_ttz`, "7|12:00:01+05|12:00:01+05")
 
 	// The column's type in the catalog.

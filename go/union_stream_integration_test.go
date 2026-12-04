@@ -154,6 +154,9 @@ func TestUnionAllStreamLifecycle(t *testing.T) {
 	q := "(SELECT id FROM " + a + " LIMIT 25001) UNION ALL (SELECT id FROM " + b + " LIMIT 25001)"
 	raw := h.rawClient()
 	opts := map[string]string{OptionIntStreamBatchRows: "37"}
+	// Flex mode has no Search cursors; TestSQLDirectoryStreamLifecycle covers
+	// its UNION ALL exact-directory streams.
+	const cursorPlan = "Search cursors for limited UNION ALL branches"
 	for _, mode := range []string{"release", "context", "statement", "connection"} {
 		t.Run(mode, func(t *testing.T) {
 			other := h
@@ -170,6 +173,7 @@ func TestUnionAllStreamLifecycle(t *testing.T) {
 			leaf := unionActiveLeaf(reader.union)
 			id := cursorOf(leaf)
 			if leaf == nil || id == 0 {
+				skipFlexPlan(t, h.isFlex(), cursorPlan)
 				t.Fatal("no active child cursor")
 			}
 			if reader.union.(*unionRows).children[1].leaf != nil {
@@ -213,6 +217,10 @@ func TestUnionAllStreamLifecycle(t *testing.T) {
 		root := inspectionReader(r).(*streamReader)
 		leaf := unionActiveLeaf(root.union)
 		id := cursorOf(leaf)
+		if id == 0 && h.isFlex() {
+			r.Release()
+			skipFlexPlan(t, true, cursorPlan)
+		}
 		if u := root.union.(*unionRows); !u.children[0].closed || u.children[1].leaf != leaf || id == 0 {
 			r.Release()
 			t.Fatal("child transition did not close left/open right")

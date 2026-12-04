@@ -151,9 +151,10 @@ func TestSQLAggBoolAnyValueCountDistinct(t *testing.T) {
 		"a|false|true|true", "b|true|true|false", "c|NULL|NULL|NULL")
 
 	// Over a boolean column they run in the index, as MAX / MIN of 0 and 1.
+	// Flex mode aggregates in the driver, never in the index.
 	q := `SELECT g, BOOL_OR(b), BOOL_AND(b), EVERY(b) FROM it_agg GROUP BY g ORDER BY g`
-	if _, _, indexAgg := h.planOf(q); !indexAgg {
-		t.Errorf("%s: not aggregated in the index", q)
+	if _, _, indexAgg := h.planOf(q); indexAgg == h.isFlex() {
+		t.Errorf("%s: aggregated in the index %v, Flex mode %v", q, indexAgg, h.isFlex())
 	}
 	h.expectRows(q, "a|true|false|false", "b|false|false|false", "c|NULL|NULL|NULL")
 	q = `SELECT BOOL_OR(v > 4) FROM it_agg`
@@ -375,8 +376,9 @@ func TestSQLAggFilter(t *testing.T) {
 	// SUM(id), not SUM(v): on a cluster a shard whose rows of a group all
 	// lack v reports its SUM as nan, and the driver then aggregates itself.
 	// Which shard has which rows depends on the table's key prefix.
-	if _, _, indexAgg := h.planOf(`SELECT g, COUNT(*), SUM(id) FROM it_agg GROUP BY g`); !indexAgg {
-		t.Errorf("COUNT / SUM without FILTER: not aggregated in the index")
+	// Flex mode aggregates in the driver, never in the index.
+	if _, _, indexAgg := h.planOf(`SELECT g, COUNT(*), SUM(id) FROM it_agg GROUP BY g`); indexAgg == h.isFlex() {
+		t.Errorf("COUNT / SUM without FILTER: aggregated in the index %v, Flex mode %v", indexAgg, h.isFlex())
 	}
 
 	// As window functions; a filtered COUNT(*) counts only the rows kept.

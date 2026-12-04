@@ -290,7 +290,7 @@ func TestSQLRowValueKeysetBound(t *testing.T) {
 		if tbl == "it_rv_ksn" {
 			typ += " NOINDEX"
 		}
-		h.exec("ALTER TABLE " + tbl + " ADD COLUMN m " + typ)
+		h.execOrSkipFlex("ALTER TABLE "+tbl+" ADD COLUMN m "+typ, "ALTER TABLE")
 		h.exec("INSERT INTO " + tbl + " (id, i, m) VALUES (31, 1, 4), (32, 2, 6), (33, 3, NULL), (34, 4, 5)")
 	}
 	cols = append(cols, struct {

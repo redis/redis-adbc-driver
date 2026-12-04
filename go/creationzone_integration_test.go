@@ -138,7 +138,7 @@ func TestCreationZoneDefault(t *testing.T) {
 		typed TIMESTAMPTZ DEFAULT TIMESTAMPTZ '2024-03-10 02:30',
 		naive TIMESTAMP DEFAULT '2024-01-01 00:00'::timestamptz, from_date TIMESTAMPTZ DEFAULT DATE '2024-01-01',
 		from_naive TIMESTAMPTZ DEFAULT TIMESTAMP '2024-01-01 00:00')`)
-	h.exec(`ALTER TABLE it_cz_def ADD COLUMN added TIMESTAMPTZ DEFAULT '2024-07-01 12:00'`)
+	h.execOrSkipFlex(`ALTER TABLE it_cz_def ADD COLUMN added TIMESTAMPTZ DEFAULT '2024-07-01 12:00'`, "ALTER TABLE")
 	h.exec(`CREATE TABLE it_cz_def2 (id INTEGER)`)
 	h.exec(`INSERT INTO it_cz_def2 VALUES (1)`)
 	h.exec(`ALTER TABLE it_cz_def2 ADD COLUMN later TIMESTAMPTZ`)
@@ -180,7 +180,7 @@ func TestCreationZoneCheck(t *testing.T) {
 	h.exec(`SET TIME ZONE 'America/New_York'`)
 	h.exec(`CREATE TABLE it_cz_chk (id INTEGER, tz TIMESTAMPTZ CHECK (tz >= '2024-01-01 00:00'), ts TIMESTAMP,
 		CONSTRAINT naive_after CHECK (ts >= TIMESTAMPTZ '2024-01-01 00:00'))`)
-	h.exec(`ALTER TABLE it_cz_chk ADD CONSTRAINT before_2025 CHECK (tz < '2025-01-01 00:00')`)
+	h.execOrSkipFlex(`ALTER TABLE it_cz_chk ADD CONSTRAINT before_2025 CHECK (tz < '2025-01-01 00:00')`, "ALTER TABLE")
 	// As Postgres's pg_get_constraintdef, with the instants' offset in New
 	// York.
 	h.expectChecks(raw, "it_cz_chk", "it_cz_chk_tz_check: tz >= '2024-01-01 00:00:00-05'",

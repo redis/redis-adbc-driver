@@ -216,6 +216,7 @@ func TestSQLDefaultsValidation(t *testing.T) {
 
 	h.exec(`CREATE TABLE it_def_ok (a INTEGER)`)
 	h.exec(`INSERT INTO it_def_ok VALUES (1)`)
+	h.skipFlexStatement(`ALTER TABLE it_def_ok ADD COLUMN c INTEGER DEFAULT a`, "ALTER TABLE")
 	h.expectError(`ALTER TABLE it_def_ok ADD COLUMN c INTEGER DEFAULT a`, "cannot use column reference in DEFAULT expression")
 	h.expectError(`ALTER TABLE it_def_ok ADD COLUMN c INTEGER DEFAULT 'abc'`, `column "c"`)
 	h.expectError(`ALTER TABLE it_def_ok ADD COLUMN c INTEGER NOT NULL`, `column "c" of relation "it_def_ok" contains null values`)
@@ -308,7 +309,7 @@ func TestSQLAddColumnDefault(t *testing.T) {
 
 	h.exec(`CREATE TABLE it_def_add (id INTEGER NOT NULL, label VARCHAR)`)
 	h.exec(`INSERT INTO it_def_add VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')`)
-	h.exec(`ALTER TABLE it_def_add ADD COLUMN qty INTEGER DEFAULT 7`)
+	h.execOrSkipFlex(`ALTER TABLE it_def_add ADD COLUMN qty INTEGER DEFAULT 7`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_def_add ADD COLUMN tag VARCHAR NOT NULL DEFAULT 'old'`)
 	h.exec(`ALTER TABLE it_def_add ADD COLUMN blank VARCHAR DEFAULT ''`)
 	if f := h.rowFields(raw, "public", "it_def_add"); f["qty"] != 4 || f["tag"] != 4 || f["blank"] != 4 {
@@ -490,7 +491,7 @@ func TestSQLAlterColumnDefault(t *testing.T) {
 	h.dropTables("it_def_alt")
 	h.exec(`CREATE TABLE it_def_alt (id INTEGER, qty INTEGER)`)
 	h.exec(`INSERT INTO it_def_alt VALUES (1, NULL)`)
-	h.exec(`ALTER TABLE it_def_alt ALTER COLUMN qty SET DEFAULT 40 + 2`)
+	h.execOrSkipFlex(`ALTER TABLE it_def_alt ALTER COLUMN qty SET DEFAULT 40 + 2`, "ALTER TABLE")
 	h.exec(`INSERT INTO it_def_alt (id) VALUES (2)`)
 	h.expectRows(`SELECT column_default FROM information_schema.columns WHERE table_name = 'it_def_alt' AND column_name = 'qty'`, "40 + 2")
 	h.exec(`ALTER TABLE it_def_alt ALTER qty DROP DEFAULT`)
@@ -553,7 +554,7 @@ func TestSQLAddColumnDefaultConcurrentInsert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.exec(`ALTER TABLE it_def_race ADD COLUMN extra INTEGER DEFAULT 11`)
+	h.execOrSkipFlex(`ALTER TABLE it_def_race ADD COLUMN extra INTEGER DEFAULT 11`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_def_race ADD COLUMN plain VARCHAR`)
 	root, err := raw.HGet(h.ctx, snapshotCatalogKey, "root").Result()
 	if err != nil {
@@ -586,7 +587,7 @@ func TestSQLDefaultsTemp(t *testing.T) {
 	h.exec(`DROP TABLE IF EXISTS pg_temp.it_def_tmp`)
 	h.exec(`CREATE TEMP TABLE it_def_tmp (a INTEGER, b VARCHAR DEFAULT 'tmp')`)
 	h.exec(`INSERT INTO it_def_tmp (a) VALUES (1)`)
-	h.exec(`ALTER TABLE it_def_tmp ADD COLUMN c INTEGER DEFAULT 3`)
+	h.execOrSkipFlex(`ALTER TABLE it_def_tmp ADD COLUMN c INTEGER DEFAULT 3`, "ALTER TABLE")
 	h.exec(`INSERT INTO it_def_tmp (a, c) VALUES (2, NULL)`)
 	h.expectRows(`SELECT a, b, c FROM it_def_tmp ORDER BY a`, "1|tmp|3", "2|tmp|NULL")
 	h.expectRows(`SELECT a FROM it_def_tmp WHERE c = 3`, "1")

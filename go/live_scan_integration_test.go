@@ -96,9 +96,7 @@ func liveStreamFixture(t *testing.T) (*hashFixture, [][]string) {
 	}
 	f.hset(keys[4], "text", "null numeric")
 	f.hset(f.prefix+"nested:child", "n", "999")
-	if _, err := RegisterLiveHashes(f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_stream", Apply: true, Types: map[string]string{"n": "BIGINT", "text": "VARCHAR"}}); err != nil {
-		t.Fatal(err)
-	}
+	registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_stream", Apply: true, Types: map[string]string{"n": "BIGINT", "text": "VARCHAR"}})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(f.h.ctx, f.opts, "it_live_stream"); err != nil {
 			t.Error(err)

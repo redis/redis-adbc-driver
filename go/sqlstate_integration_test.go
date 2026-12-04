@@ -277,6 +277,15 @@ func TestSQLErrorStates(t *testing.T) {
 		{`ALTER TABLE it_err ALTER COLUMN n TYPE RECORD`, arg, "42P16", `column "n" has pseudo-type record`},
 		{`ALTER TABLE it_err ALTER COLUMN n TYPE VARCHAR(0)`, data, "22023", "length for type varchar must be at least 1"},
 	} {
+		// An invalid target type is rejected while its name is resolved,
+		// before Flex mode sees the statement; its state is checked in both
+		// modes.
+		invalidType := strings.HasSuffix(c.sql, " TYPE RECORD") || strings.HasSuffix(c.sql, " TYPE VARCHAR(0)")
+		if h.isFlex() && strings.HasPrefix(c.sql, "ALTER TABLE ") && !invalidType {
+			// Flex mode refuses ALTER TABLE before checking it.
+			checkFlexRefusal(t, c.sql, h.stmtErr(c.sql, nil), "ALTER TABLE")
+			continue
+		}
 		checkState(t, c.sql, h.stmtErr(c.sql, nil), c.code, c.state, c.msg)
 	}
 	// Nothing was written.
@@ -297,7 +306,11 @@ func TestSQLErrorStates(t *testing.T) {
 	checkState(t, "bound 'x' cast to INTEGER", h.stmtErr(`SELECT CAST($1 AS INTEGER)`, strRec), data, "22P02", `"x"`)
 	checkState(t, "bound 'x' inserted into INTEGER", h.stmtErr(`INSERT INTO it_err (id, n) VALUES (2, $1)`, strRec), data, "22P02", `column "n": `)
 	// A transform expression has no parameters, as in Postgres's ALTER TABLE.
-	checkState(t, "bound parameter in USING", h.stmtErr(`ALTER TABLE it_err ALTER COLUMN n TYPE BIGINT USING $1`, strRec), absent, "42P02", "there is no parameter $1")
+	if h.isFlex() {
+		checkFlexRefusal(t, "bound parameter in USING", h.stmtErr(`ALTER TABLE it_err ALTER COLUMN n TYPE BIGINT USING $1`, strRec), "ALTER TABLE")
+	} else {
+		checkState(t, "bound parameter in USING", h.stmtErr(`ALTER TABLE it_err ALTER COLUMN n TYPE BIGINT USING $1`, strRec), absent, "42P02", "there is no parameter $1")
+	}
 	ub := array.NewUint64Builder(mem)
 	defer ub.Release()
 	ub.Append(1 << 63)
