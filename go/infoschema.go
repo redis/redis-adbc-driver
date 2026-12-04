@@ -403,8 +403,15 @@ func (e *executor) infoSchemaTable(ctx context.Context, name string) (*tableMeta
 					nullValue(typeString), nullValue(typeString), optString(vms[i].Comment)})
 			}
 		case "columns":
+			// Column rows need descriptors only. A shared read view describes
+			// unmanaged registrations without opening their sources, as
+			// GetObjects does; getTable would refuse them (#814).
+			load := e.store.getTable
+			if sharedSnapshotScope(ctx) {
+				load = e.store.describeTable
+			}
 			for _, t := range tables {
-				meta, err := e.store.getTable(ctx, stored, t)
+				meta, err := load(ctx, stored, t)
 				if err != nil {
 					continue // dropped meanwhile
 				}

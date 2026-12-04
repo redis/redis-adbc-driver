@@ -1157,12 +1157,26 @@ func (s *store) getTableMetadata(ctx context.Context, schema, table string) (*ta
 	return &meta, nil
 }
 
+// describeTable loads a table descriptor for catalog discovery, which reads
+// metadata and never rows. An unmanaged registration's descriptor is catalog
+// metadata in the pinned generation, so a shared read view describes it here;
+// statements that plan or read its source rows use getTable, which still
+// refuses (#814). Live tables keep liveTable's refusal.
+func (s *store) describeTable(ctx context.Context, schema, table string) (*tableMeta, error) {
+	meta, err := s.getTableMetadata(context.WithValue(ctx, catalogDescriptorKey{}, true), schema, table)
+	if err == nil && !meta.Live {
+		err = validateSnapshotDescriptor(ctx, meta)
+	}
+	return meta, err
+}
+
 // Apply the same local metadata policy to ordinary loads and already-decoded
 // private descriptors. This does not open an index or replace snapshot proofs.
 func (s *store) hydrateTableMetadata(ctx context.Context, meta *tableMeta, readAt time.Time) error {
 	if meta.Unmanaged {
 		meta.Foreign = meta.UnmanagedForeign
-		if sharedSnapshotScope(ctx) {
+		// The registration is pinned catalog metadata; its source rows are not.
+		if sharedSnapshotScope(ctx) && !catalogDescriptorOnly(ctx) {
 			return unmanagedUnsupported("shared read snapshots")
 		}
 	}
@@ -1895,6 +1909,11 @@ func (s *store) listTables(ctx context.Context, schema string) ([]string, error)
 	if ref, ok, err := s.liveRefFor(ctx, schema); err != nil {
 		return nil, err
 	} else if ok {
+		// Live registrations are application state outside the pinned managed
+		// generation, so a shared read view lists none of them.
+		if sharedSnapshotScope(ctx) {
+			return nil, nil
+		}
 		return s.liveNames(ctx, ref)
 	}
 	if schema == foreignSchema && !s.snapshots {

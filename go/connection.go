@@ -489,10 +489,7 @@ func (c *connectionImpl) GetTableSchema(ctx context.Context, catalog *string, db
 		return nil, err
 	}
 	// Schema discovery uses immutable metadata, not row/index permissions.
-	meta, err := c.store.getTableMetadata(ctx, schema, tableName)
-	if err == nil && !meta.Live {
-		err = validateSnapshotDescriptor(ctx, meta)
-	}
+	meta, err := c.store.describeTable(ctx, schema, tableName)
 	if err != nil {
 		v, verr := c.store.getView(ctx, schema, tableName)
 		if verr != nil {
@@ -662,13 +659,8 @@ func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog strin
 				if v, err = c.store.getView(ctx, schema, ent.name); err == nil {
 					cols = v.Columns
 				}
-			} else if meta, err = c.store.getTableMetadata(ctx, schema, ent.name); err == nil {
-				if !meta.Live {
-					err = validateSnapshotDescriptor(ctx, meta)
-				}
-				if err == nil {
-					cols = meta.Columns
-				}
+			} else if meta, err = c.store.describeTable(ctx, schema, ent.name); err == nil {
+				cols = meta.Columns
 			}
 			if err != nil {
 				var ae adbc.Error
