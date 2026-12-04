@@ -4,6 +4,7 @@
 package redis
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -192,4 +193,42 @@ func TestLiveRebuildSequence(t *testing.T) {
 	// Views cannot be created in a live schema; the error says so.
 	h.expectError("CREATE VIEW redis_live.v816 AS SELECT 1 AS one", "holds live tables")
 	h.exec("TRUNCATE redis_live.users816")
+}
+
+// #816: one live write reads at most liveManagedSourceRows managed and
+// temporary rows (lowered to 2 here), counting all of its sources, and fails
+// with SQLSTATE 54000 before writing anything beyond that.
+func TestLiveManagedSourceRowBound(t *testing.T) {
+	h, raw := liveSchemaHarness(t)
+	old := liveManagedSourceRows
+	liveManagedSourceRows = 2
+	t.Cleanup(func() { liveManagedSourceRows = old })
+	h.exec("CREATE TABLE redis_live.bound816 (name TEXT)")
+	t.Cleanup(func() {
+		h.exec("DROP TABLE IF EXISTS redis_live.bound816")
+		deleteKeys(t, h, raw, "redis_live:bound816*")
+	})
+	h.exec("CREATE TEMPORARY TABLE one816 (name TEXT)")
+	h.exec("CREATE TEMPORARY TABLE two816 (name TEXT)")
+	h.exec("INSERT INTO one816 VALUES ('a'), ('b')")
+	h.exec("INSERT INTO two816 VALUES ('c')")
+	if n := h.exec("INSERT INTO redis_live.bound816 SELECT name FROM one816"); n != 2 {
+		t.Fatal("live INSERT … SELECT at the bound inserted", n)
+	}
+
+	sql := "INSERT INTO redis_live.bound816 SELECT o.name FROM one816 o JOIN two816 w ON o.name <> w.name"
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(h.ctx)
+	if err := st.SetSqlQuery(h.ctx, sql); err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.ExecuteUpdate(h.ctx)
+	var ae adbc.Error
+	if !errors.As(err, &ae) || string(ae.SqlState[:]) != "54000" || !strings.Contains(err.Error(), "at most 2 rows") {
+		t.Fatalf("%s: got %v, want SQLSTATE 54000 naming the bound", sql, err)
+	}
+	h.expectRows("SELECT count(*) FROM redis_live.bound816", "2")
 }

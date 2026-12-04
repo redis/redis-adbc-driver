@@ -11,7 +11,8 @@ import (
 
 // liveManagedSourceRows bounds the managed and temporary rows one live write
 // reads into memory. It matches the managed staging budget's row-write limit.
-const liveManagedSourceRows = 100_000
+// It is a variable only so tests can lower it.
+var liveManagedSourceRows = 100_000
 
 // liveManagedSourceError is the isolated live store's refusal of a table that
 // is not live. A live write resolves such a FROM item through its parent
