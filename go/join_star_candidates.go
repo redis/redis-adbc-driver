@@ -17,25 +17,32 @@ import "context"
 // flexReaderPlan evaluates a parallel reader's Flex filter once
 // (fetchCompleteFlexCandidates). over proves the ordinary scan budget refuses
 // its complete candidates (flexCandidateCounts.refused), so the reader uses
-// exact-directory ranges. Otherwise, a set within flexSharedFor(view) that
-// fills at least two chunks is materialized once (cands, bounds). Neither: the
-// reader keeps its existing plan. If Search refuses the fetch size, the
-// filter is counted first, then fetched.
+// exact-directory ranges. Otherwise, a set within its shared budget that
+// fills at least two chunks is materialized once (cands, bounds). Neither:
+// the reader keeps its existing plan. The budget is flexSharedSplitFor: a
+// large table's query with a splittable key union is read as batches under
+// Search's result limit (completeSnapshotSearch) from the start. On the SSB
+// SF1 Flex fixture, Q3.1's 1.23M lineorder candidates took 22.9 s as one
+// FT.SEARCH, refused, and 13.0 s as 3 batches at a time. If Search refuses
+// the fetch size (its own result limit, or a batch over it), the filter is
+// counted first, then fetched within flexSharedFor(view), so a skewed union
+// is not split again.
 func (e *executor) flexReaderPlan(ctx context.Context, view *tableMeta, query string) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
 	if e.store == nil || !e.store.flexEnabled() || query == "" || query == "*" {
 		return nil, nil, false, nil
 	}
-	budget := flexSharedFor(view)
+	budget := flexSharedSplitFor(view, query)
 	cands, counts, err := fetchCompleteFlexCandidates(ctx, e.store, view, query, budget)
 	if err != nil {
 		return nil, nil, false, err
 	}
 	if counts == nil {
+		budget = flexSharedFor(view)
 		if counts, err = e.store.completeFlexCandidateCounts(ctx, view, query); err != nil || counts == nil {
 			return nil, nil, false, err
 		}
 		if !counts.refused(budget) && counts.total() >= 2*starChunkRows {
-			cands, bounds, err = e.sharedFlexCandidates(ctx, view, query, counts)
+			cands, bounds, err = e.sharedFlexCandidates(ctx, view, query, counts, budget)
 			return cands, bounds, counts.refused(flexScanCandidates), err
 		}
 		cands = nil
@@ -53,11 +60,11 @@ func (e *executor) flexReaderPlan(ctx context.Context, view *tableMeta, query st
 // sharedFlexCandidates returns a Flex filter's complete candidates and their
 // row-ID chunks of at most starChunkRows IDs. It returns nil, and the caller
 // keeps its existing plan, without a plain index, when the set exceeds
-// flexSharedFor(view) or Search's own result limit, or when it fills fewer
-// than two chunks. counts are flexReaderPlan's, so the fetch is the only
-// further evaluation of query (openFlexSnapshotCandidatesCounted).
-func (e *executor) sharedFlexCandidates(ctx context.Context, view *tableMeta, query string, counts *flexCandidateCounts) (*snapshotCandidateScan, [][2]string, error) {
-	cands, err := openFlexSnapshotCandidatesCounted(ctx, e.store, view, query, nil, nil, flexSharedFor(view), counts)
+// budget or Search's own result limit, or when it fills fewer than two
+// chunks. counts are flexReaderPlan's, so the fetch is the only further
+// evaluation of query (openFlexSnapshotCandidatesCounted).
+func (e *executor) sharedFlexCandidates(ctx context.Context, view *tableMeta, query string, counts *flexCandidateCounts, budget flexCandidateBudget) (*snapshotCandidateScan, [][2]string, error) {
+	cands, err := openFlexSnapshotCandidatesCounted(ctx, e.store, view, query, nil, nil, budget, counts)
 	if err != nil || cands == nil {
 		return nil, nil, err
 	}
