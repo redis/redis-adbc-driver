@@ -18,8 +18,10 @@ import (
 )
 
 // prefetchOrderHook numbers every command, and records the first FT.SEARCH
-// of a key union over 100 terms (the fact's demand) and the last HMGET that
-// reads field (a column of the last dimension prepared).
+// of a key union over half of flexUnionBatchTerms terms (a batch of the
+// fact's demand: flexUnionBatchSize reads its 1,000 keys as batches of 31-32)
+// and the last HMGET that reads field (a column of the last dimension
+// prepared).
 type prefetchOrderHook struct {
 	field string
 	mu    sync.Mutex
@@ -35,7 +37,7 @@ func (h *prefetchOrderHook) see(c goredis.Cmder) {
 	args := c.Args()
 	switch c.Name() {
 	case "ft.search":
-		if len(args) > 2 && strings.Count(fmt.Sprint(args[2]), " | ") >= 100 && h.firstUnion == 0 {
+		if len(args) > 2 && strings.Count(fmt.Sprint(args[2]), " | ") >= flexUnionBatchTerms/2 && h.firstUnion == 0 {
 			h.firstUnion = h.seq
 		}
 	case "hmget":
