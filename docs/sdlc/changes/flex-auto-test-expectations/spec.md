@@ -39,8 +39,10 @@ per-row oracle in the tests that have one.
 store it builds takes `h.isFlex()`, as its comment already said. So do
 `testVisitSelectRows` and `testSemiJoinSharedScan`, which only passed their
 argument on. On RAM the `default` subtests stay in default mode. On a Flex
-database they run in Flex mode on their smaller fixtures. The `flex` subtests
-and `TestSQLFlexKeyedSemiJoins` were already in Flex mode.
+database they run in Flex mode on their smaller fixtures. The `flex` subtests,
+`TestSQLFlexKeyedSemiJoins` and `TestFlexParallelWholeRead` (#826, merged
+after this branch started) already force `adbc.redis.flex=true`, so dropping
+their `true` argument changes nothing.
 
 ## ACL Flex detection
 
