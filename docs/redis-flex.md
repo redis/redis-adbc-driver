@@ -168,6 +168,16 @@ Publication requires readiness, no indexing failures, exact prefix/cardinality
 and a warning-free indexed-row count. Flex writers require FT.SEARCH permission
 for this proof; the RAM write-only initial-scan fallback is unavailable.
 
+A Search disk GC cycle that runs while a query is open on a Flex index merges
+nothing, and no later cycle runs until enough new changes arrive. On a large
+uncompacted index the proof holds its query open for tens of seconds. So for an
+output of at least 1,000,000 rows the driver first waits, after readiness, for
+`FT.INFO` to report one more completed GC cycle. The wait lasts at most 15
+minutes and ends at least 2 minutes before the statement deadline. The driver
+then rechecks readiness and runs the unchanged proof. A large Flex load returns
+later, by up to one GC interval, and its table is compacted. See the
+[change record](sdlc/changes/flex-proof-gc-809/spec.md).
+
 Compaction creates its final index before copying complete images. If a populated
 private output has lost its index, the driver retires that job and rebuilds fresh
 output from retained immutable sources. It does not initial-scan Flex or replay

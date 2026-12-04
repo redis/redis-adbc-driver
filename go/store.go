@@ -730,6 +730,10 @@ type indexInfo struct {
 	// attrs are the attributes: each one's identifier, attribute name, type
 	// and options (SORTABLE, SEPARATOR ",", …).
 	attrs []indexAttr
+	// gcCycles is gc_stats.total_cycles, the completed GC cycles, when the
+	// reply has it (gcKnown).
+	gcCycles int64
+	gcKnown  bool
 }
 
 type indexAttr struct {
@@ -830,6 +834,11 @@ func indexInfoOf(reply any) indexInfo {
 			errs, _ := redisReplyFields(value)
 			info.lastError = fmt.Sprint(errs["last indexing error"])
 			info.lastErrorKey = fmt.Sprint(errs["last indexing error key"])
+		case "gc_stats":
+			gc, _ := redisReplyFields(value)
+			if n, err := strconv.ParseInt(fmt.Sprint(gc["total_cycles"]), 10, 64); err == nil && gc["total_cycles"] != nil {
+				info.gcCycles, info.gcKnown = n, true
+			}
 		case "attributes":
 			attrs, _ := value.([]any)
 			for _, a := range attrs {
