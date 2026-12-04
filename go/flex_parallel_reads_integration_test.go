@@ -231,7 +231,7 @@ func TestSQLFlexPartitionedAggregateCandidates(t *testing.T) {
 	if len(want) == 0 || len(want) >= 300 {
 		t.Fatalf("RAM reference has %d groups; want some of the 300 filtered out", len(want))
 	}
-	check := func(candidates bool) {
+	check := func(candidates bool) map[string]any {
 		t.Helper()
 		rows, diag := flexPlan(t, h, q44)
 		if strings.Join(rows, "\n") != strings.Join(want, "\n") {
@@ -247,8 +247,13 @@ func TestSQLFlexPartitionedAggregateCandidates(t *testing.T) {
 		if candidates && processed > float64(n)/2 || !candidates && processed < float64(n) {
 			t.Fatalf("candidates=%v: %v rows read of %d", candidates, processed, n)
 		}
+		return plan
 	}
-	check(true)
+	// The table spans three default row-ID windows, fewer than
+	// flexWindowMin, so its filter is counted whole.
+	if plan := check(true); plan["candidate_window_counts"] != float64(0) || plan["candidate_windows_over_budget"] != false {
+		t.Fatalf("default windows: plan %v", plan)
+	}
 	// A HAVING subquery that fails (more than one row) fails only where a
 	// group exists, as on RAM, where the serial aggregate evaluates it.
 	const many = `SELECT item, AVG(v) FROM it_fpc WHERE s = %d GROUP BY item HAVING AVG(v) > (SELECT v FROM it_fpc WHERE s = 4)`
@@ -258,8 +263,46 @@ func TestSQLFlexPartitionedAggregateCandidates(t *testing.T) {
 		c.expectError(strings.ReplaceAll(fmt.Sprintf(many, 4), "it_fpc", table), "more than one row")
 	}
 	shared, top := flexSharedCandidates, flexSharedCandidatesMax
+	t.Cleanup(func() { flexSharedCandidates, flexSharedCandidatesMax = shared, top })
+
+	// Seventeen windows of 8,192 row IDs (flexCandidatesOverBudget). A sixth
+	// of the rows is well within the budget: one wave of windows, then the
+	// exact count, and the candidates are read as before.
+	windowRows := flexWindowRows
+	flexWindowRows = 8192
+	t.Cleanup(func() { flexWindowRows = windowRows })
+	if plan := check(true); plan["candidate_window_counts"].(float64) < flexUnionWorkers || plan["candidate_windows_over_budget"] != false {
+		t.Fatalf("small set in windows: plan %v", plan)
+	}
+	// TPC-H Q1's shape: a filter keeping nearly every row, over a lowered
+	// budget. The windows prove the refusal before the complete count, and
+	// the partitions read the exact directories, as a refused count makes
+	// them do. Results equal RAM's.
+	flexSharedCandidates = flexCandidateBudget{rows: 10_000, bytes: shared.bytes}
+	flexSharedCandidatesMax = flexSharedCandidates
+	const q1 = `SELECT s, COUNT(*), SUM(v), AVG(v), MIN(v), MAX(v), SUM(v * (1 - v)) FROM it_fpc
+		WHERE item <= 296 GROUP BY s ORDER BY s`
+	q1Want, _ := flexPlan(t, ram, strings.ReplaceAll(q1, "it_fpc", "it_fpc_ram"))
+	rows, diag := flexPlan(t, h, q1)
+	if strings.Join(rows, "\n") != strings.Join(q1Want, "\n") {
+		t.Fatalf("broad filter: Flex rows differ:\n%s\nwant:\n%s", strings.Join(rows, "\n"), strings.Join(q1Want, "\n"))
+	}
+	plan, _ := diag["plan"].(map[string]any)
+	if plan["kind"] != "partitioned_exact" || plan["complete_flex_candidates"] != false || plan["candidate_windows_over_budget"] != true {
+		t.Fatalf("broad filter: plan %v", plan)
+	}
+	if counted := plan["candidate_window_counts"].(float64); counted < 1 || counted >= 17 {
+		t.Fatalf("broad filter: %v windows counted to prove the refusal, want fewer than all 17", counted)
+	}
+	if processed, _ := diag["processed_rows"].(float64); processed < float64(n) {
+		t.Fatalf("broad filter: %v rows read of %d", processed, n)
+	}
+	flexWindowRows = windowRows
+
+	// The complete count still refuses a set over the budget by itself.
 	flexSharedCandidates = flexCandidateBudget{rows: 100, bytes: shared.bytes}
 	flexSharedCandidatesMax = flexSharedCandidates
-	t.Cleanup(func() { flexSharedCandidates, flexSharedCandidatesMax = shared, top })
-	check(false)
+	if plan := check(false); plan["candidate_window_counts"] != float64(0) {
+		t.Fatalf("whole count: plan %v", plan)
+	}
 }
