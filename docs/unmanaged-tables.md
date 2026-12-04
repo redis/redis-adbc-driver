@@ -258,7 +258,9 @@ error, inspect source state before retrying a write.
 
 Unmanaged tables reject ALTER, TRUNCATE (including `truncate_adopted=true`),
 managed index changes, replacement without dedicated-source consent, retained write
-preparation, shared read snapshots and native row-ID reads. Default managed row-range
+preparation, row reads in shared read snapshots and native row-ID reads. A bound
+[shared read snapshot](shared-read-snapshots.md#live-and-unmanaged-tables) still
+lists and describes the registration. Default managed row-range
 partitions remain unsupported; explicit
 [unmanaged deferred partitions](unmanaged-partitions.md) use disjoint raw-key
 hash buckets and preserve live-source semantics.
