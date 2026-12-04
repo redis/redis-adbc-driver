@@ -72,8 +72,10 @@ func (h *prefetchOrderHook) ProcessPipelineHook(next goredis.ProcessPipelineHook
 // unfiltered demand accepts. The fact's complete candidates are then read
 // while those dimensions are prepared (factPrefetch), and give the eager
 // join's exact result. When a later unfiltered dimension does add a demand
-// (orders with few distinct keys), the final query differs: the prefetched
-// read goes unused and the fact is read again, still exactly.
+// (orders with few distinct keys), the final query differs: the read started
+// after part goes unused, and the fact is read again, still exactly. With
+// that small demand the fact is not a large Flex demand, so it is read by the
+// serial streamed join (the snowflake plan stays the statement's plan).
 func TestSQLFlexSnowflakeFactPrefetch(t *testing.T) {
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
 	hook := &prefetchOrderHook{field: "o_year"}
@@ -181,14 +183,18 @@ func TestSQLFlexSnowflakeFactPrefetch(t *testing.T) {
 	}
 
 	// Orders with only 9 distinct join keys: an unfiltered dimension whose
-	// demand the final query adds, so the prefetched query is not used.
+	// demand the final query adds. The prediction made after part still
+	// starts the read, and the fact must not use it.
 	q9Few := strings.Replace(q9, "it_pf_orders,", "it_pf_orders9,", 1)
 	want = eager(q9Few)
 	got, plan = run(q9Few)
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("streamed join with an orders demand returned\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if plan["kind"] != "parallel_streaming_star_join" || plan["prefetched_candidates"] == true {
+	if plan["prefetched_candidates"] == true {
 		t.Fatalf("the fact used a prefetch for another demand: %v", plan)
+	}
+	if plan["kind"] != "streaming_snowflake_join" || plan["fact_prefetch_after_dimensions"] != float64(1) {
+		t.Fatalf("want the snowflake plan of a read started after the first dimension and not used: %v", plan)
 	}
 }
