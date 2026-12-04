@@ -137,8 +137,10 @@ Direct Redis writes must respect registered field encodings; they do not receive
 SQL type/constraint validation. New source fields do not automatically become
 SQL columns.
 
-The mode supports SELECT, INSERT, UPDATE, DELETE, MERGE, RETURNING, and Arrow ingestion with explicit creation/replacement configuration. It excludes shared managed snapshots, retained execution,
-TRUNCATE, SQL schema-changing DDL, and mixed managed/live write statements.
+The mode supports SELECT, INSERT, UPDATE, DELETE, MERGE, RETURNING, TRUNCATE, and Arrow ingestion with explicit creation/replacement configuration. It excludes shared managed snapshots, retained execution,
+and SQL column DDL. Live writes may read managed and temporary tables through a
+bounded in-memory read, and managed writes may read live tables as sources; see
+[consistency](live-hash-tables.md#consistency-and-schema).
 Compatible field exposure/removal, SQL column renames and index-policy changes
 use the explicit, quiescent [live evolution workflow](live-hash-tables.md#evolve-a-live-registration). Ordinary
 SELECTs may join live and managed tables; only the managed portion is frozen.

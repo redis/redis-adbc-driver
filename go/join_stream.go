@@ -67,6 +67,9 @@ type starShape struct {
 	// crossKeys are residual equalities between two inner dimensions, which
 	// reduce each other's prepared rows (reduceSnowflakeCrossKeys).
 	crossKeys []snowflakeCrossKey
+	// factPrefetch is the fact's complete Flex candidate read, started while
+	// the last dimensions are prepared (startFactPrefetch), or nil.
+	factPrefetch *factPrefetch
 }
 
 // smallRowEntries is the most entries a Go map holds in its single first
@@ -612,7 +615,25 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 	// also bounds the key demand it then derives for its branch or the fact.
 	ways, order := snowflakeSidewaysPlan(shape)
 	sideways := 0
-	for _, d := range order {
+	// A large fact's demand limits depend only on stored row counts, so the
+	// fact's candidate read may start before the last dimensions are read.
+	if e.largeFactDemand() {
+		if factRows, ok := starRows(jp.items[shape.fact].base); ok {
+			for i := range shape.dims {
+				if dimRows, ok := starRows(jp.items[shape.dims[i].item].base); ok {
+					shape.dims[i].demandLimit = flexFactDemandLimit(factRows, dimRows)
+				}
+			}
+		}
+	}
+	// Every exit waits for a started prefetch; it is never cancelled.
+	defer func() { shape.factPrefetch.wait() }()
+	for pos, d := range order {
+		if shape.factPrefetch == nil && spill == nil && factPrefetchReady(shape, jp, order, pos) {
+			if shape.factPrefetch = e.startFactPrefetch(ctx, shape, jp, params); shape.factPrefetch != nil {
+				shape.factPrefetch.after = pos
+			}
+		}
 		dim := &shape.dims[d]
 		for _, w := range ways {
 			if w.dst != d {
@@ -768,16 +789,10 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 		if spill != nil {
 			plan["spilled_dimension"], plan["spill_partitions"] = spill.dim, len(spillDimRows)
 		}
-		e.diagnostics.setPlan(plan)
-	}
-	if e.largeFactDemand() {
-		if factRows, ok := starRows(jp.items[shape.fact].base); ok {
-			for i := range shape.dims {
-				if dimRows, ok := starRows(jp.items[shape.dims[i].item].base); ok {
-					shape.dims[i].demandLimit = flexFactDemandLimit(factRows, dimRows)
-				}
-			}
+		if shape.factPrefetch != nil {
+			plan["fact_prefetch_after_dimensions"] = shape.factPrefetch.after
 		}
+		e.diagnostics.setPlan(plan)
 	}
 	demand, err := starFactDimensionDemand(ctx, jp.items[shape.fact].view(), shape.dims, e.demandTermLimit())
 	if err != nil {

@@ -69,6 +69,12 @@ var subqueryStats struct {
 	// sharedSemiJoins counts semi-join bodies built from a sibling's scan
 	// (semijoin_shared.go); semiJoins counts them too.
 	sharedSemiJoins atomic.Int64
+	// flexParallelReads counts whole reads of a Flex table visited from
+	// parallel row-ID ranges (visitFlexParallelRows).
+	flexParallelReads atomic.Int64
+	// keyedSemiJoins counts semi-join bodies whose outer keys' groups a Flex
+	// keyed build read (semijoin_flex_keyed.go); semiJoins counts them too.
+	keyedSemiJoins atomic.Int64
 }
 
 // ---- equality keys ----
@@ -407,6 +413,13 @@ func (sj *semiJoin) keepResidualRow(g *inSet, row []Value) (ok bool) {
 		}
 		vals[i] = row[rc.col]
 	}
+	return sj.keepResidualVals(g, vals)
+}
+
+// keepResidualVals is keepResidualRow for a row's residual values, none of
+// them NULL: a kept entry of another group of the same key (semiBuilder.merge)
+// is added as its row would be.
+func (sj *semiJoin) keepResidualVals(g *inSet, vals []Value) (ok bool) {
 	if len(sj.resid) == 1 {
 		v := vals[0]
 		switch op, least := sj.resid[0].op, sj.resid[0].innerLeft; op {
@@ -1328,6 +1341,50 @@ func (b *semiBuilder) add(row []Value) error {
 		g.rows = append(g.rows, row)
 	case !ok:
 		b.groups[string(b.buf)] = nil
+	}
+	return nil
+}
+
+// merge adds the groups of o, a builder of the same body over other inner
+// rows, as if b had read those rows too: a kept residual entry decides as its
+// row does (keepResidualVals). It returns errSemiUnhashable when one fails to
+// compare, as adding the row would.
+func (b *semiBuilder) merge(o *semiBuilder) error {
+	sj := b.sq.semi
+	b.rows += o.rows
+	for i := range o.distinct {
+		for _, v := range o.distinct[i] {
+			k, ok := semiKey(v, sj.types[i])
+			if !ok {
+				return errSemiUnhashable
+			}
+			if len(b.distinct[i]) <= maxUnionTerms && !b.seen[i][k] {
+				b.seen[i][k] = true
+				b.distinct[i] = append(b.distinct[i], v)
+			}
+		}
+	}
+	for key, og := range o.groups {
+		g, ok := b.groups[key]
+		switch {
+		case b.rowX != nil:
+			rg := b.rowGroups[key]
+			if rg == nil {
+				b.rowGroups[key], b.groups[key] = o.rowGroups[key], nil
+				continue
+			}
+			rg.rows = append(rg.rows, o.rowGroups[key].rows...)
+		case !ok:
+			b.groups[key] = og
+		case len(sj.resid) > 0:
+			for _, vals := range og.rows {
+				if !sj.keepResidualVals(g, vals) {
+					return errSemiUnhashable
+				}
+			}
+		case b.sq.Kind == SubqueryIn:
+			g.rows = append(g.rows, og.rows...)
+		}
 	}
 	return nil
 }

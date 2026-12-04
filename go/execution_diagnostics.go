@@ -83,6 +83,21 @@ func (d *executionDiagnostics) setPhase(phase string) {
 	}
 }
 
+// currentPhase returns the phase for restorePhase (nil: none set yet).
+func (d *executionDiagnostics) currentPhase() *string {
+	if d == nil {
+		return nil
+	}
+	return d.phase.Load()
+}
+
+// restorePhase sets the phase back to one currentPhase returned.
+func (d *executionDiagnostics) restorePhase(phase *string) {
+	if d != nil && !d.metricsOnly {
+		d.phase.Store(phase)
+	}
+}
+
 func (d *executionDiagnostics) setPlan(plan any) {
 	if d == nil || d.metricsOnly {
 		return
