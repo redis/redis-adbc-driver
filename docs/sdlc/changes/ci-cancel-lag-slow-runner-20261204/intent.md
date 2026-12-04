@@ -1,8 +1,8 @@
 # Intent
 
 2026-12-04. Requestor: Albert Wong. Author: Claude. Base: `42ef6b47`.
-Status: diagnosed; no code change. See [specification](spec.md) and
-[plan and evidence](plan.md).
+Status: diagnosed; no code change. See [specification](spec.md),
+[plan and evidence](plan.md) and [PR #810](https://github.com/redis/redis-adbc-driver/pull/810).
 
 The user asked to fix the red runs on the repository's Actions page. Main was
 already green at `8c4bbe25`: the 2026-12-04 nightly Test and Release binaries
