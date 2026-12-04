@@ -1,6 +1,6 @@
 # Intent
 
-2026-12-04. The change is based on PR #827's branch (`claude/flex-auto-test-expectations`, `f3a6a54f`), merged with `main` `ad721b72`. It was requested by the Claude Code session that wrote #827, whose [plan](../flex-auto-test-expectations/plan.md) leaves this as remaining work. See [spec](spec.md), [plan](plan.md) and [validation](validation.md).
+2026-12-04. The change is based on PR #827's branch (`claude/flex-auto-test-expectations`). The runs used `f3a6a54f` merged with `main` `ad721b72`. The branch then merged #827's head `63360d59`, whose Go change was already in that merge. It was requested by the Claude Code session that wrote #827, whose [plan](../flex-auto-test-expectations/plan.md) leaves this as remaining work. See [spec](spec.md), [plan](plan.md) and [validation](validation.md).
 
 ## Problem
 

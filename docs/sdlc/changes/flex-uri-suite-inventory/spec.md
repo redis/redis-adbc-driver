@@ -58,8 +58,8 @@ An ALTER TABLE whose target type name is itself invalid (`TYPE RECORD`, `TYPE VA
 
 ### Cleanup after an early skip
 
-A refusal skip ends a test before its own final DROP. Two tests could then leave state behind that broke later tests, so their cleanup is now registered up front:
-- `TestSQLAlterCleanupResumes` left `it_resume`. That made `TestACLHashTools` fail, because its check user can't read that table's index.
+A refusal skip ends a test before its own final DROP. Two tests could then leave state behind that broke later tests, so their cleanup is now registered before the statement that can skip:
+- `TestSQLAlterCleanupResumes` left `it_resume`. That made `TestACLHashTools` fail, because its check user can't read that table's index. The extra cleanup is registered only in Flex mode. In default mode the test closes its first connection on purpose, and the reopened connection's existing cleanup drops the table.
 - `TestSQLNewFeatureSQLStatesAndDependencies` dropped its owned sequence before the table that owns it.
 
 ### Plans Flex mode doesn't use

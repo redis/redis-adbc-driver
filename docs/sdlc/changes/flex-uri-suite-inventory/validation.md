@@ -44,9 +44,9 @@ For the Flex runs, the environment was:
 | 1, Flex | `8b5946dc` (#827 merged with `main` `ad721b72`), before this change | 19:50:25–20:25:17 | 1,464 / 446 / 236 | 310 |
 | 2, Flex | part of this change | 20:44:52–21:12:34 | 1,535 / 595 / 16 | 28 |
 | 3, Flex | this change | 21:20:45–21:48:41 | 1,542 / 599 / 5 | 5 |
-| RAM, default mode | this change, the same test binary as run 3 | see [below](#default-mode-on-ram) | | |
+| RAM, default mode | run 3's test binary | 21:55:11–22:16:10 | 1,699 / 446 / 1 | 1, fixed afterwards (see [below](#default-mode-on-ram)) |
 
-Each run exited 1, because of the failures listed. After run 3, the only code change was a reworded comment in `acl_integration_test.go`; the RAM run used run 3's binary.
+Each run exited 1, because of the failures listed. After run 3, the code changed in two places. A comment in `acl_integration_test.go` was reworded, and the cleanup in `TestSQLAlterCleanupResumes` was fixed after the RAM run.
 
 The [inventory](inventory.md) lists every leaf failure of run 1 with its run-3 outcome. Besides the five (b) failures, run 2 found 23 failures that the edits so far hadn't covered. They were fixed and the changed tests rerun on the fixture before run 3:
 - ALTER TABLE in setup steps of `TestSQLRBACSelect` and `TestSQLRekeyAbandonedMessages`;
@@ -123,13 +123,20 @@ On the Flex fixture, the server returned:
 
 ## Circularity
 
-- `TestACLFlexDetection` passed in runs 2 and 3. It compares the deciding user's detected mode with the management API's `bigstore` and `search_on_bigstore`.
+- `TestACLFlexDetection` passed in runs 2 and 3 and on RAM. It compares the deciding user's detected mode with the management API's `bigstore` and `search_on_bigstore`. `TestACLFlexCapabilityProbe` and `TestACLFlexReadOnlyUser` passed in the same runs.
 - `TestFlexAutoDetectOnFlex` and `TestFlexAutoDetectOnRAM` were skipped, because they need `REDIS_FLEX_URI` and `REDIS_SNAPSHOT_URI`. They are not evidence for this run.
 - Every refusal skip printed the operation it asserted. None skipped on any other error.
 
 ## Default mode on RAM
 
-Pending.
+The RAM run used run 3's binary on the RAM fixture. `adbc.redis.flex=auto` found no Flex database, so every Flex branch was off:
+- 1,699 top-level tests passed, 446 were skipped and 1 failed;
+- the 884 skips, counting subtests, are exactly run 1's environment-gated skips;
+- no test printed a Flex refusal or a `skipFlexPlan` skip.
+
+The failure was a regression in this change. `TestSQLAlterCleanupResumes` closes its first connection on purpose, and the up-front `dropTables` cleanup then ran on that closed connection: `DROP TABLE IF EXISTS it_resume: Invalid State: [redis] the connection is closed`. The extra cleanup is now registered only in Flex mode, where the test ends at the refused ALTER while that connection is still open. Default mode is back to the original code.
+
+After the fix, `go test -count=1 -p 1 -v -run '^(TestSQLAlterCleanupResumes|TestACLHashTools)$' .` passed both tests on the RAM fixture. The fixed test was not rerun on Flex, because that fixture had already been removed. On Flex it runs the same two DROPs on the same open connection as in run 3, where `TestACLHashTools` passed after it.
 
 ## Static checks
 

@@ -1128,7 +1128,7 @@ func TestSQLAlterTable(t *testing.T) {
 func TestSQLAlterCleanupResumes(t *testing.T) {
 	const table = "it_resume"
 	h := newSQLHarness(t)
-	h.dropTables(table)
+	h.exec("DROP TABLE IF EXISTS " + table)
 	h.exec("CREATE TABLE " + table + " (id INTEGER,v INTEGER,ghost TEXT)")
 	h.exec("INSERT INTO " + table + " SELECT i,i,'boo' FROM generate_series(1,600) AS g(i)")
 	raw := h.rawClient()
@@ -1137,6 +1137,13 @@ func TestSQLAlterCleanupResumes(t *testing.T) {
 	old, err := source.getTable(oldCtx, defaultSchema, table)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if h.isFlex() {
+		// Flex mode refuses the ALTER and the test ends there, before the
+		// reopened connection below registers the final DROP. h is still
+		// open then; later it is closed on purpose, so this cleanup is
+		// registered only on that path.
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
 	h.execOrSkipFlex("ALTER TABLE "+table+" DROP COLUMN ghost", "ALTER TABLE")
 	if n := h.rowFields(raw, defaultSchema, table)["ghost"]; n != 0 {
