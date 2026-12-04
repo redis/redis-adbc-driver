@@ -1148,6 +1148,19 @@ func (s *store) getTableMetadata(ctx context.Context, schema, table string) (*ta
 	return &meta, nil
 }
 
+// describeTable loads a table descriptor for catalog discovery, which reads
+// metadata and never rows. An unmanaged registration's descriptor is catalog
+// metadata in the pinned generation, so a shared read view describes it here;
+// statements that plan or read its source rows use getTable, which still
+// refuses (#814). Live tables keep liveTable's refusal.
+func (s *store) describeTable(ctx context.Context, schema, table string) (*tableMeta, error) {
+	meta, err := s.getTableMetadata(context.WithValue(ctx, catalogDescriptorKey{}, true), schema, table)
+	if err == nil && !meta.Live {
+		err = validateSnapshotDescriptor(ctx, meta)
+	}
+	return meta, err
+}
+
 // Apply the same local metadata policy to ordinary loads and already-decoded
 // private descriptors. This does not open an index or replace snapshot proofs.
 func (s *store) hydrateTableMetadata(ctx context.Context, meta *tableMeta, readAt time.Time) error {
