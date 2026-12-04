@@ -391,10 +391,13 @@ func TestTimeoutServerPaused(t *testing.T) {
 		long = 8 * time.Second
 	}
 	// With a short timeout, the error depends on which command waited.
-	failed := regexp.MustCompile(`^I/O: \[redis\] failed to read table metadata: read tcp \S+->\S+: i/o timeout ` +
+	// Every statement first acquires its snapshot from the catalog.
+	failed := regexp.MustCompile(`^I/O: \[redis\] failed to acquire statement snapshot: read tcp \S+->\S+: i/o timeout ` +
 		`\(Redis did not reply within the read timeout, 1s: raise adbc\.redis\.read_timeout, or set it to 0 for no timeout\)$`)
 	if cluster {
-		failed = regexp.MustCompile(`^I/O: \[redis\] FT\.AGGREGATE failed: read tcp \S+->\S+: i/o timeout ` +
+		// The paused primary isn't the catalog's; the statement first reaches
+		// it when it validates the published index on every primary.
+		failed = regexp.MustCompile(`^I/O: \[redis\] published snapshot index is unavailable: read tcp \S+->\S+: i/o timeout ` +
 			`\(Redis did not reply within the read timeout, 1s: raise adbc\.redis\.read_timeout, or set it to 0 for no timeout\)$`)
 	}
 	uri := uriWithoutTimeouts(t)

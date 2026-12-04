@@ -396,7 +396,7 @@ update recovery](sql-rbac.md).
 ### ACL users
 
 Format 16 stores row HASHes under
-`<table-access-id>~<escaped-schema>:{meta}:snapshot:16:rows:<generation-id>:`.
+`<table-access-id>~<escaped-schema>:{meta}:snapshot:17:rows:<generation-id>:`.
 The access identity survives DML, TRUNCATE and rewrites; DROP/recreate allocates
 a new identity. Schema `adbc` is escaped as `%61dbc`. Existing storage formats
 are refused without migration. See [snapshots](snapshots.md).
@@ -440,10 +440,10 @@ refusal or uncertain operation reply fails without replay. Reconnect after an
 administrator removes function libraries. Metadata set enumeration uses `SSCAN`;
 it deduplicates pages and does not persist cursors.
 
-Writers need `~adbc:*` for metadata, `~adbc_snapshot16_{meta}_*` for
+Writers need `~adbc:*` for metadata, `~adbc_snapshot17_{meta}_*` for
 their versioned Search index namespace, and
-`~*~<escaped-schema>:{meta}:snapshot:16:rows:*` for each permitted schema.
-Temporary tables use `~*~pg_temp_*:{meta}:snapshot:16:rows:*`. Keep external HASH
+`~*~<escaped-schema>:{meta}:snapshot:17:rows:*` for each permitted schema.
+Temporary tables use `~*~pg_temp_*:{meta}:snapshot:17:rows:*`. Keep external HASH
 patterns separate. Writers are trusted to mutate the internal catalog. Atomic
 scripts and their hash/set/sorted-set commands support publication, retention
 and bounded reclamation. Snapshot `rename_rekey` uses the same writer profile;
@@ -452,7 +452,7 @@ the old mutable recipe's `INCR`, `DUMP` and `RESTORE` are no longer required.
 For example, a trusted writer for `public` and temporary tables uses:
 
 ```text
-ACL SETUSER dbt on >password resetchannels ~adbc:* ~adbc_snapshot16_{meta}_* ~*~public:{meta}:snapshot:16:rows:* ~*~pg_temp_*:{meta}:snapshot:16:rows:* +ping +info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
+ACL SETUSER dbt on >password resetchannels ~adbc:* ~adbc_snapshot17_{meta}_* ~*~public:{meta}:snapshot:17:rows:* ~*~pg_temp_*:{meta}:snapshot:17:rows:* +ping +info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
 ```
 
 `HELLO` and `AUTH` are always allowed. Add `+select` for a nonzero URI database,
@@ -482,7 +482,7 @@ The ordinary query command profile alongside these lease controls is:
 ```
 
 Add `%R~<table-access-id>~*` per SELECT-authorized logical table, or deliberately
-grant a whole schema with `%R~*~<escaped-schema>:{meta}:snapshot:16:rows:*`.
+grant a whole schema with `%R~*~<escaped-schema>:{meta}:snapshot:17:rows:*`.
 Managed copies need permission on their private rows, separate from external
 source grants needed for import/refresh. Cluster clients also need
 `+cluster|shards +cluster|slots +command`.

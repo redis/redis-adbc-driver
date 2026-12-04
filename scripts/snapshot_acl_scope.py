@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Verify schema ACL isolation on an explicitly owned local Software fixture.
 
-Creates temporary SQL objects and Software API principals, checks positive
-metadata/public-row access and negative other-schema access, then removes only
-those owned resources. No credentials, endpoint identifiers or row data are
+Creates temporary SQL objects and one Software API principal per documented
+row grant (one table's access ID, or the whole public schema). Each must read
+the catalog and the public table but no other schema's rows or indexes. Only
+those owned resources are removed. No credentials, endpoint identifiers or row data are
 emitted. A failed isolation check exits nonzero; it must not become a skip.
 """
 
@@ -21,6 +22,10 @@ import adbc_driver_manager.dbapi
 import redis
 
 from software_partition_tls import SoftwareAPI, SoftwarePrincipals, qpf_4x_ready
+
+# Snapshot row keys are <table-access-id>~<escaped-schema><ROW_MARKER><generation>:<row>.
+ROW_MARKER = ":{meta}:snapshot:17:rows:"
+CATALOG = "adbc:{meta}:snapshot:catalog"
 
 
 def main():
@@ -66,7 +71,6 @@ def main():
         suffix = uuid.uuid4().hex
         schema = "it_acl_scope_" + suffix
         public = "it_acl_scope_" + suffix
-        name = "acl-scope-" + suffix + "@example.com"
         created_reserved = False
         with adbc_driver_manager.dbapi.connect(
             driver=str(args.driver.resolve()), db_kwargs={"uri": uri}, autocommit=True
@@ -97,54 +101,67 @@ def main():
                     f"SELECT key_prefix,index_name FROM information_schema.tables WHERE table_schema='public' AND table_name='{public}'"
                 )
                 public_prefix, public_index = cur.fetchone()
-                principals.create(
-                    name,
-                    secrets.token_urlsafe(32),
-                    [
-                        "+ping",
-                        "+hgetall",
-                        "+ft.search",
-                        "+ft.aggregate",
-                        "%R~adbc:*",
-                        "%R~public:*",
-                    ],
-                )
-                with principals.client(name) as limited:
-                    if (
-                        limited.hgetall("adbc:{meta}:snapshot:catalog").get("format")
-                        is None
-                    ):
-                        raise RuntimeError("metadata positive control failed")
-                    if limited.hgetall(public_prefix + "1").get("v") != "271828":
-                        raise RuntimeError("public-row positive control failed")
-                    search = limited.execute_command(
-                        "FT.SEARCH", public_index, "*", "NOCONTENT", "LIMIT", 0, 1
+                # Fail rather than go stale if the physical layout changes.
+                access_id, _, rest = public_prefix.partition("~")
+                if (
+                    len(access_id) != 32
+                    or not rest.startswith("public" + ROW_MARKER)
+                    or not protected_prefix.endswith(":")
+                    or "~%61dbc" + ROW_MARKER not in reserved_prefix
+                ):
+                    raise RuntimeError("unexpected physical row layout")
+                # The two documented row grants: one logical table, or one schema.
+                grants = {
+                    "table": "%R~" + access_id + "~*",
+                    "schema": "%R~*~public" + ROW_MARKER + "*",
+                }
+                denied = 0
+                for form, grant in grants.items():
+                    name = f"acl-scope-{form}-{suffix}@example.com"
+                    principals.create(
+                        name,
+                        secrets.token_urlsafe(32),
+                        [
+                            "+ping",
+                            "+hgetall",
+                            "+ft.search",
+                            "+ft.aggregate",
+                            "%R~" + CATALOG,
+                            grant,
+                        ],
                     )
-                    aggregate = limited.execute_command(
-                        "FT.AGGREGATE", public_index, "*", "LOAD", 2, "@__key", "@v"
-                    )
-                    if not isinstance(search, dict) or not isinstance(aggregate, dict):
-                        raise RuntimeError("ACL probe requires RESP3 Search replies")
-                    if (
-                        search.get("total_results") != 1
-                        or aggregate.get("total_results") != 1
-                    ):
-                        raise RuntimeError("public Search positive controls failed")
-                    denied = 0
-                    for prefix, index in (
-                        (protected_prefix, protected_index),
-                        (reserved_prefix, reserved_index),
-                    ):
-                        for command in (
-                            ("HGETALL", prefix + "1"),
-                            ("FT.SEARCH", index, "*", "NOCONTENT", "LIMIT", 0, 1),
-                            ("FT.AGGREGATE", index, "*", "LOAD", 2, "@__key", "@v"),
+                    with principals.client(name) as limited:
+                        if limited.hgetall(CATALOG).get("format") is None:
+                            raise RuntimeError("metadata positive control failed")
+                        if limited.hgetall(public_prefix + "1").get("v") != "271828":
+                            raise RuntimeError("public-row positive control failed")
+                        search = limited.execute_command(
+                            "FT.SEARCH", public_index, "*", "NOCONTENT", "LIMIT", 0, 1
+                        )
+                        aggregate = limited.execute_command(
+                            "FT.AGGREGATE", public_index, "*", "LOAD", 2, "@__key", "@v"
+                        )
+                        if not isinstance(search, dict) or not isinstance(aggregate, dict):
+                            raise RuntimeError("ACL probe requires RESP3 Search replies")
+                        if (
+                            search.get("total_results") != 1
+                            or aggregate.get("total_results") != 1
                         ):
-                            try:
-                                limited.execute_command(*command)
-                            except redis.exceptions.NoPermissionError:
-                                denied += 1
-                    isolated = denied == 6
+                            raise RuntimeError("public Search positive controls failed")
+                        for prefix, index in (
+                            (protected_prefix, protected_index),
+                            (reserved_prefix, reserved_index),
+                        ):
+                            for command in (
+                                ("HGETALL", prefix + "1"),
+                                ("FT.SEARCH", index, "*", "NOCONTENT", "LIMIT", 0, 1),
+                                ("FT.AGGREGATE", index, "*", "LOAD", 2, "@__key", "@v"),
+                            ):
+                                try:
+                                    limited.execute_command(*command)
+                                except redis.exceptions.NoPermissionError:
+                                    denied += 1
+                isolated = denied == 6 * len(grants)
 
             finally:
                 try:
@@ -168,6 +185,7 @@ def main():
                 "strict_tls": True,
                 "schema_isolated": isolated,
                 "protected_schemas_checked": 2,
+                "grant_forms_checked": len(grants),
                 "row_read_commands_checked": 3,
                 "owned_resources_removed": True,
             }

@@ -82,9 +82,20 @@ func TestAdoptIndexFailure(t *testing.T) {
 			} else {
 				f.h.expectRows("SELECT COUNT(*) FROM information_schema.tables WHERE table_name='"+table+"'", "0")
 			}
-			c.st.reapSnapshotBudget(f.h.ctx, 2*time.Second)
-			if err := f.raw.Do(f.h.ctx, "FT.INFO", hook.index).Err(); err == nil || !isUnknownIndex(err) {
-				t.Fatalf("failed private index not reclaimed: %v", err)
+			// A reaper step reclaims at most one zero-reference prefix, oldest
+			// first, and earlier tests' dropped tables can still be queued ahead
+			// of this output. Keep stepping until the index is gone.
+			deadline := time.Now().Add(30 * time.Second)
+			for {
+				c.st.reapSnapshotBudget(f.h.ctx, 2*time.Second)
+				err := f.raw.Do(f.h.ctx, "FT.INFO", hook.index).Err()
+				if err != nil && isUnknownIndex(err) {
+					break
+				}
+				if err != nil || time.Now().After(deadline) {
+					t.Fatalf("failed private index not reclaimed: %v", err)
+				}
+				time.Sleep(50 * time.Millisecond)
 			}
 			if err := f.raw.Do(f.h.ctx, "FT.INFO", sourceIndex).Err(); err != nil {
 				t.Fatal("application index changed", err)

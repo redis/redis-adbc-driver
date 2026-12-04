@@ -108,6 +108,6 @@ together with its in-package tests.
 
 - Unreachable-code analysis depends on build tags; mitigated by vetting
   every supported combination.
-- Integration tests that compile against the moved helpers (legacy import,
-  operation retention, Arrow layout inventory) were compiled but not run in
-  this change; see [validation](validation.md).
+- The legacy import and Arrow layout inventory integration tests ran and
+  passed on Redis Software. The operation retention tests need a Cluster API
+  fixture and were only compiled; see [validation](validation.md).

@@ -133,15 +133,18 @@ bootstrapped() {
     esac
 }
 wait_for 'Redis Software cluster' bootstrapped
-# Use a locally trusted proxy certificate, with hostname verification enabled.
-# A reused fixture already has the desired public certificate. Avoid an
-# unnecessary proxy reload (and a management response that can hang during it).
-# Never print the certificate response: it also contains private key material.
+# Use a locally trusted proxy and management API certificate, with hostname
+# verification enabled: the ACL tests create users through the API. A reused
+# fixture already has the desired public certificates. Avoid an unnecessary
+# reload (and a management response that can hang during it). Never print the
+# certificate response: it also contains private key material.
 if ! call -f "$api/cluster/certificates" | jq -e --rawfile cert "$tls_dir/ca.pem" \
-    '(.proxy_cert // "" | gsub("\\s"; "")) == ($cert | gsub("\\s"; ""))' >/dev/null; then
+    '[.proxy_cert, .api_cert] | all((. // "" | gsub("\\s"; "")) == ($cert | gsub("\\s"; "")))' >/dev/null; then
     jq -n --rawfile cert "$tls_dir/ca.pem" --rawfile key "$tls_dir/server.key" \
-        '{certificates: [{name: "proxy", certificate: $cert, key: $key}]}' | \
+        '{certificates: [{name: "proxy", certificate: $cert, key: $key}, {name: "api", certificate: $cert, key: $key}]}' | \
         call -f -X PUT "$api/cluster/certificates" -d @- >/dev/null
+    verified_api() { curl -s --connect-timeout 5 --max-time 10 --cacert "$tls_dir/ca.pem" -u "$admin_user:$admin_pass" -o /dev/null -f "$api/cluster"; }
+    wait_for 'management API certificate' verified_api
 fi
 uid=$(call -f "$api/bdbs" | jq -r '[.[] | select(.name == "adbc-test") | .uid][0] // empty')
 if [ -z "$uid" ]; then
@@ -201,11 +204,15 @@ ready() {
 wait_for 'Search endpoint' ready
 call -f "$api/bdbs/$uid" | jq -r '"Redis Software database: Redis \(.version), \(.shards_count) shard(s), modules \([.module_list[].module_name] | join(", "))"' >&2
 # Shell-safe exports for local commands, including custom passwords and ports.
-SOFTWARE_TEST_PASSWORD="$db_pass" python3 - "$db_port" "$tls_dir/ca.pem" > build/test.env <<'PYENV'
+# The ACL tests manage users through the API and read each shard's ACL LOG
+# with shard-cli in the container, because the proxy refuses ACL SETUSER/LOG.
+container=$(docker compose ps --quiet redis-software)
+SOFTWARE_TEST_PASSWORD="$db_pass" python3 - "$db_port" "$tls_dir/ca.pem" "$api_port" "$container" > build/test.env <<'PYENV'
 import os, shlex, sys
 from urllib.parse import quote
 uri = f"rediss://default:{quote(os.environ['SOFTWARE_TEST_PASSWORD'], safe='')}@localhost:{sys.argv[1]}/0"
-for key, value in {"REDIS_URI": uri, "SSL_CERT_FILE": sys.argv[2]}.items():
+for key, value in {"REDIS_URI": uri, "SSL_CERT_FILE": sys.argv[2],
+                   "REDIS_SOFTWARE_API": f"https://localhost:{sys.argv[3]}", "REDIS_SOFTWARE_CONTAINER": sys.argv[4]}.items():
     print(f"export {key}={shlex.quote(value)}")
     if os.environ.get("GITHUB_ENV"):
         with open(os.environ["GITHUB_ENV"], "a") as env:

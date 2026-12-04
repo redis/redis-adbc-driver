@@ -13,6 +13,7 @@ from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 from urllib.parse import urlsplit
 import uuid
@@ -53,7 +54,8 @@ def main():
     effective = api.call("GET", f"bdbs/{database['uid']}?fields=status,query_performance_factor,search,sched_policy,conns")
     if database.get("eviction_policy") != "noeviction" or not qpf_4x_ready(effective):
         raise RuntimeError("requires verified active 4x QPF and noeviction")
-    prefix = "adbc:{meta}:snapshot:reader-model:" + uuid.uuid4().hex + ":"
+    # The Go model requires this to start with the driver's versioned snapshotPrefix.
+    prefix = "adbc:{meta}:snapshot:17:reader-model:" + uuid.uuid4().hex + ":"
     with redis.Redis.from_url(uri, ssl_ca_certs=str(ca), decode_responses=False) as admin:
         before = admin.dump("adbc:{meta}:snapshot:catalog")
         with tempfile.TemporaryDirectory(prefix="redis-adbc-reader-model-") as directory:
@@ -72,9 +74,20 @@ def main():
                            REDIS_READER_MODEL_PEER_URI=principals.people[peer]["uri"])
                 env.pop("REDIS_SNAPSHOT_URI", None)
                 env.pop("REDIS_SNAPSHOT_CLUSTER_URI", None)
-                subprocess.run(["go", "test", "-race", "-json", "-count=1", "-p", "1", "-run",
-                                "^TestSnapshotReaderLeaseModel", "."],
-                               cwd=Path(__file__).resolve().parents[1] / "go", env=env, check=True)
+                run = subprocess.run(["go", "test", "-race", "-json", "-count=1", "-p", "1", "-run",
+                                      "^TestSnapshotReaderLeaseModel", "."],
+                                     cwd=Path(__file__).resolve().parents[1] / "go", env=env,
+                                     stdout=subprocess.PIPE, text=True)
+                sys.stdout.write(run.stdout)
+                if run.returncode:
+                    raise RuntimeError("reader lease model tests failed")
+                events = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
+                top = [e for e in events if e.get("Test") and "/" not in e["Test"]]
+                skipped = sorted({e["Test"] for e in top if e["Action"] == "skip"})
+                passed = {e["Test"] for e in top if e["Action"] == "pass"}
+                # A skip means this harness no longer satisfies the model's gate.
+                if skipped or not passed:
+                    raise RuntimeError(f"reader lease model tests did not run: {len(skipped)} skipped, {len(passed)} passed")
             finally:
                 try:
                     principals.cleanup()
@@ -88,7 +101,7 @@ def main():
                         raise RuntimeError("shadow model keys remained after cleanup")
     print(json.dumps({"software": True, "qpf": 4, "strict_tls": True,
                       "catalog_unchanged": True, "owned_resources_removed": True,
-                      "model_only": True}, sort_keys=True))
+                      "model_only": True, "model_tests_passed": len(passed)}, sort_keys=True))
 
 
 if __name__ == "__main__":
