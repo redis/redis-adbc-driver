@@ -28,10 +28,14 @@
 # the selected ref includes python/, installs native driver manifests on request
 # via the tarball installer, and attaches wheels alongside the tarballs.
 # Pull requests affecting packaging or partition compatibility run the builds
-# and tests without publishing release assets.
+# and tests without publishing release assets, but skip the distribution
+# installs. A nightly run of main installs on every distribution, without the
+# Go suite (Test runs it nightly) and without publishing.
 name: Release binaries
 
 on:
+  schedule:
+    - cron: '47 9 * * *'
   release:
     types: [published]
   workflow_dispatch:
@@ -46,8 +50,6 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/workflows/wheel-client.yml
-      - scripts/ci_test_matrix.py
-      - scripts/test_ci_test_matrix.py
       - go/build-linux.sh
       # Native validation changes must exercise the installed-wheel layout.
       - go/validation/**
@@ -103,28 +105,11 @@ env:
 jobs:
   distribution:
     runs-on: ubuntu-24.04
-    outputs:
-      platforms: ${{ steps.platforms.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
           fetch-depth: 0
-      - name: Select distribution compatibility coverage
-        id: platforms
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ -f scripts/ci_test_matrix.py ] && grep -q select_release_matrix scripts/ci_test_matrix.py; then
-            matrix=$(python3 scripts/ci_test_matrix.py --suite release --event "$EVENT" --base "$BASE" --head "$HEAD")
-          else
-            # Historical tags without the selector retain every distribution.
-            matrix='{"arch":["amd64","arm64"],"image":["ubuntu:20.04","ubuntu:22.04","almalinux:8","almalinux:9","amazonlinux:2023"]}'
-          fi
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "$matrix" >> "$GITHUB_STEP_SUMMARY"
       - name: Test publication validation
         if: hashFiles('scripts/test_distribution.py') != ''
         run: python3 -m unittest discover -s scripts -p test_distribution.py -v
@@ -256,9 +241,9 @@ jobs:
       # -p 1: the packages' integration tests share the server, and a
       # connection opened by one rolls back the abandoned moves another set
       # up (see the Makefile's test target).
-      # Test owns PR source-suite coverage; release/manual runs retain it here.
+      # Test owns PR and nightly source-suite coverage; release/manual runs retain it here.
       - name: Test (Redis Software)
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         working-directory: go
         env:
           # The preceding owned setup verifies noeviction through its API.
@@ -371,14 +356,19 @@ jobs:
           path: dist/
 
   # The release tarball, tested on each Linux that Redis Software supports
-  # (the linux job above already ran it on the Ubuntu 24.04 runner).
+  # (the linux job above already ran it on the Ubuntu 24.04 runner). Nightly,
+  # release and manual runs only; pull requests skip it.
   platforms:
     name: ${{ matrix.image }} (${{ matrix.arch }})
     needs: [linux, distribution]
+    if: github.event_name != 'pull_request'
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.distribution.outputs.platforms) }}
+      matrix:
+        arch: [amd64, arm64]
+        # AlmaLinux 8 exercises the oldest supported glibc on both architectures.
+        image: ['ubuntu:20.04', 'ubuntu:22.04', 'almalinux:8', 'almalinux:9', 'amazonlinux:2023']
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
@@ -758,7 +748,7 @@ jobs:
 
   upload:
     if: >-
-      !cancelled() && github.event_name != 'pull_request' &&
+      !cancelled() && (github.event_name == 'release' || github.event_name == 'workflow_dispatch') &&
       needs.distribution.result == 'success' && needs.linux.result == 'success' &&
       needs.platforms.result == 'success' && needs.macos.result == 'success' &&
       needs.linux-wheel-clients.result == 'success' && needs.macos-wheel-clients.result == 'success'
