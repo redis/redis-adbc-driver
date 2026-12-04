@@ -136,6 +136,20 @@ func (h *sqlHarness) skipFlexStatement(sql, operation string) {
 	}
 }
 
+// flexSemiWholeBuilds reports whether a statement's subquery work is Flex
+// mode's plan for its decorrelated semi-joins: each of its bodies built
+// whole once, with no per-row runs and no page probes. Flex snapshot reads
+// traverse exact row-ID directories and ignore Search candidates, so a page
+// probe's key union or a per-row run would read the inner side whole each
+// time; semiJoinState builds it once instead (#639). Tests of the default
+// mode's adaptive per-row runs, page probes and cost builds expect this plan
+// in Flex mode. A Flex keyed build (#636) also counts one body read, but it
+// needs an inner side of at least flexKeyedMinInnerRows rows, more than those
+// tests' fixtures have.
+func flexSemiWholeBuilds(runs, semiJoins, bodies int64) bool {
+	return runs == 0 && semiJoins == bodies
+}
+
 // skipFlexPlan skips the rest of a test whose subject is a plan Flex mode
 // doesn't use, such as Search index candidates, reducers or projections. Call
 // it where the test finds that its fixture didn't select that plan, just

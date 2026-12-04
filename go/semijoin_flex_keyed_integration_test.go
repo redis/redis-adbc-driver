@@ -122,7 +122,7 @@ func TestSQLFlexKeyedSemiJoins(t *testing.T) {
 		return c
 	}
 
-	_, _, innerPlan := visitTestPlan(t, h, true, "SELECT * FROM it_fks_l")
+	_, _, innerPlan := visitTestPlan(t, h, "SELECT * FROM it_fks_l")
 	var prefixes []string
 	for _, seg := range innerPlan.meta.snapshotSegments() {
 		prefixes = append(prefixes, seg.Prefix)
@@ -132,7 +132,7 @@ func TestSQLFlexKeyedSemiJoins(t *testing.T) {
 	run := func(sql string) (got, reads, keyed int64, states []*semiResult) {
 		t.Helper()
 		hook := &prefixRowReads{prefixes: prefixes}
-		ctx, e, plan := visitTestPlan(t, h, true, sql, hook)
+		ctx, e, plan := visitTestPlan(t, h, sql, hook)
 		before := subqueryStats.keyedSemiJoins.Load()
 		rows, err := e.runSelect(ctx, plan, nil)
 		if err != nil {

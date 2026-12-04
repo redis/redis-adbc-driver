@@ -53,14 +53,16 @@ func (h *prefixRowReads) ProcessPipelineHook(next goredis.ProcessPipelineHook) g
 // own, so Q21 read lineitem's 6M rows twice on Flex.
 func TestSemiJoinSiblingsShareOneScan(t *testing.T) {
 	// Without Flex, a whole build is eager only for a small inner side
-	// (semiJoinEagerRows); Flex builds every one.
-	t.Run("default", func(t *testing.T) { testSemiJoinSharedScan(t, newSQLHarness(t), false, 960, 200) })
+	// (semiJoinEagerRows); Flex builds every one. Default options select
+	// Flex mode on a Flex database (adbc.redis.flex=auto), where the
+	// default fixture is built whole too.
+	t.Run("default", func(t *testing.T) { testSemiJoinSharedScan(t, newSQLHarness(t), 960, 200) })
 	t.Run("flex", func(t *testing.T) {
-		testSemiJoinSharedScan(t, newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true"}), true, 3*wideFetchChunk, 3000)
+		testSemiJoinSharedScan(t, newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true"}), 3*wideFetchChunk, 3000)
 	})
 }
 
-func testSemiJoinSharedScan(t *testing.T, h *sqlHarness, flex bool, n, groups int) {
+func testSemiJoinSharedScan(t *testing.T, h *sqlHarness, n, groups int) {
 	h.dropTables("it_sss_l", "it_sss_o", "it_sss_small")
 	t.Cleanup(func() { h.dropTables("it_sss_l", "it_sss_o", "it_sss_small") })
 	// Inner rows i: k groups them, with NULL keys; every 53rd row has a key no
@@ -144,7 +146,7 @@ func testSemiJoinSharedScan(t *testing.T, h *sqlHarness, flex bool, n, groups in
 		return count, exist
 	}
 
-	_, _, innerPlan := visitTestPlan(t, h, flex, "SELECT * FROM it_sss_l")
+	_, _, innerPlan := visitTestPlan(t, h, "SELECT * FROM it_sss_l")
 	var prefixes []string
 	for _, seg := range innerPlan.meta.snapshotSegments() {
 		prefixes = append(prefixes, seg.Prefix)
@@ -154,7 +156,7 @@ func testSemiJoinSharedScan(t *testing.T, h *sqlHarness, flex bool, n, groups in
 	run := func(sql string) (int64, int64, int64, *executor, *selectPlan) {
 		t.Helper()
 		hook := &prefixRowReads{prefixes: prefixes}
-		ctx, e, plan := visitTestPlan(t, h, flex, sql, hook)
+		ctx, e, plan := visitTestPlan(t, h, sql, hook)
 		shared := subqueryStats.sharedSemiJoins.Load()
 		rows, err := e.runSelect(ctx, plan, nil)
 		if err != nil {

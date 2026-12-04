@@ -39,19 +39,23 @@ func (h *commandCountHook) ProcessPipelineHook(next goredis.ProcessPipelineHook)
 // run runSelect, which held every decoded row first; TPC-H Q21's build of
 // 6M lineitem rows needed more than 8 GB.
 func TestVisitSelectRowsStreamsPlainScans(t *testing.T) {
-	t.Run("default", func(t *testing.T) { testVisitSelectRows(t, newSQLHarness(t), false) })
+	// Default options: on a Flex database adbc.redis.flex=auto selects Flex
+	// mode there too.
+	t.Run("default", func(t *testing.T) { testVisitSelectRows(t, newSQLHarness(t)) })
 	// Flex reads managed tables through their exact row-ID directories.
 	t.Run("flex", func(t *testing.T) {
-		testVisitSelectRows(t, newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true"}), true)
+		testVisitSelectRows(t, newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true"}))
 	})
 }
 
 // visitTestPlan plans sql under a frozen snapshot, on a store with the
-// harness connection's Flex setting.
-func visitTestPlan(t *testing.T, h *sqlHarness, flex bool, sql string, hooks ...goredis.Hook) (context.Context, *executor, *selectPlan) {
+// harness connection's Flex setting. A store in the other mode can't read
+// the connection's tables: a default-mode store refuses tables created in
+// Flex mode, which adbc.redis.flex=auto selects on a Flex database.
+func visitTestPlan(t *testing.T, h *sqlHarness, sql string, hooks ...goredis.Hook) (context.Context, *executor, *selectPlan) {
 	t.Helper()
 	st, ctx := h.frozenPlanStore(hooks...)
-	st.flex = flex
+	st.flex = h.isFlex()
 	e := &executor{store: st, schema: defaultSchema, pushdown: PushdownExact, cache: newExecCache(), now: time.Now().UTC()}
 	parsed, err := ParseScript(sql)
 	if err != nil {
@@ -64,7 +68,7 @@ func visitTestPlan(t *testing.T, h *sqlHarness, flex bool, sql string, hooks ...
 	return ctx, e, plan
 }
 
-func testVisitSelectRows(t *testing.T, h *sqlHarness, flex bool) {
+func testVisitSelectRows(t *testing.T, h *sqlHarness) {
 	h.dropTables("it_vsr")
 	t.Cleanup(func() { h.dropTables("it_vsr") })
 	h.exec("CREATE TABLE it_vsr (k BIGINT, s BIGINT, v VARCHAR)")
@@ -94,7 +98,7 @@ func testVisitSelectRows(t *testing.T, h *sqlHarness, flex bool) {
 		"SELECT k FROM it_vsr LIMIT 5",
 		"SELECT DISTINCT s FROM it_vsr",
 	} {
-		ctx, e, plan := visitTestPlan(t, h, flex, sql)
+		ctx, e, plan := visitTestPlan(t, h, sql)
 		want, err := e.runSelect(ctx, plan, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -111,7 +115,7 @@ func testVisitSelectRows(t *testing.T, h *sqlHarness, flex bool) {
 	// A visitor's error stops the scan within its first page.
 	commands := func(stop bool) (int64, int) {
 		hook := &commandCountHook{}
-		ctx, e, plan := visitTestPlan(t, h, flex, "SELECT k, s FROM it_vsr", hook)
+		ctx, e, plan := visitTestPlan(t, h, "SELECT k, s FROM it_vsr", hook)
 		sentinel := errors.New("stop")
 		seen := 0
 		before := hook.n.Load()

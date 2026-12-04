@@ -135,10 +135,23 @@ func TestSQLSemiJoinParallelProbes(t *testing.T) {
 		h     *sqlHarness
 		pages bool // parallel probe pages expected
 	}{{"serial", serial, false}, {"parallel", parallel, true}} {
-		for _, q := range []struct{ sql, want string }{{joined, fmt.Sprint(want)}, {scanned, fmt.Sprint(notSupplier3)}} {
+		// Flex mode builds each body whole instead of probing pages
+		// (flexSemiWholeBuilds); the error and fallback checks below still run.
+		flex := c.h.isFlex()
+		for _, q := range []struct {
+			sql, want string
+			bodies    int64
+		}{{joined, fmt.Sprint(want), 2}, {scanned, fmt.Sprint(notSupplier3), 1}} {
 			before := subqueryStats.parallelProbes.Load()
 			w := c.h.expectWork(q.sql, q.want)
 			pages := subqueryStats.parallelProbes.Load() - before
+			if flex {
+				if !flexSemiWholeBuilds(w.runs, w.semiJoins, q.bodies) || pages != 0 {
+					t.Errorf("%s %q (Flex mode): %+v and %d parallel probe pages, want %d whole build(s), no per-row runs and no probe pages",
+						c.what, q.sql[:40], w, pages, q.bodies)
+				}
+				continue
+			}
 			if w.runs != 0 || w.semiJoins < 3 || (pages > 0) != c.pages {
 				t.Errorf("%s %q: %+v and %d parallel probe pages, want bounded probes, no per-row runs and parallel pages %v",
 					c.what, q.sql[:40], w, pages, c.pages)
