@@ -213,7 +213,7 @@ func TestSQLFlexStarSplitsCandidatesOverResultLimit(t *testing.T) {
 		}
 		var out []string
 		for y := 1992; y <= 1998; y++ {
-			out = append(out, fmt.Sprintf("%d/int32|%d/int64|%d/decimal256(76, 0)", y, count[y], sum[y]))
+			out = append(out, fmt.Sprintf("%d/int32|%d/int64|%d/decimal(38, 0)", y, count[y], sum[y]))
 		}
 		return strings.Join(out, "\n"), total
 	}

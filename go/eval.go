@@ -1136,6 +1136,20 @@ func numericShape(t ColType) (int32, int32) {
 	return 1, 0
 }
 
+// avgNumericType is AVG's NUMERIC type for an integer or decimal input t:
+// scale at least 16, as exactSum.meanValue computes it, and the integer
+// digits of t. A mean is never larger in magnitude than the largest input,
+// which is representable at the result scale, so rounding to that scale
+// can't pass it. An unconstrained input keeps the widest precision.
+func avgNumericType(t ColType) ColType {
+	scale := max(16, t.Scale)
+	if t.Kind == KindDecimal && t.Precision == 0 {
+		return decimalType(76, scale)
+	}
+	p, s := numericShape(t)
+	return decimalType(min(int32(76), max(int32(1), p-s+scale)), scale)
+}
+
 // inferFuncType is the result type of a call: without a type modifier,
 // except for the functions that keep their arguments' (keepsTypmod) and the
 // current times, whose precision argument is one (CURRENT_TIMESTAMP(p)).
@@ -1228,7 +1242,7 @@ func funcType(f *Func, args []ColType) ColType {
 				return typeInterval
 			}
 			if args[0].Kind.isInteger() || args[0].Kind == KindDecimal {
-				return decimalType(76, max(16, args[0].Scale))
+				return avgNumericType(args[0])
 			}
 		}
 		return typeFloat64
@@ -1236,7 +1250,9 @@ func funcType(f *Func, args []ColType) ColType {
 		if len(args) == 1 {
 			switch {
 			case args[0].Kind == KindInt64:
-				return decimalType(76, 0)
+				// Fewer than 2^63 values of at most 2^63 in magnitude sum to
+				// less than 2^126 < 10^38: the decimal rule below for 19 digits.
+				return decimalType(38, 0)
 			case args[0].Kind == KindFloat32:
 				return typeFloat32
 			case args[0].Kind.isInteger() || args[0].Kind == KindBool:

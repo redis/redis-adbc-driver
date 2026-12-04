@@ -151,7 +151,7 @@ func TestSQLFlexStarKeyDemandRangesAndUnfilteredDimensions(t *testing.T) {
 				count++
 				sum += f.revenue
 			}
-			out = append(out, fmt.Sprintf("%d/int32|%d/int64|%d/decimal256(76, 0)", y, count, sum))
+			out = append(out, fmt.Sprintf("%d/int32|%d/int64|%d/decimal(38, 0)", y, count, sum))
 		}
 		return strings.Join(out, "\n")
 	}

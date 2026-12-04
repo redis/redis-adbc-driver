@@ -106,7 +106,7 @@ func TestSQLFlexKeyUnionBatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.Join(snowflakeReaderRows(r), "\n"), fmt.Sprintf("%d/int64|%d/decimal256(76, 0)", count, sum); got != want {
+	if got, want := strings.Join(snowflakeReaderRows(r), "\n"), fmt.Sprintf("%d/int64|%d/decimal(38, 0)", count, sum); got != want {
 		t.Fatalf("join returned %q, want %q", got, want)
 	}
 	b, err := os.ReadFile(path)

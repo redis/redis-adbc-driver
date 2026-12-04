@@ -44,7 +44,7 @@ func TestSnapshotIndexAggregatesMergeVisibleGroups(t *testing.T) {
 		t.Fatalf("visible groups: %v", got)
 	}
 	for _, row := range res.rows {
-		if got := row[4].T; got.Kind != KindDecimal || got.Precision != 76 || got.Scale != 16 {
+		if got := row[4].T; got.Kind != KindDecimal || got.Precision != 26 || got.Scale != 16 {
 			t.Fatalf("integer AVG type: %v", got)
 		}
 	}
