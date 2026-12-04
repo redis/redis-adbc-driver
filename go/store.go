@@ -1153,7 +1153,8 @@ func (s *store) getTableMetadata(ctx context.Context, schema, table string) (*ta
 func (s *store) hydrateTableMetadata(ctx context.Context, meta *tableMeta, readAt time.Time) error {
 	if meta.Unmanaged {
 		meta.Foreign = meta.UnmanagedForeign
-		if sharedSnapshotScope(ctx) {
+		// The registration is pinned catalog metadata; its source rows are not.
+		if sharedSnapshotScope(ctx) && !catalogDescriptorOnly(ctx) {
 			return unmanagedUnsupported("shared read snapshots")
 		}
 	}
@@ -1886,6 +1887,11 @@ func (s *store) listTables(ctx context.Context, schema string) ([]string, error)
 	if ref, ok, err := s.liveRefFor(ctx, schema); err != nil {
 		return nil, err
 	} else if ok {
+		// Live registrations are application state outside the pinned managed
+		// generation, so a shared read view lists none of them.
+		if sharedSnapshotScope(ctx) {
+			return nil, nil
+		}
 		return s.liveNames(ctx, ref)
 	}
 	if schema == foreignSchema && !s.snapshots {

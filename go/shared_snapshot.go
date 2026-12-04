@@ -193,6 +193,21 @@ func sharedSnapshotScope(ctx context.Context) bool {
 	return scope != nil && scope.pin != nil && scope.pin.shared != nil
 }
 
+// Catalog discovery (GetObjects columns, GetTableSchema) reads descriptors and
+// never rows. An unmanaged registration's descriptor is catalog metadata in the
+// pinned generation, so a shared read view can describe it; statements that
+// plan or read its application rows are still refused (#814).
+type catalogDescriptorKey struct{}
+
+func catalogDescriptorContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, catalogDescriptorKey{}, true)
+}
+
+func catalogDescriptorOnly(ctx context.Context) bool {
+	only, _ := ctx.Value(catalogDescriptorKey{}).(bool)
+	return only
+}
+
 // Loss is terminal for the binding, including a transient failure to establish
 // whether its authority is still valid. Only an explicit new attempt can bind
 // another generation; a successful later network request cannot revive it.
