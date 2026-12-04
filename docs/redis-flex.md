@@ -151,6 +151,25 @@ consecutive, and on the measured 1-shard Flex database each `lineorder` term
 cost about 0.55 s, so 9 of 13 SSB SF1 queries still exceed the 60 s deadline
 ([record](sdlc/changes/flex-ssb-key-demand/validation.md)).
 
+Driver-created Flex managed indexes also index each integer column a second
+time as a TAG attribute, `__adbc_ktag_<column>`, on the same HASH field. The
+mirror adds no field to the row HASHes and does not change the storage
+protocol. A streamed join's key demand on a mirrored column is pushed as one
+TAG union of its exact keys, in the decimal text the driver writes. That text
+also tells apart keys beyond 2^53, and every fetched row still passes the
+complete predicate. At SF1 a TAG term on `l_orderkey` cost 34-47 µs, against
+about 2.4 ms for a NUMERIC point term on the compacted index. So a large fact
+accepts up to 262,144 demand keys: at most one per 8 fact rows, with the
+expected candidates within the fact's shared candidate budget (200,000 keys
+for `lineitem` at SF1). A union over 1 MiB is read as disjoint batches of
+8,192 keys, each under 1 MiB, up to 8 MiB of query text. Demands whose keys
+form runs averaging 16 or more, such as SSB's dates, stay NUMERIC ranges.
+Indexes created by earlier drivers have no mirror and keep the NUMERIC union
+and its limits. At SF1, TPC-H Q3 and Q10 went from warm-up timeouts to about
+7.4 s and 6.4 s. The mirrors made the load 13% slower and were 7.6% of the
+tables' Search disk bytes
+([record](sdlc/changes/flex-q3-q10-tag-key-mirror/validation.md)).
+
 Grouped exact aggregates use the partitioned aggregate with Flex: each
 row-ID partition reads its exact directory range and checks the complete
 predicate on each row, without Search tuples, compact probes or Search
@@ -266,7 +285,7 @@ options := map[string]string{
 ## Capabilities and scope
 
 Before initializing driver metadata, Flex mode creates a uniquely named
-probe index with plain NUMERIC row IDs and numeric columns, and TAG strings with
+probe index with plain NUMERIC row IDs and numeric columns (with their TAG key mirrors), and TAG strings with
 SEPARATOR, CASESENSITIVE and INDEXEMPTY. It writes one temporary HASH, verifies
 numeric filtering and HASH retrieval, and deletes both objects. Failed probes
 fail the connection; no successful connection is advertised on an empty reply.
