@@ -21,6 +21,9 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.4).
   policy declaration. Full package runs have a 30-minute budget (override with
   `GO_TEST_TIMEOUT`); individual statement/cancellation deadlines stay bounded.
   Use a dedicated Compose project/ports for concurrent work.
+- Flex mode: `make -C go test-flex-uri` runs the root package's REDIS_URI suite
+  on the `flex-setup.sh` fixture; it passes only with exactly the failures in
+  `scripts/flex_uri_known_failures.txt` (prune a fixed one in its fix).
 - Other verified endpoints: `REDIS_URI=... make -C go test`; Software requires
   `REDIS_RETAINED_CONTROL_PERSISTENCE=guaranteed` only after API policy verification.
 - ADBC validation: `REDIS_URI=redis://localhost:6379/0 make -C go validate`

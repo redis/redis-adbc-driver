@@ -429,6 +429,15 @@ The initial restrictions are deliberate:
   ([unmanaged application tables](#unmanaged-application-tables),
   [#796](https://github.com/redis/redis-adbc-driver/issues/796)). Retained
   partition capture checks application-index sources the same way.
+- A database's RAM bounds how many Search indexes it can hold. Search on disk
+  reserves a write buffer for each index within 60% of RAM: 3 MB on the Flex
+  test database, where 256 MiB of RAM fit about 51 indexes before creation
+  failed with `SEARCH_DISK_CREATION Cannot create disk index: write-buffer
+  budget exceeds Search disk maximum memory`. Every managed table generation,
+  private output and connection probe has its own index, and superseded or
+  dropped generations keep theirs until they are reclaimed, so size RAM for
+  the peak count. The [Flex REDIS_URI suite](driver-reference.md#the-ordinary-suite-in-flex-mode)
+  uses 512 MiB.
 - No automatic migration of plain indexes to sortable indexes when server
   capabilities change. Plain-index metadata requires opting in on later opens.
 
@@ -515,6 +524,11 @@ active 4x QPF and policy have been verified:
 source build/flex-test.env
 go test -count=1 -p 1 -race -run '^TestFlex' -v .
 ```
+
+`make test-flex-uri` runs the whole ordinary `REDIS_URI` suite in Flex mode on
+that fixture and passes only with exactly its listed known failures. CI runs it
+nightly and before each release; see
+[the ordinary suite in Flex mode](driver-reference.md#the-ordinary-suite-in-flex-mode).
 
 ## Software Flex follow-up
 
