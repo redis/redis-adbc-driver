@@ -33,26 +33,39 @@ import "context"
 // at SF1. Row-ID windows are counted first (flexCandidatesOverBudget). When
 // they prove budget's refusal, their lower bounds prove the scan budget's
 // too, so the reader reads exact-directory ranges without the fetch.
+//
+// A correlated subquery's streamed join (e.outer) skips the windows and
+// fetches at once, as before them: it runs once per distinct set of outer
+// values (subqueryRows), and its filter holds the correlation's equality, so
+// the windows' wave rarely proves anything and its cost repeats for every
+// run. TPC-H Q2's minimum supply cost runs for each of 460 parts at SF1.
+// With windows, each run read partsupp's row sequence, counted 6 of its 13
+// windows and sent about 5 more before its fetch selected the part's four
+// rows: 5,472 more commands, 25 more worker-seconds of Redis round trips and
+// 5 s more for the query.
 func (e *executor) flexReaderPlan(ctx context.Context, view *tableMeta, query string) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
-	return flexReaderPlanOn(ctx, e.store, e.diagnostics, view, query)
+	return flexReaderPlanOn(ctx, e.store, e.diagnostics, view, query, e.outer == nil)
 }
 
 // flexReaderPlanOn is flexReaderPlan for store s, reporting its windows to
-// diag (atomic counters; nil-safe). It uses no other executor state, so a
+// diag (atomic counters; nil-safe). Only with prove does it count windows;
+// otherwise the fetch decides. It uses no other executor state, so a
 // prefetch (startFactPrefetch) may run it on its own goroutine.
-func flexReaderPlanOn(ctx context.Context, s *store, diag *executionDiagnostics, view *tableMeta, query string) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
+func flexReaderPlanOn(ctx context.Context, s *store, diag *executionDiagnostics, view *tableMeta, query string, prove bool) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
 	if s == nil || !s.flexEnabled() || query == "" || query == "*" {
 		return nil, nil, false, nil
 	}
 	budget := flexSharedSplitFor(view, query)
-	if last, err := s.rowSequence(ctx, view); err == nil {
-		windows, err := s.flexCandidatesOverBudget(ctx, view, query, budget, last)
-		diag.addWindows(windows)
-		if err != nil {
-			return nil, nil, false, err
-		}
-		if windows.over {
-			return nil, nil, windows.lower.refused(flexScanCandidates), nil
+	if prove {
+		if last, err := s.rowSequence(ctx, view); err == nil {
+			windows, err := s.flexCandidatesOverBudget(ctx, view, query, budget, last)
+			diag.addWindows(windows)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			if windows.over {
+				return nil, nil, windows.lower.refused(flexScanCandidates), nil
+			}
 		}
 	}
 	cands, counts, err := fetchCompleteFlexCandidates(ctx, s, view, query, budget)

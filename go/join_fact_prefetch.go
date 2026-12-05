@@ -126,7 +126,8 @@ func (e *executor) startFactPrefetch(ctx context.Context, shape *starShape, jp *
 				p.panicked, p.panicValue = true, r
 			}
 		}()
-		p.plan.cands, p.plan.bounds, p.plan.over, p.plan.err = flexReaderPlanOn(ctx, s, diag, view, wp.query)
+		// largeFactDemand: never a correlated run, so windows apply.
+		p.plan.cands, p.plan.bounds, p.plan.over, p.plan.err = flexReaderPlanOn(ctx, s, diag, view, wp.query, true)
 	}()
 	return p
 }

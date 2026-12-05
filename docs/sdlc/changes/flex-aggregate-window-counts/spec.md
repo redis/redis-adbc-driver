@@ -29,6 +29,9 @@ table's row sequence:
   fetch makes it do, without the fetch.
 - **Otherwise,** or when the row sequence cannot be read, the fetch runs and
   decides, as before. Key unions (`flexWindowUnion`) never use windows.
+- **Later (2026-12-05):** a correlated subquery's streamed join skips the
+  windows: they made TPC-H Q2, which runs its subquery's join for each of 460
+  parts, 5 s slower ([record](../flex-correlated-window-counts/spec.md)).
 
 ## The proof (`flexCandidatesOverBudget`, `go/flex_window_counts.go`)
 
