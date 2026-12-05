@@ -27,17 +27,34 @@ import "context"
 // the fetch size (its own result limit, or a batch over it), the filter is
 // counted first, then fetched within flexSharedFor(view), so a skewed union
 // is not split again.
+//
+// That fetch visits every match and returns up to budget's keys, which a
+// broad filter's refusal discards: 12.8 s for TPC-H Q3's lineitem ship dates
+// at SF1. Row-ID windows are counted first (flexCandidatesOverBudget). When
+// they prove budget's refusal, their lower bounds prove the scan budget's
+// too, so the reader reads exact-directory ranges without the fetch.
 func (e *executor) flexReaderPlan(ctx context.Context, view *tableMeta, query string) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
-	return flexReaderPlanOn(ctx, e.store, view, query)
+	return flexReaderPlanOn(ctx, e.store, e.diagnostics, view, query)
 }
 
-// flexReaderPlanOn is flexReaderPlan for store s. It uses no executor state,
-// so a prefetch (startFactPrefetch) may run it on its own goroutine.
-func flexReaderPlanOn(ctx context.Context, s *store, view *tableMeta, query string) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
+// flexReaderPlanOn is flexReaderPlan for store s, reporting its windows to
+// diag (atomic counters; nil-safe). It uses no other executor state, so a
+// prefetch (startFactPrefetch) may run it on its own goroutine.
+func flexReaderPlanOn(ctx context.Context, s *store, diag *executionDiagnostics, view *tableMeta, query string) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
 	if s == nil || !s.flexEnabled() || query == "" || query == "*" {
 		return nil, nil, false, nil
 	}
 	budget := flexSharedSplitFor(view, query)
+	if last, err := s.rowSequence(ctx, view); err == nil {
+		windows, err := s.flexCandidatesOverBudget(ctx, view, query, budget, last)
+		diag.addWindows(windows)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if windows.over {
+			return nil, nil, windows.lower.refused(flexScanCandidates), nil
+		}
+	}
 	cands, counts, err := fetchCompleteFlexCandidates(ctx, s, view, query, budget)
 	if err != nil {
 		return nil, nil, false, err

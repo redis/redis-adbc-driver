@@ -154,6 +154,10 @@ func TestFlexWindowsProveARefusalEarly(t *testing.T) {
 	if err != nil || !got.over {
 		t.Fatalf("outcome %+v, %v; want a proven refusal", got, err)
 	}
+	// The outcome's lower bounds are the proof: refused, and at most the set.
+	if got.lower == nil || !got.lower.refused(budget) || got.lower.counts[0] > table.total() {
+		t.Fatalf("lower bounds %+v of %d rows", got.lower, table.total())
+	}
 	// 10,000 rows need 11 windows of about 986: two waves, not 100 windows.
 	if got.counted > 3*flexUnionWorkers || table.calls.Load() > 3*flexUnionWorkers {
 		t.Fatalf("counted %d windows (%d calls) to prove a refusal", got.counted, table.calls.Load())
@@ -191,10 +195,40 @@ func TestFlexWindowsStopForASmallSet(t *testing.T) {
 	if err != nil || got.over {
 		t.Fatalf("outcome %+v, %v", got, err)
 	}
-	// One wave estimates 16,667 rows, under 3/4 of 50,000: the rest are
-	// counted exactly by the caller. Windows in flight when it stops finish.
+	// One wave estimates 16,667 rows, within 50,000: the rest are counted
+	// exactly by the caller. Windows in flight when it stops finish.
 	if got.counted > 2*flexUnionWorkers || table.calls.Load() > 2*flexUnionWorkers {
 		t.Fatalf("counted %d windows (%d calls) for a small set", got.counted, table.calls.Load())
+	}
+}
+
+func TestFlexWindowsStopJustUnderTheBudget(t *testing.T) {
+	lowerWindows(t, 1000)
+	// TPC-H Q3's orders: 727,000 of the 750,000-row budget at SF1. Counting
+	// every window could not prove a refusal, and the exact count follows,
+	// so one wave is all it may cost.
+	table := &windowTable{t: t, last: 100_000, match: func(id int64) bool { return id%200 < 97 }}
+	budget := flexCandidateBudget{rows: 50_000, bytes: 1 << 30}
+	got, err := flexWindowsOverBudget(context.Background(), windowSegments, "@d:[-inf 9204]", budget, table.last, table.count)
+	if err != nil || got.over || got.lower != nil {
+		t.Fatalf("outcome %+v, %v for %d rows within a %d-row budget", got, err, table.total(), budget.rows)
+	}
+	if got.counted > 2*flexUnionWorkers || table.calls.Load() > 2*flexUnionWorkers {
+		t.Fatalf("counted %d windows (%d calls) for a set at %d%% of the budget", got.counted, table.calls.Load(), 100*table.total()/budget.rows)
+	}
+}
+
+// A refusal of a parallel reader's shared budget proves its scan budget's
+// (flexReaderPlan): the scan budget is no larger in rows or key bytes.
+func TestFlexScanBudgetWithinSharedBudgets(t *testing.T) {
+	for _, b := range []flexCandidateBudget{flexSharedCandidates, flexSharedCandidatesMax, flexSharedCandidatesSplitMax} {
+		if flexScanCandidates.rows > b.rows || flexScanCandidates.bytes > b.bytes {
+			t.Fatalf("scan budget %+v exceeds shared budget %+v", flexScanCandidates, b)
+		}
+	}
+	lower := &flexCandidateCounts{segments: windowSegments, counts: []int64{flexSharedCandidates.rows + 1}}
+	if !lower.refused(flexSharedCandidates) || !lower.refused(flexScanCandidates) {
+		t.Fatal("a shared refusal does not prove the scan budget's")
 	}
 }
 

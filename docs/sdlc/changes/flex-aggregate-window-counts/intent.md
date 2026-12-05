@@ -6,6 +6,9 @@ on Redis Software Flex, or show exactly what stops it. Base: main `17573a06`.
 Issue: [#636](https://github.com/redis/redis-adbc-driver/issues/636). See
 [spec](spec.md), [plan](plan.md), [validation](validation.md).
 
+Extended the same day at the user's request ("apply the window proof to the
+join readers too"): the parallel join readers of TPC-H Q3 and Q10.
+
 Problem:
 - **Q1 times out on Flex.** On the EC2 Flex host, main read 2.5–5.9M of
   lineitem's 6,001,215 rows before the deadline, with one command per row.
@@ -25,6 +28,11 @@ Problem:
   in the `{meta}` slot, so on one shard, whose main thread was at 100% during
   the reads (about 100,000–126,000 rows/s). The client used about 3.3 of its 4
   CPUs and was not throttled; NVMe reads waited at most 0.2 ms.
+- **The join readers waste a fetch the same way.** A parallel join reader
+  (`flexReaderPlan`) fetches its filter's complete candidates in one
+  `FT.SEARCH`, up to the shared budget, and discards them when the set is
+  over it. On the same host, the shard's slowlog showed lineitem's discarded
+  fetch at 12.81 s in Q3 and 6.25 s in Q10.
 
 Why one command per row, and what the snapshot rules forbid:
 - With Flex, partitions read exact row-ID directories and check the complete
@@ -42,17 +50,19 @@ Why one command per row, and what the snapshot rules forbid:
 
 Outcome wanted:
 - On Flex, a filter that is far over the shared budget is refused after
-  counting a few row-ID windows of it, not all of it. The rows read, their
+  counting a few row-ID windows of it, not all of it, in the partitioned
+  aggregate and in the parallel join readers. The rows read, their
   visibility and the results are unchanged.
 - A filter within the budget, or any query the windows cannot judge, keeps
   the existing exact count.
 
 Scope:
-- `go/flex_window_counts.go` (new), `go/partitioned_aggregate.go`, tests and
-  records.
+- `go/flex_window_counts.go` (new), `go/partitioned_aggregate.go`,
+  `go/join_star_candidates.go`, `go/execution_diagnostics.go`, the OLAP
+  harness's diagnostics allowlist, tests and records.
 - The parked row-batch read is not included: with the windows, it made Q1
   slower on this host (49.2 s against 41.2 s at the median), although it sent
   2% of the commands ([validation](validation.md)).
-- Not changed: what is read, visibility, plans' row sources, storage, indexes,
-  RAM databases, and the join readers' own counts (a follow-up).
+- Not changed: what is read, visibility, plans' row sources, storage,
+  indexes, RAM databases, and the join order's own filter counts.
 - Not claimed: PostgreSQL parity, or Q1 timings on any other host or route.

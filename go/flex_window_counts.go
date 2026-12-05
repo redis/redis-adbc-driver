@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -17,7 +18,10 @@ import (
 // Q1's `l_shipdate` filter keeps 5,916,591 of lineitem's 6,001,215 rows at
 // SF1: its count took 21.5 s, about 3.6 µs per match, before the 1,000,000-row
 // shared budget refused it and the partitioned aggregate read the exact
-// directories it would have read anyway.
+// directories it would have read anyway. A parallel join reader
+// (flexReaderPlan) fetches up to the budget's keys in that one FT.SEARCH
+// instead: 12.8 s for TPC-H Q3's lineitem ship dates, 6.3 s for Q10's return
+// flag, both refused.
 //
 // flexCandidatesOverBudget proves such a refusal sooner. It counts the query
 // in disjoint row-ID windows, `(query) @__rowid:[lo hi]`, several at once on
@@ -39,17 +43,14 @@ var (
 	flexWindowMin int64 = 4
 )
 
-// flexWindowSmall is how small, as a fraction of the budget, a set must look
-// once a wave of windows is counted for the windows to stop: it is then
-// counted exactly, whatever the remaining windows hold. Rows and key bytes
-// both count, as in the refusal.
-const flexWindowSmallNum, flexWindowSmallDen = 3, 4
-
 // flexWindowOutcome is what flexCandidatesOverBudget found: over is the
-// proven refusal, counted the windows counted.
+// proven refusal, counted the windows counted. With over, lower holds each
+// source's lower bound, so a caller can prove a smaller budget's refusal
+// too (flexReaderPlan's scan budget).
 type flexWindowOutcome struct {
 	over    bool
 	counted int
+	lower   *flexCandidateCounts
 }
 
 // flexWindowCount counts query in one source's row-ID window: n, or
@@ -93,9 +94,10 @@ func (s *store) flexCandidatesOverBudget(ctx context.Context, m *tableMeta, quer
 // at the first of:
 //   - **A proof.** The counts so far, as each source's count, are refused by
 //     budget: over.
-//   - **A small set.** After a wave, the counts scaled to every window
-//     estimate under flexWindowSmall of budget: the set may fit, so the
-//     caller counts it exactly.
+//   - **A set that may fit.** After a wave, the counts scaled to every
+//     window, in rows and key bytes, fit budget: the caller counts it
+//     exactly. A set just under its budget (TPC-H Q3's orders, 97% of it)
+//     then costs one wave, not every window and the exact count.
 //   - **An inconclusive window:** a warning or an error. The caller then
 //     counts exactly, as before; the statement's own cancellation is returned.
 //   - **The last window.**
@@ -150,15 +152,16 @@ func flexWindowsOverBudget(ctx context.Context, segments []snapshotSegment, quer
 			lower[j.seg] += n
 			if (&flexCandidateCounts{segments: segments, counts: lower}).refused(budget) {
 				out.over, stop = true, true
+				out.lower = &flexCandidateCounts{segments: segments, counts: slices.Clone(lower)}
 				return
 			}
-			// Once a wave is in, stop when the set looks small: its counts so
-			// far, scaled to every window and by flexWindowSmall's inverse,
-			// would still fit the budget.
+			// Once a wave is in, stop when the set may fit: its counts so far,
+			// scaled to every window, fit the budget. A wrong estimate costs
+			// only time: an exact count follows.
 			if out.counted >= flexUnionWorkers {
 				estimate := make([]int64, len(lower))
 				for i, v := range lower {
-					scaled := float64(v) * float64(len(jobs)) / float64(out.counted) * flexWindowSmallDen / flexWindowSmallNum
+					scaled := float64(v) * float64(len(jobs)) / float64(out.counted)
 					estimate[i] = int64(min(math.Ceil(scaled), math.MaxInt64/2))
 				}
 				if !(&flexCandidateCounts{segments: segments, counts: estimate}).refused(budget) {

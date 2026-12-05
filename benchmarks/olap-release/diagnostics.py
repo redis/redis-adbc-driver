@@ -51,7 +51,7 @@ RUN_SUMS = ("processed_rows", "matched_rows", "redis_commands", "redis_round_tri
 METRICS = ("version", "execute_elapsed_seconds", "worker_grant", "processed_rows", "matched_rows",
            "redis_commands", "redis_round_trip_worker_seconds", "socket_read_worker_seconds",
            "connection_read_bytes", "connection_written_bytes", "process_allocated_bytes_during_execute",
-           "process_heap_bytes")
+           "process_heap_bytes", "flex_window_counts", "flex_window_refusals")
 # Driver-chosen booleans, sizes, counts and input positions; never SQL values.
 PLAN_VALUES = frozenset({
     "hash_scan", "index_sort", "search_result_cap", "aggregate_result_cap", "late_projection", "tie_sort",
@@ -61,7 +61,8 @@ PLAN_VALUES = frozenset({
     "spill_partitions", "order", "checked_integer_inputs", "partition_rows", "server_source_tuples",
     "client_compact_tuples", "compact_probe_max_seconds", "partial_groups", "count_groups",
     "encoded_group_key_mask", "live_unmanaged", "input_slots", "bound_residual", "cohort_members",
-    "physical_fields", "visible_index_queries", "fact_prefetch_after_dimensions", "prefetched_candidates"})
+    "physical_fields", "visible_index_queries", "candidate_chunks", "candidate_window_counts",
+    "candidate_windows_over_budget", "fact_prefetch_after_dimensions", "prefetched_candidates"})
 PLAN_IDENTIFIERS = ("kind", "reason", "source")
 # Literal-bearing lists are recorded only by their length.
 PLAN_COUNTS = {"columns": "column_count", "sort": "sort_key_count", "input_columns": "input_column_count",

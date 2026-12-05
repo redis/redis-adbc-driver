@@ -115,6 +115,10 @@ its rows and checks the complete predicate on each one. A larger set reads
 exact-directory ranges, after discarding the fetched keys, and other scans
 keep the ordinary 131,072-row candidate budget. If Search's own result limit
 refuses the fetch size, the reader counts first and then fetches that count.
+That fetch visits every match, so a broad filter's refused fetch is costly:
+12.8 s for TPC-H Q3's lineitem ship dates at SF1. The reader first counts
+the filter in row-ID windows, as the grouped aggregate does (below), and
+reads exact-directory ranges without the fetch once they prove the refusal.
 A streamed join's fact key demand may hold up to 4,096 keys with Flex (1,000
 otherwise). After DML, a table's overlay filters are not pushed to Search, so
 these candidate paths apply to single-segment published tables. See the
@@ -185,9 +189,9 @@ match: 21.5 s for TPC-H Q1's 5.9M lineitem rows at SF1. On tables of more
 than 196,608 row IDs, the driver first counts the filter in 65,536-row-ID
 windows, six at a time. A row has one row ID, so once the windows counted
 exceed the budget, the complete set does too, and the aggregate reads the
-directories without the complete count. A filter that looks small after the
-first six windows, holds a union, or gets a warning is counted whole, as
-before. Either way the rows read, their visibility and the results are the
+directories without the complete count. A filter whose estimate after six
+windows fits the budget, or that holds a union or gets a warning, is counted
+whole, as before. Either way the rows read, their visibility and the results are the
 same ([record](sdlc/changes/flex-aggregate-window-counts/validation.md)).
 
 A large semi-join inner side (`EXISTS`, `IN`) is built whole, once, with

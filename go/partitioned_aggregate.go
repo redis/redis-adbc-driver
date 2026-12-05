@@ -1121,7 +1121,9 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 		// No Search tuples, compact probes or visibility queries: exact
 		// directories resolve visibility in every partition.
 		p.server, p.visibilityReady = false, true
-		if cands, candBounds, windows, err = e.flexAggregateCandidates(ctx, plan.meta, query, last); err != nil {
+		cands, candBounds, windows, err = e.flexAggregateCandidates(ctx, plan.meta, query, last)
+		e.diagnostics.addWindows(windows)
+		if err != nil {
 			return nil, true, err
 		}
 	} else if err := e.prepareTupleVisibility(ctx, plan.meta, p); err != nil {

@@ -14,6 +14,22 @@ table's last row ID:
 - **Otherwise,** including every outcome below that does not apply or is
   inconclusive, the complete count runs and decides, as before.
 
+## Join readers (`flexReaderPlan`, `go/join_star_candidates.go`)
+
+A parallel join reader (the streaming star and snowflake joins' fact and
+large-dimension reads) fetches its filter's complete candidates, up to its
+shared budget's keys, in one FT.SEARCH (`fetchCompleteFlexCandidates`), and
+discards them when the set is over that budget. Before the fetch, it calls
+`flexCandidatesOverBudget` with the same budget (`flexSharedSplitFor`) and the
+table's row sequence:
+- **Proven over the budget:** the reader reports `over` from the windows'
+  lower bounds against the scan budget (`flexScanCandidates`, 131,072 rows),
+  which is within every shared budget in rows and key bytes, so the shared
+  refusal proves it. The reader reads exact-directory ranges, as a refused
+  fetch makes it do, without the fetch.
+- **Otherwise,** or when the row sequence cannot be read, the fetch runs and
+  decides, as before. Key unions (`flexWindowUnion`) never use windows.
+
 ## The proof (`flexCandidatesOverBudget`, `go/flex_window_counts.go`)
 
 - **Windows.** Row IDs 1..last are split into `ceil(last / 65,536)` windows
@@ -33,9 +49,11 @@ table's last row ID:
   80 and 48.
 - **Stopping.** At the first of:
   - the proof (`over`);
-  - after a wave (6 windows), the counts scaled to every window and by 4/3
-    would fit the budget, in rows and key bytes: the set may fit, so the
-    caller counts it exactly;
+  - after a wave (6 windows), the counts scaled to every window fit the
+    budget, in rows and key bytes: the set may fit, so the caller counts it
+    exactly. (A first draft required 3/4 of the budget; a set just under it,
+    such as TPC-H Q3's orders at 97%, then counted every window before the
+    exact fetch.)
   - a window whose reply has a warning or is not a count, or an error: the
     caller counts exactly, as before;
   - the statement's cancellation, which is returned;
@@ -57,13 +75,16 @@ of their own: the partitions validate it as they read.
 
 ## Diagnostics
 
-The plan's execution diagnostics gain `candidate_window_counts` (windows
-counted) and `candidate_windows_over_budget` (the proof).
+The aggregate plan's execution diagnostics gain `candidate_window_counts`
+(windows counted) and `candidate_windows_over_budget` (the proof). Every
+execution reports `flex_window_counts` and `flex_window_refusals`, summed over
+its readers. The OLAP harness keeps these fields in its public records.
 
 ## Unchanged
 
-- The rows read and returned, visibility, the complete count's own path and
-  its checks, the candidate read when a set fits, RAM databases, and every
-  reader other than the Flex partitioned aggregate.
-- Join readers (`flexReaderPlan`, `fetchCompleteFlexCandidates`) still count
-  broad filters whole; see [plan](plan.md).
+- The rows read and returned, visibility, the complete count's and fetch's
+  own paths and checks, the candidate read when a set fits, RAM databases,
+  and every reader other than the Flex partitioned aggregate and
+  `flexReaderPlan`.
+- The join order's own filter counts (`countMatches`) and serial candidate
+  scans; see [plan](plan.md).
