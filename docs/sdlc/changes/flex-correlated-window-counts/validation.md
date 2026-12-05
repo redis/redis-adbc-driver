@@ -197,9 +197,12 @@ profile:
   bodies are joins (for example Q32 and Q92 over `catalog_sales` and
   `date_dim`), which #833's windows may also have slowed, and which this
   change would restore. Not measured.
-- **TAG key mirror loads** (#834) were not run. Q2's correlated filter is a
-  single key equality, not a key demand union, so it is expected to be
-  windowed the same way there, and skipped with the fix.
+- **TAG key mirror loads** (#834) were not timed with the fix. The
+  coordinating session's full TPC-H pass at main `240be678`, on a fresh load
+  with TAG key mirrors and no rewrite (tpch-q21 host), shows the same cost:
+  Q2's warm-up reported 2,764 window counts and 964,453 commands, with a
+  38.8 s median. Its correlated filter is a single key equality, not a key
+  demand union, so the fix skips its windows there too.
 - **The partitioned aggregate's windows** in a correlated run did not show in
   Q17 or Q20, and are unchanged.
 - **The wave itself:** when a wave stops, its in-flight counts (about 5 for
