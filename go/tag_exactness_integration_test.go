@@ -607,13 +607,26 @@ func TestSQLTagPrefixExpansion(t *testing.T) {
 	h.tagAgree("SELECT COUNT(*) FROM it_tag_wide WHERE {c} NOT LIKE 'ab%'", "1")
 	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_wide WHERE s LIKE 'ab%'", "*", true, false)
 	// Search on Flex refuses TAG prefix queries (SEARCH_FLEX_UNSUPPORTED_QUERY,
-	// Software 8.2.6), so the expansion's FT.PROFILE check fails and Flex
-	// mode checks the prefix on every row.
-	if h.isFlex() {
+	// Software 8.2.6), so Flex mode doesn't push a prefix down or send its
+	// expansion FT.PROFILE (#840), and checks the prefix on every row.
+	// Default mode profiles each prefix once per statement.
+	flex := h.isFlex()
+	if flex {
 		h.expectTagPlan("SELECT COUNT(*) FROM it_tag_wide WHERE s LIKE 'ab01%'", "*", true, false)
 	} else {
 		h.expectTagPlan("SELECT COUNT(*) FROM it_tag_wide WHERE s LIKE 'ab01%'", "@s:{ab01*}", true, false)
 	}
+	for _, sql := range []string{
+		"SELECT COUNT(*) FROM it_tag_wide WHERE s LIKE 'ab01%'",
+		"SELECT id FROM it_tag_wide WHERE s LIKE 'ab01%' AND s LIKE 'ab019%' ORDER BY id",
+	} {
+		reads := h.rowReads(func() { h.query(sql) })
+		if profiles := reads["ft.profile"]; flex && profiles != 0 || !flex && profiles == 0 {
+			t.Errorf("%s sent %d FT.PROFILE in mode flex=%v: %v", sql, profiles, flex, reads)
+		}
+	}
+	h.expectRows("SELECT id FROM it_tag_wide WHERE s LIKE 'ab01%' AND s LIKE 'ab019%' ORDER BY id",
+		"190", "191", "192", "193", "194", "195", "196", "197", "198", "199")
 	h.expectTagPlan("SELECT id FROM it_tag_wide WHERE s LIKE 'ab%' AND id >= 996", "@id:[996 +inf]", true, false)
 
 	h.exec("CREATE VIEW it_tag_wv AS SELECT id, s, n FROM it_tag_wide WHERE id >= 0")
