@@ -150,17 +150,17 @@ These ran after the `TestSQLAlterCleanupResumes` fix, and again after the merge 
 ## Follow-ups
 
 - Fix #828, #829, #830 and #831. File the upstream TAG ticket.
-- Document the TAG prefix refusal in [Flex scope](../../../redis-flex.md). Flex mode also sends an expansion `FT.PROFILE` for every `LIKE 'prefix%'`, which Search on Flex always refuses.
-- Add a CI job, or a documented procedure, that runs the `REDIS_URI` suite on a Flex database, so that new default-mode plan assertions are caught.
-- Give Flex-mode fixtures to tests that reach a refused statement during setup and so lose their later checks. Some of the 91 top-level refusal skips outside the ALTER, live, materialized-view, rekey and foreign-index files test the refused operation itself, such as constraints, defaults and comments. Others use it only for setup, and each needs a look. For example:
+- [#839](https://github.com/redis/redis-adbc-driver/issues/839): Flex refusals have no SQLSTATE. `flexUnsupported` uses `errorf`, while the driver's other unsupported-feature errors carry `0A000`.
+- [#840](https://github.com/redis/redis-adbc-driver/issues/840): Flex mode sends an expansion `FT.PROFILE` for every `LIKE 'prefix%'`, which Search on Flex always refuses. Also, [Flex scope](../../../redis-flex.md) doesn't document the TAG prefix refusal.
+- [#841](https://github.com/redis/redis-adbc-driver/issues/841): a CI job, or a documented procedure, that runs the `REDIS_URI` suite on a Flex database, so that new default-mode plan assertions are caught.
+- [#842](https://github.com/redis/redis-adbc-driver/issues/842): Flex paths for tests that reach a refused statement during setup and so lose their later checks. 75 top-level refusal skips fall outside the ALTER, live, materialized-view, rekey and foreign-index files; with their subtests, there are 91. Some of these tests test the refused operation itself, such as constraints, defaults and comments. Others use it only for setup, and each needs a look. For example:
   - `TestSQLNarrowExactScan`, `TestSQLNumericNotEqualIndex`, `TestSQLScalarAggregateScanEquivalent` and `TestSQLScanProjectionBothAPIs`;
   - `TestSharedScanExactResults`, `TestSQLWideHashFetchBothAPIs` and `TestSQLRowValueKeysetBound`;
   - `TestSQLTagLevels` and `TestSQLTagOlderTables`;
   - `TestRetainedSourceCaptureExactLargeIDsAndMissingValues`, `TestSQLRBACSelect` and `TestSnapshotStatisticsPresenceOnlyAndDenial`;
   - `TestSQLNewFeatureSQLStatesAndDependencies`, `TestSQLTempTables`, `TestTimeTZColumns`, `TestRESP3Queries` and `TestSubstraitIntegrationExact`.
 - Observations not checked further and not filed:
-  - Flex refusals have no SQLSTATE.
-  - Flex mode's range reader doesn't appear to check index readiness the way the default ranges do (`query.go`).
+  - Flex mode's range reader doesn't appear to check index readiness the way the default ranges do (`query.go`). Managed Flex reads use exact directories and don't normally reach it.
   - The test-only `rangeReadinessHook` doesn't see a pipelined FT.INFO.
   - On Flex, `InspectHashes` by a limited check user fails when another managed table's index is unreadable to that user, because the snapshot validation reads FT.INFO for every table. It hasn't been checked whether this is specific to Flex.
   - A comment in `scan_prefetch_integration_test.go` names `TestSnapshotPrefetchUpdateDeleteAfterDiscovery`, which doesn't exist.

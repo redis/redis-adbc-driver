@@ -35,5 +35,6 @@
 ## Remaining work
 
 - Fix #828 to #831, and file the upstream TAG defect.
-- Give Flex-mode fixtures to tests that lose their later checks at a refused setup step (see [validation](validation.md#follow-ups)).
-- Add a CI job, or a documented procedure, that runs the `REDIS_URI` suite on a Flex database, so that new default-mode plan assertions are caught.
+- Give a SQLSTATE to Flex refusals (#839), and stop sending the refused `LIKE` prefix profile (#840).
+- Run the `REDIS_URI` suite on a Flex database in CI, or document doing so as a procedure (#841).
+- Give Flex paths to tests that lose their later checks at a refused setup step (#842; see [validation](validation.md#follow-ups)).
