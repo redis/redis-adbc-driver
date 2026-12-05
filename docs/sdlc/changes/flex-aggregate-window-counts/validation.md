@@ -54,6 +54,7 @@
 | both | `a87c5285…` | v0.0.32-137-g5fc688b3 | windows + the row-batch read |
 | rowbatch | `d49b0bf9…` | v0.0.32-136-gfad64cff | `17573a06` + the row-batch read |
 | join readers | `89302456…` | v0.0.32-138-gc06d37a7 | windows in the aggregate and the join readers |
+| merged | `5755479b…` | v0.0.32-174-g7a6df8d3 | join readers merged with main `ad721b72` |
 
 The windows build ran the aggregate change alone, with the first draft's 3/4
 small-set margin. The join-reader build runs this branch's final driver code:
@@ -187,6 +188,13 @@ protocol, as for Q1, in the order listed:
 The host's harness is main's, without this change's diagnostics allowlist, so
 these records omit the window fields; Set 5 reports them.
 
+**Set 7: the merge with main** (QPF 20:02:46Z / 20:11:48Z). #819 merged with
+the aggregate change alone, and main had moved the join reader into
+`flexReaderPlanOn` for the snowflake fact prefetch. One harness run each of
+the merged build, which validated: Q3 49.43 s warm-up and a 50.15 s median
+(50.00 / 50.95 / 50.15), Q10 42.12 s and 41.95 s, Q1 42.07 s and 41.96 s.
+It was not alternated with a build of the new main.
+
 ## Checks
 
 - **Unit-only pass:** `cd go && env -u REDIS_URI -u REDIS_SNAPSHOT_URI go
@@ -207,8 +215,13 @@ these records omit the window fields; Set 5 reports them.
 - **Ordinary suite** on the same fixture: `software-setup.sh --exec env -u
   REDIS_SNAPSHOT_URI go test -count=1 -p 1 -v -timeout 75m ./...` passed:
   3,789 passes, 0 failures and 877 skips (tests and subtests) for the
-  aggregate change, and 3,791 passes, 0 failures and 877 skips at
-  `91df8cc0`. The skips are
+  aggregate change, 3,791 passes, 0 failures and 877 skips at `91df8cc0`,
+  and 3,809 passes, 0 failures and 884 skips after the merge with main
+  (`7a6df8d3`). The 7 new skips are snapshot suites main added.
+- **After the merge,** the unit-only pass, `go vet`, `gofmt`,
+  `genfunctions -check`, the harness tests (125, 1 skipped) and the focused
+  Flex tests, with `TestSQLFlexSnowflakeFactPrefetch` and
+  `TestFactPrefetch*`, passed again. The skips are
   the suites this run does not own: snapshot suites without
   `REDIS_SNAPSHOT_URI` (297 messages), the cluster snapshot suites, Flex
   database tests without `REDIS_FLEX_URI`, and the acceptance profile.
