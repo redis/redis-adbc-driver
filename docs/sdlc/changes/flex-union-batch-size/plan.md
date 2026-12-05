@@ -11,4 +11,5 @@
 7. Build the rule on the host with `make build`. Time Q5 and Q2 in ABBA order against main, then the whole TPC-H SF1 suite with main and with the rule, with QPF verified around each series.
 8. Run the Flex integration tests for split candidates on a separate test database on the host's cluster, with verified 4x QPF, then delete it.
 9. Merge main. Run the unit-only suite, `gofmt` and `go vet`; build new main and the merged head on the host; time Q5 and Q2 in ABBA order against new main; run the Flex integration tests again on a new test database. Update any test the merge leaves expecting main's batch sizes.
-10. Record the results in [validation](validation.md).
+10. Merge main again (TAG key mirrors, #834): keep main's meaning for `flexUnionBatchTerms` and TAG batches, and add a fail-first test for the keyed semi-join batch size. Run the unit-only suite; on the host, time Q5 and Q2 in ABBA order against main and run the Flex integration tests again.
+11. Record the results in [validation](validation.md).

@@ -13,3 +13,4 @@ Outcome wanted:
 - Unions that are not split today stay one query.
 - Q5's candidate read, and Q5, get faster on the same host, with no query slower.
 - Batch sizes hold up on a clean load too, and don't multiply the cost of the rest of a query that every batch repeats.
+- Main's later TAG key mirror unions ([#834](https://github.com/redis/redis-adbc-driver/pull/834)) and the keyed semi-join's batches ([#818](https://github.com/redis/redis-adbc-driver/pull/818)) read as on main ([spec](spec.md#tag-key-mirror-unions)).

@@ -1,6 +1,6 @@
 # Validation
 
-2026-12-04 (UTC). Base: main `17573a06` (driver code as at `42ef6b47`). Change: `c300b62e`. The branch's later commits add these records, merge main `ad721b72` (as `e0853702`) and update one test from main ([below](#after-merging-main)). See [intent](intent.md), [spec](spec.md), [plan](plan.md).
+2026-12-04 (UTC). Base: main `17573a06` (driver code as at `42ef6b47`). Change: `c300b62e`. The branch's later commits add these records, merge main `ad721b72` (as `e0853702`) and update one test from main ([below](#after-merging-main)), then merge main `5984f285` and fix a regression from the first merge ([below](#after-merging-main-again)). See [intent](intent.md), [spec](spec.md), [plan](plan.md).
 
 **Result.**
 - **TPC-H SF1 Q5 on Software Flex** already validated on main, since [#801](https://github.com/redis/redis-adbc-driver/issues/801). With the change it is faster: in ABBA order, the change's medians were **26.49 s and 26.18 s**, main's 31.75 s and 32.14 s: 5.6 s, or 17%, less. All runs validated against DuckDB.
@@ -8,6 +8,7 @@
 - **No union read more than 0.1 s slower than main,** on any of three hosts (this one, a clean load and a second rewritten load), across Q5's, Q9's, Q7's and Q2's demands ([below](#batch-size-rule)).
 - **Q2:** unchanged in ABBA order (41.59 s and 41.57 s against main's 41.58 s and 41.47 s), with the same Redis commands. A first version, batches of at most 32 ranges, made it 2.0 s slower ([below](#first-version-batches-of-at-most-32)).
 - **Whole TPC-H SF1 suite:** the same 13 of 22 queries validated with each build, with the same rows read and plans. Q5 (31.51 → 26.24 s), Q7 (17.25 → 13.60 s) and Q8 (22.80 → 15.35 s) were faster; no other validated query was slower beyond run-to-run variation ([below](#the-rule-harness-protocol)).
+- **After merging main again** (`5984f285`, with TAG key mirrors), in ABBA order: Q5 26.33 s and 26.43 s against main's 31.68 s and 31.82 s; Q2 equal. That merge also restores 256-key batches for Q21's keyed semi-join, which the first merge had cut to 32 ([below](#after-merging-main-again)). With TAG key mirrors, this change applies only to NUMERIC range unions, such as those of the indexes measured here ([spec](spec.md#tag-key-mirror-unions)).
 - **After merging main** (`ad721b72`), in ABBA order: Q5 26.22 s and 26.29 s against new main's 31.72 s and 31.86 s; Q2 41.68 s and 41.73 s against 41.88 s and 41.48 s. A test that main added expected main's batch sizes; it now follows the rule ([below](#after-merging-main)).
 - **Per-row commands** were not the lever. In main's Q5 the row reads, after the candidate read, keep the shard's main thread at one core. The orders date filter's demand (about 227,000 order keys) is far over the 16,384-term limit for a fact's key demand, so it stays a residual predicate.
 - **This host's `lineitem` Search is slower than a clean load's:** 3× the Search work for Q5's demand, 5× for Q7's, 19× for Q9's. Its `orders` and `partsupp` unions cost the same as the clean load's. Timings here are on that index.
@@ -192,6 +193,45 @@ All runs validated.
 - At `245942e3`, on another new test database (21:19–21:23Z): **82 passed, 14 skipped, 0 failed.** These are the 66 tests that passed at the change, plus 16 that came with main, including `TestSQLFlexSnowflakeFactPrefetch`. The 14 skips are the same as at the change.
 - Both test databases were deleted afterwards (21:17:29Z and 21:23:10Z), and no timing ran during either test run.
 
+## After merging main again
+
+Main then moved to `5984f285`. Its TAG key mirrors ([#834](https://github.com/redis/redis-adbc-driver/pull/834)) changed the same batching code, so the merge (`46263cec`) conflicted in `go/flex_union_batches.go` and in the prefetch test's hook. #838, which changes only tests, merged cleanly (`7a874a21`).
+
+**A regression from the first merge.** Main's keyed semi-join build ([#818](https://github.com/redis/redis-adbc-driver/pull/818), TPC-H Q21) reads its keys in batches of `flexKeyedChunkKeys = flexUnionBatchTerms`, 256 point terms, the size its costs were measured with. The first merge, `e0853702`, kept that line while this change made `flexUnionBatchTerms` the 32-range floor, so it read 32-key batches. No test or timing here covered it: the merged Flex integration suite passed, and Q21 was not timed.
+- **Fail-first:** `TestFlexKeyedChunkKeysIsTheMeasuredBatch`, run on the PR head before this merge (`d1c34bb8`), fails: "keyed builds read 32 keys per batch and range unions at most 32 per batch, want 256".
+- **Fix:** `flexUnionBatchTerms` is 256 again, with main's meaning, the most ranges a batch holds. The rule's floor is now `flexUnionMinBatchTerms` (32). Main's other users of the name, `snapshotQueryFits` and its tests, keep their meaning too.
+- With the fix, the keyed build sends main's commands, so Q21 was not timed.
+
+**Resolution** ([spec](spec.md#tag-key-mirror-unions)):
+- NUMERIC range unions use `flexUnionBatchSize` with even batches, as validated above.
+- TAG key mirror unions keep main's batch size, chunking and over-limit sizing.
+- `TestFlexTagUnionBatches`' 600-range NUMERIC case now expects 19 batches.
+- The prefetch hook keeps main's TAG detection, and the rule's floor for NUMERIC unions.
+
+**Checks at `7a874a21`:**
+- The unit-only suite, `gofmt -l` and `go vet ./...` pass, including `TestFlexTagUnionBatches`, `TestSnapshotQueryFits`, `TestFlexKeyDemandUsesTagMirror` and the new keyed test.
+- **Q5 and Q2, ABBA,** main `5984f285` against `7a874a21`, with the same single-query protocol (01:42–02:03Z on 2026-12-05). Active 4x QPF was verified at 01:42:33Z, 01:50:27Z and 02:02:59Z.
+
+| Query | Run | Library | Warm-up | Timed runs | Median | Redis round trips (worker-seconds) |
+|---|---|---|---|---|---|---|
+| Q5 | 1 | main | 31.77 s | 31.68 / 31.72 / 31.66 s | 31.68 s | 401.2 |
+| | 2 | merged | 26.42 s | 26.41 / 26.33 / 26.25 s | **26.33 s** | 403.4 |
+| | 3 | merged | 26.37 s | 26.47 / 26.32 / 26.43 s | **26.43 s** | 401.4 |
+| | 4 | main | 32.07 s | 31.94 / 31.82 / 31.74 s | 31.82 s | 404.4 |
+| Q2 | 1 | main | 46.73 s | 46.47 / 46.39 / 46.56 s | 46.47 s | 64.7 |
+| | 2 | merged | 46.84 s | 46.54 / 46.78 / 46.61 s | 46.61 s | 64.5 |
+| | 3 | merged | 46.85 s | 46.61 / 46.67 / 46.61 s | 46.61 s | 64.5 |
+| | 4 | main | 46.82 s | 46.70 / 46.63 / 46.59 s | 46.63 s | 64.6 |
+
+  - All runs validated, with the same rows read as before: Q5 1,580,719 in 4,692 chunks, Q2 925,162.
+  - The merged head sent 123 more commands for Q5. Q2's commands were equal to within 30 (964,508–964,538).
+  - Q2 took about 5 s longer with both builds than at `ad721b72` (41.5 s), with 5,470 more commands and 25 more worker-seconds of round trips. That came with main's changes since `ad721b72` and was not investigated.
+- **Flex integration suite** at `7a874a21`, on another new test database (02:03–02:07Z): 88 passed, 14 skipped (the same skips) and 1 failed.
+  - Every test that passed at `245942e3` passed again.
+  - The failure was `TestSQLFlexTagKeyMirror`, from #834: "got … `decimal(38, 0)`, want … `decimal256(76, 0)`". #832 ([#823](https://github.com/redis/redis-adbc-driver/issues/823)) changed `SUM(bigint)`'s declared type to `decimal(38, 0)` before #834 merged, and that test still expects the earlier type.
+  - Run alone on a third new test database (02:07–02:09Z), it failed the same way at main `5984f285` and at `7a874a21`. It is a main failure, outside this change, and reported to #834's workstream.
+- All three test databases were deleted afterwards (02:06:42Z and 02:08:36Z for the last two), and no timing ran during any test run.
+
 ## Unit and integration tests
 
 - **Fail-first:** each changed or new batch-count test fails with batches fixed at 32 (the first version) or at 256 (main's size), and passes with the rule:
@@ -217,7 +257,7 @@ The `tpch-q5` workstream host of the EC2 TPC-H SF1 fleet:
 - **Server:** Redis Software 8.8.0 Flex (bigstore v2, Search on disk), one database holding only TPC-H SF1.
   - 1 shard, 8 GiB RAM tier of 64 GiB, `noeviction`, TLS, AOF every second.
   - Search disk settings 8% / 2% / 3 MiB; `search-max-search-results` at its default, 1,000,000.
-  - Active 4x QPF verified through the management API (6 Search workers, `mnp`, 32 connections) before and after every timed series: 18:02Z, 18:09Z, 18:10Z, 18:35Z, 19:01Z, 19:07Z, 19:19Z, 19:22Z, 19:29Z, 19:30Z, 19:38Z, 19:50Z, 20:16Z, 20:40Z, 20:54Z, 21:02Z and 21:14Z.
+  - Active 4x QPF verified through the management API (6 Search workers, `mnp`, 32 connections) before and after every timed series: 18:02Z, 18:09Z, 18:10Z, 18:35Z, 19:01Z, 19:07Z, 19:19Z, 19:22Z, 19:29Z, 19:30Z, 19:38Z, 19:50Z, 20:16Z, 20:40Z, 20:54Z, 21:02Z and 21:14Z, and on 2026-12-05 at 01:42Z, 01:50Z and 02:02Z.
 - **Host:** EC2 `m7gd.4xlarge` (16 vCPUs, Graviton3), Ubuntu 24.04, Docker 29. Docker and the Flex flash path on the NVMe instance store.
 - **Client:** a 4-CPU / 8 GiB Linux container in the server's network namespace (Linux host, no published port; TLS to localhost), DuckDB 2.0.1, 60 s statement deadline. Each run in a fresh client.
 - **Driver:** `adbc.redis.flex` at its default, `auto`, which chose Flex mode; Flex default workers (grant 32); managed tables.
@@ -226,7 +266,9 @@ The `tpch-q5` workstream host of the EC2 TPC-H SF1 fleet:
   - the first version, `00accef7` (`v0.0.32-136-g00accef7`): `307f18ce…`;
   - the change, `c300b62e` (`v0.0.32-136-gc300b62e`): `f2919126…`;
   - new main `ad721b72` (`v0.0.32-170-gad721b72`): `915c63a6…`;
-  - the merged head, `e0853702` (`v0.0.32-173-ge0853702`): `45f3eb17…`.
+  - the merged head, `e0853702` (`v0.0.32-173-ge0853702`): `45f3eb17…`;
+  - main `5984f285` (`v0.0.32-209-g5984f285`): `66a0a17f…`;
+  - the final head, `7a874a21` (`v0.0.32-216-g7a874a21`): `6e83b599…`.
 - **Data:** TPC-H SF1 (8,661,245 rows), loaded by the fleet's coordinator with the harness at main `42ef6b47`, as managed tables; the compaction gate passed at each label's setup.
   - **Operator-approved rewrite:** `lineitem`'s index was still uncompacted after its first disk GC cycle, so the coordinator rewrote one field (`l_orderkey`) of its 20,000 lowest-row-ID rows with their own bytes, as approved by the user ([#809](https://github.com/redis/redis-adbc-driver/issues/809)), at 17:24Z. Every row read back unchanged, and a second GC cycle compacted the index; the gate passed at 17:29Z (`gc_total_cycles` 2 in every record here). The rewrite is outside the harness protocol; see [ec2-flex-suites](../ec2-flex-suites/validation.md#rewrite-before-pass-3).
 
