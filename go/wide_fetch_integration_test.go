@@ -93,7 +93,10 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		name, suffix string
 		fast         bool
 	}{
-		{"explicit range", " WHERE __rowid>=1 AND __rowid<=5000", true},
+		// Flex mode reads a snapshot overlay through exact directories
+		// without Search terms (snapshotIndexable), so the range stays a
+		// residual, which the positional fetch doesn't take.
+		{"explicit range", " WHERE __rowid>=1 AND __rowid<=5000", !flex},
 		{"inexact boundary", " WHERE __rowid>=9007199254740992", false},
 		{"residual", " WHERE __rowid>=1 AND p0%2=1", false},
 		{"pushed limit", " WHERE __rowid>=1 LIMIT 2 OFFSET 1", false},
@@ -127,26 +130,32 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		}
 	}
 	stamp := arrow.Timestamp(time.Date(2026, 10, 21, 12, 34, 56, 123456000, time.UTC).UnixMicro())
-	check := func(r array.RecordReader, ordered bool) {
+	// fetch says whether the stream must use the positional HASH/Arrow fetch.
+	// Default mode uses it for every stream checked here; in Flex mode a
+	// filtered stream on this overlay keeps its residual (see the explicit
+	// range case above) and is checked by its rows alone.
+	check := func(r array.RecordReader, ordered, fetch bool) {
 		t.Helper()
 		defer r.Release()
 		sr, ok := inspectionReader(r).(*streamReader)
-		if !ok || !sr.it.hashFetch {
-			t.Fatalf("wide fetch not selected: %T", r)
-		}
-		if sr.it.projection == nil || len(sr.it.projection.hashPositions) == 0 || sr.arrow == nil {
-			t.Fatal("wide Arrow projection did not bind positional HASH values")
-		}
-		if sr.it.allowPrefetch != scanPrefetchEnabled {
-			t.Fatal("stream reader did not inherit the prefetch build setting")
-		}
-		if sr.it.projection.consume != nil || sr.it.projection.consumeHash != nil {
-			t.Fatal("projection callback escaped a fill")
+		if fetch {
+			if !ok || !sr.it.hashFetch {
+				t.Fatalf("wide fetch not selected: %T", r)
+			}
+			if sr.it.projection == nil || len(sr.it.projection.hashPositions) == 0 || sr.arrow == nil {
+				t.Fatal("wide Arrow projection did not bind positional HASH values")
+			}
+			if sr.it.allowPrefetch != scanPrefetchEnabled {
+				t.Fatal("stream reader did not inherit the prefetch build setting")
+			}
+			if sr.it.projection.consume != nil || sr.it.projection.consumeHash != nil {
+				t.Fatal("projection callback escaped a fill")
+			}
 		}
 		seen := map[int64]bool{}
 		var previous int64
 		for r.Next() {
-			if !sr.exhausted && (sr.it.prefetch != nil) != scanPrefetchEnabled {
+			if fetch && !sr.exhausted && (sr.it.prefetch != nil) != scanPrefetchEnabled {
 				t.Fatal("wide stream did not select the expected prefetch path")
 			}
 			rec := r.RecordBatch()
@@ -199,18 +208,19 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		}
 	}
 	r, _ := h.openStream(h.ctx, h.conn, q, nil, map[string]string{OptionIntStreamBatchRows: "127"})
-	check(r, true)
+	check(r, true, true)
 	// An explicit range previously gained an unnecessary full residual when
 	// ordinary scanning split it into cap-bounded ranges. Keep the same results
-	// and the same positional HASH/Arrow strategy as the unrestricted scan.
+	// and the same positional HASH/Arrow strategy as the unrestricted scan
+	// (in Flex mode, the same results).
 	r, _ = h.openStream(h.ctx, h.conn, q+" WHERE __rowid>=1 AND __rowid<=5000", nil, map[string]string{OptionIntStreamBatchRows: "127"})
-	check(r, true)
+	check(r, true, !flex)
 	_, parts := planPartitions(t, h, q, 1)
 	r, err = h.conn.ReadPartition(h.ctx, parts.PartitionIDs[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(r, false)
+	check(r, false, true)
 	for _, pred := range []string{"__rowid>=1 AND __rowid<=5000", "__rowid>=-9223372036854775808 AND __rowid<=9223372036854775807", "__rowid>9007199254740992", "__rowid>=2 AND __rowid<9"} {
 		fast, fs := h.query(q + " WHERE " + pred)
 		generic, gs := h.query(q + " WHERE (" + pred + ") AND (id IS NULL OR id IS NOT NULL)")
@@ -227,12 +237,12 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 	// A managed stream keeps its generation across a later SQL publication.
 	r, _ = h.openStream(h.ctx, h.conn, q, nil, map[string]string{OptionIntStreamBatchRows: "127"})
 	h.exec("UPDATE " + table + " SET label='new generation' WHERE __rowid=2")
-	check(r, true)
+	check(r, true, true)
 	r, err = h.conn.ReadPartition(h.ctx, parts.PartitionIDs[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(r, false)
+	check(r, false, true)
 	h.exec("UPDATE " + table + " SET label='row2' WHERE __rowid=2")
 
 	// The discovery/fetch race below reads unregistered HASHes through a
