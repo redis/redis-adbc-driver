@@ -124,7 +124,13 @@ func TestSQLSemiJoinJoinedBodies(t *testing.T) {
 	h.exec("INSERT INTO it_sjj_ids VALUES " + b.String())
 	w := same("adaptive build", `SELECT count(*) FROM it_sjj_ids c WHERE EXISTS (SELECT * FROM it_sjj_big s, it_sjj_d d
 		WHERE s.cust = c.id AND s.day = d.day{{R}})`)
-	if w.semiJoins != 1 || w.runs < 1 || w.runs >= 80 {
+	// In Flex mode a per-row run would read the joined body whole, so it is
+	// built once before the outer rows are read (flexSemiWholeBuilds).
+	if h.isFlex() {
+		if !flexSemiWholeBuilds(w.runs, w.semiJoins, 1) {
+			t.Errorf("Flex build: %+v, want one whole build and no per-row runs", w)
+		}
+	} else if w.semiJoins != 1 || w.runs < 1 || w.runs >= 80 {
 		t.Errorf("adaptive build: %+v, want some per-row runs, then one build", w)
 	}
 }

@@ -90,6 +90,14 @@ func newACLHarness(t *testing.T) *aclHarness {
 	return a
 }
 
+// searchOnFlex reports whether the server is a Flex database with Search on
+// disk. Call it after a.user: only Redis Software has Flex, and its proxy
+// refuses ACL SETUSER, so a.software is set there; Redis Open Source has none.
+func (a *aclHarness) searchOnFlex() bool {
+	a.t.Helper()
+	return a.software != nil && a.software.searchOnFlex()
+}
+
 // eachNode runs fn on the server, or on every master of a cluster (ACL
 // users are per node).
 func (a *aclHarness) eachNode(fn func(*goredis.Client) error) error {

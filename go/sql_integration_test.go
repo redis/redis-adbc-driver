@@ -728,8 +728,14 @@ func TestSQLSemiJoins(t *testing.T) {
 			want++
 		}
 	}
-	if w := h.expectWork(`SELECT COUNT(*) FROM it_sj_many o WHERE EXISTS (SELECT 1 FROM it_sj_big b WHERE b.k = o.k)`,
-		fmt.Sprint(want)); w.runs != 0 || w.semiJoins < 3 {
+	w = h.expectWork(`SELECT COUNT(*) FROM it_sj_many o WHERE EXISTS (SELECT 1 FROM it_sj_big b WHERE b.k = o.k)`, fmt.Sprint(want))
+	// Flex mode builds the inner side whole instead (flexSemiWholeBuilds);
+	// TestSQLFlexSemiJoinBuildsInnerOnce covers the same shape.
+	if h.isFlex() {
+		if !flexSemiWholeBuilds(w.runs, w.semiJoins, 1) {
+			t.Errorf("2,500 outer keys (Flex mode): %+v, want one whole build and no per-row runs", w)
+		}
+	} else if w.runs != 0 || w.semiJoins < 3 {
 		t.Errorf("probes over 2,500 outer keys: %+v, want bounded page probes and no per-row runs", w)
 	}
 	h.expectRows(`SELECT COUNT(*) FROM it_sj_many o WHERE NOT EXISTS (SELECT 1 FROM it_sj_big b WHERE b.k = o.k)`,

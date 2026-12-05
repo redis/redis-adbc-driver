@@ -47,13 +47,13 @@ func TestFlexParallelWholeRead(t *testing.T) {
 		}
 		return out
 	}
-	_, _, base := visitTestPlan(t, h, true, "SELECT k FROM "+table)
+	_, _, base := visitTestPlan(t, h, "SELECT k FROM "+table)
 	if segs := len(base.meta.snapshotSegments()); segs < 2 {
 		t.Fatalf("fixture has %d segment(s); want published DML segments", segs)
 	}
 	visit := func(sql string, workers int) ([][]Value, [][]Value, int64) {
 		t.Helper()
-		ctx, e, plan := visitTestPlan(t, h, true, sql)
+		ctx, e, plan := visitTestPlan(t, h, sql)
 		want, err := e.runSelect(ctx, plan, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -109,7 +109,7 @@ func TestFlexParallelWholeRead(t *testing.T) {
 	// Capacity held elsewhere (a reader of the same statement) keeps the
 	// serial read instead of waiting for it.
 	{
-		ctx, e, plan := visitTestPlan(t, h, true, "SELECT k FROM "+table+" WHERE c < r")
+		ctx, e, plan := visitTestPlan(t, h, "SELECT k FROM "+table+" WHERE c < r")
 		e.workerBudget = &workerBudget{configured: 4}
 		held := e.workerBudget.tryAcquireBounded(4, 0)
 		before := subqueryStats.flexParallelReads.Load()
@@ -124,7 +124,7 @@ func TestFlexParallelWholeRead(t *testing.T) {
 	}
 	// A visitor's error ends the read with that error and returns the grant.
 	{
-		ctx, e, plan := visitTestPlan(t, h, true, "SELECT k FROM "+table+" WHERE c < r")
+		ctx, e, plan := visitTestPlan(t, h, "SELECT k FROM "+table+" WHERE c < r")
 		e.workerBudget = &workerBudget{configured: 4}
 		stop := errors.New("stop")
 		seen := 0

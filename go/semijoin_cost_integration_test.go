@@ -20,9 +20,12 @@ func keepSemiProbes(t *testing.T) {
 // #662: a decorrelated EXISTS over an in-memory (joined) outer side builds
 // its inner side once when probing the outer side's distinct keys would cost
 // more (wholeBuildByCost), and keeps the page probes below that threshold.
-// Both return the same rows.
+// Both return the same rows. In Flex mode the inner side is built whole
+// before the outer rows are read on either side of the threshold, so the
+// cost model never decides (flexSemiWholeBuilds).
 func TestSQLSemiJoinWholeBuildByCost(t *testing.T) {
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringQueryWorkerBudget: "1", OptionStringQueryWorkers: "1"})
+	flex := h.isFlex()
 	drop := func() {
 		h.exec("DROP TABLE IF EXISTS it_sjc_big")
 		h.exec("DROP TABLE IF EXISTS it_sjc_o")
@@ -84,6 +87,11 @@ func TestSQLSemiJoinWholeBuildByCost(t *testing.T) {
 		w := h.expectWork(sql, fmt.Sprint(want))
 		built := subqueryStats.costBuilds.Load() - before
 		switch {
+		case flex:
+			if built != 0 || !flexSemiWholeBuilds(w.runs, w.semiJoins, 1) {
+				t.Errorf("%s (%d keys, Flex mode): %d cost builds, %+v; want one eager whole build, no cost build and no per-row runs",
+					c.what, c.keys, built, w)
+			}
 		case w.runs != 0:
 			t.Errorf("%s (%d keys): %+v, want no per-row runs", c.what, c.keys, w)
 		case c.build && (built != 1 || w.semiJoins != 1):
