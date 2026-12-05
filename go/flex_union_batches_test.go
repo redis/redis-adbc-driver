@@ -555,6 +555,7 @@ func TestFlexTagUnionPartsMeasuredShapes(t *testing.T) {
 		{"twice the minimum", 2048, "", "", 750_000, []int{1024, 1024}},
 		{"Q7 orders customers", 12008, "", "", 750_000, []int{2001, 2001, 2002, 2001, 2001, 2002}},
 		{"Q8 orders customers", 29952, date, "", 750_000, []int{4992, 4992, 4992, 4992, 4992, 4992}},
+		{"Q3 orders customers", 30142, "@o_orderdate:[-inf (9204] ", "", 750_000, []int{5023, 5024, 5024, 5023, 5024, 5024}},
 		{"Q9 lineitem parts, over the limit", 10664, "", "", 2_000_000, []int{2666, 2666, 2666, 2666}},
 		{"Q9's parts within the limit", 10664, "", "", 750_000, []int{1777, 1777, 1778, 1777, 1777, 1778}},
 		{"Q5 lineitem orders", 46008, "", " " + tagUnion("l_suppkey", sparseKeys(2003)), 2_000_000,
