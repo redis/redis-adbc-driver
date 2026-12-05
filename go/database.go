@@ -69,6 +69,7 @@ type databaseImpl struct {
 	flexWorkers                      sync.Once
 	cluster                          string
 	rekey                            bool
+	numericResult                    ColType // adbc.redis.unconstrained_numeric
 	// diagnosticsDir is adbc.redis.execution_diagnostics_file as a directory
 	// for new connections (see execution_diagnostics_dir.go).
 	diagnosticsDir string
@@ -427,6 +428,7 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 		stream:       d.stream,
 		// Copied: a later database change applies to new connections only.
 		diagnosticsDir: d.diagnosticsDir,
+		numericResult:  d.numericResult,
 		clientCfg:      cfg,
 		timeouts:       t,
 		writeFollows:   writeFollows,
@@ -623,6 +625,8 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 		return d.cluster, nil
 	case OptionStringRenameRekey:
 		return strconv.FormatBool(d.rekey), nil
+	case OptionStringUnconstrainedNumeric:
+		return formatUnconstrainedNumeric(d.numericResult), nil
 	case OptionStringExecutionDiagnosticsFile:
 		return d.diagnosticsDir, nil
 	case OptionStringStreamResults, OptionIntStreamBatchRows, OptionIntStreamBatchBytes:
@@ -806,6 +810,12 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 			return err
 		}
 		d.rekey = rekey
+	case OptionStringUnconstrainedNumeric:
+		t, err := parseUnconstrainedNumeric(value)
+		if err != nil {
+			return err
+		}
+		d.numericResult = t
 	case OptionStringExecutionDiagnosticsFile:
 		if err := checkDiagnosticsDirectory(key, value); err != nil {
 			return err

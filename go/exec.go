@@ -62,6 +62,10 @@ type executor struct {
 	diagnostics      *executionDiagnostics
 	truncateAdopted  bool
 	rekey            bool // RENAME TO also moves the rows (see rekey.go)
+	// numericResult is adbc.redis.unconstrained_numeric: the type of
+	// top-level unconstrained NUMERIC result columns, or unset (see
+	// unconstrained_numeric.go).
+	numericResult ColType
 
 	// Per-statement state (see bind.go).
 	cache      *execCache
@@ -361,6 +365,7 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 		if err != nil {
 			return execResult{}, err
 		}
+		e.declareNumericResult(plan)
 		if so != nil && (plan.streamable() || so.required && plan.distinctStreamable()) {
 			return e.streamSelect(ctx, plan, params, so)
 		}
@@ -471,6 +476,11 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 func (e *executor) fitResult(res execResult, err error) (execResult, error) {
 	if err != nil || !res.isQuery {
 		return res, err
+	}
+	// RETURNING columns with adbc.redis.unconstrained_numeric; a SELECT's
+	// plan already has the declared type.
+	if err := e.declareNumericRows(&res); err != nil {
+		return execResult{}, err
 	}
 	// A cached plan retains declared types; resolving one execution's values
 	// must not freeze its scale for another bound parameter row.

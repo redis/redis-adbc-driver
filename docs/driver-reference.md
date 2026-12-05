@@ -1812,6 +1812,29 @@ column ([#824](https://github.com/redis/redis-adbc-driver/issues/824)). A view's
 `GetTableSchema` still reports the fallback for such a column, since the
 catalog describes the view without running it.
 
+A caller that must know these types before it executes, and accepts the
+rounding, can set `adbc.redis.unconstrained_numeric` (database or connection;
+unset by default) to a `NUMERIC(p,s)`. Every top-level column of
+unconstrained `NUMERIC` type then has that type, as if the outermost select
+list cast it: values round to scale `s` as `CAST` rounds them (half away from
+zero), and a value with more than `p` digits fails with SQLSTATE `22003`.
+`ExecuteSchema` reports the type instead of refusing, the executed batches and
+empty results use it, and a query streams where the cast would let it. For
+example, with `NUMERIC(38,16)`, `SELECT 1.0 / 3` returns 0.3333333333333333
+(`decimal128(38,16)`) instead of 0.33333333333333333333, and a value with more
+than 22 integer digits fails. Only the returned column is converted: derived
+tables, CTEs, views and `WHERE` see exact values, and `GROUP BY`, `ORDER BY`
+and `DISTINCT ON` references to output names or positions keep the exact
+expression, while `SELECT DISTINCT`, `UNION`, `INTERSECT` and `EXCEPT` compare
+the converted values. `RETURNING` lists and `GetTableSchema` of a view (or
+table) with such a column use the type too. Live partition descriptors record
+it, so `ReadPartition` returns the schema `ExecutePartitions` reported whatever
+the reading connection's option; drivers without the option refuse those
+descriptors. Retained partitions store the converted values. Nested fields keep
+the fallback described below, and stored tables, views, `CREATE TABLE … AS`,
+`INSERT … SELECT`, `GetObjects` and the SQL catalogs are unchanged
+([#857](https://github.com/redis/redis-adbc-driver/issues/857)).
+
 Only top-level `ExecuteQuery` columns and retained partitions take these types
 from their values. A nested field (an `ARRAY`, `ROW` or `array_agg` element)
 and a live partition's column, whose schema the planner returns before any row
@@ -4627,6 +4650,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.query_workers_last_grant` | connection, read-only | Worker grant for this connection's most recently admitted eligible aggregate, or 0 before its first admission. `query_workers` reads the per-query ceiling, which can be larger than the grant. |
 | `adbc.redis.query_worker_tuning` | database or connection, read-only | JSON snapshot: effective shared budget, target and retained workers, latest candidate, comparison phase, cached models, exploration ceiling, completed observations, last measured signals, and reason for the most recent allocation decision. See [worker autotuning](../docs/worker-autotuning.md). |
 | `adbc.redis.rename_rekey` | database, connection | `false` (default): `RENAME TO` only changes metadata. `true`: it also moves the rows and index to the new name's keys, in time proportional to the number of rows, and the table refuses changes meanwhile (see `ALTER TABLE`). The connection option overrides the database's |
+| `adbc.redis.unconstrained_numeric` | database, connection | Empty (default), or a `NUMERIC(p,s)` (also `DECIMAL`/`DEC`, with an explicit precision from 1 to 76) that top-level result columns of unconstrained `NUMERIC` type get, as if cast to it: `ExecuteSchema` describes them, batches and partitions use it, values round to its scale, and more than `p` digits fail with `22003`. Reading it gives `NUMERIC(p,s)`. The connection option overrides the database's; see [Supported SQL](#supported-sql) |
 | `adbc.redis.statement_timeout` | database, connection, statement | Total SQL/Arrow deadline in every ownership mode. Durations or seconds; `0` unlimited; default `15m`. Statement override > SQL session > connection/database default. See [Timeouts](#timeouts) |
 | `adbc.redis.read_timeout` | database, connection | How long the client waits for each reply: `30s`, `10m`, … or a number of seconds; `0` for no timeout. Default `5m`, or the URI's `read_timeout` (see [Timeouts](#timeouts)). The connection option overrides the database's |
 | `adbc.redis.write_timeout` | database, connection | How long the client waits to send each command, in the same format. Default: the read timeout, or the URI's `write_timeout` |

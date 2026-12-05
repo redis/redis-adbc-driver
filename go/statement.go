@@ -781,6 +781,8 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 			if err != nil {
 				return execResult{}, err
 			}
+			// As each execution declares them (declareNumericResult).
+			cols, _ = exec.declareNumericColumns(cols)
 			combined.isQuery = true
 			combined.cols = append([]resultColumn(nil), cols...)
 			if so != nil {
@@ -984,13 +986,17 @@ func (s *statementImpl) ExecuteSchema(ctx context.Context) (*arrow.Schema, error
 			paramTypes = append(paramTypes, t)
 		}
 	}
-	cols, ok, noRows, err := s.executor().resultShape(ctx, parsed[len(parsed)-1].Stmt, paramTypes)
+	e := s.executor()
+	cols, ok, noRows, err := e.resultShape(ctx, parsed[len(parsed)-1].Stmt, paramTypes)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return arrow.NewSchema(nil, nil), nil
 	}
+	// adbc.redis.unconstrained_numeric gives such columns a declared type,
+	// as execution does (declareNumericResult, declareNumericRows).
+	cols, _ = e.declareNumericColumns(cols)
 	// Execution gives such a column the precision and scale of its values
 	// (fitResult), and only a result without rows its declared fallback.
 	// Report the fallback only when it is what execution returns, so that a
