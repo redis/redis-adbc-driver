@@ -118,7 +118,8 @@ declaration`); it is not counted.
   `ExecutePartitions`/`ReadPartition` of `SELECT v / 3.0`, and
   `ARRAY[v / 3.0, 1.0 / 3]` or `ROW(v / 3.0)` in ordinary results, write
   value-dependent decimals into the `decimal256(76, 16)` fallback without
-  rescaling them, so the values come back mis-scaled.
+  rescaling them, so the values come back mis-scaled. Addressed afterwards by
+  [numeric-fallback-scale](../numeric-fallback-scale/intent.md).
 - Flex, Redis Cloud, Cluster API and macOS/Docker Desktop fixtures were not
   exercised. The DuckDB scanner tests, the DuckDB extension and the Flight SQL
   server were not run against this build.

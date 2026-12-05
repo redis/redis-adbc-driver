@@ -325,7 +325,12 @@ Missing objects and denied commands retain ordinary driver errors. Validation
 does not echo descriptor contents.
 
 The planner captures the resolved schema and time zone, so workers do not
-depend on the planner's session or inherit its credentials. Other session
+depend on the planner's session or inherit its credentials. A live partition's
+schema is fixed before any row is read, so an unconstrained `NUMERIC` column
+(a division, for example) is the fallback Decimal256(76,16), unlike the
+value-dependent type `ExecuteQuery` and retained partitions give it. Values are
+rescaled to it exactly, and one that would need rounding fails the read; cast
+such columns to `NUMERIC(p,s)` (see [the driver reference](driver-reference.md#supported-sql)). Other session
 dependent expressions are excluded by the query subset above.
 
 ## Python example
