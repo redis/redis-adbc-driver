@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
+	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -332,7 +334,29 @@ func (env *evalEnv) evalCatalogFunc(f *Func) (Value, bool, error) {
 			}
 			return nullValue(t), true, nil
 		}
-		rows, err := e.store.aggregate(env.catalogContext(), &aggRequest{index: m.index(), query: "*", rowFilter: m.rowFilter(), load: []string{"__key"}})
+		if snapshotRelation(m) {
+			ctx := env.catalogContext()
+			n, err := e.store.snapshotRelationBytes(ctx, m)
+			if err != nil {
+				return Value{}, true, err
+			}
+			if f.Name == "PG_TOTAL_RELATION_SIZE" {
+				seen := map[string]bool{}
+				for _, seg := range m.snapshotSegments() {
+					if seen[seg.Index] {
+						continue
+					}
+					seen[seg.Index] = true
+					size, err := e.store.catalogIndexBytes(ctx, seg.Index)
+					if err != nil {
+						return Value{}, true, err
+					}
+					n += size
+				}
+			}
+			return oidValue(n), true, nil
+		}
+		rows, err := e.store.aggregate(env.catalogContext(), &aggRequest{meta: m, index: m.index(), query: "*", rowFilter: m.rowFilter(), load: []string{"__key"}})
 		if err != nil {
 			return Value{}, true, err
 		}
@@ -364,6 +388,65 @@ func (env *evalEnv) evalCatalogFunc(f *Func) (Value, bool, error) {
 		return oidValue(n), true, nil
 	}
 	return nullValue(t), true, nil
+}
+
+// snapshotRelation reports whether a table's rows are managed snapshot rows,
+// which relation sizes measure from the pinned exact directories.
+func snapshotRelation(m *tableMeta) bool {
+	return managedRowIDTable(m) && !m.Live && !m.Unmanaged && snapshotDataID(m.prefix()) != ""
+}
+
+// snapshotRelationBytes is the MEMORY USAGE of the HASHes holding a managed
+// table's visible rows: the newest version of each row ID in the table's
+// pinned snapshot directories, tombstones excluded. Both modes measure them
+// this way. Flex mode has no aggregate cursor, and the table's own index holds
+// only its newest segment's rows (#828).
+func (s *store) snapshotRelationBytes(ctx context.Context, m *tableMeta) (int64, error) {
+	d := newSnapshotDeltaScan(s, m, nil)
+	total := int64(0)
+	for {
+		logical, physical, err := d.nextKeys(ctx)
+		if errors.Is(err, io.EOF) {
+			return total, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		pipe := s.redis(ctx).Pipeline()
+		images := make([]*goredis.SliceCmd, len(physical))
+		sizes := make([]*goredis.IntCmd, len(physical))
+		for i, key := range physical {
+			images[i] = pipe.HMGet(ctx, key, rowIDField, snapshotDeletedField)
+			sizes[i] = pipe.MemoryUsage(ctx, key)
+		}
+		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+			return 0, wrapRedis(err, "failed to measure relation")
+		}
+		for i := range physical {
+			vals, err := images[i].Result()
+			if err != nil {
+				return 0, wrapRedis(err, "failed to measure relation")
+			}
+			id, _ := vals[0].(string)
+			if id == "" {
+				return 0, errorf(adbc.StatusIO, "snapshot directory references a missing row")
+			}
+			if id != strings.TrimPrefix(logical[i], m.prefix()) {
+				return 0, errorf(adbc.StatusIO, "snapshot row identity does not match its directory")
+			}
+			if deleted, _ := vals[1].(string); deleted == "1" {
+				continue
+			}
+			n, err := sizes[i].Result()
+			if errors.Is(err, goredis.Nil) {
+				return 0, errorf(adbc.StatusIO, "snapshot directory references a missing row")
+			}
+			if err != nil {
+				return 0, wrapRedis(err, "failed to measure relation")
+			}
+			total += n
+		}
+	}
 }
 
 func (s *store) catalogIndexBytes(ctx context.Context, index string) (int64, error) {

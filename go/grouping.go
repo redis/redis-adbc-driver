@@ -802,10 +802,12 @@ func (e *executor) runGroupingSets(ctx context.Context, plan *selectPlan, params
 
 // indexable reports whether the index can compute a grouping set, by the
 // conditions of indexAggregate. That still decides: a set misjudged here is
-// computed correctly, only the slower way.
+// computed correctly, only the slower way. Flex mode never aggregates in the
+// index (#830), so there every set is a driver set and they share one read.
 func (gp *groupingPlan) indexable(e *executor, wp wherePlan, set []int) bool {
 	meta := gp.base.meta
-	if e.pushdown == PushdownNone || wp.residual != nil || wp.keys != nil || meta.isMem || len(gp.base.extraNeed) > 0 {
+	if e.store.flexEnabled() || meta.Live || len(meta.PendingCleanup) > 0 || wp.none ||
+		e.pushdown == PushdownNone || wp.residual != nil || wp.keys != nil || meta.isMem || len(gp.base.extraNeed) > 0 {
 		return false
 	}
 	indexed := func(x Expr) (columnMeta, bool) {
