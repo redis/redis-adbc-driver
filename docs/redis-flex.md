@@ -357,7 +357,13 @@ since removed, was not a positive Flex compatibility check; default-mode
 connection success was never evidence of Flex support (see also #314).
 
 Driver-owned tables use no SORTABLE or UNF fields. Numeric/TAG filtering remains
-in Search, with existing SQL residual checks. Projection loads authoritative
+in Search, with existing SQL residual checks. TAG prefix, suffix and infix
+queries are not pushed down: Search on Flex refuses them
+(`SEARCH_FLEX_UNSUPPORTED_QUERY TAG prefix/suffix/infix queries are not
+supported on Flex indexes`, Software 8.2.6-58), so `col LIKE 'abc%'` on an
+indexed TAG column is checked on the rows the rest of the plan reads, and the
+driver sends no prefix-expansion `FT.PROFILE` for it
+([#840](https://github.com/redis/redis-adbc-driver/issues/840)). Projection loads authoritative
 HASH values. Sorting, top-K, scalar and grouped aggregates run in the driver;
 COUNT(*) is also kept off the aggregate-cursor path. No FT.AGGREGATE, WITHCURSOR
 or FT.CURSOR is needed by this reader, including string-level checks. An
