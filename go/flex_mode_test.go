@@ -91,9 +91,8 @@ func TestFlexMode(t *testing.T) {
 		_ = st.SetSqlQuery(h.ctx, sql)
 		_, err := st.ExecuteUpdate(h.ctx)
 		st.Close(h.ctx)
-		var ae adbc.Error
-		if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented {
-			t.Fatalf("%s: %v", sql, err)
+		if !isFlexRefusal(err, "ALTER TABLE") {
+			t.Fatalf("%s: %v, SQLSTATE %q", sql, err, sqlState(err))
 		}
 	}
 	h.exec("CREATE TABLE " + name + "_bulk (n BIGINT, f DOUBLE PRECISION)")

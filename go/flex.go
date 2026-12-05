@@ -71,8 +71,11 @@ func (s *store) flexSnapshotTable(meta *tableMeta) bool {
 	return s.flexEnabled() && s.snapshots && snapshotDataID(meta.prefix()) != ""
 }
 
+// flexUnsupported is Flex mode's refusal of operation: NotImplemented with
+// SQLSTATE 0A000 (feature_not_supported), like the driver's other
+// unsupported features, so that a client can branch on the SQLSTATE.
 func flexUnsupported(operation string) error {
-	return errorf(adbc.StatusNotImplemented, "Flex mode does not support %s", operation)
+	return stateErrorf(stateFeatureNotSupported, "Flex mode does not support %s", operation)
 }
 
 // flexTableRequired refuses a plain-index table, which only Flex mode
