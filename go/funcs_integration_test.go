@@ -118,7 +118,7 @@ func TestSQLFunctionsIssueTable(t *testing.T) {
 		}
 		h.expectErrorText(fmt.Sprintf("create view it_fx_v as select nosuchfunc(id) as x from %s", table), noSuchInt)
 		h.expectErrorText("select * from it_fx_v", `table "public"."it_fx_v" does not exist`)
-		h.expectErrorText(fmt.Sprintf("alter table %s add constraint k check (nosuchfunc(id) > 0)", table), noSuchInt)
+		h.expectErrorText(fmt.Sprintf("alter table %s add constraint k check (nosuchfunc(id) > 0)", table), h.flexRefusalOr("ALTER TABLE", noSuchInt))
 	}
 	h.expectErrorText("create table it_fx_c (id integer check (nosuchfunc(id) > 0))", noSuchInt)
 	h.expectErrorText("insert into it_fx_c values (1)", `table "public"."it_fx_c" does not exist`)
@@ -376,7 +376,11 @@ func TestSQLFunctionsEveryPosition(t *testing.T) {
 		{"ALTER TABLE it_fx_e ADD CHECK (nosuchfunc(id) > 0)", noSuchInt},
 		{"ALTER TABLE it_fx_t ALTER COLUMN s SET DEFAULT nosuchfunc(NULL)", "function nosuchfunc(unknown) does not exist"},
 	} {
-		h.expectErrorText(c.sql, c.err)
+		want := c.err
+		if strings.HasPrefix(c.sql, "ALTER TABLE") {
+			want = h.flexRefusalOr("ALTER TABLE", want)
+		}
+		h.expectErrorText(c.sql, want)
 		if strings.HasPrefix(c.sql, "SELECT") || strings.HasPrefix(c.sql, "WITH") {
 			h.expectErrorText(dbtEmpty(c.sql), c.err)
 			h.expectSchemaErrorText(c.sql, c.err)
@@ -596,7 +600,7 @@ func TestSQLFunctionsStoredBefore(t *testing.T) {
 	h.expectErrorText("INSERT INTO it_fx_oldc VALUES (2, 'b')", msg)
 	h.expectErrorText("INSERT INTO it_fx_oldc SELECT id, s FROM it_fx_e", msg)
 	h.expectErrorText("UPDATE it_fx_oldc SET s = 'c' WHERE false", msg)
-	h.exec("ALTER TABLE it_fx_oldc DROP CONSTRAINT it_fx_oldc_check")
+	h.execOrSkipFlex("ALTER TABLE it_fx_oldc DROP CONSTRAINT it_fx_oldc_check", "ALTER TABLE")
 	editDefinition(func(m *tableMeta) {
 		m.Columns[1].Default = "nosuchfunc(1)"
 	})

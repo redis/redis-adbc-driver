@@ -19,13 +19,10 @@ func TestLiveModeParityEvolutionStreamAndMerge(t *testing.T) {
 	for _, key := range []string{f.prefix + "one", f.prefix + "two"} {
 		f.hset(key, "n", "10", "old", "preserve")
 	}
-	reg, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{
+	reg := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{
 		Prefix: f.prefix, Table: table, Apply: true,
 		Types: map[string]string{"n": "BIGINT", "old": "VARCHAR"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, table); err != nil {
 			t.Error(err)

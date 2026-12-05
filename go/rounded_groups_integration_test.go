@@ -185,6 +185,8 @@ func TestSQLGroupByRoundedValues(t *testing.T) {
 	// re-checked, so these WHERE clauses are ranges, which aren't.)
 	pushed := func(want bool, sqls ...string) {
 		t.Helper()
+		// Flex mode aggregates in the driver.
+		want = want && h.indexAggregates(PushdownAll)
 		for _, sql := range sqls {
 			if got := h.indexAggIn(PushdownAll, sql); got != want {
 				t.Errorf("%s: in the index %v, want %v", sql, got, want)
@@ -237,7 +239,8 @@ func TestSQLGroupByNanoseconds(t *testing.T) {
 			t.Errorf("%s: in the index", sql)
 		}
 	}
-	if !h.indexAggIn(PushdownAll, "SELECT COUNT(t) FROM it_rgroups_ns") {
-		t.Error("COUNT(t): not in the index")
+	// Flex mode aggregates in the driver.
+	if got := h.indexAggIn(PushdownAll, "SELECT COUNT(t) FROM it_rgroups_ns"); got != h.indexAggregates(PushdownAll) {
+		t.Errorf("COUNT(t): in the index %v, want %v", got, !got)
 	}
 }

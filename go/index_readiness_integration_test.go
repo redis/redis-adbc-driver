@@ -299,7 +299,7 @@ func TestPendingCleanupAggregateAndPartitionInputs(t *testing.T) {
 	}
 	h.exec("TRUNCATE " + table)
 	h.exec("DROP TABLE " + table)
-	snapshotReapTest(&store{client: raw, snapshots: true}, h.ctx)
+	snapshotReapTest(&store{client: raw, snapshots: true, flex: h.isFlex()}, h.ctx)
 	readParts(broad, want)
 	readParts(duringCleanup, want)
 	readParts(direct, []int64{0})

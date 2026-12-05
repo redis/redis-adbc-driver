@@ -318,6 +318,30 @@ func (a *aclHarness) connect(name string, opts map[string]string) *sqlHarness {
 	return openWith(a.t, a.userURI(name), opts)
 }
 
+// connectReader opens a driver connection as a user who may not create and
+// drop the Flex detection index, such as the documented read-only user. On a
+// Flex database such a user must set adbc.redis.flex=true
+// (docs/redis-flex.md#selecting-the-mode); with auto it stays in default
+// mode, which refuses the Flex tables the harness created. The management
+// API decides, not the driver's detection, so a detection regression can't
+// choose the mode this asserts in. TestACLFlexReadOnlyUser covers the auto
+// path. Call it after a.user.
+func (a *aclHarness) connectReader(name string, opts map[string]string) *sqlHarness {
+	a.t.Helper()
+	if !a.searchOnFlex() {
+		return a.connect(name, opts)
+	}
+	all := map[string]string{OptionStringFlex: "true"}
+	for k, v := range opts {
+		all[k] = v
+	}
+	u := a.connect(name, all)
+	if got := u.getConnOption(OptionStringFlex); got != "true" {
+		a.t.Fatalf("%s: connection flex %q, want true", name, got)
+	}
+	return u
+}
+
 // denials returns what the ACL log recorded for a user: "reason object".
 func (a *aclHarness) denials(name string) []string {
 	a.t.Helper()
@@ -408,6 +432,11 @@ func TestACLDriverUser(t *testing.T) {
 		`CREATE TEMP TABLE it_acl_tmp (id INTEGER, label VARCHAR)`,
 		`INSERT INTO it_acl_tmp SELECT id, label FROM it_acl_s.t`,
 	} {
+		if strings.HasPrefix(sql, "ALTER TABLE") {
+			// Flex mode refuses ALTER TABLE; the rest of the test needs it.
+			u.execOrSkipFlex(sql, "ALTER TABLE")
+			continue
+		}
 		u.exec(sql)
 	}
 	u.expectRows(`SELECT id, label, amount, quantity FROM it_acl_s.t ORDER BY id`, "1|apple|1.50|7", "2|banana|2.00|7", "4|apricot|NULL|7")
@@ -519,7 +548,7 @@ func TestACLReadOnlyUser(t *testing.T) {
 	a.exec(`CREATE VIEW it_acl_rov AS SELECT id FROM it_acl_ro WHERE label LIKE 'a%'`)
 	a.user("it_acl_ro", append(a.readOnlyCommands(), "%R~adbc:*", "%R~public:*")...)
 
-	u := a.connect("it_acl_ro", map[string]string{OptionStringReadTimeout: "60s"})
+	u := a.connectReader("it_acl_ro", map[string]string{OptionStringReadTimeout: "60s"})
 	u.expectRows(`SELECT id, label FROM it_acl_ro WHERE label LIKE 'a%' ORDER BY id`, "1|a", "2|ab")
 	u.expectRows(`SELECT COUNT(*), SUM(id) FROM it_acl_ro WHERE id > 1`, "2|5")
 	u.expectRows(`SELECT label, COUNT(*) FROM it_acl_ro GROUP BY label ORDER BY label`, "a|1", "ab|1", "b|1")
@@ -636,7 +665,7 @@ func TestACLSearchCommandsAndKeys(t *testing.T) {
 	// schema's index, through the driver or directly.
 	a.user("it_acl_schema", append(a.readOnlyCommands(), "%R~adbc:*", "%R~public:*")...)
 	const refused = "NOPERM User does not have the required permissions to query the index"
-	u := a.connect("it_acl_schema", map[string]string{OptionStringReadTimeout: "60s"})
+	u := a.connectReader("it_acl_schema", map[string]string{OptionStringReadTimeout: "60s"})
 	u.expectError(`SELECT id FROM it_acl_other.t`, "NOPERM")
 	if err := rawAs("it_acl_schema").searchDo(a.ctx, otherIndex, "FT.SEARCH", otherIndex, "*", "NOCONTENT").Err(); err == nil || err.Error() != refused {
 		t.Fatalf("FT.SEARCH on another schema's index: %v", err)
@@ -661,11 +690,24 @@ func TestACLSearchCommandsAndKeys(t *testing.T) {
 		dropper = append(dropper, aclClusterCommands...)
 	}
 	a.user("it_acl_dropper", dropper...)
-	if err := rawAs("it_acl_dropper").searchDo(a.ctx, index, "FT.DROPINDEX", index, "DD").Err(); err != nil {
+	err = rawAs("it_acl_dropper").searchDo(a.ctx, index, "FT.DROPINDEX", index, "DD").Err()
+	switch {
+	case a.searchOnFlex():
+		// Search on Flex rejects DD itself, not only for this user
+		// (docs/redis-flex.md), so nothing is deleted: the index and its
+		// rows stay.
+		if err == nil || !strings.Contains(err.Error(), "DD is not supported") {
+			t.Fatalf("FT.DROPINDEX … DD on Flex: %v, want Search on Flex's DD refusal", err)
+		}
+		if n := a.prefixKeyCount(a.raw, prefix); n == 0 {
+			t.Error("rows deleted by a refused FT.DROPINDEX … DD")
+		}
+	case err != nil:
 		t.Fatalf("FT.DROPINDEX … DD as a read-only user: %v", err)
-	}
-	if n := a.prefixKeyCount(a.raw, prefix); n != 0 {
-		t.Errorf("%d rows left after FT.DROPINDEX … DD", n)
+	default:
+		if n := a.prefixKeyCount(a.raw, prefix); n != 0 {
+			t.Errorf("%d rows left after FT.DROPINDEX … DD", n)
+		}
 	}
 	a.expectNoDenials("it_acl_dropper")
 	a.expectRows(`SELECT COUNT(*) FROM it_acl_victim`, "3")
@@ -701,10 +743,13 @@ func TestSQLSnapshotCleanupDeniedRecovery(t *testing.T) {
 	h.exec("CREATE TABLE it_cleanup_live(v BIGINT)")
 	h.exec("INSERT INTO it_cleanup_live VALUES(9007199254740993)")
 	raw := h.rawClient()
-	s := &store{client: raw, snapshots: true}
+	// The stores take the connection's mode: on a Flex database (Flex mode
+	// with adbc.redis.flex=auto) a default-mode store would build SORTABLE
+	// indexes, which disk indexes refuse.
+	s := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	meta, _ := snapshotSweepGarbage(t, h, s, false)
 	denied := &snapshotCleanupDenied{index: meta.index()}
-	limited := &store{client: h.rawClient(denied), snapshots: true}
+	limited := &store{client: h.rawClient(denied), snapshots: true, flex: s.flex}
 	snapshotCheckCleanupRecovery(t, h, s, limited, raw, meta)
 	if denied.calls.Load() != 1 {
 		t.Fatalf("denied cleanup replayed: %d calls", denied.calls.Load())

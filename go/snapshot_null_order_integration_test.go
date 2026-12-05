@@ -39,10 +39,29 @@ func nullOrderPlanResult(t *testing.T, st *store, ctx context.Context, sql strin
 	return e.prepareScan(ctx, p, nil)
 }
 
+// flexDriverOrder reports whether sc is Flex mode's plan for an ordered,
+// limited read: no Search sort or LIMIT, so the driver sorts and limits the
+// exact-directory read (docs/redis-flex.md: the sorted Search candidate path
+// is disabled). It needs no NULL-order proof.
+func flexDriverOrder(sc selectScan) bool {
+	return !sc.indexSort && !sc.pushLimit && sc.req.sortBy == nil
+}
+
+// nullFreeOrder reports whether sc is the plan of a read whose NULL order is
+// proven immaterial: an index sort with its LIMIT pushed down, or in Flex
+// mode, which never sorts in Search, flexDriverOrder.
+func nullFreeOrder(flex bool, sc selectScan) bool {
+	if flex {
+		return flexDriverOrder(sc)
+	}
+	return sc.indexSort && sc.pushLimit
+}
+
 func TestSnapshotNumericNullOrderVisibility(t *testing.T) {
 	for _, change := range []string{"replace", "delete", "baseline"} {
 		t.Run(change, func(t *testing.T) {
 			h := newSQLHarness(t)
+			flex := h.isFlex()
 			const table = "it_numeric_null_order"
 			const base int64 = 9007199254740992
 			h.dropTables(table)
@@ -77,7 +96,7 @@ func TestSnapshotNumericNullOrderVisibility(t *testing.T) {
 				t.Fatal("fixture must exercise a nullable column")
 			}
 			sc := nullOrderPlan(t, st, ctx, query)
-			if !sc.indexSort || !sc.pushLimit {
+			if !nullFreeOrder(flex, sc) {
 				t.Fatal("null-free snapshot did not preserve indexed sorting and limit", sc.indexSort, sc.pushLimit)
 			}
 			want := []string{fmt.Sprintf("600|%d", base+600), fmt.Sprintf("599|%d", base+599), fmt.Sprintf("598|%d", base+598)}
@@ -85,19 +104,19 @@ func TestSnapshotNumericNullOrderVisibility(t *testing.T) {
 				want = []string{fmt.Sprintf("0|%d", base+700), want[0], want[1]}
 			}
 			ascending := "SELECT id,v FROM " + table + " ORDER BY v ASC NULLS FIRST,id ASC LIMIT 3 OFFSET 1"
-			if asc := nullOrderPlan(t, st, ctx, ascending); !asc.indexSort || !asc.pushLimit {
+			if asc := nullOrderPlan(t, st, ctx, ascending); !nullFreeOrder(flex, asc) {
 				t.Fatal("null-free ASC NULLS FIRST lost indexed offset")
 			}
 			other := newSQLHarness(t)
 			other.exec("INSERT INTO " + table + " VALUES (-1,NULL)")
 			snapshotReapTest(st, h.ctx)
-			if retained := nullOrderPlan(t, st, ctx, query); !retained.indexSort || !retained.pushLimit {
+			if retained := nullOrderPlan(t, st, ctx, query); !nullFreeOrder(flex, retained) {
 				t.Fatal("pinned absence proof used newer NULL rows")
 			}
 			if got := valueRows(snapshotExecuteTest(t, st, ctx, query).rows); strings.Join(got, ";") != strings.Join(want, ";") {
 				t.Fatal("pinned null-free order changed", got, want)
 			}
-			if asc := nullOrderPlan(t, st, ctx, ascending); !asc.indexSort || !asc.pushLimit {
+			if asc := nullOrderPlan(t, st, ctx, ascending); !nullFreeOrder(flex, asc) {
 				t.Fatal("pinned ASC NULLS FIRST used newer NULL rows")
 			}
 			if got := valueRows(snapshotExecuteTest(t, st, ctx, ascending).rows); strings.Join(got, ";") != fmt.Sprintf("2|%d;3|%d;4|%d", base+2, base+3, base+4) {
@@ -114,7 +133,7 @@ func TestSnapshotNumericNullOrderVisibility(t *testing.T) {
 				t.Fatal("visible NULL admitted ASC NULLS FIRST offset")
 			}
 			filtered := "SELECT id,v FROM " + table + " WHERE id>=0 ORDER BY v DESC,id ASC LIMIT 3"
-			if next := nullOrderPlan(t, fresh, freshCtx, filtered); !next.indexSort || !next.pushLimit {
+			if next := nullOrderPlan(t, fresh, freshCtx, filtered); !nullFreeOrder(flex, next) {
 				t.Fatal("NULL outside the candidate predicate prevented indexed ordering")
 			}
 			if got := valueRows(snapshotExecuteTest(t, fresh, freshCtx, filtered).rows); strings.Join(got, ";") != strings.Join(want, ";") {
@@ -245,7 +264,22 @@ func TestSnapshotNumericNullOrderUnavailableProof(t *testing.T) {
 			}
 			hook.active.Store(true)
 			query := "SELECT id,v FROM " + table + " ORDER BY v DESC,id ASC LIMIT 2"
-			if mode == "cancel" {
+			flex := h.isFlex()
+			if flex {
+				// Flex mode never sorts or limits in Search: it has no
+				// NULL-order proof to refuse, warn or cancel. Its read of the
+				// exact row-ID directories doesn't depend on the index state
+				// that the hook reports, so it still returns the exact rows.
+				sc, err := nullOrderPlanResult(t, st, ctx, query)
+				if err != nil || !flexDriverOrder(sc) {
+					t.Fatal("Flex mode planned a Search sort or limit", err)
+				}
+				got := valueRows(snapshotExecuteTest(t, st, ctx, query).rows)
+				if strings.Join(got, ";") != "3|3;2|2" {
+					t.Fatal("Flex directory read changed rows", got)
+				}
+				h.expectRows(query, "3|3", "2|2")
+			} else if mode == "cancel" {
 				_, err := nullOrderPlanResult(t, st, ctx, query)
 				if !isStatus(err, adbc.StatusCancelled) && !errors.Is(err, context.Canceled) {
 					t.Fatal("NULL-order proof lost cancellation", err)
@@ -270,7 +304,14 @@ func TestSnapshotNumericNullOrderUnavailableProof(t *testing.T) {
 					t.Fatal("proof fallback changed rows", got)
 				}
 			}
-			if hook.probes.Load() == 0 || hook.bounded.Load() != 0 {
+			if flex {
+				// No FT.AGGREGATE, and no NULL-order proof: the only request
+				// that the denied, warning and cancel modes count.
+				proofOnly := mode == "denied" || mode == "warning" || mode == "cancel"
+				if hook.bounded.Load() != 0 || proofOnly && hook.probes.Load() != 0 {
+					t.Fatal("Flex mode sent a NULL-order proof or a bounded index read", hook.probes.Load(), hook.bounded.Load())
+				}
+			} else if hook.probes.Load() == 0 || hook.bounded.Load() != 0 {
 				t.Fatal("unproved NULL order admitted a bounded index read", hook.probes.Load(), hook.bounded.Load())
 			}
 		})

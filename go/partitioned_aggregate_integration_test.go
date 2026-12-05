@@ -111,7 +111,9 @@ func partitionAggregateHookStore(t *testing.T, h *sqlHarness, ctx context.Contex
 	} else {
 		client.AddHook(hook)
 	}
-	return &store{client: client, snapshots: true}
+	// The connection's mode: a default-mode store would send Flex
+	// FT.AGGREGATE WITHCURSOR, which Search on Flex refuses.
+	return &store{client: client, snapshots: true, flex: h.isFlex()}
 }
 
 func aggregateGroupsText(groups []aggGroup, plan *selectPlan) []string {
@@ -214,6 +216,11 @@ func TestSQLPartitionedGroupCapRecovery(t *testing.T) {
 				t.Fatalf("late=%v %s: %v", late, sql, err)
 			}
 			if len(got) == 0 || hook.failures.Load() == 0 {
+				if len(got) > 0 {
+					// Flex mode aggregates in the driver: no FT.AGGREGATE
+					// meets the injected group cap.
+					skipFlexPlan(t, h.isFlex(), "Search aggregate cursors (group-cap recovery)")
+				}
 				t.Fatalf("recovery not exercised: %v failures=%d", got, hook.failures.Load())
 			}
 			cleanCtx, clean, cleanPlan, cleanWP := distinctSnapshotTestPlan(t, h, sql)
@@ -312,7 +319,20 @@ func TestSQLPartitionedWorkersTopKAndCleanup(t *testing.T) {
 	cancelExec.store = partitionAggregateHookStore(t, h, cancelCtx, cancelPlan.meta.index(), hook)
 	cancelExec.queryWorkers = 2
 	cancelExec.workerBudget = &workerBudget{configured: 2}
-	if _, _, err := cancelExec.partitionedAggregate(cancelCtx, cancelPlan, cancelWhere, cancelPlan.aggregateCalls(), nil, false); err == nil {
+	_, _, cancelErr := cancelExec.partitionedAggregate(cancelCtx, cancelPlan, cancelWhere, cancelPlan.aggregateCalls(), nil, false)
+	if !hook.opened.Load() && h.isFlex() {
+		// Flex mode's partitions read exact row-ID directories: there is no
+		// FT.AGGREGATE cursor for the hook to cancel, and nothing else
+		// cancels, so the aggregate must succeed and release its grant.
+		if cancelErr != nil {
+			t.Fatalf("Flex partitioned aggregate failed without cancellation: %v", cancelErr)
+		}
+		if cancelExec.workerBudget.active != 0 {
+			t.Fatal("worker grant leaked")
+		}
+		skipFlexPlan(t, true, "Search aggregate cursors (partition cancellation)")
+	}
+	if cancelErr == nil {
 		t.Fatal("cancellation succeeded")
 	}
 	if !hook.opened.Load() {

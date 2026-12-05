@@ -83,9 +83,10 @@ func TestSnapshotIndexReadinessTerminalErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			hook := &snapshotAlterReadyHook{stateError: tc.message, transportError: tc.transport, waiting: make(chan struct{})}
-			st := &store{client: h.rawClient(hook), snapshots: true}
+			st := &store{client: h.rawClient(hook), snapshots: true, flex: h.isFlex()}
 			ctx, cancel := context.WithCancel(h.ctx)
 			defer cancel()
+			h.skipFlexStatement("ALTER TABLE "+table+" ADD COLUMN extra INTEGER DEFAULT 7", "ALTER TABLE")
 			wctx, pin, work := snapshotStageSQL(t, st, ctx, "", "ALTER TABLE "+table+" ADD COLUMN extra INTEGER DEFAULT 7")
 			private, err := st.getTable(wctx, defaultSchema, table)
 			if err != nil {
@@ -152,7 +153,8 @@ func testSnapshotAlterReadinessCase(t *testing.T, stateError string, cancelWait 
 		t.Fatal(err)
 	}
 	hook := &snapshotAlterReadyHook{stateError: stateError, waiting: make(chan struct{})}
-	st := &store{client: h.rawClient(hook), snapshots: true}
+	st := &store{client: h.rawClient(hook), snapshots: true, flex: h.isFlex()}
+	h.skipFlexStatement("ALTER TABLE "+table+" ADD COLUMN extra INTEGER DEFAULT 7", "ALTER TABLE")
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
 	wctx, pin, work := snapshotStageSQL(t, st, ctx, "", "ALTER TABLE "+table+" ADD COLUMN extra INTEGER DEFAULT 7")
@@ -267,7 +269,7 @@ func TestSnapshotTruncateIndexReadiness(t *testing.T) {
 					t.Fatal(err)
 				}
 				hook := &snapshotAlterReadyHook{stateError: state, waiting: make(chan struct{})}
-				st := &store{client: h.rawClient(hook), snapshots: true}
+				st := &store{client: h.rawClient(hook), snapshots: true, flex: h.isFlex()}
 				ctx, cancel := context.WithCancel(h.ctx)
 				defer cancel()
 				wctx, pin, work := snapshotStageSQL(t, st, ctx, "", "TRUNCATE "+table+" RESTART IDENTITY")

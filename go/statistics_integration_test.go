@@ -113,7 +113,7 @@ func TestStatisticsReadOnlyPermissions(t *testing.T) {
 	t.Cleanup(func() { a.exec("DROP TABLE IF EXISTS " + table) })
 	const user = "it_acl_statistics"
 	a.user(user, append(a.readOnlyCommands(), "+ft.info", "%R~adbc:*", "%R~public:*")...)
-	worker := a.connect(user, nil)
+	worker := a.connectReader(user, nil)
 	stats := worker.conn.(adbc.ConnectionGetStatistics)
 	filter := table
 	r, err := stats.GetStatistics(a.ctx, nil, nil, &filter, true)

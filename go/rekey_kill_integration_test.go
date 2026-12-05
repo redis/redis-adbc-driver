@@ -362,7 +362,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 	abandoned := stageRekeySnapshot(t, h, raw, from, to)
 	prefix := abandoned.target.prefix()
 	barrier := &rekeyGCBarrier{prefix: prefix, ready: make(chan struct{}), resume: make(chan struct{})}
-	collector := &store{client: h.rawClient(barrier), snapshots: true}
+	collector := &store{client: h.rawClient(barrier), snapshots: true, flex: h.isFlex()}
 	abandoned.pin.release()
 	expireRekeyControl(t, h, raw, "w:"+abandoned.id)
 	ctx, cancel := context.WithTimeout(h.ctx, 15*time.Second)
@@ -446,7 +446,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 	expectRekeyExactRows(t, h, to, 601)
 	h.expectRows("SELECT id FROM "+from, "900")
 	expectStagedRekeyReleased(t, h, raw, abandoned)
-	assertSnapshotDataReferences(t, h, &store{client: raw, snapshots: true})
+	assertSnapshotDataReferences(t, h, &store{client: raw, snapshots: true, flex: h.isFlex()})
 }
 
 // A private rewrite of a dropped incarnation cannot publish over a recreated
@@ -522,13 +522,13 @@ func TestSQLRekeyAbandonedMessages(t *testing.T) {
 	expectStagedRekeyReleased(t, h, raw, abandoned)
 	// Stage a real write, then change the schema through SQL. Its publication
 	// reports 40001; a fresh request revalidates against the new schema.
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	ctx, pin, id := snapshotStageSQL(t, st, h.ctx, from, "INSERT INTO "+from+" VALUES (2)")
 	private, err := st.getTable(ctx, defaultSchema, from)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened.exec("ALTER TABLE " + from + " ADD COLUMN v INTEGER")
+	reopened.execOrSkipFlex("ALTER TABLE "+from+" ADD COLUMN v INTEGER", "ALTER TABLE")
 	root = raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	err = st.publishSnapshot(ctx, pin, id)
 	if !isStatus(err, adbc.StatusIO) || sqlState(err) != "40001" {
@@ -608,5 +608,5 @@ func TestSQLRekeyDropAbandoned(t *testing.T) {
 	for _, seg := range abandoned.source.snapshotSegments() {
 		h.expectSnapshotReleased(raw, seg.Prefix, seg.Index)
 	}
-	assertSnapshotDataReferences(t, h, &store{client: raw, snapshots: true})
+	assertSnapshotDataReferences(t, h, &store{client: raw, snapshots: true, flex: h.isFlex()})
 }

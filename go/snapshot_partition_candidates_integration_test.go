@@ -63,6 +63,11 @@ func TestSnapshotPartitionFilteredCandidates(t *testing.T) {
 	// and execution clients.
 	hook := &candidateQueryHook{}
 	workerCtx, worker := statisticsHookedTransport(t, newSQLHarness(t), hook)
+	// Flex snapshot reads traverse exact row-ID directories; the Search
+	// candidate path is disabled (docs/redis-flex.md, snapshotIndexable). In
+	// Flex mode filtered partitions read exact directories too, with no
+	// row-ID Search queries, and their rows are still checked.
+	flex := h.isFlex()
 
 	for _, tc := range []struct {
 		name, query, literal, param string
@@ -183,11 +188,12 @@ func TestSnapshotPartitionFilteredCandidates(t *testing.T) {
 					}
 				}
 			}
+			candidates := tc.candidates && !flex
 			switch {
-			case tc.candidates && bounded != len(parts.PartitionIDs):
+			case candidates && bounded != len(parts.PartitionIDs):
 				t.Fatalf("%d of %d filtered partitions read span-bounded Search candidates (%d row-ID queries)",
 					bounded, len(parts.PartitionIDs), rowIDQueries)
-			case !tc.candidates && rowIDQueries != 0:
+			case !candidates && rowIDQueries != 0:
 				t.Fatalf("%s partitions issued %d row-ID Search queries; want exact directories", tc.name, rowIDQueries)
 			}
 			t.Logf("partitions=%d rows=%d rowIDQueries=%d", len(parts.PartitionIDs), len(got), rowIDQueries)

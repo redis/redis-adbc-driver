@@ -97,6 +97,12 @@ func TestACLForeignIndexDiscovery(t *testing.T) {
 	f := newHashFixture(t, "it:foreign:acl:")
 	f.hset(f.prefix+"a", "n", 1, "active", "true")
 	f.appIndex("it_foreign_acl_idx", "SCHEMA", "n", "NUMERIC", "active", "TAG")
+	// Flex mode refuses managed foreign-index discovery (docs/redis-flex.md).
+	// The management API, not the driver's detection, says the database is
+	// Flex.
+	if a.searchOnFlex() {
+		skipFlexRefusal(t, true, openWithErr(adminURI(), map[string]string{OptionStringForeignIndexes: "true"}), "foreign_indexes")
+	}
 	// Restricted Open never publishes copies. Capture as an administrator,
 	// then authorize only this logical copy, rather than the whole schema.
 	_ = openWith(t, adminURI(), map[string]string{OptionStringForeignIndexes: "true"})

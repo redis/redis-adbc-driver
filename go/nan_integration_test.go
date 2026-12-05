@@ -285,8 +285,8 @@ func TestSQLNaNWritePaths(t *testing.T) {
 	// missing value, and rows written later have it in the index.
 	h.exec("CREATE TABLE it_nan_add (id INTEGER)")
 	h.exec("INSERT INTO it_nan_add VALUES (2)")
-	h.exec("ALTER TABLE it_nan_add ADD COLUMN x DOUBLE PRECISION DEFAULT 'NaN', ADD COLUMN n DOUBLE PRECISION DEFAULT 'NaN' NOINDEX, " +
-		"ADD COLUMN r REAL DEFAULT 'NaN', ADD COLUMN rn REAL DEFAULT 'NaN' NOINDEX")
+	h.execOrSkipFlex("ALTER TABLE it_nan_add ADD COLUMN x DOUBLE PRECISION DEFAULT 'NaN', ADD COLUMN n DOUBLE PRECISION DEFAULT 'NaN' NOINDEX, "+
+		"ADD COLUMN r REAL DEFAULT 'NaN', ADD COLUMN rn REAL DEFAULT 'NaN' NOINDEX", "ALTER TABLE")
 	h.expectNaNs(raw, "it_nan_add", "x", "r")
 	h.exec("INSERT INTO it_nan_add VALUES (1, 1, 1, 1, 1), (3, 'NaN', 'NaN', 'NaN', 'NaN')")
 	h.expectRows("SELECT id, x, n, r, rn FROM it_nan_add ORDER BY id", "1|1|1|1|1", "2|NaN|NaN|NaN|NaN", "3|NaN|NaN|NaN|NaN")
@@ -519,6 +519,8 @@ func TestSQLNaNAggregates(t *testing.T) {
 	h.exec("INSERT INTO it_nan_agg VALUES (1, 'Infinity', 'Infinity'), (1, 2, 2), (2, '-Infinity', '-Infinity')")
 	pushed := func(want bool, sqls ...string) {
 		t.Helper()
+		// Flex mode aggregates in the driver.
+		want = want && h.indexAggregates(PushdownAll)
 		for _, sql := range sqls {
 			if got := h.indexAggIn(PushdownAll, sql); got != want {
 				t.Errorf("%s: in the index %v, want %v", sql, got, want)

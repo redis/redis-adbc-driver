@@ -23,7 +23,7 @@ func TestSQLScanProjectionBothAPIs(t *testing.T) {
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	h.exec("DELETE FROM " + table + " WHERE id IN (1,3,1149)")
 	h.exec("UPDATE " + table + " SET id=9007199254740993, qty=NULL WHERE __rowid=1")
-	h.exec("ALTER TABLE " + table + " ADD COLUMN stamp TIMESTAMP DEFAULT TIMESTAMP '2026-10-21 12:34:56.123456'")
+	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN stamp TIMESTAMP DEFAULT TIMESTAMP '2026-10-21 12:34:56.123456'", "ALTER TABLE")
 	h.exec("UPDATE " + table + " SET stamp=NULL WHERE __rowid=3")
 	read := func(r array.RecordReader) [][]Value {
 		t.Helper()

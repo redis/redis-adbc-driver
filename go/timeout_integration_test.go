@@ -269,7 +269,7 @@ func TestRESP3Queries(t *testing.T) {
 	// FT.AGGREGATE WITHCURSOR for the rows.
 	h.expectRows("SELECT id, label FROM "+table+" ORDER BY id", "1|one", "2|two", "3|three")
 	// ALTER reads FT.INFO metadata before changing the schema.
-	h.exec("ALTER TABLE " + table + " ADD COLUMN extra INTEGER")
+	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN extra INTEGER", "ALTER TABLE")
 	h.expectRows("SELECT COUNT(*) FROM "+table, "3")
 }
 

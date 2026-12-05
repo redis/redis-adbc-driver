@@ -253,6 +253,14 @@ func TestSQLParallelAggregates(t *testing.T) {
 	e := &executor{store: st, queryWorkers: 4, workerBudget: shared.workerBudget}
 	_, handled, scanErr := e.parallelAggregate(readCtx, &selectPlan{meta: meta, sel: &SelectStmt{}}, wherePlan{query: "*"}, []*Func{{Name: "SUM", Args: []Expr{&ColumnRef{Name: "v"}}}}, nil)
 	if !handled || scanErr == nil {
+		if handled {
+			// Flex mode reads this unfiltered aggregate from exact row-ID
+			// directories, so it never consults the missing Search index.
+			if shared.workerBudget.option(OptionIntQueryWorkersActive) != "0" {
+				t.Fatal("success leaked workers")
+			}
+			skipFlexPlan(t, h.isFlex(), "a Search index for unfiltered exact-directory aggregates")
+		}
 		t.Fatalf("expected admitted scan error: handled=%v err=%v", handled, scanErr)
 	}
 

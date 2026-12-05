@@ -15,12 +15,15 @@
 package redis
 
 import (
+	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow/memory"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -114,6 +117,18 @@ func skipFlexRefusal(t testing.TB, flex bool, err error, operation string) {
 	t.Skipf("Flex mode refuses %s, as asserted: %v", operation, err)
 }
 
+// checkFlexRefusal reports an error unless err is Flex mode's refusal of
+// operation (NotImplemented, naming it). Flex mode's refusals, like the other
+// mode refusals (unmanaged tables, shared read snapshots), carry no SQLSTATE.
+func checkFlexRefusal(t testing.TB, what string, err error, operation string) {
+	t.Helper()
+	var ae adbc.Error
+	if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented ||
+		!strings.Contains(err.Error(), "Flex mode does not support "+operation) {
+		t.Errorf("%s: %v, want Flex mode's refusal of %s", what, err, operation)
+	}
+}
+
 // execOrSkipFlex runs sql. In Flex mode the statement must be refused as
 // operation, and the rest of the test is skipped.
 func (h *sqlHarness) execOrSkipFlex(sql, operation string) int64 {
@@ -134,6 +149,70 @@ func (h *sqlHarness) skipFlexStatement(sql, operation string) {
 	if h.isFlex() {
 		skipFlexRefusal(h.t, true, h.execErr(sql), operation)
 	}
+}
+
+// openWithErr opens and closes a connection to uri with database options, and
+// returns the first error.
+func openWithErr(uri string, opts map[string]string) error {
+	ctx := context.Background()
+	all := map[string]string{adbc.OptionKeyURI: uri}
+	for k, v := range opts {
+		all[k] = v
+	}
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, all)
+	if err != nil {
+		return err
+	}
+	defer db.Close(ctx)
+	conn, err := db.Open(ctx)
+	if err != nil {
+		return err
+	}
+	return conn.Close(ctx)
+}
+
+// appIndexDef is an application index's FT.CREATE definition for the
+// harness's database. Search on Flex refuses SORTABLE in every index (the
+// refusal that Flex detection probes for), so in Flex mode no application
+// index has it, and the definition leaves it out.
+func (h *sqlHarness) appIndexDef(def ...any) []any {
+	h.t.Helper()
+	if !h.isFlex() {
+		return def
+	}
+	return slices.DeleteFunc(slices.Clone(def), func(a any) bool { return a == "SORTABLE" })
+}
+
+// registerLiveOrSkipFlex registers live HASHes and ends the test on an error.
+// Flex mode excludes live HASH tables (docs/redis-flex.md): there the
+// registration must be refused, and the rest of the test is skipped.
+func registerLiveOrSkipFlex(t testing.TB, h *sqlHarness, ctx context.Context, options map[string]string, o HashAdoptOptions) *LiveHashRegistration {
+	t.Helper()
+	r, err := RegisterLiveHashes(ctx, options, o)
+	skipFlexRefusal(t, h.isFlex(), err, "live HASH tables")
+	return r
+}
+
+// flexRefusalOr returns want, or in Flex mode the error text (errText) of
+// Flex mode's refusal of operation. It is for a list of expected errors that
+// includes statements Flex mode refuses before checking them, such as an
+// ALTER TABLE with an invalid expression: the list's other statements keep
+// their checks in Flex mode.
+func (h *sqlHarness) flexRefusalOr(operation, want string) string {
+	h.t.Helper()
+	if h.isFlex() {
+		return "Flex mode does not support " + operation
+	}
+	return want
+}
+
+// indexAggregates reports whether the harness connection's mode runs an
+// aggregate that is eligible under pushdown mode in Search (FT.AGGREGATE).
+// Flex mode never does: indexAggregate returns at once, and the driver
+// aggregates (docs/redis-flex.md#capabilities-and-scope).
+func (h *sqlHarness) indexAggregates(mode string) bool {
+	h.t.Helper()
+	return mode != PushdownNone && !h.isFlex()
 }
 
 // flexSemiWholeBuilds reports whether a statement's subquery work is Flex

@@ -21,7 +21,7 @@ func retainedCaptureFixture(t *testing.T, h *sqlHarness) (*retainedCapture, cont
 	client := newRetainedSourceClient(cfg, cluster, timeouts, newRetainedBudget(64<<20))
 	addSnapshotHooks(client)
 	t.Cleanup(func() { _ = client.Close() })
-	st := &store{client: client, foreignIndexes: true, snapshots: true}
+	st := &store{client: client, foreignIndexes: true, snapshots: true, flex: h.isFlex()}
 	ctx, pin, err := st.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestRetainedSourceCaptureExactLargeIDsAndMissingValues(t *testing.T) {
 	// Publish sparse IDs and tombstones through the native ownership protocol.
 	// SQL ADD DEFAULT materializes values at both moved IDs.
 	h.sparseSnapshotTable(table, ids[1], map[int64]int64{1: ids[0], 2: ids[1]})
-	h.exec("ALTER TABLE " + table + " ADD COLUMN added BIGINT DEFAULT 17")
+	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN added BIGINT DEFAULT 17", "ALTER TABLE")
 	raw := h.rawClient()
 	capture, ctx := retainedCaptureFixture(t, h)
 	meta, err := capture.store.getTable(ctx, defaultSchema, table)
@@ -151,9 +151,7 @@ func TestRetainedSourceCaptureApplicationOwnership(t *testing.T) {
 			schema, name := defaultSchema, table
 			if mode == "foreign_index" {
 				schema, name = foreignSchema, index
-				if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
-					t.Fatal(err)
-				}
+				skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
 			} else {
 				opts := HashAdoptOptions{Table: table, Apply: true}
 				if mode == "application_index" {
@@ -338,9 +336,7 @@ func TestRetainedSourceCaptureForeignPrefixesAndFilter(t *testing.T) {
 	if err := st.awaitIndexReady(h.ctx, index); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
-		t.Fatal(err)
-	}
+	skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
 	capture, ctx := retainedCaptureFixture(t, h)
 	meta, err := capture.store.getTable(ctx, foreignSchema, index)
 	if err != nil {

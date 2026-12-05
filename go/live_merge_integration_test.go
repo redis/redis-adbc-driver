@@ -20,9 +20,7 @@ func liveMergeFixture(t *testing.T) *hashFixture {
 	f.hset(f.prefix+"one", "id", "1", "n", "10")
 	f.hset(f.prefix+"two", "id", "2", "n", "20")
 	f.hset(f.prefix+"three", "id", "3", "n", "30")
-	if _, err := RegisterLiveHashes(f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_merge", Apply: true}); err != nil {
-		t.Fatal(err)
-	}
+	registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_merge", Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(f.h.ctx, f.opts, "it_live_merge"); err != nil {
 			t.Error(err)

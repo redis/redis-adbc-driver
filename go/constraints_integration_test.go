@@ -176,7 +176,7 @@ func TestSQLConstraintForms(t *testing.T) {
 		"a|NO|NULL|YES|NULL", "b|NO|5|YES|NULL", "c|YES|'x'|NO|C", "d|YES|NULL|YES|NULL", "e|YES|NULL|YES|NULL", "f|YES|NULL|YES|NULL")
 
 	// ADD COLUMN takes the same column constraints.
-	h.exec(`ALTER TABLE it_con_forms ADD COLUMN ref_id integer constraint ref_fk references it_con_parent (id) on delete cascade check (ref_id > 0) unique`)
+	h.execOrSkipFlex(`ALTER TABLE it_con_forms ADD COLUMN ref_id integer constraint ref_fk references it_con_parent (id) on delete cascade check (ref_id > 0) unique`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_con_forms ADD qty2 integer not null default 1 constraint qty2_pos check (qty2 > 0) unique`)
 	h.expectChecks(raw, "it_con_forms", "it_con_forms_amount_check: amount >= 0", "qty_nonneg: qty >= 0",
 		"it_con_forms_ref_id_check: ref_id > 0", "qty2_pos: qty2 > 0")
@@ -245,7 +245,7 @@ func TestSQLCheckInsert(t *testing.T) {
 	h.expectRows(`SELECT COUNT(*) FROM it_chk_ins`, "4")
 
 	// The default goes through the check too.
-	h.exec(`ALTER TABLE it_chk_ins ALTER COLUMN amount SET DEFAULT -1`)
+	h.execOrSkipFlex(`ALTER TABLE it_chk_ins ALTER COLUMN amount SET DEFAULT -1`, "ALTER TABLE")
 	h.expectError(`INSERT INTO it_chk_ins (id) VALUES (5)`, `violates check constraint "it_chk_ins_amount_check"`)
 	h.exec(`ALTER TABLE it_chk_ins ALTER COLUMN amount DROP DEFAULT`)
 	h.exec(`INSERT INTO it_chk_ins (id) VALUES (5)`)
@@ -404,7 +404,7 @@ func TestSQLCheckIngest(t *testing.T) {
 	}
 	h.expectRows(`SELECT id, amount, label FROM it_chk_ing ORDER BY id`, "1|0|d", "2|5|d", "3|NULL|d")
 	// The default of a column the data lacks is checked too.
-	h.exec(`ALTER TABLE it_chk_ing ALTER COLUMN label SET DEFAULT 'bad'`)
+	h.execOrSkipFlex(`ALTER TABLE it_chk_ing ALTER COLUMN label SET DEFAULT 'bad'`, "ALTER TABLE")
 	err = ingest([]int64{7}, []int64{1}, nil)
 	if err == nil || !strings.Contains(err.Error(), `violates check constraint "it_chk_ing_label_check"`) {
 		t.Errorf("ingest with a failing default: %v", err)
@@ -436,7 +436,7 @@ func TestSQLCheckDefinition(t *testing.T) {
 	h.expectError(`INSERT INTO it_chk_names (c) VALUES (6)`, `violates check constraint "upper_name"`)
 	h.expectError(`INSERT INTO it_chk_names (a) VALUES (7)`, `violates check constraint "upper_name"`)
 	// Later constraints continue the numbering.
-	h.exec(`ALTER TABLE it_chk_names ADD COLUMN d integer check (d > 0) check (a > 1)`)
+	h.execOrSkipFlex(`ALTER TABLE it_chk_names ADD COLUMN d integer check (d > 0) check (a > 1)`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_chk_names ADD CHECK (d < 9)`)
 	h.exec(`ALTER TABLE it_chk_names ADD CONSTRAINT d_even CHECK (d % 2 = 0)`)
 	h.exec(`ALTER TABLE it_chk_names ADD CHECK (c > d)`)
@@ -525,6 +525,7 @@ func TestSQLCheckAlter(t *testing.T) {
 		`ALTER TABLE it_chk_alt ADD COLUMN w integer CHECK (w IS NOT NULL)`:                                   `check constraint "it_chk_alt_w_check" of relation "it_chk_alt" is violated by some row`,
 		`ALTER TABLE it_chk_alt ADD COLUMN w integer DEFAULT 1 CHECK (w > 0) CHECK (coalesce(v, 0) + w <> 1)`: `check constraint "it_chk_alt_check" of relation "it_chk_alt" is violated by some row`,
 	} {
+		h.skipFlexStatement(sql, "ALTER TABLE")
 		h.expectError(sql, msg)
 		h.expectColumns(`SELECT * FROM it_chk_alt ORDER BY id`, "id|v", "1|10", "2|NULL", "3|-4")
 		h.expectChecks(raw, "it_chk_alt")
@@ -592,7 +593,7 @@ func TestSQLCheckLifetime(t *testing.T) {
 
 	// RENAME TO keeps them, and their names; errors name the table as it is
 	// now, as in Postgres.
-	h.exec(`ALTER TABLE it_chk_life RENAME TO it_chk_life2`)
+	h.execOrSkipFlex(`ALTER TABLE it_chk_life RENAME TO it_chk_life2`, "ALTER TABLE")
 	h.expectChecks(raw, "it_chk_life2", checks...)
 	h.expectError(`INSERT INTO it_chk_life2 VALUES (2, -1, 1, 2)`, `new row for relation "it_chk_life2" violates check constraint "it_chk_life_amount_check"`)
 	h.expectError(`UPDATE it_chk_life2 SET hi = 1000`, `new row for relation "it_chk_life2" violates check constraint "Big"`)
@@ -731,7 +732,7 @@ func TestSQLCheckMetadata(t *testing.T) {
 	msg := `check constraint "it_chk_meta_a_check" of relation "it_chk_meta" can't be evaluated (column "a" does not exist in table "it_chk_meta"); drop it with ALTER TABLE … DROP CONSTRAINT`
 	h.expectError(`INSERT INTO it_chk_meta VALUES (1, 1)`, msg)
 	h.expectError(`UPDATE it_chk_meta SET b = 2`, msg)
-	h.exec(`ALTER TABLE it_chk_meta DROP CONSTRAINT it_chk_meta_a_check`)
+	h.execOrSkipFlex(`ALTER TABLE it_chk_meta DROP CONSTRAINT it_chk_meta_a_check`, "ALTER TABLE")
 	h.exec(`INSERT INTO it_chk_meta VALUES (-1, 1)`)
 	h.expectRows(`SELECT x, b FROM it_chk_meta`, "-1|1")
 
@@ -760,7 +761,7 @@ func TestSQLCheckTemp(t *testing.T) {
 	h.expectError(`INSERT INTO public.it_chk_tmp VALUES (50)`, `violates check constraint "it_chk_tmp_a_check"`)
 	h.exec(`INSERT INTO public.it_chk_tmp VALUES (150)`)
 	h.expectError(`UPDATE it_chk_tmp SET b = 1`, `violates check constraint "it_chk_tmp_check"`)
-	h.exec(`ALTER TABLE it_chk_tmp ADD COLUMN c integer DEFAULT 3 CHECK (c > b)`)
+	h.execOrSkipFlex(`ALTER TABLE it_chk_tmp ADD COLUMN c integer DEFAULT 3 CHECK (c > b)`, "ALTER TABLE")
 	h.expectError(`ALTER TABLE it_chk_tmp ADD COLUMN d integer DEFAULT 1 CHECK (d > b)`, `check constraint "it_chk_tmp_check2" of relation "it_chk_tmp" is violated by some row`)
 	h.exec(`ALTER TABLE it_chk_tmp RENAME COLUMN b TO bb`)
 	h.expectError(`MERGE INTO it_chk_tmp t USING (SELECT 1 AS a) s ON t.a = s.a WHEN MATCHED THEN UPDATE SET c = 0`,

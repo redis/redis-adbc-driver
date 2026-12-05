@@ -85,7 +85,7 @@ func TestSQLDeclarationMetadataLifecycle(t *testing.T) {
 		t.Fatalf("constraints: %#v", all)
 	}
 	assertFK("it_decl_parent", "a", "b")
-	h.exec(`ALTER TABLE it_decl_parent RENAME COLUMN a TO aa`)
+	h.execOrSkipFlex(`ALTER TABLE it_decl_parent RENAME COLUMN a TO aa`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_decl_parent RENAME TO it_decl_renamed`)
 	assertFK("it_decl_renamed", "aa", "b")
 	rk := newRekeyHarness(t, map[string]string{OptionStringRenameRekey: "true"})
@@ -115,7 +115,7 @@ func TestSQLDeclarationAlterAndArrowReplacement(t *testing.T) {
 	h.dropTables("it_decl_epoch_parent", "it_decl_epoch_child")
 	h.exec(`CREATE TABLE it_decl_epoch_parent(id integer PRIMARY KEY)`)
 	h.exec(`CREATE TABLE it_decl_epoch_child(parent_id integer)`)
-	h.exec(`ALTER TABLE it_decl_epoch_child ADD CONSTRAINT parent_fk FOREIGN KEY(parent_id) REFERENCES it_decl_epoch_parent(id)`)
+	h.execOrSkipFlex(`ALTER TABLE it_decl_epoch_child ADD CONSTRAINT parent_fk FOREIGN KEY(parent_id) REFERENCES it_decl_epoch_parent(id)`, "ALTER TABLE")
 	st, err := h.conn.NewStatement(h.ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -421,7 +421,7 @@ func TestSQLKeyPrefixesNotReused(t *testing.T) {
 	}
 	create()
 	prefix, index := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names")
-	h.exec("ALTER TABLE it_sr_names RENAME TO it_sr_names2")
+	h.execOrSkipFlex("ALTER TABLE it_sr_names RENAME TO it_sr_names2", "ALTER TABLE")
 	if p, i := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names2"); p != prefix || i != index {
 		t.Fatal("metadata-only rename changed physical identity")
 	}

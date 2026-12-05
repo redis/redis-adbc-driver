@@ -40,9 +40,7 @@ func livePartitionFixture(t *testing.T) (*hashFixture, string) {
 	f.hset(key, "n", "9007199254740993", "v", string([]byte{'v', 0, 'x'}))
 	f.hset(f.prefix+"unknown", "unknown", "untouched")
 	f.hset(f.prefix+"nested:excluded", "n", "9999", "v", "nested")
-	if _, err := RegisterLiveHashes(f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}, IndexColumns: []string{"n", "v"}}); err != nil {
-		t.Fatal(err)
-	}
+	registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}, IndexColumns: []string{"n", "v"}})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(context.Background(), f.opts, name); err != nil && !isStatus(err, adbc.StatusNotFound) {
 			t.Error(err)
@@ -216,9 +214,7 @@ func TestLiveHashPartitionLiveValuesAndStaleRegistration(t *testing.T) {
 	if err := UnregisterLiveHashes(f.h.ctx, f.opts, name); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RegisterLiveHashes(f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}, IndexColumns: []string{"n", "v"}}); err != nil {
-		t.Fatal(err)
-	}
+	registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}, IndexColumns: []string{"n", "v"}})
 	if _, err := worker.ReadPartition(f.h.ctx, parts.PartitionIDs[0]); err == nil {
 		t.Fatal("stale registration descriptor succeeded")
 	}

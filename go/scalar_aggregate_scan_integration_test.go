@@ -17,7 +17,7 @@ func TestSQLScalarAggregateScanEquivalent(t *testing.T) {
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	h.exec("DELETE FROM " + table + " WHERE id IN (2,100,3499)")
 	h.exec("UPDATE " + table + " SET id=9007199254740993,label='a\x00b',qty=NULL WHERE id=3")
-	h.exec("ALTER TABLE " + table + " ADD COLUMN d SMALLINT DEFAULT 11")
+	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN d SMALLINT DEFAULT 11", "ALTER TABLE")
 	h.exec("UPDATE " + table + " SET d=NULL WHERE id=4")
 	for _, narrow := range []bool{false, true} {
 		names := []string{"id", "label", "qty", "d"}
