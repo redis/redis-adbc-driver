@@ -36,6 +36,10 @@ The base run also failed `TestSQLRekeyKilled/committed` (the child never reached
 
 **Run 2, the `REDIS_FLEX_URI` Flex tests** (`go test -race -run '^TestFlex'`, root package, same fixture, after run 1): passed. 77 top-level tests passed and 15 skipped (157 and 26 with subtests). `TestFlexMode` checks its ALTER refusal with the stricter helper. The skips are tests that need a fixture this run didn't provide, such as restart, failover, profile and large-HASH fixtures.
 
+## EC2 RAM run
+
+On a second dedicated m7i.4xlarge (same OS, Docker and Go), `COMPOSE_PROJECT_NAME=r839 GO_TEST_TIMEOUT=60m make -C go test-software` ran on this commit. It used a new Redis Software 8.2.6-58 RAM database from `software-setup.sh`: Redis 8.8.0, 3 shards, with Search. The database passed `software-setup.sh`'s 4x QPF and noeviction gates before the retained-control declaration. Every package was `ok`, the root package in 1,084 s, and the run exited 0. That covers default mode, where the refusal helpers fail on any error, as before.
+
 ## Cost and ownership
 
-The host ran from 03:46 UTC. It hosted these runs until 05:09 UTC, then #842's run. That is about 1.4 hours of on-demand m7i.4xlarge for this change, about $1.15. It was tagged with the company's ownership tags at creation and was terminated after its runs were copied back.
+The host ran from 03:46 UTC. It hosted these runs until 05:09 UTC, then #842's run. That is about 1.4 hours of on-demand m7i.4xlarge for this change, about $1.15. The RAM run took about 20 minutes on #841's final-run host. Both hosts were tagged with the company's ownership tags at creation and were terminated after their runs were copied back.
