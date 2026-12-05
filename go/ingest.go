@@ -64,6 +64,9 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		}
 	}
 	if s.conn.store.snapshots && snapshotOf(ctx) == nil {
+		if err := s.registerIngestForeign(ctx); err != nil {
+			return -1, err
+		}
 		var target *tableMeta
 		parallel := (s.ingest.Mode == adbc.OptionValueIngestModeAppend || s.ingest.Mode == adbc.OptionValueIngestModeCreateAppend) && snapshotOperationRequestOf(ctx) == nil
 		sctx, pin, err := s.conn.store.acquireTableWriteSnapshotMode(ctx, func(c context.Context) (*tableMeta, error) {

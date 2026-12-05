@@ -44,6 +44,13 @@ The mode option is also available on a connection; set it before enabling
 index names. Quote punctuation, for example `redis_foreign."idx:users"`.
 Multiple source prefixes and index FILTER membership are respected.
 
+By default, opening the connection registers every application index that has
+no registration yet. A caller that reads one index can add
+`"adbc.redis.foreign_indexes_discovery": "reference"` to register only the
+`redis_foreign` tables its statements name, when they first run, or `"existing"`
+to read existing registrations and write nothing. See
+[when indexes are registered](driver-reference.md#when-indexes-are-registered).
+
 Native filtered indexes on tested Software RAM and Flex builds can omit
 application keys containing a zero byte, including after TTL notifications.
 The HASH can still exist and satisfy the FILTER. Complete filtered-index
@@ -62,7 +69,9 @@ Changing the registered source identity (its index name or primary prefix)
 requires dropping the old registration first.
 
 Existing tables cannot silently switch modes. DROP the old table/registration
-first or choose another destination. Managed foreign imports remain read-only;
+first or choose another destination. Discovery leaves a foreign registration in
+the other mode as it is instead of failing the connection; statements that name
+it fail with `ownership mode differs`. Managed foreign imports remain read-only;
 unmanaged foreign registrations permit source DML.
 
 ## Read and write the original keys

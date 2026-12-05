@@ -1028,6 +1028,7 @@ type store struct {
 	keyTags             keyTagCache
 	foreignIndexes      bool
 	foreignIndexesMode  string
+	foreignDiscovery    string // foreign_indexes_discovery: "" or "open", "reference", "existing"
 	searchCapsOnce      sync.Once
 	searchCaps          [2]int64
 

@@ -238,6 +238,13 @@ func (e *executor) loadTable(ctx context.Context, t TableName) (*tableMeta, erro
 	if err == nil && meta.Adopted && !meta.KeyRows {
 		return nil, errAdoptedByRowID(meta)
 	}
+	if err == nil {
+		// Discovery leaves a registration in the other ownership mode alone;
+		// only the statements that name it fail (#811).
+		if modeErr := e.store.foreignModeError(meta); modeErr != nil {
+			return nil, modeErr
+		}
+	}
 	if err == nil && meta.AppIndex && !(meta.Unmanaged && snapshotOf(ctx) != nil) {
 		// getTable just checked the live unmanaged index definition and applied
 		// its attributes under this catalog pin. Do not repeat that same

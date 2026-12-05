@@ -105,6 +105,8 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return strconv.FormatBool(c.store.foreignIndexes), nil
 	case OptionStringForeignIndexesMode:
 		return parseTableMode(c.store.foreignIndexesMode)
+	case OptionStringForeignIndexesDiscovery:
+		return parseForeignDiscovery(c.store.foreignDiscovery)
 	case OptionStringAggregateMetrics:
 		return c.aggregateMetrics.Load().json(), nil
 	case OptionIntQueryWorkersLastGrant:
@@ -161,6 +163,16 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		}
 		c.store.foreignIndexesMode = mode
 		return nil
+	case OptionStringForeignIndexesDiscovery:
+		if c.store.hasSharedReadView() {
+			return sharedSnapshotUnsupported()
+		}
+		discovery, err := parseForeignDiscovery(value)
+		if err != nil {
+			return err
+		}
+		c.store.foreignDiscovery = discovery
+		return nil
 	case OptionStringReadSnapshotAction, OptionStringReadSnapshotStatus, OptionIntReadSnapshotRetention:
 		return c.setReadSnapshotOption(ctx, key, value)
 	case OptionStringLiveTables:
@@ -212,7 +224,7 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		if err != nil {
 			return err
 		}
-		if v && c.store.snapshots {
+		if v && c.store.snapshots && c.store.discoversAtOpen() {
 			if err := c.store.refreshSnapshotForeign(ctx, false); err != nil {
 				return err
 			}
@@ -461,6 +473,18 @@ func (c *connectionImpl) ListTableTypes(ctx context.Context) ([]string, error) {
 }
 
 func (c *connectionImpl) GetTableSchema(ctx context.Context, catalog *string, dbSchema *string, tableName string) (*arrow.Schema, error) {
+	name := TableName{Name: tableName}
+	if catalog != nil {
+		name.Catalog = *catalog
+	}
+	if dbSchema != nil {
+		name.Schema = *dbSchema
+	}
+	if c.store.foreignDiscovery == foreignDiscoveryReference {
+		if err := c.store.registerReferencedForeign(ctx, c.resolver().foreignReference(name)); err != nil {
+			return nil, err
+		}
+	}
 	ctx, pin, snapshotErr := c.store.acquireSnapshot(ctx)
 	if snapshotErr != nil {
 		return nil, snapshotErr
@@ -475,13 +499,6 @@ func (c *connectionImpl) GetTableSchema(ctx context.Context, catalog *string, db
 		if _, err := c.store.catalogIdentity(ctx, *catalog); err != nil {
 			return nil, err
 		}
-	}
-	name := TableName{Name: tableName}
-	if catalog != nil {
-		name.Catalog = *catalog
-	}
-	if dbSchema != nil {
-		name.Schema = *dbSchema
 	}
 	// Without a schema, a temporary table or view comes first.
 	schema, _, err := c.executor().resolveTable(name)
