@@ -29,3 +29,6 @@ Work, in order:
    and after each series.
 5. Run the Flex integration tests on a separate, disposable test database on
    a third host, never a benchmark database, with no timing on that host.
+6. After the merge: time TPC-DS SF1 Q32 and Q92, whose correlated subqueries
+   are joins, with the same two builds in ABBA order. Load only their four
+   tables into a separate schema beside a fleet host's TPC-H data.

@@ -19,6 +19,11 @@
   37.25 / 37.26 s to 32.61 / 32.35 s on the clean-load host. That is where
   `ad721b72` was. Every run validated against DuckDB, with the same plan and
   rows.
+- **TPC-DS SF1 Q32 and Q92**, measured after the merge, had the same cost on
+  a smaller scale: 6 window counts in each of their 2 and 11 correlated runs.
+  The fix removes them. Q32's median went from 0.146–0.147 s to
+  0.108–0.109 s and Q92's from 0.629–0.679 s to 0.439–0.454 s, on a
+  four-table load outside the harness ([below](#tpc-ds-q32-and-q92-after-the-merge)).
 
 ## Bisect: Q2's execution diagnostics per main merge
 
@@ -134,6 +139,77 @@ experiments, so its timings are not compared.
   three, only Q2's correlated runs count windows.
 - Q2's times there: 38.6–38.7 s on main, 33.4–33.5 s with the fix.
 
+## TPC-DS Q32 and Q92 (after the merge)
+
+Measured on 2026-12-05 after #846 merged, with the same builds on the
+tpch-load host: main `44424e9d` (`v0.0.32-229`, library SHA-256 `909e72d2…`)
+and the fix `08053ad4` (`v0.0.32-231`, `af89c896…`). Since `08053ad4`, only
+comments have changed in `go/`, so the fix build runs the merged code.
+
+Each query keeps a sale only if its discount exceeds 1.3 times its item's
+average, a correlated subquery over a two-table join (`catalog_sales` or
+`web_sales` with `date_dim`). In DuckDB on the same data, Q32's outer
+join (`i_manufact_id = 977`) has 12 rows over 2 items. Q92's
+(`i_manufact_id = 350`) has 29 rows over 11 items.
+
+Each cell is the median of 10 timed runs after one warm-up, and each column
+is a fresh client process, in ABBA order:
+
+| Query | main | fix | fix | main |
+|---|---|---|---|---|
+| Q32 | 0.147 s | **0.108 s** | **0.109 s** | 0.146 s |
+| Q92 | 0.629 s | **0.439 s** | **0.454 s** | 0.679 s |
+
+- **Windows.** With main, every Q32 run counts 12 windows and every Q92 run
+  66: 6 in each of 2 and 11 correlated runs. With the fix they count none.
+  `flex_window_refusals` is 0 with both builds.
+- **Redis work per timed run.**
+  - Q32: commands 527 → 497–501; worker-seconds of Redis round trips
+    0.28–0.29 → 0.10.
+  - Q92: commands 1,914 → 1,771; worker-seconds 1.25–1.32 → 0.41–0.43.
+
+  Each correlated run sends about 13–15 fewer commands.
+- **Results.** All 88 runs returned DuckDB's result within the harness's
+  tolerance: 28038.14 for Q32, 39529.71 for Q92.
+- **Size of the effect.** With so few correlated runs, the cost was 0.04 s
+  for Q32 and about 0.2 s for Q92. Q2's was 5 s, over 460 runs.
+
+**The protocol and data differ from the harness's:**
+- **Why not the harness.** The fleet's databases hold TPC-H SF1. The harness
+  loads all of TPC-DS into the default schema, and TPC-H's `customer` would
+  clash. A full TPC-DS load would also not finish before the fleet's
+  teardown.
+- **Data.** TPC-DS SF1 was generated with DuckDB 2.0.1 (`dsdgen(sf=1)`). Only
+  the four tables the queries read were loaded: `item` (18,000 rows),
+  `date_dim` (73,049), `web_sales` (719,384) and `catalog_sales` (1,441,548).
+  - They went into schema `tpcds` of tpch-load's database, beside its TPC-H
+    SF1, as managed tables with main `44424e9d`.
+  - The load used the harness's ingest: `adbc_ingest` mode `create`,
+    4,096-row Arrow batches, the profile's options.
+- **Queries.** DuckDB's `tpcds_queries()` text, with the table names
+  schema-qualified.
+- **Probe.** Each build ran in its own client process: one warm-up and 10
+  timed runs on one connection, with a 60 s statement deadline.
+  - Every run was fully fetched and validated against DuckDB on the same
+    data, with the harness's tolerance.
+  - The driver's whole diagnostics sidecar was recorded for every run.
+  - The database's INFO commandstats was sampled too. At these durations its
+    deltas lag, so they are not used.
+- **Indexes,** read with the harness gate's rule at 03:30:51Z, 03:31:00Z and
+  03:31:28Z, unchanged across the runs:
+  - `web_sales` and `catalog_sales` compacted after their first disk GC
+    cycle;
+  - `item` and `date_dim` uncompacted after theirs (#809).
+
+  No rewrite was applied to these tables.
+- **Host.** tpch-load, with the profile under [Deployment](#deployment). Its
+  TPC-H indexes had #809's GC experiments, but the four TPC-DS tables were
+  loaded fresh.
+  - Active 4x QPF was verified through the management API before the load
+    (03:14:47Z) and before and after each query's series (03:30:51Z,
+    03:31:00Z, 03:31:28Z), with no failed check.
+  - Nothing else ran on the host during the timings.
+
 ## Tests
 
 - **Fail-first.** `TestSQLFlexCorrelatedJoinKeepsDemandLimit`, extended
@@ -193,10 +269,9 @@ profile:
 
 ## Not covered
 
-- **TPC-DS and SSB** were not run. TPC-DS has correlated subqueries whose
-  bodies are joins (for example Q32 and Q92 over `catalog_sales` and
-  `date_dim`), which #833's windows may also have slowed, and which this
-  change would restore. Not measured.
+- **SSB and the rest of TPC-DS** were not run. Only TPC-DS Q32 and Q92 were
+  measured, after the merge, on a four-table load outside the harness
+  ([above](#tpc-ds-q32-and-q92-after-the-merge)).
 - **TAG key mirror loads** (#834) were not timed with the fix. The
   coordinating session's full TPC-H pass at main `240be678`, on a fresh load
   with TAG key mirrors and no rewrite (tpch-q21 host), shows the same cost:
