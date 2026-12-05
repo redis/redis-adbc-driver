@@ -376,8 +376,13 @@ and other aggregates keep the exact row scan. `pg_stat_user_tables` counts a
 managed table's `n_live_tup` the same way, without FT.AGGREGATE: such a segment
 returns its validated row count, and an overlay merges its directories and skips
 tombstones ([change record](sdlc/changes/pg-stat-user-tables-snapshots/spec.md)).
-An unmanaged table's count is still an FT.AGGREGATE on the application's index,
-so the view returns NotImplemented while the catalog lists one.
+Every other table's `n_live_tup` is the rows its `SELECT count(*)` reads. For an
+unmanaged table these are the SCAN candidates whose membership singleton INKEYS
+counts confirm ([above](#unmanaged-application-tables)), each read from its
+HASH, with that count's cost and permissions. A temporary table's are its
+visible rows. Live tables are never listed, since Flex mode refuses
+`adbc.redis.live_tables`
+([change record](sdlc/changes/pg-stat-user-tables-flex-unmanaged/spec.md)).
 
 The initial restrictions are deliberate:
 

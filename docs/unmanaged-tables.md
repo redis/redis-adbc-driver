@@ -310,6 +310,9 @@ HASH values. Even direct `__key` lookups check membership. This preserves index
 FILTERs, multiple/overlapping prefixes and adopted collections' nested-key
 exclusions; HASHes omitted by the application index remain invisible. Source
 indexing lag, application changes and expiry retain ordinary live semantics.
+In Flex mode `pg_stat_user_tables` counts an unmanaged table's `n_live_tup` with
+the same read as `SELECT count(*)`, so each query of that view scans every
+source key and reads each member HASH.
 
 The exception is a HASH over 8 MiB. Search on Flex can leave such a HASH out of
 `FT.SEARCH ... INKEYS` while still indexing it

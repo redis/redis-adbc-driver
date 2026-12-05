@@ -4555,9 +4555,14 @@ statistics are unavailable. For a managed table it counts the statement's
 visible rows from its pinned snapshot directories, the rows relation sizes
 measure: the newest version of each row, without deleted rows. One published
 segment without an overlay returns the row count its directory was validated
-against, without reading rows. This holds in Flex mode too. Unmanaged and live
-tables keep the count of their index's documents, an FT.AGGREGATE that Flex
-mode refuses, so there the view fails while the catalog lists such a table.
+against, without reading rows. This holds in Flex mode too. On RAM, unmanaged,
+live and temporary tables keep the count of their index's documents, one
+FT.AGGREGATE each; for a temporary table that count can differ from
+`count(*)`. Flex mode refuses that aggregate, so there every other table counts
+the rows its `SELECT count(*)` reads. For an unmanaged table that is a SCAN of
+its prefixes, singleton INKEYS membership and a read of each member HASH, with
+that count's cost and permissions. Live tables aren't listed in Flex mode, which
+refuses `adbc.redis.live_tables`.
 Catalog names are searched implicitly before the current schema.
 
 OID aliases (`oid`, `regclass`, `regtype`, `regproc`, `regnamespace`) support
