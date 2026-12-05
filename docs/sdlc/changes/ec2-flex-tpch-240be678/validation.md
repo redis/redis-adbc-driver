@@ -125,9 +125,13 @@ Warm-up execution diagnostics, pass and rerun:
 | Q18 | `partitioned_exact` | 5,220,848 / 5,380,592 | 5,293,728 / 5,446,315 | 0.35 / 0.32 ms |
 
 Round-trip time per command is the recorded `redis_round_trip_worker_seconds` divided by `redis_commands`. All three must read all of `lineitem`, each issued about one Redis command per processed row, and each had a worker grant of 32.
-- **Not a cold RAM tier after the load:** Q1 ran first in the pass, 8 minutes after the load. The rerun timed out too, with Q1 processing fewer rows.
+- **Likely a cold RAM tier.** Corrected 2026-12-05: this record first said a cold RAM tier was ruled out, which the evidence below doesn't support.
+  - Q1 ran first in the pass, 8 minutes after the load, and read 46,000 rows/s. In [#819's record](../flex-aggregate-window-counts/validation.md), main's first, cold Q1 run read about 42,000 rows/s, and Q1 with `lineitem` warm about 150,000 rows/s.
+  - [#822's record](../flex-parallel-semijoin-build/validation.md#q18-finding) measured Q18's full `lineitem` read at about 6.5 µs per row warm and 28 µs cold. Here Q18 ran at 11.5 µs per row and Q4 at 15.0 µs.
+  - The rerun doesn't show that `lineitem` was in the RAM tier: each query stops at the deadline, and the pass's other queries read other tables in between.
+  - Tracked in [#851](https://github.com/redis/redis-adbc-driver/issues/851), [#852](https://github.com/redis/redis-adbc-driver/issues/852) and [#853](https://github.com/redis/redis-adbc-driver/issues/853).
 - **The flash tier grew during the pass:** the tier sampler counted 5.72M objects on flash before Q1, 7.59M before Q22 and 7.66M–7.71M in the rerun. RAM held 7.08M–7.71M objects throughout.
-- **Single-host measurements were faster:** in their own validation, on other fleet hosts with the older fixture, Q1 took about 41 s ([#819](https://github.com/redis/redis-adbc-driver/pull/819), on a host whose `lineitem` had the rewrite), Q4 38 s and Q18 45 s warm ([#822](https://github.com/redis/redis-adbc-driver/pull/822)). Here each command took longer; why is not known.
+- **Single-host measurements were faster:** in their own validation, on other fleet hosts with the older fixture, Q1 took about 41 s ([#819](https://github.com/redis/redis-adbc-driver/pull/819), on a host whose `lineitem` had the rewrite), Q4 38 s and Q18 45 s warm ([#822](https://github.com/redis/redis-adbc-driver/pull/822)). Each of those ran after earlier runs had read `lineitem` in full or in part, which moves its rows into the RAM tier.
 
 ## Commands
 
@@ -149,11 +153,11 @@ Every command exited 0, apart from the load, which was stopped as described abov
 
 ## Not established
 
-- **Why Q1, Q4 and Q18 time out here** when their single-host measurements finished in 38–45 s; the higher time per command is not explained.
+- **`lineitem`'s RAM-tier residency** when Q1, Q4 and Q18 ran: the tier sampler records totals for the database, not per table. A cold tier is the likely cause of their timeouts, not a measured one.
 - **Driver changes against the fixture difference:** how much of each change from the `681dcd68` pass comes from the driver and how much from the rewrite on that pass's `lineitem`.
 - **Later changes:** #835, #846 and #847 merged after `240be678` and are not measured here.
 - **Variance:** one pass and one rerun on one host, no cold-cache series.
-- **The load time split** between #834's mirror fields and #821's GC wait.
+- **The load time split** between #834's mirror fields and #821's GC wait ([#854](https://github.com/redis/redis-adbc-driver/issues/854)).
 - **DuckDB over Redis ADBC:** not run.
 - **Review:** human review is pending.
 
