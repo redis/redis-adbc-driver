@@ -127,6 +127,23 @@ func checkFlexDirectoryScan(t *testing.T, ctx context.Context, e *executor, p *s
 	}
 }
 
+// flexBStreamTable is setupStreamTable's table and rows for Flex mode, which
+// refuses the ALTER TABLE … ADD COLUMN that default mode adds the column
+// extra (a column definition) with after the rows. One SQL INSERT writes the
+// rows into a table created with extra, so they hold its DEFAULT, as that
+// ALTER materializes it. Flex mode doesn't cover rows written before the
+// column existed, or the Arrow ingestion that writes setupStreamTable's rows.
+func (h *sqlHarness) flexBStreamTable(table string, n int, extra string) {
+	h.t.Helper()
+	h.dropTables(table)
+	rows := make([]string, n)
+	for i := range n {
+		rows[i] = fmt.Sprintf("(%d,'r%d',%d)", i, i, i%10)
+	}
+	h.exec("CREATE TABLE " + table + " (id BIGINT NOT NULL, label VARCHAR, qty INTEGER, " + extra + ")")
+	h.exec("INSERT INTO " + table + " (id,label,qty) VALUES " + strings.Join(rows, ","))
+}
+
 func sharedScanExpected(query int) []string {
 	var rows []string
 	for id := 0; id < 2500; id++ {
@@ -182,9 +199,16 @@ func valueRows(rows [][]Value) []string {
 func TestSharedScanExactResults(t *testing.T) {
 	h := newSQLHarness(t)
 	const table = "it_shared_scan_exact"
-	h.setupStreamTable(table, 2500)
+	flex := h.isFlex()
+	if flex {
+		h.flexBStreamTable(table, 2500, "amount DECIMAL(12,2)")
+	} else {
+		h.setupStreamTable(table, 2500)
+	}
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
-	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN amount DECIMAL(12,2)", "ALTER TABLE")
+	if !flex {
+		h.exec("ALTER TABLE " + table + " ADD COLUMN amount DECIMAL(12,2)")
+	}
 	h.exec("UPDATE " + table + " SET amount=12.34 WHERE id % 2 = 0")
 	h.exec("UPDATE " + table + " SET label=NULL WHERE id % 7 = 0")
 	h.exec("DELETE FROM " + table + " WHERE id >= 100 AND id < 200")

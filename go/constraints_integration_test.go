@@ -175,15 +175,20 @@ func TestSQLConstraintForms(t *testing.T) {
 		WHERE table_name = 'it_con_multi' ORDER BY ordinal_position`,
 		"a|NO|NULL|YES|NULL", "b|NO|5|YES|NULL", "c|YES|'x'|NO|C", "d|YES|NULL|YES|NULL", "e|YES|NULL|YES|NULL", "f|YES|NULL|YES|NULL")
 
-	// ADD COLUMN takes the same column constraints.
-	h.execOrSkipFlex(`ALTER TABLE it_con_forms ADD COLUMN ref_id integer constraint ref_fk references it_con_parent (id) on delete cascade check (ref_id > 0) unique`, "ALTER TABLE")
-	h.exec(`ALTER TABLE it_con_forms ADD qty2 integer not null default 1 constraint qty2_pos check (qty2 > 0) unique`)
-	h.expectChecks(raw, "it_con_forms", "it_con_forms_amount_check: amount >= 0", "qty_nonneg: qty >= 0",
-		"it_con_forms_ref_id_check: ref_id > 0", "qty2_pos: qty2 > 0")
-	h.expectError(`INSERT INTO it_con_forms (id, ref_id) VALUES (3, 0)`, `violates check constraint "it_con_forms_ref_id_check"`)
-	h.expectError(`INSERT INTO it_con_forms (id, qty2) VALUES (3, 0)`, `violates check constraint "qty2_pos"`)
-	h.exec(`INSERT INTO it_con_forms (id, ref_id) VALUES (3, 1)`)
-	h.expectRows(`SELECT id, ref_id, qty2 FROM it_con_forms WHERE id = 3`, "3|1|1")
+	// ADD COLUMN takes the same column constraints. Flex mode refuses ALTER
+	// TABLE: it checks the syntax errors below first, and ends with that
+	// refusal.
+	addRef := `ALTER TABLE it_con_forms ADD COLUMN ref_id integer constraint ref_fk references it_con_parent (id) on delete cascade check (ref_id > 0) unique`
+	if !h.isFlex() {
+		h.exec(addRef)
+		h.exec(`ALTER TABLE it_con_forms ADD qty2 integer not null default 1 constraint qty2_pos check (qty2 > 0) unique`)
+		h.expectChecks(raw, "it_con_forms", "it_con_forms_amount_check: amount >= 0", "qty_nonneg: qty >= 0",
+			"it_con_forms_ref_id_check: ref_id > 0", "qty2_pos: qty2 > 0")
+		h.expectError(`INSERT INTO it_con_forms (id, ref_id) VALUES (3, 0)`, `violates check constraint "it_con_forms_ref_id_check"`)
+		h.expectError(`INSERT INTO it_con_forms (id, qty2) VALUES (3, 0)`, `violates check constraint "qty2_pos"`)
+		h.exec(`INSERT INTO it_con_forms (id, ref_id) VALUES (3, 1)`)
+		h.expectRows(`SELECT id, ref_id, qty2 FROM it_con_forms WHERE id = 3`, "3|1|1")
+	}
 
 	// Syntax errors.
 	for sql, msg := range map[string]string{
@@ -209,6 +214,7 @@ func TestSQLConstraintForms(t *testing.T) {
 	if _, err := h.conn.GetTableSchema(h.ctx, nil, nil, "it_con_bad"); !isStatus(err, adbc.StatusNotFound) {
 		t.Errorf("it_con_bad exists (%v)", err)
 	}
+	h.skipFlexStatement(addRef, "ALTER TABLE")
 }
 
 // CHECK on INSERT … VALUES, DEFAULT VALUES and INSERT … SELECT: only FALSE
@@ -245,10 +251,23 @@ func TestSQLCheckInsert(t *testing.T) {
 	h.expectRows(`SELECT COUNT(*) FROM it_chk_ins`, "4")
 
 	// The default goes through the check too.
-	h.execOrSkipFlex(`ALTER TABLE it_chk_ins ALTER COLUMN amount SET DEFAULT -1`, "ALTER TABLE")
-	h.expectError(`INSERT INTO it_chk_ins (id) VALUES (5)`, `violates check constraint "it_chk_ins_amount_check"`)
-	h.exec(`ALTER TABLE it_chk_ins ALTER COLUMN amount DROP DEFAULT`)
-	h.exec(`INSERT INTO it_chk_ins (id) VALUES (5)`)
+	flex := h.isFlex()
+	if flex {
+		// Flex mode refuses ALTER TABLE, so SET DEFAULT and DROP DEFAULT are
+		// checked in default mode only. A table created with the failing
+		// default checks it, and row 5 gets the NULL amount that DROP
+		// DEFAULT would give it.
+		h.dropTables("it_chk_ins_neg")
+		h.exec(`CREATE TABLE it_chk_ins_neg (id integer not null, amount numeric(10,2) default -1 check (amount >= 0))`)
+		h.expectError(`INSERT INTO it_chk_ins_neg (id) VALUES (5)`, `violates check constraint "it_chk_ins_neg_amount_check"`)
+		h.expectRows(`SELECT COUNT(*) FROM it_chk_ins_neg`, "0")
+		h.exec(`INSERT INTO it_chk_ins (id, amount) VALUES (5, NULL)`)
+	} else {
+		h.exec(`ALTER TABLE it_chk_ins ALTER COLUMN amount SET DEFAULT -1`)
+		h.expectError(`INSERT INTO it_chk_ins (id) VALUES (5)`, `violates check constraint "it_chk_ins_amount_check"`)
+		h.exec(`ALTER TABLE it_chk_ins ALTER COLUMN amount DROP DEFAULT`)
+		h.exec(`INSERT INTO it_chk_ins (id) VALUES (5)`)
+	}
 	// NOT NULL comes first, also for INSERT … SELECT.
 	h.expectError(`INSERT INTO it_chk_ins VALUES (NULL, -1, 1, 1, 'a')`, `null value in column "id" of relation "it_chk_ins" violates not-null constraint`)
 	h.expectError(`INSERT INTO it_chk_ins SELECT CASE WHEN id = 1 THEN NULL ELSE id END, -1, 1, 1, 'a' FROM it_chk_ins WHERE id IN (1, 2)`,
@@ -264,8 +283,19 @@ func TestSQLCheckInsert(t *testing.T) {
 	h.dropTables("it_chk_dv")
 	h.exec(`CREATE TABLE it_chk_dv (a integer default 0 check (a > 0), b integer check (b is null))`)
 	h.expectError(`INSERT INTO it_chk_dv DEFAULT VALUES`, `new row for relation "it_chk_dv" violates check constraint "it_chk_dv_a_check"`)
-	h.exec(`ALTER TABLE it_chk_dv ALTER COLUMN a SET DEFAULT 1`)
-	h.exec(`INSERT INTO it_chk_dv DEFAULT VALUES`)
+	if flex {
+		// DEFAULT VALUES that pass, on a table created with the default
+		// that SET DEFAULT gives it_chk_dv; it_chk_dv gets that row
+		// explicitly.
+		h.dropTables("it_chk_dv1")
+		h.exec(`CREATE TABLE it_chk_dv1 (a integer default 1 check (a > 0), b integer check (b is null))`)
+		h.exec(`INSERT INTO it_chk_dv1 DEFAULT VALUES`)
+		h.expectRows(`SELECT a, b FROM it_chk_dv1`, "1|NULL")
+		h.exec(`INSERT INTO it_chk_dv VALUES (1, DEFAULT)`)
+	} else {
+		h.exec(`ALTER TABLE it_chk_dv ALTER COLUMN a SET DEFAULT 1`)
+		h.exec(`INSERT INTO it_chk_dv DEFAULT VALUES`)
+	}
 	h.expectError(`INSERT INTO it_chk_dv VALUES (1, 1)`, `violates check constraint "it_chk_dv_b_check"`)
 	h.expectRows(`SELECT id, amount, lo, hi FROM it_chk_ins WHERE id >= 5 ORDER BY id`, "5|NULL|NULL|NULL", "10|5.00|10|10", "11|5.00|11|11")
 	h.expectRows(`SELECT a, b FROM it_chk_dv`, "1|NULL")
@@ -277,8 +307,15 @@ func TestSQLCheckInsert(t *testing.T) {
 	h.expectError(`INSERT INTO it_chk_order VALUES (0)`, `violates check constraint "a_neg"`)
 	h.expectError(`INSERT INTO it_chk_order VALUES (-1)`, `violates check constraint "a_neg"`)
 	h.expectError(`INSERT INTO it_chk_order VALUES (-6)`, `violates check constraint "z_pos"`)
-	h.exec(`ALTER TABLE it_chk_order DROP CONSTRAINT a_neg`)
-	h.expectError(`INSERT INTO it_chk_order VALUES (0)`, `violates check constraint "it_chk_order_x_check"`)
+	if flex {
+		// Without a_neg, which only DROP CONSTRAINT can remove.
+		h.dropTables("it_chk_order1")
+		h.exec(`CREATE TABLE it_chk_order1 (x integer constraint z_pos check (x > 0), check (x <> 0))`)
+		h.expectError(`INSERT INTO it_chk_order1 VALUES (0)`, `violates check constraint "it_chk_order1_x_check"`)
+	} else {
+		h.exec(`ALTER TABLE it_chk_order DROP CONSTRAINT a_neg`)
+		h.expectError(`INSERT INTO it_chk_order VALUES (0)`, `violates check constraint "it_chk_order_x_check"`)
+	}
 
 	// RETURNING doesn't change that a failing statement writes nothing.
 	h.expectError(`INSERT INTO it_chk_ins (id, amount) VALUES (20, 1), (21, -1) RETURNING id`, `violates check constraint "it_chk_ins_amount_check"`)
@@ -404,7 +441,16 @@ func TestSQLCheckIngest(t *testing.T) {
 	}
 	h.expectRows(`SELECT id, amount, label FROM it_chk_ing ORDER BY id`, "1|0|d", "2|5|d", "3|NULL|d")
 	// The default of a column the data lacks is checked too.
-	h.execOrSkipFlex(`ALTER TABLE it_chk_ing ALTER COLUMN label SET DEFAULT 'bad'`, "ALTER TABLE")
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so SET DEFAULT is checked in
+		// default mode only. The table is created again with the failing
+		// default and the same rows.
+		h.exec(`DROP TABLE it_chk_ing`)
+		h.exec(`CREATE TABLE it_chk_ing (id bigint, amount bigint check (amount >= 0), label varchar default 'bad' check (label <> 'bad'))`)
+		h.exec(`INSERT INTO it_chk_ing VALUES (1, 0, 'd'), (2, 5, 'd'), (3, NULL, 'd')`)
+	} else {
+		h.exec(`ALTER TABLE it_chk_ing ALTER COLUMN label SET DEFAULT 'bad'`)
+	}
 	err = ingest([]int64{7}, []int64{1}, nil)
 	if err == nil || !strings.Contains(err.Error(), `violates check constraint "it_chk_ing_label_check"`) {
 		t.Errorf("ingest with a failing default: %v", err)
@@ -435,21 +481,30 @@ func TestSQLCheckDefinition(t *testing.T) {
 	h.expectError(`INSERT INTO it_chk_names (c) VALUES (0)`, `violates check constraint "My Check"`)
 	h.expectError(`INSERT INTO it_chk_names (c) VALUES (6)`, `violates check constraint "upper_name"`)
 	h.expectError(`INSERT INTO it_chk_names (a) VALUES (7)`, `violates check constraint "upper_name"`)
-	// Later constraints continue the numbering.
-	h.execOrSkipFlex(`ALTER TABLE it_chk_names ADD COLUMN d integer check (d > 0) check (a > 1)`, "ALTER TABLE")
-	h.exec(`ALTER TABLE it_chk_names ADD CHECK (d < 9)`)
-	h.exec(`ALTER TABLE it_chk_names ADD CONSTRAINT d_even CHECK (d % 2 = 0)`)
-	h.exec(`ALTER TABLE it_chk_names ADD CHECK (c > d)`)
-	h.expectChecks(raw, "it_chk_names",
-		"it_chk_names_a_check: a > 0", "it_chk_names_a_check1: a < 100", "it_chk_names_a_check2: a <> 50", "it_chk_names_check: b > a", "My Check: c > 0", "it_chk_names_check1: 1 = 1", "it_chk_names_b_check: b > 0", "it_chk_names_check2: a + b > 0", "it_chk_names_check3: true", "it_chk_names_c_check: c < 10", "it_chk_names_c_check1: c <> 5", "upper_name: c <> 6 AND a <> 7",
-		"it_chk_names_d_check: d > 0",
-		"it_chk_names_a_check3: a > 1",
-		"it_chk_names_d_check1: d < 9",
-		"d_even: d % 2 = 0",
-		"it_chk_names_check4: c > d")
-	h.exec(`INSERT INTO it_chk_names (a, b, c, d) VALUES (2, 3, 9, 4)`)
-	h.expectError(`INSERT INTO it_chk_names (a, b, c, d) VALUES (2, 3, 9, 3)`, `violates check constraint "d_even"`)
-	h.expectError(`INSERT INTO it_chk_names (a, b, c, d) VALUES (2, 3, 4, 4)`, `violates check constraint "it_chk_names_check4"`)
+	// Later constraints continue the numbering. Flex mode refuses ALTER
+	// TABLE: it checks the CREATE TABLE errors below first, and ends with
+	// that refusal.
+	flex := h.isFlex()
+	addD := `ALTER TABLE it_chk_names ADD COLUMN d integer check (d > 0) check (a > 1)`
+	if flex {
+		// The row that the last check below reads.
+		h.exec(`INSERT INTO it_chk_names (a, b, c) VALUES (2, 3, 9)`)
+	} else {
+		h.exec(addD)
+		h.exec(`ALTER TABLE it_chk_names ADD CHECK (d < 9)`)
+		h.exec(`ALTER TABLE it_chk_names ADD CONSTRAINT d_even CHECK (d % 2 = 0)`)
+		h.exec(`ALTER TABLE it_chk_names ADD CHECK (c > d)`)
+		h.expectChecks(raw, "it_chk_names",
+			"it_chk_names_a_check: a > 0", "it_chk_names_a_check1: a < 100", "it_chk_names_a_check2: a <> 50", "it_chk_names_check: b > a", "My Check: c > 0", "it_chk_names_check1: 1 = 1", "it_chk_names_b_check: b > 0", "it_chk_names_check2: a + b > 0", "it_chk_names_check3: true", "it_chk_names_c_check: c < 10", "it_chk_names_c_check1: c <> 5", "upper_name: c <> 6 AND a <> 7",
+			"it_chk_names_d_check: d > 0",
+			"it_chk_names_a_check3: a > 1",
+			"it_chk_names_d_check1: d < 9",
+			"d_even: d % 2 = 0",
+			"it_chk_names_check4: c > d")
+		h.exec(`INSERT INTO it_chk_names (a, b, c, d) VALUES (2, 3, 9, 4)`)
+		h.expectError(`INSERT INTO it_chk_names (a, b, c, d) VALUES (2, 3, 9, 3)`, `violates check constraint "d_even"`)
+		h.expectError(`INSERT INTO it_chk_names (a, b, c, d) VALUES (2, 3, 4, 4)`, `violates check constraint "it_chk_names_check4"`)
+	}
 
 	h.exec(`CREATE TABLE it_chk_def (a integer, b varchar)`)
 	before := h.storedChecks(raw, defaultSchema, "it_chk_names")
@@ -478,6 +533,10 @@ func TestSQLCheckDefinition(t *testing.T) {
 		`ALTER TABLE it_chk_names ADD CHECK (it_chk_def.a > 0)`:                                                     `missing FROM-clause entry for table "it_chk_def"`,
 		`ALTER TABLE it_chk_names ADD CHECK (a)`:                                                                    "argument of CHECK must be type boolean, not type integer",
 	} {
+		if strings.HasPrefix(sql, "ALTER") {
+			// Flex mode refuses ALTER TABLE before it checks the constraint.
+			msg = h.flexRefusalOr("ALTER TABLE", msg)
+		}
 		h.expectError(sql, msg)
 	}
 	// A parameter, bound or not.
@@ -487,8 +546,12 @@ func TestSQLCheckDefinition(t *testing.T) {
 		b.Append(1)
 		col := b.NewArray()
 		rec := array.NewRecordBatch(arrow.NewSchema([]arrow.Field{{Name: "p", Type: arrow.PrimitiveTypes.Int64}}, nil), []arrow.Array{col}, 1)
+		want := "cannot use parameter in check constraint"
+		if strings.HasPrefix(sql, "ALTER") {
+			want = h.flexRefusalOr("ALTER TABLE", want)
+		}
 		_, err := h.stmtWith(sql, rec).ExecuteUpdate(h.ctx)
-		if err == nil || !strings.Contains(err.Error(), "cannot use parameter in check constraint") {
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", sql, err)
 		}
 		rec.Release()
@@ -500,11 +563,16 @@ func TestSQLCheckDefinition(t *testing.T) {
 		t.Errorf("it_chk_bad exists (%v)", err)
 	}
 	h.expectChecks(raw, "it_chk_names", before...)
-	h.expectColumns(`SELECT * FROM it_chk_names`, "a|b|c|d", "2|3|9|4")
+	if flex {
+		h.expectColumns(`SELECT * FROM it_chk_names`, "a|b|c", "2|3|9")
+	} else {
+		h.expectColumns(`SELECT * FROM it_chk_names`, "a|b|c|d", "2|3|9|4")
+	}
 	// A qualified reference to the table itself is fine, and is stored
 	// without the qualifier.
 	h.exec(`CREATE TABLE it_chk_bad (a integer check (it_chk_bad.a > 0))`)
 	h.expectChecks(raw, "it_chk_bad", "it_chk_bad_a_check: a > 0")
+	h.skipFlexStatement(addD, "ALTER TABLE")
 }
 
 // ALTER TABLE … ADD COLUMN … CHECK and ADD CONSTRAINT … CHECK check the
@@ -517,6 +585,17 @@ func TestSQLCheckAlter(t *testing.T) {
 	h.exec(`CREATE TABLE it_chk_alt (id integer, v integer)`)
 	h.exec(`INSERT INTO it_chk_alt VALUES (1, 10), (2, NULL), (3, -4)`)
 
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, which the loop below checks. The
+		// parser rejects these statements before that.
+		h.expectError(`ALTER TABLE it_chk_alt DROP CONSTRAINT`, `expected identifier near ""`)
+		h.expectError(`ALTER TABLE it_chk_alt ADD CONSTRAINT c`, `syntax error: expected a constraint after CONSTRAINT c near ""`)
+		h.expectError(`ALTER TABLE it_chk_alt ADD CHECK v > 0`, `syntax error: expected "(" near "v"`)
+		h.expectError(`ALTER TABLE it_chk_alt VALIDATE CONSTRAINT x`,
+			`unsupported ALTER TABLE action near "validate" (supported: RENAME TO, RENAME COLUMN, ADD COLUMN, DROP COLUMN, ALTER COLUMN, ADD CONSTRAINT, DROP CONSTRAINT)`)
+		h.expectError(`ALTER VIEW it_chk_alt DROP CONSTRAINT x`, "ALTER VIEW supports only RENAME TO")
+		h.expectChecks(raw, "it_chk_alt")
+	}
 	for sql, msg := range map[string]string{
 		`ALTER TABLE it_chk_alt ADD CHECK (v >= 0)`:                                                           `check constraint "it_chk_alt_v_check" of relation "it_chk_alt" is violated by some row`,
 		`ALTER TABLE it_chk_alt ADD CONSTRAINT pos CHECK (v > id)`:                                            `check constraint "pos" of relation "it_chk_alt" is violated by some row`,
@@ -591,6 +670,56 @@ func TestSQLCheckLifetime(t *testing.T) {
 		t.Errorf("GetObjects constraints\n got: %q\nwant: %q", got, want)
 	}
 
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE except a single re-keying RENAME TO
+		// (adbc.redis.rename_rekey). It checks that TRUNCATE and that
+		// rename keep the constraints, the stored text and DROP TABLE, and
+		// ends with RENAME COLUMN's refusal. A plain RENAME TO, RENAME COLUMN
+		// and DROP COLUMN keep their checks in default mode only.
+		h.exec(`TRUNCATE it_chk_life`)
+		h.expectChecks(raw, "it_chk_life", checks...)
+		h.expectError(`INSERT INTO it_chk_life VALUES (2, -1, 1, 2)`, `violates check constraint "it_chk_life_amount_check"`)
+		h.exec(`INSERT INTO it_chk_life VALUES (2, 1, 1, 2)`)
+		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		h.exec(`ALTER TABLE it_chk_life RENAME TO it_chk_life3`)
+		h.expectChecks(raw, "it_chk_life3", checks...)
+		h.expectError(`INSERT INTO it_chk_life3 VALUES (5, -1, 1, 2)`, `new row for relation "it_chk_life3" violates check constraint "it_chk_life_amount_check"`)
+		h.expectError(`UPDATE it_chk_life3 SET hi = 1000`, `new row for relation "it_chk_life3" violates check constraint "Big"`)
+		h.expectError(`UPDATE it_chk_life3 SET id = -1`, `violates check constraint "it_chk_life_id_check"`)
+		h.expectRows(`SELECT id, amount, lo, hi FROM it_chk_life3 ORDER BY id`, "2|1|1|2")
+		if got, want := strings.Join(h.tableConstraints("public", "it_chk_life3"), "\n"), strings.Join([]string{"table",
+			"it_chk_life_amount_check CHECK (amount)", "it_chk_life_check CHECK (lo, hi)",
+			"Big CHECK (amount, hi)", "it_chk_life_id_check CHECK (id)"}, "\n"); got != want {
+			t.Errorf("GetObjects constraints after the re-keying rename\n got: %q\nwant: %q", got, want)
+		}
+
+		// The stored text keeps comments and quoting inside the expression.
+		h.dropTables("it_chk_text")
+		h.exec(`CREATE TABLE it_chk_text (day date, label varchar,
+			check (DATE_ADD(day, INTERVAL 1 DAY) > DATE '2020-01-01' /* after 2020 */),
+			check (label /* not empty */ <> $$$$ AND "label" <> 'it''s' -- no quote
+			))`)
+		h.expectChecks(raw, "it_chk_text", `it_chk_text_day_check: DATE_ADD(day, INTERVAL 1 DAY) > DATE '2020-01-01'`,
+			`it_chk_text_label_check: label /* not empty */ <> $$$$ AND "label" <> 'it''s'`)
+		h.expectError(`INSERT INTO it_chk_text VALUES (DATE '2019-12-30', 'a')`, `violates check constraint "it_chk_text_day_check"`)
+		h.expectError(`INSERT INTO it_chk_text VALUES (DATE '2020-01-01', '')`, `violates check constraint "it_chk_text_label_check"`)
+		h.expectError(`INSERT INTO it_chk_text VALUES (DATE '2020-01-01', 'it''s')`, `violates check constraint "it_chk_text_label_check"`)
+		h.exec(`INSERT INTO it_chk_text VALUES (DATE '2020-01-01', 'a')`)
+
+		// DROP TABLE drops them.
+		h.exec(`DROP TABLE it_chk_life3`)
+		h.exec(`CREATE TABLE it_chk_life3 (amount integer)`)
+		h.exec(`INSERT INTO it_chk_life3 VALUES (-1)`)
+		if doc := h.storedTableJSON(raw, "public", "it_chk_life3"); strings.Contains(doc, "checks") {
+			t.Errorf("metadata %s", doc)
+		}
+		if got := h.tableConstraints("public", "it_chk_life3"); strings.Join(got, ",") != "table" {
+			t.Errorf("GetObjects constraints %q", got)
+		}
+		h.execOrSkipFlex(`ALTER TABLE it_chk_text RENAME COLUMN day TO d`, "ALTER TABLE")
+	}
 	// RENAME TO keeps them, and their names; errors name the table as it is
 	// now, as in Postgres.
 	h.execOrSkipFlex(`ALTER TABLE it_chk_life RENAME TO it_chk_life2`, "ALTER TABLE")
@@ -732,6 +861,20 @@ func TestSQLCheckMetadata(t *testing.T) {
 	msg := `check constraint "it_chk_meta_a_check" of relation "it_chk_meta" can't be evaluated (column "a" does not exist in table "it_chk_meta"); drop it with ALTER TABLE … DROP CONSTRAINT`
 	h.expectError(`INSERT INTO it_chk_meta VALUES (1, 1)`, msg)
 	h.expectError(`UPDATE it_chk_meta SET b = 2`, msg)
+	if h.isFlex() {
+		// Flex mode refuses the DROP CONSTRAINT below, which ends the test.
+		// Without the checks field (an older table), nothing is checked,
+		// so the CHECK that no longer binds goes with it.
+		if err := json.Unmarshal([]byte(h.storedTableJSON(raw, "public", "it_chk_meta")), &m); err != nil {
+			t.Fatal(err)
+		}
+		delete(m, "checks")
+		out, _ = json.Marshal(m)
+		h.writeTableJSON(raw, "public", "it_chk_meta", string(out))
+		h.exec(`INSERT INTO it_chk_meta VALUES (-2, 1)`)
+		h.exec(`UPDATE it_chk_meta SET b = 2`)
+		h.expectRows(`SELECT x, b FROM it_chk_meta`, "-2|2")
+	}
 	h.execOrSkipFlex(`ALTER TABLE it_chk_meta DROP CONSTRAINT it_chk_meta_a_check`, "ALTER TABLE")
 	h.exec(`INSERT INTO it_chk_meta VALUES (-1, 1)`)
 	h.expectRows(`SELECT x, b FROM it_chk_meta`, "-1|1")
@@ -761,6 +904,27 @@ func TestSQLCheckTemp(t *testing.T) {
 	h.expectError(`INSERT INTO public.it_chk_tmp VALUES (50)`, `violates check constraint "it_chk_tmp_a_check"`)
 	h.exec(`INSERT INTO public.it_chk_tmp VALUES (150)`)
 	h.expectError(`UPDATE it_chk_tmp SET b = 1`, `violates check constraint "it_chk_tmp_check"`)
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, which ends the test below: ADD
+		// COLUMN, RENAME COLUMN, DROP COLUMN and RENAME TO of a temporary
+		// table keep their checks in default mode only. MERGE, TRUNCATE and
+		// another connection's view are checked first.
+		h.expectError(`MERGE INTO it_chk_tmp t USING (SELECT 1 AS a) s ON t.a = s.a WHEN MATCHED THEN UPDATE SET b = 1`,
+			`violates check constraint "it_chk_tmp_check"`)
+		h.expectRows(`SELECT a, b FROM it_chk_tmp`, "1|2")
+		if got := strings.Join(h.tableConstraints("pg_temp", "it_chk_tmp"), "\n"); got != strings.Join([]string{"table",
+			"it_chk_tmp_a_check CHECK (a)", "it_chk_tmp_check CHECK (a, b)"}, "\n") {
+			t.Errorf("GetObjects constraints of the temporary table %q", got)
+		}
+		h.exec(`TRUNCATE it_chk_tmp`)
+		h.expectError(`INSERT INTO it_chk_tmp VALUES (0, 0)`, `new row for relation "it_chk_tmp" violates check constraint "it_chk_tmp_a_check"`)
+		h.exec(`INSERT INTO it_chk_tmp VALUES (5, 0)`)
+		h.expectRows(`SELECT a, b FROM it_chk_tmp`, "5|0")
+		h2 := newSQLHarness(t)
+		h2.expectError(`INSERT INTO it_chk_tmp VALUES (50)`, `violates check constraint "it_chk_tmp_a_check"`)
+		h2.exec(`INSERT INTO it_chk_tmp VALUES (101)`)
+		h.expectRows(`SELECT a FROM public.it_chk_tmp ORDER BY a`, "101", "150")
+	}
 	h.execOrSkipFlex(`ALTER TABLE it_chk_tmp ADD COLUMN c integer DEFAULT 3 CHECK (c > b)`, "ALTER TABLE")
 	h.expectError(`ALTER TABLE it_chk_tmp ADD COLUMN d integer DEFAULT 1 CHECK (d > b)`, `check constraint "it_chk_tmp_check2" of relation "it_chk_tmp" is violated by some row`)
 	h.exec(`ALTER TABLE it_chk_tmp RENAME COLUMN b TO bb`)

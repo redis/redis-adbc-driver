@@ -21,12 +21,21 @@ import (
 func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 	h := newSQLHarness(t)
 	const table = "it_wide_hash_fetch"
+	const stampColumn = "stamp TIMESTAMP DEFAULT TIMESTAMP '2026-10-21 12:34:56.123456'"
+	flex := h.isFlex()
 	h.dropTables(table)
 	defs := []string{"id BIGINT", "label VARCHAR"}
 	outputs := []string{"id AS alias", "label"}
 	for i := range 62 {
 		defs = append(defs, fmt.Sprintf("p%d BIGINT DEFAULT 9007199254740993", i))
 		outputs = append(outputs, fmt.Sprintf("p%d", i))
+	}
+	if flex {
+		// Flex mode refuses ALTER TABLE: stamp, which default mode adds
+		// after the rows, is created with the table, and the INSERTs write
+		// its DEFAULT, as that ALTER materializes it. Flex mode doesn't
+		// cover rows written before stamp existed.
+		defs = append(defs, stampColumn)
 	}
 	h.exec("CREATE TABLE " + table + " (" + strings.Join(defs, ",") + ")")
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
@@ -42,7 +51,9 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		h.exec("INSERT INTO " + table + " (id,label) VALUES " + strings.Join(rows, ","))
 	}
 	h.exec("DELETE FROM " + table + " WHERE __rowid IN (4,4000)")
-	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN stamp TIMESTAMP DEFAULT TIMESTAMP '2026-10-21 12:34:56.123456'", "ALTER TABLE")
+	if !flex {
+		h.exec("ALTER TABLE " + table + " ADD COLUMN " + stampColumn)
+	}
 	h.exec("UPDATE " + table + " SET p0=NULL,stamp=NULL WHERE __rowid=3")
 	var nulls []string
 	for _, field := range append([]string{"id", "label", "stamp"}, outputs[2:]...) {
@@ -51,7 +62,7 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 	h.exec("UPDATE " + table + " SET " + strings.Join(nulls, ",") + " WHERE __rowid=5000")
 	h.exec("UPDATE " + table + " SET label='a\x00b' WHERE __rowid=1")
 	raw := h.rawClient()
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: flex}
 	if err := addSnapshotHooks(raw)(h.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +93,10 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		name, suffix string
 		fast         bool
 	}{
-		{"explicit range", " WHERE __rowid>=1 AND __rowid<=5000", true},
+		// Flex mode reads a snapshot overlay through exact directories
+		// without Search terms (snapshotIndexable), so the range stays a
+		// residual, which the positional fetch doesn't take.
+		{"explicit range", " WHERE __rowid>=1 AND __rowid<=5000", !flex},
 		{"inexact boundary", " WHERE __rowid>=9007199254740992", false},
 		{"residual", " WHERE __rowid>=1 AND p0%2=1", false},
 		{"pushed limit", " WHERE __rowid>=1 LIMIT 2 OFFSET 1", false},
@@ -116,26 +130,32 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		}
 	}
 	stamp := arrow.Timestamp(time.Date(2026, 10, 21, 12, 34, 56, 123456000, time.UTC).UnixMicro())
-	check := func(r array.RecordReader, ordered bool) {
+	// fetch says whether the stream must use the positional HASH/Arrow fetch.
+	// Default mode uses it for every stream checked here; in Flex mode a
+	// filtered stream on this overlay keeps its residual (see the explicit
+	// range case above) and is checked by its rows alone.
+	check := func(r array.RecordReader, ordered, fetch bool) {
 		t.Helper()
 		defer r.Release()
 		sr, ok := inspectionReader(r).(*streamReader)
-		if !ok || !sr.it.hashFetch {
-			t.Fatalf("wide fetch not selected: %T", r)
-		}
-		if sr.it.projection == nil || len(sr.it.projection.hashPositions) == 0 || sr.arrow == nil {
-			t.Fatal("wide Arrow projection did not bind positional HASH values")
-		}
-		if sr.it.allowPrefetch != scanPrefetchEnabled {
-			t.Fatal("stream reader did not inherit the prefetch build setting")
-		}
-		if sr.it.projection.consume != nil || sr.it.projection.consumeHash != nil {
-			t.Fatal("projection callback escaped a fill")
+		if fetch {
+			if !ok || !sr.it.hashFetch {
+				t.Fatalf("wide fetch not selected: %T", r)
+			}
+			if sr.it.projection == nil || len(sr.it.projection.hashPositions) == 0 || sr.arrow == nil {
+				t.Fatal("wide Arrow projection did not bind positional HASH values")
+			}
+			if sr.it.allowPrefetch != scanPrefetchEnabled {
+				t.Fatal("stream reader did not inherit the prefetch build setting")
+			}
+			if sr.it.projection.consume != nil || sr.it.projection.consumeHash != nil {
+				t.Fatal("projection callback escaped a fill")
+			}
 		}
 		seen := map[int64]bool{}
 		var previous int64
 		for r.Next() {
-			if !sr.exhausted && (sr.it.prefetch != nil) != scanPrefetchEnabled {
+			if fetch && !sr.exhausted && (sr.it.prefetch != nil) != scanPrefetchEnabled {
 				t.Fatal("wide stream did not select the expected prefetch path")
 			}
 			rec := r.RecordBatch()
@@ -188,18 +208,19 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 		}
 	}
 	r, _ := h.openStream(h.ctx, h.conn, q, nil, map[string]string{OptionIntStreamBatchRows: "127"})
-	check(r, true)
+	check(r, true, true)
 	// An explicit range previously gained an unnecessary full residual when
 	// ordinary scanning split it into cap-bounded ranges. Keep the same results
-	// and the same positional HASH/Arrow strategy as the unrestricted scan.
+	// and the same positional HASH/Arrow strategy as the unrestricted scan
+	// (in Flex mode, the same results).
 	r, _ = h.openStream(h.ctx, h.conn, q+" WHERE __rowid>=1 AND __rowid<=5000", nil, map[string]string{OptionIntStreamBatchRows: "127"})
-	check(r, true)
+	check(r, true, !flex)
 	_, parts := planPartitions(t, h, q, 1)
 	r, err = h.conn.ReadPartition(h.ctx, parts.PartitionIDs[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(r, false)
+	check(r, false, true)
 	for _, pred := range []string{"__rowid>=1 AND __rowid<=5000", "__rowid>=-9223372036854775808 AND __rowid<=9223372036854775807", "__rowid>9007199254740992", "__rowid>=2 AND __rowid<9"} {
 		fast, fs := h.query(q + " WHERE " + pred)
 		generic, gs := h.query(q + " WHERE (" + pred + ") AND (id IS NULL OR id IS NOT NULL)")
@@ -216,157 +237,163 @@ func TestSQLWideHashFetchBothAPIs(t *testing.T) {
 	// A managed stream keeps its generation across a later SQL publication.
 	r, _ = h.openStream(h.ctx, h.conn, q, nil, map[string]string{OptionIntStreamBatchRows: "127"})
 	h.exec("UPDATE " + table + " SET label='new generation' WHERE __rowid=2")
-	check(r, true)
+	check(r, true, true)
 	r, err = h.conn.ReadPartition(h.ctx, parts.PartitionIDs[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(r, false)
+	check(r, false, true)
 	h.exec("UPDATE " + table + " SET label='row2' WHERE __rowid=2")
 
-	// Keep the unmanaged discovery/fetch race coverage on a separate physical
-	// copy. Mutating published managed HASHes would violate their immutability.
-	unmanaged := cloneMeta(meta)
-	unmanaged.KeyPrefix = rowPrefix(defaultSchema, table+"_unmanaged_"+snapshotID())
-	unmanaged.IndexName = indexName(defaultSchema, table+"_unmanaged_"+snapshotID())
-	unmanaged.SnapshotOverlay, unmanaged.SnapshotSegments, unmanaged.SnapshotRows = false, nil, nil
-	unmanaged.SnapshotLineage = ""
-	directory := newSnapshotDeltaScan(st, meta, nil)
-	copied := 0
-	for {
-		_, rows, err := directory.next(readCtx)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		pipe := raw.Pipeline()
-		for _, row := range rows {
-			pipe.HSet(h.ctx, unmanaged.prefix()+row[rowIDField], map[string]string(row))
-		}
-		if len(rows) > 0 {
-			if _, err := pipe.Exec(h.ctx); err != nil {
+	// The discovery/fetch race below reads unregistered HASHes through a
+	// default-mode store's FT.AGGREGATE cursor, which Flex mode never opens
+	// (docs/redis-flex.md). Flex mode goes on with the release and cancel
+	// checks after it.
+	if !flex {
+		// Keep the unmanaged discovery/fetch race coverage on a separate physical
+		// copy. Mutating published managed HASHes would violate their immutability.
+		unmanaged := cloneMeta(meta)
+		unmanaged.KeyPrefix = rowPrefix(defaultSchema, table+"_unmanaged_"+snapshotID())
+		unmanaged.IndexName = indexName(defaultSchema, table+"_unmanaged_"+snapshotID())
+		unmanaged.SnapshotOverlay, unmanaged.SnapshotSegments, unmanaged.SnapshotRows = false, nil, nil
+		unmanaged.SnapshotLineage = ""
+		directory := newSnapshotDeltaScan(st, meta, nil)
+		copied := 0
+		for {
+			_, rows, err := directory.next(readCtx)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		copied += len(rows)
-	}
-	if copied != 4998 {
-		t.Fatalf("unmanaged fixture rows=%d", copied)
-	}
-	if err := raw.Do(h.ctx, snapshotScannedIndexArgs(unmanaged)...).Err(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := raw.Do(h.ctx, "FT.DROPINDEX", unmanaged.index(), "DD").Err(); err != nil {
-			t.Error(err)
-		}
-	})
-	st, meta = &store{client: raw}, unmanaged
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if err := st.checkRangeReadiness(h.ctx, meta.index()); err == nil {
-			break
-		} else if time.Now().After(deadline) {
-			t.Fatal(err)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	// Independent authoritative HASH changes after discovery: vanished rows
-	// are omitted; complete current HASH values replace the cursor's values.
-	need := map[string]bool{}
-	for _, c := range meta.Columns {
-		need[c.Name] = true
-	}
-	e := &executor{store: st}
-	it, err := e.openScan(h.ctx, scanRequest{meta: meta, where: wherePlan{query: "*"}, need: need}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer it.close(h.ctx)
-	if !it.hashFetch || len(it.cur.first) < 2 || it.cur.count != wideFetchChunk {
-		t.Fatal("wide discovery was not bounded as expected")
-	}
-	deleted, updated := it.cur.first[0]["__key"], it.cur.first[1]["__key"]
-	if err := st.client.Del(h.ctx, deleted).Err(); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.client.HSet(h.ctx, updated, "id", "-9223372036854775808").Err(); err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for {
-		keys, rows, err := it.next(h.ctx)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, key := range keys {
-			if key == deleted {
-				t.Fatal("returned a row deleted after discovery")
+			pipe := raw.Pipeline()
+			for _, row := range rows {
+				pipe.HSet(h.ctx, unmanaged.prefix()+row[rowIDField], map[string]string(row))
 			}
-			if key == updated {
-				found = true
-				if rows[i]["id"].I != -9223372036854775808 {
-					t.Fatal("did not fetch the updated authoritative HASH value")
+			if len(rows) > 0 {
+				if _, err := pipe.Exec(h.ctx); err != nil {
+					t.Fatal(err)
 				}
 			}
+			copied += len(rows)
 		}
-	}
-	if !found {
-		t.Fatal("updated row missing")
-	}
-	// Repeat the discovery/fetch race with the positional callback active.
-	func() {
-		direct, err := e.openScan(h.ctx, scanRequest{meta: meta, where: wherePlan{query: "*"}, need: need}, nil)
+		if copied != 4998 {
+			t.Fatalf("unmanaged fixture rows=%d", copied)
+		}
+		if err := raw.Do(h.ctx, snapshotScannedIndexArgs(unmanaged)...).Err(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := raw.Do(h.ctx, "FT.DROPINDEX", unmanaged.index(), "DD").Err(); err != nil {
+				t.Error(err)
+			}
+		})
+		st, meta = &store{client: raw}, unmanaged
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			if err := st.checkRangeReadiness(h.ctx, meta.index()); err == nil {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatal(err)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		// Independent authoritative HASH changes after discovery: vanished rows
+		// are omitted; complete current HASH values replace the cursor's values.
+		need := map[string]bool{}
+		for _, c := range meta.Columns {
+			need[c.Name] = true
+		}
+		e := &executor{store: st}
+		it, err := e.openScan(h.ctx, scanRequest{meta: meta, where: wherePlan{query: "*"}, need: need}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer direct.close(h.ctx)
-		deleted, updated := direct.cur.first[0]["__key"], direct.cur.first[1]["__key"]
-		updatedID := direct.cur.first[1][rowIDField]
-		direct.projection = newScanProjection(direct, []planItem{{expr: &ColumnRef{Name: "id"}}})
-		decodedUpdated := false
-		direct.projection.consumeHash = func(values []any) error {
-			row := make([]Value, 1)
-			if err := direct.projection.decodeHashInto(values, row); err != nil {
-				return err
-			}
-			if values[0] == updatedID {
-				decodedUpdated = row[0].I == -9223372036854775808
-			}
-			return nil
+		defer it.close(h.ctx)
+		if !it.hashFetch || len(it.cur.first) < 2 || it.cur.count != wideFetchChunk {
+			t.Fatal("wide discovery was not bounded as expected")
 		}
+		deleted, updated := it.cur.first[0]["__key"], it.cur.first[1]["__key"]
 		if err := st.client.Del(h.ctx, deleted).Err(); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.client.HSet(h.ctx, updated, "id", "-9223372036854775808").Err(); err != nil {
 			t.Fatal(err)
 		}
-		seenUpdated := false
+		found := false
 		for {
-			keys, rows, err := direct.next(h.ctx)
+			keys, rows, err := it.next(h.ctx)
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			if err != nil || rows != nil {
-				t.Fatalf("positional read: rows=%v error=%v", rows, err)
+			if err != nil {
+				t.Fatal(err)
 			}
-			for _, key := range keys {
+			for i, key := range keys {
 				if key == deleted {
-					t.Fatal("positional read returned vanished row")
+					t.Fatal("returned a row deleted after discovery")
 				}
-				seenUpdated = seenUpdated || key == updated
+				if key == updated {
+					found = true
+					if rows[i]["id"].I != -9223372036854775808 {
+						t.Fatal("did not fetch the updated authoritative HASH value")
+					}
+				}
 			}
 		}
-		if !seenUpdated || !decodedUpdated {
-			t.Fatal("positional read missed the authoritative update")
+		if !found {
+			t.Fatal("updated row missing")
 		}
-	}()
+		// Repeat the discovery/fetch race with the positional callback active.
+		func() {
+			direct, err := e.openScan(h.ctx, scanRequest{meta: meta, where: wherePlan{query: "*"}, need: need}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer direct.close(h.ctx)
+			deleted, updated := direct.cur.first[0]["__key"], direct.cur.first[1]["__key"]
+			updatedID := direct.cur.first[1][rowIDField]
+			direct.projection = newScanProjection(direct, []planItem{{expr: &ColumnRef{Name: "id"}}})
+			decodedUpdated := false
+			direct.projection.consumeHash = func(values []any) error {
+				row := make([]Value, 1)
+				if err := direct.projection.decodeHashInto(values, row); err != nil {
+					return err
+				}
+				if values[0] == updatedID {
+					decodedUpdated = row[0].I == -9223372036854775808
+				}
+				return nil
+			}
+			if err := st.client.Del(h.ctx, deleted).Err(); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.client.HSet(h.ctx, updated, "id", "-9223372036854775808").Err(); err != nil {
+				t.Fatal(err)
+			}
+			seenUpdated := false
+			for {
+				keys, rows, err := direct.next(h.ctx)
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil || rows != nil {
+					t.Fatalf("positional read: rows=%v error=%v", rows, err)
+				}
+				for _, key := range keys {
+					if key == deleted {
+						t.Fatal("positional read returned vanished row")
+					}
+					seenUpdated = seenUpdated || key == updated
+				}
+			}
+			if !seenUpdated || !decodedUpdated {
+				t.Fatal("positional read missed the authoritative update")
+			}
+		}()
+	}
 
 	for _, api := range []string{"regular", "partition"} {
 		for _, action := range []string{"release", "cancel"} {

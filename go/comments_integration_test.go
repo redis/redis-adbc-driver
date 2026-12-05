@@ -239,6 +239,29 @@ func TestSQLCommentRename(t *testing.T) {
 	h.exec(`COMMENT ON COLUMN it_cmt_r.label IS 'Label'`)
 	h.exec(`COMMENT ON COLUMN it_cmt_r.qty IS 'Quantity'`)
 
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE except a single re-keying RENAME TO
+		// (adbc.redis.rename_rekey). It checks that TRUNCATE keeps the
+		// comments, that the re-keying rename moves them with the rows and
+		// that DROP TABLE drops them, and then that RENAME COLUMN is refused.
+		// A plain RENAME TO, RENAME COLUMN and DROP COLUMN keep their checks
+		// in default mode only.
+		h.exec(`TRUNCATE it_cmt_r`)
+		h.expectComments("public", "it_cmt_r", "Orders", "id=NULL", "label=Label", "qty=Quantity")
+		h.exec(`INSERT INTO it_cmt_r VALUES (3, 'c', 30)`)
+		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		h.exec(`ALTER TABLE it_cmt_r RENAME TO it_cmt_r3`)
+		h.expectComments("public", "it_cmt_r3", "Orders", "id=NULL", "label=Label", "qty=Quantity")
+		h.expectRows(`SELECT id, label, qty FROM it_cmt_r3 WHERE label = 'c'`, "3|c|30")
+		// A new table with the old name has none.
+		h.exec(`CREATE TABLE it_cmt_r (id INTEGER, label VARCHAR, qty INTEGER)`)
+		h.expectComments("public", "it_cmt_r", "NULL", "id=NULL", "label=NULL", "qty=NULL")
+		h.exec(`DROP TABLE it_cmt_r3`)
+		h.exec(`CREATE TABLE it_cmt_r3 (id INTEGER, label VARCHAR, qty INTEGER)`)
+		h.expectComments("public", "it_cmt_r3", "NULL", "id=NULL", "label=NULL", "qty=NULL")
+	}
 	h.execOrSkipFlex(`ALTER TABLE it_cmt_r RENAME COLUMN label TO name`, "ALTER TABLE")
 	h.expectComments("public", "it_cmt_r", "Orders", "id=NULL", "name=Label", "qty=Quantity")
 	h.exec(`COMMENT ON COLUMN it_cmt_r.name IS 'Name'`)
@@ -505,10 +528,21 @@ func TestSQLCreateTableComment(t *testing.T) {
 	h.expectComments("public", "it_cmt_ct", "Created with comments", "id=Key", "s=Has a default", "n=NULL")
 	h.expectRows(`SELECT column_name, column_default, is_nullable, is_indexed FROM information_schema.columns
 		WHERE table_name = 'it_cmt_ct' ORDER BY ordinal_position`, "id|NULL|NO|YES", "s|'a'|YES|NO", "n|NULL|YES|YES")
-	h.execOrSkipFlex(`ALTER TABLE it_cmt_ct ADD COLUMN extra VARCHAR COMMENT 'Added later'`, "ALTER TABLE")
-	h.expectComments("public", "it_cmt_ct", "Created with comments", "id=Key", "s=Has a default", "n=NULL", "extra=Added later")
-	h.exec(`INSERT INTO it_cmt_ct (id, extra) VALUES (1, 'e')`)
-	h.expectRows(`SELECT id, s, n, extra FROM it_cmt_ct WHERE extra = 'e'`, "1|a|NULL|e")
+	addExtra := `ALTER TABLE it_cmt_ct ADD COLUMN extra VARCHAR COMMENT 'Added later'`
+	ctasComments := []string{"NULL", "id=NULL", "s=NULL", "n=NULL", "extra=NULL"}
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so ADD COLUMN's COMMENT is checked
+		// in default mode only; the test ends with that refusal. The table
+		// keeps its three columns, and the rest is checked first.
+		h.exec(`INSERT INTO it_cmt_ct (id) VALUES (1)`)
+		h.expectRows(`SELECT id, s, n FROM it_cmt_ct WHERE id = 1`, "1|a|NULL")
+		ctasComments = ctasComments[:4]
+	} else {
+		h.exec(addExtra)
+		h.expectComments("public", "it_cmt_ct", "Created with comments", "id=Key", "s=Has a default", "n=NULL", "extra=Added later")
+		h.exec(`INSERT INTO it_cmt_ct (id, extra) VALUES (1, 'e')`)
+		h.expectRows(`SELECT id, s, n, extra FROM it_cmt_ct WHERE extra = 'e'`, "1|a|NULL|e")
+	}
 
 	// Without '='; a column may still be named comment.
 	h.exec(`CREATE TABLE it_cmt_ct2 (id INTEGER, comment VARCHAR COMMENT 'A column named comment') COMMENT 'No equals sign'`)
@@ -517,11 +551,12 @@ func TestSQLCreateTableComment(t *testing.T) {
 	h.expectRows(`SELECT comment FROM it_cmt_ct2 WHERE comment = 'c'`, "c")
 
 	h.exec(`CREATE TABLE it_cmt_ctas AS SELECT * FROM it_cmt_ct`)
-	h.expectComments("public", "it_cmt_ctas", "NULL", "id=NULL", "s=NULL", "n=NULL", "extra=NULL")
+	h.expectComments("public", "it_cmt_ctas", ctasComments...)
 
 	h.expectError(`CREATE TABLE it_cmt_bad (id INTEGER COMMENT 42)`, `expected a string after COMMENT near "42"`)
 	h.expectError(`CREATE TABLE it_cmt_bad (id INTEGER) COMMENT NULL`, `expected a string after COMMENT near "null"`)
 	h.expectError(`CREATE TABLE it_cmt_bad (id INTEGER) COMMENT = 'x' 'y'`, `unexpected "y"`)
+	h.skipFlexStatement(addExtra, "ALTER TABLE")
 }
 
 // Same-definition publications serialize or conflict, never silently lose
@@ -582,8 +617,12 @@ func TestSQLCommentConcurrent(t *testing.T) {
 		sqls[i] = fmt.Sprintf(`COMMENT ON COLUMN it_cmt_conc.c%d IS 'comment %d'`, i, i)
 	}
 	sqls[n] = `ALTER TABLE it_cmt_conc ADD COLUMN added INTEGER`
-	// The race needs a staged ALTER TABLE, which Flex mode refuses.
-	h.skipFlexStatement(sqls[n], "ALTER TABLE")
+	alter, added := sqls[n], []string{"added=NULL"}
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so it can't stage one: there the
+		// comments race without it, and the test ends with the refusal.
+		sqls, added = sqls[:n], nil
+	}
 	winner := race(sqls)
 	partial := []string{"NULL"}
 	for i := range n {
@@ -613,5 +652,6 @@ func TestSQLCommentConcurrent(t *testing.T) {
 	if len(rows) != 1 || rows[0] != fmt.Sprintf("set by %d", tableWinner) {
 		t.Fatalf("table comment = %q", rows)
 	}
-	h.expectComments("public", "it_cmt_conc", append([]string{rows[0]}, append(want, "added=NULL")...)...)
+	h.expectComments("public", "it_cmt_conc", append([]string{rows[0]}, append(want, added...)...)...)
+	h.skipFlexStatement(alter, "ALTER TABLE")
 }

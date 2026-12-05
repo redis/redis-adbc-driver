@@ -14,6 +14,21 @@ func TestSQLQuotedNamedIndexes(t *testing.T) {
 	h.exec("CREATE SCHEMA it_quoted_idx")
 	h.exec(`CREATE TABLE it_quoted_idx.source_rows ("Customer ID" BIGINT, "CamelCase" BIGINT NOINDEX, "a""b:@{}[]| -" TEXT)`)
 	h.exec(`INSERT INTO it_quoted_idx.source_rows VALUES (1,2,'One'),(3,4,'Two'),(NULL,NULL,NULL)`)
+	if h.isFlex() {
+		// Named indexes and materialized views are this test's subject, and
+		// Flex mode refuses both. Without a named index these field names get
+		// no Search attribute (in either mode), so the native bindings can't
+		// be checked; the queries of the quoted columns don't depend on one.
+		// Flex mode checks them on source_rows, then the refusals.
+		h.expectRows("SELECT count(*) FROM information_schema.columns WHERE table_schema='it_quoted_idx' AND table_name='source_rows' AND is_indexed='YES'", "0")
+		h.expectRows(`SELECT "Customer ID" FROM it_quoted_idx.source_rows WHERE "a""b:@{}[]| -"='Two' AND "CamelCase"=4`, "3")
+		h.expectRows(`SELECT count(*) FROM it_quoted_idx.source_rows WHERE "Customer ID" IS NULL`, "1")
+		h.expectRows(`SELECT "Customer ID" FROM it_quoted_idx.source_rows ORDER BY "Customer ID" NULLS LAST`, "1", "3", "NULL")
+		h.expectRows(`SELECT "Customer ID" FROM it_quoted_idx.source_rows ORDER BY "a""b:@{}[]| -" NULLS LAST`, "1", "3", "NULL")
+		h.expectRows(`SELECT DISTINCT "a""b:@{}[]| -" FROM it_quoted_idx.source_rows ORDER BY "a""b:@{}[]| -" NULLS LAST`, "One", "Two", "NULL")
+		h.expectRows(`SELECT count("Customer ID"),sum("Customer ID") FROM it_quoted_idx.source_rows`, "2|4")
+		checkFlexRefusal(t, "CREATE INDEX", h.execErr(`CREATE INDEX it_quoted_idx.idx_source_rows_0 ON it_quoted_idx.source_rows ("Customer ID")`), "CREATE INDEX")
+	}
 	h.execOrSkipFlex("CREATE MATERIALIZED VIEW it_quoted_idx.mv AS SELECT * FROM it_quoted_idx.source_rows", "materialized views")
 	for _, table := range []string{"source_rows", "mv"} {
 		t.Run(table, func(t *testing.T) {

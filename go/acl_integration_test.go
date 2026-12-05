@@ -411,7 +411,7 @@ func TestACLDriverUser(t *testing.T) {
 	a.user("it_acl_rekey", append(a.driverCommands(), keys...)...)
 
 	u := a.connect("it_acl_base", map[string]string{OptionStringReadTimeout: "60s"})
-	for _, sql := range []string{
+	statements := []string{
 		`CREATE SCHEMA it_acl_s`,
 		`CREATE TABLE it_acl_s.t (id INTEGER NOT NULL, label VARCHAR, amount NUMERIC(10,2), note VARCHAR NOINDEX)`,
 		`INSERT INTO it_acl_s.t VALUES (1, 'apple', 1.50, 'n1'), (2, 'banana', NULL, NULL), (3, 'avocado', 3.25, 'n3')`,
@@ -431,10 +431,39 @@ func TestACLDriverUser(t *testing.T) {
 		`ALTER TABLE it_acl_d RENAME TO it_acl_d2`,
 		`CREATE TEMP TABLE it_acl_tmp (id INTEGER, label VARCHAR)`,
 		`INSERT INTO it_acl_tmp SELECT id, label FROM it_acl_s.t`,
-	} {
-		if strings.HasPrefix(sql, "ALTER TABLE") {
-			// Flex mode refuses ALTER TABLE; the rest of the test needs it.
-			u.execOrSkipFlex(sql, "ALTER TABLE")
+	}
+	flex := u.isFlex()
+	if flex {
+		// Flex mode refuses ALTER TABLE except a rename with rename_rekey.
+		// The table starts with its final columns, default and constraint,
+		// so the checks below run with the same commands. Flex mode doesn't
+		// cover ADD, DROP and RENAME COLUMN, ADD CONSTRAINT and the type
+		// rewrite under these ACLs.
+		statements = []string{
+			`CREATE SCHEMA it_acl_s`,
+			`CREATE TABLE it_acl_s.t (id INTEGER NOT NULL, label VARCHAR, amount NUMERIC(12,2), quantity BIGINT DEFAULT 7, CONSTRAINT pos CHECK (id > 0))`,
+			`INSERT INTO it_acl_s.t (id, label, amount) VALUES (1, 'apple', 1.50), (2, 'banana', NULL), (3, 'avocado', 3.25)`,
+			`UPDATE it_acl_s.t SET amount = 2.00 WHERE id = 2`,
+			`DELETE FROM it_acl_s.t WHERE id = 3`,
+			`INSERT INTO it_acl_s.t (id, label) VALUES (4, 'apricot')`,
+			`COMMENT ON TABLE it_acl_s.t IS 'fruit'`,
+			`CREATE VIEW it_acl_s.v AS SELECT id, label FROM it_acl_s.t WHERE label LIKE 'a%'`,
+			`CREATE TABLE it_acl_d AS SELECT id, label FROM it_acl_s.t`,
+			`MERGE INTO it_acl_d d USING it_acl_s.t s ON d.id = s.id WHEN MATCHED THEN UPDATE SET label = s.label || '!'`,
+			`ALTER TABLE it_acl_d RENAME TO it_acl_d2`,
+			`CREATE TEMP TABLE it_acl_tmp (id INTEGER, label VARCHAR)`,
+			`INSERT INTO it_acl_tmp SELECT id, label FROM it_acl_s.t`,
+		}
+	}
+	for _, sql := range statements {
+		if flex && strings.HasPrefix(sql, "ALTER TABLE") {
+			if err := u.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+				t.Fatal(err)
+			}
+			u.exec(sql)
+			if err := u.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+				t.Fatal(err)
+			}
 			continue
 		}
 		u.exec(sql)

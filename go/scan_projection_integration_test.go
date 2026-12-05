@@ -19,11 +19,19 @@ import (
 func TestSQLScanProjectionBothAPIs(t *testing.T) {
 	h := newSQLHarness(t)
 	const table = "it_scan_projection"
-	h.setupStreamTable(table, 1150)
+	const stamp = "stamp TIMESTAMP DEFAULT TIMESTAMP '2026-10-21 12:34:56.123456'"
+	flex := h.isFlex()
+	if flex {
+		h.flexBStreamTable(table, 1150, stamp)
+	} else {
+		h.setupStreamTable(table, 1150)
+	}
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	h.exec("DELETE FROM " + table + " WHERE id IN (1,3,1149)")
 	h.exec("UPDATE " + table + " SET id=9007199254740993, qty=NULL WHERE __rowid=1")
-	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN stamp TIMESTAMP DEFAULT TIMESTAMP '2026-10-21 12:34:56.123456'", "ALTER TABLE")
+	if !flex {
+		h.exec("ALTER TABLE " + table + " ADD COLUMN " + stamp)
+	}
 	h.exec("UPDATE " + table + " SET stamp=NULL WHERE __rowid=3")
 	read := func(r array.RecordReader) [][]Value {
 		t.Helper()
@@ -57,6 +65,17 @@ func TestSQLScanProjectionBothAPIs(t *testing.T) {
 			want := read(r)
 			r, _ = h.openStream(h.ctx, h.conn, q, nil, map[string]string{OptionIntStreamBatchRows: "10"})
 			sr, ok := inspectionReader(r).(*streamReader)
+			if flex && !ok && caseIndex == 1 {
+				// Flex mode reads exact row-ID directories without a Search
+				// sort (docs/redis-flex.md), so LIMIT isn't pushed into the
+				// index: the stream applies OFFSET and LIMIT itself, its first
+				// directory page holds the whole window, and the finished
+				// batches come back as a detached Arrow reader. Only the direct
+				// Arrow projection builds batches of the requested 10 rows; the
+				// row path builds one record of all of them.
+				flexBExpectBatches(t, r, 10, want)
+				return
+			}
 			if !ok || sr.it.projection == nil {
 				t.Fatalf("ordinary API did not select projection: %T", r)
 			}
@@ -108,6 +127,37 @@ func TestSQLScanProjectionBothAPIs(t *testing.T) {
 	slices.SortFunc(want, byID)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("partition API: %d rows, want %d", len(got), len(want))
+	}
+}
+
+// flexBExpectBatches reads r, which must hold want's rows in batches of
+// exactly batchRows rows each.
+func flexBExpectBatches(t *testing.T, r array.RecordReader, batchRows int64, want [][]Value) {
+	t.Helper()
+	defer r.Release()
+	var rows [][]Value
+	for r.Next() {
+		rec := r.RecordBatch()
+		if rec.NumRows() != batchRows {
+			t.Fatalf("Flex detached result has a %d-row batch, want %d: not the Arrow projection", rec.NumRows(), batchRows)
+		}
+		for i := 0; i < int(rec.NumRows()); i++ {
+			row := make([]Value, rec.NumCols())
+			for j := range row {
+				v, err := valueAt(rec.Column(j), i)
+				if err != nil {
+					t.Fatal(err)
+				}
+				row[j] = v
+			}
+			rows = append(rows, row)
+		}
+	}
+	if err := r.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("ordinary API: %d rows, want %d", len(rows), len(want))
 	}
 }
 

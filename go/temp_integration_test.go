@@ -327,14 +327,35 @@ func TestSQLTempTables(t *testing.T) {
 	}
 
 	// ALTER TABLE works on temporary tables.
-	h.execOrSkipFlex(`ALTER TABLE it_tmp RENAME COLUMN label TO tag`, "ALTER TABLE")
-	h.exec(`ALTER TABLE it_tmp ADD COLUMN note VARCHAR`)
-	h.exec(`ALTER TABLE it_tmp RENAME TO it_tmp2`)
-	h.expectRows(`SELECT id, tag, note FROM it_tmp2 ORDER BY id`, "2|b|NULL", "3|c|NULL")
-	h.expectError(`SELECT * FROM it_tmp`, `table "public"."it_tmp" does not exist`)
-	h.exec(`ALTER TABLE pg_temp.it_tmp2 RENAME TO pg_temp.it_tmp`)
-	h.expectError(`ALTER TABLE it_tmp RENAME TO public.it_tmp`, "another schema")
-	h.expectRows(`SELECT id, tag FROM it_tmp WHERE tag = 'c'`, "3|c")
+	if h.isFlex() {
+		// Flex mode refuses it on temporary tables too, except a rename with
+		// rename_rekey, which moves the rows to new keys. The TRUNCATE and
+		// DROP checks below don't depend on the column changes.
+		checkFlexRefusal(t, "RENAME COLUMN", h.execErr(`ALTER TABLE it_tmp RENAME COLUMN label TO tag`), "ALTER TABLE")
+		checkFlexRefusal(t, "ADD COLUMN", h.execErr(`ALTER TABLE it_tmp ADD COLUMN note VARCHAR`), "ALTER TABLE")
+		checkFlexRefusal(t, "plain RENAME TO", h.execErr(`ALTER TABLE it_tmp RENAME TO it_tmp2`), "ALTER TABLE")
+		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		h.exec(`ALTER TABLE it_tmp RENAME TO it_tmp2`)
+		h.expectRows(`SELECT id, label, qty FROM it_tmp2 ORDER BY id`, "2|b|20", "3|c|30")
+		h.expectError(`SELECT * FROM it_tmp`, `table "public"."it_tmp" does not exist`)
+		h.exec(`ALTER TABLE pg_temp.it_tmp2 RENAME TO pg_temp.it_tmp`)
+		h.expectError(`ALTER TABLE it_tmp RENAME TO public.it_tmp`, "another schema")
+		if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+			t.Fatal(err)
+		}
+		h.expectRows(`SELECT id, label FROM it_tmp WHERE label = 'c'`, "3|c")
+	} else {
+		h.exec(`ALTER TABLE it_tmp RENAME COLUMN label TO tag`)
+		h.exec(`ALTER TABLE it_tmp ADD COLUMN note VARCHAR`)
+		h.exec(`ALTER TABLE it_tmp RENAME TO it_tmp2`)
+		h.expectRows(`SELECT id, tag, note FROM it_tmp2 ORDER BY id`, "2|b|NULL", "3|c|NULL")
+		h.expectError(`SELECT * FROM it_tmp`, `table "public"."it_tmp" does not exist`)
+		h.exec(`ALTER TABLE pg_temp.it_tmp2 RENAME TO pg_temp.it_tmp`)
+		h.expectError(`ALTER TABLE it_tmp RENAME TO public.it_tmp`, "another schema")
+		h.expectRows(`SELECT id, tag FROM it_tmp WHERE tag = 'c'`, "3|c")
+	}
 
 	// TRUNCATE keeps the temporary definition and allocates fresh storage.
 	prior := h.inspectTable(raw, schema, "it_tmp_ctas")
