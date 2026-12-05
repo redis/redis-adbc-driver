@@ -47,10 +47,13 @@ The three failures:
 
 ### After the rebase onto `main` `6bd7e3f5`
 
-Still running on the same host and Flex fixture when the pull request was opened:
-- the 77 tests and `TestSQLRekeyKilled`, from the rebased branch;
-- `TestSQLWideHashFetchBothAPIs` with `76db8d80`, in Flex mode and on a new RAM database.
+These ran on the same host and the same Flex fixture (2 GiB with 512 MiB in RAM), with `flex-uri-suite.sh` and a `GO_TEST_RUN` selection:
+- **The 77 tests and `TestSQLRekeyKilled`, at `ea3dcba8` (before `76db8d80`)** (06:10–06:19 UTC): 29 passed, 48 skipped and 1 failed; with subtests, 68 passed, 56 skipped and 1 failed. `TestSQLRekeyKilled` passed (246 s in all) with `main`'s 3-minute liveness bound on its child. The one failure was `TestSQLWideHashFetchBothAPIs`, at the same explicit-range expectation as above, after its setup passed in 109.6 s.
+- **`TestSQLWideHashFetchBothAPIs` with `76db8d80`, in Flex mode** (06:19–06:22 UTC): passed in 127.5 s, and the checker reported no unexpected or stale failures.
+- **The same test on RAM:** a new `software-setup.sh` database (3 shards) passed its 4x QPF gate, and the test passed in 10.2 s. It still selected the positional fetch for the explicit range (`hashFetch=true`).
+
+On 256 MiB fixtures, the same 5,000-row setup INSERT crashed the shard in every run: group B's, and the whole-suite runs for #839, #840 and their `main` base. 512 MiB fixtures completed it in all four runs here: #841's base run (which then ended at the ALTER TABLE refusal), the whole-suite run, the rebased selection and the fix check. That supports #841's 512 MiB minimum for the runner.
 
 ## Cost and ownership
 
-The group runs' host ran 2.2 hours (about $1.77) and also served #841's and #839's runs. The whole-suite host is still running; its time is recorded when it is terminated. Both were tagged with the company's ownership tags at creation.
+The group runs' host ran 2.2 hours (about $1.77) and also served #841's and #839's runs. The whole-suite host had also run #839's Flex suite first. It ran 2.6 hours (about $2.09) and was terminated at 06:22 UTC, after its results were copied off. Both were tagged with the company's ownership tags at creation.
