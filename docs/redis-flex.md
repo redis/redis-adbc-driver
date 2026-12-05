@@ -375,7 +375,11 @@ The initial restrictions are deliberate:
   discovery and schema rewrites are rejected. Unmanaged registrations have
   their own contract ([above](#unmanaged-application-tables)).
 - ALTER TABLE schema changes, CREATE INDEX and materialized views are unsupported.
-  Rejected SQL operations return ADBC NotImplemented. A single table rename with
+  Rejected SQL operations, like Flex mode's other refusals ("Flex mode does
+  not support …": live HASH tables, foreign indexes, adopted-index range reads,
+  row IDs beyond 2^53), return ADBC NotImplemented with SQLSTATE `0A000`
+  (feature_not_supported), as the driver's other unsupported features do.
+  A single table rename with
   `adbc.redis.rename_rekey=true` uses the bounded Flex reader and copies HASH fields
   into a fresh physical generation, preserving the existing lease/recovery contract.
   It does not use DUMP/RESTORE: rollback of restored Flex HASHes was reproduced to

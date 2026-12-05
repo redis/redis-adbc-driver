@@ -95,9 +95,19 @@ func (h *sqlHarness) isFlex() bool {
 	return value == "true"
 }
 
+// isFlexRefusal reports whether err is Flex mode's refusal of operation:
+// NotImplemented with SQLSTATE 0A000 (feature_not_supported), naming the
+// operation (#839).
+func isFlexRefusal(err error, operation string) bool {
+	var ae adbc.Error
+	return errors.As(err, &ae) && ae.Code == adbc.StatusNotImplemented &&
+		sqlState(err) == stateFeatureNotSupported &&
+		strings.Contains(err.Error(), "Flex mode does not support "+operation)
+}
+
 // skipFlexRefusal ends a test of a feature that Flex mode refuses. In Flex
-// mode, err must be that refusal (NotImplemented, naming operation), and the
-// rest of the test is skipped. Otherwise err must be nil.
+// mode, err must be that refusal (isFlexRefusal), and the rest of the test is
+// skipped. Otherwise err must be nil.
 func skipFlexRefusal(t testing.TB, flex bool, err error, operation string) {
 	t.Helper()
 	if !flex {
@@ -109,23 +119,18 @@ func skipFlexRefusal(t testing.TB, flex bool, err error, operation string) {
 	if err == nil {
 		t.Fatalf("Flex mode accepted %s, which it refuses", operation)
 	}
-	var ae adbc.Error
-	if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented ||
-		!strings.Contains(err.Error(), "Flex mode does not support "+operation) {
-		t.Fatalf("Flex mode's refusal of %s: %v", operation, err)
+	if !isFlexRefusal(err, operation) {
+		t.Fatalf("Flex mode's refusal of %s (want NotImplemented, SQLSTATE %s): %v, SQLSTATE %q", operation, stateFeatureNotSupported, err, sqlState(err))
 	}
 	t.Skipf("Flex mode refuses %s, as asserted: %v", operation, err)
 }
 
 // checkFlexRefusal reports an error unless err is Flex mode's refusal of
-// operation (NotImplemented, naming it). Flex mode's refusals, like the other
-// mode refusals (unmanaged tables, shared read snapshots), carry no SQLSTATE.
+// operation (isFlexRefusal).
 func checkFlexRefusal(t testing.TB, what string, err error, operation string) {
 	t.Helper()
-	var ae adbc.Error
-	if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented ||
-		!strings.Contains(err.Error(), "Flex mode does not support "+operation) {
-		t.Errorf("%s: %v, want Flex mode's refusal of %s", what, err, operation)
+	if !isFlexRefusal(err, operation) {
+		t.Errorf("%s: %v, SQLSTATE %q, want Flex mode's refusal of %s (NotImplemented, SQLSTATE %s)", what, err, sqlState(err), operation, stateFeatureNotSupported)
 	}
 }
 
