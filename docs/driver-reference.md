@@ -4550,7 +4550,14 @@ settings, the current database/role, functions, access methods and collations.
 `pg_tables`, `pg_views`, `pg_matviews`, `pg_indexes` and `pg_stat_user_tables`
 are also available. Unsupported domains, enums, inheritance,
 dependencies and rewrite rules have empty typed catalogs. `pg_stat_user_tables`
-reports live indexed row counts; cumulative PostgreSQL statistics are unavailable.
+reports each table's live row count in `n_live_tup`; cumulative PostgreSQL
+statistics are unavailable. For a managed table it counts the statement's
+visible rows from its pinned snapshot directories, the rows relation sizes
+measure: the newest version of each row, without deleted rows. One published
+segment without an overlay returns the row count its directory was validated
+against, without reading rows. This holds in Flex mode too. Unmanaged and live
+tables keep the count of their index's documents, an FT.AGGREGATE that Flex
+mode refuses, so there the view fails while the catalog lists such a table.
 Catalog names are searched implicitly before the current schema.
 
 OID aliases (`oid`, `regclass`, `regtype`, `regproc`, `regnamespace`) support

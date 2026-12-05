@@ -372,7 +372,12 @@ pinned descriptor proves the count: one published segment without an overlay,
 whose directory and index acquisition validated against the descriptor's row
 count ([#743](https://github.com/redis/redis-adbc-driver/issues/743)). Overlays
 (tombstones, superseded versions, appended or compacted histories), predicates
-and other aggregates keep the exact row scan.
+and other aggregates keep the exact row scan. `pg_stat_user_tables` counts a
+managed table's `n_live_tup` the same way, without FT.AGGREGATE: such a segment
+returns its validated row count, and an overlay merges its directories and skips
+tombstones ([change record](sdlc/changes/pg-stat-user-tables-snapshots/spec.md)).
+An unmanaged table's count is still an FT.AGGREGATE on the application's index,
+so the view returns NotImplemented while the catalog lists one.
 
 The initial restrictions are deliberate:
 
