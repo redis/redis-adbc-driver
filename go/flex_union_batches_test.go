@@ -522,3 +522,77 @@ func TestCompleteSnapshotSearchSplitsOverResultLimit(t *testing.T) {
 		t.Fatalf("over n: %d candidates, %d keys", n, len(k))
 	}
 }
+
+// tagUnion is a TAG key mirror union of keys on field's mirror, as
+// keyTagUnionQuery writes it.
+func tagUnion(field string, keys []int64) string {
+	terms := make([]string, len(keys))
+	for i, k := range keys {
+		terms[i] = escapeTag(strconv.FormatInt(k, 10))
+	}
+	return "@" + keyTagPrefix + field + ":{" + strings.Join(terms, "|") + "}"
+}
+
+// A TAG key mirror union is read as at least one batch per Search worker
+// (flexTagUnionParts), in batches of at least flexTagUnionMinBatchTerms keys,
+// or as before where its size already gives that many. The cases are the
+// TPC-H SF1 Flex reads measured with mirrors (#636): their key counts, the
+// rest of the query they repeat, and the row budget the read passes
+// (flexSharedSplitFor: 2,000,000 for lineitem, 750,000 for orders and
+// 524,288 for partsupp).
+func TestFlexTagUnionPartsMeasuredShapes(t *testing.T) {
+	date := "@o_orderdate:[9131 9861] "
+	for _, c := range []struct {
+		name      string
+		keys      int
+		pre, post string
+		n         int
+		want      []int // batch sizes; nil: one query
+	}{
+		{"Q2 partsupp suppliers", 1987, tagUnion("ps_partkey", sparseKeys(747)) + " ", "", 524_288, nil},
+		{"under twice the minimum", 2047, "", "", 750_000, nil},
+		{"twice the minimum", 2048, "", "", 750_000, []int{1024, 1024}},
+		{"Q7 orders customers", 12008, "", "", 750_000, []int{2001, 2001, 2002, 2001, 2001, 2002}},
+		{"Q8 orders customers", 29952, date, "", 750_000, []int{4992, 4992, 4992, 4992, 4992, 4992}},
+		{"Q9 lineitem parts", 10664, "", "", 2_000_000, []int{1778, 1778, 1778, 1778, 1778, 1774}},
+		{"Q5 lineitem orders", 46008, "", " " + tagUnion("l_suppkey", sparseKeys(2003)), 2_000_000,
+			[]int{8192, 8192, 8192, 8192, 8192, 5048}},
+		{"Q8 lineitem orders", 91179, tagUnion("l_partkey", sparseKeys(1451)) + " ", "", 2_000_000,
+			[]int{8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 1067}},
+		{"within the limit, 8 batches", 60000, "", "", 750_000,
+			[]int{8192, 8192, 8192, 8192, 8192, 8192, 8192, 2656}},
+	} {
+		keys := sparseKeys(c.keys)
+		q := c.pre + tagUnion("k", keys) + c.post
+		batches := flexUnionBatchesFor(q, c.n)
+		if c.want == nil {
+			if batches != nil {
+				t.Fatalf("%s: %d batches, want one query", c.name, len(batches))
+			}
+			continue
+		}
+		var got []int
+		for _, b := range batches {
+			if !strings.HasPrefix(b, c.pre+"@"+keyTagPrefix+"k:{") || !strings.HasSuffix(b, "}"+c.post) {
+				t.Fatalf("%s: batch %.80s", c.name, b)
+			}
+			inner := strings.TrimSuffix(strings.TrimPrefix(b, c.pre+"@"+keyTagPrefix+"k:{"), "}"+c.post)
+			got = append(got, strings.Count(inner, "|")+1)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Fatalf("%s: batches %v, want %v", c.name, got, c.want)
+		}
+		// Each key once, in order, across the batches.
+		var once []int64
+		for _, b := range batches {
+			inner := strings.TrimSuffix(strings.TrimPrefix(b, c.pre+"@"+keyTagPrefix+"k:{"), "}"+c.post)
+			for _, term := range strings.Split(inner, "|") {
+				k, _ := strconv.ParseInt(term, 10, 64)
+				once = append(once, k)
+			}
+		}
+		if !slices.Equal(once, keys) {
+			t.Fatalf("%s: the batches do not hold each key once, in order", c.name)
+		}
+	}
+}
