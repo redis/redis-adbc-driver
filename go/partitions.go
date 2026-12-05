@@ -66,6 +66,11 @@ type partitionID struct {
 	Lo       int64              `json:"lo"`
 	Hi       int64              `json:"hi"`
 	Layouts  resultLayouts      `json:"result_layouts,omitempty"`
+	// Numeric is adbc.redis.unconstrained_numeric as ExecutePartitions
+	// planned with it, which ReadPartition uses instead of its own
+	// connection's (unconstrained_numeric.go). Drivers without it refuse such
+	// a descriptor: their decoders disallow unknown fields.
+	Numeric string `json:"unconstrained_numeric,omitempty"`
 }
 
 func (s *statementImpl) sourcePartitionMode() string {
@@ -200,6 +205,7 @@ func (e *executor) partitionPlan(ctx context.Context, sel *SelectStmt, lo, hi in
 	if plan.meta == nil || plan.meta.isMem || plan.aggregate || plan.meta.RekeyTo != "" || partitionTarget(plan.meta) != partitionTarget(meta) {
 		return nil, errorf(adbc.StatusInvalidState, "partition table changed during planning")
 	}
+	e.declareNumericResult(plan)
 	if direct {
 		// Binding must not widen a preliminary finite proof into an index
 		// route that has only native ownership validation.
@@ -295,6 +301,9 @@ func (s *statementImpl) executePartitions(ctx context.Context) (*arrow.Schema, a
 		d.Version = 3
 		d.Layouts = maps.Clone(s.resultLayouts)
 	}
+	if d.Numeric = formatUnconstrainedNumeric(e.numericResult); d.Numeric != "" {
+		d.Version = 3
+	}
 	var group *partitionSnapshot
 	complete := false
 	defer func() {
@@ -343,7 +352,10 @@ func decodePartition(data []byte) (partitionID, error) {
 		d.Lo < 1 || d.Hi >= exactDoubleLimit || d.Hi < d.Lo && (d.Lo != 1 || d.Hi != 0) {
 		return bad()
 	}
-	if d.Version == 1 && (d.Snapshot != nil || len(d.Layouts) != 0) || d.Version == 3 && d.Snapshot == nil && len(d.Layouts) == 0 {
+	if d.Version == 1 && (d.Snapshot != nil || len(d.Layouts) != 0 || d.Numeric != "") || d.Version == 3 && d.Snapshot == nil && len(d.Layouts) == 0 && d.Numeric == "" {
+		return bad()
+	}
+	if t, err := parseUnconstrainedNumeric(d.Numeric); err != nil || d.Numeric != formatUnconstrainedNumeric(t) {
 		return bad()
 	}
 	if d.Snapshot != nil && !d.Snapshot.valid() {
@@ -521,6 +533,11 @@ func (c *connectionImpl) ReadPartition(ctx context.Context, data []byte) (result
 	}
 	e.params, e.paramTypes = params, types
 	e.tz, e.tzKnown = zone.zone, true
+	// The descriptor's type, not this connection's option: every partition
+	// has the schema ExecutePartitions returned.
+	if e.numericResult, err = parseUnconstrainedNumeric(d.Numeric); err != nil {
+		return nil, err
+	}
 	plan, err := e.partitionPlan(ctx, sel, d.Lo, d.Hi)
 	if err != nil {
 		return nil, err

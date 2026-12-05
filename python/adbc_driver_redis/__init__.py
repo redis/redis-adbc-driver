@@ -61,6 +61,7 @@ class DatabaseOptions(str, enum.Enum):
     QUERY_WORKERS = "adbc.redis.query_workers"
     QUERY_WORKER_BUDGET = "adbc.redis.query_worker_budget"
     RENAME_REKEY = "adbc.redis.rename_rekey"
+    UNCONSTRAINED_NUMERIC = "adbc.redis.unconstrained_numeric"
     FOREIGN_INDEXES = "adbc.redis.foreign_indexes"
     FOREIGN_INDEXES_MODE = "adbc.redis.foreign_indexes_mode"
     FOREIGN_INDEXES_DISCOVERY = "adbc.redis.foreign_indexes_discovery"

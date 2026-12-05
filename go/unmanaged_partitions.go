@@ -45,6 +45,7 @@ type unmanagedPartitionID struct {
 	Count    int                `json:"count"`
 	Ordinal  int                `json:"ordinal"`
 	Layouts  resultLayouts      `json:"result_layouts,omitempty"`
+	Numeric  string             `json:"unconstrained_numeric,omitempty"` // see partitionID.Numeric
 }
 
 // State credits are checked before map insertion. SCAN COUNT is a hint, so these
@@ -112,6 +113,7 @@ func (e *executor) unmanagedPartitionPlan(ctx context.Context, sel *SelectStmt) 
 	if plan.meta == nil || !plan.meta.Unmanaged || plan.meta.isMem || plan.aggregate || partitionTarget(plan.meta) != partitionTarget(meta) {
 		return nil, "", errorf(adbc.StatusInvalidState, "unmanaged partition target changed during planning")
 	}
+	e.declareNumericResult(plan)
 	return plan, target, nil
 }
 
@@ -166,7 +168,7 @@ func (s *statementImpl) executeUnmanagedPartitions(ctx context.Context) (*arrow.
 	}()
 	n := s.partitions()
 	parts := adbc.Partitions{NumPartitions: uint64(n), PartitionIDs: make([][]byte, n)}
-	d := unmanagedPartitionID{Version: unmanagedPartitionVersion, Snapshot: group, Query: s.query, Schema: plan.meta.Schema, Table: plan.meta.Name, Target: target, Zone: s.conn.sess.value("timezone").text, Params: encoded, Count: n, Layouts: maps.Clone(s.resultLayouts)}
+	d := unmanagedPartitionID{Version: unmanagedPartitionVersion, Snapshot: group, Query: s.query, Schema: plan.meta.Schema, Table: plan.meta.Name, Target: target, Zone: s.conn.sess.value("timezone").text, Params: encoded, Count: n, Layouts: maps.Clone(s.resultLayouts), Numeric: formatUnconstrainedNumeric(e.numericResult)}
 	// Size one descriptor before duplicating query/parameter bytes across the
 	// set. Only ordinal decimal width can grow in later descriptors.
 	probe, err := json.Marshal(d)
@@ -209,6 +211,9 @@ func decodeUnmanagedPartition(data []byte) (unmanagedPartitionID, error) {
 		return bad()
 	}
 	if _, err := hex.DecodeString(d.Target); err != nil {
+		return bad()
+	}
+	if t, err := parseUnconstrainedNumeric(d.Numeric); err != nil || d.Numeric != formatUnconstrainedNumeric(t) {
 		return bad()
 	}
 	if err := d.Layouts.partitionCompatible(); err != nil {
@@ -288,6 +293,9 @@ func (c *connectionImpl) readUnmanagedPartition(ctx context.Context, data []byte
 	ctx = adoptDiagnostics(ctx, e)
 	e.params, e.paramTypes = params, types
 	e.tz, e.tzKnown = zone.zone, true
+	if e.numericResult, err = parseUnconstrainedNumeric(d.Numeric); err != nil {
+		return nil, err
+	}
 	// Foreign registrations are resolved only through this descriptor's pinned
 	// catalog; workers need not enable automatic foreign discovery themselves.
 	if d.Schema == foreignSchema {

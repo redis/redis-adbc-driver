@@ -54,6 +54,9 @@ type connectionImpl struct {
 	// rekey is adbc.redis.rename_rekey (from the database unless set on the
 	// connection).
 	rekey bool
+	// numericResult is adbc.redis.unconstrained_numeric (see
+	// unconstrained_numeric.go), from the database unless set here.
+	numericResult ColType
 	// diagnosticsDir is adbc.redis.execution_diagnostics_file as a directory
 	// (from the database unless set on the connection; see
 	// execution_diagnostics_dir.go).
@@ -74,7 +77,7 @@ type connectionImpl struct {
 func (c *connectionImpl) executor() *executor {
 	metrics := &partitionMetrics{}
 	c.aggregateMetrics.Store(metrics)
-	return &executor{store: c.store, rbac: c.rbac, partitionNamespace: c.retainedNamespace, sess: c.sess, schema: catalogSchema(c.sess.currentCatalog(), c.sess.currentSchema()), pushdown: c.pushdown, queryWorkers: c.queryWorkers, workerBudget: c.workerBudget, workerGrant: &c.workerGrant, aggregateMetrics: metrics, rekey: c.rekey}
+	return &executor{store: c.store, rbac: c.rbac, partitionNamespace: c.retainedNamespace, sess: c.sess, schema: catalogSchema(c.sess.currentCatalog(), c.sess.currentSchema()), pushdown: c.pushdown, queryWorkers: c.queryWorkers, workerBudget: c.workerBudget, workerGrant: &c.workerGrant, aggregateMetrics: metrics, rekey: c.rekey, numericResult: c.numericResult}
 }
 
 func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, error) {
@@ -119,6 +122,8 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return strconv.Itoa(effectiveQueryWorkers(c.queryWorkers)), nil
 	case OptionStringRenameRekey:
 		return strconv.FormatBool(c.rekey), nil
+	case OptionStringUnconstrainedNumeric:
+		return formatUnconstrainedNumeric(c.numericResult), nil
 	case OptionStringExecutionDiagnosticsFile:
 		return c.diagnosticsDir, nil
 	case OptionStringStatementTimeout:
@@ -246,6 +251,13 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 			return err
 		}
 		c.rekey = rekey
+		return nil
+	case OptionStringUnconstrainedNumeric:
+		t, err := parseUnconstrainedNumeric(value)
+		if err != nil {
+			return err
+		}
+		c.numericResult = t
 		return nil
 	case OptionStringExecutionDiagnosticsFile:
 		if err := checkDiagnosticsDirectory(key, value); err != nil {
@@ -516,7 +528,13 @@ func (c *connectionImpl) GetTableSchema(ctx context.Context, catalog *string, db
 	}
 	fields := make([]arrow.Field, len(meta.Columns))
 	for i, col := range meta.Columns {
-		fields[i] = arrowField(col.Name, col.Type, col.Nullable)
+		t := col.Type
+		if valueDependentType(t) && c.numericResult.Kind == KindDecimal {
+			// A view's value-dependent column: the type SELECT * returns with
+			// adbc.redis.unconstrained_numeric (unconstrained_numeric.go).
+			t = c.numericResult
+		}
+		fields[i] = arrowField(col.Name, t, col.Nullable)
 		if col.Comment != "" {
 			md := fields[i].Metadata
 			keys := append(slices.Clone(md.Keys()), remarksKey)

@@ -29,6 +29,7 @@ func (e *executor) snapshotPartitionReader(ctx context.Context, plan *selectPlan
 	if err != nil {
 		return nil, err
 	}
+	e.declareNumericResult(plan)
 	sc, err := e.prepareScan(ctx, plan, params)
 	if err != nil {
 		return nil, err

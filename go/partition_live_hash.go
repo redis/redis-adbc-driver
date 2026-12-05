@@ -60,6 +60,7 @@ func (e *executor) liveHashPartitionPlan(ctx context.Context, sel *SelectStmt) (
 	if plan.meta == nil || !plan.meta.Live || plan.meta.isMem || plan.aggregate || livePartitionTarget(plan.meta) != livePartitionTarget(meta) {
 		return nil, errorf(adbc.StatusInvalidState, "live partition source changed during planning")
 	}
+	e.declareNumericResult(plan)
 	return plan, nil
 }
 func (s *statementImpl) executeLiveHashPartitions(ctx context.Context, sel *SelectStmt, encoded []partitionParam, params []Value, types []ColType) (*arrow.Schema, adbc.Partitions, int64, error) {
@@ -90,7 +91,7 @@ func (s *statementImpl) executeLiveHashPartitions(ctx context.Context, sel *Sele
 	}()
 	n := s.partitions()
 	parts := adbc.Partitions{NumPartitions: uint64(n), PartitionIDs: make([][]byte, n)}
-	d := liveHashPartitionID{partitionID: partitionID{Version: 6, Query: s.query, Schema: plan.meta.Schema, Table: plan.meta.Name, Target: livePartitionTarget(plan.meta), Zone: s.conn.sess.value("timezone").text, Params: encoded, Snapshot: group}, Buckets: n}
+	d := liveHashPartitionID{partitionID: partitionID{Version: 6, Query: s.query, Schema: plan.meta.Schema, Table: plan.meta.Name, Target: livePartitionTarget(plan.meta), Zone: s.conn.sess.value("timezone").text, Params: encoded, Snapshot: group, Numeric: formatUnconstrainedNumeric(e.numericResult)}, Buckets: n}
 	if len(s.resultLayouts) > 0 {
 		d.Layouts = maps.Clone(s.resultLayouts)
 	}
@@ -128,6 +129,9 @@ func decodeLiveHashPartition(data []byte) (liveHashPartitionID, error) {
 		return bad()
 	}
 	if d.Layouts.partitionCompatible() != nil {
+		return bad()
+	}
+	if t, err := parseUnconstrainedNumeric(d.Numeric); err != nil || d.Numeric != formatUnconstrainedNumeric(t) {
 		return bad()
 	}
 	if _, _, err := decodePartitionParams(d.Params); err != nil {
@@ -179,6 +183,9 @@ func (c *connectionImpl) readLiveHashPartition(ctx context.Context, data []byte)
 	ctx = adoptDiagnostics(ctx, e)
 	e.params, e.paramTypes = params, types
 	e.tz, e.tzKnown = zone.zone, true
+	if e.numericResult, err = parseUnconstrainedNumeric(d.Numeric); err != nil {
+		return nil, err
+	}
 	plan, err := e.liveHashPartitionPlan(ctx, sel)
 	if err != nil {
 		return nil, err
