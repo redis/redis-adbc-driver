@@ -115,6 +115,19 @@ func (h *sqlHarness) expectTagPlan(sql, query string, residual, indexAgg bool) {
 	}
 }
 
+// expectEmptyTagPlan is expectTagPlan for an equality on s whose tag is
+// empty. Flex mode's plain TAG indexes omit INDEXEMPTY (docs/redis-flex.md,
+// statement-snapshot implementation), so no query looks up the empty tag:
+// Flex mode reads the rows and checks their stored values.
+func (h *sqlHarness) expectEmptyTagPlan(sql string, residual, indexAgg bool) {
+	h.t.Helper()
+	if h.isFlex() {
+		h.expectTagPlan(sql, "*", true, false)
+		return
+	}
+	h.expectTagPlan(sql, `@s:{""}`, residual, indexAgg)
+}
+
 // expectTagLevel checks the recorded level of an indexed string column.
 func (h *sqlHarness) expectTagLevel(c goredis.UniversalClient, table, column, level string) {
 	h.t.Helper()
@@ -237,7 +250,7 @@ func (h *sqlHarness) rewriteTagLevels(c goredis.UniversalClient, table string) {
 	}
 	query := "SELECT id,s,n FROM " + table + " ORDER BY id"
 	before := valueRows(snapshotExecuteTest(h.t, st, ctx, query).rows)
-	h.exec("ALTER TABLE " + table + " ALTER COLUMN s TYPE VARCHAR USING s")
+	h.execOrSkipFlex("ALTER TABLE "+table+" ALTER COLUMN s TYPE VARCHAR USING s", "ALTER TABLE")
 	if after := valueRows(snapshotExecuteTest(h.t, st, ctx, query).rows); !slices.Equal(before, after) {
 		h.t.Fatal("revalidation changed pinned rows")
 	}
@@ -344,21 +357,23 @@ func TestSQLTagExactness(t *testing.T) {
 	// equality on it is re-checked, so the index doesn't count on its own.
 	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_t WHERE s = 'ab'", "@s:{ab}", true, false)
 	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_t WHERE s = 'ab '", "@s:{ab}", true, false)
-	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_t WHERE s = ' '", `@s:{""}`, true, false)
+	h.expectEmptyTagPlan("SELECT COUNT(*) FROM it_tag_t WHERE s = ' '", true, false)
 	h.expectTagPlan("SELECT id FROM it_tag_t WHERE s = 'a\x01b'", "*", true, false)
 
 	// A column without such values keeps exact, index-only answers; a
 	// constant the index doesn't hold exactly is looked up by its tag and
-	// re-checked.
+	// re-checked. Flex mode never aggregates in the index
+	// (indexAggregates): it counts the exact matches in the driver.
 	h.exec("CREATE TABLE it_tag_clean (id INTEGER, s VARCHAR, n VARCHAR NOINDEX)")
 	h.exec("INSERT INTO it_tag_clean VALUES (1, 'ab', 'ab'), (2, 'a b', 'a b'), (3, '€5', '€5'), (4, '', ''), (5, 'ab\u00a0', 'ab\u00a0'), (6, 'cd', 'cd')")
 	h.expectTagLevel(raw, "it_tag_clean", "s", "")
-	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_clean WHERE s = 'ab'", "@s:{ab}", false, true)
-	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_clean WHERE s = '€5'", "@s:{€5}", false, true)
-	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_clean WHERE s = 'a b'", `@s:{a\ b}`, false, true)
-	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_clean WHERE s = ''", `@s:{""}`, false, true)
+	indexAgg := h.indexAggregates(PushdownExact)
+	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_clean WHERE s = 'ab'", "@s:{ab}", false, indexAgg)
+	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_clean WHERE s = '€5'", "@s:{€5}", false, indexAgg)
+	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_clean WHERE s = 'a b'", `@s:{a\ b}`, false, indexAgg)
+	h.expectEmptyTagPlan("SELECT COUNT(*) FROM it_tag_clean WHERE s = ''", false, indexAgg)
 	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_clean WHERE s = 'ab '", "@s:{ab}", true, false)
-	h.expectTagPlan("SELECT s, COUNT(*) FROM it_tag_clean WHERE id > 1 GROUP BY s", "@id:[(1 +inf]", false, true)
+	h.expectTagPlan("SELECT s, COUNT(*) FROM it_tag_clean WHERE id > 1 GROUP BY s", "@id:[(1 +inf]", false, indexAgg)
 	h.tagAgree("SELECT COUNT(*) FROM it_tag_clean WHERE {c} = 'ab'", "1")
 	h.tagAgree("SELECT id FROM it_tag_clean WHERE {c} = 'ab '")
 	h.tagAgree("SELECT id FROM it_tag_clean WHERE {c} = '€5'", "3")
@@ -489,7 +504,7 @@ func TestSQLTagLevels(t *testing.T) {
 	h.tagAgree("SELECT id FROM it_tag_up WHERE {c} IN ('ab ', 'cd') ORDER BY id", "1", "2")
 	// A new column's level starts from its missing value, which rows
 	// written later also get.
-	h.exec("ALTER TABLE it_tag_up ADD COLUMN s2 VARCHAR DEFAULT 'x '")
+	h.execOrSkipFlex("ALTER TABLE it_tag_up ADD COLUMN s2 VARCHAR DEFAULT 'x '", "ALTER TABLE")
 	h.exec("ALTER TABLE it_tag_up ADD COLUMN n2 VARCHAR DEFAULT 'x ' NOINDEX")
 	h.exec("ALTER TABLE it_tag_up ADD COLUMN s3 VARCHAR DEFAULT 'y'")
 	h.expectTagLevel(raw, "it_tag_up", "s2", tagsNormalized)
@@ -591,7 +606,14 @@ func TestSQLTagPrefixExpansion(t *testing.T) {
 	h.tagAgree("SELECT {c} FROM it_tag_wide WHERE {c} LIKE 'ab%' ORDER BY {c} DESC LIMIT 3", "ab0999", "ab0998", "ab0997")
 	h.tagAgree("SELECT COUNT(*) FROM it_tag_wide WHERE {c} NOT LIKE 'ab%'", "1")
 	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_wide WHERE s LIKE 'ab%'", "*", true, false)
-	h.expectTagPlan("SELECT COUNT(*) FROM it_tag_wide WHERE s LIKE 'ab01%'", "@s:{ab01*}", true, false)
+	// Search on Flex refuses TAG prefix queries (SEARCH_FLEX_UNSUPPORTED_QUERY,
+	// Software 8.2.6), so the expansion's FT.PROFILE check fails and Flex
+	// mode checks the prefix on every row.
+	if h.isFlex() {
+		h.expectTagPlan("SELECT COUNT(*) FROM it_tag_wide WHERE s LIKE 'ab01%'", "*", true, false)
+	} else {
+		h.expectTagPlan("SELECT COUNT(*) FROM it_tag_wide WHERE s LIKE 'ab01%'", "@s:{ab01*}", true, false)
+	}
 	h.expectTagPlan("SELECT id FROM it_tag_wide WHERE s LIKE 'ab%' AND id >= 996", "@id:[996 +inf]", true, false)
 
 	h.exec("CREATE VIEW it_tag_wv AS SELECT id, s, n FROM it_tag_wide WHERE id >= 0")

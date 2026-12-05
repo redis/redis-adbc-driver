@@ -22,10 +22,7 @@ func TestLiveEvolutionSourcePreservation(t *testing.T) {
 		t.Fatal("binary fixture lacks zero byte")
 	}
 	f.hset(key, "n", "9007199254740993", "old", "keep")
-	reg, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve", Types: map[string]string{"n": "BIGINT"}, Apply: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve", Types: map[string]string{"n": "BIGINT"}, Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_evolve"); err != nil {
 			t.Error(err)
@@ -95,10 +92,7 @@ func TestLiveEvolutionResumeCancelAndIdentity(t *testing.T) {
 	f := newHashFixture(t, "it:live:evolve-state:")
 	h := f.h
 	f.hset(f.prefix+"one", "n", "7")
-	reg, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve_state", Apply: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve_state", Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_evolve_state"); err != nil {
 			t.Error(err)
@@ -264,10 +258,7 @@ func TestLiveEvolutionIndexRefusalAndLostCleanup(t *testing.T) {
 	f := newHashFixture(t, "it:live:evolve-fault:")
 	h := f.h
 	f.hset(f.prefix+"one", "n", "7")
-	reg, err := RegisterLiveHashes(h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve_fault", Apply: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve_fault", Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_evolve_fault"); err != nil {
 			t.Error(err)

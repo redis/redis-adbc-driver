@@ -196,7 +196,7 @@ func TestSQLRekeyDbtPattern(t *testing.T) {
 	// Stop this connection's worker and finish compaction first, so only the
 	// rename could change them.
 	stopMatviewTestMaintenance(t, h)
-	snapshotDrainCompactionTest(t, &store{client: raw, snapshots: true})
+	snapshotDrainCompactionTest(t, &store{client: raw, snapshots: true, flex: h.isFlex()})
 	before := h.inspectTable(raw, defaultSchema, "it_rk_model").snapshotSegments()
 	if len(before) >= snapshotCompactionTrigger {
 		t.Fatalf("draining compaction left %d segments, want fewer than %d", len(before), snapshotCompactionTrigger)
@@ -258,7 +258,7 @@ func TestSQLRekeyDefaultOff(t *testing.T) {
 	h.exec(`CREATE TABLE it_rk_off (id INTEGER)`)
 	h.exec(`INSERT INTO it_rk_off VALUES (1), (2)`)
 	oldPrefix, oldIndex := h.tableNames(raw, "public", "it_rk_off")
-	h.exec(`ALTER TABLE it_rk_off RENAME TO it_rk_off2`)
+	h.execOrSkipFlex(`ALTER TABLE it_rk_off RENAME TO it_rk_off2`, "ALTER TABLE")
 	prefix, index := h.tableNames(raw, "public", "it_rk_off2")
 	if prefix != oldPrefix || index != oldIndex {
 		t.Errorf("names after a plain rename: %q, %q, want %q, %q", prefix, index, oldPrefix, oldIndex)
@@ -296,7 +296,7 @@ func TestSQLRekeyConnectionOption(t *testing.T) {
 	if err := other.setConnOption(OptionStringRenameRekey, "false"); err != nil {
 		t.Fatal(err)
 	}
-	other.exec(`ALTER TABLE it_rk_conn2 RENAME TO it_rk_conn3`)
+	other.execOrSkipFlex(`ALTER TABLE it_rk_conn2 RENAME TO it_rk_conn3`, "ALTER TABLE")
 	if prefix, _ := h.tableNames(raw, "public", "it_rk_conn3"); prefix != movedPrefix {
 		t.Errorf("connection option off: prefix %q, want %q", prefix, movedPrefix)
 	}
@@ -356,7 +356,7 @@ func TestSQLRekeyFieldsAndCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.exec(`ALTER TABLE it_rk_fields DROP COLUMN kept`)
+	h.execOrSkipFlex(`ALTER TABLE it_rk_fields DROP COLUMN kept`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_rk_fields RENAME TO it_rk_fields2`)
 	if f := h.rowFields(raw, defaultSchema, "it_rk_fields2"); f[rowIDField] != 3 || f["id"] != 3 || f["v"] != 3 || f["ghost"] != 3 || f["kept"] != 0 {
 		t.Fatal("fields after first drop/rekey", f)
@@ -397,7 +397,7 @@ type stagedRekeySnapshot struct {
 
 func stageRekeySnapshot(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, from, to string) *stagedRekeySnapshot {
 	t.Helper()
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	base, pin, err := st.acquireSnapshot(h.ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -682,7 +682,7 @@ func TestSQLRekeyInformationSchema(t *testing.T) {
 	h.expectRows(q, "it_rk_is|BASE TABLE|"+names("it_rk_is"), "it_rk_isv|VIEW|NULL|NULL")
 
 	// A plain rename keeps the names; a re-keying one changes them.
-	h.exec(`ALTER TABLE it_rk_is RENAME TO it_rk_is2`)
+	h.execOrSkipFlex(`ALTER TABLE it_rk_is RENAME TO it_rk_is2`, "ALTER TABLE")
 	if names("it_rk_is2") != original {
 		t.Fatal("plain rename changed physical identity")
 	}
@@ -911,7 +911,7 @@ func testSQLRekeyConcurrentWriters(t *testing.T, quiesce bool) {
 		}
 		stopMatviewTestMaintenance(t, h)
 		stopMatviewTestMaintenance(t, writer)
-		snapshotDrainCompactionTest(t, &store{client: raw, snapshots: true})
+		snapshotDrainCompactionTest(t, &store{client: raw, snapshots: true, flex: h.isFlex()})
 		if exists, err := raw.HExists(h.ctx, snapshotCatalogKey, "compaction").Result(); err != nil || exists {
 			t.Fatal("compaction remained in flight", err)
 		}
@@ -1043,7 +1043,7 @@ func testSQLRekeyConcurrentWriters(t *testing.T, quiesce bool) {
 	}
 	for _, seg := range old.snapshotSegments() {
 		waitFor(t, "retired source reclamation", func() bool {
-			snapshotReapTest(&store{client: raw, snapshots: true}, h.ctx)
+			snapshotReapTest(&store{client: raw, snapshots: true, flex: h.isFlex()}, h.ctx)
 			return h.prefixKeyCount(raw, seg.Prefix) == 0
 		})
 		h.expectSnapshotReleased(raw, seg.Prefix, seg.Index)

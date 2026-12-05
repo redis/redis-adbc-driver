@@ -112,8 +112,21 @@ func TestBalancedPartitionReads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(vals) != 625 {
-			t.Fatalf("descriptor %d has %d rows, expected 625", i, len(vals))
+		want := 625
+		if h.isFlex() {
+			// Flex mode sends no segment counts when balancing (#786): it
+			// keeps equal row-ID spans, so all 2,500 surviving rows (row IDs
+			// 22501..25000) fall in the last descriptor.
+			if span := equalPartitionSpans(1, 25000, 4)[i]; d.Lo != span.lo || d.Hi != span.hi {
+				t.Fatalf("Flex balanced descriptor %d is not an equal span: %+v", i, d)
+			}
+			want = 0
+			if i == 3 {
+				want = 2500
+			}
+		}
+		if len(vals) != want {
+			t.Fatalf("descriptor %d has %d rows, expected %d", i, len(vals), want)
 		}
 		actual = append(actual, vals...)
 	}

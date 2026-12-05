@@ -724,7 +724,7 @@ func TestSQLSchemaScopeChecks(t *testing.T) {
 	h.setupSchemas()
 	h.exec(`CREATE TABLE it_sc1.c (a INTEGER CHECK (it_sc1.c.a > 0), b INTEGER CHECK (redis.it_sc1.c.b > 0),
 		CHECK (c.a < it_sc1.c.b))`)
-	h.exec(`ALTER TABLE it_sc1.c ADD CHECK (it_sc1.c.b < 100)`)
+	h.execOrSkipFlex(`ALTER TABLE it_sc1.c ADD CHECK (it_sc1.c.b < 100)`, "ALTER TABLE")
 	raw := h.rawClient()
 	got := h.storedChecks(raw, "it_sc1", "c")
 	want := []string{"c_a_check: a > 0", "c_b_check: b > 0", "c_check: a < b", "c_b_check1: b < 100"}

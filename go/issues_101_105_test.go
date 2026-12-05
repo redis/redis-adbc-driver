@@ -57,7 +57,7 @@ func TestSQLNamedIndexAndMatView(t *testing.T) {
 	})
 	h.exec("CREATE TABLE it_new_idx(id INTEGER NOINDEX, label VARCHAR NOINDEX)")
 	h.exec("INSERT INTO it_new_idx VALUES (1,'one'),(2,'two')")
-	h.exec("CREATE INDEX CONCURRENTLY IF NOT EXISTS it_new_idx_label ON it_new_idx USING btree(label) INCLUDE(id) WITH (fillfactor=80)")
+	h.execOrSkipFlex("CREATE INDEX CONCURRENTLY IF NOT EXISTS it_new_idx_label ON it_new_idx USING btree(label) INCLUDE(id) WITH (fillfactor=80)", "CREATE INDEX")
 	h.expectRows("SELECT is_indexed FROM information_schema.columns WHERE table_name='it_new_idx' AND column_name='label'", "YES")
 	h.expectRows("SELECT tablename FROM pg_indexes WHERE indexname='it_new_idx_label'", "it_new_idx")
 	h.expectRows("SELECT id FROM it_new_idx WHERE label='two'", "2")
@@ -129,7 +129,7 @@ func TestSQLNewFeatureErrorsAndMetadata(t *testing.T) {
 		h.exec("DROP SEQUENCE IF EXISTS it_new_cache")
 	})
 	h.exec("CREATE TABLE it_new_meta(id BIGINT NOT NULL, u UUID)")
-	h.exec("ALTER TABLE it_new_meta ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (START WITH 7)")
+	h.execOrSkipFlex("ALTER TABLE it_new_meta ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (START WITH 7)", "ALTER TABLE")
 	h.expectRows("INSERT INTO it_new_meta(u) VALUES ('A0EEBC999C0B4EF8BB6D6BB9BD380A11') RETURNING id", "7")
 	h.expectRows("SELECT is_identity,identity_generation,identity_start FROM information_schema.columns WHERE table_name='it_new_meta' AND column_name='id'", "YES|ALWAYS|7")
 	h.expectRows("SELECT sequence_name FROM information_schema.sequences WHERE sequence_name='it_new_meta_id_seq'", "it_new_meta_id_seq")
@@ -228,7 +228,7 @@ func TestSQLAutoIngestOwnershipAndFailedRefresh(t *testing.T) {
 	}
 	h.expectRows("SELECT generated_id,id FROM it_new_bulk ORDER BY generated_id", "1|10", "2|20")
 	h.expectRows("SELECT pg_get_serial_sequence('it_new_bulk','generated_id')", "public.it_new_bulk_generated_id_seq")
-	h.exec("CREATE MATERIALIZED VIEW it_new_refresh AS SELECT 100/id AS n FROM it_new_bulk")
+	h.execOrSkipFlex("CREATE MATERIALIZED VIEW it_new_refresh AS SELECT 100/id AS n FROM it_new_bulk", "materialized views")
 	h.exec("UPDATE it_new_bulk SET id=0")
 	h.expectError("REFRESH MATERIALIZED VIEW it_new_refresh", "division by zero")
 	h.expectRows("SELECT n FROM it_new_refresh ORDER BY n", "5", "10")
@@ -252,7 +252,10 @@ func TestSQLNewFeatureSQLStatesAndDependencies(t *testing.T) {
 		h.exec("DROP SEQUENCE IF EXISTS it_new_dependency_id_seq")
 	})
 	h.exec("CREATE TABLE it_new_dependency(id SERIAL, v INTEGER NOINDEX)")
-	h.exec("CREATE INDEX it_new_dependency_v_idx ON it_new_dependency(v)")
+	// Cleanups run last first: the table, which owns the sequence, goes before
+	// the DROP SEQUENCE above (dropTables' own cleanup runs after it).
+	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_new_dependency") })
+	h.execOrSkipFlex("CREATE INDEX it_new_dependency_v_idx ON it_new_dependency(v)", "CREATE INDEX")
 	h.expectError("CREATE SEQUENCE it_new_dependency_v_idx", "already exists")
 	h.expectError("ALTER TABLE it_new_dependency RENAME TO it_new_dependency_v_idx", "already exists")
 	h.exec("ALTER SEQUENCE it_new_dependency_id_seq OWNED BY NONE")

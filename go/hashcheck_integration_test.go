@@ -442,7 +442,16 @@ func TestACLHashTools(t *testing.T) {
 	a.user("it_hc_check", slices.Concat(aclCheckCommands, aclCheckMetaCommands, cluster, []string{"%R~it:hc:acl:*", "%R~adbc:*"})...)
 	a.user("it_hc_copy", slices.Concat(a.driverCommands(), aclCopyCommands, []string{"~adbc:*", "~public:*", "%R~it:hc:acl:*"})...)
 
-	r, err := InspectHashes(a.ctx, map[string]string{adbc.OptionKeyURI: a.userURI("it_hc_check")}, HashInspectOptions{Prefix: f.prefix})
+	// The users can't create the detection index: on a Flex database they set
+	// Flex mode (docs/redis-flex.md), as connectReader does.
+	userOptions := func(name string) map[string]string {
+		opts := map[string]string{adbc.OptionKeyURI: a.userURI(name)}
+		if a.searchOnFlex() {
+			opts[OptionStringFlex] = "true"
+		}
+		return opts
+	}
+	r, err := InspectHashes(a.ctx, userOptions("it_hc_check"), HashInspectOptions{Prefix: f.prefix})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +467,7 @@ func TestACLHashTools(t *testing.T) {
 	}
 	a.expectNoDenials("it_hc_check")
 
-	res, err := CopyHashes(a.ctx, map[string]string{adbc.OptionKeyURI: a.userURI("it_hc_copy")},
+	res, err := CopyHashes(a.ctx, userOptions("it_hc_copy"),
 		HashCopyOptions{Prefix: f.prefix, KeyColumn: "_key", Table: "it_hc_acl"})
 	if err != nil || res.Rows != 5 {
 		t.Fatalf("copy: %+v, %v", res, err)

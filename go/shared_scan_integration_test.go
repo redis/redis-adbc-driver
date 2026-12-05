@@ -94,6 +94,39 @@ func sharedScanPrimitivePlan(t *testing.T, h *sqlHarness, q string, params []Val
 	return ctx, e, p
 }
 
+// sharedScanReadPlan is sharedScanPrimitivePlan, or sharedScanPlan in Flex
+// mode. Flex mode has no Search row-ID ranges or cursors, which the
+// primitive's physical leaf stands for: it reads a published table's exact
+// row-ID directories and checks them against the descriptor's row count,
+// which the primitive clears (docs/redis-flex.md).
+func sharedScanReadPlan(t *testing.T, h *sqlHarness, q string, params []Value) (context.Context, *executor, *selectPlan) {
+	t.Helper()
+	if h.isFlex() {
+		return sharedScanPlan(t, h, q, params)
+	}
+	return sharedScanPrimitivePlan(t, h, q, params)
+}
+
+// checkFlexDirectoryScan checks Flex mode's plan for a published managed
+// table: no Search row-ID ranges, Search sort or HASH SCAN fallback, but a
+// read of the exact row-ID directories in bounded pages, sorted in the
+// driver (docs/redis-flex.md).
+func checkFlexDirectoryScan(t *testing.T, ctx context.Context, e *executor, p *selectPlan, sc selectScan) {
+	t.Helper()
+	if sc.req.ranges != nil || sc.req.sortBy != nil || sc.req.hashScan || !e.store.flexSnapshotTable(p.meta) {
+		t.Fatalf("Flex mode planned Search ranges, a Search sort or a HASH SCAN: %+v %v %v", sc.req.ranges, sc.req.sortBy, sc.req.hashScan)
+	}
+	it, err := e.openScan(ctx, sc.req, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := it.delta != nil
+	it.close(ctx)
+	if !directory {
+		t.Fatal("Flex scan did not page the exact row-ID directories")
+	}
+}
+
 func sharedScanExpected(query int) []string {
 	var rows []string
 	for id := 0; id < 2500; id++ {
@@ -151,7 +184,7 @@ func TestSharedScanExactResults(t *testing.T) {
 	const table = "it_shared_scan_exact"
 	h.setupStreamTable(table, 2500)
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
-	h.exec("ALTER TABLE " + table + " ADD COLUMN amount DECIMAL(12,2)")
+	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN amount DECIMAL(12,2)", "ALTER TABLE")
 	h.exec("UPDATE " + table + " SET amount=12.34 WHERE id % 2 = 0")
 	h.exec("UPDATE " + table + " SET label=NULL WHERE id % 7 = 0")
 	h.exec("DELETE FROM " + table + " WHERE id >= 100 AND id < 200")
@@ -272,13 +305,17 @@ func TestSharedScanUnrestrictedCapStillBoundsSort(t *testing.T) {
 		"SELECT id FROM " + table + " ORDER BY __rowid",
 	} {
 		t.Run(q, func(t *testing.T) {
-			ctx, e, plan := sharedScanPrimitivePlan(t, h, q, nil)
+			ctx, e, plan := sharedScanReadPlan(t, h, q, nil)
 			e.store.searchCaps[1] = 1 << 31
 			sc, err := e.prepareScan(ctx, plan, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if sc.req.ranges == nil || sc.req.ranges.cap > maxScanRangeRows || sc.req.ranges.cap < 1 {
+			if h.isFlex() {
+				// Flex mode sends no Search sort at all, whatever the cap: it
+				// pages the exact row-ID directories and sorts in the driver.
+				checkFlexDirectoryScan(t, ctx, e, plan, sc)
+			} else if sc.req.ranges == nil || sc.req.ranges.cap > maxScanRangeRows || sc.req.ranges.cap < 1 {
 				t.Fatalf("unbounded Search sort: %+v", sc.req.ranges)
 			}
 			actual, err := e.selectScanned(ctx, plan, sc, nil)
@@ -297,6 +334,7 @@ func TestSharedScanFallbacksAndPushdown(t *testing.T) {
 	const table = "it_shared_scan_scope"
 	h.setupStreamTable(table, 500)
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	flex := h.isFlex()
 	for _, q := range []string{
 		"SELECT id FROM " + table + " ORDER BY id DESC",
 		"SELECT id, row_number() OVER (ORDER BY id) FROM " + table,
@@ -306,7 +344,14 @@ func TestSharedScanFallbacksAndPushdown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if sc.req.ranges != nil || !sc.req.hashScan {
+		if flex {
+			// Flex mode has no HASH SCAN fallback for a published managed
+			// table: its exact-directory read is the complete plan
+			// (docs/redis-flex.md). Plan-only, so the primitive leaf will do.
+			if sc.req.ranges != nil || sc.req.hashScan || sc.req.sortBy != nil || !e.store.flexSnapshotTable(p.meta) {
+				t.Fatal("Flex mode left its exact-directory plan for an unsupported ordering")
+			}
+		} else if sc.req.ranges != nil || !sc.req.hashScan {
 			t.Fatal("unsupported ordering/plan lost its HASH fallback")
 		}
 	}
@@ -325,7 +370,14 @@ func TestSharedScanFallbacksAndPushdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc.req.ranges == nil || sc.req.where.query == "*" {
+	if flex {
+		// Flex mode keeps a single published baseline's Search terms (the
+		// filter of its complete candidates) but has no Search row-ID
+		// ranges (docs/redis-flex.md).
+		if sc.req.ranges != nil || sc.req.where.query == "*" {
+			t.Fatal("Flex selective predicate lost its Search terms or planned row-ID ranges")
+		}
+	} else if sc.req.ranges == nil || sc.req.where.query == "*" {
 		t.Fatal("selective predicate lost index pushdown")
 	}
 	it, err := e.openScan(ctx, sc.req, nil)
@@ -484,6 +536,14 @@ func TestSharedScanMeasurement(t *testing.T) {
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	q := "SELECT id FROM " + table
 	for _, mode := range []string{"bounded_primitive", "directory"} {
+		if mode == "bounded_primitive" && h.isFlex() {
+			// Flex mode has no bounded Search row-ID ranges (no FT.AGGREGATE
+			// or cursors, docs/redis-flex.md). Its plan is the exact-directory
+			// read that the directory mode measures and checks. (Its directory
+			// reader rightly refuses the primitive leaf, whose cleared row
+			// count no longer matches the directory.)
+			continue
+		}
 		counter := &sharedScanCounter{commands: map[string]int{}}
 		planner := sharedScanPrimitivePlan
 		if mode == "directory" {
@@ -531,13 +591,18 @@ func TestSharedScanMultiPageCursor(t *testing.T) {
 	const table = "it_shared_scan_pages"
 	h.setupStreamTable(table, 25000)
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
-	ctx, e, p := sharedScanPrimitivePlan(t, h, "SELECT id FROM "+table, nil)
+	ctx, e, p := sharedScanReadPlan(t, h, "SELECT id FROM "+table, nil)
 	e.store.searchCaps[1] = 12000
 	sc, err := e.prepareScan(ctx, p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc.req.ranges == nil {
+	flex := h.isFlex()
+	if flex {
+		// Flex mode opens no Search ranges or aggregate cursors: it pages the
+		// exact row-ID directories, here across several pages.
+		checkFlexDirectoryScan(t, ctx, e, p, sc)
+	} else if sc.req.ranges == nil {
 		t.Fatal("expected bounded source")
 	}
 	for _, early := range []bool{false, true} {
@@ -549,7 +614,9 @@ func TestSharedScanMultiPageCursor(t *testing.T) {
 			t.Fatal(r.Err())
 		}
 		id := cursorOf(r)
-		if sc.req.ranges.cap > cursorCount && id == 0 {
+		if flex && id != 0 {
+			t.Fatal("Flex mode opened an aggregate cursor")
+		} else if !flex && sc.req.ranges.cap > cursorCount && id == 0 {
 			t.Fatal("expected a live cursor across multiple pages in one range")
 		}
 		if early {

@@ -188,18 +188,31 @@ func TestSQLStreamResults(t *testing.T) {
 	small := map[string]string{OptionIntStreamBatchRows: "1000"}
 	// These checks exercise Search cursor ownership. An unordered managed
 	// scan uses exact directories; cover that lifecycle separately below.
+	// Flex mode sorts ORDER BY __rowid in the driver, without a Search
+	// cursor; TestSQLDirectoryStreamLifecycle covers its streams.
 	cursorTable := table + " ORDER BY __rowid"
+	flex := h.isFlex()
+	const cursorPlan = "Search cursor streams"
+	// Flex mode materializes ORDER BY without LIMIT (docs/redis-flex.md).
+	sortedCount := int64(-1)
+	if flex {
+		sortedCount = streamRows
+	}
 
 	t.Run("streams in insertion order", func(t *testing.T) {
 		rdr, n := h.openStream(h.ctx, h.conn, "SELECT id, label FROM "+cursorTable, nil, small)
 		defer rdr.Release()
 		if n != -1 {
+			skipFlexPlan(t, flex, cursorPlan)
 			t.Errorf("row count %d, want -1 for a stream", n)
 		}
 		if !rdr.Next() || rdr.RecordBatch().NumRows() != 1000 {
 			t.Fatalf("first batch: %v", rdr.Err())
 		}
 		id := cursorOf(rdr)
+		if id == 0 {
+			skipFlexPlan(t, flex, cursorPlan)
+		}
 		if id == 0 {
 			t.Fatal("after the first batch, the stream has no cursor")
 		}
@@ -226,7 +239,7 @@ func TestSQLStreamResults(t *testing.T) {
 		rdr, n := h.openStream(h.ctx, h.conn, "SELECT id FROM "+table+" ORDER BY id DESC", nil, small)
 		defer rdr.Release()
 		ids, _, err := readInts(rdr)
-		if err != nil || n != -1 || !slices.Equal(ids, sequence(streamRows-1, streamRows, -1)) {
+		if err != nil || n != sortedCount || !slices.Equal(ids, sequence(streamRows-1, streamRows, -1)) {
 			t.Errorf("count %d, %d ids, %v", n, len(ids), err)
 		}
 	})
@@ -237,6 +250,9 @@ func TestSQLStreamResults(t *testing.T) {
 			t.Fatal(rdr.Err())
 		}
 		id := cursorOf(rdr)
+		if id == 0 {
+			skipFlexPlan(t, flex, cursorPlan)
+		}
 		rdr.Release()
 		if id == 0 || h.delCursor(raw, table, id) {
 			t.Errorf("cursor %d was open after Release", id)
@@ -252,6 +268,9 @@ func TestSQLStreamResults(t *testing.T) {
 			t.Fatal(rdr.Err())
 		}
 		id := cursorOf(rdr)
+		if id == 0 {
+			skipFlexPlan(t, flex, cursorPlan)
+		}
 		cancel()
 		var ae adbc.Error
 		if rdr.Next() || !errors.As(rdr.Err(), &ae) || ae.Code != adbc.StatusCancelled {
@@ -277,6 +296,9 @@ func TestSQLStreamResults(t *testing.T) {
 			t.Fatal(rdr.Err())
 		}
 		id := cursorOf(rdr)
+		if id == 0 {
+			skipFlexPlan(t, flex, cursorPlan)
+		}
 		if err := conn.Close(h.ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -296,6 +318,9 @@ func TestSQLStreamResults(t *testing.T) {
 			t.Fatal(rdr.Err())
 		}
 		id := cursorOf(rdr)
+		if id == 0 {
+			skipFlexPlan(t, flex, cursorPlan)
+		}
 		c := canceler(t, st)
 		if err := c.Cancel(h.ctx); err != nil {
 			t.Fatal(err)
@@ -327,6 +352,9 @@ func TestSQLStreamResults(t *testing.T) {
 			t.Fatal(rdr.Err())
 		}
 		id := cursorOf(rdr)
+		if id == 0 {
+			skipFlexPlan(t, flex, cursorPlan)
+		}
 		read := make(chan error)
 		go func() {
 			_, _, err := readInts(rdr)
@@ -385,12 +413,24 @@ func TestSQLStreamResults(t *testing.T) {
 		if err != nil || n != -1 || !slices.Equal(ids, sequence(200, 8000, 2)) {
 			t.Errorf("streamed LIMIT: %d ids from %v (count %d), %v", len(ids), ids[:min(len(ids), 3)], n, err)
 		}
-		if id == 0 || h.delCursor(raw, table, id) {
+		if flex {
+			if id != 0 {
+				t.Errorf("Flex mode opened Search cursor %d", id)
+			}
+		} else if id == 0 || h.delCursor(raw, table, id) {
 			t.Errorf("cursor %d was open after the LIMIT", id)
 		}
 	})
 
 	t.Run("an error on a later page", func(t *testing.T) {
+		if flex {
+			// The driver's sort reads every row first: the error can come
+			// before the first batch.
+			if err := h.queryErr("SELECT 1000 / (id - 15000) FROM " + cursorTable); err == nil || !strings.Contains(err.Error(), "division by zero") {
+				t.Errorf("err = %v, want division by zero", err)
+			}
+			return
+		}
 		rdr, n := h.openStream(h.ctx, h.conn, "SELECT 1000 / (id - 15000) FROM "+cursorTable, nil, small)
 		defer rdr.Release()
 		id := cursorOf(rdr)
@@ -410,7 +450,11 @@ func TestSQLStreamResults(t *testing.T) {
 		if !rdr.Next() {
 			t.Fatal(rdr.Err())
 		}
-		if !h.delCursor(raw, table, cursorOf(rdr)) {
+		id := cursorOf(rdr)
+		if id == 0 {
+			skipFlexPlan(t, flex, cursorPlan)
+		}
+		if !h.delCursor(raw, table, id) {
 			t.Fatal("the stream's cursor wasn't open")
 		}
 		for rdr.Next() {
@@ -473,7 +517,7 @@ func TestSQLStreamResults(t *testing.T) {
 				actual = append(actual, id)
 			}
 		}
-		if n != -1 || rdr.Err() != nil || !slices.Equal(actual, expected) {
+		if n != sortedCount || rdr.Err() != nil || !slices.Equal(actual, expected) {
 			t.Fatalf("null-free numeric order: count=%d rows=%d err=%v", n, len(actual), rdr.Err())
 		}
 		// An actual visible NULL still requires the exact materializing fallback.
@@ -567,7 +611,13 @@ func TestSQLStreamSnapshotLifetime(t *testing.T) {
 			reader := newSQLHarness(t)
 			ctx, cancel := context.WithCancel(h.ctx)
 			defer cancel()
-			rdr, n := h.openStream(ctx, reader.conn, "SELECT id,label,qty FROM "+table+" ORDER BY __rowid", nil, map[string]string{OptionIntStreamBatchRows: "37"})
+			// Flex mode sorts ORDER BY in the driver; its stream is the
+			// unordered exact-directory scan, in row-ID order.
+			order := " ORDER BY __rowid"
+			if h.isFlex() {
+				order = ""
+			}
+			rdr, n := h.openStream(ctx, reader.conn, "SELECT id,label,qty FROM "+table+order, nil, map[string]string{OptionIntStreamBatchRows: "37"})
 			defer func() {
 				if rdr != nil {
 					rdr.Release()

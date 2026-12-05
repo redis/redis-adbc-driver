@@ -47,7 +47,7 @@ func TestSQLLateProjection(t *testing.T) {
 	}
 	// Verify planning and actual cursor payload, rather than only SQL results.
 	raw := h.rawClient()
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	if err := addSnapshotHooks(raw)(h.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -66,35 +66,43 @@ func TestSQLLateProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc, err := e.prepareScan(readCtx, plan, nil)
-	if err != nil || sc.req.late == nil || sc.req.limit != nil {
-		t.Fatalf("late plan: %v %v", sc, err)
-	}
-	it, err := e.openScan(readCtx, sc.req, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer it.close(readCtx)
-	cursors := []*scanIter{it}
-	if it.ordered != nil {
-		cursors = nil
-		for _, source := range it.ordered.sources {
-			cursors = append(cursors, source.iter)
+	if err == nil && h.isFlex() {
+		// Flex mode sorts in the driver and never plans late projection
+		// (prepareScan). The results below are checked in both modes.
+		if sc.req.late != nil {
+			t.Fatalf("Flex mode planned late projection: %v", sc)
 		}
-	}
-	if len(cursors) == 0 {
-		t.Fatal("late projection has no input cursors")
-	}
-	for _, source := range cursors {
-		if source.cur == nil {
-			t.Fatal("late projection bypassed indexed cursor")
+	} else {
+		if err != nil || sc.req.late == nil || sc.req.limit != nil {
+			t.Fatalf("late plan: %v %v", sc, err)
 		}
-		for _, raw := range source.cur.first {
-			if _, ok := raw["payload"]; ok {
-				t.Fatal("cursor loaded projection")
+		it, err := e.openScan(readCtx, sc.req, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer it.close(readCtx)
+		cursors := []*scanIter{it}
+		if it.ordered != nil {
+			cursors = nil
+			for _, source := range it.ordered.sources {
+				cursors = append(cursors, source.iter)
 			}
 		}
+		if len(cursors) == 0 {
+			t.Fatal("late projection has no input cursors")
+		}
+		for _, source := range cursors {
+			if source.cur == nil {
+				t.Fatal("late projection bypassed indexed cursor")
+			}
+			for _, raw := range source.cur.first {
+				if _, ok := raw["payload"]; ok {
+					t.Fatal("cursor loaded projection")
+				}
+			}
+		}
+		it.close(readCtx)
 	}
-	it.close(readCtx)
 	h.expectRows(`SELECT * FROM it_late WHERE url LIKE '%\%google%' ESCAPE '\' ORDER BY v LIMIT 1`, "4|9007199254740995|a%google|four|x")
 	h.expectRows("SELECT * FROM it_late WHERE url ILIKE '%google%' ORDER BY v LIMIT 1 OFFSET 2", "3|9007199254740994|Google|three|x")
 	h.expectRows("SELECT * FROM it_late WHERE url LIKE '%google%' ORDER BY v LIMIT 1", "2|9007199254740992|google|two|NULL")
@@ -113,6 +121,10 @@ func TestSQLLateProjection(t *testing.T) {
 
 func TestLateProjectionDeletedAndCancelled(t *testing.T) {
 	h := newSQLHarness(t)
+	// The test drives late projection's cursor directly. Flex mode never
+	// plans it (prepareScan sorts in the driver), and its SORTABLE fixture
+	// index is one Search on Flex refuses.
+	skipFlexPlan(t, h.isFlex(), "late projection")
 	st := &store{client: h.rawClient()}
 	// Exercise missing-HASH refill on an explicitly owned, unregistered source.
 	// Deleting a published managed HASH would violate immutable snapshot storage.

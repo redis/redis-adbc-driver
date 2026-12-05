@@ -179,7 +179,7 @@ func TestSubstraitIntegrationExact(t *testing.T) {
 	if err := st.SetSubstraitPlan(h.ctx, subBytes(t, p)); err != nil {
 		t.Fatal(err)
 	}
-	h.exec(`ALTER TABLE it_sub_exact ADD COLUMN extra INT`)
+	h.execOrSkipFlex(`ALTER TABLE it_sub_exact ADD COLUMN extra INT`, "ALTER TABLE")
 	if _, err := st.(*statementImpl).ExecuteSchema(h.ctx); !isStatus(err, adbc.StatusInvalidArgument) {
 		t.Fatal(err)
 	}

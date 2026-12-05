@@ -39,7 +39,7 @@ func TestSQLExpressionTraversalAggregateScopes(t *testing.T) {
 		if mode == "default" {
 			mode = PushdownExact
 		}
-		if _, _, indexed := h.planIn(queries[0].sql, mode); indexed != (mode != PushdownNone) {
+		if _, _, indexed := h.planIn(queries[0].sql, mode); indexed != h.indexAggregates(mode) {
 			t.Errorf("%s: ordinary aggregate pushdown eligibility changed: %t", mode, indexed)
 		}
 	})
@@ -47,7 +47,8 @@ func TestSQLExpressionTraversalAggregateScopes(t *testing.T) {
 	// would not catch accidentally disabling COUNT DISTINCT pushdown.
 	for _, i := range []int{1, 4} {
 		ctx, e, plan, wp := distinctSnapshotTestPlan(t, h, queries[i].sql)
-		if _, ok, err := e.indexCountDistinct(ctx, plan, wp, plan.aggregateCalls(), nil); err != nil || !ok {
+		// Flex mode counts distinct values in the driver.
+		if _, ok, err := e.indexCountDistinct(ctx, plan, wp, plan.aggregateCalls(), nil); err != nil || ok != h.indexAggregates(PushdownExact) {
 			t.Fatalf("distinct aggregate pushdown rejected scoped expression: ok=%t error=%v", ok, err)
 		}
 	}

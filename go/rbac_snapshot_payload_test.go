@@ -567,7 +567,7 @@ func checkSnapshotGrantedGenerations(t *testing.T, admin, reader *sqlHarness) {
 	waitRows("SELECT id FROM it_rbac_allowed ORDER BY id", "43\n44")
 	admin.exec("DELETE FROM it_rbac_allowed WHERE id=44")
 	waitRows("SELECT id FROM it_rbac_allowed", "43")
-	admin.exec("ALTER TABLE it_rbac_allowed ADD COLUMN extra INTEGER DEFAULT 7")
+	admin.execOrSkipFlex("ALTER TABLE it_rbac_allowed ADD COLUMN extra INTEGER DEFAULT 7", "ALTER TABLE")
 	reader.expectRows("SELECT id,extra FROM it_rbac_allowed", "43|7")
 	admin.exec("ALTER TABLE it_rbac_allowed ALTER COLUMN id TYPE BIGINT")
 	waitRows("SELECT id FROM it_rbac_allowed", "43")

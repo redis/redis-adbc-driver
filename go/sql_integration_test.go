@@ -1070,7 +1070,7 @@ func TestSQLAlterTable(t *testing.T) {
 	h.exec(`INSERT INTO it_alter VALUES (1, 'a', 10), (2, 'b', 20), (3, 'c', NULL)`)
 
 	// RENAME COLUMN: SQL name changes, data and index attribute stay.
-	h.exec(`ALTER TABLE it_alter RENAME COLUMN name TO label`)
+	h.execOrSkipFlex(`ALTER TABLE it_alter RENAME COLUMN name TO label`, "ALTER TABLE")
 	h.expectRows(`SELECT id, label FROM it_alter WHERE label = 'b'`, "2|b")
 	h.expectError(`SELECT name FROM it_alter`, "does not exist")
 	if f := h.rowFields(raw, "public", "it_alter"); f["name"] != 3 || f["label"] != 0 {
@@ -1138,7 +1138,14 @@ func TestSQLAlterCleanupResumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.exec("ALTER TABLE " + table + " DROP COLUMN ghost")
+	if h.isFlex() {
+		// Flex mode refuses the ALTER and the test ends there, before the
+		// reopened connection below registers the final DROP. h is still
+		// open then; later it is closed on purpose, so this cleanup is
+		// registered only on that path.
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.execOrSkipFlex("ALTER TABLE "+table+" DROP COLUMN ghost", "ALTER TABLE")
 	if n := h.rowFields(raw, defaultSchema, table)["ghost"]; n != 0 {
 		t.Fatal("dropped field remains in current output", n)
 	}
@@ -1258,7 +1265,7 @@ func TestSQLInformationSchema(t *testing.T) {
 		"BASE TABLE|5", "VIEW|2")
 
 	// It reflects ALTER TABLE.
-	h.exec(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`)
+	h.execOrSkipFlex(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`, "ALTER TABLE")
 	h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
 		"id", "full_name", "country")
 
@@ -1808,7 +1815,7 @@ func TestSQLTruncate(t *testing.T) {
 	h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x'), (2, 'b', NULL), (3, 'c', 'z')")
 	// The index is rebuilt from metadata, so columns added or renamed by
 	// ALTER TABLE must still be indexed afterwards.
-	h.exec("ALTER TABLE it_trunc ADD COLUMN qty INTEGER")
+	h.execOrSkipFlex("ALTER TABLE it_trunc ADD COLUMN qty INTEGER", "ALTER TABLE")
 	h.exec("ALTER TABLE it_trunc RENAME COLUMN name TO label")
 	h.exec("INSERT INTO it_trunc (id, label, qty) VALUES (4, 'd', 7)")
 	h.exec("CREATE TABLE it_trunc2 (k VARCHAR)")
@@ -2025,7 +2032,7 @@ func TestSQLDropBehaviorKeywords(t *testing.T) {
 	// CASCADE; the keywords are accepted (dependencies aren't tracked).
 	h.exec("CREATE TABLE it_dropkw (a BIGINT, b VARCHAR)")
 	h.exec("CREATE VIEW it_dropkw_v AS SELECT a FROM it_dropkw")
-	h.exec("ALTER TABLE it_dropkw DROP COLUMN b CASCADE")
+	h.execOrSkipFlex("ALTER TABLE it_dropkw DROP COLUMN b CASCADE", "ALTER TABLE")
 	h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw'", "a")
 	h.exec("DROP VIEW IF EXISTS it_dropkw_v RESTRICT")
 	h.exec("DROP TABLE IF EXISTS it_dropkw CASCADE")
@@ -2078,6 +2085,7 @@ func TestSQLAlterViewRename(t *testing.T) {
 	// Tables and views share one namespace.
 	h.expectError("ALTER VIEW it_av_m RENAME TO it_av_other", `view "public"."it_av_other" already exists`)
 	h.expectError("ALTER VIEW it_av_m RENAME TO it_av_table", "already exists as a table")
+	h.skipFlexStatement("ALTER TABLE it_av_table RENAME TO it_av_other", "ALTER TABLE")
 	h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
 	h.expectError("ALTER VIEW it_av_m RENAME TO secondary.it_av_m", "cannot move a view to another schema")
 
@@ -2251,8 +2259,9 @@ func TestSQLScalarFunctions(t *testing.T) {
 		{`SELECT SPLIT_PART(code, '-', 1) AS prefix, COUNT(*) FROM it_fn GROUP BY prefix ORDER BY prefix`, false, []string{"ab|1", "cd|1", "ef|1", "NULL|1"}},
 		{`SELECT SUM(ROUND(amt)), MAX(LENGTH(s)) FROM it_fn`, false, []string{"10|15"}},
 	} {
-		if _, _, indexAgg := h.planOf(c.sql); indexAgg != c.indexAgg {
-			t.Errorf("%s: aggregated in the index = %v, want %v", c.sql, indexAgg, c.indexAgg)
+		// Flex mode aggregates in the driver.
+		if _, _, indexAgg := h.planOf(c.sql); indexAgg != (c.indexAgg && h.indexAggregates(PushdownExact)) {
+			t.Errorf("%s: aggregated in the index = %v, want %v", c.sql, indexAgg, !indexAgg)
 		}
 		h.expectRows(c.sql, c.rows...)
 	}
@@ -3318,8 +3327,9 @@ func TestSQLSelectDistinct(t *testing.T) {
 
 	// Over indexed columns DISTINCT is computed in the index (GROUPBY);
 	// NOINDEX columns, stars and expressions are de-duplicated by the driver.
-	if _, _, indexAgg := h.planOf("SELECT DISTINCT g, v FROM it_dist"); !indexAgg {
-		t.Error("SELECT DISTINCT g, v should run as an index GROUPBY")
+	// Flex mode de-duplicates every DISTINCT in the driver.
+	if _, _, indexAgg := h.planOf("SELECT DISTINCT g, v FROM it_dist"); indexAgg != h.indexAggregates(PushdownExact) {
+		t.Errorf("SELECT DISTINCT g, v should run as an index GROUPBY (Flex mode: in the driver); index %v", indexAgg)
 	}
 	if _, _, indexAgg := h.planOf("SELECT DISTINCT g, s FROM it_dist"); indexAgg {
 		t.Error("SELECT DISTINCT over a NOINDEX column can't run in the index")
@@ -3509,7 +3519,16 @@ func TestSQLInexactConstantPushdown(t *testing.T) {
 		"SELECT n FROM it_inexact WHERE n = 1.25", "SELECT s FROM it_inexact WHERE s = 'a'",
 		"SELECT d FROM it_inexact WHERE d >= TIMESTAMP '2024-01-02 00:00:00'",
 	} {
-		if query, residual, _ := h.planOf(q); query == "" || residual {
+		query, residual, _ := h.planOf(q)
+		if h.isFlex() {
+			// Flex mode reads a managed table's exact row-ID directories
+			// and checks the whole predicate on the rows.
+			if query != "*" || !residual {
+				t.Errorf("%s: query %q, residual %v; want Flex mode's directory read with the predicate as a residual", q, query, residual)
+			}
+			continue
+		}
+		if query == "" || residual {
 			t.Errorf("%s: query %q, residual %v; want an index query only", q, query, residual)
 		}
 	}

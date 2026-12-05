@@ -327,7 +327,7 @@ func TestSQLTempTables(t *testing.T) {
 	}
 
 	// ALTER TABLE works on temporary tables.
-	h.exec(`ALTER TABLE it_tmp RENAME COLUMN label TO tag`)
+	h.execOrSkipFlex(`ALTER TABLE it_tmp RENAME COLUMN label TO tag`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_tmp ADD COLUMN note VARCHAR`)
 	h.exec(`ALTER TABLE it_tmp RENAME TO it_tmp2`)
 	h.expectRows(`SELECT id, tag, note FROM it_tmp2 ORDER BY id`, "2|b|NULL", "3|c|NULL")
@@ -615,7 +615,7 @@ func TestSQLTempSweep(t *testing.T) {
 	// The connection that will die: a store and executor like a
 	// connection's own, with its own client.
 	client := h.rawClient()
-	gone := &store{client: client, snapshots: true}
+	gone := &store{client: client, snapshots: true, flex: h.isFlex()}
 	t.Cleanup(func() { gone.stopHeartbeat() })
 	run := func(sql string) {
 		t.Helper()

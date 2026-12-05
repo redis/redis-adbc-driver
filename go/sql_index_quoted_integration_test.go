@@ -14,7 +14,7 @@ func TestSQLQuotedNamedIndexes(t *testing.T) {
 	h.exec("CREATE SCHEMA it_quoted_idx")
 	h.exec(`CREATE TABLE it_quoted_idx.source_rows ("Customer ID" BIGINT, "CamelCase" BIGINT NOINDEX, "a""b:@{}[]| -" TEXT)`)
 	h.exec(`INSERT INTO it_quoted_idx.source_rows VALUES (1,2,'One'),(3,4,'Two'),(NULL,NULL,NULL)`)
-	h.exec("CREATE MATERIALIZED VIEW it_quoted_idx.mv AS SELECT * FROM it_quoted_idx.source_rows")
+	h.execOrSkipFlex("CREATE MATERIALIZED VIEW it_quoted_idx.mv AS SELECT * FROM it_quoted_idx.source_rows", "materialized views")
 	for _, table := range []string{"source_rows", "mv"} {
 		t.Run(table, func(t *testing.T) {
 			local := *h

@@ -435,7 +435,7 @@ func TestSQLOuterAggregatePushdown(t *testing.T) {
 		}
 	}
 	// The outer query computes SUM(v) with its GROUP BY in the index.
-	if !h.indexAggIn(PushdownExact, `select v, (select sum(g.v) from it_gq.g x where x.id = 1) from it_gq.g group by v`) {
+	if h.indexAggIn(PushdownExact, `select v, (select sum(g.v) from it_gq.g x where x.id = 1) from it_gq.g group by v`) != h.indexAggregates(PushdownExact) {
 		t.Error("the outer-level SUM(g.v) doesn't run in the index")
 	}
 

@@ -53,7 +53,7 @@ func TestSQLCompactIntegerTuples(t *testing.T) {
 		}
 	}
 	h.exec("INSERT INTO " + table + " (g,u,a) VALUES " + strings.Join(rows, ","))
-	h.exec("ALTER TABLE " + table + " ADD COLUMN d SMALLINT DEFAULT 11")
+	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN d SMALLINT DEFAULT 11", "ALTER TABLE")
 	h.exec("UPDATE " + table + " SET w=NULL WHERE __rowid IN (3,5003)")
 	h.exec("DELETE FROM " + table + " WHERE __rowid IN (4,5004)")
 	h.expectRows("SELECT COUNT(*),MIN(d),MAX(d) FROM "+table, "9998|11|11")

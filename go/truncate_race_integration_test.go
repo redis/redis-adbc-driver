@@ -260,13 +260,13 @@ func TestSQLTruncateDuringAddColumn(t *testing.T) {
 	raw := h.rawClient()
 	h.exec("CREATE TABLE it_tr_alt (id BIGINT)")
 	h.exec("INSERT INTO it_tr_alt VALUES (1),(2)")
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	ctx, pin, work := snapshotStageSQL(t, st, h.ctx, "", "TRUNCATE it_tr_alt")
 	private, err := st.getTable(ctx, defaultSchema, "it_tr_alt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.exec("ALTER TABLE it_tr_alt ADD COLUMN z INTEGER")
+	h.execOrSkipFlex("ALTER TABLE it_tr_alt ADD COLUMN z INTEGER", "ALTER TABLE")
 	h.expectStagedTruncateConflict(raw, st, ctx, pin, work)
 	h.expectSnapshotReleased(raw, private.prefix(), private.index())
 	h.expectRows("SELECT id,z FROM it_tr_alt ORDER BY id", "1|NULL", "2|NULL")
@@ -286,7 +286,8 @@ func TestSQLAddColumnDuringTruncate(t *testing.T) {
 	raw := h.rawClient()
 	h.exec("CREATE TABLE it_tr_alt2 (id BIGINT)")
 	h.exec("INSERT INTO it_tr_alt2 VALUES (1),(2)")
-	st := &store{client: raw, snapshots: true}
+	h.skipFlexStatement("ALTER TABLE it_tr_alt2 ADD COLUMN z INTEGER DEFAULT 7", "ALTER TABLE")
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	ctx, pin, work := snapshotStageSQL(t, st, h.ctx, "", "ALTER TABLE it_tr_alt2 ADD COLUMN z INTEGER DEFAULT 7")
 	private, err := st.getTable(ctx, defaultSchema, "it_tr_alt2")
 	if err != nil {
@@ -315,7 +316,7 @@ func TestSQLTruncateAllOrNone(t *testing.T) {
 	h.exec("INSERT INTO it_tr_a VALUES (1),(2)")
 	h.exec("INSERT INTO it_tr_b VALUES (3)")
 	before := h.inspectTable(raw, defaultSchema, "it_tr_a")
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	ctx, pin, work := snapshotStageSQL(t, st, h.ctx, "", "TRUNCATE it_tr_a,it_tr_b")
 	var private []*tableMeta
 	for _, name := range []string{"it_tr_a", "it_tr_b"} {
@@ -352,7 +353,7 @@ func TestSQLDropDuringTruncate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	ctx, pin, work := snapshotStageSQL(t, st, h.ctx, "", "DROP TABLE it_tr_drop")
 	h.exec("TRUNCATE it_tr_drop")
 	h.exec("INSERT INTO it_tr_drop VALUES (3)")

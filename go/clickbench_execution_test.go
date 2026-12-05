@@ -42,14 +42,24 @@ func TestSQLCheckedParallelInputs(t *testing.T) {
 	h.exec("INSERT INTO it_checked_parallel(v) VALUES (9007199254740993),(-9007199254740993),(7),(NULL)")
 	sql := "SELECT SUM(v+1),AVG(v*2),COUNT(v-1),MIN(v+1),MAX(v+1),SUM(v+1) FROM it_checked_parallel"
 	h.sparseSnapshotTable("it_checked_parallel", 4096, map[int64]int64{2: 3000})
-	e, plan, wp := distinctTestPlan(t, h, sql)
+	// Flex mode aggregates a managed table from its exact row-ID directories,
+	// only under a statement's pinned snapshot (parallelAggregate's native
+	// check), as execution passes it. Default mode keeps its unpinned reads.
+	flex := h.isFlex()
+	readCtx := func(pinned context.Context) context.Context {
+		if flex {
+			return pinned
+		}
+		return h.ctx
+	}
+	pinned, e, plan, wp := distinctSnapshotTestPlan(t, h, sql)
 	for _, workers := range []int{1, 2, 4} {
 		e.queryWorkers = workers
-		got, handled, err := e.parallelAggregate(h.ctx, plan, wp, plan.aggregateCalls(), nil)
+		got, handled, err := e.parallelAggregate(readCtx(pinned), plan, wp, plan.aggregateCalls(), nil)
 		if err != nil || !handled {
 			t.Fatalf("workers=%d handled=%v err=%v", workers, handled, err)
 		}
-		want, err := e.serialDriverAggregate(h.ctx, plan, wp, plan.aggregateCalls(), nil)
+		want, err := e.serialDriverAggregate(readCtx(pinned), plan, wp, plan.aggregateCalls(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,10 +77,10 @@ func TestSQLCheckedParallelInputs(t *testing.T) {
 		"SELECT SUM(v),SUM(v+1) FROM it_checked_parallel",
 		"SELECT SUM(n+(v+1)) FROM it_checked_parallel",
 	} {
-		e, plan, wp = distinctTestPlan(t, h, query)
+		pinned, e, plan, wp = distinctSnapshotTestPlan(t, h, query)
 		e.queryWorkers = 2
-		_, handled, got := e.parallelAggregate(h.ctx, plan, wp, plan.aggregateCalls(), nil)
-		_, want := e.serialDriverAggregate(h.ctx, plan, wp, plan.aggregateCalls(), nil)
+		_, handled, got := e.parallelAggregate(readCtx(pinned), plan, wp, plan.aggregateCalls(), nil)
+		_, want := e.serialDriverAggregate(readCtx(pinned), plan, wp, plan.aggregateCalls(), nil)
 		if !handled || got == nil || want == nil || got.Error() != want.Error() {
 			t.Fatalf("%s handled=%v errors: %v / %v", query, handled, got, want)
 		}
@@ -263,6 +273,11 @@ func TestSQLExecutionDiagnosticsAndStreamTopK(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !sc.req.hashScan || sc.indexSort || sc.req.late != nil || !sc.req.need["payload"] || !sc.req.need["phrase"] {
+		if !sc.req.hashScan && !sc.indexSort && sc.req.late == nil && sc.req.need["payload"] && sc.req.need["phrase"] {
+			// Flex mode's plan: it reads exact directories and sorts in the
+			// driver, so it has no aggregate-cap HASH fallback (prepareScan).
+			skipFlexPlan(t, h.isFlex(), "the aggregate-cap HASH-scan fallback")
+		}
 		t.Fatal("cap fallback dropped projection inputs")
 	}
 	got, handled, err := e.selectTopK(h.ctx, plan, sc, nil)
@@ -291,6 +306,10 @@ func TestSQLParallelExactTopK(t *testing.T) {
 	}
 	got, handled, err := e.parallelSelectTopK(h.ctx, plan, sc, nil)
 	if err != nil || !handled {
+		if err == nil {
+			// parallelSelectTopK returns at once in Flex mode (#323).
+			skipFlexPlan(t, h.isFlex(), "parallel top-K row-ID ranges")
+		}
 		t.Fatalf("handled=%v err=%v", handled, err)
 	}
 	want, err := e.selectScanned(h.ctx, plan, sc, nil)

@@ -105,6 +105,8 @@ func TestSQLRenameDuringDrop(t *testing.T) {
 				h.exec("CREATE TABLE it_dr_t (id BIGINT,note VARCHAR)")
 				h.exec("INSERT INTO it_dr_t VALUES (1,'a'),(2,'b')")
 				prefix, index := h.tableNames(raw, "public", "it_dr_t")
+				// Without adbc.redis.rename_rekey, Flex mode refuses a rename.
+				h.skipFlexStatement("ALTER TABLE it_dr_t RENAME TO it_dr_u", "ALTER TABLE")
 				changes := []string{"ALTER TABLE it_dr_t RENAME TO it_dr_u"}
 				if variant.reuse {
 					changes = append(changes, "CREATE TABLE it_dr_t (x INTEGER)", "INSERT INTO it_dr_t VALUES (7)")
@@ -163,6 +165,9 @@ func TestSQLDropDuringRename(t *testing.T) {
 	h.exec("CREATE TABLE it_dr_t (id BIGINT)")
 	h.exec("INSERT INTO it_dr_t VALUES (1),(2)")
 	prefix, index := h.tableNames(raw, "public", "it_dr_t")
+	// Without adbc.redis.rename_rekey, Flex mode refuses the rename before
+	// it reaches the boundary.
+	h.skipFlexStatement("ALTER TABLE it_dr_t RENAME TO it_dr_u", "ALTER TABLE")
 	publish := other.stagePublication("", "DROP TABLE it_dr_t")
 	fired := false
 	testHookRenaming = func() {
@@ -281,6 +286,7 @@ func TestSQLRenameDuringDropTemp(t *testing.T) {
 	h.exec("INSERT INTO it_dr_tmp VALUES (1),(2)")
 	schema := tempSchemaBase + h.newTempID(raw, before)
 	prefix, index := h.tableNames(raw, schema, "it_dr_tmp")
+	h.skipFlexStatement("ALTER TABLE pg_temp.it_dr_tmp RENAME TO it_dr_tmp2", "ALTER TABLE")
 	publish := h.stagePublication("", "ALTER TABLE pg_temp.it_dr_tmp RENAME TO it_dr_tmp2")
 	fired := false
 	testHookDropping = func() {

@@ -99,14 +99,29 @@ func TestBoundedScanRejectsBuildingIndex(t *testing.T) {
 	h.setupStreamTable(table, 25000)
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	hook := &rangeReadinessHook{index: h.inspectTable(h.rawClient(), defaultSchema, table).index()}
-	ctx, e, p := readinessScanPlan(t, h, "SELECT id FROM "+table, hook, true)
+	// Flex mode plans its own read: the cursor primitive's cleared row count
+	// is one its exact-directory reader refuses.
+	ctx, e, p := readinessScanPlan(t, h, "SELECT id FROM "+table, hook, !h.isFlex())
 	sc, err := e.prepareScan(ctx, p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc.req.ranges = &rowIDRangeScan{lo: 1, hi: 25000, cap: 50000, configured: 50000}
 	hook.active.Store(true)
 	hook.building.Store(true)
+	if h.isFlex() {
+		// Flex mode reads published managed rows from their exact row-ID
+		// directory, never from the index, so a building index can't bound
+		// or truncate this read: it stays complete and opens no aggregate.
+		if sc.req.ranges != nil || sc.req.hashScan || !e.store.flexSnapshotTable(sc.req.meta) {
+			t.Fatal("Flex ordinary read must use the exact row-ID directory")
+		}
+		_, rows, err := e.scan(ctx, sc.req, nil)
+		if err != nil || len(rows) != 25000 || hook.aggregates.Load() != 0 {
+			t.Fatalf("Flex directory read beside a building index: %d rows, %d aggregates, %v", len(rows), hook.aggregates.Load(), err)
+		}
+		return
+	}
+	sc.req.ranges = &rowIDRangeScan{lo: 1, hi: 25000, cap: 50000, configured: 50000}
 	it, err := e.openScan(ctx, sc.req, nil)
 	if it != nil {
 		it.close(ctx)
@@ -127,17 +142,31 @@ func TestBoundedScanReadinessTransitions(t *testing.T) {
 	for _, phase := range []string{"after_open", "between_pages", "during_page", "between_ranges"} {
 		t.Run(phase, func(t *testing.T) {
 			hook := &rangeReadinessHook{index: h.inspectTable(h.rawClient(), defaultSchema, table).index()}
-			ctx, e, p := readinessScanPlan(t, h, "SELECT id FROM "+table, hook, true)
+			ctx, e, p := readinessScanPlan(t, h, "SELECT id FROM "+table, hook, !h.isFlex())
 			sc, err := e.prepareScan(ctx, p, nil)
 			if err != nil {
 				t.Fatal(err)
+			}
+			hook.active.Store(true)
+			if h.isFlex() {
+				// Flex mode opens no Search cursor here: the exact row-ID
+				// directory supplies every page whatever the index's
+				// readiness, so no transition can expose an unsafe page.
+				if sc.req.ranges != nil || sc.req.hashScan || !e.store.flexSnapshotTable(sc.req.meta) {
+					t.Fatal("Flex ordinary read must use the exact row-ID directory")
+				}
+				hook.building.Store(true)
+				_, rows, err := e.scan(ctx, sc.req, nil)
+				if err != nil || len(rows) != 25000 || hook.aggregates.Load() != 0 {
+					t.Fatalf("Flex directory read: %d rows, %d aggregates, %v", len(rows), hook.aggregates.Load(), err)
+				}
+				return
 			}
 			cap := int64(50000)
 			if phase == "between_ranges" {
 				cap = 1000
 			}
 			sc.req.ranges = &rowIDRangeScan{lo: 1, hi: 25000, cap: cap, configured: cap}
-			hook.active.Store(true)
 			hook.afterAggregate.Store(phase == "after_open")
 			it, err := e.openScan(ctx, sc.req, nil)
 			if phase == "after_open" {
@@ -199,7 +228,13 @@ func TestOrdinaryBuildingIndexUsesHashFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc.req.ranges != nil || !sc.req.hashScan {
+	if h.isFlex() {
+		// Flex mode needs no HASH fallback: openScan reads published managed
+		// rows from their exact row-ID directory, never from the index.
+		if sc.req.ranges != nil || sc.req.hashScan || !e.store.flexSnapshotTable(sc.req.meta) {
+			t.Fatal("Flex ordinary read must use the exact row-ID directory")
+		}
+	} else if sc.req.ranges != nil || !sc.req.hashScan {
 		t.Fatal("ordinary read lost complete HASH fallback")
 	}
 	// Admission exercises the physical cursor primitive, but execution has
