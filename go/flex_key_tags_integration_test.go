@@ -75,7 +75,7 @@ func TestSQLFlexTagKeyMirror(t *testing.T) {
 		}
 		rows = append(rows, fmt.Sprintf("(%s,%d)", text, qty))
 	}
-	want := fmt.Sprintf("Y/utf8|%d/int64|%d/decimal256(76, 0)", count, sum)
+	want := fmt.Sprintf("Y/utf8|%d/int64|%d/decimal(38, 0)", count, sum)
 	h.exec("CREATE TABLE it_ktm_lineitem (l_orderkey BIGINT, l_qty BIGINT)")
 	h.exec("INSERT INTO it_ktm_lineitem VALUES " + strings.Join(rows, ","))
 	keyTagMirrors = false
