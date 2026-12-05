@@ -421,9 +421,26 @@ func TestSQLKeyPrefixesNotReused(t *testing.T) {
 	}
 	create()
 	prefix, index := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names")
-	h.execOrSkipFlex("ALTER TABLE it_sr_names RENAME TO it_sr_names2", "ALTER TABLE")
-	if p, i := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names2"); p != prefix || i != index {
-		t.Fatal("metadata-only rename changed physical identity")
+	if h.isFlex() {
+		// Flex mode renames only with rename_rekey, which moves the rows to
+		// a fresh physical identity: that one must not be reused either.
+		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		h.exec("ALTER TABLE it_sr_names RENAME TO it_sr_names2")
+		if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+			t.Fatal(err)
+		}
+		p, i := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names2")
+		if seen[p] || seen[i] {
+			t.Fatal("rekeying rename reused physical identity")
+		}
+		seen[p], seen[i] = true, true
+	} else {
+		h.exec("ALTER TABLE it_sr_names RENAME TO it_sr_names2")
+		if p, i := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names2"); p != prefix || i != index {
+			t.Fatal("metadata-only rename changed physical identity")
+		}
 	}
 	create()
 	h.expectRows("SELECT COUNT(*) FROM it_sr_names", "0")

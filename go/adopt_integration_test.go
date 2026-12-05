@@ -159,7 +159,16 @@ func TestAdoptHashes(t *testing.T) {
 	// Managed copies support normal writes/DDL while preserving source data.
 	h.exec(`INSERT INTO it_ad_users (name) VALUES ('private only')`)
 	h.expectRows(`SELECT name FROM it_ad_users WHERE __key IS NULL`, "private only")
-	h.execOrSkipFlex(`ALTER TABLE it_ad_users ADD COLUMN private_note VARCHAR`, "ALTER TABLE")
+	// Flex mode refuses ALTER TABLE except a rename with rename_rekey: it
+	// checks the refusals of the others, renames back with rename_rekey too,
+	// and keeps zip. The source checks, TRUNCATE, DROP and re-import below
+	// don't depend on the column changes.
+	flex := h.isFlex()
+	if flex {
+		checkFlexRefusal(t, "ADD COLUMN", h.execErr(`ALTER TABLE it_ad_users ADD COLUMN private_note VARCHAR`), "ALTER TABLE")
+	} else {
+		h.exec(`ALTER TABLE it_ad_users ADD COLUMN private_note VARCHAR`)
+	}
 	if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -168,8 +177,21 @@ func TestAdoptHashes(t *testing.T) {
 	if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
 		t.Fatal(err)
 	}
-	h.exec(`ALTER TABLE it_ad_users_r RENAME TO it_ad_users`)
-	h.exec(`ALTER TABLE it_ad_users DROP COLUMN zip`)
+	if flex {
+		checkFlexRefusal(t, "plain RENAME TO", h.execErr(`ALTER TABLE it_ad_users_r RENAME TO it_ad_users`), "ALTER TABLE")
+		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		h.exec(`ALTER TABLE it_ad_users_r RENAME TO it_ad_users`)
+		if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+			t.Fatal(err)
+		}
+		h.expectRows(`SELECT name, zip FROM it_ad_users WHERE __key = 'it:ad:user:bob'`, "Bob|NULL")
+		checkFlexRefusal(t, "DROP COLUMN", h.execErr(`ALTER TABLE it_ad_users DROP COLUMN zip`), "ALTER TABLE")
+	} else {
+		h.exec(`ALTER TABLE it_ad_users_r RENAME TO it_ad_users`)
+		h.exec(`ALTER TABLE it_ad_users DROP COLUMN zip`)
+	}
 	if v := f.raw.HGet(h.ctx, "it:ad:user:1", "zip").Val(); v != "00007" {
 		t.Errorf("DROP COLUMN changed source zip: %q", v)
 	}

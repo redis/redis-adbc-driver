@@ -1265,9 +1265,17 @@ func TestSQLInformationSchema(t *testing.T) {
 		"BASE TABLE|5", "VIEW|2")
 
 	// It reflects ALTER TABLE.
-	h.execOrSkipFlex(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`, "ALTER TABLE")
-	h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
-		"id", "full_name", "country")
+	if h.isFlex() {
+		// Flex mode refuses RENAME COLUMN, and the columns stay as they were.
+		// The read-only checks below don't depend on the rename.
+		checkFlexRefusal(t, "RENAME COLUMN", h.execErr(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`), "ALTER TABLE")
+		h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
+			"id", "name", "country")
+	} else {
+		h.exec(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`)
+		h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
+			"id", "full_name", "country")
+	}
 
 	// Read-only.
 	h.expectError(`CREATE TABLE information_schema.x (a INT)`, "read-only")
@@ -1811,12 +1819,22 @@ func TestSQLTruncate(t *testing.T) {
 	t.Cleanup(drop)
 	raw := h.rawClient()
 
-	h.exec("CREATE TABLE it_trunc (id BIGINT NOT NULL, name VARCHAR, note VARCHAR NOINDEX)")
-	h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x'), (2, 'b', NULL), (3, 'c', 'z')")
-	// The index is rebuilt from metadata, so columns added or renamed by
-	// ALTER TABLE must still be indexed afterwards.
-	h.execOrSkipFlex("ALTER TABLE it_trunc ADD COLUMN qty INTEGER", "ALTER TABLE")
-	h.exec("ALTER TABLE it_trunc RENAME COLUMN name TO label")
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so the table starts with its final
+		// columns, and the first rows get the NULL qty that ADD COLUMN gives
+		// them in default mode. Flex mode doesn't cover what the ALTERs make:
+		// rows written before qty existed, label stored in its original
+		// field (name), and the index rebuilt with those columns.
+		h.exec("CREATE TABLE it_trunc (id BIGINT NOT NULL, label VARCHAR, note VARCHAR NOINDEX, qty INTEGER)")
+		h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x', NULL), (2, 'b', NULL, NULL), (3, 'c', 'z', NULL)")
+	} else {
+		h.exec("CREATE TABLE it_trunc (id BIGINT NOT NULL, name VARCHAR, note VARCHAR NOINDEX)")
+		h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x'), (2, 'b', NULL), (3, 'c', 'z')")
+		// The index is rebuilt from metadata, so columns added or renamed by
+		// ALTER TABLE must still be indexed afterwards.
+		h.exec("ALTER TABLE it_trunc ADD COLUMN qty INTEGER")
+		h.exec("ALTER TABLE it_trunc RENAME COLUMN name TO label")
+	}
 	h.exec("INSERT INTO it_trunc (id, label, qty) VALUES (4, 'd', 7)")
 	h.exec("CREATE TABLE it_trunc2 (k VARCHAR)")
 	h.exec("INSERT INTO it_trunc2 VALUES ('p'), ('q')")
@@ -1874,7 +1892,7 @@ func TestSQLTruncate(t *testing.T) {
 
 	// Multi-table publication is atomic even when only one input changed.
 	// The private restart cannot change either public table or row sequence.
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	staged, pin, work := snapshotStageSQL(t, st, h.ctx, "", "TRUNCATE it_trunc,it_trunc2 RESTART IDENTITY")
 	var private []*tableMeta
 	for _, name := range []string{"it_trunc", "it_trunc2"} {
@@ -2032,8 +2050,15 @@ func TestSQLDropBehaviorKeywords(t *testing.T) {
 	// CASCADE; the keywords are accepted (dependencies aren't tracked).
 	h.exec("CREATE TABLE it_dropkw (a BIGINT, b VARCHAR)")
 	h.exec("CREATE VIEW it_dropkw_v AS SELECT a FROM it_dropkw")
-	h.execOrSkipFlex("ALTER TABLE it_dropkw DROP COLUMN b CASCADE", "ALTER TABLE")
-	h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw'", "a")
+	if h.isFlex() {
+		// Flex mode refuses DROP COLUMN, after parsing CASCADE, and keeps
+		// the column. The DROP VIEW and DROP TABLE keywords don't depend on it.
+		checkFlexRefusal(t, "DROP COLUMN … CASCADE", h.execErr("ALTER TABLE it_dropkw DROP COLUMN b CASCADE"), "ALTER TABLE")
+		h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw' ORDER BY ordinal_position", "a", "b")
+	} else {
+		h.exec("ALTER TABLE it_dropkw DROP COLUMN b CASCADE")
+		h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw'", "a")
+	}
 	h.exec("DROP VIEW IF EXISTS it_dropkw_v RESTRICT")
 	h.exec("DROP TABLE IF EXISTS it_dropkw CASCADE")
 	h.expectRows("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'it_dropkw%'", "0")
@@ -2085,8 +2110,21 @@ func TestSQLAlterViewRename(t *testing.T) {
 	// Tables and views share one namespace.
 	h.expectError("ALTER VIEW it_av_m RENAME TO it_av_other", `view "public"."it_av_other" already exists`)
 	h.expectError("ALTER VIEW it_av_m RENAME TO it_av_table", "already exists as a table")
-	h.skipFlexStatement("ALTER TABLE it_av_table RENAME TO it_av_other", "ALTER TABLE")
-	h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
+	if h.isFlex() {
+		// Flex mode refuses a plain RENAME TO of a table before it looks at
+		// the new name. With rename_rekey, the rename Flex mode supports, the
+		// shared namespace refuses it.
+		checkFlexRefusal(t, "plain RENAME TO", h.execErr("ALTER TABLE it_av_table RENAME TO it_av_other"), "ALTER TABLE")
+		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
+		if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
+	}
 	h.expectError("ALTER VIEW it_av_m RENAME TO secondary.it_av_m", "cannot move a view to another schema")
 
 	// Missing objects, wrong object kinds, and unsupported ALTER VIEW actions.

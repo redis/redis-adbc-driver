@@ -128,9 +128,14 @@ func TestSQLRBACSelect(t *testing.T) {
 	defer fixtureRBACRequest(manager, ctx, "DELETE", "users/"+strconv.Itoa(created.UID), nil, nil)
 	cfg.Roles = map[string]rbacBinding{roleName: {role.UID, acl.UID}}
 	raw, _ = json.Marshal(cfg)
-	open := func(uri, rbac string) *sqlHarness {
+	// options are extra database options: readerOptions for a restricted
+	// reader, which is empty in default mode.
+	open := func(uri, rbac string, options map[string]string) *sqlHarness {
 		t.Helper()
 		opts := map[string]string{adbc.OptionKeyURI: uri}
+		for k, v := range options {
+			opts[k] = v
+		}
 		if rbac != "" {
 			opts[OptionStringRBAC] = rbac
 		}
@@ -150,7 +155,7 @@ func TestSQLRBACSelect(t *testing.T) {
 		t.Cleanup(func() { conn.Close(ctx); db.Close(ctx) })
 		return &sqlHarness{t: t, ctx: ctx, conn: conn}
 	}
-	admin := open(os.Getenv("REDIS_URI"), string(raw))
+	admin := open(os.Getenv("REDIS_URI"), string(raw), nil)
 	admin.dropTables("it_rbac_allowed", "it_rbac_denied", "it_rbac_renamed")
 	admin.exec(`CREATE TABLE it_rbac_allowed (id integer)`)
 	admin.exec(`INSERT INTO it_rbac_allowed VALUES (42)`)
@@ -346,6 +351,12 @@ func TestSQLRBACSelect(t *testing.T) {
 	}
 	waitRows(`SELECT id FROM it_rbac_allowed`, "42")
 	t.Run("grants_survive_dml_ddl_and_compaction", func(t *testing.T) { checkSnapshotGrantedGenerations(t, admin, reader) })
+	if admin.isFlex() {
+		// In Flex mode that subtest can end at the refusal of its ALTER
+		// TABLE, after it set id to 43 and before it set it back to 42.
+		admin.exec(`UPDATE it_rbac_allowed SET id=42`)
+		waitRows(`SELECT id FROM it_rbac_allowed`, "42")
+	}
 	reader.expectError(`SELECT * FROM it_rbac_denied`, "NOPERM")
 	if err := reader.execErr(`INSERT INTO it_rbac_allowed VALUES (7)`); err == nil {
 		t.Fatal("reader could write")
@@ -353,7 +364,19 @@ func TestSQLRBACSelect(t *testing.T) {
 	for _, view := range []string{"role_table_grants", "table_privileges"} {
 		admin.expectRows(`SELECT grantee, privilege_type FROM information_schema.`+view+` WHERE table_schema='public' AND table_name='it_rbac_allowed'`, roleName+"|SELECT")
 	}
-	admin.execOrSkipFlex(`ALTER TABLE it_rbac_allowed RENAME TO it_rbac_renamed`, "ALTER TABLE")
+	if admin.isFlex() {
+		// Flex mode renames only with rename_rekey, which moves the rows to
+		// new keys; the grant must follow the table there too.
+		if err := admin.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		admin.exec(`ALTER TABLE it_rbac_allowed RENAME TO it_rbac_renamed`)
+		if err := admin.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		admin.exec(`ALTER TABLE it_rbac_allowed RENAME TO it_rbac_renamed`)
+	}
 	waitRows(`SELECT id FROM it_rbac_renamed`, "42")
 	// A long-lived read view retains data, never SQL grant authority. The old
 	// generation remains readable after DML and is refused after REVOKE below.
@@ -486,7 +509,7 @@ func TestSQLRBACSelect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.SRem(ctx, snapshotReaderDomains, snapshotReaderNamespace(roleName+"_independent"))
-	peer := open(peerURI.String(), "")
+	peer := open(peerURI.String(), "", readerOptions)
 	admin.exec(`GRANT SELECT ON it_rbac_renamed TO ` + roleName)
 	waitRows(`SELECT id FROM it_rbac_renamed`, "84")
 	t.Run("two_restricted_principals", func(t *testing.T) { checkSnapshotRestrictedPeers(t, reader, peer, client) })
@@ -502,7 +525,7 @@ func TestSQLRBACSelect(t *testing.T) {
 	defer fixtureRBACRequest(manager, ctx, "DELETE", "users/"+strconv.Itoa(sameRole.UID), nil, nil)
 	sameURI := *uri
 	sameURI.User = url.UserPassword(sameEmail, password)
-	same := open(sameURI.String(), "")
+	same := open(sameURI.String(), "", readerOptions)
 	same.expectError(`SELECT id FROM it_rbac_renamed`, "NOPERM")
 	admin.exec(`GRANT SELECT ON it_rbac_renamed TO ` + roleName)
 	waitRows(`SELECT id FROM it_rbac_renamed`, "84")
