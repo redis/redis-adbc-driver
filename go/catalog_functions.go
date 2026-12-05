@@ -449,6 +449,40 @@ func (s *store) snapshotRelationBytes(ctx context.Context, m *tableMeta) (int64,
 	}
 }
 
+// snapshotVisibleRows counts a managed table's visible rows: the newest
+// version of each row ID in its pinned snapshot directories, tombstones
+// excluded, the rows snapshotRelationBytes measures. A published baseline
+// with no overlay or older segments has one directory member per row and no
+// tombstones (see snapshotMetadataCount), so once this statement has validated
+// that segment's directory against its row count, the count is the answer,
+// without reading rows. Every other layout merges the directories and reads
+// each winner's identity and deletion mark.
+func (s *store) snapshotVisibleRows(ctx context.Context, m *tableMeta) (int64, error) {
+	if scope := snapshotOf(ctx); scope != nil && !m.SnapshotOverlay && len(m.SnapshotSegments) == 0 &&
+		m.SnapshotRows != nil && *m.SnapshotRows >= 0 && !snapshotOwns(ctx, m.prefix()) {
+		if err := s.validateSnapshotTable(ctx, m); err != nil {
+			return 0, err
+		}
+		// The count belongs to this statement's pinned generation.
+		if err := scope.pin.valid(ctx); err != nil {
+			return 0, err
+		}
+		return *m.SnapshotRows, nil
+	}
+	scan := newSnapshotDeltaScan(s, m, []string{rowIDField})
+	total := int64(0)
+	for {
+		_, rows, err := scan.next(ctx)
+		if errors.Is(err, io.EOF) {
+			return total, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		total += int64(len(rows))
+	}
+}
+
 func (s *store) catalogIndexBytes(ctx context.Context, index string) (int64, error) {
 	reply, err := s.searchDo(ctx, index, "FT.INFO", index).Result()
 	if err != nil {

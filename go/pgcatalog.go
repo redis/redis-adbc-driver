@@ -392,13 +392,9 @@ func (e *executor) pgCatalogTable(ctx context.Context, name string) (*tableMeta,
 	}
 	if name == "pg_stat_user_tables" && c.rows[name] == nil {
 		for id, m := range c.tables {
-			n, err := e.store.aggregate(ctx, &aggRequest{index: m.index(), query: "*", rowFilter: m.rowFilter(), groupBy: []any{"GROUPBY", 0, "REDUCE", "COUNT", 0, "AS", "n"}})
+			count, err := e.statUserTableRows(ctx, m)
 			if err != nil {
 				return nil, err
-			}
-			count := int64(0)
-			if len(n) > 0 {
-				count, _ = strconv.ParseInt(n[0]["n"], 10, 64)
 			}
 			c.add(name, map[string]Value{"relid": oidValue(id), "schemaname": str(displaySchema(m.Schema)), "relname": str(m.Name), "n_live_tup": oidValue(count)})
 		}
@@ -419,4 +415,24 @@ func (e *executor) pgCatalogTable(ctx context.Context, name string) (*tableMeta,
 		rows = append(rows, row)
 	}
 	return memTable(name, cols, rows, nil)
+}
+
+// statUserTableRows is a table's n_live_tup in pg_stat_user_tables. A managed
+// table's rows are counted from the statement's pinned snapshot directories, as
+// relation sizes measure them, in both modes: Flex mode refuses the index
+// aggregate, and the table's own index holds only its newest segment's rows,
+// tombstones included. Unmanaged, live and other tables keep the index count.
+func (e *executor) statUserTableRows(ctx context.Context, m *tableMeta) (int64, error) {
+	if snapshotRelation(m) {
+		return e.store.snapshotVisibleRows(ctx, m)
+	}
+	n, err := e.store.aggregate(ctx, &aggRequest{index: m.index(), query: "*", rowFilter: m.rowFilter(), groupBy: []any{"GROUPBY", 0, "REDUCE", "COUNT", 0, "AS", "n"}})
+	if err != nil {
+		return 0, err
+	}
+	count := int64(0)
+	if len(n) > 0 {
+		count, _ = strconv.ParseInt(n[0]["n"], 10, 64)
+	}
+	return count, nil
 }
