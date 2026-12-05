@@ -13,6 +13,15 @@ Files:
   of exactly the set, and a set clustered in the last windows), the
   small-set stop, inconclusive and error replies, cancellation, and per-source
   key bytes.
+- `go/join_star_candidates.go`: `flexReaderPlan` tries the windows before
+  its shared fetch.
+- `go/execution_diagnostics.go`: `flex_window_counts`,
+  `flex_window_refusals`; `benchmarks/olap-release/diagnostics.py` keeps them
+  and the aggregate plan's window fields.
+- `go/join_star_candidates_integration_test.go`
+  (`TestSQLFlexSnowflakeSharedCandidates`): a broad, Q3-shaped fact filter
+  over lowered budgets, in production's order, is refused in fewer than all
+  6 windows and reads exact-directory ranges, with the eager join's rows.
 - `go/flex_parallel_reads_integration_test.go`
   (`TestSQLFlexPartitionedAggregateCandidates`): with 8,192-row windows, a
   small filter is counted in one wave and then exactly; a Q1-shaped filter
@@ -32,10 +41,15 @@ Order:
    suite on a disposable local Redis Software fixture, and a mutation check
    (overlapping windows fail the safety tests).
 
+5. **Join readers** (requested 2026-12-04 by the user: "apply the window
+   proof to the join readers too"). Read the shard's slowlog during Q3 and
+   Q10 on main to find the discarded fetches, apply the proof in
+   `flexReaderPlan`, and time Q3 and Q10 against main the same way.
+
 Not done here:
-- **Join readers' counts.** `flexReaderPlan` and
-  `fetchCompleteFlexCandidates` count broad filters whole too (TPC-H Q3 and
-  Q10's shapes); the same proof could apply there.
+- **The join order's counts** (`countMatches` in `join.go`) and serial
+  candidate scans still count filters whole; the Q3/Q10 slowlog showed no
+  slow command of theirs on this host.
 - **Fewer or cheaper row reads.** Q1 still reads all of lineitem from one
   shard. Server-side aggregation needs per-segment mask proofs that Flex mode
   does not establish ([intent](intent.md)).

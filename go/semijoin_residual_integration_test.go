@@ -245,8 +245,16 @@ func TestSQLSemiJoinResiduals(t *testing.T) {
 	if count < 50 || len(grouped) < 3 {
 		t.Fatalf("fixture has %d waiting lines in %d groups; want a meaningful result", count, len(grouped))
 	}
+	flex := h.isFlex()
 	probed := func(what string, w subqueryWork) {
 		t.Helper()
+		if flex {
+			// Flex mode builds the two bodies whole instead (flexSemiWholeBuilds).
+			if !flexSemiWholeBuilds(w.runs, w.semiJoins, 2) {
+				t.Errorf("%s (Flex mode): %+v, want two whole builds and no per-row runs", what, w)
+			}
+			return
+		}
 		if w.runs != 0 || w.semiJoins < 3 {
 			t.Errorf("%s: %+v, want bounded page probes (more than one batch) and no per-row runs", what, w)
 		}

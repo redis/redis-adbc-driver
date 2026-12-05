@@ -28,7 +28,8 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// indexAttrs lists the attributes of a table's search index, in order.
+// indexAttrs lists the attributes of a table's search index, in order,
+// without Flex TAG key mirrors (keyTagAttr).
 func (h *sqlHarness) indexAttrs(raw goredis.UniversalClient, schema, table string) string {
 	h.t.Helper()
 	st, ctx, pin := h.inspectionSnapshot(raw)
@@ -43,6 +44,9 @@ func (h *sqlHarness) indexAttrs(raw goredis.UniversalClient, schema, table strin
 	}
 	var names []string
 	for _, attr := range indexInfoOf(reply).attrs {
+		if strings.HasPrefix(attr.name, keyTagPrefix) {
+			continue // a Flex index's TAG key mirror of an integer column it lists
+		}
 		names = append(names, attr.identifier)
 	}
 	return strings.Join(names, " ")

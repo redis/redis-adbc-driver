@@ -18,7 +18,7 @@ import (
 )
 
 // unionTermsHook records the largest key union one FT.SEARCH sends, and how
-// many send more than half of flexUnionBatchTerms terms.
+// many send more than half of flexUnionMinBatchTerms terms.
 type unionTermsHook struct{ most, large atomic.Int64 }
 
 func (h *unionTermsHook) see(c goredis.Cmder) {
@@ -26,7 +26,7 @@ func (h *unionTermsHook) see(c goredis.Cmder) {
 		return
 	}
 	n := int64(strings.Count(fmt.Sprint(c.Args()[2]), " | ") + 1)
-	if n > flexUnionBatchTerms/2 {
+	if n > flexUnionMinBatchTerms/2 {
 		h.large.Add(1)
 	}
 	for {
@@ -50,11 +50,16 @@ func (h *unionTermsHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) g
 }
 
 // With Flex, a streamed join's large fact key demand reads its complete
-// candidates as batches, a 1,000-key demand's of flexUnionBatchTerms keys
+// candidates as batches, a 1,000-key demand's of flexUnionMinBatchTerms keys
 // (flexUnionBatchSize), and returns exactly the join's rows. At SF1, TPC-H
 // Q9's 10,664 green parts took 151 s with one FT.SEARCH and 47 s with batches.
 func TestSQLFlexKeyUnionBatches(t *testing.T) {
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
+	// An index created as before TAG key mirrors (keyTagMirrors), as an older
+	// driver's is: the key demand stays a NUMERIC union, whose batches this
+	// test covers. TestSQLFlexTagKeyMirror covers mirrored indexes.
+	defer func(v bool) { keyTagMirrors = v }(keyTagMirrors)
+	keyTagMirrors = false
 	hook := &unionTermsHook{}
 	st, err := h.conn.NewStatement(h.ctx)
 	if err != nil {
@@ -106,7 +111,7 @@ func TestSQLFlexKeyUnionBatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.Join(snowflakeReaderRows(r), "\n"), fmt.Sprintf("%d/int64|%d/decimal256(76, 0)", count, sum); got != want {
+	if got, want := strings.Join(snowflakeReaderRows(r), "\n"), fmt.Sprintf("%d/int64|%d/decimal(38, 0)", count, sum); got != want {
 		t.Fatalf("join returned %q, want %q", got, want)
 	}
 	b, err := os.ReadFile(path)
@@ -120,10 +125,10 @@ func TestSQLFlexKeyUnionBatches(t *testing.T) {
 	if plan, _ := sample["plan"].(map[string]any); plan["kind"] != "parallel_streaming_star_join" || plan["complete_flex_candidates"] != true {
 		t.Fatalf("the fact demand did not read shared Flex candidates: %v", plan)
 	}
-	if m := hook.most.Load(); m > flexUnionBatchTerms {
-		t.Errorf("one FT.SEARCH sent %d key terms, want at most %d", m, flexUnionBatchTerms)
+	if m := hook.most.Load(); m > flexUnionMinBatchTerms {
+		t.Errorf("one FT.SEARCH sent %d key terms, want at most %d", m, flexUnionMinBatchTerms)
 	}
-	if n, want := hook.large.Load(), int64(1000/flexUnionBatchTerms); n < want {
-		t.Errorf("%d FT.SEARCH calls of over %d terms, want the demand's %d full batches", n, flexUnionBatchTerms/2, want)
+	if n, want := hook.large.Load(), int64(1000/flexUnionMinBatchTerms); n < want {
+		t.Errorf("%d FT.SEARCH calls of over %d terms, want the demand's %d full batches", n, flexUnionMinBatchTerms/2, want)
 	}
 }

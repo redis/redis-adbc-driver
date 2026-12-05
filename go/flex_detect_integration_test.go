@@ -183,10 +183,11 @@ func TestFlexAutoDetectOnRAM(t *testing.T) {
 
 // Detection runs on every connection with adbc.redis.flex=auto, so restricted
 // users must connect without an ACL denial or a probe index left behind. The
-// documented driver user can create and drop the probe; the read-only user
-// and a driver user without the probe's keys keep default mode, undecided,
-// and are sent nothing their ACL would refuse. The ACL harness fails or skips
-// through its own test, so this runs without subtests.
+// documented driver user can create and drop the probe, so it decides: Flex
+// mode on a Flex database with Search on disk, default mode otherwise. The
+// read-only user and a driver user without the probe's keys keep default
+// mode, undecided, and are sent nothing their ACL would refuse. The ACL
+// harness fails or skips through its own test, so this runs without subtests.
 func TestACLFlexDetection(t *testing.T) {
 	a := newACLHarness(t)
 	users := []struct {
@@ -202,7 +203,13 @@ func TestACLFlexDetection(t *testing.T) {
 	for _, u := range users {
 		a.user(u.name, u.rules...)
 	}
+	// From the management API, not from detection.
+	flexDB := a.searchOnFlex()
 	for _, u := range users {
+		want := "false"
+		if u.decided && flexDB {
+			want = "true"
+		}
 		impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(a.ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: a.userURI(u.name)}))
 		if err != nil {
 			t.Fatal(err)
@@ -213,8 +220,8 @@ func TestACLFlexDetection(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: %v", u.name, err)
 		} else {
-			if c, d := flexOptionOf(t, a.ctx, conn, db); c != "false" || d != "auto" {
-				t.Errorf("%s: connection flex %q, database flex %q; want false and auto", u.name, c, d)
+			if c, d := flexOptionOf(t, a.ctx, conn, db); c != want || d != "auto" {
+				t.Errorf("%s: connection flex %q, database flex %q; want %s and auto (Search on Flex: %v)", u.name, c, d, want, flexDB)
 			}
 			if _, known := impl.flexMode(); known != u.decided {
 				t.Errorf("%s: detection decided %v, want %v", u.name, known, u.decided)

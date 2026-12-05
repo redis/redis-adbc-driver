@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // snowflakeFixture is a small TPC-H-shaped schema as CTEs: duplicate order
@@ -429,6 +430,85 @@ func TestSnowflakeParallelPredicate(t *testing.T) {
 		if got := snowflakeParallelPredicate(c.x); got != c.ok {
 			t.Errorf("%#v: got %v, want %v", c.x, got, c.ok)
 		}
+	}
+}
+
+// snowflakeParallelCheck gives the walked check's answer
+// (walkedSnowflakeParallelPredicate) on every combination of these leaves and
+// operators, including constant subtrees, outer references, subqueries,
+// volatile calls, LIKE, COALESCE and operators parallelPredicate refuses.
+func TestSnowflakeParallelPredicateMatchesPerNodeConstantCheck(t *testing.T) {
+	ship := &ColumnRef{Name: "l.l_shipdate"}
+	outer := &ColumnRef{Name: "o.o_orderdate", Outer: 1}
+	date := &Cast{X: &Literal{V: stringValue("1995-03-15"), Unknown: true}, T: ColType{Kind: KindDate}}
+	leaves := []Expr{
+		ship, outer, date, &Literal{V: intValue(typeInt64, 7)}, &Literal{V: boolValue(true)},
+		&Subquery{Kind: SubqueryExists, Select: &SelectStmt{}},
+		&Func{Name: "RANDOM"}, &Func{Name: "UPPER", Args: []Expr{&Literal{V: stringValue("a")}}},
+		&Func{Name: "UPPER", Args: []Expr{ship}}, &Cast{X: ship, T: ColType{Kind: KindDate}},
+		&Binary{Op: "+", L: &Literal{V: intValue(typeInt64, 1)}, R: &Literal{V: intValue(typeInt64, 2)}},
+		&Binary{Op: "+", L: ship, R: &Literal{V: intValue(typeInt64, 2)}},
+		&Unary{Op: "-", X: &Literal{V: intValue(typeInt64, 3)}}, &Unary{Op: "-", X: ship},
+	}
+	wrap := []func(a, b Expr) Expr{
+		func(a, b Expr) Expr { return &Binary{Op: "AND", L: a, R: b} },
+		func(a, b Expr) Expr { return &Binary{Op: "OR", L: a, R: b} },
+		func(a, b Expr) Expr { return &Binary{Op: "=", L: a, R: b} },
+		func(a, b Expr) Expr { return &Binary{Op: "<=", L: a, R: b} },
+		func(a, b Expr) Expr { return &Binary{Op: "||", L: a, R: b} },
+		func(a, b Expr) Expr { return &Unary{Op: "NOT", X: a} },
+		func(a, b Expr) Expr { return &Func{Name: "LIKE", Args: []Expr{a, b}} },
+		func(a, b Expr) Expr { return &Func{Name: "COALESCE", Args: []Expr{a, b}} },
+	}
+	var exprs []Expr
+	for _, a := range leaves {
+		for _, b := range leaves {
+			for _, w := range wrap {
+				exprs = append(exprs, w(a, b))
+			}
+		}
+	}
+	pairs := len(exprs)
+	for i := 0; i < pairs; i += 7 {
+		for _, w := range wrap {
+			exprs = append(exprs, w(exprs[i], exprs[(i*31+5)%pairs]))
+		}
+	}
+	admitted := 0
+	for _, x := range exprs {
+		want := walkedSnowflakeParallelPredicate(x)
+		if got := snowflakeParallelPredicate(x); got != want {
+			t.Fatalf("%#v: got %v, want %v", x, got, want)
+		}
+		if want {
+			admitted++
+		}
+	}
+	if admitted == 0 || admitted == len(exprs) {
+		t.Fatalf("degenerate cases: %d of %d admitted", admitted, len(exprs))
+	}
+}
+
+// A Flex fact key demand is a left-deep OR chain of one equality per key
+// (keyDemandExpr). On a column with a TAG key mirror it may hold up to
+// flexKeyTagTermsMax keys (200,000 for TPC-H SF1 lineitem), and checking it
+// stays linear: the walked check took about 50 s for Q10's 57,069 keys.
+func TestSnowflakeParallelPredicateLongKeyDemandIsLinear(t *testing.T) {
+	values := map[string]Value{}
+	for i := range 200_000 {
+		v := intValue(typeInt64, int64(4*i+1))
+		key, _ := joinKey(v)
+		values[key] = v
+	}
+	demand := keyDemandExpr("l.l_orderkey", values)
+	ship := &Binary{Op: ">", L: &ColumnRef{Name: "l.l_shipdate"}, R: &Cast{X: &Literal{V: stringValue("1995-03-15"), Unknown: true}, T: ColType{Kind: KindDate}}}
+	start := time.Now()
+	ok := snowflakeParallelPredicate(&Binary{Op: "AND", L: ship, R: demand})
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("200,000-key demand took %v", elapsed)
+	}
+	if !ok {
+		t.Fatal("key demand refused")
 	}
 }
 

@@ -59,7 +59,7 @@ func openFlexSnapshotCandidatesWithin(ctx context.Context, s *store, m *tableMet
 // of distinct, valid row IDs (completeSnapshotIDsWithin). Counts for other
 // segments are ignored, and the sources are counted as before.
 func openFlexSnapshotCandidatesCounted(ctx context.Context, s *store, m *tableMeta, query string, fields []string, bounds *rowIDRangeScan, budget flexCandidateBudget, known *flexCandidateCounts) (*snapshotCandidateScan, error) {
-	filter := newSnapshotPageFilter(ctx, s, m, query)
+	filter := completeFlexSources(ctx, s, m, query)
 	if filter == nil {
 		return nil, nil
 	}
@@ -151,7 +151,7 @@ func openFlexSnapshotCandidatesCounted(ctx context.Context, s *store, m *tableMe
 // fetch size with its own result limit; the caller counts first instead.
 // Every reply is checked as the count-then-fetch path checks it.
 func fetchCompleteFlexCandidates(ctx context.Context, s *store, m *tableMeta, query string, budget flexCandidateBudget) (*snapshotCandidateScan, *flexCandidateCounts, error) {
-	filter := newSnapshotPageFilter(ctx, s, m, query)
+	filter := completeFlexSources(ctx, s, m, query)
 	if filter == nil {
 		return nil, nil, nil
 	}

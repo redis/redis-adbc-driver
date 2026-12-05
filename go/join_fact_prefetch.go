@@ -118,7 +118,7 @@ func (e *executor) startFactPrefetch(ctx context.Context, shape *starShape, jp *
 		return nil
 	}
 	p := &factPrefetch{query: wp.query, done: make(chan struct{})}
-	s := e.store
+	s, diag := e.store, e.diagnostics
 	go func() {
 		defer close(p.done)
 		defer func() {
@@ -126,7 +126,7 @@ func (e *executor) startFactPrefetch(ctx context.Context, shape *starShape, jp *
 				p.panicked, p.panicValue = true, r
 			}
 		}()
-		p.plan.cands, p.plan.bounds, p.plan.over, p.plan.err = flexReaderPlanOn(ctx, s, view, wp.query)
+		p.plan.cands, p.plan.bounds, p.plan.over, p.plan.err = flexReaderPlanOn(ctx, s, diag, view, wp.query)
 	}()
 	return p
 }

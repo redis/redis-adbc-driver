@@ -151,7 +151,7 @@ func TestSQLFlexStarKeyDemandRangesAndUnfilteredDimensions(t *testing.T) {
 				count++
 				sum += f.revenue
 			}
-			out = append(out, fmt.Sprintf("%d/int32|%d/int64|%d/decimal256(76, 0)", y, count, sum))
+			out = append(out, fmt.Sprintf("%d/int32|%d/int64|%d/decimal(38, 0)", y, count, sum))
 		}
 		return strings.Join(out, "\n")
 	}
@@ -210,7 +210,7 @@ func TestSQLFlexStarKeyDemandRangesAndUnfilteredDimensions(t *testing.T) {
 		t.Helper()
 		var demand string
 		for _, q := range queries {
-			if strings.Contains(q, "@lo_orderdate:") {
+			if strings.Contains(q, "@lo_orderdate:") || strings.Contains(q, "@"+keyTagPrefix+"lo_orderdate:") {
 				if demand != "" && q != demand {
 					t.Fatalf("fact queries differ:\n%s\n%s", demand, q)
 				}
@@ -240,8 +240,13 @@ func TestSQLFlexStarKeyDemandRangesAndUnfilteredDimensions(t *testing.T) {
 	if terms := monthly(queries); !slices.Equal(terms, months) {
 		t.Fatalf("date demand terms %v, want %v; queries:\n%s", terms, months, strings.Join(queries, "\n"))
 	}
+	// A supplier demand is a NUMERIC union or, its keys being sparse, one on
+	// lo_suppkey's TAG key mirror (keyTagUnionQuery).
+	suppliersIn := func(q string) bool {
+		return strings.Contains(q, "@lo_suppkey:") || strings.Contains(q, "@"+keyTagPrefix+"lo_suppkey:")
+	}
 	for _, q := range queries {
-		if strings.Contains(q, "@lo_suppkey:") {
+		if suppliersIn(q) {
 			t.Fatalf("unfiltered supplier demand pushed: %.300s", q)
 		}
 	}
@@ -254,7 +259,7 @@ func TestSQLFlexStarKeyDemandRangesAndUnfilteredDimensions(t *testing.T) {
 	}
 	supplierDemand := func(queries []string) bool {
 		for _, q := range queries {
-			if strings.Contains(q, "@lo_suppkey:") {
+			if suppliersIn(q) {
 				return true
 			}
 		}
@@ -294,7 +299,7 @@ func TestSQLFlexStarKeyDemandRangesAndUnfilteredDimensions(t *testing.T) {
 	}
 	dateDemand := false
 	for _, q := range queries {
-		dateDemand = dateDemand || strings.Contains(q, "@lo_orderdate:")
+		dateDemand = dateDemand || strings.Contains(q, "@lo_orderdate:") || strings.Contains(q, "@"+keyTagPrefix+"lo_orderdate:")
 	}
 	if plan["snowflake"] != true || !supplierDemand(queries) || dateDemand {
 		t.Fatalf("filtered branch: supplier demand %v, unfiltered date demand %v (plan %v); queries:\n%.2000s", supplierDemand(queries), dateDemand, plan, strings.Join(queries, "\n"))

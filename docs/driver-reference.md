@@ -1264,6 +1264,33 @@ need the documented read-only ACL commands plus `+ft.info` and access to the
 application key prefixes. An index the ACL user cannot inspect is omitted.
 Unbounded foreign-index queries require an unrestricted aggregate result cap.
 
+#### When indexes are registered
+
+`adbc.redis.foreign_indexes_discovery` (database or connection) chooses when a
+connection with `adbc.redis.foreign_indexes=true` registers (unmanaged mode) or
+imports (managed mode) an application index that has no `redis_foreign`
+registration yet:
+
+| Value | Behavior |
+|---|---|
+| `open` (default) | Every new application index, when a connection opens or enables `foreign_indexes`. Opening lists all Search indexes. |
+| `reference` | Only the `redis_foreign` tables that a statement, `GetTableSchema` or an Arrow append names, just before it runs. Opening lists no indexes. Unqualified names count when the current schema is `redis_foreign`; `WITH` query names and `DROP` targets do not. |
+| `existing` | None. The connection reads existing registrations only and writes no foreign metadata. |
+
+`information_schema` and ADBC metadata list registered tables only, so with
+`reference` or `existing` an index appears there after something registers it.
+Explicit `adbc.redis.foreign_indexes_refresh=true` (or `RefreshForeignIndexes`)
+still registers and refreshes every index in any of these modes. A restricted
+reader, whose ACL user cannot write the snapshot catalog, skips registration at
+open and before statements, whatever the value.
+
+Discovery never registers the driver's own indexes, including the short-lived
+`adbc:flex-probe:<uuid>` index that each connection's Flex detection creates and
+drops. An index dropped between discovery's listing and its registration is
+skipped; explicit refresh removes its old registration. A registration in the
+other ownership mode does not fail a connection open: discovery leaves it as it
+is, and only statements that name it fail with `ownership mode differs`.
+
 ### Metadata and key naming
 
 - **Metadata**, all in one hash slot: `adbc:{meta}:table:<schema>:<table>`
@@ -1768,6 +1795,22 @@ precision and scale, so their results are materialized before publishing the
 schema. An empty result uses the declared fallback Decimal256(76,16). Cast the
 expression to `NUMERIC(p,s)` for a fixed schema, including empty results, and to
 allow otherwise streamable queries to stream.
+
+These expressions are divisions involving `NUMERIC`, `EXTRACT`, the variances
+and standard deviations of integers and decimals, and arithmetic, `SUM`, `MIN`,
+`MAX` and `ABS` over them. Since `ExecuteSchema` doesn't run the statement, it
+can't know such a column's type, so it fails with `ADBC_STATUS_NOT_IMPLEMENTED`
+(SQLSTATE `0A000`) naming the column, rather than report the fallback that the
+executed batches don't use. A caller then reads the schema from the executed
+result, or casts the column. A statement that can't return rows, which planning
+alone shows (`LIMIT 0`, `FETCH FIRST 0 ROWS ONLY`, a `HAVING` or `QUALIFY`
+that is never true, or a `WHERE` that is never true in a query without
+aggregates, or grouped by `GROUP BY` columns: dbt's `select * from (…) as
+__dbt_sbq where false limit 0`), executes with the fallback, and `ExecuteSchema`
+reports it. Up to v0.0.32, `ExecuteSchema` reported the fallback for every such
+column ([#824](https://github.com/redis/redis-adbc-driver/issues/824)). A view's
+`GetTableSchema` still reports the fallback for such a column, since the
+catalog describes the view without running it.
 
 ### Schema objects and DDL
 
@@ -3097,10 +3140,30 @@ allow otherwise streamable queries to stream.
     summing doubles in that order used to give a different last digit from
     one run to the next. Postgres also adds doubles one by one, in its plan's
     order.
-    - `SUM` of integers is `BIGINT` and fails (`integer overflow in SUM`)
-      only if the total doesn't fit, and `SUM` of decimals is exact at
-      their scale. `AVG` (`DOUBLE PRECISION`) is the exact mean, rounded
-      once, also for integers beyond 2^53 and for decimals
+    - `SUM` of `SMALLINT` and `INTEGER` is `BIGINT` and fails (`integer
+      overflow in SUM`) only if the total doesn't fit. `SUM` of `BIGINT` is
+      `NUMERIC(38,0)`: fewer than 2^63 values sum to less than 2^126, below
+      10^38. `SUM` of `NUMERIC(p,s)` is exact at its scale, `NUMERIC(min(76,
+      max(38, p + 19)), s)`. `AVG` of integers and decimals is the exact
+      mean, rounded once to scale S = max(16, s), as `NUMERIC(d + S, S)`
+      (at most 76 digits), where d is the input's integer digits: 5, 10 and
+      19 for `SMALLINT`, `INTEGER` and `BIGINT`, and p - s for
+      `NUMERIC(p,s)`. A mean is never larger than the largest input, so it
+      fits. These are Arrow decimal128 up to 38 digits: `SUM(BIGINT)`, `AVG`
+      of integers, and `AVG(NUMERIC(p,s))` with d + S ≤ 38 (p - s ≤ 22 when
+      s ≤ 16). `AVG` of doubles
+      is `DOUBLE PRECISION`. `SUM` and `AVG` of an unconstrained decimal
+      expression (such as a division) are `NUMERIC` and `NUMERIC(76,16)`
+    - **Upgrading from v0.0.32 and earlier:** `SUM(BIGINT)` was
+      `NUMERIC(76,0)` and `AVG` of integers and decimals `NUMERIC(76,s)`,
+      both Arrow decimal256, which readers whose decimals stop at 128 bits
+      (DuckDB) can't import. Only the declared precision is narrower; values
+      and scales are the same ([#823](https://github.com/redis/redis-adbc-driver/issues/823)).
+      Tables created with `CREATE TABLE … AS` keep the types they were
+      created with. Views keep the column types they stored, which
+      `GetTableSchema`, `GetObjects` and `information_schema.columns`
+      report, while queries over them use the narrower types; `CREATE OR
+      REPLACE VIEW` stores the new ones
     - Doubles: a NaN, or both infinities, make `SUM` and `AVG` NaN, and one
       infinity makes them that infinity, as adding them in any order would;
       the variances are then NaN, as in Postgres. A finite sum beyond the
@@ -3207,9 +3270,9 @@ allow otherwise streamable queries to stream.
   - `QUALIFY` filters on window results and may use output aliases
     (`QUALIFY ROW_NUMBER() OVER (PARTITION BY k ORDER BY ts DESC) = 1`)
   - Result types: `BIGINT` for `ROW_NUMBER`, `RANK`, `DENSE_RANK`, `NTILE` and
-    `COUNT`; `DOUBLE PRECISION` for `PERCENT_RANK`, `CUME_DIST` and `AVG`
-    (`INTERVAL` for intervals); the argument's type for `MIN`, `MAX` and the
-    offset functions; the other aggregates as with `GROUP BY`
+    `COUNT`; `DOUBLE PRECISION` for `PERCENT_RANK` and `CUME_DIST`; the
+    argument's type for `MIN`, `MAX` and the offset functions; `SUM`, `AVG`
+    and the other aggregates as with `GROUP BY`
   - As in `ORDER BY`, NULLs sort last with `ASC` and first with `DESC`. Rows that tie on the window's
     `ORDER BY` keep their input order
 - Dates, times and timestamps become text (`CAST(x AS VARCHAR)`, `||`,
@@ -4566,7 +4629,8 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.time_zone` | database, connection | The session time zone, with the values `SET TIME ZONE` takes (default `UTC`; see Session time zone), and what `RESET timezone` and `SET TIME ZONE DEFAULT` go back to. The connection option overrides the database's and replaces a `SET`'s value; reading it gives the current value, as `SHOW timezone` does |
 | `adbc.redis.temporary_objects` | connection, read-only | `true` while the connection owns at least one temporary table or view, otherwise `false`. The value is read from connection-local state without a Redis round trip, so a Flight server can decide whether it is safe to move a scan to another pooled connection. |
 | `adbc.redis.foreign_indexes` | database, connection | `false` (default); `true` imports application HASH indexes into `redis_foreign`, using the selected ownership mode. |
-| `adbc.redis.foreign_indexes_mode` | database, connection | `managed` (default) creates read-only copies; `unmanaged` registers live source HASHes with SQL INSERT/UPDATE/DELETE. Set before enabling discovery. Existing registrations cannot silently change modes. |
+| `adbc.redis.foreign_indexes_mode` | database, connection | `managed` (default) creates read-only copies; `unmanaged` registers live source HASHes with SQL INSERT/UPDATE/DELETE. Set before enabling discovery. Existing registrations cannot silently change modes; statements that name one in the other mode fail. |
+| `adbc.redis.foreign_indexes_discovery` | database, connection | When new application indexes are registered or imported: `open` (default) at connection open or when enabling `foreign_indexes`; `reference` only for the `redis_foreign` tables a statement, `GetTableSchema` or Arrow append names; `existing` never. See [when indexes are registered](#when-indexes-are-registered). |
 
 Aggregate worker tokens control concurrency; a token does not reserve a
 physical CPU. Connections should reuse one ADBC database handle to share

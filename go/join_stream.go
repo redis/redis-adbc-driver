@@ -37,6 +37,10 @@ type starDimension struct {
 	// given, caps this dimension's fact key demand instead: a large fact's
 	// demand with Flex (flexFactDemandLimit).
 	demandLimit int
+	// keyTagLimits, parallel to factCols, raises the cap of a fact column
+	// with a TAG key mirror (flexKeyTagDemandLimit; 0: none). A dimension
+	// proven unfiltered keeps its cap.
+	keyTagLimits []int
 	// outer marks the NULL-supplying table of a LEFT JOIN, a leaf joined to
 	// the fact by its own ON equalities (planSnowflakeShape): a fact row
 	// without a match, or with a NULL key, continues without its columns.
@@ -618,10 +622,17 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 	// A large fact's demand limits depend only on stored row counts, so the
 	// fact's candidate read may start before the last dimensions are read.
 	if e.largeFactDemand() {
-		if factRows, ok := starRows(jp.items[shape.fact].base); ok {
+		fact := jp.items[shape.fact]
+		if factRows, ok := starRows(fact.base); ok {
 			for i := range shape.dims {
-				if dimRows, ok := starRows(jp.items[shape.dims[i].item].base); ok {
-					shape.dims[i].demandLimit = flexFactDemandLimit(factRows, dimRows)
+				dim := &shape.dims[i]
+				if dimRows, ok := starRows(jp.items[dim.item].base); ok {
+					dim.demandLimit = flexFactDemandLimit(factRows, dimRows)
+					limits, err := e.keyTagDemandLimits(ctx, fact.view(), fact.base, dim, factRows, dimRows)
+					if err != nil {
+						return true, err
+					}
+					dim.keyTagLimits = limits
 				}
 			}
 		}

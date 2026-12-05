@@ -167,7 +167,7 @@ func (s *store) refreshSnapshotForeign(ctx context.Context, replace bool) error 
 	if s.flexEnabled() && s.foreignIndexesMode != "unmanaged" {
 		return flexUnsupported("managed foreign indexes")
 	}
-	source := &store{client: s.client, foreignIndexes: true, flex: s.flex}
+	source := s.foreignSource()
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
 	// Discovery needs the managed index registry, so pin it even though source
 	// index/HASH reads themselves remain outside the managed snapshot contract.
@@ -182,53 +182,19 @@ func (s *store) refreshSnapshotForeign(ctx context.Context, replace bool) error 
 	}
 	present := map[string]bool{}
 	for _, name := range names {
-		present[name] = true
-		if snapshotDataID(name) != "" {
-			continue
-		}
-		if !replace {
-			exists, err := s.tableExists(sctx, foreignSchema, name)
+		if replace {
+			// An index dropped since it was listed is no longer present, so
+			// its old registration is removed below.
+			registered, err := s.registerForeign(ctx, sctx, source, name)
 			if err != nil {
 				return err
 			}
-			if exists {
-				old, err := s.getTableMetadata(sctx, foreignSchema, name)
-				if err != nil {
-					return err
-				}
-				if old.Unmanaged != (s.foreignIndexesMode == "unmanaged") {
-					return errorf(adbc.StatusInvalidState, "foreign table ownership mode differs; explicitly DROP its registration before changing modes")
-				}
-				continue
-			}
-		}
-		meta, err := source.foreignTable(sctx, name)
-		if err != nil {
-			return err
-		}
-		reply, err := source.searchDo(sctx, name, "FT.INFO", name).Result()
-		if err != nil {
-			return err
-		}
-		info := indexInfoOf(reply)
-		for _, prefix := range info.prefixes {
-			if prefixesOverlap(prefix, metaPrefix) {
-				return errorf(adbc.StatusInvalidArgument, "source index overlaps driver control storage")
-			}
-		}
-		if s.foreignIndexesMode == "unmanaged" {
-			meta.Unmanaged, meta.UnmanagedForeign = true, true
-			meta.UnmanagedPrefixes, meta.UnmanagedFilter = info.prefixes, info.filter
-			if err := s.registerUnmanaged(ctx, meta); err != nil {
-				return err
-			}
+			present[name] = registered
 			continue
 		}
-		reader, err := s.snapshotForeignImportReader(sctx, source, meta)
-		if err != nil {
-			return err
-		}
-		if err := s.importSnapshotTable(ctx, meta, foreignSchema, name, true, nil, reader); err != nil {
+		// Discovery adds registrations only. One in the other ownership mode
+		// stays as it is; only statements that name it fail (#811).
+		if err := s.ensureForeign(ctx, sctx, source, name); err != nil {
 			return err
 		}
 	}

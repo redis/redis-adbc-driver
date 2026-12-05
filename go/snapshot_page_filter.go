@@ -23,9 +23,20 @@ type snapshotPageFilter struct {
 }
 
 func newSnapshotPageFilter(ctx context.Context, s *store, m *tableMeta, query string) *snapshotPageFilter {
+	if len(query) > snapshotQueryBytes {
+		return nil
+	}
+	return completeFlexSources(ctx, s, m, query)
+}
+
+// completeFlexSources is newSnapshotPageFilter's eligibility and pinned
+// sources for a complete candidate read (completeSnapshotSearch), which sends
+// query once per source, or once per batch of a split query: query need only
+// fit snapshotQueryFits. Never use its result as a per-page filter.
+func completeFlexSources(ctx context.Context, s *store, m *tableMeta, query string) *snapshotPageFilter {
 	if s == nil || !managedRowIDTable(m) || !s.flexSnapshotTable(m) ||
 		m.Live || m.Unmanaged || !m.PlainIndex || len(m.PendingCleanup) != 0 ||
-		m.SnapshotRows == nil || query == "" || query == "*" || len(query) > 1<<20 {
+		m.SnapshotRows == nil || query == "" || query == "*" || !snapshotQueryFits(query) {
 		return nil
 	}
 	scope := snapshotOf(ctx)

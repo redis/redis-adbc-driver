@@ -98,6 +98,21 @@ func newSoftwareACLs(t *testing.T, ctx context.Context) (*softwareACLs, error) {
 	return s, nil
 }
 
+// searchOnFlex reports whether the fixture's database is Redis Flex with
+// Search on disk (bigstore with search_on_bigstore), as the management API
+// configures it, independently of the driver's Flex detection.
+func (s *softwareACLs) searchOnFlex() bool {
+	s.t.Helper()
+	var db struct {
+		Bigstore         bool `json:"bigstore"`
+		SearchOnBigstore bool `json:"search_on_bigstore"`
+	}
+	if err := s.request("GET", "bdbs/"+strconv.Itoa(s.bdb), nil, &db); err != nil {
+		s.t.Fatal(err)
+	}
+	return db.Bigstore && db.SearchOnBigstore
+}
+
 // request calls the management API. Software refuses a database update that
 // overlaps another one (HTTP 409) for a moment after it reports active again,
 // so only a database PUT is retried; a create is never sent twice.

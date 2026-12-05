@@ -115,6 +115,10 @@ its rows and checks the complete predicate on each one. A larger set reads
 exact-directory ranges, after discarding the fetched keys, and other scans
 keep the ordinary 131,072-row candidate budget. If Search's own result limit
 refuses the fetch size, the reader counts first and then fetches that count.
+That fetch visits every match, so a broad filter's refused fetch is costly:
+12.8 s for TPC-H Q3's lineitem ship dates at SF1. The reader first counts
+the filter in row-ID windows, as the grouped aggregate does (below), and
+reads exact-directory ranges without the fetch once they prove the refusal.
 A streamed join's fact key demand may hold up to 4,096 keys with Flex (1,000
 otherwise). After DML, a table's overlay filters are not pushed to Search, so
 these candidate paths apply to single-segment published tables. See the
@@ -164,6 +168,25 @@ consecutive, and on the measured 1-shard Flex database each `lineorder` term
 cost about 0.55 s, so 9 of 13 SSB SF1 queries still exceed the 60 s deadline
 ([record](sdlc/changes/flex-ssb-key-demand/validation.md)).
 
+Driver-created Flex managed indexes also index each integer column a second
+time as a TAG attribute, `__adbc_ktag_<column>`, on the same HASH field. The
+mirror adds no field to the row HASHes and does not change the storage
+protocol. A streamed join's key demand on a mirrored column is pushed as one
+TAG union of its exact keys, in the decimal text the driver writes. That text
+also tells apart keys beyond 2^53, and every fetched row still passes the
+complete predicate. At SF1 a TAG term on `l_orderkey` cost 34-47 µs, against
+about 2.4 ms for a NUMERIC point term on the compacted index. So a large fact
+accepts up to 262,144 demand keys: at most one per 8 fact rows, with the
+expected candidates within the fact's shared candidate budget (200,000 keys
+for `lineitem` at SF1). A union over 1 MiB is read as disjoint batches of
+8,192 keys, each under 1 MiB, up to 8 MiB of query text. Demands whose keys
+form runs averaging 16 or more, such as SSB's dates, stay NUMERIC ranges.
+Indexes created by earlier drivers have no mirror and keep the NUMERIC union
+and its limits. At SF1, TPC-H Q3 and Q10 went from warm-up timeouts to about
+7.4 s and 6.4 s. The mirrors made the load 13% slower and were 7.6% of the
+tables' Search disk bytes
+([record](sdlc/changes/flex-q3-q10-tag-key-mirror/validation.md)).
+
 Grouped exact aggregates use the partitioned aggregate with Flex: each
 row-ID partition reads its exact directory range and checks the complete
 predicate on each row, without Search tuples, compact probes or Search
@@ -185,9 +208,9 @@ match: 21.5 s for TPC-H Q1's 5.9M lineitem rows at SF1. On tables of more
 than 196,608 row IDs, the driver first counts the filter in 65,536-row-ID
 windows, six at a time. A row has one row ID, so once the windows counted
 exceed the budget, the complete set does too, and the aggregate reads the
-directories without the complete count. A filter that looks small after the
-first six windows, holds a union, or gets a warning is counted whole, as
-before. Either way the rows read, their visibility and the results are the
+directories without the complete count. A filter whose estimate after six
+windows fits the budget, or that holds a union or gets a warning, is counted
+whole, as before. Either way the rows read, their visibility and the results are the
 same ([record](sdlc/changes/flex-aggregate-window-counts/validation.md)).
 
 A large semi-join inner side (`EXISTS`, `IN`) is built whole, once, with
@@ -313,7 +336,7 @@ options := map[string]string{
 ## Capabilities and scope
 
 Before initializing driver metadata, Flex mode creates a uniquely named
-probe index with plain NUMERIC row IDs and numeric columns, and TAG strings with
+probe index with plain NUMERIC row IDs and numeric columns (with their TAG key mirrors), and TAG strings with
 SEPARATOR, CASESENSITIVE and INDEXEMPTY. It writes one temporary HASH, verifies
 numeric filtering and HASH retrieval, and deletes both objects. Failed probes
 fail the connection; no successful connection is advertised on an empty reply.

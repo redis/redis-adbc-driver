@@ -133,7 +133,7 @@ func (c *flexCandidateCounts) refused(budget flexCandidateBudget) bool {
 // apply (no plain Flex index) or Search refused a count with its own result
 // limit; unknown replies fail.
 func (s *store) completeFlexCandidateCounts(ctx context.Context, m *tableMeta, query string) (*flexCandidateCounts, error) {
-	filter := newSnapshotPageFilter(ctx, s, m, query)
+	filter := completeFlexSources(ctx, s, m, query)
 	if filter == nil {
 		return nil, nil
 	}

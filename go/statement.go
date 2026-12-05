@@ -594,6 +594,9 @@ func (s *statementImpl) GetParameterSchema(ctx context.Context) (*arrow.Schema, 
 	if err := s.checkExecution(); err != nil {
 		return nil, err
 	}
+	if err := s.registerForeignReferences(ctx); err != nil {
+		return nil, err
+	}
 	ctx, pin, snapshotErr := s.conn.store.acquireSnapshot(ctx)
 	if snapshotErr != nil {
 		return nil, snapshotErr
@@ -693,6 +696,9 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	ctx = s.statementTimeoutContext(ctx)
 	parsed, err := s.parse()
 	if err != nil {
+		return execResult{}, err
+	}
+	if err := s.registerForeignReferences(ctx); err != nil {
 		return execResult{}, err
 	}
 	s.gpuMetrics = nil
@@ -947,6 +953,9 @@ func (s *statementImpl) ExecuteSchema(ctx context.Context) (*arrow.Schema, error
 	if err := s.checkExecution(); err != nil {
 		return nil, err
 	}
+	if err := s.registerForeignReferences(ctx); err != nil {
+		return nil, err
+	}
 	ctx, pin, snapshotErr := s.conn.store.acquireSnapshot(ctx)
 	if snapshotErr != nil {
 		return nil, snapshotErr
@@ -975,12 +984,20 @@ func (s *statementImpl) ExecuteSchema(ctx context.Context) (*arrow.Schema, error
 			paramTypes = append(paramTypes, t)
 		}
 	}
-	cols, ok, err := s.executor().resultColumns(ctx, parsed[len(parsed)-1].Stmt, paramTypes)
+	cols, ok, noRows, err := s.executor().resultShape(ctx, parsed[len(parsed)-1].Stmt, paramTypes)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return arrow.NewSchema(nil, nil), nil
+	}
+	// Execution gives such a column the precision and scale of its values
+	// (fitResult), and only a result without rows its declared fallback.
+	// Report the fallback only when it is what execution returns, so that a
+	// caller can plan from the schema: refusing tells it to read the schema
+	// from the result stream, or to cast.
+	if c, dependent := valueDependentColumn(cols); dependent && !noRows {
+		return nil, stateErrorf(stateFeatureNotSupported, "ExecuteSchema can't describe result column %q: an unconstrained NUMERIC takes its Arrow precision and scale from the values it returns; read the schema from the executed result, or CAST the column to NUMERIC(p,s)", c.Name)
 	}
 	return s.resultLayouts.schema(resultSchema(cols))
 }

@@ -3155,6 +3155,7 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 		flatten(x)
 		limit := maxUnionTerms
 		ranges := false
+		var tag keyTagDemand
 		if x.keyDemand {
 			// starFactDimensionDemand already applied each dimension's limit.
 			limit = e.demandTermLimit()
@@ -3162,11 +3163,28 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 				limit = flexDemandTermsMax
 			}
 			ranges = e.store != nil && e.store.flexEnabled()
+			if name := demandColumn(leaves); ranges && name != "" {
+				// With Flex, a demand on a column with a TAG key mirror is a
+				// TAG union (keyTagUnionQuery), and a large fact's may hold up
+				// to flexKeyTagTermsMax keys.
+				if cm, ok := meta.column(name); ok {
+					attr, tagged, err := e.store.keyTagIndexed(ctx, meta, cm)
+					if err != nil {
+						return "", false, err
+					}
+					if tagged {
+						tag = keyTagDemand{col: name, attr: attr, numeric: len(leaves) <= limit}
+						if e.largeFactDemand() {
+							limit = max(limit, flexKeyTagTermsMax)
+						}
+					}
+				}
+			}
 		}
 		if len(leaves) > limit {
 			return "", false, nil
 		}
-		return e.orUnionTerms(leaves, meta, env, ranges)
+		return e.orUnionTerms(leaves, meta, env, ranges, tag)
 	default:
 		return "", false, nil
 	}
@@ -3181,8 +3199,9 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 // orUnionTerms is unionTerm for the operands of an OR: the columns c with a
 // conjunct `c = constant` in every operand, in the first operand's order,
 // each give a union of their constants if c is indexed. ranges builds an
-// integer column's union from runs of consecutive keys (integerRunUnionQuery).
-func (e *executor) orUnionTerms(leaves []Expr, meta *tableMeta, env *evalEnv, ranges bool) (string, bool, error) {
+// integer column's union from runs of consecutive keys (integerRunUnionQuery),
+// or tag's column's on its TAG key mirror (keyTagUnionQuery).
+func (e *executor) orUnionTerms(leaves []Expr, meta *tableMeta, env *evalEnv, ranges bool, tag keyTagDemand) (string, bool, error) {
 	var cols []string
 	eqs := make([]map[string]Expr, len(leaves))
 	for j, leaf := range leaves {
@@ -3222,6 +3241,17 @@ func (e *executor) orUnionTerms(leaves []Expr, meta *tableMeta, env *evalEnv, ra
 		build := unionQuery
 		if ranges {
 			build = integerRunUnionQuery
+			if tag.attr != "" && name == tag.col {
+				build = func(cm columnMeta, values []Value, z tzZone) (string, bool) {
+					if q, ok := keyTagUnionQuery(cm, tag.attr, values, z); ok {
+						return q, true
+					}
+					if !tag.numeric {
+						return "", false
+					}
+					return integerRunUnionQuery(cm, values, z)
+				}
+			}
 		}
 		if q, ok := build(cm, values, e.zone()); ok {
 			terms = append(terms, q)
