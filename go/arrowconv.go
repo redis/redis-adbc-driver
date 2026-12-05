@@ -180,7 +180,8 @@ func arrowTimeValue(t ColType, ticks int64) (Value, error) {
 }
 
 // appendValue appends a value (already coerced to t) to a builder created
-// for t.ArrowType().
+// for t.ArrowType(). A decimal is written at the builder's own scale
+// (arrowDecimal).
 func appendValue(b array.Builder, t ColType, v Value) error {
 	if v.Null {
 		b.AppendNull()
@@ -202,9 +203,19 @@ func appendValue(b array.Builder, t ColType, v Value) error {
 	case *array.Float64Builder:
 		bb.Append(v.F)
 	case *array.Decimal128Builder:
-		bb.Append(decimal128.FromBigInt(v.D))
+		dt := bb.Type().(*arrow.Decimal128Type)
+		d, err := arrowDecimal(v, dt, dt.Precision, dt.Scale)
+		if err != nil {
+			return err
+		}
+		bb.Append(decimal128.FromBigInt(d))
 	case *array.Decimal256Builder:
-		bb.Append(decimal256.FromBigInt(v.D))
+		dt := bb.Type().(*arrow.Decimal256Type)
+		d, err := arrowDecimal(v, dt, dt.Precision, dt.Scale)
+		if err != nil {
+			return err
+		}
+		bb.Append(decimal256.FromBigInt(d))
 	case *array.StringBuilder:
 		if v.T.Kind == KindTimeTZ {
 			bb.Append(timeTZText(v)) // its text (see arrowField)
@@ -254,6 +265,62 @@ func appendValue(b array.Builder, t ColType, v Value) error {
 		return fmt.Errorf("unsupported builder %T for %s", b, t.Kind)
 	}
 	return nil
+}
+
+// arrowDecimal returns the coefficient of decimal value v at the precision
+// and scale of Arrow type dt. Coerce leaves a value of an unconstrained
+// NUMERIC at the scale of its computation. A top-level query column takes
+// its type from its values (resolveNumericColumns), but a nested field and
+// a live partition's column have the declared decimal256(76,16)
+// (ColType.ArrowType). The value is rescaled exactly: one with more
+// fractional digits than the scale holds (other than zeros), or more digits
+// than the precision, is an error, never rounded or truncated.
+func arrowDecimal(v Value, dt arrow.DataType, precision, scale int32) (*big.Int, error) {
+	if v.T.Scale == scale && v.T.Precision != 0 && v.T.Precision <= precision {
+		return v.D, nil // a NUMERIC(p,s) value, which Coerce checked
+	}
+	d := v.D
+	switch {
+	case v.T.Scale < scale:
+		d = new(big.Int).Mul(d, arrowPow10(scale-v.T.Scale))
+	case v.T.Scale > scale:
+		q, r := new(big.Int).QuoRem(d, arrowPow10(v.T.Scale-scale), new(big.Int))
+		if r.Sign() != 0 {
+			return nil, unfitDecimalError(v, dt, precision, scale)
+		}
+		d = q
+	}
+	if d.CmpAbs(arrowPow10(precision)) >= 0 {
+		return nil, unfitDecimalError(v, dt, precision, scale)
+	}
+	return d, nil
+}
+
+// arrowPowers[n] is 10^n for the precisions and scales of Arrow decimals
+// (at most 76), so that rescaling a column of values doesn't recompute them.
+// They are shared: never modify one.
+var arrowPowers = func() (p [77]*big.Int) {
+	for n := range p {
+		p[n] = pow10(int32(n))
+	}
+	return p
+}()
+
+func arrowPow10(n int32) *big.Int {
+	if n >= 0 && int(n) < len(arrowPowers) {
+		return arrowPowers[n]
+	}
+	return pow10(n)
+}
+
+func unfitDecimalError(v Value, dt arrow.DataType, precision, scale int32) error {
+	why := ""
+	if fallback := (ColType{Kind: KindDecimal}).ArrowType(); arrow.TypeEqual(dt, fallback) {
+		why = fmt.Sprintf(" (the type of an unconstrained NUMERIC in nested fields and live partitions: at most %d integer and %d fractional digits)",
+			precision-scale, scale)
+	}
+	return stateErr(stateNumericRange, "numeric value %s does not fit Arrow %s without rounding%s; CAST it to a NUMERIC(p,s) that holds it",
+		formatDecimal(v.D, v.T.Scale), dt, why)
 }
 
 // resultColumn describes one column of a result set.

@@ -1812,6 +1812,20 @@ column ([#824](https://github.com/redis/redis-adbc-driver/issues/824)). A view's
 `GetTableSchema` still reports the fallback for such a column, since the
 catalog describes the view without running it.
 
+Only top-level `ExecuteQuery` columns and retained partitions take these types
+from their values. A nested field (an `ARRAY`, `ROW` or `array_agg` element)
+and a live partition's column, whose schema the planner returns before any row
+is read, keep the fallback Decimal256(76,16), which `ExecuteSchema` and
+`ExecutePartitions` report. Each value is rescaled exactly to it: `ARRAY[v /
+3.0]` with `v` = 2^62 holds 1537228672809129301.3000000000000000. A value with
+more than 16 nonzero fractional digits, such as `1.0 / 3`, or more than 60
+integer digits doesn't fit without rounding, so the query fails with
+`ADBC_STATUS_INVALID_DATA` (SQLSTATE `22003`) naming the value and suggesting
+a `CAST`: cast such elements to `NUMERIC(p,s)`, for example `ARRAY[CAST(1.0 /
+3 AS NUMERIC(40,20))]`. Up to v0.0.32 these values were written into the
+fallback at their own scale, so they came back mis-scaled (1537.2286728091293013
+for that array element).
+
 ### Schema objects and DDL
 
 - `CREATE TABLE [IF NOT EXISTS] t (col TYPE [column_constraint …] [NOINDEX] [COMMENT 'text'], …
