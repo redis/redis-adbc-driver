@@ -27,21 +27,39 @@ import (
 
 func TestSQLNarrowExactScan(t *testing.T) {
 	h := newSQLHarness(t)
+	flex := h.isFlex()
 	h.dropTables("it_narrow")
-	h.exec("CREATE TABLE it_narrow (id INTEGER, v BIGINT, pad VARCHAR)")
-	h.exec(`INSERT INTO it_narrow VALUES
+	if flex {
+		// Flex mode refuses ALTER TABLE, RENAME COLUMN included: the column
+		// that default mode adds as later and renames is created as renamed,
+		// and the INSERT writes its DEFAULT, as the ADD COLUMN materializes
+		// it. Flex mode doesn't cover rows written before the column existed,
+		// or the rename.
+		h.exec("CREATE TABLE it_narrow (id INTEGER, v BIGINT, pad VARCHAR, renamed BIGINT DEFAULT 9007199254740993)")
+		h.exec(`INSERT INTO it_narrow (id, v, pad) VALUES
         (1, 9007199254740993, 'a'), (2, 9007199254740992, 'b'),
         (3, -9223372036854775808, 'c'), (4, 9223372036854775807, 'd'), (5, NULL, 'e')`)
+	} else {
+		h.exec("CREATE TABLE it_narrow (id INTEGER, v BIGINT, pad VARCHAR)")
+		h.exec(`INSERT INTO it_narrow VALUES
+        (1, 9007199254740993, 'a'), (2, 9007199254740992, 'b'),
+        (3, -9223372036854775808, 'c'), (4, 9223372036854775807, 'd'), (5, NULL, 'e')`)
+	}
 	h.expectRows("SELECT v FROM it_narrow ORDER BY id", "9007199254740993", "9007199254740992", "-9223372036854775808", "9223372036854775807", "NULL")
 	h.expectRows("SELECT COUNT(DISTINCT v) FROM it_narrow", "4")
 	h.expectRows("SELECT v, COUNT(*) FROM it_narrow GROUP BY v ORDER BY v", "-9223372036854775808|1", "9007199254740992|1", "9007199254740993|1", "9223372036854775807|1", "NULL|1")
 	h.expectRows("SELECT v FROM it_narrow WHERE v = 9007199254740993", "9007199254740993")
 	h.expectRows("SELECT v FROM it_narrow ORDER BY v LIMIT 1 OFFSET 1", "9007199254740992")
 
-	h.execOrSkipFlex("ALTER TABLE it_narrow ADD COLUMN later BIGINT DEFAULT 9007199254740993", "ALTER TABLE")
-	h.exec("UPDATE it_narrow SET later = NULL WHERE id = 2")
-	h.expectRows("SELECT later FROM it_narrow ORDER BY id", "9007199254740993", "NULL", "9007199254740993", "9007199254740993", "9007199254740993")
-	h.exec("ALTER TABLE it_narrow RENAME COLUMN later TO renamed")
+	if flex {
+		h.exec("UPDATE it_narrow SET renamed = NULL WHERE id = 2")
+		h.expectRows("SELECT renamed FROM it_narrow ORDER BY id", "9007199254740993", "NULL", "9007199254740993", "9007199254740993", "9007199254740993")
+	} else {
+		h.exec("ALTER TABLE it_narrow ADD COLUMN later BIGINT DEFAULT 9007199254740993")
+		h.exec("UPDATE it_narrow SET later = NULL WHERE id = 2")
+		h.expectRows("SELECT later FROM it_narrow ORDER BY id", "9007199254740993", "NULL", "9007199254740993", "9007199254740993", "9007199254740993")
+		h.exec("ALTER TABLE it_narrow RENAME COLUMN later TO renamed")
+	}
 	h.expectRows("SELECT renamed FROM it_narrow WHERE id = 2", "NULL")
 
 	raw := h.rawClient()
@@ -81,6 +99,10 @@ func TestSQLNarrowExactScan(t *testing.T) {
 		t.Fatalf("pinned narrow scan lost exact values/NULL/deleted row: %v", seen)
 	}
 	pin.release()
+	// The primitive below reads unregistered HASHes through a default-mode
+	// store's FT.AGGREGATE cursor, which Flex mode never opens
+	// (docs/redis-flex.md).
+	skipFlexPlan(t, flex, "FT.AGGREGATE cursors over unregistered HASHes")
 	// Missing-HASH refill is a mutable-source primitive. Give it its own
 	// unregistered HASHes/index rather than corrupting a published managed row.
 	primitive := *meta

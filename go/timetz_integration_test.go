@@ -175,8 +175,18 @@ func TestTimeTZColumns(t *testing.T) {
 	h.dropTables("it_ttz_ctas")
 	h.exec(`CREATE TABLE it_ttz_ctas AS SELECT id, t, t3 FROM it_ttz`)
 	h.expectRows(`SELECT id, t, t3 FROM it_ttz_ctas WHERE id IN (1, 6) ORDER BY id`, "1|10:00:00+02|10:00:00.123+02", "6|10:00:00+02|24:00:00+00")
-	h.execOrSkipFlex(`ALTER TABLE it_ttz ADD COLUMN d TIMETZ(0) DEFAULT '12:00:00.6+05'`, "ALTER TABLE")
-	h.expectRows(`SELECT COUNT(*), MIN(d), MAX(d) FROM it_ttz`, "7|12:00:01+05|12:00:01+05")
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE: a new table's rows, one for each
+		// of it_ttz's, get the same DEFAULT from INSERT. Flex mode doesn't
+		// cover the column added to rows that already exist.
+		h.dropTables("it_ttz_d")
+		h.exec(`CREATE TABLE it_ttz_d (id INTEGER, d TIMETZ(0) DEFAULT '12:00:00.6+05')`)
+		h.exec(`INSERT INTO it_ttz_d (id) SELECT id FROM it_ttz`)
+		h.expectRows(`SELECT COUNT(*), MIN(d), MAX(d) FROM it_ttz_d`, "7|12:00:01+05|12:00:01+05")
+	} else {
+		h.exec(`ALTER TABLE it_ttz ADD COLUMN d TIMETZ(0) DEFAULT '12:00:00.6+05'`)
+		h.expectRows(`SELECT COUNT(*), MIN(d), MAX(d) FROM it_ttz`, "7|12:00:01+05|12:00:01+05")
+	}
 
 	// The column's type in the catalog.
 	h.expectRows(`SELECT column_name, driver_data_type, datetime_precision, is_indexed FROM information_schema.columns

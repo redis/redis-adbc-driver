@@ -33,15 +33,30 @@ func retainedCaptureFixture(t *testing.T, h *sqlHarness) (*retainedCapture, cont
 func TestRetainedSourceCaptureExactLargeIDsAndMissingValues(t *testing.T) {
 	h := newSQLHarness(t)
 	const table = "it_retained_capture_large_ids"
+	flex := h.isFlex()
 	h.exec("DROP TABLE IF EXISTS " + table)
-	h.exec("CREATE TABLE " + table + " (id BIGINT, label TEXT)")
+	if flex {
+		// Flex mode refuses ALTER TABLE: added is created with the table,
+		// and the INSERT writes its DEFAULT 17, which the sparse move copies
+		// to both moved IDs. Flex mode doesn't cover the ADD DEFAULT that
+		// materializes the value at the moved IDs.
+		h.exec("CREATE TABLE " + table + " (id BIGINT, label TEXT, added BIGINT DEFAULT 17)")
+	} else {
+		h.exec("CREATE TABLE " + table + " (id BIGINT, label TEXT)")
+	}
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
-	h.exec("INSERT INTO " + table + " VALUES (9007199254740993,'exact'),(9223372036854775807,NULL)")
+	if flex {
+		h.exec("INSERT INTO " + table + " (id,label) VALUES (9007199254740993,'exact'),(9223372036854775807,NULL)")
+	} else {
+		h.exec("INSERT INTO " + table + " VALUES (9007199254740993,'exact'),(9223372036854775807,NULL)")
+	}
 	ids := []int64{1<<53 + 1, 1<<63 - 1}
 	// Publish sparse IDs and tombstones through the native ownership protocol.
 	// SQL ADD DEFAULT materializes values at both moved IDs.
 	h.sparseSnapshotTable(table, ids[1], map[int64]int64{1: ids[0], 2: ids[1]})
-	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN added BIGINT DEFAULT 17", "ALTER TABLE")
+	if !flex {
+		h.exec("ALTER TABLE " + table + " ADD COLUMN added BIGINT DEFAULT 17")
+	}
 	raw := h.rawClient()
 	capture, ctx := retainedCaptureFixture(t, h)
 	meta, err := capture.store.getTable(ctx, defaultSchema, table)
@@ -95,7 +110,13 @@ func TestRetainedSourceCaptureExactLargeIDsAndMissingValues(t *testing.T) {
 		t.Fatal("capture rewrote pinned metadata", err)
 	}
 	// Later DDL publishes a new generation; the captured source remains valid.
-	h.exec("ALTER TABLE " + table + " RENAME COLUMN label TO renamed")
+	if flex {
+		// Flex mode refuses RENAME COLUMN. A COMMENT ON publishes a new
+		// definition of the table too.
+		h.exec("COMMENT ON COLUMN " + table + ".label IS 'renamed'")
+	} else {
+		h.exec("ALTER TABLE " + table + " RENAME COLUMN label TO renamed")
+	}
 	if err := capture.checkAll(ctx); err != nil {
 		t.Fatal("DDL invalidated immutable input", err)
 	}
@@ -108,11 +129,20 @@ func TestRetainedSourceCaptureExactLargeIDsAndMissingValues(t *testing.T) {
 	if !oldLabel || oldRenamed {
 		t.Fatal("pinned definition changed", err)
 	}
+	if column, _ := old.column("label"); flex && column.Comment != "" {
+		t.Fatal("pinned definition changed")
+	}
 	current := h.inspectTable(raw, defaultSchema, table)
-	_, newLabel := current.column("label")
-	_, newRenamed := current.column("renamed")
-	if !newRenamed || newLabel {
-		t.Fatal("fresh definition did not change")
+	if flex {
+		if column, ok := current.column("label"); !ok || column.Comment != "renamed" {
+			t.Fatal("fresh definition did not change")
+		}
+	} else {
+		_, newLabel := current.column("label")
+		_, newRenamed := current.column("renamed")
+		if !newRenamed || newLabel {
+			t.Fatal("fresh definition did not change")
+		}
 	}
 	again, err := capture.table(ctx, virtualMissing(old))
 	if err != nil || len(again.mem) != 2 {

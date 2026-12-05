@@ -13,11 +13,18 @@ import (
 func TestSQLScalarAggregateScanEquivalent(t *testing.T) {
 	h := newSQLHarness(t)
 	const table = "it_scalar_reuse"
-	h.setupStreamTable(table, 3500)
+	flex := h.isFlex()
+	if flex {
+		h.flexBStreamTable(table, 3500, "d SMALLINT DEFAULT 11")
+	} else {
+		h.setupStreamTable(table, 3500)
+	}
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	h.exec("DELETE FROM " + table + " WHERE id IN (2,100,3499)")
 	h.exec("UPDATE " + table + " SET id=9007199254740993,label='a\x00b',qty=NULL WHERE id=3")
-	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN d SMALLINT DEFAULT 11", "ALTER TABLE")
+	if !flex {
+		h.exec("ALTER TABLE " + table + " ADD COLUMN d SMALLINT DEFAULT 11")
+	}
 	h.exec("UPDATE " + table + " SET d=NULL WHERE id=4")
 	for _, narrow := range []bool{false, true} {
 		names := []string{"id", "label", "qty", "d"}
@@ -60,7 +67,12 @@ func TestSQLScalarAggregateScanEquivalent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if wp.residual != nil {
+			// Flex mode reads an overlay table with the whole WHERE as the
+			// residual (docs/redis-flex.md). The fast path binds one that it
+			// can evaluate, such as qty<>0, and must then give the scan's
+			// values, checked below.
+			boundResidual := flex && handled && p.meta.SnapshotOverlay
+			if wp.residual != nil && !boundResidual {
 				if handled {
 					t.Fatal("residual lost fallback")
 				}

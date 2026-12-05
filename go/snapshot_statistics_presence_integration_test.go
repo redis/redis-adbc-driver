@@ -70,9 +70,18 @@ func TestSnapshotStatisticsPresenceOnlyAndDenial(t *testing.T) {
 	h := newSQLHarness(t)
 	const table = "it_stat_presence"
 	h.dropTables(table)
-	h.exec("CREATE TABLE " + table + "(id BIGINT,v TEXT)")
-	h.exec("INSERT INTO " + table + " VALUES(1,REPEAT('x',1048576)),(2,NULL)")
-	h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN later INTEGER DEFAULT 7", "ALTER TABLE")
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE: later, which default mode adds
+		// after the first two rows, is created with the table, and their
+		// INSERT writes its DEFAULT 7, as that ALTER materializes it. Flex
+		// mode doesn't cover rows written before later existed.
+		h.exec("CREATE TABLE " + table + "(id BIGINT,v TEXT,later INTEGER DEFAULT 7)")
+		h.exec("INSERT INTO " + table + "(id,v) VALUES(1,REPEAT('x',1048576)),(2,NULL)")
+	} else {
+		h.exec("CREATE TABLE " + table + "(id BIGINT,v TEXT)")
+		h.exec("INSERT INTO " + table + " VALUES(1,REPEAT('x',1048576)),(2,NULL)")
+		h.exec("ALTER TABLE " + table + " ADD COLUMN later INTEGER DEFAULT 7")
+	}
 	h.exec("INSERT INTO " + table + " VALUES(3,NULL,NULL)")
 	guard := &statisticsPresenceGuard{}
 	ctx, impl := statisticsHookedTransport(t, h, guard)

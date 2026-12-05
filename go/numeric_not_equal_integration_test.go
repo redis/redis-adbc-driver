@@ -9,10 +9,27 @@ import (
 
 func TestSQLNumericNotEqualIndex(t *testing.T) {
 	h := newSQLHarness(t)
+	flex := h.isFlex()
 	h.dropTables("it_numeric_neq")
-	h.exec("CREATE TABLE it_numeric_neq (id INTEGER, s SMALLINT, b BIGINT)")
+	if flex {
+		// Flex mode refuses ALTER TABLE: d, which default mode adds after
+		// the INSERT and then updates, is created with the table, and the
+		// INSERT writes its final values: its DEFAULT 3, as that ALTER
+		// materializes it, but NULL and 0 in rows 2 and 3. Without the
+		// UPDATEs the table is not an overlay, which Flex mode would read
+		// with the whole WHERE as the residual (docs/redis-flex.md), so the
+		// plan below still has the exact range union. Flex mode doesn't
+		// cover rows written before d existed.
+		h.exec("CREATE TABLE it_numeric_neq (id INTEGER, s SMALLINT, b BIGINT, d SMALLINT DEFAULT 3)")
+	} else {
+		h.exec("CREATE TABLE it_numeric_neq (id INTEGER, s SMALLINT, b BIGINT)")
+	}
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_numeric_neq") })
-	h.exec("INSERT INTO it_numeric_neq VALUES (1,-32768,-9223372036854775808),(2,-1,-9007199254740993),(3,0,0),(4,1,9007199254740993),(5,32767,9223372036854775807),(6,NULL,NULL)")
+	if flex {
+		h.exec("INSERT INTO it_numeric_neq VALUES (1,-32768,-9223372036854775808,DEFAULT),(2,-1,-9007199254740993,NULL),(3,0,0,0),(4,1,9007199254740993,DEFAULT),(5,32767,9223372036854775807,DEFAULT),(6,NULL,NULL,DEFAULT)")
+	} else {
+		h.exec("INSERT INTO it_numeric_neq VALUES (1,-32768,-9223372036854775808),(2,-1,-9007199254740993),(3,0,0),(4,1,9007199254740993),(5,32767,9223372036854775807),(6,NULL,NULL)")
+	}
 	for _, pred := range []string{"s <> 0", "0 <> s", "s != 0"} {
 		q := "SELECT COUNT(*) FROM it_numeric_neq WHERE " + pred
 		h.expectRows(q, "4")
@@ -31,9 +48,11 @@ func TestSQLNumericNotEqualIndex(t *testing.T) {
 	for _, pred := range []string{"s <> 0.5", "s <> 32767.1", "s <> 32768", "b <> 9007199254740992"} {
 		h.expectRows("SELECT COUNT(*) FROM it_numeric_neq WHERE "+pred, "5")
 	}
-	h.execOrSkipFlex("ALTER TABLE it_numeric_neq ADD COLUMN d SMALLINT DEFAULT 3", "ALTER TABLE")
-	h.exec("UPDATE it_numeric_neq SET d=NULL WHERE id=2")
-	h.exec("UPDATE it_numeric_neq SET d=0 WHERE id=3")
+	if !flex {
+		h.exec("ALTER TABLE it_numeric_neq ADD COLUMN d SMALLINT DEFAULT 3")
+		h.exec("UPDATE it_numeric_neq SET d=NULL WHERE id=2")
+		h.exec("UPDATE it_numeric_neq SET d=0 WHERE id=3")
+	}
 	h.expectRows("SELECT COUNT(*) FROM it_numeric_neq WHERE d <> 0", "4")
 	st, ctx, pin := h.inspectionSnapshot(h.rawClient())
 	defer pin.release()
