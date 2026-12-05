@@ -67,7 +67,7 @@ Unions under 512 ranges within the limit stay one query.
 
 ## Not covered
 
-- **TAG key mirror unions** keep main's batches. With mirrors, Q5's demand is one TAG union of 2,003 keys over 1.2M rows, read over the result limit as 3 batches. Its cost on a mirrored load, and whether the rule should size TAG batches too, were not measured.
+- **TAG key mirror unions** keep main's batches. With mirrors, Q5's demand is one TAG union of 2,003 keys over 1.2M rows, read over the result limit as 3 batches. Its cost on a mirrored load, and whether the rule should size TAG batches too, were not measured. Measured later in [flex-tag-union-batches](../flex-tag-union-batches/validation.md): on a mirrored load, Q5's demand is a 46,008-key `l_orderkey` union instead, and this rule loses on TAG unions.
 - **Unions under 512 ranges within the limit** stay one query. Splitting them was not measured.
 - **Batch order:** batches start in key order. A costly last range still ends the read, bounded by one batch.
 - **Batch cost** is estimated from range counts and the rest of the query's operators, not from Search's actual cost per range, which varies by index state and key value.

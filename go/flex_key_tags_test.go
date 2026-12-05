@@ -184,9 +184,10 @@ func TestFlexKeyDemandUsesTagMirror(t *testing.T) {
 		if !pushed || !strings.HasPrefix(q, "@__adbc_ktag_a:{1|5|9|") || strings.Count(q, "|") != len(values)-1 {
 			t.Fatalf("%v %.80s", pushed, q)
 		}
-		// It is read as batches of flexTagUnionBatchTerms keys.
+		// Its 16,484 keys would be 3 batches of flexTagUnionBatchTerms; they
+		// are read as one even batch per worker (flexTagUnionParts).
 		batches := flexUnionBatches(q, flexUnionBatchTerms)
-		if len(batches) != (len(values)+flexTagUnionBatchTerms-1)/flexTagUnionBatchTerms {
+		if len(batches) != flexUnionWorkers || strings.Count(batches[0], "|") != len(values)/flexUnionWorkers-1 {
 			t.Fatal(len(batches))
 		}
 	}
@@ -262,11 +263,13 @@ func TestFlexTagUnionBatches(t *testing.T) {
 	defer func(n int) { flexTagUnionBatchTerms = n }(flexTagUnionBatchTerms)
 	flexTagUnionBatchTerms = 3
 	q := `@l_shipdate:[(9204 +inf] @__adbc_ktag_l_orderkey:{\-5|1|2|3|7|9|11} @x:{a\|b}`
+	// Its 7 keys, 3 at a time, would be 3 batches, fewer than flexUnionWorkers:
+	// they are 3 even batches, flexTagUnionMinBatchTerms permitting no more.
 	batches := flexUnionBatches(q, flexUnionBatchTerms)
 	want := []string{
-		`@l_shipdate:[(9204 +inf] @__adbc_ktag_l_orderkey:{\-5|1|2} @x:{a\|b}`,
-		`@l_shipdate:[(9204 +inf] @__adbc_ktag_l_orderkey:{3|7|9} @x:{a\|b}`,
-		`@l_shipdate:[(9204 +inf] @__adbc_ktag_l_orderkey:{11} @x:{a\|b}`,
+		`@l_shipdate:[(9204 +inf] @__adbc_ktag_l_orderkey:{\-5|1} @x:{a\|b}`,
+		`@l_shipdate:[(9204 +inf] @__adbc_ktag_l_orderkey:{2|3} @x:{a\|b}`,
+		`@l_shipdate:[(9204 +inf] @__adbc_ktag_l_orderkey:{7|9|11} @x:{a\|b}`,
 	}
 	if !slices.Equal(batches, want) {
 		t.Fatalf("%q", batches)
@@ -306,7 +309,7 @@ func TestFlexTagUnionBatches(t *testing.T) {
 	}
 	// Duplicate keys are one alternative; the largest union is split.
 	if b := flexUnionBatches("(@n:[1 1] | @n:[2 2]) @__adbc_ktag_a:{4|4|5|6|7|8|9|10}", flexUnionBatchTerms); len(b) != 3 ||
-		b[0] != "(@n:[1 1] | @n:[2 2]) @__adbc_ktag_a:{4|5|6}" || b[2] != "(@n:[1 1] | @n:[2 2]) @__adbc_ktag_a:{10}" {
+		b[0] != "(@n:[1 1] | @n:[2 2]) @__adbc_ktag_a:{4|5}" || b[2] != "(@n:[1 1] | @n:[2 2]) @__adbc_ktag_a:{8|9|10}" {
 		t.Fatalf("%q", b)
 	}
 }
@@ -335,12 +338,55 @@ func TestSnapshotQueryFits(t *testing.T) {
 			t.Fatalf("accepted %d unsplittable bytes", len(q))
 		}
 	}
-	defer func(n int) { flexTagUnionBatchTerms = n }(flexTagUnionBatchTerms)
-	flexTagUnionBatchTerms = 1 << 20
-	if snapshotQueryFits(big) {
+	defer func(n, least int) { flexTagUnionBatchTerms, flexTagUnionMinBatchTerms = n, least }(flexTagUnionBatchTerms, flexTagUnionMinBatchTerms)
+	// Over twice snapshotQueryBytes of distinct keys: two batches of over
+	// snapshotQueryBytes each are refused.
+	b.Reset()
+	b.WriteString("@__adbc_ktag_l_orderkey:{")
+	keys := 0
+	for ; b.Len() <= 2*snapshotQueryBytes+1024; keys++ {
+		if keys > 0 {
+			b.WriteByte('|')
+		}
+		b.WriteString(strconv.Itoa(1_000_000 + 4*keys))
+	}
+	b.WriteByte('}')
+	twice := b.String()
+	if !snapshotQueryFits(twice) {
+		t.Fatal("refused a query that fits as batches")
+	}
+	flexTagUnionBatchTerms, flexTagUnionMinBatchTerms = keys/2+1, keys
+	if parts := flexUnionBatches(twice, flexUnionBatchTerms); len(parts) != 2 || len(parts[0]) <= snapshotQueryBytes {
+		t.Fatalf("%d batches", len(parts))
+	}
+	if snapshotQueryFits(twice) {
 		t.Fatal("accepted a split query with an oversized batch")
 	}
-	flexTagUnionBatchTerms = 8192
+	flexTagUnionBatchTerms, flexTagUnionMinBatchTerms = 8192, 1024
+	// 12,000 keys beside about snapshotQueryBytes-24 KiB of other conjuncts:
+	// within the result limit, 6 batches of 2,000 keys fit. Over it, 3
+	// batches of 4,000 would not, so the query is refused.
+	alts := make([]int64, 12000)
+	for i := range alts {
+		alts[i] = 1_000_000 + 4*int64(i)
+	}
+	wide := strings.Repeat("@a:[1 1] ", (snapshotQueryBytes-24<<10)/9) + tagUnion("k", alts)
+	within := flexUnionBatches(wide, flexUnionBatchTerms)
+	if len(within) != flexUnionWorkers {
+		t.Fatalf("%d batches within the limit", len(within))
+	}
+	for _, q := range within {
+		if len(q) > snapshotQueryBytes {
+			t.Fatalf("a batch of %d bytes within the limit", len(q))
+		}
+	}
+	over := flexUnionBatchesFor(wide, flexSearchResultLimit+1)
+	if len(over) != 3 || len(over[0]) <= snapshotQueryBytes {
+		t.Fatalf("%d batches over the limit", len(over))
+	}
+	if snapshotQueryFits(wide) {
+		t.Fatal("accepted a query whose batches over the result limit do not fit")
+	}
 	huge := strings.Replace(big, "}", strings.Repeat("|1", flexSplitQueryBytes/2)+"}", 1)
 	if snapshotQueryFits(huge) {
 		t.Fatal("accepted a query over flexSplitQueryBytes")

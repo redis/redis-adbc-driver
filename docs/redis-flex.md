@@ -182,8 +182,15 @@ complete predicate. At SF1 a TAG term on `l_orderkey` cost 34-47 µs, against
 about 2.4 ms for a NUMERIC point term on the compacted index. So a large fact
 accepts up to 262,144 demand keys: at most one per 8 fact rows, with the
 expected candidates within the fact's shared candidate budget (200,000 keys
-for `lineitem` at SF1). A union over 1 MiB is read as disjoint batches of
-8,192 keys, each under 1 MiB, up to 8 MiB of query text. Demands whose keys
+for `lineitem` at SF1). A large TAG union is read as disjoint batches of at
+most 8,192 keys, each under 1 MiB, up to 8 MiB of query text. Within
+Search's result limit, a union of 2,048 keys or more that would be fewer
+batches than Search workers (6) is cut into up to 6 even batches of at least
+1,024 keys each: at SF1, TPC-H Q7's 12,008-customer `orders` read took 0.35 s
+as 6 batches instead of 0.9 s as one query, and Q7 0.6 s less. A read over
+the limit keeps batches of 8,192 keys, or as many as the limit needs: Q9 took
+0.5-0.7 s longer when its 10,664-part `lineitem` read was cut into 6
+([record](sdlc/changes/flex-tag-union-batches/validation.md)). Demands whose keys
 form runs averaging 16 or more, such as SSB's dates, stay NUMERIC ranges.
 Indexes created by earlier drivers have no mirror and keep the NUMERIC union
 and its limits. At SF1, TPC-H Q3 and Q10 went from warm-up timeouts to about
