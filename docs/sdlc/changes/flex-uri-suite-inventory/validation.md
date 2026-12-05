@@ -153,7 +153,7 @@ These ran after the `TestSQLAlterCleanupResumes` fix, and again after the merge 
 - `TestSQLFlexTagKeyMirror` (#834) expects `SUM` of a `BIGINT` column as `decimal256(76, 0)`.
 - #823 had already made it `NUMERIC(38,0)`, which is Arrow `decimal(38, 0)`.
 - Neither commit is in `85bfd0a9`.
-- A separate change updates that expectation.
+- [#843](https://github.com/redis/redis-adbc-driver/pull/843) updated that expectation to `decimal(38, 0)`.
 
 The sandbox couldn't reach the Actions log storage, so the CI logs weren't read here. The local checks below used the same shard plans as CI (`scripts/ci_go_suites.py`), on a fresh dedicated RAM fixture with 3 shards and verified 4x QPF:
 - `85bfd0a9`'s tree, snapshot shard 0 of 4, with `REDIS_SNAPSHOT_URI` and `-race`: 242 tests, 220 pass and 22 skip.
