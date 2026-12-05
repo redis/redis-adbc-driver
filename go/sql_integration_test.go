@@ -1759,25 +1759,32 @@ func (h *sqlHarness) tablePrefix(c goredis.UniversalClient, schema, table string
 // a cluster), independently of any index.
 func (h *sqlHarness) prefixKeyCount(c goredis.UniversalClient, prefix string) int {
 	h.t.Helper()
+	return len(h.prefixKeys(c, prefix))
+}
+
+// prefixKeys returns what KEYS <prefix>* replies on every master, unsorted
+// and without removing duplicates, so a failure can show what was counted.
+func (h *sqlHarness) prefixKeys(c goredis.UniversalClient, prefix string) []string {
+	h.t.Helper()
 	var mu sync.Mutex
-	total := 0
-	count := func(ctx context.Context, n *goredis.Client) error {
+	var all []string
+	list := func(ctx context.Context, n *goredis.Client) error {
 		keys, err := n.Keys(ctx, prefix+"*").Result()
 		mu.Lock()
-		total += len(keys)
+		all = append(all, keys...)
 		mu.Unlock()
 		return err
 	}
 	var err error
 	if cc, ok := c.(*goredis.ClusterClient); ok {
-		err = cc.ForEachMaster(h.ctx, count)
+		err = cc.ForEachMaster(h.ctx, list)
 	} else {
-		err = count(h.ctx, c.(*goredis.Client))
+		err = list(h.ctx, c.(*goredis.Client))
 	}
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return total
+	return all
 }
 
 func TestSQLInsertParenthesizedQuery(t *testing.T) {

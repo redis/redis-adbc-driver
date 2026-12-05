@@ -286,10 +286,15 @@ func TestSQLStreamResults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = db.Close(h.ctx) })
 		conn, err := db.Open(h.ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Close is idempotent. The cleanup covers the Flex skip below: an open
+		// connection keeps its snapshot compactor collecting released data with
+		// administrator credentials for the rest of the process (#866).
+		t.Cleanup(func() { _ = conn.Close(h.ctx) })
 		rdr, _ := h.openStream(h.ctx, conn, "SELECT id FROM "+cursorTable, nil, small)
 		defer rdr.Release()
 		if !rdr.Next() {
