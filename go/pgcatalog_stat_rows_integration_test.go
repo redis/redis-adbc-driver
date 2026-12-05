@@ -69,9 +69,34 @@ func TestSQLStatUserTablesVisibleRows(t *testing.T) {
 	live("0")
 }
 
-// An unmanaged registration keeps pg_stat_user_tables' index count: its rows
-// are the application's HASHes under the application's own index, not
-// snapshot directories. Flex mode refuses that count, as it did before.
+// In Flex mode a temporary table's n_live_tup is the rows its count(*) reads.
+// Flex mode refuses the index aggregate, and the view failed there while the
+// catalog listed a temporary table. RAM still counts the documents of the
+// table's index, which holds only its newest segment's rows: that undercount
+// is a separate follow-up, so this test runs in Flex mode only.
+func TestSQLStatUserTablesFlexTempTable(t *testing.T) {
+	h := newSQLHarness(t)
+	if !h.isFlex() {
+		t.Skip("Flex mode only: RAM counts a temporary table's index documents")
+	}
+	h.exec("CREATE TEMP TABLE it_stat_tmp (n INTEGER)")
+	h.exec("INSERT INTO it_stat_tmp VALUES (1), (2), (3)")
+	h.exec("INSERT INTO it_stat_tmp VALUES (4)")
+	h.exec("DELETE FROM it_stat_tmp WHERE n = 2")
+	h.expectRows("SELECT count(*) FROM it_stat_tmp", "3")
+	const stat = "SELECT n_live_tup FROM pg_stat_user_tables WHERE relname = 'it_stat_tmp'"
+	reads := h.rowReads(func() { h.expectRows(stat, "3") })
+	if reads["ft.aggregate"] != 0 {
+		t.Errorf("%s read %v, want no FT.AGGREGATE", stat, reads)
+	}
+}
+
+// An unmanaged registration's rows are the application's HASHes under the
+// application's own index, not snapshot directories. On RAM pg_stat_user_tables
+// keeps that index's count. Flex mode refuses the index aggregate, and the view
+// failed there while the catalog listed an unmanaged table; it now counts the
+// rows SELECT count(*) reads: SCAN candidates that the application index's
+// singleton INKEYS counts confirm.
 func TestSnapshotStatUserTablesUnmanagedIndexCount(t *testing.T) {
 	h, raw, _ := newSnapshotHarness(t)
 	if err := raw.Do(h.ctx, "FT.CREATE", "it_stat_app_idx", "ON", "HASH", "PREFIX", 1, "it_stat_app:", "SCHEMA", "n", "NUMERIC").Err(); err != nil {
@@ -94,9 +119,16 @@ func TestSnapshotStatUserTablesUnmanagedIndexCount(t *testing.T) {
 	h.exec("INSERT INTO it_stat_managed VALUES (3), (4)")
 	h.expectRows("SELECT count(*) FROM it_stat_app", "3")
 	const stat = "SELECT relname, n_live_tup FROM pg_stat_user_tables WHERE relname IN ('it_stat_app', 'it_stat_managed') ORDER BY relname"
-	skipFlexRefusal(t, h.isFlex(), h.queryErr(stat), "unbounded server pipelines")
-	// One FT.AGGREGATE: the unmanaged table's, on the application's index.
 	reads := h.rowReads(func() { h.expectRows(stat, "it_stat_app|3", "it_stat_managed|4") })
+	if h.isFlex() {
+		// SCAN finds the candidates; one singleton FT.SEARCH INKEYS per HASH
+		// decides its membership.
+		if reads["ft.aggregate"] != 0 || reads["scan"] == 0 || reads["ft.search"] < 3 {
+			t.Errorf("%s read %v, want SCAN and FT.SEARCH membership without FT.AGGREGATE", stat, reads)
+		}
+		return
+	}
+	// One FT.AGGREGATE: the unmanaged table's, on the application's index.
 	if reads["ft.aggregate"] != 1 {
 		t.Errorf("%s read %v, want one FT.AGGREGATE", stat, reads)
 	}

@@ -421,10 +421,18 @@ func (e *executor) pgCatalogTable(ctx context.Context, name string) (*tableMeta,
 // table's rows are counted from the statement's pinned snapshot directories, as
 // relation sizes measure them, in both modes: Flex mode refuses the index
 // aggregate, and the table's own index holds only its newest segment's rows,
-// tombstones included. Unmanaged, live and other tables keep the index count.
+// tombstones included. Flex mode never aggregates in the index (#830), so there
+// every other table counts the rows its SELECT count(*) reads. For an unmanaged
+// registration those are the SCAN candidates that the application index's
+// singleton INKEYS counts confirm. Live tables aren't listed in Flex mode,
+// which refuses live_tables. On RAM, unmanaged, live and other tables keep the
+// index count.
 func (e *executor) statUserTableRows(ctx context.Context, m *tableMeta) (int64, error) {
 	if snapshotRelation(m) {
 		return e.store.snapshotVisibleRows(ctx, m)
+	}
+	if e.store.flexEnabled() {
+		return e.scanRowCount(ctx, m)
 	}
 	n, err := e.store.aggregate(ctx, &aggRequest{index: m.index(), query: "*", rowFilter: m.rowFilter(), groupBy: []any{"GROUPBY", 0, "REDUCE", "COUNT", 0, "AS", "n"}})
 	if err != nil {
@@ -435,4 +443,25 @@ func (e *executor) statUserTableRows(ctx context.Context, m *tableMeta) (int64, 
 		count, _ = strconv.ParseInt(n[0]["n"], 10, 64)
 	}
 	return count, nil
+}
+
+// scanRowCount counts a table's rows by reading the pages that SELECT count(*)
+// FROM it reads when the driver counts them (driverAggregate): the scan for its
+// unfiltered WHERE plan, which an unmanaged table in Flex mode resolves through
+// SCAN and singleton INKEYS membership (flexUnmanagedScan). A row that vanishes
+// before its HASH is read isn't counted, as count(*) doesn't count it.
+func (e *executor) scanRowCount(ctx context.Context, m *tableMeta) (int64, error) {
+	wp, err := e.planWhere(ctx, nil, m, nil)
+	if err != nil {
+		return 0, err
+	}
+	total := int64(0)
+	err = e.scanPages(ctx, scanRequest{meta: m, where: wp, need: map[string]bool{}}, nil, func(rows []map[string]Value) error {
+		total += int64(len(rows))
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return total, nil
 }
