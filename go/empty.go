@@ -46,6 +46,14 @@ package redis
 // and AND is never true if one operand is, OR if both are, NOT if its
 // operand is never false. A part whose evaluation fails is left to the rows,
 // as before.
+//
+// A WHERE conjunct `x IN (SELECT …)` or `(x, y) IN (SELECT …)` with an
+// uncorrelated subquery is run when the WHERE is planned. If no row of the
+// subquery can equal a row (it has none, or each has a NULL in a compared
+// item), the WHERE matches nothing either (inSetNeverMatches). An indexed
+// column's union query finds that too (noMatchQuery); this also holds for
+// tables whose scans don't use Search terms, such as snapshot overlays in
+// Flex mode (#829).
 
 import "context"
 
@@ -83,6 +91,41 @@ func cannotBe(env *evalEnv, cond Expr, b bool) bool {
 	// A value that isn't a truth value counts as NULL, as in WHERE.
 	t, ok := truthy(v)
 	return !ok || t != b
+}
+
+// inSetNeverMatches reports whether c is an uncorrelated `x IN (SELECT …)` or
+// `(x, …) IN (SELECT …)` that is never true: no row of the subquery is free
+// of NULLs in the compared items. x itself isn't evaluated; `NULL IN (empty)`
+// is false too. The subquery's rows are cached for the per-row check.
+func (e *executor) inSetNeverMatches(ctx context.Context, c Expr, env *evalEnv) (bool, error) {
+	sq, ok := c.(*Subquery)
+	if !ok || sq.Kind != SubqueryIn || sq.Not || sq.correlated || sq.semi != nil || sq.plan == nil {
+		return false, nil
+	}
+	width := 1
+	if r, ok := sq.X.(*RowExpr); ok {
+		width = len(r.Items)
+	}
+	rows, err := e.subqueryRows(ctx, sq, env)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if len(row) < width {
+			return false, nil // left to the rows, which report the mismatch
+		}
+		complete := true
+		for _, v := range row[:width] {
+			if v.Null {
+				complete = false
+				break
+			}
+		}
+		if complete {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // foldable reports whether an expression has the same value for every row:

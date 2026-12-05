@@ -193,6 +193,17 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 	}
 	env := e.newEnv(ctx, nil, params)
 	parts := conjuncts(where, nil)
+	// An IN set that can't match settles the scan before any lookup, whether
+	// or not the table's reads use Search terms (snapshot overlays in Flex
+	// mode don't) or the column is indexed (#829; see empty.go).
+	for _, c := range parts {
+		if never, err := e.inSetNeverMatches(ctx, c, env); err != nil {
+			return wp, err
+		} else if never {
+			wp.query, wp.none, wp.residual = noMatchQuery, true, where
+			return wp, nil
+		}
+	}
 	var residual []Expr
 	addResidual := func(e Expr) { residual = append(residual, e) }
 
@@ -1779,7 +1790,10 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 	// guarantees as an overlay. Reuse that reader for ordinary row-local scans,
 	// avoiding bounded Search cursors and repeated capability/readiness probes.
 	// Only the request's copy changes; persisted descriptors and plans stay intact.
-	if snapshotOf(ctx) != nil && meta.SnapshotRows != nil && !meta.SnapshotOverlay &&
+	// Flex mode already reads such a baseline through exact directories, and an
+	// overlay there drops its Search terms (snapshotIndexable), so a filtered
+	// scan would read every row instead of its complete candidates (#831).
+	if snapshotOf(ctx) != nil && !e.store.flexEnabled() && meta.SnapshotRows != nil && !meta.SnapshotOverlay &&
 		len(meta.SnapshotSegments) == 0 && managedRowIDTable(meta) && !snapshotOwns(ctx, meta.prefix()) &&
 		len(meta.PendingCleanup) == 0 && plan.streamable() && len(plan.order) == 0 && plan.sel.Limit == nil {
 		copy := *meta

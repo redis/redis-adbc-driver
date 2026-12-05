@@ -125,7 +125,13 @@ SF1 they made TPC-H Q2 5 s slower, across 460 runs
 ([record](sdlc/changes/flex-correlated-window-counts/validation.md)).
 A streamed join's fact key demand may hold up to 4,096 keys with Flex (1,000
 otherwise). After DML, a table's overlay filters are not pushed to Search, so
-these candidate paths apply to single-segment published tables. See the
+these candidate paths apply to single-segment published tables. A filtered
+`SELECT` on such a table reads its complete candidates with or without ORDER BY
+or LIMIT; it is no longer read as an overlay when it has neither
+([#831](https://github.com/redis/redis-adbc-driver/issues/831)). An overlay
+still reads its directories, but an uncorrelated `IN (SELECT …)` whose set has
+no row free of NULLs makes any table's scan read nothing
+([#829](https://github.com/redis/redis-adbc-driver/issues/829)). See the
 [change record](sdlc/changes/tpch-flex-q7-q8/validation.md) and the
 [single-fetch record](sdlc/changes/flex-search-union-cost/validation.md).
 
