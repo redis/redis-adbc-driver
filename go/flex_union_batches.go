@@ -44,8 +44,9 @@ import (
 // These sizes were measured on NUMERIC range unions, which a Flex index
 // created before TAG key mirrors, and a demand of long key runs, still use.
 // A TAG key mirror union (keyTagUnionQuery) is sized by flexTagUnionParts
-// instead: the rest of its query is often a costly NUMERIC range that holds
-// no `|`, which flexUnionBatchSize's floor does not see.
+// within Search's result limit instead: the rest of its query is often a
+// costly NUMERIC range that holds no `|`, which flexUnionBatchSize's floor
+// does not see.
 const (
 	// flexUnionBatchTerms is the most ranges one batch holds; a union within
 	// Search's result limit is split from twice as many.
@@ -104,52 +105,64 @@ var flexTagUnionBatchTerms = 8192
 var flexTagUnionMinBatchTerms = 1024
 
 // flexTagUnionParts cuts a TAG key mirror union's sorted keys into its
-// batches, in order, each of at most size keys (flexTagUnionBatchTerms, or
-// what Search's result limit needs):
-//   - **At least one batch per worker.** A union that size keys at a time
-//     reads as fewer than flexUnionWorkers batches is cut into
+// batches within Search's result limit, in order, each of at most
+// flexTagUnionBatchTerms keys:
+//   - **At least one batch per worker.** A union that flexTagUnionBatchTerms
+//     keys at a time reads as fewer than flexUnionWorkers batches is cut into
 //     flexUnionWorkers even batches instead, or fewer where they would hold
-//     under flexTagUnionMinBatchTerms keys, but never fewer than size needs.
-//     On the EC2 TPC-H SF1 Flex fixture with mirrors (#636), Q7's 12,008
-//     FRANCE and GERMANY customers on `orders` took 0.90-0.96 s as one query
-//     and 0.35 s as 6 batches; Q9's 10,664 green parts on `lineitem`, over
-//     the result limit, 1.05-1.07 s as 4 batches and 0.91 s as 6; Q8's
-//     29,952 AMERICA customers 0.79-0.83 s as 4 and 0.72-0.74 s as 6.
-//   - **Otherwise size keys each, the last holding the rest**, as before. The
-//     rest of the query, which every batch repeats, can cost as much as the
-//     keys: Q8's `orders` demand repeats a two-year `o_orderdate` range, and
-//     as 48 batches it took 2.9 s. On `lineitem`, no other count was faster
-//     for Q5's 46,008 orders (6 batches, 0.37-0.43 s), and 48 were slower
-//     for Q5, Q7's 121,324 (15) and Q8's 91,179 (12), by 0.2-0.4 s.
+//     under flexTagUnionMinBatchTerms keys. On the EC2 TPC-H SF1 Flex
+//     fixture with mirrors (#636), Q7's 12,008 FRANCE and GERMANY customers
+//     on `orders` took 0.90-0.96 s as one query and 0.35 s as 6 batches, and
+//     Q7 0.6 s less; Q8's 29,952 AMERICA customers 0.79-0.83 s as 4 and
+//     0.72-0.74 s as 6, and Q8 0.2 s less.
+//   - **Otherwise flexTagUnionBatchTerms keys each, the last holding the
+//     rest**, as before. The rest of the query, which every batch repeats,
+//     can cost as much as the keys: Q8's `orders` demand repeats a two-year
+//     `o_orderdate` range, and as 48 batches it took 2.9 s.
 //
-// One part: the union is read as one query.
-func flexTagUnionParts(alts []flexUnionAlt, size int) [][]flexUnionAlt {
-	size = max(1, size)
-	n := len(alts)
+// One part: the union is read as one query. A read over the result limit
+// keeps its own batches (flexUnionBatchesFor).
+func flexTagUnionParts(alts []flexUnionAlt) [][]flexUnionAlt {
+	n, size := len(alts), max(1, flexTagUnionBatchTerms)
 	batches := (n + size - 1) / size
-	if batches < flexUnionWorkers {
-		batches = max(batches, min(flexUnionWorkers, n/max(1, flexTagUnionMinBatchTerms)))
-		parts := make([][]flexUnionAlt, 0, batches)
-		for b := range batches {
-			parts = append(parts, alts[b*n/batches:(b+1)*n/batches])
-		}
-		return parts
+	if batches >= flexUnionWorkers {
+		return flexUnionChunks(alts, flexTagUnionBatchTerms)
 	}
+	batches = max(batches, min(flexUnionWorkers, n/max(1, flexTagUnionMinBatchTerms)))
 	parts := make([][]flexUnionAlt, 0, batches)
 	for b := range batches {
-		parts = append(parts, alts[b*size:min((b+1)*size, n)])
+		parts = append(parts, alts[b*n/batches:(b+1)*n/batches])
 	}
 	return parts
 }
 
-// flexTagUnionSize is the most keys a batch of flexTagUnionParts(alts, size)
-// holds.
-func flexTagUnionSize(alts []flexUnionAlt, size int) int {
-	most := 0
-	for _, p := range flexTagUnionParts(alts, size) {
-		most = max(most, len(p))
+// flexUnionChunks cuts alts into batches of size, in order, the last holding
+// the rest.
+func flexUnionChunks(alts []flexUnionAlt, size int) [][]flexUnionAlt {
+	size = max(1, size)
+	parts := make([][]flexUnionAlt, 0, (len(alts)+size-1)/size)
+	for b := 0; b < len(alts); b += size {
+		parts = append(parts, alts[b:min(b+size, len(alts))])
 	}
-	return most
+	return parts
+}
+
+// flexTagUnionWidest is the most bytes the keys of any k consecutive
+// alternatives of a TAG key mirror union take in its query text, with their
+// k-1 separators.
+func flexTagUnionWidest(alts []flexUnionAlt, k int) int {
+	k = min(max(1, k), len(alts))
+	width := func(a flexUnionAlt) int { return len(escapeTag(strconv.FormatInt(a.lo, 10))) }
+	sum := 0
+	for _, a := range alts[:k] {
+		sum += width(a)
+	}
+	most := sum
+	for i := k; i < len(alts); i++ {
+		sum += width(alts[i]) - width(alts[i-k])
+		most = max(most, sum)
+	}
+	return most + k - 1
 }
 
 // snapshotQueryBytes bounds the text of one complete-candidate Search query.
@@ -163,9 +176,12 @@ const (
 
 // snapshotQueryFits reports whether completeSnapshotSearch can read query:
 // it fits snapshotQueryBytes, or it is at most flexSplitQueryBytes and its
-// key union splits into batches (flexUnionBatches) that each fit. Every
-// complete read of a split query, of any size n, is a batch of at most as
-// many alternatives (flexUnionBatchesFor).
+// key union splits into batches (flexUnionBatches) that each fit. A read
+// over Search's result limit (flexUnionBatchesFor) cuts a range union into
+// batches of at most as many ranges. It cuts a TAG key mirror union into at
+// least 3 batches (2 if the limit is 1) of at most flexTagUnionBatchTerms
+// keys, which can be more than its batches within the limit hold, so every
+// run of that many keys must fit too.
 func snapshotQueryFits(query string) bool {
 	if len(query) <= snapshotQueryBytes {
 		return true
@@ -179,7 +195,16 @@ func snapshotQueryFits(query string) bool {
 			return false
 		}
 	}
-	return batches != nil
+	if batches == nil {
+		return false
+	}
+	if pre, post, alts := flexUnionSplit(query); alts[0].tag {
+		half := max(1, flexSearchResultLimit/2)
+		fewest := (flexSearchResultLimit + half) / half // over the limit
+		k := min(flexTagUnionBatchTerms, (len(alts)+fewest-1)/fewest)
+		return len(pre)+len("@"+alts[0].field+":{}")+flexTagUnionWidest(alts, k)+len(post) <= snapshotQueryBytes
+	}
+	return true
 }
 
 // flexSearchResultLimit is Search's default result limit
@@ -217,7 +242,7 @@ var flexTagUnionField = regexp.MustCompile(`^@(` + keyTagPrefix + `[A-Za-z0-9_]+
 //     with "__"), and each key is canonical decimal text, a negative one's
 //     minus escaped. The mirrored HASH field holds one canonical integer, so
 //     a row has one tag and matches at most one key. Its batches are
-//     flexTagUnionParts of flexTagUnionBatchTerms keys instead of size.
+//     flexTagUnionParts instead of batches of size.
 //
 // Every other query, a range union of fewer than twice size alternatives,
 // and a TAG union that flexTagUnionParts reads as one query, isn't split. A
@@ -225,7 +250,7 @@ var flexTagUnionField = regexp.MustCompile(`^@(` + keyTagPrefix + `[A-Za-z0-9_]+
 func flexUnionBatches(query string, size int) []string {
 	pre, post, alts := flexUnionSplit(query)
 	if len(alts) > 0 && alts[0].tag {
-		if parts := flexTagUnionParts(alts, flexTagUnionBatchTerms); len(parts) > 1 {
+		if parts := flexTagUnionParts(alts); len(parts) > 1 {
 			return flexUnionJoin(pre, post, parts)
 		}
 		return nil
@@ -244,10 +269,12 @@ func flexUnionBatches(query string, size int) []string {
 // 2,000,000 rows, needs 4), or more where flexUnionBatchSize is smaller
 // (Q3.1's 350 supplier ranges, with 72 monthly date ranges in the rest of
 // the query, make 5, of 1.23M rows in all). A TAG key mirror union's batches
-// are flexTagUnionParts of at most as many keys as its batches within the
-// limit hold (TPC-H Q9's 10,664 parts: 6 batches, not the 4 the limit
-// needs). The batches are exact either way; completeSnapshotSearch refuses a
-// batch over the limit.
+// hold at most flexTagUnionBatchTerms keys, the last holding the rest, as
+// before: not flexTagUnionParts' batch per worker. TPC-H Q9's 10,664 parts
+// on `lineitem`, read alone, took 1.05-1.07 s as the 4 batches its limit
+// needs and 0.91 s as 6, but Q9 took 0.5 s longer with the 6 (#636). The
+// batches are exact either way; completeSnapshotSearch refuses a batch over
+// the limit.
 func flexUnionBatchesFor(query string, n int) []string {
 	if n <= flexSearchResultLimit {
 		return flexUnionBatches(query, flexUnionBatchTerms)
@@ -260,7 +287,7 @@ func flexUnionBatchesFor(query string, n int) []string {
 	batches := (n + half - 1) / half
 	need := (len(alts) + batches - 1) / batches
 	if alts[0].tag {
-		return flexUnionJoin(pre, post, flexTagUnionParts(alts, min(flexTagUnionSize(alts, flexTagUnionBatchTerms), need)))
+		return flexUnionJoin(pre, post, flexUnionChunks(alts, min(flexTagUnionBatchTerms, need)))
 	}
 	return flexUnionJoin(pre, post, flexUnionEven(alts, min(flexUnionBatchSize(len(alts), pre+post), need)))
 }

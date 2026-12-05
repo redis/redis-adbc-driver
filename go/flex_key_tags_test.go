@@ -286,7 +286,7 @@ func TestFlexTagUnionBatches(t *testing.T) {
 	// Under Search's result limit, smaller batches: about n/(limit/2) of them.
 	defer func(n int) { flexSearchResultLimit = n }(flexSearchResultLimit)
 	flexSearchResultLimit = 4
-	if b := flexUnionBatchesFor(q, 8); len(b) != 4 || b[0] != `@l_shipdate:[(9204 +inf] @__adbc_ktag_l_orderkey:{\-5} @x:{a\|b}` {
+	if b := flexUnionBatchesFor(q, 8); len(b) != 4 || b[0] != `@l_shipdate:[(9204 +inf] @__adbc_ktag_l_orderkey:{\-5|1} @x:{a\|b}` {
 		t.Fatalf("%q", b)
 	}
 	keys := "{1|2|3|4|5|6|7}"
@@ -363,6 +363,30 @@ func TestSnapshotQueryFits(t *testing.T) {
 		t.Fatal("accepted a split query with an oversized batch")
 	}
 	flexTagUnionBatchTerms, flexTagUnionMinBatchTerms = 8192, 1024
+	// 12,000 keys beside about snapshotQueryBytes-24 KiB of other conjuncts:
+	// within the result limit, 6 batches of 2,000 keys fit. Over it, 3
+	// batches of 4,000 would not, so the query is refused.
+	alts := make([]int64, 12000)
+	for i := range alts {
+		alts[i] = 1_000_000 + 4*int64(i)
+	}
+	wide := strings.Repeat("@a:[1 1] ", (snapshotQueryBytes-24<<10)/9) + tagUnion("k", alts)
+	within := flexUnionBatches(wide, flexUnionBatchTerms)
+	if len(within) != flexUnionWorkers {
+		t.Fatalf("%d batches within the limit", len(within))
+	}
+	for _, q := range within {
+		if len(q) > snapshotQueryBytes {
+			t.Fatalf("a batch of %d bytes within the limit", len(q))
+		}
+	}
+	over := flexUnionBatchesFor(wide, flexSearchResultLimit+1)
+	if len(over) != 3 || len(over[0]) <= snapshotQueryBytes {
+		t.Fatalf("%d batches over the limit", len(over))
+	}
+	if snapshotQueryFits(wide) {
+		t.Fatal("accepted a query whose batches over the result limit do not fit")
+	}
 	huge := strings.Replace(big, "}", strings.Repeat("|1", flexSplitQueryBytes/2)+"}", 1)
 	if snapshotQueryFits(huge) {
 		t.Fatal("accepted a query over flexSplitQueryBytes")

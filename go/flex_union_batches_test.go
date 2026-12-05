@@ -533,9 +533,10 @@ func tagUnion(field string, keys []int64) string {
 	return "@" + keyTagPrefix + field + ":{" + strings.Join(terms, "|") + "}"
 }
 
-// A TAG key mirror union is read as at least one batch per Search worker
-// (flexTagUnionParts), in batches of at least flexTagUnionMinBatchTerms keys,
-// or as before where its size already gives that many. The cases are the
+// A TAG key mirror union within Search's result limit is read as at least
+// one batch per Search worker (flexTagUnionParts), in batches of at least
+// flexTagUnionMinBatchTerms keys, or as before where its size already gives
+// that many. Over the limit, its batches are as before. The cases are the
 // TPC-H SF1 Flex reads measured with mirrors (#636): their key counts, the
 // rest of the query they repeat, and the row budget the read passes
 // (flexSharedSplitFor: 2,000,000 for lineitem, 750,000 for orders and
@@ -554,7 +555,8 @@ func TestFlexTagUnionPartsMeasuredShapes(t *testing.T) {
 		{"twice the minimum", 2048, "", "", 750_000, []int{1024, 1024}},
 		{"Q7 orders customers", 12008, "", "", 750_000, []int{2001, 2001, 2002, 2001, 2001, 2002}},
 		{"Q8 orders customers", 29952, date, "", 750_000, []int{4992, 4992, 4992, 4992, 4992, 4992}},
-		{"Q9 lineitem parts", 10664, "", "", 2_000_000, []int{1778, 1778, 1778, 1778, 1778, 1774}},
+		{"Q9 lineitem parts, over the limit", 10664, "", "", 2_000_000, []int{2666, 2666, 2666, 2666}},
+		{"Q9's parts within the limit", 10664, "", "", 750_000, []int{1777, 1777, 1778, 1777, 1777, 1778}},
 		{"Q5 lineitem orders", 46008, "", " " + tagUnion("l_suppkey", sparseKeys(2003)), 2_000_000,
 			[]int{8192, 8192, 8192, 8192, 8192, 5048}},
 		{"Q8 lineitem orders", 91179, tagUnion("l_partkey", sparseKeys(1451)) + " ", "", 2_000_000,
