@@ -107,8 +107,9 @@ var flexTagUnionMinBatchTerms = 1024
 // batches, in order, each of at most size keys (flexTagUnionBatchTerms, or
 // what Search's result limit needs):
 //   - **At least one batch per worker.** A union that size keys at a time
-//     reads as fewer than flexUnionWorkers batches is cut into that many even
-//     batches instead, but none smaller than flexTagUnionMinBatchTerms keys.
+//     reads as fewer than flexUnionWorkers batches is cut into
+//     flexUnionWorkers even batches instead, or fewer where they would hold
+//     under flexTagUnionMinBatchTerms keys, but never fewer than size needs.
 //     On the EC2 TPC-H SF1 Flex fixture with mirrors (#636), Q7's 12,008
 //     FRANCE and GERMANY customers on `orders` took 0.90-0.96 s as one query
 //     and 0.35 s as 6 batches; Q9's 10,664 green parts on `lineitem`, over
