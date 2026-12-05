@@ -39,14 +39,15 @@ func sparseKeys(n int) []int64 {
 // only where the batches match exactly its rows, each once: a top-level
 // conjunct of disjoint integer ranges on one field, in a query whose top
 // level is an intersection. TPC-H Q9's 10,664-term l_partkey demand took
-// 122 s as one FT.SEARCH on SF1 Flex.
+// 122 s as one FT.SEARCH on SF1 Flex. 600 terms make 19 batches of at most
+// 32 (flexUnionMinBatchTerms).
 func TestFlexUnionBatchesSplitsOnlyExactKeyUnions(t *testing.T) {
 	keys := sparseKeys(600)
 	union := keyUnion("k", keys)
 	pre, post := "@a:[1 5] ", ` @t:{x | y\)} -@b:[0 0] "p | q"`
 	batches := flexUnionBatches(pre+union+post, flexUnionBatchTerms)
-	if len(batches) != 3 {
-		t.Fatalf("600 terms: %d batches, want 3", len(batches))
+	if len(batches) != 19 {
+		t.Fatalf("600 terms: %d batches, want 19", len(batches))
 	}
 	var got []int64
 	term := regexp.MustCompile(`@k:\[(-?\d+) (-?\d+)\]`)
@@ -59,7 +60,7 @@ func TestFlexUnionBatchesSplitsOnlyExactKeyUnions(t *testing.T) {
 			t.Fatalf("batch lost its suffix: %.80s", b)
 		}
 		terms := strings.Split(inner, " | ")
-		if len(terms) > flexUnionBatchTerms {
+		if len(terms) > flexUnionMinBatchTerms {
 			t.Fatalf("batch of %d terms", len(terms))
 		}
 		for _, x := range terms {
@@ -79,20 +80,33 @@ func TestFlexUnionBatchesSplitsOnlyExactKeyUnions(t *testing.T) {
 	shuffled := slices.Clone(keys)
 	slices.Reverse(shuffled)
 	dup := keyUnion("k", append(shuffled, keys...))
-	if b := flexUnionBatches(dup, flexUnionBatchTerms); len(b) != 3 {
-		t.Fatalf("duplicated terms: %d batches, want 3", len(b))
+	if b := flexUnionBatches(dup, flexUnionBatchTerms); len(b) != 19 {
+		t.Fatalf("duplicated terms: %d batches, want 19", len(b))
 	}
 	var runs []string
 	for i := int64(0); i < 600; i++ {
 		runs = append(runs, fmt.Sprintf("@k:[%d %d]", 10*i, 10*i+4))
 	}
-	if b := flexUnionBatches("("+strings.Join(runs, " | ")+")", flexUnionBatchTerms); len(b) != 3 {
-		t.Fatalf("disjoint ranges: %d batches, want 3", len(b))
+	if b := flexUnionBatches("("+strings.Join(runs, " | ")+")", flexUnionBatchTerms); len(b) != 19 {
+		t.Fatalf("disjoint ranges: %d batches, want 19", len(b))
 	}
-	// The larger of two qualifying unions is split; the other is kept whole.
+	// The larger of two qualifying unions is split; the other is kept whole,
+	// in every batch, so batches hold at least its 520 alternatives, up to
+	// flexUnionBatchTerms.
 	small := keyUnion("j", sparseKeys(520))
 	if b := flexUnionBatches(small+" "+union, flexUnionBatchTerms); len(b) != 3 || !strings.HasPrefix(b[0], small+" (") {
-		t.Fatalf("two unions: %d batches", len(b))
+		t.Fatalf("two unions: %d batches, want 3 of 200", len(b))
+	}
+	if b := flexUnionBatches(keyUnion("j", sparseKeys(40))+" "+union, flexUnionBatchTerms); len(b) != 16 {
+		t.Fatalf("with a 40-term union: %d batches, want 16 of 37-38", len(b))
+	}
+	// Quoted and escaped bars are not operators.
+	if n := flexUnionOperators(`@t:{x | y\|} "p | q" (@a:[1 1] | @a:[3 3])`); n != 2 {
+		t.Fatalf("%d operators, want 2", n)
+	}
+	// A large union is read as flexUnionRounds batches per worker.
+	if b := flexUnionBatches(keyUnion("k", sparseKeys(4800)), flexUnionBatchTerms); len(b) != flexUnionRounds*flexUnionWorkers {
+		t.Fatalf("4,800 terms: %d batches, want %d of 100", len(b), flexUnionRounds*flexUnionWorkers)
 	}
 
 	with := func(extra string) string {
@@ -305,10 +319,10 @@ func TestCompleteSnapshotSearchBatchesMatchOneQuery(t *testing.T) {
 	if count != wantCount || !slices.Equal(keys, wantKeys) {
 		t.Fatalf("batches: %d candidates (%d keys), one query: %d", count, len(keys), wantCount)
 	}
-	if n := h.searches.Load(); n != 5 {
-		t.Errorf("%d FT.SEARCH calls, want 5 batches", n)
+	if n := h.searches.Load(); n != 38 {
+		t.Errorf("%d FT.SEARCH calls, want 38 batches of at most 32 terms", n)
 	}
-	if m := h.maxTerm.Load(); m > flexUnionBatchTerms {
+	if m := h.maxTerm.Load(); m > flexUnionMinBatchTerms {
 		t.Errorf("a batch of %d terms", m)
 	}
 	if m := h.maxLive.Load(); m < 2 || m > flexUnionWorkers {
@@ -337,13 +351,22 @@ func TestCompleteSnapshotSearchBatchesMatchOneQuery(t *testing.T) {
 	if reply, err = completeSnapshotSearch(ctx, s, h.seg, q, 5000); err != nil || !snapshotReplyWarning(reply) {
 		t.Fatalf("warning: %v %v", snapshotReplyWarning(reply), err)
 	}
-	// Any other error comes before Search's result-limit refusal.
+	// Any other error comes before Search's result-limit refusal. Batches not
+	// started once one has failed don't run, so both are in the first round:
+	// key 211 is in the third batch, and the first batch's refusal waits for
+	// that batch to be sent.
 	limit := completeLimitError("LIMIT exceeds maximum of 10")
+	lost := make(chan struct{})
 	h.fail = func(q string) (error, bool) {
 		if strings.Contains(q, "@k:[1 1]") {
+			select {
+			case <-lost:
+			case <-time.After(10 * time.Second):
+			}
 			return limit, false
 		}
-		if strings.Contains(q, "@k:[3061 3061]") {
+		if strings.Contains(q, "@k:[211 211]") {
+			close(lost)
 			return errors.New("reply lost"), false
 		}
 		return nil, false
@@ -359,9 +382,11 @@ func TestCompleteSnapshotSearchBatchesMatchOneQuery(t *testing.T) {
 
 // A complete read over Search's result limit can't be one FT.SEARCH. At SSB
 // SF1, Q3.1's lineorder filter is 72 monthly date ranges and 350 ASIA
-// supplier ranges, which keep 1.23M rows: the larger union splits into 3
-// batches, each keeping the rest of the query, and holds every supplier
-// range once. Within the limit, the query keeps its batching by terms alone.
+// supplier ranges, which keep 1.23M rows: the larger union splits into 5
+// batches of 70 ranges, as many as the date union every batch keeps, and
+// holds every supplier range once. A smaller union splits into as many
+// batches as the result limit needs. Within the limit, the query keeps its
+// batching by terms alone.
 func TestFlexUnionBatchesForSplitsOverResultLimit(t *testing.T) {
 	var dates []string
 	for m := 0; m < 72; m++ {
@@ -378,10 +403,15 @@ func TestFlexUnionBatchesForSplitsOverResultLimit(t *testing.T) {
 		t.Fatalf("within the limit: %d batches, want one query", len(b))
 	}
 	term := regexp.MustCompile(`@lo_suppkey:\[(-?\d+) (-?\d+)\]`)
-	for _, c := range []struct{ n, batches int }{{1_227_000, 3}, {2_000_000, 4}, {flexSearchResultLimit + 1, 3}} {
+	for _, c := range []struct{ ranges, n, batches int }{
+		{350, 1_227_000, 5}, {350, 2_000_000, 5}, {350, flexSearchResultLimit + 1, 5},
+		{90, 1_227_000, 3}, {90, 2_000_000, 4}, {90, flexSearchResultLimit + 1, 3},
+	} {
+		keys := sparseKeys(c.ranges)
+		q := pre + keyUnion("lo_suppkey", keys) + post
 		b := flexUnionBatchesFor(q, c.n)
 		if len(b) != c.batches {
-			t.Fatalf("%d keys: %d batches, want %d", c.n, len(b), c.batches)
+			t.Fatalf("%d ranges, %d keys: %d batches, want %d", c.ranges, c.n, len(b), c.batches)
 		}
 		var got []int64
 		for _, x := range b {
@@ -401,9 +431,9 @@ func TestFlexUnionBatchesForSplitsOverResultLimit(t *testing.T) {
 			t.Fatalf("%d keys: batches hold %d ranges, want the union's %d once each", c.n, len(got), len(keys))
 		}
 	}
-	// A large union keeps batches of at most flexUnionBatchTerms.
-	if b := flexUnionBatchesFor(keyUnion("k", sparseKeys(1924)), 2_000_000); len(b) != 8 {
-		t.Fatalf("1,924 terms over the limit: %d batches, want 8", len(b))
+	// A large union alone is read as about flexUnionRounds batches per worker.
+	if b := flexUnionBatchesFor(keyUnion("k", sparseKeys(1924)), 2_000_000); len(b) != 47 {
+		t.Fatalf("1,924 terms over the limit: %d batches, want 47 of 40-41", len(b))
 	}
 	// One alternative, or no exact union, can't be split under the limit.
 	for name, x := range map[string]string{

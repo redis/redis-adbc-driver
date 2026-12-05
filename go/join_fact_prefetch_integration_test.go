@@ -18,8 +18,8 @@ import (
 )
 
 // prefetchOrderHook numbers every command, and records the first FT.SEARCH
-// of a key union over 100 terms (the fact's demand) and the last HMGET that
-// reads field (a column of the last dimension prepared).
+// of a large key union (the fact's demand, or a batch of it) and the last
+// HMGET that reads field (a column of the last dimension prepared).
 type prefetchOrderHook struct {
 	field string
 	mu    sync.Mutex
@@ -38,14 +38,15 @@ func (h *prefetchOrderHook) see(c goredis.Cmder) {
 		if len(args) <= 2 || h.firstUnion != 0 {
 			break
 		}
-		// The fact's demand is a NUMERIC union (`@k:[v v] | …`) or, on a
+		// The fact's demand is a NUMERIC union (`@k:[v v] | …`), which
+		// flexUnionBatchSize reads here in batches of 31-32 ranges, or, on a
 		// column with a TAG key mirror, one TAG union (`@__adbc_ktag_k:{v|…}`,
 		// keyTagUnionQuery).
-		q, sep := fmt.Sprint(args[2]), " | "
+		q, sep, least := fmt.Sprint(args[2]), " | ", flexUnionMinBatchTerms/2
 		if strings.Contains(q, "@"+keyTagPrefix) {
-			sep = "|"
+			sep, least = "|", 100
 		}
-		if strings.Count(q, sep) >= 100 {
+		if strings.Count(q, sep) >= least {
 			h.firstUnion = h.seq
 		}
 	case "hmget":

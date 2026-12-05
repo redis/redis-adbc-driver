@@ -111,3 +111,13 @@ func TestSemiBuilderMergeLikeOneBuild(t *testing.T) {
 		}
 	}
 }
+
+// A keyed build reads its keys in batches of flexUnionBatchTerms point
+// terms: 256, the batch its costs were measured with, not the smaller
+// batches a complete candidate read of a range union may use
+// (flexUnionMinBatchTerms, flexUnionBatchSize).
+func TestFlexKeyedChunkKeysIsTheMeasuredBatch(t *testing.T) {
+	if flexKeyedChunkKeys != 256 || flexUnionBatchTerms != 256 {
+		t.Fatalf("keyed builds read %d keys per batch and range unions at most %d per batch, want 256", flexKeyedChunkKeys, flexUnionBatchTerms)
+	}
+}

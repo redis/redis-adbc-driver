@@ -274,9 +274,10 @@ func TestFlexTagUnionBatches(t *testing.T) {
 	if !flexUnionSplittable(q) {
 		t.Fatal("not splittable")
 	}
-	// An exclusive range bound beside a NUMERIC key union stays as it is.
+	// An exclusive range bound beside a NUMERIC key union stays as it is. Its
+	// 600 ranges make 19 batches (flexUnionBatchSize).
 	numeric := "@l_shipdate:[(9204 +inf] " + keyUnion("k", sparseKeys(600))
-	if b := flexUnionBatches(numeric, flexUnionBatchTerms); len(b) != 3 || !strings.HasPrefix(b[1], "@l_shipdate:[(9204 +inf] (@k:[") {
+	if b := flexUnionBatches(numeric, flexUnionBatchTerms); len(b) != 19 || !strings.HasPrefix(b[1], "@l_shipdate:[(9204 +inf] (@k:[") {
 		t.Fatalf("%d batches", len(b))
 	}
 	// Under Search's result limit, smaller batches: about n/(limit/2) of them.
