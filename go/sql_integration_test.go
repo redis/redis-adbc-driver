@@ -2965,7 +2965,7 @@ func TestSQLWindowAggregates(t *testing.T) {
 	if got, want := fieldNames(schema), "id|sum|avg|sum|min|max|sum|count"; got != want {
 		t.Errorf("window aggregate names = %s, want %s", got, want)
 	}
-	for i, want := range []string{"int32", "decimal(38, 2)", "decimal256(76, 16)", "float64", "date32", "utf8", "int64", "int64"} {
+	for i, want := range []string{"int32", "decimal(38, 2)", "decimal(22, 16)", "float64", "date32", "utf8", "int64", "int64"} {
 		if got := schema.Field(i).Type.String(); got != want {
 			t.Errorf("window aggregate %d type = %s, want %s", i, got, want)
 		}
@@ -3170,7 +3170,7 @@ func TestSQLWindowQueries(t *testing.T) {
 		FROM it_win`)
 	h.expectRows(`SELECT column_name, driver_data_type FROM information_schema.columns WHERE table_name = 'it_win_ctas'
 		ORDER BY ordinal_position`,
-		"id|INTEGER", "rn|BIGINT", "pr|DOUBLE PRECISION", "gsum|NUMERIC(38,2)", "prev_v|INTEGER", "av|NUMERIC(76,16)")
+		"id|INTEGER", "rn|BIGINT", "pr|DOUBLE PRECISION", "gsum|NUMERIC(38,2)", "prev_v|INTEGER", "av|NUMERIC(26,16)")
 	h.expectRows(`SELECT id, gsum, prev_v FROM it_win_ctas WHERE rn = 1 ORDER BY id`, "1|13.75|NULL", "5|8.75|8", "8|1.00|2")
 	h.exec(`CREATE TABLE it_win_ins (id INTEGER, rnk BIGINT)`)
 	if n := h.exec(`INSERT INTO it_win_ins SELECT id, RANK() OVER (ORDER BY k DESC) FROM it_win WHERE g = 'a'`); n != 4 {

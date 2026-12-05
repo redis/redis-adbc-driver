@@ -25,7 +25,7 @@ func TestSnapshotRuntimeExactBigIntAggregates(t *testing.T) {
 	query := "SELECT g,CAST(COUNT(*) AS BIGINT),CAST(SUM(v) AS BIGINT),MIN(v),MAX(v),AVG(v) FROM t GROUP BY g ORDER BY g NULLS LAST"
 	result := snapshotExecuteTest(t, s, h.ctx, query)
 	for _, row := range result.rows {
-		if typ := row[5].T; typ.Kind != KindDecimal || typ.Precision != 76 || typ.Scale != 16 {
+		if typ := row[5].T; typ.Kind != KindDecimal || typ.Precision != 35 || typ.Scale != 16 {
 			t.Fatal("BIGINT AVG lost exact NUMERIC type", typ)
 		}
 	}

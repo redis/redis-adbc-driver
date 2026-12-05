@@ -565,6 +565,11 @@ func TestSQLEmptySchema(t *testing.T) {
 			expected := declaredWant
 			if sql != q {
 				expected = wrappedWant
+			} else if q == emptyDateTimeShape {
+				// The full query's y takes its type from the rows: ExecuteSchema
+				// refuses it rather than report the empty forms' fallback (#824).
+				h.expectValueDependentSchema(sql, "y")
+				continue
 			}
 			schema, err := h.executeSchema(sql)
 			if err != nil {
