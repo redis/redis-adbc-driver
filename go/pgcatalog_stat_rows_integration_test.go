@@ -69,6 +69,28 @@ func TestSQLStatUserTablesVisibleRows(t *testing.T) {
 	live("0")
 }
 
+// In Flex mode a temporary table's n_live_tup is the rows its count(*) reads.
+// Flex mode refuses the index aggregate, and the view failed there while the
+// catalog listed a temporary table. RAM still counts the documents of the
+// table's index, which holds only its newest segment's rows: that undercount
+// is a separate follow-up, so this test runs in Flex mode only.
+func TestSQLStatUserTablesFlexTempTable(t *testing.T) {
+	h := newSQLHarness(t)
+	if !h.isFlex() {
+		t.Skip("Flex mode only: RAM counts a temporary table's index documents")
+	}
+	h.exec("CREATE TEMP TABLE it_stat_tmp (n INTEGER)")
+	h.exec("INSERT INTO it_stat_tmp VALUES (1), (2), (3)")
+	h.exec("INSERT INTO it_stat_tmp VALUES (4)")
+	h.exec("DELETE FROM it_stat_tmp WHERE n = 2")
+	h.expectRows("SELECT count(*) FROM it_stat_tmp", "3")
+	const stat = "SELECT n_live_tup FROM pg_stat_user_tables WHERE relname = 'it_stat_tmp'"
+	reads := h.rowReads(func() { h.expectRows(stat, "3") })
+	if reads["ft.aggregate"] != 0 {
+		t.Errorf("%s read %v, want no FT.AGGREGATE", stat, reads)
+	}
+}
+
 // An unmanaged registration's rows are the application's HASHes under the
 // application's own index, not snapshot directories. On RAM pg_stat_user_tables
 // keeps that index's count. Flex mode refuses the index aggregate, and the view
