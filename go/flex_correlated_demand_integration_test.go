@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,17 +15,24 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// wideUnionHook counts FT.SEARCH calls, and those whose query unions more
-// than maxUnionTerms terms.
-type wideUnionHook struct{ searches, wide atomic.Int64 }
+// wideUnionHook counts FT.SEARCH calls, those whose query unions more than
+// maxUnionTerms terms, and row-ID window counts (flexWindowQuery).
+type wideUnionHook struct{ searches, wide, windows atomic.Int64 }
+
+// flexWindowCountQuery matches flexWindowQuery's form.
+var flexWindowCountQuery = regexp.MustCompile(`^\(.*\) @` + rowIDField + `:\[(-inf|[0-9]+) (\+inf|[0-9]+)\]$`)
 
 func (h *wideUnionHook) see(c goredis.Cmder) {
 	if !strings.EqualFold(c.Name(), "ft.search") || len(c.Args()) < 3 {
 		return
 	}
 	h.searches.Add(1)
-	if q, ok := c.Args()[2].(string); ok && strings.Count(q, "|") >= maxUnionTerms {
+	q, ok := c.Args()[2].(string)
+	if ok && strings.Count(q, "|") >= maxUnionTerms {
 		h.wide.Add(1)
+	}
+	if ok && flexWindowCountQuery.MatchString(q) {
+		h.windows.Add(1)
 	}
 }
 func (h *wideUnionHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
@@ -51,6 +59,11 @@ func (h *wideUnionHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) go
 // fact, as at SF1: the outer, uncorrelated join may push their union once,
 // but the 30 correlated runs push none. Rows equal the eager join's, with
 // NULL costs and suppliers outside the region.
+//
+// Nor do the correlated runs count row-ID windows (flexReaderPlan): at SF1
+// each of Q2's runs counted a wave of partsupp's windows before its fetch,
+// 5,470 more commands and 5 s in all. With windows of 512 row IDs, partsupp
+// spans 12 here.
 func TestSQLFlexCorrelatedJoinKeepsDemandLimit(t *testing.T) {
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
 	tables := []string{"it_cfd_part", "it_cfd_supplier", "it_cfd_partsupp", "it_cfd_nation", "it_cfd_region"}
@@ -125,7 +138,13 @@ func TestSQLFlexCorrelatedJoinKeepsDemandLimit(t *testing.T) {
 	if err := st.Close(h.ctx); err != nil {
 		t.Fatal(err)
 	}
-	run := func(snowflake bool) ([]string, int64, int64, subqueryWork) {
+	oldWindowRows := flexWindowRows
+	flexWindowRows = 512
+	t.Cleanup(func() { flexWindowRows = oldWindowRows })
+	if windows := (6000 + flexWindowRows - 1) / flexWindowRows; windows < flexWindowMin {
+		t.Fatalf("fixture: partsupp spans %d windows, fewer than flexWindowMin", windows)
+	}
+	run := func(snowflake bool) ([]string, int64, int64, int64, subqueryWork) {
 		t.Helper()
 		oldFact, oldDim := snowflakeMinFactRows, snowflakeParallelDimensionRows
 		snowflakeMinFactRows, snowflakeParallelDimensionRows = math.MaxInt64, math.MaxInt64
@@ -133,14 +152,14 @@ func TestSQLFlexCorrelatedJoinKeepsDemandLimit(t *testing.T) {
 			snowflakeMinFactRows = 1
 		}
 		defer func() { snowflakeMinFactRows, snowflakeParallelDimensionRows = oldFact, oldDim }()
-		before, searches := hook.wide.Load(), hook.searches.Load()
+		before, searches, windows := hook.wide.Load(), hook.searches.Load(), hook.windows.Load()
 		r, s, i := subqueryStats.runs.Load(), subqueryStats.semiJoins.Load(), subqueryStats.inSets.Load()
 		rows, _ := h.query(query)
 		work := subqueryWork{subqueryStats.runs.Load() - r, subqueryStats.semiJoins.Load() - s, subqueryStats.inSets.Load() - i}
-		return rows, hook.wide.Load() - before, hook.searches.Load() - searches, work
+		return rows, hook.wide.Load() - before, hook.searches.Load() - searches, hook.windows.Load() - windows, work
 	}
-	eager, _, _, _ := run(false)
-	streamed, wide, searches, work := run(true)
+	eager, _, _, _, _ := run(false)
+	streamed, wide, searches, windows, work := run(true)
 	if len(eager) == 0 || strings.Join(streamed, "\n") != strings.Join(eager, "\n") {
 		t.Fatalf("streamed rows differ from the eager join:\n%s\nwant:\n%s", strings.Join(streamed, "\n"), strings.Join(eager, "\n"))
 	}
@@ -152,5 +171,10 @@ func TestSQLFlexCorrelatedJoinKeepsDemandLimit(t *testing.T) {
 	// times (124 for 30 runs).
 	if wide >= work.runs {
 		t.Fatalf("%d Search calls pushed a union over %d terms for %d correlated runs", wide, maxUnionTerms, work.runs)
+	}
+	// The outer join's readers may count windows once each; without the
+	// skip each correlated run counts a wave of 6 or more (over 180 here).
+	if windows >= work.runs {
+		t.Fatalf("%d row-ID window counts for %d correlated runs", windows, work.runs)
 	}
 }
