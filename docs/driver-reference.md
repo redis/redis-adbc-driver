@@ -5020,7 +5020,13 @@ It pulls the latest Software image and defaults to 1,024 MB total with 256 MB
 in RAM (25%); `FLEX_REDIS_VERSION` overrides the version for a new database.
 The cluster uses about 1.5 GB of memory and the image's trial license. Its
 "flash" is a directory inside the container, and its admin API (port 9443)
-listens on localhost only, with fixed test credentials.
+listens on localhost only, with fixed test credentials. Setup installs the
+fixture's test CA certificate for both the database proxy and the admin API, as
+`software-setup.sh` does, and checks the API with it before continuing. The ACL
+tests create users through that API. To run them against this database (named
+by `REDIS_URI`), also set `REDIS_SOFTWARE_API=https://localhost:<FLEX_API_PORT>`,
+`REDIS_SOFTWARE_CONTAINER` to the container's name and
+`SOFTWARE_ADMIN_PASSWORD=adbc-flex-test`.
 
 ```bash
 ./flex-setup.sh

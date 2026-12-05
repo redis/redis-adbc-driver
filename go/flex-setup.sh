@@ -140,11 +140,23 @@ bootstrapped() {
 	[ "$s" = completed ] && call -f -o /dev/null "$api/cluster"
 }
 wait_for "the cluster" bootstrapped
-# Use a locally trusted proxy certificate, with hostname verification enabled.
-jq -n --rawfile cert "$tls_dir/ca.pem" --rawfile key "$tls_dir/server.key" \
-    '{certificates: [{name: "proxy", certificate: $cert, key: $key}]}' | \
-    call -f -X PUT "$api/cluster/certificates" -d @- >/dev/null
-
+# Use a locally trusted proxy and management API certificate, with hostname
+# verification enabled: the ACL tests create users through the API when
+# REDIS_SOFTWARE_API names this fixture, as software-setup.sh's does. A reused
+# fixture already has the desired public certificates. Avoid an unnecessary
+# reload (and a management response that can hang during it): only the PUT,
+# which is idempotent, is retried. Never print the certificate response: it
+# also contains private key material.
+if ! call -f "$api/cluster/certificates" | jq -e --rawfile cert "$tls_dir/ca.pem" \
+    '[.proxy_cert, .api_cert] | all((. // "" | gsub("\\s"; "")) == ($cert | gsub("\\s"; "")))' >/dev/null; then
+    jq -n --rawfile cert "$tls_dir/ca.pem" --rawfile key "$tls_dir/server.key" \
+        '{certificates: [{name: "proxy", certificate: $cert, key: $key}, {name: "api", certificate: $cert, key: $key}]}' | \
+        call -f --connect-timeout 5 --max-time 10 --retry 5 --retry-delay 1 --retry-max-time 30 --retry-all-errors \
+            -X PUT "$api/cluster/certificates" -d @- >/dev/null
+fi
+# Prove the API trust before continuing, for a reused fixture too.
+verified_api() { curl -s --connect-timeout 5 --max-time 10 --cacert "$tls_dir/ca.pem" -u "$admin_user:$admin_pass" -o /dev/null -f "$api/cluster"; }
+wait_for 'management API certificate' verified_api
 
 uid=$(call -f "$api/bdbs" | jq --arg name "$db_name" '[.[] | select(.name == $name) | .uid][0] // empty')
 if [ -z "$uid" ]; then

@@ -111,7 +111,9 @@ func (h *sqlHarness) expectTypes(table string, want ...string) {
 	}
 }
 
-// attrTypes lists a table's index attributes as "attribute TYPE", in order.
+// attrTypes lists a table's index attributes as "field TYPE", in order. An
+// attribute named apart from its HASH field, such as a Flex TAG key mirror
+// (keyTagAttr), is listed as "field AS attribute TYPE".
 func (h *sqlHarness) attrTypes(raw goredis.UniversalClient, table string) string {
 	h.t.Helper()
 	st, ctx, pin := h.inspectionSnapshot(raw)
@@ -126,7 +128,11 @@ func (h *sqlHarness) attrTypes(raw goredis.UniversalClient, table string) string
 	}
 	var out []string
 	for _, a := range indexInfoOf(reply).attrs {
-		out = append(out, a.identifier+" "+a.typ)
+		name := a.identifier
+		if a.name != a.identifier {
+			name += " AS " + a.name
+		}
+		out = append(out, name+" "+a.typ)
 	}
 	return strings.Join(out, ", ")
 }
@@ -768,7 +774,15 @@ func TestSQLAlterType(t *testing.T) {
 	h.exec(`CREATE TABLE it_at (id integer, c text, n integer DEFAULT 5, v varchar(5), f double precision NOINDEX)`)
 	h.exec(`INSERT INTO it_at VALUES (1, '10', 1, 'a', 1.5), (2, '9', 2, 'bb', 2.5), (3, 'abc', 3, NULL, NULL)`)
 	h.expectTypes("it_at", "id INTEGER", "c VARCHAR", "n INTEGER", "v VARCHAR(5)", "f DOUBLE PRECISION")
-	h.expectAttrs(raw, "it_at", "__rowid NUMERIC, "+snapshotDeletedField+" NUMERIC, id NUMERIC, c TAG, n NUMERIC, v TAG")
+	attrs := "__rowid NUMERIC, " + snapshotDeletedField + " NUMERIC, id NUMERIC, c TAG, n NUMERIC, v TAG"
+	if h.isFlex() {
+		// A Flex plain index follows each integer column's NUMERIC attribute
+		// with its TAG key mirror (keyTagAttr, #677). Flex mode refuses the
+		// ALTERs below, so only this expectation has a Flex form.
+		attrs = "__rowid NUMERIC, " + snapshotDeletedField + " NUMERIC, id NUMERIC, id AS " + keyTagPrefix + "id TAG, c TAG, " +
+			"n NUMERIC, n AS " + keyTagPrefix + "n TAG, v TAG"
+	}
+	h.expectAttrs(raw, "it_at", attrs)
 
 	// Postgres's errors, and the table stays as it was.
 	before := h.rawMeta(raw, defaultSchema, "it_at")
