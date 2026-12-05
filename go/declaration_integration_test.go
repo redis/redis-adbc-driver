@@ -85,6 +85,26 @@ func TestSQLDeclarationMetadataLifecycle(t *testing.T) {
 		t.Fatalf("constraints: %#v", all)
 	}
 	assertFK("it_decl_parent", "a", "b")
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE except a single re-keying RENAME TO
+		// (adbc.redis.rename_rekey). It checks that this rename and TRUNCATE
+		// keep the reference and that DROP TABLE drops it, and ends with
+		// RENAME COLUMN's refusal. RENAME COLUMN, a plain RENAME TO, ALTER
+		// TYPE and the ALTER declarations keep their checks in default mode
+		// only.
+		rk := newRekeyHarness(t, map[string]string{OptionStringRenameRekey: "true"})
+		rk.exec(`ALTER TABLE it_decl_parent RENAME TO it_decl_rekey`)
+		assertFK("it_decl_rekey", "a", "b")
+		h.exec(`TRUNCATE it_decl_child`)
+		assertFK("it_decl_rekey", "a", "b")
+		h.exec(`DROP TABLE it_decl_rekey`)
+		h.exec(`CREATE TABLE it_decl_rekey(a integer,b integer,PRIMARY KEY(a,b))`)
+		assertFK("")
+		if len(constraints()) != 3 {
+			t.Fatal("declarations not retained")
+		}
+		h.execOrSkipFlex(`ALTER TABLE it_decl_rekey RENAME COLUMN a TO aa`, "ALTER TABLE")
+	}
 	h.execOrSkipFlex(`ALTER TABLE it_decl_parent RENAME COLUMN a TO aa`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_decl_parent RENAME TO it_decl_renamed`)
 	assertFK("it_decl_renamed", "aa", "b")
@@ -115,7 +135,18 @@ func TestSQLDeclarationAlterAndArrowReplacement(t *testing.T) {
 	h.dropTables("it_decl_epoch_parent", "it_decl_epoch_child")
 	h.exec(`CREATE TABLE it_decl_epoch_parent(id integer PRIMARY KEY)`)
 	h.exec(`CREATE TABLE it_decl_epoch_child(parent_id integer)`)
-	h.execOrSkipFlex(`ALTER TABLE it_decl_epoch_child ADD CONSTRAINT parent_fk FOREIGN KEY(parent_id) REFERENCES it_decl_epoch_parent(id)`, "ALTER TABLE")
+	flex := h.isFlex()
+	addFK := `ALTER TABLE it_decl_epoch_child ADD CONSTRAINT parent_fk FOREIGN KEY(parent_id) REFERENCES it_decl_epoch_parent(id)`
+	if flex {
+		// Flex mode refuses ALTER TABLE, so the references that ADD
+		// CONSTRAINT and ADD COLUMN declare are checked in default mode
+		// only; the test ends with that refusal. The child is created again
+		// with ADD COLUMN's reference, for the Arrow checks.
+		h.exec(`DROP TABLE it_decl_epoch_child`)
+		h.exec(`CREATE TABLE it_decl_epoch_child(parent_id integer, other integer REFERENCES it_decl_epoch_parent(id))`)
+	} else {
+		h.exec(addFK)
+	}
 	st, err := h.conn.NewStatement(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -134,13 +165,19 @@ func TestSQLDeclarationAlterAndArrowReplacement(t *testing.T) {
 		}
 		return tables[0].TableConstraints[0].ConstraintColumnUsage
 	}
-	if len(usage()) != 1 {
-		t.Fatal("ALTER ADD failed to bind resolvable FK")
-	}
-	h.exec(`ALTER TABLE it_decl_epoch_child DROP CONSTRAINT parent_fk`)
-	h.exec(`ALTER TABLE it_decl_epoch_child ADD COLUMN other integer REFERENCES it_decl_epoch_parent(id)`)
-	if len(usage()) != 1 {
-		t.Fatal("ADD COLUMN failed to bind resolvable FK")
+	if flex {
+		if len(usage()) != 1 {
+			t.Fatal("CREATE TABLE failed to bind resolvable FK")
+		}
+	} else {
+		if len(usage()) != 1 {
+			t.Fatal("ALTER ADD failed to bind resolvable FK")
+		}
+		h.exec(`ALTER TABLE it_decl_epoch_child DROP CONSTRAINT parent_fk`)
+		h.exec(`ALTER TABLE it_decl_epoch_child ADD COLUMN other integer REFERENCES it_decl_epoch_parent(id)`)
+		if len(usage()) != 1 {
+			t.Fatal("ADD COLUMN failed to bind resolvable FK")
+		}
 	}
 	b := array.NewRecordBuilder(memory.DefaultAllocator, arrow.NewSchema([]arrow.Field{{Name: "id", Type: arrow.PrimitiveTypes.Int32, Nullable: true}}, nil))
 	defer b.Release()
@@ -171,4 +208,5 @@ func TestSQLDeclarationAlterAndArrowReplacement(t *testing.T) {
 			t.Fatal("same-name replacement rebound reference")
 		}
 	}
+	h.skipFlexStatement(addFK, "ALTER TABLE")
 }

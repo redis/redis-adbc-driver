@@ -138,11 +138,27 @@ func TestCreationZoneDefault(t *testing.T) {
 		typed TIMESTAMPTZ DEFAULT TIMESTAMPTZ '2024-03-10 02:30',
 		naive TIMESTAMP DEFAULT '2024-01-01 00:00'::timestamptz, from_date TIMESTAMPTZ DEFAULT DATE '2024-01-01',
 		from_naive TIMESTAMPTZ DEFAULT TIMESTAMP '2024-01-01 00:00')`)
-	h.execOrSkipFlex(`ALTER TABLE it_cz_def ADD COLUMN added TIMESTAMPTZ DEFAULT '2024-07-01 12:00'`, "ALTER TABLE")
-	h.exec(`CREATE TABLE it_cz_def2 (id INTEGER)`)
-	h.exec(`INSERT INTO it_cz_def2 VALUES (1)`)
-	h.exec(`ALTER TABLE it_cz_def2 ADD COLUMN later TIMESTAMPTZ`)
-	h.exec(`ALTER TABLE it_cz_def2 ALTER COLUMN later SET DEFAULT '2024-07-01 12:00'`)
+	setLater := `ALTER TABLE it_cz_def2 ALTER COLUMN later SET DEFAULT '2024-07-01 12:00'`
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so the zone of ADD COLUMN and SET
+		// DEFAULT is checked in default mode only; the test ends with that
+		// refusal. CREATE TABLE defines those columns with the same
+		// defaults, in the same zone, and row 1 of it_cz_def2, written
+		// before its column existed, gets an explicit NULL.
+		h.exec(`DROP TABLE it_cz_def`)
+		h.exec(`CREATE TABLE it_cz_def (id INTEGER, untyped TIMESTAMPTZ DEFAULT '2024-01-01 00:00',
+			typed TIMESTAMPTZ DEFAULT TIMESTAMPTZ '2024-03-10 02:30',
+			naive TIMESTAMP DEFAULT '2024-01-01 00:00'::timestamptz, from_date TIMESTAMPTZ DEFAULT DATE '2024-01-01',
+			from_naive TIMESTAMPTZ DEFAULT TIMESTAMP '2024-01-01 00:00', added TIMESTAMPTZ DEFAULT '2024-07-01 12:00')`)
+		h.exec(`CREATE TABLE it_cz_def2 (id INTEGER, later TIMESTAMPTZ DEFAULT '2024-07-01 12:00')`)
+		h.exec(`INSERT INTO it_cz_def2 VALUES (1, NULL)`)
+	} else {
+		h.exec(`ALTER TABLE it_cz_def ADD COLUMN added TIMESTAMPTZ DEFAULT '2024-07-01 12:00'`)
+		h.exec(`CREATE TABLE it_cz_def2 (id INTEGER)`)
+		h.exec(`INSERT INTO it_cz_def2 VALUES (1)`)
+		h.exec(`ALTER TABLE it_cz_def2 ADD COLUMN later TIMESTAMPTZ`)
+		h.exec(setLater)
+	}
 	h.expectRows(`SELECT column_name, column_default FROM information_schema.columns
 		WHERE table_name = 'it_cz_def' ORDER BY ordinal_position`,
 		"id|NULL", "untyped|'2024-01-01 00:00:00-05'", "typed|TIMESTAMPTZ '2024-03-10 03:30:00-04'",
@@ -168,6 +184,7 @@ func TestCreationZoneDefault(t *testing.T) {
 	h.patchMeta(raw, metaKey(defaultSchema, "it_cz_def2"), "2024-07-01 12:00:00-04", "2024-07-01 12:00")
 	utc.exec(`INSERT INTO it_cz_def2 (id) VALUES (4)`)
 	utc.expectRows(`SELECT CAST(later AS TEXT) FROM it_cz_def2 WHERE id = 4`, "2024-07-01 12:00:00+00")
+	h.skipFlexStatement(setLater, "ALTER TABLE")
 }
 
 // A CHECK reads its local-time literals in the zone it was defined in
@@ -180,7 +197,19 @@ func TestCreationZoneCheck(t *testing.T) {
 	h.exec(`SET TIME ZONE 'America/New_York'`)
 	h.exec(`CREATE TABLE it_cz_chk (id INTEGER, tz TIMESTAMPTZ CHECK (tz >= '2024-01-01 00:00'), ts TIMESTAMP,
 		CONSTRAINT naive_after CHECK (ts >= TIMESTAMPTZ '2024-01-01 00:00'))`)
-	h.execOrSkipFlex(`ALTER TABLE it_cz_chk ADD CONSTRAINT before_2025 CHECK (tz < '2025-01-01 00:00')`, "ALTER TABLE")
+	addBefore := `ALTER TABLE it_cz_chk ADD CONSTRAINT before_2025 CHECK (tz < '2025-01-01 00:00')`
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so the zone of ADD CONSTRAINT is
+		// checked in default mode only; the test ends with that refusal.
+		// The table is created again with that constraint, in the same
+		// zone.
+		h.exec(`DROP TABLE it_cz_chk`)
+		h.exec(`CREATE TABLE it_cz_chk (id INTEGER, tz TIMESTAMPTZ CHECK (tz >= '2024-01-01 00:00'), ts TIMESTAMP,
+			CONSTRAINT naive_after CHECK (ts >= TIMESTAMPTZ '2024-01-01 00:00'),
+			CONSTRAINT before_2025 CHECK (tz < '2025-01-01 00:00'))`)
+	} else {
+		h.exec(addBefore)
+	}
 	// As Postgres's pg_get_constraintdef, with the instants' offset in New
 	// York.
 	h.expectChecks(raw, "it_cz_chk", "it_cz_chk_tz_check: tz >= '2024-01-01 00:00:00-05'",
@@ -212,4 +241,5 @@ func TestCreationZoneCheck(t *testing.T) {
 	utc.exec(`INSERT INTO it_cz_chk (id, tz) VALUES (10, '2024-01-01 04:00:00+00')`)
 	utc.expectError(`INSERT INTO it_cz_chk (id, tz) VALUES (11, '2023-12-31 23:59:59+00')`,
 		`violates check constraint "it_cz_chk_tz_check"`)
+	h.skipFlexStatement(addBefore, "ALTER TABLE")
 }

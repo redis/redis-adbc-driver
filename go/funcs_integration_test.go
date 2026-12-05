@@ -600,6 +600,30 @@ func TestSQLFunctionsStoredBefore(t *testing.T) {
 	h.expectErrorText("INSERT INTO it_fx_oldc VALUES (2, 'b')", msg)
 	h.expectErrorText("INSERT INTO it_fx_oldc SELECT id, s FROM it_fx_e", msg)
 	h.expectErrorText("UPDATE it_fx_oldc SET s = 'c' WHERE false", msg)
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so DROP CONSTRAINT and DROP DEFAULT
+		// repair the table in default mode only; the test ends with that
+		// refusal. The CHECK goes from the stored definition instead, as it
+		// was put there, so that the stored DEFAULT is checked too.
+		checkFlexRefusal(t, "DROP CONSTRAINT", h.execErr("ALTER TABLE it_fx_oldc DROP CONSTRAINT it_fx_oldc_check"), "ALTER TABLE")
+		editDefinition(func(m *tableMeta) {
+			m.Checks = nil
+		})
+		editDefinition(func(m *tableMeta) {
+			m.Columns[1].Default = "nosuchfunc(1)"
+		})
+		h.expectErrorText("INSERT INTO it_fx_oldc (id) VALUES (2)", "function nosuchfunc(integer) does not exist")
+		h.exec("INSERT INTO it_fx_oldc VALUES (2, 'b')") // the default isn't needed
+		h.expectRows("SELECT id, s FROM it_fx_oldc ORDER BY id", "1|a", "2|b")
+		if got, err := tableStore.redis(tableCtx).Get(tableCtx, metaKey(defaultSchema, "it_fx_oldc")).Result(); err != nil || got != beforeTable {
+			t.Fatal("invalid CHECK/default edit changed pinned table definition", err)
+		}
+		oldRows = snapshotExecuteTest(t, tableStore, tableCtx, "SELECT id,s FROM it_fx_oldc")
+		if len(oldRows.rows) != 1 || oldRows.rows[0][0].I != 1 || oldRows.rows[0][1].S != "a" {
+			t.Fatal("definition edits or subsequent writes changed pinned rows", oldRows.rows)
+		}
+		h.execOrSkipFlex("ALTER TABLE it_fx_oldc ALTER COLUMN s DROP DEFAULT", "ALTER TABLE")
+	}
 	h.execOrSkipFlex("ALTER TABLE it_fx_oldc DROP CONSTRAINT it_fx_oldc_check", "ALTER TABLE")
 	editDefinition(func(m *tableMeta) {
 		m.Columns[1].Default = "nosuchfunc(1)"

@@ -307,11 +307,24 @@ func TestSQLAddColumnDefault(t *testing.T) {
 	h.dropTables("it_def_add", "it_def_keys", "it_def_copy")
 	raw := h.rawClient()
 
-	h.exec(`CREATE TABLE it_def_add (id INTEGER NOT NULL, label VARCHAR)`)
-	h.exec(`INSERT INTO it_def_add VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')`)
-	h.execOrSkipFlex(`ALTER TABLE it_def_add ADD COLUMN qty INTEGER DEFAULT 7`, "ALTER TABLE")
-	h.exec(`ALTER TABLE it_def_add ADD COLUMN tag VARCHAR NOT NULL DEFAULT 'old'`)
-	h.exec(`ALTER TABLE it_def_add ADD COLUMN blank VARCHAR DEFAULT ''`)
+	flex := h.isFlex()
+	if flex {
+		// Flex mode refuses ALTER TABLE, so ADD COLUMN's materialization of
+		// the rows written before the column existed is checked in default
+		// mode only; the test ends with RENAME COLUMN's refusal. The table
+		// has its final columns from the start, and rows 1-4 get from the
+		// defaults the values that ADD COLUMN materializes, so the read
+		// paths and DML below check the same rows.
+		h.exec(`CREATE TABLE it_def_add (id INTEGER NOT NULL, label VARCHAR, qty INTEGER DEFAULT 7,
+			tag VARCHAR NOT NULL DEFAULT 'old', blank VARCHAR DEFAULT '')`)
+		h.exec(`INSERT INTO it_def_add (id, label) VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')`)
+	} else {
+		h.exec(`CREATE TABLE it_def_add (id INTEGER NOT NULL, label VARCHAR)`)
+		h.exec(`INSERT INTO it_def_add VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd')`)
+		h.exec(`ALTER TABLE it_def_add ADD COLUMN qty INTEGER DEFAULT 7`)
+		h.exec(`ALTER TABLE it_def_add ADD COLUMN tag VARCHAR NOT NULL DEFAULT 'old'`)
+		h.exec(`ALTER TABLE it_def_add ADD COLUMN blank VARCHAR DEFAULT ''`)
+	}
 	if f := h.rowFields(raw, "public", "it_def_add"); f["qty"] != 4 || f["tag"] != 4 || f["blank"] != 4 {
 		t.Errorf("row fields after snapshot ADD COLUMN … DEFAULT = %v, want four materialized values per field", f)
 	}
@@ -349,6 +362,10 @@ func TestSQLAddColumnDefault(t *testing.T) {
 	} {
 		h.expectRows(`SELECT id FROM it_def_add WHERE `+where+` ORDER BY id`, want...)
 	}
+	// it_def_add was written by three INSERTs, so in Flex mode it is an
+	// overlay, which Flex mode reads from its exact directories with the
+	// whole WHERE clause as the residual and no index query.
+	flexOverlay := flex && h.inspectTable(raw, defaultSchema, "it_def_add").SnapshotOverlay
 	for sql, want := range map[string]string{
 		`SELECT id FROM it_def_add WHERE qty = 7`:     "@qty:[7 7]",
 		`SELECT id FROM it_def_add WHERE qty > 8`:     "@qty:[(8 +inf]",
@@ -358,6 +375,9 @@ func TestSQLAddColumnDefault(t *testing.T) {
 		q, residual := h.pushedWhere(raw, sql)
 		if residual {
 			q += " residual"
+		}
+		if flexOverlay {
+			want = "* residual"
 		}
 		if q != want {
 			t.Errorf("%s: pushed down %q, want %q", sql, q, want)
@@ -401,6 +421,9 @@ func TestSQLAddColumnDefault(t *testing.T) {
 		q := wp.query
 		if wp.residual != nil {
 			q += " residual"
+		}
+		if flexOverlay {
+			want = "* residual"
 		}
 		if q != want {
 			t.Errorf("virtual guard %s: %q, want %q", sql, q, want)
@@ -460,7 +483,7 @@ func TestSQLAddColumnDefault(t *testing.T) {
 
 	// Defaulted values follow RENAME COLUMN; DROP COLUMN removes the field
 	// and leaves no virtual NULL markers.
-	h.exec(`ALTER TABLE it_def_add RENAME COLUMN qty TO amount`)
+	h.execOrSkipFlex(`ALTER TABLE it_def_add RENAME COLUMN qty TO amount`, "ALTER TABLE")
 	h.expectRows(`SELECT id FROM it_def_add WHERE amount = 7 ORDER BY id`, "4", "5")
 	h.exec(`ALTER TABLE it_def_add DROP COLUMN amount`)
 	waitFor(t, "dropped column cleanup", func() bool {
@@ -585,9 +608,17 @@ func TestSQLAddColumnDefaultConcurrentInsert(t *testing.T) {
 func TestSQLDefaultsTemp(t *testing.T) {
 	h := newSQLHarness(t)
 	h.exec(`DROP TABLE IF EXISTS pg_temp.it_def_tmp`)
-	h.exec(`CREATE TEMP TABLE it_def_tmp (a INTEGER, b VARCHAR DEFAULT 'tmp')`)
-	h.exec(`INSERT INTO it_def_tmp (a) VALUES (1)`)
-	h.execOrSkipFlex(`ALTER TABLE it_def_tmp ADD COLUMN c INTEGER DEFAULT 3`, "ALTER TABLE")
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE: c is in CREATE TEMP TABLE, so row 1
+		// gets its default when it is inserted rather than when ADD COLUMN
+		// materializes it, which default mode alone checks.
+		h.exec(`CREATE TEMP TABLE it_def_tmp (a INTEGER, b VARCHAR DEFAULT 'tmp', c INTEGER DEFAULT 3)`)
+		h.exec(`INSERT INTO it_def_tmp (a) VALUES (1)`)
+	} else {
+		h.exec(`CREATE TEMP TABLE it_def_tmp (a INTEGER, b VARCHAR DEFAULT 'tmp')`)
+		h.exec(`INSERT INTO it_def_tmp (a) VALUES (1)`)
+		h.exec(`ALTER TABLE it_def_tmp ADD COLUMN c INTEGER DEFAULT 3`)
+	}
 	h.exec(`INSERT INTO it_def_tmp (a, c) VALUES (2, NULL)`)
 	h.expectRows(`SELECT a, b, c FROM it_def_tmp ORDER BY a`, "1|tmp|3", "2|tmp|NULL")
 	h.expectRows(`SELECT a FROM it_def_tmp WHERE c = 3`, "1")

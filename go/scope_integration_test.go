@@ -724,7 +724,17 @@ func TestSQLSchemaScopeChecks(t *testing.T) {
 	h.setupSchemas()
 	h.exec(`CREATE TABLE it_sc1.c (a INTEGER CHECK (it_sc1.c.a > 0), b INTEGER CHECK (redis.it_sc1.c.b > 0),
 		CHECK (c.a < it_sc1.c.b))`)
-	h.execOrSkipFlex(`ALTER TABLE it_sc1.c ADD CHECK (it_sc1.c.b < 100)`, "ALTER TABLE")
+	addCheck := `ALTER TABLE it_sc1.c ADD CHECK (it_sc1.c.b < 100)`
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so it checks the schema-qualified
+		// names of ADD CHECK only for that refusal, and ends with it. The
+		// table is created again with that CHECK.
+		h.exec(`DROP TABLE it_sc1.c`)
+		h.exec(`CREATE TABLE it_sc1.c (a INTEGER CHECK (it_sc1.c.a > 0), b INTEGER CHECK (redis.it_sc1.c.b > 0),
+			CHECK (c.a < it_sc1.c.b), CHECK (it_sc1.c.b < 100))`)
+	} else {
+		h.exec(addCheck)
+	}
 	raw := h.rawClient()
 	got := h.storedChecks(raw, "it_sc1", "c")
 	want := []string{"c_a_check: a > 0", "c_b_check: b > 0", "c_check: a < b", "c_b_check1: b < 100"}
@@ -736,14 +746,15 @@ func TestSQLSchemaScopeChecks(t *testing.T) {
 	h.expectScopeError(`INSERT INTO it_sc1.c VALUES (2, 1)`, `violates check constraint "c_check"`, true)
 	h.expectScopeError(`INSERT INTO it_sc1.c VALUES (1, 100)`, `violates check constraint "c_b_check1"`, true)
 
-	h.expectScopeError(`ALTER TABLE it_sc1.c ADD CHECK (it_sc2.c.b < 100)`, invalidEntry("c", "c"), true)
-	h.expectScopeError(`ALTER TABLE it_sc1.c ADD CHECK (public.c.b < 100)`, invalidEntry("c", "c"), true)
+	h.expectScopeError(`ALTER TABLE it_sc1.c ADD CHECK (it_sc2.c.b < 100)`, h.flexRefusalOr("ALTER TABLE", invalidEntry("c", "c")), true)
+	h.expectScopeError(`ALTER TABLE it_sc1.c ADD CHECK (public.c.b < 100)`, h.flexRefusalOr("ALTER TABLE", invalidEntry("c", "c")), true)
 	h.expectScopeError(`CREATE TABLE it_sc1.c2 (a INTEGER CHECK (it_sc2.c2.a > 0))`, invalidEntry("c2", "c2"), true)
 	h.expectScopeError(`CREATE TABLE it_sc1.c3 (a INTEGER CHECK (other.it_sc1.c3.a > 0))`,
 		`missing FROM-clause entry for table "c3"`, true)
 	h.expectScopeError(`CREATE TABLE it_sc1.c4 (a INTEGER CHECK (a.b.it_sc1.c4.a > 0))`,
 		`improper qualified name (too many dotted names): a.b.it_sc1.c4.a`, true)
 	h.expectRows(`SELECT a, b FROM it_sc1.c`, "1|2")
+	h.skipFlexStatement(addCheck, "ALTER TABLE")
 }
 
 // Postgres's errors.

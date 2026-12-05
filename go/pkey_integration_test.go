@@ -298,27 +298,50 @@ func TestSQLPrimaryKeyLifetime(t *testing.T) {
 	raw := h.rawClient()
 	h.exec(`CREATE TABLE it_pk_life (a integer, b integer, c integer, primary key (c, a))`)
 	h.exec(`INSERT INTO it_pk_life VALUES (1, 2, 3)`)
-	h.execOrSkipFlex(`ALTER TABLE it_pk_life RENAME COLUMN a TO aa`, "ALTER TABLE")
-	h.expectKey("public", "it_pk_life", "it_pk_life_pkey (c, aa)")
-	h.expectQueryError(`ALTER TABLE it_pk_life ALTER COLUMN aa DROP NOT NULL`, adbc.StatusInvalidArgument, `column "aa" is in a primary key`)
-	h.exec(`ALTER TABLE it_pk_life RENAME TO it_pk_life2`)
-	h.expectKey("public", "it_pk_life2", "it_pk_life_pkey (c, aa)")
-	h.exec(`TRUNCATE it_pk_life2`)
-	h.expectKey("public", "it_pk_life2", "it_pk_life_pkey (c, aa)")
-	h.exec(`INSERT INTO it_pk_life2 VALUES (1, 2, 3)`)
-	rk := newRekeyHarness(t, map[string]string{OptionStringRenameRekey: "true"})
-	rk.exec(`ALTER TABLE it_pk_life2 RENAME TO it_pk_life3`)
-	h.expectKey("public", "it_pk_life3", "it_pk_life_pkey (c, aa)")
-	h.expectQueryError(`INSERT INTO it_pk_life3 (aa, b) VALUES (1, 2)`, adbc.StatusIntegrity,
-		`null value in column "c" of relation "it_pk_life3" violates not-null constraint`)
-	h.exec(`ALTER TABLE it_pk_life3 DROP COLUMN aa`)
-	h.expectKey("public", "it_pk_life3", "")
-	h.expectNullable("it_pk_life3", "b=YES", "c=NO")
-	h.expectRows(`SELECT b, c FROM it_pk_life3`, "2|3")
+	flex := h.isFlex()
+	if flex {
+		// Flex mode refuses ALTER TABLE except a single re-keying RENAME TO
+		// (adbc.redis.rename_rekey). It checks that TRUNCATE and this
+		// rename keep the key, and the rest below, and ends with the
+		// refusal of DROP NOT NULL. RENAME COLUMN, a plain RENAME TO and
+		// DROP COLUMN keep their checks in default mode only.
+		h.exec(`TRUNCATE it_pk_life`)
+		h.expectKey("public", "it_pk_life", "it_pk_life_pkey (c, a)")
+		h.exec(`INSERT INTO it_pk_life VALUES (1, 2, 3)`)
+		rk := newRekeyHarness(t, map[string]string{OptionStringRenameRekey: "true"})
+		rk.exec(`ALTER TABLE it_pk_life RENAME TO it_pk_life3`)
+		h.expectKey("public", "it_pk_life3", "it_pk_life_pkey (c, a)")
+		h.expectQueryError(`INSERT INTO it_pk_life3 (a, b) VALUES (1, 2)`, adbc.StatusIntegrity,
+			`null value in column "c" of relation "it_pk_life3" violates not-null constraint`)
+		h.expectNullable("it_pk_life3", "a=NO", "b=YES", "c=NO")
+		h.expectRows(`SELECT a, b, c FROM it_pk_life3`, "1|2|3")
+	} else {
+		h.exec(`ALTER TABLE it_pk_life RENAME COLUMN a TO aa`)
+		h.expectKey("public", "it_pk_life", "it_pk_life_pkey (c, aa)")
+		h.expectQueryError(`ALTER TABLE it_pk_life ALTER COLUMN aa DROP NOT NULL`, adbc.StatusInvalidArgument, `column "aa" is in a primary key`)
+		h.exec(`ALTER TABLE it_pk_life RENAME TO it_pk_life2`)
+		h.expectKey("public", "it_pk_life2", "it_pk_life_pkey (c, aa)")
+		h.exec(`TRUNCATE it_pk_life2`)
+		h.expectKey("public", "it_pk_life2", "it_pk_life_pkey (c, aa)")
+		h.exec(`INSERT INTO it_pk_life2 VALUES (1, 2, 3)`)
+		rk := newRekeyHarness(t, map[string]string{OptionStringRenameRekey: "true"})
+		rk.exec(`ALTER TABLE it_pk_life2 RENAME TO it_pk_life3`)
+		h.expectKey("public", "it_pk_life3", "it_pk_life_pkey (c, aa)")
+		h.expectQueryError(`INSERT INTO it_pk_life3 (aa, b) VALUES (1, 2)`, adbc.StatusIntegrity,
+			`null value in column "c" of relation "it_pk_life3" violates not-null constraint`)
+		h.exec(`ALTER TABLE it_pk_life3 DROP COLUMN aa`)
+		h.expectKey("public", "it_pk_life3", "")
+		h.expectNullable("it_pk_life3", "b=YES", "c=NO")
+		h.expectRows(`SELECT b, c FROM it_pk_life3`, "2|3")
+	}
 
 	h.exec(`CREATE TABLE it_pk_ctas AS SELECT * FROM it_pk_life3`)
 	h.expectKey("public", "it_pk_ctas", "")
-	h.expectNullable("it_pk_ctas", "b=YES", "c=YES")
+	if flex {
+		h.expectNullable("it_pk_ctas", "a=YES", "b=YES", "c=YES")
+	} else {
+		h.expectNullable("it_pk_ctas", "b=YES", "c=YES")
+	}
 
 	h.exec(`CREATE TEMP TABLE it_pk_tmp (id integer primary key, v integer)`)
 	t.Cleanup(func() { h.exec(`DROP TABLE IF EXISTS pg_temp.it_pk_tmp`) })
@@ -337,7 +360,7 @@ func TestSQLPrimaryKeyLifetime(t *testing.T) {
 		t.Fatal("keyless metadata unexpectedly has a primary key")
 	}
 	h.expectKey("public", "it_pk_old", "")
-	h.exec(`ALTER TABLE it_pk_old ALTER COLUMN id DROP NOT NULL`)
+	h.execOrSkipFlex(`ALTER TABLE it_pk_old ALTER COLUMN id DROP NOT NULL`, "ALTER TABLE")
 	h.exec(`INSERT INTO it_pk_old VALUES (NULL)`)
 	h.expectQueryError(`ALTER TABLE it_pk_old ADD PRIMARY KEY (id)`, adbc.StatusIntegrity,
 		`column "id" of relation "it_pk_old" contains null values`)

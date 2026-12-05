@@ -116,6 +116,13 @@ func TestSQLDefaultBoundAndIngest(t *testing.T) {
 		t.Fatalf("omitted Arrow default: %v", err)
 	}
 	h.expectRows("SELECT * FROM it_default_bound ORDER BY id", "1|1", "2|NULL")
+	if h.isFlex() {
+		// Flex mode refuses the SET DEFAULT below, which ends the test. The
+		// executions so far left the bound input as it was.
+		if rec.Column(1).ValueStr(0) != "1" || !rec.Column(1).IsNull(1) {
+			t.Fatal("bound input changed")
+		}
+	}
 	h.execOrSkipFlex("ALTER TABLE it_default_bound ALTER b SET DEFAULT 5", "ALTER TABLE")
 	if err := bad.Bind(h.ctx, one); err != nil {
 		t.Fatal(err)
@@ -142,7 +149,15 @@ func TestSQLDefaultSideEffects(t *testing.T) {
 	h.expectRows("SELECT current_setting('application_name')", "base")
 	h.exec("INSERT INTO it_default_effect VALUES(0,'explicit')")
 	h.expectRows("SELECT current_setting('application_name')", "base")
-	h.execOrSkipFlex("ALTER TABLE it_default_effect ALTER s SET DEFAULT set_config('application_name',current_setting('application_name')||'x',false)", "ALTER TABLE")
+	setDefault := "ALTER TABLE it_default_effect ALTER s SET DEFAULT set_config('application_name',current_setting('application_name')||'x',false)"
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, which ends the test at the second
+		// one below. The column keeps the same default from CREATE TABLE,
+		// so the INSERT checks run first.
+		checkFlexRefusal(t, setDefault, h.execErr(setDefault), "ALTER TABLE")
+	} else {
+		h.exec(setDefault)
+	}
 	h.expectRows("SELECT current_setting('application_name')", "base")
 	h.exec("INSERT INTO it_default_effect(id) SELECT 1 WHERE FALSE")
 	h.expectRows("SELECT current_setting('application_name')", "base")
@@ -155,7 +170,7 @@ func TestSQLDefaultSideEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.expectRows("SELECT nextval('it_default_seq')", "10")
-	h.exec("ALTER TABLE it_default_sequence ALTER bad SET DEFAULT 1")
+	h.execOrSkipFlex("ALTER TABLE it_default_sequence ALTER bad SET DEFAULT 1", "ALTER TABLE")
 	h.exec("INSERT INTO it_default_sequence DEFAULT VALUES")
 	h.expectRows("SELECT * FROM it_default_sequence", "11|1")
 	h.exec("ALTER TABLE it_default_sequence ALTER bad TYPE BIGINT")

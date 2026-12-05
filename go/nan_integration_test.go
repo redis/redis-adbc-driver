@@ -285,17 +285,22 @@ func TestSQLNaNWritePaths(t *testing.T) {
 	// missing value, and rows written later have it in the index.
 	h.exec("CREATE TABLE it_nan_add (id INTEGER)")
 	h.exec("INSERT INTO it_nan_add VALUES (2)")
-	h.execOrSkipFlex("ALTER TABLE it_nan_add ADD COLUMN x DOUBLE PRECISION DEFAULT 'NaN', ADD COLUMN n DOUBLE PRECISION DEFAULT 'NaN' NOINDEX, "+
-		"ADD COLUMN r REAL DEFAULT 'NaN', ADD COLUMN rn REAL DEFAULT 'NaN' NOINDEX", "ALTER TABLE")
-	h.expectNaNs(raw, "it_nan_add", "x", "r")
-	h.exec("INSERT INTO it_nan_add VALUES (1, 1, 1, 1, 1), (3, 'NaN', 'NaN', 'NaN', 'NaN')")
-	h.expectRows("SELECT id, x, n, r, rn FROM it_nan_add ORDER BY id", "1|1|1|1|1", "2|NaN|NaN|NaN|NaN", "3|NaN|NaN|NaN|NaN")
-	for _, c := range nanColumns {
-		h.expectRows("SELECT id FROM it_nan_add WHERE "+c+" = 'NaN' ORDER BY id", "2", "3")
-		h.expectRows("SELECT id FROM it_nan_add WHERE "+c+" < 'NaN' ORDER BY id", "1")
-		h.expectRows("SELECT "+c+", COUNT(*) FROM it_nan_add GROUP BY "+c+" ORDER BY "+c, "1|1", "NaN|2")
+	// Flex mode refuses ALTER TABLE: it checks the bulk ingest below first,
+	// and ends with that refusal.
+	addNaN := "ALTER TABLE it_nan_add ADD COLUMN x DOUBLE PRECISION DEFAULT 'NaN', ADD COLUMN n DOUBLE PRECISION DEFAULT 'NaN' NOINDEX, " +
+		"ADD COLUMN r REAL DEFAULT 'NaN', ADD COLUMN rn REAL DEFAULT 'NaN' NOINDEX"
+	if !h.isFlex() {
+		h.exec(addNaN)
+		h.expectNaNs(raw, "it_nan_add", "x", "r")
+		h.exec("INSERT INTO it_nan_add VALUES (1, 1, 1, 1, 1), (3, 'NaN', 'NaN', 'NaN', 'NaN')")
+		h.expectRows("SELECT id, x, n, r, rn FROM it_nan_add ORDER BY id", "1|1|1|1|1", "2|NaN|NaN|NaN|NaN", "3|NaN|NaN|NaN|NaN")
+		for _, c := range nanColumns {
+			h.expectRows("SELECT id FROM it_nan_add WHERE "+c+" = 'NaN' ORDER BY id", "2", "3")
+			h.expectRows("SELECT id FROM it_nan_add WHERE "+c+" < 'NaN' ORDER BY id", "1")
+			h.expectRows("SELECT "+c+", COUNT(*) FROM it_nan_add GROUP BY "+c+" ORDER BY "+c, "1|1", "NaN|2")
+		}
+		h.expectNoOrphans(raw, defaultSchema, "it_nan_add")
 	}
-	h.expectNoOrphans(raw, defaultSchema, "it_nan_add")
 
 	// Bulk ingest of float64 and float32 NaNs, into a table and creating one.
 	create("it_nan_ing")
@@ -308,6 +313,7 @@ func TestSQLNaNWritePaths(t *testing.T) {
 	h.expectNaNs(raw, "it_nan_ing2", "x", "n", "r", "rn")
 	h.expectRows("SELECT id FROM it_nan_ing2 WHERE rn > 'Infinity'", "2")
 	h.expectNoOrphans(raw, defaultSchema, "it_nan_ing2")
+	h.skipFlexStatement(addNaN, "ALTER TABLE")
 }
 
 // nanIngest bulk-ingests rows 1 (1 everywhere) and 2 (NaN everywhere) as
