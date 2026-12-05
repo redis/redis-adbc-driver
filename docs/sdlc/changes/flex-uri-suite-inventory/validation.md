@@ -147,6 +147,21 @@ These ran after the `TestSQLAlterCleanupResumes` fix, and again after the merge 
 - The unit-only pass, `env -u REDIS_URI go test -count=1 -p 1 ./...`, passed all five packages with tests.
 - `git diff --check` printed nothing.
 
+## CI after the merge
+
+#838 merged at `85bfd0a9`, and its checks ran on the merge with `main`. Three jobs failed: `linux-arm64-software-cluster-go-0`, `linux-arm64-software-cluster-snapshots-0` and the summary `linux-arm64-software-cluster`. `main`'s own run at `5984f285` failed `go-0` and `snapshots-0` on both architectures. The cause is not this change:
+- `TestSQLFlexTagKeyMirror` (#834) expects `SUM` of a `BIGINT` column as `decimal256(76, 0)`.
+- #823 had already made it `NUMERIC(38,0)`, which is Arrow `decimal(38, 0)`.
+- Neither commit is in `85bfd0a9`.
+- A separate change updates that expectation.
+
+The sandbox couldn't reach the Actions log storage, so the CI logs weren't read here. The local checks below used the same shard plans as CI (`scripts/ci_go_suites.py`), on a fresh dedicated RAM fixture with 3 shards and verified 4x QPF:
+- `85bfd0a9`'s tree, snapshot shard 0 of 4, with `REDIS_SNAPSHOT_URI` and `-race`: 242 tests, 220 pass and 22 skip.
+- `85bfd0a9`'s tree, ordinary shard 0 of 3: 707 tests, 561 pass and 146 skip.
+- `main` `5984f285`, with `-count=3`:
+  - `TestSQLFlexTagKeyMirror` failed every time with that type mismatch: `got "Y/utf8|2521/int64|124714/decimal(38, 0)", want "…/decimal256(76, 0)"`.
+  - `TestHashDiscover` passed every time, including right after the failing test. It is reported to have failed once in a CI `go-0` job. That wasn't reproduced, and the test isn't changed.
+
 ## Follow-ups
 
 - Fix #828, #829, #830 and #831. File the upstream TAG ticket.
