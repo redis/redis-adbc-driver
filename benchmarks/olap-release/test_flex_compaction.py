@@ -71,7 +71,32 @@ def flat(value):
     return value
 
 
+def with_key_mirror(info, field, disk_num_keys):
+    """info with the driver's TAG key mirror of field: same identifier, its own attribute name."""
+    attr = "__adbc_ktag_" + field
+    info["attributes"].append({"identifier": field, "attribute": attr, "type": "TAG", "flags": ["CASESENSITIVE"]})
+    info["field statistics"].append({"identifier": field, "attribute": attr, "Index Errors": {"indexing failures": 0},
+                                     "disk_total_bytes": 0, "disk_num_keys": disk_num_keys})
+    return info
+
+
 class IndexStateTests(unittest.TestCase):
+    def test_key_mirror_does_not_replace_its_numeric_attribute(self):
+        # The mirror's statistics come after the NUMERIC attribute's under the
+        # same identifier; the gate still reads the NUMERIC attribute's.
+        docs = 6_001_171
+        compacted = with_key_mirror(lineorder(docs, cycles=1, keys=dict(COMPACTED_KEYS)), "lo_orderkey", docs)
+        state = flex_compaction.index_state(compacted)
+        self.assertEqual(state["state"], "compacted", state["problems"])
+        self.assertEqual(state["numeric_disk_num_keys"]["lo_orderkey"], 250_000)
+        self.assertNotIn("__adbc_ktag_lo_orderkey", state["numeric_disk_num_keys"])
+        uncompacted = with_key_mirror(lineorder(docs, cycles=1, keys={**COMPACTED_KEYS, "lo_orderkey": docs}),
+                                      "lo_orderkey", 1_500_000)
+        state = flex_compaction.index_state(uncompacted)
+        self.assertEqual(state["state"], "uncompacted")
+        self.assertEqual(state["problems"], ["disk_num_keys not below num_docs for NUMERIC lo_orderkey"])
+        self.assertEqual(flex_compaction.columns(compacted), set(LINEORDER))
+
     def test_uncompacted_index_is_refused(self):
         state = flex_compaction.index_state(lineorder())
         self.assertEqual(state["state"], "uncompacted")

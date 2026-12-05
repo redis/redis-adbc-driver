@@ -117,9 +117,18 @@ def _count(value):
     return int(float(_text(value)))
 
 
+def _attributes(info):
+    """(attribute name, identifier, type) of each index attribute."""
+    out = []
+    for a in map(_mapping, info.get("attributes", [])):
+        identifier = _text(a["identifier"])
+        out.append((_text(a.get("attribute", identifier)), identifier, _text(a["type"]).upper()))
+    return out
+
+
 def _fields(info):
     """(identifier, type) of each index attribute."""
-    return [(_text(a["identifier"]), _text(a["type"]).upper()) for a in map(_mapping, info.get("attributes", []))]
+    return [(identifier, kind) for _, identifier, kind in _attributes(info)]
 
 
 def columns(info):
@@ -132,8 +141,12 @@ def index_state(info, gc_threshold=GC_THRESHOLD_DEFAULT, exempt_max_docs=0):
     info = _mapping(info)
     docs = _count(info["num_docs"])
     cycles = _count(_mapping(info["gc_stats"])["total_cycles"])
-    stats = {_text(s["identifier"]): s.get("disk_num_keys") for s in map(_mapping, info.get("field statistics", []))}
-    numeric = sorted(name for name, kind in _fields(info) if kind == "NUMERIC")
+    # Keyed by attribute name: the driver's TAG key mirror of an integer column
+    # (__adbc_ktag_<field>) shares the column's identifier with its NUMERIC
+    # attribute, and only the NUMERIC attribute's disk_num_keys are verified.
+    stats = {_text(s.get("attribute", s["identifier"])): s.get("disk_num_keys")
+             for s in map(_mapping, info.get("field statistics", []))}
+    numeric = sorted(name for name, _, kind in _attributes(info) if kind == "NUMERIC")
     keys = {name: None if stats.get(name) is None else _count(stats[name]) for name in numeric}
     problems = []
     if docs < gc_threshold:

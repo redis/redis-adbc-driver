@@ -35,7 +35,17 @@ func (h *prefetchOrderHook) see(c goredis.Cmder) {
 	args := c.Args()
 	switch c.Name() {
 	case "ft.search":
-		if len(args) > 2 && strings.Count(fmt.Sprint(args[2]), " | ") >= 100 && h.firstUnion == 0 {
+		if len(args) <= 2 || h.firstUnion != 0 {
+			break
+		}
+		// The fact's demand is a NUMERIC union (`@k:[v v] | …`) or, on a
+		// column with a TAG key mirror, one TAG union (`@__adbc_ktag_k:{v|…}`,
+		// keyTagUnionQuery).
+		q, sep := fmt.Sprint(args[2]), " | "
+		if strings.Contains(q, "@"+keyTagPrefix) {
+			sep = "|"
+		}
+		if strings.Count(q, sep) >= 100 {
 			h.firstUnion = h.seq
 		}
 	case "hmget":
