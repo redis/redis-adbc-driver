@@ -156,6 +156,21 @@ func TestSQLRekeyKilled(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// A liveness bound only: a child that never reaches its boundary
+			// fails here rather than at the package timeout. Nothing after the
+			// boundary depends on how long the child took: the parent's pin, and
+			// the child's pin and workspace while it stages, renew every
+			// snapshotLease/4, and the child's statement keeps the 15-minute
+			// default timeout. On a Flex fixture (one shard, 1 GiB
+			// with 256 MiB in RAM, m7i.4xlarge, 2026-12-04; see
+			// docs/sdlc/changes/flex-read-shortcuts-828-831/validation.md), the
+			// committed child's 50,000-row rekey took 35.5-44.8 s and twice
+			// exceeded 45 s. Flex mode allows four times the longest of those.
+			boundaryWait := 45 * time.Second
+			if h.isFlex() {
+				boundaryWait = 3 * time.Minute
+			}
+			started := time.Now()
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
@@ -188,8 +203,9 @@ func TestSQLRekeyKilled(t *testing.T) {
 					t.Fatal(got.err)
 				}
 				boundary = got.boundary
-			case <-time.After(45 * time.Second):
-				t.Fatal("child never reached native crash boundary")
+				t.Logf("child reached its %s boundary after %v", phase, time.Since(started).Round(100*time.Millisecond))
+			case <-time.After(boundaryWait):
+				t.Fatalf("child never reached native crash boundary within %v", boundaryWait)
 			}
 			if boundary.ID == "" || boundary.Token == "" || boundary.Root == "" || len(boundary.Data) != 1 {
 				t.Fatal("incomplete child boundary")
