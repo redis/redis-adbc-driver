@@ -140,6 +140,8 @@ After the fix, `go test -count=1 -p 1 -v -run '^(TestSQLAlterCleanupResumes|Test
 
 ## Static checks
 
+These ran after the `TestSQLAlterCleanupResumes` fix, and again after the merge with `main` `cab5b315` (#827 merged). Both times:
+
 - `gofmt -l .` printed nothing.
 - `go vet ./...` exited 0.
 - The unit-only pass, `env -u REDIS_URI go test -count=1 -p 1 ./...`, passed all five packages with tests.
