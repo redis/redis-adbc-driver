@@ -143,7 +143,47 @@ Each warm-up had grant 32 and read 6,151,671 rows with 6,154,606–6,154,609 com
 - **Conflicts:** two additions at the same place. In `go/semijoin.go`, this change's `flexParallelReads` counter and main's `keyedSemiJoins` counter now sit side by side. In [the Flex guide](../../../redis-flex.md), this change's paragraph follows main's grouped-aggregate paragraph.
 - **Keyed semi-join builds** (TPC-H Q21, `semijoin_flex_keyed.go`):
   - That build's chunk workers run on executors with no worker budget. `parallelTableEligible` refuses those, so a whole read nested there keeps the serial read.
-  - A whole build that the keyed build leaves in place, or falls back to, can use the parallel read.
-- **Cost model, not re-measured:** the keyed build is chosen when its modelled cost is below a serial whole build's, taken as 16 µs per inner row (`flexWholeBuildRowCost`). That favours it when its keys are fewer than about 4.6% of the inner rows. An eligible whole build is now parallel: Q4's whole profiled run took 37.95 s for 6,058,433 rows, at most about 6.3 µs per row, for which the break-even would be about 1.8%. Between those two shares the model may pick a keyed build where a parallel whole build would be cheaper. Q21 has not been rerun on the merged tree.
-- **Measurements:** everything above was measured before the merge, with the library built at `e281868e`. The keyed build runs only in `scanMem`, which filters in-memory relations such as a join's rows. Q4's `EXISTS` filters the scanned rows of `orders`.
+  - A lone body's whole build that the keyed build leaves in place, or falls back to, can use the parallel read. Sibling bodies over one table, as in Q21, are built from one shared serial scan instead.
+- **Cost model:** the keyed build is chosen when its modelled cost is below a whole build's, taken as 16 µs per inner row (`flexWholeBuildRowCost`) from Q21's serial reads. That favours it when its keys are fewer than about 4.6% of the inner rows.
+  - Q21's `EXISTS` and `NOT EXISTS` bodies are siblings over lineitem. Their whole build is one shared serial scan (`buildSharedSemiJoins` → `openScan`), which this change does not alter, so the model still prices Q21's alternative correctly.
+  - Only a lone body's whole build reaches `visitSelectRows` and can read in parallel. Q4's whole profiled run took 37.95 s for 6,058,433 rows, at most about 6.3 µs per row. For such a body the model is pessimistic, and the break-even would be about 1.8%.
+- **Measurements:** the Q4 and Q18 results above were measured before the merge, with the library built at `e281868e`; Q21 was measured on the merged tree (below). The keyed build runs only in `scanMem`, which filters in-memory relations such as a join's rows. Q4's `EXISTS` filters the scanned rows of `orders`.
 - **Checks on the merged tree:** `gofmt -l` and `go vet ./...` are clean. The unit-only suite (`env -u REDIS_URI -u REDIS_FLEX_URI -u REDIS_SNAPSHOT_URI go test -count=1 -p 1 ./...`) passes. The Redis integration tests were not rerun.
+
+## TPC-H Q21 on the merged tree (2026-12-04)
+
+**Method.** The same host and protocol as Q4 and Q18 above:
+- **Libraries:** main `46d50b0f` (`v0.0.32-157-g46d50b0f`, SHA-256 `ca5bb19f…`) and the merged tree `76476e21` (`v0.0.32-160-g76476e21`, `270992e9…`), each built natively on the host with `make build`.
+- **Runs:** the harness's focused protocol in fresh folders, in ABBA order, each with one warm-up and three timed runs under the 60 s deadline, validated against DuckDB.
+- **Conditions:** active 4x QPF verified at 19:57:48Z and 20:02:01Z, and nothing else ran on the host.
+
+| Run (UTC) | Library | Result | Phase at the deadline | Rows processed | Redis commands |
+|---|---|---|---|---:|---:|
+| 19:57:48 | main | timed out in the warm-up at 60.0 s | `flex_keyed_semi_join_build` | 1,052,075 | 1,066,762 |
+| 19:58:50 | merged | timed out in the warm-up at 60.0 s | `flex_keyed_semi_join_build` | 1,091,312 | 1,106,500 |
+| 19:59:54 | merged | timed out in the warm-up at 60.0 s | `flex_keyed_semi_join_build` | 1,093,826 | 1,109,049 |
+| 20:00:57 | main | timed out in the warm-up at 60.0 s | `flex_keyed_semi_join_build` | 1,096,423 | 1,111,679 |
+
+**The merge does not change Q21.**
+- Every run, main's and the merged tree's alike, was still in the keyed build at the deadline (worker grant 32), at about the same progress.
+- A complete run processes 1,333,759 rows: 976,965 from the join, then the 356,794 inner rows of 72,110 order keys ([Q21 record](../tpch-q21-flex-keyed-semijoin/validation.md)). Each run had therefore finished the join and read about 75,000–120,000 keyed rows.
+- Q21's keyed build and its shared sibling scan are the same code in both libraries.
+
+**Why Q21 misses the deadline here.** Search's numeric point terms on this host's lineitem index cost 10–15 times what the Q21 record measured.
+- **Probe:** after the set, read-only `FT.SEARCH … NOCONTENT LIMIT 0 0` unions of random valid `@l_orderkey:[k k]` terms, three repeats each, with all six Search workers idle. The client overhead (about 108 ms) is subtracted.
+
+  | Terms | This host | Q21 record |
+  |---:|---|---|
+  | 1 | 11–19 ms | — |
+  | 16 | 381–390 ms (about 24 ms per term) | 31–45 ms (2.0–2.8 ms per term) |
+  | 64 | 1.90–1.95 s (about 30 ms per term) | — |
+  | 256 | `SEARCH_TIMEOUT` at Search's 5 s limit | 0.60 s (2.3–2.4 ms per term) |
+
+- **Steady cost:** repeats were no faster, so this is not cold reads. At about 30 ms per term over six Search workers, Q21's 72,110 keys need several minutes.
+- **Host state:** this host's shard was restarted by the node watchdog at 17:55Z ([above](#upstream-a-shard-hang-in-ftcreate)), and Search rebuilt its disk indexes from the keyspace.
+  - lineitem's index has had one GC cycle, which collected 1.64 GB, and it passes the compaction gate.
+  - The Q21 record's host was not restarted.
+  - This host has no point-term timing from before the restart, so whether the rebuild raised the term cost is not established.
+- **Timed-out unions kept running:** after the probe's 1,024- and 4,096-term unions returned `SEARCH_TIMEOUT`, two Search worker threads stayed at about 100% CPU for 1–2 minutes with nothing else running, then went idle. They were most likely those unions. The timings above were taken once all workers were idle.
+
+**Conclusion.** This change leaves Q21 unchanged, and on this host Q21 cannot meet the deadline on main either. Q21's absolute time needs a host whose Search term cost matches the keyed build's model (2.1 ms per term).
