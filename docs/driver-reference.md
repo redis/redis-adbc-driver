@@ -5081,6 +5081,52 @@ go test -count=1 -p 1 -race -run '^TestFlex' -v .
 Remove the cluster with `docker compose --profile flex down redis-flex`.
 Name the service: without it, `down` also removes the `redis` container.
 
+#### The ordinary suite in Flex mode
+
+The `TestFlex*` tests cover Flex-specific paths only. On this database,
+`adbc.redis.flex=auto` puts every connection of the ordinary `REDIS_URI` suite
+in Flex mode, so that suite also checks that its default-mode plan assertions,
+refusals and fixtures hold there. `make test-flex-uri` (from `go`) runs it:
+
+```bash
+make test-flex-uri
+GO_TEST_RUN='^TestSQLTag' make test-flex-uri   # a selection
+```
+
+[`flex-uri-suite.sh`](../go/flex-uri-suite.sh) starts or reuses the fixture with
+`flex-setup.sh`, which installs the management API certificate, and verifies
+through the API that the database is Flex v2 (`bigstore_version` 2) with
+`search_on_bigstore`, noeviction and active 4x QPF. It then runs
+`go test -count=1` for the root package with `REDIS_URI`, `SSL_CERT_FILE`,
+`REDIS_SOFTWARE_API`, `REDIS_SOFTWARE_CONTAINER`, the admin credentials and
+`REDIS_RETAINED_CONTROL_PERSISTENCE=guaranteed`, and with `REDIS_FLEX_URI` and
+the snapshot URIs unset. The suite modifies the database.
+
+A new fixture for the suite gets 2 GiB with 512 MiB in RAM, and the runner
+refuses a reused one with less RAM. Search on disk reserves a write buffer for
+each index (3 MB) within 60% of the database's RAM, so `flex-setup.sh`'s default
+256 MiB fits about 51 live indexes. The suite reached that count while the
+indexes of dropped tables were still being reclaimed, and index creation failed
+for the tests that ran then. To use the suite's size for an existing fixture,
+remove it with `docker compose --profile flex down redis-flex` first: the sizes
+apply only when the database is created.
+
+The run passes only if its failures are exactly the tests listed in
+[`flex_uri_known_failures.txt`](../scripts/flex_uri_known_failures.txt), each
+with its open bug. Those tests run; they are not skipped. A listed test that
+passes, is skipped or doesn't run fails the run as well, so remove it in the
+change that fixes it. `GO_TEST_RUN` and `GO_TEST_SKIP` select tests; with
+either, listed tests that didn't run are ignored. The results are in
+`build/flex-uri-suite/`: `summary.md`, `results.json` (names, outcomes and
+timings), the database's API facts, the raw `run.json` log, and `test.env` for
+rerunning one test on the fixture.
+
+The [Flex REDIS_URI suite](../.github/workflows/flex-uri-suite.yml) workflow
+runs it nightly on `main`, on pull requests that change its own files, and
+before each release's assets are uploaded (Release binaries). A change that
+adds or changes plan assertions, refusals or test fixtures can run it on its
+branch with `gh workflow run flex-uri-suite.yml --ref BRANCH`.
+
 The container is named `redis-adbc-flex` by default, and container names are
 global to the Docker daemon, even for a stopped container. For a second checkout
 on the same daemon, select a dedicated Compose project, container name and ports;

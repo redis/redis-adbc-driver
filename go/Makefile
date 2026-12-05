@@ -36,7 +36,7 @@ CUDA_SOURCES := $(wildcard internal/cuda/*.go internal/cuda/*.c internal/cuda/*.
 ADBC_CLI := build/redis-adbc
 LDFLAGS := -s -w -X github.com/adbc-drivers/driverbase-go/driverbase.infoDriverVersion=$(VERSION)
 
-.PHONY: check-test-env build adbc-cli test test-software validate acceptance clean redis-up redis-down redis-oss-up pgdiff pgdiff-test
+.PHONY: check-test-env build adbc-cli test test-software test-flex-uri validate acceptance clean redis-up redis-down redis-oss-up pgdiff pgdiff-test
 
 build: $(LIB)
 
@@ -65,6 +65,13 @@ test: check-test-env
 # management API/QPF first, then carry only that owned endpoint's declaration.
 test-software:
 	bash software-setup.sh --exec go test -count=1 -v -p 1 -timeout=$(GO_TEST_TIMEOUT) $(TEST_ARGS) ./...
+
+# The root package's REDIS_URI suite in Flex mode, on the dedicated Software
+# Flex fixture of flex-setup.sh (verified Flex v2, Search on disk, 4x QPF).
+# Passes only with exactly the failures in ../scripts/flex_uri_known_failures.txt;
+# GO_TEST_RUN/GO_TEST_SKIP select tests (#841).
+test-flex-uri:
+	bash flex-uri-suite.sh
 
 redis-up:
 	bash software-setup.sh

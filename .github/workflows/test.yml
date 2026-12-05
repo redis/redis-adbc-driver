@@ -35,6 +35,8 @@ on:
       - scripts/test_ci_go_suites.py
       - scripts/no_result_lifecycle.py
       - scripts/test_ci_apt_retries.py
+      - scripts/flex_uri_suite.py
+      - scripts/test_flex_uri_suite.py
       - scripts/test_device_staging.c
       - scripts/test_acceptance_runner.py
       - scripts/test_integration_registry.py
@@ -112,6 +114,8 @@ jobs:
         run: python3 -m unittest discover -s scripts -p test_ci_parallel_suites.py -v
       - name: Check complete Go shard inventories and failure handling
         run: python3 -m unittest discover -s scripts -p test_ci_go_suites.py -v
+      - name: Check the Flex REDIS_URI suite's known-failures checker
+        run: python3 -m unittest discover -s scripts -p test_flex_uri_suite.py -v
       - name: Check integration registry
         run: |
           python3 -m unittest discover -s scripts -p test_integration_registry.py -v

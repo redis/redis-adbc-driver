@@ -111,33 +111,45 @@ FLEX_CONTAINER_NAME=$container_name FLEX_API_PORT=$api_port FLEX_DB_PORT=$db_por
 # Before the cluster exists the API rejects credentials; afterwards it may
 # require them.
 state() {
-	{ curl -sSk "$api/bootstrap" | jq -er .bootstrap_status.state 2>/dev/null; } ||
-		call "$api/bootstrap" | jq -r .bootstrap_status.state
+	{ curl -sSk --connect-timeout 5 --max-time 10 "$api/bootstrap" | jq -er '.bootstrap_status.state // empty' 2>/dev/null; } ||
+		call --connect-timeout 5 --max-time 10 -f "$api/bootstrap" | jq -er '.bootstrap_status.state // empty'
 }
-if [ "$(state)" = idle ]; then
-	echo "creating the cluster (flash in /var/opt/redislabs/flash)" >&2
-	jq -n --arg user "$admin_user" --arg pass "$admin_pass" '{
-		action: "create_cluster",
-		cluster: {name: "cluster.local"},
-		node: {
-			bigstore_enabled: true,
-			paths: {
-				persistent_path: "/var/opt/redislabs/persist",
-				ephemeral_path: "/var/opt/redislabs/tmp",
-				bigstore_path: "/var/opt/redislabs/flash"
-			}
-		},
-		credentials: {username: $user, password: $pass}
-	}' | curl -sSkf -H 'Content-Type: application/json' -X POST "$api/bootstrap/create_cluster" -d @- >/dev/null
-fi
+# The container is healthy before its API answers (the healthcheck accepts
+# any HTTP reply, a 503 included), so the state is read until it can be, and
+# an idle node is asked to create the cluster then, as software-setup.sh does,
+# rather than once before the API is up.
+requested=
 bootstrapped() {
 	local s
-	s=$(state)
-	if [ "$s" = failed ]; then
+	s=$(state) || return 1
+	case $s in
+	completed) call -f -o /dev/null "$api/cluster" ;;
+	failed)
 		call "$api/bootstrap" | jq .bootstrap_status >&2
 		exit 1
-	fi
-	[ "$s" = completed ] && call -f -o /dev/null "$api/cluster"
+		;;
+	idle)
+		if [ -z "$requested" ]; then
+			echo "creating the cluster (flash in /var/opt/redislabs/flash)" >&2
+			jq -n --arg user "$admin_user" --arg pass "$admin_pass" '{
+				action: "create_cluster",
+				cluster: {name: "cluster.local"},
+				node: {
+					bigstore_enabled: true,
+					paths: {
+						persistent_path: "/var/opt/redislabs/persist",
+						ephemeral_path: "/var/opt/redislabs/tmp",
+						bigstore_path: "/var/opt/redislabs/flash"
+					}
+				},
+				credentials: {username: $user, password: $pass}
+			}' | curl -sSkf -H 'Content-Type: application/json' -X POST "$api/bootstrap/create_cluster" -d @- >/dev/null &&
+				requested=1
+		fi
+		return 1
+		;;
+	*) return 1 ;;
+	esac
 }
 wait_for "the cluster" bootstrapped
 # Use a locally trusted proxy and management API certificate, with hostname

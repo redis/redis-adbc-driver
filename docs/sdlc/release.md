@@ -1,5 +1,18 @@
 # Release and recovery runbook
 
+## Flex REDIS_URI suite gate (2026-12-05)
+
+See the [change record](changes/flex-uri-suite-ci/intent.md) (#841). Release
+binaries now calls the [Flex REDIS_URI suite](../../.github/workflows/flex-uri-suite.yml)
+at the release tag, and uploads the release's assets only if it passes. The
+suite runs the root package's ordinary `REDIS_URI` tests in Flex mode on a
+single-node Software Flex database (Flex v2, Search on disk, verified 4x QPF).
+It passes only if its failures are exactly those in
+[`flex_uri_known_failures.txt`](../../scripts/flex_uri_known_failures.txt). A
+run by hand with `skip` passes the same pattern to this suite; tags without the
+suite skip it. The workflow also runs nightly on `main`, so a regression shows
+up before a release.
+
 ## Driver-matched integration releases (2026-11-26)
 
 See the [change record](changes/integration-release-matching/intent.md). The two

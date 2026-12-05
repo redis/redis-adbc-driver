@@ -31,6 +31,10 @@
 # and tests without publishing release assets, but skip the distribution
 # installs. A nightly run of main installs on every distribution, without the
 # Go suite (Test runs it nightly) and without publishing.
+#
+# A release's assets are uploaded only after the root package's REDIS_URI
+# suite passes at its tag on a Software Flex database, with exactly the known
+# failures (flex-uri-suite.yml, #841). Tags without that suite skip it.
 name: Release binaries
 
 on:
@@ -746,13 +750,23 @@ jobs:
       artifact: darwin-arm64
       runner: macos-15
 
+  # Flex mode's plans differ from the default mode's, and only this suite runs
+  # the ordinary tests in Flex mode. Its own nightly run covers main.
+  flex-uri-suite:
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/flex-uri-suite.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+      skip: ${{ inputs.skip }}
+
   upload:
     if: >-
       !cancelled() && (github.event_name == 'release' || github.event_name == 'workflow_dispatch') &&
       needs.distribution.result == 'success' && needs.linux.result == 'success' &&
       needs.platforms.result == 'success' && needs.macos.result == 'success' &&
-      needs.linux-wheel-clients.result == 'success' && needs.macos-wheel-clients.result == 'success'
-    needs: [distribution, linux, platforms, macos, linux-wheel-clients, macos-wheel-clients]
+      needs.linux-wheel-clients.result == 'success' && needs.macos-wheel-clients.result == 'success' &&
+      needs.flex-uri-suite.result == 'success'
+    needs: [distribution, linux, platforms, macos, linux-wheel-clients, macos-wheel-clients, flex-uri-suite]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
