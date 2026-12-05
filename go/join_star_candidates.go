@@ -38,10 +38,11 @@ import "context"
 // fetches at once, as before them: it runs once per distinct set of outer
 // values (subqueryRows), and its filter holds the correlation's equality, so
 // the windows' wave rarely proves anything and its cost repeats for every
-// run. TPC-H Q2's minimum supply cost runs for each of about 460 parts at
-// SF1. With windows, each run counted 6 of partsupp's 13 windows and sent
-// about 6 more before its fetch selected the part's four rows: 5,470 more
-// commands, 25 more worker-seconds of Search and 5 s more for the query.
+// run. TPC-H Q2's minimum supply cost runs for each of 460 parts at SF1.
+// With windows, each run read partsupp's row sequence, counted 6 of its 13
+// windows and sent about 5 more before its fetch selected the part's four
+// rows: 5,472 more commands, 25 more worker-seconds of Redis round trips and
+// 5 s more for the query.
 func (e *executor) flexReaderPlan(ctx context.Context, view *tableMeta, query string) (cands *snapshotCandidateScan, bounds [][2]string, over bool, err error) {
 	return flexReaderPlanOn(ctx, e.store, e.diagnostics, view, query, e.outer == nil)
 }

@@ -119,6 +119,10 @@ That fetch visits every match, so a broad filter's refused fetch is costly:
 12.8 s for TPC-H Q3's lineitem ship dates at SF1. The reader first counts
 the filter in row-ID windows, as the grouped aggregate does (below), and
 reads exact-directory ranges without the fetch once they prove the refusal.
+A correlated subquery's streamed join skips the windows and fetches at once:
+it runs for each distinct outer row, so the windows' cost would repeat. At
+SF1 they made TPC-H Q2 5 s slower, across 460 runs
+([record](sdlc/changes/flex-correlated-window-counts/validation.md)).
 A streamed join's fact key demand may hold up to 4,096 keys with Flex (1,000
 otherwise). After DML, a table's overlay filters are not pushed to Search, so
 these candidate paths apply to single-segment published tables. See the

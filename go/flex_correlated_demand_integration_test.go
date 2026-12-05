@@ -61,9 +61,9 @@ func (h *wideUnionHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) go
 // NULL costs and suppliers outside the region.
 //
 // Nor do the correlated runs count row-ID windows (flexReaderPlan): at SF1
-// each of Q2's runs counted a wave of partsupp's windows before its fetch,
-// 5,470 more commands and 5 s in all. With windows of 512 row IDs, partsupp
-// spans 12 here.
+// each of Q2's 460 runs counted a wave of partsupp's windows before its
+// fetch, 5,472 more commands and 5 s in all. With windows of 512 row IDs,
+// partsupp spans 12 here.
 func TestSQLFlexCorrelatedJoinKeepsDemandLimit(t *testing.T) {
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
 	tables := []string{"it_cfd_part", "it_cfd_supplier", "it_cfd_partsupp", "it_cfd_nation", "it_cfd_region"}
@@ -173,7 +173,7 @@ func TestSQLFlexCorrelatedJoinKeepsDemandLimit(t *testing.T) {
 		t.Fatalf("%d Search calls pushed a union over %d terms for %d correlated runs", wide, maxUnionTerms, work.runs)
 	}
 	// The outer join's readers may count windows once each; without the
-	// skip each correlated run counts a wave of 6 or more (over 180 here).
+	// skip each correlated run sends a wave of 6 or more (326 in all here).
 	if windows >= work.runs {
 		t.Fatalf("%d row-ID window counts for %d correlated runs", windows, work.runs)
 	}

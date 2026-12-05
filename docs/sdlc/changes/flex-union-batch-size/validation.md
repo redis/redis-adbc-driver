@@ -225,7 +225,7 @@ Main then moved to `5984f285`. Its TAG key mirrors ([#834](https://github.com/re
 
   - All runs validated, with the same rows read as before: Q5 1,580,719 in 4,692 chunks, Q2 925,162.
   - The merged head sent 123 more commands for Q5. Q2's commands were equal to within 30 (964,508–964,538).
-  - Q2 took about 5 s longer with both builds than at `ad721b72` (41.5 s), with 5,470 more commands and 25 more worker-seconds of round trips. That came with main's changes since `ad721b72` and was not investigated.
+  - Q2 took about 5 s longer with both builds than at `ad721b72` (41.5 s), with 5,470 more commands and 25 more worker-seconds of round trips. That came with main's changes since `ad721b72` and was not investigated here. It was later traced to [#833](https://github.com/redis/redis-adbc-driver/pull/833)'s join-reader windows, counted once per correlated run ([record](../flex-correlated-window-counts/validation.md)).
 - **Flex integration suite** at `7a874a21`, on another new test database (02:03–02:07Z): 88 passed, 14 skipped (the same skips) and 1 failed.
   - Every test that passed at `245942e3` passed again.
   - The failure was `TestSQLFlexTagKeyMirror`, from #834: "got … `decimal(38, 0)`, want … `decimal256(76, 0)`". #832 ([#823](https://github.com/redis/redis-adbc-driver/issues/823)) changed `SUM(bigint)`'s declared type to `decimal(38, 0)` before #834 merged, and that test still expects the earlier type.
