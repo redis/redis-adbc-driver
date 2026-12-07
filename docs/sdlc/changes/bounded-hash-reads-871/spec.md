@@ -21,6 +21,8 @@ outcomes, transport errors, missing replies and inner function errors abort.
 Never retry or repair unknown outcomes. Existing caller pin/visibility/row-ID
 checks remain authoritative. The database option `adbc.redis.hash_batch_reads`
 selects the transport for controlled A/B runs and is readable on the connection.
+The public default is false because the EC2 transport experiment regressed broad
+reads despite reducing command counts. Preserve the enabled experimental results.
 
 Instrument top-level command types and pipeline dispatches without treating
 pipeline count as packet RTT or wait time as server CPU. Measure same-binary

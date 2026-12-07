@@ -5,11 +5,76 @@ package redis
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestHashBatchSoftwareSQLVisibilityAndCorruption(t *testing.T) {
+	diagnostics := filepath.Join(t.TempDir(), "execution.json")
+	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringHashBatchReads: "true", OptionStringExecutionDiagnosticsFile: diagnostics})
+	const table = "it_hash_batch_visibility"
+	h.dropTables(table)
+	t.Cleanup(func() { h.dropTables(table) })
+	h.exec("CREATE TABLE " + table + " (id INTEGER,v DECIMAL(38,18) NOINDEX,note VARCHAR NOINDEX)")
+	h.exec("INSERT INTO " + table + " SELECT i,9007199254740993.000000000000000001,'old' FROM generate_series(1,300) AS g(i)")
+	h.exec("UPDATE " + table + " SET note='changed' WHERE id=1")
+	h.exec("DELETE FROM " + table + " WHERE id=2")
+	rows, _ := h.query("SELECT id,v,note FROM " + table + " ORDER BY id")
+	if len(rows) != 299 || rows[0] != "1|9007199254740993.000000000000000001|changed" || rows[1] != "3|9007199254740993.000000000000000001|old" {
+		t.Fatal("visibility/exact decimal changed", len(rows))
+	}
+	data, err := os.ReadFile(diagnostics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var counts map[string]any
+	if err := json.Unmarshal(data, &counts); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := counts["redis_fcall_ro_commands"].(float64); n == 0 {
+		t.Fatal("SQL fixture did not exercise batch transport")
+	}
+	raw := h.rawClient()
+	m := h.inspectTable(raw, defaultSchema, table)
+	// The winning updated row must not silently expose its older value after
+	// corruption, even though this scan reads hundreds of older physical rows.
+	var key string
+	for _, seg := range m.snapshotSegments() {
+		candidate := seg.Prefix + "1"
+		if v, err := raw.HGet(h.ctx, candidate, "note").Result(); err == nil && v == "changed" {
+			key = candidate
+		}
+	}
+	if key == "" {
+		t.Fatal("updated physical row not found")
+	}
+	image, err := raw.HGetAll(h.ctx, key).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Del(h.ctx, key).Err(); _ = raw.HSet(h.ctx, key, image).Err() }()
+	for _, kind := range []string{"missing", "identity"} {
+		if kind == "missing" {
+			err = raw.Del(h.ctx, key).Err()
+		} else {
+			err = raw.HSet(h.ctx, key, image).Err()
+			if err == nil {
+				err = raw.HSet(h.ctx, key, rowIDField, "999").Err()
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.queryErr("SELECT id,v,note FROM " + table); err == nil {
+			t.Fatal("corruption exposed an older image", kind)
+		}
+	}
+}
 
 // Runs on the verified Software fixture. Normal SQL/snapshot integration tests
 // additionally exercise visibility, tombstones, missing rows and cancellation.

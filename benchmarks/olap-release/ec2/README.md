@@ -211,3 +211,17 @@ these runs; use their attribution and paired controls, not their timings as
 primary benchmark numbers. PING includes network/client scheduling and its tail
 sample count can be small. Lost ticks are not queued; this is not a latency SLO
 load test. Raw execution diagnostics contain SQL/keys and stay private.
+
+Collect a finished profile through the whitelisted collector (one operation per
+host at a time):
+
+```sh
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/profile_report.py \
+  --private "$BENCH_PRIVATE" --suite tpch --label q9-legacy --output "$PROFILE_OUTPUT"
+```
+
+It checks ownership/service success, complete repetitions and consistent typed
+result digests. It exports numeric metrics, profile/query/binary hashes, cgroup
+counter deltas and symbol-level top reports, rejecting operational identifiers
+or private paths. Raw pprof, binaries, logs and literal-bearing diagnostics stay
+on the private owned host until cleanup.

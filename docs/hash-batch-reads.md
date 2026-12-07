@@ -2,10 +2,11 @@
 
 Issue [#871](https://github.com/redis/redis-adbc-driver/issues/871) evaluates a
 registered read-only Redis Function for projected managed HASH reads. Set the
-database option `adbc.redis.hash_batch_reads=false` before opening a connection
-to retain per-row HMGET pipelines for a controlled comparison. The connection
-reports the inherited option. The initial implementation defaults to `true`;
-the EC2 experiment determines whether that default is justified.
+database option `adbc.redis.hash_batch_reads=true` before opening a connection
+to opt into batching for a controlled comparison. The default `false` retains
+per-row HMGET pipelines. The connection
+reports the inherited option. Batching is experimental: the EC2 experiment reduced client command counts
+but regressed broad query times, so it is not enabled by default.
 
 Eligibility requires an existing published managed snapshot pin, RAM mode and
 at least eight keys. Writers, maintenance, unpinned/staging reads, live external

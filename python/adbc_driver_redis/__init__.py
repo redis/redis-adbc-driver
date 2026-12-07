@@ -58,6 +58,7 @@ class DatabaseOptions(str, enum.Enum):
     WRITE_TIMEOUT = "adbc.redis.write_timeout"
     TIME_ZONE = "adbc.redis.time_zone"
     AGGREGATE_PUSHDOWN = "adbc.redis.aggregate_pushdown"
+    HASH_BATCH_READS = "adbc.redis.hash_batch_reads"
     QUERY_WORKERS = "adbc.redis.query_workers"
     QUERY_WORKER_BUDGET = "adbc.redis.query_worker_budget"
     RENAME_REKEY = "adbc.redis.rename_rekey"

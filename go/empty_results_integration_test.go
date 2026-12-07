@@ -22,6 +22,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -724,6 +725,19 @@ func (*rowReadHook) record(ctx context.Context, cmd goredis.Cmder) {
 	// These fixed-key reads prove immutable metadata presence/reference counts;
 	// they contain no table row values. Do not exempt other HMGET keys.
 	args := cmd.Args()
+	if name == "fcall_ro" && len(args) > 3 && fmt.Sprint(args[1]) == hashBatchRead.Name() {
+		// Count submitted physical rows, preserving the existing no-read and
+		// candidate-bound assertions when HMGET runs inside the batch function.
+		// This is a conservative upper bound if its reply budget truncates.
+		n, err := strconv.ParseInt(fmt.Sprint(args[2]), 10, 64)
+		if err != nil || n < 1 || n > hashReadBatchRows {
+			panic("invalid HASH read test command")
+		}
+		counts.mu.Lock()
+		counts.calls["hmget"] += n
+		counts.mu.Unlock()
+		return
+	}
 	if name == "hmget" && len(args) > 1 && fmt.Sprint(args[1]) == snapshotMetadataGraph {
 		return
 	}

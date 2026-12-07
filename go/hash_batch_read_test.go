@@ -24,7 +24,7 @@ func TestHashBatchDatabaseOption(t *testing.T) {
 	}
 	defer db.Close(ctx)
 	opts := db.(adbc.GetSetOptionsWithContext)
-	if value, err := opts.GetOption(ctx, OptionStringHashBatchReads); err != nil || value != "true" {
+	if value, err := opts.GetOption(ctx, OptionStringHashBatchReads); err != nil || value != "false" {
 		t.Fatal(value, err)
 	}
 	for _, value := range []string{"false", "true"} {

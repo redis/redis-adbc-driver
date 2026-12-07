@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 // Copyright (c) 2026 ADBC Drivers Contributors
 // Licensed under the Apache License, Version 2.0.
 
@@ -12,6 +14,7 @@ import (
 	"runtime"
 	"sort"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -90,6 +93,8 @@ func TestOLAPQueryProfile(t *testing.T) {
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
+	var cpuBefore, cpuAfter syscall.Rusage
+	cpuBeforeErr := syscall.Getrusage(syscall.RUSAGE_SELF, &cpuBefore)
 	started := time.Now()
 	r, _, err := st.ExecuteQuery(ctx)
 	if err != nil {
@@ -116,6 +121,7 @@ func TestOLAPQueryProfile(t *testing.T) {
 	err = r.Err()
 	r.Release()
 	elapsed := time.Since(started)
+	cpuAfterErr := syscall.Getrusage(syscall.RUSAGE_SELF, &cpuAfter)
 	runtime.ReadMemStats(&after)
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +142,10 @@ func TestOLAPQueryProfile(t *testing.T) {
 		"allocations": after.Mallocs - before.Mallocs, "gcs": after.NumGC - before.NumGC,
 		"gc_pause_ns": after.PauseTotalNs - before.PauseTotalNs, "allocator": "Go Arrow; native benchmark uses C Arrow",
 		"ping_samples": len(pingLatencies), "ping_errors": pingErrors, "ping_p50_seconds": percentile(.5), "ping_p95_seconds": percentile(.95), "ping_p99_seconds": percentile(.99), "ping_max_seconds": percentile(1)}
+	if cpuBeforeErr == nil && cpuAfterErr == nil {
+		data["client_user_cpu_seconds"] = float64(cpuAfter.Utime.Sec-cpuBefore.Utime.Sec) + float64(cpuAfter.Utime.Usec-cpuBefore.Utime.Usec)/1e6
+		data["client_system_cpu_seconds"] = float64(cpuAfter.Stime.Sec-cpuBefore.Stime.Sec) + float64(cpuAfter.Stime.Usec-cpuBefore.Stime.Usec)/1e6
+	}
 	if diagnostics != "" {
 		b, err := os.ReadFile(diagnostics)
 		if err != nil {

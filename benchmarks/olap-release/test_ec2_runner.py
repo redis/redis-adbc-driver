@@ -13,6 +13,7 @@ import tarfile
 
 from ec2.runner import collect, provision, validate_config, verify_owned
 from ec2.repeat import launch
+from ec2.profile_report import collect_script
 
 
 def config():
@@ -34,6 +35,16 @@ class EC2RunnerTests(unittest.TestCase):
         self.assertIn("'-test.count='+str(repeats)", code)
         self.assertIn("'ping_probe_interval_ms':10", code)
         self.assertIn("'execution-private.json'", code)
+
+    def test_profile_collection_refuses_busy_or_incomplete_output_and_keeps_raw_data_private(self):
+        script = collect_script({'root':'/example/private', 'prefix':'example'}, 'q1-legacy')
+        code = script.split("\n", 1)[1].rsplit('\nPY', 1)[0]
+        ast.parse(code)
+        self.assertIn("'profile still active'", code)
+        self.assertIn("'missing profile repetitions'", code)
+        self.assertIn("'top_reports'", code)
+        self.assertNotIn('execution-private.json', code)
+        self.assertNotIn('read_bytes()', code.split('records=[]')[0])
 
     def test_partial_collection_does_not_claim_a_complete_report(self):
         buffer=io.BytesIO()
