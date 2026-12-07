@@ -1,6 +1,6 @@
 # Specification
 
-Date: 2026-12-07. Base: `4a641e2f`. Status: in progress.
+Date: 2026-12-07. Base: `4a641e2f`. Status: implemented and measured; maintainer review pending.
 
 Use three identical dedicated EC2 hosts, one suite per host. Run engines in
 sequential isolated child processes. Use identical generated SF 0.1 data and
@@ -24,3 +24,5 @@ all timings and validation statuses. Retain operational evidence privately.
 Terminate owned EC2 instances and remove owned temporary security resources.
 
 See [intent](intent.md) and [plan](plan.md).
+
+Evidence: [validation](validation.md), [PR #869](https://github.com/redis/redis-adbc-driver/pull/869).

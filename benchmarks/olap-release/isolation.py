@@ -726,6 +726,9 @@ def engine_worker(args):
     sidecar = args.artifacts / diagnostics.WARMUP_SIDECAR.format(engine=args.engine)
     try:
         conn, provenance = connect_engine(args)
+        provenance["process_cpu_affinity"] = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+        memory_file = Path('/sys/fs/cgroup/memory.max')
+        provenance["client_cgroup_memory_max_bytes"] = cgroup_limit(memory_file) if memory_file.exists() else None
         status["provenance"] = provenance
         attached = getattr(args, "duckdb_adbc_diagnostics", None) if args.engine == "duckdb_adbc" else None
         diagnostics_dir = attached.get("dir") if attached else None
@@ -1032,6 +1035,8 @@ def run_query(args, runner=None):
             for key, value in status.items():
                 if key.startswith(engine + "_"):
                     record[key] = value
+            if status.get("artifacts"):
+                record[f"{engine}_result_artifacts"] = status["artifacts"]
             record[f"{engine}_worker"] = {k: status[k] for k in ["pid", "phase", "repeat", "provenance"] if k in status}
             record[f"{engine}_worker"].update(engine=engine, returncode=returncode,
                                               status_artifact=status_problem or "ok")
@@ -1085,6 +1090,7 @@ def run_query(args, runner=None):
                             record[f"{engine}_artifact_problem"] = problem
                     else:
                         record[f"{engine}_status"] = "ok"
+                        record[f"{engine}_validated_executions"] = 4
                         detail, _ = read_status(artifacts / f"{engine}-validation.json")
                     correction = reference_correction_record(detail)
                     if correction is not None:

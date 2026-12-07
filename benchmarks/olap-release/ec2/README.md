@@ -1,0 +1,128 @@
+# Repeat the SF 0.1 EC2 comparison
+
+The saved scripts run SSB (13 queries), TPC-H (22), and TPC-DS (99), each on its
+own dedicated EC2 host, against native DuckDB, Redis ADBC, PostgreSQL ADBC and
+ClickHouse Arrow. Only SF 0.1 is generated/tested. Redis Software RAM uses one
+primary shard, active verified 4x QPF, six Search workers, mnp routing, 32
+connections, authenticated RESP3, and verified TLS.
+
+Use [runner.py](runner.py) for provisioning, bootstrap, progress, public artifact
+collection and termination. [prepare.sh](prepare.sh) installs/builds the pinned
+engines and driver, prepares the source, verifies QPF, and starts the existing
+isolated harness. [export.py](export.py) performs a fresh post-run QPF/RESP3/TLS
+readback and exports only whitelisted evidence. The Python
+[requirements](requirements.txt), [client Dockerfile](Dockerfile.client), driver
+commit, public server-image digests, SSB query-tools commit and SSB generator
+commit are retained. Host OS package updates can still change; every run records
+its actual environment. This is workload/profile reproducibility, not a promise
+of identical machine images or timing.
+
+## Private configuration
+
+Before provisioning, follow the repository's current company naming and
+ownership-tagging instructions in [AGENTS.md](../../../AGENTS.md). Verify the
+current policy, owner value, approved team value and owner-identifiable resource
+name. The script requires a verification timestamp within 24 hours, a private
+policy reference and an approved-team list; these are caller declarations, not
+automatic policy verification. It applies Name, owner, team and run ownership
+tags to **instances and volumes in the creation request**.
+
+Copy [config.example.json](config.example.json) outside the repository. Replace
+every placeholder, including the policy timestamp/reference and ownership tags.
+Use your existing approved subnet and restricted security groups with outbound
+HTTPS access. Hosts need outbound package/container access and must register
+with AWS Systems Manager; choose an existing appropriately scoped SSM instance
+profile or use verified organization default host management. Remove the
+`ssm_instance_profile` placeholder only when the latter has been verified.
+No SSH access, new VPC, security group creation or IAM-policy changes are needed.
+Use an Ubuntu 24.04 ARM64 AMI for the default m7g.2xlarge profile.
+
+State, host identifiers, credentials, command receipts and source data remain
+outside Git. The controller refuses a private-state directory inside the
+repository. Host credentials are generated per suite, never printed by the
+runner, and stored in owner-only private configuration. The public example
+contains only placeholders and public image/source digests.
+
+## Commands
+
+Use Python 3.12 or later with boto3 and authenticated AWS access. For example,
+from the repository root, with `BENCH_PRIVATE` set to a new absolute directory
+outside the repository and `BENCH_OUTPUT` to a new public results directory:
+
+```sh
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/runner.py \
+  --private "$BENCH_PRIVATE" --config "$BENCH_PRIVATE/config.json" check-config
+
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/runner.py \
+  --private "$BENCH_PRIVATE" --config "$BENCH_PRIVATE/config.json" provision
+
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/runner.py \
+  --private "$BENCH_PRIVATE" start
+
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/runner.py \
+  --private "$BENCH_PRIVATE" --wait status
+
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/runner.py \
+  --private "$BENCH_PRIVATE" --output "$BENCH_OUTPUT" collect
+
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/runner.py \
+  --private "$BENCH_PRIVATE" terminate
+```
+
+`check-config` makes no AWS calls. Provisioning creates exactly three on-demand
+hosts with encrypted 100 GiB gp3 root volumes that delete on termination. The
+six-hour default shutdown fallback terminates the instances; change
+`shutdown_minutes` within the supported 1–720 minute range when explicitly
+needed. Always run `terminate`, including after setup/testing failures. It
+checks each instance's run ownership tag before acting and waits for terminated
+state. It never deletes your pre-existing network or IAM resources.
+
+The three jobs run independently through SSM. `status` prints suite counts,
+nonpassing engine records and service states; `--wait` follows them to completion.
+A setup failure leaves private host logs at the run's private root; inspect those
+through SSM before termination. Incomplete suites are refused by the public
+collector, rather than being presented as complete results. Collect the private
+logs separately if needed; do not publish them.
+
+## Resource and measurement profile
+
+Each default host has 8 vCPUs and 32 GiB nominal RAM. All database servers use
+CPUs 0–3. Redis Software has a 16 GiB container cap and 4 GiB database memory;
+PostgreSQL and ClickHouse each have an 8 GiB container cap. The Linux client has
+CPUs 4–7, an 8 GiB cap, four DuckDB threads and GOMAXPROCS=4. Servers are resident,
+and query engines run sequentially in fresh client processes. Native DuckDB is
+embedded in the client, so its total resource use differs from client/server
+products. These are explicit baseline profiles, not equal-cost or optimally
+tuned product configurations.
+
+The client shares the Redis Software Linux network namespace. Redis uses TLS;
+PostgreSQL uses its local wire protocol and ClickHouse local uncompressed HTTP
+Arrow. Query timing excludes setup, connection opening, loading, dialect export
+and validation, and includes complete result fetch/Python materialization.
+Every query has one warm-up and three timed executions; all four results are
+validated as duplicate-preserving multisets. See the
+[harness method and dialect rules](../README.md). The saved original and
+translated SQL and hashes make adaptations reviewable.
+
+A successful collection produces per-suite metadata, query records, original
+and translated SQL, query/source hashes, actual package/image versions, worker
+CPU/memory observations and postflight QPF evidence. It checks the complete
+base64 archive's length/SHA-256 over SSM before extracting it. It also generates
+`RESULTS.md` and `summary.json` with [the report generator](../comparison_report.py).
+Review the public output for private material before committing it to GitHub.
+
+## Existing preloaded fixtures
+
+To repeat query timing without provisioning or reloading, use the existing
+harness inside the same verified Linux client namespace with its private
+`connection.json`, `server.json` and source files, and a **new** output directory:
+
+```sh
+python benchmarks/olap-release/supervise.py tpcds --scale-factor 0.1 \
+  --private "$BENCH_PRIVATE" --output "$BENCH_OUTPUT" --reuse-loaded \
+  --include-postgresql --include-clickhouse
+```
+
+Substitute `ssb` or `tpch` for the other suites. Reverify active QPF/effective
+workers/routing before timing. The fresh-host bootstrap deliberately refuses an
+existing source tree; it never silently resets an existing benchmark database.

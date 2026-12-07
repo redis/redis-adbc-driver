@@ -1,0 +1,55 @@
+"""Cloud safety boundaries; no AWS calls or real infrastructure identifiers."""
+import datetime as dt
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from ec2.runner import provision, validate_config, verify_owned
+
+
+def config():
+    return {'region':'example','ami_id':'example-image','subnet_id':'example-subnet',
+            'security_group_ids':['example-group'],'tags':{'Name':'example-owner-benchmark','owner':'example_owner','team':'example_team'},
+            'policy_verified_utc':dt.datetime.now(dt.timezone.utc).isoformat(),'policy_reference':'private-test-reference',
+            'approved_team_values':['example_team'],'driver_revision':'a'*40,
+            **{k:'example/image@sha256:'+'b'*64 for k in ('redis_image','postgresql_image','clickhouse_image')}}
+
+
+class EC2RunnerTests(unittest.TestCase):
+    def test_expired_policy_and_unapproved_team_refuse_provisioning(self):
+        cfg=config();cfg['policy_verified_utc']=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=2)).isoformat()
+        with self.assertRaisesRegex(ValueError,'reverify'):validate_config(cfg)
+        cfg=config();cfg['tags']['team']='unapproved'
+        with self.assertRaisesRegex(ValueError,'approved team'):validate_config(cfg)
+
+    def test_all_instances_and_volumes_receive_creation_time_ownership(self):
+        class EC2:
+            def __init__(self):self.calls=[]
+            def run_instances(self,**kwargs):
+                self.calls.append(kwargs)
+                return {'Instances':[{'InstanceId':'owned-'+str(len(self.calls))}]}
+        ec2=EC2();state={}
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'state.json'
+            provision(config(),state,path,ec2)
+            self.assertEqual(len(ec2.calls),3)
+            for request in ec2.calls:
+                self.assertEqual({t['ResourceType'] for t in request['TagSpecifications']},{'instance','volume'})
+                for entry in request['TagSpecifications']:
+                    tags={t['Key']:t['Value'] for t in entry['Tags']}
+                    self.assertEqual(tags['owner'],'example_owner')
+                    self.assertEqual(tags['team'],'example_team')
+                    self.assertEqual(tags['benchmark_run'],state['token'])
+                self.assertTrue(request['BlockDeviceMappings'][0]['Ebs']['DeleteOnTermination'])
+            self.assertEqual(path.stat().st_mode & 0o777,0o600)
+
+    def test_ownership_mismatch_blocks_resource_operations(self):
+        class EC2:
+            def describe_instances(self,**kwargs):
+                return {'Reservations':[{'Instances':[{'Tags':[{'Key':'benchmark_run','Value':'another-run'}]}]}]}
+        with self.assertRaisesRegex(ValueError,'ownership token'):
+            verify_owned(EC2(),{'hosts':[{'id':'owned-1'}],'token':'this-run'})
+
+
+if __name__=='__main__':unittest.main()

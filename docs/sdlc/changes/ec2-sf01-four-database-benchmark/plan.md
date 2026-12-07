@@ -1,6 +1,6 @@
 # Plan
 
-Date: 2026-12-07. Base: `4a641e2f`. Status: in progress.
+Date: 2026-12-07. Base: `4a641e2f`. Status: implemented and measured; maintainer review pending.
 
 1. Verify current company provisioning policy and apply creation-time tags.
 2. Extend the existing isolated harness with explicit PostgreSQL ADBC and
@@ -14,3 +14,10 @@ Date: 2026-12-07. Base: `4a641e2f`. Status: in progress.
    and terminate temporary resources.
 
 See [intent](intent.md) and [spec](spec.md).
+
+Evidence: [validation](validation.md), [PR #869](https://github.com/redis/redis-adbc-driver/pull/869).
+
+Completed: all three SF 0.1 suites, all four engines, all 2,144 outputs validated;
+public EC2 rerun/bootstrap/collector scripts saved and exercised; main README
+performance section updated; owned EC2 resources cleaned up. Earlier attempts
+are retained separately and operational material remains private.

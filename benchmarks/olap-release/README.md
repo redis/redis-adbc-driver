@@ -258,3 +258,28 @@ SSB generator's fixed calendar spans 1992-01-01 through 1998-12-31 inclusive
 (2,557 days); generate only that fixed date dimension separately from the
 SF 0.1 fact/dimension generation. Older results using a 2,556-row calendar or a
 fractionally truncated calendar are different source profiles.
+
+
+ClickHouse additionally uses `group_by_use_nulls=1` for SQL ROLLUP NULLs and
+`allow_lossy_numeric_supertype=1` to give mixed Decimal/Float64 expressions a
+common floating type, as DuckDB does. Unquoted identifiers are folded to lower
+case and source columns are qualified using the complete source schema to
+avoid ClickHouse's alias substitution and case-sensitive resolution. SQL sample
+standard deviation is translated with an explicit `COUNT(value) > 1` guard;
+one-row groups return NULL rather than ClickHouse's NaN. The scalar aggregate
+guard is not applied to window expressions. These are generic dialect rules,
+not query-specific result substitutions.
+
+Query records now retain all four result-file sizes and SHA-256 hashes, the
+number of validated executions, and each worker's observed CPU affinity and
+client cgroup memory limit. Hashes identify the private typed files that the
+validator consumed; cross-engine file hashes need not match because Python
+physical types and SQL row order can differ. The multiset validator decides
+value equivalence. The supervisor's outer deadline scales to the selected
+engine count while preserving the earlier default deadline.
+
+For the complete saved cloud workflow, see [repeat the EC2 comparison](ec2/README.md):
+private configuration, creation-time ownership tags, pinned engines/dependencies,
+source/build setup, full SF 0.1 runs, verified collection, and owned-resource
+termination. Results for the 2026-12-07 run are
+[here](results/sf01-ec2-four-databases-2026-12-07/README.md).

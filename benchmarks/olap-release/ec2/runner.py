@@ -1,0 +1,275 @@
+"""Provision, run, collect and terminate an owned three-host SF 0.1 comparison.
+
+Controller: Python >=3.12 and boto3. Configuration and state MUST be outside the
+repository. This program never changes IAM policies, VPCs or security groups.
+"""
+import argparse
+import base64
+import concurrent.futures
+import datetime as dt
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import secrets
+import shlex
+import tarfile
+import time
+import uuid
+
+SUITES = ('ssb', 'tpch', 'tpcds')
+HERE = Path(__file__).resolve().parent
+HARNESS = HERE.parent
+REPO = HERE.parents[2]
+
+
+def write_private(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.write_text(json.dumps(value, indent=2, default=str) + '\n')
+    path.chmod(0o600)
+
+
+def validate_config(cfg):
+    required = ('region', 'ami_id', 'subnet_id', 'security_group_ids', 'tags',
+                'policy_verified_utc', 'policy_reference', 'approved_team_values',
+                'driver_revision', 'redis_image', 'postgresql_image', 'clickhouse_image')
+    for key in required:
+        if not cfg.get(key):
+            raise ValueError(f'missing private configuration: {key}')
+    checked = dt.datetime.fromisoformat(cfg['policy_verified_utc'].replace('Z', '+00:00'))
+    if checked.tzinfo is None:
+        raise ValueError('policy verification timestamp must include its UTC offset')
+    age = dt.datetime.now(dt.timezone.utc) - checked
+    if not dt.timedelta() <= age <= dt.timedelta(days=1):
+        raise ValueError('reverify current naming/tagging policy within 24 hours before provisioning')
+    if not isinstance(cfg['approved_team_values'], list):
+        raise ValueError('approved_team_values must be the privately verified list')
+    tags = cfg['tags']
+    for key in ('Name', 'owner', 'team'):
+        if not tags.get(key):
+            raise ValueError(f'missing creation-time tag: {key}')
+    if tags['team'] not in cfg['approved_team_values']:
+        raise ValueError('team tag must match the privately verified approved team list')
+    if any(not re.fullmatch(r'[a-z0-9]+(?:_[a-z0-9]+)*', tags[k]) for k in ('owner', 'team')):
+        raise ValueError('owner and team must use lowercase words separated by single underscores')
+    if not re.fullmatch(r'[0-9a-f]{40}', cfg['driver_revision']):
+        raise ValueError('pin driver_revision to a full commit SHA')
+    for key in ('redis_image', 'postgresql_image', 'clickhouse_image'):
+        if not re.fullmatch(r'[a-zA-Z0-9./_:-]+@sha256:[0-9a-f]{64}', cfg[key]):
+            raise ValueError(f'pin {key} by public image digest')
+    if not isinstance(cfg['security_group_ids'], list) or not cfg['security_group_ids']:
+        raise ValueError('supply existing restricted security groups with outbound SSM access')
+    if not 1 <= cfg.get('shutdown_minutes', 360) <= 720:
+        raise ValueError('shutdown_minutes must be between 1 and 720')
+
+
+def clients(region):
+    import boto3
+    return boto3.client('ec2', region_name=region), boto3.client('ssm', region_name=region)
+
+
+def command(ssm, host, text, private, timeout=600):
+    if len(text.encode()) > 60000:
+        raise ValueError('SSM command exceeds the supported payload size')
+    cid = ssm.send_command(InstanceIds=[host['id']], DocumentName='AWS-RunShellScript',
+                           Parameters={'commands': [text], 'executionTimeout': [str(timeout)]})['Command']['CommandId']
+    for _ in range(timeout * 2):
+        try:
+            answer = ssm.get_command_invocation(CommandId=cid, InstanceId=host['id'])
+        except ssm.exceptions.InvocationDoesNotExist:
+            time.sleep(.5)
+            continue
+        if answer['Status'] in ('Pending', 'InProgress', 'Delayed'):
+            time.sleep(.5)
+            continue
+        write_private(private / (host['suite'] + '-last-command.json'), answer)
+        if answer['Status'] != 'Success':
+            raise RuntimeError(f"{host['suite']} command failed; inspect private command receipt")
+        return answer['StandardOutputContent']
+    raise TimeoutError(f"{host['suite']} SSM command deadline")
+
+
+def provision(cfg, state, path, ec2):
+    validate_config(cfg)
+    if path.exists():
+        raise ValueError('refusing to overwrite an existing run state')
+    state.update(config=cfg, token=str(uuid.uuid4()), hosts=[], started_utc=dt.datetime.now(dt.timezone.utc).isoformat())
+    write_private(path, state)
+    for suite in SUITES:
+        tags = {**cfg['tags'], 'Name': cfg['tags']['Name'] + '-' + suite,
+                'benchmark_run': state['token'], 'benchmark_suite': suite}
+        spec = dict(ImageId=cfg['ami_id'], InstanceType=cfg.get('instance_type', 'm7g.2xlarge'),
+                    MinCount=1, MaxCount=1, SubnetId=cfg['subnet_id'], SecurityGroupIds=cfg['security_group_ids'],
+                    MetadataOptions={'HttpTokens': 'required', 'HttpEndpoint': 'enabled'},
+                    InstanceInitiatedShutdownBehavior='terminate',
+                    UserData='#!/bin/bash\nshutdown -h +' + str(cfg.get('shutdown_minutes', 360)) + '\n',
+                    BlockDeviceMappings=[{'DeviceName': cfg.get('root_device', '/dev/sda1'),
+                                          'Ebs': {'VolumeSize': 100, 'VolumeType': 'gp3', 'Encrypted': True,
+                                                  'DeleteOnTermination': True}}],
+                    TagSpecifications=[{'ResourceType': kind, 'Tags': [{'Key': k, 'Value': v} for k, v in tags.items()]}
+                                       for kind in ('instance', 'volume')])
+        if cfg.get('ssm_instance_profile'):
+            spec['IamInstanceProfile'] = {'Name': cfg['ssm_instance_profile']}
+        reply = ec2.run_instances(**spec)['Instances'][0]
+        state['hosts'].append({'suite': suite, 'id': reply['InstanceId']})
+        write_private(path, state)
+    print('Provisioned three owned benchmark hosts; private state saved.')
+
+
+def verify_owned(ec2, state):
+    ids = [h['id'] for h in state['hosts']]
+    if not ids:
+        return []
+    instances = [i for r in ec2.describe_instances(InstanceIds=ids)['Reservations'] for i in r['Instances']]
+    if len(instances) != len(ids):
+        raise ValueError('owned instance inventory is incomplete')
+    for instance in instances:
+        tags = {t['Key']: t['Value'] for t in instance.get('Tags', [])}
+        if tags.get('benchmark_run') != state['token']:
+            raise ValueError('refusing an instance without this run ownership token')
+    return instances
+
+
+def bundle():
+    buffer = io.BytesIO()
+    files = ['run.py', 'isolation.py', 'supervise.py', 'comparison_adapters.py', 'diagnostics.py', 'flex_compaction.py']
+    with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
+        for name in files:
+            archive.add(HARNESS / name, arcname=name)
+        for name in ('prepare.sh', 'export.py', 'Dockerfile.client', 'requirements.txt'):
+            archive.add(HERE / name, arcname='ec2/' + name)
+    return base64.b64encode(buffer.getvalue()).decode()
+
+
+def start(ec2, ssm, state, private, path):
+    verify_owned(ec2, state)
+    expected = {h['id'] for h in state['hosts']}
+    for _ in range(120):
+        online = {r['InstanceId'] for r in ssm.describe_instance_information(
+            Filters=[{'Key': 'InstanceIds', 'Values': sorted(expected)}])['InstanceInformationList']
+                  if r['PingStatus'] == 'Online'}
+        if expected <= online:
+            break
+        time.sleep(5)
+    else:
+        raise TimeoutError('hosts did not register with SSM; verify the existing instance profile/default SSM management')
+    payload = bundle()
+    for host in state['hosts']:
+        if host.get('started'):
+            raise ValueError('a host was already started; use a fresh run for another benchmark')
+        prefix = 'sf01-' + state['token'][:8]
+        root = '/opt/' + prefix
+        cfg = {**state['config'], 'suite': host['suite'], 'prefix': prefix, 'root': root,
+               'credentials': {name: secrets.token_urlsafe(32) for name in ('admin', 'redis', 'postgresql', 'clickhouse')}}
+        encoded = base64.b64encode(json.dumps(cfg).encode()).decode()
+        text = f"set -eu\ninstall -d -m 700 {shlex.quote(root)}\necho {shlex.quote(payload)} | base64 -d | tar xz -C {shlex.quote(root)}\necho {shlex.quote(encoded)} | base64 -d > {shlex.quote(root + '/config.json')}\nchmod 600 {shlex.quote(root + '/config.json')}\nsystemd-run --unit {prefix}-prepare --property StandardOutput=append:{root}/prepare.log --property StandardError=append:{root}/prepare.log /bin/bash {root}/ec2/prepare.sh {root}"
+        command(ssm, host, text, private)
+        host.update(started=True, root=root, prefix=prefix)
+        write_private(path, state)
+    print('Started the three suite jobs. No dataset above SF 0.1 is generated or tested.')
+
+
+def status(ssm, state, private):
+    answers = []
+    for host in state['hosts']:
+        root, prefix = host['root'], host['prefix']
+        code = """import json,pathlib,subprocess
+root=pathlib.Path(ROOT)
+def unit(s):
+ p=subprocess.run(['systemctl','show',PREFIX+s,'-p','ActiveState','-p','Result'],capture_output=True,text=True)
+ return dict(line.split('=',1) for line in p.stdout.splitlines() if '=' in line)
+f=root/'results'/SUITE/'queries.jsonl'
+rows=[json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+print(json.dumps({'suite':SUITE,'prepare':unit('-prepare'),'run':unit('-run'),'queries':len(rows),'nonpassing':sum(r.get(e+'_status')!='ok' for r in rows for e in ['duckdb','redis','postgresql','clickhouse'])}))
+""".replace('ROOT', repr(root)).replace('PREFIX', repr(prefix)).replace('SUITE', repr(host['suite']))
+        answer = json.loads(command(ssm, host, 'python3 - <<\'PY\'\n' + code + '\nPY', private))
+        answers.append(answer)
+    return answers
+
+
+def collect(ssm, state, private, output):
+    def one(host):
+        root = host['root']
+        text = f"set -eu\npid=$(docker inspect -f '{{{{.State.Pid}}}}' {shlex.quote(host['prefix'] + '-redis-software-1')})\nnsenter -t \"$pid\" -n {shlex.quote(root + '/venv/bin/python')} {shlex.quote(root + '/ec2/export.py')} {shlex.quote(root)}"
+        meta = json.loads(command(ssm, host, text, private))
+        pieces = []
+        for offset in range(0, meta['encoded_bytes'], 18000):
+            pieces.append(command(ssm, host, f'dd if={shlex.quote(root + "/public-export.b64")} bs=1 skip={offset} count=18000 status=none', private))
+        data = ''.join(pieces).encode()
+        if len(data) != meta['encoded_bytes'] or hashlib.sha256(data).hexdigest() != meta['encoded_sha256']:
+            raise ValueError('SSM artifact transport digest mismatch')
+        archive = base64.b64decode(data)
+        (private / (host['suite'] + '-public.tar.gz')).write_bytes(archive)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode='r:gz') as tar:
+            tar.extractall(output, filter='data')
+        return host['suite']
+    output.mkdir(parents=True, exist_ok=True)
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        for suite in pool.map(one, state['hosts']):
+            print('Collected and verified:', suite)
+    import sys
+    sys.path.insert(0, str(HARNESS))
+    from comparison_report import report
+    markdown, summary = report(output)
+    (output / 'RESULTS.md').write_text(markdown + '\n')
+    (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--private', type=Path, required=True, help='private state directory outside the repository')
+    p.add_argument('--config', type=Path)
+    p.add_argument('--output', type=Path)
+    p.add_argument('--wait', action='store_true')
+    p.add_argument('action', choices=['provision', 'start', 'status', 'collect', 'terminate', 'check-config'])
+    args = p.parse_args()
+    private = args.private.resolve()
+    if private.is_relative_to(REPO):
+        p.error('private state must be outside the repository')
+    private.mkdir(parents=True, exist_ok=True, mode=0o700)
+    private.chmod(0o700)
+    path = private / 'state.json'
+    state = json.loads(path.read_text()) if path.exists() else {}
+    if args.action in ('provision', 'check-config'):
+        if not args.config:
+            p.error('--config is required')
+        cfg = json.loads(args.config.read_text())
+        validate_config(cfg)
+        if args.action == 'check-config':
+            print('Configuration shape and policy declaration checked; no AWS calls made.')
+            return
+    else:
+        cfg = state['config']
+    ec2, ssm = clients(cfg['region'])
+    if args.action == 'provision':
+        provision(cfg, state, path, ec2)
+    elif args.action == 'start':
+        start(ec2, ssm, state, private, path)
+    elif args.action == 'status':
+        while True:
+            answers = status(ssm, state, private)
+            print(json.dumps(answers), flush=True)
+            if not args.wait or all(a['queries'] == {'ssb':13,'tpch':22,'tpcds':99}[a['suite']] for a in answers):
+                return
+            if any(a['prepare'].get('Result') not in (None, 'success') or a['run'].get('Result') not in (None, 'success') for a in answers):
+                raise RuntimeError('a suite failed; inspect private host logs, collect available evidence, then terminate')
+            time.sleep(15)
+    elif args.action == 'collect':
+        if not args.output:
+            p.error('--output is required')
+        verify_owned(ec2, state)
+        collect(ssm, state, private, args.output)
+    else:
+        instances = verify_owned(ec2, state)
+        ids = [i['InstanceId'] for i in instances if i['State']['Name'] != 'terminated']
+        if ids:
+            ec2.terminate_instances(InstanceIds=ids)
+            ec2.get_waiter('instance_terminated').wait(InstanceIds=ids, WaiterConfig={'Delay':5,'MaxAttempts':120})
+        state['termination_requested_utc'] = dt.datetime.now(dt.timezone.utc).isoformat()
+        write_private(path, state)
+        print('Verified owned run instances terminated; root volumes delete on termination.')
+
+
+if __name__ == '__main__':
+    main()

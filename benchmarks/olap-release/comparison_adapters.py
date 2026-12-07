@@ -19,7 +19,7 @@ def query_sql(args, sql):
     return path.read_text()
 
 
-def export_queries(folder, engines):
+def export_queries(folder, engines, schema=None):
     import sqlglot
     from sqlglot import exp
     for engine in engines:
@@ -31,6 +31,22 @@ def export_queries(folder, engines):
                 if tree is None:
                     continue
                 if engine == 'clickhouse':
+                    # DuckDB folds unquoted names case-insensitively;
+                    # ClickHouse distinguishes CATALOG from catalog.
+                    for name in tree.find_all(exp.Identifier):
+                        if not name.quoted:
+                            name.set('this', name.this.lower())
+                    if schema is not None:
+                        from sqlglot.optimizer.qualify import qualify
+                        tree = qualify(tree, dialect='duckdb', schema=schema, identify=False,
+                                       quote_identifiers=False)
+                    # SQL sample deviation is NULL for fewer than two values;
+                    # ClickHouse otherwise returns NaN for a one-row group.
+                    for node in list(tree.find_all(exp.StddevSamp)):
+                        if not isinstance(node.parent, exp.Window):
+                            node.replace(exp.If(this=exp.GT(this=exp.Count(this=node.this.copy()),
+                                                          expression=exp.Literal.number(1)),
+                                                true=node.copy(), false=exp.Null()))
                     # DuckDB / produces floating-point quotients even for
                     # Decimal inputs; native ClickHouse Decimal division
                     # truncates at the numerator scale. Work from the leaves.
@@ -89,7 +105,8 @@ class PostgreSQL:
 
 CH_SETTINGS = {'max_threads': 4, 'max_execution_time': 60,
                'max_memory_usage': 8 * 1024**3, 'use_query_cache': 0,
-               'join_use_nulls': 1, 'aggregate_functions_null_for_empty': 1}
+               'join_use_nulls': 1, 'aggregate_functions_null_for_empty': 1, 'group_by_use_nulls': 1,
+               'allow_lossy_numeric_supertype': 1}
 
 
 class ClickHouse:
@@ -192,7 +209,9 @@ def load(c, args, engines, emit):
                 if observed != expected:
                     raise ValueError(f'ClickHouse load cardinality mismatch: {table}')
                 emit({'event': 'comparison_load', 'engine': 'clickhouse', 'table': table, 'rows': observed})
-        export_queries(args.output / args.suite / 'queries', engines)
+        schema = {table: {row[0]: row[1] for row in c.execute(f'DESCRIBE {identifier(table)}').fetchall()}
+                  for (table,) in c.execute('SHOW TABLES').fetchall()}
+        export_queries(args.output / args.suite / 'queries', engines, schema=schema)
         return {'sqlglot': importlib.metadata.version('sqlglot'),
                 'postgresql': pg.execute('SELECT version()').fetchone()[0] if pg else None,
                 'clickhouse': ch.query('SELECT version()').result_rows[0][0] if ch else None}

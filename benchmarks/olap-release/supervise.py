@@ -39,6 +39,8 @@ def oom_kills():
     values = dict(line.split() for line in Path('/sys/fs/cgroup/memory.events').read_text().splitlines())
     return int(values['oom_kill'])
 
+engine_count = 2 + int(args.include_duckdb_adbc) + int(args.include_postgresql) + int(args.include_clickhouse)
+query_timeout = max(1200, 30 + engine_count * (270 + 120))
 for query_file in query_files:
     n = query_file.stem
     print(json.dumps({"event": "query_start", "suite": args.suite, "query": n}), flush=True)
@@ -46,10 +48,10 @@ for query_file in query_files:
     oom_before = oom_kills()
     try:
         # The coordinator bounds each engine and validator separately. This
-        # outer ceiling includes all three optional engine/validation pairs.
+        # outer ceiling includes every selected engine/validation pair.
         with subprocess.Popen(cmd + ["--reuse-loaded", "--query", n], start_new_session=True) as worker:
             try:
-                code = worker.wait(timeout=1200)
+                code = worker.wait(timeout=query_timeout)
             except BaseException:
                 # The process group includes the coordinator's engine/validator
                 # child. Stopping a supervisor must not leave queries running.
@@ -58,7 +60,7 @@ for query_file in query_files:
                 raise
         failure = f"coordinator exited with code {code}" if code else None
     except subprocess.TimeoutExpired:
-        failure = "query coordinator exceeded 1200-second process limit"
+        failure = f"query coordinator exceeded {query_timeout}-second process limit"
     if failure:
         checkpoint = folder / f"checkpoint-{n}.json"
         # A coordinator can exit before run_query writes a checkpoint (e.g. a
