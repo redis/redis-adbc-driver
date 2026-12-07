@@ -17,6 +17,8 @@ p.add_argument("--output", type=Path)
 p.add_argument("--private", type=Path, default=Path("/private"))
 p.add_argument("--include-duckdb-adbc", action="store_true")
 p.add_argument("--scale-factor", help="passed to run.py, which checks it against the source (default 1)")
+p.add_argument("--include-postgresql", action="store_true")
+p.add_argument("--include-clickhouse", action="store_true")
 args = p.parse_args()
 root = Path(__file__).resolve().parent
 output = args.output or (root / "results")
@@ -27,6 +29,9 @@ if args.include_duckdb_adbc:
     cmd.append("--include-duckdb-adbc")
 if args.scale_factor is not None:
     cmd += ["--scale-factor", args.scale_factor]
+for engine in ("postgresql", "clickhouse"):
+    if getattr(args, "include_" + engine):
+        cmd.append("--include-" + engine)
 loading = cmd + ["--load-only"] + (["--reuse-loaded"] if args.reuse_loaded else [])
 subprocess.run(loading, check=True)
 query_files = sorted((folder / "queries").glob("*.sql"), key=lambda p: [int(n) for n in p.stem.split('.')])

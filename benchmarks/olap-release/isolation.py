@@ -623,6 +623,9 @@ def duckdb_adbc_global_symbols(private):
 
 def connect_engine(args):
     """Import/open only the selected engine; no local source DB in ADBC mode."""
+    if args.engine in ("postgresql", "clickhouse"):
+        from comparison_adapters import connect
+        return connect(args)
     if args.engine == "redis":
         from adbc_driver_redis import dbapi
         library = redis_library()
@@ -732,6 +735,9 @@ def engine_worker(args):
             status["duckdb_adbc_execution_diagnostics_unavailable"] = (
                 "rejected by the driver at ATTACH: " + attached["rejected"])
         sql = (args.output / args.suite / "queries" / f"{args.query}.sql").read_text()
+        if args.engine in ("postgresql", "clickhouse"):
+            from comparison_adapters import query_sql
+            sql = query_sql(args, sql)
         for repeat in range(4):
             status["phase"] = "execute"
             status["repeat"] = repeat
@@ -830,7 +836,8 @@ def validation_worker(args):
     validation detail, with its cell count only after a complete pass."""
     from run import safe_error
 
-    entry = reference_correction(getattr(args, "suite", None), getattr(args, "query", None), args.engine)
+    entry = reference_correction(getattr(args, "suite", None), getattr(args, "query", None),
+                                 "redis" if args.engine == "postgresql" else args.engine)
     correction = _correction_fields(entry) if entry is not None else None
     try:
         reference = recorded_digest(args.artifacts, "duckdb", 0, role="reference")
@@ -974,6 +981,7 @@ def run_query(args, runner=None):
     engines = ["duckdb"] if args.duckdb_only else ["duckdb", "redis"]
     if args.include_duckdb_adbc:
         engines.append("duckdb_adbc")
+    engines.extend(e for e in ("postgresql", "clickhouse") if getattr(args, "include_" + e, False))
     record = {"suite": args.suite, "query": args.query,
               "engine_isolation": "sequential fresh processes; separate disk-backed validation",
               "pass_order": {"position": len(queries_before) + 1, "queries_before": queries_before,
