@@ -1,5 +1,6 @@
 """Cloud safety boundaries; no AWS calls or real infrastructure identifiers."""
 import datetime as dt
+import ast
 import base64
 import hashlib
 import io
@@ -11,6 +12,7 @@ from unittest.mock import patch
 import tarfile
 
 from ec2.runner import collect, provision, validate_config, verify_owned
+from ec2.repeat import launch
 
 
 def config():
@@ -22,6 +24,17 @@ def config():
 
 
 class EC2RunnerTests(unittest.TestCase):
+    def test_profile_control_script_keeps_query_mode_and_source_explicit(self):
+        script = launch({'root':'/example/private','prefix':'example'}, 'profile',
+                        'q76-batched', None, '', '76', 'true', 3)
+        code = script.split("\n", 1)[1].rsplit('\nPY', 1)[0]
+        ast.parse(code)
+        self.assertIn("query='76';batch_reads='true';repeats=3", code)
+        self.assertIn("'REDIS_OLAP_HASH_BATCH_READS'", code)
+        self.assertIn("'-test.count='+str(repeats)", code)
+        self.assertIn("'ping_probe_interval_ms':10", code)
+        self.assertIn("'execution-private.json'", code)
+
     def test_partial_collection_does_not_claim_a_complete_report(self):
         buffer=io.BytesIO()
         with tarfile.open(fileobj=buffer,mode='w:gz') as archive:

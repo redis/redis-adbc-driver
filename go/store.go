@@ -1008,29 +1008,30 @@ type store struct {
 	// which has no catalog access of its own.
 	liveResolve func(context.Context, string) (liveRef, bool, error)
 	// schemaOwnershipLive makes SQL CREATE SCHEMA create live schemas.
-	schemaOwnershipLive bool
-	writerDomain        [32]byte // scheduling hint only, never a Redis proof
-	sharedMu            sync.Mutex
-	sharedAcquiring     bool
-	sharedView          *sharedReadView
-	readerNamespace     string
-	restrictedReader    bool
-	readerKeys          snapshotReaderKeyCache
-	controlScript       snapshotControlExecutor
-	rowBatchScript      snapshotControlExecutor
-	indexNotifyScript   snapshotControlExecutor
-	pointReadScript     snapshotControlExecutor
-	compactionScript    snapshotControlExecutor
-	snapshots           bool
-	compactor           *snapshotCompactor
-	flex                bool
-	flexUndecided       bool // auto detection didn't decide; default mode (see resolveFlex)
-	keyTags             keyTagCache
-	foreignIndexes      bool
-	foreignIndexesMode  string
-	foreignDiscovery    string // foreign_indexes_discovery: "" or "open", "reference", "existing"
-	searchCapsOnce      sync.Once
-	searchCaps          [2]int64
+	schemaOwnershipLive    bool
+	writerDomain           [32]byte // scheduling hint only, never a Redis proof
+	sharedMu               sync.Mutex
+	sharedAcquiring        bool
+	sharedView             *sharedReadView
+	readerNamespace        string
+	restrictedReader       bool
+	readerKeys             snapshotReaderKeyCache
+	controlScript          snapshotControlExecutor
+	rowBatchScript         snapshotControlExecutor
+	indexNotifyScript      snapshotControlExecutor
+	pointReadScript        snapshotControlExecutor
+	hashBatchReadsDisabled bool
+	compactionScript       snapshotControlExecutor
+	snapshots              bool
+	compactor              *snapshotCompactor
+	flex                   bool
+	flexUndecided          bool // auto detection didn't decide; default mode (see resolveFlex)
+	keyTags                keyTagCache
+	foreignIndexes         bool
+	foreignIndexesMode     string
+	foreignDiscovery       string // foreign_indexes_discovery: "" or "open", "reference", "existing"
+	searchCapsOnce         sync.Once
+	searchCaps             [2]int64
 
 	searchAggregateCapKnown bool // initialized with searchCapsOnce
 	// client is a *goredis.Client, or a *goredis.ClusterClient when the
@@ -2249,17 +2250,13 @@ func (s *store) fetchRowsChunk(ctx context.Context, keys []string, fields []stri
 	out := make([]aggRow, len(keys))
 	for start := 0; start < len(keys); start += chunk {
 		end := min(start+chunk, len(keys))
-		cmds, err := s.fetchHashCommands(ctx, keys[start:end], fields)
+		values, err := s.fetchHashValues(ctx, keys[start:end], fields)
 		if err != nil {
 			return nil, err
 		}
-		for i, cmd := range cmds {
-			if cmd == nil {
+		for i, vals := range values {
+			if vals == nil {
 				continue
-			}
-			vals, err := cmd.Result()
-			if err != nil {
-				return nil, wrapRedis(err, "failed to read rows")
 			}
 			if vals[0] == nil {
 				continue // row vanished

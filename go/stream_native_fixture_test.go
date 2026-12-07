@@ -24,6 +24,31 @@ func (h *streamNativeReplies) reply(cmd goredis.Cmder) error {
 	switch cmd.Name() {
 	case "fcall":
 		cmd.(onceCmd).SetVal(int64(1))
+	case "fcall_ro":
+		if fmt.Sprint(cmd.Args()[1]) != hashBatchRead.Name() {
+			return fmt.Errorf("unknown synthetic read function")
+		}
+		n := cmd.Args()[2].(int)
+		fields := cmd.Args()[3+n:]
+		rows := make([]any, 0, n)
+		bytes := 64
+		for _, key := range cmd.Args()[3 : 3+n] {
+			row := h.rows[fmt.Sprint(key)]
+			values := make([]any, len(fields))
+			size := 32 + 32*len(fields)
+			for i, field := range fields {
+				if v, ok := row[fmt.Sprint(field)]; ok {
+					values[i] = v
+					size += len(v)
+				}
+			}
+			if bytes+size > hashBatchReplyBytes {
+				break
+			}
+			bytes += size
+			rows = append(rows, values)
+		}
+		cmd.(onceCmd).SetVal([]any{int64(len(rows)), rows})
 	case "hmget":
 		row := h.rows[fmt.Sprint(cmd.Args()[1])]
 		values := make([]any, len(cmd.Args())-2)

@@ -83,6 +83,9 @@ const (
 	OptionStringAggregateMetrics = "adbc.redis.aggregate_metrics"
 	// Opt-in statement sidecar, refreshed during execute and on return.
 	OptionStringExecutionDiagnosticsFile = "adbc.redis.execution_diagnostics_file"
+	// OptionStringHashBatchReads (database) permits bounded FCALL_RO projected
+	// reads of published managed RAM rows. false retains pipelined HMGET.
+	OptionStringHashBatchReads = "adbc.redis.hash_batch_reads"
 
 	// OptionStringCluster (database) selects the client: "auto" (default)
 	// uses the OSS Cluster API client when the server reports

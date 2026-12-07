@@ -28,6 +28,7 @@ var auditedReadOnlyRedisFunctions = map[string]string{
 	"reader namespace read":      snapshotNamespaceRead,
 	"operation status":           snapshotOperationStatusLua,
 	"point read":                 snapshotPointReadLua,
+	"bounded HASH read":          hashBatchReadLua,
 	"search admission":           snapshotSearchAdmission,
 	"flex probe permission":      flexProbePermissionLua,
 	"flex capability permission": flexCapabilityPermissionLua,

@@ -479,6 +479,7 @@ class WorkerDiagnosticsTests(unittest.TestCase):
 # file and two partition reads, each with plan literals and an index name.
 RUN_SUMMARY = {"files": 3, "statuses": {"execute_returned": 1, "stream_closed": 2}, "partition_reads": 2,
                "processed_rows": 4, "matched_rows": 4, "redis_commands": 67,
+               "redis_pipeline_executions": 0, "redis_hmget_commands": 0, "redis_fcall_ro_commands": 0,
                "redis_round_trip_worker_seconds": 0.5, "socket_read_worker_seconds": 0,
                "connection_read_bytes": 0, "connection_written_bytes": 0, "max_execute_elapsed_seconds": 0.5}
 
@@ -585,6 +586,7 @@ class DuckdbAdbcDiagnosticsTests(unittest.TestCase):
                 "files": 5, "statuses": {"execute_returned": 1, "stream_closed": 1, "stream_failed": 1,
                                          "other": 1, "unreadable": 1},
                 "partition_reads": 2, "processed_rows": 6001220, "matched_rows": 909455, "redis_commands": 1260,
+                "redis_pipeline_executions": 0, "redis_hmget_commands": 0, "redis_fcall_ro_commands": 0,
                 "redis_round_trip_worker_seconds": 40.25, "socket_read_worker_seconds": 30.5,
                 "connection_read_bytes": 123456789, "connection_written_bytes": 98765,
                 "max_execute_elapsed_seconds": 12.5})

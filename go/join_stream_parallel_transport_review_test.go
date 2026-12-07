@@ -48,6 +48,10 @@ func TestParallelStarReviewHashPipelineUncertaintyFailsClosed(t *testing.T) {
 	for _, fault := range []string{"direct_nil", "composed_nil_transport", "wrapped_nil"} {
 		t.Run(fault, func(t *testing.T) {
 			e, ctx, req, base := parallelNativeStarFixture(t)
+			// This regression specifically verifies the original HMGET pipeline's
+			// direct-Nil contract. FCALL_RO envelopes reject Nil and are covered
+			// separately by TestHashBatchNoReplayOfUncertainReplies.
+			e.store.hashBatchReadsDisabled = true
 			hook := &parallelHashReviewReplies{parallelNativeReplies: base, fault: fault}
 			client := goredis.NewClient(&goredis.Options{Addr: "unused.invalid:1"})
 			t.Cleanup(func() { _ = client.Close() })

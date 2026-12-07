@@ -164,7 +164,7 @@ inside the same container before query preparation. Its original `/tmp` cache
 disappears with the old container. This setup step does not regenerate or reload
 the source and stays outside query timing.
 
-`profile` runs the opt-in `TestOLAPQueryProfile` over TPC-H Q1 on its already
+`profile` runs the opt-in `TestOLAPQueryProfile` over TPC-H Q1 by default on its already
 loaded fixture, with four client CPUs/8 GiB and four query workers. It saves Go
 CPU/allocation profiles and top reports under a private host profile path. The
 temporary profile test is restored on exit. Run it once per revision using
@@ -189,3 +189,25 @@ python benchmarks/olap-release/paired_report.py "$BASELINE_OUTPUT" "$CHANGED_OUT
 The report refuses incomplete validation, changed source/query hashes or changed
 saved engine/package/harness profiles. It retains every per-query timing change;
 one baseline-first pair does not establish statistical significance.
+
+For #871 transport controls, use the **same changed binary** with the database
+option disabled/enabled. `profile` requires `--suite tpch` or `--suite tpcds`;
+`--query` selects a numeric SQL corpus ID, and `--repeats` is 1 through 10.
+Run Q1/Q9 for TPC-H and Q4/Q76 for TPC-DS, sequentially per host:
+
+```sh
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py profile \
+  --private "$BENCH_PRIVATE" --suite tpch --query 9 --label q9-legacy \
+  --hash-batch-reads false --repeats 3
+# Wait for completion, then repeat with a new label and --hash-batch-reads true.
+```
+
+Every profile records top-level command types, pipeline dispatch counts, RESP
+bytes, Go allocations/GC and typed result digest. A separate authenticated
+connection probes PING every 10 ms and reports numeric latency percentiles and
+errors. Server cgroup CPU counters bracket the entire repeated profile process.
+CPU/allocation sampling, the diagnostics sidecar and the PING probe perturb
+these runs; use their attribution and paired controls, not their timings as
+primary benchmark numbers. PING includes network/client scheduling and its tail
+sample count can be small. Lost ticks are not queued; this is not a latency SLO
+load test. Raw execution diagnostics contain SQL/keys and stay private.

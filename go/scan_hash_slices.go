@@ -60,17 +60,13 @@ func (s *store) fetchRowSlices(ctx context.Context, keys []string, fields []stri
 	out := make([][]any, len(keys))
 	for start := 0; start < len(keys); start += chunk {
 		end := min(start+chunk, len(keys))
-		cmds, err := s.fetchHashCommands(ctx, keys[start:end], fields)
+		values, err := s.fetchHashValues(ctx, keys[start:end], fields)
 		if err != nil {
 			return nil, err
 		}
-		for i, cmd := range cmds {
-			if cmd == nil {
+		for i, vals := range values {
+			if vals == nil {
 				continue
-			}
-			vals, err := cmd.Result()
-			if err != nil {
-				return nil, wrapRedis(err, "failed to read rows")
 			}
 			if len(vals) != len(fields) {
 				return nil, errorf(adbc.StatusInternal, "unexpected HMGET row width %d", len(vals))
