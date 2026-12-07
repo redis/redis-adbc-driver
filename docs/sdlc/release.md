@@ -1,5 +1,29 @@
 # Release and recovery runbook
 
+## Latest only with assets (2026-12-07)
+
+See the [change record](changes/release-latest-868/intent.md) (#868). A stable
+release (`vX.Y.Z`) becomes `releases/latest` only once Release binaries has
+attached its assets. Before, it was latest for the 26 to 45 minutes the gates
+took, with no assets, and `install_driver.py`, the dbc registry entry and
+downstream CI that resolve `releases/latest` found nothing to download.
+
+- **Publish it as a prerelease**, which `releases/latest` skips:
+  `gh release create vX.Y.Z --prerelease ...` (or tick "Set as a
+  pre-release" in the web form). A stable release published as a full release
+  still works: the workflow's first job, `hold`, makes it a prerelease, but it
+  is latest until that job starts, usually within a minute.
+- **The upload job** attaches the assets, then makes the release a full release.
+  It is marked latest unless a newer stable release exists, so rebuilding an
+  older tag never takes "latest" from a newer one. Only then does it record the
+  release for PyPI publication, which skips prereleases.
+- **A failed gate** leaves a prerelease without assets; `releases/latest` stays
+  on the previous release. Rerun the failed jobs, or run the workflow by hand
+  for the tag; either one makes it a full release after uploading.
+- Stable tags always end as full releases; use a prerelease tag such as
+  `v0.1.0-rc.1` for a release that should stay a prerelease. Tags that aren't
+  stable are left exactly as published, as before.
+
 ## Flex REDIS_URI suite gate (2026-12-05)
 
 See the [change record](changes/flex-uri-suite-ci/intent.md) (#841). Release

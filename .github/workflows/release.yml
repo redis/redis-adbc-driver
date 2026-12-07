@@ -35,6 +35,14 @@
 # A release's assets are uploaded only after the root package's REDIS_URI
 # suite passes at its tag on a Software Flex database, with exactly the known
 # failures (flex-uri-suite.yml, #841). Tags without that suite skip it.
+#
+# A stable release (vX.Y.Z) becomes releases/latest only once its assets are
+# attached (#868). Publish it as a prerelease, which releases/latest skips; a
+# stable release published as a full release is made a prerelease by the hold
+# job within seconds. Once the assets are attached, upload makes the
+# release a full release again, marked latest unless a newer stable release
+# exists. A failed gate leaves a prerelease with no assets; rerunning the
+# failed jobs, or a run by hand for its tag, finishes it.
 name: Release binaries
 
 on:
@@ -107,6 +115,30 @@ env:
   REDIS_PARTITION_SCAN_CAP: "2147483648"
 
 jobs:
+  # Keeps a newly published stable release out of releases/latest until upload
+  # has attached its assets (#868). Consumers that resolve releases/latest
+  # meanwhile get the previous release, which has its assets.
+  hold:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Make a stable full release a prerelease until its assets are attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$VERSION is not a stable tag; left as published"
+            exit 0
+          fi
+          prerelease=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)
+          if [ "$prerelease" = true ]; then
+            echo "$VERSION is already a prerelease"
+          else
+            gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --prerelease
+          fi
+
   distribution:
     runs-on: ubuntu-24.04
     steps:
@@ -766,7 +798,9 @@ jobs:
       needs.platforms.result == 'success' && needs.macos.result == 'success' &&
       needs.linux-wheel-clients.result == 'success' && needs.macos-wheel-clients.result == 'success' &&
       needs.flex-uri-suite.result == 'success'
-    needs: [distribution, linux, platforms, macos, linux-wheel-clients, macos-wheel-clients, flex-uri-suite]
+    # After hold, so it cannot make the release a prerelease again; a failed
+    # hold doesn't stop the assets from being attached.
+    needs: [hold, distribution, linux, platforms, macos, linux-wheel-clients, macos-wheel-clients, flex-uri-suite]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -794,6 +828,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$VERSION" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+
+      # Before the record below, which PyPI publication reads: it skips
+      # prereleases (#868).
+      - name: Make a held stable release a full release now that its assets are attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$VERSION is not a stable tag; left as published"
+            exit 0
+          fi
+          prerelease=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)
+          if [ "$prerelease" = false ]; then
+            echo "$VERSION is already a full release"
+            exit 0
+          fi
+          # Each command substitution fails the step on its own (bash -e, no pipefail).
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1000 \
+            --json tagName --jq '.[].tagName')
+          latest=$(python3 scripts/release_latest.py "$VERSION" <<< "$tags")
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest="$latest"
+          echo "$VERSION is a full release (latest: $latest)"
 
       - name: Record completed release for automatic PyPI publication
         env:

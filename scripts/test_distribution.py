@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import zipfile
 
+import release_latest
 import verify_release_wheels
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -142,6 +143,75 @@ class ReleaseWorkflowTests(unittest.TestCase):
         suite = re.search(r"- name: Test \(Redis Software\)\n        if: (.*)\n",
                           release_job("linux")).group(1)
         self.assertEqual(f"({suite})", published)
+
+
+    def test_stable_release_is_latest_only_after_its_assets(self):
+        # #868: a new stable release is a prerelease (skipped by releases/latest)
+        # until upload has attached its assets.
+        hold = release_job("hold")
+        self.assertIn("    if: github.event_name == 'release'\n", hold)
+        self.assertIn("      contents: write\n", hold)
+        self.assertIn('[[ ! "$VERSION" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]', hold)
+        self.assertIn('gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --prerelease\n', hold)
+
+        upload = release_job("upload")
+        needs = re.search(r"(?m)^    needs: \[(.*)\]$", upload).group(1)
+        self.assertIn("hold", [n.strip() for n in needs.split(",")])
+        # A failed hold must not stop the assets from being attached.
+        self.assertNotIn("needs.hold.result", upload)
+        attach = upload.index("- name: Attach to the release")
+        promote = upload.index("- name: Make a held stable release a full release")
+        record = upload.index("- name: Record completed release for automatic PyPI publication")
+        self.assertLess(attach, promote)
+        self.assertLess(promote, record)
+        step = upload[promote:record]
+        self.assertIn('[[ ! "$VERSION" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]]', step)
+        self.assertIn("--exclude-drafts --exclude-pre-releases", step)
+        self.assertIn('python3 scripts/release_latest.py "$VERSION"', step)
+        self.assertIn('--prerelease=false --latest="$latest"', step)
+        # bash -e without pipefail: no pipeline may hide a failed gh call.
+        self.assertNotIn("| python3", step)
+
+
+class ReleaseLatestTests(unittest.TestCase):
+    def test_newest_stable_release_is_latest(self):
+        self.assertTrue(release_latest.latest("v0.0.35", ["v0.0.34", "v0.0.9", "v0.0.33"]))
+        self.assertTrue(release_latest.latest("v0.1.0", ["v0.0.99"]))
+        self.assertTrue(release_latest.latest("v1.0.0", []))
+
+    def test_rebuilt_older_release_is_not_latest(self):
+        self.assertFalse(release_latest.latest("v0.0.33", ["v0.0.34", "v0.0.32"]))
+        self.assertFalse(release_latest.latest("v0.0.9", ["v0.0.10"]))
+        self.assertFalse(release_latest.latest("v0.9.0", ["v1.0.0"]))
+
+    def test_own_tag_and_other_tags(self):
+        self.assertTrue(release_latest.latest("v0.0.34", ["v0.0.34\n", "v0.0.33"]))
+        self.assertTrue(release_latest.latest("v0.0.34", ["v0.0.40-rc.1", "nightly", "0.0.50"]))
+
+    def test_tag_must_be_stable(self):
+        for tag in ("v0.0.35-rc.1", "0.0.35", "v0.0", "nightly"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                release_latest.latest(tag, [])
+
+    def test_command_line(self):
+        import contextlib
+        import io
+        import sys
+        def run(argv, stdin):
+            out, err = io.StringIO(), io.StringIO()
+            old = sys.stdin
+            sys.stdin = io.StringIO(stdin)
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = release_latest.main(argv)
+            finally:
+                sys.stdin = old
+            return code, out.getvalue()
+        self.assertEqual(run(["release_latest.py", "v0.0.35"], "v0.0.34\nv0.0.33\n"), (0, "true\n"))
+        self.assertEqual(run(["release_latest.py", "v0.0.33"], "v0.0.34\n\n"), (0, "false\n"))
+        self.assertEqual(run(["release_latest.py", "v0.0.35"], ""), (0, "true\n"))
+        self.assertEqual(run(["release_latest.py", "v0.0.35-rc.1"], "")[0], 2)
+        self.assertEqual(run(["release_latest.py"], "")[0], 2)
 
 
 class ReleasePythonTests(unittest.TestCase):
