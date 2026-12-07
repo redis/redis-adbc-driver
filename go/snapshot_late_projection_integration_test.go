@@ -22,21 +22,19 @@ type snapshotLatePayloadReads struct {
 }
 
 func (h *snapshotLatePayloadReads) record(cmd goredis.Cmder) {
-	args := cmd.Args()
-	if len(args) < 2 || snapshotRowPrefix(fmt.Sprint(args[1])) == "" {
-		return
+	keys, fields := hashReadTestSelectors(cmd)
+	payload := fields == nil
+	for _, field := range fields {
+		payload = payload || field == "payload"
 	}
-	if strings.EqualFold(fmt.Sprint(args[0]), "HGETALL") {
-		h.rows.Add(1)
-	}
-	if strings.EqualFold(fmt.Sprint(args[0]), "HMGET") {
-		for _, field := range args[2:] {
-			if fmt.Sprint(field) == "payload" {
+	if payload {
+		for _, key := range keys {
+			if snapshotRowPrefix(key) != "" {
 				h.rows.Add(1)
-				break
 			}
 		}
 	}
+
 }
 func (h *snapshotLatePayloadReads) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error { h.record(cmd); return next(ctx, cmd) }

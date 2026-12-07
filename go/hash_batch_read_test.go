@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +16,65 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	goredis "github.com/redis/go-redis/v9"
 )
+
+// Test observers count submitted physical HASH rows even when the selectors
+// execute inside FCALL_RO. This is conservative for a truncated reply prefix.
+func hashReadTestSelectors(cmd goredis.Cmder) (keys, fields []string) {
+	a := cmd.Args()
+	if len(a) < 2 {
+		return nil, nil
+	}
+	start := 2
+	switch cmd.Name() {
+	case "hmget", "hgetall":
+		keys = []string{fmt.Sprint(a[1])}
+	case "fcall_ro":
+		if len(a) < 4 || fmt.Sprint(a[1]) != hashBatchRead.Name() {
+			return nil, nil
+		}
+		n, err := strconv.Atoi(fmt.Sprint(a[2]))
+		if err != nil || n < 1 || n > hashReadBatchRows || len(a) <= 3+n {
+			return nil, nil
+		}
+		for _, key := range a[3 : 3+n] {
+			keys = append(keys, fmt.Sprint(key))
+		}
+		start = 3 + n
+	default:
+		return nil, nil
+	}
+	for _, field := range a[start:] {
+		fields = append(fields, fmt.Sprint(field))
+	}
+	return keys, fields
+}
+
+func TestHashBatchReadObserversKeepPhysicalCounts(t *testing.T) {
+	keys := []string{snapshotRows(strings.Repeat("a", 32)) + "1", snapshotRows(strings.Repeat("a", 32)) + "2"}
+	fields := []string{rowIDField, "payload", "payload"}
+	a := hashBatchRead.Args(2)
+	for _, key := range keys {
+		a = append(a, key)
+	}
+	for _, field := range fields {
+		a = append(a, field)
+	}
+	cmd := goredis.NewCmd(context.Background(), a...)
+	gotKeys, gotFields := hashReadTestSelectors(cmd)
+	if !reflect.DeepEqual(gotKeys, keys) || !reflect.DeepEqual(gotFields, fields) {
+		t.Fatal("observer lost selectors")
+	}
+	count := &prefixRowReads{prefixes: []string{snapshotRowPrefix(keys[0])}}
+	count.record(cmd)
+	if count.n.Load() != 2 {
+		t.Fatal("observer undercounted batched row reads", count.n.Load())
+	}
+	late := &snapshotLatePayloadReads{}
+	late.record(cmd)
+	if late.rows.Load() != 2 {
+		t.Fatal("payload observer lost batched fields", late.rows.Load())
+	}
+}
 
 func TestHashBatchDatabaseOption(t *testing.T) {
 	ctx := context.Background()

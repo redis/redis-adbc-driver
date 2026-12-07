@@ -228,7 +228,13 @@ func (h *statisticsReadHook) matches(cmd goredis.Cmder) bool {
 	if h.approximate {
 		return cmd.Name() == "ft.search" && h.indexes[fmt.Sprint(args[1])]
 	}
-	return cmd.Name() == "hmget" && h.prefixes[snapshotRowPrefix(fmt.Sprint(args[1]))]
+	keys, _ := hashReadTestSelectors(cmd)
+	for _, key := range keys {
+		if h.prefixes[snapshotRowPrefix(key)] {
+			return true
+		}
+	}
+	return false
 }
 func (h *statisticsReadHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {

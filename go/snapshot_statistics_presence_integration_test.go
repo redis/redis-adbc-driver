@@ -21,6 +21,19 @@ type statisticsPresenceGuard struct {
 }
 
 func (g *statisticsPresenceGuard) check(cmd goredis.Cmder) error {
+	keys, fields := hashReadTestSelectors(cmd)
+	for _, key := range keys {
+		if snapshotRowPrefix(key) != "" {
+			if fields == nil {
+				return errors.New("statistics fetched complete payload")
+			}
+			for _, field := range fields {
+				if field != rowIDField && field != snapshotDeletedField {
+					return errors.New("statistics fetched column payload")
+				}
+			}
+		}
+	}
 	args := cmd.Args()
 	if len(args) < 2 || snapshotRowPrefix(fmt.Sprint(args[1])) == "" {
 		return nil
