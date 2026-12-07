@@ -187,17 +187,18 @@ func (s *store) aggregate(ctx context.Context, req *aggRequest) ([]aggRow, error
 // read through the same connection. Redis deletes a cursor left unread for
 // its idle time (300 seconds by default).
 type aggCursor struct {
-	keyOnly   bool
-	firstKeys []string
-	sources   []aggRequest
-	child     *aggCursor
-	source    int
-	snapshot  bool
-	store     *store
-	node      searchConn
-	index     string
-	count     int
-	bounded   *rangeReader
+	rawManaged bool
+	keyOnly    bool
+	firstKeys  []string
+	sources    []aggRequest
+	child      *aggCursor
+	source     int
+	snapshot   bool
+	store      *store
+	node       searchConn
+	index      string
+	count      int
+	bounded    *rangeReader
 	// first is the page the pipeline returned, until next returns it.
 	first   []aggRow
 	pending bool
@@ -248,6 +249,23 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 		c := &aggCursor{store: s, snapshot: s.snapshots, node: node, index: req.index, count: req.pageRows(), pending: true, keyOnly: true}
 		var warning bool
 		c.firstKeys, c.cursor, warning, err = parseUnmanagedKeyCursor(raw)
+		if err == nil && c.snapshot && warning {
+			err = errorf(adbc.StatusIO, "snapshot aggregation returned a partial-result warning")
+		}
+		if err != nil {
+			c.close(ctx)
+			return nil, err
+		}
+		return c, nil
+	}
+	if req.managedRawReply() {
+		raw, err := node.raw(ctx, req.args(maxRows)...)
+		if err != nil {
+			return nil, wrapRedis(err, "FT.AGGREGATE failed")
+		}
+		c := &aggCursor{store: s, snapshot: s.snapshots, node: node, index: req.index, count: req.pageRows(), pending: true, rawManaged: true, listLengths: req.listLengths}
+		var warning bool
+		c.first, c.cursor, warning, err = parseManagedRawCursor(raw, c.listLengths)
 		if err == nil && c.snapshot && warning {
 			err = errorf(adbc.StatusIO, "snapshot aggregation returned a partial-result warning")
 		}
@@ -318,6 +336,9 @@ func (c *aggCursor) next(ctx context.Context) ([]aggRow, error) {
 	}
 	if c.cursor == 0 {
 		return nil, io.EOF
+	}
+	if c.rawManaged {
+		return c.nextManagedRaw(ctx)
 	}
 	reply, err := c.node.Do(ctx, "FT.CURSOR", "READ", c.index, c.cursor, "COUNT", c.count).Result()
 	if err != nil {
