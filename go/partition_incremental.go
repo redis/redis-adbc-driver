@@ -62,7 +62,7 @@ func (s *statementImpl) ExecutePartitions(ctx context.Context) (*arrow.Schema, a
 	}
 	// Planning is one execution with its own diagnostics file (#767): the
 	// statement's path, else a new file in the connection's directory.
-	ctx, slot := withDiagnosticsSlot(ctx, statementDiagnosticsPath(s, time.Now()), s.conn.clientCfg, "partition_planning")
+	ctx, slot := withDiagnosticsSlot(ctx, statementDiagnosticsPath(s, time.Now()), s.conn.clientCfg, s.diagOpts, "partition_planning")
 	schema, parts, n, err := s.planPartitions(ctx)
 	slot.endWith(err)
 	return schema, parts, n, err

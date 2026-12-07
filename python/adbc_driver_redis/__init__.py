@@ -86,3 +86,5 @@ class StatementOptions(str, enum.Enum):
     STREAM_RESULTS = "adbc.redis.stream_results"
     STREAM_BATCH_ROWS = "adbc.redis.stream_batch_rows"
     EXECUTION_DIAGNOSTICS_FILE = "adbc.redis.execution_diagnostics_file"
+    EXECUTION_DIAGNOSTICS_STAGES = "adbc.redis.execution_diagnostics_stages"
+    EXECUTION_HEAP_PROFILE_DIR = "adbc.redis.execution_heap_profile_dir"

@@ -594,3 +594,112 @@ class DuckdbAdbcDiagnosticsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# A warm-up sidecar with the driver's stage history and heap profiles on (#760).
+STAGED = {**RAW, "stages": [
+    {"stage": 1, "current": False, "phase": "select_scan", "plan": RAW["plan"], "elapsed_seconds": 1.5,
+     "processed_rows": 10, "matched_rows": 5, "redis_commands": 3, "connection_read_bytes": 100, "note": "BRAZIL"},
+    {"stage": 2, "current": True, "phase": "idx:secret", "plan": {"kind": "lookup_join_order", "order": [1, 0]}},
+    "BRAZIL"], "stages_dropped": 4, "heap_profiles": "/private/heap/secret.heap-*.pb.gz"}
+STAGED_EXPECTED = {**EXPECTED, "stages": [
+    {"stage": 1, "current": False, "phase": "select_scan", "plan": EXPECTED["plan"], "elapsed_seconds": 1.5,
+     "processed_rows": 10, "matched_rows": 5, "redis_commands": 3, "connection_read_bytes": 100},
+    {"stage": 2, "current": True, "plan": {"kind": "lookup_join_order", "order": [1, 0]}}],
+    "stages_dropped": 4, "heap_profiles": True}
+
+
+class ExecutionAidsTests(unittest.TestCase):
+    """The driver's opt-in stage history and heap profiles (#760)."""
+
+    exercise_workers = test_isolation.IsolationTests.exercise_workers
+
+    def test_stages_are_sanitized_like_the_plan(self):
+        clean = diagnostics.sanitize(STAGED)
+        self.assertEqual(clean, STAGED_EXPECTED)
+        text = json.dumps(clean)
+        for leak in LEAKS + ("/private/heap",):
+            self.assertNotIn(leak, text)
+        self.assertEqual(diagnostics.sanitize(RAW), EXPECTED)  # absent stays absent
+
+    def test_profile_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            private = Path(tmp)
+            self.assertEqual(diagnostics.execution_aids(private, "tpch", "19", "redis"), {})
+            for key, value in ((diagnostics.STAGES_PROFILE_OPTION, 0), (diagnostics.STAGES_PROFILE_OPTION, 1001),
+                               (diagnostics.STAGES_PROFILE_OPTION, True), (diagnostics.STAGES_PROFILE_OPTION, "5"),
+                               (diagnostics.HEAP_PROFILE_OPTION, "relative/heap"), (diagnostics.HEAP_PROFILE_OPTION, 1)):
+                with self.subTest(key=key, value=value):
+                    (private / "connection.json").write_text(json.dumps({key: value}))
+                    with self.assertRaisesRegex(ValueError, key):
+                        diagnostics.execution_aids(private, "tpch", "19", "redis")
+                    (private / "tpch").mkdir(exist_ok=True)
+                    args = argparse.Namespace(private=private, output=private, suite="tpch", query="19",
+                                              duckdb_only=False, include_duckdb_adbc=False)
+                    runner = lambda cmd, **kwargs: self.fail("an engine ran with invalid aids")
+                    with self.assertRaisesRegex(ValueError, key), redirect_stdout(io.StringIO()):
+                        isolation.run_query(args, runner=runner)
+            (private / "connection.json").write_text(json.dumps({
+                diagnostics.STAGES_PROFILE_OPTION: 50, diagnostics.HEAP_PROFILE_OPTION: "/private/heap"}))
+            self.assertEqual(diagnostics.execution_aids(private, "tpcds", "72", "duckdb_adbc"), {
+                diagnostics.STAGES_OPTION: "50", diagnostics.HEAP_OPTION: "/private/heap/tpcds/72/duckdb_adbc"})
+
+    def profile(self, heap):
+        return {diagnostics.STAGES_PROFILE_OPTION: 5, diagnostics.HEAP_PROFILE_OPTION: str(heap)}
+
+    def options(self, private, record):
+        self.recorded_options = [json.loads(line)["options"]
+                                 for line in (private / "statement-options.jsonl").read_text().splitlines()]
+        self.attach = [json.loads(line)["sql"] for line in (private / "calls.jsonl").read_text().splitlines()
+                       if json.loads(line)["sql"].startswith("ATTACH")]
+
+    def test_direct_warmup_turns_both_on(self):
+        with tempfile.TemporaryDirectory() as heap:
+            record = self.exercise_workers(inspect=self.options, profile=self.profile(heap),
+                                           extra_env={"FAKE_SIDECAR": json.dumps(STAGED)})
+            self.assertEqual(record["redis_status"], "ok")
+            # The warm-up only: its diagnostics file, then the aids.
+            self.assertEqual(len(self.recorded_options), 2)
+            self.assertEqual(list(self.recorded_options[0]), [diagnostics.OPTION])
+            self.assertEqual(self.recorded_options[1], {diagnostics.STAGES_OPTION: "5",
+                                                        diagnostics.HEAP_OPTION: f"{heap}/tpch/19/redis"})
+            self.assertEqual(record["redis_execution_aids"], {"stages": 5, "heap_profiles": True, "heap_profile_files": 1})
+            self.assertEqual(record["redis_warmup_execution_diagnostics"], STAGED_EXPECTED)
+            self.assertEqual(len(list(Path(heap, "tpch", "19", "redis").glob("*.pb.gz"))), 1)
+            # Off unless DuckDB over ADBC opted into its diagnostics.
+            self.assertNotIn(diagnostics.STAGES_OPTION, self.attach[0])
+            self.assertNotIn("duckdb_adbc_execution_aids", record)
+            # Literals are checked in the fields the aids add; timing values
+            # elsewhere in the record can contain digits like "1994".
+            added = json.dumps({k: record[k] for k in ("redis_warmup_execution_diagnostics", "redis_execution_aids")})
+            for leak in LEAKS:
+                self.assertNotIn(leak, added)
+            self.assertNotIn(heap, json.dumps(record))
+
+    def test_duckdb_adbc_opt_in_attaches_them(self):
+        with tempfile.TemporaryDirectory() as heap:
+            record = self.exercise_workers(inspect=self.options, profile={
+                **self.profile(heap), "duckdb_adbc_execution_diagnostics": True})
+            self.assertEqual(record["duckdb_adbc_status"], "ok")
+            self.assertEqual(len(self.attach), 1)
+            self.assertIn(f'"{diagnostics.STAGES_OPTION}" \'5\'', self.attach[0])
+            self.assertIn(f'"{diagnostics.HEAP_OPTION}" \'{heap}/tpch/19/duckdb_adbc\'', self.attach[0])
+            self.assertEqual(record["duckdb_adbc_execution_aids"], {"stages": 5, "heap_profiles": True, "heap_profile_files": 4})
+            self.assertNotIn(heap, json.dumps(record))
+
+    def test_an_older_driver_refusing_them_still_runs(self):
+        with tempfile.TemporaryDirectory() as heap:
+            record = self.exercise_workers(inspect=self.options, extra_env={
+                "FAKE_SIDECAR": json.dumps(RAW), "REJECT_AIDS": "1", "FAKE_ATTACH_DIAGNOSTICS": "reject-aids"},
+                profile={**self.profile(heap), "duckdb_adbc_execution_diagnostics": True})
+            for engine in ("redis", "duckdb_adbc"):
+                self.assertEqual(record[f"{engine}_status"], "ok")
+                self.assertNotIn(f"{engine}_execution_aids", record)
+                self.assertIn(diagnostics.STAGES_OPTION, record[f"{engine}_execution_aids_error"])
+            self.assertEqual(record["redis_warmup_execution_diagnostics"], EXPECTED)
+            # DuckDB over ADBC keeps its directory without the aids.
+            self.assertEqual(len(self.attach), 2)
+            self.assertNotIn(diagnostics.STAGES_OPTION, self.attach[1])
+            self.assertIn(diagnostics.OPTION, self.attach[1])
+            self.assertEqual(len(record["duckdb_adbc_execution_diagnostics"]["runs"]), 4)
+            self.assertNotIn("private-secret", json.dumps(record))

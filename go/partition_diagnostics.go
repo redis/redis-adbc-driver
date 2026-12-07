@@ -31,6 +31,7 @@ import (
 type diagnosticsSlot struct {
 	path  string
 	cfg   *clientConfig
+	opts  diagnosticsOptions
 	phase string
 
 	mu       sync.Mutex
@@ -41,13 +42,13 @@ type diagnosticsSlot struct {
 
 type diagnosticsSlotKey struct{}
 
-// withDiagnosticsSlot reserves path for this execution. With no path there is
-// no slot, and adoption and ending do nothing.
-func withDiagnosticsSlot(ctx context.Context, path string, cfg *clientConfig, phase string) (context.Context, *diagnosticsSlot) {
-	if path == "" {
+// withDiagnosticsSlot reserves path for this execution. With no path and no
+// heap profile directory there is no slot, and adoption and ending do nothing.
+func withDiagnosticsSlot(ctx context.Context, path string, cfg *clientConfig, opts diagnosticsOptions, phase string) (context.Context, *diagnosticsSlot) {
+	if path == "" && opts.heapDir == "" {
 		return ctx, nil
 	}
-	slot := &diagnosticsSlot{path: path, cfg: cfg, phase: phase}
+	slot := &diagnosticsSlot{path: path, cfg: cfg, opts: opts, phase: phase}
 	return context.WithValue(ctx, diagnosticsSlotKey{}, slot), slot
 }
 
@@ -65,7 +66,7 @@ func adoptDiagnostics(ctx context.Context, e *executor) context.Context {
 		return ctx
 	}
 	if slot.d == nil {
-		slot.finish = e.startDiagnosticsStatus(slot.path, slot.cfg)
+		slot.finish = e.startDiagnosticsStatus(slot.path, slot.cfg, slot.opts)
 		slot.d = e.diagnostics
 		slot.d.setPhase(slot.phase)
 	} else {
@@ -87,7 +88,7 @@ func (slot *diagnosticsSlot) end(status string) {
 	}
 	slot.finished = true
 	if slot.finish == nil {
-		slot.finish = (&executor{}).startDiagnosticsStatus(slot.path, slot.cfg)
+		slot.finish = (&executor{}).startDiagnosticsStatus(slot.path, slot.cfg, slot.opts)
 	}
 	slot.finish(status)
 }
