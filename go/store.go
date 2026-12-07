@@ -2261,13 +2261,7 @@ func (s *store) fetchRowsChunk(ctx context.Context, keys []string, fields []stri
 			if vals[0] == nil {
 				continue // row vanished
 			}
-			row := make(aggRow, len(fields))
-			for j, v := range vals {
-				if sv, ok := v.(string); ok {
-					row[fields[j]] = sv
-				}
-			}
-			out[start+i] = row
+			out[start+i] = hashReplyRow(fields, vals)
 		}
 	}
 	return out, nil
