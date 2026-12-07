@@ -13,11 +13,17 @@ else:
     from runner import REPO, clients, command, verify_owned
 
 
-def collect_script(host, label):
+def collect_script(host, label, wait=False):
     source = r'''
-import hashlib,json,pathlib,re,subprocess
+import hashlib,json,pathlib,re,subprocess,time
 root=pathlib.Path(ROOT);out=root/('profile-'+LABEL)
-assert subprocess.run(['systemctl','is-active','--quiet',PREFIX+'-profile']).returncode!=0,'profile still active'
+def active():return subprocess.run(['systemctl','is-active','--quiet',PREFIX+'-profile']).returncode==0
+if WAIT:
+ deadline=time.monotonic()+540
+ while active():
+  if time.monotonic()>deadline:raise TimeoutError('profile wait deadline')
+  time.sleep(2)
+assert not active(),'profile still active'
 assert subprocess.check_output(['systemctl','show',PREFIX+'-profile','-p','Result','--value'],text=True).strip()=='success','profile failed'
 text=(out/'run.sh.log').read_text()
 assert '\nPASS\n' in text and '--- FAIL:' not in text,'incomplete profile tests'
@@ -46,7 +52,7 @@ for text in tops.values():
 print(json.dumps({'method':method,'profile_binary_sha256':hashlib.sha256((out/'query.test').read_bytes()).hexdigest(),
  'query_metrics':records,'server_cgroup':server,'top_reports':tops}))
 '''
-    for name, value in {'ROOT':host['root'], 'PREFIX':host['prefix'], 'LABEL':label}.items():
+    for name, value in {'ROOT':host['root'], 'PREFIX':host['prefix'], 'LABEL':label,'WAIT':wait}.items():
         source=re.sub(r'\b'+name+r'\b',lambda _:repr(value),source)
     return "python3 - <<'PY'\n"+source+"\nPY"
 
@@ -57,13 +63,14 @@ def main():
     p.add_argument('--suite',choices=['tpch','tpcds'],required=True)
     p.add_argument('--label',required=True)
     p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--wait',action='store_true',help='wait up to nine minutes for the owned profile service')
     args=p.parse_args()
     if not re.fullmatch(r'[a-z0-9-]{1,48}',args.label):p.error('invalid label')
     private=args.private.resolve()
     if private.is_relative_to(REPO):p.error('private state must be outside repository')
     state=json.loads((private/'state.json').read_text());ec2,ssm=clients(state['config']['region']);verify_owned(ec2,state)
     host=next(h for h in state['hosts'] if h['suite']==args.suite)
-    data=json.loads(command(ssm,host,collect_script(host,args.label),private))
+    data=json.loads(command(ssm,host,collect_script(host,args.label,args.wait),private))
     output=args.output/args.suite/args.label;output.mkdir(parents=True,exist_ok=False)
     for name,text in data.pop('top_reports').items():(output/(name+'.txt')).write_text(text)
     (output/'summary.json').write_text(json.dumps(data,indent=2)+'\n')

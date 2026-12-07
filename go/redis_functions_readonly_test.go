@@ -57,9 +57,9 @@ var (
 )
 
 // redisFunctionCommandsOf returns the literal commands a body can issue and
-// whether every call site names its command literally. The point read's
-// checked(...) forwarder is the one audited exception: it forwards only the
-// literal commands of its own checked('...') calls.
+// whether every call site names its command literally. The checked(...)
+// forwarder used by point and batch reads is the audited exception: it forwards
+// only the literal commands of its own checked('...') calls.
 func redisFunctionCommandsOf(body string) ([]string, bool) {
 	literal := true
 	forwarder := strings.Contains(body, "local function checked(...)\n local reply=redis.pcall(...)")

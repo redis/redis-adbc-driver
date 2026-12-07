@@ -175,14 +175,22 @@ func TestHashBatchEligibility(t *testing.T) {
 
 func TestHashBatchPositionBoundsAndOwnership(t *testing.T) {
 	field := string([]byte{'a', 0, 'b'})
+	if !strings.ContainsRune(field, 0) {
+		t.Fatal("fixture lacks a zero byte")
+	}
 	fields := []string{field, field, "missing"}
 	var batches, pipelines int
-	s, ctx, keys := hashBatchFixture(t, func(_ context.Context, cmds []goredis.Cmder) error {
+	s, ctx, keys := hashBatchFixture(t, func(ctx context.Context, cmds []goredis.Cmder) error {
 		pipelines++
 		for _, c := range cmds {
 			cmd, ok := c.(onceCmd)
 			if !ok || !cmd.NoRetry() {
 				t.Fatal("batch may replay", c)
+			}
+			want := goredis.NewCmd(ctx, cmd.Args()...)
+			want.SetFirstKeyPos(3)
+			if !reflect.DeepEqual(cmd.Cmd, want) {
+				t.Fatal("batch lost explicit Cluster key routing metadata")
 			}
 			a := cmd.Args()
 			n := a[2].(int)
@@ -214,6 +222,38 @@ func TestHashBatchPositionBoundsAndOwnership(t *testing.T) {
 	got[0][0] = "changed"
 	if got[1][0] != keys[1] {
 		t.Fatal("shared row backing storage")
+	}
+}
+
+func TestHashBatchRequestWireBudget(t *testing.T) {
+	batches := 0
+	s, ctx, keys := hashBatchFixture(t, func(_ context.Context, cmds []goredis.Cmder) error {
+		for _, c := range cmds {
+			cmd := c.(onceCmd)
+			a := cmd.Args()
+			bytes := len(strconv.Itoa(len(a))) + 3
+			for _, arg := range a {
+				v := fmt.Sprint(arg)
+				bytes += len(v) + len(strconv.Itoa(len(v))) + 5
+			}
+			if bytes > hashBatchRequestBytes {
+				t.Fatal("encoded request exceeds budget", bytes)
+			}
+			n := a[2].(int)
+			rows := make([]any, n)
+			for i := range rows {
+				rows[i] = []any{"value"}
+			}
+			cmd.SetVal([]any{int64(n), rows})
+			batches++
+		}
+		return nil
+	})
+	for i := range keys {
+		keys[i] = snapshotRows(strings.Repeat("a", 32), strings.Repeat("s", 4096)) + fmt.Sprint(i+1)
+	}
+	if got, err := s.fetchHashValues(ctx, keys, []string{"field"}); err != nil || len(got) != len(keys) || batches < 16 {
+		t.Fatal("request cap did not split large keys", err, batches)
 	}
 }
 

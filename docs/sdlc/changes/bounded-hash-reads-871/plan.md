@@ -1,6 +1,6 @@
 # Plan
 
-See [intent](intent.md) and [spec](spec.md). Status: in progress.
+See [intent](intent.md) and [spec](spec.md). Status: all six steps completed; see [validation](validation.md).
 
 1. Implement generated read-only function, bounded transport and comparison option.
 2. Add transport/error/budget/binary tests and verify normal SQL snapshot behavior

@@ -27,7 +27,7 @@ The generated function is no-writes/FCALL_RO, declares every physical key and
 issues only HMGET. Native inner errors receive a distinct wrapper so they cannot
 select top-level refusal fallback. No EVAL/SCRIPT fallback, writes, unmanaged
 row adoption or ownership changes were introduced. Raw profiles, SQL-bearing
-diagnostics, credentials, license files, infrastructure IDs and generated remote
+diagnostics, credentials, Redis Software license files, infrastructure IDs and generated remote
 commands remain private; public profile collection whitelists numeric metrics
 and rejects identifiers/private paths in symbol-level reports.
 

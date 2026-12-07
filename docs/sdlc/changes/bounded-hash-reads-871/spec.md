@@ -1,6 +1,6 @@
 # Specification
 
-See [intent](intent.md) and [plan](plan.md). Status: implemented; evidence pending.
+See [intent](intent.md) and [plan](plan.md). Status: implemented and validated; see [validation](validation.md).
 
 Eligible reads require a managed published snapshot pin owned by the store,
 RAM mode, no writes/maintenance, at least eight input keys, and at most 128

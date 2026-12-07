@@ -134,7 +134,9 @@ existing source tree; it never silently resets an existing benchmark database.
 ## Paired driver comparisons without reloading
 
 After a complete successful baseline pass, collect it before changing the
-driver. Then use [repeat.py](repeat.py) with the same private ownership state:
+driver. The example below compares profiles between driver revisions. For #871's
+same-binary transport comparison, use the explicit option/labels shown later.
+Use [repeat.py](repeat.py) with the same private ownership state:
 
 ```sh
 uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py profile \
@@ -217,7 +219,7 @@ host at a time):
 
 ```sh
 uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/profile_report.py \
-  --private "$BENCH_PRIVATE" --suite tpch --label q9-legacy --output "$PROFILE_OUTPUT"
+  --private "$BENCH_PRIVATE" --suite tpch --label q9-legacy --output "$PROFILE_OUTPUT" --wait
 ```
 
 It checks ownership/service success, complete repetitions and consistent typed
@@ -231,9 +233,27 @@ Audit two or more complete collected passes without AWS access:
 ```sh
 python benchmarks/olap-release/audit_ec2_results.py \
   "$BASELINE_OUTPUT" "$BATCH_ENABLED_OUTPUT" "$DEFAULT_OUTPUT" \
-  --output "$COMPARISON_OUTPUT/evidence-audit.json"
+  --profiles "$PROFILE_OUTPUT" --output "$COMPARISON_OUTPUT/evidence-audit.json"
 ```
 
 This checks every engine's complete-fetch validation counts, worker exit/OOM
 status, CPU affinity, client memory limit, native-library hash and Software
 pre/post RAM/4x QPF proof, in addition to paired source/query/harness checks.
+
+`--wait` waits up to nine minutes for the owned profile service, then applies
+the same success/repetition checks. Collect before launching the next profile.
+With all eight public profile folders collected, generate their comparison:
+
+```sh
+python benchmarks/olap-release/ec2/profile_comparison.py "$PROFILE_OUTPUT"
+```
+
+Use labels `q1-legacy`/`q1-batch`, `q9-legacy`/`q9-batch`, `q4-legacy`/`q4-batch`
+and `q76-legacy`/`q76-batch` on the corresponding suite hosts. This report checks
+the same source/query/test/binary identities and exact typed multiset digests
+within each pair. It preserves CPU, allocations, bytes, command/pipeline counts
+and latency metrics alongside the primary native benchmark reports.
+
+Omit `--profiles` when auditing only native timing passes. The baseline
+preflight is the initial live readback embedded in `metadata.server`; repeat
+passes additionally retain a fresh `redis-preflight.json`.

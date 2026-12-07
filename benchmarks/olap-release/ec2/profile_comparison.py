@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from statistics import median
 
-PAIRS = [('tpch', '1', 'q1-legacy-v2', 'q1-batch'), ('tpch', '9', 'q9-legacy', 'q9-batch'),
+PAIRS = [('tpch', '1', 'q1-legacy', 'q1-batch'), ('tpch', '9', 'q9-legacy', 'q9-batch'),
          ('tpcds', '4', 'q4-legacy', 'q4-batch'), ('tpcds', '76', 'q76-legacy', 'q76-batch')]
 
 
@@ -39,12 +39,13 @@ def compare(root):
     lines=['# Isolated HASH transport controls','',
            'Same compiled driver/test binary per query; explicit option false then true. Three instrumented executions each.',
            'All six typed result multisets match per query. These are attribution profiles, not primary native benchmark timings.','',
-           '| Query | Go elapsed s, legacy/batch | Client commands, legacy/batch | Pipeline dispatches, legacy/batch | Server CPU s, legacy/batch | Go allocated GB, legacy/batch | PING p99 ms, legacy/batch |',
+           '| Query | Go elapsed s/query, legacy/batch | Client commands, legacy/batch | Pipeline dispatches, legacy/batch | Server CPU s/3 runs, legacy/batch | Go allocated GB, legacy/batch | PING p99 ms, legacy/batch |',
            '|---|---:|---:|---:|---:|---:|---:|']
     for row in output:
         a,b=row['legacy'],row['batch']
+        label={'tpch':'TPC-H','tpcds':'TPC-DS'}[row['suite']]
         pair=lambda k,scale=1: f"{a[k]*scale:.3f} / {b[k]*scale:.3f}"
-        lines.append(f"| {row['suite'].upper()} Q{row['query']} | {pair('elapsed_seconds')} | {a['redis_commands']:,} / {b['redis_commands']:,} | {a['redis_pipeline_executions']:,} / {b['redis_pipeline_executions']:,} | {pair('server_cpu_seconds_all_three')} | {pair('allocated_bytes',1e-9)} | {pair('ping_p99_seconds',1000)} |")
+        lines.append(f"| {label} Q{row['query']} | {pair('elapsed_seconds')} | {a['redis_commands']:,} / {b['redis_commands']:,} | {a['redis_pipeline_executions']:,} / {b['redis_pipeline_executions']:,} | {pair('server_cpu_seconds_all_three')} | {pair('allocated_bytes',1e-9)} | {pair('ping_p99_seconds',1000)} |")
     lines+=['','Elapsed time, allocations and p99 are medians across the three per-run values. Server CPU brackets the whole three-run process,',
             'including connection/test setup, profiling and a separate PING connection. PING p99 includes network and client scheduling;',
             'the sample counts and every per-run percentile remain in the JSON. Pipeline dispatch counts are not packet RTTs.',

@@ -1,6 +1,6 @@
 # Intent
 
-Date: 2026-12-07. Status: implementation and validation in progress.
+Date: 2026-12-07. Status: implemented and validated; awaiting maintainer review.
 User request: implement [#871](https://github.com/redis/redis-adbc-driver/issues/871),
 then rerun SSB, TPC-H and TPC-DS at SF 0.1 on AWS EC2 with Redis Software RAM
 and independently verified active 4x QPF. Preserve scripts and validated evidence

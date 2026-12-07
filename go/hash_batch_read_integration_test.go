@@ -97,6 +97,9 @@ func TestHashBatchSoftwareRoundTripAndBudgets(t *testing.T) {
 	t.Cleanup(func() { _ = raw.Del(context.Background(), keys...).Err() })
 	field := string([]byte{'f', 0, 'x'})
 	value := string([]byte{'a', 0, 255, 'b'})
+	if !strings.ContainsRune(field, 0) || !strings.ContainsRune(value, 0) {
+		t.Fatal("binary fixtures lack a zero byte")
+	}
 	for i, key := range keys[:15] {
 		if err := raw.HSet(h.ctx, key, rowIDField, fmt.Sprint(i+1), field, value, "decimal", "9007199254740993.000000000000000001").Err(); err != nil {
 			t.Fatal(err)

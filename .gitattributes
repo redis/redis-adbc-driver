@@ -3,3 +3,6 @@ go/internal/substrait/gen/** linguist-generated=true
 go/internal/substrait/source/** linguist-vendored=true
 go/internal/substrait/descriptor.pb binary
 go/testdata/substrait/*.bin binary
+
+# Preserve exported upstream benchmark SQL bytes for their recorded manifests.
+benchmarks/olap-release/results/issue871-sf01-ec2-2026-12-07/**/queries/*.sql linguist-generated=true -whitespace
