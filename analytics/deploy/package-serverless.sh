@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Build an arm64 Python 3.12 Lambda zip outside the checkout.
+# Build an arm64 Python 3.12 Lambda zip outside the checkout. Its dependencies
+# are exactly those in requirements.lock, checked against their hashes, so the
+# same checkout builds a byte-identical zip (#758).
 set -euo pipefail
 analytics=$(cd "$(dirname "$0")/.." && pwd)
 python=${PYTHON:-python3}
@@ -9,7 +11,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 "$python" -m pip install --quiet --target "$stage" --only-binary=:all: \
   --platform manylinux2014_aarch64 --implementation cp --python-version 3.12 \
-  -r "$analytics/requirements.txt"
+  --require-hashes --no-deps -r "$analytics/requirements.lock"
 for file in collector.py serverless.py downloads.py migrate_serverless.py dashboard.html dashboard.js dashboard.css; do
   cp "$analytics/$file" "$stage/$file"
 done
