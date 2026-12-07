@@ -19,6 +19,10 @@ of identical machine images or timing.
 
 ## Private configuration
 
+The example pins the #870 optimized driver measured in the paired rerun. To
+reproduce its frozen baseline, set `driver_revision` explicitly to
+`4a641e2f6c42399db0e828330508bca47752e2bd` before provisioning.
+
 Before provisioning, follow the repository's current company naming and
 ownership-tagging instructions in [AGENTS.md](../../../AGENTS.md). Verify the
 current policy, owner value, approved team value and owner-identifiable resource
@@ -126,3 +130,62 @@ python benchmarks/olap-release/supervise.py tpcds --scale-factor 0.1 \
 Substitute `ssb` or `tpch` for the other suites. Reverify active QPF/effective
 workers/routing before timing. The fresh-host bootstrap deliberately refuses an
 existing source tree; it never silently resets an existing benchmark database.
+
+## Paired driver comparisons without reloading
+
+After a complete successful baseline pass, collect it before changing the
+driver. Then use [repeat.py](repeat.py) with the same private ownership state:
+
+```sh
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py profile \
+  --private "$BENCH_PRIVATE" --suite tpch --label baseline
+
+# Wait for the owned profile service to complete before starting the next step.
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py rerun \
+  --private "$BENCH_PRIVATE" --label changed --revision FULL_PINNED_COMMIT_SHA
+```
+
+The controller checks ownership, refuses active fixture jobs, requires all four
+engines' complete prior validations and independently verifies Software
+4x QPF/TLS/RESP3 before launching work. `rerun` preserves the old host results
+and exact harness overlay, switches/builds the pinned driver revision and runs
+all four engines with `--reuse-loaded`. Each label must be new. Follow progress
+and collect into a distinct local output directory with `runner.py status` and
+`runner.py collect`. The same `terminate` command still owns instance cleanup.
+
+Use `runner.py --suite ssb --output ... collect` (or `tpch`/`tpcds`) to collect
+one completed host before the others finish. The combined report is generated
+once all three suite directories are present. `--suite` does not apply to fleet
+provisioning or termination. The repeat controller also accepts `--suite` so
+independent hosts can advance separately.
+
+For TPC-H/TPC-DS, a new disposable client reinstalls its pinned DuckDB extension
+inside the same container before query preparation. Its original `/tmp` cache
+disappears with the old container. This setup step does not regenerate or reload
+the source and stays outside query timing.
+
+`profile` runs the opt-in `TestOLAPQueryProfile` over TPC-H Q1 on its already
+loaded fixture, with four client CPUs/8 GiB and four query workers. It saves Go
+CPU/allocation profiles and top reports under a private host profile path. The
+temporary profile test is restored on exit. Run it once per revision using
+different labels, after each native timing pass. Compare typed result digests
+as well as the independently validated native results. Go profiles use Go Arrow
+allocation; primary C-bridge benchmark timings use C Arrow allocation. Keep raw
+profiles, binaries, generated scripts and operational logs private. Check profile
+service completion through SSM; `runner.py status` reports benchmark services.
+
+Finish collection or profiling on a host before starting another export/profile
+operation on that same host: these use its shared export archive. Digest checks
+reject an archive replaced during transfer; repeat collection after the other
+operation finishes. Operations on different suite hosts are independent.
+
+Generate the paired per-query report after both passes are collected:
+
+```sh
+python benchmarks/olap-release/paired_report.py "$BASELINE_OUTPUT" "$CHANGED_OUTPUT" \
+  --output "$COMPARISON_OUTPUT"
+```
+
+The report refuses incomplete validation, changed source/query hashes or changed
+saved engine/package/harness profiles. It retains every per-query timing change;
+one baseline-first pair does not establish statistical significance.

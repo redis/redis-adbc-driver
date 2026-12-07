@@ -1,0 +1,59 @@
+{
+  "baseline": {
+    "method": {
+      "driver_source_commit": "4a641e2f6c42399db0e828330508bca47752e2bd",
+      "profile_test_sha256": "abfdb35533bb900a3db675925cd889a35430a9cb33671521432931bcda2262f2",
+      "query_workers": 4,
+      "client_cpu_set": "4-7",
+      "client_memory_limit_bytes": 8589934592,
+      "memory_profile_rate": 4096,
+      "metadata_capture": "source/binary identifiers captured after profile, before driver switch"
+    },
+    "profile_binary_sha256": "15fe1674e8164155a5d6e7edb122be8e4e8d3e677248b679a71704aa1a71e83d",
+    "query_metrics": {
+      "allocated_bytes": 6384847592,
+      "allocations": 145539049,
+      "allocator": "Go Arrow; native benchmark uses C Arrow",
+      "elapsed_seconds": 8.13354527,
+      "gc_pause_ns": 8581199,
+      "gcs": 63,
+      "rows": 4,
+      "typed_multiset_sha256": "9b3a9b2c8f8291edc190859fdcfd106fa1e018e914a6b0406a72301b3beffeb4"
+    },
+    "server_cgroup": {
+      "cpu_usage_seconds_delta": 5.625468,
+      "memory_current_before": 3038375936,
+      "memory_current_after": 3064172544,
+      "lifetime_memory_peak_after": 3082231808
+    }
+  },
+  "changed": {
+    "method": {
+      "driver_source_commit": "4a0b6be5a26df2d6371bf9ce88aeb82aa1df62bc",
+      "profile_test_sha256": "abfdb35533bb900a3db675925cd889a35430a9cb33671521432931bcda2262f2",
+      "query_sha256": "8aefe77a1c97459bc69acbbcdaf3b8637d8ea22dfc3ac7be732d4446da83b69b",
+      "query_workers": 4,
+      "client_cpu_set": "4-7",
+      "client_memory_limit_bytes": 8589934592,
+      "memory_profile_rate": 4096,
+      "allocator": "Go Arrow; native comparison uses C Arrow"
+    },
+    "profile_binary_sha256": "4cf50b18d9e9c6d72e1126620254854249ea0b60c967bfd1b882189181005bf8",
+    "query_metrics": {
+      "allocated_bytes": 2189280480,
+      "allocations": 46705818,
+      "allocator": "Go Arrow; native benchmark uses C Arrow",
+      "elapsed_seconds": 3.795254706,
+      "gc_pause_ns": 13141665,
+      "gcs": 87,
+      "rows": 4,
+      "typed_multiset_sha256": "9b3a9b2c8f8291edc190859fdcfd106fa1e018e914a6b0406a72301b3beffeb4"
+    },
+    "server_cgroup": {
+      "cpu_usage_seconds_delta": 5.331556,
+      "memory_current_before": 3053223936,
+      "memory_current_after": 3079176192,
+      "lifetime_memory_peak_after": 3114258432
+    }
+  }
+}

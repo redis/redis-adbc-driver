@@ -910,6 +910,9 @@ func (e *executor) aggregateTupleSource(ctx context.Context, plan *selectPlan, p
 		} else if plan.meta.SnapshotOverlay {
 			req.ranges = &rowIDRangeScan{lo: lo, hi: boundHi}
 		}
+		if !flex && p.partialGroups && len(p.distinct) == 0 {
+			return local.scanTypedPartialGroups(ctx, req, params, p, env, visit)
+		}
 		if flex && p.partialGroups && len(p.distinct) == 0 {
 			return local.scanFlexPartialGroups(ctx, req, params, p, env, visit)
 		}

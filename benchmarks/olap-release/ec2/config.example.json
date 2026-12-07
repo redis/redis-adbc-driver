@@ -17,7 +17,7 @@
   "approved_team_values": [
     "your_verified_team"
   ],
-  "driver_revision": "4a641e2f6c42399db0e828330508bca47752e2bd",
+  "driver_revision": "4a0b6be5a26df2d6371bf9ce88aeb82aa1df62bc",
   "redis_image": "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
   "postgresql_image": "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
   "clickhouse_image": "clickhouse/clickhouse-server@sha256:f7a3ed608f6bed90979c88d4abf1e9383d2a07cb2520e8cf4e8462c388333ea0",

@@ -1,0 +1,19 @@
+{
+  "verification": "public evidence integrity audit; full result validation executed by the isolated harness",
+  "query_records": 268,
+  "validated_outputs": 4288,
+  "engines": 4,
+  "scale_factor": "0.1",
+  "libraries": {
+    "baseline-ssb": "232291bf387d5aa2dee9220083390f2b38a24baf88bcee38499209f92d1f759b",
+    "baseline-tpch": "232291bf387d5aa2dee9220083390f2b38a24baf88bcee38499209f92d1f759b",
+    "baseline-tpcds": "232291bf387d5aa2dee9220083390f2b38a24baf88bcee38499209f92d1f759b",
+    "changed-ssb": "5b0b7331d1b26254756a6f3a48716f77e5361b69ce39eadb830a25361fc81085",
+    "changed-tpch": "5b0b7331d1b26254756a6f3a48716f77e5361b69ce39eadb830a25361fc81085",
+    "changed-tpcds": "5b0b7331d1b26254756a6f3a48716f77e5361b69ce39eadb830a25361fc81085"
+  },
+  "sql_manifests_verified": true,
+  "software_postflight_proofs_verified": true,
+  "observed_client_cpu_and_memory_verified": true,
+  "nonpassing_records": 0
+}

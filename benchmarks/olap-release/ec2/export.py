@@ -32,6 +32,8 @@ def export(root):
     target.mkdir(parents=True, exist_ok=True)
     for name in ('metadata.json', 'queries.jsonl', 'events.jsonl'):
         shutil.copy2(source / name, target / name)
+    if (source / 'redis-preflight.json').exists():
+        shutil.copy2(source / 'redis-preflight.json', target / 'redis-preflight.json')
     shutil.copytree(source / 'queries', target / 'queries', dirs_exist_ok=True)
     def digest(path):
         h = hashlib.sha256()
