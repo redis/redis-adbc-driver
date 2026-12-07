@@ -285,6 +285,15 @@ snapshot semantics. Reader-only retained-result replay keeps its independent
 contract. Cloud compatibility and current restart/failover coverage are not
 established by the focused snapshot validation.
 
+## Snapshot modes
+
+| Mode | In Flex mode |
+|---|---|
+| [Statement snapshots](snapshots.md) on managed tables | Always on, as in default mode. |
+| Connection-scoped [shared read snapshots](shared-read-snapshots.md) | Supported on managed tables, with the default mode's contract: acquire, reads of several tables and their metadata from one generation, DML and compaction on other connections while bound, lease renewal, expiry and release. ALTER TABLE is refused in Flex mode whether or not a view is bound. See the [validation](sdlc/changes/flex-shared-snapshot-775/validation.md) ([#775](https://github.com/redis/redis-adbc-driver/issues/775)). |
+| [Unmanaged registrations](#unmanaged-application-tables) | No snapshot: reads are live. A bound shared view lists them but refuses SELECT on them, as in default mode. |
+| [Live HASH tables](live-hash-tables.md) | Unavailable: Flex mode refuses `adbc.redis.live_tables`. |
+
 ## Unmanaged application tables
 
 Flex mode also supports [unmanaged HASH tables](unmanaged-tables.md#redis-software-flex)
