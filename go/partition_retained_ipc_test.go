@@ -221,3 +221,51 @@ func FuzzRetainedPartitionIPC(f *testing.F) {
 		}
 	})
 }
+
+// Arrow Go v18.9.0 decodes IPC NULL arrays without buffers, and the retained
+// decoder normalizes them before full validation (#647; fixed upstream by
+// apache/arrow-go#1550, unreleased). Nested NULL columns must round-trip
+// exactly both with that normalization and after it is removed.
+func TestRetainedPartitionIPCNestedNull(t *testing.T) {
+	null := array.NewNull(3)
+	defer null.Release()
+	ids := array.NewInt64Builder(memory.DefaultAllocator)
+	ids.AppendValues([]int64{1, 2, 3}, []bool{true, false, true})
+	idArray := ids.NewArray()
+	ids.Release()
+	defer idArray.Release()
+	st, err := array.NewStructArray([]arrow.Array{null, idArray}, []string{"n", "id"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Release()
+	offsets := array.NewInt32Builder(memory.DefaultAllocator)
+	offsets.AppendValues([]int32{0, 2, 2, 3}, nil)
+	offsetArray := offsets.NewArray()
+	offsets.Release()
+	defer offsetArray.Release()
+	listData := array.NewData(arrow.ListOf(arrow.Null), 3, []*memory.Buffer{nil, offsetArray.Data().Buffers()[1]}, []arrow.ArrayData{null.Data()}, 0, 0)
+	defer listData.Release()
+	list := array.NewListData(listData)
+	defer list.Release()
+	schema := arrow.NewSchema([]arrow.Field{
+		{Name: "null", Type: arrow.Null, Nullable: true},
+		{Name: "nested", Type: st.DataType(), Nullable: true},
+		{Name: "list", Type: list.DataType(), Nullable: true},
+	}, nil)
+	record := array.NewRecordBatch(schema, []arrow.Array{null, st, list}, 3)
+	defer record.Release()
+	payload := retainedTestEncode(t, record)
+	frame, err := preflightRetainedIPC(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeRetainedIPC(payload, frame.schema, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer decoded.Release()
+	if !array.RecordEqual(record, decoded) {
+		t.Fatalf("nested NULL data changed: %v", decoded)
+	}
+}

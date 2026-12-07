@@ -27,6 +27,7 @@ from pathlib import Path
 engine = sys.argv[sys.argv.index('--engine') + 1]
 private = Path(sys.argv[sys.argv.index('--private') + 1])
 DIAGNOSTICS = 'adbc.redis.execution_diagnostics_file'
+STAGES, HEAP = 'adbc.redis.execution_diagnostics_stages', 'adbc.redis.execution_heap_profile_dir'
 class Statement:
     """The ADBC statement handle: records options, as the driver would accept them."""
     def __init__(self, conn):
@@ -34,6 +35,8 @@ class Statement:
     def set_options(self, **options):
         if os.environ.get('REJECT_DIAGNOSTICS') == engine:
             raise RuntimeError("NOT_IMPLEMENTED: [redis] unknown statement option at rediss://test:private-secret@localhost")
+        if os.environ.get('REJECT_AIDS') and (STAGES in options or HEAP in options):
+            raise RuntimeError(f"NOT_IMPLEMENTED: [redis] unknown statement option '{STAGES}' at rediss://test:private-secret@localhost")
         with (private / 'statement-options.jsonl').open('a') as f:
             f.write(json.dumps({'engine': engine, 'options': options}) + '\\n')
         self.conn.options.update(options)
@@ -57,8 +60,20 @@ class Connection:
             if os.environ.get('FAKE_ATTACH_DIAGNOSTICS') == 'reject':
                 raise RuntimeError("Not implemented Error: [redis] Failed to initialize ADBC database: [redis] "
                                    "Unknown database option 'adbc.redis.execution_diagnostics_file' at rediss://test:private-secret@localhost")
+            if os.environ.get('FAKE_ATTACH_DIAGNOSTICS') == 'reject-aids' and STAGES in sql:
+                raise RuntimeError("Not implemented Error: [redis] Failed to initialize ADBC database: [redis] "
+                                   f"Unknown database option '{STAGES}' at rediss://test:private-secret@localhost")
             import re
             self.diagnostics_dir = Path(re.search(r'"adbc\\.redis\\.execution_diagnostics_file" \\'([^\\']*)\\'', sql).group(1))
+            heap = re.search(r'"adbc\\.redis\\.execution_heap_profile_dir" \\'([^\\']*)\\'', sql)
+            self.heap_dir = Path(heap.group(1)) if heap else None
+        # Like the driver: one final heap profile per execution (#760).
+        heap = self.options.pop(HEAP, None) if sql == 'SELECT synthetic' else None
+        heap = Path(heap) if heap else (getattr(self, 'heap_dir', None) if sql == 'SELECT synthetic' else None)
+        if heap:
+            heap.mkdir(mode=0o700, parents=True, exist_ok=True)
+            Connection.profiles = getattr(Connection, 'profiles', 0) + 1
+            (heap / f"20261202T000000.000Z-{os.getpid()}-{Connection.profiles:06d}.heap-final.pb.gz").write_bytes(b'x')
         if sql == 'SELECT synthetic' and getattr(self, 'diagnostics_dir', None):
             self.diagnostics_dir.mkdir(mode=0o700, exist_ok=True)
             Connection.executions = getattr(Connection, 'executions', 0)

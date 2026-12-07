@@ -54,7 +54,13 @@ func TestSharedSnapshotMetadataAndSequentialReads(t *testing.T) {
 	writer.exec("INSERT INTO items VALUES (3,30)")
 	writer.exec("DELETE FROM items WHERE id=2")
 	writer.exec("UPDATE items SET v=99 WHERE id=1")
-	writer.execOrSkipFlex("ALTER TABLE items ADD COLUMN newer INTEGER", "ALTER TABLE")
+	// Flex mode refuses ALTER TABLE (#839); the rest of the test still runs
+	// there, so the pinned view's reads, metadata and release are covered (#775).
+	if writer.isFlex() {
+		checkFlexRefusal(t, "ALTER TABLE while a shared view is pinned", writer.execErr("ALTER TABLE items ADD COLUMN newer INTEGER"), "ALTER TABLE")
+	} else {
+		writer.exec("ALTER TABLE items ADD COLUMN newer INTEGER")
+	}
 	writer.exec("DROP VIEW item_view")
 	writer.exec("CREATE VIEW item_view AS SELECT id FROM items")
 	schema, err := h.conn.GetTableSchema(h.ctx, nil, nil, "items")
@@ -549,4 +555,61 @@ func TestSharedSnapshotAdmissionDoesNotHoldBindingMutex(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A shared view's pin renews its lease while the view lives, so a view whose
+// retention outlasts one lease keeps reading the generation it pinned. The
+// retention stays a fixed maximum lifetime (#775).
+func TestSharedSnapshotLeaseRenewal(t *testing.T) {
+	h, raw, db := newSnapshotHarness(t)
+	h.exec("CREATE TABLE t(v INTEGER)")
+	h.exec("INSERT INTO t VALUES(1)")
+	other, err := db.Open(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close(h.ctx)
+	writer := &sqlHarness{t: t, ctx: h.ctx, conn: other}
+	c := sharedSnapshotConnection(t, h)
+	if err := c.SetOptionInt(h.ctx, OptionIntReadSnapshotRetention, 300000); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetOption(h.ctx, OptionStringReadSnapshotAction, "acquire"); err != nil {
+		t.Fatal(err)
+	}
+	defer c.SetOption(h.ctx, OptionStringReadSnapshotAction, "release")
+	token := c.store.sharedView.pin.token
+	expires := func() float64 {
+		t.Helper()
+		record, err := raw.HGet(h.ctx, snapshotCatalogKey, "p:"+token).Result()
+		if err != nil {
+			t.Fatal("shared view pin", err)
+		}
+		var pin struct{ Expires float64 }
+		if err := json.Unmarshal([]byte(record), &pin); err != nil || pin.Expires <= 0 {
+			t.Fatal("pin record", record, err)
+		}
+		return pin.Expires
+	}
+	acquired := expires()
+	writer.exec("UPDATE t SET v=2")
+	deadline := time.Now().Add(snapshotLease/4 + 30*time.Second)
+	for expires() <= acquired {
+		if time.Now().After(deadline) {
+			t.Fatal("the shared view's lease was not renewed")
+		}
+		time.Sleep(time.Second)
+	}
+	h.expectRows("SELECT v FROM t", "1")
+	writer.expectRows("SELECT v FROM t", "2")
+	if status, err := c.GetOption(h.ctx, OptionStringReadSnapshotStatus); err != nil || !strings.Contains(status, `"generation"`) {
+		t.Fatal("renewed view status", status, err)
+	}
+	if err := c.SetOption(h.ctx, OptionStringReadSnapshotAction, "release"); err != nil {
+		t.Fatal(err)
+	}
+	if raw.HExists(h.ctx, snapshotCatalogKey, "p:"+token).Val() {
+		t.Fatal("release left the renewed pin")
+	}
+	h.expectRows("SELECT v FROM t", "2")
 }

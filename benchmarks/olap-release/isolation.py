@@ -642,6 +642,7 @@ def connect_engine(args):
     threads = client_threads(args.private)
     scan_threads = duckdb_adbc_scan_threads(args.private) if args.engine == "duckdb_adbc" else 1
     diagnose = duckdb_adbc_execution_diagnostics(args.private) if args.engine == "duckdb_adbc" else False
+    aids = diagnostics.execution_aids(args.private, args.suite, args.query, args.engine) if diagnose else {}
     global_symbols = duckdb_adbc_global_symbols(args.private) if args.engine == "duckdb_adbc" else False
     scanner = os.environ.get("ADBC_SCANNER_EXTENSION") if args.engine == "duckdb_adbc" else None
     if global_symbols and not scanner:
@@ -682,20 +683,33 @@ def connect_engine(args):
             extra = ", ".join(f"{identifier(k)} {literal(v)}" for k, v in options.items())
             conn.execute(f"ATTACH {literal(config['uri'])} AS r "
                          f"(TYPE adbc, driver {literal(library)}, READ_ONLY, query_pushdown false{scan_option}, {extra})")
+        def attach_refused(extra):
+            """ATTACH with extra; the refusal when the driver rejected one of them, else None."""
+            try:
+                attach({**options, **extra})
+                return None
+            except Exception as exc:
+                if not any(key in str(exc) for key in extra):
+                    raise
+                return exc
         if diagnose:
+            from run import safe_error
             # One private directory for the attachment's executions; the worker
             # moves each run's files into run-<repeat>/ (diagnostics.collect_run).
             directory = args.artifacts / diagnostics.DUCKDB_ADBC_DIRECTORY
-            try:
-                attach({**options, diagnostics.OPTION: str(directory)})
-                args.duckdb_adbc_diagnostics = {"dir": directory}
-            except Exception as exc:
-                if diagnostics.OPTION not in str(exc):
-                    raise
-                from run import safe_error
+            refused = attach_refused({diagnostics.OPTION: str(directory), **aids})
+            if refused is None:
+                args.duckdb_adbc_diagnostics = {"dir": directory, "aids": aids}
+            elif aids and diagnostics.OPTION not in str(refused):
+                # A driver before #760 refuses the aids; keep the directory.
+                aids_error = safe_error(str(refused))[:200]
+                refused = attach_refused({diagnostics.OPTION: str(directory)})
+                args.duckdb_adbc_diagnostics = ({"dir": directory, "aids": {}, "aids_rejected": aids_error}
+                                                if refused is None else None)
+            if refused is not None:
                 # A driver before #756 refuses the option; run without it.
                 attach(options)
-                args.duckdb_adbc_diagnostics = {"rejected": safe_error(str(exc))[:200]}
+                args.duckdb_adbc_diagnostics = {"rejected": safe_error(str(refused))[:200]}
         else:
             attach(options)
         schema = options.get("adbc.redis.default_schema", "public")
@@ -732,11 +746,18 @@ def engine_worker(args):
         status["provenance"] = provenance
         attached = getattr(args, "duckdb_adbc_diagnostics", None) if args.engine == "duckdb_adbc" else None
         diagnostics_dir = attached.get("dir") if attached else None
+        aids = attached.get("aids", {}) if attached else {}
         if diagnostics_dir is not None:
             status["duckdb_adbc_execution_diagnostics"] = {"scope": "warm-up and timed runs", "runs": []}
+            if aids:
+                status["duckdb_adbc_execution_aids"] = diagnostics.aids_record(aids)
+            if attached.get("aids_rejected"):
+                status["duckdb_adbc_execution_aids_error"] = attached["aids_rejected"]
         elif attached:
             status["duckdb_adbc_execution_diagnostics_unavailable"] = (
                 "rejected by the driver at ATTACH: " + attached["rejected"])
+        if args.engine == "redis":
+            aids = diagnostics.execution_aids(args.private, args.suite, args.query, args.engine)
         sql = (args.output / args.suite / "queries" / f"{args.query}.sql").read_text()
         if args.engine in ("postgresql", "clickhouse"):
             from comparison_adapters import query_sql
@@ -762,6 +783,13 @@ def engine_worker(args):
                                 cur.adbc_statement.set_options(**{diagnostics.OPTION: str(sidecar)})
                             except Exception as exc:  # an older driver: run without diagnostics
                                 status["redis_execution_diagnostics_error"] = safe_error(str(exc))[:200]
+                            else:
+                                if aids:  # the warm-up's stage history and heap profiles (#760)
+                                    try:
+                                        cur.adbc_statement.set_options(**aids)
+                                        status["redis_execution_aids"] = diagnostics.aids_record(aids)
+                                    except Exception as exc:  # a driver before #760
+                                        status["redis_execution_aids_error"] = safe_error(str(exc))[:200]
                         cur.execute(sql)
                         columns = len(cur.description)
                         data = cur.fetchall()
@@ -780,6 +808,9 @@ def engine_worker(args):
             if diagnostics_dir is not None:
                 status["duckdb_adbc_execution_diagnostics"]["runs"].append(
                     {"repeat": repeat, **diagnostics.collect_run(diagnostics_dir, repeat)})
+            for key in ("redis_execution_aids", "duckdb_adbc_execution_aids"):
+                if status.get(key, {}).get("heap_profiles"):
+                    status[key]["heap_profile_files"] = diagnostics.heap_profile_count(aids)
             if repeat:
                 status[f"{args.engine}_seconds"].append(seconds)
             else:
@@ -994,6 +1025,7 @@ def run_query(args, runner=None):
         record["flex_index_compaction"] = args.flex_compaction
     flex = not args.duckdb_only and flex_profile(args.private)
     diagnostics.tier_sampler(args.private)  # reject a malformed sampler option before any engine runs
+    diagnostics.execution_aids(args.private, args.suite, args.query, "redis")  # and malformed aids (#760)
     memory = worker_memory(args.private)
     # Result files cross processes in the private profile. The validator's own
     # sort/merge scratch goes to the client's local temporary storage (TMPDIR,

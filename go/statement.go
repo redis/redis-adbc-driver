@@ -62,6 +62,9 @@ type statementImpl struct {
 	// diagnosticsSet records an explicit statement value, which replaces the
 	// connection's diagnostics directory; "" then turns diagnostics off.
 	diagnosticsSet bool
+	// diagOpts are the opt-in diagnostics aids (#760), from the connection
+	// unless set here.
+	diagOpts diagnosticsOptions
 	// stream is adbc.redis.stream_results and stream_batch_rows, from the
 	// connection unless set here.
 	stream streamSettings
@@ -177,6 +180,9 @@ func (s *statementImpl) GetOption(ctx context.Context, key string) (string, erro
 		return s.conn.pushdown, nil
 	case OptionStringExecutionDiagnosticsFile:
 		return s.diagnosticsFile, nil
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		v, _ := s.diagOpts.get(key)
+		return v, nil
 	case OptionStringStreamResults, OptionIntStreamBatchRows, OptionIntStreamBatchBytes:
 		return s.stream.get(key), nil
 	}
@@ -206,6 +212,9 @@ func (s *statementImpl) GetOptionInt(ctx context.Context, key string) (int64, er
 	if key == OptionIntStreamBatchRows {
 		return int64(s.stream.rows()), nil
 	}
+	if key == OptionIntExecutionDiagnosticsStages {
+		return int64(s.diagOpts.stages), nil
+	}
 	return s.StatementImplBase.GetOptionInt(ctx, key)
 }
 
@@ -223,7 +232,8 @@ func (s *statementImpl) SetOptionInt(ctx context.Context, key string, value int6
 	if key == OptionIntCUDADevice {
 		return s.SetOption(ctx, key, strconv.FormatInt(value, 10))
 	}
-	if key == OptionIntPartitionCount || key == OptionIntPartitionScanCap || key == OptionIntPartitionResultTTL {
+	if key == OptionIntPartitionCount || key == OptionIntPartitionScanCap || key == OptionIntPartitionResultTTL ||
+		key == OptionIntExecutionDiagnosticsStages {
 		return s.SetOption(ctx, key, strconv.FormatInt(value, 10))
 	}
 	if key == OptionIntStreamBatchRows || key == OptionIntStreamBatchBytes {
@@ -466,6 +476,9 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 	case OptionStringExecutionDiagnosticsFile:
 		s.diagnosticsFile, s.diagnosticsSet = val, true
 		return nil
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		_, err := s.diagOpts.set(key, val)
+		return err
 	case OptionStringStreamResults, OptionIntStreamBatchRows, OptionIntStreamBatchBytes:
 		return s.stream.set(key, val)
 	}
@@ -728,7 +741,7 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 		exec.diagnostics = &executionDiagnostics{metricsOnly: true}
 	}
 	s.conn.workerGrant.Store(0)
-	finishDiagnostics := exec.startDiagnostics(statementDiagnosticsPath(s, time.Now()), s.conn.clientCfg)
+	finishDiagnostics := exec.startDiagnostics(statementDiagnosticsPath(s, time.Now()), s.conn.clientCfg, s.diagOpts)
 	defer func() { finishDiagnostics(resultErr) }()
 	if op != nil {
 		op.diagnostics, op.metrics = exec.diagnostics, exec.aggregateMetrics
