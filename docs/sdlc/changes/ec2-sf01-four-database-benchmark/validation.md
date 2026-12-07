@@ -101,3 +101,16 @@ conversion, explicit SQL adaptations, failure retention, cloud ownership
 boundaries, source/calendar provenance and private-data exclusion. No driver
 optimizations or result substitutions were introduced to improve rankings.
 Maintainer review is still pending; this record does not authorize a merge.
+
+## Requested bottleneck investigation
+
+The 2026-12-07 follow-up adds a saved-evidence
+[investigation](../../../../benchmarks/olap-release/results/sf01-ec2-four-databases-2026-12-07/BOTTLENECKS.md)
+and a standard-library diagnostic-summary script. It identifies pipelined
+per-row HASH transport, exact-decimal client aggregation/serialization and
+selective join/admission paths, while separating source-supported mechanisms
+from unprofiled CPU/server/network attribution. No driver behavior was changed
+and no new Redis or cloud run was performed. Verified the script against all
+134 records with independent expected counts/command totals, compiled it,
+checked relative links and whitespace. Proposed optimizations need isolated
+profiling and complete-result A/B validation before any speedup claim.

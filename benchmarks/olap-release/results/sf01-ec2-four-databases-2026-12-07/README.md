@@ -9,6 +9,10 @@ See [the full per-query results](RESULTS.md), [machine-readable summary](summary
 [repeatable EC2 scripts and instructions](../../ec2/README.md), and
 [change/validation record](../../../../docs/sdlc/changes/ec2-sf01-four-database-benchmark/validation.md).
 
+The follow-up [driver bottleneck investigation](BOTTLENECKS.md) traces saved
+warm-up counters to execution paths and ranks proposed optimizations. Reproduce
+its statistics with [diagnostic_summary.py](../../diagnostic_summary.py).
+
 Sum of the median query latencies, in seconds; each median uses three complete
 fetches after one warm-up. These are sums of query medians, **not** suite wall
 clock, throughput or official TPC scores.
