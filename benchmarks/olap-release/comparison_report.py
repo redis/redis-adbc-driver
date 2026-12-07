@@ -55,7 +55,7 @@ def report(root):
                 error = str(r.get(e+'_error', 'No validated result')).replace('\n', ' ').replace('`', "'")
                 lines.append(f'- Q{r["query"]}, {e}: **{r.get(e+"_status", "missing")}**. {error[:500]}')
             lines.append('')
-    return '\n'.join(lines), summary
+    return '\n'.join(line.rstrip() for line in lines).rstrip(), summary
 
 
 if __name__ == '__main__':

@@ -134,7 +134,9 @@ existing source tree; it never silently resets an existing benchmark database.
 ## Paired driver comparisons without reloading
 
 After a complete successful baseline pass, collect it before changing the
-driver. Then use [repeat.py](repeat.py) with the same private ownership state:
+driver. The example below compares profiles between driver revisions. For #871's
+same-binary transport comparison, use the explicit option/labels shown later.
+Use [repeat.py](repeat.py) with the same private ownership state:
 
 ```sh
 uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py profile \
@@ -164,7 +166,7 @@ inside the same container before query preparation. Its original `/tmp` cache
 disappears with the old container. This setup step does not regenerate or reload
 the source and stays outside query timing.
 
-`profile` runs the opt-in `TestOLAPQueryProfile` over TPC-H Q1 on its already
+`profile` runs the opt-in `TestOLAPQueryProfile` over TPC-H Q1 by default on its already
 loaded fixture, with four client CPUs/8 GiB and four query workers. It saves Go
 CPU/allocation profiles and top reports under a private host profile path. The
 temporary profile test is restored on exit. Run it once per revision using
@@ -189,3 +191,69 @@ python benchmarks/olap-release/paired_report.py "$BASELINE_OUTPUT" "$CHANGED_OUT
 The report refuses incomplete validation, changed source/query hashes or changed
 saved engine/package/harness profiles. It retains every per-query timing change;
 one baseline-first pair does not establish statistical significance.
+
+For #871 transport controls, use the **same changed binary** with the database
+option disabled/enabled. `profile` requires `--suite tpch` or `--suite tpcds`;
+`--query` selects a numeric SQL corpus ID, and `--repeats` is 1 through 10.
+Run Q1/Q9 for TPC-H and Q4/Q76 for TPC-DS, sequentially per host:
+
+```sh
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py profile \
+  --private "$BENCH_PRIVATE" --suite tpch --query 9 --label q9-legacy \
+  --hash-batch-reads false --repeats 3
+# Wait for completion, then repeat with a new label and --hash-batch-reads true.
+```
+
+Every profile records top-level command types, pipeline dispatch counts, RESP
+bytes, Go allocations/GC and typed result digest. A separate authenticated
+connection probes PING every 10 ms and reports numeric latency percentiles and
+errors. Server cgroup CPU counters bracket the entire repeated profile process.
+CPU/allocation sampling, the diagnostics sidecar and the PING probe perturb
+these runs; use their attribution and paired controls, not their timings as
+primary benchmark numbers. PING includes network/client scheduling and its tail
+sample count can be small. Lost ticks are not queued; this is not a latency SLO
+load test. Raw execution diagnostics contain SQL/keys and stay private.
+
+Collect a finished profile through the whitelisted collector (one operation per
+host at a time):
+
+```sh
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/profile_report.py \
+  --private "$BENCH_PRIVATE" --suite tpch --label q9-legacy --output "$PROFILE_OUTPUT" --wait
+```
+
+It checks ownership/service success, complete repetitions and consistent typed
+result digests. It exports numeric metrics, profile/query/binary hashes, cgroup
+counter deltas and symbol-level top reports, rejecting operational identifiers
+or private paths. Raw pprof, binaries, logs and literal-bearing diagnostics stay
+on the private owned host until cleanup.
+
+Audit two or more complete collected passes without AWS access:
+
+```sh
+python benchmarks/olap-release/audit_ec2_results.py \
+  "$BASELINE_OUTPUT" "$BATCH_ENABLED_OUTPUT" "$DEFAULT_OUTPUT" \
+  --profiles "$PROFILE_OUTPUT" --output "$COMPARISON_OUTPUT/evidence-audit.json"
+```
+
+This checks every engine's complete-fetch validation counts, worker exit/OOM
+status, CPU affinity, client memory limit, native-library hash and Software
+pre/post RAM/4x QPF proof, in addition to paired source/query/harness checks.
+
+`--wait` waits up to nine minutes for the owned profile service, then applies
+the same success/repetition checks. Collect before launching the next profile.
+With all eight public profile folders collected, generate their comparison:
+
+```sh
+python benchmarks/olap-release/ec2/profile_comparison.py "$PROFILE_OUTPUT"
+```
+
+Use labels `q1-legacy`/`q1-batch`, `q9-legacy`/`q9-batch`, `q4-legacy`/`q4-batch`
+and `q76-legacy`/`q76-batch` on the corresponding suite hosts. This report checks
+the same source/query/test/binary identities and exact typed multiset digests
+within each pair. It preserves CPU, allocations, bytes, command/pipeline counts
+and latency metrics alongside the primary native benchmark reports.
+
+Omit `--profiles` when auditing only native timing passes. The baseline
+preflight is the initial live readback embedded in `metadata.server`; repeat
+passes additionally retain a fresh `redis-preflight.json`.

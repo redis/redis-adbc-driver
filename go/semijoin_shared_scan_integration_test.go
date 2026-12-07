@@ -13,27 +13,23 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// prefixRowReads counts the row HASH reads (HMGET / HGETALL) under prefixes.
+// prefixRowReads counts submitted row HASH selectors, including FCALL_RO batches.
 type prefixRowReads struct {
 	prefixes []string
 	n        atomic.Int64
 }
 
 func (h *prefixRowReads) record(c goredis.Cmder) {
-	a := c.Args()
-	if len(a) < 2 {
-		return
-	}
-	name, key := strings.ToLower(fmt.Sprint(a[0])), fmt.Sprint(a[1])
-	if name != "hmget" && name != "hgetall" {
-		return
-	}
-	for _, p := range h.prefixes {
-		if strings.HasPrefix(key, p) {
-			h.n.Add(1)
-			return
+	keys, _ := hashReadTestSelectors(c)
+	for _, key := range keys {
+		for _, p := range h.prefixes {
+			if strings.HasPrefix(key, p) {
+				h.n.Add(1)
+				break
+			}
 		}
 	}
+
 }
 func (h *prefixRowReads) DialHook(next goredis.DialHook) goredis.DialHook { return next }
 func (h *prefixRowReads) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
@@ -57,6 +53,9 @@ func TestSemiJoinSiblingsShareOneScan(t *testing.T) {
 	// Flex mode on a Flex database (adbc.redis.flex=auto), where the
 	// default fixture is built whole too.
 	t.Run("default", func(t *testing.T) { testSemiJoinSharedScan(t, newSQLHarness(t), 960, 200) })
+	t.Run("batch", func(t *testing.T) {
+		testSemiJoinSharedScan(t, newSQLHarnessWithOptions(t, map[string]string{OptionStringHashBatchReads: "true"}), 960, 200)
+	})
 	t.Run("flex", func(t *testing.T) {
 		testSemiJoinSharedScan(t, newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true"}), 3*wideFetchChunk, 3000)
 	})

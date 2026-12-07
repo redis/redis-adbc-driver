@@ -71,6 +71,7 @@ type executionDiagnostics struct {
 	phase                                                 atomic.Pointer[string]
 	plan                                                  atomic.Pointer[json.RawMessage]
 	processed, matched, readBytes, writtenBytes, commands atomic.Int64
+	pipelines, hmgets, fcallRO                            atomic.Int64
 	redisWait, socketRead                                 liveTimer
 	metrics                                               *partitionMetrics
 	grant                                                 *atomic.Int64
@@ -151,8 +152,9 @@ func (d *executionDiagnostics) snapshot(status string) map[string]any {
 		"version": 1, "status": status, "phase": phase, "sampled_at": time.Now().UTC(),
 		"execute_elapsed_seconds": time.Since(d.started).Seconds(), "worker_grant": grant,
 		"plan": plan, "processed_rows": d.processed.Load(), "matched_rows": d.matched.Load(),
-		"aggregate_metrics": json.RawMessage(d.metrics.json()),
-		"redis_commands":    d.commands.Load(), "redis_round_trip_worker_seconds": d.redisWait.seconds(),
+		"aggregate_metrics":         json.RawMessage(d.metrics.json()),
+		"redis_pipeline_executions": d.pipelines.Load(), "redis_hmget_commands": d.hmgets.Load(), "redis_fcall_ro_commands": d.fcallRO.Load(),
+		"redis_commands": d.commands.Load(), "redis_round_trip_worker_seconds": d.redisWait.seconds(),
 		"socket_read_worker_seconds": d.socketRead.seconds(),
 		"connection_read_bytes":      d.readBytes.Load(), "connection_written_bytes": d.writtenBytes.Load(),
 		"io_scope":                               "connection RESP bytes during execute, including concurrent connection maintenance; excludes TLS framing",
@@ -304,6 +306,7 @@ func (h diagnosticsHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHo
 	return func(ctx context.Context, cmd goredis.Cmder) error {
 		if d, _ := ctx.Value(diagnosticsContextKey{}).(*executionDiagnostics); d != nil && !d.metricsOnly {
 			d.commands.Add(1)
+			d.observeCommand(cmd)
 			defer d.redisWait.start()()
 		}
 		return next(ctx, cmd)
@@ -314,6 +317,10 @@ func (h diagnosticsHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) g
 	return func(ctx context.Context, cmds []goredis.Cmder) error {
 		if d, _ := ctx.Value(diagnosticsContextKey{}).(*executionDiagnostics); d != nil && !d.metricsOnly {
 			d.commands.Add(int64(len(cmds)))
+			d.pipelines.Add(1)
+			for _, cmd := range cmds {
+				d.observeCommand(cmd)
+			}
 			defer d.redisWait.start()()
 		}
 		return next(ctx, cmds)
@@ -343,4 +350,15 @@ func (c *diagnosticConn) Write(b []byte) (int, error) {
 		d.writtenBytes.Add(int64(n))
 	}
 	return n, err
+}
+
+// These are client command dispatches, excluding commands executed inside functions.
+// Pipeline executions are not a measurement of TCP packets or server CPU.
+func (d *executionDiagnostics) observeCommand(cmd goredis.Cmder) {
+	switch cmd.Name() {
+	case "hmget":
+		d.hmgets.Add(1)
+	case "fcall_ro":
+		d.fcallRO.Add(1)
+	}
 }

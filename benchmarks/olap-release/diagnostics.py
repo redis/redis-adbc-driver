@@ -57,10 +57,10 @@ IDENTIFIER = re.compile(r"[a-z][a-z0-9_]{0,63}")
 STATUSES = frozenset({"running", "execute_returned", "execute_failed", "stream_closed", "stream_failed"})
 STREAM_STATUSES = frozenset({"stream_closed", "stream_failed"})
 # Summed over a run's execution files: counts and seconds only.
-RUN_SUMS = ("processed_rows", "matched_rows", "redis_commands", "redis_round_trip_worker_seconds",
+RUN_SUMS = ("processed_rows", "matched_rows", "redis_commands", "redis_pipeline_executions", "redis_hmget_commands", "redis_fcall_ro_commands", "redis_round_trip_worker_seconds",
             "socket_read_worker_seconds", "connection_read_bytes", "connection_written_bytes")
 METRICS = ("version", "execute_elapsed_seconds", "worker_grant", "processed_rows", "matched_rows",
-           "redis_commands", "redis_round_trip_worker_seconds", "socket_read_worker_seconds",
+           "redis_commands", "redis_pipeline_executions", "redis_hmget_commands", "redis_fcall_ro_commands", "redis_round_trip_worker_seconds", "socket_read_worker_seconds",
            "connection_read_bytes", "connection_written_bytes", "process_allocated_bytes_during_execute",
            "process_heap_bytes", "flex_window_counts", "flex_window_refusals")
 # Driver-chosen booleans, sizes, counts and input positions; never SQL values.

@@ -22,13 +22,19 @@ func (o *selectiveCompactionObserver) observe(cmd goredis.Cmder) {
 	if wrapped, ok := cmd.(snapshotFencedCommand); ok {
 		cmd = wrapped.Cmder
 	}
-	a := cmd.Args()
-	if len(a) > 1 && strings.HasPrefix(fmt.Sprint(a[1]), o.base) {
-		switch cmd.Name() {
-		case "hget", "hmget", "hgetall":
+	if cmd.Name() == "hget" && len(cmd.Args()) > 1 {
+		if strings.HasPrefix(fmt.Sprint(cmd.Args()[1]), o.base) {
+			o.baseReads++
+		}
+		return
+	}
+	keys, _ := hashReadTestSelectors(cmd)
+	for _, key := range keys {
+		if strings.HasPrefix(key, o.base) {
 			o.baseReads++
 		}
 	}
+
 }
 func (o *selectiveCompactionObserver) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	observed := o.snapshotCompactionBatchTracker.ProcessHook(next)

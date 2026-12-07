@@ -10,15 +10,18 @@ from pathlib import Path
 import re
 import shlex
 
-from runner import REPO, clients, command, verify_owned
+if __package__:
+    from .runner import REPO, clients, command, verify_owned
+else:
+    from runner import REPO, clients, command, verify_owned
 
 
-def launch(host, action, label, revision, profile_test):
+def launch(host, action, label, revision, profile_test, query="1", batch_reads=None, repeats=1):
     root, prefix = host['root'], host['prefix']
     # Inputs are controller-owned; use shell quoting for every path/value.
     code = r'''
 import base64,hashlib,json,os,pathlib,shlex,subprocess,sys
-root=pathlib.Path(ROOT);prefix=PREFIX;label=LABEL;action=ACTION
+root=pathlib.Path(ROOT);prefix=PREFIX;label=LABEL;action=ACTION;query=QUERY;batch_reads=BATCH_READS;repeats=REPEATS
 repo=root/'source';cfg=json.loads((root/'config.json').read_text())
 def run(*args,**kwargs):return subprocess.check_output(args,text=True,**kwargs).strip()
 for unit in [prefix+'-prepare',prefix+'-run',prefix+'-profile']:
@@ -38,7 +41,8 @@ if action=='profile':
  test.write_bytes(base64.b64decode(PROFILE_TEST))
  (out/'method.json').write_text(json.dumps({'driver_source_commit':run('git','-C',str(repo),'rev-parse','HEAD'),
   'profile_test_sha256':hashlib.sha256(test.read_bytes()).hexdigest(),
-  'query_sha256':hashlib.sha256((root/'results'/cfg['suite']/'queries/1.sql').read_bytes()).hexdigest(),
+  'query_sha256':hashlib.sha256((root/'results'/cfg['suite']/'queries'/(query+'.sql')).read_bytes()).hexdigest(),
+  'query_id':query,'hash_batch_reads':batch_reads,'profile_repeats':repeats,'ping_probe_interval_ms':10,
   'query_workers':4,'client_cpu_set':'4-7','client_memory_limit_bytes':8589934592,
   'memory_profile_rate':4096,'allocator':'Go Arrow; native comparison uses C Arrow'},indent=2)+'\n')
  commands=['#!/bin/bash','set -euo pipefail','export PATH='+shlex.quote(str(root/'go/bin'))+':$PATH',
@@ -49,10 +53,12 @@ if action=='profile':
   '--cpuset-cpus','4-7','--memory','8g','--memory-swap','8g','-v',str(root)+':'+str(root)]
  env={'REDIS_URI':connection['uri'],'SSL_CERT_FILE':str(repo/'go/build/test-tls/ca.pem'),
   'REDIS_RETAINED_CONTROL_PERSISTENCE':'guaranteed','GOMAXPROCS':'4',
-  'REDIS_OLAP_PROFILE_SQL_FILE':str(root/'results'/cfg['suite']/'queries/1.sql')}
+  'REDIS_OLAP_PROFILE_SQL_FILE':str(root/'results'/cfg['suite']/'queries'/(query+'.sql')),
+  'REDIS_OLAP_PROFILE_PING':'true','REDIS_OLAP_PROFILE_DIAGNOSTICS':str(out/'execution-private.json')}
+ if batch_reads is not None:env['REDIS_OLAP_HASH_BATCH_READS']=batch_reads
  for k,v in env.items():args+=['-e',k+'='+v]
  args+=[prefix+'-client',str(out/'query.test'),'-test.run=^TestOLAPQueryProfile$',
-  '-test.v','-test.count=1','-test.cpuprofile='+str(out/'cpu.pprof'),
+  '-test.v','-test.count='+str(repeats),'-test.cpuprofile='+str(out/'cpu.pprof'),
   '-test.memprofile='+str(out/'alloc.pprof'),'-test.memprofilerate=4096']
  # Record only numeric cgroup counters; do not export container IDs or paths.
  metrics="import json,pathlib; p=pathlib.Path('/proc/"+pid+"/cgroup'); g=pathlib.Path('/sys/fs/cgroup')/p.read_text().strip().split('::',1)[1].lstrip('/'); print(json.dumps({n:(g/n).read_text() for n in ['cpu.stat','memory.current','memory.peak']}))"
@@ -108,7 +114,7 @@ subprocess.run(['systemd-run','--unit',unit,'--property','StandardOutput=append:
 print(json.dumps({'suite':cfg['suite'],'action':action,'label':label,'started':True}))
 '''
     for key, value in {'ROOT': root, 'PREFIX': prefix, 'LABEL': label, 'ACTION': action,
-                       'REVISION': revision, 'PROFILE_TEST': profile_test}.items():
+                       'REVISION': revision, 'PROFILE_TEST': profile_test, 'QUERY': query, 'BATCH_READS': batch_reads, 'REPEATS': repeats}.items():
         # Replace identifier tokens only, before sending Python source.
         code = re.sub(r'\b' + key + r'\b', lambda _: repr(value), code)
     return "python3 - <<'PY'\n" + code + "\nPY"
@@ -121,11 +127,20 @@ def main():
     parser.add_argument('--suite', choices=['ssb', 'tpch', 'tpcds'])
     parser.add_argument('--label', required=True)
     parser.add_argument('--revision')
+    parser.add_argument('--query', default='1', help='profile a numeric corpus query ID on --suite')
+    parser.add_argument('--hash-batch-reads', choices=['true','false'], help='profile transport A/B on the same built driver')
+    parser.add_argument('--repeats', type=int, default=1)
     args = parser.parse_args()
     if not re.fullmatch(r'[a-z0-9-]{1,48}', args.label):
         parser.error('label must contain lowercase letters, digits and hyphens')
     if args.action == 'rerun' and not re.fullmatch(r'[0-9a-f]{40}', args.revision or ''):
         parser.error('rerun requires a full pinned --revision')
+    if not re.fullmatch(r'[1-9][0-9]{0,2}', args.query) or not 1 <= args.repeats <= 10:
+        parser.error('query must be a numeric corpus ID; repeats must be 1 through 10')
+    if args.action != 'profile' and (args.query != '1' or args.hash_batch_reads is not None or args.repeats != 1):
+        parser.error('query, hash-batch-reads and repeats apply only to profile')
+    if args.action == 'profile' and args.suite not in ('tpch','tpcds'):
+        parser.error('profile requires --suite tpch or tpcds')
     private = args.private.resolve()
     if private.is_relative_to(REPO):
         parser.error('private state must be outside the repository')
@@ -136,9 +151,7 @@ def main():
     for host in state['hosts']:
         if args.suite and args.suite != host['suite']:
             continue
-        if args.action == 'profile' and host['suite'] != 'tpch':
-            continue
-        print(command(ssm, host, launch(host, args.action, args.label, args.revision, profile_test), private))
+        print(command(ssm, host, launch(host, args.action, args.label, args.revision, profile_test, args.query, args.hash_batch_reads, args.repeats), private))
 
 
 if __name__ == '__main__':

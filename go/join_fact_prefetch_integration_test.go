@@ -49,8 +49,9 @@ func (h *prefetchOrderHook) see(c goredis.Cmder) {
 		if strings.Count(q, sep) >= least {
 			h.firstUnion = h.seq
 		}
-	case "hmget":
-		for _, a := range args[2:] {
+	case "hmget", "fcall_ro":
+		_, fields := hashReadTestSelectors(c)
+		for _, a := range fields {
 			if a == h.field {
 				h.lastRead = h.seq
 			}

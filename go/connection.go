@@ -129,6 +129,8 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return formatUnconstrainedNumeric(c.numericResult), nil
 	case OptionStringExecutionDiagnosticsFile:
 		return c.diagnosticsDir, nil
+	case OptionStringHashBatchReads:
+		return strconv.FormatBool(!c.store.hashBatchReadsDisabled), nil
 	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
 		v, _ := c.diagOpts.get(key)
 		return v, nil

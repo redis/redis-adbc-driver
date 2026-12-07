@@ -74,7 +74,8 @@ type databaseImpl struct {
 	// for new connections (see execution_diagnostics_dir.go).
 	diagnosticsDir string
 	// diagOpts are the opt-in diagnostics aids (#760), copied to connections.
-	diagOpts diagnosticsOptions
+	diagOpts               diagnosticsOptions
+	hashBatchReadsDisabled bool
 	// stream is adbc.redis.stream_results and adbc.redis.stream_batch_rows.
 	stream streamSettings
 	// timeouts are adbc.redis.read_timeout and write_timeout (see
@@ -358,7 +359,7 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 	if err != nil {
 		return nil, err
 	}
-	st := &store{client: client, readerNamespace: snapshotReaderNamespace(cfg.single.Username), writerDomain: cfg.writerDomain, liveTables: d.liveTables, schemaOwnershipLive: d.schemaOwnershipLive}
+	st := &store{client: client, readerNamespace: snapshotReaderNamespace(cfg.single.Username), writerDomain: cfg.writerDomain, liveTables: d.liveTables, schemaOwnershipLive: d.schemaOwnershipLive, hashBatchReadsDisabled: d.hashBatchReadsDisabled}
 	if !d.readerOnly {
 		if err := st.searchDo(ctx, "", "FT._LIST").Err(); err != nil {
 			_ = client.Close()
@@ -632,6 +633,8 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 		return formatUnconstrainedNumeric(d.numericResult), nil
 	case OptionStringExecutionDiagnosticsFile:
 		return d.diagnosticsDir, nil
+	case OptionStringHashBatchReads:
+		return strconv.FormatBool(!d.hashBatchReadsDisabled), nil
 	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
 		v, _ := d.diagOpts.get(key)
 		return v, nil
@@ -796,6 +799,11 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 			return errorf(adbc.StatusInvalidArgument, "invalid %s %q (want auto or 1 through 32)", key, value)
 		}
 		d.queryWorkers, d.queryWorkersSet = n, true
+	case OptionStringHashBatchReads:
+		if value != "true" && value != "false" {
+			return errorf(adbc.StatusInvalidArgument, "hash_batch_reads must be true or false")
+		}
+		d.hashBatchReadsDisabled = value == "false"
 	case OptionStringAggregatePushdown:
 		if err := validatePushdown(value); err != nil {
 			return err

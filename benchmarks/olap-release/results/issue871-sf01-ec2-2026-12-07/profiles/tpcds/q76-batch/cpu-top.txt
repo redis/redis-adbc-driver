@@ -1,0 +1,39 @@
+File: query.test
+Build ID: ef25b7bdf4fd07ce788d520cbc8cd558ddaca615
+Type: cpu
+Time: 2026-12-07 22:45:12 UTC
+Duration: 36.72s, Total samples = 32.38s (88.17%)
+Showing nodes accounting for 22.13s, 68.34% of 32.38s total
+Dropped 531 nodes (cum <= 0.16s)
+Showing top 30 nodes out of 238
+      flat  flat%   sum%        cum   cum%
+     5.15s 15.90% 15.90%     10.77s 33.26%  runtime.pcvalue
+     2.81s  8.68% 24.58%      3.73s 11.52%  runtime.step
+     1.85s  5.71% 30.30%      2.29s  7.07%  runtime.tryDeferToSpanScan
+     1.29s  3.98% 34.28%      2.16s  6.67%  runtime.scanObjectsSmall
+     1.14s  3.52% 37.80%      1.14s  3.52%  runtime.(*moduledata).textAddr
+     0.92s  2.84% 40.64%      0.92s  2.84%  runtime.readvarint (inline)
+     0.88s  2.72% 43.36%      8.47s 26.16%  github.com/adbc-drivers/redis/go.decodeRowCapacity
+     0.80s  2.47% 45.83%      1.10s  3.40%  internal/runtime/maps.(*Map).getWithoutKeySmallFastStr
+     0.80s  2.47% 48.30%      0.86s  2.66%  runtime.findfunc
+     0.57s  1.76% 50.06%      1.71s  5.28%  runtime.funcInfo.entry (inline)
+     0.51s  1.58% 51.64%      0.51s  1.58%  internal/bytealg.IndexByteString
+     0.51s  1.58% 53.21%      0.99s  3.06%  runtime.scanObjectSmall
+     0.49s  1.51% 54.73%     13.61s 42.03%  runtime.tracebackPCs
+     0.46s  1.42% 56.15%      0.46s  1.42%  internal/runtime/syscall/linux.Syscall6
+     0.40s  1.24% 57.38%      4.60s 14.21%  runtime.(*unwinder).resolveInternal
+     0.39s  1.20% 58.59%      0.39s  1.20%  runtime.acquirem (inline)
+     0.30s  0.93% 59.51%      0.30s  0.93%  runtime.markBits.setMarked (inline)
+     0.27s  0.83% 60.35%      0.32s  0.99%  internal/runtime/maps.(*Map).putSlotSmallFastStr
+     0.27s  0.83% 61.18%     10.70s 33.05%  runtime.mallocgcSmallScanNoHeader
+     0.26s   0.8% 61.98%      0.26s   0.8%  internal/runtime/maps.memHashAES
+     0.22s  0.68% 62.66%      0.22s  0.68%  runtime.memclrNoHeapPointers
+     0.22s  0.68% 63.34%      0.22s  0.68%  runtime.memmove
+     0.21s  0.65% 63.99%      0.60s  1.85%  bufio.(*Reader).ReadSlice
+     0.21s  0.65% 64.64%      0.23s  0.71%  runtime.lock2
+     0.21s  0.65% 65.29%      1.16s  3.58%  runtime.mallocgcSmallScanNoHeaderSC2
+     0.21s  0.65% 65.94%      0.21s  0.65%  runtime.memequal
+     0.20s  0.62% 66.55%      0.20s  0.62%  runtime.(*spanScanOwnership).or (inline)
+     0.20s  0.62% 67.17%     16.99s 52.47%  runtime.mallocgc
+     0.19s  0.59% 67.76%      5.58s 17.23%  runtime.(*unwinder).next
+     0.19s  0.59% 68.34%      0.86s  2.66%  runtime.sweepone

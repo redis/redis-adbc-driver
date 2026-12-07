@@ -238,42 +238,43 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-On **2026-12-07**, three benchmarks completed at **SF 0.1** on dedicated EC2
-m7g.2xlarge hosts: **SSB (Star Schema Benchmark), TPC-H, and TPC-DS**. Redis used
-**Redis Software RAM with verified active 4× QPF** and optimized driver source
-`4a0b6be5` (#870).
-Comparators were DuckDB 2.0.1, PostgreSQL 18.7 through ADBC, and ClickHouse
-26.11.13.2 returning Arrow.
+On **2026-12-07**, **SSB (Star Schema Benchmark), TPC-H, and TPC-DS** completed
+at **SF 0.1** on dedicated EC2 m7g.2xlarge hosts. Redis used **Software 8.8 RAM
+with verified active 4× QPF**, driver source `be73beb2`, and the public default
+`adbc.redis.hash_batch_reads=false` after evaluating #871. Comparators were
+DuckDB 2.0.1, PostgreSQL 18.7 through ADBC, and ClickHouse 26.11.13.2 via Arrow.
 
-All queries passed on all four engines, including one warm-up and three timed
-executions each: **2,144 validated executions**. Times below are the **sum of
-per-query medians in seconds**, including complete result consumption.
+All 134 queries passed on every engine, with one warm-up and three timed complete
+fetches: **2,144 validated executions** in this final-default pass. Values below
+are **sums of per-query medians in seconds**, including result consumption.
 
 | Benchmark | Queries validated per engine | DuckDB | Redis ADBC | PostgreSQL ADBC | ClickHouse Arrow |
 |---|---:|---:|---:|---:|---:|
-| SSB, SF 0.1 | 13/13 | 0.0695 | 4.0046 | 0.2650 | 0.2359 |
-| TPC-H, SF 0.1 | 22/22 | 0.2092 | 30.0958 | 1.1721 | 0.6191 |
-| TPC-DS, SF 0.1 | 99/99 | 1.1311 | 98.2048 | 35.7587 | 4.2107 |
+| SSB, SF 0.1 | 13/13 | 0.0745 | 4.1038 | 0.2785 | 0.2596 |
+| TPC-H, SF 0.1 | 22/22 | 0.2077 | 29.9012 | 1.1579 | 0.6071 |
+| TPC-DS, SF 0.1 | 99/99 | 1.0582 | 95.4674 | 35.1367 | 3.8849 |
 
-In a paired rerun on the same loaded fixtures, #870 reduced TPC-H's Redis total
-from 33.6473 to 30.0958 seconds (10.6% less time). Q1 improved from 6.1013 to
-3.2056 seconds; its warm-up allocation traffic fell about 65.7%. SSB and TPC-DS
-were essentially unchanged. Both passes validated all results: 4,288 outputs
-across the pair. Every per-query increase is retained in the comparison report.
+The #871 experiment reduced wire commands but regressed broad reads: TPC-H went
+from **29.74 to 50.36 seconds**, and TPC-DS from **95.14 to 155.92 seconds** with
+batching enabled. It remains an explicit opt-in; the final default retains the
+original reader. All three passes validated **6,432 outputs** in total. Isolated
+same-binary profiles show unchanged pipeline dispatch counts/received volume and
+higher server CPU in the batch path. Every query change and latency control is
+retained in the [full study](benchmarks/olap-release/results/issue871-sf01-ec2-2026-12-07/README.md).
 
 These are informal query comparisons, not official TPC scores or suite wall
-times. Native DuckDB is embedded; client/server resource and transport profiles
-differ. Full-result multiset validation preserves duplicates and NULLs with the
-documented numeric tolerance; output ordering and exact Arrow types are not
-validated. No SF 1 or SF 10 benchmark was run for this comparison.
+times. Embedded DuckDB and the other products have different transport/resource
+profiles. Multiset validation preserves duplicates/NULLs with relative numeric
+tolerance 1e-7 and absolute 1e-6; it does not assert ordering or exact Arrow types.
+No SF 1 or SF 10 suites were run for this comparison.
 
-See the [paired results and methodology](benchmarks/olap-release/results/issue870-sf01-ec2-2026-12-07/README.md),
-[current per-query timings](benchmarks/olap-release/results/issue870-sf01-ec2-2026-12-07/changed/RESULTS.md),
-and [saved EC2 rerun scripts](benchmarks/olap-release/ec2/README.md).
-The [original comparison](benchmarks/olap-release/results/sf01-ec2-four-databases-2026-12-07/README.md)
-preserves its actual `4a641e2f` build and measurements.
-The [earlier SF1 report](PERFORMANCE.md) preserves its actual released-driver,
-server, resource settings and incomplete coverage as historical evidence.
+See [current per-query timings](benchmarks/olap-release/results/issue871-sf01-ec2-2026-12-07/changed/RESULTS.md),
+[saved EC2 scripts](benchmarks/olap-release/ec2/README.md), and
+[Redis/go-redis capability opportunities](docs/redis-feature-opportunities.md).
+The [#870 study](benchmarks/olap-release/results/issue870-sf01-ec2-2026-12-07/README.md),
+[original comparison](benchmarks/olap-release/results/sf01-ec2-four-databases-2026-12-07/README.md)
+and [earlier incomplete SF1 report](PERFORMANCE.md) retain their actual historical
+builds, server settings and coverage.
 
 ## Compatibility and validation
 

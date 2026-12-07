@@ -83,6 +83,10 @@ const (
 	OptionStringAggregateMetrics = "adbc.redis.aggregate_metrics"
 	// Opt-in statement sidecar, refreshed during execute and on return.
 	OptionStringExecutionDiagnosticsFile = "adbc.redis.execution_diagnostics_file"
+	// OptionStringHashBatchReads (database) permits bounded FCALL_RO projected
+	// reads of published managed RAM rows. Defaults to false: the EC2
+	// experiment regressed broad reads; enable only for measured comparisons.
+	OptionStringHashBatchReads = "adbc.redis.hash_batch_reads"
 
 	// OptionStringCluster (database) selects the client: "auto" (default)
 	// uses the OSS Cluster API client when the server reports
@@ -234,12 +238,13 @@ func (d *driverImpl) newDatabaseImpl(ctx context.Context, opts map[string]string
 		return nil, err
 	}
 	db := &databaseImpl{
-		DatabaseImplBase: dbBase,
-		address:          DefaultAddress,
-		schema:           defaultSchema,
-		pushdown:         PushdownExact,
-		cluster:          "auto",
-		workerBudget:     &workerBudget{},
+		DatabaseImplBase:       dbBase,
+		hashBatchReadsDisabled: true,
+		address:                DefaultAddress,
+		schema:                 defaultSchema,
+		pushdown:               PushdownExact,
+		cluster:                "auto",
+		workerBudget:           &workerBudget{},
 	}
 	if err := db.SetOptions(ctx, opts); err != nil {
 		return nil, err

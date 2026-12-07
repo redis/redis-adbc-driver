@@ -30,7 +30,7 @@ func (h *snapshotCandidateReads) record(c goredis.Cmder) {
 	if len(a) < 2 {
 		return
 	}
-	name, key := strings.ToLower(fmt.Sprint(a[0])), fmt.Sprint(a[1])
+	name := strings.ToLower(fmt.Sprint(a[0]))
 	if name == "ft.info" {
 		h.info.Add(1)
 	}
@@ -43,8 +43,11 @@ func (h *snapshotCandidateReads) record(c goredis.Cmder) {
 	if name == "zrangebylex" {
 		h.masks.Add(1)
 	}
-	if (name == "hgetall" || name == "hmget") && snapshotRowPrefix(key) != "" {
-		h.rows.Add(1)
+	keys, _ := hashReadTestSelectors(c)
+	for _, key := range keys {
+		if snapshotRowPrefix(key) != "" {
+			h.rows.Add(1)
+		}
 	}
 }
 func (h *snapshotCandidateReads) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
