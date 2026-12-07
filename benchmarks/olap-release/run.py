@@ -160,6 +160,12 @@ def prepare(suite, private, query_dir, sf=Decimal(1)):
                 data = private / "ssb-dbgen" / f"{table.rstrip('_')}.tbl"
                 c.execute(f"COPY \"{table}\" FROM '{data}' (DELIMITER '|', HEADER false)")
         c.execute("CHECKPOINT")
+    if suite == "ssb":
+        calendar_rows = c.execute('SELECT COUNT(*) FROM date_').fetchone()[0]
+        calendar_expected = (datetime.date(1999, 1, 1) - datetime.date(1992, 1, 1)).days
+        if calendar_rows != calendar_expected:
+            c.close()
+            raise ValueError(f"SSB requires its fixed {calendar_expected}-row calendar at every scale; got {calendar_rows}")
     query_dir.mkdir(parents=True, exist_ok=True)
     if suite == "ssb":
         queries = [(p.stem, p.read_text()) for p in sorted((private / "ssb-tools/benchmark_queries").glob("*.sql"))]
@@ -183,15 +189,17 @@ def parse_args():
     p.add_argument("--scale-factor", type=scale_factor, default=Decimal(1),
                    help="the source's scale factor; setup checks it against the source's row counts")
     p.add_argument("--duckdb-only", action="store_true")
+    p.add_argument("--include-postgresql", action="store_true")
+    p.add_argument("--include-clickhouse", action="store_true")
     p.add_argument("--include-duckdb-adbc", action="store_true",
                    help="also run DuckDB SQL over the Redis ADBC attached catalog")
     p.add_argument("--phase", choices=["setup", "engine", "validate"], help=argparse.SUPPRESS)
-    p.add_argument("--engine", choices=["duckdb", "redis", "duckdb_adbc"], help=argparse.SUPPRESS)
+    p.add_argument("--engine", choices=["duckdb", "redis", "duckdb_adbc", "postgresql", "clickhouse"], help=argparse.SUPPRESS)
     p.add_argument("--artifacts", type=Path, help=argparse.SUPPRESS)
     p.add_argument("--scratch", type=Path, help=argparse.SUPPRESS)
     args = p.parse_args()
-    if args.duckdb_only and args.include_duckdb_adbc:
-        p.error("--duckdb-only cannot include the Redis-backed third engine")
+    if args.duckdb_only and (args.include_duckdb_adbc or args.include_postgresql or args.include_clickhouse):
+        p.error("--duckdb-only cannot include additional engines")
     if args.phase in ("engine", "validate") and not (args.query and args.engine and args.artifacts):
         p.error("engine/validation worker requires query, engine and private artifacts")
     if args.phase == "validate" and not args.scratch:
@@ -281,6 +289,15 @@ def setup(args):
                 raise ValueError(f"load cardinality mismatch for {table}: {observed} != {expected}")
             emit(events, {"event": "load_done", "table": table, "rows": expected,
                           "ingest_returned_rows": count, "seconds": time.perf_counter() - start})
+        comparisons = [e for e in ("postgresql", "clickhouse") if getattr(args, "include_" + e, False)]
+        if comparisons and not args.query:
+            from comparison_adapters import load
+            metadata["comparison_engines"] = load(c, args, comparisons, lambda value: emit(events, value))
+            metadata["engines"] += comparisons
+            if "postgresql" in comparisons:
+                for correction in metadata["reference_corrections"]:
+                    correction["engines"].append("postgresql")
+            (out / "metadata.json").write_text(json.dumps(metadata, indent=2))
         if r is not None and not args.query:
             from flex_compaction import flex_profile
             if flex_profile(args.private):

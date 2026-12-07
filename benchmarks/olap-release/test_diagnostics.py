@@ -58,6 +58,19 @@ EXPECTED = {
 LEAKS = ("BRAZIL", "l_shipdate", "n_name", "1994", "secret", "10.0.0.1", "idx:")
 
 
+def record_text(value):
+    """Inspect literal-bearing text, excluding numbers and opaque digests.
+
+    Timing mantissas, PIDs and SHA-256 digests can coincidentally contain 1994.
+    Exact equality against EXPECTED separately enforces the diagnostic whitelist.
+    """
+    if isinstance(value, dict):
+        return "\n".join(record_text(v) for k, v in value.items() if k not in ("sha256", "redis_library_sha256"))
+    if isinstance(value, list):
+        return "\n".join(record_text(v) for v in value)
+    return value if isinstance(value, str) else ""
+
+
 class SanitizeTests(unittest.TestCase):
     def assertNoLeaks(self, value):
         text = json.dumps(value)
@@ -435,7 +448,7 @@ class WorkerDiagnosticsTests(unittest.TestCase):
         self.assertEqual(path.name, "redis-warmup-diagnostics.json")
         self.assertTrue(path.parent.name.startswith("query-"))
         for leak in LEAKS:
-            self.assertNotIn(leak, json.dumps(record))
+            self.assertNotIn(leak, record_text(record))
         self.assertNotIn("redis_execution_diagnostics_error", record)
         self.assertNotIn("duckdb_warmup_execution_diagnostics", record)
         self.assertIn("set duckdb_adbc_execution_diagnostics", record["duckdb_adbc_execution_diagnostics_unavailable"])
@@ -510,7 +523,7 @@ class DuckdbAdbcDiagnosticsTests(unittest.TestCase):
         self.assertIn(diagnostics.DUCKDB_ADBC_DIRECTORY, seen["attach"][0])
         # No plan, literal or name reaches the record, and a pass keeps no files.
         for leak in ("secret", "n_name", "idx:", "select_scan"):
-            self.assertNotIn(leak, json.dumps(record))
+            self.assertNotIn(leak, record_text(record))
         self.assertEqual(seen["left"], [])
 
     def test_an_older_driver_refusing_the_option_still_runs(self):

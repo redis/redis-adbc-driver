@@ -1,0 +1,24 @@
+{"event": "prepared", "suite": "ssb", "scale_factor": 0.1, "queries": 13}
+{"event": "suite_error", "error": "[Errno 2] No such file or directory: '/sys/fs/cgroup/memory.max'"}
+{"event": "prepared", "suite": "ssb", "scale_factor": 0.1, "queries": 13}
+{"event": "load_start", "table": "customer"}
+{"event": "load_done", "table": "customer", "rows": 3000, "ingest_returned_rows": 3000, "seconds": 0.16999757300004603}
+{"event": "load_start", "table": "date_"}
+{"event": "load_done", "table": "date_", "rows": 255, "ingest_returned_rows": 255, "seconds": 0.0362159869999914}
+{"event": "load_start", "table": "lineorder"}
+{"event": "load_done", "table": "lineorder", "rows": 600597, "ingest_returned_rows": 600597, "seconds": 43.18854447499996}
+{"event": "load_start", "table": "part"}
+{"event": "load_done", "table": "part", "rows": 20000, "ingest_returned_rows": 20000, "seconds": 1.0064401869999529}
+{"event": "load_start", "table": "supplier"}
+{"event": "load_done", "table": "supplier", "rows": 200, "ingest_returned_rows": 200, "seconds": 0.028675727999939227}
+{"event": "comparison_load", "engine": "postgresql", "table": "customer", "rows": 3000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "customer", "rows": 3000}
+{"event": "comparison_load", "engine": "postgresql", "table": "date_", "rows": 255}
+{"event": "comparison_load", "engine": "clickhouse", "table": "date_", "rows": 255}
+{"event": "comparison_load", "engine": "postgresql", "table": "lineorder", "rows": 600597}
+{"event": "comparison_load", "engine": "clickhouse", "table": "lineorder", "rows": 600597}
+{"event": "comparison_load", "engine": "postgresql", "table": "part", "rows": 20000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "part", "rows": 20000}
+{"event": "comparison_load", "engine": "postgresql", "table": "supplier", "rows": 200}
+{"event": "comparison_load", "engine": "clickhouse", "table": "supplier", "rows": 200}
+{"event": "complete", "suite": "ssb"}

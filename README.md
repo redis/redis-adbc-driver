@@ -238,10 +238,33 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-The [performance report](PERFORMANCE.md) records the SSB, TPC-H and partial
-TPC-DS SF1 released-driver comparison with DuckDB, resource limits and query
-issues. Separate focused development-driver follow-ups preserve the historical
-baseline. Full benchmark suites remain stopped.
+On **2026-12-07**, three benchmarks completed at **SF 0.1** on dedicated EC2
+m7g.2xlarge hosts: **SSB (Star Schema Benchmark), TPC-H, and TPC-DS**. Redis used
+**Redis Software RAM with verified active 4× QPF** and driver source `4a641e2f`.
+Comparators were DuckDB 2.0.1, PostgreSQL 18.7 through ADBC, and ClickHouse
+26.11.13.2 returning Arrow.
+
+All queries passed on all four engines, including one warm-up and three timed
+executions each: **2,144 validated executions**. Times below are the **sum of
+per-query medians in seconds**, including complete result consumption.
+
+| Benchmark | Queries validated per engine | DuckDB | Redis ADBC | PostgreSQL ADBC | ClickHouse Arrow |
+|---|---:|---:|---:|---:|---:|
+| SSB, SF 0.1 | 13/13 | 0.0803 | 4.1893 | 0.2869 | 0.2683 |
+| TPC-H, SF 0.1 | 22/22 | 0.2066 | 33.5351 | 1.1566 | 0.6014 |
+| TPC-DS, SF 0.1 | 99/99 | 1.1018 | 96.9356 | 35.4632 | 4.1413 |
+
+These are informal query comparisons, not official TPC scores or suite wall
+times. Native DuckDB is embedded; client/server resource and transport profiles
+differ. Full-result multiset validation preserves duplicates and NULLs with the
+documented numeric tolerance; output ordering and exact Arrow types are not
+validated. No SF 1 or SF 10 benchmark was run for this comparison.
+
+See the [results and methodology](benchmarks/olap-release/results/sf01-ec2-four-databases-2026-12-07/README.md),
+[per-query timings](benchmarks/olap-release/results/sf01-ec2-four-databases-2026-12-07/RESULTS.md),
+and [saved EC2 rerun scripts](benchmarks/olap-release/ec2/README.md).
+The [earlier SF1 report](PERFORMANCE.md) preserves its actual released-driver,
+server, resource settings and incomplete coverage as historical evidence.
 
 ## Compatibility and validation
 

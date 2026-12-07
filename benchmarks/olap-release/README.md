@@ -1,6 +1,6 @@
 # Isolated SF1 analytical query harness
 
-Compares native DuckDB, direct Redis ADBC, and optionally DuckDB over a Redis ADBC catalog. This is an informal end-to-end comparison, not an audited TPC result. Full-suite runs remain stopped; the current authorization covers a live third-path smoke check and TPC-H Q19 only.
+Compares native DuckDB, direct Redis ADBC, and optionally DuckDB over a Redis ADBC catalog. This is an informal end-to-end comparison, not an audited TPC result. The 2026-12-07 request authorizes all three suites at SF 0.1 on EC2 against DuckDB, direct Redis ADBC, PostgreSQL ADBC and ClickHouse Arrow. SF 1 and SF 10 remain outside that request.
 
 Setup, each engine, and validation run in fresh sequential processes. The coordinator imports neither database engine. DuckDB exits before Redis starts; the Redis process opens no source DuckDB database or reference results. Each engine performs one warm-up and three fully fetched timed runs. Export/validation occur outside timing. Private typed result files retain exact Python values; external sorting uses 4096-row chunks and 32-way merges, preserving duplicates and the numeric tolerance (relative 1e-7, absolute 1e-6). Output ordering and exact cross-engine type identity are not validated. Temporary files are trusted child-created pickle files inside mode-0700 directories; never supply untrusted artifacts. Each engine worker hashes the exact bytes it writes, fsyncs each result file and records its size and SHA-256 in its status file. The validator hashes the same bytes it decodes, including its own sort/merge scratch runs, and checks them against that record. Only the result files cross processes through the private profile. The scratch runs never leave the validator, so they go to a per-query mode-0700 directory in the client's local temporary storage (`TMPDIR`, else `/tmp`), which the coordinator removes even if the validator is killed. On a macOS Docker Desktop bind mount the validator's own unsynced `sort-0` once reopened empty, failing the DuckDB reference (TPC-DS SF1 Q72 and SF 0.1 Q78, both then `not_run_no_reference` for Redis); a moment later the same file read back as zeros (Q72) or as exactly the recorded bytes (Q78). fsync does not prevent that on such a mount, but a stress loop saw it only within about a millisecond of the write; the engines' result files are reopened only by a later validator process. Each record's `validation_scratch_filesystem` says whether that scratch is on a `separate` filesystem from the private profile or the `same` one; in the release client container `/tmp` is container-local. If `/tmp` is a small tmpfs, set `TMPDIR` to local disk: scratch can reach a few times the size of the two result files being compared. A file that cannot be decoded, or that decodes but does not match its record, is `validation_failed` with an `<engine>_artifact_problem`: file, role, objects decoded, decode offset and error, and the bytes the decoder consumed (`bytes_consumed`, `sha256_consumed`), with the recorded size/digest prefix. The read-back size/digest prefix, the zero bytes at the decode offset and the first all-zero 4 KiB page come from a separate re-read after the failure, and the message says when that re-read matches the record. So a re-read that matches does not mean the decoder saw those bytes. There is no retry: a file that the decoder saw differently is never accepted. It is never reported as a `mismatch`: it says nothing about whether the engine's result was correct.
 
@@ -213,3 +213,73 @@ docker run --rm --privileged --memory 512m --memory-swap 512m --shm-size 256m -e
 ## Focused live follow-up
 
 See [Q19 follow-up](Q19-FOLLOWUP.md) for the isolated SF1 measurements: direct Redis ADBC validates, while the third-path Q19 warm-up hit the 60-second deadline. [#599](https://github.com/redis/redis-adbc-driver/issues/599) closed on 2026-11-24 on 10% subset results after [PR #637](https://github.com/redis/redis-adbc-driver/pull/637); the SF1 third-path rerun is still pending in [#648](https://github.com/redis/redis-adbc-driver/issues/648). Full suites remain stopped.
+
+
+## Optional PostgreSQL and ClickHouse comparisons
+
+`--include-postgresql --include-clickhouse` on `run.py` or `supervise.py` adds
+those engines after direct Redis. The default engine set is unchanged. Install
+`adbc-driver-postgresql`, `clickhouse-connect`, `psycopg[binary]` (loading only)
+and `sqlglot`. The private `connection.json` supplies `postgresql_uri` and a
+`clickhouse` dictionary accepted by `clickhouse_connect.get_client`; do not
+publish the file. The caller provides fresh dedicated servers in the same Linux
+network namespace. No table is dropped or truncated automatically.
+
+Setup loads the same source data, verifies every table count, creates PostgreSQL
+B-tree indexes on source key/sk and DATE columns, and runs ANALYZE. ClickHouse
+uses Nullable source types, exact Decimal precision/scale and MergeTree tables
+with `ORDER BY tuple()`. These are explicit baseline profiles, not claims of
+optimal tuning. PostgreSQL NUMERIC results arrive as Arrow text: conversion to
+Decimal uses the PostgreSQL field type metadata, never string-content guessing.
+
+SQLGlot exports dialect translations to `queries/postgresql/` and
+`queries/clickhouse/`; the original SQL is unchanged. Translation is outside the
+timer. Each adapter then uses the same four executions and separate digest-checked
+validator as existing engines. Timing includes full Arrow fetch and Python row
+materialization. PostgreSQL uses ADBC COPY, four parallel workers per gather,
+64 MB work_mem and JIT off. ClickHouse uses HTTP Arrow without compression,
+four threads, an 8 GiB query memory limit, a 60-second execution limit, disabled
+query result cache, SQL-compatible NULLs for joins and empty aggregates.
+The existing narrow Q78 reference correction also applies to PostgreSQL numeric
+semantics and is recorded explicitly. Output ordering and exact Arrow type
+identity remain outside the multiset validator's scope. Product-specific
+capability failures or value mismatches stay visible and never receive ratios.
+
+
+The comparison export also makes two explicit dialect coercions: ClickHouse
+`/` gets a Float64 numerator to preserve DuckDB floating division instead of
+truncating Decimal quotients; PostgreSQL two-argument ROUND gets a NUMERIC
+input because PostgreSQL has no ROUND(double precision, integer) overload.
+The ADBC COPY adapter removes the terminal statement delimiter before execution.
+All exported SQL is retained for review, with these changes outside timing.
+
+SSB source preparation now rejects a fractionally scaled calendar. The current
+SSB generator's fixed calendar spans 1992-01-01 through 1998-12-31 inclusive
+(2,557 days); generate only that fixed date dimension separately from the
+SF 0.1 fact/dimension generation. Older results using a 2,556-row calendar or a
+fractionally truncated calendar are different source profiles.
+
+
+ClickHouse additionally uses `group_by_use_nulls=1` for SQL ROLLUP NULLs and
+`allow_lossy_numeric_supertype=1` to give mixed Decimal/Float64 expressions a
+common floating type, as DuckDB does. Unquoted identifiers are folded to lower
+case and source columns are qualified using the complete source schema to
+avoid ClickHouse's alias substitution and case-sensitive resolution. SQL sample
+standard deviation is translated with an explicit `COUNT(value) > 1` guard;
+one-row groups return NULL rather than ClickHouse's NaN. The scalar aggregate
+guard is not applied to window expressions. These are generic dialect rules,
+not query-specific result substitutions.
+
+Query records now retain all four result-file sizes and SHA-256 hashes, the
+number of validated executions, and each worker's observed CPU affinity and
+client cgroup memory limit. Hashes identify the private typed files that the
+validator consumed; cross-engine file hashes need not match because Python
+physical types and SQL row order can differ. The multiset validator decides
+value equivalence. The supervisor's outer deadline scales to the selected
+engine count while preserving the earlier default deadline.
+
+For the complete saved cloud workflow, see [repeat the EC2 comparison](ec2/README.md):
+private configuration, creation-time ownership tags, pinned engines/dependencies,
+source/build setup, full SF 0.1 runs, verified collection, and owned-resource
+termination. Results for the 2026-12-07 run are
+[here](results/sf01-ec2-four-databases-2026-12-07/README.md).
