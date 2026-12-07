@@ -126,3 +126,35 @@ python benchmarks/olap-release/supervise.py tpcds --scale-factor 0.1 \
 Substitute `ssb` or `tpch` for the other suites. Reverify active QPF/effective
 workers/routing before timing. The fresh-host bootstrap deliberately refuses an
 existing source tree; it never silently resets an existing benchmark database.
+
+## Paired driver comparisons without reloading
+
+After a complete successful baseline pass, collect it before changing the
+driver. Then use [repeat.py](repeat.py) with the same private ownership state:
+
+```sh
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py profile \
+  --private "$BENCH_PRIVATE" --suite tpch --label baseline
+
+# Wait for the owned profile service to complete before starting the next step.
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py rerun \
+  --private "$BENCH_PRIVATE" --label changed --revision FULL_PINNED_COMMIT_SHA
+```
+
+The controller checks ownership, refuses active fixture jobs, requires all four
+engines' complete prior validations and independently verifies Software
+4x QPF/TLS/RESP3 before launching work. `rerun` preserves the old host results
+and exact harness overlay, switches/builds the pinned driver revision and runs
+all four engines with `--reuse-loaded`. Each label must be new. Follow progress
+and collect into a distinct local output directory with `runner.py status` and
+`runner.py collect`. The same `terminate` command still owns instance cleanup.
+
+`profile` runs the opt-in `TestOLAPQueryProfile` over TPC-H Q1 on its already
+loaded fixture, with four client CPUs/8 GiB and four query workers. It saves Go
+CPU/allocation profiles and top reports under a private host profile path. The
+temporary profile test is restored on exit. Run it once per revision using
+different labels, after each native timing pass. Compare typed result digests
+as well as the independently validated native results. Go profiles use Go Arrow
+allocation; primary C-bridge benchmark timings use C Arrow allocation. Keep raw
+profiles, binaries, generated scripts and operational logs private. Check profile
+service completion through SSM; `runner.py status` reports benchmark services.
