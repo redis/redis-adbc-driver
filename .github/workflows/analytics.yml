@@ -1,0 +1,102 @@
+# Copyright (c) 2026 ADBC Drivers Contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Checks the usage collector in analytics/ (#758): its Python tests, the
+# Redis-backed ones included, on an authenticated TLS Redis Software database
+# with verified 4x QPF (make redis-up); the dashboard tests; a reproducible
+# Lambda package built from the pinned, hash-checked requirements.lock; and
+# Terraform formatting and validation. Python 3.12 on arm64, like the Lambdas.
+# Nothing is deployed.
+name: Analytics
+
+on:
+  pull_request:
+    paths:
+      - analytics/**
+      - .github/workflows/analytics.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: analytics-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Validation traffic must not inflate product usage metrics.
+env:
+  REDIS_ADBC_TELEMETRY_DISABLED: "true"
+  CHECKPOINT_DISABLE: "1"
+
+jobs:
+  analytics:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install the Lambda package's pinned dependencies
+        run: |
+          python -m pip install --require-hashes --no-deps -r analytics/requirements.lock
+          # The pins must satisfy requirements.txt's ranges: with no index,
+          # pip can only accept the installed versions.
+          python -m pip install --dry-run --no-index -r analytics/requirements.txt
+
+      - name: Build the Lambda package twice and compare
+        run: |
+          bash analytics/deploy/package-serverless.sh "$RUNNER_TEMP/collector-1.zip"
+          bash analytics/deploy/package-serverless.sh "$RUNNER_TEMP/collector-2.zip"
+          cmp "$RUNNER_TEMP/collector-1.zip" "$RUNNER_TEMP/collector-2.zip"
+          sha256sum "$RUNNER_TEMP/collector-1.zip"
+
+      - name: Dashboard tests
+        run: node --test analytics/test_dashboard.cjs
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform format and validation
+        run: |
+          terraform -chdir=analytics/deploy/terraform fmt -check -recursive -diff
+          # No backend, state or credentials: validation only.
+          terraform -chdir=analytics/deploy/terraform init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=analytics/deploy/terraform validate
+
+      - name: Start authenticated TLS Redis Software
+        working-directory: go
+        run: make redis-up
+
+      # make redis-up exported REDIS_URI and SSL_CERT_FILE for this database.
+      - name: Collector tests on Redis Software
+        run: |
+          set -o pipefail  # tee must not hide a failure
+          ANALYTICS_TEST_REDIS_URL="$REDIS_URI" python -m unittest discover -s analytics -p 'test_*.py' -v 2>&1 | tee "$RUNNER_TEMP/analytics.log"
+          # Every Redis-backed test must have run.
+          if grep -E ' \.\.\. skipped' "$RUNNER_TEMP/analytics.log"; then
+            echo "collector tests were skipped" >&2
+            exit 1
+          fi
+
+      - name: Redis logs on failure
+        if: failure()
+        working-directory: go
+        run: docker compose logs --no-color redis-software
+
+      - name: Stop test Redis
+        if: always()
+        working-directory: go
+        run: make redis-down

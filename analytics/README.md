@@ -310,8 +310,17 @@ References: [PyPI download dataset](https://packaging.python.org/en/latest/guide
 
 ```sh
 ANALYTICS_TEST_REDIS_URL="$ANALYTICS_REDIS_URL" python3 -m unittest discover -s analytics -p 'test_*.py' -v
+node --test analytics/test_dashboard.cjs
 cd go && env -u REDIS_URI REDIS_ADBC_TELEMETRY_DISABLED=true go test -race -count=1 -p 1 -run '^TestUsage' ./...
 ```
+
+The [Analytics workflow](../.github/workflows/analytics.yml) runs on pull requests
+that change `analytics/` (#758), with Python 3.12 on arm64 like the Lambdas. It
+installs `requirements.lock`, builds the Lambda package twice and requires
+identical zips, and runs the dashboard tests and `terraform fmt -check` and
+`terraform validate` (without a backend). It runs the Python tests, the
+Redis-backed ones included, on a `make -C go redis-up` Software database, and
+fails if any test is skipped. It deploys nothing.
 
 These checks cover wire validation, access control, retry/order handling,
 retention, pagination, Arrow reader ownership, cancellation, late errors,
