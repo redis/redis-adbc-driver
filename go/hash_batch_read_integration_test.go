@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/apache/arrow-adbc/go/adbc"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,8 +16,8 @@ import (
 )
 
 func TestHashBatchSoftwareSQLVisibilityAndCorruption(t *testing.T) {
-	diagnostics := filepath.Join(t.TempDir(), "execution.json")
-	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringHashBatchReads: "true", OptionStringExecutionDiagnosticsFile: diagnostics})
+	diagnostics := t.TempDir()
+	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringHashBatchReads: "true"})
 	const table = "it_hash_batch_visibility"
 	h.dropTables(table)
 	t.Cleanup(func() { h.dropTables(table) })
@@ -24,11 +25,18 @@ func TestHashBatchSoftwareSQLVisibilityAndCorruption(t *testing.T) {
 	h.exec("INSERT INTO " + table + " SELECT i,9007199254740993.000000000000000001,'old' FROM generate_series(1,300) AS g(i)")
 	h.exec("UPDATE " + table + " SET note='changed' WHERE id=1")
 	h.exec("DELETE FROM " + table + " WHERE id=2")
+	if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringExecutionDiagnosticsFile, diagnostics); err != nil {
+		t.Fatal(err)
+	}
 	rows, _ := h.query("SELECT id,v,note FROM " + table + " ORDER BY id")
 	if len(rows) != 299 || rows[0] != "1|9007199254740993.000000000000000001|changed" || rows[1] != "3|9007199254740993.000000000000000001|old" {
 		t.Fatal("visibility/exact decimal changed", len(rows))
 	}
-	data, err := os.ReadFile(diagnostics)
+	files, err := filepath.Glob(filepath.Join(diagnostics, "*.execution.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatal("expected one diagnostic execution", len(files), err)
+	}
+	data, err := os.ReadFile(files[0])
 	if err != nil {
 		t.Fatal(err)
 	}

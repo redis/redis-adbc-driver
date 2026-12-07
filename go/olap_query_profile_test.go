@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/apache/arrow-adbc/go/adbc"
 	"os"
 	"runtime"
 	"sort"
@@ -38,9 +39,6 @@ func TestOLAPQueryProfile(t *testing.T) {
 		opts["adbc.redis.hash_batch_reads"] = mode
 	}
 	diagnostics := os.Getenv("REDIS_OLAP_PROFILE_DIAGNOSTICS")
-	if diagnostics != "" {
-		opts[OptionStringExecutionDiagnosticsFile] = diagnostics
-	}
 	h := openWith(t, os.Getenv("REDIS_URI"), opts)
 	ctx, cancel := context.WithTimeout(h.ctx, 60*time.Second)
 	defer cancel()
@@ -49,6 +47,11 @@ func TestOLAPQueryProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close(context.Background())
+	if diagnostics != "" {
+		if err := st.(adbc.GetSetOptionsWithContext).SetOption(ctx, OptionStringExecutionDiagnosticsFile, diagnostics); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := st.SetSqlQuery(ctx, string(sql)); err != nil {
 		t.Fatal(err)
 	}

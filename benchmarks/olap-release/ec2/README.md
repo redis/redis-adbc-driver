@@ -225,3 +225,15 @@ result digests. It exports numeric metrics, profile/query/binary hashes, cgroup
 counter deltas and symbol-level top reports, rejecting operational identifiers
 or private paths. Raw pprof, binaries, logs and literal-bearing diagnostics stay
 on the private owned host until cleanup.
+
+Audit two or more complete collected passes without AWS access:
+
+```sh
+python benchmarks/olap-release/audit_ec2_results.py \
+  "$BASELINE_OUTPUT" "$BATCH_ENABLED_OUTPUT" "$DEFAULT_OUTPUT" \
+  --output "$COMPARISON_OUTPUT/evidence-audit.json"
+```
+
+This checks every engine's complete-fetch validation counts, worker exit/OOM
+status, CPU affinity, client memory limit, native-library hash and Software
+pre/post RAM/4x QPF proof, in addition to paired source/query/harness checks.

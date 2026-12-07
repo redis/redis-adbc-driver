@@ -37,7 +37,7 @@ assert len({r['typed_multiset_sha256'] for r in records})==1
 before=json.loads((out/'server-before.json').read_text());after=json.loads((out/'server-after.json').read_text())
 def cpu(v):return {k:int(n) for k,n in (line.split() for line in v['cpu.stat'].splitlines())}
 a,b=cpu(after),cpu(before)
-server={k:(a[k]-b[k])/1e6 for k in ['usage_usec','user_usec','system_usec']}
+server={'cpu_'+k.removesuffix('_usec')+'_seconds_delta':(a[k]-b[k])/1e6 for k in ['usage_usec','user_usec','system_usec']}
 server.update(memory_current_before=int(before['memory.current']),memory_current_after=int(after['memory.current']),lifetime_memory_peak_after=int(after['memory.peak']))
 # pprof top includes only symbol-level attribution. Refuse unexpected paths/identifiers.
 tops={name:(out/(name+'.txt')).read_text() for name in ['cpu-top','alloc-top']}
