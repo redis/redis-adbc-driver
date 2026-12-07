@@ -1,11 +1,16 @@
 """Cloud safety boundaries; no AWS calls or real infrastructure identifiers."""
 import datetime as dt
+import base64
+import hashlib
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import tarfile
 
-from ec2.runner import provision, validate_config, verify_owned
+from ec2.runner import collect, provision, validate_config, verify_owned
 
 
 def config():
@@ -17,6 +22,29 @@ def config():
 
 
 class EC2RunnerTests(unittest.TestCase):
+    def test_partial_collection_does_not_claim_a_complete_report(self):
+        buffer=io.BytesIO()
+        with tarfile.open(fileobj=buffer,mode='w:gz') as archive:
+            data=b'{}\n';info=tarfile.TarInfo('ssb/queries.jsonl');info.size=len(data)
+            archive.addfile(info,io.BytesIO(data))
+        encoded=base64.b64encode(buffer.getvalue()).decode()
+        metadata={'encoded_bytes':len(encoded),'encoded_sha256':hashlib.sha256(encoded.encode()).hexdigest()}
+        def reply(_ssm,_host,text,_private):
+            return encoded if text.startswith('dd if=') else json.dumps(metadata)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);private=root/'private';private.mkdir();output=root/'output'
+            state={'hosts':[{'suite':'ssb','root':'/example','prefix':'example'}]}
+            with patch('ec2.runner.command',side_effect=reply):
+                collect(object(),state,private,output)
+            self.assertTrue((output/'ssb/queries.jsonl').exists())
+            self.assertFalse((output/'RESULTS.md').exists())
+            self.assertFalse((output/'summary.json').exists())
+            metadata['encoded_sha256']='0'*64
+            with patch('ec2.runner.command',side_effect=reply):
+                with self.assertRaisesRegex(ValueError,'digest mismatch'):
+                    collect(object(),state,private,root/'invalid')
+            self.assertFalse((root/'invalid/ssb/queries.jsonl').exists())
+
     def test_expired_policy_and_unapproved_team_refuse_provisioning(self):
         cfg=config();cfg['policy_verified_utc']=(dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=2)).isoformat()
         with self.assertRaisesRegex(ValueError,'reverify'):validate_config(cfg)

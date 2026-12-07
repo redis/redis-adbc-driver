@@ -17,7 +17,7 @@ def launch(host, action, label, revision, profile_test):
     root, prefix = host['root'], host['prefix']
     # Inputs are controller-owned; use shell quoting for every path/value.
     code = r'''
-import base64,json,os,pathlib,shlex,subprocess,sys
+import base64,hashlib,json,os,pathlib,shlex,subprocess,sys
 root=pathlib.Path(ROOT);prefix=PREFIX;label=LABEL;action=ACTION
 repo=root/'source';cfg=json.loads((root/'config.json').read_text())
 def run(*args,**kwargs):return subprocess.check_output(args,text=True,**kwargs).strip()
@@ -36,6 +36,11 @@ if action=='profile':
  assert not out.exists(),'profile label exists'
  out.mkdir();test=repo/'go/olap_query_profile_test.go';original=test.read_bytes() if test.exists() else None
  test.write_bytes(base64.b64decode(PROFILE_TEST))
+ (out/'method.json').write_text(json.dumps({'driver_source_commit':run('git','-C',str(repo),'rev-parse','HEAD'),
+  'profile_test_sha256':hashlib.sha256(test.read_bytes()).hexdigest(),
+  'query_sha256':hashlib.sha256((root/'results'/cfg['suite']/'queries/1.sql').read_bytes()).hexdigest(),
+  'query_workers':4,'client_cpu_set':'4-7','client_memory_limit_bytes':8589934592,
+  'memory_profile_rate':4096,'allocator':'Go Arrow; native comparison uses C Arrow'},indent=2)+'\n')
  commands=['#!/bin/bash','set -euo pipefail','export PATH='+shlex.quote(str(root/'go/bin'))+':$PATH',
   'export GOCACHE='+shlex.quote(str(root/'go-cache')),'export GOMODCACHE='+shlex.quote(str(root/'go-mod-cache')),
   'cd '+shlex.quote(str(repo/'go')),'go test -c -o '+shlex.quote(str(out/'query.test'))+' .']
@@ -49,7 +54,12 @@ if action=='profile':
  args+=[prefix+'-client',str(out/'query.test'),'-test.run=^TestOLAPQueryProfile$',
   '-test.v','-test.count=1','-test.cpuprofile='+str(out/'cpu.pprof'),
   '-test.memprofile='+str(out/'alloc.pprof'),'-test.memprofilerate=4096']
- commands+=['chmod 755 '+shlex.quote(str(out/'query.test')),'chown -R 1000:1000 '+shlex.quote(str(out)),shlex.join(args)]
+ # Record only numeric cgroup counters; do not export container IDs or paths.
+ metrics="import json,pathlib; p=pathlib.Path('/proc/"+pid+"/cgroup'); g=pathlib.Path('/sys/fs/cgroup')/p.read_text().strip().split('::',1)[1].lstrip('/'); print(json.dumps({n:(g/n).read_text() for n in ['cpu.stat','memory.current','memory.peak']}))"
+ sample=shlex.join(['python3','-c',metrics])
+ commands+=['chmod 755 '+shlex.quote(str(out/'query.test')),'chown -R 1000:1000 '+shlex.quote(str(out)),
+  sample+' > '+shlex.quote(str(out/'server-before.json')),shlex.join(args),
+  sample+' > '+shlex.quote(str(out/'server-after.json'))]
  # Restore only the temporary profiling test, including on failure.
  restore='rm -f '+shlex.quote(str(test)) if original is None else 'printf %s '+shlex.quote(base64.b64encode(original).decode())+' | base64 -d > '+shlex.quote(str(test))
  commands.insert(2,'trap '+shlex.quote(restore)+' EXIT')
@@ -60,6 +70,9 @@ else:
  old=root/('results-before-'+label);assert not old.exists(),'rerun label exists'
  # Existing exports must be collected before this changes source provenance.
  overlay=root/('harness-before-'+label);overlay.mkdir()
+ (overlay/'driver-revision.txt').write_text(run('git','-C',str(repo),'rev-parse','HEAD')+'\n')
+ (overlay/'libadbc_driver_redis.so').write_bytes((repo/'go/build/libadbc_driver_redis.so').read_bytes())
+ (overlay/'public-export.tar.gz').write_bytes((root/'public-export.tar.gz').read_bytes())
  names=['run.py','isolation.py','supervise.py','comparison_adapters.py','diagnostics.py','flex_compaction.py']
  for name in names:(overlay/name).write_bytes((repo/'benchmarks/olap-release'/name).read_bytes())
  # The bootstrap deliberately overlays this exact harness on a frozen driver.
@@ -74,8 +87,19 @@ else:
   'export GOCACHE='+shlex.quote(str(root/'go-cache')),'export GOMODCACHE='+shlex.quote(str(root/'go-mod-cache')),
   'make -C '+shlex.quote(str(repo/'go'))+' build']
  (root/'results').rename(old);(root/'results').mkdir();os.chown(root/'results',1000,1000)
+ suite_output=root/'results'/cfg['suite'];suite_output.mkdir();os.chown(suite_output,1000,1000)
+ (suite_output/'redis-preflight.json').write_bytes((root/'public-export'/cfg['suite']/'redis-postflight.json').read_bytes())
  text=(root/'run.sh').read_text();assert '--reuse-loaded' not in text
- script=root/('rerun-'+label+'.sh');commands.append(text.split('exec ',1)[1].strip()+' --reuse-loaded')
+ script=root/('rerun-'+label+'.sh')
+ args=shlex.split(text.split('exec ',1)[1].strip())+['--reuse-loaded']
+ if cfg['suite'] in ['tpch','tpcds']:
+  # The original client was --rm with HOME=/tmp. Its downloaded extension
+  # cache disappeared; reinstall inside this new container before source/query
+  # preparation. This does not generate/reload data or enter timed execution.
+  image=max(i for i,value in enumerate(args) if value==prefix+'-client')
+  install=shlex.join([str(root/'venv/bin/python'),'-c',"import duckdb; duckdb.connect().execute('INSTALL "+cfg['suite']+"')"])
+  args=args[:image+1]+['/bin/bash','-c','set -euo pipefail; '+install+'; exec '+shlex.join(args[image+1:])]
+ commands.append(shlex.join(args))
  unit=prefix+'-run'
 script.write_text('\n'.join(commands)+'\n');script.chmod(0o700)
 subprocess.run(['systemctl','reset-failed',unit],check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

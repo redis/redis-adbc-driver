@@ -2,6 +2,9 @@
 
 See [intent](intent.md), [spec](spec.md) and [validation](validation.md).
 
+Status: all six steps completed; implementation and paired evidence are in
+[PR #873](https://github.com/redis/redis-adbc-driver/pull/873), awaiting maintainer review.
+
 1. Add typed partial states and a lazy pure-numeric expression DAG, retaining
    existing transport and external merge. Add differential/bounds/error tests.
 2. Validate on a dedicated local Software fixture with active verified 4x QPF;

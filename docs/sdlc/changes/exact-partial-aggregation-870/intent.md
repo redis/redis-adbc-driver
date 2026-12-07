@@ -1,7 +1,8 @@
 # Intent
 
-2026-12-07. Requestor: Albert Wong. Author: Codex. Status: implementation and
-validation in progress. Base: `77feea5a`; measured driver baseline: `4a641e2f`.
+2026-12-07. Requestor: Albert Wong. Author: Codex. Status: implemented and measured;
+maintainer review pending in [PR #873](https://github.com/redis/redis-adbc-driver/pull/873).
+Base: `77feea5a`; measured driver baseline: `4a641e2f`; changed driver: `4a0b6be5`.
 
 Implement [#870](https://github.com/redis/redis-adbc-driver/issues/870): reduce
 per-row serialization/allocation in exact grouped aggregates, then run all SSB,
