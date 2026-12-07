@@ -63,6 +63,13 @@ A client that describes every listed table can therefore finish discovery, but
 reading an unmanaged table on the bound connection fails. Read live and
 unmanaged tables on an unbound connection, with their per-statement semantics.
 
+### Flex mode
+
+[Flex mode](redis-flex.md#snapshot-modes) supports the shared view on managed
+tables with this contract. Flex mode refuses ALTER TABLE and live tables
+whether or not a view is bound. See the
+[Flex validation](sdlc/changes/flex-shared-snapshot-775/validation.md).
+
 ## Boundary, authority and bounds
 
 The boundary is the existing managed catalog and its storage protocol 17 in one
