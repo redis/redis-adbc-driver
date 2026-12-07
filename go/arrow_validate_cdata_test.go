@@ -6,6 +6,7 @@ package redis
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -191,4 +192,75 @@ func TestCImportedRunEndNestedValidation(t *testing.T) {
 		inStruct.Release()
 		inList.Release()
 	}
+}
+
+// NULL arrays imported through C Data have no buffers. Arrow Go v18.9.0's
+// validator needs the driver's placeholder for them (#647; fixed upstream by
+// apache/arrow-go#1550, unreleased). This outcome must hold both with that
+// adaptation and after it is removed: every shape is accepted unchanged, and
+// the caller's imported data is never modified.
+func TestCImportedNullRoundTripValidation(t *testing.T) {
+	mem := memory.NewCheckedAllocator(memory.DefaultAllocator)
+	defer mem.AssertSize(t, 0)
+	null := array.NewNull(4)
+	defer null.Release()
+	build := map[string]func() arrow.Array{
+		"top":    func() arrow.Array { null.Retain(); return null },
+		"sliced": func() arrow.Array { return array.NewSlice(null, 1, 3) },
+		"empty":  func() arrow.Array { return array.NewSlice(null, 2, 2) },
+		"struct": func() arrow.Array {
+			ids := inventoryJSON(t, mem, arrow.PrimitiveTypes.Int64, `[1,null,3,4]`)
+			defer ids.Release()
+			a, err := array.NewStructArrayWithNulls([]arrow.Array{null, ids}, []string{"n", "id"}, nil, 0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return a
+		},
+		"struct_of_sliced": func() arrow.Array {
+			child := array.NewSlice(null, 1, 4)
+			defer child.Release()
+			a, err := array.NewStructArrayWithNulls([]arrow.Array{child}, []string{"n"}, nil, 0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return a
+		},
+		"list": func() arrow.Array {
+			offsets := inventoryJSON(t, mem, arrow.PrimitiveTypes.Int32, `[0,1,1,4]`)
+			defer offsets.Release()
+			data := array.NewData(arrow.ListOf(arrow.Null), 3, []*memory.Buffer{nil, offsets.Data().Buffers()[1]}, []arrow.ArrayData{null.Data()}, 0, 0)
+			defer data.Release()
+			return array.NewListData(data)
+		},
+	}
+	for name, make := range build {
+		t.Run(name, func(t *testing.T) {
+			source := make()
+			defer source.Release()
+			imported := cDataRoundTrip(t, source)
+			defer imported.Release()
+			before := bufferCounts(imported.Data())
+			if !array.Equal(source, imported) {
+				t.Fatalf("C round trip changed the input: %s != %s", source, imported)
+			}
+			schema := arrow.NewSchema([]arrow.Field{{Name: "v", Type: imported.DataType(), Nullable: true}}, nil)
+			rec := array.NewRecordBatch(schema, []arrow.Array{imported}, int64(imported.Len()))
+			defer rec.Release()
+			if err := validateInputRecord(rec); err != nil {
+				t.Fatal(err)
+			}
+			if after := bufferCounts(imported.Data()); after != before {
+				t.Fatalf("validation modified caller-owned buffers: %s -> %s", before, after)
+			}
+		})
+	}
+}
+
+func bufferCounts(data arrow.ArrayData) string {
+	s := fmt.Sprint(len(data.Buffers()))
+	for _, child := range data.Children() {
+		s += "(" + bufferCounts(child) + ")"
+	}
+	return s
 }
