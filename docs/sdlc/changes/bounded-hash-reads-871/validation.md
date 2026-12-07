@@ -95,3 +95,20 @@ credentials, Redis Software license files and operational logs stay private.
 Agent self-review covered correctness/lifecycle, data ownership/security and
 evidence. At the user's request, separate agents reviewed evidence/provenance and
 documentation/reproducibility in parallel; no actionable findings remained. Human maintainer review remains outstanding; no merge was performed.
+
+## PR #879 main-branch integration follow-up
+
+Merged `main` at `5a0ec7b8740f151af64b621f938faae722a51593` into the
+existing branch without rewriting its measured commits. The two content
+conflicts were the database/connection option plumbing: retain both the
+opt-in HASH reader and the upstream stage-history/heap-profile diagnostics.
+The public HASH-batch default remains `false`. The frozen result directory,
+measured source revisions, SQL bytes and settings are unchanged; this merge is
+not a new performance measurement.
+
+Conflict-resolution checks: unit-only all-package Go tests, `go vet ./...`,
+`make -C go build`, generated function inventory, and the benchmark diagnostics
+and isolation unit tests passed (82 Python tests, one optional skip). No live
+Redis fixture or benchmark was run for this merge. Review checked option
+copy/readback behavior, preserved generated function entries and diagnostics
+allowlists, data ownership boundaries, and the unchanged historical evidence.

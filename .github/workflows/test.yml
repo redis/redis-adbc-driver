@@ -372,6 +372,11 @@ jobs:
           fi
           go vet ./...
           go vet -tags driverlib ./pkg
+      # Regenerating driver.go would drop the C handle holders and other
+      # documented local additions (#655).
+      - name: Generated C bridge matches the pinned driverbase template plus local patch
+        working-directory: go
+        run: go run ./internal/cmd/ffitemplate
       - name: C bridge holder ownership with strict pointer checks
         working-directory: go
         run: env -u REDIS_URI -u REDIS_SNAPSHOT_URI GOEXPERIMENT=cgocheck2 go test -count=1 -p 1 -race -gcflags=all=-d=checkptr=2 -tags driverlib ./pkg

@@ -186,7 +186,7 @@ func TestExecutionDiagnosticsLive(t *testing.T) {
 	var grant atomic.Int64
 	e := &executor{aggregateMetrics: &partitionMetrics{}, workerGrant: &grant}
 	cfg := &clientConfig{}
-	finish := e.startDiagnostics(path, cfg)
+	finish := e.startDiagnostics(path, cfg, diagnosticsOptions{})
 	d := e.diagnostics
 	d.setPhase("partition_fetch")
 	d.setPlan(map[string]any{"kind": "partitioned_exact"})
@@ -225,7 +225,7 @@ func TestExecutionDiagnosticsLive(t *testing.T) {
 		t.Fatal("sidecar permissions")
 	}
 	// Optional I/O failure must never replace the query's error.
-	e.startDiagnostics(filepath.Join(t.TempDir(), "missing", "out.json"), cfg)(fmt.Errorf("original"))
+	e.startDiagnostics(filepath.Join(t.TempDir(), "missing", "out.json"), cfg, diagnosticsOptions{})(fmt.Errorf("original"))
 }
 
 func TestSQLExecutionDiagnosticsAndStreamTopK(t *testing.T) {

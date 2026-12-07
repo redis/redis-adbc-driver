@@ -387,8 +387,17 @@ CREATE TABLE analytics.adults AS SELECT name, age FROM analytics.users WHERE age
   written with the ordinary non-replaying live inserts, so a failure can leave the
   new table with some of its rows. A row whose values are all NULL is refused,
   because a HASH needs a field. Parameters are not supported.
-- Concurrent creation of two tables on the same new prefix is not fenced against
-  each other; give concurrent creators distinct prefixes.
+- **Concurrent creation** on one new prefix is fenced (#761): of two
+  creations whose prefixes are equal or overlap, SQL or Arrow, at most one
+  succeeds. A creation claims its prefix together with its registration. While
+  another creation's claim overlaps it, creation fails with `55006`
+  (object_in_use) and creates nothing; retry once that creation has finished. A
+  creation that claims only after another one has finished finds that table's
+  index and fails as above, also creating nothing. A claim expires 10 minutes
+  after it was made, so an interrupted creation doesn't block its prefix for
+  good. If a creation's claim expired and another creation took it before the
+  first one finished, the first one fails with `40001` and leaves a building
+  registration and its index; `DROP TABLE` removes them.
 - Creation is not atomic across registration and index creation; on failure use
   `redis-adbc live resume` or `DROP TABLE` as for Arrow creation. `IF NOT EXISTS`
   is a no-op for an existing live table of that name. Temporary live tables are
@@ -515,7 +524,9 @@ ingestion.
 
 Set `adbc.redis.ingest.live_source` on the statement before ingesting. The option
 is JSON and persists until cleared with an empty string. Creation requires an
-empty application prefix, including no nested or non-HASH keys. The Arrow schema
+empty application prefix, including no nested or non-HASH keys, that no other
+live table's index covers or sits inside. Concurrent creations on overlapping
+prefixes are fenced as for [SQL-created live tables](#sql-created-live-tables). The Arrow schema
 must contain at least one public column; `__key` is optional and must be a string
 when supplied. The driver creates its own generated Search index and registration
 before consuming batches. `create_append` uses this configuration only to create

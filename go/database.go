@@ -72,7 +72,9 @@ type databaseImpl struct {
 	numericResult                    ColType // adbc.redis.unconstrained_numeric
 	// diagnosticsDir is adbc.redis.execution_diagnostics_file as a directory
 	// for new connections (see execution_diagnostics_dir.go).
-	diagnosticsDir         string
+	diagnosticsDir string
+	// diagOpts are the opt-in diagnostics aids (#760), copied to connections.
+	diagOpts               diagnosticsOptions
 	hashBatchReadsDisabled bool
 	// stream is adbc.redis.stream_results and adbc.redis.stream_batch_rows.
 	stream streamSettings
@@ -429,6 +431,7 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 		stream:       d.stream,
 		// Copied: a later database change applies to new connections only.
 		diagnosticsDir: d.diagnosticsDir,
+		diagOpts:       d.diagOpts,
 		numericResult:  d.numericResult,
 		clientCfg:      cfg,
 		timeouts:       t,
@@ -632,6 +635,9 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 		return d.diagnosticsDir, nil
 	case OptionStringHashBatchReads:
 		return strconv.FormatBool(!d.hashBatchReadsDisabled), nil
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		v, _ := d.diagOpts.get(key)
+		return v, nil
 	case OptionStringStreamResults, OptionIntStreamBatchRows, OptionIntStreamBatchBytes:
 		return d.stream.get(key), nil
 	case OptionStringStatementTimeout:
@@ -829,6 +835,9 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 			return err
 		}
 		d.diagnosticsDir = value
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		_, err := d.diagOpts.set(key, value)
+		return err
 	case OptionStringStreamResults, OptionIntStreamBatchRows, OptionIntStreamBatchBytes:
 		return d.stream.set(key, value)
 	case OptionStringStatementTimeout:

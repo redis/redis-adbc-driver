@@ -11,6 +11,12 @@ variable "hosted_zone_id" { type = string }
 variable "read_token_parameter" { type = string }
 variable "schedules_enabled" { default = false }
 variable "baseline_required" { default = true }
+variable "alarm_actions" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "ARNs (for example an SNS topic) notified when a function's error alarm fires or clears. Empty: the alarms only show in CloudWatch."
+}
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -195,8 +201,27 @@ resource "aws_cloudwatch_metric_alarm" "worker_errors" {
   threshold           = 0
   treat_missing_data  = "notBreaching"
   dimensions          = { FunctionName = aws_lambda_function.collector["refresh"].function_name }
-  # No notification destination is invented. Wire the operator's existing alarm
-  # destination when available; the alarm remains visible in CloudWatch.
+  # No notification destination is invented: the operator supplies one (#758).
+  alarm_actions = var.alarm_actions
+  ok_actions    = var.alarm_actions
+}
+
+# The same alarm for the other functions. The refresh function's keeps its
+# original name and address.
+resource "aws_cloudwatch_metric_alarm" "function_errors" {
+  for_each            = toset(["api", "downloads"])
+  alarm_name          = "${local.name}-${each.key}-errors"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "Errors"
+  namespace           = "AWS/Lambda"
+  period              = 900
+  statistic           = "Sum"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+  dimensions          = { FunctionName = aws_lambda_function.collector[each.key].function_name }
+  alarm_actions       = var.alarm_actions
+  ok_actions          = var.alarm_actions
 }
 
 output "staging_url" { value = aws_apigatewayv2_api.collector.api_endpoint }
