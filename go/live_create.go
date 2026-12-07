@@ -162,15 +162,24 @@ func (s *store) requireUnusedLivePrefix(ctx context.Context, prefix string) erro
 }
 
 // createLiveRegistration reserves, indexes and publishes a new registration on
-// an empty prefix. It is not atomic: a failure can leave a building
+// an empty prefix. The reservation claims the prefix, so concurrent creations
+// on overlapping prefixes cannot both publish (see live_create_claim.go). It is
+// not atomic: a failure after the index check can leave a building
 // registration or its index, recoverable with live resume/unregister. An
 // uncertain index creation is never replayed.
 func (s *store) createLiveRegistration(ctx context.Context, meta *tableMeta) (string, error) {
 	if err := s.requireEmptyUnmanagedPrefix(ctx, meta.prefix()); err != nil {
 		return "", err
 	}
-	before, err := s.reserveLive(ctx, meta)
+	before, err := s.reserveLiveCreation(ctx, meta)
 	if err != nil {
+		return "", err
+	}
+	if err := s.requireNoOtherLiveIndex(ctx, meta); err != nil {
+		// Nothing was created yet: withdraw the reservation and its claim.
+		if werr := s.withdrawLiveCreation(ctx, meta, before); werr != nil {
+			return "", errorf(adbc.StatusIO, "%v; %v", err, werr)
+		}
 		return "", err
 	}
 	if err := s.searchDo(ctx, meta.index(), liveIndexArgs(meta)...).Err(); err != nil {
@@ -182,7 +191,7 @@ func (s *store) createLiveRegistration(ctx context.Context, meta *tableMeta) (st
 	if err := s.awaitIndexReady(ctx, meta.index()); err != nil {
 		return "", err
 	}
-	return before, s.publishLive(ctx, meta.Name, before, meta)
+	return before, s.publishLiveCreation(ctx, meta, before)
 }
 
 // tryCreateLiveTable runs CREATE TABLE in a live schema. The SQL definition
