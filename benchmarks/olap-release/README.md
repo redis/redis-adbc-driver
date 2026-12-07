@@ -107,6 +107,12 @@ Every query record also keeps what the SF1 Flex failure issues ([#696](https://g
   - off by default (above);
   - rejected by an older driver at `ATTACH`, with the redacted message: the query then runs without the option;
   - opted in, but the worker returned no diagnostics.
+- **Stage history and heap profiles (opt-in, #760):** a private profile can turn on the driver's [stage history and heap profiles](../../docs/execution-diagnostics.md#stage-history-and-heap-profiles) for one query's instrumented runs, without a rebuild. Both are off when absent, and `run_query` rejects a malformed value before any engine runs.
+  - **Profile keys.** `"redis_execution_diagnostics_stages"` is an integer from 1 to 1000. `"redis_execution_heap_profile_dir"` is an absolute private directory; each query and engine writes to `<dir>/<suite>/<query>/<engine>/`, outside the per-query folder, so the profiles outlive it. The harness never removes them.
+  - **Where they apply.** On direct Redis ADBC, the warm-up statement only, like its diagnostics file. On DuckDB over Redis ADBC, only with `duckdb_adbc_execution_diagnostics` on, as `ATTACH` options, so they cover the warm-up and the timed runs.
+  - **What the record keeps.** `redis_execution_aids` or `duckdb_adbc_execution_aids` holds `stages`, `heap_profiles` and `heap_profile_files` (a count), never the path. The direct route's `redis_warmup_execution_diagnostics` adds `stages` (each with `stage`, `current`, `phase`, the sanitized `plan` and the counters) and `stages_dropped`, reduced like `plan`, and `heap_profiles: true`. A DuckDB-over-ADBC run's entry adds the `stages` and `stages_dropped` totals.
+  - **An older driver** that refuses them still runs the query, with diagnostics but without the aids, and with the redacted message in `<engine>_execution_aids_error`.
+  - Heap profiles name the driver's and Python's functions, not SQL values, but keep them private with the rest of the profile.
 - **`<engine>_flex_tiers_before` (Flex profiles; `redis` and `duckdb_adbc`):** the coordinator samples `INFO keyspace`, `INFO Bigredis-Keyspace` and `INFO memory` with `redis-py` over RESP3 just before starting each Redis-backed engine. It does not call the management API.
   - Fields: `captured_utc`, `keys` (`db0`), `endpoint_used_memory`, `ram_objects` and `flash_objects` (the shard's `bigdb0` `ram=` and `disk=` counts), and `split_available`.
   - The two counts overlap. On the measured shard `ram` was `clean + dirty`, and a clean object also has a flash copy, so they do not add up to `keys`.

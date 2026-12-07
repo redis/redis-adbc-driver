@@ -400,7 +400,7 @@ func (c *connectionImpl) ReadPartition(ctx context.Context, data []byte) (result
 	}
 	// Each partition read is one execution, sampled until its stream closes
 	// (#767), in this connection's diagnostics directory.
-	ctx, slot := withDiagnosticsSlot(ctx, connectionDiagnosticsPath(c, time.Now()), c.clientCfg, "partition_read")
+	ctx, slot := withDiagnosticsSlot(ctx, connectionDiagnosticsPath(c, time.Now()), c.clientCfg, c.diagOpts, "partition_read")
 	if slot != nil {
 		// Registered after the transport's defer, so it runs first: it sees the
 		// final reader, and the transport then attaches to that reader's close.

@@ -61,6 +61,9 @@ type connectionImpl struct {
 	// (from the database unless set on the connection; see
 	// execution_diagnostics_dir.go).
 	diagnosticsDir string
+	// diagOpts are the opt-in diagnostics aids (#760), from the database
+	// unless set here, and copied to statements.
+	diagOpts diagnosticsOptions
 	// stream is adbc.redis.stream_results and stream_batch_rows, from the
 	// database; streams are the results being streamed (see stream.go).
 	stream  streamSettings
@@ -126,6 +129,9 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return formatUnconstrainedNumeric(c.numericResult), nil
 	case OptionStringExecutionDiagnosticsFile:
 		return c.diagnosticsDir, nil
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		v, _ := c.diagOpts.get(key)
+		return v, nil
 	case OptionStringStatementTimeout:
 		return formatTimeout(c.sess.statementTimeout()), nil
 	case OptionStringReadTimeout:
@@ -265,6 +271,9 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		}
 		c.diagnosticsDir = value
 		return nil
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		_, err := c.diagOpts.set(key, value)
+		return err
 	case OptionStringStatementTimeout:
 		d, err := parseTimeout(key, value)
 		if err != nil {
@@ -419,6 +428,7 @@ func (c *connectionImpl) NewStatement(ctx context.Context) (adbc.StatementWithCo
 		conn:              c,
 		ingest:            driverbase.NewBulkIngestOptions(),
 		stream:            c.stream,
+		diagOpts:          c.diagOpts,
 		partitionCount:    c.partitionCount,
 	}
 	// Not driverbase.NewStatement(st): its wrapper embeds the StatementImpl

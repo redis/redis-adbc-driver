@@ -18,6 +18,11 @@ duckdb_adbc_execution_diagnostics (#770). ATTACH options last for the whole
 attachment, so they then cover the warm-up and the timed runs. Each run is
 recorded by counts and sums only (summarize_run), never by plan.
 
+A private profile can also turn on the driver's stage history and heap profiles
+(#760) for the instrumented runs: execution_aids(). Stages are sanitized like the
+plan; heap profiles stay in the profile's private directory and only their count
+is recorded.
+
 This module imports neither engine; redis-py is imported only when sampling.
 """
 
@@ -32,6 +37,12 @@ import time
 
 
 OPTION = "adbc.redis.execution_diagnostics_file"
+STAGES_OPTION = "adbc.redis.execution_diagnostics_stages"
+HEAP_OPTION = "adbc.redis.execution_heap_profile_dir"
+# Private profile keys for those driver options (#760); absent means off.
+STAGES_PROFILE_OPTION = "redis_execution_diagnostics_stages"
+HEAP_PROFILE_OPTION = "redis_execution_heap_profile_dir"
+MAX_STAGES = 1000
 WARMUP_SIDECAR = "{engine}-warmup-diagnostics.json"
 # Off by default: an ATTACH option applies to every run, so it would sample the
 # timed runs, which stay uninstrumented on the direct route.
@@ -80,6 +91,9 @@ AGGREGATE_METRICS = ("workers", "partition_attempts", "group_limit_retries", "ro
                      "spill_write_worker_seconds", "spill_sort_worker_seconds",
                      "partition_fetch_worker_seconds", "merge_elapsed_seconds", "compact_tuple_worker_seconds")
 MAX_LIST = 256
+# A stage's own fields besides its plan: counts, seconds and the driver's flag.
+STAGE_METRICS = ("stage", "elapsed_seconds", "processed_rows", "matched_rows", "redis_commands",
+                 "connection_read_bytes")
 SAMPLER_OPTION = "flex_tier_sampler"
 SAMPLER_TIMEOUT_SECONDS = 30
 SAMPLER_MAX_OUTPUT = 64 << 10
@@ -133,6 +147,52 @@ def sanitize_plan(plan):
     return clean
 
 
+def sanitize_stage(stage):
+    """One entry of the driver's stage history (#760), reduced like a plan."""
+    clean = {k: stage[k] for k in STAGE_METRICS if _number(stage.get(k))}
+    if type(stage.get("current")) is bool:
+        clean["current"] = stage["current"]
+    if _identifier(stage.get("phase")):
+        clean["phase"] = stage["phase"]
+    if isinstance(stage.get("plan"), dict):
+        clean["plan"] = sanitize_plan(stage["plan"])
+    return clean
+
+
+def execution_aids(private, suite, query, engine):
+    """The profile's opt-in driver aids (#760) as driver options for one query and engine; {} when off.
+
+    The stage count is an integer from 1 to MAX_STAGES. The heap profile
+    directory is an absolute private path; each query and engine gets its own
+    subdirectory, outside the per-query folder so the profiles outlive it."""
+    profile = Path(private) / "connection.json"
+    config = json.loads(profile.read_text()) if profile.exists() else {}
+    options = {}
+    stages = config.get(STAGES_PROFILE_OPTION)
+    if stages is not None:
+        if type(stages) is not int or not 1 <= stages <= MAX_STAGES:
+            raise ValueError(f"{STAGES_PROFILE_OPTION} must be an integer from 1 to {MAX_STAGES}")
+        options[STAGES_OPTION] = str(stages)
+    heap = config.get(HEAP_PROFILE_OPTION)
+    if heap is not None:
+        if not isinstance(heap, str) or not Path(heap).is_absolute():
+            raise ValueError(f"{HEAP_PROFILE_OPTION} must be an absolute directory path")
+        options[HEAP_OPTION] = str(Path(heap) / suite / str(query) / engine)
+    return options
+
+
+def aids_record(options):
+    """What the record says about the aids in use: the stage count and whether heap profiles are on."""
+    return {"stages": int(options[STAGES_OPTION]) if STAGES_OPTION in options else 0,
+            "heap_profiles": HEAP_OPTION in options}
+
+
+def heap_profile_count(options):
+    """The heap profiles in the aid's directory, never their names or the path."""
+    directory = options.get(HEAP_OPTION)
+    return len(list(Path(directory).glob("*.pb.gz"))) if directory and Path(directory).is_dir() else 0
+
+
 def sanitize(snapshot):
     """The public copy of one driver diagnostics snapshot (see module docstring)."""
     clean = {}
@@ -143,6 +203,13 @@ def sanitize(snapshot):
     clean.update({k: snapshot[k] for k in METRICS if _number(snapshot.get(k))})
     if isinstance(snapshot.get("plan"), dict):
         clean["plan"] = sanitize_plan(snapshot["plan"])
+    stages = snapshot.get("stages")
+    if isinstance(stages, list):
+        clean["stages"] = [sanitize_stage(s) for s in stages[:MAX_LIST] if isinstance(s, dict)]
+    if _number(snapshot.get("stages_dropped")):
+        clean["stages_dropped"] = snapshot["stages_dropped"]
+    if "heap_profiles" in snapshot:
+        clean["heap_profiles"] = isinstance(snapshot["heap_profiles"], str)
     metrics = snapshot.get("aggregate_metrics")
     if isinstance(metrics, dict):
         aggregate = {k: metrics[k] for k in AGGREGATE_METRICS if _number(metrics.get(k))}
@@ -161,6 +228,7 @@ def summarize_run(paths):
     name or value reaches the summary."""
     summary = {"files": 0, "statuses": {}, "partition_reads": 0, **{key: 0 for key in RUN_SUMS},
                "max_execute_elapsed_seconds": 0}
+    stages = dropped = None
     for path in paths:
         summary["files"] += 1
         try:
@@ -180,6 +248,15 @@ def summarize_run(paths):
         if _number(snapshot.get("execute_elapsed_seconds")):
             summary["max_execute_elapsed_seconds"] = max(summary["max_execute_elapsed_seconds"],
                                                          snapshot["execute_elapsed_seconds"])
+        # With the stage history on (#760), the stages each file kept and dropped.
+        if isinstance(snapshot.get("stages"), list):
+            stages = (stages or 0) + len(snapshot["stages"])
+        if _number(snapshot.get("stages_dropped")):
+            dropped = (dropped or 0) + snapshot["stages_dropped"]
+    if stages is not None:
+        summary["stages"] = stages
+    if dropped is not None:
+        summary["stages_dropped"] = dropped
     return summary
 
 

@@ -78,6 +78,11 @@ type executionDiagnostics struct {
 	// windowCounts and windowRefusals record Flex row-ID window counts
 	// (flexCandidatesOverBudget) and the refusals they proved.
 	windowCounts, windowRefusals atomic.Int64
+	// stages is the plan history (adbc.redis.execution_diagnostics_stages),
+	// nil when off; heapProfiles names the heap profiles' files, "" when off
+	// (see execution_diagnostics_extras.go).
+	stages       *stageHistory
+	heapProfiles string
 }
 
 func (d *executionDiagnostics) setPhase(phase string) {
@@ -108,6 +113,10 @@ func (d *executionDiagnostics) setPlan(plan any) {
 	b, err := json.Marshal(plan)
 	if err == nil {
 		raw := json.RawMessage(b)
+		if d.stages != nil {
+			d.nextStage(&raw)
+			return
+		}
 		d.plan.Store(&raw)
 	}
 }
@@ -138,7 +147,7 @@ func (d *executionDiagnostics) snapshot(status string) map[string]any {
 	if d.grant != nil {
 		grant = d.grant.Load()
 	}
-	return map[string]any{
+	out := map[string]any{
 		"version": 1, "status": status, "phase": phase, "sampled_at": time.Now().UTC(),
 		"execute_elapsed_seconds": time.Since(d.started).Seconds(), "worker_grant": grant,
 		"plan": plan, "processed_rows": d.processed.Load(), "matched_rows": d.matched.Load(),
@@ -153,13 +162,20 @@ func (d *executionDiagnostics) snapshot(status string) map[string]any {
 		"flex_window_counts":                     d.windowCounts.Load(),
 		"flex_window_refusals":                   d.windowRefusals.Load(),
 	}
+	if d.stages != nil {
+		out["stages"], out["stages_dropped"] = d.stageList()
+	}
+	if d.heapProfiles != "" {
+		out["heap_profiles"] = d.heapProfiles
+	}
+	return out
 }
 
 // The sampler reads only atomics/immutable plan snapshots. It never calls the
 // busy ADBC connection. Atomic replacement leaves the last complete sample
 // usable after SIGKILL. File failures are optional diagnostic failures only.
-func (e *executor) startDiagnostics(path string, cfg *clientConfig) func(error) {
-	finish := e.startDiagnosticsStatus(path, cfg)
+func (e *executor) startDiagnostics(path string, cfg *clientConfig, opts diagnosticsOptions) func(error) {
+	finish := e.startDiagnosticsStatus(path, cfg, opts)
 	return func(err error) {
 		status := "execute_returned"
 		if err != nil {
@@ -171,8 +187,9 @@ func (e *executor) startDiagnostics(path string, cfg *clientConfig) func(error) 
 
 // startDiagnosticsStatus is startDiagnostics with the final status chosen by
 // the caller; partitioned reads end with their stream (see partition_diagnostics.go).
-func (e *executor) startDiagnosticsStatus(path string, cfg *clientConfig) func(string) {
-	if path == "" {
+// Heap profiles (opts.heapDir) are written with or without a diagnostics file.
+func (e *executor) startDiagnosticsStatus(path string, cfg *clientConfig, opts diagnosticsOptions) func(string) {
+	if path == "" && opts.heapDir == "" {
 		return func(string) {}
 	}
 	var active *atomic.Pointer[executionDiagnostics]
@@ -182,11 +199,23 @@ func (e *executor) startDiagnosticsStatus(path string, cfg *clientConfig) func(s
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	d := &executionDiagnostics{started: time.Now(), metrics: e.aggregateMetrics, grant: e.workerGrant, allocatedBefore: mem.TotalAlloc}
+	if opts.stages > 0 && path != "" {
+		d.stages = &stageHistory{limit: opts.stages}
+	}
+	var heap *heapProfiler
+	if opts.heapDir != "" {
+		if heap = newHeapProfiler(opts.heapDir, d.started); heap != nil {
+			d.heapProfiles = heap.prefix + "*.pb.gz"
+		}
+	}
 	e.diagnostics = d
 	if active != nil {
 		active.Store(d)
 	}
 	write := func(status string) {
+		if path == "" {
+			return
+		}
 		b, err := json.Marshal(d.snapshot(status))
 		if err != nil {
 			return
@@ -206,12 +235,15 @@ func (e *executor) startDiagnosticsStatus(path string, cfg *clientConfig) func(s
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(time.Second)
+		ticker := time.NewTicker(diagnosticsTick)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ticker.C:
 				write("running")
+				if heap != nil {
+					heap.tick()
+				}
 			case <-stop:
 				return
 			}
@@ -221,6 +253,9 @@ func (e *executor) startDiagnosticsStatus(path string, cfg *clientConfig) func(s
 		close(stop)
 		<-done
 		write(status)
+		if heap != nil {
+			heap.final()
+		}
 		if active != nil {
 			active.CompareAndSwap(d, nil)
 		}
