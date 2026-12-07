@@ -3,12 +3,14 @@
 package redis
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // managedRawReply is selected before issuing a command. Requests without a
@@ -27,8 +29,8 @@ func (r *aggRequest) managedRawReply() bool {
 }
 
 // parseManagedRawCursor copies directly from an owned RESP frame into the final
-// raw rows. No values borrow frame storage. Cursor framing is inspected first so
-// semantic errors still return the server cursor needed for bounded cleanup.
+// raw rows. No values borrow frame storage. The common path decodes once; a
+// semantic error rescans local framing to recover the cursor for bounded cleanup.
 func parseManagedRawCursor(raw []byte, lists map[string]string) (rows []aggRow, cursor int64, warning bool, err error) {
 	defer func() {
 		if err != nil {
@@ -45,18 +47,34 @@ func parseManagedRawCursor(raw []byte, lists map[string]string) (rows []aggRow, 
 		return nil, 0, false, fmt.Errorf("expected cursor pair")
 	}
 	start := r.at
-	if err = r.skip(0); err != nil {
-		return nil, 0, false, err
+	rows, warning, err = readManagedResults(&r, lists)
+	if err != nil {
+		// Recovery only inspects the already-owned frame; never repeat a command.
+		// A malformed semantic row may still have a structurally valid cursor ID.
+		recovery := managedRESP{keyRESP: keyRESP{data: raw, at: start}}
+		if recovery.skip(0) == nil {
+			cursor, _ = readManagedCursorID(&recovery)
+		}
+		return nil, cursor, warning, err
 	}
-	resultsEnd := r.at
+	cursor, err = readManagedCursorID(&r)
+	if err == nil && r.at != len(raw) {
+		err = fmt.Errorf("trailing cursor data")
+	}
+	return rows, cursor, warning, err
+}
+
+func readManagedCursorID(r *managedRESP) (int64, error) {
+	start := r.at
 	kind, line, err := r.line()
 	if err != nil {
-		return nil, 0, false, err
+		return 0, err
 	}
+	var cursor int64
 	if kind == ':' {
 		cursor, err = strconv.ParseInt(string(line), 10, 64)
 	} else if kind == '$' || kind == '+' {
-		r.at -= len(line) + 3
+		r.at = start
 		var text string
 		text, err = r.text()
 		if err == nil {
@@ -66,17 +84,9 @@ func parseManagedRawCursor(raw []byte, lists map[string]string) (rows []aggRow, 
 		err = fmt.Errorf("invalid cursor id type")
 	}
 	if err != nil || cursor < 0 {
-		return nil, 0, false, fmt.Errorf("invalid cursor id")
+		return 0, fmt.Errorf("invalid cursor id")
 	}
-	if r.at != len(raw) {
-		return nil, cursor, false, fmt.Errorf("trailing cursor data")
-	}
-	r.at = start
-	rows, warning, err = readManagedResults(&r, lists)
-	if err == nil && r.at != resultsEnd {
-		err = fmt.Errorf("invalid results boundary")
-	}
-	return rows, cursor, warning, err
+	return cursor, nil
 }
 
 func readManagedResults(r *managedRESP, lists map[string]string) ([]aggRow, bool, error) {
@@ -304,7 +314,8 @@ func readManagedField(r *managedRESP, row aggRow, key string, lists map[string]s
 // possibly consumed) a page. Preserve the old cursor when framing cannot prove
 // its replacement, so Close can still attempt cleanup on the original node.
 func (c *aggCursor) nextManagedRaw(ctx context.Context) ([]aggRow, error) {
-	raw, err := c.node.raw(ctx, "FT.CURSOR", "READ", c.index, c.cursor, "COUNT", c.count)
+	defer c.releaseRawFrame()
+	raw, err := c.readRawFrame(ctx, "FT.CURSOR", "READ", c.index, c.cursor, "COUNT", c.count)
 	if err != nil {
 		c.close(ctx)
 		if strings.Contains(err.Error(), "Cursor not found") {
@@ -480,5 +491,42 @@ func (r *managedRESP) warning(depth int) (bool, error) {
 		return warning, nil
 	default:
 		return true, r.skip(depth)
+	}
+}
+
+const managedRawRetainedBytes = 1 << 20
+
+// The command and cursor share one frame buffer, consumed only once. The
+// built-in RawWriteToCmd NoRetry protects partial writes and unknown outcomes.
+// A command wrapper keeps that frame's ownership visible to transport hooks.
+type managedRawFrameCmd struct {
+	*goredis.RawWriteToCmd
+	frame *bytes.Buffer
+}
+
+func (c *aggCursor) readRawFrame(ctx context.Context, args ...any) ([]byte, error) {
+	if c.rawFrame == nil {
+		c.rawFrame = new(bytes.Buffer)
+	}
+	c.rawFrame.Reset()
+	cmd := managedRawFrameCmd{goredis.NewRawWriteToCmd(ctx, c.rawFrame, args...), c.rawFrame}
+	_ = c.node.c.Process(ctx, cmd)
+	if _, err := cmd.Result(); err != nil {
+		return nil, err
+	}
+	raw := cmd.frame.Bytes()
+	return raw, rawSearchReplyError(raw)
+}
+
+// Every decoded row string owns its bytes before the next frame reuses this
+// storage. Retain at most 1 MiB per cursor and discard exceptional large frames;
+// no frame capacity is pooled globally or retained after cursor Close.
+func (c *aggCursor) releaseRawFrame() {
+	if c.rawFrame != nil {
+		if c.rawFrame.Cap() > managedRawRetainedBytes {
+			c.rawFrame = nil
+		} else {
+			c.rawFrame.Reset()
+		}
 	}
 }

@@ -30,7 +30,7 @@ func (h *managedResidualReviewReplies) reply(cmd goredis.Cmder) error {
 			frame += "*4\r\n" + keyBlob("__key") + keyBlob(fmt.Sprint("review:", i)) + keyBlob(rowIDField) + keyBlob(fmt.Sprint(i))
 		}
 		frame += ":0\r\n"
-		cmd.(interface{ SetVal([]byte) }).SetVal([]byte(frame))
+		setRawCursorTestReply(cmd, []byte(frame))
 	case "hmget":
 		h.hmget++
 		args := cmd.Args()

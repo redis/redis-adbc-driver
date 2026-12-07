@@ -134,6 +134,8 @@ func TestManagedRawCursorNoReplay(t *testing.T) {
 		{name: "malformed", reply: []byte("*2\r\n")},
 		{name: "lost reply", loss: errors.New("unknown outcome")},
 		{name: "native error", reply: []byte("-NOPERM original refusal\r\n")},
+		{name: "blob error", reply: []byte("!6\r\nNOPERM\r\n")},
+		{name: "attributed native error", reply: []byte("|0\r\n-NOPERM original refusal\r\n")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			p := &rawCursorProcessor{t: t, reply: test.reply, loss: test.loss}
@@ -251,6 +253,78 @@ func TestManagedRawCursorCleanupUsesRecoveredID(t *testing.T) {
 		}
 		if p.deleted != test.want || p.reads != 1 || p.dels != 1 {
 			t.Fatal("wrong cleanup or replay", p.deleted, test.want, p.reads, p.dels)
+		}
+	}
+}
+
+func TestManagedRawFrameReuseOwnsRowsAndBoundsRetention(t *testing.T) {
+	p := &rawCursorProcessor{t: t, reply: managedFrame("%1\r\n"+keyBlob("v")+keyBlob("first"), "*0\r\n", 42)}
+	c := &aggCursor{snapshot: true, node: searchConn{p}, index: "idx", cursor: 42, rawManaged: true}
+	first, err := c.next(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained := c.rawFrame
+	if retained == nil || retained.Len() != 0 || retained.Cap() > managedRawRetainedBytes {
+		t.Fatal("missing bounded reset buffer")
+	}
+	p.reply = managedFrame("%1\r\n"+keyBlob("v")+keyBlob("second"), "*0\r\n", 42)
+	second, err := c.next(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.rawFrame != retained || first[0]["v"] != "first" || second[0]["v"] != "second" {
+		t.Fatal("frame not reused or rows borrowed frame", first, second)
+	}
+	large := strings.Repeat("x", managedRawRetainedBytes+1)
+	p.reply = managedFrame("%1\r\n"+keyBlob("v")+keyBlob(large), "*0\r\n", 42)
+	rows, err := c.next(context.Background())
+	if err != nil || rows[0]["v"] != large {
+		t.Fatal("large frame", err)
+	}
+	if c.rawFrame != nil {
+		t.Fatal("retained exceptional frame")
+	}
+	p.reply = managedFrame("%0\r\n", "*0\r\n", 42)
+	if _, err := c.next(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if c.rawFrame == nil {
+		t.Fatal("did not recreate small frame buffer")
+	}
+	c.close(context.Background())
+	if c.rawFrame != nil || p.dels != 1 {
+		t.Fatal("close retained buffer or cursor")
+	}
+}
+
+func TestManagedRawPartialTransportOutcomeDiscardsFrame(t *testing.T) {
+	// Even a complete-looking frame is untrusted when its command reports loss.
+	p := &rawCursorProcessor{t: t, reply: managedFrame("%0\r\n", "*0\r\n", 99), loss: errors.New("unknown outcome after partial transport")}
+	c := &aggCursor{snapshot: true, node: searchConn{p}, index: "idx", cursor: 42, rawManaged: true}
+	rows, err := c.next(context.Background())
+	if err == nil || rows != nil || p.reads != 1 || p.dels != 1 || c.rawFrame != nil {
+		t.Fatal("parsed/replayed partial frame or leaked", rows, err, p.reads, p.dels)
+	}
+}
+
+func TestManagedRawNativeErrorClassification(t *testing.T) {
+	for _, frame := range []string{"-NOPERM original refusal\r\n", "!23\r\nNOPERM original refusal\r\n", "|0\r\n-NOPERM original refusal\r\n"} {
+		err := rawSearchReplyError([]byte(frame))
+		if _, ok := err.(interface{ RedisError() }); !ok || err.Error() != "NOPERM original refusal" {
+			t.Fatal("lost native error class", err)
+		}
+	}
+}
+
+func TestManagedRawMalformedNativeErrorAttributes(t *testing.T) {
+	for _, frame := range []string{"|0\r\n", "|1\r\n+key\r\n", "|-1\r\n-NOPERM refusal\r\n", "|0\r\n-NOPERM refusal\r\ntrailing"} {
+		err := rawSearchReplyError([]byte(frame))
+		if err == nil {
+			t.Fatal("accepted malformed native error", frame)
+		}
+		if _, ok := err.(interface{ RedisError() }); ok {
+			t.Fatal("promoted malformed frame to native refusal", err)
 		}
 	}
 }

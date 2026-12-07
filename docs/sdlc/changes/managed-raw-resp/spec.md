@@ -16,6 +16,19 @@ NULL fields, list cardinality and duplicate-field behavior. Copy returned string
 from the owned frame. Bound parsing depth, reject malformed/trailing frames and
 ignore legal RESP3 attributes without losing the attributed value.
 
+Use `RawWriteToCmd` with its built-in no-retry behavior to fill a cursor-owned
+buffer. Decode successful replies once; on a semantic error, rescan only the
+already-owned frame to recover the cursor for cleanup. Reject transport errors
+before inspecting partial bytes. Copy row strings before reusing the buffer,
+retain at most 1 MiB capacity per cursor, discard larger frames after decoding,
+and release retained capacity on Close/error. Native simple, blob and attributed
+Redis errors retain their error classification. No global frame pool is used.
+
+The first `RawCmd` implementation is a separately frozen experiment at
+`fe23cbba0f67abc4e0843921af9e96e8096baaf3`. Its TPC-H Q1 profile exposed
+allocation growth in the client's raw-frame assembly. Preserve that result
+alongside the revised bounded-buffer pass; do not relabel it as the final design.
+
 Compare baseline and changed revisions using identical frozen SQL, data, runtime
 harness, server settings and resource limits on the same hosts. Keep optional
 HASH batch reads disabled. Require full Arrow consumption and independent result

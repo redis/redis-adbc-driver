@@ -15,6 +15,7 @@
 package redis
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -188,6 +189,7 @@ func (s *store) aggregate(ctx context.Context, req *aggRequest) ([]aggRow, error
 // its idle time (300 seconds by default).
 type aggCursor struct {
 	rawManaged bool
+	rawFrame   *bytes.Buffer
 	keyOnly    bool
 	firstKeys  []string
 	sources    []aggRequest
@@ -259,11 +261,14 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 		return c, nil
 	}
 	if req.managedRawReply() {
-		raw, err := node.raw(ctx, req.args(maxRows)...)
+		c := &aggCursor{store: s, snapshot: s.snapshots, node: node, index: req.index, count: req.pageRows(), pending: true, rawManaged: true, listLengths: req.listLengths}
+		defer c.releaseRawFrame()
+		raw, err := c.readRawFrame(ctx, req.args(maxRows)...)
 		if err != nil {
+			c.close(ctx)
 			return nil, wrapRedis(err, "FT.AGGREGATE failed")
 		}
-		c := &aggCursor{store: s, snapshot: s.snapshots, node: node, index: req.index, count: req.pageRows(), pending: true, rawManaged: true, listLengths: req.listLengths}
+
 		var warning bool
 		c.first, c.cursor, warning, err = parseManagedRawCursor(raw, c.listLengths)
 		if err == nil && c.snapshot && warning {
@@ -402,6 +407,7 @@ func (c *aggCursor) close(ctx context.Context) {
 	}
 	c.pending, c.first = false, nil
 	c.firstKeys = nil
+	c.rawFrame = nil
 }
 
 // parseCursorReply parses a WITHCURSOR reply. The outer reply is
