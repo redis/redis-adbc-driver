@@ -208,12 +208,28 @@ def collect(ssm, state, private, output):
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         for suite in pool.map(one, state['hosts']):
             print('Collected and verified:', suite)
+    if not all((output / suite / 'queries.jsonl').exists() for suite in SUITES):
+        print('Collected selected suite; full report waits for all three suites.')
+        return
     import sys
     sys.path.insert(0, str(HARNESS))
     from comparison_report import report
     markdown, summary = report(output)
     (output / 'RESULTS.md').write_text(markdown + '\n')
     (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
+    if not (output / 'README.md').exists():
+        (output / 'README.md').write_text(
+            '# SF 0.1 EC2 comparison artifacts\n\n'
+            'See [every query and status](RESULTS.md) and [summary](summary.json).\n'
+            'Review validation counts and failures before claiming completion.\n\n'
+            'Each query uses one warm-up and three timed complete fetches; source preparation, '
+            'loading and independent result validation stay outside timing. Validation compares '
+            'full multisets with duplicates/NULLs preserved and numeric relative tolerance 1e-7, '
+            'absolute 1e-6; output ordering/exact Arrow types are not asserted.\n\n'
+            'Per-suite metadata/environment files record actual revisions, resource profiles, '
+            'versions and Software settings. SQL/source manifests and result-file digests '
+            'are retained. Native DuckDB is embedded; profiles are not equal-cost comparisons. '
+            'These are informal query comparisons, not official TPC scores.\n')
 
 
 def main():
@@ -222,8 +238,11 @@ def main():
     p.add_argument('--config', type=Path)
     p.add_argument('--output', type=Path)
     p.add_argument('--wait', action='store_true')
+    p.add_argument('--suite', choices=SUITES, help='collect one completed suite without waiting for other hosts')
     p.add_argument('action', choices=['provision', 'start', 'status', 'collect', 'terminate', 'check-config'])
     args = p.parse_args()
+    if args.suite and args.action != 'collect':
+        p.error('--suite applies only to collect; fleet lifecycle actions retain all owned hosts')
     private = args.private.resolve()
     if private.is_relative_to(REPO):
         p.error('private state must be outside the repository')
@@ -259,7 +278,8 @@ def main():
         if not args.output:
             p.error('--output is required')
         verify_owned(ec2, state)
-        collect(ssm, state, private, args.output)
+        selected = state if not args.suite else {**state, 'hosts': [h for h in state['hosts'] if h['suite'] == args.suite]}
+        collect(ssm, selected, private, args.output)
     else:
         instances = verify_owned(ec2, state)
         ids = [i['InstanceId'] for i in instances if i['State']['Name'] != 'terminated']
