@@ -79,11 +79,59 @@ def audit(roots):
     return output
 
 
+def revision_profile_controls(roots, profile_root):
+    """Bind exact revision-profile comparisons to the first two native passes.
+
+    Native results validate independently against DuckDB; typed profile digests
+    compare revisions exactly. Native/profile cross-checks use source, query bytes
+    and row counts because the native harness uses a different digest protocol.
+    """
+    from ec2.revision_profile_comparison import compare as compare_profiles, PAIRS, MODES
+
+    if len(roots) < 2:
+        raise ValueError('revision profiles require baseline and changed native roots')
+    revisions = []
+    for mode, root in zip(MODES, roots[:2]):
+        pins = {json.loads((root / suite / 'environment.json').read_text())['driver_source_commit']
+                for suite in SUITES}
+        if len(pins) != 1:
+            raise ValueError(f'{mode}: native driver pins differ across suites')
+        revisions.append(pins.pop())
+    _, pairs = compare_profiles(profile_root, *revisions)
+    binaries = set()
+    for suite, query in PAIRS:
+        for mode, root, revision in zip(MODES, roots[:2], revisions):
+            context = f'{suite} Q{query} {mode}'
+            profile = json.loads((profile_root / suite / f'q{query}-{mode}' / 'summary.json').read_text())
+            method = profile['method']
+            if method['driver_source_commit'] != revision:
+                raise ValueError(f'{context}: native/profile driver pin differs')
+            native = root / suite
+            query_hash = hashlib.sha256((native / 'queries' / (query + '.sql')).read_bytes()).hexdigest()
+            if query_hash != method['query_sha256']:
+                raise ValueError(f'{context}: native/profile query hash differs')
+            records = [json.loads(line) for line in (native / 'queries.jsonl').read_text().splitlines()]
+            records = [record for record in records if record['query'] == query]
+            if len(records) != 1:
+                raise ValueError(f'{context}: expected one native query record')
+            if not all(record['rows'] == records[0]['rows'] for record in profile['query_metrics']):
+                raise ValueError(f'{context}: native/profile row count differs')
+            binaries.add(profile['profile_binary_sha256'])
+    return {'control': 'baseline-vs-changed source revisions; HASH batching default disabled',
+            'queries': len(pairs), 'profile_executions': 24, 'validated_profile_executions': 24,
+            'matching_typed_multisets_per_query': True, 'native_query_hash_and_row_count_checks': True,
+            'driver_source_commits': dict(zip(MODES, revisions)),
+            'compiled_binary_sha256': sorted(binaries)}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('roots', nargs='+', type=Path)
     p.add_argument('--output', type=Path, required=True)
-    p.add_argument('--profiles', type=Path, help='cross-check the four same-binary transport controls')
+    profile_options = p.add_mutually_exclusive_group()
+    profile_options.add_argument('--profiles', type=Path, help='cross-check the four same-binary transport controls')
+    profile_options.add_argument('--revision-profiles', type=Path,
+                                 help='cross-check baseline/changed revision profiles against the first two native roots')
     args = p.parse_args()
     result = audit(args.roots)
     if args.profiles:
@@ -102,6 +150,8 @@ def main():
                 assert all(r['rows']==record['rows'] for r in profile['query_metrics'])
         result['profile_controls']={'queries':len(pairs),'profile_executions':24,'matching_typed_multisets_per_query':True,
                                    'native_query_hash_and_row_count_checks':True,'compiled_binary_sha256':sorted(binaries)}
+    if args.revision_profiles:
+        result['profile_controls'] = revision_profile_controls(args.roots, args.revision_profiles)
     args.output.write_text(json.dumps(result, indent=2)+'\n')
     print('Audited validated executions:', result['validated_executions'])
 
