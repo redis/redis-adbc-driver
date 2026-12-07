@@ -82,12 +82,18 @@ def main():
         if args.arrow_source:
             subprocess.run(['go', 'mod', 'edit', '-replace=github.com/apache/arrow-go/v18=' + str(arrow_source)],
                            cwd=tree / 'go', env=env, check=True)
+            # A newer Arrow source can require newer dependencies than the
+            # archived go.sum lists; the manifest records the resulting files.
+            subprocess.run(['go', 'mod', 'tidy'], cwd=tree / 'go', env=env, check=True)
         fixture = source.read_bytes()
         # Historical bridges donated the imported reference. Current bridges
         # release it after BindStream, matching Go ADBC's retaining contract.
         # Adapt only the stub, never the archived production bridge, and retain
         # the actual overlaid fixture hash separately from the historical file.
-        retains_stream = 'defer rdr.(array.RecordReader).Release()' in (tree / 'go/pkg/driver.go').read_text()
+        bridge = (tree / 'go/pkg/driver.go').read_text()
+        # Both the earlier local form and driverbase-go#258's template form.
+        retains_stream = ('defer rdr.(array.RecordReader).Release()' in bridge
+                          or 'reader := rdr.(array.RecordReader)\n\tdefer reader.Release()' in bridge)
         if retains_stream:
             marker = b'func (s *probeStatement) BindStream(_ context.Context, r array.RecordReader) error {\n'
             assert fixture.count(marker) == 1

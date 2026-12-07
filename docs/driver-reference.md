@@ -5280,8 +5280,12 @@ Release wheels are also attached to GitHub releases. Source checkout installatio
 loading, TLS aliases, option enums and driver discovery are covered in
 [Python integrations](../docs/python-integrations.md).
 
-The C FFI shim in `go/pkg` was generated with driverbase-go's `ffitemplate`
-(`go run main.go -prefix Redis -driver <path>/go`).
+The C FFI shim `go/pkg/driver.go` is driverbase-go's `ffitemplate` output
+(`go run main.go -prefix Redis -driver <path>/go`) at the `go/go.mod` pin plus
+the documented local additions in `go/pkg/driver_local.patch`. Do not regenerate
+it over those additions. `cd go && go run ./internal/cmd/ffitemplate` checks the
+file (CI runs it); after an intended edit, rerun it with `-update`. See
+[the driverbase FFI follow-ups](sdlc/changes/driverbase-ffi-655/spec.md).
 
 ### ADBC driver manifests
 
