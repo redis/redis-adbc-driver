@@ -31,7 +31,11 @@ func (r *aggRequest) managedRawReply() bool {
 // parseManagedRawCursor copies directly from an owned RESP frame into the final
 // raw rows. No values borrow frame storage. The common path decodes once; a
 // semantic error rescans local framing to recover the cursor for bounded cleanup.
-func parseManagedRawCursor(raw []byte, lists map[string]string) (rows []aggRow, cursor int64, warning bool, err error) {
+func parseManagedRawCursor(raw []byte, lists map[string]string) ([]aggRow, int64, bool, error) {
+	return parseManagedRawCursorWith(raw, func(r *managedRESP) ([]aggRow, bool, error) { return readManagedResults(r, lists) })
+}
+
+func parseManagedRawCursorWith[T any](raw []byte, read func(*managedRESP) ([]T, bool, error)) (rows []T, cursor int64, warning bool, err error) {
 	defer func() {
 		if err != nil {
 			rows = nil
@@ -47,7 +51,7 @@ func parseManagedRawCursor(raw []byte, lists map[string]string) (rows []aggRow, 
 		return nil, 0, false, fmt.Errorf("expected cursor pair")
 	}
 	start := r.at
-	rows, warning, err = readManagedResults(&r, lists)
+	rows, warning, err = read(&r)
 	if err != nil {
 		// Recovery only inspects the already-owned frame; never repeat a command.
 		// A malformed semantic row may still have a structurally valid cursor ID.
@@ -90,6 +94,10 @@ func readManagedCursorID(r *managedRESP) (int64, error) {
 }
 
 func readManagedResults(r *managedRESP, lists map[string]string) ([]aggRow, bool, error) {
+	return readManagedResultsWith(r, func(r *managedRESP) (aggRow, error) { return readManagedRow(r, lists) })
+}
+
+func readManagedResultsWith[T any](r *managedRESP, readRow func(*managedRESP) (T, error)) ([]T, bool, error) {
 	if err := r.attributes(0); err != nil {
 		return nil, false, err
 	}
@@ -107,9 +115,9 @@ func readManagedResults(r *managedRESP, lists map[string]string) ([]aggRow, bool
 		if err = r.skip(0); err != nil {
 			return nil, false, err
 		}
-		rows := make([]aggRow, 0, n-1)
+		rows := make([]T, 0, n-1)
 		for i := 1; i < n; i++ {
-			row, err := readManagedRow(r, lists)
+			row, err := readRow(r)
 			if err != nil {
 				return nil, false, err
 			}
@@ -121,7 +129,7 @@ func readManagedResults(r *managedRESP, lists map[string]string) ([]aggRow, bool
 	if err != nil {
 		return nil, false, err
 	}
-	var rows []aggRow
+	var rows []T
 	found, w1, w2 := false, false, false
 	for range n {
 		name, err := r.text()
@@ -134,10 +142,10 @@ func readManagedResults(r *managedRESP, lists map[string]string) ([]aggRow, bool
 			if err != nil {
 				return nil, false, err
 			}
-			rows = make([]aggRow, 0, count)
+			rows = make([]T, 0, count)
 			found = true
 			for range count {
-				row, err := readManagedRow(r, lists)
+				row, err := readRow(r)
 				if err != nil {
 					return nil, false, err
 				}
@@ -166,36 +174,43 @@ func readManagedResults(r *managedRESP, lists map[string]string) ([]aggRow, bool
 }
 
 func readManagedRow(r *managedRESP, lists map[string]string) (aggRow, error) {
+	return readManagedRowWith(r, func(r *managedRESP, pairs bool) (aggRow, error) { return readManagedFields(r, lists, pairs) })
+}
+
+func readManagedRowWith[T any](r *managedRESP, fields func(*managedRESP, bool) (T, error)) (T, error) {
+	var zero T
 	if err := r.attributes(0); err != nil {
-		return nil, err
+		return zero, err
 	}
 	if r.at >= len(r.data) {
-		return nil, fmt.Errorf("missing aggregate row")
+		return zero, fmt.Errorf("missing aggregate row")
 	}
 	if r.data[r.at] == '*' {
-		return readManagedFields(r, lists, true)
+		return fields(r, true)
 	}
 	n, err := r.count('%')
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
-	var row aggRow
+	var row T
+	found := false
 	for range n {
 		name, err := r.text()
 		if err != nil {
-			return nil, err
+			return zero, err
 		}
 		if name == "extra_attributes" {
-			row, err = readManagedFields(r, lists, false)
+			row, err = fields(r, false)
+			found = true
 			if err != nil {
-				return nil, err
+				return zero, err
 			}
 		} else if err := r.skip(0); err != nil {
-			return nil, err
+			return zero, err
 		}
 	}
-	if row == nil {
-		return nil, fmt.Errorf("missing aggregate attributes")
+	if !found {
+		return zero, fmt.Errorf("missing aggregate attributes")
 	}
 	return row, nil
 }
@@ -380,27 +395,50 @@ func (r *managedRESP) count(kind byte) (int, error) {
 	return r.keyRESP.count(kind)
 }
 func (r *managedRESP) text() (string, error) {
+	value, err := r.textBytes()
+	return string(value), err
+}
+
+// textBytes is a transient view for field-name slot lookup. Only the owned
+// string wrapper above may hand a text value to a retaining consumer.
+func (r *managedRESP) textBytes() ([]byte, error) {
 	if err := r.attributes(0); err != nil {
-		return "", err
+		return nil, err
 	}
-	if r.at < len(r.data) && r.data[r.at] == '=' {
-		_, line, err := r.keyRESP.line()
-		if err != nil {
-			return "", err
-		}
+	kind, line, err := r.keyRESP.line()
+	if err != nil {
+		return nil, err
+	}
+	if kind == '+' {
+		return line, nil
+	}
+	if kind == '=' {
 		n, err := strconv.Atoi(string(line))
 		if err != nil || n < 4 || n > len(r.data)-r.at-2 {
-			return "", fmt.Errorf("invalid verbatim string length")
+			return nil, fmt.Errorf("invalid verbatim string length")
 		}
 		if r.data[r.at+3] != ':' || r.data[r.at+n] != '\r' || r.data[r.at+n+1] != '\n' {
-			return "", fmt.Errorf("invalid verbatim string")
+			return nil, fmt.Errorf("invalid verbatim string")
 		}
-		text := string(r.data[r.at+4 : r.at+n])
+		value := r.data[r.at+4 : r.at+n]
 		r.at += n + 2
-		return text, nil
+		return value, nil
 	}
-	return r.keyRESP.text()
+	if kind != '$' {
+		return nil, fmt.Errorf("unexpected key RESP type %q", kind)
+	}
+	n, err := strconv.Atoi(string(line))
+	if err != nil || n < 0 || n > len(r.data)-r.at-2 {
+		return nil, fmt.Errorf("invalid RESP string length")
+	}
+	if r.data[r.at+n] != '\r' || r.data[r.at+n+1] != '\n' {
+		return nil, fmt.Errorf("invalid RESP string terminator")
+	}
+	value := r.data[r.at : r.at+n]
+	r.at += n + 2
+	return value, nil
 }
+
 func (r *managedRESP) skip(depth int) error {
 	if depth > 64 {
 		return fmt.Errorf("RESP nesting limit")

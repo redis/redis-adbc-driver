@@ -722,6 +722,7 @@ func decodeRowInto(meta *tableMeta, row aggRow, only map[string]bool, out map[st
 
 // scanRequest describes an index lookup followed by a row fetch.
 type scanRequest struct {
+	aggregateProjection []planItem // private scan-to-aggregate consumer only
 	// flexCandidates is a coordinator's complete Flex candidate scan, already
 	// discovered once and split to this worker's row IDs (split); its fields
 	// are this request's. Coordinator-only; never inherit.
@@ -1099,6 +1100,12 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 			ar.limit = it.ties.windowLimit(*ar.limit)
 		}
 	}
+	if len(req.aggregateProjection) > 0 && len(req.sortBy) == 0 && req.limit == nil && !e.store.flexEnabled() && ar.managedRawReply() && len(ar.listLengths) == 0 {
+		ar.inputs = newManagedInputLayout(it, req.aggregateProjection)
+		if ar.inputs != nil && len(ar.inputs.fields) > managedInputMaxCells/ar.pageRows() {
+			ar.inputs = nil
+		}
+	}
 	cur, err := e.store.openAggregate(ctx, ar)
 	if err != nil {
 		return nil, err
@@ -1279,6 +1286,10 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		}
 		it.directOffset = end
 		return it.keep(keys, rows)
+	}
+
+	if it.cur != nil && it.cur.inputs != nil {
+		return it.nextManagedInputs(ctx)
 	}
 
 	if err := it.checkReadiness(ctx); err != nil {

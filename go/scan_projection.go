@@ -11,12 +11,14 @@ import "github.com/apache/arrow-adbc/go/adbc"
 // unmanaged row-local scans with no late materialization or tie sorting.
 // Managed residuals stay generic; unmanaged scans may bind a small pure predicate.
 type scanProjection struct {
-	columns []projectionColumn
-	rowID   []int
-	key     []int
-	keyRows bool // explicit unmanaged rows have application keys, never driver IDs
-	width   int
-	rows    [][]Value
+	inputValues   []Value
+	consumeValues func([]Value) error
+	columns       []projectionColumn
+	rowID         []int
+	key           []int
+	keyRows       bool // explicit unmanaged rows have application keys, never driver IDs
+	width         int
+	rows          [][]Value
 	// A filtered unmanaged projection keeps one reusable decoded output row and
 	// only the predicate's bound scalar inputs. Required columns still decode in
 	// metadata order before any predicate can reject a row.
