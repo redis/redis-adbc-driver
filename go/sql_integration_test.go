@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1013,6 +1014,38 @@ func (h nodeTestHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) gore
 		}
 		return hooked(ctx, cmds)
 	}
+}
+
+// cloneStoreClient opens a client with the options of a driver store's client:
+// a *goredis.Client, or a *goredis.ClusterClient on an OSS Cluster API
+// endpoint. Add test hooks with addTestHook before its first command, so that
+// they reach the node clients it creates.
+func cloneStoreClient(t testing.TB, client goredis.UniversalClient) goredis.UniversalClient {
+	t.Helper()
+	switch c := client.(type) {
+	case *goredis.Client:
+		opts := *c.Options()
+		return goredis.NewClient(&opts)
+	case *goredis.ClusterClient:
+		opts := *c.Options()
+		// go-redis appends the nodes it learns of to the seeds.
+		opts.Addrs = slices.Clone(opts.Addrs)
+		cluster := goredis.NewClusterClient(&opts)
+		cluster.AddHook(clusterHooked{})
+		return cluster
+	}
+	t.Fatalf("unsupported store client %T", client)
+	return nil
+}
+
+// addTestHook adds hook to a client from cloneStoreClient. A cluster also
+// adds it to each node client, for the commands that go to a node directly
+// (see rawClient); the hook runs once per command either way.
+func addTestHook(client goredis.UniversalClient, hook goredis.Hook) {
+	if cluster, ok := client.(*goredis.ClusterClient); ok {
+		cluster.OnNewNode(func(node *goredis.Client) { node.AddHook(nodeTestHook{hook}) })
+	}
+	client.AddHook(hook)
 }
 
 // rowFields counts physical fields in the newest visible HASH images, retaining

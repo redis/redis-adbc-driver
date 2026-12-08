@@ -86,11 +86,10 @@ func checkSnapshotRestrictedTransport(t *testing.T, admin, reader *sqlHarness) {
 		t.Run(mode, func(t *testing.T) {
 			requestCtx, cancel := context.WithCancel(reader.ctx)
 			defer cancel()
-			opts := *base.client.(*goredis.Client).Options()
-			client := goredis.NewClient(&opts)
+			client := cloneStoreClient(t, base.client)
 			defer client.Close()
 			hook := &restrictedAcquireFault{}
-			client.AddHook(hook)
+			addTestHook(client, hook)
 			s := &store{client: client, snapshots: true, restrictedReader: true, readerNamespace: base.readerNamespace}
 			root := a.client.HGet(admin.ctx, snapshotCatalogKey, "root").Val()
 			if mode != "lost_reply" {

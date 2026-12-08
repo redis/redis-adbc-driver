@@ -100,6 +100,16 @@ writers stopped, replace it with the current `reader-acl` baseline followed by
 the ledger's sorted ` %R~<prefix>*` tokens, as in the recovery procedure below,
 and upgrade every grant writer before resuming.
 
+The baseline also grants `+cluster|shards +cluster|slots +command`. An OSS
+Cluster API client runs them to load the database topology and command
+metadata before any statement, so without them a provisioned user fails to
+connect with `NOPERM this user has no permissions to run the 'cluster|shards'
+command`. They access no keys. A dedicated ACL provisioned from an older
+`reader-acl`, without them, still serves a proxy endpoint: grant writers accept
+it and keep its form, and GRANT and REVOKE change only its row prefixes. To use
+such a role through the Cluster API, replace its ACL with the current baseline
+and the ledger's prefix tokens, with grant writers stopped, as above.
+
 ## Behavior
 
 ```sql
