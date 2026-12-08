@@ -20,9 +20,13 @@ Use `RawWriteToCmd` with its built-in no-retry behavior to fill a cursor-owned
 buffer. Decode successful replies once; on a semantic error, rescan only the
 already-owned frame to recover the cursor for cleanup. Reject transport errors
 before inspecting partial bytes. Copy row strings before reusing the buffer,
-retain at most 1 MiB capacity per cursor, discard larger frames after decoding,
+retain at most 16 MiB capacity per cursor, discard larger frames after decoding,
 and release retained capacity on Close/error. Native simple, blob and attributed
 Redis errors retain their error classification. No global frame pool is used.
+The bound includes ordinary 10,000-row pages: a measured synthetic 6.14-MB
+frame grows to a 10-MiB buffer capacity. A 1-MiB bound discarded those buffers
+on every page. Four retained cursors can hold up to 64 MiB; this is a per-cursor
+bound, not a global concurrency or memory guarantee.
 
 The first `RawCmd` implementation is a separately frozen experiment at
 `fe23cbba0f67abc4e0843921af9e96e8096baaf3`. Its TPC-H Q1 profile exposed

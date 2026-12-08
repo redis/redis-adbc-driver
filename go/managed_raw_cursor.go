@@ -494,7 +494,7 @@ func (r *managedRESP) warning(depth int) (bool, error) {
 	}
 }
 
-const managedRawRetainedBytes = 1 << 20
+const managedRawRetainedBytes = 16 << 20
 
 // The command and cursor share one frame buffer, consumed only once. The
 // built-in RawWriteToCmd NoRetry protects partial writes and unknown outcomes.
@@ -519,7 +519,7 @@ func (c *aggCursor) readRawFrame(ctx context.Context, args ...any) ([]byte, erro
 }
 
 // Every decoded row string owns its bytes before the next frame reuses this
-// storage. Retain at most 1 MiB per cursor and discard exceptional large frames;
+// storage. Retain at most 16 MiB per cursor and discard exceptional large frames;
 // no frame capacity is pooled globally or retained after cursor Close.
 func (c *aggCursor) releaseRawFrame() {
 	if c.rawFrame != nil {

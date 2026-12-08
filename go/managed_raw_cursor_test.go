@@ -276,6 +276,24 @@ func TestManagedRawFrameReuseOwnsRowsAndBoundsRetention(t *testing.T) {
 	if c.rawFrame != retained || first[0]["v"] != "first" || second[0]["v"] != "second" {
 		t.Fatal("frame not reused or rows borrowed frame", first, second)
 	}
+	// Ordinary 10,000-row Search pages can exceed the old 1 MiB limit.
+	medium := strings.Repeat("m", 6<<20)
+	p.reply = managedFrame("%1\r\n"+keyBlob("v")+keyBlob(medium), "*0\r\n", 42)
+	mediumRows, err := c.next(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediumBuffer := c.rawFrame
+	if mediumBuffer == nil || mediumBuffer.Cap() <= 1<<20 || mediumBuffer.Cap() > managedRawRetainedBytes {
+		t.Fatal("ordinary large page was not retained")
+	}
+	p.reply = managedFrame("%1\r\n"+keyBlob("v")+keyBlob("small after medium"), "*0\r\n", 42)
+	if _, err := c.next(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if c.rawFrame != mediumBuffer || mediumRows[0]["v"] != medium {
+		t.Fatal("large page buffer not reused or rows aliased it")
+	}
 	large := strings.Repeat("x", managedRawRetainedBytes+1)
 	p.reply = managedFrame("%1\r\n"+keyBlob("v")+keyBlob(large), "*0\r\n", 42)
 	rows, err := c.next(context.Background())
