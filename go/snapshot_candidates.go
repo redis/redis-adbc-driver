@@ -183,6 +183,12 @@ func (d *snapshotCandidateScan) candidateQuery(src *snapshotCandidateSource) (qu
 	return fmt.Sprintf("(%s) %s", d.query, rangeTerm), hi
 }
 
+// snapshotUnionReadRows is the most candidates readCompleteUnion reads from
+// a source with prefix under the Search result cap.
+func snapshotUnionReadRows(cap int64, prefix string) int64 {
+	return min(cap, snapshotUnionCandidateCap, snapshotUnionCandidateBytes/int64(len(prefix)+20))
+}
+
 // readCompleteUnion reads every Search candidate of src in at most two
 // unsorted queries: one page-sized read, and a complete one when more match
 // (up to snapshotUnionCandidateCap). It reports false, leaving src
@@ -192,7 +198,7 @@ func (d *snapshotCandidateScan) candidateQuery(src *snapshotCandidateSource) (qu
 // verification stay with the merge.
 func (d *snapshotCandidateScan) readCompleteUnion(ctx context.Context, src *snapshotCandidateSource) (bool, error) {
 	limit := int64(d.page)
-	maxRows := min(d.cap, snapshotUnionCandidateCap, snapshotUnionCandidateBytes/int64(len(src.segment.Prefix)+20))
+	maxRows := snapshotUnionReadRows(d.cap, src.segment.Prefix)
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := cancelled(ctx); err != nil {
 			return false, err

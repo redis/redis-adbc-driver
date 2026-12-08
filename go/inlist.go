@@ -20,10 +20,12 @@ package redis
 // node, and a row list `(x, y) IN ((v1, w1), …)` as `(x = v1 AND y = w1) OR
 // …`, sharing the x and y nodes (see compareExpr). Pushdown turns that into
 // an index union when it can (up to maxUnionTerms values on an indexed
-// column). When the driver evaluates it, each row used to compare x with
-// every value. A long list of constants now probes a hash set instead, built
-// once per statement: the inSet of IN subqueries, or for a row list the
-// rowSet of row IN subqueries, which has the chain's NULL rules.
+// column, or more on RAM on a TAG key mirror: longKeyUnionQuery), and the
+// fetched rows are re-checked. When the driver evaluates it, each row used
+// to compare x with every value. A long list of constants now probes a hash
+// set instead, built once per statement: the inSet of IN subqueries, or for
+// a row list the rowSet of row IN subqueries, which has the chain's NULL
+// rules.
 //
 // The hash set only answers rows whose items can't fail to compare with any
 // of the values in their position: `=` raises an error for types it can't
