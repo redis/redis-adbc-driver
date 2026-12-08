@@ -107,7 +107,7 @@ func snapshotPointWriteFixture(t *testing.T) (*sqlHarness, *goredis.Client, *sto
 		t.Fatal(err)
 	}
 	observer := &snapshotPointReadObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	return h, raw, s, work, meta, observer
 }
 func TestSnapshotPointWriteReadUsesExactSegmentProof(t *testing.T) {

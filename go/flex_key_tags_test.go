@@ -397,6 +397,115 @@ func TestSnapshotQueryFits(t *testing.T) {
 	}
 }
 
+func mirroredStores() (mirrored, plain, ram *store) {
+	mirrored = &store{flex: true}
+	mirrored.keyTags.indexes = map[string]map[string]bool{"idx:f": {"__adbc_ktag_a": true}}
+	plain = &store{flex: true}
+	plain.keyTags.indexes = map[string]map[string]bool{"idx:f": {}}
+	return mirrored, plain, &store{}
+}
+
+// Other key unions than a streamed join's demand use the mirror too (#677):
+// values are converted to the column's type first, and one that cannot equal
+// a stored value is left out. Without the mirror, and on RAM, the union is
+// unionQuery's, as before.
+func TestKeyUnionQueryUsesTagMirror(t *testing.T) {
+	ctx := context.Background()
+	m := keyTagTestTable()
+	cm, _ := m.column("f.a")
+	mirrored, plain, ram := mirroredStores()
+	values := []Value{intValue(typeInt32, 9), intValue(typeInt64, 1), floatValue(typeFloat64, 5), nullValue(typeInt64), floatValue(typeFloat64, 2.5)}
+	e := &executor{store: mirrored}
+	q, ok, exact, err := e.keyUnionQuery(ctx, m, cm, values)
+	// 2.5 converts as CAST does, to a key the predicate's recheck removes.
+	if err != nil || !ok || !exact || q != "@__adbc_ktag_a:{1|2|5|9}" {
+		t.Fatal(q, ok, exact, err)
+	}
+	if q, ok, exact, err := e.keyUnionQuery(ctx, m, cm, []Value{nullValue(typeInt64)}); err != nil || !ok || !exact || q != noMatchQuery {
+		t.Fatal(q, ok, exact, err)
+	}
+	want, _ := unionQuery(cm, values, utcZone)
+	for _, s := range []*store{plain, ram} {
+		e := &executor{store: s}
+		if q, ok, exact, err := e.keyUnionQuery(ctx, m, cm, values); err != nil || !ok || exact || q != want || !strings.HasPrefix(q, "(@a:[") {
+			t.Fatal(q, ok, exact, err)
+		}
+	}
+	// An IN list (an OR of equalities) on the mirrored column.
+	var in Expr
+	ref := &ColumnRef{Name: "f.a"}
+	for _, k := range []int64{30, 10, 20} {
+		eq := &Binary{Op: "=", L: ref, R: &Literal{V: intValue(typeInt64, k)}}
+		if in == nil {
+			in = eq
+		} else {
+			in = &Binary{Op: "OR", L: in, R: eq}
+		}
+	}
+	for _, s := range []*store{mirrored, plain} {
+		e := &executor{store: s}
+		q, pushed, err := e.unionTerm(ctx, in, m, e.newEnv(ctx, m.types(), nil))
+		want := "@__adbc_ktag_a:{10|20|30}"
+		if s == plain {
+			want = "(@a:[30 30] | @a:[10 10] | @a:[20 20])"
+		}
+		if err != nil || !pushed || q != want {
+			t.Fatal(q, pushed, err)
+		}
+	}
+}
+
+// Keys outside ±2^53 keep TAG terms even in long runs: NUMERIC bounds there
+// are rounded doubles.
+func TestKeyTagUnionQueryWideKeysStayTags(t *testing.T) {
+	cm := columnMeta{Name: "a", Type: typeInt64, Indexed: true, PlainIndex: true}
+	var dense []int64
+	for i := int64(0); i < 2*keyTagRunMin; i++ {
+		dense = append(dense, exactDoubleLimit-keyTagRunMin+i)
+	}
+	q, ok := keyTagUnionQuery(cm, "__adbc_ktag_a", keyValues(dense...), utcZone)
+	if first := strconv.FormatInt(dense[0], 10); !ok || !strings.HasPrefix(q, "@__adbc_ktag_a:{"+first+"|") || strings.Count(q, "|") != len(dense)-1 {
+		t.Fatalf("%v %s", ok, q)
+	}
+	if q, ok := keyTagUnionQuery(cm, "__adbc_ktag_a", keyValues(dense[:len(dense)/2+1]...), utcZone); !ok || !strings.HasPrefix(q, "(@a:[") {
+		t.Fatalf("keys within ±2^53 lost their range: %v %s", ok, q)
+	}
+}
+
+// A native join lookup on a mirrored key accepts integer keys outside ±2^53,
+// whose TAG terms are exact; without the mirror it still refuses them, and a
+// non-integer key outside that range is refused either way.
+func TestNativeLookupWideKeysUseTagMirror(t *testing.T) {
+	ctx := context.Background()
+	view := keyTagTestTable()
+	mirrored, plain, _ := mirroredStores()
+	pairs := []equiPair{{left: &ColumnRef{Name: "l"}, right: &ColumnRef{Name: "f.a"}}}
+	wide := int64(9007199254740993)
+	for _, s := range []*store{mirrored, plain} {
+		e := &executor{store: s}
+		env := e.newEnv(ctx, map[string]ColType{"l": typeInt64}, nil)
+		left := []map[string]Value{{"l": intValue(typeInt64, wide)}, {"l": intValue(typeInt64, 7)}}
+		got, err := e.nativeJoinLookups(ctx, env, pairs, left, view, wherePlan{query: "*"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s == plain {
+			if got.query != "*" {
+				t.Fatal("unsafe large integer Search equality was introduced", got.query)
+			}
+			continue
+		}
+		if got.query != "@__adbc_ktag_a:{7|9007199254740993}" {
+			t.Fatal(got.query)
+		}
+		env = e.newEnv(ctx, map[string]ColType{"l": typeFloat64}, nil)
+		left = []map[string]Value{{"l": floatValue(typeFloat64, float64(wide+1))}}
+		if got, err := e.nativeJoinLookups(ctx, env, pairs, left, view, wherePlan{query: "*"}); err != nil || got.query != "*" {
+			t.Fatal("a wide DOUBLE key was looked up on the mirror", got.query, err)
+		}
+	}
+}
+
 // indexFields counts the attributes of FT.CREATE arguments and names the
 // columns that have a TAG key mirror.
 func indexFields(args []any) (fields int, mirrored []string) {

@@ -137,7 +137,7 @@ func TestSnapshotNewSQLSequenceLostReply(t *testing.T) {
 	h.exec("CREATE SEQUENCE q")
 	s := snapshotTestStore(t, raw)
 	observer := &snapshotSequenceLostReply{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	e := &executor{store: s, sess: newSession("public"), schema: "public", pushdown: "exact"}
 	parsed, err := ParseScript("SELECT nextval('q')")
 	if err != nil {

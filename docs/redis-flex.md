@@ -220,6 +220,19 @@ and its limits. At SF1, TPC-H Q3 and Q10 went from warm-up timeouts to about
 tables' Search disk bytes
 ([record](sdlc/changes/flex-q3-q10-tag-key-mirror/validation.md)).
 
+The driver's other integer key unions on a mirrored column also use TAG terms
+([#677](https://github.com/redis/redis-adbc-driver/issues/677)): literal IN
+lists and OR-ed equalities, IN subqueries and semi-join index terms, semi-join
+page probes, native join lookups, row IN terms and keyed semi-join batches.
+Their limits are unchanged: at most 1,000 values for a literal or native union,
+256-key probe pages. Native join lookups, page probes and keyed batches accept
+integer keys beyond ±2^53 on a mirror, since its decimal text tells them apart.
+RAM indexes have no mirror and keep NUMERIC unions. On the TPC-H SF 0.1 Flex
+fixture, `l_orderkey IN (…)` took 0.14 s instead of 1.4 s with 100 keys, and
+0.74 s instead of 10.5 s with 1,000. TPC-H Q19 took 0.16 s instead of 0.26 s,
+Q21 2.8 s instead of 4.0 s, and Q4 and Q7 were unchanged
+([record](sdlc/changes/flex-key-unions-tag-677/validation.md)).
+
 Grouped exact aggregates use the partitioned aggregate with Flex: each
 row-ID partition reads its exact directory range and checks the complete
 predicate on each row, without Search tuples, compact probes or Search

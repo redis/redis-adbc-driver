@@ -164,7 +164,7 @@ func TestSnapshotBalancedPartitionCountBudget(t *testing.T) {
 	h.sparseSnapshotTable("t", last, nil)
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)

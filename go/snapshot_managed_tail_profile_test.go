@@ -166,11 +166,11 @@ func TestManagedInterleavedWriterTailProfile(t *testing.T) {
 					stmts[c] = st
 					t.Cleanup(func() { _ = st.Close(h.ctx) })
 					impl := st.(*statementImpl).conn
-					impl.store.client.AddHook(foreground)
+					addTestHook(impl.store.client, foreground)
 					// Pre-create an idle pool for hooks; each ExecuteUpdate still runs
 					// normal executionContext registration and transport.finish.
 					pool := impl.newExecutionPool(impl.timeouts)
-					pool.client.AddHook(foreground)
+					addTestHook(pool.client, foreground)
 					impl.store.idleExecution = pool
 					// Database was opened with workers disabled so hooks are installed before
 					// any worker uses its client. Each writer retains its production worker.

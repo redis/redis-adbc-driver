@@ -51,7 +51,7 @@ func newSQLHarnessWithOptions(t *testing.T, extra map[string]string) *sqlHarness
 	if err != nil {
 		t.Fatal(err)
 	}
-	stmt.(*statementImpl).conn.store.client.AddHook(pinOriginHook(t, "sql"))
+	addTestHook(stmt.(*statementImpl).conn.store.client, pinOriginHook(t, "sql"))
 	if err := stmt.Close(ctx); err != nil {
 		t.Fatal(err)
 	}

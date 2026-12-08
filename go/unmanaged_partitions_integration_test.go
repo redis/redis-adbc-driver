@@ -400,7 +400,7 @@ func TestUnmanagedPartitionsNativeReadFailures(t *testing.T) {
 			hook := &flexUnmanagedReadFault{mode: mode}
 			ctx, transport := st.(*statementImpl).conn.executionContext(h.ctx)
 			defer transport.finish()
-			transport.client.AddHook(hook)
+			addTestHook(transport.client, hook)
 			rows, err := unmanagedPartitionRows(h.conn, ctx, parts.PartitionIDs[0])
 			if err == nil || len(rows) != 0 {
 				t.Fatal("failed native read escaped as complete output", len(rows), err)

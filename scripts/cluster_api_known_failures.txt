@@ -1,0 +1,8 @@
+# Known failures of the Go suite (ordinary and snapshot shards) on the Redis
+# Software OSS Cluster API fixture (SOFTWARE_OSS_CLUSTER=1), checked by
+# ci_go_suites.py run/verify --known-failures (#675). The format and rules are
+# those of flex_uri_known_failures.txt: one leaf test per line, by its full go
+# test name, then the reason with its open bug. These tests run and must fail
+# wherever they run: a listed test that passes, is skipped or that no shard
+# runs fails the check. Remove its line in the change that fixes it. Never
+# list a test bug: fix the test.

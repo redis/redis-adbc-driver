@@ -99,7 +99,7 @@ func TestSQLFlexSnowflakeFactPrefetch(t *testing.T) {
 	// leave it idle, so the executions below reuse it.
 	impl := st.(*statementImpl).conn
 	pool := impl.newExecutionPool(impl.timeouts)
-	pool.client.AddHook(hook)
+	addTestHook(pool.client, hook)
 	impl.store.idleExecution = pool
 	if err := st.Close(h.ctx); err != nil {
 		t.Fatal(err)

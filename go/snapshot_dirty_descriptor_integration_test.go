@@ -77,7 +77,7 @@ func TestSnapshotDirtyDescriptorReusePreservesHydrationAndFreshness(t *testing.T
 	}
 	save()
 	fault := &dirtyDescriptorReadFault{key: key, failAt: 2, err: errors.New("redundant descriptor fetch refused")}
-	s.client.AddHook(fault)
+	addTestHook(s.client, fault)
 	for _, comment := range []string{"first pass", "updated for validation pass"} {
 		meta.Comment = comment
 		save()
@@ -134,7 +134,7 @@ func TestSnapshotDirtyDescriptorReuseRetainsRefusals(t *testing.T) {
 			switch kind {
 			case "first_get_error":
 				f := &dirtyDescriptorReadFault{key: key, failAt: 1, err: errors.New("descriptor read denied")}
-				s.client.AddHook(f)
+				addTestHook(s.client, f)
 				want = "descriptor read denied"
 			case "malformed_json":
 				b = []byte("{")

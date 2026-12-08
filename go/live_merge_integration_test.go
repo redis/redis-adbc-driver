@@ -105,7 +105,7 @@ func TestLiveMergeUncertainDeleteAndCancellation(t *testing.T) {
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			calls := 0
-			execution.client.AddHook(&unmanagedReplaceHook{after: func(_ context.Context, cmd goredis.Cmder) error {
+			addTestHook(execution.client, &unmanagedReplaceHook{after: func(_ context.Context, cmd goredis.Cmder) error {
 				if snapshotObservedControlName(cmd) == "eval" && len(cmd.Args()) > 1 && strings.Contains(snapshotObservedControlArgs(cmd)[1].(string), "redis.call('DEL',KEYS[1])") {
 					calls++
 					if stop {
@@ -186,7 +186,7 @@ func TestLiveMergeUpdateFailureBoundaries(t *testing.T) {
 				}
 				return nil
 			}
-			execution.client.AddHook(hook)
+			addTestHook(execution.client, hook)
 			if _, err := st.ExecuteUpdate(ctx); err == nil {
 				t.Fatal("failure hidden")
 			}
@@ -275,7 +275,7 @@ func TestLiveMergePreflightComposedReply(t *testing.T) {
 		t.Fatal("missing execution owner")
 	}
 	defer execution.finish()
-	execution.client.AddHook(&liveMergePreflightLoss{})
+	addTestHook(execution.client, &liveMergePreflightLoss{})
 	if _, err := st.ExecuteUpdate(ctx); err == nil {
 		t.Fatal("composed preflight loss hidden")
 	}

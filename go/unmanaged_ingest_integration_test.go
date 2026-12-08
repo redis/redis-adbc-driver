@@ -258,7 +258,7 @@ func TestUnmanagedArrowUnknownReplyDoesNotReplay(t *testing.T) {
 	}
 	st, input := unmanagedArrowInput(t, h, schema, adbc.OptionValueIngestModeAppend, keys, values)
 	hook := &unmanagedLostReply{t: t}
-	st.(*statementImpl).conn.store.client.AddHook(hook)
+	addTestHook(st.(*statementImpl).conn.store.client, hook)
 	n, err := st.ExecuteUpdate(h.ctx)
 	if err == nil || n != 1 || hook.calls != 1 {
 		t.Fatalf("uncertain mutation replayed/count wrong: n=%d calls=%d err=%v", n, hook.calls, err)
@@ -343,7 +343,7 @@ func TestUnmanagedArrowCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
 	hook := &unmanagedArrowCancelHook{cancel: cancel}
-	st.(*statementImpl).conn.store.client.AddHook(hook)
+	addTestHook(st.(*statementImpl).conn.store.client, hook)
 	n, err := st.ExecuteUpdate(ctx)
 	if n != unmanagedInsertPipelineRows || err == nil || hook.calls != 1 {
 		t.Fatalf("n=%d calls=%d err=%v", n, hook.calls, err)

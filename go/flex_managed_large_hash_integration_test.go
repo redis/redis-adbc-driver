@@ -344,7 +344,7 @@ func TestFlexCompactionIncompleteCopyLargeRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.releaseSnapshotCompaction(h.ctx, token) })
-	s.client.AddHook(newCompactionPartialCopyHook(t, raw))
+	addTestHook(s.client, newCompactionPartialCopyHook(t, raw))
 	if _, err := s.snapshotCompactionStep(h.ctx, token); err == nil {
 		t.Fatal("incomplete batch reported completion")
 	}

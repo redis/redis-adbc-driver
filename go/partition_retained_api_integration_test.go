@@ -635,7 +635,7 @@ func TestRetainedPartitionAPICloseBeforeReaderRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed := make(chan error, 1)
-	readStore.client.AddHook(&retainedCloseReadHook{close: func() {
+	addTestHook(readStore.client, &retainedCloseReadHook{close: func() {
 		// Close runs on the caller's goroutine, not inside a Redis process hook:
 		// it joins this execution after the interrupted read has unwound.
 		go func() { closed <- worker.Close(h.ctx) }()

@@ -4955,6 +4955,14 @@ bound to localhost. The database is in RAM, with no replica or persistence.
 `SOFTWARE_API_PORT` (default 19443) and `SOFTWARE_DB_PORT` (default 6379)
 override host ports; set `REDIS_URI` for tests when changing the database port.
 The default Redis Software setup enables and verifies 4× QPF.
+`SOFTWARE_OSS_CLUSTER=1` creates the database with the OSS Cluster API instead,
+also with 4× QPF verified. Its single Software node advertises every slot at
+`127.0.0.1:<SOFTWARE_DB_PORT>`, so the driver and tests use a Cluster API
+client. The database listens on its published port, so `SOFTWARE_DB_PORT`
+defaults to 12000 in this mode and must be within 10000–19999. Run
+`make redis-down` before switching modes. Tests listed in
+[`cluster_api_known_failures.txt`](../scripts/cluster_api_known_failures.txt)
+fail on this fixture.
 
 ### Validation suite
 
@@ -5357,9 +5365,13 @@ SELECT * FROM redis_adbc_scan(
 );
 ```
 
-Build from source and load the resulting extension with unsigned extensions
-enabled in the matching DuckDB engine. Community-registry installation remains
-pending acceptance and deployment. SQL inside `redis_adbc_scan` runs through the
+Build from source, or use a checksummed release binary, and load it with
+unsigned extensions enabled in the matching DuckDB engine. The DuckDB community
+registry also builds it (`INSTALL redis_adbc FROM community; LOAD redis_adbc;`)
+and can trail the latest extension release. On 2026-12-07 it served extension
+0.0.34 for DuckDB 2.0.1, whose Linux builds installed but failed to load with
+`cannot allocate memory in static TLS block`; see
+[DuckDB setup](../docs/duckdb.md) for the registry's current status. SQL inside `redis_adbc_scan` runs through the
 Redis driver; surrounding DuckDB filters, projections, joins and aggregates run
 locally. The scanner accepts exactly one SELECT and provides no ATTACH, writes
 or ingestion API. See the [native build and behavior guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md).

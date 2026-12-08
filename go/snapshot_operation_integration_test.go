@@ -386,7 +386,7 @@ func TestSnapshotClusterOperationLostPublicationReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook := &snapshotLostReply{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	if err := s.publishPreparedSnapshot(owner.Context, owner.Pin, id); err != nil {
 		t.Fatal("lost publication reply did not resolve", err)
 	}

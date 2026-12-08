@@ -57,7 +57,7 @@ func TestSnapshotPinConcurrentFailedReleaseSharesOneBoundedAttempt(t *testing.T)
 	s := snapshotTestStore(t, raw)
 	outage := &snapshotReleaseOutage{started: make(chan struct{}), unblock: make(chan struct{})}
 	outage.unavailable.Store(true)
-	s.client.AddHook(outage)
+	addTestHook(s.client, outage)
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
 	_, pin, err := s.acquireSnapshot(ctx, true)
@@ -114,7 +114,7 @@ func TestSnapshotPinReleaseAfterHeartbeatCleanupOutage(t *testing.T) {
 			}
 			outage := &snapshotReleaseOutage{}
 			outage.unavailable.Store(true)
-			s.client.AddHook(outage)
+			addTestHook(s.client, outage)
 			ctx, cancel := context.WithCancel(h.ctx)
 			defer cancel()
 			_, pin, err := s.acquireSnapshot(ctx, !restricted)
@@ -155,7 +155,7 @@ func TestSnapshotPinNormalConcurrentReleaseIsOneCommand(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	s := snapshotTestStore(t, raw)
 	observer := &snapshotReleaseOutage{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	_, pin, err := s.acquireSnapshot(h.ctx, true)
 	if err != nil {
 		t.Fatal(err)

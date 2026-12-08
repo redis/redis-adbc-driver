@@ -70,7 +70,7 @@ func TestSnapshotCompactionPreservesLargeBase(t *testing.T) {
 				h.exec("UPDATE t SET v=v+1 WHERE id=1")
 			}
 			observer := &selectiveCompactionObserver{base: base}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			snapshotDrainCompactionTest(t, s)
 			if observer.totalRows > 1 || observer.baseReads > snapshotCompactionBatchRows {
 				t.Fatalf("small overlays rewrote/read the unchanged base: images=%d base_reads=%d", observer.totalRows, observer.baseReads)
@@ -205,7 +205,7 @@ func TestSnapshotSelectiveCompactionRepairsIncompleteTombstoneBatch(t *testing.T
 	if err := s.checkpointSnapshotCompaction(h.ctx, &changed); err == nil {
 		t.Fatal("checkpoint changed the immutable source range/tombstone policy")
 	}
-	s.client.AddHook(newCompactionPartialCopyHook(t, raw))
+	addTestHook(s.client, newCompactionPartialCopyHook(t, raw))
 	if _, err := s.snapshotCompactionStep(h.ctx, token); err == nil {
 		t.Fatal("partial copy reported success")
 	}

@@ -103,15 +103,20 @@ package imports locate their bundled library automatically.
 DuckDB is documented separately from the tool comparison because the inventory
 excludes storage products. For catalogs and writes, use the native driver with
 [adbc_scanner](duckdb.md). For streaming SELECT access, prefer the self-contained
-`redis_adbc` community extension where a matching registry build is available.
-The community submission has merged; publication is managed by the registry.
+`redis_adbc` community extension where a matching registry build loads.
+The registry builds and publishes each release itself and can trail the latest
+extension release. On 2026-12-07 its Linux builds of extension 0.0.34 for
+DuckDB 2.0.1 installed but failed to load, while the GitHub release v0.0.34-1
+binaries below loaded on the same hosts; see [DuckDB setup](duckdb.md).
 
 The extension embeds the driver, so each driver release reaches DuckDB users only
 through a matching extension release: extension `vX.Y.Z` embeds driver `vX.Y.Z`.
 As a fallback, [the standalone extension repository](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/releases)
 publishes those releases after the extension builds and passes its tests with
-that driver release. They target DuckDB **2.0.0**, Linux amd64/arm64 and macOS
-arm64, and are named `redis_adbc-<tag>-duckdb-v2.0.0-<target>.tar.gz`. The
+that driver release. They target Linux amd64/arm64 and macOS arm64 and the
+exact DuckDB version in their names: **2.0.1** for releases after `v0.0.32`
+(`redis_adbc-<tag>-duckdb-v2.0.1-<target>.tar.gz`), 2.0.0 for `v0.0.32` and
+earlier. The
 community registry entry is updated separately. Verify the adjacent SHA-256 and
 extract the matching version/platform; `DUCKDB_VERSION` and `DUCKDB_PLATFORM`
 identify the exact build. These unsigned GitHub artifacts require an

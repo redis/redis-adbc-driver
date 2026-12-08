@@ -193,7 +193,7 @@ func TestSnapshotInsertBatchOutcomesAndAtomicity(t *testing.T) {
 				rows[i] = []Value{intValue(typeInt64, int64(i+2))}
 			}
 			observer := &snapshotInsertBatchInterruption{after: after}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			n, err := s.insertRows(wctx, meta, rows)
 			h.expectRows("SELECT COUNT(*),SUM(id) FROM t", "1|1")
 			if !after {

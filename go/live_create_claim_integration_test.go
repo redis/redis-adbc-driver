@@ -115,7 +115,7 @@ func TestLiveCreateRechecksAfterReservation(t *testing.T) {
 	// The reservation, or the one before #761 (which took no claim).
 	created, schemaReserve := fcallOf(liveCreateReserveLua), fcallOf(liveSchemaReserveLua)
 	pause := newLiveClaimPause(func(cmd goredis.Cmder) bool { return created(cmd) || schemaReserve(cmd) }, false)
-	liveSchemaStore(t, a).client.AddHook(pause)
+	addTestHook(liveSchemaStore(t, a).client, pause)
 	done := make(chan error, 1)
 	go func() { done <- a.execErr("CREATE TABLE app.a (x TEXT) WITH (prefix = 'race:')") }()
 	<-pause.reached // a passed its checks and has not reserved
@@ -159,7 +159,7 @@ func TestLiveCreateClaimRefusesOverlap(t *testing.T) {
 	h, raw, open := liveClaimHarness(t)
 	a, b := open(), open()
 	pause := newLiveClaimPause(fcallOf(liveCreateReserveLua), true)
-	liveSchemaStore(t, a).client.AddHook(pause)
+	addTestHook(liveSchemaStore(t, a).client, pause)
 	done := make(chan error, 1)
 	go func() { done <- a.execErr("CREATE TABLE app.a (x TEXT) WITH (prefix = 'race:')") }()
 	<-pause.reached // a holds its claim and has created nothing
@@ -197,7 +197,7 @@ func TestLiveCreateClaimLostBeforePublication(t *testing.T) {
 		}
 	}
 	close(pause.release)
-	liveSchemaStore(t, a).client.AddHook(pause)
+	addTestHook(liveSchemaStore(t, a).client, pause)
 	err := a.execErr("CREATE TABLE app.a (x TEXT) WITH (prefix = 'race:')")
 	if sqlStateOf(err) != "40001" || !strings.Contains(err.Error(), "expired and was taken") {
 		t.Fatalf("publication without the claim: %v", err)

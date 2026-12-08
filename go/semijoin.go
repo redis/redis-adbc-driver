@@ -773,6 +773,11 @@ func (e *executor) probeSemiJoin(ctx context.Context, sq *Subquery, rows []map[s
 		r.probeFailed = true
 		return
 	}
+	_, mirrored, err := e.keyTagMirror(ctx, sj.plan.meta, cm)
+	if err != nil {
+		r.probeFailed = true
+		return
+	}
 	if r.probed == nil {
 		r.probed = map[string]bool{}
 	}
@@ -810,9 +815,11 @@ func (e *executor) probeSemiJoin(ctx context.Context, sq *Subquery, rows []map[s
 			return
 		}
 		// Do not introduce a new proof for integer Search equality outside
-		// exact-double range; the per-row path remains authoritative.
+		// exact-double range, except a TAG key mirror's union of integer keys
+		// (keyUnionQuery); the per-row path remains authoritative.
 		if cm.Type.Kind.isInteger() {
-			if cv, err := coerceIn(v, cm.Type, e.zone()); err != nil || cv.Null || cv.I > exactDoubleLimit || cv.I < -exactDoubleLimit {
+			cv, err := coerceIn(v, cm.Type, e.zone())
+			if err != nil || cv.Null || (cv.I > exactDoubleLimit || cv.I < -exactDoubleLimit) && (!mirrored || !v.T.Kind.isInteger()) {
 				r.probeFailed = true
 				return
 			}
@@ -832,7 +839,8 @@ func (e *executor) probeSemiJoin(ctx context.Context, sq *Subquery, rows []map[s
 	for start := 0; start < len(firstValues); start += semiProbeKeys {
 		end := min(start+semiProbeKeys, len(firstValues))
 		chunk := firstValues[start:end]
-		if q, ok := unionQuery(cm, chunk, e.zone()); !ok || q == "" {
+		// The body's planner writes the same union from cond (orUnionTerms).
+		if q, ok, exact, err := e.keyUnionQuery(ctx, sj.plan.meta, cm, chunk); err != nil || !ok || q == "" || mirrored && !exact {
 			r.probeFailed = true
 			return
 		}
@@ -1481,25 +1489,29 @@ func (e *executor) evalSemiJoin(env *evalEnv, sq *Subquery) (Value, bool, error)
 // a union of the inner keys when there are at most maxUnionTerms of them and
 // the outer column is indexed. The conjunct itself is still checked on the
 // rows.
-func (e *executor) semiJoinTerm(ctx context.Context, sq *Subquery, meta *tableMeta) (string, bool) {
+func (e *executor) semiJoinTerm(ctx context.Context, sq *Subquery, meta *tableMeta) (string, bool, error) {
 	r := e.semiJoinState(ctx, sq)
 	if !r.built && !r.failed && r.eager {
 		e.buildSemiJoin(ctx, sq, r)
 	}
 	if !r.built {
-		return "", false
+		return "", false, nil
 	}
 	if r.rows == 0 {
-		return noMatchQuery, true
+		return noMatchQuery, true, nil
 	}
 	for i, ref := range sq.semi.outer {
 		cm, ok := meta.column(ref.name)
 		if !ok || !cm.Indexed || !simpleName(cm.field()) || len(r.distinct[i]) > maxUnionTerms {
 			continue
 		}
-		if q, ok := unionQuery(cm, r.distinct[i], e.zone()); ok {
-			return q, true
+		q, ok, _, err := e.keyUnionQuery(ctx, meta, cm, r.distinct[i])
+		if err != nil {
+			return "", false, err
+		}
+		if ok {
+			return q, true, nil
 		}
 	}
-	return "", false
+	return "", false, nil
 }

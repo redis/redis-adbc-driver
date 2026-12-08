@@ -3161,8 +3161,7 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 	switch x := c.(type) {
 	case *Subquery:
 		if x.semi != nil && !x.Not {
-			q, ok := e.semiJoinTerm(ctx, x, meta)
-			return q, ok, nil
+			return e.semiJoinTerm(ctx, x, meta)
 		}
 		if x.Kind != SubqueryIn || x.Not || x.correlated {
 			return "", false, nil
@@ -3231,7 +3230,7 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 		if len(leaves) > limit {
 			return "", false, nil
 		}
-		return e.orUnionTerms(leaves, meta, env, ranges, tag)
+		return e.orUnionTerms(ctx, leaves, meta, env, ranges, tag)
 	default:
 		return "", false, nil
 	}
@@ -3239,16 +3238,17 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 	if !ok || !cm.Indexed || !simpleName(cm.field()) {
 		return "", false, nil
 	}
-	q, ok := unionQuery(cm, values, e.zone())
-	return q, ok, nil
+	q, ok, _, err := e.keyUnionQuery(ctx, meta, cm, values)
+	return q, ok, err
 }
 
 // orUnionTerms is unionTerm for the operands of an OR: the columns c with a
 // conjunct `c = constant` in every operand, in the first operand's order,
-// each give a union of their constants if c is indexed. ranges builds an
-// integer column's union from runs of consecutive keys (integerRunUnionQuery),
-// or tag's column's on its TAG key mirror (keyTagUnionQuery).
-func (e *executor) orUnionTerms(leaves []Expr, meta *tableMeta, env *evalEnv, ranges bool, tag keyTagDemand) (string, bool, error) {
+// each give a union of their constants if c is indexed (keyUnionQuery, on a
+// TAG key mirror with Flex). ranges builds an integer column's union from runs
+// of consecutive keys (integerRunUnionQuery), or tag's column's on its TAG key
+// mirror (keyTagUnionQuery).
+func (e *executor) orUnionTerms(ctx context.Context, leaves []Expr, meta *tableMeta, env *evalEnv, ranges bool, tag keyTagDemand) (string, bool, error) {
 	var cols []string
 	eqs := make([]map[string]Expr, len(leaves))
 	for j, leaf := range leaves {
@@ -3285,19 +3285,26 @@ func (e *executor) orUnionTerms(leaves []Expr, meta *tableMeta, env *evalEnv, ra
 			}
 			values[j] = v
 		}
-		build := unionQuery
-		if ranges {
-			build = integerRunUnionQuery
-			if tag.attr != "" && name == tag.col {
-				build = func(cm columnMeta, values []Value, z tzZone) (string, bool) {
-					if q, ok := keyTagUnionQuery(cm, tag.attr, values, z); ok {
-						return q, true
-					}
-					if !tag.numeric {
-						return "", false
-					}
-					return integerRunUnionQuery(cm, values, z)
+		if !ranges {
+			q, ok, _, err := e.keyUnionQuery(ctx, meta, cm, values)
+			if err != nil {
+				return "", false, err
+			}
+			if ok {
+				terms = append(terms, q)
+			}
+			continue
+		}
+		build := integerRunUnionQuery
+		if tag.attr != "" && name == tag.col {
+			build = func(cm columnMeta, values []Value, z tzZone) (string, bool) {
+				if q, ok := keyTagUnionQuery(cm, tag.attr, values, z); ok {
+					return q, true
 				}
+				if !tag.numeric {
+					return "", false
+				}
+				return integerRunUnionQuery(cm, values, z)
 			}
 		}
 		if q, ok := build(cm, values, e.zone()); ok {

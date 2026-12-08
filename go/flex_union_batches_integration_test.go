@@ -68,9 +68,9 @@ func TestSQLFlexKeyUnionBatches(t *testing.T) {
 	// Statements run on the connection's execution pool: hook a fresh one and
 	// leave it idle, so the execution below reuses it.
 	impl := st.(*statementImpl).conn
-	impl.store.client.AddHook(hook)
+	addTestHook(impl.store.client, hook)
 	pool := impl.newExecutionPool(impl.timeouts)
-	pool.client.AddHook(hook)
+	addTestHook(pool.client, hook)
 	impl.store.idleExecution = pool
 	if err := st.Close(h.ctx); err != nil {
 		t.Fatal(err)

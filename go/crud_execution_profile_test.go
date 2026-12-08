@@ -264,7 +264,7 @@ func TestCRUDExecutionProfile(t *testing.T) {
 				c := impl.conn
 				observer := &crudProfileObserver{epoch: time.Now()}
 				// Install each hook once per distinct client, before it can serve a sample.
-				c.store.client.AddHook(&crudProfileHook{observer: observer, role: "shared_store"})
+				addTestHook(c.store.client, &crudProfileHook{observer: observer, role: "shared_store"})
 				c.store.stopSnapshotCompactor()
 				c.store.startSnapshotCompactor(c.clientCfg, c.timeouts, &crudProfileHook{observer: observer, role: "worker"})
 				raw.AddHook(&crudProfileHook{observer: observer, role: "raw"})
@@ -350,7 +350,7 @@ func TestCRUDExecutionProfile(t *testing.T) {
 								t.Fatal("profile requires an ordinary fresh execution scope")
 							}
 							if !hooked[transport.client] {
-								transport.client.AddHook(&crudProfileHook{observer: observer, role: "execution"})
+								addTestHook(transport.client, &crudProfileHook{observer: observer, role: "execution"})
 								hooked[transport.client] = true
 							}
 						})

@@ -234,7 +234,7 @@ func TestSnapshotCompactionPhaseProfile(t *testing.T) {
 				releaseObserver = &compactionReleaseHook{io: releaseIO, phase: profile.current, client: releaseClient}
 				releaseClient.AddHook(releaseObserver)
 			}
-			s.client.AddHook(profile)
+			addTestHook(s.client, profile)
 			budget := time.Minute
 			if dense {
 				budget = 2 * time.Minute

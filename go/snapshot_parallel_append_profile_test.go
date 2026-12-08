@@ -75,7 +75,7 @@ func TestSnapshotParallelAppendProfile(t *testing.T) {
 						t.Fatal(err)
 					}
 					reader.Release()
-					st.(*statementImpl).conn.store.client.AddHook(&managedTailHook{epoch: epoch})
+					addTestHook(st.(*statementImpl).conn.store.client, &managedTailHook{epoch: epoch})
 					statements[i] = st
 					samples[i] = &managedTailSample{Writer: i, Kind: "arrow_append"}
 				}

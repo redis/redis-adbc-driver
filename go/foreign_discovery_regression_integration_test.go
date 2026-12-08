@@ -210,7 +210,7 @@ func TestForeignDiscoverySkipsVanishedIndexes(t *testing.T) {
 				createAppIndex(t, raw, "gone_idx", 1)
 				createAppIndex(t, raw, "kept_idx", 2)
 				hook := &dropIndexHook{raw: raw, index: "gone_idx", command: step.command, after: step.after}
-				connStore(t, h).client.AddHook(hook)
+				addTestHook(connStore(t, h).client, hook)
 				if err := h.setConnOption(OptionStringForeignIndexesMode, mode); err != nil {
 					t.Fatal(err)
 				}
@@ -243,7 +243,7 @@ func TestForeignDiscoverySkipsVanishedIndexes(t *testing.T) {
 				t.Fatalf("redis_foreign tables %q, want %q", got, want)
 			}
 			hook := &dropIndexHook{raw: raw, index: "gone_idx", command: "FT.INFO", after: 1}
-			connStore(t, h).client.AddHook(hook)
+			addTestHook(connStore(t, h).client, hook)
 			if err := h.setConnOption(OptionStringForeignIndexesRefresh, "true"); err != nil {
 				t.Fatalf("refresh: %v", err)
 			}

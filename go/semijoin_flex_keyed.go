@@ -143,6 +143,15 @@ func (e *executor) flexKeyedBuild(ctx context.Context, group []*Subquery, col co
 	trigger := group[0].semi
 	ref := trigger.outer[0]
 	z := e.zone()
+	meta := trigger.plan.meta
+	// With a TAG key mirror each batch is a union of TAG terms
+	// (keyTagUnionQuery), exact for every integer key. The cost model below
+	// keeps NUMERIC terms, so the mirror makes a chosen keyed build cheaper
+	// without changing which builds are keyed.
+	attr, mirrored, err := e.keyTagMirror(ctx, meta, col)
+	if err != nil {
+		return
+	}
 	// The distinct non-NULL first keys, as values of the inner column.
 	byKey := map[string]Value{}
 	for i, row := range rows {
@@ -167,9 +176,9 @@ func (e *executor) flexKeyedBuild(ctx context.Context, group []*Subquery, col co
 			continue
 		}
 		// Integer Search equality is exact only within double precision
-		// (as for page probes).
+		// (as for page probes), or on a TAG key mirror.
 		cv, err := coerceIn(v, col.Type, z)
-		if err != nil || cv.Null || cv.I > exactDoubleLimit || cv.I < -exactDoubleLimit {
+		if err != nil || cv.Null || (cv.I > exactDoubleLimit || cv.I < -exactDoubleLimit) && (!mirrored || !v.T.Kind.isInteger()) {
 			return
 		}
 		if k2, ok := semiKey(cv, trigger.types[0]); !ok || k2 != k {
@@ -177,7 +186,6 @@ func (e *executor) flexKeyedBuild(ctx context.Context, group []*Subquery, col co
 		}
 		byKey[k] = cv
 	}
-	meta := trigger.plan.meta
 	var inner int64
 	for _, seg := range meta.snapshotSegments() {
 		inner += seg.Rows
@@ -222,7 +230,8 @@ func (e *executor) flexKeyedBuild(ctx context.Context, group []*Subquery, col co
 	}
 	req.need = need
 
-	// Batches of sorted keys, each one union of point terms.
+	// Batches of sorted keys, each one union of point terms, or of TAG terms
+	// on a mirror.
 	type keyValue struct {
 		key string
 		v   Value
@@ -241,7 +250,13 @@ func (e *executor) flexKeyedBuild(ctx context.Context, group []*Subquery, col co
 			vals[i] = k.v
 			keys[k.key] = true
 		}
-		q, ok := integerRunUnionQuery(col, vals, z)
+		var q string
+		var ok bool
+		if mirrored {
+			q, ok = keyTagUnionQuery(col, attr, vals, z)
+		} else {
+			q, ok = integerRunUnionQuery(col, vals, z)
+		}
 		if !ok || q == "" || q == noMatchQuery {
 			return
 		}

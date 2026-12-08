@@ -40,7 +40,7 @@ func TestSnapshotCompactionCombinedDirectoryProfile(t *testing.T) {
 	for _, segment := range job.Source.snapshotSegments() {
 		observer.sources[snapshotMembers(snapshotDataID(segment.Prefix))] = true
 	}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	ctx, cancel := context.WithTimeout(context.WithValue(h.ctx, compactionReadObservation{}, true), 2*time.Minute)
 	defer cancel()
 	steps := 0

@@ -54,7 +54,7 @@ func TestSnapshotCompactionFunctionsSurviveScriptFlush(t *testing.T) {
 	}
 	defer s.releaseSnapshotCompaction(h.ctx, token)
 	observer := &snapshotBatchWire{digests: map[string]int{}, bodies: map[string]int{}}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	for trial := range 3 {
 		if trial != 1 {
 			if err := raw.ScriptFlush(h.ctx).Err(); err != nil {

@@ -172,8 +172,10 @@ func demandColumn(leaves []Expr) string {
 // (a negative key's minus escaped), sorted and without duplicates. NULLs
 // match no row and are left out. A value of another type than cm's, or no
 // key at all, is refused. Keys whose runs of consecutive keys average
-// keyTagRunMin or more are written as NUMERIC ranges (integerRunUnionQuery).
-// A column with missing values is widened as the NUMERIC union is.
+// keyTagRunMin or more are written as NUMERIC ranges (integerRunUnionQuery)
+// when every key is within ±2^53 (exactDoubleLimit), where a range's bounds
+// are exact; other keys keep TAG terms, whose decimal text is exact for every
+// key. A column with missing values is widened as the NUMERIC union is.
 func keyTagUnionQuery(cm columnMeta, attr string, values []Value, z tzZone) (string, bool) {
 	if !cm.Type.Kind.isInteger() || !simpleName(attr) {
 		return "", false
@@ -199,7 +201,7 @@ func keyTagUnionQuery(cm columnMeta, attr string, values []Value, z tzZone) (str
 			runs++
 		}
 	}
-	if len(keys) >= keyTagRunMin*runs && runs <= flexDemandTerms {
+	if len(keys) >= keyTagRunMin*runs && runs <= flexDemandTerms && keys[0] >= -exactDoubleLimit && keys[len(keys)-1] <= exactDoubleLimit {
 		return integerRunUnionQuery(cm, values, z)
 	}
 	var b strings.Builder
@@ -214,6 +216,56 @@ func keyTagUnionQuery(cm columnMeta, attr string, values []Value, z tzZone) (str
 	b.WriteByte('}')
 	q, _ := widenMissing(b.String(), cm, equalsAny(values, z))
 	return q, true
+}
+
+// keyUnionQuery is unionQuery for a union of keys on cm, a column of meta
+// (#677). With Flex an integer column with a TAG key mirror (keyTagIndexed)
+// is matched on the mirror instead (keyTagUnionQuery): on a disk index a
+// NUMERIC point term reads a whole range of entries, about 2 ms on SF1
+// lineitem, and a TAG term one lookup, about 40 us. The values are first
+// converted to cm's type as unionQuery converts them; one that cannot equal
+// a stored value is left out, and a union of only such values or NULLs
+// matches nothing. mirrored reports the mirror's union, which is exact for
+// every key, also outside ±2^53 (exactDoubleLimit). Any other union is
+// unionQuery's. Callers still re-check the predicate on the rows. Errors
+// reading the mirror are returned, never read as its absence.
+func (e *executor) keyUnionQuery(ctx context.Context, meta *tableMeta, cm columnMeta, values []Value) (q string, ok, mirrored bool, err error) {
+	z := e.zone()
+	attr, tagged, err := e.keyTagMirror(ctx, meta, cm)
+	if err != nil {
+		return "", false, false, err
+	}
+	if !tagged {
+		q, ok = unionQuery(cm, values, z)
+		return q, ok, false, nil
+	}
+	keys := make([]Value, 0, len(values))
+	for _, v := range values {
+		if v.Null {
+			continue
+		}
+		cv, err := coerceIn(v, cm.Type, z)
+		if err != nil || cv.Null {
+			continue // cannot equal any stored value
+		}
+		keys = append(keys, cv)
+	}
+	if len(keys) == 0 {
+		return noMatchQuery, true, true, nil
+	}
+	if q, ok = keyTagUnionQuery(cm, attr, keys, z); !ok {
+		q, ok = unionQuery(cm, values, z)
+		return q, ok, false, nil
+	}
+	return q, true, true, nil
+}
+
+// keyTagMirror is keyTagIndexed for an integer column cm of meta.
+func (e *executor) keyTagMirror(ctx context.Context, meta *tableMeta, cm columnMeta) (string, bool, error) {
+	if e.store == nil || !cm.Type.Kind.isInteger() {
+		return "", false, nil
+	}
+	return e.store.keyTagIndexed(ctx, meta, cm)
 }
 
 // keyTagDemandLimits is dim's keyTagLimits for fact (view and base) with

@@ -124,5 +124,54 @@ class ParallelSuiteTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, all(r == 'success' for r in results))
 
 
+    def test_cluster_api_suites_own_cluster_fixtures_and_check_known_failures(self):
+        # #675: nightly/release/manual Cluster API shards, with their own gate.
+        known = '--known-failures ../scripts/cluster_api_known_failures.txt'
+        for name, matrix, suite in (('cluster_api_go_tests', 'cluster_api_go_matrix', 'ordinary'),
+                                    ('cluster_api_snapshots', 'cluster_api_snapshot_matrix', 'snapshot')):
+            with self.subTest(job=name):
+                source = job(name)
+                self.assertRegex(source, r'(?m)^    needs: coverage$')
+                self.assertIn("if: needs.coverage.outputs.cluster_api_matrix != ''", source)
+                self.assertIn('matrix: ${{ fromJSON(needs.coverage.outputs.' + matrix + ') }}', source)
+                self.assertIn('fail-fast: false', source)
+                self.assertIn('SOFTWARE_OSS_CLUSTER: "1"', source)
+                self.assertIn('working-directory: go\n        run: make redis-up', source)
+                self.assertRegex(source, r'if: always\(\)\n        working-directory: go\n        run: make redis-down')
+                self.assertIn('bash software-setup.sh --exec python3 ../scripts/ci_go_suites.py run', source)
+                self.assertIn(f'--suite {suite} --shard "$SHARD" --shards "$SHARDS"', source)
+                self.assertIn(known, source)
+                self.assertIn('if: always()\n        uses: actions/upload-artifact', source)
+                self.assertNotIn('continue-on-error', source)
+        self.assertIn('unset REDIS_SNAPSHOT_URI', job('cluster_api_go_tests'))
+        self.assertIn('export REDIS_SNAPSHOT_URI="${REDIS_URI:?verified Software fixture required}"',
+                      job('cluster_api_snapshots'))
+        coverage = job('coverage')
+        self.assertIn('ci_test_matrix.py --event "$EVENT" --cluster-api', coverage)
+        self.assertIn('--coverage "$cluster" --shards 3', coverage)
+        self.assertIn('--coverage "$cluster" --shards 4', coverage)
+        # The proxy fixture's jobs and gate are unchanged.
+        for name in ('go_tests', 'snapshots', 'linux'):
+            # job() keeps the next job's leading comment: check only the YAML.
+            source = '\n'.join(l for l in job(name).splitlines() if not l.lstrip().startswith('#'))
+            self.assertNotIn('SOFTWARE_OSS_CLUSTER', source)
+            self.assertNotIn('known-failures', source)
+        gate = job('linux_cluster_api')
+        self.assertIn("if: always() && needs.coverage.result == 'success' && "
+                      "needs.coverage.outputs.cluster_api_matrix != ''", gate)
+        self.assertIn('needs: [coverage, cluster_api_go_tests, cluster_api_snapshots]', gate)
+        self.assertIn('matrix: ${{ fromJSON(needs.coverage.outputs.cluster_api_matrix) }}', gate)
+        self.assertIn('pattern: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-*', gate)
+        self.assertIn('--known-failures scripts/cluster_api_known_failures.txt', gate)
+        match = re.search(r'        run: \|\n((?:          .*\n|\n)*)', gate)
+        shell = textwrap.dedent(match[1])
+        keys = ('GO_RESULT', 'SNAPSHOTS_RESULT')
+        for results in itertools.product(('success', 'failure', 'cancelled', 'skipped'), repeat=2):
+            with self.subTest(results=results):
+                result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', shell],
+                                        env=dict(os.environ, **dict(zip(keys, results))),
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode == 0, all(r == 'success' for r in results))
+
 if __name__ == '__main__':
     unittest.main()

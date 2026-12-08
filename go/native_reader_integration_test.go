@@ -81,9 +81,11 @@ func TestNativeReaderPermissionRefusal(t *testing.T) {
 	r := nativeTestReader(t)
 	// Inject a typed backend refusal on row reads, including existence-only
 	// reads. No adapter path may turn a refusal into an absent field or row.
-	r.conn.clientCfg.single.OnConnect = func(ctx context.Context, c *goredis.Conn) error {
+	refuse := func(ctx context.Context, c *goredis.Conn) error {
 		return nativePermissionError("NOPERM native reader test refusal")
 	}
+	// A Cluster API endpoint's executions use the cluster configuration (#675).
+	r.conn.clientCfg.single.OnConnect, r.conn.clientCfg.cluster.OnConnect = refuse, refuse
 	if _, err := r.Exists(h.ctx, "public", "t", 1); err == nil {
 		t.Fatal("permission refusal returned success")
 	}

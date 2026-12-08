@@ -55,10 +55,9 @@ func TestSnapshotOpenConcurrentInitialization(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			client := goredis.NewClient(raw.Options())
-			defer client.Close()
+			client := testStoreClient(t, raw.Options())
 			hook := &snapshotStaleOpen{databaseSize: databaseSize}
-			client.AddHook(hook)
+			addTestHook(client, hook)
 			s := &store{client: client}
 			if err := s.openSnapshotCatalog(h.ctx, false); err != nil {
 				t.Fatal("concurrent initializer rejected a compatible catalog:", err)

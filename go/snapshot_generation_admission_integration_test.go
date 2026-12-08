@@ -218,7 +218,7 @@ func TestSnapshotGenerationAdmissionReclaimsRetiredWork(t *testing.T) {
 		t.Fatalf("fixture has %d workspaces, want 16", n)
 	}
 	observer := &generationReservationObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	work, id, err := s.beginSnapshotWrite(base, pin)
 	if err != nil {
 		t.Fatal("reclaimable work refused before any SQL/input", err)
@@ -267,7 +267,7 @@ func TestSnapshotGenerationAdmissionNeverReplaysUnknownReservation(t *testing.T)
 	}
 	defer pin.release()
 	observer := &generationReservationObserver{lose: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	_, id, err := s.beginSnapshotWrite(base, pin)
 	if err == nil || id != "" {
 		t.Fatal("unknown reservation admitted SQL", id, err)
@@ -336,7 +336,7 @@ func TestSnapshotGenerationAdmissionCompetingReservation(t *testing.T) {
 	otherID := snapshotID()
 	defer competitor.abortSnapshot(otherPin, otherID)
 	observer := &generationSlotCompetitor{competing: competitor, pin: otherPin, id: otherID}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	work, id, err := s.beginSnapshotWrite(base, pin)
 	if err != nil {
 		t.Fatal("reclaimable capacity refused after a competing reservation", err)
@@ -370,7 +370,7 @@ func TestSnapshotGenerationAdmissionNeverReplaysUnknownAfterReclaim(t *testing.T
 	defer pin.release()
 	fillSnapshotGenerations(t, h, s, true)
 	observer := &generationReservationObserver{lose: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	_, id, err := s.beginSnapshotWrite(base, pin)
 	if err == nil || id != "" {
 		t.Fatal("unknown successful reservation admitted SQL/input")
@@ -405,7 +405,7 @@ func TestSnapshotGenerationAdmissionReclaimsReleasedUnknownOwner(t *testing.T) {
 	}
 	defer orphanPin.release()
 	lost := &generationReservationObserver{lose: true}
-	orphan.client.AddHook(lost)
+	addTestHook(orphan.client, lost)
 	if _, id, err := orphan.beginSnapshotWrite(orphanBase, orphanPin); err == nil || id != "" {
 		t.Fatal("fixture did not lose a successful reservation reply")
 	}
@@ -444,7 +444,7 @@ func TestSnapshotGenerationAdmissionReclaimsReleasedUnknownOwner(t *testing.T) {
 	}
 	orphanPin.release()
 	observed := &generationReservationObserver{}
-	s.client.AddHook(observed)
+	addTestHook(s.client, observed)
 	_, work, err := s.beginSnapshotWrite(base, pin)
 	if err != nil {
 		t.Fatal("released unknown owner stranded otherwise-admissible work", err)
@@ -515,7 +515,7 @@ func TestSnapshotGenerationAdmissionConcurrentRetirement(t *testing.T) {
 	competitor := snapshotID()
 	defer collector.abortSnapshot(otherPin, competitor)
 	observer := &generationConcurrentRetirement{collector: collector, pin: otherPin, workspace: competitor}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	_, work, err := s.beginSnapshotWrite(base, pin)
 	if err != nil {
 		t.Fatal("concurrent retirement hid remaining reclaimable capacity", err)
@@ -552,7 +552,7 @@ func TestSnapshotSweepConcurrentManifestAccounting(t *testing.T) {
 	competitor := snapshotID()
 	defer collector.abortSnapshot(otherPin, competitor)
 	observer := &generationConcurrentRetirement{collector: collector, pin: otherPin, workspace: competitor}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if reclaimed, err := s.reapSnapshotManifest(h.ctx); err != nil || reclaimed {
 		t.Fatal("sweep counted another collector's deletion", reclaimed, err)
 	}

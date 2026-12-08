@@ -275,7 +275,7 @@ func TestSnapshotDirectoryAggregateFailureJoinsWorkers(t *testing.T) {
 			if mode == "permission" || mode == "transport" {
 				hook.failure = mode
 			}
-			s.client.AddHook(hook)
+			addTestHook(s.client, hook)
 			budget := &workerBudget{configured: 4}
 			workers := 4
 			if mode == "expired_pin" {
@@ -479,7 +479,7 @@ func TestSnapshotDirectoryAggregateConcurrentPublication(t *testing.T) {
 	s := snapshotTestStore(t, raw)
 	s.flex = true
 	hook := &directoryAggregateBarrier{ready: make(chan struct{}), release: make(chan struct{})}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -17,7 +17,7 @@ func TestSnapshotMetadataOnlyAlterSharesRowsAndIndexes(t *testing.T) {
 	h.skipFlexStatement("ALTER TABLE t ALTER COLUMN v TYPE VARCHAR(8)", "ALTER TABLE")
 	s := snapshotTestStore(t, raw)
 	counter := &snapshotDeltaWrites{prefixes: map[string]bool{}, indexes: map[string]bool{}}
-	s.client.AddHook(counter)
+	addTestHook(s.client, counter)
 	oldCtx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)

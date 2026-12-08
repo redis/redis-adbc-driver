@@ -82,7 +82,7 @@ func (o *snapshotClusterProofObserver) observeExecution(ctx context.Context) {
 		return
 	}
 	if _, loaded := o.executions.LoadOrStore(transport, true); !loaded {
-		transport.client.AddHook(o)
+		addTestHook(transport.client, o)
 	}
 }
 func (o *snapshotClusterProofObserver) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
@@ -215,8 +215,8 @@ func TestSnapshotClusterMetadataProofObserverIsReadOnly(t *testing.T) {
 	var report string
 	observer := &snapshotClusterProofObserver{directory: t.TempDir(), logf: func(format string, args ...any) { report = fmt.Sprintf(format, args...) }}
 	fault := &snapshotClusterReplyFault{}
-	s.client.AddHook(observer)
-	s.client.AddHook(fault)
+	addTestHook(s.client, observer)
+	addTestHook(s.client, fault)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)

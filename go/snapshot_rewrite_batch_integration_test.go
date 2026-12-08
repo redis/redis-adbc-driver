@@ -112,7 +112,7 @@ func TestSnapshotRewriteBatchOutcomes(t *testing.T) {
 				h.exec("INSERT INTO t SELECT i FROM generate_series(1,600) AS g(i)")
 				s := snapshotTestStore(t, raw)
 				observer := &snapshotInsertBatchInterruption{after: after}
-				s.client.AddHook(observer)
+				addTestHook(s.client, observer)
 				query := map[string]string{"update": "UPDATE t SET v=v+1", "delete": "DELETE FROM t", "alter": "ALTER TABLE t ALTER COLUMN v TYPE BIGINT USING v+1"}[mode]
 				if mode == "alter" {
 					h.skipFlexStatement(query, "ALTER TABLE")

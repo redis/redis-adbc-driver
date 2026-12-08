@@ -67,7 +67,7 @@ func TestSnapshotFunctionsSurviveScriptFlush(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(9007199254740993)")
 	s := snapshotTestStore(t, raw)
 	observer := &controlScriptWireObserver{}
-	s.client.AddHook(observer) // installed before the heartbeat can share this client
+	addTestHook(s.client, observer) // installed before the heartbeat can share this client
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)

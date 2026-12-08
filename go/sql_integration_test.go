@@ -66,7 +66,7 @@ func newSQLHarness(t *testing.T) *sqlHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stmt.(*statementImpl).conn.store.client.AddHook(pinOriginHook(t, "sql"))
+	addTestHook(stmt.(*statementImpl).conn.store.client, pinOriginHook(t, "sql"))
 	if err := stmt.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -958,6 +958,8 @@ func (h *sqlHarness) rawClient(hooks ...goredis.Hook) goredis.UniversalClient {
 			}
 		})
 		cluster.AddHook(clusterHooked{})
+		// Multi-key EXISTS/DEL in tests span slots (#675).
+		cluster.AddHook(perKeyHook{})
 		c = cluster
 	}
 	for _, hook := range testHooks {
@@ -1038,14 +1040,31 @@ func cloneStoreClient(t testing.TB, client goredis.UniversalClient) goredis.Univ
 	return nil
 }
 
-// addTestHook adds hook to a client from cloneStoreClient. A cluster also
-// adds it to each node client, for the commands that go to a node directly
-// (see rawClient); the hook runs once per command either way.
-func addTestHook(client goredis.UniversalClient, hook goredis.Hook) {
-	if cluster, ok := client.(*goredis.ClusterClient); ok {
-		cluster.OnNewNode(func(node *goredis.Client) { node.AddHook(nodeTestHook{hook}) })
+// addTestHook adds a test hook to a driver client, as rawClient adds its
+// hooks: on a Cluster API client, Search commands and WATCH … EXEC go to a
+// node's client directly, past the cluster client's hooks (see newClient), so
+// every node, current and newly discovered, gets the hook too (#675).
+// clusterHooked keeps a node from running it again on commands that came
+// through the cluster client. It works on a client from cloneStoreClient and
+// on one that has already sent commands.
+func addTestHook(c goredis.UniversalClient, hook goredis.Hook) {
+	c.AddHook(hook)
+	cluster, ok := c.(*goredis.ClusterClient)
+	if !ok {
+		return
 	}
-	client.AddHook(hook)
+	cluster.AddHook(clusterHooked{})
+	var seen sync.Map
+	add := func(node *goredis.Client) {
+		if _, loaded := seen.LoadOrStore(node, true); !loaded {
+			node.AddHook(nodeTestHook{hook})
+		}
+	}
+	cluster.OnNewNode(add)
+	_ = cluster.ForEachShard(context.Background(), func(_ context.Context, node *goredis.Client) error {
+		add(node)
+		return nil
+	})
 }
 
 // rowFields counts physical fields in the newest visible HASH images, retaining

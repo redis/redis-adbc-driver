@@ -27,8 +27,8 @@ func snapshotAppendIndexTransport(t *testing.T, ctx context.Context, st adbc.Sta
 	impl := st.(*statementImpl).conn
 	ctx, transport := impl.executionContext(ctx, &impl.streams)
 	for _, hook := range hooks {
-		impl.store.client.AddHook(hook)
-		transport.client.AddHook(hook)
+		addTestHook(impl.store.client, hook)
+		addTestHook(transport.client, hook)
 	}
 	t.Cleanup(transport.finish)
 	return ctx

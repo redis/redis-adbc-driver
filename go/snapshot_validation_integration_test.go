@@ -41,7 +41,7 @@ func TestSnapshotValidationCachesImmutableSourcesPerStatement(t *testing.T) {
 	h.exec("INSERT INTO t0 VALUES(42)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -83,7 +83,7 @@ func TestSnapshotDMLDoesNotCopyUnrelatedMetadata(t *testing.T) {
 	}
 	h.exec("INSERT INTO t0 VALUES(1)")
 	s := snapshotTestStore(t, raw)
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t0 SET v=2")
 	if n := guard.copies.Load(); n != 0 {
 		t.Fatalf("one-row DML copied unrelated table metadata %d times", n)
@@ -297,7 +297,7 @@ func TestSnapshotDMLDoesNotReadUnrelatedTableDescriptors(t *testing.T) {
 	}
 	h.exec("INSERT INTO t0 VALUES(1)")
 	s := snapshotTestStore(t, raw)
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t0 SET v=2")
 	if n := guard.reads.Load(); n != 0 {
 		t.Fatalf("one-row DML read %d unrelated table descriptors; row-reference publication still scans the catalog", n)
