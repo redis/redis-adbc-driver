@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math/big"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -367,13 +368,25 @@ func snowflakeSelect(t *testing.T, q string, streamed bool) []string {
 func TestSelectStreamedJoinErrorPrecedence(t *testing.T) {
 	join := ` FROM lineitem, orders, customer WHERE l_orderkey = o_orderkey AND o_custkey = c_custkey`
 	queries := map[string]string{
-		// l_qty cycles 1..4 over lineitem rows: the select list fails on an
-		// earlier row (l_qty = 1) than the residual (l_qty = 4).
-		"residual after item": `SELECT 10 / (l_qty - 1)` + join + ` AND 10 / (l_qty - c_custkey * 0 - 4) > 0`,
+		// The select list fails on the first joined row (l_qty = 2), the
+		// WHERE with another error on a later row (l_qty = 4). The join
+		// checks the WHERE before it emits a row, so its error must win, as
+		// when the join is held first.
+		"residual after item": `SELECT 10 / (l_qty - 2)` + join + ` AND CAST(CASE WHEN l_qty - c_custkey * 0 = 4 THEN 'x' ELSE '1' END AS INTEGER) > 0`,
 		"item only":           `SELECT 10 / (l_qty - 2)` + join,
 		"residual only":       `SELECT l_qty` + join + ` AND 10 / (l_qty - c_custkey * 0 - 3) > 0`,
 	}
 	withSnowflake(t, 1)
+	// The cases rely on the join's order: l_qty 2 first, 4 later.
+	e, p := deferredTestPlan(t, snowflakeFixture()+`SELECT l_qty`+join)
+	sc, err := e.prepareScan(context.Background(), p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order, err := e.selectScanned(context.Background(), p, sc, nil)
+	if err != nil || len(order) < 3 || order[0][0].I != 2 || !slices.ContainsFunc(order[1:], func(r []Value) bool { return r[0].I == 4 }) {
+		t.Fatalf("join order changed: %v rows, %v", len(order), err)
+	}
 	for name, q := range queries {
 		t.Run(name, func(t *testing.T) {
 			run := func(off bool) error {
@@ -393,6 +406,9 @@ func TestSelectStreamedJoinErrorPrecedence(t *testing.T) {
 			want, got := run(true), run(false)
 			if want == nil || got == nil || got.Error() != want.Error() {
 				t.Fatalf("got %v, want %v", got, want)
+			}
+			if divides := strings.Contains(got.Error(), "division by zero"); divides != (name != "residual after item") {
+				t.Fatalf("%s: unexpected error %v", name, got)
 			}
 		})
 	}
