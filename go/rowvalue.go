@@ -721,7 +721,11 @@ func (e *executor) rowInTerm(ctx context.Context, sq *Subquery, r *RowExpr, meta
 		if len(values) > maxUnionTerms {
 			continue
 		}
-		if q, ok := unionQuery(cm, values, e.zone()); ok {
+		q, ok, _, err := e.keyUnionQuery(ctx, meta, cm, values)
+		if err != nil {
+			return "", false, err
+		}
+		if ok {
 			terms = append(terms, q)
 		}
 	}

@@ -12,9 +12,13 @@ func (e *executor) nativeJoinLookups(ctx context.Context, env *evalEnv, pairs []
 		if !ok || !cm.Indexed || !simpleName(cm.field()) {
 			continue
 		}
+		_, mirrored, err := e.keyTagMirror(ctx, view, cm)
+		if err != nil {
+			return wp, err
+		}
 		seen := map[string]bool{}
 		var values []Value
-		safe := true
+		safe, wide := true, false
 		for _, row := range left {
 			if err := cancelled(ctx); err != nil {
 				return wp, err
@@ -26,11 +30,16 @@ func (e *executor) nativeJoinLookups(ctx context.Context, env *evalEnv, pairs []
 			}
 			if key, ok := joinKey(v); ok && !seen[key] {
 				// Do not introduce a new proof for integer Search equality outside
-				// exact-double range. The complete hash join remains the fallback.
+				// exact-double range, except a TAG key mirror's union of integer
+				// keys, whose decimal text is exact (keyUnionQuery). The complete
+				// hash join remains the fallback.
 				if cm.Type.Kind.isInteger() {
 					if cv, err := coerceIn(v, cm.Type, e.zone()); err == nil && !cv.Null && (cv.I > exactDoubleLimit || cv.I < -exactDoubleLimit) {
-						safe = false
-						break
+						if !mirrored || !v.T.Kind.isInteger() {
+							safe = false
+							break
+						}
+						wide = true
 					}
 				}
 				seen[key] = true
@@ -44,8 +53,11 @@ func (e *executor) nativeJoinLookups(ctx context.Context, env *evalEnv, pairs []
 		if !safe {
 			continue
 		}
-		q, ok := unionQuery(cm, values, e.zone())
-		if !ok {
+		q, ok, exact, err := e.keyUnionQuery(ctx, view, cm, values)
+		if err != nil {
+			return wp, err
+		}
+		if !ok || wide && !exact {
 			continue
 		}
 		switch {
