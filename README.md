@@ -238,6 +238,37 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
+On **2026-12-08**, **SSB, TPC-H and TPC-DS at SF 0.1** completed on three
+EC2 m7g.2xlarge hosts using merged driver `dd3fbd25` and canonical go-redis
+`v9.24.2-0.20261208160805-fb01e370b508`, with **no replacement**. Redis used
+**Software 8.8 RAM with verified active 4x QPF**, managed snapshots, four workers
+and authenticated TLS/RESP3; HASH batching stayed disabled.
+
+All **134 queries passed on all four products** with one warm-up and three timed
+complete fetches: **2,144 validated outputs**, zero failed query records.
+Values below are sums of per-query medians in seconds, including full fetch.
+
+| Benchmark | Queries per engine | DuckDB | Redis ADBC | PostgreSQL ADBC | ClickHouse Arrow |
+|---|---:|---:|---:|---:|---:|
+| SSB, SF 0.1 | 13/13 | 0.0704 | 4.0976 | 0.2812 | 0.2429 |
+| TPC-H, SF 0.1 | 22/22 | 0.2040 | 28.5550 | 1.1520 | 0.6266 |
+| TPC-DS, SF 0.1 | 99/99 | 1.0996 | 92.0636 | 35.2609 | 4.2496 |
+
+Versus the previous #888 candidate run, Redis time changed **-0.16% (SSB),
+-0.38% (TPC-H), and +0.99% (TPC-DS)**: essentially flat, with no material
+improvement established. All 134 queries have a matching complete DuckDB
+reference result artifact across runs. Fresh hosts, three timed samples and
+other intervening merged driver/upstream changes prevent attributing these
+small differences to the canonical dependency alone.
+
+See the [canonical run and comparison](benchmarks/olap-release/results/canonical-sf01-ec2-2026-12-08/README.md)
+for all product/query timings, validation limits, compiled dependency proofs,
+source/environment differences, replay scripts and verified cleanup. No SF 1 or
+SF 10 suites were run. All three owned instances and their root volumes were
+removed, along with the task-owned security group.
+
+### Earlier #887 study
+
 On **2026-12-08 UTC**, **SSB (Star Schema Benchmark), TPC-H, and TPC-DS**
 completed at **SF 0.1** on dedicated EC2 m7g.2xlarge hosts. Redis used
 **Software 8.8 RAM with verified active 4× QPF**, managed snapshot tables,

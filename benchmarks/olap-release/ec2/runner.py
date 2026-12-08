@@ -142,6 +142,24 @@ def bundle():
     return base64.b64encode(buffer.getvalue()).decode()
 
 
+def upload_bundle(ssm, host, private, root, payload):
+    """Keep every SSM request bounded and verify the complete upload before use."""
+    target = root + '/bootstrap.b64'
+    command(ssm, host, f'install -d -m 700 {shlex.quote(root)}\n: > {shlex.quote(target)}\nchmod 600 {shlex.quote(target)}', private)
+    for offset in range(0, len(payload), 40000):
+        command(ssm, host, f'printf %s {shlex.quote(payload[offset:offset + 40000])} >> {shlex.quote(target)}', private)
+    digest = hashlib.sha256(payload.encode()).hexdigest()
+    code = f'''import base64,hashlib,io,pathlib,tarfile
+p=pathlib.Path({target!r})
+data=p.read_bytes()
+assert len(data)=={len(payload)} and hashlib.sha256(data).hexdigest()=={digest!r}, 'bootstrap upload digest mismatch'
+with tarfile.open(fileobj=io.BytesIO(base64.b64decode(data,validate=True)),mode='r:gz') as archive:
+    archive.extractall({root!r},filter='data')
+p.unlink()
+'''
+    command(ssm, host, "python3 - <<'PY'\n" + code + '\nPY', private)
+
+
 def start(ec2, ssm, state, private, path):
     verify_owned(ec2, state)
     expected = {h['id'] for h in state['hosts']}
@@ -163,7 +181,8 @@ def start(ec2, ssm, state, private, path):
         cfg = {**state['config'], 'suite': host['suite'], 'prefix': prefix, 'root': root,
                'credentials': {name: secrets.token_urlsafe(32) for name in ('admin', 'redis', 'postgresql', 'clickhouse')}}
         encoded = base64.b64encode(json.dumps(cfg).encode()).decode()
-        text = f"set -eu\ninstall -d -m 700 {shlex.quote(root)}\necho {shlex.quote(payload)} | base64 -d | tar xz -C {shlex.quote(root)}\necho {shlex.quote(encoded)} | base64 -d > {shlex.quote(root + '/config.json')}\nchmod 600 {shlex.quote(root + '/config.json')}\nsystemd-run --unit {prefix}-prepare --property StandardOutput=append:{root}/prepare.log --property StandardError=append:{root}/prepare.log /bin/bash {root}/ec2/prepare.sh {root}"
+        upload_bundle(ssm, host, private, root, payload)
+        text = f"set -eu\necho {shlex.quote(encoded)} | base64 -d > {shlex.quote(root + '/config.json')}\nchmod 600 {shlex.quote(root + '/config.json')}\nsystemd-run --unit {prefix}-prepare --property StandardOutput=append:{root}/prepare.log --property StandardError=append:{root}/prepare.log /bin/bash {root}/ec2/prepare.sh {root}"
         command(ssm, host, text, private)
         host.update(started=True, root=root, prefix=prefix)
         write_private(path, state)

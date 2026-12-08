@@ -1,0 +1,45 @@
+{
+  "captured_utc": "2026-12-08T17:42:00.922226+00:00",
+  "source": "Owned host systemctl states and complete native query records via saved runner.py status",
+  "suites": [
+    {
+      "suite": "ssb",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 13,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpch",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 22,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpcds",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 99,
+      "nonpassing": 0
+    }
+  ]
+}

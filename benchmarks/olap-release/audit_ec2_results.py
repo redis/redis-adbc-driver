@@ -1,4 +1,4 @@
-"""Audit complete paired SF 0.1 native-engine artifacts, without AWS access."""
+"""Audit complete single or paired SF 0.1 native-engine artifacts, without AWS access."""
 import argparse
 import hashlib
 import json
@@ -14,17 +14,19 @@ SUITES = {'ssb': 13, 'tpch': 22, 'tpcds': 99}
 
 def audit(roots, suite_names=None):
     selected = select_suites(suite_names)
-    if len(roots) < 2:
-        raise ValueError('need at least two complete passes')
+    if not roots:
+        raise ValueError('need at least one complete pass')
     if len({root.name for root in roots}) != len(roots):
         raise ValueError('pass directory names must be unique')
     for root in roots[1:]:
         compare(roots[0], root, suite_names=selected)  # all source/query/harness/profile and validation checks
+    if len(roots) == 1:
+        compare(roots[0], roots[0], suite_names=selected)  # same complete execution/profile validation, no timing comparison
     output = {'verification': 'public evidence integrity audit; independent full result validation ran inside the isolated harness',
               'passes': {}, 'validated_executions': 0,
               'validation': 'complete independent multiset comparison; numeric relative 1e-7, absolute 1e-6',
               'limits': ['result ordering and exact Arrow physical types not validated by native harness',
-                         'baseline-first ordered passes, not randomized statistical inference']}
+                         'single passes or baseline-first ordered passes, not randomized statistical inference']}
     for root in roots:
         suites = {}
         for suite in selected:

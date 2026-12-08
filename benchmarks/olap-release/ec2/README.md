@@ -19,7 +19,7 @@ of identical machine images or timing.
 
 ## Private configuration
 
-The example pins the #870 optimized driver measured in the paired rerun. To
+The example pins the merged #892 driver with the canonical go-redis dependency. To
 reproduce its frozen baseline, set `driver_revision` explicitly to
 `4a641e2f6c42399db0e828330508bca47752e2bd` before provisioning.
 
@@ -114,6 +114,50 @@ CPU/memory observations and postflight QPF evidence. It checks the complete
 base64 archive's length/SHA-256 over SSM before extracting it. It also generates
 `RESULTS.md` and `summary.json` with [the report generator](../comparison_report.py).
 Review the public output for private material before committing it to GitHub.
+
+Bootstrap bundles are uploaded in bounded SSM chunks. The controller verifies
+the complete encoded length and SHA-256 before extraction; a corrupt upload
+cannot start the benchmark. This also supports harness bundles larger than a
+single SSM command's payload limit.
+
+## Canonical dependency and fresh-host comparisons
+
+The canonical rerun source is `dd3fbd250505535aef617e840359c76d06d51542`,
+requiring `github.com/redis/go-redis/v9 v9.24.2-0.20261208160805-fb01e370b508`
+with no replacement. Use the lifecycle commands above with a fresh private state
+directory and a new results directory. Preserve the historical candidate's
+actual source and fork dependency.
+
+On each owned Linux host, collect a sanitized compiled dependency receipt with
+[dependency_proof.py](dependency_proof.py). Supply its pinned Go executable,
+module/build cache environment and exact source/library paths privately:
+
+```sh
+python dependency_proof.py --repo "$BENCH_REPO" --library "$BENCH_LIBRARY" \
+  --go "$BENCH_GO" --revision dd3fbd250505535aef617e840359c76d06d51542 \
+  --version v9.24.2-0.20261208160805-fb01e370b508 > dependency-proof.json
+```
+
+Bind the receipt's binary SHA-256 to the library hash in the collected native
+metadata. The receipt rejects source/module/build mismatches, dirty builds and
+replacements, and exports no local paths.
+
+Audit a complete standalone pass and compare it with the previous run:
+
+```sh
+python benchmarks/olap-release/audit_ec2_results.py "$BENCH_OUTPUT" \
+  --output "$STUDY_OUTPUT/evidence-audit.json"
+python benchmarks/olap-release/historical_report.py "$PREVIOUS_OUTPUT" "$BENCH_OUTPUT" \
+  --output "$STUDY_OUTPUT"
+```
+
+The historical report independently audits both complete passes, requires
+matching executed SQL and table/result row counts, retains every product/query
+timing change, and records environment/profile/source-manifest differences.
+It explicitly labels fresh-host confounders and does not assert cross-run typed
+result equality or causal speedup. The stricter same-host paired reporter
+remains unchanged. Independently regenerated source-container bytes may differ;
+consult the saved source manifests rather than assuming identical loaded data.
 
 ## Existing preloaded fixtures
 
