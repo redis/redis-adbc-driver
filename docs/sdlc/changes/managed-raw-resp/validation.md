@@ -44,7 +44,7 @@ capability/opt-in skips and no failures; three RAM shards and verified active
 with **464 capability/opt-in skips and zero failures**. Its
 [postflight proof](../../../../benchmarks/olap-release/results/managed-raw-sf01-ec2-2026-12-07/software-validation.json)
 records the final source, verified active 4x QPF, six Search workers, `mnp`,
-32 connections, three active test shards, RAM/noeviction and verified TLS/RESP3.
+32 connections, three active test shards, RAM and verified TLS/RESP3.
 The complete raw log is retained privately. The benchmark fixtures separately
 have one active primary shard each.
 No live suites share a fixture concurrently. Final SSB timing/export completed
