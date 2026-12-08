@@ -79,6 +79,9 @@ type starShape struct {
 	// factPrefetch is the fact's complete Flex candidate read, started while
 	// the last dimensions are prepared (startFactPrefetch), or nil.
 	factPrefetch *factPrefetch
+	// sink, when set, receives the output rows one at a time in a scratch
+	// map instead of visit's pages of new maps (join_transient_rows.go).
+	sink starRowSink
 }
 
 // smallRowEntries is the most entries a Go map holds in its single first
@@ -498,6 +501,12 @@ func (e *executor) snowflakeJoinRows(ctx context.Context, jp *joinPlan, need map
 // streamJoinPages streams an admitted star (when star is set) or snowflake
 // shape. A shape whose dimensions exceed their cap falls back before visit.
 func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed map[string]bool, residual Expr, params []Value, star bool, visit func([]map[string]Value) error) (bool, error) {
+	return e.streamJoin(ctx, jp, reqNeed, residual, params, star, visit, nil)
+}
+
+// streamJoin is streamJoinPages, with the output rows going to sink instead
+// of visit when sink is set. A shape that falls back does so before either.
+func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[string]bool, residual Expr, params []Value, star bool, visit func([]map[string]Value) error, sink starRowSink) (bool, error) {
 	if ctx.Value(retainedAllocationKey{}) != nil {
 		return false, nil
 	}
@@ -512,12 +521,17 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 	if !ok {
 		return false, nil
 	}
+	shape.sink = sink
 	kind := "streaming_star_join"
 	if shape.snowflake {
 		kind = "streaming_snowflake_join"
 	}
 	e.diagnostics.setPhase(kind)
-	e.diagnostics.setPlan(map[string]any{"kind": kind, "dimension_count": len(shape.dims), "output_page_rows": starOutputPage})
+	marker := map[string]any{"kind": kind, "dimension_count": len(shape.dims), "output_page_rows": starOutputPage}
+	if sink != nil {
+		marker["transient_rows"] = true
+	}
+	e.diagnostics.setPlan(marker)
 	if shape.residual != nil {
 		types := map[string]ColType{}
 		for _, it := range jp.items {
@@ -622,7 +636,11 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 	factKeyed := 0
 	if factFirst {
 		if len(facts) == 0 {
-			e.diagnostics.setPlan(map[string]any{"kind": kind, "fact": shape.fact, "fact_first_rows": 0, "output_page_rows": starOutputPage})
+			plan := map[string]any{"kind": kind, "fact": shape.fact, "fact_first_rows": 0, "output_page_rows": starOutputPage}
+			if sink != nil {
+				plan["transient_rows"] = true
+			}
+			e.diagnostics.setPlan(plan)
 			return true, nil
 		}
 		if factKeyed, err = e.factKeyDemand(ctx, shape, jp, facts); err != nil {
@@ -861,10 +879,17 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 		if factFirst {
 			plan["fact_first_rows"], plan["fact_keyed_dimensions"] = len(facts), factKeyed
 		}
+		if sink != nil {
+			plan["transient_rows"] = true
+		}
 		e.diagnostics.setPlan(plan)
 	} else if factFirst {
-		e.diagnostics.setPlan(map[string]any{"kind": kind, "fact": shape.fact, "dimension_count": len(shape.dims), "dimension_rows": branchRows,
-			"fact_first_rows": len(facts), "fact_keyed_dimensions": factKeyed, "output_page_rows": starOutputPage})
+		plan := map[string]any{"kind": kind, "fact": shape.fact, "dimension_count": len(shape.dims), "dimension_rows": branchRows,
+			"fact_first_rows": len(facts), "fact_keyed_dimensions": factKeyed, "output_page_rows": starOutputPage}
+		if sink != nil {
+			plan["transient_rows"] = true
+		}
+		e.diagnostics.setPlan(plan)
 	}
 	// A fact read first is probed as it was read; a spilled join reads it
 	// again by partition (joinSpilledFacts).
@@ -894,6 +919,10 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 	if shape.residual != nil {
 		env = shape.newEnv()
 	}
+	// A transient consumer's rows are row with the dimension rows selected
+	// (outerMiss for none), written into one scratch map.
+	var scratch starScratch
+	selected := make([]int32, len(shape.dims))
 	// probe joins row with dims d…; merged says row is a fresh map (some
 	// dimension was merged into a copy), not the scanned fact row itself.
 	var probe func(int, map[string]Value, bool) error
@@ -902,6 +931,16 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 			return err
 		}
 		if pending != nil {
+			return nil
+		}
+		if d == len(shape.dims) && sink != nil {
+			out := scratch.fillMap(row, shape.dims, selected)
+			if env != nil {
+				if ok, err := starResidualPasses(env, shape.residual, out); err != nil || !ok {
+					return err
+				}
+			}
+			pending = sink(out)
 			return nil
 		}
 		if d == len(shape.dims) {
@@ -924,9 +963,17 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 		head := dim.rows.lookup(row, dim.factCols)
 		if head < 0 && dim.outer {
 			// NULL-extended: the row goes on without the dimension's columns.
+			selected[d] = outerMiss
 			return probe(d+1, row, merged)
 		}
 		for r := head; r >= 0; r = dim.rows.next[r] {
+			if sink != nil {
+				selected[d] = r
+				if err := probe(d+1, row, true); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := probe(d+1, mergeDimRow(row, dim.rows, int(r)), true); err != nil {
 				return err
 			}

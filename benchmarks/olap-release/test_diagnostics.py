@@ -109,7 +109,8 @@ class SanitizeTests(unittest.TestCase):
         self.assertEqual(diagnostics.sanitize_plan(snowflake),
                          {"kind": "streaming_snowflake_join", "fact": 2, "dimension_rows": [10664, 10000, 800000, 1500000],
                           "fact_prefetch_after_dimensions": 1, "index_filter": True})
-        star = {"kind": "parallel_streaming_star_join", "complete_flex_candidates": True, "prefetched_candidates": True}
+        star = {"kind": "parallel_streaming_star_join", "complete_flex_candidates": True, "prefetched_candidates": True,
+                "transient_rows": True}
         self.assertEqual(diagnostics.sanitize_plan(star), star)
 
     def test_partitioned_aggregate_plan_and_metrics(self):

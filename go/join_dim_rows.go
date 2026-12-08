@@ -222,6 +222,20 @@ func (s *colStore) add(row map[string]Value, keep map[string]bool) int {
 	return r
 }
 
+// truncate empties the store for reuse: its columns, their types and their
+// storage stay, and the values it held are released.
+func (s *colStore) truncate() {
+	s.n = 0
+	for i := range s.cols {
+		c := &s.cols[i]
+		clear(c.strs)
+		clear(c.decs)
+		clear(c.vals)
+		c.ints, c.floats, c.strs, c.decs, c.vals = c.ints[:0], c.floats[:0], c.strs[:0], c.decs[:0], c.vals[:0]
+		c.null, c.absent = c.null[:0], c.absent[:0]
+	}
+}
+
 // addCol adds a column first seen at row r with value v.
 func (s *colStore) addCol(name string, r int, v Value) {
 	c := newStoredCol(name, v.T)

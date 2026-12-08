@@ -2196,6 +2196,9 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 // selectScanned reads the rows prepareScan planned, then computes windows,
 // sorts, limits and evaluates the select list.
 func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selectScan, params []Value) ([][]Value, error) {
+	if rows, handled, err := e.selectStreamedJoin(ctx, plan, sc, params); handled {
+		return rows, err
+	}
 	_, rows, err := e.scan(ctx, sc.req, params)
 	if err != nil {
 		return nil, err

@@ -107,13 +107,19 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 	// This CPU-only direct request has no projection/ties/late/keys and keep()
 	// allocates each typed map via decodeRow. No downstream cursor/progress path
 	// reads the map again; native row IDs and residuals are consumed beforehand.
-	ownedFacts := e.gpu == nil
+	// A transient consumer (shape.sink) is sent copies of each fact's values,
+	// so its workers decode their facts into pooled row maps instead.
+	smallChunks := e.gpu == nil
+	ownedFacts := smallChunks && shape.sink == nil
 	factCapacity := 0
 	chunks := grant
-	if ownedFacts {
-		factCapacity = ownedFactRowCapacity(len(shape.need))
+	if smallChunks {
 		chunks = starFactChunkCount(last, grant)
 	}
+	if ownedFacts {
+		factCapacity = ownedFactRowCapacity(len(shape.need))
+	}
+	pools := transientFactPools(shape, grant)
 	// Each round-robin worker alone accesses its executor/cache. Keep source
 	// bindings across chunks without sharing evaluator state between workers.
 	locals := make([]executor, grant)
@@ -125,17 +131,18 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 	if shape.snowflake {
 		marker["snowflake"], marker["parallel_dimensions"] = true, shape.parallelDimensions
 	}
+	if shape.sink != nil {
+		marker["transient_rows"] = true
+	}
 	e.diagnostics.setPlan(marker)
 	sourceErr, consumerErr := parallelStarJoinChunksMode(ctx, shape, grant, chunks, ownedFacts, func(workerCtx context.Context, chunk int, consume func([]map[string]Value) error) error {
 		bounds := starFactRange(last, chunks, chunk)
-		if ownedFacts {
+		if smallChunks {
 			bounds = starFactChunkRange(last, chunks, chunk)
-		}
-		if ownedFacts {
 			bounds.cap = starChunkRows
 		}
 		local := &locals[chunk%grant]
-		req := scanRequest{meta: view, where: wp, need: need, ranges: &bounds, rowCapacity: factCapacity}
+		req := scanRequest{meta: view, where: wp, need: need, ranges: &bounds, rowCapacity: factCapacity, rowPool: pools[chunk%grant]}
 		return local.scanPages(workerCtx, req, params, consume)
 	}, visit)
 	// All worker iterators are closed/joined before final lease validation and
@@ -163,4 +170,17 @@ func ownedFactRowCapacity(needed int) int {
 		return needed + 1
 	}
 	return 0
+}
+
+// transientFactPools are a transient consumer's fact row pools, one per
+// worker (chunk%workers): each serves only its worker's chunk scans. Other
+// consumers own their fact maps, and have none.
+func transientFactPools(shape *starShape, workers int) []*scanRowPool {
+	pools := make([]*scanRowPool, workers)
+	if shape.sink != nil {
+		for w := range pools {
+			pools[w] = &scanRowPool{}
+		}
+	}
+	return pools
 }
