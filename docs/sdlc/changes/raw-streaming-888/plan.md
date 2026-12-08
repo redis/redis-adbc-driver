@@ -1,9 +1,9 @@
 # Plan
 
-Started 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: experimental
-implementation, all benchmark/correctness checks, data review, publication
-checks and cleanup complete. Human review, upstream acceptance and removal of
-the temporary replacement remain outstanding; driver #892 stays draft.
+Started 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: original benchmarking and cleanup complete. Upstream #4512 merged on
+2026-12-08; the temporary replacement has been removed in favor of its canonical
+merge commit. Fresh checks are tracked in [canonical integration](canonical-integration.md)
+and PR #892; human driver review remains outstanding.
 See [intent](intent.md), [specification](spec.md) and
 [#888](https://github.com/redis/redis-adbc-driver/issues/888).
 
@@ -36,3 +36,9 @@ See [intent](intent.md), [specification](spec.md) and
 
 See [validation](validation.md), [driver PR #892](https://github.com/redis/redis-adbc-driver/pull/892),
 and [upstream PR #4512](https://github.com/redis/go-redis/pull/4512).
+
+8. Canonical follow-up (2026-12-08): verify the accepted upstream merge, remove
+   the replacement and unused fork sums, pin the exact canonical commit, rerun
+   full pure/live Software and focused race/build/vet checks, update current
+   documentation, push PR #892 and follow its complete CI to completion. Preserve
+   all historical results at their measured source pins.

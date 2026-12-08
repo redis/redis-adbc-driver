@@ -1,9 +1,9 @@
 # Intent
 
-Requested 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: experimental
-implementation, benchmarking, validation, data review, publication checks and
-cleanup complete. Human review, upstream acceptance and temporary replacement
-removal remain outstanding; driver #892 stays draft.
+Requested 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: original benchmarking and cleanup complete. Upstream #4512 merged on
+2026-12-08; the temporary replacement has been removed in favor of its canonical
+merge commit. Fresh checks are tracked in [canonical integration](canonical-integration.md)
+and PR #892; human driver review remains outstanding.
 Requestor: Albert Wong. Issue: [#888](https://github.com/redis/redis-adbc-driver/issues/888).
 See [specification](spec.md) and [plan](plan.md).
 
@@ -25,3 +25,9 @@ including regressions and rejected experiments. No SF 1 or SF 10 runs.
 
 See [validation](validation.md), [driver PR #892](https://github.com/redis/redis-adbc-driver/pull/892),
 and [upstream PR #4512](https://github.com/redis/go-redis/pull/4512).
+
+## Canonical integration follow-up
+
+On 2026-12-08 Albert Wong requested checking upstream merge status, replacing
+the temporary dependency with the accepted canonical commit, and rerunning
+relevant tests and CI. Preserve all historical benchmark source labels/results.

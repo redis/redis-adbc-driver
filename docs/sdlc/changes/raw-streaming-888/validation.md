@@ -1,14 +1,13 @@
 # Validation and review
 
 Dated 2026-12-07 America/Los_Angeles (2026-12-08 UTC).
-Experimental implementation, all benchmark/correctness validation, independent
-data review, publication checks and cleanup are complete. Human maintainer
-review, upstream acceptance and removal of the temporary replacement remain
-outstanding.
-[Driver PR #892](https://github.com/redis/redis-adbc-driver/pull/892) remains draft
-until [upstream #4512](https://github.com/redis/go-redis/pull/4512) is accepted and
-the temporary replacement is removed. See [intent](intent.md), [spec](spec.md),
-[plan](plan.md) and the [study](../../../../benchmarks/olap-release/results/issue888-sf01-ec2-2026-12-07/README.md).
+The original experiment, benchmarks, independent data review, publication checks
+and cleanup are complete. Upstream #4512 merged on 2026-12-08. PR #892 now uses
+the exact canonical merge with no replacement; fresh integration tests/CI are
+recorded in [canonical integration](canonical-integration.md). Historical results
+below remain attributed to their original source/dependency identities. Human
+review remains outstanding. See [intent](intent.md), [spec](spec.md), [plan](plan.md)
+and the [study](../../../../benchmarks/olap-release/results/issue888-sf01-ec2-2026-12-07/README.md).
 
 ## Frozen source and dependency scope
 
@@ -80,8 +79,8 @@ saves the production patch, exact source/file/module hashes and license.
 [Upstream CI](../../../../benchmarks/olap-release/results/issue888-sf01-ec2-2026-12-07/upstream/ci.json)
 completed **37 successful checks and one skip**, at contribution commit
 `9705f6c02587` in the recorded 2026-12-08 UTC snapshot. Upstream #4512 is ready
-for human review and remains unmerged; driver #892 stays draft. Passing CI is
-not upstream acceptance or human approval.
+for human review at that snapshot. The later upstream merge and canonical
+integration are recorded separately; the snapshot remains unchanged.
 
 ## EC2 native validation completed
 
@@ -169,6 +168,6 @@ and profiles are retained privately. The estimated compute upper bound is
 credits and billing adjustments are excluded.
 
 Credentials, commercial licenses, internal policy/owner records and infrastructure
-identifiers stay private. Human maintainer review, upstream acceptance and
-removal of the temporary replacement remain outstanding. Driver #892 stays
-draft; no merge or approval is authorized by this record.
+identifiers stay private. The upstream merge and replacement removal are complete; fresh integration
+validation is recorded separately. Human driver review remains outstanding;
+no driver merge or approval is authorized by this record.

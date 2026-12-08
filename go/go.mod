@@ -8,7 +8,7 @@ require (
 	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/dlclark/regexp2/v2 v2.13.0
 	github.com/google/uuid v1.6.0
-	github.com/redis/go-redis/v9 v9.24.1
+	github.com/redis/go-redis/v9 v9.24.2-0.20261208160805-fb01e370b508
 	golang.org/x/text v0.44.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -39,7 +39,6 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
-	go.uber.org/atomic v1.12.0 // indirect
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
@@ -50,7 +49,3 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261116203732-fd2c7689a808 // indirect
 	google.golang.org/grpc v1.85.0 // indirect
 )
-
-// Experimental #888 benchmark only: remove after redis/go-redis#4512 is accepted.
-// This temporary replacement must not ship in a merged driver change.
-replace github.com/redis/go-redis/v9 => github.com/alberttwong/go-redis/v9 v9.0.0-20261208021352-9705f6c02587

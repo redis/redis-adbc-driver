@@ -352,13 +352,13 @@ retains the earlier client version to separate upgrade effects:
 | Primary control | `1564f8edeed3f424fe06e02ebb08afcb8e0800b0` | go-redis v9.24.1 |
 | Experimental changed | `45c90d9653922968ec2638e6293af791e4172a79` | v9.24.1 with the exact temporary contribution replacement recorded in that source |
 
-The changed dependency is the unmerged candidate in
-[go-redis PR #4512](https://github.com/redis/go-redis/pull/4512), not released
-v9.24.1 alone. Canonical Go module lookup cannot resolve that PR-only commit, so
-the review candidate uses the explicitly recorded contribution module checksum.
-The driver PR must remain draft, and this temporary replacement must be removed
-after upstream acceptance before the driver PR becomes ready or merges. Do not
-silently substitute an upstream branch tip, a local patch or a different fork.
+The frozen changed phase used the then-unmerged contribution in
+[go-redis PR #4512](https://github.com/redis/go-redis/pull/4512), with the exact
+temporary replacement recorded in its source. These are historical reproduction
+pins. Upstream #4512 merged on 2026-12-08; current PR #892 uses the canonical
+merge without a replacement. See the [canonical integration record](../../../docs/sdlc/changes/raw-streaming-888/canonical-integration.md)
+for fresh test/CI evidence. Do not silently substitute that newer dependency,
+an upstream branch tip, or a local patch into the frozen benchmark phases.
 
 Start with a fresh private configuration pinned to the pre-upgrade source and
 run the normal provision/start/status/collect sequence. Collect its complete

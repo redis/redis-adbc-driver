@@ -307,13 +307,15 @@ bulk elapsed/system CPU regressions remain recorded.
 Ordered phases with three timed samples do not establish statistical significance
 or universal latency/memory improvements.
 
-**This is an unmerged upstream-PR dependency candidate**, source `45c90d96`,
-using the explicitly recorded temporary replacement for
-[go-redis #4512](https://github.com/redis/go-redis/pull/4512).
-[Driver #892](https://github.com/redis/redis-adbc-driver/pull/892) remains draft
-until upstream accepts the fix and the replacement is removed. The #887 table
-above retains its actual historical source/settings. See the study for all four
-products, every query, controls, source/module hashes, reproduction scripts and
+These measurements used the historical upstream-PR candidate `45c90d96` and
+its explicitly recorded temporary replacement. [go-redis #4512](https://github.com/redis/go-redis/pull/4512)
+merged on 2026-12-08; [driver #892](https://github.com/redis/redis-adbc-driver/pull/892)
+now pins canonical `v9.24.2-0.20261208160805-fb01e370b508` with no replacement.
+The [canonical integration record](docs/sdlc/changes/raw-streaming-888/canonical-integration.md)
+tracks fresh tests and CI. The benchmark tables and their original dependency
+identities remain unchanged; they are not new measurements of this canonical pin.
+The #887 table above also retains its actual historical source/settings. See the
+study for all four products, every query, controls, source/module hashes, scripts and
 [verified cleanup](benchmarks/olap-release/results/issue888-sf01-ec2-2026-12-07/cleanup.json)
 of all three owned benchmark instances.
 

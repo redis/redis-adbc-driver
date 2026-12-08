@@ -1,9 +1,9 @@
 # Specification
 
-Dated 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: experimental
-implementation and all benchmark/correctness validation, data review,
-publication checks and cleanup complete. Human review, upstream acceptance and
-temporary replacement removal remain outstanding; driver #892 stays draft.
+Dated 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: original benchmarking and cleanup complete. Upstream #4512 merged on
+2026-12-08; the temporary replacement has been removed in favor of its canonical
+merge commit. Fresh checks are tracked in [canonical integration](canonical-integration.md)
+and PR #892; human driver review remains outstanding.
 See [intent](intent.md) and [plan](plan.md).
 
 The managed raw transport must retain NoRetry, ordinary client hooks and same-node
@@ -20,16 +20,17 @@ The frozen pre-upgrade source is main `48a639b6b1800caeae59500f57fc1465cc1024cf`
 after merged #887/#890, using go-redis v9.24.0. Upstream v9.24.1 still uses
 `io.CopyN` per streaming bulk, despite improving whole-frame RawCmd growth.
 Evaluate that released alternative with actual TCP before selecting a fix.
-An upstream contribution is proposed in
-[go-redis #4512](https://github.com/redis/go-redis/pull/4512), exact commit
-`9705f6c02587c7ea2ef69e0bafc6b5f10dfbe2aa`, based on v9.24.1. Canonical Go
-module lookup rejects this unmerged PR-only commit through both the public
-proxy and direct resolution. The review-only benchmark candidate may therefore
-use an exact temporary replacement to the contribution branch. This is not a
-released upstream dependency. Keep the driver PR draft, record the replacement
-and compiled module provenance explicitly, and remove the replacement in favor
-of an accepted canonical upstream commit before the driver PR becomes ready or
-merges. Introduce no permanent fork, vendored dependency or borrowed-buffer API.
+The original experiment used contribution commit
+`9705f6c02587c7ea2ef69e0bafc6b5f10dfbe2aa`, based on v9.24.1, because its
+unmerged PR-only commit could not resolve under the canonical module. Those
+historical measurements retain the exact temporary replacement and provenance.
+[go-redis #4512](https://github.com/redis/go-redis/pull/4512) has now merged as
+`fb01e370b5085782ef778e5566a18af3175f0157`. The current integration must require canonical
+`v9.24.2-0.20261208160805-fb01e370b508`, with no `replace` directive or
+contribution-fork checksum. Rerun relevant tests and CI before making the driver
+PR ready. The canonical merge contains additional upstream changes since the
+benchmark base; do not relabel the old benchmark as canonical-pin performance.
+See [canonical integration](canonical-integration.md).
 
 Isolate dependency upgrade effects: retain the original native pass, add a
 v9.24.1-only control, and compare the selected streaming change against that
