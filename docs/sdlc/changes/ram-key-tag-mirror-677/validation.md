@@ -83,7 +83,19 @@ CI's default layout on the same host, after the timings: four snapshot shards (`
 
 Fix: `keyTagIndexed` skips statement-owned segments (see [spec](spec.md)), and the two ALTER tests expect the mirrors.
 
-**Rerun:** pending.
+**Targeted rerun** (17:54 UTC; one fresh snapshot fixture): the 46 failed tests plus `TestSQLRowValuePushdown`. 46 of 47 passed. `TestSQLAlterLeftoverAttribute` still failed: `pinned source index changed`, because the test pinned 3 attributes on the source index, which now also has `id`'s mirror. Fix: the test expects 4 (test-only).
+
+**Full rerun** (2026-12-08 17:59–18:19 UTC): the same 4+3 layout on merge `e9bb782c` of the change and `main` `b3157cec`. All seven shards exited 0, and every report was complete.
+
+| suite | tests selected | pass | skip | fail |
+|---|---:|---:|---:|---:|
+| snapshot (4 shards) | 1,001 | 892 | 109 | 0 |
+| ordinary (3 shards) | 2,288 | 1,821 | 467 | 0 |
+
+The counts are top-level tests from the `ci_go_suites.py` reports. Every skip is an environment gate, not a failure:
+- Ordinary shards skip the tests that need `REDIS_SNAPSHOT_URI`, which the snapshot shards run.
+- Both suites skip the tests that need `REDIS_SNAPSHOT_CLUSTER_URI` (Cluster API), `REDIS_FLEX_URI` or the Software API reader-lease gate.
+- Both suites also skip opt-in profiles and timed diagnostics.
 
 ## Not run
 
