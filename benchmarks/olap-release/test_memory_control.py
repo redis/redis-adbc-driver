@@ -147,11 +147,13 @@ class MemoryControlTest(unittest.TestCase):
         for q in memory.QUERIES['tpch']:
             sql = self.root/'results/tpch/queries'/(q+'.sql'); sql.parent.mkdir(exist_ok=True)
             sql.write_text(q)
-        docker_calls = []
+        docker_calls = []; existing_payload = None
         def fake_run(args, **kwargs):
             args = list(args)
             if args[:2] == ['git', '-C']:
-                (Path(args[-2])/'go').mkdir(parents=True)
+                (Path(args[-2])/'go').mkdir(parents=True, exist_ok=True)
+                if existing_payload is not None:
+                    (Path(args[-2])/'go/olap_query_memory_test.go').write_bytes(existing_payload)
             elif args[:3] == ['go', 'test', '-c']:
                 Path(args[args.index('-o')+1]).write_bytes(b'binary')
             elif args[0] == 'nsenter':
@@ -177,6 +179,15 @@ class MemoryControlTest(unittest.TestCase):
         result = json.loads((self.root/'memory-memory/summary.json').read_text())
         self.assertEqual(len({(r['mode'], r['query_id'], r['repeat']) for r in result['records']}), 12)
         self.assertTrue(all('-test.count=1' in args and '--rm' in args for args in docker_calls))
+        existing_payload = b'// test source'; docker_calls.clear()
+        with patch('subprocess.run', side_effect=fake_run), patch('subprocess.check_output', side_effect=fake_output):
+            exec(compile(worker, '<worker-existing>', 'exec'), {})
+        self.assertEqual(len(docker_calls), 12)
+        existing_payload = b'// different source'; docker_calls.clear()
+        with patch('subprocess.run', side_effect=fake_run), patch('subprocess.check_output', side_effect=fake_output):
+            with self.assertRaisesRegex(AssertionError, 'existing memory test differs'):
+                exec(compile(worker, '<worker-mismatch>', 'exec'), {})
+        self.assertEqual(docker_calls, [])
 
     def test_collect_busy_failure_and_bounded_wait(self):
         host = {'root': str(self.root), 'prefix': 'owned'}

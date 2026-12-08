@@ -182,7 +182,9 @@ queries={'tpch':['1','9'],'tpcds':['4','76']}[suite]
 for mode,revision in [('baseline',BASELINE),('changed',CHANGED)]:
  src=out/(mode+'-source');subprocess.run(['git','-C',str(repo),'worktree','add','--detach',str(src),revision],check=True)
  assert run('git','-C',str(src),'rev-parse','HEAD')==revision
- test=src/'go/olap_query_memory_test.go';assert not test.exists();test.write_bytes(payload)
+ test=src/'go/olap_query_memory_test.go'
+ if test.exists():assert test.read_bytes()==payload,'existing memory test differs from frozen payload'
+ else:test.write_bytes(payload)
  binary=out/(mode+'.test');subprocess.run(['go','test','-c','-o',str(binary),'.'],cwd=src/'go',env=env,check=True)
  binary.chmod(0o755);method['binary_sha256'][mode]=hashlib.sha256(binary.read_bytes()).hexdigest();subprocess.run(['chown','-R','1000:1000',str(out)],check=True)
  for query in queries:
