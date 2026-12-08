@@ -41,7 +41,9 @@ func starFactChunkRange(last int64, chunks, chunk int) rowIDRangeScan {
 }
 
 type starChunkEvent struct {
-	rows       []map[string]Value
+	rows []map[string]Value
+	// batch holds the rows instead for a transient consumer (shape.sink).
+	batch      *starBatch
 	chunk      int
 	done       bool
 	err        error
@@ -63,6 +65,17 @@ func parallelStarJoinChunksMode(ctx context.Context, shape *starShape, workers, 
 	for w := range probes {
 		probes[w] = newStarRowProbe(shape)
 	}
+	// A transient consumer (shape.sink) reads the workers' batches through one
+	// scratch row here; a consumed batch goes back to whichever worker next
+	// starts one. A batch is made only when free is empty, and a worker holds
+	// at most two (one queued, one being built or sent) and this goroutine
+	// one, so free has room for every batch made.
+	sink := shape.sink
+	var free chan *starBatch
+	var scratch starScratch
+	if sink != nil {
+		free = make(chan *starBatch, 2*workers+1)
+	}
 	var stop atomic.Bool
 	for w := range queues {
 		queues[w] = make(chan starChunkEvent, 1)
@@ -83,6 +96,11 @@ func parallelStarJoinChunksMode(ctx context.Context, shape *starShape, workers, 
 					return cancelled(child)
 				}
 			}
+			var batches *starBatcher
+			var residualRow starScratch
+			if sink != nil {
+				batches = &starBatcher{free: free}
+			}
 			for chunk := w; chunk < chunks; chunk += workers {
 				if child.Err() != nil {
 					return
@@ -95,6 +113,11 @@ func parallelStarJoinChunksMode(ctx context.Context, shape *starShape, workers, 
 							didPanic = true
 						}
 					}()
+					if batches != nil {
+						err = transientChunk(child, chunk, probe, batches, &residualRow, &stop, send, scan)
+						normal = true
+						return err, nil, false
+					}
 					out := make([]map[string]Value, 0, starOutputPage)
 					flush := func() error {
 						if len(out) == 0 {
@@ -181,9 +204,21 @@ func parallelStarJoinChunksMode(ctx context.Context, shape *starShape, workers, 
 				return cancelled(ctx), consumerErr
 			}
 			if sourceErr == nil && consumerErr == nil {
-				if err := visit(event.rows); err != nil {
+				var err error
+				if event.batch != nil {
+					err = consumeBatch(event.batch, shape.dims, &scratch, sink)
+				} else {
+					err = visit(event.rows)
+				}
+				if err != nil {
 					consumerErr = err
 					stop.Store(true)
+				}
+			}
+			if event.batch != nil {
+				select {
+				case free <- event.batch:
+				default:
 				}
 			}
 		}
