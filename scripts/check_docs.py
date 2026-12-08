@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
@@ -11,6 +12,12 @@ import yaml
 
 from prepare_docs import ROOT, pages
 
+# "#1-build-and-install" is not a valid CSS selector. Bootstrap 5.3.2's
+# ScrollSpy builds selectors from sidebar links and throws on such IDs, which
+# stops the theme's base.js unless the site's lookup fix loads first.
+SELECTOR_UNSAFE_ID = re.compile(r"-?[0-9]")
+SCROLLSPY_ORDER = ("js/bootstrap.bundle.min.js", "js/scrollspy-ids.js", "js/base.js")
+
 
 class Page(HTMLParser):
     def __init__(self, text):
@@ -18,17 +25,56 @@ class Page(HTMLParser):
         self.links = []
         self.canonical = None
         self.noindex = False
+        self.scripts = []
+        self.heading_ids = []
+        self.stylesheets = []
+        self.unwrapped_tables = 0
+        self.div_depth = 0
+        self.main_depth = None
+        self.previous = None
         self.feed(text)
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == "link" and attrs.get("rel") == "canonical":
             self.canonical = attrs.get("href")
+        if tag == "link" and attrs.get("rel") == "stylesheet":
+            self.stylesheets.append(attrs.get("href", ""))
         if tag == "meta" and attrs.get("name") == "robots":
             self.noindex |= "noindex" in attrs.get("content", "").lower()
+        if tag == "script" and attrs.get("src"):
+            self.scripts.append(attrs["src"])
+        if tag in {"h1", "h2", "h3", "h4", "h5", "h6"} and attrs.get("id"):
+            self.heading_ids.append(attrs["id"])
+        if tag == "div":
+            self.div_depth += 1
+            if attrs.get("role") == "main":
+                self.main_depth = self.div_depth
+        # Content tables must scroll inside their wrapper rather than widen the page.
+        if tag == "table" and self.main_depth is not None:
+            tag_before, attrs_before = self.previous or ("", {})
+            if tag_before != "div" or "table-wrapper" not in (attrs_before.get("class") or "").split():
+                self.unwrapped_tables += 1
         for attribute in ("href", "src"):
             if attribute in attrs:
                 self.links.append(attrs[attribute])
+        self.previous = (tag, attrs)
+
+    def handle_endtag(self, tag):
+        if tag == "div":
+            if self.div_depth == self.main_depth:
+                self.main_depth = None
+            self.div_depth -= 1
+
+
+def loads_in_order(scripts, names):
+    positions = []
+    for name in names:
+        matches = [index for index, src in enumerate(scripts) if src.endswith(name)]
+        if not matches:
+            return False
+        positions.append(matches[0])
+    return positions == sorted(positions)
 
 
 def main():
@@ -58,6 +104,16 @@ def main():
             continue
         if not page.canonical or page.noindex:
             errors.append(f"{relative}: missing canonical URL or blocked indexing")
+        if not any(href.endswith("css/redis.css") for href in page.stylesheets):
+            errors.append(f"{relative}: missing the Redis site stylesheet")
+        if page.unwrapped_tables:
+            errors.append(f"{relative}: {page.unwrapped_tables} content table(s) without a scroll wrapper")
+        unsafe_ids = [i for i in page.heading_ids if SELECTOR_UNSAFE_ID.match(i)]
+        if unsafe_ids and not loads_in_order(page.scripts, SCROLLSPY_ORDER):
+            errors.append(
+                f"{relative}: heading #{unsafe_ids[0]} breaks Bootstrap ScrollSpy unless "
+                + " loads before ".join(SCROLLSPY_ORDER[1:])
+            )
         actual_urls.add(page.canonical)
         page_url = base + relative.removesuffix("index.html")
         for link in page.links:
@@ -99,7 +155,7 @@ def main():
             errors.append(f"Unexpected repository artifact: {file.relative_to(site)}")
     if errors:
         raise SystemExit("\n".join(errors))
-    print(f"Verified {len(expected_urls)} HTML pages, local links/assets, canonicals, sitemap, search, and publication scope")
+    print(f"Verified {len(expected_urls)} HTML pages, local links/assets, canonicals, sitemap, search, styling, table wrappers, and publication scope")
 
 
 if __name__ == "__main__":
