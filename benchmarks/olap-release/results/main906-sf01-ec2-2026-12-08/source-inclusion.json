@@ -13,5 +13,11 @@
       "ancestor_of_measured_source": true
     }
   ],
-  "previous_measured_source_is_ancestor": true
+  "previous_measured_source_is_ancestor": true,
+  "subsequent_main_change_not_measured": {
+    "pull_request": 908,
+    "merge_commit": "786ad06416451d9413e706186f26ccce6ee1fb38",
+    "merged_utc": "2026-12-08T23:01:30Z",
+    "excluded_from_this_frozen_run": true
+  }
 }

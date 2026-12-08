@@ -240,7 +240,7 @@ For Flight SQL or JDBC, see the separate
 
 ### Main including #906 (2026-12-08)
 
-Reran **SSB, TPC-H and TPC-DS at SF 0.1** from latest main `e2080bcf`, including #905 and #906, on three dedicated EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF**. All 134 queries passed full fetched-result validation on four products: **2,144 outputs**. Fresh RAM indexes have live-verified integer-key TAG mirrors. Seconds are sums of per-query native medians including full fetch.
+Reran **SSB, TPC-H and TPC-DS at SF 0.1** from main frozen at run start, `e2080bcf`, including #905 and #906, on three dedicated EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF**. All 134 queries passed full fetched-result validation on four products: **2,144 outputs**. Fresh RAM indexes have live-verified integer-key TAG mirrors. Seconds are sums of per-query native medians including full fetch.
 
 | Suite | Queries | DuckDB | Redis | PostgreSQL | ClickHouse |
 |---|---:|---:|---:|---:|---:|

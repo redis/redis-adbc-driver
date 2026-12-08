@@ -2,6 +2,8 @@
 
 On 2026-12-08, pulled `main` and froze **`e2080bcfe232b1a494bda2c31792abe4518f2903`**. [Merge ancestry verification](source-inclusion.json) confirms #906 (long IN lists as RAM TAG unions) and #905 (small keyed streamed facts driving dimension demands) are included. The previous run already included #677, #679 and #899. All **134 queries** completed on Redis, DuckDB, PostgreSQL and ClickHouse, with **2,144 fully fetched and validated outputs**: one warm-up and three timed executions per product/query. No SF 1 or SF 10 runs.
 
+The source was frozen before provisioning. Main gained #908 (derived select lists over transient join rows for #679) at 23:01:30 UTC during this EC2 campaign. These measurements exclude #908 and remain pinned to the source above.
+
 Seconds are sums of per-query native complete-fetch medians. Data preparation/loading and independent validation are outside timing. These are informal comparisons, not official TPC scores.
 
 | Suite | Queries | DuckDB | Redis | PostgreSQL | ClickHouse |
