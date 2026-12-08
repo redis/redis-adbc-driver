@@ -13,9 +13,20 @@ import (
 	"testing"
 )
 
+// starShapeBuckets is each dimension's rows as the string-keyed buckets the
+// chained control reads.
+func starShapeBuckets(shape *starShape) []map[string][]map[string]Value {
+	out := make([]map[string][]map[string]Value, len(shape.dims))
+	for d := range shape.dims {
+		out[d] = starDimRowsBuckets(shape.dims[d].rows)
+	}
+	return out
+}
+
 // Freeze the preceding chained-merge algorithm as a semantic/allocation control.
-// This models exactly the old hot loop, including key lookup and cancellation.
-func chainedStarProbeControl(ctx context.Context, shape *starShape, row map[string]Value, emit func(map[string]Value) error) error {
+// This models exactly the old hot loop, including key lookup and cancellation,
+// over the former string-keyed buckets (starShapeBuckets).
+func chainedStarProbeControl(ctx context.Context, shape *starShape, buckets []map[string][]map[string]Value, row map[string]Value, emit func(map[string]Value) error) error {
 	var probe func(int, map[string]Value) error
 	probe = func(d int, row map[string]Value) error {
 		if err := cancelled(ctx); err != nil {
@@ -29,7 +40,7 @@ func chainedStarProbeControl(ctx context.Context, shape *starShape, row map[stri
 		if !ok {
 			return nil
 		}
-		for _, right := range dim.buckets[key] {
+		for _, right := range buckets[d][key] {
 			if err := probe(d+1, mergeRows(row, right)); err != nil {
 				return err
 			}
@@ -42,22 +53,24 @@ func leafProbeFixture(left, right int, miss bool) (*starShape, map[string]Value)
 	fact := map[string]Value{"f.customer": intValue(typeInt64, 1), "f.date": intValue(typeInt64, 2), "f.list": intValue(typeInt64, 2100), "f.cost": intValue(typeInt64, 1000), "f.discount": intValue(typeInt64, 100), "f.sales": intValue(typeInt64, 2000), "f.__key": stringValue("original:fact"), "nullable": nullValue(typeString), "shared": stringValue("fact")}
 	customer := map[string]Value{"c.sk": intValue(typeInt64, 1), "c.customer_id": stringValue("customer-1"), "c.first_name": stringValue("First"), "c.last_name": stringValue("Last"), "c.preferred": stringValue("Y"), "c.country": stringValue("Country"), "c.login": stringValue("login"), "c.email": stringValue("email"), "c.__key": stringValue("original:customer"), "shared": stringValue("customer")}
 	date := map[string]Value{"d.sk": intValue(typeInt64, 2), "d.year": intValue(typeInt64, 2001), "d.__key": stringValue("original:date"), "shared": stringValue("date")}
-	a := starDimension{factCols: []string{"f.customer"}, dimCols: []string{"c.sk"}, buckets: map[string][]map[string]Value{}}
-	b := starDimension{factCols: []string{"f.date"}, dimCols: []string{"d.sk"}, buckets: map[string][]map[string]Value{}}
+	a := starDimension{factCols: []string{"f.customer"}, dimCols: []string{"c.sk"}}
+	b := starDimension{factCols: []string{"f.date"}, dimCols: []string{"d.sk"}}
+	ab, bb := map[string][]map[string]Value{}, map[string][]map[string]Value{}
 	ka, _ := starRowKey(customer, a.dimCols)
 	kb, _ := starRowKey(date, b.dimCols)
 	for i := 0; i < left; i++ {
 		r := maps.Clone(customer)
 		r["c.customer_id"] = stringValue(fmt.Sprint("customer-", i))
-		a.buckets[ka] = append(a.buckets[ka], r)
+		ab[ka] = append(ab[ka], r)
 	}
 	if !miss {
 		for i := 0; i < right; i++ {
 			r := maps.Clone(date)
 			r["d.year"] = intValue(typeInt64, int64(2001+i))
-			b.buckets[kb] = append(b.buckets[kb], r)
+			bb[kb] = append(bb[kb], r)
 		}
 	}
+	a.rows, b.rows = starDimRowsFromBuckets(ab), starDimRowsFromBuckets(bb)
 	return &starShape{dims: []starDimension{a, b}}, fact
 }
 
@@ -65,7 +78,7 @@ func TestStarLeafProbeBagsOrderOverwriteAndOwnership(t *testing.T) {
 	shape, fact := leafProbeFixture(2, 3, false)
 	original := maps.Clone(fact)
 	var want, got []map[string]Value
-	if err := chainedStarProbeControl(context.Background(), shape, fact, func(row map[string]Value) error { want = append(want, row); return nil }); err != nil {
+	if err := chainedStarProbeControl(context.Background(), shape, starShapeBuckets(shape), fact, func(row map[string]Value) error { want = append(want, row); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	p := newStarRowProbe(shape)
@@ -100,10 +113,10 @@ func TestStarLeafProbeBagsOrderOverwriteAndOwnership(t *testing.T) {
 		t.Fatal("retained output changed during scratch reuse")
 	}
 	for _, dim := range shape.dims {
-		for _, bucket := range dim.buckets {
+		for _, bucket := range starDimRowsBuckets(dim.rows) {
 			for _, row := range bucket {
 				if v, ok := row["c.first_name"]; ok && v.S != "First" {
-					t.Fatal("source dimension map mutated")
+					t.Fatal("source dimension row mutated")
 				}
 			}
 		}
@@ -184,16 +197,14 @@ func projectProbeBenchmarkRows(shape *starShape, fact map[string]Value) {
 	for _, name := range []string{"f.__key", "nullable", "shared"} {
 		delete(fact, name)
 	}
-	for _, dim := range shape.dims {
-		for _, bucket := range dim.buckets {
-			for _, row := range bucket {
-				for name := range row {
-					if name == "shared" || name == "c.__key" || name == "d.__key" {
-						delete(row, name)
-					}
+	for d := range shape.dims {
+		editStarDimRows(&shape.dims[d], func(row map[string]Value) {
+			for name := range row {
+				if name == "shared" || name == "c.__key" || name == "d.__key" {
+					delete(row, name)
 				}
 			}
-		}
+		})
 	}
 }
 
@@ -205,8 +216,9 @@ func TestStarLeafProbeAllocatesLessThanChainedControl(t *testing.T) {
 			p := newStarRowProbe(shape)
 			var sink map[string]Value
 			emit := func(row map[string]Value) error { sink = row; return nil }
+			buckets := starShapeBuckets(shape)
 			control := testing.AllocsPerRun(100, func() {
-				if err := chainedStarProbeControl(context.Background(), shape, fact, emit); err != nil {
+				if err := chainedStarProbeControl(context.Background(), shape, buckets, fact, emit); err != nil {
 					panic(err)
 				}
 			})
@@ -234,6 +246,7 @@ func BenchmarkStarProbeAllocation(b *testing.B) {
 	}{{"q4_shaped", 1, 1, false}, {"duplicates", 3, 4, false}, {"late_nonmatch", 1, 1, true}} {
 		shape, fact := leafProbeFixture(tc.left, tc.right, tc.miss)
 		projectProbeBenchmarkRows(shape, fact)
+		buckets := starShapeBuckets(shape)
 		for _, leaf := range []bool{false, true} {
 			name := "chained"
 			if leaf {
@@ -250,7 +263,7 @@ func BenchmarkStarProbeAllocation(b *testing.B) {
 					if leaf {
 						err = p.row(context.Background(), fact, emit)
 					} else {
-						err = chainedStarProbeControl(context.Background(), shape, fact, emit)
+						err = chainedStarProbeControl(context.Background(), shape, buckets, fact, emit)
 					}
 					if err != nil {
 						b.Fatal(err)

@@ -217,7 +217,7 @@ func TestFactDemandKeyTagLimits(t *testing.T) {
 		rows[i] = map[string]Value{"d.a": intValue(typeInt64, int64(i+1)), "d.b": intValue(typeInt64, int64(i+1))}
 	}
 	dim := starDimension{factCols: []string{"f.a", "f.b"}, dimCols: []string{"d.a", "d.b"}, demandLimit: flexDemandTerms,
-		keyTagLimits: []int{8192, 0}, buckets: map[string][]map[string]Value{"all": rows}}
+		keyTagLimits: []int{8192, 0}, rows: starDimRowsFromBuckets(map[string][]map[string]Value{"all": rows})}
 	demand, err := starFactDimensionDemand(ctx, fact, []starDimension{dim}, flexDemandTerms)
 	if err != nil || demand == nil {
 		t.Fatal(demand, err)

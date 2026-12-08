@@ -17,12 +17,8 @@ func decodedFactProbeFixture() (*tableMeta, aggRow, map[string]bool, *starShape)
 	projectProbeBenchmarkRows(shape, map[string]Value{})
 	// Native decode also emits an unqualified physical ID. Preserve the same
 	// last-dimension overwrite as the prior fresh-leaf map, after source checks.
-	for i, dim := range shape.dims {
-		for _, bucket := range dim.buckets {
-			for _, row := range bucket {
-				row[rowIDField] = intValue(typeInt64, int64(i+2))
-			}
-		}
+	for i := range shape.dims {
+		editStarDimRows(&shape.dims[i], func(row map[string]Value) { row[rowIDField] = intValue(typeInt64, int64(i+2)) })
 	}
 	meta := &tableMeta{Columns: []columnMeta{{Name: "f.customer", Field: "customer", Type: typeInt64}, {Name: "f.date", Field: "date", Type: typeInt64}}}
 	for _, name := range []string{"list", "cost", "discount", "sales"} {
@@ -35,7 +31,7 @@ func decodedFactProbeFixture() (*tableMeta, aggRow, map[string]bool, *starShape)
 	}
 	complete := maps.Clone(need)
 	for _, dim := range shape.dims {
-		for _, bucket := range dim.buckets {
+		for _, bucket := range starDimRowsBuckets(dim.rows) {
 			for _, row := range bucket {
 				for name := range row {
 					if name != rowIDField {
@@ -73,10 +69,10 @@ func TestOwnedFactSingletonTransfersMapAfterAllKeys(t *testing.T) {
 		t.Fatal("fact not transferred or raw source changed")
 	}
 	for _, dim := range shape.dims {
-		for _, bucket := range dim.buckets {
+		for _, bucket := range starDimRowsBuckets(dim.rows) {
 			for _, row := range bucket {
 				if _, ok := row["consumer_owned"]; ok {
-					t.Fatal("dimension map aliases output")
+					t.Fatal("dimension row aliases output")
 				}
 			}
 		}

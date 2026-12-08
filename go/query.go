@@ -746,6 +746,11 @@ type scanRequest struct {
 	// keys whose values the index may round (see ties.go).
 	ties *tieSort
 	late *lateProjection
+	// transientRows lets scanPages's own cursor loop hand out row maps that
+	// are valid only until visit returns: their next page is decoded into
+	// them (scanIter.transient). For consumers that copy every row they keep
+	// and change none. scanPages clears it for every other path; never inherit.
+	transientRows bool
 }
 
 // scan finds the matching rows through the index (or directly by key), reads
@@ -853,6 +858,26 @@ type scanIter struct {
 	// replyLayout decodes positional HMGET pages (keepReplies).
 	rejected    map[string]Value
 	replyLayout *hashReplyLayout
+	// transient (scanRequest.transientRows) recycles the row maps keep and
+	// keepReplies lent with the previous page (lent) into free, which rowMap
+	// takes from: the caller is done with a page when it asks for the next.
+	transient  bool
+	lent, free []map[string]Value
+}
+
+// transientEligible reports whether the scan's pages come straight from keep
+// or keepReplies' ordinary decoding, which recycles lent rows; the live,
+// unmanaged and ordered readers keep fresh rows.
+func (it *scanIter) transientEligible() bool {
+	return it.livePartition == nil && it.liveScan == nil && it.flexUnmanaged == nil && it.ordered == nil &&
+		it.late == nil && it.ties == nil && it.gpu == nil && it.projection == nil
+}
+
+// recycle makes the rows lent with the previous page free for rowMap.
+func (it *scanIter) recycle() {
+	it.free = append(it.free, it.lent...)
+	clear(it.lent)
+	it.lent = it.lent[:0]
 }
 
 // newScanIter returns a scanIter for req without a cursor, and the HASH
@@ -1139,10 +1164,11 @@ func (it *scanIter) next(ctx context.Context) ([]string, []map[string]Value, err
 		if openErr != nil {
 			return nil, nil, openErr
 		}
-		projection, allowPrefetch := it.projection, it.allowPrefetch
+		projection, allowPrefetch, transient := it.projection, it.allowPrefetch, it.transient
 		*it = *next
 		it.projection = projection
 		it.allowPrefetch = allowPrefetch
+		it.transient = transient && it.transientEligible()
 		// Return an empty page; the caller's iteration loop advances again without
 		// recursion even across arbitrarily sparse/empty ranges.
 		return nil, nil, nil
@@ -1469,6 +1495,7 @@ func (it *scanIter) close(ctx context.Context) {
 	it.delta = nil
 	it.candidates = nil
 	it.rejected = nil
+	it.lent, it.free = nil, nil
 	if it.prefetch != nil {
 		it.prefetch.close()
 		it.prefetch = nil
@@ -1501,6 +1528,7 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 	// scalar aggregates the groups of its keys (probeScalar), before rows
 	// are kept.
 	var decoded []map[string]Value
+	lend := false
 	if it.pageProbes() {
 		decoded = make([]map[string]Value, len(fetched))
 		page := make([]map[string]Value, 0, len(fetched))
@@ -1521,6 +1549,9 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 		for _, site := range it.scalarSites {
 			it.env.exec.probeScalar(it.env.ctx, site, page, it.env)
 		}
+	} else if it.transient && it.transientEligible() {
+		lend = true
+		it.recycle()
 	}
 	for i, raw := range fetched {
 		if raw == nil {
@@ -1606,6 +1637,9 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 		if it.ties != nil {
 			it.kept = append(it.kept, i)
 		}
+	}
+	if lend {
+		it.lent = append(it.lent, rows...)
 	}
 	if it.diagnostics != nil {
 		it.diagnostics.matched.Add(int64(len(outKeys)))

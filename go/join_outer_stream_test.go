@@ -87,13 +87,13 @@ func TestSnowflakeOuterLeafRejectsUnsafeShapes(t *testing.T) {
 // dimension: a fact row with no match, or a NULL key, keeps only its own
 // and the inner dimensions' columns.
 func TestStarRowProbeOuterDimension(t *testing.T) {
-	inner := starDimension{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, buckets: map[string][]map[string]Value{}}
-	outer := starDimension{factCols: []string{"f.b"}, dimCols: []string{"r.b"}, buckets: map[string][]map[string]Value{}, outer: true}
+	inner := starDimension{factCols: []string{"f.a"}, dimCols: []string{"d.a"}}
+	outer := starDimension{factCols: []string{"f.b"}, dimCols: []string{"r.b"}, outer: true}
 	one, two := intValue(typeInt64, 1), intValue(typeInt64, 2)
 	k1, _ := starRowKey(map[string]Value{"d.a": one}, []string{"d.a"})
-	inner.buckets[k1] = []map[string]Value{{"d.a": one, "d.x": two}}
+	inner.rows = starDimRowsFromBuckets(map[string][]map[string]Value{k1: {{"d.a": one, "d.x": two}}})
 	kb, _ := starRowKey(map[string]Value{"r.b": two}, []string{"r.b"})
-	outer.buckets[kb] = []map[string]Value{{"r.b": two, "r.y": one}, {"r.b": two, "r.y": two}}
+	outer.rows = starDimRowsFromBuckets(map[string][]map[string]Value{kb: {{"r.b": two, "r.y": one}, {"r.b": two, "r.y": two}}})
 	shape := &starShape{dims: []starDimension{inner, outer}}
 	for name, c := range map[string]struct {
 		fact map[string]Value

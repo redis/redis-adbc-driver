@@ -213,12 +213,19 @@ func (it *scanIter) pageProbes() bool {
 }
 
 // rowMap is the map the next decoded row is written into: the row map the
-// residual last rejected, which nothing else holds, or a new one. Reusing it
-// overwrites its entries in place (decodeRowInto, decodeInto), so a rejected
-// row costs no allocation for its map or values.
+// residual last rejected, which nothing else holds, a transient scan's row
+// its caller is done with (recycle), or a new one. Reusing it overwrites its
+// entries in place (decodeRowInto, decodeInto), so a reused row costs no
+// allocation for its map or values.
 func (it *scanIter) rowMap() map[string]Value {
 	if m := it.rejected; m != nil {
 		it.rejected = nil
+		return m
+	}
+	if n := len(it.free); n > 0 {
+		m := it.free[n-1]
+		it.free[n-1] = nil
+		it.free = it.free[:n-1]
 		return m
 	}
 	return make(map[string]Value, decodedRowCapacity(it.need, it.rowCapacity))
@@ -243,6 +250,10 @@ func (it *scanIter) keepReplies(keys, fields []string, values [][]any) ([]string
 	}
 	if it.diagnostics != nil {
 		it.diagnostics.processed.Add(int64(len(values)))
+	}
+	lend := it.transient && it.transientEligible()
+	if lend {
+		it.recycle()
 	}
 	outKeys := make([]string, 0, len(keys))
 	rows := make([]map[string]Value, 0, len(keys))
@@ -273,6 +284,9 @@ func (it *scanIter) keepReplies(keys, fields []string, values [][]any) ([]string
 		}
 		outKeys = append(outKeys, keys[i])
 		rows = append(rows, row)
+	}
+	if lend {
+		it.lent = append(it.lent, rows...)
 	}
 	if it.diagnostics != nil {
 		it.diagnostics.matched.Add(int64(len(outKeys)))
