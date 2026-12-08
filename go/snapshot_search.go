@@ -112,9 +112,16 @@ func processSnapshotSearchPipeline(ctx context.Context, cmds []goredis.Cmder, ne
 // It can never become visible through a committed manifest. Maintenance removes
 // at most one such orphan per pass, excluding every still-registered data ID.
 func (s *store) reapSnapshotOrphanIndex(ctx context.Context) error {
+	_, err := s.reapSnapshotOrphanIndexDropped(ctx)
+	return err
+}
+
+// reapSnapshotOrphanIndexDropped is reapSnapshotOrphanIndex, and reports
+// whether it dropped an orphan.
+func (s *store) reapSnapshotOrphanIndexDropped(ctx context.Context) (bool, error) {
 	indexes, err := s.searchDo(ctx, "", "FT._LIST").StringSlice()
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, name := range indexes {
 		id := snapshotDataID(name)
@@ -123,15 +130,15 @@ func (s *store) reapSnapshotOrphanIndex(ctx context.Context) error {
 		}
 		exists, err := s.client.HExists(ctx, snapshotMetadataGraph, "d:"+id).Result()
 		if err != nil {
-			return err
+			return false, err
 		}
 		if exists {
 			continue
 		}
 		if err := s.searchDo(ctx, name, "FT.DROPINDEX", name).Err(); err != nil && !isUnknownIndex(err) {
-			return err
+			return false, err
 		}
-		return nil
+		return true, nil
 	}
-	return nil
+	return false, nil
 }

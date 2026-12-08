@@ -830,7 +830,7 @@ func (e *executor) copyRewritten(ctx context.Context, job *rekeyJob, rw *rewrite
 	// is left over from an interrupted CREATE/DROP (see foreignIndex).
 	_ = s.searchDo(ctx, job.IndexName, "FT.DROPINDEX", job.IndexName, "DD").Err()
 	if err := s.searchDo(ctx, job.IndexName, indexCreateArgs(rw.target)...).Err(); err != nil {
-		return wrapRedis(err, "failed to create the new search index")
+		return s.indexCreateError(ctx, err, "failed to create the new search index")
 	}
 	if err := rw.prepare(ctx, e); err != nil {
 		return err

@@ -127,12 +127,15 @@ const flexProbePermissionLua = `return (redis.acl_check_cmd('FT.CREATE',ARGV[1],
 // detectSearchOnFlex tells Search on Flex (disk indexes) from RAM Search for
 // adbc.redis.flex=auto. Read-only commands reply identically on both, so it
 // creates an empty, uniquely named index with a SORTABLE field, which only
-// disk indexes refuse. A caller without permission to create and drop that
-// index keeps default mode, and nothing is sent that its ACL would refuse.
-// The command is sent once and never replayed. Only a direct native reply
-// decides; an index that was or may have been created is dropped. It does
-// not detect Flex storage itself: a Flex database whose Search keeps RAM
-// indexes accepts the field and keeps default mode.
+// disk indexes refuse. At the shard's disk-index cap Search on disk refuses
+// every new index with SEARCH_DISK_CREATION instead, which only disk-index
+// creation returns, so that reply detects Flex too (#862). A caller without
+// permission to create and drop that index keeps default mode, and nothing
+// is sent that its ACL would refuse. The command is sent once and never
+// replayed. Only a direct native reply decides; an index that was or may
+// have been created is dropped. It does not detect Flex storage itself: a
+// Flex database whose Search keeps RAM indexes accepts the field and keeps
+// default mode.
 func (s *store) detectSearchOnFlex(ctx context.Context) (flexDetection, error) {
 	name := flexProbeName()
 	prefix := name + ":"
@@ -166,7 +169,7 @@ func (s *store) detectSearchOnFlex(ctx context.Context) (flexDetection, error) {
 		dropErr := drop()
 		return flexUndecided, errorf(adbc.StatusIO, "Flex detection (FT.CREATE %s) had an unknown outcome: %v; dropping the index: %v", name, err, dropErr)
 	}
-	if strings.Contains(native.Error(), flexDiskRefusal) {
+	if strings.Contains(native.Error(), flexDiskRefusal) || isSearchDiskCreation(err) {
 		return flexDetected, nil
 	}
 	return flexUndecided, nil
@@ -178,16 +181,35 @@ func (s *store) detectSearchOnFlex(ctx context.Context) (flexDetection, error) {
 // FT.CREATE arguments after the command name.
 const flexCapabilityPermissionLua = `local c=redis.acl_check_cmd;return (c('FT.CREATE',unpack(ARGV,4)) and c('HSET',ARGV[3],'n','10') and c('FT.SEARCH',ARGV[1],'@n:[10 10]') and c('HMGET',ARGV[3],'n') and c('DEL',ARGV[3]) and c('FT.DROPINDEX',ARGV[1]) and c('HGETALL',ARGV[2])) and 1 or 0`
 
+// flexProbe is the outcome of configureSearch's capability probe.
+type flexProbe int
+
+const (
+	// flexProbeNone: default mode, which has no probe.
+	flexProbeNone flexProbe = iota
+	// flexProbePassed: Flex mode; the probe ran and passed.
+	flexProbePassed
+	// flexProbeNotPermitted: Flex mode without the probe, which this user
+	// may not run.
+	flexProbeNotPermitted
+	// flexProbeIndexCap: Flex mode without the probe, because Search on disk
+	// refused its index with a direct SEARCH_DISK_CREATION reply: the shard
+	// is at its disk-index cap (#862). The connection can still drop tables
+	// and reclaim indexes to free room.
+	flexProbeIndexCap
+)
+
 // configureSearch selects Flex mode when flex is set. It first probes the
 // exact plain schema that Flex mode uses: it creates a plain index, writes,
 // searches, reads and deletes one HASH, and drops the index. Probe objects
 // have unique names and are removed before metadata initialization. A user
 // who may not run the probe, such as a read-only user, gets Flex mode without
-// it, and nothing is sent that its ACL would refuse. probed reports whether
-// the probe ran.
-func (s *store) configureSearch(ctx context.Context, flex bool) (probed bool, resultErr error) {
+// it, and nothing is sent that its ACL would refuse. So does a connection
+// whose probe index Search on disk refuses at the shard's disk-index cap:
+// that direct reply already shows Search on disk, and nothing was created.
+func (s *store) configureSearch(ctx context.Context, flex bool) (flexProbe, error) {
 	if !flex {
-		return false, nil
+		return flexProbeNone, nil
 	}
 	name := flexProbeName()
 	meta := &tableMeta{IndexName: name, KeyPrefix: name + ":", PlainIndex: true,
@@ -198,20 +220,24 @@ func (s *store) configureSearch(ctx context.Context, flex bool) (probed bool, re
 	permitted, err := s.searchDo(ctx, name, append(check, create[1:]...)...).Int()
 	if err != nil {
 		// Nothing was created, and the check is not resent.
-		return false, errorf(adbc.StatusIO, "Flex capability probe permission check for %s failed: %v", name, err)
+		return flexProbeNone, errorf(adbc.StatusIO, "Flex capability probe permission check for %s failed: %v", name, err)
 	}
 	if permitted != 1 {
 		s.flex = true
-		return false, nil
+		return flexProbeNotPermitted, nil
 	}
-	return true, s.probeFlexCapabilities(ctx, meta, key, create)
+	return s.probeFlexCapabilities(ctx, meta, key, create)
 }
 
 // probeFlexCapabilities runs configureSearch's probe once.
-func (s *store) probeFlexCapabilities(ctx context.Context, meta *tableMeta, key string, create []any) (resultErr error) {
+func (s *store) probeFlexCapabilities(ctx context.Context, meta *tableMeta, key string, create []any) (probe flexProbe, resultErr error) {
 	name := meta.index()
 	if err := s.searchDo(ctx, name, create...).Err(); err != nil {
-		return flexProbeError(err, "plain NUMERIC and TAG indexes")
+		if isSearchDiskCreation(err) {
+			s.flex = true
+			return flexProbeIndexCap, nil
+		}
+		return flexProbeNone, flexProbeError(err, "plain NUMERIC and TAG indexes")
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -223,36 +249,36 @@ func (s *store) probeFlexCapabilities(ctx context.Context, meta *tableMeta, key 
 		}
 	}()
 	if err := s.redis(ctx).HSet(ctx, key, rowIDField, "1", "n", "10", "s", "hello").Err(); err != nil {
-		return wrapRedis(err, "Flex capability probe write failed")
+		return flexProbeNone, wrapRedis(err, "Flex capability probe write failed")
 	}
 	// Index visibility can lag a write. Do not pass a connection on an empty reply.
 	for attempt := 0; attempt < 100; attempt++ {
 		reply, err := s.searchDo(ctx, name, "FT.SEARCH", name, "@n:[10 10]", "NOCONTENT", "LIMIT", 0, 2, "TIMEOUT", 0, "DIALECT", 2).Result()
 		if err != nil {
-			return flexProbeError(err, "bounded numeric Search reads")
+			return flexProbeNone, flexProbeError(err, "bounded numeric Search reads")
 		}
 		count, keys, err := parseBoundedSearch(reply)
 		if err != nil {
-			return err
+			return flexProbeNone, err
 		}
 		if count == 1 && len(keys) == 1 && keys[0] == key {
 			rows, err := s.fetchRows(ctx, keys, []string{"n", "s"})
 			if err != nil {
-				return err
+				return flexProbeNone, err
 			}
 			if len(rows) != 1 || rows[0]["n"] != "10" || rows[0]["s"] != "hello" {
-				return flexUnsupported("HASH field retrieval on this deployment")
+				return flexProbeNone, flexUnsupported("HASH field retrieval on this deployment")
 			}
 			s.flex = true
-			return nil
+			return flexProbePassed, nil
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return flexProbeNone, ctx.Err()
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	return errorf(adbc.StatusIO, "Flex capability probe did not become visible in Search")
+	return flexProbeNone, errorf(adbc.StatusIO, "Flex capability probe did not become visible in Search")
 }
 
 func (s *store) dropEmptyIndex(ctx context.Context, index string) error {
