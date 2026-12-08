@@ -50,16 +50,15 @@ func checkRBACLockLostReply(t *testing.T, admin *sqlHarness, role string, writes
 	}
 	base := st.(*statementImpl).conn
 	_ = st.Close(admin.ctx)
-	opts := *base.store.client.(*goredis.Client).Options()
-	client := goredis.NewClient(&opts)
+	client := cloneStoreClient(t, base.store.client)
 	defer client.Close()
-	client.AddHook(snapshotHook{})
+	addSnapshotHooks(client)
 	s := &store{client: client, snapshots: true, flex: base.store.flex, readerNamespace: base.store.readerNamespace}
 	hook := &rbacLockLostReply{lock: s.rbacControlKey("lock")}
 	if base.store.client.Exists(admin.ctx, hook.lock).Val() != 0 {
 		t.Fatal("fixture already has an administrative lock")
 	}
-	client.AddHook(hook)
+	addTestHook(client, hook)
 	ctx, pin, err := s.acquireSnapshot(admin.ctx)
 	if err != nil {
 		t.Fatal(err)

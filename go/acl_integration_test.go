@@ -221,9 +221,11 @@ func aclSnapshotRules(name string, rules []string) ([]string, string) {
 	if metadata && !writer {
 		policy := SnapshotReaderPermissions("acl-fixture:" + name)
 		namespace = policy.Namespace
-		// Base query commands remain exactly those requested by the fixture.
-		// Lease-control commands and positive metadata keys are canonical.
-		base := strings.Fields(rbacBaseACL)
+		// Base query and Cluster API topology commands remain exactly those
+		// requested by the fixture (readOnlyCommands adds topology on a
+		// cluster). Lease-control commands and positive metadata keys are
+		// canonical.
+		base := append(strings.Fields(rbacBaseACL), aclClusterCommands...)
 		for _, token := range regexp.MustCompile(`\([^)]*\)|\S+`).FindAllString(policy.ACL, -1) {
 			if strings.HasPrefix(token, "+") && slices.Contains(base, token) {
 				continue

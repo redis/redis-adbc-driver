@@ -25,10 +25,12 @@ func (*managedResidualReviewReplies) DialHook(goredis.DialHook) goredis.DialHook
 func (h *managedResidualReviewReplies) reply(cmd goredis.Cmder) error {
 	switch cmd.Name() {
 	case "ft.aggregate":
-		cmd.(interface{ SetVal(any) }).SetVal([]any{[]any{int64(3),
-			[]any{"__key", "review:1", rowIDField, "1"},
-			[]any{"__key", "review:2", rowIDField, "2"},
-			[]any{"__key", "review:3", rowIDField, "3"}}, int64(0)})
+		frame := "*2\r\n*4\r\n:3\r\n"
+		for i := 1; i <= 3; i++ {
+			frame += "*4\r\n" + keyBlob("__key") + keyBlob(fmt.Sprint("review:", i)) + keyBlob(rowIDField) + keyBlob(fmt.Sprint(i))
+		}
+		frame += ":0\r\n"
+		setRawCursorTestReply(cmd, []byte(frame))
 	case "hmget":
 		h.hmget++
 		args := cmd.Args()

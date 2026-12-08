@@ -257,3 +257,40 @@ and latency metrics alongside the primary native benchmark reports.
 Omit `--profiles` when auditing only native timing passes. The baseline
 preflight is the initial live readback embedded in `metadata.server`; repeat
 passes additionally retain a fresh `redis-preflight.json`.
+
+For a baseline-versus-changed **source revision** study, collect baseline profiles
+before `rerun` switches the source, then collect changed profiles after the native
+changed pass. Leave `--hash-batch-reads` unset to retain its disabled default.
+Use labels `q1-baseline`/`q1-changed`, `q9-baseline`/`q9-changed`,
+`q4-baseline`/`q4-changed` and `q76-baseline`/`q76-changed`, three repeats each.
+Keep the exact same profiling test source across revisions.
+
+```sh
+python benchmarks/olap-release/ec2/revision_profile_comparison.py "$PROFILE_OUTPUT" \
+  --baseline-revision "$BASELINE_SHA" --changed-revision "$CHANGED_SHA"
+python benchmarks/olap-release/audit_ec2_results.py \
+  "$BASELINE_OUTPUT" "$CHANGED_OUTPUT" --revision-profiles "$PROFILE_OUTPUT" \
+  --output "$COMPARISON_OUTPUT/evidence-audit.json"
+```
+
+The revision comparator requires full source pins, identical paired methods and
+resources, three executions per condition and matching typed multisets for all
+six executions of each query. Binary identity must be stable within a revision
+and suite. Unlike the #871 option control, the two revisions use different
+driver binaries. The combined audit binds profile source/query hashes and row
+counts to the native passes. Use `--profiles` only for the historical same-binary
+HASH batching control; the two profile audit options are mutually exclusive.
+
+For an intentionally partial intermediate control, explicitly name the complete
+suites that actually ran. This keeps omitted suites visible and checks the
+control source pin without implying 134-query coverage:
+
+```sh
+python benchmarks/olap-release/audit_selected_suites.py \
+  "$BASELINE_OUTPUT" "$CONTROL_OUTPUT" --control-revision "$CONTROL_SHA" \
+  --suites ssb tpch --output "$CONTROL_AUDIT"
+```
+
+The default native audit still requires all three suites. Selected-suite output
+records baseline and control execution counts separately, with selected and
+omitted suites. It does not fill absent suites with another pass's results.

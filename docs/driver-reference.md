@@ -328,6 +328,7 @@ the Python exception:
 | A syntax error; a column name that several columns have (`column reference "x" is ambiguous`); a table definition Postgres refuses (two primary keys, `DROP NOT NULL` of a key column, a column of type record); a type that never converts (`DATE` to `BOOLEAN`); a record where another type is needed (`argument of WHERE must be type boolean, not type record`); values without a common type (`CASE`, `COALESCE`, `UNION`, …; see "Quoted string literals"); an operator of a quoted literal that could be one of several (`d + '1'`, `'1' + '1'`) | `42601`; `42702`; `42P16`; `42846` in a cast, `42804` written to a column or by `ALTER COLUMN … TYPE`; `42804`; `42804`; `42725` | `InvalidArgument` | `ProgrammingError` |
 | What Postgres doesn't support either (`DATE_BIN` by months, `EXTRACT(day FROM time)`, `ALTER COLUMN … TYPE` of a column a view reads) | `0A000` | `NotImplemented` | `NotSupportedError` |
 | A cancel, or a Go deadline | `57014` | `Cancelled`, `Timeout` | `OperationalError` |
+| Search on disk (Redis Flex) refuses a new index at the shard's disk-index cap (`SEARCH_DISK_CREATION`; see [Redis Flex](redis-flex.md#capabilities-and-scope)) | `53000` | `IO` | `OperationalError` |
 
 - **Data exceptions** have Postgres's code for each case: `22P02` for text
   that isn't a number, boolean, JSON or array; `22003` for a number out of
@@ -484,8 +485,10 @@ The ordinary query command profile alongside these lease controls is:
 Add `%R~<table-access-id>~*` per SELECT-authorized logical table, or deliberately
 grant a whole schema with `%R~*~<escaped-schema>:{meta}:snapshot:17:rows:*`.
 Managed copies need permission on their private rows, separate from external
-source grants needed for import/refresh. Cluster clients also need
-`+cluster|shards +cluster|slots +command`.
+source grants needed for import/refresh. The generated policy also grants
+`+cluster|shards +cluster|slots +command`, which a Cluster API client needs to
+load the topology; a policy printed by an older `reader-acl` lacks them (see
+[SQL RBAC](sql-rbac.md)).
 
 Queries, views, `information_schema`, `GetObjects` and `GetTableSchema` use
 immutable metadata and the caller's row grants. Broad snapshot reads need
