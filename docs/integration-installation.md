@@ -101,9 +101,10 @@ Install manifests only for clients that discover libraries by driver name; Pytho
 package imports locate their bundled library automatically.
 
 DuckDB is documented separately from the tool comparison because the inventory
-excludes storage products. For catalogs and writes, use the native driver with
-[adbc_scanner](duckdb.md). For streaming SELECT access, prefer the self-contained
-`redis_adbc` community extension where a matching registry build loads.
+excludes storage products. Two DuckDB extensions use the driver; see
+[Choose an extension](duckdb.md#choose-an-extension). For catalogs and writes,
+use the native driver with `adbc_scanner`. For streaming SELECT access, prefer
+the self-contained `redis_adbc` extension where a matching registry build loads.
 The registry builds and publishes each release itself and can trail the latest
 extension release. On 2026-12-07 its Linux builds of extension 0.0.34 for
 DuckDB 2.0.1 installed but failed to load, while the GitHub release v0.0.34-1

@@ -83,7 +83,7 @@ SQL & Arrow access.
 | PyArrow | [Setup, example and expected result](pyarrow.md) |
 | R / DBI | [Setup, example and expected result](r-dbi.md) |
 | Ibis | [Setup, example and expected result](ibis.md) |
-| DuckDB | [Redis extension and adbc_scanner](../duckdb.md) |
+| DuckDB | [`redis_adbc` or `adbc_scanner`](../duckdb.md#choose-an-extension) |
 
 ### Orchestration
 
