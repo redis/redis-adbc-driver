@@ -76,11 +76,22 @@ func (p *rawCursorProcessor) Process(ctx context.Context, cmd goredis.Cmder) err
 	}
 	p.reads++
 	cmd.SetErr(p.loss)
-	if p.loss == nil {
-		cmd.(interface{ SetVal([]byte) }).SetVal(p.reply)
+	if len(p.reply) > 0 {
+		setRawCursorTestReply(cmd, p.reply)
 	}
 	return p.loss
 }
+
+// RawCmd owns a returned byte slice; RawWriteToCmd writes through its frame.
+func setRawCursorTestReply(cmd goredis.Cmder, raw []byte) {
+	if stream, ok := cmd.(managedRawFrameCmd); ok {
+		stream.frame.Write(raw)
+		stream.SetVal(int64(len(raw)))
+		return
+	}
+	cmd.(interface{ SetVal([]byte) }).SetVal(raw)
+}
+
 func TestUnmanagedKeyCursorRefusalClosesWithoutReplay(t *testing.T) {
 	for _, test := range []struct {
 		name  string

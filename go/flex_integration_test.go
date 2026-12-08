@@ -52,8 +52,8 @@ func TestFlexProbeNoMetadata(t *testing.T) {
 	}
 
 	st := &store{client: raw}
-	probed, err := st.configureSearch(ctx, true)
-	if err == nil && !probed {
+	probe, err := st.configureSearch(ctx, true)
+	if err == nil && probe != flexProbePassed {
 		t.Fatal("the capability probe was skipped for a user who may run it")
 	}
 	if err != nil {

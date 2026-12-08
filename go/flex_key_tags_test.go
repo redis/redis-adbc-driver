@@ -505,3 +505,91 @@ func TestNativeLookupWideKeysUseTagMirror(t *testing.T) {
 		}
 	}
 }
+
+// indexFields counts the attributes of FT.CREATE arguments and names the
+// columns that have a TAG key mirror.
+func indexFields(args []any) (fields int, mirrored []string) {
+	for i, arg := range args {
+		switch arg {
+		case "NUMERIC", "TAG":
+			fields++
+		case "AS":
+			if name, _ := args[i+1].(string); strings.HasPrefix(name, keyTagPrefix) {
+				mirrored = append(mirrored, strings.TrimPrefix(name, keyTagPrefix))
+			}
+		}
+	}
+	return fields, mirrored
+}
+
+// #862: TAG key mirrors fill a new Flex plain index only up to
+// flexIndexFieldBudget attributes, on the leading eligible integer columns,
+// so every layout of a table mirrors the same columns. A narrow table keeps
+// a mirror on every integer column; a table already past the budget gets none.
+func TestKeyTagMirrorFieldBudget(t *testing.T) {
+	prefix := snapshotRows(strings.Repeat("a", 32))
+	table := func(ints int, strs int) *tableMeta {
+		meta := &tableMeta{PlainIndex: true, KeyPrefix: prefix}
+		for i := range strs {
+			meta.Columns = append(meta.Columns, columnMeta{Name: "s" + strconv.Itoa(i), Type: typeString, Indexed: true})
+		}
+		for i := range ints {
+			meta.Columns = append(meta.Columns, columnMeta{Name: "p" + strconv.Itoa(i), Type: typeInt64, Indexed: true})
+		}
+		// An unindexed column takes no attribute.
+		meta.Columns = append(meta.Columns, columnMeta{Name: "x", Type: typeInt64})
+		return meta
+	}
+	names := func(n int) []string {
+		var out []string
+		for i := range n {
+			out = append(out, "p"+strconv.Itoa(i))
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name            string
+		meta            *tableMeta
+		fields, mirrors int
+	}{
+		// __rowid, the deletion marker and 17 columns, each mirrored: TPC-H's widest.
+		{"narrow", table(16, 1), 2 + 17 + 16, 16},
+		// TestSQLWideHashFetchBothAPIs: id, label and p0..p61 (63 integers).
+		// Before the budget it had 129 attributes.
+		{"wide", table(63, 1), flexIndexFieldBudget, flexIndexFieldBudget - 2 - 64},
+		{"at the budget", table(44, 0), flexIndexFieldBudget, 44},
+		{"one past", table(45, 0), flexIndexFieldBudget, 43},
+		{"no room", table(88, 0), flexIndexFieldBudget, 0},
+		{"past the budget", table(100, 0), 102, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := indexCreateArgs(tc.meta)
+			fields, mirrored := indexFields(args)
+			if fields != tc.fields || !slices.Equal(mirrored, names(tc.mirrors)) {
+				t.Fatalf("%d attributes, mirrors %v; want %d and the first %d integer columns", fields, mirrored, tc.fields, tc.mirrors)
+			}
+			if keyTagMirrorBudget(tc.meta) < tc.mirrors {
+				t.Fatalf("budget %d below %d mirrors", keyTagMirrorBudget(tc.meta), tc.mirrors)
+			}
+			// Another layout of the same table (a compaction output, a new
+			// segment) mirrors the same columns.
+			other := *tc.meta
+			other.KeyPrefix = snapshotRows(strings.Repeat("b", 32))
+			if _, again := indexFields(indexCreateArgs(&other)); !slices.Equal(again, mirrored) {
+				t.Fatalf("another layout mirrors %v, want %v", again, mirrored)
+			}
+		})
+	}
+	// The imported source key takes one attribute.
+	meta := table(63, 1)
+	meta.SnapshotSourceKey = true
+	if fields, mirrored := indexFields(indexCreateArgs(meta)); fields != flexIndexFieldBudget || len(mirrored) != flexIndexFieldBudget-3-64 {
+		t.Fatalf("with a source key: %d attributes, %d mirrors", fields, len(mirrored))
+	}
+	// Default mode has no mirrors.
+	meta = table(63, 1)
+	meta.PlainIndex = false
+	if _, mirrored := indexFields(indexCreateArgs(meta)); len(mirrored) != 0 {
+		t.Fatalf("default mode mirrors %v", mirrored)
+	}
+}

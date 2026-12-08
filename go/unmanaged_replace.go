@@ -453,7 +453,7 @@ func (s *statementImpl) executeSourceReplace(ctx context.Context, cfg *unmanaged
 	}
 	p.phase, p.outcome = "create_index", "unknown"
 	if err := st.searchDo(ctx, cfg.Index, createArgs...).Err(); err != nil {
-		return 0, wrapRedis(err, "replacement index creation was not replayed")
+		return 0, st.indexCreateError(ctx, err, "replacement index creation was not replayed")
 	}
 	p.outcome = "acknowledged"
 	if err := st.requireEmptyReplacementPrefix(ctx, cfg.Prefix); err != nil {

@@ -26,6 +26,13 @@ const snapshotCompactionBurstMinRows = 1024
 const snapshotCompactionBatchBytes = 1 << 20
 const snapshotCompactionStepTimeout = 2 * time.Second
 
+// snapshotCloseDrain bounds the reclamation a closing connection's worker
+// runs before it stops (#862). A short-lived connection otherwise leaves the
+// indexes it retired registered until another connection's worker reclaims
+// them, one prefix per idle step; on Search on Flex they count against the
+// shard's disk-index cap. It ends within stopSnapshotCompactor's join window.
+const snapshotCloseDrain = time.Second
+
 type snapshotCompactionJob struct {
 	QueueOID     string                         `json:"queue_oid"`
 	QueueKey     string                         `json:"queue_key"`
@@ -50,6 +57,9 @@ type snapshotCompactor struct {
 	done   chan struct{}
 	wake   chan struct{}
 	token  string
+	// drainUntil, set before cancel by a closing connection, is when the
+	// worker's final reclamation drain must end; zero means no drain.
+	drainUntil time.Time
 }
 
 func (s *store) startSnapshotCompactor(cfg *clientConfig, t timeouts, hooks ...goredis.Hook) {
@@ -80,13 +90,24 @@ func (s *store) wakeSnapshotCompactor() {
 		}
 	}
 }
-func (s *store) stopSnapshotCompactor() {
+func (s *store) stopSnapshotCompactor() { s.stopSnapshotCompactorDrain(false) }
+
+// closeSnapshotCompactor stops the worker as a connection closes: after it
+// releases its compaction lease, it reclaims retired snapshot data for at
+// most snapshotCloseDrain (drain).
+func (s *store) closeSnapshotCompactor() { s.stopSnapshotCompactorDrain(true) }
+
+func (s *store) stopSnapshotCompactorDrain(drain bool) {
 	s.mu.Lock()
 	c := s.compactor
 	s.compactor = nil
 	s.mu.Unlock()
 	if c == nil {
 		return
+	}
+	if drain {
+		// Written before cancel, read after the worker sees ctx.Done().
+		c.drainUntil = time.Now().Add(snapshotCloseDrain)
 	}
 	c.cancel()
 	select {
@@ -102,6 +123,8 @@ func (s *store) stopSnapshotCompactor() {
 func (c *snapshotCompactor) run(ctx context.Context) {
 	defer close(c.done)
 	defer c.store.client.Close()
+	// Deferred calls run last first: release the lease, then drain.
+	defer c.drain()
 	defer func() {
 		bg, cancel := context.WithTimeout(context.Background(), snapshotCompactionStepTimeout)
 		defer cancel()
@@ -128,16 +151,23 @@ func (c *snapshotCompactor) run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		orphan := false
 		if time.Since(lastOrphanCheck) > 5*time.Second {
 			cleanup, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-			_ = c.store.reapSnapshotOrphanIndex(cleanup)
+			dropped, err := c.store.reapSnapshotOrphanIndexDropped(cleanup)
 			cancel()
-			lastOrphanCheck = time.Now()
+			// After a drop, look for the next orphan on the next pass.
+			orphan = dropped && err == nil
+			if !orphan {
+				lastOrphanCheck = time.Now()
+			}
 		}
 		step, cancel := context.WithTimeout(ctx, snapshotCompactionStepTimeout)
 		progress, err := c.store.snapshotCompactionStep(step, c.token)
 		cancel()
-		active = progress && err == nil
+		// Keep the active cadence while compaction or reclamation makes
+		// progress, so retired indexes are dropped as fast as they appear.
+		active = (progress && err == nil) || orphan
 		delay = time.Second
 		if err != nil {
 			// A failing worker must not monopolize the durable lease while a
@@ -146,6 +176,23 @@ func (c *snapshotCompactor) run(ctx context.Context) {
 			_ = c.store.releaseSnapshotCompaction(release, c.token)
 			cancelRelease()
 			delay = 100 * time.Millisecond
+		}
+	}
+}
+
+// drain runs reclamation steps until one makes no progress or drainUntil
+// passes, when a closing connection set it (closeSnapshotCompactor). It uses
+// the ordinary ownership protocol and stays best effort.
+func (c *snapshotCompactor) drain() {
+	if c.drainUntil.IsZero() {
+		return
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), c.drainUntil)
+	defer cancel()
+	for ctx.Err() == nil {
+		result, err := c.store.reapSnapshotStep(ctx)
+		if err != nil || !result.progress() {
+			return
 		}
 	}
 }
@@ -354,7 +401,10 @@ func (s *store) releaseSnapshotCompaction(ctx context.Context, token string) err
 	return s.snapshotControl(ctx, "compact_release", token, j.ID, "").Err()
 }
 func (s *store) snapshotCompactionStep(ctx context.Context, token string) (progress bool, err error) {
-	s.reapSnapshotBudget(ctx, 500*time.Millisecond)
+	if s.reapSnapshotBudget(ctx, 500*time.Millisecond) {
+		// Reclamation progressed: step again soon, whatever compaction does.
+		defer func() { progress = progress || err == nil }()
+	}
 	j, cctx, pin, err := s.acquireCompactionStepCatalog(ctx, token)
 	if err != nil {
 		return false, err
@@ -470,6 +520,9 @@ func (s *store) copySnapshotCompactionBatch(ctx context.Context, j *snapshotComp
 				return s.finishSnapshotCompaction(ctx, j)
 			}
 			if err := s.searchDo(wctx, output.index(), indexCreateArgs(&output)...).Err(); err != nil {
+				if isSearchDiskCreation(err) {
+					return s.indexCreateError(wctx, err, "failed to create the compaction output index")
+				}
 				return err
 			}
 		}

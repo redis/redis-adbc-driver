@@ -285,7 +285,7 @@ func (s *statementImpl) executeUnmanagedSourceIngest(ctx context.Context) (int64
 			return fail(ae)
 		}
 		if err := st.searchDo(ctx, cfg.Index, args...).Err(); err != nil {
-			return attempted(wrapRedis(err, "application index creation failed; command was not replayed"))
+			return attempted(st.indexCreateError(ctx, err, "application index creation failed; command was not replayed"))
 		}
 		// A key introduced between the first empty check and FT.CREATE could
 		// have missed indexing. Refuse before registration/input rather than

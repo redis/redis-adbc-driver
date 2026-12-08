@@ -16,7 +16,11 @@ NUMERIC/TAG Search support and noeviction, and refuses some SQL operations; see
   an empty, uniquely named `adbc:flex-probe:<uuid>` index with a SORTABLE
   NUMERIC field.
   - Search on Flex refuses it (`Disk index does not support SORTABLE fields`),
-    so the connection uses Flex mode.
+    so the connection uses Flex mode. At the shard's disk-index cap (see
+    [capabilities and scope](#capabilities-and-scope)) it refuses every new index with
+    `SEARCH_DISK_CREATION` instead. Only disk-index creation returns that
+    code, so that reply selects Flex mode too
+    ([#862](https://github.com/redis/redis-adbc-driver/issues/862)).
   - RAM Search accepts it, so the driver drops it and uses default mode.
   - Only a direct server reply decides. Another refusal keeps default mode for
     that connection. An unknown outcome, such as a transport error, fails the
@@ -45,7 +49,11 @@ one HASH under `adbc:flex-probe:*` (`HSET`, `FT.SEARCH`, `HMGET`, `DEL`), and
 drops the index. The same kind of no-writes check comes first. A user who may
 not run the probe, such as the documented read-only user, gets Flex mode
 without it, with no ACL denial, and reads Flex tables; its ACL still refuses
-writes. Unmanaged HASH adoption reports a skipped probe as a warning.
+writes. When Search on disk refuses the probe's index with a direct
+`SEARCH_DISK_CREATION` reply, the shard is at its disk-index cap and nothing
+was created: the connection also opens in Flex mode without the probe, and
+logs a warning, so it can still drop tables and reclaim indexes. Unmanaged
+HASH adoption reports a skipped probe as a warning.
 
 The probe detects Search's disk indexes (`search_on_bigstore` in the management
 API), not Flex storage. A Flex v2 database whose Search keeps RAM indexes gets
@@ -181,7 +189,15 @@ cost about 0.55 s, so 9 of 13 SSB SF1 queries still exceed the 60 s deadline
 Driver-created Flex managed indexes also index each integer column a second
 time as a TAG attribute, `__adbc_ktag_<column>`, on the same HASH field. The
 mirror adds no field to the row HASHes and does not change the storage
-protocol. A streamed join's key demand on a mirrored column is pushed as one
+protocol. A new index gets mirrors, in column order, only while it has at
+most 90 attributes. On the one-shard Flex test database, HSETs into an index
+slowed about tenfold between 98 and 108 attributes, and about nine
+129-attribute indexes (a 64-column table of integers, all mirrored) hung the
+shard ([#862](https://github.com/redis/redis-adbc-driver/issues/862)). So a
+64-column table of integers mirrors its first 24 integer columns; the others
+keep the NUMERIC union. A table with more than about 88 indexed columns has
+no mirrors and is past that range anyway: declare `NOINDEX` on columns that
+are never filtered or joined on. A streamed join's key demand on a mirrored column is pushed as one
 TAG union of its exact keys, in the decimal text the driver writes. That text
 also tells apart keys beyond 2^53, and every fetched row still passes the
 complete predicate. At SF1 a TAG term on `l_orderkey` cost 34-47 µs, against
@@ -459,11 +475,26 @@ The initial restrictions are deliberate:
   reserves a write buffer for each index within 60% of RAM: 3 MB on the Flex
   test database, where 256 MiB of RAM fit about 51 indexes before creation
   failed with `SEARCH_DISK_CREATION Cannot create disk index: write-buffer
-  budget exceeds Search disk maximum memory`. Every managed table generation,
-  private output and connection probe has its own index, and superseded or
-  dropped generations keep theirs until they are reclaimed, so size RAM for
-  the peak count. The [Flex REDIS_URI suite](driver-reference.md#the-ordinary-suite-in-flex-mode)
+  budget exceeds Search disk maximum memory`. On one shard, (indexes + 1) ×
+  3 MiB must fit in 60% of the RAM; empty indexes count. Every managed table
+  generation, private output and connection probe has its own index, and
+  superseded or dropped generations keep theirs until they are reclaimed, so
+  size RAM for the peak count. The
+  [Flex REDIS_URI suite](driver-reference.md#the-ordinary-suite-in-flex-mode)
   uses 512 MiB.
+  - A connection's maintenance worker keeps reclaiming retired data, at its
+    active cadence, while each step frees something, and a closing
+    connection reclaims for up to 1 s more. So short-lived connections leave
+    fewer retired indexes for a later connection. This doesn't keep a busy
+    database below the cap: the suite still reached it at 256 MiB.
+  - A statement whose index Search on disk refuses this way fails with
+    SQLSTATE 53000 (insufficient_resources). The message gives the
+    `FT._LIST` count and the remedies: drop unused tables, run
+    `redis-adbc sweep -apply`, or give the database more RAM. The command is
+    not resent.
+  - At the cap, detection still selects Flex mode and `adbc.redis.flex=true`
+    still opens (see [selecting the mode](#selecting-the-mode)), so a
+    connection can still drop tables to free indexes.
 - No automatic migration of plain indexes to sortable indexes when server
   capabilities change. Plain-index metadata requires opting in on later opens.
 

@@ -565,7 +565,7 @@ func (s *store) moveRows(ctx context.Context, job *rekeyJob, start *tableMeta, f
 	// (freeNames skips names whose index isn't one, see foreignIndex).
 	_ = s.dropOwnedIndex(ctx, job.IndexName, job.KeyPrefix, job.PlainIndex)
 	if err := s.searchDo(ctx, job.IndexName, indexCreateArgs(&target)...).Err(); err != nil {
-		return wrapRedis(err, "failed to create the new search index")
+		return s.indexCreateError(ctx, err, "failed to create the new search index")
 	}
 	select {
 	case <-ctx.Done():

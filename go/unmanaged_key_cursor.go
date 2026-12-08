@@ -29,22 +29,10 @@ func (n searchConn) raw(ctx context.Context, args ...any) ([]byte, error) {
 	cmd := goredis.NewRawCmd(ctx, args...)
 	_ = n.c.Process(ctx, onceRawCmd{cmd})
 	raw, err := cmd.Result()
-	if err == nil && len(raw) > 0 && (raw[0] == '-' || raw[0] == '!') {
-		r := keyRESP{data: raw}
-		kind, line, parseErr := r.line()
-		if parseErr == nil && kind == '-' && r.at == len(raw) {
-			err = rawSearchError(line)
-		}
-		if parseErr == nil && kind == '!' {
-			length, e := strconv.Atoi(string(line))
-			if e == nil && length >= 0 && length == len(raw)-r.at-2 && raw[len(raw)-2] == '\r' && raw[len(raw)-1] == '\n' {
-				err = rawSearchError(raw[r.at : r.at+length])
-			}
-		}
-		if err == nil {
-			err = errorf(adbc.StatusInternal, "invalid raw Search error reply")
-		}
+	if err == nil {
+		err = rawSearchReplyError(raw)
 	}
+
 	return raw, err
 }
 
@@ -354,4 +342,33 @@ func parseUnmanagedKeyCursor(raw []byte) (keys []string, cursor int64, warning b
 		return nil, cursor, false, fmt.Errorf("missing discovery results")
 	}
 	return keys, cursor, warning, nil
+}
+
+// Raw reply commands preserve native error frames rather than classifying them.
+// Both owned-frame transports use this classifier, without replay or fallback.
+func rawSearchReplyError(raw []byte) error {
+	if len(raw) == 0 || raw[0] != '-' && raw[0] != '!' && raw[0] != '|' {
+		return nil
+	}
+	r := managedRESP{keyRESP: keyRESP{data: raw}}
+	if err := r.attributes(0); err != nil {
+		return errorf(adbc.StatusInternal, "invalid raw Search error attributes")
+	}
+	if r.at >= len(raw) {
+		return errorf(adbc.StatusInternal, "invalid raw Search error attributes")
+	}
+	if raw[r.at] != '-' && raw[r.at] != '!' {
+		return nil
+	}
+	kind, line, parseErr := r.line()
+	if parseErr == nil && kind == '-' && r.at == len(raw) {
+		return rawSearchError(line)
+	}
+	if parseErr == nil && kind == '!' {
+		length, e := strconv.Atoi(string(line))
+		if e == nil && length >= 0 && length == len(raw)-r.at-2 && raw[len(raw)-2] == '\r' && raw[len(raw)-1] == '\n' {
+			return rawSearchError(raw[r.at : r.at+length])
+		}
+	}
+	return errorf(adbc.StatusInternal, "invalid raw Search error reply")
 }

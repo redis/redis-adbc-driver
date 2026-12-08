@@ -269,14 +269,16 @@ func TestFlexRejectsUnsupportedCapabilities(t *testing.T) {
 		client := goredis.NewClient(&goredis.Options{})
 		hook := &flexRejectProbeHook{reason: reason}
 		client.AddHook(hook)
-		probed, err := (&store{client: client}).configureSearch(context.Background(), true)
+		// A plain-text error is not a direct reply, so even SEARCH_DISK_CREATION
+		// text fails the probe (see TestFlexCapabilityIndexCap).
+		_, err := (&store{client: client}).configureSearch(context.Background(), true)
 		client.Close()
 		var ae adbc.Error
 		expected := adbc.StatusNotImplemented
 		if strings.HasPrefix(reason, "NOPERM") || strings.HasPrefix(reason, "SEARCH_DISK_CREATION") {
 			expected = adbc.StatusIO
 		}
-		if !probed || !errors.As(err, &ae) || ae.Code != expected || hook.calls != 2 {
+		if !errors.As(err, &ae) || ae.Code != expected || hook.calls != 2 {
 			t.Fatalf("%s: %v, calls %d", reason, err, hook.calls)
 		}
 	}

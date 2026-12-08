@@ -213,11 +213,11 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	if !unmanagedSourceKey(a.o.Prefix) || prefixesOverlap(a.o.Prefix, metaPrefix) {
 		return nil, errorf(adbc.StatusInvalidArgument, "unmanaged source overlaps driver storage")
 	}
-	probed := false
+	probe := flexProbeNone
 	if a.c.st.flexEnabled() {
-		probe := context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
+		probeCtx := context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
 		var err error
-		if probed, err = a.c.st.configureSearch(probe, true); err != nil {
+		if probe, err = a.c.st.configureSearch(probeCtx, true); err != nil {
 			return nil, err
 		}
 	}
@@ -238,8 +238,10 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	}
 	choice := chooseAppIndex(indexes, a.cols, a.o.Prefix, a.stats.keys, a.o.Index, false)
 	cl := Checklist{Name: ChecklistSQLInPlace, Title: "SQL, unmanaged live HASHes"}
-	if probed {
+	if probe == flexProbePassed {
 		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
+	} else if probe == flexProbeIndexCap {
+		cl.add(CheckWarn, "plain-index Flex probe skipped: Search on disk refused its index (SEARCH_DISK_CREATION), so the shard is at its disk-index cap; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
 	} else if a.c.st.flexEnabled() {
 		cl.add(CheckWarn, "plain-index Flex probe skipped: this user may not create, write and drop its objects under adbc:flex-probe:*; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
 	} else {

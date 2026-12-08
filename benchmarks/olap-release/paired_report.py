@@ -4,11 +4,22 @@ import json
 from pathlib import Path
 
 
-def compare(before, after):
+SUITES = {'ssb': 13, 'tpch': 22, 'tpcds': 99}
+
+
+def select_suites(names=None):
+    selected = tuple(SUITES) if names is None else tuple(names)
+    if not selected or len(set(selected)) != len(selected) or any(name not in SUITES for name in selected):
+        raise ValueError('select one or more distinct known suites: ssb, tpch, tpcds')
+    return selected
+
+
+def compare(before, after, suite_names=None):
     suites = {}
     details = []
     q1 = []
-    for suite, count in [('ssb', 13), ('tpch', 22), ('tpcds', 99)]:
+    for suite in select_suites(suite_names):
+        count = SUITES[suite]
         if (before/suite/'sources.sha256').read_bytes() != (after/suite/'sources.sha256').read_bytes():
             raise ValueError(f'{suite}: source file hashes differ')
         if (before/suite/'queries.sha256').read_bytes() != (after/suite/'queries.sha256').read_bytes():
@@ -68,7 +79,7 @@ def compare(before, after):
     lines += ['', '## Per-query Redis medians', '', '| Suite | Query | Baseline | Changed | Speedup |', '|---|---|---:|---:|---:|']
     lines += [f"| {r['suite']} | {r['query']} | {r['before_seconds']:.6f} | {r['after_seconds']:.6f} | {r['speedup']:.2f}x |" for r in details]
     return '\n'.join(lines)+'\n', {'suites': suites, 'queries': details,
-                                  'tpch_q1': {'before': q1[0], 'after': q1[1]}}
+                                  'tpch_q1': {'before': q1[0], 'after': q1[1]} if q1 else None}
 
 
 if __name__ == '__main__':
@@ -76,8 +87,9 @@ if __name__ == '__main__':
     parser.add_argument('before', type=Path)
     parser.add_argument('after', type=Path)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--suites', nargs='+', choices=tuple(SUITES), help='explicitly compare only these complete suites')
     args = parser.parse_args()
-    markdown, data = compare(args.before, args.after)
+    markdown, data = compare(args.before, args.after, suite_names=args.suites)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output/'COMPARISON.md').write_text(markdown)
     (args.output/'comparison.json').write_text(json.dumps(data, indent=2)+'\n')
