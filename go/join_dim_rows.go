@@ -70,6 +70,22 @@ func newStoredCol(name string, t ColType) storedCol {
 	return c
 }
 
+// reserve makes room for n rows in the column's storage.
+func (c *storedCol) reserve(n int) {
+	switch c.kind {
+	case colInts:
+		c.ints = make([]int64, 0, n)
+	case colFloats:
+		c.floats = make([]float64, 0, n)
+	case colStrings:
+		c.strs = make([]string, 0, n)
+	case colDecimals:
+		c.decs = make([]*big.Int, 0, n)
+	default:
+		c.vals = make([]Value, 0, n)
+	}
+}
+
 // put appends row r's value; rows are added in order, one put or putAbsent
 // per column each.
 func (c *storedCol) put(r int, v Value) {
@@ -158,8 +174,10 @@ func (c *storedCol) value(r int) (Value, bool) {
 
 // colStore holds rows column by column. Columns appear as rows bring them;
 // earlier rows lack them. skip lists names that keep excluded.
+// hint, when set, is the expected row count, which new columns reserve.
 type colStore struct {
 	n    int
+	hint int
 	cols []storedCol
 	ix   map[string]int
 	skip []string
@@ -207,6 +225,7 @@ func (s *colStore) add(row map[string]Value, keep map[string]bool) int {
 // addCol adds a column first seen at row r with value v.
 func (s *colStore) addCol(name string, r int, v Value) {
 	c := newStoredCol(name, v.T)
+	c.reserve(max(s.hint, r+1))
 	for i := range r {
 		c.putAbsent(i)
 	}

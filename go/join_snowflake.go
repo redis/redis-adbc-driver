@@ -848,8 +848,8 @@ var snowflakeParallelDimensionRows int64 = 65536
 //
 // Each worker copies its chunk's rows, limited to the shape's output columns
 // (which include the dimension's key columns), into a colStore as it reads
-// them, so its row maps are reused (transientRows); keep receives the
-// chunks' stores in chunk order.
+// them, so its row maps are reused (rowPool); keep receives the chunks'
+// stores in chunk order.
 func (e *executor) scanParallelDimension(ctx context.Context, shape *starShape, jp *joinPlan, item int, params []Value, keep func(*colStore) error) (handled bool, resultErr error) {
 	it := jp.items[item]
 	base := it.base
@@ -912,10 +912,10 @@ func (e *executor) parallelTableRows(ctx context.Context, base, view *tableMeta,
 }
 
 // parallelTableRead is parallelTableRows, or, with keepStore instead of
-// keep, its copy into column stores: each worker reads its chunk with
-// transient rows (scanRequest.transientRows) and copies them, limited to
-// storeCols when it is not nil, into the chunk's colStore, which keepStore
-// receives in chunk order.
+// keep, its copy into column stores: each worker reads its chunks with
+// transient rows from a row pool of its own (scanRequest.rowPool) and copies
+// them, limited to storeCols when it is not nil, into each chunk's colStore,
+// which keepStore receives in chunk order.
 func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta, wp wherePlan, predicate Expr, need map[string]bool, params []Value, limit int64,
 	keep func([]map[string]Value) error, keepStore func(*colStore) error, storeCols map[string]bool) (handled bool, err error) {
 	scope := snapshotOf(ctx)
@@ -1012,12 +1012,16 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 					cancel(errStarProbeStopped)
 				}
 			}()
+			var pool *scanRowPool
+			if stores != nil {
+				pool = &scanRowPool{}
+			}
 			for {
 				chunk := int(next.Add(1) - 1)
 				if chunk >= chunks || child.Err() != nil || capped.Load() {
 					return
 				}
-				req := scanRequest{meta: view, where: wp, need: need, rowCapacity: capacity, transientRows: stores != nil}
+				req := scanRequest{meta: view, where: wp, need: need, rowCapacity: capacity, rowPool: pool}
 				if cands != nil {
 					req.flexCandidates = cands.split(candBounds[chunk][0], candBounds[chunk][1], nil)
 				} else {
@@ -1033,7 +1037,7 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 					if stores != nil {
 						st := stores[chunk]
 						if st == nil {
-							st = &colStore{}
+							st = &colStore{hint: max(len(rows), int(starChunkRows))}
 							stores[chunk] = st
 						}
 						for _, row := range rows {

@@ -222,10 +222,11 @@ func (it *scanIter) rowMap() map[string]Value {
 		it.rejected = nil
 		return m
 	}
-	if n := len(it.free); n > 0 {
-		m := it.free[n-1]
-		it.free[n-1] = nil
-		it.free = it.free[:n-1]
+	if p := it.pool; p != nil && len(p.free) > 0 {
+		n := len(p.free)
+		m := p.free[n-1]
+		p.free[n-1] = nil
+		p.free = p.free[:n-1]
 		return m
 	}
 	return make(map[string]Value, decodedRowCapacity(it.need, it.rowCapacity))
@@ -251,7 +252,7 @@ func (it *scanIter) keepReplies(keys, fields []string, values [][]any) ([]string
 	if it.diagnostics != nil {
 		it.diagnostics.processed.Add(int64(len(values)))
 	}
-	lend := it.transient && it.transientEligible()
+	lend := it.pool != nil && it.transientEligible()
 	if lend {
 		it.recycle()
 	}

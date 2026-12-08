@@ -746,11 +746,22 @@ type scanRequest struct {
 	// keys whose values the index may round (see ties.go).
 	ties *tieSort
 	late *lateProjection
-	// transientRows lets scanPages's own cursor loop hand out row maps that
-	// are valid only until visit returns: their next page is decoded into
-	// them (scanIter.transient). For consumers that copy every row they keep
-	// and change none. scanPages clears it for every other path; never inherit.
-	transientRows bool
+	// rowPool lets scanPages's own cursor loop hand out row maps that are
+	// valid only until visit returns: later pages, and later scans with the
+	// same pool, are decoded into them (scanRowPool). For consumers that copy
+	// every row they keep and change none. scanPages clears it for every
+	// other path; never inherit.
+	rowPool *scanRowPool
+}
+
+// scanRowPool holds row maps that a consumer of transient pages is done
+// with. It belongs to one goroutine and serves scans of one table and set of
+// decoded columns (its first scan's, usePool): a map is always reused for
+// rows with the same entries, all of which each decode writes.
+type scanRowPool struct {
+	meta *tableMeta
+	need map[string]bool
+	free []map[string]Value
 }
 
 // scan finds the matching rows through the index (or directly by key), reads
@@ -858,11 +869,11 @@ type scanIter struct {
 	// replyLayout decodes positional HMGET pages (keepReplies).
 	rejected    map[string]Value
 	replyLayout *hashReplyLayout
-	// transient (scanRequest.transientRows) recycles the row maps keep and
-	// keepReplies lent with the previous page (lent) into free, which rowMap
-	// takes from: the caller is done with a page when it asks for the next.
-	transient  bool
-	lent, free []map[string]Value
+	// pool (scanRequest.rowPool) takes back the row maps keep and
+	// keepReplies lent with the previous page (lent), which rowMap reuses:
+	// the caller is done with a page when it asks for the next, or closes.
+	pool *scanRowPool
+	lent []map[string]Value
 }
 
 // transientEligible reports whether the scan's pages come straight from keep
@@ -873,9 +884,23 @@ func (it *scanIter) transientEligible() bool {
 		it.late == nil && it.ties == nil && it.gpu == nil && it.projection == nil
 }
 
-// recycle makes the rows lent with the previous page free for rowMap.
+// usePool attaches a transient scan's row pool, when the scan is eligible
+// and decodes the same table and columns as the pool's earlier scans.
+func (it *scanIter) usePool(p *scanRowPool) {
+	if p == nil || !it.transientEligible() {
+		return
+	}
+	if p.meta == nil {
+		p.meta, p.need = it.meta, maps.Clone(it.need)
+	} else if p.meta != it.meta || !maps.Equal(p.need, it.need) {
+		return
+	}
+	it.pool = p
+}
+
+// recycle returns the rows lent with the previous page to the pool.
 func (it *scanIter) recycle() {
-	it.free = append(it.free, it.lent...)
+	it.pool.free = append(it.pool.free, it.lent...)
 	clear(it.lent)
 	it.lent = it.lent[:0]
 }
@@ -1164,11 +1189,11 @@ func (it *scanIter) next(ctx context.Context) ([]string, []map[string]Value, err
 		if openErr != nil {
 			return nil, nil, openErr
 		}
-		projection, allowPrefetch, transient := it.projection, it.allowPrefetch, it.transient
+		projection, allowPrefetch, pool := it.projection, it.allowPrefetch, it.pool
 		*it = *next
 		it.projection = projection
 		it.allowPrefetch = allowPrefetch
-		it.transient = transient && it.transientEligible()
+		it.usePool(pool)
 		// Return an empty page; the caller's iteration loop advances again without
 		// recursion even across arbitrarily sparse/empty ranges.
 		return nil, nil, nil
@@ -1495,7 +1520,11 @@ func (it *scanIter) close(ctx context.Context) {
 	it.delta = nil
 	it.candidates = nil
 	it.rejected = nil
-	it.lent, it.free = nil, nil
+	if it.pool != nil {
+		it.recycle()
+		it.pool = nil
+	}
+	it.lent = nil
 	if it.prefetch != nil {
 		it.prefetch.close()
 		it.prefetch = nil
@@ -1549,7 +1578,7 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 		for _, site := range it.scalarSites {
 			it.env.exec.probeScalar(it.env.ctx, site, page, it.env)
 		}
-	} else if it.transient && it.transientEligible() {
+	} else if it.pool != nil && it.transientEligible() {
 		lend = true
 		it.recycle()
 	}
