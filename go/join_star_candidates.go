@@ -129,11 +129,12 @@ func (e *executor) scanParallelStarCandidates(ctx context.Context, shape *starSh
 	// The Search query only selected the candidates; every row is checked
 	// against the complete predicate.
 	wp.residual, wp.original = predicate, predicate
-	ownedFacts := e.gpu == nil
+	ownedFacts := e.gpu == nil && shape.sink == nil
 	factCapacity := 0
 	if ownedFacts {
 		factCapacity = ownedFactRowCapacity(len(shape.need))
 	}
+	pools := transientFactPools(shape, grant)
 	locals := make([]executor, grant)
 	for w := range locals {
 		locals[w] = *e
@@ -143,13 +144,16 @@ func (e *executor) scanParallelStarCandidates(ctx context.Context, shape *starSh
 	if shape.snowflake {
 		marker["snowflake"], marker["parallel_dimensions"] = true, shape.parallelDimensions
 	}
+	if shape.sink != nil {
+		marker["transient_rows"] = true
+	}
 	if prefetched {
 		marker["prefetched_candidates"] = true
 	}
 	e.diagnostics.setPlan(marker)
 	sourceErr, consumerErr := parallelStarJoinChunksMode(ctx, shape, grant, len(bounds), ownedFacts, func(workerCtx context.Context, chunk int, consume func([]map[string]Value) error) error {
 		local := &locals[chunk%grant]
-		req := scanRequest{meta: view, where: wp, need: need, rowCapacity: factCapacity, flexCandidates: cands.split(bounds[chunk][0], bounds[chunk][1], nil)}
+		req := scanRequest{meta: view, where: wp, need: need, rowCapacity: factCapacity, rowPool: pools[chunk%grant], flexCandidates: cands.split(bounds[chunk][0], bounds[chunk][1], nil)}
 		return local.scanPages(workerCtx, req, params, consume)
 	}, visit)
 	if sourceErr != nil {

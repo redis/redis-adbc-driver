@@ -27,7 +27,7 @@ func TestSQLSnowflakeJoinsManaged(t *testing.T) {
 	h := newSQLHarness(t)
 	tables := []string{"it_sf_lineitem", "it_sf_orders", "it_sf_customer", "it_sf_supplier", "it_sf_nation", "it_sf_region"}
 	h.dropTables(tables...)
-	t.Cleanup(func() { h.dropTables(tables...) })
+	t.Cleanup(func() { h.dropTables(tables...); testNoStreamedJoinSelect = false })
 	h.exec("CREATE TABLE it_sf_region (r_regionkey INTEGER, r_name VARCHAR)")
 	h.exec("INSERT INTO it_sf_region VALUES (0,'AFRICA'),(1,'AMERICA'),(2,'ASIA')")
 	h.exec("CREATE TABLE it_sf_nation (n_nationkey INTEGER, n_name VARCHAR, n_regionkey INTEGER)")
@@ -96,6 +96,9 @@ func TestSQLSnowflakeJoinsManaged(t *testing.T) {
 		"rows": `SELECT l_orderkey, o_orderkey, c_custkey, l_price FROM it_sf_lineitem, it_sf_orders, it_sf_customer
 			WHERE l_orderkey = o_orderkey AND o_custkey = c_custkey AND c_nationkey < 2`,
 	}
+	// transient is whether the last run's streamed join handed its rows to
+	// a transient consumer (selectStreamedJoin, #679).
+	var transient bool
 	run := func(sql string, snowflake bool) ([]string, string) {
 		t.Helper()
 		oldFact, oldDim := snowflakeMinFactRows, snowflakeParallelDimensionRows
@@ -130,8 +133,10 @@ func TestSQLSnowflakeJoinsManaged(t *testing.T) {
 			t.Fatal(err)
 		}
 		kind := ""
+		transient = false
 		if plan, ok := sample["plan"].(map[string]any); ok {
 			kind, _ = plan["kind"].(string)
+			transient, _ = plan["transient_rows"].(bool)
 			if n, _ := plan["parallel_dimensions"].(float64); n > 0 {
 				kind += "+parallel_dimensions"
 			}
@@ -167,16 +172,34 @@ func TestSQLSnowflakeJoinsManaged(t *testing.T) {
 					t.Fatalf("plan kind %q, want the parallel fact reader", kind)
 				}
 			}
+			streamed := transient
+			// q7's derived table evaluates its select list over the joined rows
+			// as they stream, without holding them (#679).
+			if name == "q7" && !streamed {
+				t.Fatalf("plan kind %q without transient rows", kind)
+			}
+			// The same streamed join, materialized before its select list.
+			testNoStreamedJoinSelect = true
+			held, heldKind := run(sql, true)
+			testNoStreamedJoinSelect = false
+			if transient || heldKind != kind {
+				t.Fatalf("materialized run planned %q (transient %v), want %q", heldKind, transient, kind)
+			}
 			if len(want) == 0 {
 				t.Fatal("fixture query returned no rows")
 			}
 			if name == "rows" || name == "dims" {
 				sort.Strings(got)
 				sort.Strings(want)
+				sort.Strings(held)
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %v\nwant %v", got, want)
 			}
+			if !reflect.DeepEqual(held, want) {
+				t.Fatalf("materialized streamed join: got %v\nwant %v", held, want)
+			}
+			t.Logf("plan %s, transient rows %v", kind, streamed)
 		})
 	}
 	// #654: under a lowered branch cap the dimension that crosses it spills to
