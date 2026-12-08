@@ -1,0 +1,12 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/adbc-drivers/redis/go
+cpu: Apple M4
+BenchmarkPartialDecimalScratch/false-10         	15184611	        76.83 ns/op	      80 B/op	       2 allocs/op
+BenchmarkPartialDecimalScratch/false-10         	17395884	        85.17 ns/op	      80 B/op	       2 allocs/op
+BenchmarkPartialDecimalScratch/false-10         	17803328	        80.13 ns/op	      80 B/op	       2 allocs/op
+BenchmarkPartialDecimalScratch/true-10          	31930426	        38.46 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPartialDecimalScratch/true-10          	32027364	        36.52 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPartialDecimalScratch/true-10          	33274293	        40.09 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/adbc-drivers/redis/go	8.881s

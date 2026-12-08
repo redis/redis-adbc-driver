@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import statistics
+import re
 
 if __package__:
     from .native_query_control import ORDER, checked_record
@@ -11,12 +12,20 @@ else:
     from native_query_control import ORDER, checked_record
 
 
-def audit(study):
-    folder = study/'native-query-control'
+def audit(study, control='native-query-control'):
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,39}',control):
+        raise ValueError('invalid native control folder')
+    folder = study/control
     data = json.loads((folder/'summary.json').read_text());method = data['method'];suite = method['suite']
+    if suite not in ('tpch', 'tpcds') or not isinstance(method['query'],str) or not method['query'].isdigit():
+        raise ValueError('invalid native control query')
+
     if method['order'] != list(ORDER) or len(data['records']) != len(ORDER):
         raise ValueError('incomplete balanced control order')
     for mode in ('baseline', 'changed'):
+        sql = study/mode/suite/'queries'/(method['query']+'.sql')
+        if hashlib.sha256(sql.read_bytes()).hexdigest() != method['query_sha256']:
+            raise ValueError('native control SQL differs from primary suite')
         proof = json.loads((study/mode/suite/'dependency-proof.json').read_text())
         if (proof['driver_source_commit'] != method['driver_revisions'][mode]
                 or proof['native_library_sha256'] != method['native_library_sha256'][mode]):
@@ -52,7 +61,7 @@ def audit(study):
         raise ValueError('control timing change differs')
     return {'native_control_cases':len(ORDER),'validated_executions':len(ORDER)*8,
             'redis_validated_executions':len(ORDER)*4,'reference_validated_executions':len(ORDER)*4,
-            'actual_worker_resources_and_library_hashes_checked':True,'all_worker_exits_successful_without_oom':True,
+            'actual_worker_resources_and_library_hashes_checked':True,'primary_suite_SQL_identity_checked':True,'all_worker_exits_successful_without_oom':True,
             'Software_RAM_4x_QPF_TLS_RESP3_verified_before_after':True,
             'shared_reference_result_artifact_sha256':sorted(set.intersection(*reference_hashes)),
             'driver_revisions':method['driver_revisions'],'native_library_sha256':method['native_library_sha256'],
@@ -60,7 +69,7 @@ def audit(study):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('study',type=Path)
-    a=p.parse_args();result=audit(a.study)
-    (a.study/'native-query-control/audit.json').write_text(json.dumps(result,indent=2)+'\n')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('study',type=Path);p.add_argument('--control',default='native-query-control')
+    a=p.parse_args();result=audit(a.study,a.control)
+    (a.study/a.control/'audit.json').write_text(json.dumps(result,indent=2)+'\n')
     print('Audited selected native control outputs:',result['validated_executions'])

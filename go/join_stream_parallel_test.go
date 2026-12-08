@@ -18,11 +18,11 @@ import (
 )
 
 func parallelStarShape() *starShape {
-	dim := starDimension{factCols: []string{"f.id"}, dimCols: []string{"d.id"}, buckets: map[string][]map[string]Value{}}
+	dim := starDimension{factCols: []string{"f.id"}, dimCols: []string{"d.id"}}
 	one := map[string]Value{"d.id": intValue(typeInt64, 1), "d.v": stringValue("first")}
 	two := map[string]Value{"d.id": intValue(typeInt64, 1), "d.v": stringValue("again")}
 	key, _ := starRowKey(one, dim.dimCols)
-	dim.buckets[key] = []map[string]Value{one, two}
+	dim.rows = starDimRowsFromBuckets(map[string][]map[string]Value{key: {one, two}})
 	return &starShape{dims: []starDimension{dim}}
 }
 func parallelFact(v int64) map[string]Value {
@@ -71,7 +71,7 @@ func TestParallelStarJoinOrderedBoundedBagsAndProvenance(t *testing.T) {
 	if src != nil || consumer != nil || count != 702 || maxPage > starOutputPage || done.Load() != 2 {
 		t.Fatalf("source=%v consumer=%v count=%d max=%d done=%d", src, consumer, count, maxPage, done.Load())
 	}
-	if len(shape.dims[0].buckets) != 1 {
+	if shape.dims[0].rows.keys() != 1 || shape.dims[0].rows.live != 2 {
 		t.Fatal("shared buckets mutated")
 	}
 }

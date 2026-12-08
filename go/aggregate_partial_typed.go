@@ -200,6 +200,7 @@ func (c *typedPartialGroups) flush(ctx context.Context, visit func(spillTuple) e
 // proof does not apply. HASH commands, snapshots and visibility are unchanged.
 func (e *executor) scanTypedPartialGroups(ctx context.Context, req scanRequest, params []Value, p *tupleAggregatePlan, env *evalEnv, visit func(spillTuple) error) error {
 	c := newTypedPartialGroups(p, env, flexPartitionGroups)
+	defer c.inputs.close()
 	items := make([]planItem, len(p.cols))
 	for i, col := range p.cols {
 		items[i] = planItem{expr: &ColumnRef{Name: col.Name}}

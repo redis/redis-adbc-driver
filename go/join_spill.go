@@ -155,14 +155,15 @@ func (s *joinSpill) each(kind string, p int, visit func(key string, row map[stri
 	}
 }
 
-// loadDim reads a dimension partition as buckets by key.
-func (s *joinSpill) loadDim(p int) (map[string][]map[string]Value, error) {
-	buckets := map[string][]map[string]Value{}
+// loadDim reads a dimension partition as rows by their written key. The rows
+// were compacted before they were written.
+func (s *joinSpill) loadDim(p int) (*starDimRows, error) {
+	rows := newStarDimRows()
 	err := s.each("dim", p, func(key string, row map[string]Value) error {
-		buckets[key] = append(buckets[key], row)
+		rows.addKeyed(starKeyFromRowKey(key), row, nil)
 		return nil
 	})
-	return buckets, err
+	return rows, err
 }
 
 // remove closes any open files and deletes the directory; nil-safe.
@@ -208,26 +209,26 @@ func (e *executor) joinSpilledFacts(ctx context.Context, shape *starShape, spill
 	for _, n := range factRows {
 		joinSpillStats.factRows.Add(n)
 	}
-	defer func() { dim.buckets = nil }()
+	defer func() { dim.rows = nil }()
 	for p := range factRows {
 		if factRows[p] == 0 {
 			continue // nothing in this partition can produce a row
 		}
-		buckets, err := spill.loadDim(p)
+		rows, err := spill.loadDim(p)
 		if err != nil {
 			return err
 		}
-		if len(buckets) == 0 {
+		if rows.keys() == 0 {
 			continue
 		}
-		dim.buckets = buckets
+		dim.rows = rows
 		err = spill.each("fact", p, func(_ string, row map[string]Value) error {
 			if stopped() {
 				return errJoinSpillStopped
 			}
 			return probe(0, row)
 		})
-		dim.buckets = nil
+		dim.rows = nil
 		if err == errJoinSpillStopped || stopped() {
 			return nil // the consumer's error is reported by the caller
 		}

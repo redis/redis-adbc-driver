@@ -1,0 +1,88 @@
+{
+  "driver_revisions": {
+    "baseline": "88e23655e408a7787c80beeebc13021c69f15d3b",
+    "changed": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c"
+  },
+  "baseline_first_native_completion_per_suite_before_profile_or_source_change": [
+    {
+      "suite": "ssb",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 13,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpch",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 22,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpcds",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 99,
+      "nonpassing": 0
+    }
+  ],
+  "changed_native_completion": [
+    {
+      "suite": "ssb",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 13,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpch",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 22,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpcds",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 99,
+      "nonpassing": 0
+    }
+  ]
+}

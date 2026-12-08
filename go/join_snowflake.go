@@ -247,31 +247,46 @@ func snowflakeSidewaysPlan(shape *starShape) (ways []snowflakeSideways, order []
 // ok is false for a spilled source, a value without an exact key, or more
 // than limit values.
 func snowflakeSidewaysFilter(ctx context.Context, src *starDimension, srcCol, dstCol string, limit int) (Expr, bool, error) {
-	if src.buckets == nil {
+	if src.rows == nil {
 		return nil, false, nil
 	}
 	values := map[string]Value{}
-	for _, rows := range src.buckets {
-		if err := cancelled(ctx); err != nil {
-			return nil, false, err
+	col := src.rows.column(srcCol)
+	ok := true
+	var err error
+	src.rows.each(func(r int) bool {
+		if err = cancelled(ctx); err != nil {
+			return false
 		}
-		for _, row := range rows {
-			v, present := row[srcCol]
-			if !present {
-				return nil, false, nil
-			}
-			if v.Null {
-				continue
-			}
-			key, exact := joinKey(v)
-			if !exact {
-				return nil, false, nil
-			}
-			values[key] = v
-			if len(values) > limit {
-				return nil, false, nil
-			}
+		var v Value
+		present := false
+		if col != nil {
+			v, present = col.value(r)
 		}
+		if !present {
+			ok = false
+			return false
+		}
+		if v.Null {
+			return true
+		}
+		key, exact := joinKey(v)
+		if !exact {
+			ok = false
+			return false
+		}
+		values[key] = v
+		if len(values) > limit {
+			ok = false
+			return false
+		}
+		return true
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		return nil, false, nil
 	}
 	return keyDemandExpr(dstCol, values), true, nil
 }
@@ -292,57 +307,61 @@ func reduceSnowflakeCrossKeys(ctx context.Context, shape *starShape) (int, error
 			if pair[0] == k.b {
 				fromCol, toCol = k.bCol, k.aCol
 			}
-			if from.buckets == nil || to.buckets == nil {
+			if from.rows == nil || to.rows == nil {
 				continue
 			}
 			keys, ok := map[string]bool{}, true
-		collect:
-			for _, rows := range from.buckets {
-				if err := cancelled(ctx); err != nil {
-					return dropped, err
+			var err error
+			fromValues := from.rows.column(fromCol)
+			from.rows.each(func(r int) bool {
+				if err = cancelled(ctx); err != nil {
+					return false
 				}
-				for _, row := range rows {
-					v, present := row[fromCol]
-					if !present {
-						ok = false
-						break collect
-					}
-					if v.Null {
-						continue
-					}
-					key, exact := joinKey(v)
-					if !exact {
-						ok = false
-						break collect
-					}
-					keys[key] = true
+				var v Value
+				present := false
+				if fromValues != nil {
+					v, present = fromValues.value(r)
 				}
+				if !present {
+					ok = false
+					return false
+				}
+				if v.Null {
+					return true
+				}
+				key, exact := joinKey(v)
+				if !exact {
+					ok = false
+					return false
+				}
+				keys[key] = true
+				return true
+			})
+			if err != nil {
+				return dropped, err
 			}
 			if !ok {
 				continue
 			}
-			for bk, rows := range to.buckets {
-				if err := cancelled(ctx); err != nil {
-					return dropped, err
+			toValues := to.rows.column(toCol)
+			n := to.rows.drop(func(r int) bool {
+				if err == nil {
+					err = cancelled(ctx)
 				}
-				kept := rows[:0]
-				for _, row := range rows {
-					v, present := row[toCol]
-					key, exact := joinKey(v)
-					if !present || !v.Null && (!exact || keys[key]) {
-						kept = append(kept, row)
-					}
+				var v Value
+				present := false
+				if toValues != nil {
+					v, present = toValues.value(r)
 				}
-				if n := len(rows) - len(kept); n > 0 {
-					dropped += n
-					to.unfiltered = false
-					clear(rows[len(kept):])
-				}
-				if len(kept) == 0 {
-					delete(to.buckets, bk)
-				} else {
-					to.buckets[bk] = kept
-				}
+				key, exact := joinKey(v)
+				return !(!present || !v.Null && (!exact || keys[key]))
+			})
+			if err != nil {
+				return dropped, err
+			}
+			if n > 0 {
+				dropped += n
+				to.unfiltered = false
 			}
 		}
 	}
@@ -826,7 +845,12 @@ var snowflakeParallelDimensionRows int64 = 65536
 // fact's exact-directory chunk reader. Workers collect rows per chunk; keep
 // then receives them in chunk (row-ID) order, as the serial scan delivers
 // them, so bucket order and output order do not depend on worker timing.
-func (e *executor) scanParallelDimension(ctx context.Context, shape *starShape, jp *joinPlan, item int, params []Value, keep func([]map[string]Value) error) (handled bool, resultErr error) {
+//
+// Each worker copies its chunk's rows, limited to the shape's output columns
+// (which include the dimension's key columns), into a colStore as it reads
+// them, so its row maps are reused (rowPool); keep receives the chunks'
+// stores in chunk order.
+func (e *executor) scanParallelDimension(ctx context.Context, shape *starShape, jp *joinPlan, item int, params []Value, keep func(*colStore) error) (handled bool, resultErr error) {
 	it := jp.items[item]
 	base := it.base
 	if !shape.snowflake || !e.parallelTableEligible(ctx, base) {
@@ -864,7 +888,7 @@ func (e *executor) scanParallelDimension(ctx context.Context, shape *starShape, 
 	if wp.keys != nil {
 		return false, nil
 	}
-	return e.parallelTableRows(ctx, base, view, wp, predicate, need, params, int64(shape.dimensionCap()), keep)
+	return e.parallelTableRead(ctx, base, view, wp, predicate, need, params, int64(shape.dimensionCap()), nil, keep, shape.outNeed)
 }
 
 // parallelTableEligible reports whether base can be read by the parallel
@@ -892,6 +916,16 @@ func (e *executor) parallelTableEligible(ctx context.Context, base *tableMeta) b
 // limit rows end the read with errStarDimensionCap. handled false means the
 // table keeps its serial read.
 func (e *executor) parallelTableRows(ctx context.Context, base, view *tableMeta, wp wherePlan, predicate Expr, need map[string]bool, params []Value, limit int64, keep func([]map[string]Value) error) (handled bool, err error) {
+	return e.parallelTableRead(ctx, base, view, wp, predicate, need, params, limit, keep, nil, nil)
+}
+
+// parallelTableRead is parallelTableRows, or, with keepStore instead of
+// keep, its copy into column stores: each worker reads its chunks with
+// transient rows from a row pool of its own (scanRequest.rowPool) and copies
+// them, limited to storeCols when it is not nil, into each chunk's colStore,
+// which keepStore receives in chunk order.
+func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta, wp wherePlan, predicate Expr, need map[string]bool, params []Value, limit int64,
+	keep func([]map[string]Value) error, keepStore func(*colStore) error, storeCols map[string]bool) (handled bool, err error) {
 	scope := snapshotOf(ctx)
 	var cands *snapshotCandidateScan
 	var candBounds [][2]string
@@ -955,6 +989,10 @@ func (e *executor) parallelTableRows(ctx context.Context, base, view *tableMeta,
 	}
 	capacity := ownedFactRowCapacity(len(need))
 	results := make([][]map[string]Value, chunks)
+	var stores []*colStore
+	if keepStore != nil {
+		stores = make([]*colStore, chunks)
+	}
 	var total, next atomic.Int64
 	// capped stops the workers at the row limit. Cancelling their shared
 	// context instead would interrupt in-flight commands and close the
@@ -982,12 +1020,16 @@ func (e *executor) parallelTableRows(ctx context.Context, base, view *tableMeta,
 					cancel(errStarProbeStopped)
 				}
 			}()
+			var pool *scanRowPool
+			if stores != nil {
+				pool = &scanRowPool{}
+			}
 			for {
 				chunk := int(next.Add(1) - 1)
 				if chunk >= chunks || child.Err() != nil || capped.Load() {
 					return
 				}
-				req := scanRequest{meta: view, where: wp, need: need, rowCapacity: capacity}
+				req := scanRequest{meta: view, where: wp, need: need, rowCapacity: capacity, rowPool: pool}
 				if cands != nil {
 					req.flexCandidates = cands.split(candBounds[chunk][0], candBounds[chunk][1], nil)
 				} else {
@@ -999,6 +1041,17 @@ func (e *executor) parallelTableRows(ctx context.Context, base, view *tableMeta,
 					if capped.Load() || total.Add(int64(len(rows))) > limit {
 						capped.Store(true)
 						return errStarDimensionCap
+					}
+					if stores != nil {
+						st := stores[chunk]
+						if st == nil {
+							st = &colStore{hint: max(len(rows), int(starChunkRows))}
+							stores[chunk] = st
+						}
+						for _, row := range rows {
+							st.add(row, storeCols)
+						}
+						return nil
 					}
 					results[chunk] = append(results[chunk], rows...)
 					return nil
@@ -1027,6 +1080,15 @@ func (e *executor) parallelTableRows(ctx context.Context, base, view *tableMeta,
 		return true, err
 	}
 	for chunk := range results {
+		if stores != nil {
+			if stores[chunk] != nil {
+				if err := keepStore(stores[chunk]); err != nil {
+					return true, err
+				}
+			}
+			stores[chunk] = nil
+			continue
+		}
 		if err := keep(results[chunk]); err != nil {
 			return true, err
 		}

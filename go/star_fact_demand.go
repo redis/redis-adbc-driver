@@ -19,12 +19,12 @@ import (
 func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDimension, limit int) (Expr, error) {
 	var combined Expr
 	for _, dim := range dims {
-		if dim.buckets == nil || dim.outer {
+		if dim.rows == nil || dim.outer {
 			// No proof of emptiness before preparation; an outer dimension
 			// keeps every fact row, matched or not, so it demands nothing.
 			continue
 		}
-		if len(dim.buckets) == 0 {
+		if dim.rows.keys() == 0 {
 			return &Literal{V: boolValue(false)}, nil
 		}
 		dimLimit := max(limit, dim.demandLimit)
@@ -45,31 +45,38 @@ func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDi
 			}
 			values := map[string]Value{}
 			safe := true
-		collect:
-			for _, rows := range dim.buckets {
-				for _, row := range rows {
-					if err := cancelled(ctx); err != nil {
-						return nil, err
-					}
-					v, present := row[dim.dimCols[pair]]
-					if !present || v.T != cm.Type {
-						safe = false
-						break collect
-					}
-					if v.Null {
-						continue
-					}
-					key, ok := joinKey(v)
-					if !ok {
-						safe = false
-						break collect
-					}
-					values[key] = v
-					if len(values) > pairLimit {
-						safe = false
-						break collect
-					}
+			var err error
+			col := dim.rows.column(dim.dimCols[pair])
+			dim.rows.each(func(r int) bool {
+				if err = cancelled(ctx); err != nil {
+					return false
 				}
+				var v Value
+				present := false
+				if col != nil {
+					v, present = col.value(r)
+				}
+				if !present || v.T != cm.Type {
+					safe = false
+					return false
+				}
+				if v.Null {
+					return true
+				}
+				key, ok := joinKey(v)
+				if !ok {
+					safe = false
+					return false
+				}
+				values[key] = v
+				if len(values) > pairLimit {
+					safe = false
+					return false
+				}
+				return true
+			})
+			if err != nil {
+				return nil, err
 			}
 			if !safe {
 				continue

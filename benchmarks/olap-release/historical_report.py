@@ -53,7 +53,7 @@ def compare(previous, current):
         suites[suite]['queries_with_identical_reference_artifact'] = sum(bool(x) for x in reference_matches.values())
     limits = ['Historical comparison on fresh EC2 hosts, not a same-host paired or randomized study.',
               'Three timed samples per query do not establish statistical significance or causality.',
-              'Inspect all recorded environment and source-file differences before attributing changes to the dependency.',
+              'Inspect all recorded environment and source-file differences before attributing performance changes to the driver.',
               'Each run validates against its own independent reference. Shared reference artifact SHA-256 values establish serialized artifact equality only where recorded; absent matches do not imply a semantic mismatch.',
               'This does not add an exact typed cross-engine comparison; native engine validation retains its numeric tolerances.',
               'Output ordering and exact Arrow physical types are not asserted.']

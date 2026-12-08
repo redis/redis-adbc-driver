@@ -1,0 +1,23 @@
+{
+  "driver_revisions": {
+    "baseline": "88e23655e408a7787c80beeebc13021c69f15d3b",
+    "changed": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c"
+  },
+  "changed_go_files": [
+    "go/aggregate_decimal_scratch.go",
+    "go/aggregate_decimal_scratch_test.go",
+    "go/aggregate_partial_expr.go",
+    "go/aggregate_partial_typed.go"
+  ],
+  "baseline_go_tree_equals_previous_898_measured_source": true,
+  "issue679_join_work_unchanged": true,
+  "managed_raw_and_positional_decoding_unchanged": true,
+  "hash_transport_and_batching_unchanged": true,
+  "generic_arithmetic_and_decimal_division_unchanged": true,
+  "group_sum_merge_spill_strategy_unchanged": true,
+  "generic_fallback_and_per_worker_cleanup_added_at_existing_DAG_consumer": true,
+  "isolated_measurement_excludes_concurrent_main_merges": {
+    "issue677_PR900": "3ecc438e",
+    "issue679_PR902": "6ae1cd0a"
+  }
+}

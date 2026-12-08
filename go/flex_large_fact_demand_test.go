@@ -43,7 +43,7 @@ func TestFlexLargeFactDemandUnion(t *testing.T) {
 	}
 	dim := func(limit int, unfiltered bool) []starDimension {
 		return []starDimension{{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, unfiltered: unfiltered,
-			demandLimit: limit, buckets: map[string][]map[string]Value{"all": rows}}}
+			demandLimit: limit, rows: starDimRowsFromBuckets(map[string][]map[string]Value{"all": rows})}}
 	}
 	flex := &executor{store: &store{flex: true}}
 	correlated := &executor{store: &store{flex: true}, outer: &evalEnv{}}
