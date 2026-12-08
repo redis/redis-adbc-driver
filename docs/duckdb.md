@@ -16,6 +16,10 @@ and macOS arm64, and the older 0.0.31 build (reported as `v0.1.0`) for DuckDB
 succeeded for both Linux builds, but `LOAD redis_adbc` then failed with
 `cannot allocate memory in static TLS block`, in the CLI and in Python
 ([extension issue #26](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/issues/26)).
+On the same hosts on 2026-12-08 (UTC), the extension's GitHub release
+[v0.0.34-1](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/releases/tag/v0.0.34-1)
+loaded in the DuckDB 2.0.1 CLI and in Python, and `redis_adbc_scan` returned a
+constant one-row query from Redis 8.
 macOS was not checked. Until a registry build loads on Linux, use the extension's
 [release binaries or a source build](integration-installation.md#native-clients-r-and-duckdb)
 and check that `LOAD` succeeds.

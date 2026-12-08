@@ -106,7 +106,8 @@ excludes storage products. For catalogs and writes, use the native driver with
 `redis_adbc` community extension where a matching registry build loads.
 The registry builds and publishes each release itself and can trail the latest
 extension release. On 2026-12-07 its Linux builds of extension 0.0.34 for
-DuckDB 2.0.1 installed but failed to load; see [DuckDB setup](duckdb.md).
+DuckDB 2.0.1 installed but failed to load, while the GitHub release v0.0.34-1
+binaries below loaded on the same hosts; see [DuckDB setup](duckdb.md).
 
 The extension embeds the driver, so each driver release reaches DuckDB users only
 through a matching extension release: extension `vX.Y.Z` embeds driver `vX.Y.Z`.

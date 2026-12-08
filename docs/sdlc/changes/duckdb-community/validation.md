@@ -94,7 +94,8 @@ linux_amd64 and linux_arm64:
   (linux_arm64).
 - **Not checked.** macOS (the registry host is outside this workstation's
   network allowlist), Linux distributions with another glibc, and whether the
-  extension's GitHub release binaries load on these hosts.
+  extension's GitHub release binaries load on these hosts (checked the next
+  day; see below).
 
 `docs/duckdb.md`, `docs/driver-reference.md`, `docs/integration-installation.md`,
 `docs/setup.md` and the support table now describe that state and keep release
@@ -102,3 +103,34 @@ binaries or a source build as the Linux path. Release binaries after `v0.0.32`
 are named for DuckDB 2.0.1, as the release assets show. The `LOAD` failure is
 reported to the extension as
 [redis-adbc-duckdb#26](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/issues/26).
+
+### Release binaries v0.0.34-1 (2026-12-08 UTC)
+
+The extension's GitHub release
+[v0.0.34-1](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/releases/tag/v0.0.34-1)
+was checked on two new EC2 Ubuntu 24.04.5 hosts (glibc 2.39), linux_amd64 and
+linux_arm64, with the official DuckDB 2.0.1 CLI (`8d78114e90`) and Python
+`duckdb` 2.0.1:
+
+- **Registry control.** `INSTALL redis_adbc FROM community; LOAD redis_adbc`
+  still failed on both hosts with `cannot allocate memory in static TLS block`.
+- **Release archives.** `redis_adbc-v0.0.34-1-duckdb-v2.0.1-linux-{amd64,arm64}.tar.gz`
+  matched their published SHA-256 files.
+- **Load.** `duckdb -unsigned` loaded each release extension by path, and
+  `duckdb_extensions()` reported `v0.0.34-1`, loaded. Python with
+  `allow_unsigned_extensions` loaded it too.
+- **Query.** Against open-source Redis 8 (`redis:8` container, ACL user),
+  `redis_adbc_scan` returned the row of a constant query in the CLI
+  (`SELECT 1 AS one, 'ok' AS s`) and in Python (`SELECT 1 AS one`).
+- **The binaries.** `readelf -lW` shows a TLS segment of `0x50` (80) bytes on
+  linux_amd64, which still has `FLAGS STATIC_TLS`, and `0x58` (88) bytes on
+  linux_arm64, against 2,712 and 2,784 bytes for the registry builds. The small
+  block fits glibc's static-TLS reserve, so the registry's build toolchain or
+  linked libraries, rather than the extension code, are the likely difference.
+  No `GLIBC_TUNABLES` override was used.
+- **Not checked.** macOS, a Redis Software endpoint, and any query that reads a
+  table: the constant queries check connection, authentication and result
+  streaming only.
+
+These results were added to
+[redis-adbc-duckdb#26](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/issues/26#issuecomment-7501708207).
