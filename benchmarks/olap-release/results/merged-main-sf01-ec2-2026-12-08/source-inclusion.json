@@ -1,0 +1,12 @@
+{
+  "driver_revision": "4b924c4ddbdc1ba3db09a0a0cca6af12cb2d8584",
+  "included_merges": {
+    "677": "3ecc438ed5395bb7fb11d1209071f21f7be777b2",
+    "679": "6ae1cd0af25c9b0fbdf633d5fcbb32e40224c90a",
+    "899": "4b924c4ddbdc1ba3db09a0a0cca6af12cb2d8584"
+  },
+  "all_requested_merges_verified_as_ancestors": true,
+  "freshly_loaded_fixtures_required_for_677_RAM_index_mirrors": true,
+  "comparison_previous_measured_source": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c",
+  "comparison_kind": "historical fresh-host comparison with the saved #899 changed pass"
+}
