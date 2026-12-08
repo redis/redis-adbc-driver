@@ -49,6 +49,7 @@ class NativeControlAuditTest(unittest.TestCase):
             revisions={'baseline':'a'*40,'changed':'b'*40};hashes={'baseline':'a'*64,'changed':'b'*64}
             for mode in revisions:
                 target=root/mode/'tpch';target.mkdir(parents=True)
+                (target/'queries').mkdir();(target/'queries'/'1.sql').write_bytes(b'SELECT 1')
                 (target/'dependency-proof.json').write_text(json.dumps({'driver_source_commit':revisions[mode],'native_library_sha256':hashes[mode]}))
             records=[];digests={}
             for i,mode in enumerate(ORDER):
@@ -58,9 +59,22 @@ class NativeControlAuditTest(unittest.TestCase):
                 digests[name]=hashlib.sha256(payload).hexdigest()
                 clean=checked_record(raw,hashes[mode]);clean.update(mode=mode,ordinal=i);records.append(clean)
             proof={'distribution':'Redis Software','mode':'RAM','status':'active','qpf':{'active':True,'scaling_factor':4},'search_workers':6,'sched_policy':'mnp','conns':32,'active_primary_shards':1,'resp_version':3,'tls_certificate_verification':True,'eviction_policy':'noeviction'}
-            summary={'method':{'suite':'tpch','query':'1','order':list(ORDER),'driver_revisions':revisions,'native_library_sha256':hashes,'raw_record_sha256':digests},'records':records,'validated_executions':64,'preflight':proof,'postflight':proof,'redis_median_of_case_medians_seconds':{'baseline':1.1,'changed':1.1},'redis_time_change_percent':0.0}
+            summary={'method':{'suite':'tpch','query':'1','query_sha256':hashlib.sha256(b'SELECT 1').hexdigest(),'order':list(ORDER),'driver_revisions':revisions,'native_library_sha256':hashes,'raw_record_sha256':digests},'records':records,'validated_executions':64,'preflight':proof,'postflight':proof,'redis_median_of_case_medians_seconds':{'baseline':1.1,'changed':1.1},'redis_time_change_percent':0.0}
             path=folder/'summary.json';path.write_text(json.dumps(summary))
             self.assertEqual(audit(root)['validated_executions'],64)
+            sql_path=root/'changed'/'tpch'/'queries'/'1.sql';sql_path.write_bytes(b'SELECT 2')
+            with self.assertRaisesRegex(ValueError,'SQL differs'):audit(root)
+            sql_path.write_bytes(b'SELECT 1')
+
+            from ec2.bind_native_query_control import bind
+            script=root/'execution.py';script.write_text('# pinned execution script\n')
+            actual=hashlib.sha256(script.read_bytes()).hexdigest()
+            with self.assertRaisesRegex(ValueError,'script differs'):
+                bind(root,'native-query-control',script,'0'*64)
+            self.assertEqual(bind(root,'native-query-control',script,actual)['validated_executions'],64)
+            summary=json.loads(path.read_text())
+            self.assertEqual(summary['method']['execution_script_sha256'],actual)
+
             raw_path=folder/'records'/'0-baseline.json';original=raw_path.read_bytes()
             bad=json.loads(original);bad['redis_median_seconds']=0.5
             raw_path.write_text(json.dumps(bad));summary['method']['raw_record_sha256']['0-baseline.json']=hashlib.sha256(raw_path.read_bytes()).hexdigest();path.write_text(json.dumps(summary))
@@ -71,3 +85,7 @@ class NativeControlAuditTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'digest mismatch'):audit(root)
             summary['method']['raw_record_sha256']['0-baseline.json']=hashlib.sha256(raw_path.read_bytes()).hexdigest();path.write_text(json.dumps(summary))
             with self.assertRaisesRegex(ValueError,'incomplete native control validation'):audit(root)
+            original=path.read_bytes()
+            with self.assertRaisesRegex(ValueError,'incomplete native control validation'):
+                bind(root,'native-query-control',script,actual)
+            self.assertEqual(path.read_bytes(),original)

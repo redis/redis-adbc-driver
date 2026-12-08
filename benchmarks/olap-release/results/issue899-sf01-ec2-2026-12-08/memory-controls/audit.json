@@ -1,0 +1,11 @@
+{
+  "unique_conditions": 8,
+  "validated_executions": 24,
+  "fresh_processes": 24,
+  "exact_primary_typed_results_matched": true,
+  "method": {
+    "baseline_source_commit": "88e23655e408a7787c80beeebc13021c69f15d3b",
+    "changed_source_commit": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c",
+    "memory_test_sha256": "759c6444f9bcd840af6256fdf93a50cc287dca669778d2d53238919830690f22"
+  }
+}

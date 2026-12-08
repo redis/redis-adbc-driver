@@ -1,0 +1,12 @@
+# Validation for #899
+
+Measured implementation `3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c`, baseline `88e23655e408a7787c80beeebc13021c69f15d3b` (same Go tree as previous measured #898). Subsequent reporting commits preserve the measured Go tree. Scope: reusable exact decimal scratch inside the existing SUM/AVG input DAG, with worker cleanup; no #679 join changes.
+
+- Pure Go suite passed (root 50.682 seconds), focused differential/shared-plan race suite passed (3.169 seconds), vet/build/function inventory passed.
+- Full dedicated Redis Software RAM correctness suite with active verified 4x QPF: 1829 PASS / 467 SKIP / zero failures; package details and effective pre/post settings in the [receipt](../../../../benchmarks/olap-release/results/issue899-sf01-ec2-2026-12-08/software-validation.json). Local fixture removed after testing.
+- Differential random/boundary exact digits and result types; NULL/error behavior and unsupported division/cast/unknown-literal fallback; cached sibling/input ownership; retained Arrow batch; shared-plan concurrent workers and high-cardinality spill flushes; explicit retention cap and close release.
+- EC2: all 134 SF 0.1 queries × four products × two revisions × four validations = 4,288 fetched outputs. Three separate owned hosts, Redis Software RAM active verified 4x QPF, same preloaded fixtures and source/query/harness/resource profile. Six canonical dependency/native library proofs.
+- Separate 24 exact typed attribution outputs, 24 fresh-process memory outputs, 256 alternating-order native control outputs. No SF 1/SF 10 runs.
+- Python harness: 196 tests, three skips, passed; historical reporter and invalid control-label/tamper checks passed. Documentation/publication checks are reported on the PR.
+
+Q1's balanced native time changed -5.04%; allocated bytes fell 36.86% and allocation count fell 44.98%. Read the [complete study](../../../../benchmarks/olap-release/results/issue899-sf01-ec2-2026-12-08/README.md) for all suite/control regressions and memory results. Profiles are perturbed, native comparison is numeric-tolerant, and host/sample counts limit causal/statistical claims. Self-review covered lifecycle, ownership/security and intent/evidence per REVIEW.md; it does not replace human maintainer approval. Three owned instances terminated, owned root volumes absent and temporary security group deleted. Operational receipts remain private. Human review is required before merge.

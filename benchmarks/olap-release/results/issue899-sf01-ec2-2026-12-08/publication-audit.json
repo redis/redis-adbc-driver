@@ -1,0 +1,15 @@
+{
+  "publication_files_checked": 964,
+  "json_and_jsonl_files_parsed": 105,
+  "private_value_and_key_scan_passed": true,
+  "local_markdown_file_links_checked": true,
+  "production_go_tree_matches_measured_revision": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c",
+  "isolated_baseline_before_concurrent_main_677_679_merges": "88e23655e408a7787c80beeebc13021c69f15d3b",
+  "historical_studies_unchanged": true,
+  "native_validated_executions": 4288,
+  "profile_validations": 24,
+  "supplemental_memory_validations": 24,
+  "alternating_native_control_validations": 256,
+  "verified_native_dependency_proofs": 6,
+  "owned_instances_verified_terminated": 3
+}

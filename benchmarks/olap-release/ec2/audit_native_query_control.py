@@ -17,9 +17,15 @@ def audit(study, control='native-query-control'):
         raise ValueError('invalid native control folder')
     folder = study/control
     data = json.loads((folder/'summary.json').read_text());method = data['method'];suite = method['suite']
+    if suite not in ('tpch', 'tpcds') or not isinstance(method['query'],str) or not method['query'].isdigit():
+        raise ValueError('invalid native control query')
+
     if method['order'] != list(ORDER) or len(data['records']) != len(ORDER):
         raise ValueError('incomplete balanced control order')
     for mode in ('baseline', 'changed'):
+        sql = study/mode/suite/'queries'/(method['query']+'.sql')
+        if hashlib.sha256(sql.read_bytes()).hexdigest() != method['query_sha256']:
+            raise ValueError('native control SQL differs from primary suite')
         proof = json.loads((study/mode/suite/'dependency-proof.json').read_text())
         if (proof['driver_source_commit'] != method['driver_revisions'][mode]
                 or proof['native_library_sha256'] != method['native_library_sha256'][mode]):
@@ -55,7 +61,7 @@ def audit(study, control='native-query-control'):
         raise ValueError('control timing change differs')
     return {'native_control_cases':len(ORDER),'validated_executions':len(ORDER)*8,
             'redis_validated_executions':len(ORDER)*4,'reference_validated_executions':len(ORDER)*4,
-            'actual_worker_resources_and_library_hashes_checked':True,'all_worker_exits_successful_without_oom':True,
+            'actual_worker_resources_and_library_hashes_checked':True,'primary_suite_SQL_identity_checked':True,'all_worker_exits_successful_without_oom':True,
             'Software_RAM_4x_QPF_TLS_RESP3_verified_before_after':True,
             'shared_reference_result_artifact_sha256':sorted(set.intersection(*reference_hashes)),
             'driver_revisions':method['driver_revisions'],'native_library_sha256':method['native_library_sha256'],

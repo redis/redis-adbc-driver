@@ -537,3 +537,7 @@ an all-latency or all-memory improvement claim.
 ## Managed aggregate inputs (#898)
 
 The [2026-12-08 study](../results/issue898-sf01-ec2-2026-12-08/README.md) includes a [replay runbook](../results/issue898-sf01-ec2-2026-12-08/RUNBOOK.md). After full suite passes on idle owned fixtures, `native_query_control.py` runs a balanced ABBAABBA native selected-query control, preserving standard worker result records and pre/post QPF receipts. `audit_native_query_control.py STUDY` checks raw record digests, native library identity, resources, successful exits, complete validations and calculated medians. This supplements full four-product coverage.
+
+## Exact decimal scratch (#899)
+
+The [#899 study and replay instructions](../results/issue899-sf01-ec2-2026-12-08/RUNBOOK.md) preserve fresh paired and historical comparisons. `native_query_control.py --label LABEL --query QUERY` supports distinct balanced selected-query controls on an idle owned host. Export each control separately and audit with `audit_native_query_control.py STUDY --control LABEL`; labels cannot escape the fixture/study folder. All controls supplement complete four-product SF 0.1 validation.
