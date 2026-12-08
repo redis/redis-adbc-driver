@@ -449,32 +449,37 @@ func (t *tableMeta) prefix() string {
 }
 
 // keyTagPrefix starts the name of an integer column's TAG key mirror in a
-// Flex plain index (keyTagAttr).
+// managed index (keyTagAttr).
 const keyTagPrefix = "__adbc_ktag_"
 
-// keyTagMirrors: new Flex plain indexes have TAG key mirrors. Tests clear it
-// to create indexes as drivers before the mirror did.
+// keyTagMirrors: new managed indexes have TAG key mirrors, on Flex and on
+// RAM (keyTagMirrorBudget). Tests clear it to create indexes as drivers
+// before the mirror did.
 var keyTagMirrors = true
 
-// keyTagAttr is the TAG attribute that mirrors an integer column of a Flex
-// plain index (#677): the column's own HASH field indexed a second time, as
-// the exact decimal text the driver stores. With Search on disk a NUMERIC
-// point term reads a whole range of entries, about 2-30 ms on SF1 lineitem,
-// while a TAG term is one lookup, about 40 us, so a key union is a union of
-// TAG terms (keyTagUnionQuery). The mirror adds no HASH field and no column.
-// Columns with a Search alias or an unsafe field name keep NUMERIC alone.
+// keyTagAttr is the TAG attribute that mirrors an integer column of a
+// managed index (#677): the column's own HASH field indexed a second time, as
+// the exact decimal text the driver stores. A NUMERIC point term reads a
+// whole range of entries: about 45 us on RAM, and about 2-30 ms on SF1
+// lineitem with Search on disk. A TAG term is one lookup, about 1.4 us and
+// 40 us, so a key union is a union of TAG terms (keyTagUnionQuery). The
+// mirror adds no HASH field and no column. On RAM (Search 8.8) it costs
+// about 123 bytes of index memory per distinct value and about 10% more load
+// time for two mirrored columns; single-row writes were unchanged. Columns
+// with a Search alias or an unsafe field name keep NUMERIC alone.
 func keyTagAttr(c columnMeta) (string, bool) {
-	if !c.PlainIndex || !c.Type.Kind.isInteger() || c.SearchAlias != "" || c.Encoding != "" || c.App != nil ||
+	if !c.Type.Kind.isInteger() || c.SearchAlias != "" || c.Encoding != "" || c.App != nil ||
 		!simpleName(c.field()) || strings.HasPrefix(c.field(), "__") {
 		return "", false
 	}
 	return keyTagPrefix + c.field(), true
 }
 
-// flexIndexFieldBudget is the most attributes a new Flex plain index gets
-// from TAG key mirrors (#862). Mirrors are added in column order while the
-// index stays within it; a column without one keeps its NUMERIC attribute and
-// the NUMERIC key union. On Redis Software 8.2.6-58 (Search 8.8.8, Search on
+// flexIndexFieldBudget is the most attributes a new managed index gets from
+// TAG key mirrors (#862), with Flex and on RAM, so that a table mirrors the
+// same columns in both modes (#677). Mirrors are added in column order while
+// the index stays within it; a column without one keeps its NUMERIC attribute
+// and the NUMERIC key union. On Redis Software 8.2.6-58 (Search 8.8.8, Search on
 // disk, one shard with 256 MiB of RAM), a 64-row HSET pipe into one index
 // took about 0.1 s up to 94 attributes, some took 0.4-0.9 s from 97 to 102,
 // and most took 0.9-1.9 s from 104. About nine 129-attribute indexes (a
@@ -486,9 +491,11 @@ const flexIndexFieldBudget = 90
 
 // indexAttrArgs returns the FT.CREATE / FT.ALTER attribute definition of an
 // indexed column: with a Flex plain index, an integer column's NUMERIC
-// attribute is followed by its TAG key mirror (keyTagAttr). indexCreateArgs
-// limits the mirrors of a new index to flexIndexFieldBudget.
-func indexAttrArgs(c columnMeta) []any { return indexAttrArgsMirror(c, true) }
+// attribute is followed by its TAG key mirror (keyTagAttr). Other indexes
+// built from it (live tables, adoption, FT.ALTER on RAM) get no mirror; a
+// new managed layout, Flex or RAM, gets its mirrors from indexCreateArgs,
+// which limits the mirrors of a new index to flexIndexFieldBudget.
+func indexAttrArgs(c columnMeta) []any { return indexAttrArgsMirror(c, c.PlainIndex) }
 
 // indexAttrArgsMirror is indexAttrArgs, without a TAG key mirror unless
 // mirror is set.
@@ -503,16 +510,21 @@ func indexAttrArgsMirror(c columnMeta, mirror bool) []any {
 			// values in their HASHes without creating native empty-term postings.
 			return append(attr, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
 		}
-		attr = append(attr, "NUMERIC")
-		if tag, ok := keyTagAttr(c); ok && keyTagMirrors && mirror {
-			attr = append(attr, c.field(), "AS", tag, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
-		}
-		return attr
+		return keyTagMirrorArgs(append(attr, "NUMERIC"), c, mirror)
 	}
 	if c.Type.Kind == KindString {
 		return append(attr, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE", "INDEXEMPTY", "SORTABLE", "UNF")
 	}
-	return append(attr, "NUMERIC", "SORTABLE")
+	return keyTagMirrorArgs(append(attr, "NUMERIC", "SORTABLE"), c, mirror)
+}
+
+// keyTagMirrorArgs appends c's TAG key mirror (keyTagAttr) to its attribute
+// definition attr when mirror is set and c has one.
+func keyTagMirrorArgs(attr []any, c columnMeta, mirror bool) []any {
+	if tag, ok := keyTagAttr(c); ok && keyTagMirrors && mirror {
+		attr = append(attr, c.field(), "AS", tag, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
+	}
+	return attr
 }
 
 // Registry of key prefixes and index names in use. A renamed table keeps its
@@ -1423,7 +1435,7 @@ func indexCreateArgs(meta *tableMeta) []any {
 // (segments, compaction and rekey outputs) mirrors the same leading eligible
 // integer columns, which keyTagIndexed requires before it uses a mirror.
 func keyTagMirrorBudget(meta *tableMeta) int {
-	if !meta.PlainIndex {
+	if !meta.PlainIndex && !ramKeyTagMirrored(meta) {
 		return 0
 	}
 	fields := 1 // __rowid
@@ -1439,6 +1451,16 @@ func keyTagMirrorBudget(meta *tableMeta) int {
 		}
 	}
 	return max(0, flexIndexFieldBudget-fields)
+}
+
+// ramKeyTagMirrored reports whether a new RAM index of meta gets TAG key
+// mirrors: a managed table's layouts do, whose integer fields hold only the
+// canonical decimal text the driver writes (encodeStored), also in managed
+// copies of application HASHes. Live, unmanaged, adopted, key-row, foreign
+// and application-index tables keep NUMERIC alone (keyTagIndexed uses no
+// mirror of theirs either).
+func ramKeyTagMirrored(meta *tableMeta) bool {
+	return !meta.Live && !meta.Unmanaged && !meta.Adopted && !meta.KeyRows && !meta.Foreign && !meta.AppIndex
 }
 
 // truncation is one table that a TRUNCATE empties.

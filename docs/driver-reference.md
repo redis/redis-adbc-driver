@@ -1132,6 +1132,29 @@ Deleted 13 HASHes under 2 prefixes.
   `TAG SEPARATOR "\x1f" CASESENSITIVE INDEXEMPTY SORTABLE UNF`. Binary,
   `INTERVAL` and `TIME WITH TIME ZONE` columns, and columns declared
   `NOINDEX`, are stored in the HASH only.
+- **Integer key mirrors**: a managed table's new index also indexes each
+  indexed `SMALLINT`, `INTEGER` and `BIGINT` column a second time, as the TAG
+  attribute `__adbc_ktag_<column>` on the same HASH field, as with
+  [Flex](redis-flex.md). Mirrors are added in column order while the index has
+  at most 90 attributes. A union of keys on a mirrored column (literal `IN`
+  lists and OR-ed equalities, `IN` subqueries and semi-joins, index lookup
+  joins, row `IN`) is then one TAG union of the keys' decimal text,
+  `@__adbc_ktag_c:{1|7|42}`, instead of a NUMERIC union
+  `(@c:[1 1] | @c:[7 7] | @c:[42 42])`. Long runs of consecutive keys stay
+  NUMERIC ranges, the 1,000-value limits are unchanged, and every row is
+  still checked against the whole predicate. The mirror adds no field to the
+  row HASHes and doesn't change the storage protocol. A table uses it only
+  when every index of its segments has it, so a table written by an earlier
+  driver keeps NUMERIC unions until compaction or a rewrite has replaced each
+  of its older indexes. Live, unmanaged and adopted tables have no mirrors.
+  On Redis Software 8.2.6 (Redis 8.8, 3 shards, 4x QPF) with 1 million rows,
+  `id IN (…)` with 1,000 keys took 66 ms instead of 126 ms, and a 1,000-key
+  `IN` on a column with 4 rows per key took 112 ms instead of 364 ms. Each
+  mirrored column cost about 123 bytes of index memory per distinct value:
+  mirroring `id` and `cust` grew that table's index by 49%, and its load took
+  about 10% longer. Single-row `INSERT` and `UPDATE` latency didn't change
+  ([record](sdlc/changes/ram-key-tag-mirror-677/validation.md)). Declare
+  `NOINDEX` on integer columns that are never filtered or joined on.
 - **Strings in the index**: a TAG doesn't hold every string as it is.
   RediSearch cuts a value at its first NUL byte, splits it at the separator,
   trims ASCII whitespace (space, `\t`, `\n`, `\v`, `\f`, `\r`) from both

@@ -774,15 +774,12 @@ func TestSQLAlterType(t *testing.T) {
 	h.exec(`CREATE TABLE it_at (id integer, c text, n integer DEFAULT 5, v varchar(5), f double precision NOINDEX)`)
 	h.exec(`INSERT INTO it_at VALUES (1, '10', 1, 'a', 1.5), (2, '9', 2, 'bb', 2.5), (3, 'abc', 3, NULL, NULL)`)
 	h.expectTypes("it_at", "id INTEGER", "c VARCHAR", "n INTEGER", "v VARCHAR(5)", "f DOUBLE PRECISION")
-	attrs := "__rowid NUMERIC, " + snapshotDeletedField + " NUMERIC, id NUMERIC, c TAG, n NUMERIC, v TAG"
-	if h.isFlex() {
-		// A Flex plain index follows each integer column's NUMERIC attribute
-		// with its TAG key mirror (keyTagAttr, #677). Flex mode refuses the
-		// ALTERs below, so only this expectation has a Flex form.
-		attrs = "__rowid NUMERIC, " + snapshotDeletedField + " NUMERIC, id NUMERIC, id AS " + keyTagPrefix + "id TAG, c TAG, " +
-			"n NUMERIC, n AS " + keyTagPrefix + "n TAG, v TAG"
-	}
-	h.expectAttrs(raw, "it_at", attrs)
+	// Each integer column's NUMERIC attribute is followed by its TAG key
+	// mirror (keyTagAttr, #677), with Flex and on RAM. Flex mode refuses the
+	// ALTERs below.
+	integer := func(col string) string { return col + " NUMERIC, " + col + " AS " + keyTagPrefix + col + " TAG" }
+	textC := "__rowid NUMERIC, " + snapshotDeletedField + " NUMERIC, " + integer("id") + ", c TAG, " + integer("n") + ", v TAG"
+	h.expectAttrs(raw, "it_at", textC)
 
 	// Postgres's errors, and the table stays as it was.
 	before := h.rawMeta(raw, defaultSchema, "it_at")
@@ -826,7 +823,7 @@ func TestSQLAlterType(t *testing.T) {
 	h.exec(`UPDATE it_at SET c = '11' WHERE id = 3`)
 	h.exec(`ALTER TABLE it_at ALTER COLUMN c TYPE integer USING c::integer`)
 	h.expectTypes("it_at", "id INTEGER", "c INTEGER", "n INTEGER", "v VARCHAR(5)", "f DOUBLE PRECISION")
-	h.expectAttrs(raw, "it_at", "__rowid NUMERIC, "+snapshotDeletedField+" NUMERIC, id NUMERIC, c NUMERIC, n NUMERIC, v TAG")
+	h.expectAttrs(raw, "it_at", "__rowid NUMERIC, "+snapshotDeletedField+" NUMERIC, "+integer("id")+", "+integer("c")+", "+integer("n")+", v TAG")
 	newPrefix, newIndex := h.tableNames(raw, defaultSchema, "it_at")
 	if newPrefix == oldPrefix || newIndex == oldIndex {
 		t.Errorf("names %s %s: the rows weren't rewritten", newPrefix, newIndex)
@@ -845,7 +842,7 @@ func TestSQLAlterType(t *testing.T) {
 
 	// And back to text, without USING: c is a TAG again.
 	h.exec(`ALTER TABLE it_at ALTER COLUMN c TYPE text`)
-	h.expectAttrs(raw, "it_at", "__rowid NUMERIC, "+snapshotDeletedField+" NUMERIC, id NUMERIC, c TAG, n NUMERIC, v TAG")
+	h.expectAttrs(raw, "it_at", textC)
 	h.expectRows(`SELECT id FROM it_at WHERE c = '10'`, "1")
 	h.expectRows(`SELECT c FROM it_at ORDER BY c`, "10", "11", "12", "9")
 	if q, _ := h.pushedWhere(raw, `SELECT id FROM it_at WHERE c = '10'`); !strings.Contains(q, "@c:{10}") {
@@ -869,7 +866,7 @@ func TestSQLAlterType(t *testing.T) {
 	// NOINDEX column stays out of the index.
 	h.exec(`ALTER TABLE it_at ALTER COLUMN n SET DATA TYPE bigint, ALTER COLUMN f TYPE numeric(4,1)`)
 	h.expectTypes("it_at", "id INTEGER", "c VARCHAR", "n BIGINT", "v VARCHAR", "f NUMERIC(4,1)")
-	h.expectAttrs(raw, "it_at", "__rowid NUMERIC, "+snapshotDeletedField+" NUMERIC, id NUMERIC, c TAG, n NUMERIC, v TAG")
+	h.expectAttrs(raw, "it_at", textC)
 	h.exec(`INSERT INTO it_at (id) VALUES (6)`)
 	h.exec(`ALTER TABLE it_at ALTER COLUMN n TYPE text`)
 	h.exec(`INSERT INTO it_at (id) VALUES (7)`)

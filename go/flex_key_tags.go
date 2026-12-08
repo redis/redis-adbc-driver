@@ -55,10 +55,11 @@ func flexKeyTagDemandLimit(fact *tableMeta, factRows, dimRows int64) int {
 	return int(max(int64(flexDemandTerms), limit))
 }
 
-// keyTagCache remembers the TAG key mirrors of each Flex index it has read.
-// The attributes of an index never change: Flex has no FT.ALTER, published
-// snapshot layouts are immutable (ALTER and compaction create new indexes),
-// and an index name is never reused.
+// keyTagCache remembers the TAG key mirrors of each index it has read. The
+// mirrors of an index never change: published snapshot layouts are immutable
+// (ALTER and compaction create new indexes), an index name is never reused,
+// and the FT.ALTER that RAM uses to add an attribute never adds a mirror
+// (indexAttrArgs). Flex has no FT.ALTER.
 type keyTagCache struct {
 	mu      sync.Mutex
 	indexes map[string]map[string]bool // index name -> mirror attribute names
@@ -68,23 +69,29 @@ type keyTagCache struct {
 const keyTagCacheMax = 4096
 
 // keyTagIndexed returns cm's TAG key mirror attribute when m is a managed
-// Flex snapshot table whose every published index (each segment's and m's
-// own) has it, as FT.INFO reports: a TAG attribute named keyTagAttr(cm) on
-// cm's own HASH field. An index created before the mirror existed, or a
-// column keyTagAttr does not mirror, keeps the NUMERIC union. Errors are
-// returned as they are, never read as a missing mirror.
+// snapshot table, on Flex or RAM, whose every published index (each
+// segment's and m's own) has it, as FT.INFO reports: a TAG attribute named
+// keyTagAttr(cm) on cm's own HASH field. An index created before the mirror
+// existed, or a column keyTagAttr does not mirror, keeps the NUMERIC union.
+// Errors are returned as they are, never read as a missing mirror.
 func (s *store) keyTagIndexed(ctx context.Context, m *tableMeta, cm columnMeta) (string, bool, error) {
 	attr, ok := keyTagAttr(cm)
-	if !ok || !s.flexEnabled() || m == nil || !managedRowIDTable(m) || !m.PlainIndex || m.Live || m.Unmanaged || len(m.PendingCleanup) != 0 {
+	if !ok || m == nil || !managedRowIDTable(m) || m.Live || m.Unmanaged || len(m.PendingCleanup) != 0 {
 		return "", false, nil
 	}
-	segments := m.snapshotSegments()
-	if len(segments) == 0 {
-		return "", false, nil
+	// Only published indexes decide. A segment this statement owns is private
+	// output whose index is created only when it is sealed: Search never reads
+	// it before then (staging reads its exact directory, and an empty private
+	// tail is skipped), and FT.INFO would refuse it. snapshotSegments ends with
+	// m's own prefix and index.
+	var indexes []string
+	for _, seg := range m.snapshotSegments() {
+		if !snapshotOwns(ctx, seg.Prefix) {
+			indexes = append(indexes, seg.Index)
+		}
 	}
-	indexes := []string{m.index()}
-	for _, seg := range segments {
-		indexes = append(indexes, seg.Index)
+	if len(indexes) == 0 {
+		return "", false, nil
 	}
 	slices.Sort(indexes)
 	for _, index := range slices.Compact(indexes) {
@@ -219,10 +226,11 @@ func keyTagUnionQuery(cm columnMeta, attr string, values []Value, z tzZone) (str
 }
 
 // keyUnionQuery is unionQuery for a union of keys on cm, a column of meta
-// (#677). With Flex an integer column with a TAG key mirror (keyTagIndexed)
-// is matched on the mirror instead (keyTagUnionQuery): on a disk index a
-// NUMERIC point term reads a whole range of entries, about 2 ms on SF1
-// lineitem, and a TAG term one lookup, about 40 us. The values are first
+// (#677). An integer column with a TAG key mirror (keyTagIndexed) is matched
+// on the mirror instead (keyTagUnionQuery): a NUMERIC point term reads a
+// whole range of entries, on a Flex disk index about 2 ms on SF1 lineitem
+// against about 40 us for a TAG term, and on RAM (3 shards, 1M rows) a
+// 1,000-key union took 33 ms against 2.3 ms. The values are first
 // converted to cm's type as unionQuery converts them; one that cannot equal
 // a stored value is left out, and a union of only such values or NULLs
 // matches nothing. mirrored reports the mirror's union, which is exact for

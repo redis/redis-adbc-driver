@@ -3256,7 +3256,7 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 // orUnionTerms is unionTerm for the operands of an OR: the columns c with a
 // conjunct `c = constant` in every operand, in the first operand's order,
 // each give a union of their constants if c is indexed (keyUnionQuery, on a
-// TAG key mirror with Flex). ranges builds an integer column's union from runs
+// managed column's TAG key mirror). ranges builds an integer column's union from runs
 // of consecutive keys (integerRunUnionQuery), or tag's column's on its TAG key
 // mirror (keyTagUnionQuery).
 func (e *executor) orUnionTerms(ctx context.Context, leaves []Expr, meta *tableMeta, env *evalEnv, ranges bool, tag keyTagDemand) (string, bool, error) {

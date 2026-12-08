@@ -149,22 +149,17 @@ func TestSQLRowValuePushdown(t *testing.T) {
 	h := newSQLHarness(t)
 	h.setupRowValues()
 	c := h.rawClient()
-	// In Flex mode a union of integer keys is matched on the column's TAG key
-	// mirror instead (keyUnionQuery, #677); the other terms are unchanged.
-	flex := h.isFlex()
-	flexQueries := map[string]string{
-		"(k1, k2) IN ((1, 'b'), (3, 'c'))":         "@__adbc_ktag_k1:{1|3} @k2:{b | c}",
-		"(k1, k2) IN (SELECT k1, k2 FROM it_rv_s)": "@__adbc_ktag_k1:{1|3|9} @k2:{a | c | z}",
-		"(k1, v) IN (SELECT k1, 10 FROM it_rv_s)":  "@__adbc_ktag_k1:{1|2|3|9} @__adbc_ktag_v:{10}",
-	}
+	// A union of integer keys is matched on the managed column's TAG key
+	// mirror (keyUnionQuery, #677), with Flex and on RAM; a single key and
+	// the other terms are not.
 	for _, tc := range []struct {
 		where, query string
 		residual     bool
 	}{
 		{"(k1, k2) = (1, 'a')", "@k1:[1 1] @k2:{a}", false},
-		{"(k1, k2) IN ((1, 'b'), (3, 'c'))", "(@k1:[1 1] | @k1:[3 3]) @k2:{b | c}", true},
-		{"(k1, k2) IN (SELECT k1, k2 FROM it_rv_s)", "(@k1:[1 1] | @k1:[3 3] | @k1:[9 9]) @k2:{a | c | z}", true},
-		{"(k1, v) IN (SELECT k1, 10 FROM it_rv_s)", "(@k1:[1 1] | @k1:[2 2] | @k1:[3 3] | @k1:[9 9]) (@v:[10 10])", true},
+		{"(k1, k2) IN ((1, 'b'), (3, 'c'))", "@__adbc_ktag_k1:{1|3} @k2:{b | c}", true},
+		{"(k1, k2) IN (SELECT k1, k2 FROM it_rv_s)", "@__adbc_ktag_k1:{1|3|9} @k2:{a | c | z}", true},
+		{"(k1, v) IN (SELECT k1, 10 FROM it_rv_s)", "@__adbc_ktag_k1:{1|2|3|9} @__adbc_ktag_v:{10}", true},
 		{"(k1, k2) IN (SELECT k1, k2 FROM it_rv_s WHERE k2 IS NULL)", noMatchQuery, true},
 		{"(k1, k2) IN (SELECT k1, k2 FROM it_rv_s WHERE false)", noMatchQuery, true},
 		{"(k1 + 0, k2) IN (SELECT k1, k2 FROM it_rv_s)", "@k2:{a | c | z}", true},
@@ -188,13 +183,9 @@ func TestSQLRowValuePushdown(t *testing.T) {
 		{"k1 > 1 OR (k1 = 1 AND k2 > 'a')", "*", true}, // not a row comparison
 		{"NOT (k1, k2) <= (1, 'a')", "*", true},
 	} {
-		want := tc.query
-		if fq, ok := flexQueries[tc.where]; ok && flex {
-			want = fq
-		}
 		q, residual := h.pushedWhere(c, "SELECT id FROM it_rv_t WHERE "+tc.where)
-		if q != want || residual != tc.residual {
-			t.Errorf("%s: pushed %q (residual %v), want %q (residual %v)", tc.where, q, residual, want, tc.residual)
+		if q != tc.query || residual != tc.residual {
+			t.Errorf("%s: pushed %q (residual %v), want %q (residual %v)", tc.where, q, residual, tc.query, tc.residual)
 		}
 	}
 	// With parameters, as keyset pagination writes it.
@@ -219,10 +210,7 @@ func TestSQLRowValuePushdown(t *testing.T) {
 		list = append(list, fmt.Sprintf("(%d, 'x%d')", 10+i, i))
 	}
 	inList := "(k1, k2) IN (" + strings.Join(list, ", ") + ")"
-	k1Union, k2Union := "(@k1:[1 1] | @k1:[2 2] | @k1:[10 10] | ", ") @k2:{a | a | x0 | x1 | "
-	if flex {
-		k1Union, k2Union = "@__adbc_ktag_k1:{1|2|10|11|", "} @k2:{a | a | x0 | x1 | "
-	}
+	k1Union, k2Union := "@__adbc_ktag_k1:{1|2|10|11|", "} @k2:{a | a | x0 | x1 | "
 	if q, residual := h.pushedWhere(c, "SELECT id FROM it_rv_t WHERE "+inList); !strings.HasPrefix(q, k1Union) ||
 		!strings.Contains(q, k2Union) || !residual {
 		t.Errorf("long row IN list: pushed %q (residual %v)", q, residual)
