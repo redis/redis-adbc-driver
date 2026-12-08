@@ -238,6 +238,46 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
+### Merged #677, #679 and #899 (2026-12-08)
+
+Reran **SSB, TPC-H and TPC-DS at SF 0.1** from merged main `4b924c4d` on three dedicated EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF**. All 134 queries passed full fetched-result validation on four products: **2,144 outputs**. Fresh RAM indexes have live-verified integer-key TAG mirrors. Seconds are sums of per-query native medians including full fetch.
+
+| Suite | Queries | DuckDB | Redis | PostgreSQL | ClickHouse |
+|---|---:|---:|---:|---:|---:|
+| SSB, SF 0.1 | 13 | 0.0727 | 2.0777 | 0.2844 | 0.2478 |
+| TPC-H, SF 0.1 | 22 | 0.2169 | 24.5546 | 1.2553 | 0.6771 |
+| TPC-DS, SF 0.1 | 99 | 1.0833 | 80.0901 | 35.3169 | 4.1160 |
+
+Against the previous saved #899 run:
+
+| Suite | Saved #899 Redis | Merged main Redis | Time change | Previous/current |
+|---|---:|---:|---:|---:|
+| SSB | 4.102873 | 2.077727 | -49.36% | 1.97x |
+| TPC-H | 28.307571 | 24.554602 | -13.26% | 1.15x |
+| TPC-DS | 91.231810 | 80.090052 | -12.21% | 1.14x |
+
+Negative means faster. This is a fresh-host historical comparison of the merged changes together; it does not isolate each issue's contribution or establish statistical significance. The previous run already included #899. See [complete merged-main results, validation and replay scripts](benchmarks/olap-release/results/merged-main-sf01-ec2-2026-12-08/README.md).
+
+### Exact decimal expression scratch (#899, 2026-12-08)
+
+All three **SF 0.1** suites completed on dedicated EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF** and canonical go-redis. All 134 queries passed complete fetched-result validation on four products: **4,288 outputs** across fresh baseline/changed passes. Seconds are sums of per-query medians including full fetch.
+
+| Suite | Queries | DuckDB | Redis | PostgreSQL | ClickHouse |
+|---|---:|---:|---:|---:|---:|
+| SSB, SF 0.1 | 13 | 0.0744 | 4.1029 | 0.2756 | 0.2482 |
+| TPC-H, SF 0.1 | 22 | 0.2043 | 28.3076 | 1.1452 | 0.5996 |
+| TPC-DS, SF 0.1 | 99 | 1.0787 | 91.2318 | 35.2351 | 3.9991 |
+
+Fresh same-host Redis comparison:
+
+| Suite | Fresh baseline seconds | Changed seconds | Time change |
+|---|---:|---:|---:|
+| SSB | 4.109028 | 4.102873 | -0.15% |
+| TPC-H | 28.595371 | 28.307571 | -1.01% |
+| TPC-DS | 91.273244 | 91.231810 | -0.05% |
+
+The balanced TPC-H Q1 native control measured **5.04% lower full-fetch latency**; separate profiles measured **36.86% fewer allocated bytes** and **44.98% fewer allocations**. Other selected controls and memory results vary; allocation savings do not imply the same query speedup or a universal peak-memory reduction. #679 join work is unchanged. See the [complete #899 study](benchmarks/olap-release/results/issue899-sf01-ec2-2026-12-08/README.md) for all per-query results, previous-run comparisons, controls, limitations and replay scripts.
+
 ### Managed aggregate inputs (#898, 2026-12-08)
 
 All three suites completed at **SF 0.1** on three EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF** and canonical go-redis. All 134 queries passed complete fetched-result validation on all four products: **4,288 validated outputs** across baseline and changed passes. Seconds are sums of per-query medians including full fetch.

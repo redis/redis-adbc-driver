@@ -224,11 +224,12 @@ The driver's other integer key unions on a mirrored column also use TAG terms
 ([#677](https://github.com/redis/redis-adbc-driver/issues/677)): literal IN
 lists and OR-ed equalities, IN subqueries and semi-join index terms, semi-join
 page probes, native join lookups, row IN terms and keyed semi-join batches.
-Their limits are unchanged: at most 1,000 values for a literal or native union,
-256-key probe pages. Native join lookups, page probes and keyed batches accept
+With Flex their limits are unchanged: at most 1,000 values for a literal or
+native union, 256-key probe pages. Native join lookups, page probes and keyed batches accept
 integer keys beyond ±2^53 on a mirror, since its decimal text tells them apart.
 New managed RAM indexes have the same mirrors and use them for the same unions,
-except Flex's keyed semi-join batches and fact key demand
+except Flex's keyed semi-join batches and fact key demand, and on RAM a long
+literal list or `IN` subquery may hold up to 16,384 keys
 ([rows and indexes](driver-reference.md#rows-and-indexes)). On the TPC-H SF 0.1 Flex
 fixture, `l_orderkey IN (…)` took 0.14 s instead of 1.4 s with 100 keys, and
 0.74 s instead of 10.5 s with 1,000. TPC-H Q19 took 0.16 s instead of 0.26 s,

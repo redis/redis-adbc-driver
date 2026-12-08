@@ -1,0 +1,252 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+package redis
+
+import (
+	"context"
+	"maps"
+	"slices"
+)
+
+// Small keyed facts.
+//
+// A streamed star or snowflake shape prepares every dimension before it reads
+// its fact, and its fact is the table with the most stored rows. A dimension
+// without a filter of its own is read whole: its keys are too many to demand
+// of the fact (starFactDimensionDemand). When the fact's own filters select a
+// few rows by a key set (`o.id IN (…)`), that read is nearly all the work: on
+// RAM, a 100-row orders fact read all 250,000 customers in 0.9 s, while the
+// fact's own lookup took 8 ms. The eager join would read the fact first and
+// look up each dimension by its keys (nativeJoinLookups), but the streamed
+// shape is planned before it, from stored row counts alone.
+//
+// So a fact whose filters hold a key set, and whose index counts at most
+// factFirstRows candidates for them, is read first (readFactFirst) and its
+// rows are kept. Each dimension, or a snowflake branch's root, is then
+// filtered by the fact rows' join keys (factKeyDemand), one Search union on
+// the column's TAG key mirror where it has one, and the kept rows are probed
+// as the fact. The shape, its join types, residual and output are otherwise
+// unchanged. A branch whose root is filtered so plans its own join from that
+// root (its own streamed fact-first read, or the eager join's order).
+//
+// RAM only. Flex reads managed tables from exact directories rather than
+// counted Search candidates (snapshotIndexable), and its analytical shapes
+// keep the plans they were measured with.
+
+// factFirstRows is the most index candidates a streamed shape's keyed fact
+// may have to be read before its dimensions (readFactFirst). A dimension
+// demands at most demandTermLimit distinct keys of each fact column, which a
+// fact of four times as many rows still has when its keys repeat (four
+// orders per customer). A larger fact keeps the streamed plan and its
+// parallel fact reader. Tests set it to -1 to keep every fact streamed.
+var factFirstRows int64 = 4096
+
+// readFactFirst reads the streamed fact's rows, through its filters, when it
+// is a small keyed fact: a stored managed table, on RAM, whose filters bound
+// one of its indexed columns to a key set (factKeySet), joined to at least
+// one dimension whose rows its keys can restrict (factKeyDemandable), and
+// whose index counts at most factFirstRows candidates for the filters. The
+// count is the upper bound joinOrder uses: every visible row matches in some
+// segment's index. ok false keeps the streamed plan, as does a count that
+// fails for any reason but cancellation: the count only selects a plan, as
+// broadSnowflakeFact's does. scanItem is the shape's item reader; the rows it
+// passes are copied, since a page's row maps need not outlive consume.
+func (e *executor) readFactFirst(ctx context.Context, shape *starShape, jp *joinPlan, params []Value, scanItem func(int, func([]map[string]Value) error) error) (rows []map[string]Value, ok bool, err error) {
+	if factFirstRows < 0 || e.store == nil || e.store.flexEnabled() {
+		return nil, false, nil
+	}
+	it := jp.items[shape.fact]
+	base, view := it.base, it.view()
+	filters := shape.filters[shape.fact]
+	if base.isMem || base.view != nil || !factKeySet(filters, view) || !factKeyDemandable(shape, jp) {
+		return nil, false, nil
+	}
+	wp, err := e.planWhere(ctx, andAll(filters), view, params)
+	if err != nil {
+		// The streamed plan reports it when it reads the fact.
+		return nil, false, cancelled(ctx)
+	}
+	var n int64
+	switch {
+	case wp.none:
+	case wp.keys != nil:
+		n = int64(len(wp.keys))
+	case wp.query == "" || wp.query == "*":
+		return nil, false, nil
+	case base.SnapshotOverlay:
+		if !e.snapshotIndexable(ctx, base) {
+			return nil, false, nil
+		}
+		n, err = e.store.countSnapshotCandidates(ctx, base, wp.query)
+	default:
+		n, err = e.store.countMatches(ctx, base.index(), wp.query)
+	}
+	if err != nil {
+		return nil, false, cancelled(ctx)
+	}
+	if n > factFirstRows {
+		return nil, false, nil
+	}
+	err = scanItem(shape.fact, func(page []map[string]Value) error {
+		for _, r := range page {
+			rows = append(rows, maps.Clone(r))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, true, err
+	}
+	return rows, true, nil
+}
+
+// factKeySet reports whether a conjunct of filters bounds an indexed column
+// of view to a key set of at most maxUnionTerms constants: an equality, or an
+// OR whose every operand has an equality on that column, as IN lists, row IN
+// lists and key demands are written (literalInList, keyDemandExpr). Only a
+// key set admits the candidate count: its candidates are its keys' rows,
+// while a range or a residual may select most of a large fact.
+func factKeySet(filters []Expr, view *tableMeta) bool {
+	for _, f := range filters {
+		for _, c := range conjuncts(f, nil) {
+			if keySetColumn(c, view) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// keySetColumn is factKeySet for one conjunct.
+func keySetColumn(c Expr, view *tableMeta) bool {
+	var leaves []Expr
+	for stack := []Expr{c}; len(stack) > 0; {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if b, ok := n.(*Binary); ok && b.Op == "OR" {
+			stack = append(stack, b.R, b.L)
+			continue
+		}
+		if leaves = append(leaves, n); len(leaves) > maxUnionTerms {
+			return false
+		}
+	}
+	var cols []string
+	for j, leaf := range leaves {
+		eq := map[string]bool{}
+		for _, x := range conjuncts(leaf, nil) {
+			if ref, op, _, ok := comparison(x); ok && op == "=" {
+				eq[ref.Name] = true
+			}
+		}
+		if j == 0 {
+			for name := range eq {
+				cols = append(cols, name)
+			}
+		} else {
+			cols = slices.DeleteFunc(cols, func(name string) bool { return !eq[name] })
+		}
+		if len(cols) == 0 {
+			return false
+		}
+	}
+	return slices.ContainsFunc(cols, func(name string) bool {
+		cm, ok := view.column(name)
+		return ok && cm.Indexed
+	})
+}
+
+// factKeyDemandable reports whether a dimension of shape has a column that
+// factKeyDemand restricts by the fact's keys (factKeyColumn).
+func factKeyDemandable(shape *starShape, jp *joinPlan) bool {
+	for _, dim := range shape.dims {
+		for _, col := range dim.dimCols {
+			if _, ok := factKeyColumn(jp, dim.item, col); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// factKeyColumn returns item's join column col when the fact's keys may
+// restrict it: an indexed integer or date column of a stored table, the
+// exact key types starFactDimensionDemand demands of a fact.
+func factKeyColumn(jp *joinPlan, item int, col string) (columnMeta, bool) {
+	it := jp.items[item]
+	if it.base.isMem || it.base.view != nil {
+		return columnMeta{}, false
+	}
+	cm, ok := it.view().column(col)
+	if !ok || !cm.Indexed || !(cm.Type.Kind.isInteger() || cm.Type.Kind == KindDate) {
+		return columnMeta{}, false
+	}
+	return cm, true
+}
+
+// factKeyDemand filters each dimension by the join keys of the fact rows
+// read first (readFactFirst), as starFactDimensionDemand filters a fact by
+// its dimensions' keys: for each of its join columns that factKeyColumn
+// admits, the fact rows' distinct non-NULL keys in the paired fact column,
+// an OR of equalities marked keyDemand (keyDemandExpr). A dimension row
+// outside it equals no fact row's key, so no dimension, inner or outer, loses
+// a match, and the probes still compare every key. No key at all is FALSE.
+// More than demandTermLimit keys, a value of another type or one joinKey
+// cannot key leave that column unfiltered. The filter goes to a single-table
+// dimension's filters, or to a snowflake branch's root, whose own join then
+// starts from it. It returns how many dimensions it filtered.
+func (e *executor) factKeyDemand(ctx context.Context, shape *starShape, jp *joinPlan, facts []map[string]Value) (int, error) {
+	limit := e.demandTermLimit()
+	filtered := 0
+	for d := range shape.dims {
+		dim := &shape.dims[d]
+		var demands []Expr
+		for pair, dimCol := range dim.dimCols {
+			cm, ok := factKeyColumn(jp, dim.item, dimCol)
+			if !ok || pair >= len(dim.factCols) {
+				continue
+			}
+			values := map[string]Value{}
+			safe := true
+			for _, row := range facts {
+				if err := cancelled(ctx); err != nil {
+					return 0, err
+				}
+				v, present := row[dim.factCols[pair]]
+				if !present || v.T != cm.Type {
+					safe = false
+					break
+				}
+				if v.Null {
+					continue
+				}
+				key, ok := joinKey(v)
+				if !ok {
+					safe = false
+					break
+				}
+				if values[key] = v; len(values) > limit {
+					safe = false
+					break
+				}
+			}
+			if safe {
+				demands = append(demands, keyDemandExpr(dimCol, values))
+			}
+		}
+		if len(demands) == 0 {
+			continue
+		}
+		demand := andAll(demands)
+		if dim.branch == nil {
+			shape.filters[dim.item] = append(slices.Clone(shape.filters[dim.item]), demand)
+		} else {
+			// snowflakeBranchPlan puts the root first.
+			root := dim.branch.items[0]
+			root.pushed = append(slices.Clone(root.pushed), demand)
+		}
+		dim.unfiltered = false
+		dim.factKeyed = true
+		filtered++
+	}
+	return filtered, nil
+}

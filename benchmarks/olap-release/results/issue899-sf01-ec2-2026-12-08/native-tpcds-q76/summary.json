@@ -1,0 +1,547 @@
+{
+  "method": {
+    "suite": "tpcds",
+    "query": "76",
+    "order": [
+      "baseline",
+      "changed",
+      "changed",
+      "baseline",
+      "baseline",
+      "changed",
+      "changed",
+      "baseline"
+    ],
+    "driver_revisions": {
+      "baseline": "88e23655e408a7787c80beeebc13021c69f15d3b",
+      "changed": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c"
+    },
+    "native_library_sha256": {
+      "baseline": "51249e929ca7da869795ec494821e22f999989fa5c7f30feb64b04a67811372f",
+      "changed": "9f2eaddcd52a01225b15e1278ca35c40af570b5a98ec6727b69be320efdaf06e"
+    },
+    "query_sha256": "29ab90a722582024074888f0c398da7b0c766ec97da56facdf41ee95e3616bc0",
+    "allocator": "C Arrow; native ADBC library",
+    "fresh_client_containers": true,
+    "engines": [
+      "duckdb",
+      "redis"
+    ],
+    "warmups_per_case_engine": 1,
+    "timed_repeats_per_case_engine": 3,
+    "client_cpu_set": "4-7",
+    "client_memory_limit_bytes": 8589934592,
+    "diagnostics": "same warm-up diagnostics as the primary native harness; no Go CPU/allocation/PING profilers",
+    "raw_record_sha256": {
+      "0-baseline.json": "4bab216b59822d8658f5ebd5cc2f1ec5ed78842741cfcc6c5b3ea26234312c5f",
+      "1-changed.json": "12787dbccabcac3d5641d78e92daddd87a7facf3b28e6f83f0c4c70fb2e10be9",
+      "2-changed.json": "58cbc566f24b2dc30156b8b2800216ba92816fb8419e93b84f030e69fb6e066f",
+      "3-baseline.json": "32fec3108c329321503765ad7a04cd92e401abca4381d6fc68171c03057bbf18",
+      "4-baseline.json": "85d95972c06d1c2c0d930947d61b60320d2eaab91eb90d639d747863397add0d",
+      "5-changed.json": "44a456c595b0b09de15c24ec75596c822b65b1eb2a00141f5bbdcd6e0135b72a",
+      "6-changed.json": "a47904862907df1251b31feedfec81d619c65c30adbd3b10be05499a425e6309",
+      "7-baseline.json": "5317611e6f5ef65336ac1163901246c60d8594f09f12a31633836bbe5b2a58a4"
+    },
+    "execution_script_sha256": "cee49fd84d0651ad7f5e7b26d7b09404fa5c64d1dd74f9d460e15056694cd734",
+    "execution_script_identity_evidence": "SHA-256 of the exact source bytes sent in the successful SSM upload before execution"
+  },
+  "limits": [
+    "Balanced ABBA blocks on one preloaded host, not randomized statistical inference.",
+    "Case medians contain three timed executions; do not treat nested samples as independent hosts.",
+    "Selected-query control only; primary all-suite/four-product coverage is reported separately."
+  ],
+  "preflight": {
+    "captured_utc": "2026-12-08T20:07:25.218044+00:00",
+    "distribution": "Redis Software",
+    "mode": "RAM",
+    "version": "8.8.0",
+    "status": "active",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "search_workers": 6,
+    "sched_policy": "mnp",
+    "conns": 32,
+    "memory_size": 4294967296,
+    "eviction_policy": "noeviction",
+    "active_primary_shards": 1,
+    "resp_version": 3,
+    "tls_certificate_verification": true
+  },
+  "postflight": {
+    "captured_utc": "2026-12-08T20:10:22.305921+00:00",
+    "distribution": "Redis Software",
+    "mode": "RAM",
+    "version": "8.8.0",
+    "status": "active",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "search_workers": 6,
+    "sched_policy": "mnp",
+    "conns": 32,
+    "memory_size": 4294967296,
+    "eviction_policy": "noeviction",
+    "active_primary_shards": 1,
+    "resp_version": 3,
+    "tls_certificate_verification": true
+  },
+  "records": [
+    {
+      "query": "76",
+      "rows": 100,
+      "redis_seconds": [
+        5.176012709000133,
+        5.206440399999792,
+        5.1585493380002845
+      ],
+      "redis_median_seconds": 5.176012709000133,
+      "duckdb_seconds": [
+        0.0078174720001698,
+        0.007657319999907486,
+        0.007447793000210368
+      ],
+      "duckdb_median_seconds": 0.007657319999907486,
+      "redis_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "duckdb_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "redis_validated_executions": 4,
+      "duckdb_validated_executions": 4,
+      "mode": "baseline",
+      "ordinal": 0
+    },
+    {
+      "query": "76",
+      "rows": 100,
+      "redis_seconds": [
+        5.154491032999886,
+        5.119824425999923,
+        5.191682612000022
+      ],
+      "redis_median_seconds": 5.154491032999886,
+      "duckdb_seconds": [
+        0.007909029000074952,
+        0.0075386729999991076,
+        0.0078761569998278
+      ],
+      "duckdb_median_seconds": 0.0078761569998278,
+      "redis_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "duckdb_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "redis_validated_executions": 4,
+      "duckdb_validated_executions": 4,
+      "mode": "changed",
+      "ordinal": 1
+    },
+    {
+      "query": "76",
+      "rows": 100,
+      "redis_seconds": [
+        5.1488108019998435,
+        5.142426973000056,
+        5.147978337999575
+      ],
+      "redis_median_seconds": 5.147978337999575,
+      "duckdb_seconds": [
+        0.007664818000193918,
+        0.0075599470001179725,
+        0.007557849000022543
+      ],
+      "duckdb_median_seconds": 0.0075599470001179725,
+      "redis_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "duckdb_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "redis_validated_executions": 4,
+      "duckdb_validated_executions": 4,
+      "mode": "changed",
+      "ordinal": 2
+    },
+    {
+      "query": "76",
+      "rows": 100,
+      "redis_seconds": [
+        5.1649457919997985,
+        5.17061340500004,
+        5.203700324999772
+      ],
+      "redis_median_seconds": 5.17061340500004,
+      "duckdb_seconds": [
+        0.007843927000067197,
+        0.007290161000128137,
+        0.007475188999706006
+      ],
+      "duckdb_median_seconds": 0.007475188999706006,
+      "redis_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "duckdb_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "redis_validated_executions": 4,
+      "duckdb_validated_executions": 4,
+      "mode": "baseline",
+      "ordinal": 3
+    },
+    {
+      "query": "76",
+      "rows": 100,
+      "redis_seconds": [
+        5.149419799000043,
+        5.155774534000102,
+        5.1838201079999635
+      ],
+      "redis_median_seconds": 5.155774534000102,
+      "duckdb_seconds": [
+        0.007626710000295134,
+        0.007924353000362316,
+        0.007698247000007541
+      ],
+      "duckdb_median_seconds": 0.007698247000007541,
+      "redis_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "duckdb_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "redis_validated_executions": 4,
+      "duckdb_validated_executions": 4,
+      "mode": "baseline",
+      "ordinal": 4
+    },
+    {
+      "query": "76",
+      "rows": 100,
+      "redis_seconds": [
+        5.163382576999993,
+        5.168158528999811,
+        5.143255618999774
+      ],
+      "redis_median_seconds": 5.163382576999993,
+      "duckdb_seconds": [
+        0.007615234999775566,
+        0.00749830299992027,
+        0.007844040000236419
+      ],
+      "duckdb_median_seconds": 0.007615234999775566,
+      "redis_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "duckdb_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "redis_validated_executions": 4,
+      "duckdb_validated_executions": 4,
+      "mode": "changed",
+      "ordinal": 5
+    },
+    {
+      "query": "76",
+      "rows": 100,
+      "redis_seconds": [
+        5.14745502400001,
+        5.1426651980000315,
+        5.13397444300017
+      ],
+      "redis_median_seconds": 5.1426651980000315,
+      "duckdb_seconds": [
+        0.007642051999937394,
+        0.00781815500022276,
+        0.007486967000204459
+      ],
+      "duckdb_median_seconds": 0.007642051999937394,
+      "redis_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "duckdb_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "redis_validated_executions": 4,
+      "duckdb_validated_executions": 4,
+      "mode": "changed",
+      "ordinal": 6
+    },
+    {
+      "query": "76",
+      "rows": 100,
+      "redis_seconds": [
+        5.150087448000249,
+        5.197811636000097,
+        5.153924798999924
+      ],
+      "redis_median_seconds": 5.153924798999924,
+      "duckdb_seconds": [
+        0.008045947000027809,
+        0.007538364999618352,
+        0.007588952999867615
+      ],
+      "duckdb_median_seconds": 0.007588952999867615,
+      "redis_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "duckdb_result_artifacts": {
+        "0": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "1": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "2": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        },
+        "3": {
+          "bytes": 8481,
+          "sha256": "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        }
+      },
+      "redis_validated_executions": 4,
+      "duckdb_validated_executions": 4,
+      "mode": "baseline",
+      "ordinal": 7
+    }
+  ],
+  "validated_executions": 64,
+  "redis_median_of_case_medians_seconds": {
+    "baseline": 5.163193969500071,
+    "changed": 5.15123468549973
+  },
+  "redis_time_change_percent": -0.2316256966324759
+}

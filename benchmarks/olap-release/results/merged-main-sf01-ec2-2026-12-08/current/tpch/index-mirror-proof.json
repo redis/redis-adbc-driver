@@ -1,0 +1,95 @@
+{
+  "indexes_checked": 8,
+  "indexes_with_integer_key_tag_mirrors": 8,
+  "total_integer_key_tag_mirrors": 19,
+  "indexes": [
+    {
+      "index_ordinal": 0,
+      "indexed_documents": 1000,
+      "attribute_count": 11,
+      "numeric_attributes": 5,
+      "integer_key_tag_mirror_columns": [
+        "s_nationkey",
+        "s_suppkey"
+      ]
+    },
+    {
+      "index_ordinal": 1,
+      "indexed_documents": 600572,
+      "attribute_count": 22,
+      "numeric_attributes": 13,
+      "integer_key_tag_mirror_columns": [
+        "l_linenumber",
+        "l_orderkey",
+        "l_partkey",
+        "l_suppkey"
+      ]
+    },
+    {
+      "index_ordinal": 2,
+      "indexed_documents": 150000,
+      "attribute_count": 14,
+      "numeric_attributes": 7,
+      "integer_key_tag_mirror_columns": [
+        "o_custkey",
+        "o_orderkey",
+        "o_shippriority"
+      ]
+    },
+    {
+      "index_ordinal": 3,
+      "indexed_documents": 15000,
+      "attribute_count": 12,
+      "numeric_attributes": 5,
+      "integer_key_tag_mirror_columns": [
+        "c_custkey",
+        "c_nationkey"
+      ]
+    },
+    {
+      "index_ordinal": 4,
+      "indexed_documents": 20000,
+      "attribute_count": 13,
+      "numeric_attributes": 5,
+      "integer_key_tag_mirror_columns": [
+        "p_partkey",
+        "p_size"
+      ]
+    },
+    {
+      "index_ordinal": 5,
+      "indexed_documents": 5,
+      "attribute_count": 6,
+      "numeric_attributes": 3,
+      "integer_key_tag_mirror_columns": [
+        "r_regionkey"
+      ]
+    },
+    {
+      "index_ordinal": 6,
+      "indexed_documents": 80000,
+      "attribute_count": 10,
+      "numeric_attributes": 6,
+      "integer_key_tag_mirror_columns": [
+        "ps_availqty",
+        "ps_partkey",
+        "ps_suppkey"
+      ]
+    },
+    {
+      "index_ordinal": 7,
+      "indexed_documents": 25,
+      "attribute_count": 8,
+      "numeric_attributes": 4,
+      "integer_key_tag_mirror_columns": [
+        "n_nationkey",
+        "n_regionkey"
+      ]
+    }
+  ],
+  "suite": "tpch",
+  "captured_utc": "2026-12-08T21:05:28.379983+00:00",
+  "driver_source_commit": "4b924c4ddbdc1ba3db09a0a0cca6af12cb2d8584",
+  "evidence": "FT.INFO attribute/identifier/type readback; physical index names omitted",
+  "limits": "Schema availability proof; it does not assert that every query selected a mirrored key demand."
+}

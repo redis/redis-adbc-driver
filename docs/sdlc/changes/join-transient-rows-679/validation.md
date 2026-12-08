@@ -215,6 +215,31 @@ no race reports. The other 25 still skipped:
 - 2 owned-fixture gates (Search configuration changes, an unlimited standalone policy);
 - 16 opt-in profiles and subprocess helpers.
 
+### After merging main at e2080bcf
+
+Main had added the fact-first read of a small keyed fact (`join_fact_first.go`). Its rows are
+owned copies probed by the serial probe, so a derived select list now streams them as
+transient rows as well. The merge kept both plan keys on the snowflake plan and added
+`transient_rows` to the two fact-first plans that replace the streamed marker (the star plan
+and the empty-fact plan). The merge was rechecked on a new fixture with the same project and
+ports:
+
+- Unit-only pass: every package `ok`.
+- The ordinary selection above, with `FactFirst|KeyUnion|LongKey` added: `ok` in 177 s,
+  499 top-level tests passed (1,120 passes including subtests), none failed and 96 skipped.
+  In `TestSQLStreamedJoinSmallKeyedFactReadsFirst`, the five select-list queries that read
+  the fact first (inner, left, snowflake, equality, empty) reported both `fact_first_rows`
+  and `transient_rows`. The grouped star query kept map rows, as aggregates do, and the
+  two queries that keep the streamed plan reported transient rows only. Every query's rows
+  matched the eager join's.
+- The 96 skipped tests as the snapshot selection with `-race`: `ok` in 63 s, 71 top-level
+  tests passed (78 including subtests), no failures, no race reports. The other 25 still
+  skipped, as in the earlier run. The 96th, `TestSnapshotIndexNotificationsBoundLongKeys`,
+  was selected by the added `LongKey` term.
+
+The Q9 profiles were not rerun after the merge. They ran on Flex, where the fact-first read
+is off (`readFactFirst` returns at once).
+
 ## Limitations
 
 - The profiles cover one query, TPC-H Q9, at SF 0.1 on a one-shard Flex database. No SF1 or

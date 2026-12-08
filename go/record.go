@@ -468,6 +468,11 @@ func recordWriteError(col columnMeta, x Expr) error {
 // field it hasn't. (Operators with a row operand are checked while they
 // are bound, by bindRowOperator.)
 func (e *executor) checkRecords(expr Expr) error {
+	// A part of expr can use a Map/Union value only if expr can
+	// (mayUseTagged), so one walk settles that for the whole tree. Asking at
+	// each operator walked its operands again: quadratic in a long OR chain,
+	// about 4 s to bind an IN list of 10,000 values (#677).
+	tagged := e.mayUseTagged(expr)
 	var err error
 	walkExprPruned(expr, func(x Expr) bool {
 		if err != nil {
@@ -475,9 +480,11 @@ func (e *executor) checkRecords(expr Expr) error {
 		}
 		switch v := x.(type) {
 		case *Binary:
-			err = e.nestedBinaryError(v)
+			if tagged {
+				err = e.nestedBinaryError(v)
+			}
 		case *Unary:
-			if e.mayUseTagged(v.X) {
+			if tagged && e.mayUseTagged(v.X) {
 				t, e2 := inferType(v.X, e.scopeTypes(), e.paramTypes)
 				if e2 == nil && hasStoredTaggedType(t) {
 					err = stateErr(stateDatatypeMismatch, "operator %s does not support Map/Union values", v.Op)
@@ -488,7 +495,7 @@ func (e *executor) checkRecords(expr Expr) error {
 				err = recordUnaryError(v.Op)
 			}
 		case *Cast:
-			if e.mayUseTagged(v.X) {
+			if tagged && e.mayUseTagged(v.X) {
 				t, e2 := inferType(v.X, e.scopeTypes(), e.paramTypes)
 				if e2 == nil && hasStoredTaggedType(t) && !castable(t, v.T) {
 					err = stateErr(stateCannotCoerce, "cannot cast Map/Union values to %s", v.T.SQLName())
@@ -503,7 +510,9 @@ func (e *executor) checkRecords(expr Expr) error {
 		case *Case:
 			err = e.caseRecordError(v)
 		case *Func:
-			err = e.nestedFunctionError(v)
+			if tagged {
+				err = e.nestedFunctionError(v)
+			}
 			if err == nil {
 				err = e.recordArgError(v)
 			}

@@ -107,3 +107,38 @@ func TestJoinCommonResults(t *testing.T) {
 		}
 	}
 }
+
+// An IN list implies only itself. Before, each level of its OR chain added
+// one more copy of the list, so a 1,000-value list in a join returned about
+// 1,000 conjuncts and planned in time cubic in its length (about 2 s). A
+// list inside another OR still implies its column's values (Q7, Q19).
+func TestImpliedJoinConjunctsInListIsItself(t *testing.T) {
+	ref := &ColumnRef{Name: "l.l_partkey"}
+	var list Expr
+	for i := range 2000 {
+		eq := &Binary{Op: "=", L: ref, R: &Literal{V: intValue(typeInt64, int64(i))}}
+		if list == nil {
+			list = eq
+		} else {
+			list = &Binary{Op: "OR", L: list, R: eq}
+		}
+	}
+	if got := impliedJoinConjuncts(list); len(got) != 1 || got[0] != list {
+		t.Fatalf("IN list implied %d conjuncts, want only itself", len(got))
+	}
+	if got := commonJoinFixture().pushdownConjuncts(list); len(got) != 1 || got[0] != list {
+		t.Fatalf("IN list pushed %d conjuncts, want only itself", len(got))
+	}
+	expr := parseTestExpr(t, "(p_partkey=l_partkey AND p_size IN (1, 2)) OR (p_partkey=l_partkey AND p_size IN (3, 4))")
+	bindCommonFixture(expr)
+	var join, sizes bool
+	for _, c := range commonJoinFixture().pushdownConjuncts(expr)[1:] {
+		b, _ := c.(*Binary)
+		join = join || b != nil && b.Op == "=" && exprEqual(b.L, &ColumnRef{Name: "p.p_partkey"})
+		col, ok := literalDisjunctionColumn(c)
+		sizes = sizes || ok && col == "p.p_size"
+	}
+	if !join || !sizes {
+		t.Fatalf("common equality %v, implied p_size list %v", join, sizes)
+	}
+}

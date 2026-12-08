@@ -1,0 +1,45 @@
+{
+  "driver_source_commit": "4b924c4ddbdc1ba3db09a0a0cca6af12cb2d8584",
+  "suites": [
+    {
+      "suite": "ssb",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 13,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpch",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 22,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpcds",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 99,
+      "nonpassing": 0
+    }
+  ],
+  "all_native_services_successful": true
+}
