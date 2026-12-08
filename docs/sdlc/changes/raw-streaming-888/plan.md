@@ -10,8 +10,10 @@ See [intent](intent.md), [specification](spec.md) and
    owned hosts, and run the frozen main pre-upgrade baseline on all four products.
 3. Implement and independently review a supported bounded optimization. If a
    transparent upstream fix is necessary, preserve its public API, reproduce
-   against current source and contribute it upstream before pinning its canonical
-   commit. Do not retain a dependency fork or unsafe borrowed frame values.
+   against current source and contribute it upstream. If its unmerged commit cannot resolve under the
+   canonical module, benchmark an explicitly labeled temporary exact replacement
+   in a draft driver PR, then remove it after upstream acceptance before making
+   the driver PR ready. Do not retain a permanent fork or unsafe borrowed values.
 4. Extend transport tests/benchmarks over narrow/wide 10,000-row pages, oversized
    frames and multiple pages; validate exact prior-value ownership and all failure
    and cancellation paths. Run focused race, pure Go, vet/build and live tests on

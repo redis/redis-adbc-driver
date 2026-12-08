@@ -17,9 +17,16 @@ The frozen pre-upgrade source is main `48a639b6b1800caeae59500f57fc1465cc1024cf`
 after merged #887/#890, using go-redis v9.24.0. Upstream v9.24.1 still uses
 `io.CopyN` per streaming bulk, despite improving whole-frame RawCmd growth.
 Evaluate that released alternative with actual TCP before selecting a fix.
-If an upstream contribution is needed, keep the canonical dependency module
-path, use an exact reviewed commit, document its unreleased status and upstream
-review prerequisite, and introduce no permanent fork or module replacement.
+An upstream contribution is proposed in
+[go-redis #4512](https://github.com/redis/go-redis/pull/4512), exact commit
+`9705f6c02587c7ea2ef69e0bafc6b5f10dfbe2aa`, based on v9.24.1. Canonical Go
+module lookup rejects this unmerged PR-only commit through both the public
+proxy and direct resolution. The review-only benchmark candidate may therefore
+use an exact temporary replacement to the contribution branch. This is not a
+released upstream dependency. Keep the driver PR draft, record the replacement
+and compiled module provenance explicitly, and remove the replacement in favor
+of an accepted canonical upstream commit before the driver PR becomes ready or
+merges. Introduce no permanent fork, vendored dependency or borrowed-buffer API.
 
 Isolate dependency upgrade effects: retain the original native pass, add a
 v9.24.1-only control, and compare the selected streaming change against that

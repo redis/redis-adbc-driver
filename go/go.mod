@@ -50,3 +50,7 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261116203732-fd2c7689a808 // indirect
 	google.golang.org/grpc v1.85.0 // indirect
 )
+
+// Experimental #888 benchmark only: remove after redis/go-redis#4512 is accepted.
+// This temporary replacement must not ship in a merged driver change.
+replace github.com/redis/go-redis/v9 => github.com/alberttwong/go-redis/v9 v9.0.0-20261208021352-9705f6c02587
