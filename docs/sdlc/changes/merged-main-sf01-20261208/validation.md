@@ -1,0 +1,11 @@
+# Validation of merged-main SF 0.1 rerun
+
+Frozen main `4b924c4ddbdc1ba3db09a0a0cca6af12cb2d8584` includes merged #677/#679/#899, verified as ancestors. No production Go changes. Freshly loaded RAM fixtures include the new TAG mirrors, verified through allowlisted live FT.INFO schema evidence.
+
+- Three owned EC2 m7g.2xlarge hosts; Redis Software 8.8.0 RAM, active verified 4x QPF/effective six Search workers, mnp/32 connections, noeviction, TLS/RESP3; actual client/server resources and versions retained.
+- All 134 queries on Redis, DuckDB, PostgreSQL and ClickHouse: 2,144 fully fetched validated outputs; no incomplete/failing records or worker OOMs. One warm-up and three timed executions each. No SF 1/SF 10 tests.
+- Three compiled native library/source/canonical-module receipts match actual worker library hashes. Source pin includes all requested merges. All script/query/data hashes retained; historical comparison labels fresh-host variation and does not assert individual-issue causality or exact physical Arrow type/order equality across products.
+- Python harness: 198 tests, three skips, passed. New schema proof tests cover map/list reply forms, missing/malformed mirrors and omission of physical names. The observer ran successfully against each real verified Software RAM fixture.
+- Owned instances terminated and owned temporary security group deleted. 3 detached task-owned root volumes have accepted deletion requests and remain in the provider's deleting state; physical disappearance is not yet verified. Raw operational receipts and actual credentials/identifiers stay private. Compute upper estimate $0.2070, excluding storage/network.
+
+See the [study](../../../../benchmarks/olap-release/results/merged-main-sf01-ec2-2026-12-08/README.md), [per-query historical comparison](../../../../benchmarks/olap-release/results/merged-main-sf01-ec2-2026-12-08/vs-previous-899/COMPARISON.md) and [publication audit](../../../../benchmarks/olap-release/results/merged-main-sf01-ec2-2026-12-08/publication-audit.json). Self-review covered ownership/security, full result evidence and provenance per REVIEW.md; it is not human approval. Documentation, privacy/source/link and CI checks are reported on the PR. Human review before merge.
