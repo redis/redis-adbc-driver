@@ -74,10 +74,19 @@ func nullMarker(field string) string { return "__null_" + field }
 // added (and hasn't set it to NULL since), otherwise NULL.
 func (c columnMeta) missingValue(row aggRow) (Value, error) {
 	if c.MissingThrough > 0 {
-		if _, ok := row[nullMarker(c.field())]; !ok {
-			if id, err := strconv.ParseInt(row[rowIDField], 10, 64); err == nil {
-				return c.missingValueForID(id)
-			}
+		_, marked := row[nullMarker(c.field())]
+		return c.missingValueFor(marked, row[rowIDField])
+	}
+	return nullValue(c.Type), nil
+}
+
+// missingValueFor is missingValue for a row that has the column's NULL
+// marker field (marked) and __rowid text rowID ("" without one), as the
+// positional HASH reply decoder reads them (hash_reply_rows.go).
+func (c columnMeta) missingValueFor(marked bool, rowID string) (Value, error) {
+	if c.MissingThrough > 0 && !marked {
+		if id, err := strconv.ParseInt(rowID, 10, 64); err == nil {
+			return c.missingValueForID(id)
 		}
 	}
 	return nullValue(c.Type), nil

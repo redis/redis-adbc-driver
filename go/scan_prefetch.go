@@ -130,7 +130,7 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
 		// The worker gets immutable scan metadata and exclusive cursor access.
 		// It never sees the consumer's mutable projection, env or Arrow builder.
 		worker := *it
-		worker.prefetch, worker.projection = nil, nil
+		worker.prefetch, worker.projection, worker.rejected = nil, nil, nil
 		it.prefetch = newHashPagePrefetchWithCleanup(ctx, worker.fetchHashPage, worker.close)
 	}
 	page := it.prefetch.next(ctx)
