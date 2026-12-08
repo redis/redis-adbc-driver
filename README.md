@@ -238,6 +238,26 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
+### Main including #906 (2026-12-08)
+
+Reran **SSB, TPC-H and TPC-DS at SF 0.1** from latest main `e2080bcf`, including #905 and #906, on three dedicated EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF**. All 134 queries passed full fetched-result validation on four products: **2,144 outputs**. Fresh RAM indexes have live-verified integer-key TAG mirrors. Seconds are sums of per-query native medians including full fetch.
+
+| Suite | Queries | DuckDB | Redis | PostgreSQL | ClickHouse |
+|---|---:|---:|---:|---:|---:|
+| SSB, SF 0.1 | 13 | 0.0695 | 2.0288 | 0.2786 | 0.2430 |
+| TPC-H, SF 0.1 | 22 | 0.2173 | 23.8779 | 1.1842 | 0.6365 |
+| TPC-DS, SF 0.1 | 99 | 1.0836 | 78.2207 | 35.2434 | 4.1451 |
+
+Against the previous saved merged-main run (`4b924c4d`):
+
+| Suite | Previous main Redis | Main with #906 Redis | Time change | Previous/current |
+|---|---:|---:|---:|---:|
+| SSB | 2.077727 | 2.028798 | -2.35% | 1.02x |
+| TPC-H | 24.554602 | 23.877884 | -2.76% | 1.03x |
+| TPC-DS | 80.090052 | 78.220707 | -2.33% | 1.02x |
+
+Negative means faster. This is a fresh-host historical comparison of the merged changes together; it does not isolate each issue's contribution or establish statistical significance. The previous run already included #677, #679 and #899. See [complete results, per-query comparison, validation and replay scripts](benchmarks/olap-release/results/main906-sf01-ec2-2026-12-08/README.md).
+
 ### Merged #677, #679 and #899 (2026-12-08)
 
 Reran **SSB, TPC-H and TPC-DS at SF 0.1** from merged main `4b924c4d` on three dedicated EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF**. All 134 queries passed full fetched-result validation on four products: **2,144 outputs**. Fresh RAM indexes have live-verified integer-key TAG mirrors. Seconds are sums of per-query native medians including full fetch.

@@ -1,0 +1,24 @@
+{
+  "cleanup_status": "provider_volume_deletion_pending",
+  "instances_created": 3,
+  "instances_verified_terminated": 3,
+  "owned_temporary_security_groups_deleted": 1,
+  "owned_root_volumes_verified_absent": 1,
+  "owned_root_volumes_remaining": 2,
+  "owned_root_volumes_pending_provider_deletion": 2,
+  "owned_root_volumes_attached_or_available": 0,
+  "explicit_owned_root_volume_delete_requests_accepted": 2,
+  "root_delete_on_termination_requested": true,
+  "provider_volume_states": [
+    "deleting",
+    "deleting"
+  ],
+  "verified_utc": "2026-12-08T23:17:52.998378+00:00",
+  "aggregate_runtime_seconds_upper_estimate": 2067,
+  "on_demand_compute_usd_per_instance_hour": 0.3264,
+  "estimated_compute_usd": 0.1874,
+  "price_source": "AWS Price List API",
+  "price_quote_utc": "2026-12-08T22:57:24.342019+00:00",
+  "cost_scope": "Compute upper estimate through independently verified termination; excludes storage/network and billing adjustments. Provider still reports root volumes deleting if noted above.",
+  "private_operational_receipts_retained": true
+}
