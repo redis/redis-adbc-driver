@@ -38,18 +38,26 @@ func olapRSSBytes(maxRSS int64, goos string) (uint64, error) {
 	}
 }
 
-func olapProcRSS(text string) (uint64, error) {
+func olapProcRSS(text string) (rss, high uint64, err error) {
+	var haveRSS, haveHigh bool
 	for _, line := range strings.Split(text, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) == 3 && fields[0] == "VmRSS:" && fields[2] == "kB" {
+		if len(fields) == 3 && (fields[0] == "VmRSS:" || fields[0] == "VmHWM:") && fields[2] == "kB" {
 			n, err := strconv.ParseUint(fields[1], 10, 64)
 			if err != nil || n > ^uint64(0)/1024 {
-				return 0, fmt.Errorf("invalid VmRSS size")
+				return 0, 0, fmt.Errorf("invalid process RSS size")
 			}
-			return n * 1024, nil
+			if fields[0] == "VmRSS:" {
+				rss, haveRSS = n*1024, true
+			} else {
+				high, haveHigh = n*1024, true
+			}
 		}
 	}
-	return 0, fmt.Errorf("missing VmRSS in Linux process status")
+	if !haveRSS || !haveHigh {
+		return 0, 0, fmt.Errorf("missing VmRSS/VmHWM in Linux process status")
+	}
+	return rss, high, nil
 }
 
 func olapProcCPUs(text string) (string, error) {
@@ -97,16 +105,16 @@ func TestOLAPQueryMemory(t *testing.T) {
 		}
 		return n
 	}
-	rss := func() uint64 {
+	rss := func() (uint64, uint64) {
 		b, err := os.ReadFile("/proc/self/status")
 		if err != nil {
 			t.Fatal(err)
 		}
-		n, err := olapProcRSS(string(b))
+		n, high, err := olapProcRSS(string(b))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return n
+		return n, high
 	}
 	data := map[string]any{"memory_control": true, "goos": runtime.GOOS, "gomaxprocs": runtime.GOMAXPROCS(0)}
 	stop, done := make(chan struct{}), make(chan struct{})
@@ -115,7 +123,8 @@ func TestOLAPQueryMemory(t *testing.T) {
 	runtime.GC()
 	var before, after, retained runtime.MemStats
 	runtime.ReadMemStats(&before)
-	data["process_rss_before_bytes"] = rss()
+	beforeRSS, beforeHWM := rss()
+	data["process_rss_before_bytes"], data["process_proc_status_hwm_before_bytes"] = beforeRSS, beforeHWM
 	status, err := os.ReadFile("/proc/self/status")
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +191,8 @@ func TestOLAPQueryMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data["process_rss_after_fetch_bytes"] = rss()
+	afterRSS, afterHWM := rss()
+	data["process_rss_after_fetch_bytes"], data["process_proc_status_hwm_after_fetch_bytes"] = afterRSS, afterHWM
 	var usage syscall.Rusage
 	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
 		t.Fatal(err)
@@ -204,7 +214,10 @@ func TestOLAPQueryMemory(t *testing.T) {
 	runtime.KeepAlive(h)
 	data["heap_alloc_before_bytes"], data["heap_alloc_after_fetch_bytes"], data["heap_alloc_post_gc_bytes"] = before.HeapAlloc, after.HeapAlloc, retained.HeapAlloc
 	data["sampled_heap_alloc_peak_bytes"], data["heap_samples"] = peak, samples
-	data["process_lifetime_peak_rss_bytes"] = maxRSS
+	// Linux ru_maxrss and proc-status RSS use different accounting snapshots;
+	// keep both, but compare current/high-water RSS from each same proc read.
+	data["process_rusage_peak_rss_bytes"] = maxRSS
+	data["process_lifetime_peak_rss_bytes"] = max(beforeHWM, afterHWM)
 	data["elapsed_seconds_instrumented"] = elapsed.Seconds()
 	sort.Strings(rows)
 	encoded, _ := json.Marshal([]any{schema, rows})
@@ -229,11 +242,11 @@ func TestOLAPMemoryUnits(t *testing.T) {
 	if _, err := olapRSSBytes(1, "unknown"); err == nil {
 		t.Fatal("unknown units accepted")
 	}
-	if n, err := olapProcRSS("Name:\ttest\nVmRSS:\t123 kB\n"); err != nil || n != 123*1024 {
-		t.Fatal(n, err)
+	if n, high, err := olapProcRSS("Name:\ttest\nVmHWM:\t200 kB\nVmRSS:\t123 kB\n"); err != nil || n != 123*1024 || high != 200*1024 {
+		t.Fatal(n, high, err)
 	}
-	for _, text := range []string{"", "VmRSS: -1 kB", "VmRSS: 1 MB"} {
-		if _, err := olapProcRSS(text); err == nil {
+	for _, text := range []string{"", "VmRSS: -1 kB\nVmHWM: 2 kB", "VmRSS: 1 MB\nVmHWM: 2 kB", "VmRSS: 1 kB"} {
+		if _, _, err := olapProcRSS(text); err == nil {
 			t.Fatal("invalid RSS accepted")
 		}
 	}

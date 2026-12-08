@@ -9,7 +9,6 @@ import json
 import math
 from pathlib import Path
 import re
-import shlex
 
 if __package__:
     from .runner import REPO, clients, command, verify_owned
@@ -21,6 +20,8 @@ PINS = ('baseline', 'changed')
 METRICS = ('heap_alloc_before_bytes', 'heap_alloc_after_fetch_bytes', 'heap_alloc_post_gc_bytes',
            'sampled_heap_alloc_peak_bytes', 'heap_samples', 'process_rss_before_bytes',
            'process_rss_after_fetch_bytes', 'process_lifetime_peak_rss_bytes',
+           'process_proc_status_hwm_before_bytes', 'process_proc_status_hwm_after_fetch_bytes',
+           'process_rusage_peak_rss_bytes',
            *('client_cgroup_' + when + '_' + name + '_bytes'
              for when in ('before', 'after_fetch') for name in ('current', 'peak', 'max')))
 
@@ -46,7 +47,8 @@ def validate(data, profiles):
     expected = {'fresh_client_process': True, 'repeats': 3, 'heap_sample_interval_ms': 10,
                 'client_cpu_set': '4-7', 'client_memory_limit_bytes': 8 << 30,
                 'allocator': 'Go Arrow', 'profilers_ping_diagnostics': False, 'telemetry_disabled': True,
-                'query_workers': 4, 'query_worker_budget': 4, 'hash_batch_reads': False}
+                'query_workers': 4, 'query_worker_budget': 4, 'hash_batch_reads': False,
+                'rss_measurement': 'Linux proc-status VmRSS/VmHWM, same-snapshot pairs; ru_maxrss separate'}
     require(all(type(m[k]) is type(v) and m[k] == v for k, v in expected.items()), 'memory method/resources differ')
     method.update(expected)
     proofs = {}
@@ -74,8 +76,10 @@ def validate(data, profiles):
             record[k] = r[k]
         require(record['heap_samples'] >= 2 and record['sampled_heap_alloc_peak_bytes'] >=
                 max(record['heap_alloc_before_bytes'], record['heap_alloc_after_fetch_bytes']), 'invalid sampled heap peak')
-        require(record['process_lifetime_peak_rss_bytes'] >= max(record['process_rss_before_bytes'],
-                record['process_rss_after_fetch_bytes']), 'invalid RSS peak')
+        for when in ('before', 'after_fetch'):
+            require(record['process_proc_status_hwm_'+when+'_bytes'] >= record['process_rss_'+when+'_bytes'], 'invalid same-snapshot RSS high-water')
+        require(record['process_lifetime_peak_rss_bytes'] == max(record['process_proc_status_hwm_before_bytes'],
+                record['process_proc_status_hwm_after_fetch_bytes']), 'invalid proc-status peak')
         for when in ('before', 'after_fetch'):
             require(record['client_cgroup_' + when + '_max_bytes'] == 8 << 30, 'client cap differs')
             require(record['client_cgroup_' + when + '_peak_bytes'] >= record['client_cgroup_' + when + '_current_bytes'], 'invalid cgroup peak')
@@ -93,7 +97,7 @@ def validate(data, profiles):
     return {'method': method, **proofs, 'records': records,
             'limits': ['sampled HeapAlloc peak is a 10ms lower bound, includes uncollected garbage; samples include both endpoints',
                        'post-GC retained Go heap includes fetched result strings and open statement/connection',
-                       'RSS peak is process lifetime through post-fetch capture, including startup',
+                       'RSS peak is Linux proc-status VmHWM through post-fetch capture, including startup; separate ru_maxrss has different accounting',
                        'fresh client cgroup peak/current include runtime, native memory and charged page cache',
                        'sampling/forced GC perturb this separate Go Arrow control; not native timing evidence']}
 
@@ -119,7 +123,7 @@ rows=[json.loads(x) for x in (root/'results'/suite/'queries.jsonl').read_text().
 assert len(rows)=={'tpch':22,'tpcds':99}[suite]
 assert all(r[e+'_status']=='ok' and r[e+'_validated_executions']==4 for r in rows for e in ['redis','duckdb','postgresql','clickhouse'])
 out.mkdir(mode=0o700);payload=base64.b64decode(TEST)
-method={'suite':suite,'baseline_source_commit':BASELINE,'changed_source_commit':CHANGED,'memory_test_sha256':hashlib.sha256(payload).hexdigest(),'binary_sha256':{},'query_sha256':{},'fresh_client_process':True,'repeats':3,'heap_sample_interval_ms':10,'client_cpu_set':'4-7','client_memory_limit_bytes':8589934592,'allocator':'Go Arrow','profilers_ping_diagnostics':False,'telemetry_disabled':True,'query_workers':4,'query_worker_budget':4,'hash_batch_reads':False}
+method={'suite':suite,'baseline_source_commit':BASELINE,'changed_source_commit':CHANGED,'memory_test_sha256':hashlib.sha256(payload).hexdigest(),'binary_sha256':{},'query_sha256':{},'fresh_client_process':True,'repeats':3,'heap_sample_interval_ms':10,'client_cpu_set':'4-7','client_memory_limit_bytes':8589934592,'allocator':'Go Arrow','profilers_ping_diagnostics':False,'telemetry_disabled':True,'query_workers':4,'query_worker_budget':4,'hash_batch_reads':False,'rss_measurement':'Linux proc-status VmRSS/VmHWM, same-snapshot pairs; ru_maxrss separate'}
 worker=r"""
 def run(*args,**kw):return subprocess.check_output(args,text=True,**kw).strip()
 def proof():
@@ -164,12 +168,28 @@ print(json.dumps({'started':True,'suite':suite}))
     return "python3 - <<'PY'\n" + code + "\nPY"
 
 
+def collect_script(host, label, wait=False):
+    require(isinstance(label, str) and re.fullmatch('[a-z0-9-]{1,40}', label), 'invalid label')
+    require(type(wait) is bool, 'invalid wait flag')
+    source = f'''import pathlib,subprocess,time
+root=pathlib.Path({host['root']!r});unit={host['prefix']+'-profile'!r};deadline=time.monotonic()+540
+while subprocess.run(['systemctl','is-active','--quiet',unit]).returncode==0:
+ if not {wait!r}:raise RuntimeError('memory control still active')
+ if time.monotonic()>deadline:raise TimeoutError('memory control wait deadline')
+ time.sleep(2)
+if subprocess.check_output(['systemctl','show',unit,'-p','Result','--value'],text=True).strip()!='success':raise RuntimeError('memory control service failed')
+print((root/{'memory-'+label!r}/'summary.json').read_text())
+'''
+    return "python3 - <<'PY'\n" + source + "\nPY"
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('action', choices=['launch', 'collect', 'audit'])
     p.add_argument('--private', type=Path); p.add_argument('--suite', choices=QUERIES)
     p.add_argument('--label'); p.add_argument('--baseline-revision'); p.add_argument('--changed-revision')
     p.add_argument('--output', type=Path); p.add_argument('--profiles', type=Path)
+    p.add_argument('--wait', action='store_true', help='collect waits up to nine minutes for the owned service')
     a = p.parse_args()
     if a.action == 'audit':
         if not a.output or not a.profiles: p.error('audit requires --output and --profiles')
@@ -187,8 +207,7 @@ def main():
         print(text)
     else:
         if not a.output or not a.profiles: p.error('collect requires --output and --profiles')
-        remote = "import pathlib,subprocess; assert subprocess.run(['systemctl','is-active','--quiet'," + repr(host['prefix']+'-profile') + "]).returncode!=0; assert subprocess.check_output(['systemctl','show'," + repr(host['prefix']+'-profile') + ",'-p','Result','--value'],text=True).strip()=='success'; print((pathlib.Path(" + repr(host['root']) + ")/" + repr('memory-'+a.label) + "/'summary.json').read_text())"
-        data = validate(json.loads(command(ssm, host, 'python3 -c '+shlex.quote(remote), private)), a.profiles)
+        data = validate(json.loads(command(ssm, host, collect_script(host, a.label, a.wait), private)), a.profiles)
         dest = a.output/a.suite; dest.mkdir(parents=True, exist_ok=False)
         (dest/'summary.json').write_text(json.dumps(data, indent=2, allow_nan=False)+'\n')
         print('Collected validated supplemental memory controls:', a.suite)

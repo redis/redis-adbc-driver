@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from ec2 import memory_control as memory
 
@@ -27,7 +27,8 @@ class MemoryControlTest(unittest.TestCase):
                       'repeats': 3, 'heap_sample_interval_ms': 10, 'client_cpu_set': '4-7',
                       'client_memory_limit_bytes': 8 << 30, 'allocator': 'Go Arrow',
                       'profilers_ping_diagnostics': False, 'telemetry_disabled': True,
-                      'query_workers': 4, 'query_worker_budget': 4, 'hash_batch_reads': False}
+                      'query_workers': 4, 'query_worker_budget': 4, 'hash_batch_reads': False,
+                      'rss_measurement': 'Linux proc-status VmRSS/VmHWM, same-snapshot pairs; ru_maxrss separate'}
             proof = {'distribution': 'Redis Software', 'mode': 'RAM', 'status': 'active',
                      'qpf': {'active': True, 'scaling_factor': 4}, 'search_workers': 6, 'sched_policy': 'mnp',
                      'conns': 32, 'active_primary_shards': 1, 'resp_version': 3,
@@ -73,6 +74,13 @@ class MemoryControlTest(unittest.TestCase):
                            ('gomaxprocs', 8), ('client_cpu_allowed_list', '0-3'), ('elapsed_seconds_instrumented', float('inf'))]:
             data = copy.deepcopy(self.data['tpch']); data['records'][0][key] = value
             with self.assertRaises(ValueError, msg=key): self.check(data)
+
+    def test_same_snapshot_rss_pair_separate_from_rusage(self):
+        data = copy.deepcopy(self.data['tpch'])
+        data['records'][0]['process_rusage_peak_rss_bytes'] = 99
+        self.assertEqual(self.check(data)['records'][0]['process_lifetime_peak_rss_bytes'], 100)
+        data['records'][0]['process_proc_status_hwm_after_fetch_bytes'] = 99
+        with self.assertRaisesRegex(ValueError, 'same-snapshot'): self.check(data)
 
     def test_pin_query_digest_and_qpf_refused(self):
         for mutate in (lambda d: d['method'].update(baseline_source_commit='c'*40),
@@ -147,6 +155,23 @@ class MemoryControlTest(unittest.TestCase):
         result = json.loads((self.root/'memory-memory/summary.json').read_text())
         self.assertEqual(len({(r['mode'], r['query_id'], r['repeat']) for r in result['records']}), 12)
         self.assertTrue(all('-test.count=1' in args and '--rm' in args for args in docker_calls))
+
+    def test_collect_busy_failure_and_bounded_wait(self):
+        host = {'root': str(self.root), 'prefix': 'owned'}
+        p = self.root/'memory-check'; p.mkdir(); (p/'summary.json').write_text('{}')
+        def source(wait):
+            return memory.collect_script(host, 'check', wait).split('\n', 1)[1].rsplit('\nPY', 1)[0]
+        with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0)):
+            with self.assertRaisesRegex(RuntimeError, 'still active'): exec(source(False), {})
+        with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0)), patch('time.monotonic', side_effect=[0, 541]):
+            with self.assertRaises(TimeoutError): exec(source(True), {})
+        with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 1)), patch('subprocess.check_output', return_value='failed'):
+            with self.assertRaisesRegex(RuntimeError, 'service failed'): exec(source(True), {})
+        with patch('subprocess.run', side_effect=[subprocess.CompletedProcess([], n) for n in [0, 0, 1]]), \
+             patch('subprocess.check_output', return_value='success\n'), \
+             patch('time.monotonic', side_effect=[0, 1, 2]), patch('time.sleep') as sleep:
+            exec(source(True), {})
+            self.assertEqual(sleep.call_args_list, [call(2), call(2)])
 
 
 if __name__ == '__main__': unittest.main()
