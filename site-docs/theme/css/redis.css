@@ -1,0 +1,516 @@
+/*
+ * Redis styling for the documentation site, layered over MkDocs' built-in
+ * Bootstrap theme. Colors follow redis.io: midnight header, Redis red accent,
+ * Space Grotesk text, Space Mono navigation and Geist Mono code.
+ */
+
+:root,
+:root[data-bs-theme="light"] {
+  --redis-red: #ff4438;
+  --redis-midnight: #091a23;
+  --docs-bg: #ffffff;
+  --docs-text: #1b2a32;
+  --docs-heading: #091a23;
+  --docs-muted: #4e5a62;
+  --docs-border: #dfe5ea;
+  --docs-border-strong: #c3ced6;
+  --docs-surface: #f6f8fa;
+  --docs-surface-rgb: 246, 248, 250;
+  --docs-code-bg: #edf1f4;
+  --docs-link: #d52d1f;
+  --docs-link-rgb: 213, 45, 31;
+  --docs-link-hover: #a3221a;
+  --docs-link-hover-rgb: 163, 34, 26;
+  --docs-row-alt: rgba(9, 26, 35, 0.028);
+  --docs-row-hover: rgba(255, 68, 56, 0.06);
+  --docs-header-bg: rgba(9, 26, 35, 0.045);
+  --docs-scroll-shadow: rgba(9, 26, 35, 0.2);
+}
+
+:root[data-bs-theme="dark"] {
+  --docs-bg: #091a23;
+  --docs-text: #d6dfe4;
+  --docs-heading: #ffffff;
+  --docs-muted: #9fb0ba;
+  --docs-border: #1f3a47;
+  --docs-border-strong: #33576a;
+  --docs-surface: #0e2430;
+  --docs-surface-rgb: 14, 36, 48;
+  --docs-code-bg: #15303d;
+  --docs-link: #ff7a6e;
+  --docs-link-rgb: 255, 122, 110;
+  --docs-link-hover: #ffa79e;
+  --docs-link-hover-rgb: 255, 167, 158;
+  --docs-row-alt: rgba(255, 255, 255, 0.025);
+  --docs-row-hover: rgba(255, 68, 56, 0.1);
+  --docs-header-bg: rgba(255, 255, 255, 0.045);
+  --docs-scroll-shadow: rgba(0, 0, 0, 0.55);
+}
+
+:root,
+:root[data-bs-theme="light"],
+:root[data-bs-theme="dark"] {
+  --bs-body-font-family: "Space Grotesk", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --bs-font-monospace: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
+  --docs-nav-font: "Space Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --bs-body-font-size: 1rem;
+  --bs-body-line-height: 1.65;
+  --bs-body-bg: var(--docs-bg);
+  --bs-body-color: var(--docs-text);
+  --bs-emphasis-color: var(--docs-heading);
+  --bs-heading-color: var(--docs-heading);
+  --bs-secondary-color: var(--docs-muted);
+  --bs-border-color: var(--docs-border);
+  --bs-tertiary-bg: var(--docs-surface);
+  --bs-tertiary-bg-rgb: var(--docs-surface-rgb);
+  --bs-link-color: var(--docs-link);
+  --bs-link-color-rgb: var(--docs-link-rgb);
+  --bs-link-hover-color: var(--docs-link-hover);
+  --bs-link-hover-color-rgb: var(--docs-link-hover-rgb);
+  --bs-code-color: var(--docs-heading);
+  --bs-focus-ring-color: rgba(255, 68, 56, 0.35);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* MkDocs paints a blue grid image behind every page. */
+body::before {
+  background: var(--bs-body-bg);
+}
+
+::selection {
+  background: rgba(255, 68, 56, 0.22);
+}
+
+/* ---- Layout: fill the window up to a wide cap instead of fixed breakpoints. */
+
+body > .container,
+.navbar > .container {
+  max-width: 1600px;
+}
+
+body > .container {
+  margin-top: 1.75rem;
+}
+
+.docs-main {
+  min-width: 0;
+  padding-bottom: 2rem;
+}
+
+@media (min-width: 1200px) {
+  body > .container > .row > .docs-sidebar {
+    flex: 0 0 17.5rem;
+    width: 17.5rem;
+  }
+
+  body > .container > .row > .docs-main {
+    flex: 1 1 0;
+    width: auto;
+    padding-left: 2.5rem;
+  }
+}
+
+/* Keep running text at a readable measure; tables and code use the full width. */
+.docs-main > p,
+.docs-main > ul,
+.docs-main > ol,
+.docs-main > dl,
+.docs-main > blockquote {
+  max-width: 56rem;
+}
+
+/* ---- Header */
+
+.navbar {
+  --bs-navbar-color: rgba(255, 255, 255, 0.78);
+  --bs-navbar-hover-color: #ffffff;
+  --bs-navbar-active-color: #ffffff;
+  --bs-navbar-brand-color: #ffffff;
+  --bs-navbar-brand-hover-color: #ffffff;
+  --bs-navbar-toggler-border-color: rgba(255, 255, 255, 0.25);
+  min-height: 3.5rem;
+  font-family: var(--docs-nav-font);
+  font-size: 0.8125rem;
+}
+
+.navbar.bg-primary {
+  background: var(--redis-midnight) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.navbar .nav-link,
+.navbar .navbar-brand {
+  text-shadow: none;
+}
+
+.navbar .navbar-brand {
+  font-family: var(--bs-body-font-family);
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-right: 1.5rem;
+}
+
+.navbar .brand-redis {
+  color: var(--redis-red);
+  font-weight: 700;
+}
+
+.navbar .nav-link {
+  padding: 0.5rem 0.55rem;
+}
+
+.navbar .navbar-nav > .nav-item > .nav-link.active {
+  color: #ffffff;
+}
+
+@media (min-width: 992px) {
+  .navbar .navbar-nav > .nav-item > .nav-link.active {
+    box-shadow: inset 0 -2px 0 var(--redis-red);
+  }
+}
+
+/* Between the desktop breakpoint and wide screens, show icons only on the right. */
+@media (min-width: 992px) and (max-width: 1399.98px) {
+  .navbar .navbar-nav.ms-md-auto .nav-link {
+    font-size: 0;
+    padding-left: 0.55rem;
+    padding-right: 0.55rem;
+  }
+
+  .navbar .navbar-nav.ms-md-auto .nav-link i {
+    font-size: 0.95rem;
+  }
+}
+
+.dropdown-menu {
+  --bs-dropdown-font-size: 0.9rem;
+  --bs-dropdown-link-hover-bg: var(--docs-surface);
+  --bs-dropdown-link-active-bg: var(--redis-red);
+  --bs-dropdown-link-active-color: #ffffff;
+  --bs-dropdown-border-color: var(--docs-border);
+  font-family: var(--bs-body-font-family);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(9, 26, 35, 0.14);
+}
+
+/* ---- Sidebar (page contents) */
+
+.docs-sidebar .bs-sidebar .bg-body-tertiary {
+  background: transparent !important;
+}
+
+.docs-sidebar #toc-collapse.card {
+  border: 0;
+  border-radius: 0;
+}
+
+@media (min-width: 768px) {
+  .docs-sidebar #toc-collapse.card {
+    border-left: 1px solid var(--docs-border);
+    max-height: calc(100vh - 3.5rem - 3rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .docs-sidebar #toc-collapse.card {
+    border: 1px solid var(--docs-border);
+    border-radius: 8px;
+    margin-bottom: 1rem;
+  }
+}
+
+.docs-sidebar .bs-sidebar > .navbar-collapse > .nav {
+  padding: 0.25rem 0;
+}
+
+.docs-sidebar .bs-sidebar .nav > li > a,
+.docs-sidebar .bs-sidebar .nav > li > a:hover,
+.docs-sidebar .bs-sidebar .nav > li > a:focus,
+.docs-sidebar .bs-sidebar .nav > li > a.active {
+  border-right: 0;
+}
+
+.docs-sidebar .bs-sidebar .nav > li > a {
+  color: var(--docs-muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  padding: 0.3rem 0.75rem 0.3rem 1rem;
+  border-left: 2px solid transparent;
+  margin-left: -1px;
+}
+
+.docs-sidebar .bs-sidebar > .navbar-collapse > .nav > li > a {
+  color: var(--docs-heading);
+  font-weight: 600;
+}
+
+.docs-sidebar .bs-sidebar .nav > li > a:hover,
+.docs-sidebar .bs-sidebar .nav > li > a:focus {
+  color: var(--docs-heading);
+  border-left-color: var(--docs-border-strong);
+}
+
+.docs-sidebar .bs-sidebar .nav > li > a.active,
+.docs-sidebar .bs-sidebar .nav > li > a.active:hover,
+.docs-sidebar .bs-sidebar .nav > li > a.active:focus {
+  color: var(--docs-link);
+  border-left-color: var(--redis-red);
+  font-weight: 600;
+}
+
+/* Scrollspy also activates ancestors; highlight only the current section. */
+.docs-sidebar .bs-sidebar .nav > li > a.active:has(+ .nav .active) {
+  color: var(--docs-heading);
+  border-left-color: transparent;
+}
+
+.docs-sidebar .bs-sidebar .nav .nav > li > a.active:has(+ .nav .active) {
+  font-weight: 400;
+}
+
+.docs-sidebar .bs-sidebar .navbar-toggler {
+  color: var(--docs-heading);
+  border-color: var(--docs-border);
+}
+
+/* ---- Content typography */
+
+.docs-main h1,
+.docs-main h2,
+.docs-main h3,
+.docs-main h4,
+.docs-main h5,
+.docs-main h6 {
+  color: var(--docs-heading);
+  font-weight: 600;
+  line-height: 1.2;
+  scroll-margin-top: 4.5rem;
+}
+
+.docs-main h1 {
+  font-size: clamp(1.75rem, 1.35rem + 1.4vw, 2.5rem);
+  letter-spacing: -0.02em;
+  margin: 0.25rem 0 1.25rem;
+}
+
+.docs-main h2 {
+  font-size: clamp(1.35rem, 1.2rem + 0.6vw, 1.65rem);
+  letter-spacing: -0.01em;
+  margin: 2.75rem 0 1rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--docs-border);
+}
+
+.docs-main h3 {
+  font-size: 1.25rem;
+  margin: 2rem 0 0.75rem;
+}
+
+.docs-main h4,
+.docs-main h5,
+.docs-main h6 {
+  font-size: 1.05rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.docs-main .headerlink {
+  font-family: inherit;
+  color: var(--docs-muted);
+  text-decoration: none;
+}
+
+.docs-main a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  text-decoration-color: rgba(var(--docs-link-rgb), 0.4);
+}
+
+.docs-main a:hover {
+  text-decoration-color: currentColor;
+}
+
+.docs-main hr {
+  border-top: 1px solid var(--docs-border);
+}
+
+.docs-main blockquote {
+  border-left: 3px solid var(--redis-red);
+  background: var(--docs-surface);
+  padding: 0.75rem 1rem;
+  border-radius: 0 6px 6px 0;
+}
+
+.docs-main blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.docs-main li + li {
+  margin-top: 0.2rem;
+}
+
+/* ---- Code */
+
+.docs-main :not(pre) > code {
+  font-family: var(--bs-font-monospace);
+  font-size: 0.86em;
+  color: var(--docs-heading);
+  background: var(--docs-code-bg);
+  border: 0;
+  border-radius: 4px;
+  padding: 0.12em 0.36em;
+}
+
+.docs-main a > code {
+  color: inherit;
+}
+
+.docs-main pre {
+  background: var(--docs-surface);
+  border: 1px solid var(--docs-border);
+  border-radius: 8px;
+  padding: 0.9rem 1.1rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.docs-main pre code,
+.docs-main pre code.hljs {
+  font-family: var(--bs-font-monospace);
+  font-size: 0.84rem;
+  line-height: 1.6;
+  background: transparent;
+  padding: 0;
+}
+
+/* ---- Tables: scroll inside the content column instead of widening the page. */
+
+.docs-main .table-wrapper {
+  overflow-x: auto;
+  margin: 1.25rem 0 1.75rem;
+  border: 1px solid var(--docs-border);
+  border-radius: 8px;
+  -webkit-overflow-scrolling: touch;
+  /* Edge shadows appear only while more columns are hidden on that side. */
+  background:
+    linear-gradient(to right, var(--docs-bg) 40%, transparent) left / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--docs-bg) 40%, transparent) right / 2.5rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, var(--docs-scroll-shadow), transparent) left / 0.9rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, var(--docs-scroll-shadow), transparent) right / 0.9rem 100% no-repeat scroll;
+  background-color: var(--docs-bg);
+}
+
+.docs-main .table-wrapper > table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--docs-text);
+}
+
+.docs-main .table-wrapper > table > thead > tr > th,
+.docs-main .table-wrapper > table > tbody > tr > td {
+  padding: 0.6rem 0.85rem;
+  vertical-align: top;
+  color: inherit;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 1px solid var(--docs-border);
+  overflow-wrap: break-word;
+}
+
+.docs-main .table-wrapper > table > thead > tr > th {
+  min-width: 6rem;
+  vertical-align: bottom;
+  background: var(--docs-header-bg);
+  color: var(--docs-heading);
+  font-weight: 600;
+  border-bottom-color: var(--docs-border-strong);
+}
+
+/* Columns of running text get room to breathe; narrower screens scroll. */
+.docs-main .table-wrapper > table > thead > tr > th.col-prose {
+  min-width: 15rem;
+}
+
+@media (max-width: 575.98px) {
+  .docs-main .table-wrapper > table > thead > tr > th.col-prose {
+    min-width: 12rem;
+  }
+}
+
+.docs-main .table-wrapper > table > tbody > tr:nth-child(even) > td {
+  background: var(--docs-row-alt);
+}
+
+.docs-main .table-wrapper > table > tbody > tr:hover > td {
+  background: var(--docs-row-hover);
+}
+
+.docs-main .table-wrapper > table > tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+
+.docs-main .table-wrapper code {
+  font-size: 0.82em;
+}
+
+/* ---- Images, footer, search */
+
+.docs-main img {
+  border-radius: 6px;
+}
+
+/* The README's usage-analytics pixel still loads, without the theme's image frame. */
+.docs-main img[src^="https://static.scarf.sh/"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+}
+
+.docs-main > p:has(> img[src^="https://static.scarf.sh/"]:only-child) {
+  margin: 0;
+}
+
+footer {
+  color: var(--docs-muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+footer hr {
+  border-top: 1px solid var(--docs-border);
+}
+
+.form-control:focus {
+  border-color: var(--redis-red);
+  box-shadow: 0 0 0 0.2rem rgba(255, 68, 56, 0.22);
+}
+
+.modal-content {
+  border-radius: 10px;
+}
+
+.docs-not-found {
+  text-align: center;
+  padding: 4rem 0;
+}
+
+.docs-not-found > p {
+  max-width: none;
+}
