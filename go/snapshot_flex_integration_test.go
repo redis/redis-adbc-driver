@@ -85,8 +85,8 @@ func TestSnapshotFlexPublicationProofFailures(t *testing.T) {
 			work, pin, id := snapshotStageSQL(t, s, h.ctx, "t", "UPDATE t SET v=2")
 			observer := &snapshotIndexNotifyObserver{proofDenied: mode == "permission", proofTransport: mode == "transport", proofWarning: mode == "warning"}
 			scans := &snapshotFullIndexScanCounter{}
-			s.client.AddHook(observer)
-			s.client.AddHook(scans)
+			addTestHook(s.client, observer)
+			addTestHook(s.client, scans)
 			root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 			err := s.publishSnapshot(work, pin, id)
 			if err == nil || scans.full.Load() != 0 || observer.proofCalls.Load() != 1 {
@@ -147,7 +147,7 @@ func TestSnapshotFlexCompactionMissingIndexRecovery(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			h, raw, s, job, _ := compactionAtomicFixture(t)
 			observer := &compactionDirectoryIndexObserver{}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			if phase == "uncheckpointed" {
 				wctx := s.compactionWriteContext(h.ctx, job)
 				if err := s.redis(wctx).HSet(wctx, job.Prefix+"1", rowIDField, "1", "id", "1", "v", "4").Err(); err != nil {

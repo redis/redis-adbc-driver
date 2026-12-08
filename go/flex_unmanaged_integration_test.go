@@ -238,7 +238,7 @@ func TestFlexUnmanagedUnknownWriteAndEncoding(t *testing.T) {
 	root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	ctx = context.WithValue(ctx, unmanagedWriteKey{}, metaKey(defaultSchema, "live"))
 	observer := &unmanagedLostReply{t: t}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	err := s.updateUnmanagedRows(ctx, meta, []rowChange{{key: "app:1", set: []any{"n", "20"}}, {key: "app:2", set: []any{"n", "30"}}})
 	if err == nil || !strings.Contains(err.Error(), "partially applied") || observer.calls != 1 {
 		t.Fatal("unknown source mutation was replayed or misreported", observer.calls, err)
@@ -325,7 +325,7 @@ func TestFlexUnmanagedReadFailures(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			_, s, ctx, meta, _ := flexUnmanagedFixture(t)
 			hook := &flexUnmanagedReadFault{mode: mode}
-			s.client.AddHook(hook)
+			addTestHook(s.client, hook)
 			reader := &flexUnmanagedScan{store: s, meta: meta, seen: map[string]bool{}}
 			if mode == "cancel" {
 				cancelCtx, cancel := context.WithCancel(ctx)

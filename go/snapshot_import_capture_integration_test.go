@@ -146,7 +146,7 @@ func (h *lostImportCompletionReply) ProcessHook(next goredis.ProcessHook) goredi
 func TestSnapshotClusterImportCaptureLostCompletionReplyDoesNotReplay(t *testing.T) {
 	h, s, ctx, meta, p := snapshotClusterCaptureFixture(t, 2)
 	observer := &lostImportCompletionReply{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := p.complete(ctx); err == nil || !strings.Contains(err.Error(), "injected lost input-completion reply") {
 		t.Fatal("unknown completion unexpectedly succeeded", err)
 	}

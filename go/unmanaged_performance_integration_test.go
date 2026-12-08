@@ -86,7 +86,7 @@ func TestUnmanagedInsertUsesBoundedPipelines(t *testing.T) {
 		rows[i][ni] = intValue(typeInt64, int64(i))
 	}
 	hook := &unmanagedPerformanceHook{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	n, err := s.insertRows(ctx, meta, rows)
 	if err != nil || n != int64(len(rows)) {
 		t.Fatalf("n=%d err=%v", n, err)
@@ -256,7 +256,7 @@ func TestUnmanagedInsertRaceCountsAllAcknowledgments(t *testing.T) {
 	}
 	st, _ := unmanagedArrowInput(t, h, schema, adbc.OptionValueIngestModeAppend, keys, values)
 	hook := &unmanagedInsertRaceHook{raw: raw, key: keys[1]}
-	st.(*statementImpl).conn.store.client.AddHook(hook)
+	addTestHook(st.(*statementImpl).conn.store.client, hook)
 	n, err := st.ExecuteUpdate(h.ctx)
 	if n != unmanagedInsertPipelineRows-1 || err == nil || !strings.Contains(err.Error(), "already exists") || hook.batches != 1 {
 		t.Fatalf("n=%d batches=%d err=%v", n, hook.batches, err)
@@ -306,7 +306,7 @@ func TestUnmanagedInsertPipelineByteBound(t *testing.T) {
 		}
 	}
 	hook := &unmanagedPerformanceHook{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	n, err := s.insertRows(ctx, meta, rows)
 	if n != 3 || err != nil || hook.pipelines != 3 {
 		t.Fatalf("n=%d pipelines=%d err=%v", n, hook.pipelines, err)

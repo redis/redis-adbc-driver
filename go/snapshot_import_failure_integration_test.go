@@ -65,7 +65,7 @@ func TestAdoptIndexFailure(t *testing.T) {
 			}
 			defer c.close(f.h.ctx)
 			hook := &managedImportIndexFailure{}
-			c.client.AddHook(hook)
+			addTestHook(c.client, hook)
 			a := &adopter{c: c, o: o, progress: func(string) {}, res: &HashAdoption{Report: &HashReport{Prefix: f.prefix}}}
 			result, err := a.snapshotAdopt(c.context(f.h.ctx))
 			if !hook.fired.Load() || hook.creates.Load() != 1 || hook.index == "" || err == nil || !strings.Contains(err.Error(), "injected late private index failure") {

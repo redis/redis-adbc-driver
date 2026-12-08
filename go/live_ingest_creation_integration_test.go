@@ -268,7 +268,7 @@ func TestSnapshotLiveArrowReplaceUnknownOutcome(t *testing.T) {
 				return nil
 			}}
 			impl := st.(*statementImpl)
-			impl.conn.store.client.AddHook(hook)
+			addTestHook(impl.conn.store.client, hook)
 			// Use the observed client for this execution, retaining one-shot commands.
 			n, err := impl.executeSourceReplace(h.ctx, impl.liveSource, true, liveRef{schema: liveSchema})
 			if n != 0 || err == nil || calls != 1 || input.calls.Load() != 0 {
@@ -328,7 +328,7 @@ func TestSnapshotLiveArrowReplacePartialWrite(t *testing.T) {
 		t.Fatal("missing execution owner")
 	}
 	defer execution.finish()
-	execution.client.AddHook(hook)
+	addTestHook(execution.client, hook)
 	n, err := st.ExecuteUpdate(ctx)
 	if err == nil || n != 1 || hook.pipelines != 1 || input.batches.Load() != 1 {
 		t.Fatalf("n=%d calls=%d err=%v", n, hook.pipelines, err)

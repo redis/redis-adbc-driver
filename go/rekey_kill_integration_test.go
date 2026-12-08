@@ -89,10 +89,10 @@ func rekeyChild(args string) int {
 	execCtx, transport := impl.conn.executionContext(ctx, &impl.streams, &impl.conn.streams)
 	ready := make(chan context.Context, 1)
 	if os.Getenv("ADBC_REDIS_REKEY_PHASE") == "committed" {
-		impl.conn.store.client.AddHook(&rekeyCommittedReply{ready: ready, resume: make(chan struct{})})
+		addTestHook(impl.conn.store.client, &rekeyCommittedReply{ready: ready, resume: make(chan struct{})})
 	} else {
 		prefix := os.Getenv("ADBC_REDIS_REKEY_ACCESS") + "~" + snapshotSchemaPart(defaultSchema) + snapshotRowMarker
-		transport.client.AddHook(&snapshotAlterReadBarrier{prefix: prefix, ready: ready, resume: make(chan struct{})})
+		addTestHook(transport.client, &snapshotAlterReadBarrier{prefix: prefix, ready: ready, resume: make(chan struct{})})
 	}
 	go func() {
 		scope := snapshotOf(<-ready)

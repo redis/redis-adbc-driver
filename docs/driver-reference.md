@@ -4954,6 +4954,14 @@ bound to localhost. The database is in RAM, with no replica or persistence.
 `SOFTWARE_API_PORT` (default 19443) and `SOFTWARE_DB_PORT` (default 6379)
 override host ports; set `REDIS_URI` for tests when changing the database port.
 The default Redis Software setup enables and verifies 4× QPF.
+`SOFTWARE_OSS_CLUSTER=1` creates the database with the OSS Cluster API instead,
+also with 4× QPF verified. Its single Software node advertises every slot at
+`127.0.0.1:<SOFTWARE_DB_PORT>`, so the driver and tests use a Cluster API
+client. The database listens on its published port, so `SOFTWARE_DB_PORT`
+defaults to 12000 in this mode and must be within 10000–19999. Run
+`make redis-down` before switching modes. Tests listed in
+[`cluster_api_known_failures.txt`](../scripts/cluster_api_known_failures.txt)
+fail on this fixture.
 
 ### Validation suite
 

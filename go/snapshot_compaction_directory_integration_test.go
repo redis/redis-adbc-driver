@@ -75,7 +75,7 @@ func TestSnapshotCompactionDirectoryReadsMatchCheckpointBatch(t *testing.T) {
 	for _, source := range job.Source.snapshotSegments() {
 		observer.sources[snapshotMembers(snapshotDataID(source.Prefix))] = true
 	}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	ctx := context.WithValue(h.ctx, compactionDirectoryObservation{}, true)
 	for job.Phase == "copy" {
 		before := job.After

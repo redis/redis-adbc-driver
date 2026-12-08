@@ -68,7 +68,7 @@ func TestSnapshotGCBatchProgressSurvivesLostReply(t *testing.T) {
 	s := snapshotTestStore(t, raw)
 	meta, _ := snapshotSweepGarbageRows(t, h, s, true, 600)
 	observer := &snapshotGCPageObserver{prefix: meta.prefix(), interrupt: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	result, err := s.reapSnapshotStep(h.ctx)
 	if err == nil || !strings.Contains(err.Error(), "injected interruption after GC batch reply") || observer.batches.Load() != 1 || result.deleted != 0 {
 		t.Fatalf("lost reply not exercised once: %+v %v batches=%d", result, err, observer.batches.Load())
@@ -83,7 +83,7 @@ func TestSnapshotGCBatchProgressSurvivesLostReply(t *testing.T) {
 	// A fresh client/process sees the remaining work, without an in-memory cursor.
 	restarted := snapshotTestStore(t, raw)
 	resumedObserver := &snapshotGCPageObserver{prefix: meta.prefix()}
-	restarted.client.AddHook(resumedObserver)
+	addTestHook(restarted.client, resumedObserver)
 	result, err = restarted.reapSnapshotStep(h.ctx)
 	if err != nil || result.deleted != 344 || resumedObserver.minimum.Load() != 257 || resumedObserver.maximum.Load() > 256 || resumedObserver.batches.Load() != 2 {
 		t.Fatalf("resumed GC rescanned/replayed work: %+v %v min=%d max=%d batches=%d", result, err, resumedObserver.minimum.Load(), resumedObserver.maximum.Load(), resumedObserver.batches.Load())
@@ -189,7 +189,7 @@ func TestSnapshotGCBatchRepeatedInterruptions(t *testing.T) {
 	for batch, remaining := range []int64{344, 88, 0} {
 		restarted := snapshotTestStore(t, raw)
 		observer := &snapshotGCPageObserver{prefix: meta.prefix(), interrupt: true}
-		restarted.client.AddHook(observer)
+		addTestHook(restarted.client, observer)
 		result, err := restarted.reapSnapshotStep(h.ctx)
 		if err == nil || !strings.Contains(err.Error(), "injected interruption") || result.deleted != 0 || observer.batches.Load() != 1 || observer.minimum.Load() != int64(batch*256+1) {
 			t.Fatalf("interruption %d: %+v %v min=%d batches=%d", batch, result, err, observer.minimum.Load(), observer.batches.Load())

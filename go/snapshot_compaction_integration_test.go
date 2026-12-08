@@ -157,7 +157,7 @@ func TestSnapshotCompactionBackpressureDoesNoRowWork(t *testing.T) {
 	}
 	s := snapshotTestStore(t, raw)
 	counter := &snapshotDeltaWrites{prefixes: map[string]bool{}, indexes: map[string]bool{}}
-	s.client.AddHook(counter)
+	addTestHook(s.client, counter)
 	root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	parsed, err := ParseScript("UPDATE t SET v=99 WHERE __rowid=1")
 	if err != nil {
@@ -401,7 +401,7 @@ func TestSnapshotCompactionBatchesBoundBytes(t *testing.T) {
 	}
 	s := snapshotTestStore(t, raw)
 	tracker := &snapshotCompactionBatchTracker{}
-	s.client.AddHook(tracker)
+	addTestHook(s.client, tracker)
 	snapshotDrainCompactionTest(t, s)
 	if tracker.totalRows != 100 || tracker.maxRows > snapshotCompactionBatchRows || tracker.maxBytes > snapshotCompactionBatchBytes {
 		t.Fatalf("unbounded copy batches: %+v", tracker)
@@ -418,7 +418,7 @@ func TestSnapshotCompactionExceedsStatementRowBudgetInBatches(t *testing.T) {
 	h.exec("UPDATE t SET v=CASE WHEN __rowid=1 THEN 12 ELSE 10 END")
 	s := snapshotTestStore(t, raw)
 	tracker := &snapshotCompactionBatchTracker{}
-	s.client.AddHook(tracker)
+	addTestHook(s.client, tracker)
 	token := snapshotID()
 	ctx, cancel := context.WithTimeout(h.ctx, 2*time.Minute)
 	defer cancel()

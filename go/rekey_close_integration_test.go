@@ -202,7 +202,7 @@ func TestSQLRekeyCloseAfterSwitch(t *testing.T) {
 				t.Fatal("publication hook requires an idle connection")
 			}
 			// The compactor owns a separate client; install before a statement executes.
-			impl.store.client.AddHook(hook)
+			addTestHook(impl.store.client, hook)
 			t.Cleanup(func() { _ = stmt.Close(h.ctx) })
 			if err := stmt.SetSqlQuery(h.ctx, "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
 				t.Fatal(err)
@@ -211,7 +211,7 @@ func TestSQLRekeyCloseAfterSwitch(t *testing.T) {
 			defer cancel()
 			ctx, transport := impl.executionContext(base, &stmt.(*statementImpl).streams, &impl.streams)
 			counter := &snapshotAlterReadCounter{prefix: old.prefix()}
-			transport.client.AddHook(counter)
+			addTestHook(transport.client, counter)
 			t.Cleanup(transport.finish)
 			done := make(chan error, 1)
 			go func() { _, err := stmt.ExecuteUpdate(ctx); transport.finish(); done <- err }()

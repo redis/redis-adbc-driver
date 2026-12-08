@@ -77,6 +77,19 @@ by any snapshot shard. Skips are reported;
 they do not establish compatibility. See the [scheduling record](changes/core-ci-shards/validation.md)
 for baseline timings and actual measurements.
 
+Nightly, release and manual runs also run the same three ordinary and four
+snapshot shards per architecture on a Redis Software OSS Cluster API database
+(`SOFTWARE_OSS_CLUSTER=1`), gated by `linux-<arch>-software-oss-cluster`
+([#675](https://github.com/redis/redis-adbc-driver/issues/675)). Pull requests
+don't run these jobs. Its single Software node serves every slot, so these
+jobs exercise `ClusterClient` routing and node hooks, but not several distinct
+nodes. The tests listed in
+[`cluster_api_known_failures.txt`](../../scripts/cluster_api_known_failures.txt)
+must fail wherever they run, with the
+[Flex list's](../../scripts/flex_uri_known_failures.txt) rules: another failure,
+a listed test that passes or is skipped, or one that no shard runs fails the
+gate ([change record](changes/cluster-api-ci-675/intent.md)).
+
 A single slow runner can fail a timing bound such as `TestSQLCancel`'s 1 s
 cancel lag. Before treating that as a regression, compare the job's test
 timings with its sibling jobs and re-run the same commit; keep the bound

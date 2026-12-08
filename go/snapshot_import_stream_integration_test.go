@@ -222,7 +222,7 @@ func TestSnapshotImportOutputConsumesCaptureAtomic(t *testing.T) {
 			h, raw, _ := newSnapshotHarnessMode(t, false, false)
 			s := snapshotTestStore(t, raw)
 			observer := &snapshotImportOutputObserver{raw: raw, lostReply: lost}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			source := &tableMeta{Name: "source", KeyPrefix: "app:atomic:", KeyRows: true, Columns: []columnMeta{{Name: "n", Type: typeInt64}}}
 			calls := 0
 			next := func(context.Context) ([]map[string]Value, bool, error) {
@@ -258,7 +258,7 @@ func TestSnapshotImportOutputSplitsWideCapturePage(t *testing.T) {
 		}, true, nil
 	}
 	observer := &snapshotInsertBatchInterruption{after: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := s.importSnapshotTable(h.ctx, source, "public", "wide_copy", false, nil, next); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestSnapshotImportJournalInterruptedMutation(t *testing.T) {
 				h.exec("INSERT INTO preserved VALUES(42)")
 				s := snapshotTestStore(t, raw)
 				observer := &snapshotImportJournalInterruption{command: command, after: after}
-				s.client.AddHook(observer)
+				addTestHook(s.client, observer)
 				root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 				source := &tableMeta{Name: "source", KeyPrefix: "app:interrupted:", KeyRows: true, Columns: []columnMeta{{Name: "n", Type: typeInt32}}}
 				var work string

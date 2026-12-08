@@ -70,7 +70,7 @@ func TestSnapshotCandidatesFilterBeforeHashFetch(t *testing.T) {
 	h.exec("INSERT INTO t VALUES (4098,100,9007199254740993)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	result := snapshotExecuteTest(t, s, h.ctx, "SELECT id,exact FROM t WHERE v=100")
 	if len(result.rows) != 1 || result.rows[0][0].I != 4098 || result.rows[0][1].I != 9007199254740993 {
 		t.Fatal("old matching version resurfaced", result.rows)
@@ -160,7 +160,7 @@ func TestSnapshotLookupJoinUsesVisibleCandidates(t *testing.T) {
 	h.exec("INSERT INTO right_t VALUES(4098,100)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	result := snapshotExecuteTest(t, s, h.ctx, "SELECT b.id FROM left_t a JOIN right_t b ON a.k=b.v")
 	if len(result.rows) != 1 || result.rows[0][0].I != 4098 {
 		t.Fatal("lookup join used a superseded value", result.rows)

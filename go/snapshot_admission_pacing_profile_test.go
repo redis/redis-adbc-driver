@@ -43,9 +43,9 @@ func TestManagedAdmissionUnrelatedTrafficProfile(t *testing.T) {
 			impl := st.(*statementImpl).conn
 			epoch := time.Now()
 			hook := &managedTailHook{epoch: epoch}
-			impl.store.client.AddHook(hook)
+			addTestHook(impl.store.client, hook)
 			pool := impl.newExecutionPool(impl.timeouts)
-			pool.client.AddHook(hook)
+			addTestHook(pool.client, hook)
 			impl.store.idleExecution = pool
 			sample := &managedTailSample{Kind: "blocked"}
 			ctx, cancel := context.WithTimeout(context.WithValue(h.ctx, managedTailOperationKey{}, sample), 5*time.Second)

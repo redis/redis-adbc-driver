@@ -70,7 +70,7 @@ func TestSnapshotCompactionBuildsIndexFromDirectory(t *testing.T) {
 			}
 			s := snapshotTestStore(t, raw)
 			observer := &compactionDirectoryIndexObserver{}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			snapshotDrainCompactionTest(t, s)
 			rows, _ := h.query("SELECT id,v,payload FROM t ORDER BY id")
 			wantCount := 257
@@ -141,7 +141,7 @@ func TestSnapshotCompactionDiscardsUnindexedOutput(t *testing.T) {
 				}
 			}
 			observer := &compactionDirectoryIndexObserver{}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			if err := s.releaseSnapshotCompaction(h.ctx, job.Token); err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +186,7 @@ func TestSnapshotCompactionPreindexInterrupted(t *testing.T) {
 			if canceled {
 				observer.cancel = cancel
 			}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			if err := s.copySnapshotCompactionBatch(ctx, job); err == nil || !observer.fired.Load() {
 				t.Fatal("index interruption did not stop before copying", err)
 			}

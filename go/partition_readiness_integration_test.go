@@ -281,7 +281,10 @@ func TestRangeReadinessChecksAllPrimaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !hooked.Load() {
-		t.Fatal("test requires a non-coordinator primary")
+		// A one-node Redis Software Cluster API database (software-setup.sh
+		// with SOFTWARE_OSS_CLUSTER=1) serves every slot from one endpoint,
+		// so its client has no other primary to check (#675).
+		t.Skip("every primary shares the coordinator's endpoint")
 	}
 	// Install node hooks before acquiring a pin and starting its heartbeat.
 	st, ctx, pin := h.inspectionSnapshot(raw)

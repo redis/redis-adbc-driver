@@ -60,7 +60,7 @@ func TestOLTPStatementReadPoolProfile(t *testing.T) {
 		return original(ctx, network, address)
 	}
 	profile := &compactionPhaseProfile{phases: map[string]*compactionProfilePhase{}}
-	c.store.client.AddHook(profile)
+	addTestHook(c.store.client, profile)
 	hooked := map[goredis.UniversalClient]bool{}
 	type sample struct {
 		Mode   string  `json:"mode"`
@@ -90,7 +90,7 @@ func TestOLTPStatementReadPoolProfile(t *testing.T) {
 				started := time.Now()
 				ctx, transport := c.executionContext(h.ctx, &c.streams)
 				if !hooked[transport.client] {
-					transport.client.AddHook(profile)
+					addTestHook(transport.client, profile)
 					hooked[transport.client] = true
 				}
 				if err := stmt.SetSqlQuery(ctx, query); err != nil {

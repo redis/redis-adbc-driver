@@ -21,7 +21,7 @@ func TestSnapshotRuntimeExactBigIntAggregates(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(6,2,5)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	query := "SELECT g,CAST(COUNT(*) AS BIGINT),CAST(SUM(v) AS BIGINT),MIN(v),MAX(v),AVG(v) FROM t GROUP BY g ORDER BY g NULLS LAST"
 	result := snapshotExecuteTest(t, s, h.ctx, query)
 	for _, row := range result.rows {
@@ -99,7 +99,7 @@ func TestSnapshotRuntimeExactBigIntGroupCapFallback(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(1,10),(2,20),(3,NULL)")
 	s := snapshotTestStore(t, raw)
 	guard := &runtimeBigIntGroupCap{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	got := snapshotResultStrings(snapshotExecuteTest(t, s, h.ctx, "SELECT g,CAST(COUNT(*) AS BIGINT),CAST(SUM(v) AS BIGINT) FROM t GROUP BY g ORDER BY g").rows)
 	if h.isFlex() {
 		// Flex mode aggregates in the driver and sends no FT.AGGREGATE, so

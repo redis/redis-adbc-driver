@@ -103,7 +103,7 @@ func TestSnapshotCompactionAtomicCopyBatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			observer := &compactionAtomicBatchObserver{lose: lose}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			err = s.copySnapshotCompactionBatch(h.ctx, job)
 			durable, readErr := s.readSnapshotCompaction(h.ctx)
 			if err != nil {
@@ -150,7 +150,7 @@ func compactionAtomicFixture(t *testing.T) (*sqlHarness, *goredis.Client, *store
 func TestSnapshotCompactionAtomicErrorDoesNotRewind(t *testing.T) {
 	h, raw, s, job, token := compactionAtomicFixture(t)
 	observer := &compactionAtomicBatchObserver{lose: true, denyResolution: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if _, err := s.snapshotCompactionStep(h.ctx, token); err == nil {
 		t.Fatal("unreadable outcome was guessed")
 	}
@@ -283,7 +283,7 @@ func TestSnapshotCompactionAtomicAllDeletedPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	observer := &compactionAtomicBatchObserver{lose: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := s.copySnapshotCompactionBatch(h.ctx, job); err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func newCompactionPartialCopyHook(t *testing.T, admin processor) *compactionPart
 func TestSnapshotCompactionAtomicIncompleteCopyResumes(t *testing.T) {
 	h, raw, s, job, token := compactionAtomicFixture(t)
 	hook := newCompactionPartialCopyHook(t, raw)
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	if _, err := s.snapshotCompactionStep(h.ctx, token); err == nil {
 		t.Fatal("incomplete batch reported completion")
 	}

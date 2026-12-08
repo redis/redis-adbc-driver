@@ -15,13 +15,15 @@
 services:
   # Integration environment: Redis Enterprise, three shards, TLS, password, 4x QPF.
   # make redis-up also bootstraps the cluster and creates the database.
+  # With SOFTWARE_OSS_CLUSTER=1, software-setup.sh sets SOFTWARE_BDB_PORT to
+  # SOFTWARE_DB_PORT: the Cluster API advertises the database's own port.
   redis-software:
     image: redislabs/redis:latest
     pull_policy: always
     cap_add: [SYS_RESOURCE]
     ports:
       - "127.0.0.1:${SOFTWARE_API_PORT:-19443}:9443"
-      - "127.0.0.1:${SOFTWARE_DB_PORT:-6379}:12000"
+      - "127.0.0.1:${SOFTWARE_DB_PORT:-6379}:${SOFTWARE_BDB_PORT:-12000}"
     healthcheck:
       test: ["CMD-SHELL", "curl -sk -o /dev/null https://localhost:9443/v1/bootstrap"]
       interval: 3s

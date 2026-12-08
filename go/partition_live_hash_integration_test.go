@@ -487,7 +487,7 @@ func TestLiveHashPartitionReadFailuresAndDuplicates(t *testing.T) {
 			t.Cleanup(execution.finish)
 			_ = st.Close(f.h.ctx)
 			hook := &livePartitionReadFault{prefix: f.prefix, mode: fault}
-			execution.client.AddHook(hook)
+			addTestHook(execution.client, hook)
 			rows, err := readLiveHashPart(ctx, worker, parts.PartitionIDs[0])
 			if fault == "duplicate_scan" {
 				if err != nil || len(rows) != 66 {

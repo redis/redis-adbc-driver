@@ -104,7 +104,7 @@ func TestUnmanagedUnknownWriteDoesNotReplay(t *testing.T) {
 	}
 	ctx = context.WithValue(ctx, unmanagedWriteKey{}, metaKey("public", "live"))
 	hook := &unmanagedLostReply{t: t}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	err = s.updateUnmanagedRows(ctx, meta, []rowChange{
 		{key: "app:1", set: []any{"n", "20"}},
 		{key: "app:2", set: []any{"n", "30"}},

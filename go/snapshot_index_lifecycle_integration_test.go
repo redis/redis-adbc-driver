@@ -41,7 +41,7 @@ func TestSnapshotBuildsOnlySealedDMLIndex(t *testing.T) {
 	h.exec("INSERT INTO t SELECT i,i FROM generate_series(1,100) AS g(i)")
 	s := snapshotTestStore(t, raw)
 	counter := &snapshotIndexBuildCounter{}
-	s.client.AddHook(counter)
+	addTestHook(s.client, counter)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t SET v=999 WHERE id=1")
 	if n := counter.creates.Load(); n != 1 {
 		t.Fatalf("one-row UPDATE built %d indexes; require only the sealed output index", n)
@@ -65,7 +65,7 @@ func TestSnapshotBuildsOnlySealedDDLAndIngestIndexes(t *testing.T) {
 			h.exec("INSERT INTO t SELECT i,i FROM generate_series(1,100) AS g(i)")
 			s := snapshotTestStore(t, raw)
 			counter := &snapshotIndexBuildCounter{}
-			s.client.AddHook(counter)
+			addTestHook(s.client, counter)
 			if strings.HasPrefix(sql, "ALTER TABLE") {
 				h.skipFlexStatement(sql, "ALTER TABLE")
 			}
@@ -83,7 +83,7 @@ func TestSnapshotNoopDMLDoesNotPublishOrBuildIndexes(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(1,10)")
 	s := snapshotTestStore(t, raw)
 	counter := &snapshotIndexBuildCounter{}
-	s.client.AddHook(counter)
+	addTestHook(s.client, counter)
 	for _, sql := range []string{"UPDATE t SET v=999 WHERE false RETURNING v", "DELETE FROM t WHERE id=999 RETURNING id"} {
 		before := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 		res := snapshotExecuteTest(t, s, h.ctx, sql)

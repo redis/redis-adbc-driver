@@ -134,7 +134,7 @@ func TestOperationProcessHelper(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		c.st.client.AddHook(operationExitPublishHook{})
+		addTestHook(c.st.client, operationExitPublishHook{})
 		status, err = c.st.resumeSnapshotOperation(ctx, handle)
 		t.Fatal("publication hook did not terminate the process", status, err)
 	case "crash-output":

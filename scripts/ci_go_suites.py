@@ -11,6 +11,10 @@ import re
 import subprocess
 import sys
 
+# The Flex REDIS_URI checker's list format and leaf rule (#841), shared by the
+# Cluster API shards' known failures (#675).
+from flex_uri_suite import leaf_failures, read_known
+
 TIMINGS = Path(__file__).with_name("ci_go_timings.json")
 TEST_NAME = re.compile(r"(?:Test|Example|Fuzz)\w*")
 # The snapshot fixture's gate. Ordinary shards leave it unset, so a test that
@@ -226,9 +230,18 @@ def run_shard(args):
               "inventory_count": len(inventory), "estimated_seconds": loads,
               "selected": [dict(package=p, test=n) for p, n in selected], "results": []}
     expected, completed = set(selected), set()
+    known = None
+    if getattr(args, "known_failures", None):
+        known = read_known(args.known_failures)
+        # The listed tests this shard runs. They must fail here (#675).
+        report["known_failures"] = sorted(t for t in known if t.split("/", 1)[0] in {n for _, n in selected})
+        report["leaf_failures"] = []
     # Top-level tests whose own or subtest skip mentioned REDIS_SNAPSHOT_URI.
     # Only this flag is kept from the output, never the output itself.
     mentions, fixture_skips = set(), set()
+    # Every test's and subtest's outcome and whether the binary panicked, for
+    # the known-failure check. Only names and outcomes enter the report.
+    outcomes, panicked, failed_packages = {}, False, []
     args.report.parent.mkdir(parents=True, exist_ok=True)
     try:
         # Packages stay sequential on this shard's database. No t.Parallel changes.
@@ -236,16 +249,21 @@ def run_shard(args):
             names = [name for p, name in selected if p == package]
             process = subprocess.Popen(go_command(package, names, race), text=True,
                                        stdout=subprocess.PIPE)
+            outcome = outcomes.setdefault(package, {})
             try:
                 for line in process.stdout:
                     event = json.loads(line)
                     sys.stdout.write(event.get("Output", ""))
                     sys.stdout.flush()
                     name, action = event.get("Test", ""), event.get("Action")
+                    if action == "output" and event.get("Output", "").startswith("panic: "):
+                        panicked = True
                     if name and action == "output" and SNAPSHOT_ENV in event.get("Output", ""):
                         mentions.add(name)
                     if name in mentions and action == "skip":
                         fixture_skips.add(name.split("/", 1)[0])
+                    if name and action in ("pass", "skip", "fail"):
+                        outcome[name] = action
                     if name and "/" not in name and action in ("pass", "skip", "fail"):
                         completed.add((package, name))
                         result = dict(package=package, test=name, action=action, seconds=event.get("Elapsed", 0))
@@ -258,18 +276,55 @@ def run_shard(args):
                     process.kill()
                     process.wait()
                 process.stdout.close()
-            if code:
+            if code and known is None:
                 return code
+            if code:
+                # Known failures make go test fail: check them after every package ran.
+                failed_packages.append(package)
         if completed != expected:
             raise ValueError(f"test execution inventory mismatch: "
                              f"missing={sorted(expected - completed)}, unexpected={sorted(completed - expected)}")
         report["complete"] = True
-        return 0
+        if known is None:
+            return 0
+        leaves = [(p, t) for p in sorted(outcomes) for t in leaf_failures(outcomes[p])]
+        report["leaf_failures"] = [dict(package=p, test=t) for p, t in leaves]
+        report["panicked"] = panicked
+        return check_known_failures(report, known, failed_packages)
     finally:
         args.report.write_text(json.dumps(report, indent=2) + "\n")
 
 
-def verify_reports(directory):
+def check_known_failures(report, known, failed_packages=()):
+    """0 when a shard's leaf failures are exactly the listed ones it ran, else 1.
+
+    As in flex_uri_suite.py: any other failure fails the shard, and so does a
+    listed test that passed or was skipped (prune the list when its bug is
+    fixed). A panic, or a failed package without a failed test, always fails.
+    """
+    leaves = {e["test"] for e in report["leaf_failures"]}
+    unexpected = sorted(t for t in leaves if t not in known)
+    stale = sorted(t for t in report["known_failures"] if t not in leaves)
+    silent = sorted(p for p in failed_packages if not any(e["package"] == p for e in report["leaf_failures"]))
+    for t in sorted(leaves & set(known)):
+        print(f"known failure (expected): {t}: {known[t]}")
+    for t in unexpected:
+        print(f"::error::unexpected failure: {t}")
+    for t in stale:
+        print(f"::error::known failure no longer fails; remove it from the list: {t}")
+    for p in silent:
+        print(f"::error::{p} failed without a failed test")
+    if report.get("panicked"):
+        print("::error::a test binary panicked; known failures don't cover a panic")
+    return 1 if unexpected or stale or silent or report.get("panicked") else 0
+
+
+def verify_reports(directory, known=None):
+    """Check a complete 3 ordinary + 4 snapshot report set.
+
+    known (from read_known) admits the listed leaf failures, and requires
+    every listed test to run on some shard and fail wherever it ran (#675).
+    """
     reports = [json.loads(path.read_text()) for path in directory.rglob("ci-*.json")]
     if len(reports) != 7:
         raise ValueError("expected three ordinary and four snapshot shard reports")
@@ -286,10 +341,22 @@ def verify_reports(directory):
         for report in group:
             expected = {(e["package"], e["test"]) for e in report["selected"]}
             completed = {(e["package"], e["test"]) for e in report["results"]}
-            if completed != expected or any(e["action"] not in ("pass", "skip") for e in report["results"]):
+            failed = {(e["package"], e["test"]) for e in report["results"] if e["action"] == "fail"}
+            if completed != expected or any(e["action"] not in ("pass", "skip", "fail") for e in report["results"]):
                 raise ValueError(f"{suite}: execution did not complete its selected tests")
+            if failed and known is None:
+                raise ValueError(f"{suite}: execution did not complete its selected tests")
+            if known is not None:
+                verify_known_failures(suite, report, known, failed)
         skipped = sum(e["action"] == "skip" for r in group for e in r["results"])
-        print(f"{suite}: {len(selected)} unique tests completed, {skipped} skipped (reported explicitly)")
+        failed = sum(e["action"] == "fail" for r in group for e in r["results"])
+        print(f"{suite}: {len(selected)} unique tests completed, {skipped} skipped (reported explicitly)"
+              + (f", {failed} known failures" if known is not None else ""))
+    if known is not None:
+        ran = {e["test"] for r in reports for e in r["selected"]}
+        missing = sorted(t for t in known if t.split("/", 1)[0] not in ran)
+        if missing:
+            raise ValueError(f"known failures that no shard runs; remove them from the list: {missing}")
     # A test that skipped for the snapshot fixture on an ordinary shard must
     # run on a snapshot shard, or no shard runs it (#753).
     needed = {(e["package"], e["test"]) for r in reports if r["suite"] == "ordinary"
@@ -298,6 +365,24 @@ def verify_reports(directory):
     if needed - covered:
         raise ValueError(f"tests skipped for {SNAPSHOT_ENV} on ordinary shards that no snapshot shard runs: "
                          f"{sorted(needed - covered)}")
+
+
+def verify_known_failures(suite, report, known, failed):
+    """A shard's failures must be exactly the listed tests it selected."""
+    if "leaf_failures" not in report or report.get("panicked") is not False:
+        raise ValueError(f"{suite} shard {report['shard']}: no known-failure check (or a panic)")
+    names = {e["test"] for e in report["selected"]}
+    if report["known_failures"] != sorted(t for t in known if t.split("/", 1)[0] in names):
+        raise ValueError(f"{suite} shard {report['shard']}: checked against a different known-failures list")
+    leaves = {(e["package"], e["test"]) for e in report["leaf_failures"]}
+    unexpected = sorted(t for _, t in leaves if t not in known)
+    stale = sorted(set(report["known_failures"]) - {t for _, t in leaves})
+    # Each failed top-level test needs a listed leaf failure under it.
+    unexplained = sorted(t for p, t in failed
+                         if not any(lp == p and (lt == t or lt.startswith(t + "/")) for lp, lt in leaves))
+    if unexpected or stale or unexplained:
+        raise ValueError(f"{suite} shard {report['shard']}: unexpected={unexpected}, "
+                         f"no longer failing={stale}, failed without a listed leaf={unexplained}")
 
 
 def collect_timings(directories, minimum=1.0):
@@ -334,8 +419,11 @@ def main():
     run.add_argument("--shard", required=True, type=int)
     run.add_argument("--shards", required=True, type=int)
     run.add_argument("--report", required=True, type=Path)
+    run.add_argument("--known-failures", type=Path,
+                     help="leaf tests that must fail on this fixture (flex_uri_known_failures.txt format)")
     verify = commands.add_parser("verify")
     verify.add_argument("--reports", required=True, type=Path)
+    verify.add_argument("--known-failures", type=Path)
     refresh = commands.add_parser("timings", help=f"rewrite {TIMINGS.name} from downloaded shard reports")
     refresh.add_argument("--reports", required=True, type=Path, nargs="+",
                          help="one directory of complete shard reports per architecture")
@@ -352,7 +440,7 @@ def main():
         print(json.dumps(expand_matrix(args.coverage, args.shards), separators=(",", ":")))
         return 0
     if args.command == "verify":
-        verify_reports(args.reports)
+        verify_reports(args.reports, read_known(args.known_failures) if args.known_failures else None)
         return 0
     return run_shard(args)
 

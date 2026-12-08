@@ -519,7 +519,7 @@ func TestSharedSnapshotAdmissionDoesNotHoldBindingMutex(t *testing.T) {
 			h, _, _ := newSnapshotHarness(t)
 			c := sharedSnapshotConnection(t, h)
 			gate := &sharedSnapshotAdmissionGate{started: make(chan struct{}), unblock: make(chan struct{})}
-			c.store.client.AddHook(gate)
+			addTestHook(c.store.client, gate)
 			var unblock sync.Once
 			defer unblock.Do(func() { close(gate.unblock) })
 			done := make(chan error, 1)

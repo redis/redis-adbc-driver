@@ -82,8 +82,8 @@ func TestSnapshotCompactionBurst(t *testing.T) {
 				boundary.afterFirst = cancel
 			}
 			observer := &compactionAtomicBatchObserver{lose: mode == "lost_reply" || mode == "takeover"}
-			s.client.AddHook(observer)
-			s.client.AddHook(boundary)
+			addTestHook(s.client, observer)
+			addTestHook(s.client, boundary)
 			err = s.copySnapshotCompactionBurst(ctx, job, root)
 			if mode == "cancel" {
 				if err != context.Canceled {
@@ -156,7 +156,7 @@ func TestSnapshotCompactionBurstStopsAtEOF(t *testing.T) {
 		}
 	}
 	observer := &compactionAtomicBatchObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	if err := s.copySnapshotCompactionBurst(h.ctx, job, root); err != nil {
 		t.Fatal(err)

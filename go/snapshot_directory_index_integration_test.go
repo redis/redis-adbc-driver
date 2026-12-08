@@ -46,7 +46,7 @@ func TestSnapshotFinalIndexAvoidsUnrelatedDatabaseScan(t *testing.T) {
 	h.exec("INSERT INTO unrelated SELECT i FROM generate_series(1,2000) AS g(i)")
 	s := snapshotTestStore(t, raw)
 	observer := &snapshotFullIndexScanCounter{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t SET v=999 WHERE __rowid=1")
 	if n := observer.full.Load(); n != 0 {
 		t.Fatalf("one-row output launched %d database-wide initial scans", n)
@@ -131,7 +131,7 @@ func TestSnapshotIndexNotificationBatchesPreserveValues(t *testing.T) {
 	h.exec("INSERT INTO t SELECT i,9007199254740993,'before' FROM generate_series(1,513) AS g(i)")
 	s := snapshotTestStore(t, raw)
 	observer := &snapshotIndexNotifyObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t SET v=v+1,payload=CASE WHEN id%2=0 THEN NULL ELSE 'Redis → value' END")
 	if observer.rows.Load() != 513 || observer.calls.Load() != 3 || observer.maxRows.Load() > 256 {
 		t.Fatal("unbounded/incomplete notification batches", observer.calls.Load(), observer.rows.Load(), observer.maxRows.Load())
@@ -168,7 +168,7 @@ func TestSnapshotIndexNotificationUnknownReplyAndCancellation(t *testing.T) {
 			if mode == "cancel" {
 				observer.cancel = cancel
 			}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			publishErr := s.publishSnapshot(ctx, pin, id)
 			if publishErr == nil {
 				t.Fatal("incomplete/unknown index population published")
@@ -291,8 +291,8 @@ func TestSnapshotIndexProofPermissionFallback(t *testing.T) {
 			work, pin, id := snapshotStageSQL(t, s, h.ctx, "t", "UPDATE t SET v=2")
 			observer := &snapshotIndexNotifyObserver{proofDenied: !transport, proofTransport: transport}
 			scans := &snapshotFullIndexScanCounter{}
-			s.client.AddHook(observer)
-			s.client.AddHook(scans)
+			addTestHook(s.client, observer)
+			addTestHook(s.client, scans)
 			err := s.publishSnapshot(work, pin, id)
 			if observer.proofCalls.Load() != 1 || observer.calls.Load() != 1 {
 				t.Fatal("proof or notification replayed", observer.proofCalls.Load(), observer.calls.Load())
@@ -328,7 +328,7 @@ func TestSnapshotIndexNotificationsBoundLongKeys(t *testing.T) {
 	h.exec("INSERT INTO " + schema + ".t SELECT i,1 FROM generate_series(1,256) AS g(i)")
 	s := snapshotTestStore(t, raw)
 	observer := &snapshotIndexNotifyObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE "+schema+".t SET v=2")
 	if observer.rows.Load() != 256 || observer.calls.Load() < 2 || observer.maxBytes.Load() > snapshotWriteBatchBytes {
 		t.Fatal("long row keys exceeded bounded notification arguments", observer.rows.Load(), observer.calls.Load(), observer.maxBytes.Load())
@@ -404,7 +404,7 @@ func TestSnapshotFlexIndexProofFollowsGCCycle(t *testing.T) {
 	if !s.flexEnabled() {
 		observer.advanceAfter = 1 << 30
 	}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := s.publishSnapshot(work, pin, id); err != nil {
 		t.Fatal(err)
 	}

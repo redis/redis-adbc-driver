@@ -37,6 +37,65 @@ func newSnapshotHarness(t *testing.T) (*sqlHarness, *goredis.Client, adbc.Databa
 // Protocol tests drive the same durable worker in explicit bounded steps so
 // races with deliberately corrupted indexes/leases remain deterministic. The
 // background integration/native tests use automatic production workers.
+// clusterEndpoint reports whether c's endpoint is a Cluster API endpoint.
+func clusterEndpoint(ctx context.Context, c goredis.UniversalClient) bool {
+	info, err := c.Info(ctx, "cluster").Result()
+	return err == nil && strings.Contains(info, "cluster_enabled:1")
+}
+
+// testStoreClient is the client of a store a test builds directly on opts'
+// endpoint: a cluster client on a Cluster API endpoint, which refuses a
+// single-endpoint store (#675), else a plain one. It closes with the test.
+func testStoreClient(t *testing.T, opts *goredis.Options) goredis.UniversalClient {
+	t.Helper()
+	var c goredis.UniversalClient = goredis.NewClient(opts)
+	if clusterEndpoint(context.Background(), c) {
+		_ = c.Close()
+		c = goredis.NewClusterClient(&goredis.ClusterOptions{Addrs: []string{opts.Addr}, Username: opts.Username, Password: opts.Password,
+			TLSConfig: opts.TLSConfig, Protocol: opts.Protocol, DisableIdentity: opts.DisableIdentity})
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+// perKeyHook sends a multi-key EXISTS, DEL, UNLINK or TOUCH as one command
+// per key and sums their replies, for a test's inspection client on a Cluster
+// API endpoint, where keys in different slots fail with CROSSSLOT (#675). It
+// leaves pipelines and other commands unchanged.
+type perKeyHook struct{}
+
+func (perKeyHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (perKeyHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		ic, ok := cmd.(*goredis.IntCmd)
+		args := cmd.Args()
+		switch cmd.Name() {
+		case "exists", "del", "unlink", "touch":
+		default:
+			ok = false
+		}
+		if !ok || len(args) <= 2 {
+			return next(ctx, cmd)
+		}
+		var total int64
+		for _, key := range args[1:] {
+			one := goredis.NewIntCmd(ctx, args[0], key)
+			if err := next(ctx, one); err != nil {
+				cmd.SetErr(err)
+				return err
+			}
+			total += one.Val()
+		}
+		ic.SetVal(total)
+		return nil
+	}
+}
+
+func (perKeyHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
+
 func newSnapshotHarnessMode(t *testing.T, background, drain bool) (*sqlHarness, *goredis.Client, adbc.DatabaseWithContext) {
 	options := map[string]string{OptionStringFlex: fmt.Sprint(os.Getenv("REDIS_SNAPSHOT_FLEX") == "true")}
 	// Explicit test-only switch exercises unchanged SQL/Arrow safety suites with
@@ -66,6 +125,9 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 	}
 	raw := goredis.NewClient(opts)
 	ctx := context.Background()
+	if clusterEndpoint(ctx, raw) {
+		raw.AddHook(perKeyHook{})
+	}
 	if err := raw.FlushDB(ctx).Err(); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +169,7 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 		if err != nil {
 			t.Fatal(err)
 		}
-		stmt.(*statementImpl).conn.store.client.AddHook(&snapshotFlexCommandGuard{})
+		addTestHook(stmt.(*statementImpl).conn.store.client, &snapshotFlexCommandGuard{})
 		_ = stmt.Close(ctx)
 	}
 	h := &sqlHarness{t: t, ctx: ctx, conn: conn}
@@ -290,7 +352,7 @@ func TestSnapshotLostPublicationReply(t *testing.T) {
 	h.exec("CREATE TABLE t(v INTEGER)")
 	s := snapshotTestStore(t, raw)
 	hook := &snapshotLostReply{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -350,7 +412,7 @@ func TestSnapshotPrivateReadsAndSealedIndexReadiness(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(7)")
 	s := snapshotTestStore(t, raw)
 	hook := &snapshotPendingIndex{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -792,7 +854,7 @@ func TestSnapshotNestedReadsShareRoot(t *testing.T) {
 			h.exec("UPDATE b SET v=20")
 			s := snapshotTestStore(t, raw)
 			barrier := &snapshotReadBarrier{command: test.command, ready: make(chan struct{}), proceed: make(chan struct{})}
-			s.client.AddHook(barrier)
+			addTestHook(s.client, barrier)
 			parsed, err := ParseScript(test.query)
 			if err != nil {
 				t.Fatal(err)

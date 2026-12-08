@@ -33,6 +33,7 @@ on:
       - scripts/ci_go_suites.py
       - scripts/ci_go_timings.json
       - scripts/test_ci_go_suites.py
+      - scripts/cluster_api_known_failures.txt
       - scripts/no_result_lifecycle.py
       - scripts/test_ci_apt_retries.py
       - scripts/flex_uri_suite.py
@@ -86,6 +87,10 @@ jobs:
       matrix: ${{ steps.select.outputs.matrix }}
       go_matrix: ${{ steps.select.outputs.go_matrix }}
       snapshot_matrix: ${{ steps.select.outputs.snapshot_matrix }}
+      # Empty on pull requests, which skip the Cluster API jobs (#675).
+      cluster_api_matrix: ${{ steps.select.outputs.cluster_api_matrix }}
+      cluster_api_go_matrix: ${{ steps.select.outputs.cluster_api_go_matrix }}
+      cluster_api_snapshot_matrix: ${{ steps.select.outputs.cluster_api_snapshot_matrix }}
     steps:
       - uses: actions/checkout@v7
       - name: Select Redis coverage for the event
@@ -98,6 +103,12 @@ jobs:
           echo "$matrix" >> "$GITHUB_STEP_SUMMARY"
           echo "go_matrix=$(python3 scripts/ci_go_suites.py matrix --coverage "$matrix" --shards 3)" >> "$GITHUB_OUTPUT"
           echo "snapshot_matrix=$(python3 scripts/ci_go_suites.py matrix --coverage "$matrix" --shards 4)" >> "$GITHUB_OUTPUT"
+          cluster=$(python3 scripts/ci_test_matrix.py --event "$EVENT" --cluster-api)
+          if [ "$cluster" != '{"include":[]}' ]; then
+            echo "cluster_api_matrix=$cluster" >> "$GITHUB_OUTPUT"
+            echo "cluster_api_go_matrix=$(python3 scripts/ci_go_suites.py matrix --coverage "$cluster" --shards 3)" >> "$GITHUB_OUTPUT"
+            echo "cluster_api_snapshot_matrix=$(python3 scripts/ci_go_suites.py matrix --coverage "$cluster" --shards 4)" >> "$GITHUB_OUTPUT"
+          fi
 
   helpers:
     runs-on: ubuntu-24.04
@@ -582,5 +593,142 @@ jobs:
           merge-multiple: false
       - name: Verify complete disjoint shard coverage
         run: python3 scripts/ci_go_suites.py verify --reports go-results
+
+  # The Go suite on a Redis Software OSS Cluster API database (#675):
+  # SOFTWARE_OSS_CLUSTER=1 makes make redis-up create it, with 4x QPF verified,
+  # and the driver and tests use ClusterClient. One Software node advertises
+  # every slot at 127.0.0.1:12000, so clients see a single node. Nightly,
+  # release and manual runs only. The tests listed in
+  # scripts/cluster_api_known_failures.txt must fail; any other failure, or a
+  # listed test that passes, fails the shard and its gate.
+  cluster_api_go_tests:
+    needs: coverage
+    if: needs.coverage.outputs.cluster_api_matrix != ''
+    name: linux-${{ matrix.arch }}-${{ matrix.environment }}-go-${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage.outputs.cluster_api_go_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      REDIS_PARTITION_SCAN_CAP: "2147483648"
+      SSL_CERT_DIR: /etc/ssl/certs
+      SOFTWARE_OSS_CLUSTER: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Start authenticated TLS Redis Enterprise OSS Cluster API database
+        working-directory: go
+        run: make redis-up
+      - name: Run complete ordinary Go test shard on the Cluster API
+        working-directory: go
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+        run: |
+          unset REDIS_SNAPSHOT_URI
+          bash software-setup.sh --exec python3 ../scripts/ci_go_suites.py run \
+            --suite ordinary --shard "$SHARD" --shards "$SHARDS" --report build/ci-ordinary.json \
+            --known-failures ../scripts/cluster_api_known_failures.txt
+      - name: Upload sanitized Go execution inventory
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-ordinary-${{ matrix.shard }}
+          path: go/build/ci-ordinary.json
+          overwrite: true
+          if-no-files-found: warn
+      - name: Redis logs on failure
+        if: failure()
+        working-directory: go
+        run: docker compose logs --no-color redis-software
+      - name: Stop test Redis
+        if: always()
+        working-directory: go
+        run: make redis-down
+
+  cluster_api_snapshots:
+    needs: coverage
+    if: needs.coverage.outputs.cluster_api_matrix != ''
+    name: linux-${{ matrix.arch }}-${{ matrix.environment }}-snapshots-${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage.outputs.cluster_api_snapshot_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      REDIS_PARTITION_SCAN_CAP: "2147483648"
+      SSL_CERT_DIR: /etc/ssl/certs
+      SOFTWARE_OSS_CLUSTER: "1"
+      # Set only for the owned fixture verified by make redis-up below.
+      REDIS_RETAINED_CONTROL_PERSISTENCE: guaranteed
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Start authenticated TLS Redis Enterprise OSS Cluster API database
+        working-directory: go
+        run: make redis-up
+      # These tests reset their database, which this job owns.
+      - name: Atomic statement snapshot regressions on the Cluster API
+        working-directory: go
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+        run: |
+          export REDIS_SNAPSHOT_URI="${REDIS_URI:?verified Software fixture required}"
+          bash software-setup.sh --exec python3 ../scripts/ci_go_suites.py run \
+            --suite snapshot --shard "$SHARD" --shards "$SHARDS" --report build/ci-snapshot.json \
+            --known-failures ../scripts/cluster_api_known_failures.txt
+      - name: Upload sanitized snapshot execution inventory
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-snapshot-${{ matrix.shard }}
+          path: go/build/ci-snapshot.json
+          overwrite: true
+          if-no-files-found: warn
+      - name: Redis logs on failure
+        if: failure()
+        working-directory: go
+        run: docker compose logs --no-color redis-software
+      - name: Stop test Redis
+        if: always()
+        working-directory: go
+        run: make redis-down
+
+  linux_cluster_api:
+    if: always() && needs.coverage.result == 'success' && needs.coverage.outputs.cluster_api_matrix != ''
+    needs: [coverage, cluster_api_go_tests, cluster_api_snapshots]
+    name: linux-${{ matrix.arch }}-${{ matrix.environment }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage.outputs.cluster_api_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require both Cluster API suites
+        env:
+          GO_RESULT: ${{ needs.cluster_api_go_tests.result }}
+          SNAPSHOTS_RESULT: ${{ needs.cluster_api_snapshots.result }}
+        run: |
+          for result in "$GO_RESULT" "$SNAPSHOTS_RESULT"; do
+            if [ "$result" != success ]; then
+              echo "::error::A Cluster API suite failed, was cancelled, or was skipped."
+              exit 1
+            fi
+          done
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-*
+          path: go-results
+          merge-multiple: false
+      - name: Verify complete disjoint shard coverage and the known failures
+        run: |
+          python3 scripts/ci_go_suites.py verify --reports go-results \
+            --known-failures scripts/cluster_api_known_failures.txt
 
   # Framework adapters are tested in Redislabs-Solution-Architects/redis-adbc-integrations.

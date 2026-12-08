@@ -147,7 +147,7 @@ func newCompactionControlJob(t *testing.T) (*sqlHarness, *goredis.Client, *store
 func TestSnapshotCompactionCombinedCatalogAcquire(t *testing.T) {
 	h, raw, s, token, job := newCompactionControlJob(t)
 	observer := &compactionCatalogObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	ctx := context.WithValue(h.ctx, compactionCatalogObservation{}, true)
 	if progressed, err := s.snapshotCompactionStep(ctx, token); err != nil || !progressed {
 		t.Fatal("combined step", progressed, err)
@@ -180,7 +180,7 @@ func TestSnapshotCompactionCombinedReplyLoss(t *testing.T) {
 		t.Run(fmt.Sprint(deny), func(t *testing.T) {
 			h, raw, s, token, job := newCompactionControlJob(t)
 			observer := &compactionCatalogObserver{lose: true, denyCleanup: deny}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			if progressed, err := s.snapshotCompactionStep(h.ctx, token); err == nil || progressed {
 				t.Fatal("unknown acquisition accepted", progressed, err)
 			}
@@ -236,7 +236,7 @@ func TestSnapshotCompactionCombinedLateOriginal(t *testing.T) {
 	}
 	root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	observer := &compactionLateCatalogOriginal{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if progress, err := s.snapshotCompactionStep(h.ctx, token); err == nil || progress {
 		t.Fatal("unknown delayed request was accepted", progress, err)
 	}

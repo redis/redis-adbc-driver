@@ -304,7 +304,7 @@ func TestUnmanagedArrowReplaceDeleteFailure(t *testing.T) {
 				}
 				return nil
 			}
-			st.(*statementImpl).conn.store.client.AddHook(hook)
+			addTestHook(st.(*statementImpl).conn.store.client, hook)
 			n, err := st.ExecuteUpdate(ctx)
 			if err == nil || n != 0 || input.calls.Load() != 0 {
 				t.Fatalf("n=%d calls=%d err=%v", n, input.calls.Load(), err)
@@ -388,7 +388,7 @@ func TestUnmanagedArrowReplaceInputFailures(t *testing.T) {
 			var lost *unmanagedLostReply
 			if kind == "lost_write_reply" {
 				lost = &unmanagedLostReply{t: t}
-				st.(*statementImpl).conn.store.client.AddHook(lost)
+				addTestHook(st.(*statementImpl).conn.store.client, lost)
 			}
 			n, err := st.ExecuteUpdate(h.ctx)
 			want := int64(0)
@@ -452,7 +452,7 @@ func TestUnmanagedArrowReplaceIndexFailure(t *testing.T) {
 				}
 				return nil
 			}}
-			st.(*statementImpl).conn.store.client.AddHook(hook)
+			addTestHook(st.(*statementImpl).conn.store.client, hook)
 			// Observe DDL on this client's hooks without the public execution
 			// pool's separate Search connection. Source execution is unchanged.
 			n, err := st.(*statementImpl).executeUnmanagedReplace(h.ctx)
@@ -565,7 +565,7 @@ func TestUnmanagedArrowReplaceCancelAndClose(t *testing.T) {
 				}
 				return nil
 			}}
-			st.(*statementImpl).conn.store.client.AddHook(hook)
+			addTestHook(st.(*statementImpl).conn.store.client, hook)
 			type result struct {
 				n   int64
 				err error

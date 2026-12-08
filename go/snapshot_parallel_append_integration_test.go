@@ -500,7 +500,7 @@ func TestSnapshotParallelAppendPublicationRaces(t *testing.T) {
 					}
 				}
 			}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			err := s.publishSnapshot(b, bp, bid)
 			if fault == "expired_original" || fault == "expired_merge" {
 				if err == nil {

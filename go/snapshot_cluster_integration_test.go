@@ -480,7 +480,7 @@ func TestSnapshotClusterRecovery(t *testing.T) {
 	defer stmt.Close(h.ctx)
 	s := stmt.(*statementImpl).conn.store
 	observer := &snapshotClusterProofObserver{logf: t.Logf, directory: os.Getenv("REDIS_SNAPSHOT_CHAOS_DIR")}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	defer func() {
 		t.Logf("proof pipeline diagnostic: matched=%d execution=%d mismatches=%d", observer.recognized.Load(), observer.executionProofs.Load(), observer.captured.Load())
 	}()
@@ -695,7 +695,7 @@ func TestSnapshotClusterRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	freshStatement.(*statementImpl).conn.store.client.AddHook(observer)
+	addTestHook(freshStatement.(*statementImpl).conn.store.client, observer)
 	if err := freshStatement.Close(h.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +716,7 @@ func TestSnapshotClusterRowBatchOutcomes(t *testing.T) {
 	defer stmt.Close(h.ctx)
 	s := stmt.(*statementImpl).conn.store
 	observer := &snapshotInsertBatchInterruption{after: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	for _, test := range []struct{ sql, want string }{
 		{"INSERT INTO t SELECT i FROM generate_series(1,600) AS g(i)", "600|1|600"},
 		{"UPDATE t SET v=v+1", "600|2|601"},

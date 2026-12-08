@@ -43,7 +43,7 @@ func TestSnapshotCompactionWideProfile(t *testing.T) {
 	}
 	defer s.releaseSnapshotCompaction(h.ctx, token)
 	profile := &compactionPhaseProfile{phases: map[string]*compactionProfilePhase{}}
-	s.client.AddHook(profile)
+	addTestHook(s.client, profile)
 	ctx, cancel := context.WithTimeout(h.ctx, 3*time.Minute)
 	defer cancel()
 	start := time.Now()

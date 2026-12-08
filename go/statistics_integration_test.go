@@ -299,9 +299,9 @@ func statisticsHookedTransport(t *testing.T, h *sqlHarness, hook goredis.Hook) (
 	}
 	// Search uses the maintenance client; row fetches use the execution client.
 	// The background compactor owns a separate pool.
-	impl.store.client.AddHook(hook)
+	addTestHook(impl.store.client, hook)
 	ctx, transport := impl.executionContext(h.ctx, &impl.streams)
-	transport.client.AddHook(hook)
+	addTestHook(transport.client, hook)
 	t.Cleanup(transport.finish)
 	return ctx, impl
 }

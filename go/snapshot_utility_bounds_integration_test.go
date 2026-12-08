@@ -93,7 +93,7 @@ func testSnapshotUtilityCapabilities(t *testing.T, loseReply bool) {
 	h.exec("INSERT INTO preserved VALUES(42)")
 	s := snapshotTestStore(t, raw)
 	o := &snapshotUtilityMetadataObserver{loseReply: loseReply}
-	s.client.AddHook(o)
+	addTestHook(s.client, o)
 	base, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)

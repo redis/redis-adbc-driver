@@ -133,7 +133,7 @@ func TestManagedStatementTimeoutSQL(t *testing.T) {
 	}
 	defer st.Close(h.ctx)
 	hook := &statementDeadlineHook{}
-	st.(*statementImpl).conn.store.client.AddHook(hook)
+	addTestHook(st.(*statementImpl).conn.store.client, hook)
 	for _, tc := range []struct {
 		timeout string
 		want    adbc.Status
@@ -292,8 +292,8 @@ func TestStatementTimeoutApplicationOwnedModes(t *testing.T) {
 				ctx, transport := impl.conn.executionContext(h.ctx)
 				hook := &statementDeadlineHook{}
 				hook.delay.Store(int64(200 * time.Millisecond))
-				transport.client.AddHook(hook)
-				impl.conn.store.client.AddHook(hook)
+				addTestHook(transport.client, hook)
+				addTestHook(impl.conn.store.client, hook)
 				_, err = st.ExecuteUpdate(ctx)
 				transport.finish()
 				if value == "100ms" {

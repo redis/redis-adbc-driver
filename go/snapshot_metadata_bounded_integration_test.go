@@ -54,7 +54,7 @@ func TestSnapshotMetadataLookupDoesNotReadWholeBuckets(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(7)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotBucketAccess{raw: raw}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	got := snapshotExecuteTest(t, s, h.ctx, "SELECT v FROM t")
 	if len(got.rows) != 1 || got.rows[0][0].I != 7 {
 		t.Fatal(got.rows)
@@ -97,7 +97,7 @@ func TestSnapshotMetadataBucketCopyHasBoundedSteps(t *testing.T) {
 	s := snapshotTestStore(t, raw)
 	_, keys := seedSnapshotMetadataBucket(t, h, s, 193)
 	guard := &snapshotBucketAccess{raw: raw}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	ctx, pin, err := s.acquireSnapshot(h.ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -328,7 +328,7 @@ func TestSnapshotMetadataBucketCopyBoundsFieldBytes(t *testing.T) {
 	}
 	pin.release()
 	guard := &snapshotBucketAccess{raw: raw}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	next, nextPin, err := s.acquireSnapshot(h.ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -382,7 +382,7 @@ func TestSnapshotMetadataBucketLostStepReplyDoesNotDuplicateReferences(t *testin
 	defer s.abortSnapshot(pin, id)
 	source := raw.HGet(h.ctx, snapshotMetadataMap(id), slot).Val()
 	hook := &snapshotBucketLostStep{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	if err := s.redis(wctx).Set(wctx, metaPrefix+keys[0], "changed", 0).Err(); err == nil {
 		t.Fatal("test did not lose the first construction reply")
 	}

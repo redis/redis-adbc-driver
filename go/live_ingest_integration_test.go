@@ -285,7 +285,7 @@ func liveArrowExecution(t *testing.T, f *hashFixture, st adbc.StatementWithConte
 		t.Fatal("missing execution owner")
 	}
 	t.Cleanup(execution.finish)
-	execution.client.AddHook(hook)
+	addTestHook(execution.client, hook)
 	return ctx
 }
 
@@ -438,7 +438,7 @@ func TestLiveArrowConnectionClose(t *testing.T) {
 	}
 	defer execution.finish()
 	closed := make(chan error, 1)
-	execution.client.AddHook(&liveArrowPipelineHook{before: func() {
+	addTestHook(execution.client, &liveArrowPipelineHook{before: func() {
 		go func() { closed <- f.h.conn.Close(f.h.ctx) }()
 		select {
 		case <-ctx.Done():

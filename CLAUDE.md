@@ -21,6 +21,10 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.4).
   policy declaration. Full package runs have a 30-minute budget (override with
   `GO_TEST_TIMEOUT`); individual statement/cancellation deadlines stay bounded.
   Use a dedicated Compose project/ports for concurrent work.
+- OSS Cluster API fixture: `SOFTWARE_OSS_CLUSTER=1 make -C go redis-up` (one
+  Software node serving every slot; `make redis-down` before switching modes).
+  CI runs its shards nightly; `scripts/cluster_api_known_failures.txt` lists
+  the tests that must fail there (prune a fixed one in its fix).
 - Flex mode: `make -C go test-flex-uri` runs the root package's REDIS_URI suite
   on the `flex-setup.sh` fixture; it passes only with exactly the failures in
   `scripts/flex_uri_known_failures.txt` (prune a fixed one in its fix).

@@ -169,7 +169,7 @@ func TestSnapshotSweepLateFailureAndExplicitResume(t *testing.T) {
 	}
 	defer c.close(h.ctx)
 	hook := &snapshotSweepLateDrop{index: meta.index()}
-	c.client.AddHook(hook)
+	addTestHook(c.client, hook)
 	res, err := c.sweepSnapshots(c.context(h.ctx), SweepOptions{Apply: true}, &Sweep{Applied: true}, func(string) {})
 	if err == nil || !strings.Contains(err.Error(), "injected late sweep index reply") || hook.calls.Load() != 1 || res == nil || !res.More || res.Deleted != 0 {
 		t.Fatalf("late GC failure hidden/replayed: %+v %v calls=%d", res, err, hook.calls.Load())
@@ -360,7 +360,7 @@ func TestSnapshotSweepConcurrentRetirement(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer c.close(h.ctx)
-		c.client.AddHook(&snapshotSweepClaimBarrier{calls: calls, ready: ready, firstDone: firstDone, second: i == 1})
+		addTestHook(c.client, &snapshotSweepClaimBarrier{calls: calls, ready: ready, firstDone: firstDone, second: i == 1})
 		clients[i] = c
 	}
 	type result struct {

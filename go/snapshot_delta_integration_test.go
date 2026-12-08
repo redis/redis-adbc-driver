@@ -65,7 +65,7 @@ func TestSnapshotDeltaOneRowWriteAndVisibility(t *testing.T) {
 	base := snapshotTableTest(t, s, old, "t")
 	before := raw.Dump(h.ctx, base.prefix()+"1").Val()
 	counter := &snapshotDeltaWrites{prefixes: map[string]bool{}, indexes: map[string]bool{}}
-	s.client.AddHook(counter)
+	addTestHook(s.client, counter)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t SET v=9007199254740993 WHERE __rowid=1")
 	if counter.rows != 1 || len(counter.prefixes) != 1 {
 		t.Fatalf("one-row UPDATE wrote %d row images in %d prefixes", counter.rows, len(counter.prefixes))
@@ -336,7 +336,7 @@ func TestSnapshotDeltaFailedCompactionDoesNotPublish(t *testing.T) {
 	}
 	before := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	hook := &snapshotFailCompaction{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	if _, err := s.snapshotCompactionStep(h.ctx, token); err == nil {
 		t.Fatal("injected compaction error ignored")
 	}

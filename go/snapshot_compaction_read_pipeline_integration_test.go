@@ -109,7 +109,7 @@ func TestSnapshotCompactionSmallReadsStaySerial(t *testing.T) {
 	for _, seg := range job.Source.snapshotSegments() {
 		observer.sources[snapshotMembers(snapshotDataID(seg.Prefix))] = true
 	}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	ctx := context.WithValue(h.ctx, compactionReadObservation{}, true)
 	for range 2 {
 		if err := s.copySnapshotCompactionBatch(ctx, job); err != nil {
@@ -167,7 +167,7 @@ func TestSnapshotCompactionReadPipelines(t *testing.T) {
 			for _, seg := range job.Source.snapshotSegments() {
 				observer.sources[snapshotMembers(snapshotDataID(seg.Prefix))] = true
 			}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			ctx := context.WithValue(h.ctx, compactionReadObservation{}, true)
 			err = s.copySnapshotCompactionBatch(ctx, job)
 			if failure != "" {
@@ -231,7 +231,7 @@ func TestSnapshotCompactionPrefetchBoundsAndSparseTails(t *testing.T) {
 				}
 				original = append(original, snapshotDeltaSource{segment: snapshotSegment{Prefix: snapshotRows(data), Rows: int64(len(members))}})
 			}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			ctx := context.WithValue(h.ctx, compactionReadObservation{}, true)
 			for _, position := range []int{-1, 63, 127} {
 				after := ""

@@ -35,7 +35,7 @@ func TestSnapshotIndexAggregatesMergeVisibleGroups(t *testing.T) {
 	h.exec("INSERT INTO t VALUES (7,'a',15,false),(8,'c',NULL,NULL)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	res := snapshotExecuteTest(t, s, h.ctx, "SELECT g,COUNT(*),COUNT(v),SUM(v),AVG(v),MIN(v),MAX(v),BOOL_OR(p),BOOL_AND(p) FROM t GROUP BY g ORDER BY g NULLS LAST")
 	// Integer AVG follows the exact NUMERIC contract, including its scale,
 	// across both the merged index result and the public Arrow boundary.
@@ -74,7 +74,7 @@ func TestSnapshotContiguousMasksAvoidIDEnumeration(t *testing.T) {
 	h.exec("DELETE FROM t WHERE id<=5000")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestSnapshotIndexDistinctUnionsVisibleTuples(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(6,'a',20),(7,'c',30),(8,'c',40)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	res := snapshotExecuteTest(t, s, h.ctx, "SELECT g,COUNT(DISTINCT v) FROM t GROUP BY g ORDER BY g")
 	if got := snapshotResultStrings(res.rows); !slices.Equal(got, []string{"a|1", "b|1", "c|2"}) {
 		t.Fatal("cross-segment DISTINCT duplicated values", got)

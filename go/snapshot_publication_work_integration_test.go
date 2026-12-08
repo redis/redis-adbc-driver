@@ -59,7 +59,7 @@ func TestSnapshotPublicationReusesAuthorizedDescriptors(t *testing.T) {
 	defer pin.release()
 	work, writer, id := snapshotStageSQL(t, s, h.ctx, "t", "UPDATE t SET v=v+1 WHERE __rowid=1")
 	observer := &snapshotPublicationWorkObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := s.publishSnapshot(work, writer, id); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestSnapshotConfirmedSQLPublicationSkipsAbort(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(1,10)")
 	s := snapshotTestStore(t, raw)
 	observer := &snapshotPublicationWorkObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	for _, sql := range []string{"INSERT INTO t VALUES(2,20)", "UPDATE t SET v=11 WHERE __rowid=1", "DELETE FROM t WHERE __rowid=2"} {
 		snapshotExecuteTest(t, s, h.ctx, sql)
 		if got := observer.aborts.Load(); got != 0 {
