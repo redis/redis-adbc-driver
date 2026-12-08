@@ -1,8 +1,9 @@
 # Specification
 
-Dated 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: implementation
-in progress. See [intent](intent.md) and [plan](plan.md). Frozen baseline is
-`70dd374c9174e76de3f356d6908db49645a7ea27`, current main including #882 and #883.
+Dated 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: implemented and primary validation
+complete; supplemental memory validation and cleanup passed. Human review is outstanding.
+See [intent](intent.md) and [plan](plan.md). Frozen baseline is
+`70dd374c9174e76de3f356d6908db49645a7ea27`, the frozen main baseline after #882 and #883.
 
 Typed partial combiners may reuse storage proportional to the number of group
 expressions. Scratch belongs to one combiner/worker, never a shared plan or global
@@ -25,3 +26,5 @@ and unchanged numeric tolerance. Keep native timings separate from instrumented
 Go allocation/CPU/GC profiles. Allocation traffic is not peak memory or a
 guaranteed latency improvement. Keep deployment identifiers, policy references,
 credentials, Software licenses and raw operational artifacts private.
+
+See [validation](validation.md) and [PR #890](https://github.com/redis/redis-adbc-driver/pull/890).

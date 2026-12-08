@@ -39,7 +39,8 @@ class MemoryControlTest(unittest.TestCase):
                     p = self.profiles/suite/f'q{q}-{mode}'; p.mkdir(parents=True)
                     primary = {'method': {'driver_source_commit': method[mode+'_source_commit'],
                                          'query_sha256': method['query_sha256'][q]},
-                               'query_metrics': [{'rows': 4, 'typed_multiset_sha256': digest(suite+q)}]*3}
+                               'query_metrics': [{'rows': 4, 'typed_multiset_sha256': digest(suite+q),
+                                                  'allocated_bytes': n << 20} for n in (2, 6, 4)]}
                     (p/'summary.json').write_text(json.dumps(primary))
                     for n in range(3):
                         r = {k: 100 for k in memory.METRICS}
@@ -101,6 +102,27 @@ class MemoryControlTest(unittest.TestCase):
         with self.assertRaises(ValueError): memory.audit(output, self.profiles)
         (output/'tpcds/summary.json').unlink()
         with self.assertRaises(FileNotFoundError): memory.audit(output, self.profiles)
+
+    def test_report_medians_trials_units_and_incomplete_refusal(self):
+        output = self.root/'output'
+        for suite, data in self.data.items():
+            for r in data['records']:
+                r['sampled_heap_alloc_peak_bytes'] = (1, 3, 2)[r['repeat']] << 20
+            p = output/suite; p.mkdir(parents=True); (p/'summary.json').write_text(json.dumps(data))
+        text = memory.report(output, self.profiles)
+        self.assertIn('[TPCH Q1 baseline](tpch/summary.json) | 2.000', text)
+        self.assertIn('TPCH Q1 baseline / 0 | 1.000', text)
+        self.assertIn('TPCH Q1 baseline / 1 | 3.000', text)
+        self.assertIn('TPCH Q1 baseline / 2 | 2.000', text)
+        self.assertIn('../profiles/tpch/q1-baseline/summary.json) | 4.000 | 2.000 / 6.000 / 4.000', text)
+        for scope in ('lower bound', 'charged page cache', 'not native timing', 'universal peak-memory', 'MiB'):
+            self.assertIn(scope, text)
+        primary = self.profiles/'tpch/q1-baseline/summary.json'
+        data = json.loads(primary.read_text()); data['query_metrics'][0]['allocated_bytes'] = -1
+        primary.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'TotalAlloc'): memory.report(output, self.profiles)
+        (output/'tpcds/summary.json').unlink()
+        with self.assertRaises(FileNotFoundError): memory.report(output, self.profiles)
 
     def test_generated_launcher_and_worker_compile_without_live_calls(self):
         cfg = {'suite': 'tpch'}; (self.root/'config.json').write_text(json.dumps(cfg))

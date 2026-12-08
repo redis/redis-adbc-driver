@@ -238,49 +238,48 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-On **2026-12-07–08 UTC**, **SSB (Star Schema Benchmark), TPC-H, and TPC-DS**
+On **2026-12-08 UTC**, **SSB (Star Schema Benchmark), TPC-H, and TPC-DS**
 completed at **SF 0.1** on dedicated EC2 m7g.2xlarge hosts. Redis used
 **Software 8.8 RAM with verified active 4× QPF**, managed snapshot tables,
-TLS/RESP3 and driver source `2942f9d2`. Eligible managed queries use buffered raw
-RESP decoding; `adbc.redis.hash_batch_reads=false` remains the public default.
-Comparators were DuckDB 2.0.1, PostgreSQL 18.7 through ADBC, and ClickHouse
-26.11.13.2 via Arrow.
+TLS/RESP3 and driver source `cdef5bd8` for [#887](https://github.com/redis/redis-adbc-driver/issues/887).
+HASH batching remains disabled. Comparators were DuckDB 2.0.1, PostgreSQL 18.7
+through ADBC, and ClickHouse 26.11.13.2 via Arrow.
 
 All **134 queries passed on every engine**, with one warm-up and three timed
-complete fetches: **2,144 validated outputs** in the final pass. Values below
-are **sums of per-query medians in seconds**, including result consumption.
+complete fetches: **2,144 validated outputs** per pass, **4,288** across baseline
+and changed. Values are **sums of per-query medians in seconds**, including
+result consumption.
 
 | Benchmark | Queries validated per engine | DuckDB | Redis ADBC | PostgreSQL ADBC | ClickHouse Arrow |
 |---|---:|---:|---:|---:|---:|
-| SSB, SF 0.1 | 13/13 | 0.0704 | 4.0929 | 0.2671 | 0.2425 |
-| TPC-H, SF 0.1 | 22/22 | 0.2078 | 30.0854 | 1.1574 | 0.6004 |
-| TPC-DS, SF 0.1 | 99/99 | 1.1123 | 98.8975 | 35.4268 | 4.1061 |
+| SSB, SF 0.1 | 13/13 | 0.0716 | 4.1025 | 0.2705 | 0.2447 |
+| TPC-H, SF 0.1 | 22/22 | 0.1972 | 29.4322 | 1.1092 | 0.5813 |
+| TPC-DS, SF 0.1 | 99/99 | 1.0867 | 98.3929 | 35.2004 | 4.1143 |
 
-The final raw decoder reduces allocation traffic: repeated TPC-H Q1 profiles
-allocated **1.853 GB versus 2.202 GB** at baseline, about **16% fewer bytes**, with
-unchanged command count. Suite timing sums increased **1.34%, 0.21% and 0.75%**
-for SSB, TPC-H and TPC-DS in this ordered comparison; no suite-wide speedup is
-established. All query changes, the unsuccessful unbuffered experiment, the
-partial 1-MiB control and final 16-MiB per-cursor policy are preserved in the
-[full study](benchmarks/olap-release/results/managed-raw-sf01-ec2-2026-12-07/README.md).
-The three complete passes contain **6,432 validated outputs**; the intermediate
-SSB/TPC-H-only control adds **560**, with its omitted TPC-DS coverage explicit.
+Combiner-local group-value storage reuse reduced repeated TPC-H Q1 profile
+allocation from **1.853 GB to 1.569 GB**, about **15.35% fewer bytes**, with the
+same 591,973 commands. Redis timing sums fell from **4.1116 to 4.1025 seconds**
+(SSB), **30.3288 to 29.4322** (TPC-H), and **99.3473 to 98.3929** (TPC-DS).
+Other products' timings also moved. These baseline-first passes with three timed
+samples do not isolate every timing change or establish statistical significance,
+a universal speedup or lower peak memory. Every query regression is retained in
+the [full study](benchmarks/olap-release/results/issue887-sf01-ec2-2026-12-07/README.md).
+Its 24 Go attribution-profile executions are separate from native timings;
+24 supplemental fresh-process memory controls also passed exact typed-result
+checks. Their mixed memory results are recorded in the study.
 
-The earlier [#871 study](benchmarks/olap-release/results/issue871-sf01-ec2-2026-12-07/README.md)
-reduced commands but regressed TPC-H/TPC-DS when HASH batching was enabled.
-That option remains opt-in and its historical settings/results are unchanged.
-
-These are informal query comparisons, not official TPC scores or suite wall
-times. Embedded DuckDB and the other products have different transport/resource
+These are informal comparisons, not official TPC scores or suite wall times.
+Embedded DuckDB and the other products have different transport/resource
 profiles. Multiset validation preserves duplicates/NULLs with relative numeric
 tolerance 1e-7 and absolute 1e-6; it does not assert ordering or exact Arrow types.
-Three timed samples and ordered passes do not establish statistical significance.
 No SF 1 or SF 10 suites were run for this comparison.
 
-See [current per-query timings](benchmarks/olap-release/results/managed-raw-sf01-ec2-2026-12-07/changed/RESULTS.md),
+See [current per-query timings](benchmarks/olap-release/results/issue887-sf01-ec2-2026-12-07/changed/RESULTS.md),
 [saved EC2 scripts](benchmarks/olap-release/ec2/README.md), and
 [Redis/go-redis capability opportunities](docs/redis-feature-opportunities.md).
-The [#870 study](benchmarks/olap-release/results/issue870-sf01-ec2-2026-12-07/README.md),
+The [raw RESP study](benchmarks/olap-release/results/managed-raw-sf01-ec2-2026-12-07/README.md),
+[#871 study](benchmarks/olap-release/results/issue871-sf01-ec2-2026-12-07/README.md),
+[#870 study](benchmarks/olap-release/results/issue870-sf01-ec2-2026-12-07/README.md),
 [original comparison](benchmarks/olap-release/results/sf01-ec2-four-databases-2026-12-07/README.md)
 and [earlier incomplete SF1 report](PERFORMANCE.md) retain their actual historical
 builds, server settings and coverage.

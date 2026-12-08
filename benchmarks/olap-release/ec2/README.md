@@ -294,3 +294,47 @@ python benchmarks/olap-release/audit_selected_suites.py \
 The default native audit still requires all three suites. Selected-suite output
 records baseline and control execution counts separately, with selected and
 omitted suites. It does not fill absent suites with another pass's results.
+
+## Supplemental client-memory controls
+
+Use [memory_control.py](memory_control.py) after both complete native passes and
+primary profiles have been collected. It runs TPC-H Q1/Q9 or TPC-DS Q4/Q76 from
+two pinned sources without changing the original checkout, six-file runtime
+harness or profile test. Each source/query uses three **fresh client processes
+and containers**, with CPUs 4–7, four workers and an 8-GiB client cap. One host's
+export/profile/rerun/memory operations must remain serial. Separate suite hosts
+may run concurrently.
+
+```sh
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/memory_control.py launch \
+  --private "$BENCH_PRIVATE" --suite tpch --label memory-final \
+  --baseline-revision "$BASELINE_SHA" --changed-revision "$CHANGED_SHA"
+
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/memory_control.py collect \
+  --private "$BENCH_PRIVATE" --suite tpch --label memory-final \
+  --profiles "$PROFILE_OUTPUT" --output "$MEMORY_OUTPUT" --wait
+
+# Repeat launch/collect with --suite tpcds, then audit both collected suites.
+python benchmarks/olap-release/ec2/memory_control.py audit \
+  --profiles "$PROFILE_OUTPUT" --output "$MEMORY_OUTPUT"
+```
+
+Use full source SHAs and a new label. The controller checks ownership, complete
+native validations and fresh Software RAM/4x QPF/TLS/RESP3 pre/post proofs.
+Collection refuses incomplete records or results differing from primary profile
+source/query hashes, row counts or exact typed multisets. The two suites total
+**24 supplemental executions**, separate from native and attribution-profile
+counts. Raw logs and operational paths remain private.
+
+CPU/allocation profiling, diagnostics, PING and telemetry are disabled. The Go
+Arrow test samples HeapAlloc every 10 ms, includes pre/post-fetch endpoints,
+captures heap after forced GC, and records process RSS and client-cgroup memory.
+Sampled heap peaks are lower bounds and include uncollected garbage. Post-GC
+heap includes fetched result strings and open statement/connection state.
+Process peak RSS uses Linux `/proc/self/status` `VmHWM`, with current `VmRSS`
+from the same before/after snapshots, and covers startup through post-fetch
+capture. Normalized `getrusage` maximum RSS is retained separately because the
+accounting sources can disagree. Fresh cgroup
+current/peak include runtime/native memory and charged page cache. Sampling and
+forced GC perturb these controls. They neither replace native query timings
+nor turn allocated-byte reductions into a guaranteed peak-memory reduction.

@@ -1,7 +1,8 @@
 # Intent
 
 Requested 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status:
-implementation and validation in progress; human maintainer review outstanding.
+implementation, native/profile/memory validation, independent agent review
+and cleanup are complete. Human maintainer review is outstanding.
 Requestor: Albert Wong. Issue: [#887](https://github.com/redis/redis-adbc-driver/issues/887).
 
 Reduce repeated group-value slice allocation on the typed partial aggregate path.
@@ -16,3 +17,5 @@ Redis Software RAM with independently verified active 4x QPF, DuckDB, PostgreSQL
 ADBC and ClickHouse Arrow. Validate complete outputs, preserve every regression,
 and save scripts/results to GitHub. No SF 1 or SF 10 runs are in scope. Independent
 implementation, EC2 preparation and review may run in parallel.
+
+See [validation](validation.md) and [PR #890](https://github.com/redis/redis-adbc-driver/pull/890).

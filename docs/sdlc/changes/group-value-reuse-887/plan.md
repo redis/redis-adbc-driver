@@ -1,6 +1,7 @@
 # Plan
 
-Started 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: in progress.
+Started 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: implementation and
+native/profile/memory validation, documentation and cleanup complete. Human review is outstanding.
 See [intent](intent.md), [spec](spec.md) and
 [#887](https://github.com/redis/redis-adbc-driver/issues/887).
 
@@ -25,3 +26,5 @@ See [intent](intent.md), [spec](spec.md) and
    independent final reviews, and terminate owned instances/security group/root
    volumes. Keep private logs/profiles and record actual cleanup/cost evidence.
    Human maintainer review remains required before any merge.
+
+See [validation](validation.md) and [PR #890](https://github.com/redis/redis-adbc-driver/pull/890).

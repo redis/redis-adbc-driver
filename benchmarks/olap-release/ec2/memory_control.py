@@ -7,8 +7,10 @@ import argparse
 import base64
 import json
 import math
+import os
 from pathlib import Path
 import re
+from statistics import median
 
 if __package__:
     from .runner import REPO, clients, command, verify_owned
@@ -111,6 +113,49 @@ def audit(output, profiles):
             'method': {k: data[0]['method'][k] for k in ('baseline_source_commit', 'changed_source_commit', 'memory_test_sha256')}}
 
 
+def report(output, profiles):
+    """Render only complete, audited controls; retain each trial in linked JSON and tables."""
+    checked = audit(output, profiles)
+    metrics = ('sampled_heap_alloc_peak_bytes', 'heap_alloc_post_gc_bytes',
+               'process_lifetime_peak_rss_bytes', 'client_cgroup_after_fetch_peak_bytes')
+    heading = '| Suite / query / source | Sampled heap peak | Post-GC heap | Process RSS peak | Fresh cgroup peak |'
+    lines = ['# Supplemental client memory controls', '',
+             '24 fresh client processes; three trials per condition. All values below are MiB (bytes / 1,048,576). '
+             'Every result matches the primary profile schema, row count and typed multiset digest.', '',
+             'This separate Go Arrow control samples HeapAlloc every 10 ms plus both endpoints. Its sampled peak is a lower bound '
+             'and includes uncollected garbage. Post-GC retained heap includes fetched result strings and open statement/connection. '
+             'Process RSS peak is Linux proc-status VmHWM through post-fetch capture, including startup; the separately recorded '
+             'ru_maxrss counter can differ. Fresh-container cgroup peak includes runtime/native allocations and charged page cache '
+             'through post-fetch capture. Sampling and forced GC perturb execution. These are not native timing measurements '
+             'and cannot establish a universal peak-memory reduction.', '',
+             'Source commits: baseline `' + checked['method']['baseline_source_commit'] + '`, changed `' +
+             checked['method']['changed_source_commit'] + '`. Memory test SHA-256: `' + checked['method']['memory_test_sha256'] + '`.', '',
+             '## Medians of three trials', '', heading, '|---|---:|---:|---:|---:|']
+    trials = ['## All memory trials', '', heading.replace('source |', 'source / trial |'), '|---|---:|---:|---:|---:|']
+    allocations = ['## Primary CPU-profile cumulative allocation', '',
+                   'TotalAlloc measures cumulative Go allocation during ExecuteQuery plus full fetch, rather than retained or peak memory. '
+                   'These are the three separate instrumented primary profile trials, not the memory-control processes.', '',
+                   '| Suite / query / source | Median MiB | Trial 0 / 1 / 2 MiB |', '|---|---:|---|']
+    for suite in QUERIES:
+        data = validate(json.loads((Path(output)/suite/'summary.json').read_text()), profiles)
+        for q in QUERIES[suite]:
+            for mode in PINS:
+                name = f'{suite.upper()} Q{q} {mode}'
+                rows = sorted((r for r in data['records'] if r['query_id'] == q and r['mode'] == mode), key=lambda r: r['repeat'])
+                link = f'[{name}]({suite}/summary.json)'
+                values = lambda r: ' | '.join(f'{r[k]/(1<<20):.3f}' for k in metrics)
+                lines.append('| ' + link + ' | ' + values({k: median(r[k] for r in rows) for k in metrics}) + ' |')
+                trials.extend('| ' + name + f' / {r["repeat"]} | ' + values(r) + ' |' for r in rows)
+                primary_path = Path(profiles)/suite/f'q{q}-{mode}'/'summary.json'
+                primary = json.loads(primary_path.read_text())
+                alloc = [r['allocated_bytes'] for r in primary['query_metrics']]
+                require(all(type(n) is int and n >= 0 for n in alloc), 'invalid primary TotalAlloc')
+                target = Path(os.path.relpath(primary_path, output)).as_posix()
+                allocations.append(f'| [{name}]({target}) | {median(alloc)/(1<<20):.3f} | ' +
+                                   ' / '.join(f'{n/(1<<20):.3f}' for n in alloc) + ' |')
+    return '\n'.join(lines + [''] + trials + [''] + allocations) + '\n'
+
+
 def launch(host, label, baseline, changed, test_source):
     identity(baseline, 40); identity(changed, 40)
     require(baseline != changed and re.fullmatch('[a-z0-9-]{1,40}', label), 'invalid revisions/label')
@@ -194,7 +239,9 @@ def main():
     if a.action == 'audit':
         if not a.output or not a.profiles: p.error('audit requires --output and --profiles')
         data = audit(a.output, a.profiles)
+        rendered = report(a.output, a.profiles)
         (a.output/'audit.json').write_text(json.dumps(data, indent=2, allow_nan=False)+'\n')
+        (a.output/'RESULTS.md').write_text(rendered)
         print('Audited supplemental memory executions:', data['validated_executions']); return
     if not a.private or not a.suite or not a.label: p.error('launch/collect require --private, --suite and --label')
     private = a.private.resolve()

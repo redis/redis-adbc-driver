@@ -1,0 +1,18 @@
+{
+  "publication_files_checked": 913,
+  "json_and_jsonl_files_parsed": 52,
+  "private_value_scan_passed": true,
+  "local_markdown_file_links_checked": true,
+  "production_go_sources_match_measured_revision": true,
+  "driver_source_commit": "cdef5bd878c63ee528ab077e6cf6ab6b064bec41",
+  "native_validated_executions": 4288,
+  "go_profile_executions": 24,
+  "supplemental_memory_executions": 24,
+  "memory_test_sha256": "759c6444f9bcd840af6256fdf93a50cc287dca669778d2d53238919830690f22",
+  "software_top_level_tests": {
+    "PASS": 1802,
+    "SKIP": 464,
+    "FAIL": 0
+  },
+  "owned_instances_verified_terminated": 3
+}
