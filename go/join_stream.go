@@ -47,6 +47,9 @@ type starDimension struct {
 	// the fact by its own ON equalities (planSnowflakeShape): a fact row
 	// without a match, or with a NULL key, continues without its columns.
 	outer bool
+	// factKeyed is set when the fact was read first and this dimension (its
+	// root) is filtered by the fact rows' keys (factKeyDemand).
+	factKeyed bool
 }
 type starShape struct {
 	fact     int
@@ -526,8 +529,9 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 	}
 	// scanItemWhere reads item i's need columns through filters. Every
 	// consumer copies the rows it keeps and changes none (a dimension's
-	// starDimRows, the date guards, the serial probe's merges and the spill
-	// files), so a stored table's pages may reuse their row maps (rowPool).
+	// starDimRows, the date guards, the serial probe's merges, the spill
+	// files and the fact rows read first by readFactFirst), so a stored
+	// table's pages may reuse their row maps (rowPool).
 	scanItemWhere := func(i int, filters []Expr, need map[string]bool, consume func([]map[string]Value) error) error {
 		it := jp.items[i]
 		view := it.view()
@@ -609,6 +613,22 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 			return true, err
 		}
 	}
+	// A small keyed fact is read first, and its keys filter the dimensions
+	// (join_fact_first.go). Without fact rows there is no output.
+	facts, factFirst, err := e.readFactFirst(ctx, shape, jp, params, scanItem)
+	if err != nil {
+		return true, err
+	}
+	factKeyed := 0
+	if factFirst {
+		if len(facts) == 0 {
+			e.diagnostics.setPlan(map[string]any{"kind": kind, "fact": shape.fact, "fact_first_rows": 0, "output_page_rows": starOutputPage})
+			return true, nil
+		}
+		if factKeyed, err = e.factKeyDemand(ctx, shape, jp, facts); err != nil {
+			return true, err
+		}
+	}
 	observed := 0
 	branchRows := make([]int, len(shape.dims))
 	retained := make([]int, len(shape.dims)) // rows of each dimension counted in observed
@@ -645,7 +665,7 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 	// Every exit waits for a started prefetch; it is never cancelled.
 	defer func() { shape.factPrefetch.wait() }()
 	for pos, d := range order {
-		if shape.factPrefetch == nil && spill == nil && factPrefetchReady(shape, jp, order, pos) {
+		if shape.factPrefetch == nil && spill == nil && !factFirst && factPrefetchReady(shape, jp, order, pos) {
 			if shape.factPrefetch = e.startFactPrefetch(ctx, shape, jp, params); shape.factPrefetch != nil {
 				shape.factPrefetch.after = pos
 			}
@@ -838,16 +858,26 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 		if shape.factPrefetch != nil {
 			plan["fact_prefetch_after_dimensions"] = shape.factPrefetch.after
 		}
+		if factFirst {
+			plan["fact_first_rows"], plan["fact_keyed_dimensions"] = len(facts), factKeyed
+		}
 		e.diagnostics.setPlan(plan)
+	} else if factFirst {
+		e.diagnostics.setPlan(map[string]any{"kind": kind, "fact": shape.fact, "dimension_count": len(shape.dims), "dimension_rows": branchRows,
+			"fact_first_rows": len(facts), "fact_keyed_dimensions": factKeyed, "output_page_rows": starOutputPage})
 	}
-	demand, err := starFactDimensionDemand(ctx, jp.items[shape.fact].view(), shape.dims, e.demandTermLimit())
-	if err != nil {
-		return true, err
+	// A fact read first is probed as it was read; a spilled join reads it
+	// again by partition (joinSpilledFacts).
+	if !factFirst || spill != nil {
+		demand, err := starFactDimensionDemand(ctx, jp.items[shape.fact].view(), shape.dims, e.demandTermLimit())
+		if err != nil {
+			return true, err
+		}
+		if demand != nil {
+			shape.filters[shape.fact] = append(shape.filters[shape.fact], demand)
+		}
 	}
-	if demand != nil {
-		shape.filters[shape.fact] = append(shape.filters[shape.fact], demand)
-	}
-	if spill == nil {
+	if spill == nil && !factFirst {
 		if handled, err := e.scanParallelStarFacts(ctx, shape, jp, params, visit); handled {
 			return true, err
 		}
@@ -903,7 +933,14 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 		}
 		return nil
 	}
-	if spill == nil {
+	switch {
+	case spill == nil && factFirst:
+		for _, r := range facts {
+			if err = probe(0, r, false); err != nil {
+				break
+			}
+		}
+	case spill == nil:
 		err = scanItem(shape.fact, func(rows []map[string]Value) error {
 			for _, r := range rows {
 				if err := probe(0, r, false); err != nil {
@@ -912,7 +949,7 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 			}
 			return nil
 		})
-	} else {
+	default:
 		// Never with an outer dimension (spillable).
 		err = e.joinSpilledFacts(ctx, shape, spill, scanItem, func(d int, row map[string]Value) error { return probe(d, row, false) },
 			func() bool { return pending != nil })

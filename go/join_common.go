@@ -33,6 +33,14 @@ func (jp *joinPlan) pushdownConjuncts(where Expr) []Expr {
 // not expand to DNF (which could grow exponentially), or mutate shared AST nodes.
 func impliedJoinConjuncts(expr Expr) []Expr {
 	if b, ok := expr.(*Binary); ok && (b.Op == "AND" || b.Op == "OR") {
+		// An IN list implies only itself: every OR its branches would build
+		// below lists the same values. Each level of the list's OR chain
+		// built one more copy and walked every earlier one, so the time was
+		// cubic in its length: a 1,000-value o.id IN list in a join planned
+		// for about 2 s.
+		if _, list := literalDisjunctionColumn(expr); b.Op == "OR" && list {
+			return []Expr{expr}
+		}
 		left, right := impliedJoinConjuncts(b.L), impliedJoinConjuncts(b.R)
 		if b.Op == "AND" {
 			return append(left, right...)
@@ -79,8 +87,11 @@ func literalDisjunctionColumn(expr Expr) (string, bool) {
 	switch b.Op {
 	case "OR":
 		l, lok := literalDisjunctionColumn(b.L)
+		if !lok {
+			return "", false
+		}
 		r, rok := literalDisjunctionColumn(b.R)
-		return l, lok && rok && l == r
+		return l, rok && l == r
 	case "=":
 		if b.nested {
 			return "", false
