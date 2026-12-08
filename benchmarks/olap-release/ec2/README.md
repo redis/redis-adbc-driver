@@ -533,3 +533,7 @@ and preserves increases. In the #888 study, lower unprofiled timing did not
 prevent higher instrumented oversized-bulk elapsed/system CPU or higher
 wide-value retained/sampled heap. Do not collapse these distinct metrics into
 an all-latency or all-memory improvement claim.
+
+## Managed aggregate inputs (#898)
+
+The [2026-12-08 study](../results/issue898-sf01-ec2-2026-12-08/README.md) includes a [replay runbook](../results/issue898-sf01-ec2-2026-12-08/RUNBOOK.md). After full suite passes on idle owned fixtures, `native_query_control.py` runs a balanced ABBAABBA native selected-query control, preserving standard worker result records and pre/post QPF receipts. `audit_native_query_control.py STUDY` checks raw record digests, native library identity, resources, successful exits, complete validations and calculated medians. This supplements full four-product coverage.

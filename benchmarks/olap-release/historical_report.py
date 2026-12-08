@@ -59,12 +59,12 @@ def compare(previous, current):
               'Output ordering and exact Arrow physical types are not asserted.']
     result = {'method': 'historical fresh-host comparison', 'limits': limits, 'audits': audits,
               'suites': suites, 'differences': differences, 'queries': details}
-    lines = ['# Canonical dependency versus previous run', '', *[f'- {x}' for x in limits], '',
+    lines = ['# Historical SF 0.1 comparison', '', *[f'- {x}' for x in limits], '',
              'Seconds are sums of per-query medians including full result fetch. Positive change means slower.', '',
-             '| Suite | Previous Redis | Canonical Redis | Time change |', '|---|---:|---:|---:|']
+             '| Suite | Previous Redis | Current Redis | Time change |', '|---|---:|---:|---:|']
     for suite, r in suites.items():
         lines.append(f"| {suite} | {r['previous']['redis']:.6f} | {r['current']['redis']:.6f} | {r['time_change_percent']['redis']:+.2f}% |")
-    lines += ['', '## All four products', '', '| Suite | Engine | Previous | Canonical run | Time change |', '|---|---|---:|---:|---:|']
+    lines += ['', '## All four products', '', '| Suite | Engine | Previous | Current run | Time change |', '|---|---|---:|---:|---:|']
     for suite, r in suites.items():
         for e in ENGINES:
             lines.append(f"| {suite} | {e} | {r['previous'][e]:.6f} | {r['current'][e]:.6f} | {r['time_change_percent'][e]:+.2f}% |")

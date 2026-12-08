@@ -1,6 +1,6 @@
 # Plan
 
-Date: 2026-12-08 America/Los_Angeles. Requestor: Albert Wong. Status: implementation and validation in progress.
+Date: 2026-12-08 America/Los_Angeles. Requestor: Albert Wong. Status: implementation and local/EC2 validation complete; review and CI pending.
 
 1. Freeze current main baseline, consult current AWS tagging policy and launch three owned hosts with creation tags and bounded shutdown. Run all four products and capture Q1/Q9/Q4/Q76 baseline profiles.
 2. Add a private prebound positional aggregate-input cursor path sharing existing RESP validation and cursor cleanup. Do not change join row maps or decimal accumulation.
@@ -9,3 +9,5 @@ Date: 2026-12-08 America/Los_Angeles. Requestor: Albert Wong. Status: implementa
 5. Save scripts/results, update README, check privacy/links and unchanged historical files, verify termination/volumes/security-group cleanup, open a review PR and follow CI. Human review is required before merge.
 
 See [intent](intent.md) and [spec](spec.md).
+
+See [validation](validation.md) for measured results and checks.
