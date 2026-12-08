@@ -663,18 +663,32 @@ func decodedRowCapacity(only map[string]bool, hint int) int {
 // Only the direct native owned-fact reader supplies a bounded complete-leaf
 // capacity. The ordinary decoder keeps its exact historical allocation policy.
 func decodeRowCapacity(meta *tableMeta, row aggRow, only map[string]bool, hint int) (map[string]Value, error) {
-	if meta.Unmanaged && !unmanagedSourceKey(row[keyField]) {
-		return nil, errorf(adbc.StatusInvalidArgument, "unmanaged index contains a key overlapping driver storage")
-	}
 	out := make(map[string]Value, decodedRowCapacity(only, hint))
+	if err := decodeRowInto(meta, row, only, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// decodeRowInto writes decodeRowCapacity's entries into out: an empty map,
+// or one a residual rejected for an earlier row of the same scan
+// (scanIter.rowMap). Every entry but __rowid is written for every row, so
+// overwriting such a map leaves nothing of the earlier row once a row
+// without __rowid deletes it.
+func decodeRowInto(meta *tableMeta, row aggRow, only map[string]bool, out map[string]Value) error {
+	if meta.Unmanaged && !unmanagedSourceKey(row[keyField]) {
+		return errorf(adbc.StatusInvalidArgument, "unmanaged index contains a key overlapping driver storage")
+	}
 	if meta.KeyRows {
 		out[keyField] = stringValue(row["__key"])
 	} else if raw, ok := row[rowIDField]; ok {
 		v, err := decodeStored(raw, typeInt64)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out[rowIDField] = v
+	} else {
+		delete(out, rowIDField)
 	}
 	for _, c := range meta.Columns {
 		if only != nil && !only[c.Name] {
@@ -684,14 +698,14 @@ func decodeRowCapacity(meta *tableMeta, row aggRow, only map[string]bool, hint i
 		if !ok {
 			v, err := c.missingValue(row)
 			if err != nil {
-				return nil, errorf(adbc.StatusInternal, "column %q: %v", c.Name, err)
+				return errorf(adbc.StatusInternal, "column %q: %v", c.Name, err)
 			}
 			out[c.Name] = v
 			continue
 		}
 		v, err := c.decode(raw)
 		if err != nil {
-			return nil, errorf(adbc.StatusInternal, "column %q: %v", c.Name, err)
+			return errorf(adbc.StatusInternal, "column %q: %v", c.Name, err)
 		}
 		out[c.Name] = v
 	}
@@ -703,7 +717,7 @@ func decodeRowCapacity(meta *tableMeta, row aggRow, only map[string]bool, hint i
 			out[keyField] = nullValue(typeString)
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // scanRequest describes an index lookup followed by a row fetch.
@@ -834,6 +848,11 @@ type scanIter struct {
 	kept       []int
 	late       *lateProjection
 	skip, left int64
+	// rejected is the last decoded row map the residual rejected, which
+	// nothing else holds; the next decoded row is written into it (rowMap).
+	// replyLayout decodes positional HMGET pages (keepReplies).
+	rejected    map[string]Value
+	replyLayout *hashReplyLayout
 }
 
 // newScanIter returns a scanIter for req without a cursor, and the HASH
@@ -1196,6 +1215,13 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 			}
 			return it.nextSnapshotHashValues(ctx, keys, physical)
 		}
+		if it.candidates.fields != nil {
+			keys, fields, values, err := it.candidates.nextReplies(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			return it.keepReplies(keys, fields, values)
+		}
 		keys, rows, err := it.candidates.next(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -1209,6 +1235,13 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 				return nil, nil, err
 			}
 			return it.nextSnapshotHashValues(ctx, keys, physical)
+		}
+		if it.delta.fields != nil {
+			keys, fields, values, err := it.delta.nextReplies(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			return it.keepReplies(keys, fields, values)
 		}
 		keys, rows, err := it.delta.next(ctx)
 		if err != nil {
@@ -1435,6 +1468,7 @@ func (it *scanIter) close(ctx context.Context) {
 	}
 	it.delta = nil
 	it.candidates = nil
+	it.rejected = nil
 	if it.prefetch != nil {
 		it.prefetch.close()
 		it.prefetch = nil
@@ -1467,30 +1501,25 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 	// scalar aggregates the groups of its keys (probeScalar), before rows
 	// are kept.
 	var decoded []map[string]Value
-	if it.residual != nil && it.projection == nil && it.env.exec != nil {
-		if !it.semiProbesReady {
-			it.semiProbes, it.scalarSites, it.semiProbesReady = semiProbeSubqueries(it.residual), scalarProbeSites(it.residual), true
+	if it.pageProbes() {
+		decoded = make([]map[string]Value, len(fetched))
+		page := make([]map[string]Value, 0, len(fetched))
+		for i, raw := range fetched {
+			if raw == nil {
+				continue
+			}
+			vals, err := decodeRowCapacity(it.meta, raw, it.need, it.rowCapacity)
+			if err != nil {
+				return nil, nil, err
+			}
+			decoded[i] = vals
+			page = append(page, vals)
 		}
-		if len(it.semiProbes) > 0 || len(it.scalarSites) > 0 {
-			decoded = make([]map[string]Value, len(fetched))
-			page := make([]map[string]Value, 0, len(fetched))
-			for i, raw := range fetched {
-				if raw == nil {
-					continue
-				}
-				vals, err := decodeRowCapacity(it.meta, raw, it.need, it.rowCapacity)
-				if err != nil {
-					return nil, nil, err
-				}
-				decoded[i] = vals
-				page = append(page, vals)
-			}
-			for _, sq := range it.semiProbes {
-				it.env.exec.probeSemiJoin(it.env.ctx, sq, page, it.env.types)
-			}
-			for _, site := range it.scalarSites {
-				it.env.exec.probeScalar(it.env.ctx, site, page, it.env)
-			}
+		for _, sq := range it.semiProbes {
+			it.env.exec.probeSemiJoin(it.env.ctx, sq, page, it.env.types)
+		}
+		for _, site := range it.scalarSites {
+			it.env.exec.probeScalar(it.env.ctx, site, page, it.env)
 		}
 	}
 	for i, raw := range fetched {
@@ -1553,8 +1582,8 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 		if decoded != nil {
 			vals = decoded[i]
 		} else {
-			var err error
-			if vals, err = decodeRowCapacity(it.meta, raw, it.need, it.rowCapacity); err != nil {
+			vals = it.rowMap()
+			if err := decodeRowInto(it.meta, raw, it.need, vals); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -1565,6 +1594,10 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 				return nil, nil, invalidArg(err)
 			}
 			if b, valid := truthy(ok); !valid || !b {
+				if decoded == nil {
+					// Only this loop saw the map: the next row reuses it.
+					it.rejected = vals
+				}
 				continue
 			}
 		}

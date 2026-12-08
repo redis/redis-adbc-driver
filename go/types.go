@@ -22,8 +22,9 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 )
 
-// Kind is the logical type of a column or value.
-type Kind int
+// Kind is the logical type of a column or value. It is 16 bits so that it
+// shares a word with ColType's string flags and length (see ColType).
+type Kind int16
 
 const (
 	KindNull Kind = iota
@@ -97,23 +98,29 @@ func (k Kind) indexedAsNumeric() bool {
 
 // ColType is the logical type of a column; it is persisted in the table
 // metadata and maps 1:1 onto an Arrow type.
+//
+// The field order is layout only: Kind, Fixed, Text and Length share one
+// word, which makes ColType 80 bytes and Value 144 (#679). A Go map stores a
+// value larger than 128 bytes out of line, one allocation per entry, so a
+// decoded row map of a few columns holds just those entries; at 128 bytes or
+// less every row map would hold eight inline slots (TestValueLayout).
 type ColType struct {
 	Kind Kind
-	Unit arrow.TimeUnit // time, time with time zone and timestamp
-	TZ   string         // timestamp: "" (naive) or "UTC"
+	// Strings: Fixed marks the blank-padded CHAR types and Length is the
+	// declared length of VARCHAR(n) / CHAR(n), 0 without one (see
+	// lengths.go).
+	Fixed bool
+	// Text distinguishes a declared PostgreSQL TEXT from VARCHAR in catalogs.
+	Text   bool
+	Length int32
+	Unit   arrow.TimeUnit // time, time with time zone and timestamp
 	// Precision is a decimal's digits, and a time's or timestamp's declared
 	// fractional-second digits when they are fewer than its unit's (1 or 2
 	// with milliseconds, 4 or 5 with microseconds, 7 or 8 with
 	// nanoseconds), 0 otherwise (see fracType).
 	Precision int32
-	Scale     int32 // decimal
-	// Strings: Length is the declared length of VARCHAR(n) / CHAR(n), 0
-	// without one, and Fixed marks the blank-padded CHAR types (see
-	// lengths.go).
-	Length int32
-	Fixed  bool
-	// Text distinguishes a declared PostgreSQL TEXT from VARCHAR in catalogs.
-	Text      bool
+	Scale     int32  // decimal
+	TZ        string // timestamp: "" (naive) or "UTC"
 	Alias     string
 	Collation string
 	// Rec holds a record's field types (recordOf); nil for a record whose
