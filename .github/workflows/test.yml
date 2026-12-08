@@ -383,6 +383,8 @@ jobs:
           fi
           go vet ./...
           go vet -tags driverlib ./pkg
+          # pkg/duckdb.go builds only into the DuckDB extension's archive.
+          go vet -tags driverlib,duckdb ./pkg
       # Regenerating driver.go would drop the C handle holders and other
       # documented local additions (#655).
       - name: Generated C bridge matches the pinned driverbase template plus local patch

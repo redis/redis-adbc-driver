@@ -23,7 +23,7 @@ func RedisDuckDBValidateReadQuery(query *C.char, err *C.struct_AdbcError) (code 
 	}()
 	parsed, e := redis.ParseScript(C.GoString(query))
 	if e != nil {
-		setErr(err, "invalid read query: %s", e)
+		fmtErr(err, "invalid read query: %s", e)
 		return C.ADBC_STATUS_INVALID_ARGUMENT
 	}
 	if len(parsed) != 1 {
