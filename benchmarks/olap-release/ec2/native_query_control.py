@@ -42,7 +42,9 @@ def checked_record(record, library_hash):
                                   'redis_validated_executions', 'duckdb_validated_executions')}
 
 
-def run(root, baseline_revision, changed_revision, query):
+def run(root, baseline_revision, changed_revision, query, label="native-query-control"):
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,39}', label):
+        raise ValueError('invalid native control label')
     cfg = json.loads((root/'config.json').read_text());repo = root/'source'
     suite, prefix = cfg['suite'], cfg['prefix']
     if suite not in ('tpch', 'tpcds') or not query.isdigit():
@@ -61,7 +63,7 @@ def run(root, baseline_revision, changed_revision, query):
         if 'vcs.revision='+revisions[mode] not in info or 'vcs.modified=false' not in info:
             raise ValueError('native control source/clean-build mismatch')
         hashes[mode] = hashlib.sha256(library.read_bytes()).hexdigest()
-    output = root/'native-query-control';output.mkdir(exist_ok=False)
+    output = root/label;output.mkdir(exist_ok=False)
     sql = root/'results'/suite/'queries'/(query+'.sql')
     source_hash = hashlib.sha256(sql.read_bytes()).hexdigest()
     pid = command('docker', 'inspect', '-f', '{{.State.Pid}}', prefix+'-redis-software-1')
@@ -118,4 +120,5 @@ if __name__ == '__main__':
     p.add_argument('--root', type=Path, required=True)
     p.add_argument('--baseline-revision', required=True);p.add_argument('--changed-revision', required=True)
     p.add_argument('--query', default='1')
-    a = p.parse_args();run(a.root.resolve(), a.baseline_revision, a.changed_revision, a.query)
+    p.add_argument('--label', default='native-query-control')
+    a = p.parse_args();run(a.root.resolve(), a.baseline_revision, a.changed_revision, a.query, a.label)

@@ -5,13 +5,14 @@ package redis
 
 // A lazy DAG for exact numeric inputs. Evaluate roots in original aggregate
 // order and children left-to-right, caching only successful pure expressions.
-// Values are immutable and owned by this row; retained sums copy their digits.
+// Scratch results live through this row; retained sums copy their digits.
 // The general evaluator retains unsupported/unknown literal semantics.
 type partialExpression struct {
 	expr             Expr
 	col, left, right int
 	value            Value
 	generation       uint64
+	scratch          *partialDecimalScratch
 }
 
 type partialExpressions struct {
@@ -24,7 +25,7 @@ func compilePartialExpressions(plan *tupleAggregatePlan, types map[string]ColTyp
 	p := &partialExpressions{roots: make([]int, len(plan.functions))}
 	for i := range p.roots {
 		p.roots[i] = -1
-		if x := plan.argExprs[i]; x != nil && exactDecimalSumInput(x, types) {
+		if x := plan.argExprs[i]; x != nil && (plan.functions[i].Name == "SUM" || plan.functions[i].Name == "AVG") && exactDecimalSumInput(x, types) {
 			p.roots[i] = p.compile(x, plan.cols)
 		}
 	}
@@ -55,6 +56,7 @@ func (p *partialExpressions) compile(x Expr, cols []columnMeta) int {
 		}
 	case *Binary:
 		n.left, n.right = p.compile(x.L, cols), p.compile(x.R, cols)
+		n.scratch = &partialDecimalScratch{}
 		if n.left < 0 || n.right < 0 {
 			return -1
 		}
@@ -66,6 +68,21 @@ func (p *partialExpressions) compile(x Expr, cols []columnMeta) int {
 }
 
 func (p *partialExpressions) nextRow() {
+	// Drop input references and oversized scratch before another row can reuse it.
+	// A worker retains at most this budget of big.Int backing storage across rows.
+	budget := partialDecimalRetainedBytes
+	for i := range p.nodes {
+		n := &p.nodes[i]
+		n.value = Value{}
+		if n.scratch != nil {
+			used := n.scratch.retainedBytes()
+			if used > budget {
+				*n.scratch = partialDecimalScratch{}
+			} else {
+				budget -= used
+			}
+		}
+	}
 	p.generation++
 	if p.generation == 0 {
 		for i := range p.nodes {
@@ -95,11 +112,20 @@ func (p *partialExpressions) value(id int, vals []Value) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		v, err = binaryOp(x.Op, l, r, tzZone{})
+		v, err = n.scratch.eval(x.Op, l, r)
 		if err != nil {
 			return Value{}, err
 		}
 	}
 	n.value, n.generation = v, p.generation
 	return v, nil
+}
+
+// Completion and cancellation release all operand references and high-water
+// buffers. Nodes/plan constants remain independent of concurrent workers.
+func (p *partialExpressions) close() {
+	for i := range p.nodes {
+		p.nodes[i].value = Value{}
+		p.nodes[i].scratch = nil
+	}
 }

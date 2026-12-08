@@ -25,6 +25,16 @@ class NativeQueryControlTest(unittest.TestCase):
         bad=copy.deepcopy(row);bad['redis_worker']['provenance']['process_cpu_affinity']=[0,1,2,3]
         with self.assertRaisesRegex(ValueError,'resource mismatch'):checked_record(bad,'a'*64)
 
+    def test_control_labels_cannot_escape_the_owned_fixture(self):
+        from pathlib import Path
+        from ec2.native_query_control import run
+        from ec2.audit_native_query_control import audit
+        for label in ('../escape', '/tmp/escape', '', 'x'*41):
+            with self.assertRaisesRegex(ValueError, 'invalid native control label'):
+                run(Path('/unused'), 'a'*40, 'b'*40, '1', label)
+            with self.assertRaisesRegex(ValueError, 'invalid native control folder'):
+                audit(Path('/unused'), label)
+
 class NativeControlAuditTest(unittest.TestCase):
     def test_audit_binds_raw_records_and_rejects_tampering_or_lost_validation(self):
         import hashlib

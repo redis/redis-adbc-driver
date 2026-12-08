@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import statistics
+import re
 
 if __package__:
     from .native_query_control import ORDER, checked_record
@@ -11,8 +12,10 @@ else:
     from native_query_control import ORDER, checked_record
 
 
-def audit(study):
-    folder = study/'native-query-control'
+def audit(study, control='native-query-control'):
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,39}',control):
+        raise ValueError('invalid native control folder')
+    folder = study/control
     data = json.loads((folder/'summary.json').read_text());method = data['method'];suite = method['suite']
     if method['order'] != list(ORDER) or len(data['records']) != len(ORDER):
         raise ValueError('incomplete balanced control order')
@@ -60,7 +63,7 @@ def audit(study):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('study',type=Path)
-    a=p.parse_args();result=audit(a.study)
-    (a.study/'native-query-control/audit.json').write_text(json.dumps(result,indent=2)+'\n')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('study',type=Path);p.add_argument('--control',default='native-query-control')
+    a=p.parse_args();result=audit(a.study,a.control)
+    (a.study/a.control/'audit.json').write_text(json.dumps(result,indent=2)+'\n')
     print('Audited selected native control outputs:',result['validated_executions'])
