@@ -44,7 +44,10 @@ func TestHashBatchSoftwareSQLVisibilityAndCorruption(t *testing.T) {
 	if err := json.Unmarshal(data, &counts); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := counts["redis_fcall_ro_commands"].(float64); n == 0 {
+	// Flex mode never batches HASH reads (hashBatchEligible refuses it), so
+	// on the Flex fixture this checks the same visibility and corruption on
+	// Flex's ordinary reads.
+	if n, _ := counts["redis_fcall_ro_commands"].(float64); n == 0 && !h.isFlex() {
 		t.Fatal("SQL fixture did not exercise batch transport")
 	}
 	raw := h.rawClient()

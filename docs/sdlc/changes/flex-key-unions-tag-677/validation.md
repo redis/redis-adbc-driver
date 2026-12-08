@@ -57,8 +57,26 @@ Warm-up execution diagnostics (round 1):
 - The full Go suite on a RAM Software fixture with the OSS Cluster API ([#675's run](../cluster-api-ci-675/validation.md)) includes this change. RAM indexes have no mirror, so it covers only the unchanged NUMERIC paths.
 - **Flex key-union integration tests:** these ran on the same host and Flex database after the timings above, from this change's tree (`main` `9fd8361d` plus the uncommitted change). The root package's test binary ran in the server's network namespace, pinned to 4 CPUs (`GOMAXPROCS=4`), with `REDIS_URI` set to the Flex endpoint and `REDIS_RETAINED_CONTROL_PERSISTENCE=guaranteed`. Selection: `-run '^(TestSQLFlexTagKeyMirror|TestSQLFlexKeyUnionBatches|TestSQLFlexKeyedSemiJoins|TestSQLFlexStarKeyDemandRangesAndUnfilteredDimensions|TestSQLFlexCorrelatedJoinKeepsDemandLimit|TestSQLSemiJoinParallelProbes|TestSQLFlexSnowflakeSharedCandidates|TestSQLFlexStarSplitsCandidatesOverResultLimit)$' -count=1 -v`. All 8 passed with no skips and exit 0. `TestSQLSemiJoinParallelProbes` took 48.6 s; each of the others took 0.9–3.6 s.
 
+## Flex REDIS_URI suite (2026-12-08, #886)
+
+PR #886's `linux-amd64-software-flex-go` check failed at `fc9a2092` and `2fff0f42`. Its log and results artifact could not be downloaded from the development workstation, so `go/flex-uri-suite.sh` (the script the check runs) was rerun on a dedicated EC2 m6id.4xlarge:
+- **Host:** amd64, Ubuntu 24.04.5, kernel 7.0.0-1021-aws, Docker 29.1.3, with the container stores on its NVMe.
+- **Fixtures:** two, side by side, each with its own Compose project and ports. Both used `redislabs/redis:latest` `sha256:679d117a…` (built 2026-11-18): Software 8.2.6-58, Redis 8.8.0, Flex v2 with Search on disk, 1 shard, 2048 MiB with 512 MiB in RAM, `noeviction`, 4x QPF active, 6 Search workers.
+- **Client:** the test binary ran on the host, reaching each fixture over TLS through its localhost Docker published port.
+
+- **PR head `2fff0f42`:** 1,664 top-level tests passed, 593 were skipped and 3 failed: the known `TestSQLTagLongValues`, `TestHashBatchSoftwareSQLVisibilityAndCorruption` and `TestSQLRowValuePushdown`.
+- **`main` `e064b113`** (the `main` that `2fff0f42` merged): 1,662 passed, 592 were skipped and 2 failed: the known failure and `TestHashBatchSoftwareSQLVisibilityAndCorruption`. `TestSQLRowValuePushdown` passed.
+
+The two unexpected failures and their fixes:
+- **`TestSQLRowValuePushdown`** pins the pushed Search queries. With this change, Flex matches an IN union of integer keys on the TAG mirror, for example `@__adbc_ktag_k1:{1|3}` instead of `(@k1:[1 1] | @k1:[3 3])`. Its row results and hash-set count already passed. In Flex mode it now expects the mirror form for its three IN unions and the long IN list. Its other expectations, and every non-Flex one, are unchanged.
+- **`TestHashBatchSoftwareSQLVisibilityAndCorruption`** came from #879, which merged after the last Flex nightly. It required `FCALL_RO` batch reads, which `hashBatchEligible` never allows in Flex mode. It now skips only that assertion in Flex mode and still runs its visibility and corruption checks there.
+
+**Rerun after the fixes.** The branch, after merging `main` `66c6d7b1` and with both fixes, ran on the PR run's fixture with `-run '^(TestHashBatch.*|TestSQLRowValue.*|TestSQLFlexTagKeyMirror|TestSQLFlexKeyUnionBatches|TestSQLFlexKeyedSemiJoins|TestSQLSemiJoinParallelProbes)$'`. All 21 tests passed, none skipped, exit 0.
+
+The host ran for about 35 minutes (about $0.56 on demand) and was terminated, and its security group deleted, after the results were copied.
+
 ## Not run
 
-- The rest of `make test-flex-uri`: the full root-package `REDIS_URI` suite on Flex, checked against `scripts/flex_uri_known_failures.txt`.
+- The full Flex `REDIS_URI` suite on the final tree (`main` `66c6d7b1` merged, both fixes). #886's Flex check runs it.
 - SF1, more than one shard, and RAM.
 - Keys beyond ±2^53 against a live server. Only unit tests cover them.
