@@ -1,0 +1,26 @@
+{
+  "verified_utc": "2026-12-08T22:10:04.912718+00:00",
+  "requested_root_volumes": 3,
+  "individual_volume_lookups_not_found": 1,
+  "paginated_run_tag_inventory_remaining": 2,
+  "verification_method": "Individual DescribeVolumes lookups for all three originally owned volume IDs, plus the paginated benchmark-run-tag inventory. IDs and full AWS receipts retained privately.",
+  "cleanup_complete": false,
+  "per_suite": [
+    {
+      "suite": "ssb",
+      "deleted": false,
+      "aws_result": "deleting"
+    },
+    {
+      "suite": "tpcds",
+      "deleted": false,
+      "aws_result": "deleting"
+    },
+    {
+      "suite": "tpch",
+      "deleted": true,
+      "aws_result": "InvalidVolume.NotFound"
+    }
+  ],
+  "raw_aws_receipts_retained_privately": true
+}

@@ -1,6 +1,6 @@
 {
-  "publication_files_checked": 451,
-  "json_and_jsonl_files_parsed": 30,
+  "publication_files_checked": 452,
+  "json_and_jsonl_files_parsed": 31,
   "private_value_and_key_scan_passed": true,
   "local_markdown_file_links_checked": true,
   "production_go_tree_matches_measured_main_revision": "4b924c4ddbdc1ba3db09a0a0cca6af12cb2d8584",
@@ -14,5 +14,5 @@
     "tpcds": 189
   },
   "owned_instances_verified_terminated": 3,
-  "provider_root_volume_deletion_pending": 3
+  "provider_root_volume_deletion_pending": 2
 }
