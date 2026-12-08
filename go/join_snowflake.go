@@ -835,6 +835,14 @@ func (e *executor) scanParallelDimension(ctx context.Context, shape *starShape, 
 	if n, ok := starRows(base); !ok || n < snowflakeParallelDimensionRows {
 		return false, nil
 	}
+	// A dimension filtered by a small fact's keys (factKeyDemand) is one
+	// Search union of at most demandTermLimit keys: read serially, without
+	// the row-sequence read and candidate count of the chunked reader.
+	for _, dim := range shape.dims {
+		if dim.item == item && dim.factKeyed {
+			return false, nil
+		}
+	}
 	view := it.view()
 	need := map[string]bool{}
 	for c := range shape.need {
