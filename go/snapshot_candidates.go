@@ -66,9 +66,37 @@ const snapshotUnionCandidateBytes = snapshotFlexCandidateBytes
 // unionAlternatives counts a pushed query's union alternatives beyond the
 // first of each union: numeric `(@c:[a a] | @c:[b b])` and TAG `@c:{a | b}`
 // separate them with " | ", which escaped TAG text never contains (spaces
-// are escaped). It only selects how candidates are read.
+// are escaped). A TAG key mirror's union `@__adbc_ktag_c:{a|b}`
+// (keyTagUnionQuery) separates its escaped decimal keys with a bare "|";
+// they contain neither "|" nor "}". Escaped text writes "@" as `\@`, so only
+// an unescaped "@", the mirror's simple name and ":{" start one (#677).
+// Without it a mirrored RAM lookup of 100 keys was read in row-ID windows,
+// 24 more queries and 60% slower than the NUMERIC union it replaced. It only
+// selects how candidates are read.
 func unionAlternatives(query string) int {
-	return strings.Count(query, " | ")
+	n := strings.Count(query, " | ")
+	for i := 0; i < len(query); {
+		at := strings.Index(query[i:], "@"+keyTagPrefix)
+		if at < 0 {
+			break
+		}
+		at += i
+		j := at + 1 + len(keyTagPrefix)
+		for j < len(query) && (query[j] == '_' || query[j] >= 'a' && query[j] <= 'z' || query[j] >= 'A' && query[j] <= 'Z' || query[j] >= '0' && query[j] <= '9') {
+			j++
+		}
+		i = j
+		if (at > 0 && query[at-1] == '\\') || !strings.HasPrefix(query[j:], ":{") {
+			continue
+		}
+		end := strings.IndexByte(query[j:], '}')
+		if end < 0 {
+			break
+		}
+		n += strings.Count(query[j:j+end], "|")
+		i = j + end + 1
+	}
+	return n
 }
 
 type snapshotCandidateScan struct {

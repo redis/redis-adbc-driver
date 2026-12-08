@@ -26,11 +26,24 @@ func TestKeyTagAttrEligibility(t *testing.T) {
 		if got := indexAttrArgs(c); !slices.Equal(got, want) {
 			t.Fatalf("%v: %v", typ, got)
 		}
+		// On RAM (#677) the column is eligible too, but only a new managed
+		// layout (indexCreateArgs) adds its mirror: indexAttrArgs also builds
+		// live, adopted and FT.ALTER attributes, which keep NUMERIC alone.
+		ram := columnMeta{Name: "o.o_orderkey", Field: "o_orderkey", Type: typ, Indexed: true}
+		if attr, ok := keyTagAttr(ram); !ok || attr != "__adbc_ktag_o_orderkey" {
+			t.Fatalf("RAM %v: %q %v", typ, attr, ok)
+		}
+		if got := indexAttrArgs(ram); !slices.Equal(got, []any{"o_orderkey", "NUMERIC", "SORTABLE"}) {
+			t.Fatalf("RAM %v: %v", typ, got)
+		}
+		want = []any{"o_orderkey", "NUMERIC", "SORTABLE", "o_orderkey", "AS", "__adbc_ktag_o_orderkey", "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE"}
+		if got := indexAttrArgsMirror(ram, true); !slices.Equal(got, want) {
+			t.Fatalf("RAM %v: %v", typ, got)
+		}
 	}
 	date := ColType{Kind: KindDate}
 	float := ColType{Kind: KindFloat64}
 	for name, c := range map[string]columnMeta{
-		"standard index": {Name: "a", Type: typeInt64, Indexed: true},
 		"string":         plain(columnMeta{Name: "a", Type: typeString}),
 		"date":           plain(columnMeta{Name: "a", Type: date}),
 		"float":          plain(columnMeta{Name: "a", Type: float}),
@@ -74,7 +87,8 @@ func keyTagTestTable() *tableMeta {
 		Columns: []columnMeta{{Name: "f.a", Field: "a", Type: typeInt64, Indexed: true, PlainIndex: true}}}
 }
 
-// A mirror is used only when every published index of the table has it.
+// A mirror is used only when every published index of the table has it, on
+// Flex and on RAM, and only for a managed table.
 func TestKeyTagIndexedRequiresEverySegment(t *testing.T) {
 	ctx := context.Background()
 	m := keyTagTestTable()
@@ -89,12 +103,49 @@ func TestKeyTagIndexedRequiresEverySegment(t *testing.T) {
 		t.Fatal("an older unmirrored segment used the mirror", ok, err)
 	}
 	m.SnapshotSegments = nil
+	// A DML statement's table ends with its own private output, whose index
+	// is created only when it is sealed. The published indexes decide, with
+	// no FT.INFO of the private one (this store has no client): on RAM its
+	// refusal failed DML joins and MERGE (#677).
+	private := snapshotRows(strings.Repeat("c", 32))
+	owned := context.WithValue(ctx, snapshotContextKey{}, &snapshotScope{write: true, owned: map[string]bool{snapshotDataID(private): true}})
+	staged := *m
+	staged.SnapshotSegments = []snapshotSegment{{Prefix: m.KeyPrefix, Index: m.IndexName, Rows: 5}}
+	staged.KeyPrefix, staged.IndexName = private, "idx:f_working"
+	if attr, ok, err := s.keyTagIndexed(owned, &staged, cm); err != nil || !ok || attr != "__adbc_ktag_a" {
+		t.Fatal("staged", attr, ok, err)
+	}
+	only := staged
+	only.SnapshotSegments = nil
+	if _, ok, err := s.keyTagIndexed(owned, &only, cm); err != nil || ok {
+		t.Fatal("a table with only private output used the mirror", ok, err)
+	}
+	// Outside the statement that segment is published and counts.
+	s.keyTags.indexes["idx:f_working"] = map[string]bool{}
+	if _, ok, err := s.keyTagIndexed(ctx, &staged, cm); err != nil || ok {
+		t.Fatal("an unmirrored published segment used the mirror", ok, err)
+	}
+	delete(s.keyTags.indexes, "idx:f_working")
+	// A RAM table (#677) uses its mirror the same way.
+	ram, ramStore := *m, &store{}
+	ram.PlainIndex = false
+	ram.Columns = []columnMeta{{Name: "f.a", Field: "a", Type: typeInt64, Indexed: true}}
+	ramStore.keyTags.indexes = s.keyTags.indexes
+	ramCol, _ := ram.column("f.a")
+	if attr, ok, err := ramStore.keyTagIndexed(ctx, &ram, ramCol); err != nil || !ok || attr != "__adbc_ktag_a" {
+		t.Fatal("RAM", attr, ok, err)
+	}
+	ramStore.keyTags.indexes = map[string]map[string]bool{"idx:f": {}}
+	if _, ok, err := ramStore.keyTagIndexed(ctx, &ram, ramCol); err != nil || ok {
+		t.Fatal("an unmirrored RAM index used the mirror", ok, err)
+	}
 	for name, change := range map[string]func(*tableMeta, *store){
-		"RAM":       func(_ *tableMeta, s *store) { s.flex = false },
 		"live":      func(m *tableMeta, _ *store) { m.Live = true },
 		"unmanaged": func(m *tableMeta, _ *store) { m.Unmanaged = true },
 		"adopted":   func(m *tableMeta, _ *store) { m.Adopted = true },
-		"standard":  func(m *tableMeta, _ *store) { m.PlainIndex = false },
+		"key rows":  func(m *tableMeta, _ *store) { m.KeyRows = true },
+		"foreign":   func(m *tableMeta, _ *store) { m.Foreign = true },
+		"app index": func(m *tableMeta, _ *store) { m.AppIndex = true },
 		"cleanup":   func(m *tableMeta, _ *store) { m.PendingCleanup = []string{"x"} },
 	} {
 		mm, ss := *m, &store{flex: true}
@@ -150,6 +201,47 @@ func TestKeyTagUnionQuery(t *testing.T) {
 	}
 	if q, ok := keyTagUnionQuery(missing, "__adbc_ktag_a", keyValues(11, 20), utcZone); !ok || q != `@__adbc_ktag_a:{11|20}` {
 		t.Fatalf("%v %s", ok, q)
+	}
+}
+
+// A mirror's union counts each of its keys as an alternative, as a NUMERIC
+// union does, so a mirrored lookup of snapshotUnionCompleteTerms keys or more
+// gets the complete candidate read instead of row-ID windows (#677).
+func TestUnionAlternativesCountsTagMirrors(t *testing.T) {
+	cm := columnMeta{Name: "a", Type: typeInt64, Indexed: true}
+	var keys []int64
+	for i := range int64(snapshotUnionCompleteTerms) {
+		keys = append(keys, 3*i-50) // no runs, some negative
+	}
+	numeric, ok := unionQuery(cm, keyValues(keys...), utcZone)
+	if !ok {
+		t.Fatal("no NUMERIC union")
+	}
+	mirror, ok := keyTagUnionQuery(cm, "__adbc_ktag_a", keyValues(keys...), utcZone)
+	if !ok || !strings.HasPrefix(mirror, "@__adbc_ktag_a:{") {
+		t.Fatalf("%v %s", ok, mirror)
+	}
+	want := snapshotUnionCompleteTerms - 1
+	for _, q := range []string{numeric, mirror} {
+		if n := unionAlternatives(q); n != want {
+			t.Fatalf("%d alternatives in %s, want %d", n, q, want)
+		}
+	}
+	for q, want := range map[string]int{
+		"@__adbc_ktag_a:{1}":                             0,
+		"@__adbc_ktag_a:{1|2|3} @k2:{b | c}":             3,
+		"(@__adbc_ktag_a:{10|20} | @__rowid:[-inf 42])":  2,
+		"@__adbc_ktag_a:{1|2} @__adbc_ktag_b:{\\-3|4|5}": 3,
+		"(@a:[1 1] | @a:[2 2]) @s:{x}":                   1,
+		// Escaped TAG text that spells a mirror's union is not one.
+		"@s:{\\@__adbc_ktag_a\\:\\{1\\|2\\}}": 0,
+		// A mirror name without a TAG union, and an unclosed one.
+		"@__adbc_ktag_a:[1 1]": 0,
+		"@__adbc_ktag_a:{1|2":  0,
+	} {
+		if n := unionAlternatives(q); n != want {
+			t.Errorf("unionAlternatives(%s) = %d, want %d", q, n, want)
+		}
 	}
 }
 
@@ -402,13 +494,15 @@ func mirroredStores() (mirrored, plain, ram *store) {
 	mirrored.keyTags.indexes = map[string]map[string]bool{"idx:f": {"__adbc_ktag_a": true}}
 	plain = &store{flex: true}
 	plain.keyTags.indexes = map[string]map[string]bool{"idx:f": {}}
-	return mirrored, plain, &store{}
+	ram = &store{}
+	ram.keyTags.indexes = map[string]map[string]bool{"idx:f": {}}
+	return mirrored, plain, ram
 }
 
 // Other key unions than a streamed join's demand use the mirror too (#677):
 // values are converted to the column's type first, and one that cannot equal
-// a stored value is left out. Without the mirror, and on RAM, the union is
-// unionQuery's, as before.
+// a stored value is left out. Without the mirror, on Flex or on RAM, the
+// union is unionQuery's, as before.
 func TestKeyUnionQueryUsesTagMirror(t *testing.T) {
 	ctx := context.Background()
 	m := keyTagTestTable()
@@ -578,6 +672,12 @@ func TestKeyTagMirrorFieldBudget(t *testing.T) {
 			if _, again := indexFields(indexCreateArgs(&other)); !slices.Equal(again, mirrored) {
 				t.Fatalf("another layout mirrors %v, want %v", again, mirrored)
 			}
+			// A RAM index of the table has the same attributes and mirrors (#677).
+			ram := *tc.meta
+			ram.PlainIndex = false
+			if fields, again := indexFields(indexCreateArgs(&ram)); fields != tc.fields || !slices.Equal(again, mirrored) {
+				t.Fatalf("RAM: %d attributes, mirrors %v; want %d and %v", fields, again, tc.fields, mirrored)
+			}
 		})
 	}
 	// The imported source key takes one attribute.
@@ -586,10 +686,21 @@ func TestKeyTagMirrorFieldBudget(t *testing.T) {
 	if fields, mirrored := indexFields(indexCreateArgs(meta)); fields != flexIndexFieldBudget || len(mirrored) != flexIndexFieldBudget-3-64 {
 		t.Fatalf("with a source key: %d attributes, %d mirrors", fields, len(mirrored))
 	}
-	// Default mode has no mirrors.
-	meta = table(63, 1)
-	meta.PlainIndex = false
-	if _, mirrored := indexFields(indexCreateArgs(meta)); len(mirrored) != 0 {
-		t.Fatalf("default mode mirrors %v", mirrored)
+	// On RAM only managed tables get mirrors: the others' integer fields need
+	// not hold the driver's canonical decimal text.
+	for name, kind := range map[string]func(*tableMeta){
+		"live":      func(m *tableMeta) { m.Live = true },
+		"unmanaged": func(m *tableMeta) { m.Unmanaged = true },
+		"adopted":   func(m *tableMeta) { m.Adopted = true },
+		"key rows":  func(m *tableMeta) { m.KeyRows = true },
+		"foreign":   func(m *tableMeta) { m.Foreign = true },
+		"app index": func(m *tableMeta) { m.AppIndex = true },
+	} {
+		meta := table(16, 1)
+		meta.PlainIndex = false
+		kind(meta)
+		if _, mirrored := indexFields(indexCreateArgs(meta)); len(mirrored) != 0 || keyTagMirrorBudget(meta) != 0 {
+			t.Errorf("RAM %s table mirrors %v", name, mirrored)
+		}
 	}
 }

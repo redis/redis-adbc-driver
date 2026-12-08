@@ -40,9 +40,12 @@ func TestFlexPlainSchema(t *testing.T) {
 	if c.inPipeline() || c.sortsExactly() || loadsExactly(c) {
 		t.Fatal("plain index qualified for sortable pushdown")
 	}
+	// The standard (RAM) schema keeps SORTABLE and INDEXEMPTY and mirrors the
+	// same integer column after its sortable NUMERIC attribute (#677).
 	meta.PlainIndex = false
-	if args := fmt.Sprint(indexCreateArgs(meta)); !strings.Contains(args, "SORTABLE") || !strings.Contains(args, "INDEXEMPTY") || strings.Contains(args, keyTagPrefix) {
-		t.Fatal("standard schema lost SORTABLE or INDEXEMPTY, or has a key mirror", args)
+	if args := fmt.Sprint(indexCreateArgs(meta)); !strings.Contains(args, "INDEXEMPTY") ||
+		!strings.Contains(args, "__rowid NUMERIC SORTABLE n NUMERIC SORTABLE n AS __adbc_ktag_n TAG SEPARATOR "+tagSeparator+" CASESENSITIVE s TAG") {
+		t.Fatal("standard schema lost SORTABLE or INDEXEMPTY, or its key mirror", args)
 	}
 }
 

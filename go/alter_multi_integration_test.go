@@ -369,7 +369,9 @@ func TestSQLAlterLeftoverAttribute(t *testing.T) {
 		t.Fatal("late failure did not leave a real private index", err)
 	}
 	info := indexInfoOf(reply)
-	if info.keyType != "HASH" || !slices.Equal(info.prefixes, []string{private.prefix()}) || len(info.attrs) != 5 {
+	// __rowid, the deletion marker, id, extra and more, and the TAG key
+	// mirrors of the integers id and extra (#677).
+	if info.keyType != "HASH" || !slices.Equal(info.prefixes, []string{private.prefix()}) || len(info.attrs) != 7 {
 		t.Fatal("late index does not belong to staged ALTER output")
 	}
 	st.abortSnapshot(pin, work)
@@ -399,7 +401,8 @@ func TestSQLAlterLeftoverAttribute(t *testing.T) {
 		t.Fatalf("private ALTER changed pinned source: %v %v", rows, err)
 	}
 	reply, err = st.searchDo(oldCtx, old.index(), "FT.INFO", old.index()).Result()
-	if err != nil || len(indexInfoOf(reply).attrs) != 3 {
+	// __rowid, the deletion marker, id and id's TAG key mirror (#677).
+	if err != nil || len(indexInfoOf(reply).attrs) != 4 {
 		t.Fatal("pinned source index changed", err)
 	}
 	snapshotReapTest(st, h.ctx)
