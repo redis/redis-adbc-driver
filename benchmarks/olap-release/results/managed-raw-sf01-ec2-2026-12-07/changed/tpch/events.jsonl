@@ -1,0 +1,26 @@
+{"event": "prepared", "suite": "tpch", "scale_factor": 0.1, "queries": 22}
+{"event": "load_done", "table": "customer", "rows": 15000, "ingest_returned_rows": null, "seconds": 0.014429574000132561}
+{"event": "load_done", "table": "lineitem", "rows": 600572, "ingest_returned_rows": null, "seconds": 0.03478747300005125}
+{"event": "load_done", "table": "nation", "rows": 25, "ingest_returned_rows": null, "seconds": 0.004719267999917065}
+{"event": "load_done", "table": "orders", "rows": 150000, "ingest_returned_rows": null, "seconds": 0.013616872999591578}
+{"event": "load_done", "table": "part", "rows": 20000, "ingest_returned_rows": null, "seconds": 0.006478713999968022}
+{"event": "load_done", "table": "partsupp", "rows": 80000, "ingest_returned_rows": null, "seconds": 0.009554735000165238}
+{"event": "load_done", "table": "region", "rows": 5, "ingest_returned_rows": null, "seconds": 0.004992060999938985}
+{"event": "load_done", "table": "supplier", "rows": 1000, "ingest_returned_rows": null, "seconds": 0.004791344000295794}
+{"event": "comparison_load", "engine": "postgresql", "table": "customer", "rows": 15000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "customer", "rows": 15000}
+{"event": "comparison_load", "engine": "postgresql", "table": "lineitem", "rows": 600572}
+{"event": "comparison_load", "engine": "clickhouse", "table": "lineitem", "rows": 600572}
+{"event": "comparison_load", "engine": "postgresql", "table": "nation", "rows": 25}
+{"event": "comparison_load", "engine": "clickhouse", "table": "nation", "rows": 25}
+{"event": "comparison_load", "engine": "postgresql", "table": "orders", "rows": 150000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "orders", "rows": 150000}
+{"event": "comparison_load", "engine": "postgresql", "table": "part", "rows": 20000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "part", "rows": 20000}
+{"event": "comparison_load", "engine": "postgresql", "table": "partsupp", "rows": 80000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "partsupp", "rows": 80000}
+{"event": "comparison_load", "engine": "postgresql", "table": "region", "rows": 5}
+{"event": "comparison_load", "engine": "clickhouse", "table": "region", "rows": 5}
+{"event": "comparison_load", "engine": "postgresql", "table": "supplier", "rows": 1000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "supplier", "rows": 1000}
+{"event": "complete", "suite": "tpch"}

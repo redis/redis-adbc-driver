@@ -1,7 +1,9 @@
 # Plan
 
-Date: 2026-12-07. Status: implementation in progress. See [intent](intent.md)
-and [spec](spec.md). Human maintainer review remains outstanding.
+Started 2026-12-07; implementation and all validation completed 2026-12-08 UTC.
+Status: complete, pending human maintainer review. See [intent](intent.md),
+[spec](spec.md), [validation](validation.md) and
+[PR #882](https://github.com/redis/redis-adbc-driver/pull/882).
 
 1. Implement the managed raw decoder and cursor selection in Go; add differential
    scalar, ownership, attribute, malformed reply, warning and no-replay tests.
@@ -17,3 +19,8 @@ and [spec](spec.md). Human maintainer review remains outstanding.
 6. Review publication privacy and source provenance, publish to GitHub, terminate
    owned AWS resources and remove the local Software fixture. Record validation,
    review limitations and cleanup evidence before marking the PR ready.
+
+All six steps are complete. Final evidence, independent reviews and cleanup are
+recorded in validation.md; the PR remains unmerged for human maintainer review.
+The first raw-frame allocation regression and intermediate retention limit remain
+visible in the study; final memory savings are not described as a suite speedup.

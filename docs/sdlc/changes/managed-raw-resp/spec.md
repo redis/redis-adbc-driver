@@ -1,7 +1,10 @@
 # Specification
 
-Date: 2026-12-07. Status: implemented; evidence pending. See [intent](intent.md)
-and [plan](plan.md). Baseline: resolved PR #879 merge commit
+Dated 2026-12-07; validated 2026-12-08 UTC. Status: implemented and verified;
+human maintainer review outstanding. See [intent](intent.md), [plan](plan.md)
+and [validation](validation.md). Final measured production source is
+`2942f9d2ac614a45517fcff6c04d299628d7cf24` in
+[PR #882](https://github.com/redis/redis-adbc-driver/pull/882). Baseline: resolved PR #879 merge commit
 `7a076de4420de359162c645771e6be5b275feed6`.
 
 Select raw transport before execution for aggregate requests with an immutable

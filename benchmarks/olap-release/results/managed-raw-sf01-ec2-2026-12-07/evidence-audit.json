@@ -1,0 +1,276 @@
+{
+  "verification": "public evidence integrity audit; independent full result validation ran inside the isolated harness",
+  "passes": {
+    "baseline": {
+      "ssb": {
+        "queries": 13,
+        "engines": 4,
+        "validated_executions": 208,
+        "driver_source_commit": "7a076de4420de359162c645771e6be5b275feed6",
+        "native_library_sha256": "e9f10f90659ecf0c02e94943ed899014ab3dc6845da38c9e59afc9cbe6c6fabe",
+        "source_manifest_sha256": "f6035202a9771f0d96be6b7f484e4a3d2e06a3b85aecaae83c7688666b8c1914",
+        "query_manifest_sha256": "03d8eb9e0897825cb3d658d49aac1a9c8ed82f38620bfd45b4bcbce105c57f0c",
+        "software_pre_and_post_verified": true,
+        "preflight_evidence": "metadata.server: initial live management readback",
+        "qpf_scaling_factor": 4,
+        "client_cpu_affinity": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "client_memory_limit_bytes": 8589934592,
+        "harness_file_sha256": {
+          "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+          "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+          "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+          "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+          "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+          "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+        }
+      },
+      "tpch": {
+        "queries": 22,
+        "engines": 4,
+        "validated_executions": 352,
+        "driver_source_commit": "7a076de4420de359162c645771e6be5b275feed6",
+        "native_library_sha256": "e9f10f90659ecf0c02e94943ed899014ab3dc6845da38c9e59afc9cbe6c6fabe",
+        "source_manifest_sha256": "9607ca638c8dde226ef9e86a687605ecfe3431953ce9455c4bf6cd1c7b28987c",
+        "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+        "software_pre_and_post_verified": true,
+        "preflight_evidence": "metadata.server: initial live management readback",
+        "qpf_scaling_factor": 4,
+        "client_cpu_affinity": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "client_memory_limit_bytes": 8589934592,
+        "harness_file_sha256": {
+          "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+          "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+          "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+          "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+          "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+          "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+        }
+      },
+      "tpcds": {
+        "queries": 99,
+        "engines": 4,
+        "validated_executions": 1584,
+        "driver_source_commit": "7a076de4420de359162c645771e6be5b275feed6",
+        "native_library_sha256": "e9f10f90659ecf0c02e94943ed899014ab3dc6845da38c9e59afc9cbe6c6fabe",
+        "source_manifest_sha256": "9ebeb5cae1cbc3cba3cce7e198b28774837190dfa9a9f85547e4ad7f5f73191c",
+        "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+        "software_pre_and_post_verified": true,
+        "preflight_evidence": "metadata.server: initial live management readback",
+        "qpf_scaling_factor": 4,
+        "client_cpu_affinity": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "client_memory_limit_bytes": 8589934592,
+        "harness_file_sha256": {
+          "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+          "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+          "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+          "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+          "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+          "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+        }
+      }
+    },
+    "changed": {
+      "ssb": {
+        "queries": 13,
+        "engines": 4,
+        "validated_executions": 208,
+        "driver_source_commit": "2942f9d2ac614a45517fcff6c04d299628d7cf24",
+        "native_library_sha256": "daed8dd5b55f606a4db3145aadcfccefe164efb9e2c01d2ec98e60bd5b8a9cab",
+        "source_manifest_sha256": "f6035202a9771f0d96be6b7f484e4a3d2e06a3b85aecaae83c7688666b8c1914",
+        "query_manifest_sha256": "03d8eb9e0897825cb3d658d49aac1a9c8ed82f38620bfd45b4bcbce105c57f0c",
+        "software_pre_and_post_verified": true,
+        "preflight_evidence": "redis-preflight.json",
+        "qpf_scaling_factor": 4,
+        "client_cpu_affinity": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "client_memory_limit_bytes": 8589934592,
+        "harness_file_sha256": {
+          "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+          "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+          "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+          "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+          "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+          "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+        }
+      },
+      "tpch": {
+        "queries": 22,
+        "engines": 4,
+        "validated_executions": 352,
+        "driver_source_commit": "2942f9d2ac614a45517fcff6c04d299628d7cf24",
+        "native_library_sha256": "daed8dd5b55f606a4db3145aadcfccefe164efb9e2c01d2ec98e60bd5b8a9cab",
+        "source_manifest_sha256": "9607ca638c8dde226ef9e86a687605ecfe3431953ce9455c4bf6cd1c7b28987c",
+        "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+        "software_pre_and_post_verified": true,
+        "preflight_evidence": "redis-preflight.json",
+        "qpf_scaling_factor": 4,
+        "client_cpu_affinity": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "client_memory_limit_bytes": 8589934592,
+        "harness_file_sha256": {
+          "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+          "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+          "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+          "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+          "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+          "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+        }
+      },
+      "tpcds": {
+        "queries": 99,
+        "engines": 4,
+        "validated_executions": 1584,
+        "driver_source_commit": "2942f9d2ac614a45517fcff6c04d299628d7cf24",
+        "native_library_sha256": "daed8dd5b55f606a4db3145aadcfccefe164efb9e2c01d2ec98e60bd5b8a9cab",
+        "source_manifest_sha256": "9ebeb5cae1cbc3cba3cce7e198b28774837190dfa9a9f85547e4ad7f5f73191c",
+        "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+        "software_pre_and_post_verified": true,
+        "preflight_evidence": "redis-preflight.json",
+        "qpf_scaling_factor": 4,
+        "client_cpu_affinity": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "client_memory_limit_bytes": 8589934592,
+        "harness_file_sha256": {
+          "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+          "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+          "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+          "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+          "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+          "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+        }
+      }
+    },
+    "unbuffered": {
+      "ssb": {
+        "queries": 13,
+        "engines": 4,
+        "validated_executions": 208,
+        "driver_source_commit": "fe23cbba0f67abc4e0843921af9e96e8096baaf3",
+        "native_library_sha256": "561f47763521d740357fbf2db3a49a82a17fc3ea900894dcca61ebf7a5f08161",
+        "source_manifest_sha256": "f6035202a9771f0d96be6b7f484e4a3d2e06a3b85aecaae83c7688666b8c1914",
+        "query_manifest_sha256": "03d8eb9e0897825cb3d658d49aac1a9c8ed82f38620bfd45b4bcbce105c57f0c",
+        "software_pre_and_post_verified": true,
+        "preflight_evidence": "redis-preflight.json",
+        "qpf_scaling_factor": 4,
+        "client_cpu_affinity": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "client_memory_limit_bytes": 8589934592,
+        "harness_file_sha256": {
+          "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+          "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+          "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+          "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+          "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+          "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+        }
+      },
+      "tpch": {
+        "queries": 22,
+        "engines": 4,
+        "validated_executions": 352,
+        "driver_source_commit": "fe23cbba0f67abc4e0843921af9e96e8096baaf3",
+        "native_library_sha256": "561f47763521d740357fbf2db3a49a82a17fc3ea900894dcca61ebf7a5f08161",
+        "source_manifest_sha256": "9607ca638c8dde226ef9e86a687605ecfe3431953ce9455c4bf6cd1c7b28987c",
+        "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+        "software_pre_and_post_verified": true,
+        "preflight_evidence": "redis-preflight.json",
+        "qpf_scaling_factor": 4,
+        "client_cpu_affinity": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "client_memory_limit_bytes": 8589934592,
+        "harness_file_sha256": {
+          "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+          "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+          "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+          "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+          "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+          "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+        }
+      },
+      "tpcds": {
+        "queries": 99,
+        "engines": 4,
+        "validated_executions": 1584,
+        "driver_source_commit": "fe23cbba0f67abc4e0843921af9e96e8096baaf3",
+        "native_library_sha256": "561f47763521d740357fbf2db3a49a82a17fc3ea900894dcca61ebf7a5f08161",
+        "source_manifest_sha256": "9ebeb5cae1cbc3cba3cce7e198b28774837190dfa9a9f85547e4ad7f5f73191c",
+        "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+        "software_pre_and_post_verified": true,
+        "preflight_evidence": "redis-preflight.json",
+        "qpf_scaling_factor": 4,
+        "client_cpu_affinity": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "client_memory_limit_bytes": 8589934592,
+        "harness_file_sha256": {
+          "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+          "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+          "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+          "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+          "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+          "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+        }
+      }
+    }
+  },
+  "validated_executions": 6432,
+  "validation": "complete independent multiset comparison; numeric relative 1e-7, absolute 1e-6",
+  "limits": [
+    "result ordering and exact Arrow physical types not validated by native harness",
+    "baseline-first ordered passes, not randomized statistical inference"
+  ],
+  "profile_controls": {
+    "control": "baseline-vs-changed source revisions; HASH batching default disabled",
+    "queries": 4,
+    "profile_executions": 24,
+    "validated_profile_executions": 24,
+    "matching_typed_multisets_per_query": true,
+    "native_query_hash_and_row_count_checks": true,
+    "driver_source_commits": {
+      "baseline": "7a076de4420de359162c645771e6be5b275feed6",
+      "changed": "2942f9d2ac614a45517fcff6c04d299628d7cf24"
+    },
+    "compiled_binary_sha256": [
+      "5e18d7b3e731a38a42705ae9bf753c023338f096efbf5c9ff77a879e90ca6036",
+      "8955c1cd00a914ab769702bfbe3d0d2b14950244b84aad0cebb48fead7a504cb"
+    ]
+  }
+}

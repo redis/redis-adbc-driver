@@ -1,0 +1,39 @@
+File: query.test
+Build ID: c471bd85c347ded26945dd325fdbc1301543550e
+Type: cpu
+Time: 2026-12-08 00:06:27 UTC
+Duration: 11.26s, Total samples = 23.55s (209.06%)
+Showing nodes accounting for 12.37s, 52.53% of 23.55s total
+Dropped 419 nodes (cum <= 0.12s)
+Showing top 30 nodes out of 299
+      flat  flat%   sum%        cum   cum%
+     1.71s  7.26%  7.26%      3.71s 15.75%  runtime.pcvalue
+     1.02s  4.33% 11.59%      1.35s  5.73%  runtime.step
+     0.89s  3.78% 15.37%      1.02s  4.33%  runtime.tryDeferToSpanScan
+     0.80s  3.40% 18.77%      0.80s  3.40%  internal/bytealg.IndexByteString
+     0.60s  2.55% 21.32%      4.45s 18.90%  github.com/adbc-drivers/redis/go.(*partialExpressions).value
+     0.54s  2.29% 23.61%      0.54s  2.29%  runtime.memmove
+     0.53s  2.25% 25.86%      2.57s 10.91%  github.com/adbc-drivers/redis/go.(*scanProjection).decodeInto
+     0.48s  2.04% 27.90%      1.46s  6.20%  runtime.mallocgcTinySC2
+     0.44s  1.87% 29.77%      0.44s  1.87%  internal/runtime/syscall/linux.Syscall6
+     0.39s  1.66% 31.42%      0.41s  1.74%  runtime.findfunc
+     0.36s  1.53% 32.95%      7.55s 32.06%  github.com/adbc-drivers/redis/go.(*typedPartialGroups).add
+     0.34s  1.44% 34.39%      0.34s  1.44%  runtime.(*moduledata).textAddr
+     0.33s  1.40% 35.80%      0.33s  1.40%  runtime.readvarint (inline)
+     0.32s  1.36% 37.15%      1.03s  4.37%  runtime.scanObjectsSmall
+     0.26s  1.10% 38.26%      3.06s 12.99%  github.com/redis/go-redis/v9/internal/proto.(*Reader).readRawReplyWriteTo
+     0.25s  1.06% 39.32%      0.70s  2.97%  bufio.(*Reader).ReadSlice
+     0.25s  1.06% 40.38%      1.46s  6.20%  github.com/adbc-drivers/redis/go.decodeStored
+     0.25s  1.06% 41.44%      0.25s  1.06%  runtime.memclrNoHeapPointers
+     0.24s  1.02% 42.46%      0.33s  1.40%  internal/runtime/maps.(*Map).putSlotSmallFastStr
+     0.24s  1.02% 43.48%      1.46s  6.20%  runtime.mallocgcSmallScanNoHeaderSC4
+     0.24s  1.02% 44.50%      0.24s  1.02%  runtime.markBits.setMarked (inline)
+     0.23s  0.98% 45.48%      3.72s 15.80%  github.com/adbc-drivers/redis/go.binaryOp
+     0.22s  0.93% 46.41%      0.36s  1.53%  internal/runtime/maps.(*Map).getWithoutKeySmallFastStr
+     0.22s  0.93% 47.35%      0.26s  1.10%  runtime.(*_panic).nextDefer
+     0.22s  0.93% 48.28%      0.25s  1.06%  runtime.lock2
+     0.21s  0.89% 49.17%      2.10s  8.92%  runtime.(*unwinder).resolveInternal
+     0.20s  0.85% 50.02%      1.52s  6.45%  github.com/adbc-drivers/redis/go.columnMeta.decode
+     0.20s  0.85% 50.87%      0.20s  0.85%  runtime.acquirem (inline)
+     0.20s  0.85% 51.72%      6.73s 28.58%  runtime.mallocgc
+     0.19s  0.81% 52.53%      4.91s 20.85%  runtime.tracebackPCs
