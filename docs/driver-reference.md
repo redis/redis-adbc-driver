@@ -5347,9 +5347,13 @@ SELECT * FROM redis_adbc_scan(
 );
 ```
 
-Build from source and load the resulting extension with unsigned extensions
-enabled in the matching DuckDB engine. Community-registry installation remains
-pending acceptance and deployment. SQL inside `redis_adbc_scan` runs through the
+Build from source, or use a checksummed release binary, and load it with
+unsigned extensions enabled in the matching DuckDB engine. The DuckDB community
+registry also builds it (`INSTALL redis_adbc FROM community; LOAD redis_adbc;`)
+and can trail the latest extension release. On 2026-12-07 it served extension
+0.0.34 for DuckDB 2.0.1, whose Linux builds installed but failed to load with
+`cannot allocate memory in static TLS block`; see
+[DuckDB setup](../docs/duckdb.md) for the registry's current status. SQL inside `redis_adbc_scan` runs through the
 Redis driver; surrounding DuckDB filters, projections, joins and aggregates run
 locally. The scanner accepts exactly one SELECT and provides no ATTACH, writes
 or ingestion API. See the [native build and behavior guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md).

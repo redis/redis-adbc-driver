@@ -8,8 +8,16 @@ DuckDB 2.0 and embeds
 the driver for streaming SELECT queries without a separate driver installation.
 Each driver release gets a matching extension release (extension `vX.Y.Z` embeds
 driver `vX.Y.Z`) after the extension passes its tests with that driver.
-Its [community-registry submission](https://github.com/duckdb/community-extensions/pull/3157)
-has merged; the public extension list still describes DuckDB 1.5.6.
+The [DuckDB community registry](https://duckdb.org/community_extensions/extensions/redis_adbc.html)
+builds each release separately, so it can trail the latest extension release.
+On 2026-12-07 it served extension 0.0.34 for DuckDB 2.0.1 on Linux amd64/arm64
+and macOS arm64, and the older 0.0.31 build (reported as `v0.1.0`) for DuckDB
+2.0.0. On Ubuntu 24.04 (glibc 2.39) `INSTALL redis_adbc FROM community`
+succeeded for both Linux builds, but `LOAD redis_adbc` then failed with
+`cannot allocate memory in static TLS block`, in the CLI and in Python. macOS
+was not checked. Until a registry build loads on Linux, use the extension's
+[release binaries or a source build](integration-installation.md#native-clients-r-and-duckdb)
+and check that `LOAD` succeeds.
 The integration below uses the
 existing `adbc_scanner` extension and supports attached catalogs and writes.
 

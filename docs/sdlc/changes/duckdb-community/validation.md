@@ -67,3 +67,36 @@ extension built as v1.5.6 and all 16 integration tests passed against the 1.5.6
 wheel. The offline runner passed 6 assertions and the new log guard accepted
 that result. Workflow YAML and the Makefile's generated CMake command were
 also checked. Verification of the corrected GitHub run is pending.
+
+## Registry status check (2026-12-07, #757)
+
+[#757](https://github.com/redis/redis-adbc-driver/issues/757) found two passages
+still describing the registry before
+[duckdb/community-extensions#3815](https://github.com/duckdb/community-extensions/pull/3815)
+merged. The registry entry has since moved twice more: to 0.0.32 and, on
+2026-12-05 (community-extensions commit `711b0483`), to 0.0.34 at extension
+commit `5a81f28`. Checked from two fresh EC2 Ubuntu 24.04.5 hosts (glibc 2.39),
+linux_amd64 and linux_arm64:
+
+- **Public page.** The [extension page](https://duckdb.org/community_extensions/extensions/redis_adbc.html)
+  describes 0.0.34, and its compatibility matrix lists builds for DuckDB 2.0.0
+  and 2.0.1 on Linux AMD64, Linux ARM64 and macOS ARM64, and none for 1.5.5,
+  1.5.6, macOS AMD64, Windows or WebAssembly.
+- **DuckDB 2.0.1** (CLI release binary and Python `duckdb` 2.0.1):
+  `INSTALL redis_adbc FROM community` installed `v0.0.34` from `community` on
+  both platforms. `LOAD redis_adbc` failed on both with
+  `cannot allocate memory in static TLS block`.
+- **DuckDB 2.0.0** (Python `duckdb` 2.0.0, linux_amd64): the registry served the
+  older 0.0.31 build, which reports `v0.1.0` (it predates version stamping), and
+  `LOAD` failed the same way.
+- **The binaries.** `readelf` on the installed 2.0.1 builds shows a static-TLS
+  segment of 2,712 bytes (linux_amd64, `FLAGS STATIC_TLS`) and 2,784 bytes
+  (linux_arm64).
+- **Not checked.** macOS (the registry host is outside this workstation's
+  network allowlist), Linux distributions with another glibc, and whether the
+  extension's GitHub release binaries load on these hosts.
+
+`docs/duckdb.md`, `docs/driver-reference.md`, `docs/integration-installation.md`,
+`docs/setup.md` and the support table now describe that state and keep release
+binaries or a source build as the Linux path. Release binaries after `v0.0.32`
+are named for DuckDB 2.0.1, as the release assets show.
