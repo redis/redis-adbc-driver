@@ -1,7 +1,7 @@
 # Intent: Redis styling for the documentation website
 
 Date: 2026-12-08. Source: `b6272632`. Status: implementation.
-Requestor: repository user. PR: not yet opened.
+Requestor: repository user. PR: [#897](https://github.com/redis/redis-adbc-driver/pull/897).
 
 The published site at <https://redis.github.io/redis-adbc-driver/> used MkDocs'
 stock blue theme, so it did not look like a Redis site. Its layout was capped at

@@ -1,7 +1,7 @@
 # Specification: Redis styling for the documentation website
 
 Date: 2026-12-08. Source: `b6272632`. Status: implementation.
-Requestor: repository user. PR: not yet opened.
+Requestor: repository user. PR: [#897](https://github.com/redis/redis-adbc-driver/pull/897).
 
 Keep MkDocs 1.6.1 and its built-in `mkdocs` theme; add no dependency.
 `theme.custom_dir: site-docs/theme` supplies `main.html`, `404.html` and

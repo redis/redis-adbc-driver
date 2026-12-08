@@ -30,6 +30,8 @@ because the sandbox cannot reach PyPI):
   Wide tables scroll inside their frame with edge shadows; sidebar contents
   scroll independently.
 - `git diff --check`: passed.
+- After rebasing onto `dd3fbd25`, the strict build and `check_docs.py` passed again
+  for the updated pages. PR: [#897](https://github.com/redis/redis-adbc-driver/pull/897).
 - Redis/driver tests: not run; no driver behavior changed.
 
 Homepage script error (pre-existing):

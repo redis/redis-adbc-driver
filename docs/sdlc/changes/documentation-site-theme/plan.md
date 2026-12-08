@@ -1,7 +1,7 @@
 # Plan: Redis styling for the documentation website
 
 Date: 2026-12-08. Source: `b6272632`. Status: implementation.
-Requestor: repository user. PR: not yet opened.
+Requestor: repository user. PR: [#897](https://github.com/redis/redis-adbc-driver/pull/897).
 
 1. Add `site-docs/theme/` (`main.html`, `404.html`, `css/redis.css`) and set
    `theme.custom_dir` in `mkdocs.yml`.
