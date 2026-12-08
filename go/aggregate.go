@@ -40,8 +40,9 @@ import (
 // The fields are loaded last, so only the rows that survive sorting and
 // limiting are read.
 type aggRequest struct {
-	aggregateInputs bool // direct unmanaged scalar inputs, bounded by fetched width
-	unmanagedKeys   bool // exact key-only scalar discovery; owned raw RESP frame
+	inputs          *managedInputLayout // private typed aggregate projection; no join-row change
+	aggregateInputs bool                // direct unmanaged scalar inputs, bounded by fetched width
+	unmanagedKeys   bool                // exact key-only scalar discovery; owned raw RESP frame
 	meta            *tableMeta
 	visibility      []snapshotIndexQuery
 	index           string
@@ -188,6 +189,9 @@ func (s *store) aggregate(ctx context.Context, req *aggRequest) ([]aggRow, error
 // read through the same connection. Redis deletes a cursor left unread for
 // its idle time (300 seconds by default).
 type aggCursor struct {
+	inputs     *managedInputLayout
+	inputPage  *managedInputPage
+	inputCells []managedInputCell
 	rawManaged bool
 	rawFrame   *bytes.Buffer
 	keyOnly    bool
@@ -219,7 +223,7 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 			copy.index, copy.query, copy.rowFilter = query.segment.Index, andSnapshotQuery(req.query, query.query), query.rowFilter
 			sources = append(sources, copy)
 		}
-		return &aggCursor{store: s, sources: sources}, nil
+		return &aggCursor{store: s, sources: sources, inputs: req.inputs}, nil
 	}
 	if s.flex {
 		return s.openRangeReader(ctx, req)
@@ -261,7 +265,7 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 		return c, nil
 	}
 	if req.managedRawReply() {
-		c := &aggCursor{store: s, snapshot: s.snapshots, node: node, index: req.index, count: req.pageRows(), pending: true, rawManaged: true, listLengths: req.listLengths}
+		c := &aggCursor{store: s, snapshot: s.snapshots, node: node, index: req.index, count: req.pageRows(), pending: true, rawManaged: true, listLengths: req.listLengths, inputs: req.inputs}
 		defer c.releaseRawFrame()
 		raw, err := c.readRawFrame(ctx, req.args(maxRows)...)
 		if err != nil {
@@ -270,7 +274,14 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 		}
 
 		var warning bool
-		c.first, c.cursor, warning, err = parseManagedRawCursor(raw, c.listLengths)
+		if c.inputs != nil {
+			c.inputPage, c.cursor, warning, err = parseManagedInputCursor(raw, c.inputs, nil)
+			if c.inputPage != nil {
+				c.inputPage.owner = c
+			}
+		} else {
+			c.first, c.cursor, warning, err = parseManagedRawCursor(raw, c.listLengths)
+		}
 		if err == nil && c.snapshot && warning {
 			err = errorf(adbc.StatusIO, "snapshot aggregation returned a partial-result warning")
 		}
@@ -299,6 +310,9 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 // next returns the next page of rows, or io.EOF after the last one. The
 // cursor is deleted when next fails.
 func (c *aggCursor) next(ctx context.Context) ([]aggRow, error) {
+	if c.inputs != nil {
+		return nil, errorf(adbc.StatusInvalidState, "typed cursor requires aggregate input consumption")
+	}
 	if c.keyOnly {
 		return nil, errorf(adbc.StatusInvalidState, "key-only cursor requires native key consumption")
 	}
@@ -407,6 +421,7 @@ func (c *aggCursor) close(ctx context.Context) {
 	}
 	c.pending, c.first = false, nil
 	c.firstKeys = nil
+	c.inputPage, c.inputCells = nil, nil
 	c.rawFrame = nil
 }
 

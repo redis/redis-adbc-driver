@@ -238,6 +238,22 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
+### Managed aggregate inputs (#898, 2026-12-08)
+
+All three suites completed at **SF 0.1** on three EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF** and canonical go-redis. All 134 queries passed complete fetched-result validation on all four products: **4,288 validated outputs** across baseline and changed passes. Seconds are sums of per-query medians including full fetch.
+
+| Suite, SF 0.1 | Queries | DuckDB | Redis | PostgreSQL | ClickHouse |
+|---|---:|---:|---:|---:|---:|
+| SSB | 13 | 0.0729 | 4.1034 | 0.2734 | 0.2420 |
+| TPC-H | 22 | 0.2034 | 28.1702 | 1.1258 | 0.5817 |
+| TPC-DS | 99 | 1.0880 | 91.9024 | 35.2804 | 4.0397 |
+
+Against the fresh same-host baseline, Redis suite times changed **+0.21% SSB, -0.94% TPC-H and -0.003% TPC-DS**. Broader suite latency is effectively unchanged. A balanced native TPC-H Q1 control measured **3.71% lower latency**; separate profiles measured **24.73% fewer allocated bytes**. Peak-memory results were mixed and instrumented PING p99 worsened; these are targeted allocation gains, with no broad latency or peak-memory claim. #679 join work was left unchanged.
+
+See the [complete #898 study](benchmarks/olap-release/results/issue898-sf01-ec2-2026-12-08/README.md) for per-query results, historical comparison, validation, limitations, cleanup and reproducible scripts.
+
+### Previous canonical dependency run
+
 On **2026-12-08**, **SSB, TPC-H and TPC-DS at SF 0.1** completed on three
 EC2 m7g.2xlarge hosts using merged driver `dd3fbd25` and canonical go-redis
 `v9.24.2-0.20261208160805-fb01e370b508`, with **no replacement**. Redis used

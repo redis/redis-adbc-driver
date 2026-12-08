@@ -69,6 +69,7 @@ func (e *executor) scanAggregateProjection(ctx context.Context, req scanRequest,
 		return false, nil
 	}
 	started := time.Now()
+	req.aggregateProjection = items
 	it, err := e.openScan(ctx, req, params)
 	if e.telemetry != nil {
 		e.telemetry.fetch.Add(int64(time.Since(started)))
@@ -83,7 +84,10 @@ func (e *executor) scanAggregateProjection(ctx context.Context, req scanRequest,
 			e.workerBudget.release(grant)
 		}
 	}()
-	p := newScanProjectionWithManagedPredicate(it, items, req.aggregateInputs)
+	p := it.projection
+	if p == nil {
+		p = newScanProjectionWithManagedPredicate(it, items, req.aggregateInputs)
+	}
 	if p == nil {
 		return false, nil
 	}
@@ -107,23 +111,25 @@ func (e *executor) scanAggregateProjection(ctx context.Context, req scanRequest,
 	}
 	it.projection = p
 	if e.diagnostics != nil && !e.diagnostics.metricsOnly {
-		e.diagnostics.setPlan(map[string]any{"kind": "typed_aggregate_inputs", "live_unmanaged": unmanaged, "input_slots": len(items), "bound_residual": p.predicate != nil})
+		e.diagnostics.setPlan(map[string]any{"kind": "typed_aggregate_inputs", "live_unmanaged": unmanaged, "input_slots": len(items), "bound_residual": p.predicate != nil, "managed_positional_inputs": it.cur != nil && it.cur.inputs != nil})
 	}
 	if len(it.fetch) > 0 && p.predicate == nil && p.hashFields == nil && p.bindHash(it.fetch) {
 		p.hashExclusive = true
 	}
 	scratch := make([]Value, len(items))
 	var reduction time.Duration
-	consume := func() error {
+	consumeValues := func(values []Value) error {
 		if e.telemetry == nil {
-			return visit(scratch)
+			return visit(values)
 		}
 		e.telemetry.rows.Add(1)
 		before := time.Now()
-		err := visit(scratch)
+		err := visit(values)
 		reduction += time.Since(before)
 		return err
 	}
+	consume := func() error { return consumeValues(scratch) }
+	p.inputValues, p.consumeValues = scratch, consumeValues
 	if p.predicate != nil {
 		p.predicateRow = scratch
 		p.consumeMatched = consume
@@ -151,6 +157,7 @@ func (e *executor) scanAggregateProjection(ctx context.Context, req scanRequest,
 		}
 	}
 	defer func() {
+		p.inputValues, p.consumeValues = nil, nil
 		p.consume = nil
 		p.consumeHash = nil
 		p.consumeUnmanaged = nil

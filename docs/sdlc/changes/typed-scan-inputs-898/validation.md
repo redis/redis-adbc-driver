@@ -1,0 +1,13 @@
+# Validation for #898
+
+Implementation commit `6f27b32aa407e4e1107d07e6115a85fff9bb7281`; subsequent report changes preserve its Go tree. Shared RESP grammar, ownership, unusual cells, malformed frames, cursor recovery, buffer bounds and cancellation have differential/focused coverage. Unsupported plans bind the generic path before dispatch; no retry follows an uncertain response. No #679 join changes.
+
+- Pure Go suite: passed, root 51.646 seconds; vet, native build and function inventory passed.
+- Focused pure race tests: passed (2.203 seconds). Live 12,011-row multi-page/cancellation test passed, including race detector (root 3.587 seconds).
+- Full dedicated Redis Software RAM, active verified 4x QPF, three-primary correctness fixture: 1,826 PASS / 467 SKIP / zero failures; root 1487.480 seconds. Effective configuration checked before/after; fixture removed. Live tests ran sequentially.
+- Python reporting/controller tests: 195 tests, three skips, passed (20.857 seconds; final publication rerun), including native-control evidence tamper rejection.
+- EC2: three SF 0.1 suites × four products × 134 queries total × two revisions × four validated executions = 4,288 outputs. Same loaded fixtures, query/data/harness hashes and resource profiles. Six canonical native dependency receipts. Separate 24 attribution profiles, 24 fresh memory trials and 64 balanced native Q1 control outputs validated.
+
+See [study](../../../../benchmarks/olap-release/results/issue898-sf01-ec2-2026-12-08/README.md). Suite totals were effectively flat (+0.21% SSB, -0.94% TPC-H, -0.003% TPC-DS). Native balanced Q1 latency fell 3.71%; profiled allocated bytes fell 24.73%. Q1 sampled heap and instrumented PING p99 worsened; no universal memory or tail-latency gain is claimed. All three EC2 instances terminated, owned root volumes absent, temporary owned security group deleted. Operational data remains private. Human review is required before merge.
+
+Strict MkDocs build and public-document checks passed (45 pages). Self-review covered correctness/lifecycle, data ownership/security and design/evidence per REVIEW.md; this is not human approval. Differential and live tests cover borrowed-frame lifetime, authoritative native merge, cursor cleanup and cancellation. Remaining measurement limits: one host per suite, three primary timing samples per query, numeric-tolerant native comparison, perturbed profile/memory trials, and no separate first-row latency claim. Full-fetch timings, wire byte counters, CPU, allocations and server/PING evidence are retained. Eligibility remains narrow; join materialization and decimal arithmetic are unchanged.
