@@ -66,11 +66,15 @@ type typedPartialGroups struct {
 	// A single reusable evaluation row replaces a map allocation per input.
 	row    map[string]Value
 	inputs *partialExpressions
+	// Group values live only until rowKey copies their encoding. Keep scratch
+	// local to this combiner: plans can be shared by concurrent partitions.
+	groupValues []Value
 }
 
 func newTypedPartialGroups(p *tupleAggregatePlan, env *evalEnv, limit int) *typedPartialGroups {
 	return &typedPartialGroups{plan: p, env: env, groups: map[string]*typedPartialGroup{},
-		limit: max(1, limit), maxBytes: spillBufferBytes, row: make(map[string]Value, len(p.cols)), inputs: compilePartialExpressions(p, env.types)}
+		limit: max(1, limit), maxBytes: spillBufferBytes, row: make(map[string]Value, len(p.cols)), inputs: compilePartialExpressions(p, env.types),
+		groupValues: make([]Value, 0, len(p.groupExprs))}
 }
 
 func partialValueBytes(v Value) int {
@@ -90,11 +94,18 @@ func (c *typedPartialGroups) add(ctx context.Context, vals []Value, visit func(s
 		c.row[col.Name] = vals[i]
 	}
 	c.env.row = c.row
-	keys, err := p.groupValues(c.env)
+	keys, err := p.groupValuesInto(c.env, c.groupValues[:0])
+	c.groupValues = keys
 	if err != nil {
+		clear(c.groupValues)
+		c.groupValues = c.groupValues[:0]
 		return err
 	}
 	key := rowKey(keys)
+	// Neither the encoded key nor group state borrows these slots. Release
+	// strings/decimals/records before flush can evaluate another representative.
+	clear(c.groupValues)
+	c.groupValues = c.groupValues[:0]
 	g := c.groups[key]
 	if g == nil {
 		if len(c.groups) >= c.limit || c.bytes >= c.maxBytes {

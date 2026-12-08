@@ -1,4 +1,4 @@
-"""Validate and compare baseline/changed managed-decoder attribution profiles.
+"""Validate and compare baseline/changed driver attribution profiles.
 
 Inputs are sanitized profile_report.py summaries, never raw operational logs.
 These profiles supplement the independently validated native benchmark reports.
@@ -126,7 +126,7 @@ def compare(root, baseline_revision, changed_revision):
 
 
 def render(output):
-    lines = ['# Managed raw RESP revision profiles', '',
+    lines = ['# Driver revision profiles', '',
              'Three instrumented executions per revision and query; all six exact typed result multisets and row counts match per query.',
              'HASH batching uses its disabled default. Test, query and client resource settings match within each pair.',
              'These use different driver source binaries; CPU/allocation differences include the full revision change.',

@@ -581,11 +581,23 @@ func (p *tupleAggregatePlan) combine(dst *spillTuple, src spillTuple) error {
 	return nil
 }
 func (p *tupleAggregatePlan) groupValues(env *evalEnv) ([]Value, error) {
-	var vals []Value
+	vals, err := p.groupValuesInto(env, nil)
+	if err != nil {
+		return nil, err
+	}
+	return vals, nil
+}
+
+// groupValuesInto evaluates in the same order as groupValues, but lets a
+// short-lived consumer reuse its own storage. On failure, return the partial
+// values too so that owner can clear references before retaining the buffer.
+// Callers that retain/append/compact group values keep using groupValues.
+func (p *tupleAggregatePlan) groupValuesInto(env *evalEnv, vals []Value) ([]Value, error) {
+	vals = vals[:0]
 	for _, x := range p.groupExprs {
 		v, err := env.eval(x)
 		if err != nil {
-			return nil, invalidArg(err)
+			return vals, invalidArg(err)
 		}
 		vals = append(vals, v)
 	}

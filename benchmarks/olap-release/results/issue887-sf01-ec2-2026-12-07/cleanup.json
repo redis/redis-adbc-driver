@@ -1,0 +1,20 @@
+{
+  "instances_created": 3,
+  "instances_verified_terminated": 3,
+  "owned_temporary_security_groups_deleted": 1,
+  "owned_root_volumes_remaining": 0,
+  "root_delete_on_termination_requested": true,
+  "local_software_fixture_removed": true,
+  "local_empty_compose_network_removed": true,
+  "raw_profiles_retained_privately": true,
+  "supplemental_memory_raw_logs_retained_privately": true,
+  "supplemental_memory_archive_labels": [
+    "issue887",
+    "issue887-v2"
+  ],
+  "aggregate_runtime_seconds_estimate": 8517,
+  "on_demand_compute_usd_per_instance_hour": 0.3264,
+  "estimated_compute_usd": 0.7722,
+  "price_quote_utc": "2026-12-08T01:02:27.988095+00:00",
+  "cost_scope": "upper estimate from launch to verified termination inventory; excludes storage, IPv4/network, transfer, credits and billing adjustments"
+}

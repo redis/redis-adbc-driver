@@ -7,3 +7,4 @@ go/testdata/substrait/*.bin binary
 # Preserve exported upstream benchmark SQL bytes for their recorded manifests.
 benchmarks/olap-release/results/issue871-sf01-ec2-2026-12-07/**/queries/*.sql linguist-generated=true -whitespace
 benchmarks/olap-release/results/managed-raw-sf01-ec2-2026-12-07/**/queries/*.sql linguist-generated=true -text -whitespace
+benchmarks/olap-release/results/issue887-sf01-ec2-2026-12-07/**/queries/*.sql linguist-generated=true -text -whitespace
