@@ -747,6 +747,22 @@ type scanRequest struct {
 	// keys whose values the index may round (see ties.go).
 	ties *tieSort
 	late *lateProjection
+	// rowPool lets scanPages's own cursor loop hand out row maps that are
+	// valid only until visit returns: later pages, and later scans with the
+	// same pool, are decoded into them (scanRowPool). For consumers that copy
+	// every row they keep and change none. scanPages clears it for every
+	// other path; never inherit.
+	rowPool *scanRowPool
+}
+
+// scanRowPool holds row maps that a consumer of transient pages is done
+// with. It belongs to one goroutine and serves scans of one table and set of
+// decoded columns (its first scan's, usePool): a map is always reused for
+// rows with the same entries, all of which each decode writes.
+type scanRowPool struct {
+	meta *tableMeta
+	need map[string]bool
+	free []map[string]Value
 }
 
 // scan finds the matching rows through the index (or directly by key), reads
@@ -854,6 +870,40 @@ type scanIter struct {
 	// replyLayout decodes positional HMGET pages (keepReplies).
 	rejected    map[string]Value
 	replyLayout *hashReplyLayout
+	// pool (scanRequest.rowPool) takes back the row maps keep and
+	// keepReplies lent with the previous page (lent), which rowMap reuses:
+	// the caller is done with a page when it asks for the next, or closes.
+	pool *scanRowPool
+	lent []map[string]Value
+}
+
+// transientEligible reports whether the scan's pages come straight from keep
+// or keepReplies' ordinary decoding, which recycles lent rows; the live,
+// unmanaged and ordered readers keep fresh rows.
+func (it *scanIter) transientEligible() bool {
+	return it.livePartition == nil && it.liveScan == nil && it.flexUnmanaged == nil && it.ordered == nil &&
+		it.late == nil && it.ties == nil && it.gpu == nil && it.projection == nil
+}
+
+// usePool attaches a transient scan's row pool, when the scan is eligible
+// and decodes the same table and columns as the pool's earlier scans.
+func (it *scanIter) usePool(p *scanRowPool) {
+	if p == nil || !it.transientEligible() {
+		return
+	}
+	if p.meta == nil {
+		p.meta, p.need = it.meta, maps.Clone(it.need)
+	} else if p.meta != it.meta || !maps.Equal(p.need, it.need) {
+		return
+	}
+	it.pool = p
+}
+
+// recycle returns the rows lent with the previous page to the pool.
+func (it *scanIter) recycle() {
+	it.pool.free = append(it.pool.free, it.lent...)
+	clear(it.lent)
+	it.lent = it.lent[:0]
 }
 
 // newScanIter returns a scanIter for req without a cursor, and the HASH
@@ -1146,10 +1196,11 @@ func (it *scanIter) next(ctx context.Context) ([]string, []map[string]Value, err
 		if openErr != nil {
 			return nil, nil, openErr
 		}
-		projection, allowPrefetch := it.projection, it.allowPrefetch
+		projection, allowPrefetch, pool := it.projection, it.allowPrefetch, it.pool
 		*it = *next
 		it.projection = projection
 		it.allowPrefetch = allowPrefetch
+		it.usePool(pool)
 		// Return an empty page; the caller's iteration loop advances again without
 		// recursion even across arbitrarily sparse/empty ranges.
 		return nil, nil, nil
@@ -1480,6 +1531,11 @@ func (it *scanIter) close(ctx context.Context) {
 	it.delta = nil
 	it.candidates = nil
 	it.rejected = nil
+	if it.pool != nil {
+		it.recycle()
+		it.pool = nil
+	}
+	it.lent = nil
 	if it.prefetch != nil {
 		it.prefetch.close()
 		it.prefetch = nil
@@ -1512,6 +1568,7 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 	// scalar aggregates the groups of its keys (probeScalar), before rows
 	// are kept.
 	var decoded []map[string]Value
+	lend := false
 	if it.pageProbes() {
 		decoded = make([]map[string]Value, len(fetched))
 		page := make([]map[string]Value, 0, len(fetched))
@@ -1532,6 +1589,9 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 		for _, site := range it.scalarSites {
 			it.env.exec.probeScalar(it.env.ctx, site, page, it.env)
 		}
+	} else if it.pool != nil && it.transientEligible() {
+		lend = true
+		it.recycle()
 	}
 	for i, raw := range fetched {
 		if raw == nil {
@@ -1617,6 +1677,9 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 		if it.ties != nil {
 			it.kept = append(it.kept, i)
 		}
+	}
+	if lend {
+		it.lent = append(it.lent, rows...)
 	}
 	if it.diagnostics != nil {
 		it.diagnostics.matched.Add(int64(len(outKeys)))

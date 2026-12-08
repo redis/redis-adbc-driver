@@ -29,6 +29,9 @@ func (e *executor) scanPages(ctx context.Context, req scanRequest, params []Valu
 	if req.where.none {
 		return nil
 	}
+	// Only the cursor loop below hands out transient rows.
+	pool := req.rowPool
+	req.rowPool = nil
 	if req.hashScan || (req.meta.Live || len(req.meta.PendingCleanup) > 0) && req.where.keys == nil && !req.meta.isMem {
 		return e.scanBeyondCapPages(ctx, req, params, func(_ []string, rows []map[string]Value) error { return visit(rows) })
 	}
@@ -86,6 +89,7 @@ func (e *executor) scanPages(ctx context.Context, req scanRequest, params []Valu
 		return err
 	}
 	defer it.close(ctx)
+	it.usePool(pool)
 	for {
 		if e.telemetry != nil {
 			started = time.Now()

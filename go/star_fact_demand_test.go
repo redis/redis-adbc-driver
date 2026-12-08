@@ -16,7 +16,7 @@ import (
 
 func TestStarFactDemandIndependentCompositeKeysAndExactIntegers(t *testing.T) {
 	fact := &tableMeta{Columns: []columnMeta{{Name: "f.a", Type: typeInt64}, {Name: "f.b", Type: typeInt64}}}
-	dims := []starDimension{{factCols: []string{"f.a", "f.b"}, dimCols: []string{"d.a", "d.b"}, buckets: map[string][]map[string]Value{"one": {{"d.a": intValue(typeInt64, 9007199254740993), "d.b": intValue(typeInt64, 10)}}, "two": {{"d.a": intValue(typeInt64, 2), "d.b": intValue(typeInt64, 20)}, {"d.a": intValue(typeInt64, 2), "d.b": intValue(typeInt64, 20)}}}}}
+	dims := []starDimension{{factCols: []string{"f.a", "f.b"}, dimCols: []string{"d.a", "d.b"}, rows: starDimRowsFromBuckets(map[string][]map[string]Value{"one": {{"d.a": intValue(typeInt64, 9007199254740993), "d.b": intValue(typeInt64, 10)}}, "two": {{"d.a": intValue(typeInt64, 2), "d.b": intValue(typeInt64, 20)}, {"d.a": intValue(typeInt64, 2), "d.b": intValue(typeInt64, 20)}}})}}
 	ctx := context.Background()
 	demand, err := starFactDimensionDemand(ctx, fact, dims, maxUnionTerms)
 	if err != nil {
@@ -46,7 +46,7 @@ func TestStarFactDemandPairCapAndUnsafeFallback(t *testing.T) {
 	for i := 0; i <= maxUnionTerms; i++ {
 		rows = append(rows, map[string]Value{"d.a": intValue(typeInt64, int64(i)), "d.b": intValue(typeInt64, 7)})
 	}
-	dims := []starDimension{{factCols: []string{"f.a", "f.b"}, dimCols: []string{"d.a", "d.b"}, buckets: map[string][]map[string]Value{"all": rows}}}
+	dims := []starDimension{{factCols: []string{"f.a", "f.b"}, dimCols: []string{"d.a", "d.b"}, rows: starDimRowsFromBuckets(map[string][]map[string]Value{"all": rows})}}
 	demand, err := starFactDimensionDemand(context.Background(), fact, dims, maxUnionTerms)
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +57,7 @@ func TestStarFactDemandPairCapAndUnsafeFallback(t *testing.T) {
 		t.Fatalf("over-cap pair poisoned other key demand: %v", refs)
 	}
 	rows[0]["d.b"] = intValue(typeInt32, 7)
+	dims[0].rows = starDimRowsFromBuckets(map[string][]map[string]Value{"all": rows})
 	demand, err = starFactDimensionDemand(context.Background(), fact, dims, maxUnionTerms)
 	if err != nil || demand != nil {
 		t.Fatal("unsafe actual type should ignore only its pair")
@@ -69,13 +70,13 @@ func TestStarFactDemandNullEmptyAndCancellation(t *testing.T) {
 	if demand, err := starFactDimensionDemand(context.Background(), fact, []starDimension{dim}, maxUnionTerms); err != nil || demand != nil {
 		t.Fatal("unprepared bucket is not an emptiness proof")
 	}
-	dim.buckets = map[string][]map[string]Value{}
+	dim.rows = starDimRowsFromBuckets(map[string][]map[string]Value{})
 	demand, err := starFactDimensionDemand(context.Background(), fact, []starDimension{dim}, maxUnionTerms)
 	lit, ok := demand.(*Literal)
 	if err != nil || !ok || lit.V.Null || lit.V.I != 0 {
 		t.Fatal("proven empty dimension must produce FALSE")
 	}
-	dim.buckets = map[string][]map[string]Value{"null": {{"d.a": nullValue(typeInt64)}}}
+	dim.rows = starDimRowsFromBuckets(map[string][]map[string]Value{"null": {{"d.a": nullValue(typeInt64)}}})
 	demand, err = starFactDimensionDemand(context.Background(), fact, []starDimension{dim}, maxUnionTerms)
 	lit, ok = demand.(*Literal)
 	if err != nil || !ok || lit.V.I != 0 {
@@ -125,7 +126,7 @@ func TestStarFactDemandUsesLiteralInListHashSet(t *testing.T) {
 		rows = append(rows, map[string]Value{"d.key": intValue(typeInt64, i)})
 	}
 	rows = append(rows, map[string]Value{"d.key": intValue(typeInt64, 9007199254740993)}, map[string]Value{"d.key": nullValue(typeInt64)})
-	demand, err := starFactDimensionDemand(context.Background(), fact, []starDimension{{factCols: []string{"f.key"}, dimCols: []string{"d.key"}, buckets: map[string][]map[string]Value{"prepared": rows}}}, maxUnionTerms)
+	demand, err := starFactDimensionDemand(context.Background(), fact, []starDimension{{factCols: []string{"f.key"}, dimCols: []string{"d.key"}, rows: starDimRowsFromBuckets(map[string][]map[string]Value{"prepared": rows})}}, maxUnionTerms)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func TestFlexFactKeyDemandUnionLimit(t *testing.T) {
 		for i := range rows {
 			rows[i] = map[string]Value{"d.a": intValue(typeInt64, int64(2*i+1))}
 		}
-		dims := []starDimension{{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, buckets: map[string][]map[string]Value{"all": rows}}}
+		dims := []starDimension{{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, rows: starDimRowsFromBuckets(map[string][]map[string]Value{"all": rows})}}
 		demand, err := starFactDimensionDemand(ctx, fact, dims, limit)
 		if err != nil {
 			t.Fatal(err)
@@ -275,7 +276,7 @@ func TestFlexCorrelatedFactKeyDemandKeepsUnionLimit(t *testing.T) {
 	for i := range rows {
 		rows[i] = map[string]Value{"d.a": intValue(typeInt64, int64(i+1))}
 	}
-	dims := []starDimension{{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, buckets: map[string][]map[string]Value{"all": rows}}}
+	dims := []starDimension{{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, rows: starDimRowsFromBuckets(map[string][]map[string]Value{"all": rows})}}
 	flex := &executor{store: &store{flex: true}}
 	correlated := &executor{store: &store{flex: true}, outer: &evalEnv{}}
 	if correlated.demandTermLimit() != maxUnionTerms || flex.demandTermLimit() != flexDemandTerms {
@@ -325,7 +326,7 @@ func TestFlexFactKeyDemandCoalescesIntegerRuns(t *testing.T) {
 			distinct[k] = true
 		}
 		// Two buckets, so a key may repeat across them.
-		dims := []starDimension{{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, buckets: map[string][]map[string]Value{"x": rows[:5], "y": rows[3:]}}}
+		dims := []starDimension{{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, rows: starDimRowsFromBuckets(map[string][]map[string]Value{"x": rows[:5], "y": rows[3:]})}}
 		flex := &executor{store: &store{flex: true}}
 		demand, err := starFactDimensionDemand(ctx, fact, dims, flex.demandTermLimit())
 		if err != nil {
@@ -387,18 +388,18 @@ func TestFlexUnfilteredDimensionDemandKeepsUnionLimit(t *testing.T) {
 		return refs
 	}
 	dims := []starDimension{
-		{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, buckets: keyed("d.a", 1500), unfiltered: true},
-		{factCols: []string{"f.b"}, dimCols: []string{"e.b"}, buckets: keyed("e.b", 1500)},
+		{factCols: []string{"f.a"}, dimCols: []string{"d.a"}, rows: starDimRowsFromBuckets(keyed("d.a", 1500)), unfiltered: true},
+		{factCols: []string{"f.b"}, dimCols: []string{"e.b"}, rows: starDimRowsFromBuckets(keyed("e.b", 1500))},
 	}
 	if refs := refsOf(dims); refs["f.a"] || !refs["f.b"] {
 		t.Fatalf("1,500 keys: unfiltered pushed or filtered dropped: %v", refs)
 	}
-	dims[0].buckets = keyed("d.a", maxUnionTerms)
+	dims[0].rows = starDimRowsFromBuckets(keyed("d.a", maxUnionTerms))
 	if refs := refsOf(dims); !refs["f.a"] || !refs["f.b"] {
 		t.Fatalf("unfiltered demand within maxUnionTerms dropped: %v", refs)
 	}
 	// An empty unfiltered dimension still proves the join empty.
-	dims[0].buckets = map[string][]map[string]Value{}
+	dims[0].rows = starDimRowsFromBuckets(map[string][]map[string]Value{})
 	demand, err := starFactDimensionDemand(ctx, fact, dims, limit)
 	if lit, ok := demand.(*Literal); err != nil || !ok || lit.V.Null || lit.V.I != 0 {
 		t.Fatalf("empty unfiltered dimension: %v %v", demand, err)

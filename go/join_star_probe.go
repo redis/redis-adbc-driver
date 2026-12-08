@@ -12,15 +12,17 @@ import (
 // each bucket from the original fact once; dimension selections cannot affect
 // another edge's lookup. Scratch belongs to one worker, never to emitted rows.
 type starRowProbe struct {
-	shape    *starShape
-	matches  [][]map[string]Value
-	selected []map[string]Value
+	shape *starShape
+	// matches are each dimension's first matching row (a chain through its
+	// starDimRows.next), or outerMiss; selected is the row walk chose.
+	matches  []int32
+	selected []int32
 	// env evaluates a snowflake residual; it belongs to this probe's worker.
 	env *evalEnv
 }
 
 func newStarRowProbe(shape *starShape) *starRowProbe {
-	p := &starRowProbe{shape: shape, matches: make([][]map[string]Value, len(shape.dims)), selected: make([]map[string]Value, len(shape.dims))}
+	p := &starRowProbe{shape: shape, matches: make([]int32, len(shape.dims)), selected: make([]int32, len(shape.dims))}
 	if shape.residual != nil && shape.newEnv != nil {
 		p.env = shape.newEnv()
 	}
@@ -43,8 +45,25 @@ func (p *starRowProbe) emitChecked(row map[string]Value, emit func(map[string]Va
 
 // outerMiss is the one empty match of an outer dimension for a fact row it
 // does not match: the row continues without the dimension's columns, which
-// read as NULL. It is shared and never written.
-var outerMiss = []map[string]Value{{}}
+// read as NULL.
+const outerMiss int32 = -2
+
+// next is the row after r among dimension d's matches; an outer miss is one
+// row.
+func (p *starRowProbe) next(d int, r int32) int32 {
+	if r == outerMiss {
+		return -1
+	}
+	return p.shape.dims[d].rows.next[r]
+}
+
+// copyMatch writes dimension d's row r into out; an outer miss has no
+// columns.
+func (p *starRowProbe) copyMatch(out map[string]Value, d int, r int32) {
+	if r != outerMiss {
+		p.shape.dims[d].rows.copyRow(out, int(r))
+	}
+}
 
 func (p *starRowProbe) lookup(ctx context.Context, fact map[string]Value) (matched, single bool, err error) {
 	single = true
@@ -53,19 +72,14 @@ func (p *starRowProbe) lookup(ctx context.Context, fact map[string]Value) (match
 			return false, false, err
 		}
 		dim := &p.shape.dims[i]
-		key, ok := starRowKey(fact, dim.factCols)
-		if ok {
-			p.matches[i] = dim.buckets[key]
-		} else {
-			p.matches[i] = nil
-		}
-		if len(p.matches[i]) == 0 {
+		p.matches[i] = dim.rows.lookup(fact, dim.factCols)
+		if p.matches[i] < 0 {
 			if !dim.outer {
 				return false, false, nil
 			}
 			p.matches[i] = outerMiss
 		}
-		single = single && len(p.matches[i]) == 1
+		single = single && p.next(i, p.matches[i]) < 0
 	}
 	return true, single, nil
 }
@@ -88,13 +102,11 @@ func (p *starRowProbe) ownedRow(ctx context.Context, fact map[string]Value, emit
 	if !single {
 		return p.walk(ctx, fact, 0, len(fact), emit)
 	}
-	for _, bucket := range p.matches {
+	for d, r := range p.matches {
 		if err := cancelled(ctx); err != nil {
 			return err
 		}
-		for k, v := range bucket[0] {
-			fact[k] = v
-		}
+		p.copyMatch(fact, d, r)
 	}
 	if err := cancelled(ctx); err != nil {
 		return err
@@ -115,16 +127,18 @@ func (p *starRowProbe) walk(ctx context.Context, fact map[string]Value, d, width
 			out[k] = v
 		}
 		// Match mergeRows' dimension order and last-right-row overwrite rules.
-		for _, right := range p.selected {
-			for k, v := range right {
-				out[k] = v
-			}
+		for d, r := range p.selected {
+			p.copyMatch(out, d, r)
 		}
 		return p.emitChecked(out, emit)
 	}
-	for _, right := range p.matches[d] {
-		p.selected[d] = right
-		if err := p.walk(ctx, fact, d+1, width+len(right), emit); err != nil {
+	for r := p.matches[d]; r != -1; r = p.next(d, r) {
+		p.selected[d] = r
+		w := 0
+		if r != outerMiss {
+			w = p.shape.dims[d].rows.width(int(r))
+		}
+		if err := p.walk(ctx, fact, d+1, width+w, emit); err != nil {
 			return err
 		}
 	}

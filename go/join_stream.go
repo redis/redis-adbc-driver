@@ -19,7 +19,9 @@ const starOutputPage = 256
 type starDimension struct {
 	item              int
 	factCols, dimCols []string
-	buckets           map[string][]map[string]Value
+	// rows are the prepared dimension's retained rows by key (starDimRows);
+	// nil before preparation and while the dimension is spilled.
+	rows *starDimRows
 	// branch pre-joins a snowflake branch rooted at item (planSnowflakeShape);
 	// branchItems are its join items. A nil branch scans item alone.
 	branch      *joinPlan
@@ -522,7 +524,10 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 		}
 		shape.newEnv = e.residualEnvs(ctx, types, params)
 	}
-	// scanItemWhere reads item i's need columns through filters.
+	// scanItemWhere reads item i's need columns through filters. Every
+	// consumer copies the rows it keeps and changes none (a dimension's
+	// starDimRows, the date guards, the serial probe's merges and the spill
+	// files), so a stored table's pages may reuse their row maps (rowPool).
 	scanItemWhere := func(i int, filters []Expr, need map[string]bool, consume func([]map[string]Value) error) error {
 		it := jp.items[i]
 		view := it.view()
@@ -533,7 +538,7 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 		if wp.none {
 			return nil
 		}
-		sub := scanRequest{meta: view, where: wp, need: need}
+		sub := scanRequest{meta: view, where: wp, need: need, rowPool: &scanRowPool{}}
 		if it.base.view != nil || !it.base.isMem {
 			return e.scanPages(ctx, sub, params, consume)
 		}
@@ -670,7 +675,7 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 			dim.unfiltered = false
 			sideways++
 		}
-		dim.buckets = map[string][]map[string]Value{}
+		dim.rows = newStarDimRows()
 		fresh := dim.branch == nil && freshDimensionRows(jp.items[dim.item].base)
 		keep := func(rows []map[string]Value) error {
 			for _, row := range rows {
@@ -700,14 +705,19 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 					if spill, err = e.newJoinSpill(d); err != nil {
 						return err
 					}
-					for k, bucket := range dim.buckets {
-						for _, r := range bucket {
-							if err := spill.write(k, r); err != nil {
+					held := dim.rows
+					if err := held.eachKey(func(k starKey, head int32) error {
+						key := k.text()
+						for r := head; r >= 0; r = held.next[r] {
+							if err := spill.write(key, held.rowMap(int(r))); err != nil {
 								return err
 							}
 						}
+						return nil
+					}); err != nil {
+						return err
 					}
-					dim.buckets = nil
+					dim.rows = nil
 					observed -= retained[d]
 					retained[d] = 0
 					if k, ok := starRowKey(row, dim.dimCols); ok {
@@ -720,9 +730,7 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 				if err := cancelled(ctx); err != nil {
 					return err
 				}
-				if k, ok := starRowKey(row, dim.dimCols); ok {
-					dim.buckets[k] = append(dim.buckets[k], shape.compactDimensionRow(row, fresh))
-				}
+				dim.rows.add(row, dim.dimCols, shape.outNeed)
 			}
 			return nil
 		}
@@ -749,13 +757,40 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 				err = keep(rows)
 			}
 		} else {
+			// The parallel reader's chunks arrive as column stores (copies of
+			// transient rows): appended whole while under the cap, row by row
+			// through keep, with its spill and cap handling, otherwise.
+			keepStore := func(st *colStore) error {
+				if spill != nil || observed+st.n > shape.dimensionCap() {
+					rows := make([]map[string]Value, 0, min(st.n, starOutputPage))
+					for r := range st.n {
+						rows = append(rows, st.rowMap(r))
+						if len(rows) == starOutputPage || r == st.n-1 {
+							if err := keep(rows); err != nil {
+								return err
+							}
+							rows = rows[:0]
+						}
+					}
+					return nil
+				}
+				branchRows[d] += st.n
+				observed += st.n
+				retained[d] += st.n
+				return dim.rows.addStore(st, dim.dimCols, shape.outNeed, func(r int) error {
+					if r%starOutputPage == 0 {
+						return cancelled(ctx)
+					}
+					return nil
+				})
+			}
 			var parallel bool
-			if parallel, err = e.scanParallelDimension(ctx, shape, jp, dim.item, params, keep); !parallel {
+			if parallel, err = e.scanParallelDimension(ctx, shape, jp, dim.item, params, keepStore); !parallel {
 				err = scanItem(dim.item, keep)
 			} else if err == errStarDimensionCap && spill == nil && spillable {
 				// The parallel reader holds a whole dimension before keep sees it
 				// and stopped at the cap: read it again a page at a time, spilling.
-				dim.buckets = map[string][]map[string]Value{}
+				dim.rows = newStarDimRows()
 				observed -= retained[d]
 				retained[d], branchRows[d] = 0, 0
 				err = scanItem(dim.item, keep)
@@ -856,16 +891,13 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 			return nil
 		}
 		dim := &shape.dims[d]
-		var matches []map[string]Value
-		if key, ok := starRowKey(row, dim.factCols); ok {
-			matches = dim.buckets[key]
-		}
-		if len(matches) == 0 && dim.outer {
+		head := dim.rows.lookup(row, dim.factCols)
+		if head < 0 && dim.outer {
 			// NULL-extended: the row goes on without the dimension's columns.
 			return probe(d+1, row, merged)
 		}
-		for _, r := range matches {
-			if err := probe(d+1, mergeRows(row, r), true); err != nil {
+		for r := head; r >= 0; r = dim.rows.next[r] {
+			if err := probe(d+1, mergeDimRow(row, dim.rows, int(r)), true); err != nil {
 				return err
 			}
 		}
