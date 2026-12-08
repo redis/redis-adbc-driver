@@ -85,54 +85,15 @@ func TestSQLStreamedJoinSmallKeyedFactReadsFirst(t *testing.T) {
 		"over limit": {`SELECT o.id, c.name FROM it_ff_orders o JOIN it_ff_customers c ON o.cust = c.cid WHERE o.cust IN (` + keyList(1, 40) + `)`, -1},
 		"no key set": {`SELECT o.id, c.name FROM it_ff_orders o JOIN it_ff_customers c ON o.cust = c.cid WHERE o.id < 20`, -1},
 	}
-	type result struct {
-		rows      []string
-		plan      map[string]any
-		processed float64
-	}
-	run := func(sql string, streamed bool, firstRows int64) result {
-		t.Helper()
-		oldFact, oldDim, oldFirst := snowflakeMinFactRows, snowflakeParallelDimensionRows, factFirstRows
-		snowflakeMinFactRows, snowflakeParallelDimensionRows, factFirstRows = math.MaxInt64, math.MaxInt64, firstRows
-		if streamed {
-			// The parallel dimension reader too, as for 250,000 customers.
-			snowflakeMinFactRows, snowflakeParallelDimensionRows = 1, 1
-		}
-		defer func() {
-			snowflakeMinFactRows, snowflakeParallelDimensionRows, factFirstRows = oldFact, oldDim, oldFirst
-		}()
-		path := filepath.Join(t.TempDir(), "plan.json")
-		st, err := h.conn.NewStatement(h.ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer st.Close(h.ctx)
-		if err := st.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringExecutionDiagnosticsFile, path); err != nil {
-			t.Fatal(err)
-		}
-		if err := st.SetSqlQuery(h.ctx, sql); err != nil {
-			t.Fatal(err)
-		}
-		r, _, err := st.ExecuteQuery(h.ctx)
-		if err != nil {
-			t.Fatalf("%s: %v", sql, err)
-		}
-		rows := snowflakeReaderRows(r)
-		sort.Strings(rows)
-		d := readDiagnostics(t, path)
-		plan, _ := d["plan"].(map[string]any)
-		processed, _ := d["processed_rows"].(float64)
-		return result{rows: rows, plan: plan, processed: processed}
-	}
 	for name, q := range queries {
 		t.Run(name, func(t *testing.T) {
 			limit := factFirstRows
 			if q.fact < 0 {
 				limit = 64
 			}
-			eager := run(q.sql, false, limit)
-			before := run(q.sql, true, -1)
-			got := run(q.sql, true, limit)
+			eager := runFactFirst(t, h, q.sql, false, limit)
+			before := runFactFirst(t, h, q.sql, true, -1)
+			got := runFactFirst(t, h, q.sql, true, limit)
 			if kind, _ := before.plan["kind"].(string); !strings.Contains(kind, "streaming") {
 				t.Fatalf("streamed baseline planned %v", before.plan)
 			}
@@ -165,6 +126,50 @@ func TestSQLStreamedJoinSmallKeyedFactReadsFirst(t *testing.T) {
 	}
 }
 
+// factFirstResult is one run of runFactFirst: its sorted rows, and its
+// execution diagnostics' plan and processed rows.
+type factFirstResult struct {
+	rows      []string
+	plan      map[string]any
+	processed float64
+}
+
+// runFactFirst runs sql eagerly, or streamed (with the parallel dimension
+// reader, as for 250,000 customers), with factFirstRows set to firstRows.
+func runFactFirst(t *testing.T, h *sqlHarness, sql string, streamed bool, firstRows int64) factFirstResult {
+	t.Helper()
+	oldFact, oldDim, oldFirst := snowflakeMinFactRows, snowflakeParallelDimensionRows, factFirstRows
+	snowflakeMinFactRows, snowflakeParallelDimensionRows, factFirstRows = math.MaxInt64, math.MaxInt64, firstRows
+	if streamed {
+		snowflakeMinFactRows, snowflakeParallelDimensionRows = 1, 1
+	}
+	defer func() {
+		snowflakeMinFactRows, snowflakeParallelDimensionRows, factFirstRows = oldFact, oldDim, oldFirst
+	}()
+	path := filepath.Join(t.TempDir(), "plan.json")
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(h.ctx)
+	if err := st.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringExecutionDiagnosticsFile, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSqlQuery(h.ctx, sql); err != nil {
+		t.Fatal(err)
+	}
+	r, _, err := st.ExecuteQuery(h.ctx)
+	if err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	rows := snowflakeReaderRows(r)
+	sort.Strings(rows)
+	d := readDiagnostics(t, path)
+	plan, _ := d["plan"].(map[string]any)
+	processed, _ := d["processed_rows"].(float64)
+	return factFirstResult{rows: rows, plan: plan, processed: processed}
+}
+
 // keyList is "lo, lo+1, …, hi".
 func keyList(lo, hi int) string {
 	keys := make([]string, 0, hi-lo+1)
@@ -172,4 +177,95 @@ func keyList(lo, hi int) string {
 		keys = append(keys, fmt.Sprint(k))
 	}
 	return strings.Join(keys, ", ")
+}
+
+// A keyed fact whose keys are more than a key demand holds (maxUnionTerms)
+// filters a dimension whose join column has a TAG key mirror by a long union
+// of them, as long as a literal IN list on it may be (keyUnionLimit): here
+// 1,500 keys for 12,001 customers. The fact's own long IN list is pushed the
+// same way (#677), and it may hold factFirstLimit rows for those keys. Keys
+// past the dimension's limit leave it unfiltered: the fact is still read
+// first, and the dimension read whole. Each result must match the eager
+// join's and the streamed plan's without the fact-first read.
+func TestSQLStreamedJoinLongFactKeys(t *testing.T) {
+	h := newSQLHarness(t)
+	if h.isFlex() {
+		t.Skip("Flex keeps the streamed plan: the fact-first read is RAM only")
+	}
+	tables := []string{"it_ffl_orders", "it_ffl_customers"}
+	h.dropTables(tables...)
+	t.Cleanup(func() { h.dropTables(tables...) })
+	const customers, orders, spread = 12000, 30000, 12500
+	h.exec(fmt.Sprintf(`CREATE TABLE it_ffl_customers AS SELECT CASE WHEN g = %d THEN NULL ELSE g END AS cid,
+		'C' || g AS name FROM generate_series(1, %d) AS s(g)`, customers, customers))
+	h.exec("INSERT INTO it_ffl_customers VALUES (7, 'C7b')")
+	// Orders of customers past 12,000 find none; every 50th has no customer.
+	h.exec(fmt.Sprintf(`CREATE TABLE it_ffl_orders AS SELECT g AS id,
+		CASE WHEN g %% 50 = 0 THEN NULL ELSE (g * 7) %% %d + 1 END AS cust FROM generate_series(1, %d) AS s(g)`, spread, orders))
+	limit := keyTagUnionLimit(customers + 1)
+	if limit <= maxUnionTerms || limit >= 2000 {
+		t.Fatalf("12,001 customers admit %d keys, want between %d and 2,000", limit, maxUnionTerms)
+	}
+	// ids 11, 22, …: their customers 77i % 12,500 + 1 are distinct.
+	ids := func(n int) string {
+		keys := make([]string, 0, n+2)
+		for i := 1; i <= n; i++ {
+			keys = append(keys, fmt.Sprint(11*i))
+		}
+		return strings.Join(append(keys, fmt.Sprint(orders+1), fmt.Sprint(orders+2)), ", ")
+	}
+	custs := map[int]bool{}
+	var custList []string
+	for i := 1; len(custList) < 1100; i++ {
+		c := (13*i)%spread + 1
+		if !custs[c] {
+			custs[c] = true
+			custList = append(custList, fmt.Sprint(c))
+		}
+	}
+	custOrders := 0
+	for g := 1; g <= orders; g++ {
+		if g%50 != 0 && custs[(g*7)%spread+1] {
+			custOrders++
+		}
+	}
+	join := `SELECT o.id, o.cust, c.name FROM it_ffl_orders o JOIN it_ffl_customers c ON o.cust = c.cid WHERE `
+	for name, q := range map[string]struct {
+		sql    string
+		fact   int64
+		keyed  float64
+		narrow bool // the dimension read only its keys' rows
+	}{
+		"long":       {join + `o.id IN (` + ids(1300) + `)`, 1300, 1, true},
+		"left":       {strings.Replace(join, " JOIN ", " LEFT JOIN ", 1) + `o.id IN (` + ids(1300) + `)`, 1300, 1, true},
+		"customers":  {join + `o.cust IN (` + strings.Join(custList, ", ") + `)`, int64(custOrders), 1, true},
+		"over limit": {join + `o.id IN (` + ids(2000) + `)`, 2000, 0, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eager := runFactFirst(t, h, q.sql, false, factFirstRows)
+			before := runFactFirst(t, h, q.sql, true, -1)
+			got := runFactFirst(t, h, q.sql, true, factFirstRows)
+			if len(eager.rows) == 0 {
+				t.Fatal("fixture query returned no rows")
+			}
+			if !reflect.DeepEqual(before.rows, eager.rows) {
+				t.Fatalf("streamed baseline differs from the eager join (%d, %d rows)", len(before.rows), len(eager.rows))
+			}
+			if !reflect.DeepEqual(got.rows, eager.rows) {
+				t.Fatalf("got %d rows, want the eager join's %d", len(got.rows), len(eager.rows))
+			}
+			t.Logf("plan %v; processed %v rows, %v before", got.plan, got.processed, before.processed)
+			first, _ := got.plan["fact_first_rows"].(float64)
+			keyed, _ := got.plan["fact_keyed_dimensions"].(float64)
+			if int64(first) != q.fact || keyed != q.keyed {
+				t.Fatalf("plan %v, want %d fact rows read first and %v keyed dimensions", got.plan, q.fact, q.keyed)
+			}
+			if before.processed < customers {
+				t.Fatalf("streamed baseline processed %v rows, want every customer", before.processed)
+			}
+			if narrow := got.processed < float64(customers)/2; narrow != q.narrow {
+				t.Fatalf("processed %v rows, %v before; want the dimension's keys only: %v", got.processed, before.processed, q.narrow)
+			}
+		})
+	}
 }

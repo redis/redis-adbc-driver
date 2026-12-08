@@ -48,7 +48,8 @@ type starDimension struct {
 	// without a match, or with a NULL key, continues without its columns.
 	outer bool
 	// factKeyed is set when the fact was read first and this dimension (its
-	// root) is filtered by the fact rows' keys (factKeyDemand).
+	// root) is filtered by the fact rows' keys in short key demands only
+	// (factKeyDemand), each one pushed union.
 	factKeyed bool
 }
 type starShape struct {

@@ -30,12 +30,13 @@ func orAll(xs ...Expr) Expr {
 
 // Only a key set on an indexed fact column admits the candidate count: one
 // equality, or an equality on one column in every operand of an OR (IN lists
-// and row IN lists), of at most maxUnionTerms keys.
+// and row IN lists), of at most keyTagUnionTermsMax keys, the longest union a
+// literal IN list may push on RAM (longKeyUnionQuery).
 func TestFactKeySetShapes(t *testing.T) {
 	view := factFirstFixture().items[0].view()
 	and := func(l, r Expr) Expr { return &Binary{Op: "AND", L: l, R: r} }
 	lt := &Binary{Op: "<", L: &ColumnRef{Name: "o.id"}, R: &Literal{V: intValue(typeInt64, 5)}}
-	long := make([]Expr, maxUnionTerms+1)
+	long := make([]Expr, keyTagUnionTermsMax+1)
 	for i := range long {
 		long[i] = eqInt("o.id", int64(i))
 	}
@@ -49,7 +50,9 @@ func TestFactKeySetShapes(t *testing.T) {
 		"row in list":       {orAll(and(eqInt("o.id", 1), eqInt("o.cust", 2)), and(eqInt("o.cust", 4), eqInt("o.id", 3))), true},
 		"conjunct":          {and(lt, eqInt("o.cust", 3)), true},
 		"maxUnionTerms":     {orAll(long[:maxUnionTerms]...), true},
-		"over maxUnionTerm": {orAll(long...), false},
+		"over maxUnionTerm": {orAll(long[:maxUnionTerms+1]...), true},
+		"keyTagUnionTerms":  {orAll(long[:keyTagUnionTermsMax]...), true},
+		"over keyTagUnion":  {orAll(long...), false},
 		"range":             {lt, false},
 		"two columns":       {orAll(eqInt("o.id", 1), eqInt("o.cust", 2)), false},
 		"unindexed":         {&Binary{Op: "=", L: &ColumnRef{Name: "o.note"}, R: &Literal{V: stringValue("x")}}, false},
@@ -80,8 +83,14 @@ func TestFactKeyDemandFiltersDimensions(t *testing.T) {
 		t.Helper()
 		jp := factFirstFixture()
 		shape := &starShape{fact: 0, filters: map[int][]Expr{}, dims: []starDimension{dim}}
-		if !factKeyDemandable(shape, jp) && len(dim.dimCols) > 0 && dim.dimCols[0] == "c.cid" {
-			t.Fatal("c.cid not demandable")
+		// Without a store no column has a TAG key mirror: every column
+		// admits demandTermLimit keys (factKeyColumnLimit).
+		limit, err := e.factKeyLimit(ctx, shape, jp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{true: maxUnionTerms, false: 0}[dim.dimCols[0] == "c.cid"]; limit != want {
+			t.Fatalf("%v: factKeyLimit %d, want %d", dim.dimCols, limit, want)
 		}
 		if _, err := e.factKeyDemand(ctx, shape, jp, facts); err != nil {
 			t.Fatal(err)
@@ -141,5 +150,63 @@ func TestFactKeyDemandFiltersDimensions(t *testing.T) {
 	shape, _ = demand(branch, facts)
 	if len(shape.filters[1]) != 0 || len(root.pushed) != 1 || !shape.dims[0].factKeyed {
 		t.Fatalf("branch root pushed %v, filters %v", root.pushed, shape.filters[1])
+	}
+}
+
+// The candidates a keyed fact may have to be read first grow with the keys
+// its dimensions admit: factFirstRows per maxUnionTerms keys.
+func TestFactFirstLimitScalesWithKeys(t *testing.T) {
+	if got := factFirstLimit(maxUnionTerms); got != factFirstRows {
+		t.Errorf("maxUnionTerms keys: %d, want factFirstRows %d", got, factFirstRows)
+	}
+	if got, want := factFirstLimit(keyTagUnionTermsMax), factFirstRows*keyTagUnionTermsMax/maxUnionTerms; got != want || got < 65536 {
+		t.Errorf("keyTagUnionTermsMax keys: %d, want %d (at least 65,536)", got, want)
+	}
+	old := factFirstRows
+	defer func() { factFirstRows = old }()
+	factFirstRows = 64
+	if got := factFirstLimit(maxUnionTerms); got != 64 {
+		t.Errorf("lowered limit: %d, want 64", got)
+	}
+}
+
+// Up to the short limit the fact's keys are a key demand, which unionTerm
+// limits to demandTermLimit. More are the OR of a literal IN list: unionTerm
+// may push it on a TAG key mirror (longKeyUnionQuery), and a residual probes
+// its hash set (literalInList). Either way it keeps exactly the keys' rows.
+func TestFactKeysExprLongIsLiteralList(t *testing.T) {
+	ctx := context.Background()
+	e := &executor{}
+	values := func(n int) map[string]Value {
+		out := map[string]Value{}
+		for i := range n {
+			v := intValue(typeInt64, int64(2*i))
+			k, _ := joinKey(v)
+			out[k] = v
+		}
+		return out
+	}
+	env := e.newEnv(ctx, factFirstFixture().items[1].view().types(), nil)
+	for _, n := range []int{3, maxUnionTerms, maxUnionTerms + 1, 3 * maxUnionTerms} {
+		x := factKeysExpr("c.cid", values(n), maxUnionTerms)
+		or, ok := x.(*Binary)
+		if !ok || or.Op != "OR" || or.keyDemand != (n <= maxUnionTerms) {
+			t.Fatalf("%d keys: %T keyDemand %v, want %v", n, x, ok && or.keyDemand, n <= maxUnionTerms)
+		}
+		if col, list := literalDisjunctionColumn(x); !list || col != "c.cid" {
+			t.Fatalf("%d keys: literal list %v on %q", n, list, col)
+		}
+		if n > maxUnionTerms {
+			if _, _, ok := literalInList(or); !ok {
+				t.Fatalf("%d keys: not a literal IN list", n)
+			}
+		}
+		for k, want := range map[int64]bool{0: true, int64(2*n - 2): true, 1: false, int64(2 * n): false} {
+			env.row = map[string]Value{"c.cid": intValue(typeInt64, k)}
+			v, err := env.eval(x)
+			if err != nil || v.Null || (v.I != 0) != want {
+				t.Fatalf("%d keys, cid %d: %v %v, want %v", n, k, v, err, want)
+			}
+		}
 	}
 }
