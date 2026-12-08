@@ -84,6 +84,10 @@ func flexDetectStore(t *testing.T, replies ...any) (*store, *flexDetectHook) {
 
 const flexSortableRefusal = "SEARCH_QUERY_BAD Disk index does not support SORTABLE fields"
 
+// flexDiskCapRefusal is Search on disk's FT.CREATE refusal at the shard's
+// disk-index cap (Redis Software 8.2.6-58, Search 8.8.8; #862).
+const flexDiskCapRefusal = "SEARCH_DISK_CREATION Cannot create disk index: write-buffer budget exceeds Search disk maximum memory"
+
 // Replies to the detection permission check.
 var (
 	flexProbePermitted = int64(1)
@@ -139,7 +143,16 @@ func TestFlexDetectionReplies(t *testing.T) {
 		{"older flex build", []any{ok, redisErr("SORTABLE is not supported in Redis Flex")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
 		{"noperm", []any{ok, redisErr("NOPERM User has no permissions to run the 'FT.CREATE' command")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
 		{"unknown command", []any{ok, redisErr("ERR unknown command 'FT.CREATE'")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
-		{"other refusal", []any{ok, redisErr("SEARCH_DISK_CREATION write-buffer budget exceeds Search disk maximum memory")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
+		{"other refusal", []any{ok, redisErr("SEARCH_INDEX_LIMIT too many indexes")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
+		// #862: at the shard's disk-index cap, Search on disk refuses every new
+		// index with SEARCH_DISK_CREATION, which only disk-index creation
+		// returns. The direct reply detects Flex; nothing was created.
+		{"search on flex at the index cap", []any{ok, redisErr(flexDiskCapRefusal)}, flexDetected, false, []string{"FCALL_RO", "FT.CREATE"}},
+		{"bare disk creation code", []any{ok, redisErr("SEARCH_DISK_CREATION")}, flexDetected, false, []string{"FCALL_RO", "FT.CREATE"}},
+		{"longer code", []any{ok, redisErr("SEARCH_DISK_CREATIONS other")}, flexUndecided, false, []string{"FCALL_RO", "FT.CREATE"}},
+		{"wrapped index cap", []any{ok, fmt.Errorf("reply: %w", redisErr(flexDiskCapRefusal)), nil}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		{"joined index cap", []any{ok, errors.Join(redisErr(flexDiskCapRefusal), io.EOF), nil}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
+		{"plain-text index cap", []any{ok, errors.New(flexDiskCapRefusal), nil}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
 		// Not a direct native reply: the index may exist, so drop it once.
 		{"transport", []any{ok, io.EOF, nil}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
 		{"transport cleanup fails", []any{ok, io.EOF, io.EOF}, flexUndecided, true, []string{"FCALL_RO", "FT.CREATE", "FT.DROPINDEX"}},
@@ -212,9 +225,9 @@ func TestFlexCapabilityPermission(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, hook := flexDetectStore(t, tc.reply)
-			probed, err := s.configureSearch(ctx, true)
-			if probed || len(hook.cmds) != 1 || len(hook.replies) != 0 {
-				t.Fatalf("probed %v, commands %v, unused replies %v (err %v)", probed, hook.names(), hook.replies, err)
+			probe, err := s.configureSearch(ctx, true)
+			if probe == flexProbePassed || len(hook.cmds) != 1 || len(hook.replies) != 0 {
+				t.Fatalf("probe %v, commands %v, unused replies %v (err %v)", probe, hook.names(), hook.replies, err)
 			}
 			check := hook.cmds[0]
 			fn := newReadOnlyRedisFunction(flexCapabilityPermissionLua)
@@ -232,8 +245,8 @@ func TestFlexCapabilityPermission(t *testing.T) {
 				t.Fatalf("checked FT.CREATE arguments %s, want %s", got, want)
 			}
 			if !tc.failed {
-				if err != nil || !s.flex {
-					t.Fatalf("flex %v, err %v; want Flex mode without the probe", s.flex, err)
+				if err != nil || !s.flex || probe != flexProbeNotPermitted {
+					t.Fatalf("flex %v, probe %v, err %v; want Flex mode without the probe", s.flex, probe, err)
 				}
 				return
 			}
@@ -289,6 +302,7 @@ func TestFlexDetectionRemembered(t *testing.T) {
 	}{
 		{"ram remembered", "", []any{flexProbePermitted, nil, nil}, []bool{false, false}, []int{3, 0}},
 		{"flex remembered", "", []any{flexProbePermitted, redisErr(flexSortableRefusal)}, []bool{true, true}, []int{2, 0}},
+		{"flex at the index cap remembered", "", []any{flexProbePermitted, redisErr(flexDiskCapRefusal)}, []bool{true, true}, []int{2, 0}},
 		{"undecided probes again", "", []any{flexProbePermitted, redisErr("NOPERM denied"), flexProbePermitted, redisErr("NOPERM denied")}, []bool{false, false}, []int{2, 2}},
 		{"not permitted probes again", "", []any{flexProbeDenied, flexProbeDenied}, []bool{false, false}, []int{1, 1}},
 		{"explicit true", "true", nil, []bool{true, true}, []int{0, 0}},

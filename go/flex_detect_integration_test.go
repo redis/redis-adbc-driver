@@ -266,8 +266,9 @@ func TestACLFlexCapabilityProbe(t *testing.T) {
 		}
 		client := goredis.NewClient(opts)
 		st := &store{client: client}
-		probed, err := st.configureSearch(a.ctx, true)
+		probe, err := st.configureSearch(a.ctx, true)
 		_ = client.Close()
+		probed := probe == flexProbePassed
 		if err != nil || probed != u.probed || !st.flex {
 			t.Errorf("%s: probed %v, flex %v, err %v; want probed %v and Flex mode", u.name, probed, st.flex, err, u.probed)
 		}

@@ -1557,7 +1557,7 @@ func (s *store) rebuildSnapshotTableIndexes(ctx context.Context, tables []*table
 		if !snapshotAppendIndexed(ctx, meta) {
 			meta.IndexName = snapshotIndexPrefix(snapshotDataID(meta.prefix())) + snapshotID()
 			if err := s.searchDo(ctx, meta.index(), indexCreateArgs(meta)...).Err(); err != nil {
-				return wrapRedis(err, "failed to index final snapshot rows")
+				return s.indexCreateError(ctx, err, "failed to index final snapshot rows")
 			}
 			if err := s.populateSnapshotIndex(ctx, meta); err != nil {
 				return err
@@ -1814,10 +1814,15 @@ func (s *store) snapshotReaperRunning() bool {
 func (s *store) reapSnapshot(parent context.Context) {
 	s.reapSnapshotBudget(parent, 5*time.Second)
 }
-func (s *store) reapSnapshotBudget(parent context.Context, budget time.Duration) {
+
+// reapSnapshotBudget runs one best-effort reclamation step within budget and
+// reports whether it confirmed progress: a retired manifest or a reclaimed
+// data prefix (with its indexes).
+func (s *store) reapSnapshotBudget(parent context.Context, budget time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), budget)
 	defer cancel()
-	_, _ = s.reapSnapshotStep(ctx) // background maintenance remains best effort
+	result, err := s.reapSnapshotStep(ctx) // background maintenance remains best effort
+	return err == nil && result.progress()
 }
 
 type snapshotReapResult struct {
@@ -1825,6 +1830,10 @@ type snapshotReapResult struct {
 	deleted  int64
 	manifest bool
 }
+
+// progress reports whether the step retired a manifest or claimed a data
+// prefix to reclaim.
+func (r snapshotReapResult) progress() bool { return r.manifest || r.prefix != "" }
 
 type snapshotManifestRetirement struct {
 	reclaimed       bool // this collector completed the manifest deletion

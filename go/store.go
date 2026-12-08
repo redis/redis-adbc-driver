@@ -471,10 +471,28 @@ func keyTagAttr(c columnMeta) (string, bool) {
 	return keyTagPrefix + c.field(), true
 }
 
+// flexIndexFieldBudget is the most attributes a new Flex plain index gets
+// from TAG key mirrors (#862). Mirrors are added in column order while the
+// index stays within it; a column without one keeps its NUMERIC attribute and
+// the NUMERIC key union. On Redis Software 8.2.6-58 (Search 8.8.8, Search on
+// disk, one shard with 256 MiB of RAM), a 64-row HSET pipe into one index
+// took about 0.1 s up to 94 attributes, some took 0.4-0.9 s from 97 to 102,
+// and most took 0.9-1.9 s from 104. About nine 129-attribute indexes (a
+// 64-column table of integers, each mirrored) with 512 rows each hung the
+// shard in a write-buffer stall. 90 leaves room below that onset. A table
+// with more indexed columns than the budget gets no mirrors and still passes
+// it; declare NOINDEX on columns that are never filtered or joined on.
+const flexIndexFieldBudget = 90
+
 // indexAttrArgs returns the FT.CREATE / FT.ALTER attribute definition of an
 // indexed column: with a Flex plain index, an integer column's NUMERIC
-// attribute is followed by its TAG key mirror (keyTagAttr).
-func indexAttrArgs(c columnMeta) []any {
+// attribute is followed by its TAG key mirror (keyTagAttr). indexCreateArgs
+// limits the mirrors of a new index to flexIndexFieldBudget.
+func indexAttrArgs(c columnMeta) []any { return indexAttrArgsMirror(c, true) }
+
+// indexAttrArgsMirror is indexAttrArgs, without a TAG key mirror unless
+// mirror is set.
+func indexAttrArgsMirror(c columnMeta, mirror bool) []any {
 	attr := []any{c.field()}
 	if c.SearchAlias != "" {
 		attr = append(attr, "AS", c.SearchAlias)
@@ -486,7 +504,7 @@ func indexAttrArgs(c columnMeta) []any {
 			return append(attr, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
 		}
 		attr = append(attr, "NUMERIC")
-		if tag, ok := keyTagAttr(c); ok && keyTagMirrors {
+		if tag, ok := keyTagAttr(c); ok && keyTagMirrors && mirror {
 			attr = append(attr, c.field(), "AS", tag, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
 		}
 		return attr
@@ -1327,7 +1345,7 @@ func (s *store) createTable(ctx context.Context, meta *tableMeta, ifNotExists bo
 
 		if err := s.searchDo(ctx, meta.index(), indexCreateArgs(meta)...).Err(); err != nil {
 			release()
-			return false, wrapRedis(err, "failed to create search index")
+			return false, s.indexCreateError(ctx, err, "failed to create search index")
 		}
 		created = true
 	}
@@ -1382,13 +1400,44 @@ func indexCreateArgs(meta *tableMeta) []any {
 		column.PlainIndex = meta.PlainIndex
 		args = append(args, indexAttrArgs(column)...)
 	}
+	mirrors := keyTagMirrorBudget(meta)
 	for _, c := range meta.Columns {
 		if c.Indexed {
 			c.PlainIndex = meta.PlainIndex
-			args = append(args, indexAttrArgs(c)...)
+			_, eligible := keyTagAttr(c)
+			mirror := eligible && mirrors > 0
+			if mirror {
+				mirrors--
+			}
+			args = append(args, indexAttrArgsMirror(c, mirror)...)
 		}
 	}
 	return args
+}
+
+// keyTagMirrorBudget is how many TAG key mirrors indexCreateArgs gives a new
+// index of meta: the room flexIndexFieldBudget leaves after one attribute for
+// __rowid, the deletion marker, the imported source key and each indexed
+// column. It depends only on the table's columns, so every layout of a table
+// (segments, compaction and rekey outputs) mirrors the same leading eligible
+// integer columns, which keyTagIndexed requires before it uses a mirror.
+func keyTagMirrorBudget(meta *tableMeta) int {
+	if !meta.PlainIndex {
+		return 0
+	}
+	fields := 1 // __rowid
+	if snapshotDataID(meta.prefix()) != "" {
+		fields++
+	}
+	if meta.SnapshotSourceKey {
+		fields++
+	}
+	for _, c := range meta.Columns {
+		if c.Indexed {
+			fields++
+		}
+	}
+	return max(0, flexIndexFieldBudget-fields)
 }
 
 // truncation is one table that a TRUNCATE empties.
@@ -1464,7 +1513,7 @@ func (s *store) truncateTables(ctx context.Context, metas []*tableMeta, restartI
 			_ = s.dropEmptyIndex(ctx, nm.index)
 			if err := s.searchDo(ctx, nm.index, indexCreateArgs(&next)...).Err(); err != nil {
 				release()
-				return wrapRedis(err, "failed to create search index")
+				return s.indexCreateError(ctx, err, "failed to create search index")
 			}
 			t.created = true
 		}

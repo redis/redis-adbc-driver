@@ -370,9 +370,14 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 			return nil, err
 		}
 		d.applyFlexWorkers(flex)
-		if _, err := st.configureSearch(ctx, flex); err != nil {
+		probe, err := st.configureSearch(ctx, flex)
+		if err != nil {
 			_ = client.Close()
 			return nil, err
+		}
+		if probe == flexProbeIndexCap && d.Logger != nil {
+			// The connection can still drop tables and reclaim indexes.
+			d.Logger.Warn("Flex mode without its capability probe: Search on disk refused the probe's index at the shard's disk-index cap (SEARCH_DISK_CREATION); drop unused tables or run `redis-adbc sweep -apply` to free indexes")
 		}
 		// Statement snapshots are always enabled: a successful open leaves
 		// st.snapshots set. Only reader-only connections skip the catalog.

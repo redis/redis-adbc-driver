@@ -51,7 +51,7 @@ func (s *store) prepareSnapshotAppendIndex(ctx context.Context, meta *tableMeta,
 		return errorf(adbc.StatusInvalidState, "early append index requires an empty private directory")
 	}
 	if err := s.searchDo(ctx, meta.index(), indexCreateArgs(meta)...).Err(); err != nil {
-		return wrapRedis(transportContextError(ctx, err), "failed to create empty append index; operation was not replayed")
+		return s.indexCreateError(ctx, transportContextError(ctx, err), "failed to create empty append index; operation was not replayed")
 	}
 	scope.mu.Lock()
 	state.appendIndexed = true
