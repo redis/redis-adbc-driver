@@ -338,3 +338,154 @@ accounting sources can disagree. Fresh cgroup
 current/peak include runtime/native memory and charged page cache. Sampling and
 forced GC perturb these controls. They neither replace native query timings
 nor turn allocated-byte reductions into a guaranteed peak-memory reduction.
+
+## Experimental raw-streaming dependency comparisons (#888)
+
+The [#888 study](../results/issue888-sf01-ec2-2026-12-07/README.md) keeps three
+source/dependency phases distinct. The main primary comparison uses the same
+released client base before and after the proposed streaming fix; a third pass
+retains the earlier client version to separate upgrade effects:
+
+| Phase | Frozen driver source | Dependency |
+|---|---|---|
+| Pre-upgrade | `48a639b6b1800caeae59500f57fc1465cc1024cf` | go-redis v9.24.0 |
+| Primary control | `1564f8edeed3f424fe06e02ebb08afcb8e0800b0` | go-redis v9.24.1 |
+| Experimental changed | `45c90d9653922968ec2638e6293af791e4172a79` | v9.24.1 with the exact temporary contribution replacement recorded in that source |
+
+The changed dependency is the unmerged candidate in
+[go-redis PR #4512](https://github.com/redis/go-redis/pull/4512), not released
+v9.24.1 alone. Canonical Go module lookup cannot resolve that PR-only commit, so
+the review candidate uses the explicitly recorded contribution module checksum.
+The driver PR must remain draft, and this temporary replacement must be removed
+after upstream acceptance before the driver PR becomes ready or merges. Do not
+silently substitute an upstream branch tip, a local patch or a different fork.
+
+Start with a fresh private configuration pinned to the pre-upgrade source and
+run the normal provision/start/status/collect sequence. Collect its complete
+native output and any profiles into separate directories. Then reuse the loaded
+fixtures with `repeat.py rerun` at the dependency-only control pin and collect
+again before changing source. Finally repeat at the experimental changed pin.
+For example, after each preceding phase is complete and exported:
+
+```sh
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py rerun \
+  --private "$BENCH_PRIVATE" --label upgrade-control \
+  --revision 1564f8edeed3f424fe06e02ebb08afcb8e0800b0
+
+# Wait for status/collection and the control's profiles before switching again.
+uv run --with boto3==1.44.19 python benchmarks/olap-release/ec2/repeat.py rerun \
+  --private "$BENCH_PRIVATE" --label experimental-changed \
+  --revision 45c90d9653922968ec2638e6293af791e4172a79
+```
+
+Use new output directories and labels for every phase. Reverify effective
+Software RAM/4x QPF/TLS/RESP3 settings, retain the same SQL, fixture and six runtime
+harness hashes, and independently validate all four products. Each complete
+phase has 2,144 outputs. The primary control/changed pair has 4,288; the separate
+pre-upgrade pass adds 2,144. Do not fill missing coverage from another source.
+
+Collect a public-safe dependency proof for every source and built binary:
+require/replace module versions and checksums, driver source, native binary
+SHA-256, resolved `internal/proto/reader.go` SHA-256, and sanitized dependency
+entries from `go version -m`. A caller-supplied manifest by itself does not
+prove which dependency a binary contains. Keep paths and operational state
+private. Compare and audit the primary pair with the revision-profile and
+native audits described above. For the additional pre-upgrade phase, use an
+all-phase native audit with the original phase first. Its initial live preflight
+is recorded in metadata, while repeat phases have separate preflight receipts.
+Do not attach primary profile comparisons to that three-phase invocation: its
+first two native phases are the dependency-upgrade pair, not control/changed.
+
+```sh
+python benchmarks/olap-release/audit_ec2_results.py \
+  "$PRE_UPGRADE_OUTPUT" "$BASELINE_OUTPUT" "$CHANGED_OUTPUT" \
+  --output "$STUDY_OUTPUT/evidence-audit.json"
+
+python benchmarks/olap-release/audit_ec2_results.py \
+  "$BASELINE_OUTPUT" "$CHANGED_OUTPUT" --revision-profiles "$PROFILE_OUTPUT" \
+  --output "$STUDY_OUTPUT/primary-evidence-audit.json"
+```
+
+The native auditor requires at least two complete phases; it does not support a
+single-phase pre-upgrade invocation. These audits reuse the retained query
+outputs and never add to physical execution counts.
+
+### Portable actual-TCP controls
+
+[managed_streaming_report.py](../managed_streaming_report.py) runs an already
+built Go test binary and records all timed and separate fresh-process memory
+trials. It uses no Redis service: a synthetic RESP3 endpoint and client share
+one process over loopback TCP. Run it on the idle EC2 client profile, with no
+native query, profiling or correctness activity sharing that suite host.
+
+Create new isolated worktrees for the primary control and changed source. Copy
+the same frozen `managed_raw_transport_bench_test.go`,
+`managed_raw_streaming_bench_test.go` and
+`managed_raw_streaming_memory_test.go` payloads into both worktrees, including
+the existing helper test that the new tests extend. Preserve the original source
+checkouts and runtime harness. Record those test hashes separately from the
+production source pins; changes outside those three test payloads must match
+each chosen source/dependency exactly.
+
+Build each binary on Linux ARM64 with its actual module configuration, saving
+`go list -m -json github.com/redis/go-redis/v9` to a private module manifest and
+sanitized compiled dependency information from `go version -m` independently.
+Use the manifest from the same checkout that produced the binary. The portable
+runner whitelists public module/version/checksum fields and discards local
+module paths. For one source, after the Linux build:
+
+```sh
+python benchmarks/olap-release/managed_streaming_report.py \
+  --binary "$TCP_BINARY" --test-source-root "$TCP_SOURCE/go" \
+  --module-manifest "$TCP_MODULE_MANIFEST" --source-sha "$TCP_SOURCE_SHA" \
+  --goredis-version v9.24.1 --method-label "$TCP_METHOD_LABEL" \
+  --repeats 3 --benchtime 300ms \
+  --private-logs "$TCP_PRIVATE_LOGS" --output "$TCP_OUTPUT"
+
+python benchmarks/olap-release/managed_streaming_report.py \
+  --output "$TCP_OUTPUT" --audit
+```
+
+The EC2 execution isolates the runner and its children in a fresh client
+container with CPUs 4–7, GOMAXPROCS=4, an 8-GiB memory/swap cap and no external
+network; loopback remains available for the synthetic endpoint. The host paths
+above must be mounted at matching paths inside that container. Repeat with the
+other source and a new output/private-log directory. Each source has six cases
+and two transport modes, with three timed trials and three fresh memory
+processes per condition: **36 timed and 36 memory trials per source**, or 72 of
+each across the pair. Record the runner hash, binary/test hashes and actual CPU/
+memory isolation proof alongside its sanitized output. Never publish raw logs.
+
+Cases cover narrow/wide-value 10,000-row pages, wide-column pages, oversized
+aggregate frames, a single 20-MiB bulk and four cursor pages. Both modes fully
+validate binary row/key/value contents. Timed controls include that validation;
+the separate memory method samples Go heap every 1 ms plus endpoints. CPU covers
+both endpoints and validation. Post-GC heap retains the peer frame, first/last
+pages, connection and permitted reusable cursor buffer. Sampled peaks are lower
+bounds including garbage; lifetime RSS includes fixture construction/warm-up.
+The raw mode's zero reusable-buffer capacity is not zero temporary raw-frame
+memory; those allocations still contribute to heap/RSS. Inspect every trial,
+including large-body latency, capacity, memory and CPU regressions, before
+choosing the candidate. These controls do not replace native benchmark timing
+or imply universal speedup or peak-memory reduction.
+
+After both source outputs and the public-safe `environment.json` and compiled
+binary proofs have been collected beneath `control/` and `candidate/`, generate
+and independently audit the paired report with
+[managed_streaming_compare.py](../managed_streaming_compare.py):
+
+```sh
+python benchmarks/olap-release/managed_streaming_compare.py "$TCP_PAIR_OUTPUT" \
+  --control-revision "$CONTROL_SHA" --candidate-revision "$CHANGED_SHA"
+
+python benchmarks/olap-release/managed_streaming_compare.py "$TCP_PAIR_OUTPUT" \
+  --control-revision "$CONTROL_SHA" --candidate-revision "$CHANGED_SHA" --audit
+```
+
+This checks all 144 retained trials, exact test/resource/module identities and
+compiled dependency proofs. It separates unprofiled benchmark timings from the
+instrumented CPU/memory controls, records all three values for every metric,
+and preserves increases. In the #888 study, lower unprofiled timing did not
+prevent higher instrumented oversized-bulk elapsed/system CPU or higher
+wide-value retained/sampled heap. Do not collapse these distinct metrics into
+an all-latency or all-memory improvement claim.

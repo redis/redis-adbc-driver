@@ -1,6 +1,9 @@
 # Specification
 
-Dated 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: design evaluation.
+Dated 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: experimental
+implementation and all benchmark/correctness validation, data review,
+publication checks and cleanup complete. Human review, upstream acceptance and
+temporary replacement removal remain outstanding; driver #892 stays draft.
 See [intent](intent.md) and [plan](plan.md).
 
 The managed raw transport must retain NoRetry, ordinary client hooks and same-node
@@ -41,3 +44,6 @@ capacity and tail/server effects with their actual scopes and every regression.
 Keep deployment identifiers, credentials, internal policy/owner records,
 commercial licenses and raw operational logs/profiles private. Human maintainer
 review is required before merging; no approval is inferred from agent tests.
+
+See [validation](validation.md), [driver PR #892](https://github.com/redis/redis-adbc-driver/pull/892),
+and [upstream PR #4512](https://github.com/redis/go-redis/pull/4512).

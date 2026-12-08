@@ -274,7 +274,7 @@ profiles. Multiset validation preserves duplicates/NULLs with relative numeric
 tolerance 1e-7 and absolute 1e-6; it does not assert ordering or exact Arrow types.
 No SF 1 or SF 10 suites were run for this comparison.
 
-See [current per-query timings](benchmarks/olap-release/results/issue887-sf01-ec2-2026-12-07/changed/RESULTS.md),
+See [#887 per-query timings](benchmarks/olap-release/results/issue887-sf01-ec2-2026-12-07/changed/RESULTS.md),
 [saved EC2 scripts](benchmarks/olap-release/ec2/README.md), and
 [Redis/go-redis capability opportunities](docs/redis-feature-opportunities.md).
 The [raw RESP study](benchmarks/olap-release/results/managed-raw-sf01-ec2-2026-12-07/README.md),
@@ -283,6 +283,39 @@ The [raw RESP study](benchmarks/olap-release/results/managed-raw-sf01-ec2-2026-1
 [original comparison](benchmarks/olap-release/results/sf01-ec2-four-databases-2026-12-07/README.md)
 and [earlier incomplete SF1 report](PERFORMANCE.md) retain their actual historical
 builds, server settings and coverage.
+
+### Experimental #888 upstream candidate
+
+A separate [#888 study](benchmarks/olap-release/results/issue888-sf01-ec2-2026-12-07/README.md)
+reran all three **SF 0.1** suites on EC2 using **Redis Software RAM with verified
+active 4× QPF**, DuckDB, PostgreSQL ADBC and ClickHouse Arrow. All 134 queries
+passed on every product in three distinct phases: **6,432 fully validated
+outputs**. The primary comparison isolates the streaming patch from a released
+go-redis v9.24.1-only control; the older v9.24.0 pass stays separate.
+
+| Benchmark | Redis pre-upgrade seconds | Redis control seconds | Experimental Redis seconds | Time change vs control |
+|---|---:|---:|---:|---:|
+| SSB, SF 0.1 | 4.1076 | 4.0879 | 4.1043 | +0.40% |
+| TPC-H, SF 0.1 | 28.7748 | 28.5575 | 28.6653 | +0.38% |
+| TPC-DS, SF 0.1 | 91.0504 | 91.2319 | 91.1623 | -0.08% |
+
+These native timing sums are essentially flat: **no SQL latency gain is
+demonstrated**. Q1 allocation profiles use about **5.92% fewer bytes**, and the
+unprofiled synthetic TCP benchmarks improve. Memory remains mixed: OLAP Q1/Q4
+peaks increase, and wide-value TCP retained/peak heap plus instrumented 20 MiB
+bulk elapsed/system CPU regressions remain recorded.
+Ordered phases with three timed samples do not establish statistical significance
+or universal latency/memory improvements.
+
+**This is an unmerged upstream-PR dependency candidate**, source `45c90d96`,
+using the explicitly recorded temporary replacement for
+[go-redis #4512](https://github.com/redis/go-redis/pull/4512).
+[Driver #892](https://github.com/redis/redis-adbc-driver/pull/892) remains draft
+until upstream accepts the fix and the replacement is removed. The #887 table
+above retains its actual historical source/settings. See the study for all four
+products, every query, controls, source/module hashes, reproduction scripts and
+[verified cleanup](benchmarks/olap-release/results/issue888-sf01-ec2-2026-12-07/cleanup.json)
+of all three owned benchmark instances.
 
 ## Compatibility and validation
 

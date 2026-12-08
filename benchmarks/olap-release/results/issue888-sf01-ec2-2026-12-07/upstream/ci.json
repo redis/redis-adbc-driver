@@ -1,0 +1,11 @@
+{
+  "pull_request": "https://github.com/redis/go-redis/pull/4512",
+  "source_commit": "9705f6c02587c7ea2ef69e0bafc6b5f10dfbe2aa",
+  "captured_utc": "2026-12-08T02:40:51.685834+00:00",
+  "checks": {
+    "SKIPPED": 1,
+    "SUCCESS": 37
+  },
+  "all_reported_checks_completed": true,
+  "merge_performed": false
+}

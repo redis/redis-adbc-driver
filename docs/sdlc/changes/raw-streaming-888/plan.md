@@ -1,6 +1,9 @@
 # Plan
 
-Started 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: in progress.
+Started 2026-12-07 America/Los_Angeles (2026-12-08 UTC). Status: experimental
+implementation, all benchmark/correctness checks, data review, publication
+checks and cleanup complete. Human review, upstream acceptance and removal of
+the temporary replacement remain outstanding; driver #892 stays draft.
 See [intent](intent.md), [specification](spec.md) and
 [#888](https://github.com/redis/redis-adbc-driver/issues/888).
 
@@ -10,8 +13,8 @@ See [intent](intent.md), [specification](spec.md) and
    owned hosts, and run the frozen main pre-upgrade baseline on all four products.
 3. Implement and independently review a supported bounded optimization. If a
    transparent upstream fix is necessary, preserve its public API, reproduce
-   against current source and contribute it upstream. If its unmerged commit cannot resolve under the
-   canonical module, benchmark an explicitly labeled temporary exact replacement
+   against current source and contribute it upstream. If its unmerged commit
+   cannot resolve under the canonical module, benchmark an explicitly labeled temporary exact replacement
    in a draft driver PR, then remove it after upstream acceptance before making
    the driver PR ready. Do not retain a permanent fork or unsafe borrowed values.
 4. Extend transport tests/benchmarks over narrow/wide 10,000-row pages, oversized
@@ -30,3 +33,6 @@ See [intent](intent.md), [specification](spec.md) and
 7. Publish scripts/results and updated README, run independent evidence/privacy/link
    checks, verify cleanup/cost receipts, and submit reviewable PRs. Human maintainer
    review, including any upstream prerequisite, remains outstanding before merge.
+
+See [validation](validation.md), [driver PR #892](https://github.com/redis/redis-adbc-driver/pull/892),
+and [upstream PR #4512](https://github.com/redis/go-redis/pull/4512).
