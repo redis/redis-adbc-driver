@@ -280,3 +280,17 @@ and suite. Unlike the #871 option control, the two revisions use different
 driver binaries. The combined audit binds profile source/query hashes and row
 counts to the native passes. Use `--profiles` only for the historical same-binary
 HASH batching control; the two profile audit options are mutually exclusive.
+
+For an intentionally partial intermediate control, explicitly name the complete
+suites that actually ran. This keeps omitted suites visible and checks the
+control source pin without implying 134-query coverage:
+
+```sh
+python benchmarks/olap-release/audit_selected_suites.py \
+  "$BASELINE_OUTPUT" "$CONTROL_OUTPUT" --control-revision "$CONTROL_SHA" \
+  --suites ssb tpch --output "$CONTROL_AUDIT"
+```
+
+The default native audit still requires all three suites. Selected-suite output
+records baseline and control execution counts separately, with selected and
+omitted suites. It does not fill absent suites with another pass's results.

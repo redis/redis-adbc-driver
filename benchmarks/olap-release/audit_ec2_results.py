@@ -6,19 +6,20 @@ import math
 import re
 from pathlib import Path
 
-from paired_report import compare
+from paired_report import compare, select_suites
 
 ENGINES = ('redis', 'duckdb', 'postgresql', 'clickhouse')
 SUITES = {'ssb': 13, 'tpch': 22, 'tpcds': 99}
 
 
-def audit(roots):
+def audit(roots, suite_names=None):
+    selected = select_suites(suite_names)
     if len(roots) < 2:
         raise ValueError('need at least two complete passes')
     if len({root.name for root in roots}) != len(roots):
         raise ValueError('pass directory names must be unique')
     for root in roots[1:]:
-        compare(roots[0], root)  # all source/query/harness/profile and validation checks
+        compare(roots[0], root, suite_names=selected)  # all source/query/harness/profile and validation checks
     output = {'verification': 'public evidence integrity audit; independent full result validation ran inside the isolated harness',
               'passes': {}, 'validated_executions': 0,
               'validation': 'complete independent multiset comparison; numeric relative 1e-7, absolute 1e-6',
@@ -26,7 +27,8 @@ def audit(roots):
                          'baseline-first ordered passes, not randomized statistical inference']}
     for root in roots:
         suites = {}
-        for suite, count in SUITES.items():
+        for suite in selected:
+            count = SUITES[suite]
             directory = root/suite
             env = json.loads((directory/'environment.json').read_text())
             metadata = json.loads((directory/'metadata.json').read_text())
@@ -128,12 +130,15 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('roots', nargs='+', type=Path)
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--suites', nargs='+', choices=tuple(SUITES), help='explicitly audit only these complete suites')
     profile_options = p.add_mutually_exclusive_group()
     profile_options.add_argument('--profiles', type=Path, help='cross-check the four same-binary transport controls')
     profile_options.add_argument('--revision-profiles', type=Path,
                                  help='cross-check baseline/changed revision profiles against the first two native roots')
     args = p.parse_args()
-    result = audit(args.roots)
+    if args.suites is not None and set(args.suites) != set(SUITES) and (args.profiles or args.revision_profiles):
+        p.error('profile controls require all three native suites; selected-suite auditing is native only')
+    result = audit(args.roots, suite_names=args.suites)
     if args.profiles:
         from ec2.profile_comparison import compare as compare_profiles, PAIRS
         _, pairs=compare_profiles(args.profiles)
