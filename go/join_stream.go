@@ -80,7 +80,9 @@ type starShape struct {
 	// the last dimensions are prepared (startFactPrefetch), or nil.
 	factPrefetch *factPrefetch
 	// sink, when set, receives the output rows one at a time in a scratch
-	// map instead of visit's pages of new maps (join_transient_rows.go).
+	// map instead of visit's pages of new maps (join_transient_rows.go). Its
+	// error stops the join where visit's error for the page holding that row
+	// would.
 	sink starRowSink
 }
 
@@ -271,7 +273,7 @@ func starRows(m *tableMeta) (int64, bool) {
 		return 0, false
 	}
 	if m.isMem {
-		return int64(len(m.mem)), true
+		return int64(m.memLen()), true
 	}
 	if m.SnapshotRows == nil {
 		return 0, false
@@ -563,12 +565,13 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 		// Unit/in-memory sources also qualify one page at a time, without touching
 		// a shared CTE cache or retaining a second complete fact relation.
 		env := e.newEnv(ctx, view.types(), params)
-		for start := 0; start < len(it.base.mem); start += starOutputPage {
+		source := it.base.memRows()
+		for start := 0; start < len(source); start += starOutputPage {
 			if err := cancelled(ctx); err != nil {
 				return err
 			}
 			rows := make([]map[string]Value, 0, starOutputPage)
-			for _, r := range it.base.mem[start:min(start+starOutputPage, len(it.base.mem))] {
+			for _, r := range source[start:min(start+starOutputPage, len(source))] {
 				m := map[string]Value{}
 				for k, v := range r {
 					if need[it.prefix+k] {
@@ -909,11 +912,21 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 	}
 	var pending error
 	out := make([]map[string]Value, 0, starOutputPage)
+	// A sink sees the rows visit's pages would hold, one at a time. Its
+	// first error (sinkErr) takes effect where visit's would: at the end of
+	// the starOutputPage rows it falls in (sunk counts them). The rest of
+	// that page is still probed, so their errors still come first.
+	var sinkErr error
+	sunk := 0
 	flush := func() {
 		if len(out) > 0 && pending == nil {
 			pending = visit(out)
 		}
 		out = make([]map[string]Value, 0, starOutputPage)
+		if sunk > 0 && pending == nil {
+			pending = sinkErr
+		}
+		sunk = 0
 	}
 	var env *evalEnv
 	if shape.residual != nil {
@@ -940,7 +953,12 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 					return err
 				}
 			}
-			pending = sink(out)
+			if sinkErr == nil {
+				sinkErr = sink(out)
+			}
+			if sunk++; sunk == starOutputPage {
+				pending, sunk = sinkErr, 0
+			}
 			return nil
 		}
 		if d == len(shape.dims) {

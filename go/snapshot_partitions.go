@@ -131,6 +131,7 @@ func (c *retainedCapture) snapshotTable(ctx context.Context, meta *tableMeta) (*
 		return nil, err
 	}
 	snapshot := *meta
-	snapshot.isMem, snapshot.retainedSource, snapshot.mem = true, true, rows
+	snapshot.isMem, snapshot.retainedSource = true, true
+	snapshot.setMem(rows)
 	return &snapshot, nil
 }

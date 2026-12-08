@@ -18,7 +18,7 @@ func (e *executor) recordJoinOrderDiagnostics(ctx context.Context, jp *joinPlan,
 		m := it.base
 		sourceRows := int64(-1)
 		if m.isMem {
-			sourceRows = int64(len(m.mem))
+			sourceRows = int64(m.memLen())
 		} else if m.SnapshotRows != nil {
 			sourceRows = 0
 			for _, seg := range m.snapshotSegments() {

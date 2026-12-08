@@ -154,7 +154,7 @@ func TestOwnedNativeFactsRemainFreshAcrossPagesAndConsumerPruning(t *testing.T) 
 		t.Run(fmt.Sprint(cancelConsumer), func(t *testing.T) {
 			e, ctx, req, h := parallelNativeStarFixture(t)
 			jp := req.meta.join
-			jp.items[0].base.mem = jp.items[0].base.mem[:1]
+			jp.items[0].base.setMem(jp.items[0].base.memRows()[:1])
 			second := *jp.items[0]
 			second.prefix = "z."
 			second.kind = "CROSS"
@@ -175,7 +175,7 @@ func TestOwnedNativeFactsRemainFreshAcrossPagesAndConsumerPruning(t *testing.T) 
 			for i := int64(1); i <= n; i++ {
 				h.rows[seg.Prefix+fmt.Sprint(i)] = aggRow{rowIDField: fmt.Sprint(i), "id": "1", "v": fmt.Sprint(i)}
 			}
-			before := maps.Clone(jp.items[0].base.mem[0])
+			before := maps.Clone(jp.items[0].base.memRows()[0])
 			count := int64(0)
 			consumerErr := errors.New("consumer stop")
 			handled, err := e.scanStarJoinPages(ctx, req, nil, func(rows []map[string]Value) error {
@@ -191,7 +191,7 @@ func TestOwnedNativeFactsRemainFreshAcrossPagesAndConsumerPruning(t *testing.T) 
 				}
 				return nil
 			})
-			if !handled || e.workerBudget.active != 0 || !reflect.DeepEqual(before, jp.items[0].base.mem[0]) {
+			if !handled || e.workerBudget.active != 0 || !reflect.DeepEqual(before, jp.items[0].base.memRows()[0]) {
 				t.Fatalf("ownership/lifecycle: %v %v", handled, err)
 			}
 			if cancelConsumer {

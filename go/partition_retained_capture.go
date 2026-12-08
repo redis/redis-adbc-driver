@@ -213,7 +213,7 @@ func (c *retainedCapture) table(ctx context.Context, meta *tableMeta) (*tableMet
 	snapshot := *meta
 	snapshot.isMem = true
 	snapshot.retainedSource = true
-	snapshot.mem = rows
+	snapshot.setMem(rows)
 	return &snapshot, nil
 }
 func (c *retainedCapture) check(ctx context.Context, source retainedCapturedSource) error {

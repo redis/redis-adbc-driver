@@ -42,7 +42,7 @@ func TestCTEPushdownLeftJoin(t *testing.T) {
 			_, p := deferredTestPlanWith(t, q, true)
 			var got []int
 			for _, it := range p.meta.join.items {
-				got = append(got, len(it.base.mem))
+				got = append(got, len(it.base.memRows()))
 			}
 			if !reflect.DeepEqual(got, c.perItem) {
 				t.Fatalf("rows per FROM item %v, want %v", got, c.perItem)

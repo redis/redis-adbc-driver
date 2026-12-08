@@ -301,11 +301,14 @@ type tableMeta struct {
 	wrote rowLog
 
 	// In-memory relations (CTEs, derived tables) hold their rows here and
-	// have no index or HASHes.
+	// have no index or HASHes. Read them with memRows and memLen, and set
+	// them with setMem: a derived table's or WITH query's rows are held by
+	// position (memPos) until a reader needs maps (mem_rows.go).
 	sourceKeys     []string
 	isMem          bool
 	retainedSource bool // immutable captured physical rows retain explicit system columns
 	mem            []map[string]Value
+	memPos         *memPositional
 	planConstants  map[string]Value // query-only immutable facts, never persisted
 	// dups are the names (in lower case) that more than one column of an
 	// in-memory relation has (see nameColumns).

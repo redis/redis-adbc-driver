@@ -289,14 +289,15 @@ func (e *executor) runRecursive(ctx context.Context, rp *recursivePlan) (*tableM
 		}
 		var next []int
 		for _, g := range groups {
-			wt.mem = make([]map[string]Value, len(g))
+			mem := make([]map[string]Value, len(g))
 			for r, i := range g {
 				m := make(map[string]Value, len(result[i]))
 				for c, v := range result[i] {
 					m[wt.Columns[c].Name] = v
 				}
-				wt.mem[r] = m
+				mem[r] = m
 			}
+			wt.setMem(mem)
 			if len(rc.stale) > 0 {
 				for _, s := range rc.stale {
 					switch x := s.(type) {
