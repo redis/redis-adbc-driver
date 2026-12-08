@@ -181,9 +181,16 @@ func demandColumn(leaves []Expr) string {
 // key at all, is refused. Keys whose runs of consecutive keys average
 // keyTagRunMin or more are written as NUMERIC ranges (integerRunUnionQuery)
 // when every key is within ±2^53 (exactDoubleLimit), where a range's bounds
-// are exact; other keys keep TAG terms, whose decimal text is exact for every
-// key. A column with missing values is widened as the NUMERIC union is.
+// are exact, and there are at most flexDemandTerms runs; other keys keep TAG
+// terms, whose decimal text is exact for every key. A column with missing
+// values is widened as the NUMERIC union is.
 func keyTagUnionQuery(cm columnMeta, attr string, values []Value, z tzZone) (string, bool) {
+	return keyTagUnionQueryRuns(cm, attr, values, z, flexDemandTerms)
+}
+
+// keyTagUnionQueryRuns is keyTagUnionQuery with at most maxRuns NUMERIC
+// ranges.
+func keyTagUnionQueryRuns(cm columnMeta, attr string, values []Value, z tzZone, maxRuns int) (string, bool) {
 	if !cm.Type.Kind.isInteger() || !simpleName(attr) {
 		return "", false
 	}
@@ -208,7 +215,7 @@ func keyTagUnionQuery(cm columnMeta, attr string, values []Value, z tzZone) (str
 			runs++
 		}
 	}
-	if len(keys) >= keyTagRunMin*runs && runs <= flexDemandTerms && keys[0] >= -exactDoubleLimit && keys[len(keys)-1] <= exactDoubleLimit {
+	if len(keys) >= keyTagRunMin*runs && runs <= maxRuns && keys[0] >= -exactDoubleLimit && keys[len(keys)-1] <= exactDoubleLimit {
 		return integerRunUnionQuery(cm, values, z)
 	}
 	var b strings.Builder
@@ -234,9 +241,11 @@ func keyTagUnionQuery(cm columnMeta, attr string, values []Value, z tzZone) (str
 // converted to cm's type as unionQuery converts them; one that cannot equal
 // a stored value is left out, and a union of only such values or NULLs
 // matches nothing. mirrored reports the mirror's union, which is exact for
-// every key, also outside ±2^53 (exactDoubleLimit). Any other union is
-// unionQuery's. Callers still re-check the predicate on the rows. Errors
-// reading the mirror are returned, never read as its absence.
+// every key, also outside ±2^53 (exactDoubleLimit), and holds at most
+// maxUnionTerms NUMERIC ranges (keyTagUnionQueryRuns), also for a long
+// union (longKeyUnionQuery). Any other union is unionQuery's. Callers still
+// re-check the predicate on the rows. Errors reading the mirror are
+// returned, never read as its absence.
 func (e *executor) keyUnionQuery(ctx context.Context, meta *tableMeta, cm columnMeta, values []Value) (q string, ok, mirrored bool, err error) {
 	z := e.zone()
 	attr, tagged, err := e.keyTagMirror(ctx, meta, cm)
@@ -261,7 +270,7 @@ func (e *executor) keyUnionQuery(ctx context.Context, meta *tableMeta, cm column
 	if len(keys) == 0 {
 		return noMatchQuery, true, true, nil
 	}
-	if q, ok = keyTagUnionQuery(cm, attr, keys, z); !ok {
+	if q, ok = keyTagUnionQueryRuns(cm, attr, keys, z, maxUnionTerms); !ok {
 		q, ok = unionQuery(cm, values, z)
 		return q, ok, false, nil
 	}

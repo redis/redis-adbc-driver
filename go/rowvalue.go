@@ -671,8 +671,8 @@ func (env *evalEnv) evalRowQuantified(sq *Subquery, r *RowExpr, rows [][]Value) 
 // equal to a row (it has none, or each has a NULL), and otherwise a union of
 // the values of each indexed column among the items that has at most
 // maxUnionTerms distinct values in the subquery's rows without a NULL, as
-// an index lookup join does. The conjunct itself is still checked on the
-// rows.
+// an index lookup join does, or more on a TAG key mirror (longKeyUnionQuery).
+// The conjunct itself is still checked on the rows.
 func (e *executor) rowInTerm(ctx context.Context, sq *Subquery, r *RowExpr, meta *tableMeta, env *evalEnv) (string, bool, error) {
 	rows, err := e.subqueryRows(ctx, sq, env)
 	if err != nil {
@@ -714,14 +714,16 @@ func (e *executor) rowInTerm(ctx context.Context, sq *Subquery, r *RowExpr, meta
 				}
 				seen[k] = true
 			}
-			if values = append(values, v); len(values) > maxUnionTerms {
+			if values = append(values, v); len(values) > keyTagUnionTermsMax {
 				break
 			}
 		}
+		var q string
 		if len(values) > maxUnionTerms {
-			continue
+			q, ok, err = e.longKeyUnionQuery(ctx, meta, cm, values)
+		} else {
+			q, ok, _, err = e.keyUnionQuery(ctx, meta, cm, values)
 		}
-		q, ok, _, err := e.keyUnionQuery(ctx, meta, cm, values)
 		if err != nil {
 			return "", false, err
 		}

@@ -688,13 +688,20 @@ func TestSQLRowValueScale(t *testing.T) {
 	// Literal row IN lists of scattered keys: 2,000 rows, more than the
 	// index takes as a union, so every row is read and probes the list's
 	// hash set; and 1,000, which the index answers as a union of each
-	// column's values, the rows it finds probing the hash set.
+	// column's values, the rows it finds probing the hash set. On RAM a table
+	// of at least 16,000 rows (keyUnionLimit) answers the 2,000 rows as a
+	// union of k1 on its TAG key mirror (#677): only the ten rows of each of
+	// its k1 values probe the hash set.
 	var list []string
-	distinct := map[int]bool{}
+	distinct, k1s := map[int]bool{}, map[int]bool{}
 	for j := 0; j < 2*maxUnionTerms; j++ {
 		g := j * 7919 % n
-		distinct[g] = true
+		distinct[g], k1s[g/10] = true, true
 		list = append(list, fmt.Sprintf("(%d, 'k%d')", g/10, g%1009))
+	}
+	longProbes := n
+	if !h.isFlex() && len(list) <= keyTagUnionLimit(int64(n)) {
+		longProbes = 10 * len(k1s)
 	}
 	timedList := func(what, sql string, want, probes int) {
 		t.Helper()
@@ -709,7 +716,7 @@ func TestSQLRowValueScale(t *testing.T) {
 		}
 	}
 	long := "(k1, k2) IN (" + strings.Join(list, ", ") + ")"
-	timedList("count … literal row IN list of 2,000 rows", "SELECT COUNT(*) FROM it_rv_big WHERE "+long, len(distinct), n)
+	timedList("count … literal row IN list of 2,000 rows", "SELECT COUNT(*) FROM it_rv_big WHERE "+long, len(distinct), longProbes)
 	timedList("count … literal row NOT IN list of 2,000 rows", "SELECT COUNT(*) FROM it_rv_big WHERE NOT "+long, n-len(distinct), n)
 	distinct = map[int]bool{}
 	for j := 0; j < maxUnionTerms; j++ {

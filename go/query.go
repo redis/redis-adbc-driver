@@ -338,7 +338,8 @@ func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (strin
 	disjuncts := orDisjuncts(c, nil)
 	if len(disjuncts) > maxUnionTerms {
 		// As in unionTerm: a longer list (a literal row IN list) is read
-		// whole, its rows probing the list's hash set (inlist.go).
+		// whole, its rows probing the list's hash set (inlist.go), unless
+		// unionTerm pushed a TAG key mirror's union (longKeyUnionQuery).
 		return "", false
 	}
 	var parts []string
@@ -3164,7 +3165,8 @@ func (e *executor) matchRows(ctx context.Context, meta *tableMeta, alias string,
 	return e.scan(ctx, scanRequest{meta: meta, where: wp, need: need}, params)
 }
 
-// maxUnionTerms caps the number of values pushed down as an index union.
+// maxUnionTerms caps the number of values pushed down as an index union. On
+// RAM a union on a TAG key mirror may hold more (keyUnionLimit).
 const maxUnionTerms = 1000
 
 // flexDemandTerms caps a streamed join's fact key demand with Flex. There a
@@ -3228,7 +3230,9 @@ func flexFactDemandLimit(factRows, dimRows int64) int {
 // A semi-join (correlated EXISTS / IN) becomes one on its outer column, and
 // a row IN one per indexed column (rowInTerm). An OR whose every operand
 // requires `c = constant` (an IN list, also of rows: `(a = 1 AND b = 2) OR
-// (a = 3 AND b = 4)`) becomes a union for each such indexed column c.
+// (a = 3 AND b = 4)`) becomes a union for each such indexed column c. A
+// union holds at most maxUnionTerms values, or more on a TAG key mirror
+// (longKeyUnionQuery).
 func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *evalEnv) (string, bool, error) {
 	var col *ColumnRef
 	var values []Value
@@ -3251,7 +3255,7 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 		if err != nil {
 			return "", false, err
 		}
-		if len(rows) > maxUnionTerms {
+		if len(rows) > keyTagUnionTermsMax {
 			return "", false, nil
 		}
 		col = ref
@@ -3301,16 +3305,25 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 				}
 			}
 		}
+		long := false
 		if len(leaves) > limit {
-			return "", false, nil
+			// A longer literal IN list may still be a union on a TAG key
+			// mirror (longKeyUnionQuery); a key demand may not.
+			if x.keyDemand || len(leaves) > keyTagUnionTermsMax {
+				return "", false, nil
+			}
+			long = true
 		}
-		return e.orUnionTerms(ctx, leaves, meta, env, ranges, tag)
+		return e.orUnionTerms(ctx, leaves, meta, env, ranges, tag, long)
 	default:
 		return "", false, nil
 	}
 	cm, ok := meta.column(col.Name)
 	if !ok || !cm.Indexed || !simpleName(cm.field()) {
 		return "", false, nil
+	}
+	if len(values) > maxUnionTerms {
+		return e.longKeyUnionQuery(ctx, meta, cm, values)
 	}
 	q, ok, _, err := e.keyUnionQuery(ctx, meta, cm, values)
 	return q, ok, err
@@ -3321,8 +3334,9 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 // each give a union of their constants if c is indexed (keyUnionQuery, on a
 // managed column's TAG key mirror). ranges builds an integer column's union from runs
 // of consecutive keys (integerRunUnionQuery), or tag's column's on its TAG key
-// mirror (keyTagUnionQuery).
-func (e *executor) orUnionTerms(ctx context.Context, leaves []Expr, meta *tableMeta, env *evalEnv, ranges bool, tag keyTagDemand) (string, bool, error) {
+// mirror (keyTagUnionQuery). long (more than maxUnionTerms leaves) builds only
+// the unions on TAG key mirrors that longKeyUnionQuery accepts.
+func (e *executor) orUnionTerms(ctx context.Context, leaves []Expr, meta *tableMeta, env *evalEnv, ranges bool, tag keyTagDemand, long bool) (string, bool, error) {
 	var cols []string
 	eqs := make([]map[string]Expr, len(leaves))
 	for j, leaf := range leaves {
@@ -3358,6 +3372,16 @@ func (e *executor) orUnionTerms(ctx context.Context, leaves []Expr, meta *tableM
 				return "", false, invalidArg(err)
 			}
 			values[j] = v
+		}
+		if long {
+			q, ok, err := e.longKeyUnionQuery(ctx, meta, cm, values)
+			if err != nil {
+				return "", false, err
+			}
+			if ok {
+				terms = append(terms, q)
+			}
+			continue
 		}
 		if !ranges {
 			q, ok, _, err := e.keyUnionQuery(ctx, meta, cm, values)
