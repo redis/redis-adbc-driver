@@ -99,4 +99,6 @@ linux_amd64 and linux_arm64:
 `docs/duckdb.md`, `docs/driver-reference.md`, `docs/integration-installation.md`,
 `docs/setup.md` and the support table now describe that state and keep release
 binaries or a source build as the Linux path. Release binaries after `v0.0.32`
-are named for DuckDB 2.0.1, as the release assets show.
+are named for DuckDB 2.0.1, as the release assets show. The `LOAD` failure is
+reported to the extension as
+[redis-adbc-duckdb#26](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/issues/26).
