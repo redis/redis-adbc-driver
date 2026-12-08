@@ -1,0 +1,5568 @@
+{
+  "method": "historical fresh-host comparison",
+  "limits": [
+    "Historical comparison on fresh EC2 hosts, not a same-host paired or randomized study.",
+    "Three timed samples per query do not establish statistical significance or causality.",
+    "Inspect all recorded environment and source-file differences before attributing changes to the dependency.",
+    "Each run validates against its own independent reference. Shared reference artifact SHA-256 values establish serialized artifact equality only where recorded; absent matches do not imply a semantic mismatch.",
+    "This does not add an exact typed cross-engine comparison; native engine validation retains its numeric tolerances.",
+    "Output ordering and exact Arrow physical types are not asserted."
+  ],
+  "audits": {
+    "previous": {
+      "verification": "public evidence integrity audit; independent full result validation ran inside the isolated harness",
+      "passes": {
+        "changed": {
+          "ssb": {
+            "queries": 13,
+            "engines": 4,
+            "validated_executions": 208,
+            "driver_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+            "native_library_sha256": "8b0b64b78ff4ffc4b7208cab8f4ce010fa1a6c95a7d4bee425ee15c7ac3beed4",
+            "source_manifest_sha256": "007e795238dc5117bb51e114adb97895c9c97d2f79cb2940d9b78f6de408a250",
+            "query_manifest_sha256": "03d8eb9e0897825cb3d658d49aac1a9c8ed82f38620bfd45b4bcbce105c57f0c",
+            "software_pre_and_post_verified": true,
+            "preflight_evidence": "redis-preflight.json",
+            "qpf_scaling_factor": 4,
+            "client_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "client_memory_limit_bytes": 8589934592,
+            "harness_file_sha256": {
+              "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+              "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+              "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+              "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+              "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+              "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+            }
+          },
+          "tpch": {
+            "queries": 22,
+            "engines": 4,
+            "validated_executions": 352,
+            "driver_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+            "native_library_sha256": "8b0b64b78ff4ffc4b7208cab8f4ce010fa1a6c95a7d4bee425ee15c7ac3beed4",
+            "source_manifest_sha256": "af23e699f49b37fc77a13505040a4cd5dda337b8806a161aea4ab9bdd7450f49",
+            "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+            "software_pre_and_post_verified": true,
+            "preflight_evidence": "redis-preflight.json",
+            "qpf_scaling_factor": 4,
+            "client_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "client_memory_limit_bytes": 8589934592,
+            "harness_file_sha256": {
+              "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+              "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+              "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+              "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+              "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+              "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+            }
+          },
+          "tpcds": {
+            "queries": 99,
+            "engines": 4,
+            "validated_executions": 1584,
+            "driver_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+            "native_library_sha256": "8b0b64b78ff4ffc4b7208cab8f4ce010fa1a6c95a7d4bee425ee15c7ac3beed4",
+            "source_manifest_sha256": "1a8936d71dea034caa7bf2562bed4cf255a1082fb77a1226f5b943286efa6048",
+            "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+            "software_pre_and_post_verified": true,
+            "preflight_evidence": "redis-preflight.json",
+            "qpf_scaling_factor": 4,
+            "client_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "client_memory_limit_bytes": 8589934592,
+            "harness_file_sha256": {
+              "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+              "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+              "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+              "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+              "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+              "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+            }
+          }
+        }
+      },
+      "validated_executions": 2144,
+      "validation": "complete independent multiset comparison; numeric relative 1e-7, absolute 1e-6",
+      "limits": [
+        "result ordering and exact Arrow physical types not validated by native harness",
+        "single passes or baseline-first ordered passes, not randomized statistical inference"
+      ]
+    },
+    "current": {
+      "verification": "public evidence integrity audit; independent full result validation ran inside the isolated harness",
+      "passes": {
+        "current": {
+          "ssb": {
+            "queries": 13,
+            "engines": 4,
+            "validated_executions": 208,
+            "driver_source_commit": "dd3fbd250505535aef617e840359c76d06d51542",
+            "native_library_sha256": "dcd0ec6355799ee23dda9ebcca76ff8310b09a298a0fbfbfcb593ad4b3e1e439",
+            "source_manifest_sha256": "f2e3a11a151a8fcc46c35ba7d75dff3a1b080904c4817e0fc5da74ae2c802541",
+            "query_manifest_sha256": "03d8eb9e0897825cb3d658d49aac1a9c8ed82f38620bfd45b4bcbce105c57f0c",
+            "software_pre_and_post_verified": true,
+            "preflight_evidence": "metadata.server: initial live management readback",
+            "qpf_scaling_factor": 4,
+            "client_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "client_memory_limit_bytes": 8589934592,
+            "harness_file_sha256": {
+              "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+              "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+              "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+              "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+              "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+              "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+            }
+          },
+          "tpch": {
+            "queries": 22,
+            "engines": 4,
+            "validated_executions": 352,
+            "driver_source_commit": "dd3fbd250505535aef617e840359c76d06d51542",
+            "native_library_sha256": "dcd0ec6355799ee23dda9ebcca76ff8310b09a298a0fbfbfcb593ad4b3e1e439",
+            "source_manifest_sha256": "c1ba9771ea402ffc02f656100052549225e013e0006987b415d79116f57a5fb4",
+            "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+            "software_pre_and_post_verified": true,
+            "preflight_evidence": "metadata.server: initial live management readback",
+            "qpf_scaling_factor": 4,
+            "client_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "client_memory_limit_bytes": 8589934592,
+            "harness_file_sha256": {
+              "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+              "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+              "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+              "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+              "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+              "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+            }
+          },
+          "tpcds": {
+            "queries": 99,
+            "engines": 4,
+            "validated_executions": 1584,
+            "driver_source_commit": "dd3fbd250505535aef617e840359c76d06d51542",
+            "native_library_sha256": "dcd0ec6355799ee23dda9ebcca76ff8310b09a298a0fbfbfcb593ad4b3e1e439",
+            "source_manifest_sha256": "f87669a07ae5fc97c70096834de10dd075328594ae3e5cccd8618a61cb58825a",
+            "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+            "software_pre_and_post_verified": true,
+            "preflight_evidence": "metadata.server: initial live management readback",
+            "qpf_scaling_factor": 4,
+            "client_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "client_memory_limit_bytes": 8589934592,
+            "harness_file_sha256": {
+              "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+              "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+              "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+              "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+              "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+              "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+            }
+          }
+        }
+      },
+      "validated_executions": 2144,
+      "validation": "complete independent multiset comparison; numeric relative 1e-7, absolute 1e-6",
+      "limits": [
+        "result ordering and exact Arrow physical types not validated by native harness",
+        "single passes or baseline-first ordered passes, not randomized statistical inference"
+      ]
+    }
+  },
+  "suites": {
+    "ssb": {
+      "queries": 13,
+      "previous": {
+        "redis": 4.104272424000328,
+        "duckdb": 0.07451347999972313,
+        "postgresql": 0.27401357999997344,
+        "clickhouse": 0.2487986560004174
+      },
+      "current": {
+        "redis": 4.097593966999909,
+        "duckdb": 0.07035428000000366,
+        "postgresql": 0.2811641170001167,
+        "clickhouse": 0.24292800400007764
+      },
+      "time_change_percent": {
+        "redis": -0.1627196323851554,
+        "duckdb": -5.581808821350087,
+        "postgresql": 2.6095557016349025,
+        "clickhouse": -2.359599563242787
+      },
+      "driver_revisions": [
+        "45c90d9653922968ec2638e6293af791e4172a79",
+        "dd3fbd250505535aef617e840359c76d06d51542"
+      ],
+      "reference_artifact_sha256_matches": {
+        "1.1": [
+          "d01ecc9e0bccd37a9db910df5590285cfe388a10c8caba0dc7f23f4efdbbb117"
+        ],
+        "1.2": [
+          "258c21246b1ab22d2abdd360569d0595f601a3bfe20f62d4e83843a41cbbcb68"
+        ],
+        "1.3": [
+          "d18ca3a47736be75f7c20904b74ee4bbb50f1202684826ec157dbbf0346392db"
+        ],
+        "2.1": [
+          "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474"
+        ],
+        "2.2": [
+          "4345065af54c988652b03bcaf3c3c37ecd5e1b37c480e07a02c4385c1c1b89b9"
+        ],
+        "2.3": [
+          "f1c749834b93b46d32d60fe1e25b616616599a2b424b87b74af52b2d46bbb290"
+        ],
+        "3.1": [
+          "c242ea907d441a033c318b8ca13d1b42bd1cc05c567ce43eeb6e5a5b94b4135a"
+        ],
+        "3.2": [
+          "d8d1de9c271ba7162d0019b8acdee44701b8df70bcea9f057ad42d9002547149"
+        ],
+        "3.3": [
+          "b3a4f147284f008bb0730bc6c34a31feeb6fda930e9d915c432d99e1fc4e0687"
+        ],
+        "3.4": [
+          "39465668a2c11dd6afc92147296eafde338d3a19adeba4892b0892a8dfa90eb3"
+        ],
+        "4.1": [
+          "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353"
+        ],
+        "4.2": [
+          "ba65e3c07c3b47c48f661cc474492e2247bbf7f5e41bcba563a133409aa1377c"
+        ],
+        "4.3": [
+          "abc249b666c6e3f9c0cdc588324f8bf3a570bebde09c3e22bd021b28590ee288"
+        ]
+      },
+      "queries_with_identical_reference_artifact": 13
+    },
+    "tpch": {
+      "queries": 22,
+      "previous": {
+        "redis": 28.665331762999926,
+        "duckdb": 0.21447591099956753,
+        "postgresql": 1.1813821420001887,
+        "clickhouse": 0.604801577000103
+      },
+      "current": {
+        "redis": 28.555037627999752,
+        "duckdb": 0.20395467499980668,
+        "postgresql": 1.1519587270000216,
+        "clickhouse": 0.6266004340000677
+      },
+      "time_change_percent": {
+        "redis": -0.3847648996776587,
+        "duckdb": -4.905556036911795,
+        "postgresql": -2.490592497898314,
+        "clickhouse": 3.604298968281472
+      },
+      "driver_revisions": [
+        "45c90d9653922968ec2638e6293af791e4172a79",
+        "dd3fbd250505535aef617e840359c76d06d51542"
+      ],
+      "reference_artifact_sha256_matches": {
+        "1": [
+          "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48"
+        ],
+        "2": [
+          "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f"
+        ],
+        "3": [
+          "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574"
+        ],
+        "4": [
+          "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac"
+        ],
+        "5": [
+          "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a"
+        ],
+        "6": [
+          "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2"
+        ],
+        "7": [
+          "f49414de3cadf1a1ce3803dca9db7c2a381d9371e6ffb98afa77a5c1f737128c"
+        ],
+        "8": [
+          "42f89d3c36911e679de1ee73daa3331aedb175b16b2b8d7b338f379b009223fb"
+        ],
+        "9": [
+          "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9"
+        ],
+        "10": [
+          "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e"
+        ],
+        "11": [
+          "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb"
+        ],
+        "12": [
+          "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935"
+        ],
+        "13": [
+          "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503"
+        ],
+        "14": [
+          "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4"
+        ],
+        "15": [
+          "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6"
+        ],
+        "16": [
+          "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5"
+        ],
+        "17": [
+          "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901"
+        ],
+        "18": [
+          "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5"
+        ],
+        "19": [
+          "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197"
+        ],
+        "20": [
+          "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c"
+        ],
+        "21": [
+          "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db"
+        ],
+        "22": [
+          "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7"
+        ]
+      },
+      "queries_with_identical_reference_artifact": 22
+    },
+    "tpcds": {
+      "queries": 99,
+      "previous": {
+        "redis": 91.16233926699806,
+        "duckdb": 1.088969507999991,
+        "postgresql": 35.2200220860027,
+        "clickhouse": 4.105591519002246
+      },
+      "current": {
+        "redis": 92.06363841099983,
+        "duckdb": 1.0995613500007266,
+        "postgresql": 35.26086586299982,
+        "clickhouse": 4.249577712999383
+      },
+      "time_change_percent": {
+        "redis": 0.988674875226736,
+        "duckdb": 0.9726481708554502,
+        "postgresql": 0.11596749399358508,
+        "clickhouse": 3.507075492793499
+      },
+      "driver_revisions": [
+        "45c90d9653922968ec2638e6293af791e4172a79",
+        "dd3fbd250505535aef617e840359c76d06d51542"
+      ],
+      "reference_artifact_sha256_matches": {
+        "1": [
+          "0b832f7469b393be7195d519582fc1ba0e6ae055531a8838680d431084e26366"
+        ],
+        "2": [
+          "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e"
+        ],
+        "3": [
+          "6553aa3b06f3018088bd469481ce010ccbeff73e6bdb03a73ff74fd7df31c5a0"
+        ],
+        "4": [
+          "41b8253985e342ec0372132fffa264947b4c8d924c375f9fa6d4497c8750bd91"
+        ],
+        "5": [
+          "a04c3a8606bb6e759c1c3d93a1b334689425b63fdc03eec3c3623699e61024f7"
+        ],
+        "6": [
+          "8a4513e0ac1c2f5816ac85058ddbd327278fd68f464793d7b3d575a75c14caae"
+        ],
+        "7": [
+          "b86bbc8bac0dc695231cd758935f343434c5cacb3f08b29535abe5a65ea37d0d"
+        ],
+        "8": [
+          "ce39f378cb6ad366f348bb2589c613067d2c96f5ed9009f3437d03ba21f690a2"
+        ],
+        "9": [
+          "1350f1735edb52b0779f1cffbd7728857ae5cb3397edbaf33bc5de5b4bf355ef"
+        ],
+        "10": [
+          "082a5e3960d5ab668bf702eb945a1e0fa440bec6efa6b2d482aa475cdd6464d3"
+        ],
+        "11": [
+          "b804e29e7b4a2249eee10c81c53cc2b8b652d132b8af0d1fcc7b2088fb6e84a6"
+        ],
+        "12": [
+          "0095275128ce98a8cb81ec752b9d43a2b73690db4f6b1ab84e5d57b6a7b5a9b2"
+        ],
+        "13": [
+          "12815f77c602ddbe554f4591864bea7a59a4c6e5e18604668e4f77f379066f86"
+        ],
+        "14": [
+          "e63c3d6ff91e53c33a0b8171f93fb7b3ff2be8db9eb1b24388ca5d0c1f0b9803"
+        ],
+        "15": [
+          "1e77e747d0f1ed2f21a14f6ed920cc975c783c5336979b46b67e17f0edb5e927"
+        ],
+        "16": [
+          "58a63fc7b6f8666d8a072031d46345b8eb53a35d2c15dd7d27a456553e394def"
+        ],
+        "17": [
+          "b1771e4ba37c87f08b7f666358ac5534831807782ac7c0bfff72819e705f8e0c"
+        ],
+        "18": [
+          "ec1941f10169514c47e0abf8c3f61ee07be40b57477831dd946636e7c38de14a"
+        ],
+        "19": [
+          "c98d369a5eae04005162d846ffcb03796a301bbfb39595f0be0a0955b89a2e42"
+        ],
+        "20": [
+          "bd3922afd7c1131b0ab086ceba8e766a62aebc54402f1ed8440623134a8ae2b5"
+        ],
+        "21": [
+          "d5fd9bcbc3b8321eda187eb364f31ccf1331f4f4d5405895dc1be9e31f00d1a4"
+        ],
+        "22": [
+          "96c41b90181409279903b8d3df5f567fa7e3789f758f4116f310775bdac79735"
+        ],
+        "23": [
+          "c52f45454f71213fdc293e20911554c637271cd48ed4c9c82cda87de5ea50355"
+        ],
+        "24": [
+          "39465668a2c11dd6afc92147296eafde338d3a19adeba4892b0892a8dfa90eb3"
+        ],
+        "25": [
+          "8f9b8ba715165dfb826e0023fdae6697069685daf7f33e2b6e99a0acd0fb9518"
+        ],
+        "26": [
+          "0bb6d8ac6870149829ac1a3984985ba4bfc04ea38c78c3e400e5674a4cf2c2e9"
+        ],
+        "27": [
+          "02ca30116dcab4d0cc2d6400bb348770d4b9f5eb22c30c1a25f81aba359d631e"
+        ],
+        "28": [
+          "7b52d72a91b7e76fc6ec02246530d3bce45fab96299bcd641e5bab0268697386"
+        ],
+        "29": [
+          "5a6b035db26d78f3e5ee2efa8bf7d302b09e4cca90a99270195ac5f9b3a1404f"
+        ],
+        "30": [
+          "e65398eb20c7abd5cff378a3672cf54be0c09e7199dab191c1b04d862cd309a7"
+        ],
+        "31": [
+          "0924fa0cbd56f1cfc917d7560772444cd3355fc1c86a561f499fae66c7ec73f8"
+        ],
+        "32": [
+          "1bfd1ca2617e105fd9897819c55c7e08620b608e04788a4cbdb4c7e20e64a365"
+        ],
+        "33": [
+          "df1454fc2715222d0ebfd97f09ee5efd003bf2b24b159a2dc4b2a5f16fc4ce95"
+        ],
+        "34": [
+          "ca271cd28ad85ec011a50a9693f3eaa38d5b79053e661de71aabf0f6460a44c6"
+        ],
+        "35": [
+          "5e3ca7057f39ded357075ea49b6d6d1f6607d694774fa90fc13e3b649862df29"
+        ],
+        "36": [
+          "1da7d5b076f5e38ddbc67c74a593bbef265b574ca2ff129f5db127a20cab8a5e"
+        ],
+        "37": [
+          "5e3a842d99f2fcbb3be641a169522251d44a88e284f34c1a3c9e2961a2d6b776"
+        ],
+        "38": [
+          "4bd37723f6124c1b00a526076141d18cd7afe2dddf94ad7d6320a4be22e6a27c"
+        ],
+        "39": [
+          "cf1e86b146c480951d2f6a7f2909492d55208ec59f54a8f46657b7a4576c8646"
+        ],
+        "40": [
+          "e2845a803fd75c45275bfda1d5ab91353feca490de647e0fdfaf5757913b6ef9"
+        ],
+        "41": [
+          "ee31429280dbe9ac09d228c7028fb4018897d570576137454e2e02bdd45d8edc"
+        ],
+        "42": [
+          "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3"
+        ],
+        "43": [
+          "e795d84c38ab81233d493813036068be3188eb00925571d81ab0b07d1eaedbaf"
+        ],
+        "44": [
+          "5e3a842d99f2fcbb3be641a169522251d44a88e284f34c1a3c9e2961a2d6b776"
+        ],
+        "45": [
+          "1ea4bce686189f3b17f29a04207ea82320512b5391f92bdaa87b029d263cf1a8"
+        ],
+        "46": [
+          "57befc1d71a7d172d1bd8d081f64acc09603753859819a1d494c792305015418"
+        ],
+        "47": [
+          "9505cb7b6de132c601c7d3c32fa5c235a0cc13c223bea06e217ba7600aabbbf0"
+        ],
+        "48": [
+          "f99fb0a82527f7a0544f60dc0a8385c0bfacefb6bbee58841fa22b22f8977884"
+        ],
+        "49": [
+          "ebbe748b93e640589a4acf44c1bde350efdca7f3f8685aad1c53e96716b04b96"
+        ],
+        "50": [
+          "81482e8dd63285e0477717fcbf4b4985abdbe37f5a1bc02de1b5d62374399f0c"
+        ],
+        "51": [
+          "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6"
+        ],
+        "52": [
+          "b657ab8909a019e296aff773654018ff18b239ac0906110dcce64a90060f9fea"
+        ],
+        "53": [
+          "71d01db2ebd03d12912c769db445fba2efcd94ffe3107e4bb1c86ab94209365e"
+        ],
+        "54": [
+          "5e3a842d99f2fcbb3be641a169522251d44a88e284f34c1a3c9e2961a2d6b776"
+        ],
+        "55": [
+          "34489a6f4da14c16f2d69d21f4fe1123551d1227642c0a9868fd17c6e5821834"
+        ],
+        "56": [
+          "f89e95e330d596fa621189a5d5684c8b39dbddf7393e9866ce672727eaec6624"
+        ],
+        "57": [
+          "67a168a4b845ab74374b01dda25454341cf312a54c7bff3e926784913db2c573"
+        ],
+        "58": [
+          "937608daad8e34a1ec808e201cd49179e6c1469b685082e7c971d9c903a7fd28"
+        ],
+        "59": [
+          "1716dfe01ecd6596146ff19555033c27f35713edc970c86e1383ac9fc7b854e7"
+        ],
+        "60": [
+          "290b30bed074a557feb85d93fc090cf6ac1073d56dbd1e56fa744af0728306d4"
+        ],
+        "61": [
+          "0e341801ec931c2897b4ba78d0c93e93a520ec27227ce3d69de7f304f9a88b58"
+        ],
+        "62": [
+          "5c0821f83119966bd1a93cb1d2e1b84e7a56aec59339046b7a088d6ac60d1631"
+        ],
+        "63": [
+          "280021ca13f347f8a75054cafd4368086737405e3d30f97e10962d13131a3eae"
+        ],
+        "64": [
+          "03b0f9e51e66011fbf33fde4b89c1d8c403bcd87a83ab5d0575c7e03ddc3fccb"
+        ],
+        "65": [
+          "64c6d2fe881206450d55d0f95cf1eb02fc608aaeb76bc226b0936ccc7d52f2c9"
+        ],
+        "66": [
+          "81158e6bca6a18463934b1bcd6f7c064bfc8a890cce41124209bed90d4283c73"
+        ],
+        "67": [
+          "96e0c404ded8d741448707718f731e318e50150309cf032cc8ff33a6f8d0d4ea"
+        ],
+        "68": [
+          "9f6101d5bb90df8d9e00b5a012b1bd740326739852c2e9a85d9801c2a099aba3"
+        ],
+        "69": [
+          "ac4ab047af7fbc7e5a4924e4015a3fe9851bc388e8e5f34ca76345d34e886589"
+        ],
+        "70": [
+          "abf444f1cfa5bcb564639a8dc18b8e25ed29bb6242d7ac803bdbc483821d9857"
+        ],
+        "71": [
+          "958153b169fe95807283258744a47a80fdd7e59fc9f18f2e73fcb8fd4d4bd0dd"
+        ],
+        "72": [
+          "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25"
+        ],
+        "73": [
+          "bfddf19559e939d568fe4c8df4fd3753d1a909ecbd07606a60556cc10e773e77"
+        ],
+        "74": [
+          "9b954156298a932b5f6e69681623398636c43b8d5f67743382633dc79e80cfdd"
+        ],
+        "75": [
+          "f4a9fc1dce48866a2344013f3307214373764440f9395fa3b9ce47a683a87bf7"
+        ],
+        "76": [
+          "b6e2f2306ff2c25c70785dc5bccd4c34ab5e796327036b3a032ab4139326d63f"
+        ],
+        "77": [
+          "052d73f7947fca833e627fb2a70e55d9dd0a7f96ac2fa84ce69f7ce0194b6eac"
+        ],
+        "78": [
+          "0f774cd90e854d5447ae1d62142f8fac9d261e31ec9a766a1855ec9017e8cd86"
+        ],
+        "79": [
+          "3bcdde8b0f19c37b2d705c4bd025c52d20dc8a8fa03bd767dcd98b0eea10b22b"
+        ],
+        "80": [
+          "5af6b0d142c63a994c749d32304c859fb30332f42db38250395ee3ad8c12830a"
+        ],
+        "81": [
+          "649c834f5b96b5755adf7596bda27c409e3999e3f1cfacb797ba5f1d8f5e823b"
+        ],
+        "82": [
+          "5e3a842d99f2fcbb3be641a169522251d44a88e284f34c1a3c9e2961a2d6b776"
+        ],
+        "83": [
+          "83c3eaea9ad53776903dd9b50bc54b4da7846bfc14e0261632b4717be50b5493"
+        ],
+        "84": [
+          "69515583b18a127d54dbeb93d88680faf880c49058c63c723b2e87c042e5976c"
+        ],
+        "85": [
+          "39465668a2c11dd6afc92147296eafde338d3a19adeba4892b0892a8dfa90eb3"
+        ],
+        "86": [
+          "b84c1e06bfbc22c01e06a75d89d0e2fccbd2ff171984cd78477e2893a59fbb89"
+        ],
+        "87": [
+          "0687ec952ed7169afef6e842dfeae0a7b5b63a6af827bc3a46b520a3911ed238"
+        ],
+        "88": [
+          "2d3ce4c0310356ab6ecc7a851b22e53d32dfc67e3e8338e816ea8fe2a9ccefb3"
+        ],
+        "89": [
+          "aae0b009d6293c2fcea80439ea7c35a2a8b083f15dcedf03d982cc3f78cd3b90"
+        ],
+        "90": [
+          "1bfd1ca2617e105fd9897819c55c7e08620b608e04788a4cbdb4c7e20e64a365"
+        ],
+        "91": [
+          "39465668a2c11dd6afc92147296eafde338d3a19adeba4892b0892a8dfa90eb3"
+        ],
+        "92": [
+          "1bfd1ca2617e105fd9897819c55c7e08620b608e04788a4cbdb4c7e20e64a365"
+        ],
+        "93": [
+          "ce39f378cb6ad366f348bb2589c613067d2c96f5ed9009f3437d03ba21f690a2"
+        ],
+        "94": [
+          "58a63fc7b6f8666d8a072031d46345b8eb53a35d2c15dd7d27a456553e394def"
+        ],
+        "95": [
+          "58a63fc7b6f8666d8a072031d46345b8eb53a35d2c15dd7d27a456553e394def"
+        ],
+        "96": [
+          "16f707c898e526b1c64ecec040a5bf0b1e961c4c91b1a2ebca655d2e47c2c881"
+        ],
+        "97": [
+          "a41dbae9a851abcb66fc8361539eee98045966a9ddb2c71344bfa6cbfa3470ed"
+        ],
+        "98": [
+          "4cb75869f7bca129952c10322145682cfed4aa7e7bc6dc1b508b164ad6009a2e"
+        ],
+        "99": [
+          "d0af9858c613c3c5ce2775dfa522b27858f977b2126fd93411f88963fd79190e"
+        ]
+      },
+      "queries_with_identical_reference_artifact": 99
+    }
+  },
+  "differences": {
+    "ssb": {
+      "environment": {
+        "driver_source_commit": {
+          "previous": "45c90d9653922968ec2638e6293af791e4172a79",
+          "current": "dd3fbd250505535aef617e840359c76d06d51542"
+        },
+        "host": {
+          "previous": {
+            "instance_type": "m7g.2xlarge",
+            "region": "us-west-2",
+            "vcpus": 8,
+            "architecture": "aarch64",
+            "platform": "Linux-7.0.0-1021-aws-aarch64-with-glibc2.39",
+            "physical_memory_bytes": 33014837248
+          },
+          "current": {
+            "instance_type": "m7g.2xlarge",
+            "region": "us-west-2",
+            "vcpus": 8,
+            "architecture": "aarch64",
+            "platform": "Linux-7.0.0-1021-aws-aarch64-with-glibc2.39",
+            "physical_memory_bytes": 33014841344
+          }
+        }
+      },
+      "measurement_profile": {},
+      "source_file_manifests_identical": false,
+      "query_manifests_identical": true
+    },
+    "tpch": {
+      "environment": {
+        "driver_source_commit": {
+          "previous": "45c90d9653922968ec2638e6293af791e4172a79",
+          "current": "dd3fbd250505535aef617e840359c76d06d51542"
+        }
+      },
+      "measurement_profile": {},
+      "source_file_manifests_identical": false,
+      "query_manifests_identical": true
+    },
+    "tpcds": {
+      "environment": {
+        "driver_source_commit": {
+          "previous": "45c90d9653922968ec2638e6293af791e4172a79",
+          "current": "dd3fbd250505535aef617e840359c76d06d51542"
+        }
+      },
+      "measurement_profile": {},
+      "source_file_manifests_identical": false,
+      "query_manifests_identical": true
+    }
+  },
+  "queries": [
+    {
+      "suite": "ssb",
+      "query": "1.1",
+      "engine": "redis",
+      "previous_seconds": 0.3477434000001267,
+      "current_seconds": 0.3480564779999895,
+      "delta_seconds": 0.0003130779998627986,
+      "time_change_percent": 0.09003132765788013
+    },
+    {
+      "suite": "ssb",
+      "query": "1.1",
+      "engine": "duckdb",
+      "previous_seconds": 0.00429962299995168,
+      "current_seconds": 0.004128874000002725,
+      "delta_seconds": -0.00017074899994895532,
+      "time_change_percent": -3.9712551530884044
+    },
+    {
+      "suite": "ssb",
+      "query": "1.1",
+      "engine": "postgresql",
+      "previous_seconds": 0.0249803660001362,
+      "current_seconds": 0.026863536999996995,
+      "delta_seconds": 0.0018831709998607948,
+      "time_change_percent": 7.538604517846248
+    },
+    {
+      "suite": "ssb",
+      "query": "1.1",
+      "engine": "clickhouse",
+      "previous_seconds": 0.014572885000006863,
+      "current_seconds": 0.014379335000000992,
+      "delta_seconds": -0.00019355000000587097,
+      "time_change_percent": -1.3281515637142527
+    },
+    {
+      "suite": "ssb",
+      "query": "1.2",
+      "engine": "redis",
+      "previous_seconds": 0.03475709199983612,
+      "current_seconds": 0.03330923499999017,
+      "delta_seconds": -0.0014478569998459534,
+      "time_change_percent": -4.165644812439373
+    },
+    {
+      "suite": "ssb",
+      "query": "1.2",
+      "engine": "duckdb",
+      "previous_seconds": 0.0038395950000449375,
+      "current_seconds": 0.0033841759999972965,
+      "delta_seconds": -0.000455419000047641,
+      "time_change_percent": -11.861120770349764
+    },
+    {
+      "suite": "ssb",
+      "query": "1.2",
+      "engine": "postgresql",
+      "previous_seconds": 0.024167355000145108,
+      "current_seconds": 0.025793562000046677,
+      "delta_seconds": 0.0016262069999015694,
+      "time_change_percent": 6.728940754550106
+    },
+    {
+      "suite": "ssb",
+      "query": "1.2",
+      "engine": "clickhouse",
+      "previous_seconds": 0.014653553000016473,
+      "current_seconds": 0.014923724000027505,
+      "delta_seconds": 0.00027017100001103245,
+      "time_change_percent": 1.8437234983947448
+    },
+    {
+      "suite": "ssb",
+      "query": "1.3",
+      "engine": "redis",
+      "previous_seconds": 0.012325553000209766,
+      "current_seconds": 0.01217828199997939,
+      "delta_seconds": -0.00014727100023037565,
+      "time_change_percent": -1.1948429431756113
+    },
+    {
+      "suite": "ssb",
+      "query": "1.3",
+      "engine": "duckdb",
+      "previous_seconds": 0.003386787999943408,
+      "current_seconds": 0.003138215999967997,
+      "delta_seconds": -0.000248571999975411,
+      "time_change_percent": -7.339461459635633
+    },
+    {
+      "suite": "ssb",
+      "query": "1.3",
+      "engine": "postgresql",
+      "previous_seconds": 0.024357760000157214,
+      "current_seconds": 0.025612030000047525,
+      "delta_seconds": 0.0012542699998903117,
+      "time_change_percent": 5.149365129971795
+    },
+    {
+      "suite": "ssb",
+      "query": "1.3",
+      "engine": "clickhouse",
+      "previous_seconds": 0.015223921000142582,
+      "current_seconds": 0.014351515999976527,
+      "delta_seconds": -0.0008724050001660544,
+      "time_change_percent": -5.730488224143326
+    },
+    {
+      "suite": "ssb",
+      "query": "2.1",
+      "engine": "redis",
+      "previous_seconds": 0.30212400899995373,
+      "current_seconds": 0.30005297599996084,
+      "delta_seconds": -0.0020710329999928945,
+      "time_change_percent": -0.685491036229835
+    },
+    {
+      "suite": "ssb",
+      "query": "2.1",
+      "engine": "duckdb",
+      "previous_seconds": 0.006150415000092835,
+      "current_seconds": 0.005993905000025279,
+      "delta_seconds": -0.00015651000006755567,
+      "time_change_percent": -2.544706333884672
+    },
+    {
+      "suite": "ssb",
+      "query": "2.1",
+      "engine": "postgresql",
+      "previous_seconds": 0.028880282999807605,
+      "current_seconds": 0.029809940000006918,
+      "delta_seconds": 0.0009296570001993132,
+      "time_change_percent": 3.219002390681225
+    },
+    {
+      "suite": "ssb",
+      "query": "2.1",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01862258699998165,
+      "current_seconds": 0.017875469000045996,
+      "delta_seconds": -0.0007471179999356536,
+      "time_change_percent": -4.011891580564986
+    },
+    {
+      "suite": "ssb",
+      "query": "2.2",
+      "engine": "redis",
+      "previous_seconds": 0.21679285999994136,
+      "current_seconds": 0.21714732399999548,
+      "delta_seconds": 0.00035446400005412215,
+      "time_change_percent": 0.1635035397633544
+    },
+    {
+      "suite": "ssb",
+      "query": "2.2",
+      "engine": "duckdb",
+      "previous_seconds": 0.005589144999930795,
+      "current_seconds": 0.005798117000040293,
+      "delta_seconds": 0.00020897200010949746,
+      "time_change_percent": 3.7388902973904736
+    },
+    {
+      "suite": "ssb",
+      "query": "2.2",
+      "engine": "postgresql",
+      "previous_seconds": 0.015385360999971454,
+      "current_seconds": 0.01465384699997685,
+      "delta_seconds": -0.0007315139999946041,
+      "time_change_percent": -4.754610567772577
+    },
+    {
+      "suite": "ssb",
+      "query": "2.2",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01793322100002115,
+      "current_seconds": 0.017033061000006455,
+      "delta_seconds": -0.0009001600000146937,
+      "time_change_percent": -5.01951099589768
+    },
+    {
+      "suite": "ssb",
+      "query": "2.3",
+      "engine": "redis",
+      "previous_seconds": 0.03789098800007196,
+      "current_seconds": 0.0368968909999694,
+      "delta_seconds": -0.0009940970001025562,
+      "time_change_percent": -2.62357107209944
+    },
+    {
+      "suite": "ssb",
+      "query": "2.3",
+      "engine": "duckdb",
+      "previous_seconds": 0.004846782000186067,
+      "current_seconds": 0.004392954000024929,
+      "delta_seconds": -0.00045382800016113833,
+      "time_change_percent": -9.363491078074404
+    },
+    {
+      "suite": "ssb",
+      "query": "2.3",
+      "engine": "postgresql",
+      "previous_seconds": 0.0031110329998682573,
+      "current_seconds": 0.003177438000022903,
+      "delta_seconds": 6.640500015464568e-05,
+      "time_change_percent": 2.134500024829622
+    },
+    {
+      "suite": "ssb",
+      "query": "2.3",
+      "engine": "clickhouse",
+      "previous_seconds": 0.016063180999935867,
+      "current_seconds": 0.015679954000006546,
+      "delta_seconds": -0.0003832269999293203,
+      "time_change_percent": -2.385747878523259
+    },
+    {
+      "suite": "ssb",
+      "query": "3.1",
+      "engine": "redis",
+      "previous_seconds": 0.679784355000038,
+      "current_seconds": 0.6855594030000134,
+      "delta_seconds": 0.005775047999975413,
+      "time_change_percent": 0.849541175447488
+    },
+    {
+      "suite": "ssb",
+      "query": "3.1",
+      "engine": "duckdb",
+      "previous_seconds": 0.008293262999814033,
+      "current_seconds": 0.00696862099999862,
+      "delta_seconds": -0.0013246419998154124,
+      "time_change_percent": -15.972506838925959
+    },
+    {
+      "suite": "ssb",
+      "query": "3.1",
+      "engine": "postgresql",
+      "previous_seconds": 0.03270099199994547,
+      "current_seconds": 0.034368543000027785,
+      "delta_seconds": 0.0016675510000823124,
+      "time_change_percent": 5.09938964568748
+    },
+    {
+      "suite": "ssb",
+      "query": "3.1",
+      "engine": "clickhouse",
+      "previous_seconds": 0.021001655999953073,
+      "current_seconds": 0.020125303000043004,
+      "delta_seconds": -0.0008763529999100683,
+      "time_change_percent": -4.172780469844984
+    },
+    {
+      "suite": "ssb",
+      "query": "3.2",
+      "engine": "redis",
+      "previous_seconds": 0.0818736579999495,
+      "current_seconds": 0.0823761149999882,
+      "delta_seconds": 0.000502457000038703,
+      "time_change_percent": 0.6136979980044588
+    },
+    {
+      "suite": "ssb",
+      "query": "3.2",
+      "engine": "duckdb",
+      "previous_seconds": 0.006088915999953315,
+      "current_seconds": 0.005890783999973337,
+      "delta_seconds": -0.000198131999979978,
+      "time_change_percent": -3.2539782119099248
+    },
+    {
+      "suite": "ssb",
+      "query": "3.2",
+      "engine": "postgresql",
+      "previous_seconds": 0.02279548799992881,
+      "current_seconds": 0.02441009500000746,
+      "delta_seconds": 0.0016146070000786494,
+      "time_change_percent": 7.0830113401550765
+    },
+    {
+      "suite": "ssb",
+      "query": "3.2",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01846229200009475,
+      "current_seconds": 0.018432362999988072,
+      "delta_seconds": -2.992900010667654e-05,
+      "time_change_percent": -0.16210880050279153
+    },
+    {
+      "suite": "ssb",
+      "query": "3.3",
+      "engine": "redis",
+      "previous_seconds": 0.03033362600012879,
+      "current_seconds": 0.03111120099998743,
+      "delta_seconds": 0.0007775749998586434,
+      "time_change_percent": 2.563409332782518
+    },
+    {
+      "suite": "ssb",
+      "query": "3.3",
+      "engine": "duckdb",
+      "previous_seconds": 0.005326982000042335,
+      "current_seconds": 0.004944391999970321,
+      "delta_seconds": -0.00038259000007201394,
+      "time_change_percent": -7.182115503093001
+    },
+    {
+      "suite": "ssb",
+      "query": "3.3",
+      "engine": "postgresql",
+      "previous_seconds": 0.0034085100000993407,
+      "current_seconds": 0.0032711630000221703,
+      "delta_seconds": -0.00013734700007717038,
+      "time_change_percent": -4.029531967726873
+    },
+    {
+      "suite": "ssb",
+      "query": "3.3",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01957446100004745,
+      "current_seconds": 0.01920928399999866,
+      "delta_seconds": -0.0003651770000487886,
+      "time_change_percent": -1.8655788276770613
+    },
+    {
+      "suite": "ssb",
+      "query": "3.4",
+      "engine": "redis",
+      "previous_seconds": 0.014573708999932933,
+      "current_seconds": 0.013671799999997347,
+      "delta_seconds": -0.0009019089999355856,
+      "time_change_percent": -6.188603051836261
+    },
+    {
+      "suite": "ssb",
+      "query": "3.4",
+      "engine": "duckdb",
+      "previous_seconds": 0.004237058999933652,
+      "current_seconds": 0.004097841000032076,
+      "delta_seconds": -0.00013921799990157524,
+      "time_change_percent": -3.2857224764572646
+    },
+    {
+      "suite": "ssb",
+      "query": "3.4",
+      "engine": "postgresql",
+      "previous_seconds": 0.0034117699999569595,
+      "current_seconds": 0.003066904999968756,
+      "delta_seconds": -0.00034486499998820364,
+      "time_change_percent": -10.108096383770127
+    },
+    {
+      "suite": "ssb",
+      "query": "3.4",
+      "engine": "clickhouse",
+      "previous_seconds": 0.018989130999898407,
+      "current_seconds": 0.017815837000000556,
+      "delta_seconds": -0.0011732939998978509,
+      "time_change_percent": -6.178766157883309
+    },
+    {
+      "suite": "ssb",
+      "query": "4.1",
+      "engine": "redis",
+      "previous_seconds": 0.8235520919999999,
+      "current_seconds": 0.8280099540000379,
+      "delta_seconds": 0.004457862000037949,
+      "time_change_percent": 0.5412969068188556
+    },
+    {
+      "suite": "ssb",
+      "query": "4.1",
+      "engine": "duckdb",
+      "previous_seconds": 0.007571469999902547,
+      "current_seconds": 0.0073862959999928535,
+      "delta_seconds": -0.00018517399990969352,
+      "time_change_percent": -2.445680956433516
+    },
+    {
+      "suite": "ssb",
+      "query": "4.1",
+      "engine": "postgresql",
+      "previous_seconds": 0.032983089000026666,
+      "current_seconds": 0.03274388699998099,
+      "delta_seconds": -0.0002392020000456796,
+      "time_change_percent": -0.7252261910504654
+    },
+    {
+      "suite": "ssb",
+      "query": "4.1",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02451248200009104,
+      "current_seconds": 0.02362554899997349,
+      "delta_seconds": -0.0008869330001175513,
+      "time_change_percent": -3.618291285697861
+    },
+    {
+      "suite": "ssb",
+      "query": "4.2",
+      "engine": "redis",
+      "previous_seconds": 0.6778362140000809,
+      "current_seconds": 0.6760218470000154,
+      "delta_seconds": -0.001814367000065431,
+      "time_change_percent": -0.26767041397189884
+    },
+    {
+      "suite": "ssb",
+      "query": "4.2",
+      "engine": "duckdb",
+      "previous_seconds": 0.008075225999846225,
+      "current_seconds": 0.007743290999997043,
+      "delta_seconds": -0.0003319349998491816,
+      "time_change_percent": -4.1105351089307245
+    },
+    {
+      "suite": "ssb",
+      "query": "4.2",
+      "engine": "postgresql",
+      "previous_seconds": 0.03235701799985691,
+      "current_seconds": 0.03189597800002275,
+      "delta_seconds": -0.00046103999983415633,
+      "time_change_percent": -1.4248531797219188
+    },
+    {
+      "suite": "ssb",
+      "query": "4.2",
+      "engine": "clickhouse",
+      "previous_seconds": 0.025622299000133353,
+      "current_seconds": 0.025423567000018465,
+      "delta_seconds": -0.00019873200011488734,
+      "time_change_percent": -0.7756212669044804
+    },
+    {
+      "suite": "ssb",
+      "query": "4.3",
+      "engine": "redis",
+      "previous_seconds": 0.8446848680000585,
+      "current_seconds": 0.8332024609999849,
+      "delta_seconds": -0.011482407000073636,
+      "time_change_percent": -1.359371694115974
+    },
+    {
+      "suite": "ssb",
+      "query": "4.3",
+      "engine": "duckdb",
+      "previous_seconds": 0.006808216000081302,
+      "current_seconds": 0.006486812999980884,
+      "delta_seconds": -0.00032140300010041756,
+      "time_change_percent": -4.720810857008351
+    },
+    {
+      "suite": "ssb",
+      "query": "4.3",
+      "engine": "postgresql",
+      "previous_seconds": 0.02547455500007345,
+      "current_seconds": 0.0254971919999889,
+      "delta_seconds": 2.263699991544854e-05,
+      "time_change_percent": 0.0888612182445625
+    },
+    {
+      "suite": "ssb",
+      "query": "4.3",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02356698700009474,
+      "current_seconds": 0.024053041999991365,
+      "delta_seconds": 0.0004860549998966235,
+      "time_change_percent": 2.0624401409254034
+    },
+    {
+      "suite": "tpch",
+      "query": "1",
+      "engine": "redis",
+      "previous_seconds": 3.048837413000001,
+      "current_seconds": 3.072570040999949,
+      "delta_seconds": 0.02373262799994791,
+      "time_change_percent": 0.7784156642382412
+    },
+    {
+      "suite": "tpch",
+      "query": "1",
+      "engine": "duckdb",
+      "previous_seconds": 0.00807824100002108,
+      "current_seconds": 0.0075959909999596675,
+      "delta_seconds": -0.0004822500000614127,
+      "time_change_percent": -5.969740195423167
+    },
+    {
+      "suite": "tpch",
+      "query": "1",
+      "engine": "postgresql",
+      "previous_seconds": 0.14541275100009443,
+      "current_seconds": 0.13288176300000032,
+      "delta_seconds": -0.012530988000094112,
+      "time_change_percent": -8.617530384309957
+    },
+    {
+      "suite": "tpch",
+      "query": "1",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03206315799991444,
+      "current_seconds": 0.04073908999998821,
+      "delta_seconds": 0.008675932000073772,
+      "time_change_percent": 27.058881723680873
+    },
+    {
+      "suite": "tpch",
+      "query": "2",
+      "engine": "redis",
+      "previous_seconds": 0.4293204279999827,
+      "current_seconds": 0.41257650699998294,
+      "delta_seconds": -0.016743920999999773,
+      "time_change_percent": -3.9000988324740193
+    },
+    {
+      "suite": "tpch",
+      "query": "2",
+      "engine": "duckdb",
+      "previous_seconds": 0.007230036999999356,
+      "current_seconds": 0.0066054409999765085,
+      "delta_seconds": -0.0006245960000228479,
+      "time_change_percent": -8.638904614497866
+    },
+    {
+      "suite": "tpch",
+      "query": "2",
+      "engine": "postgresql",
+      "previous_seconds": 0.025164077999988876,
+      "current_seconds": 0.02370448699997496,
+      "delta_seconds": -0.0014595910000139156,
+      "time_change_percent": -5.800295961626578
+    },
+    {
+      "suite": "tpch",
+      "query": "2",
+      "engine": "clickhouse",
+      "previous_seconds": 0.029789895000021716,
+      "current_seconds": 0.029302771000004668,
+      "delta_seconds": -0.00048712400001704736,
+      "time_change_percent": -1.6351987813877589
+    },
+    {
+      "suite": "tpch",
+      "query": "3",
+      "engine": "redis",
+      "previous_seconds": 2.2882181139999602,
+      "current_seconds": 2.3088733889999844,
+      "delta_seconds": 0.020655275000024176,
+      "time_change_percent": 0.9026794637123636
+    },
+    {
+      "suite": "tpch",
+      "query": "3",
+      "engine": "duckdb",
+      "previous_seconds": 0.01128464599992185,
+      "current_seconds": 0.008311905000027764,
+      "delta_seconds": -0.0029727409998940857,
+      "time_change_percent": -26.34323664131487
+    },
+    {
+      "suite": "tpch",
+      "query": "3",
+      "engine": "postgresql",
+      "previous_seconds": 0.04150631900006374,
+      "current_seconds": 0.04157846499998641,
+      "delta_seconds": 7.214599992266812e-05,
+      "time_change_percent": 0.17381931633724257
+    },
+    {
+      "suite": "tpch",
+      "query": "3",
+      "engine": "clickhouse",
+      "previous_seconds": 0.026348319000021547,
+      "current_seconds": 0.026410370000007788,
+      "delta_seconds": 6.205099998624064e-05,
+      "time_change_percent": 0.23550268989149803
+    },
+    {
+      "suite": "tpch",
+      "query": "4",
+      "engine": "redis",
+      "previous_seconds": 0.568439742999999,
+      "current_seconds": 0.571345416999975,
+      "delta_seconds": 0.0029056739999759884,
+      "time_change_percent": 0.5111665811121879
+    },
+    {
+      "suite": "tpch",
+      "query": "4",
+      "engine": "duckdb",
+      "previous_seconds": 0.005843255000058889,
+      "current_seconds": 0.0060140299999602576,
+      "delta_seconds": 0.00017077499990136857,
+      "time_change_percent": 2.922600500913397
+    },
+    {
+      "suite": "tpch",
+      "query": "4",
+      "engine": "postgresql",
+      "previous_seconds": 0.0178240589999632,
+      "current_seconds": 0.01789468399999805,
+      "delta_seconds": 7.062500003485184e-05,
+      "time_change_percent": 0.39623410153095673
+    },
+    {
+      "suite": "tpch",
+      "query": "4",
+      "engine": "clickhouse",
+      "previous_seconds": 0.019322687999988375,
+      "current_seconds": 0.02020754099999067,
+      "delta_seconds": 0.0008848530000022947,
+      "time_change_percent": 4.579347345477136
+    },
+    {
+      "suite": "tpch",
+      "query": "5",
+      "engine": "redis",
+      "previous_seconds": 2.2786151829999426,
+      "current_seconds": 2.2779115989999923,
+      "delta_seconds": -0.0007035839999502969,
+      "time_change_percent": -0.03087770173741955
+    },
+    {
+      "suite": "tpch",
+      "query": "5",
+      "engine": "duckdb",
+      "previous_seconds": 0.013086444999999003,
+      "current_seconds": 0.011701130999995257,
+      "delta_seconds": -0.0013853140000037456,
+      "time_change_percent": -10.585869577290485
+    },
+    {
+      "suite": "tpch",
+      "query": "5",
+      "engine": "postgresql",
+      "previous_seconds": 0.024975777000008748,
+      "current_seconds": 0.02466699299998254,
+      "delta_seconds": -0.00030878400002620765,
+      "time_change_percent": -1.2363339087552716
+    },
+    {
+      "suite": "tpch",
+      "query": "5",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02909445600005256,
+      "current_seconds": 0.030066536999981963,
+      "delta_seconds": 0.0009720809999294033,
+      "time_change_percent": 3.341121071064701
+    },
+    {
+      "suite": "tpch",
+      "query": "6",
+      "engine": "redis",
+      "previous_seconds": 0.1500420339999664,
+      "current_seconds": 0.14865158000003476,
+      "delta_seconds": -0.0013904539999316512,
+      "time_change_percent": -0.9267096445333189
+    },
+    {
+      "suite": "tpch",
+      "query": "6",
+      "engine": "duckdb",
+      "previous_seconds": 0.0028303390000701256,
+      "current_seconds": 0.002959968000027402,
+      "delta_seconds": 0.0001296289999572764,
+      "time_change_percent": 4.579981406964495
+    },
+    {
+      "suite": "tpch",
+      "query": "6",
+      "engine": "postgresql",
+      "previous_seconds": 0.022496372999967207,
+      "current_seconds": 0.02175315100004127,
+      "delta_seconds": -0.000743221999925936,
+      "time_change_percent": -3.303741451686537
+    },
+    {
+      "suite": "tpch",
+      "query": "6",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01582569599997896,
+      "current_seconds": 0.015980797999986862,
+      "delta_seconds": 0.00015510200000790064,
+      "time_change_percent": 0.9800643207610316
+    },
+    {
+      "suite": "tpch",
+      "query": "7",
+      "engine": "redis",
+      "previous_seconds": 0.7064763420000872,
+      "current_seconds": 0.6965188710000234,
+      "delta_seconds": -0.009957471000063833,
+      "time_change_percent": -1.4094556898923916
+    },
+    {
+      "suite": "tpch",
+      "query": "7",
+      "engine": "duckdb",
+      "previous_seconds": 0.009163347000026079,
+      "current_seconds": 0.009105240999986108,
+      "delta_seconds": -5.810600003997024e-05,
+      "time_change_percent": -0.6341132780391834
+    },
+    {
+      "suite": "tpch",
+      "query": "7",
+      "engine": "postgresql",
+      "previous_seconds": 0.05720373899998776,
+      "current_seconds": 0.05383343500000137,
+      "delta_seconds": -0.0033703039999863904,
+      "time_change_percent": -5.891754733002874
+    },
+    {
+      "suite": "tpch",
+      "query": "7",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03170194500012258,
+      "current_seconds": 0.03842189900001358,
+      "delta_seconds": 0.006719953999891004,
+      "time_change_percent": 21.197292468537874
+    },
+    {
+      "suite": "tpch",
+      "query": "8",
+      "engine": "redis",
+      "previous_seconds": 1.1332371890000559,
+      "current_seconds": 1.1225974839999822,
+      "delta_seconds": -0.010639705000073718,
+      "time_change_percent": -0.9388771479924674
+    },
+    {
+      "suite": "tpch",
+      "query": "8",
+      "engine": "duckdb",
+      "previous_seconds": 0.009723540999857505,
+      "current_seconds": 0.009452494000015577,
+      "delta_seconds": -0.0002710469998419285,
+      "time_change_percent": -2.787533881390536
+    },
+    {
+      "suite": "tpch",
+      "query": "8",
+      "engine": "postgresql",
+      "previous_seconds": 0.03541851599993606,
+      "current_seconds": 0.03468935099999726,
+      "delta_seconds": -0.0007291649999388028,
+      "time_change_percent": -2.0587113247209965
+    },
+    {
+      "suite": "tpch",
+      "query": "8",
+      "engine": "clickhouse",
+      "previous_seconds": 0.033458592999977554,
+      "current_seconds": 0.034463691999974344,
+      "delta_seconds": 0.0010050989999967896,
+      "time_change_percent": 3.004008566640759
+    },
+    {
+      "suite": "tpch",
+      "query": "9",
+      "engine": "redis",
+      "previous_seconds": 4.559539829999949,
+      "current_seconds": 4.490780929999971,
+      "delta_seconds": -0.06875889999997753,
+      "time_change_percent": -1.508022795361308
+    },
+    {
+      "suite": "tpch",
+      "query": "9",
+      "engine": "duckdb",
+      "previous_seconds": 0.018490610999833734,
+      "current_seconds": 0.01777467399995203,
+      "delta_seconds": -0.0007159369998817056,
+      "time_change_percent": -3.871894768042783
+    },
+    {
+      "suite": "tpch",
+      "query": "9",
+      "engine": "postgresql",
+      "previous_seconds": 0.15724306700008128,
+      "current_seconds": 0.15151862299995855,
+      "delta_seconds": -0.00572444400012273,
+      "time_change_percent": -3.640506452421055
+    },
+    {
+      "suite": "tpch",
+      "query": "9",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03817624099997374,
+      "current_seconds": 0.03736692700005051,
+      "delta_seconds": -0.0008093139999232335,
+      "time_change_percent": -2.119941562407335
+    },
+    {
+      "suite": "tpch",
+      "query": "10",
+      "engine": "redis",
+      "previous_seconds": 2.0117328659998748,
+      "current_seconds": 2.0292642790000173,
+      "delta_seconds": 0.017531413000142493,
+      "time_change_percent": 0.8714582982879859
+    },
+    {
+      "suite": "tpch",
+      "query": "10",
+      "engine": "duckdb",
+      "previous_seconds": 0.01212824999993245,
+      "current_seconds": 0.011471510999967904,
+      "delta_seconds": -0.0006567389999645457,
+      "time_change_percent": -5.414952692830399
+    },
+    {
+      "suite": "tpch",
+      "query": "10",
+      "engine": "postgresql",
+      "previous_seconds": 0.044011412000145356,
+      "current_seconds": 0.04495259100002613,
+      "delta_seconds": 0.0009411789998807762,
+      "time_change_percent": 2.138488535377303
+    },
+    {
+      "suite": "tpch",
+      "query": "10",
+      "engine": "clickhouse",
+      "previous_seconds": 0.029512383000110276,
+      "current_seconds": 0.030276927999977943,
+      "delta_seconds": 0.0007645449998676668,
+      "time_change_percent": 2.5905905323362344
+    },
+    {
+      "suite": "tpch",
+      "query": "11",
+      "engine": "redis",
+      "previous_seconds": 0.23090356400007295,
+      "current_seconds": 0.2347830219999878,
+      "delta_seconds": 0.003879457999914848,
+      "time_change_percent": 1.6801204505936695
+    },
+    {
+      "suite": "tpch",
+      "query": "11",
+      "engine": "duckdb",
+      "previous_seconds": 0.009125216000029468,
+      "current_seconds": 0.009411397000008037,
+      "delta_seconds": 0.00028618099997856916,
+      "time_change_percent": 3.1361559000646633
+    },
+    {
+      "suite": "tpch",
+      "query": "11",
+      "engine": "postgresql",
+      "previous_seconds": 0.016519556000048397,
+      "current_seconds": 0.01704877400004534,
+      "delta_seconds": 0.0005292179999969449,
+      "time_change_percent": 3.203584890510336
+    },
+    {
+      "suite": "tpch",
+      "query": "11",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02247289299998556,
+      "current_seconds": 0.02307699299996102,
+      "delta_seconds": 0.0006040999999754604,
+      "time_change_percent": 2.688127425231146
+    },
+    {
+      "suite": "tpch",
+      "query": "12",
+      "engine": "redis",
+      "previous_seconds": 0.8315487499999108,
+      "current_seconds": 0.8380648609999639,
+      "delta_seconds": 0.006516111000053115,
+      "time_change_percent": 0.7836114238706671
+    },
+    {
+      "suite": "tpch",
+      "query": "12",
+      "engine": "duckdb",
+      "previous_seconds": 0.006997096000077363,
+      "current_seconds": 0.006735724999998638,
+      "delta_seconds": -0.00026137100007872505,
+      "time_change_percent": -3.7354210957779466
+    },
+    {
+      "suite": "tpch",
+      "query": "12",
+      "engine": "postgresql",
+      "previous_seconds": 0.025422930999866367,
+      "current_seconds": 0.02581574699996736,
+      "delta_seconds": 0.0003928160001009928,
+      "time_change_percent": 1.5451247541169
+    },
+    {
+      "suite": "tpch",
+      "query": "12",
+      "engine": "clickhouse",
+      "previous_seconds": 0.024008118999972794,
+      "current_seconds": 0.025089895999997225,
+      "delta_seconds": 0.0010817770000244309,
+      "time_change_percent": 4.505879865164175
+    },
+    {
+      "suite": "tpch",
+      "query": "13",
+      "engine": "redis",
+      "previous_seconds": 2.2336011620000136,
+      "current_seconds": 2.225605832000042,
+      "delta_seconds": -0.007995329999971545,
+      "time_change_percent": -0.35795692337535767
+    },
+    {
+      "suite": "tpch",
+      "query": "13",
+      "engine": "duckdb",
+      "previous_seconds": 0.02259565899998961,
+      "current_seconds": 0.02231145899997955,
+      "delta_seconds": -0.00028420000001005974,
+      "time_change_percent": -1.2577637147479948
+    },
+    {
+      "suite": "tpch",
+      "query": "13",
+      "engine": "postgresql",
+      "previous_seconds": 0.08455831100013711,
+      "current_seconds": 0.08295177499996953,
+      "delta_seconds": -0.00160653600016758,
+      "time_change_percent": -1.8999149594709608
+    },
+    {
+      "suite": "tpch",
+      "query": "13",
+      "engine": "clickhouse",
+      "previous_seconds": 0.020408065000083297,
+      "current_seconds": 0.024451822000003176,
+      "delta_seconds": 0.004043756999919879,
+      "time_change_percent": 19.814504706366698
+    },
+    {
+      "suite": "tpch",
+      "query": "14",
+      "engine": "redis",
+      "previous_seconds": 0.310577960000046,
+      "current_seconds": 0.30599755799994455,
+      "delta_seconds": -0.004580402000101458,
+      "time_change_percent": -1.4747994352531602
+    },
+    {
+      "suite": "tpch",
+      "query": "14",
+      "engine": "duckdb",
+      "previous_seconds": 0.005390438999938851,
+      "current_seconds": 0.004759035000006406,
+      "delta_seconds": -0.000631403999932445,
+      "time_change_percent": -11.713405901441565
+    },
+    {
+      "suite": "tpch",
+      "query": "14",
+      "engine": "postgresql",
+      "previous_seconds": 0.014874627999915901,
+      "current_seconds": 0.014107703999968635,
+      "delta_seconds": -0.0007669239999472666,
+      "time_change_percent": -5.155920537653802
+    },
+    {
+      "suite": "tpch",
+      "query": "14",
+      "engine": "clickhouse",
+      "previous_seconds": 0.018664149999949586,
+      "current_seconds": 0.01729265600005192,
+      "delta_seconds": -0.001371493999897666,
+      "time_change_percent": -7.348279990791817
+    },
+    {
+      "suite": "tpch",
+      "query": "15",
+      "engine": "redis",
+      "previous_seconds": 0.15561397900000884,
+      "current_seconds": 0.15371449399998482,
+      "delta_seconds": -0.0018994850000240149,
+      "time_change_percent": -1.2206390532716216
+    },
+    {
+      "suite": "tpch",
+      "query": "15",
+      "engine": "duckdb",
+      "previous_seconds": 0.005033173000128954,
+      "current_seconds": 0.00458628800004135,
+      "delta_seconds": -0.00044688500008760457,
+      "time_change_percent": -8.87879276305732
+    },
+    {
+      "suite": "tpch",
+      "query": "15",
+      "engine": "postgresql",
+      "previous_seconds": 0.01929395399997702,
+      "current_seconds": 0.018680914000015036,
+      "delta_seconds": -0.000613039999961984,
+      "time_change_percent": -3.177368412730297
+    },
+    {
+      "suite": "tpch",
+      "query": "15",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02979377199994815,
+      "current_seconds": 0.02848812600001338,
+      "delta_seconds": -0.001305645999934768,
+      "time_change_percent": -4.382278282645913
+    },
+    {
+      "suite": "tpch",
+      "query": "16",
+      "engine": "redis",
+      "previous_seconds": 0.7671366889999263,
+      "current_seconds": 0.7656195629999729,
+      "delta_seconds": -0.0015171259999533504,
+      "time_change_percent": -0.1977647558391693
+    },
+    {
+      "suite": "tpch",
+      "query": "16",
+      "engine": "duckdb",
+      "previous_seconds": 0.009694136999996772,
+      "current_seconds": 0.010343289999980243,
+      "delta_seconds": 0.0006491529999834711,
+      "time_change_percent": 6.6963464616157875
+    },
+    {
+      "suite": "tpch",
+      "query": "16",
+      "engine": "postgresql",
+      "previous_seconds": 0.04695084299987684,
+      "current_seconds": 0.04589821000001848,
+      "delta_seconds": -0.0010526329998583606,
+      "time_change_percent": -2.2419895631290876
+    },
+    {
+      "suite": "tpch",
+      "query": "16",
+      "engine": "clickhouse",
+      "previous_seconds": 0.0167231109999193,
+      "current_seconds": 0.016707702000019253,
+      "delta_seconds": -1.5408999900046183e-05,
+      "time_change_percent": -0.09214194595802416
+    },
+    {
+      "suite": "tpch",
+      "query": "17",
+      "engine": "redis",
+      "previous_seconds": 0.036058606999858966,
+      "current_seconds": 0.03379996299997856,
+      "delta_seconds": -0.0022586439998804053,
+      "time_change_percent": -6.263813795938478
+    },
+    {
+      "suite": "tpch",
+      "query": "17",
+      "engine": "duckdb",
+      "previous_seconds": 0.007430624999869906,
+      "current_seconds": 0.006514634999973623,
+      "delta_seconds": -0.0009159899998962828,
+      "time_change_percent": -12.327226847167228
+    },
+    {
+      "suite": "tpch",
+      "query": "17",
+      "engine": "postgresql",
+      "previous_seconds": 0.01307450800004517,
+      "current_seconds": 0.012613029000021925,
+      "delta_seconds": -0.00046147900002324604,
+      "time_change_percent": -3.529608915468574
+    },
+    {
+      "suite": "tpch",
+      "query": "17",
+      "engine": "clickhouse",
+      "previous_seconds": 0.022148139999899286,
+      "current_seconds": 0.021549899000035566,
+      "delta_seconds": -0.0005982409998637195,
+      "time_change_percent": -2.701089120198985
+    },
+    {
+      "suite": "tpch",
+      "query": "18",
+      "engine": "redis",
+      "previous_seconds": 2.7131405479999557,
+      "current_seconds": 2.6440758749999986,
+      "delta_seconds": -0.06906467299995711,
+      "time_change_percent": -2.5455619337844237
+    },
+    {
+      "suite": "tpch",
+      "query": "18",
+      "engine": "duckdb",
+      "previous_seconds": 0.011766043999841713,
+      "current_seconds": 0.010524932000009812,
+      "delta_seconds": -0.001241111999831901,
+      "time_change_percent": -10.548252240503242
+    },
+    {
+      "suite": "tpch",
+      "query": "18",
+      "engine": "postgresql",
+      "previous_seconds": 0.25538257199991676,
+      "current_seconds": 0.2553466589999971,
+      "delta_seconds": -3.5912999919673894e-05,
+      "time_change_percent": -0.014062431762051908
+    },
+    {
+      "suite": "tpch",
+      "query": "18",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03225740500010943,
+      "current_seconds": 0.03575957200001767,
+      "delta_seconds": 0.0035021669999082405,
+      "time_change_percent": 10.856939669810274
+    },
+    {
+      "suite": "tpch",
+      "query": "19",
+      "engine": "redis",
+      "previous_seconds": 0.18209093200016468,
+      "current_seconds": 0.18283306900002572,
+      "delta_seconds": 0.0007421369998610317,
+      "time_change_percent": 0.40756395264118783
+    },
+    {
+      "suite": "tpch",
+      "query": "19",
+      "engine": "duckdb",
+      "previous_seconds": 0.007171483000092849,
+      "current_seconds": 0.006969741999967027,
+      "delta_seconds": -0.0002017410001258213,
+      "time_change_percent": -2.8131001652407117
+    },
+    {
+      "suite": "tpch",
+      "query": "19",
+      "engine": "postgresql",
+      "previous_seconds": 0.005406514000014795,
+      "current_seconds": 0.00550614499996982,
+      "delta_seconds": 9.963099995502489e-05,
+      "time_change_percent": 1.8427955602214663
+    },
+    {
+      "suite": "tpch",
+      "query": "19",
+      "engine": "clickhouse",
+      "previous_seconds": 0.033211452000159625,
+      "current_seconds": 0.03393430599999192,
+      "delta_seconds": 0.0007228539998322958,
+      "time_change_percent": 2.1765203154286095
+    },
+    {
+      "suite": "tpch",
+      "query": "20",
+      "engine": "redis",
+      "previous_seconds": 0.1526721190000444,
+      "current_seconds": 0.15341683999997713,
+      "delta_seconds": 0.0007447209999327242,
+      "time_change_percent": 0.48779109428127576
+    },
+    {
+      "suite": "tpch",
+      "query": "20",
+      "engine": "duckdb",
+      "previous_seconds": 0.009052877999920383,
+      "current_seconds": 0.008754976999966857,
+      "delta_seconds": -0.0002979009999535265,
+      "time_change_percent": -3.290677284683907
+    },
+    {
+      "suite": "tpch",
+      "query": "20",
+      "engine": "postgresql",
+      "previous_seconds": 0.04041620300017712,
+      "current_seconds": 0.04027363900002001,
+      "delta_seconds": -0.00014256400015710824,
+      "time_change_percent": -0.3527397171784852
+    },
+    {
+      "suite": "tpch",
+      "query": "20",
+      "engine": "clickhouse",
+      "previous_seconds": 0.028508604000080595,
+      "current_seconds": 0.029811035000022912,
+      "delta_seconds": 0.0013024309999423167,
+      "time_change_percent": 4.5685541106770255
+    },
+    {
+      "suite": "tpch",
+      "query": "21",
+      "engine": "redis",
+      "previous_seconds": 2.4261232329999984,
+      "current_seconds": 2.4343475989999774,
+      "delta_seconds": 0.008224365999979,
+      "time_change_percent": 0.3389920960366499
+    },
+    {
+      "suite": "tpch",
+      "query": "21",
+      "engine": "duckdb",
+      "previous_seconds": 0.013225044999899183,
+      "current_seconds": 0.013437119999991864,
+      "delta_seconds": 0.00021207500009268188,
+      "time_change_percent": 1.6035862266956302
+    },
+    {
+      "suite": "tpch",
+      "query": "21",
+      "engine": "postgresql",
+      "previous_seconds": 0.0780839990000004,
+      "current_seconds": 0.07620446000004222,
+      "delta_seconds": -0.0018795389999581857,
+      "time_change_percent": -2.4070731827633196
+    },
+    {
+      "suite": "tpch",
+      "query": "21",
+      "engine": "clickhouse",
+      "previous_seconds": 0.05398062699987349,
+      "current_seconds": 0.051375721999988855,
+      "delta_seconds": -0.0026049049998846385,
+      "time_change_percent": -4.825629387170228
+    },
+    {
+      "suite": "tpch",
+      "query": "22",
+      "engine": "redis",
+      "previous_seconds": 1.451405078000107,
+      "current_seconds": 1.4516888549999862,
+      "delta_seconds": 0.0002837769998791373,
+      "time_change_percent": 0.019551881427215534
+    },
+    {
+      "suite": "tpch",
+      "query": "22",
+      "engine": "duckdb",
+      "previous_seconds": 0.009135404000062408,
+      "current_seconds": 0.008613689000014801,
+      "delta_seconds": -0.0005217150000476067,
+      "time_change_percent": -5.710913278099605
+    },
+    {
+      "suite": "tpch",
+      "query": "22",
+      "engine": "postgresql",
+      "previous_seconds": 0.010142031999976098,
+      "current_seconds": 0.010038128000019242,
+      "delta_seconds": -0.00010390399995685584,
+      "time_change_percent": -1.0244889777226152
+    },
+    {
+      "suite": "tpch",
+      "query": "22",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01733186499996009,
+      "current_seconds": 0.01582615199998827,
+      "delta_seconds": -0.00150571299997182,
+      "time_change_percent": -8.687541704111402
+    },
+    {
+      "suite": "tpcds",
+      "query": "1",
+      "engine": "redis",
+      "previous_seconds": 0.4242211740001949,
+      "current_seconds": 0.42986833599997,
+      "delta_seconds": 0.005647161999775108,
+      "time_change_percent": 1.33118343587737
+    },
+    {
+      "suite": "tpcds",
+      "query": "1",
+      "engine": "duckdb",
+      "previous_seconds": 0.007195439000042825,
+      "current_seconds": 0.007231048999983614,
+      "delta_seconds": 3.560999994078884e-05,
+      "time_change_percent": 0.4948968359064221
+    },
+    {
+      "suite": "tpcds",
+      "query": "1",
+      "engine": "postgresql",
+      "previous_seconds": 1.5952556259999255,
+      "current_seconds": 1.6041212469999664,
+      "delta_seconds": 0.008865621000040846,
+      "time_change_percent": 0.5557492389023144
+    },
+    {
+      "suite": "tpcds",
+      "query": "1",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02428387300005852,
+      "current_seconds": 0.0247158600000148,
+      "delta_seconds": 0.00043198699995627976,
+      "time_change_percent": 1.778904872197451
+    },
+    {
+      "suite": "tpcds",
+      "query": "2",
+      "engine": "redis",
+      "previous_seconds": 3.8952836079997724,
+      "current_seconds": 3.886185858000033,
+      "delta_seconds": -0.009097749999739335,
+      "time_change_percent": -0.23355809012353124
+    },
+    {
+      "suite": "tpcds",
+      "query": "2",
+      "engine": "duckdb",
+      "previous_seconds": 0.01369002499995986,
+      "current_seconds": 0.013934952999989036,
+      "delta_seconds": 0.0002449280000291765,
+      "time_change_percent": 1.7890982670221156
+    },
+    {
+      "suite": "tpcds",
+      "query": "2",
+      "engine": "postgresql",
+      "previous_seconds": 0.12029675599978873,
+      "current_seconds": 0.1229649429999995,
+      "delta_seconds": 0.0026681870002107644,
+      "time_change_percent": 2.218004116599337
+    },
+    {
+      "suite": "tpcds",
+      "query": "2",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04250050500013458,
+      "current_seconds": 0.04178100500001847,
+      "delta_seconds": -0.0007195000001161134,
+      "time_change_percent": -1.6929210608528922
+    },
+    {
+      "suite": "tpcds",
+      "query": "3",
+      "engine": "redis",
+      "previous_seconds": 0.07672077899997021,
+      "current_seconds": 0.07736868199998526,
+      "delta_seconds": 0.0006479030000150487,
+      "time_change_percent": 0.8444948141302033
+    },
+    {
+      "suite": "tpcds",
+      "query": "3",
+      "engine": "duckdb",
+      "previous_seconds": 0.004635389000213763,
+      "current_seconds": 0.00478005600001552,
+      "delta_seconds": 0.0001446669998017569,
+      "time_change_percent": 3.120924690356852
+    },
+    {
+      "suite": "tpcds",
+      "query": "3",
+      "engine": "postgresql",
+      "previous_seconds": 0.0038703090003764373,
+      "current_seconds": 0.003640125000003991,
+      "delta_seconds": -0.00023018400037244646,
+      "time_change_percent": -5.947432113303053
+    },
+    {
+      "suite": "tpcds",
+      "query": "3",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01562011399983021,
+      "current_seconds": 0.015835315000003902,
+      "delta_seconds": 0.0002152010001736926,
+      "time_change_percent": 1.3777172188117914
+    },
+    {
+      "suite": "tpcds",
+      "query": "4",
+      "engine": "redis",
+      "previous_seconds": 5.209407359000124,
+      "current_seconds": 5.255742505000001,
+      "delta_seconds": 0.046335145999876204,
+      "time_change_percent": 0.8894513868228149
+    },
+    {
+      "suite": "tpcds",
+      "query": "4",
+      "engine": "duckdb",
+      "previous_seconds": 0.022240232000058313,
+      "current_seconds": 0.021739706999994723,
+      "delta_seconds": -0.0005005250000635897,
+      "time_change_percent": -2.2505385737984995
+    },
+    {
+      "suite": "tpcds",
+      "query": "4",
+      "engine": "postgresql",
+      "previous_seconds": 21.04328152500011,
+      "current_seconds": 21.01332274599997,
+      "delta_seconds": -0.029958779000139657,
+      "time_change_percent": -0.1423674295501276
+    },
+    {
+      "suite": "tpcds",
+      "query": "4",
+      "engine": "clickhouse",
+      "previous_seconds": 0.18624993000003087,
+      "current_seconds": 0.19579635900004178,
+      "delta_seconds": 0.009546429000010903,
+      "time_change_percent": 5.125601389492784
+    },
+    {
+      "suite": "tpcds",
+      "query": "5",
+      "engine": "redis",
+      "previous_seconds": 0.2365739140000187,
+      "current_seconds": 0.23724957900003574,
+      "delta_seconds": 0.0006756650000170339,
+      "time_change_percent": 0.28560418542891153
+    },
+    {
+      "suite": "tpcds",
+      "query": "5",
+      "engine": "duckdb",
+      "previous_seconds": 0.012680901999829075,
+      "current_seconds": 0.01275244400005704,
+      "delta_seconds": 7.154200022796431e-05,
+      "time_change_percent": 0.5641712255873399
+    },
+    {
+      "suite": "tpcds",
+      "query": "5",
+      "engine": "postgresql",
+      "previous_seconds": 0.03894121500024994,
+      "current_seconds": 0.03999455600001056,
+      "delta_seconds": 0.0010533409997606213,
+      "time_change_percent": 2.7049515526258228
+    },
+    {
+      "suite": "tpcds",
+      "query": "5",
+      "engine": "clickhouse",
+      "previous_seconds": 0.05218511600014608,
+      "current_seconds": 0.05306376999999429,
+      "delta_seconds": 0.0008786539998482112,
+      "time_change_percent": 1.683725297929306
+    },
+    {
+      "suite": "tpcds",
+      "query": "6",
+      "engine": "redis",
+      "previous_seconds": 0.3105300970000826,
+      "current_seconds": 0.315087874000028,
+      "delta_seconds": 0.004557776999945418,
+      "time_change_percent": 1.4677408225406863
+    },
+    {
+      "suite": "tpcds",
+      "query": "6",
+      "engine": "duckdb",
+      "previous_seconds": 0.00969357099984336,
+      "current_seconds": 0.010003503000007186,
+      "delta_seconds": 0.00030993200016382616,
+      "time_change_percent": 3.1972943734443593
+    },
+    {
+      "suite": "tpcds",
+      "query": "6",
+      "engine": "postgresql",
+      "previous_seconds": 0.6549932220000301,
+      "current_seconds": 0.6571407080000427,
+      "delta_seconds": 0.0021474860000125773,
+      "time_change_percent": 0.3278638507823395
+    },
+    {
+      "suite": "tpcds",
+      "query": "6",
+      "engine": "clickhouse",
+      "previous_seconds": 0.024112761999731447,
+      "current_seconds": 0.02534193300004972,
+      "delta_seconds": 0.0012291710003182743,
+      "time_change_percent": 5.0975952084293175
+    },
+    {
+      "suite": "tpcds",
+      "query": "7",
+      "engine": "redis",
+      "previous_seconds": 0.9100848460002453,
+      "current_seconds": 0.9271770569999944,
+      "delta_seconds": 0.017092210999749113,
+      "time_change_percent": 1.8780898368836896
+    },
+    {
+      "suite": "tpcds",
+      "query": "7",
+      "engine": "duckdb",
+      "previous_seconds": 0.011518316999627132,
+      "current_seconds": 0.011465157999964504,
+      "delta_seconds": -5.315899966262805e-05,
+      "time_change_percent": -0.4615170746242625
+    },
+    {
+      "suite": "tpcds",
+      "query": "7",
+      "engine": "postgresql",
+      "previous_seconds": 0.060258023999722354,
+      "current_seconds": 0.06132497399994463,
+      "delta_seconds": 0.0010669500002222776,
+      "time_change_percent": 1.7706355592197909
+    },
+    {
+      "suite": "tpcds",
+      "query": "7",
+      "engine": "clickhouse",
+      "previous_seconds": 0.031587681000019074,
+      "current_seconds": 0.029174691000093844,
+      "delta_seconds": -0.0024129899999252302,
+      "time_change_percent": -7.639022313552468
+    },
+    {
+      "suite": "tpcds",
+      "query": "8",
+      "engine": "redis",
+      "previous_seconds": 0.14265731800014692,
+      "current_seconds": 0.14382234800007154,
+      "delta_seconds": 0.0011650299999246272,
+      "time_change_percent": 0.8166633273754886
+    },
+    {
+      "suite": "tpcds",
+      "query": "8",
+      "engine": "duckdb",
+      "previous_seconds": 0.00917476099994019,
+      "current_seconds": 0.00893498699997508,
+      "delta_seconds": -0.0002397739999651094,
+      "time_change_percent": -2.6134086758954567
+    },
+    {
+      "suite": "tpcds",
+      "query": "8",
+      "engine": "postgresql",
+      "previous_seconds": 0.0065756140002122265,
+      "current_seconds": 0.006576229999950556,
+      "delta_seconds": 6.159997383292648e-07,
+      "time_change_percent": 0.009367942496463222
+    },
+    {
+      "suite": "tpcds",
+      "query": "8",
+      "engine": "clickhouse",
+      "previous_seconds": 0.019395812000311707,
+      "current_seconds": 0.01918327499993211,
+      "delta_seconds": -0.00021253700037959788,
+      "time_change_percent": -1.095788102999673
+    },
+    {
+      "suite": "tpcds",
+      "query": "9",
+      "engine": "redis",
+      "previous_seconds": 1.029098855999564,
+      "current_seconds": 1.0518535549999797,
+      "delta_seconds": 0.022754699000415712,
+      "time_change_percent": 2.211128587672384
+    },
+    {
+      "suite": "tpcds",
+      "query": "9",
+      "engine": "duckdb",
+      "previous_seconds": 0.012839042999985395,
+      "current_seconds": 0.012602906000097391,
+      "delta_seconds": -0.00023613699988800363,
+      "time_change_percent": -1.8392102891802153
+    },
+    {
+      "suite": "tpcds",
+      "query": "9",
+      "engine": "postgresql",
+      "previous_seconds": 0.17090786199969443,
+      "current_seconds": 0.1717066240000804,
+      "delta_seconds": 0.0007987620003859774,
+      "time_change_percent": 0.4673641054543154
+    },
+    {
+      "suite": "tpcds",
+      "query": "9",
+      "engine": "clickhouse",
+      "previous_seconds": 0.08313256700012062,
+      "current_seconds": 0.08220541299999695,
+      "delta_seconds": -0.0009271540001236644,
+      "time_change_percent": -1.1152717082852925
+    },
+    {
+      "suite": "tpcds",
+      "query": "10",
+      "engine": "redis",
+      "previous_seconds": 0.5994522910000342,
+      "current_seconds": 0.5887816000000612,
+      "delta_seconds": -0.010670690999972976,
+      "time_change_percent": -1.7800734370656324
+    },
+    {
+      "suite": "tpcds",
+      "query": "10",
+      "engine": "duckdb",
+      "previous_seconds": 0.01699052699996173,
+      "current_seconds": 0.016767063000088456,
+      "delta_seconds": -0.0002234639998732746,
+      "time_change_percent": -1.3152270078131023
+    },
+    {
+      "suite": "tpcds",
+      "query": "10",
+      "engine": "postgresql",
+      "previous_seconds": 0.007583750000321743,
+      "current_seconds": 0.007693231999951422,
+      "delta_seconds": 0.0001094819996296792,
+      "time_change_percent": 1.4436393555303795
+    },
+    {
+      "suite": "tpcds",
+      "query": "10",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04797615200004657,
+      "current_seconds": 0.04680946300004507,
+      "delta_seconds": -0.0011666890000014973,
+      "time_change_percent": -2.431810287745384
+    },
+    {
+      "suite": "tpcds",
+      "query": "11",
+      "engine": "redis",
+      "previous_seconds": 2.902622693000012,
+      "current_seconds": 2.9514985399999887,
+      "delta_seconds": 0.0488758469999766,
+      "time_change_percent": 1.6838511983609195
+    },
+    {
+      "suite": "tpcds",
+      "query": "11",
+      "engine": "duckdb",
+      "previous_seconds": 0.01537934599991786,
+      "current_seconds": 0.015128165999954035,
+      "delta_seconds": -0.00025117999996382423,
+      "time_change_percent": -1.6332293971744072
+    },
+    {
+      "suite": "tpcds",
+      "query": "11",
+      "engine": "postgresql",
+      "previous_seconds": 2.491816856999776,
+      "current_seconds": 2.5040059359999987,
+      "delta_seconds": 0.012189079000222591,
+      "time_change_percent": 0.4891643206434759
+    },
+    {
+      "suite": "tpcds",
+      "query": "11",
+      "engine": "clickhouse",
+      "previous_seconds": 0.08948324599987245,
+      "current_seconds": 0.09219119600004433,
+      "delta_seconds": 0.002707950000171877,
+      "time_change_percent": 3.0262089510876056
+    },
+    {
+      "suite": "tpcds",
+      "query": "12",
+      "engine": "redis",
+      "previous_seconds": 0.1934770819998448,
+      "current_seconds": 0.19562311200002114,
+      "delta_seconds": 0.0021460300001763244,
+      "time_change_percent": 1.1091908033727949
+    },
+    {
+      "suite": "tpcds",
+      "query": "12",
+      "engine": "duckdb",
+      "previous_seconds": 0.005915278999964357,
+      "current_seconds": 0.006207559000017682,
+      "delta_seconds": 0.00029228000005332433,
+      "time_change_percent": 4.941102525427543
+    },
+    {
+      "suite": "tpcds",
+      "query": "12",
+      "engine": "postgresql",
+      "previous_seconds": 0.00899716999992961,
+      "current_seconds": 0.009029816999941431,
+      "delta_seconds": 3.264700001182064e-05,
+      "time_change_percent": 0.3628585434317211
+    },
+    {
+      "suite": "tpcds",
+      "query": "12",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01704679100021167,
+      "current_seconds": 0.017758217000050536,
+      "delta_seconds": 0.0007114259998388661,
+      "time_change_percent": 4.173371984381302
+    },
+    {
+      "suite": "tpcds",
+      "query": "13",
+      "engine": "redis",
+      "previous_seconds": 1.8165548759998273,
+      "current_seconds": 1.8677628819999654,
+      "delta_seconds": 0.051208006000138084,
+      "time_change_percent": 2.8189627892167834
+    },
+    {
+      "suite": "tpcds",
+      "query": "13",
+      "engine": "duckdb",
+      "previous_seconds": 0.013904138000270905,
+      "current_seconds": 0.014012962000037987,
+      "delta_seconds": 0.00010882399976708257,
+      "time_change_percent": 0.7826734729255547
+    },
+    {
+      "suite": "tpcds",
+      "query": "13",
+      "engine": "postgresql",
+      "previous_seconds": 0.039149267000084365,
+      "current_seconds": 0.038856245000033596,
+      "delta_seconds": -0.00029302200005076884,
+      "time_change_percent": -0.7484737838134636
+    },
+    {
+      "suite": "tpcds",
+      "query": "13",
+      "engine": "clickhouse",
+      "previous_seconds": 0.05384318699998403,
+      "current_seconds": 0.05344534300002124,
+      "delta_seconds": -0.0003978439999627881,
+      "time_change_percent": -0.7388938547840951
+    },
+    {
+      "suite": "tpcds",
+      "query": "14",
+      "engine": "redis",
+      "previous_seconds": 3.599056582999765,
+      "current_seconds": 3.6194820849999587,
+      "delta_seconds": 0.020425502000193774,
+      "time_change_percent": 0.5675237810006672
+    },
+    {
+      "suite": "tpcds",
+      "query": "14",
+      "engine": "duckdb",
+      "previous_seconds": 0.029759796999769605,
+      "current_seconds": 0.030102882000051068,
+      "delta_seconds": 0.00034308500028146227,
+      "time_change_percent": 1.1528472465189177
+    },
+    {
+      "suite": "tpcds",
+      "query": "14",
+      "engine": "postgresql",
+      "previous_seconds": 1.0898549019998427,
+      "current_seconds": 1.0940392610000345,
+      "delta_seconds": 0.004184359000191762,
+      "time_change_percent": 0.3839372555478393
+    },
+    {
+      "suite": "tpcds",
+      "query": "14",
+      "engine": "clickhouse",
+      "previous_seconds": 0.1672081319998142,
+      "current_seconds": 0.17426743199996508,
+      "delta_seconds": 0.00705930000015087,
+      "time_change_percent": 4.22186404197058
+    },
+    {
+      "suite": "tpcds",
+      "query": "15",
+      "engine": "redis",
+      "previous_seconds": 0.20265103899964743,
+      "current_seconds": 0.20375527099997726,
+      "delta_seconds": 0.00110423200032983,
+      "time_change_percent": 0.5448933327856009
+    },
+    {
+      "suite": "tpcds",
+      "query": "15",
+      "engine": "duckdb",
+      "previous_seconds": 0.0059108579998792266,
+      "current_seconds": 0.005824337999911222,
+      "delta_seconds": -8.651999996800441e-05,
+      "time_change_percent": -1.4637468869963088
+    },
+    {
+      "suite": "tpcds",
+      "query": "15",
+      "engine": "postgresql",
+      "previous_seconds": 0.014841059999980644,
+      "current_seconds": 0.0158377019999989,
+      "delta_seconds": 0.0009966420000182552,
+      "time_change_percent": 6.715436768125427
+    },
+    {
+      "suite": "tpcds",
+      "query": "15",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01607748200012793,
+      "current_seconds": 0.015939794000018992,
+      "delta_seconds": -0.00013768800010893756,
+      "time_change_percent": -0.8564027632426696
+    },
+    {
+      "suite": "tpcds",
+      "query": "16",
+      "engine": "redis",
+      "previous_seconds": 0.1094037190000563,
+      "current_seconds": 0.10924313300006361,
+      "delta_seconds": -0.00016058599999269063,
+      "time_change_percent": -0.1467829443646318
+    },
+    {
+      "suite": "tpcds",
+      "query": "16",
+      "engine": "duckdb",
+      "previous_seconds": 0.010532494000017323,
+      "current_seconds": 0.00986193699998239,
+      "delta_seconds": -0.0006705570000349326,
+      "time_change_percent": -6.366554778325339
+    },
+    {
+      "suite": "tpcds",
+      "query": "16",
+      "engine": "postgresql",
+      "previous_seconds": 0.024031729999933304,
+      "current_seconds": 0.024374966999971548,
+      "delta_seconds": 0.0003432370000382434,
+      "time_change_percent": 1.4282658803140613
+    },
+    {
+      "suite": "tpcds",
+      "query": "16",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02598343299996486,
+      "current_seconds": 0.026499037000007775,
+      "delta_seconds": 0.000515604000042913,
+      "time_change_percent": 1.984356724700742
+    },
+    {
+      "suite": "tpcds",
+      "query": "17",
+      "engine": "redis",
+      "previous_seconds": 0.6039690049997262,
+      "current_seconds": 0.6076302090000354,
+      "delta_seconds": 0.003661204000309226,
+      "time_change_percent": 0.6061907101194475
+    },
+    {
+      "suite": "tpcds",
+      "query": "17",
+      "engine": "duckdb",
+      "previous_seconds": 0.015032401000098616,
+      "current_seconds": 0.014493598999933965,
+      "delta_seconds": -0.000538802000164651,
+      "time_change_percent": -3.5842710699449554
+    },
+    {
+      "suite": "tpcds",
+      "query": "17",
+      "engine": "postgresql",
+      "previous_seconds": 0.04693090199998551,
+      "current_seconds": 0.04707893399995555,
+      "delta_seconds": 0.00014803199997004413,
+      "time_change_percent": 0.31542543113722843
+    },
+    {
+      "suite": "tpcds",
+      "query": "17",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03976064400012547,
+      "current_seconds": 0.04663446400002158,
+      "delta_seconds": 0.006873819999896114,
+      "time_change_percent": 17.287999660856656
+    },
+    {
+      "suite": "tpcds",
+      "query": "18",
+      "engine": "redis",
+      "previous_seconds": 0.6217620749998787,
+      "current_seconds": 0.6264018690000057,
+      "delta_seconds": 0.00463979400012704,
+      "time_change_percent": 0.7462330345780588
+    },
+    {
+      "suite": "tpcds",
+      "query": "18",
+      "engine": "duckdb",
+      "previous_seconds": 0.018103658999734762,
+      "current_seconds": 0.01927948600007312,
+      "delta_seconds": 0.0011758270003383586,
+      "time_change_percent": 6.494968781479948
+    },
+    {
+      "suite": "tpcds",
+      "query": "18",
+      "engine": "postgresql",
+      "previous_seconds": 0.02677698000024975,
+      "current_seconds": 0.026849808000065423,
+      "delta_seconds": 7.282799981567223e-05,
+      "time_change_percent": 0.27197988651070926
+    },
+    {
+      "suite": "tpcds",
+      "query": "18",
+      "engine": "clickhouse",
+      "previous_seconds": 0.041457731000264175,
+      "current_seconds": 0.03904180600000018,
+      "delta_seconds": -0.0024159250002639965,
+      "time_change_percent": -5.8274414493369235
+    },
+    {
+      "suite": "tpcds",
+      "query": "19",
+      "engine": "redis",
+      "previous_seconds": 0.057459724999716855,
+      "current_seconds": 0.059237018999965585,
+      "delta_seconds": 0.0017772940002487303,
+      "time_change_percent": 3.093112611063642
+    },
+    {
+      "suite": "tpcds",
+      "query": "19",
+      "engine": "duckdb",
+      "previous_seconds": 0.007081819999712025,
+      "current_seconds": 0.0071547070000406165,
+      "delta_seconds": 7.288700032859197e-05,
+      "time_change_percent": 1.0292128341521822
+    },
+    {
+      "suite": "tpcds",
+      "query": "19",
+      "engine": "postgresql",
+      "previous_seconds": 0.02101328700018712,
+      "current_seconds": 0.020980987000029927,
+      "delta_seconds": -3.23000001571927e-05,
+      "time_change_percent": -0.15371226860845244
+    },
+    {
+      "suite": "tpcds",
+      "query": "19",
+      "engine": "clickhouse",
+      "previous_seconds": 0.0229551000002175,
+      "current_seconds": 0.023204675999977553,
+      "delta_seconds": 0.0002495759997600544,
+      "time_change_percent": 1.0872355152349078
+    },
+    {
+      "suite": "tpcds",
+      "query": "20",
+      "engine": "redis",
+      "previous_seconds": 0.0796908459997212,
+      "current_seconds": 0.08078217499996754,
+      "delta_seconds": 0.0010913290002463327,
+      "time_change_percent": 1.3694534002690162
+    },
+    {
+      "suite": "tpcds",
+      "query": "20",
+      "engine": "duckdb",
+      "previous_seconds": 0.005934181999691646,
+      "current_seconds": 0.006132730999979685,
+      "delta_seconds": 0.00019854900028803968,
+      "time_change_percent": 3.345852895956969
+    },
+    {
+      "suite": "tpcds",
+      "query": "20",
+      "engine": "postgresql",
+      "previous_seconds": 0.005348756000330468,
+      "current_seconds": 0.005480271999999786,
+      "delta_seconds": 0.00013151599966931826,
+      "time_change_percent": 2.458814716191804
+    },
+    {
+      "suite": "tpcds",
+      "query": "20",
+      "engine": "clickhouse",
+      "previous_seconds": 0.015657008000289352,
+      "current_seconds": 0.015516764999915722,
+      "delta_seconds": -0.0001402430003736299,
+      "time_change_percent": -0.8957203085738885
+    },
+    {
+      "suite": "tpcds",
+      "query": "21",
+      "engine": "redis",
+      "previous_seconds": 0.043582971000432735,
+      "current_seconds": 0.044252768999967884,
+      "delta_seconds": 0.0006697979995351488,
+      "time_change_percent": 1.536834190419234
+    },
+    {
+      "suite": "tpcds",
+      "query": "21",
+      "engine": "duckdb",
+      "previous_seconds": 0.0046409139999923354,
+      "current_seconds": 0.004660624000052849,
+      "delta_seconds": 1.9710000060513266e-05,
+      "time_change_percent": 0.424700825323332
+    },
+    {
+      "suite": "tpcds",
+      "query": "21",
+      "engine": "postgresql",
+      "previous_seconds": 0.012850138999965566,
+      "current_seconds": 0.012733632999925248,
+      "delta_seconds": -0.0001165060000403173,
+      "time_change_percent": -0.9066516715549144
+    },
+    {
+      "suite": "tpcds",
+      "query": "21",
+      "engine": "clickhouse",
+      "previous_seconds": 0.018156672000259277,
+      "current_seconds": 0.020427810000001045,
+      "delta_seconds": 0.002271137999741768,
+      "time_change_percent": 12.508558835613348
+    },
+    {
+      "suite": "tpcds",
+      "query": "22",
+      "engine": "redis",
+      "previous_seconds": 0.8992666620001728,
+      "current_seconds": 0.9027843000000075,
+      "delta_seconds": 0.003517637999834733,
+      "time_change_percent": 0.39116739766720254
+    },
+    {
+      "suite": "tpcds",
+      "query": "22",
+      "engine": "duckdb",
+      "previous_seconds": 0.007331711999995605,
+      "current_seconds": 0.007691746000091371,
+      "delta_seconds": 0.0003600340000957658,
+      "time_change_percent": 4.91064024467931
+    },
+    {
+      "suite": "tpcds",
+      "query": "22",
+      "engine": "postgresql",
+      "previous_seconds": 0.05905386399990675,
+      "current_seconds": 0.05904954900006487,
+      "delta_seconds": -4.3149998418812174e-06,
+      "time_change_percent": -0.007306888236624509
+    },
+    {
+      "suite": "tpcds",
+      "query": "22",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01804883400018298,
+      "current_seconds": 0.02050413100005244,
+      "delta_seconds": 0.0024552969998694607,
+      "time_change_percent": 13.603632233775143
+    },
+    {
+      "suite": "tpcds",
+      "query": "23",
+      "engine": "redis",
+      "previous_seconds": 3.327943698999661,
+      "current_seconds": 3.410895615000072,
+      "delta_seconds": 0.08295191600041107,
+      "time_change_percent": 2.4925877209204472
+    },
+    {
+      "suite": "tpcds",
+      "query": "23",
+      "engine": "duckdb",
+      "previous_seconds": 0.025763434000054986,
+      "current_seconds": 0.024692197999911514,
+      "delta_seconds": -0.0010712360001434718,
+      "time_change_percent": -4.157970556802271
+    },
+    {
+      "suite": "tpcds",
+      "query": "23",
+      "engine": "postgresql",
+      "previous_seconds": 0.3509209189996909,
+      "current_seconds": 0.34998857699997643,
+      "delta_seconds": -0.0009323419997144811,
+      "time_change_percent": -0.2656843605596815
+    },
+    {
+      "suite": "tpcds",
+      "query": "23",
+      "engine": "clickhouse",
+      "previous_seconds": 0.1192522960000133,
+      "current_seconds": 0.11708618299996942,
+      "delta_seconds": -0.002166113000043879,
+      "time_change_percent": -1.8164119876095564
+    },
+    {
+      "suite": "tpcds",
+      "query": "24",
+      "engine": "redis",
+      "previous_seconds": 0.02788457800033939,
+      "current_seconds": 0.028971834999993007,
+      "delta_seconds": 0.0010872569996536185,
+      "time_change_percent": 3.8991337779628044
+    },
+    {
+      "suite": "tpcds",
+      "query": "24",
+      "engine": "duckdb",
+      "previous_seconds": 0.005980923999686638,
+      "current_seconds": 0.005778688999953374,
+      "delta_seconds": -0.00020223499973326398,
+      "time_change_percent": -3.3813337160589207
+    },
+    {
+      "suite": "tpcds",
+      "query": "24",
+      "engine": "postgresql",
+      "previous_seconds": 0.002512028999717586,
+      "current_seconds": 0.002620337999928779,
+      "delta_seconds": 0.00010830900021119305,
+      "time_change_percent": 4.311614245829554
+    },
+    {
+      "suite": "tpcds",
+      "query": "24",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03619894599978579,
+      "current_seconds": 0.035712892999981705,
+      "delta_seconds": -0.00048605299980408745,
+      "time_change_percent": -1.3427269396378616
+    },
+    {
+      "suite": "tpcds",
+      "query": "25",
+      "engine": "redis",
+      "previous_seconds": 0.5738946970000143,
+      "current_seconds": 0.5803077279999798,
+      "delta_seconds": 0.0064130309999654855,
+      "time_change_percent": 1.117457790338383
+    },
+    {
+      "suite": "tpcds",
+      "query": "25",
+      "engine": "duckdb",
+      "previous_seconds": 0.011986885000169423,
+      "current_seconds": 0.011865869999951428,
+      "delta_seconds": -0.00012101500021799438,
+      "time_change_percent": -1.0095617019457825
+    },
+    {
+      "suite": "tpcds",
+      "query": "25",
+      "engine": "postgresql",
+      "previous_seconds": 0.0625654340001347,
+      "current_seconds": 0.06231262300002527,
+      "delta_seconds": -0.0002528110001094319,
+      "time_change_percent": -0.40407455674148496
+    },
+    {
+      "suite": "tpcds",
+      "query": "25",
+      "engine": "clickhouse",
+      "previous_seconds": 0.034523179000188975,
+      "current_seconds": 0.03494973499994103,
+      "delta_seconds": 0.00042655599975205405,
+      "time_change_percent": 1.2355640821771319
+    },
+    {
+      "suite": "tpcds",
+      "query": "26",
+      "engine": "redis",
+      "previous_seconds": 0.6558804430001146,
+      "current_seconds": 0.672060579999993,
+      "delta_seconds": 0.016180136999878414,
+      "time_change_percent": 2.4669339012255875
+    },
+    {
+      "suite": "tpcds",
+      "query": "26",
+      "engine": "duckdb",
+      "previous_seconds": 0.008771791000071971,
+      "current_seconds": 0.008973061000006055,
+      "delta_seconds": 0.0002012699999340839,
+      "time_change_percent": 2.294514312213236
+    },
+    {
+      "suite": "tpcds",
+      "query": "26",
+      "engine": "postgresql",
+      "previous_seconds": 0.04024501499998223,
+      "current_seconds": 0.04054016300005969,
+      "delta_seconds": 0.0002951480000774609,
+      "time_change_percent": 0.7333777862366109
+    },
+    {
+      "suite": "tpcds",
+      "query": "26",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02915176899978178,
+      "current_seconds": 0.027419066999982533,
+      "delta_seconds": -0.0017327019997992466,
+      "time_change_percent": -5.943728491441524
+    },
+    {
+      "suite": "tpcds",
+      "query": "27",
+      "engine": "redis",
+      "previous_seconds": 1.1824687089997497,
+      "current_seconds": 1.2112246650000316,
+      "delta_seconds": 0.028755956000281913,
+      "time_change_percent": 2.431857670433124
+    },
+    {
+      "suite": "tpcds",
+      "query": "27",
+      "engine": "duckdb",
+      "previous_seconds": 0.013556166999933339,
+      "current_seconds": 0.01348884399999406,
+      "delta_seconds": -6.732299993927882e-05,
+      "time_change_percent": -0.49662268058227044
+    },
+    {
+      "suite": "tpcds",
+      "query": "27",
+      "engine": "postgresql",
+      "previous_seconds": 0.059746040000391076,
+      "current_seconds": 0.059948833000021295,
+      "delta_seconds": 0.00020279299963021913,
+      "time_change_percent": 0.33942500562194056
+    },
+    {
+      "suite": "tpcds",
+      "query": "27",
+      "engine": "clickhouse",
+      "previous_seconds": 0.06643174800001361,
+      "current_seconds": 0.06889402199999495,
+      "delta_seconds": 0.0024622739999813348,
+      "time_change_percent": 3.706471791139432
+    },
+    {
+      "suite": "tpcds",
+      "query": "28",
+      "engine": "redis",
+      "previous_seconds": 0.3217467280001074,
+      "current_seconds": 0.32204785599992647,
+      "delta_seconds": 0.000301127999819073,
+      "time_change_percent": 0.09359162770381513
+    },
+    {
+      "suite": "tpcds",
+      "query": "28",
+      "engine": "duckdb",
+      "previous_seconds": 0.015215526999782014,
+      "current_seconds": 0.01587564999999813,
+      "delta_seconds": 0.0006601230002161174,
+      "time_change_percent": 4.338482658047771
+    },
+    {
+      "suite": "tpcds",
+      "query": "28",
+      "engine": "postgresql",
+      "previous_seconds": 0.11371762999988277,
+      "current_seconds": 0.12053430500009199,
+      "delta_seconds": 0.006816675000209216,
+      "time_change_percent": 5.9943871501861645
+    },
+    {
+      "suite": "tpcds",
+      "query": "28",
+      "engine": "clickhouse",
+      "previous_seconds": 0.054254434000085894,
+      "current_seconds": 0.06038645199998882,
+      "delta_seconds": 0.006132017999902928,
+      "time_change_percent": 11.30233521539128
+    },
+    {
+      "suite": "tpcds",
+      "query": "29",
+      "engine": "redis",
+      "previous_seconds": 0.9302039060003153,
+      "current_seconds": 0.930570016000047,
+      "delta_seconds": 0.00036610999973163416,
+      "time_change_percent": 0.03935803724000042
+    },
+    {
+      "suite": "tpcds",
+      "query": "29",
+      "engine": "duckdb",
+      "previous_seconds": 0.012556636000226717,
+      "current_seconds": 0.012821756999983336,
+      "delta_seconds": 0.0002651209997566184,
+      "time_change_percent": 2.1114014912260837
+    },
+    {
+      "suite": "tpcds",
+      "query": "29",
+      "engine": "postgresql",
+      "previous_seconds": 0.04207275499993557,
+      "current_seconds": 0.0418825660000266,
+      "delta_seconds": -0.00019018899990896898,
+      "time_change_percent": -0.4520478868314193
+    },
+    {
+      "suite": "tpcds",
+      "query": "29",
+      "engine": "clickhouse",
+      "previous_seconds": 0.035400872999616695,
+      "current_seconds": 0.035668298000018694,
+      "delta_seconds": 0.00026742500040199957,
+      "time_change_percent": 0.755419224844811
+    },
+    {
+      "suite": "tpcds",
+      "query": "30",
+      "engine": "redis",
+      "previous_seconds": 0.20273814599977413,
+      "current_seconds": 0.2052602050000587,
+      "delta_seconds": 0.002522059000284571,
+      "time_change_percent": 1.2439982559016682
+    },
+    {
+      "suite": "tpcds",
+      "query": "30",
+      "engine": "duckdb",
+      "previous_seconds": 0.009818285000164906,
+      "current_seconds": 0.00974249000000782,
+      "delta_seconds": -7.579500015708618e-05,
+      "time_change_percent": -0.7719779997811593
+    },
+    {
+      "suite": "tpcds",
+      "query": "30",
+      "engine": "postgresql",
+      "previous_seconds": 0.1663209389998883,
+      "current_seconds": 0.1663190909999912,
+      "delta_seconds": -1.8479998971088207e-06,
+      "time_change_percent": -0.0011111047762413229
+    },
+    {
+      "suite": "tpcds",
+      "query": "30",
+      "engine": "clickhouse",
+      "previous_seconds": 0.029577175000213174,
+      "current_seconds": 0.029482203999918966,
+      "delta_seconds": -9.497100029420835e-05,
+      "time_change_percent": -0.3210955755359457
+    },
+    {
+      "suite": "tpcds",
+      "query": "31",
+      "engine": "redis",
+      "previous_seconds": 0.8419558599998709,
+      "current_seconds": 0.8576820470000257,
+      "delta_seconds": 0.015726187000154823,
+      "time_change_percent": 1.8678160871945515
+    },
+    {
+      "suite": "tpcds",
+      "query": "31",
+      "engine": "duckdb",
+      "previous_seconds": 0.014042265999705705,
+      "current_seconds": 0.014228704000061043,
+      "delta_seconds": 0.00018643800035533786,
+      "time_change_percent": 1.3276917013197442
+    },
+    {
+      "suite": "tpcds",
+      "query": "31",
+      "engine": "postgresql",
+      "previous_seconds": 0.3493126520002079,
+      "current_seconds": 0.3543408500000851,
+      "delta_seconds": 0.005028197999877193,
+      "time_change_percent": 1.4394548754776304
+    },
+    {
+      "suite": "tpcds",
+      "query": "31",
+      "engine": "clickhouse",
+      "previous_seconds": 0.07433613700004571,
+      "current_seconds": 0.08082637400002568,
+      "delta_seconds": 0.00649023699997997,
+      "time_change_percent": 8.730931229283524
+    },
+    {
+      "suite": "tpcds",
+      "query": "32",
+      "engine": "redis",
+      "previous_seconds": 0.00963225900022735,
+      "current_seconds": 0.01032276599994475,
+      "delta_seconds": 0.0006905069997173996,
+      "time_change_percent": 7.168692200875215
+    },
+    {
+      "suite": "tpcds",
+      "query": "32",
+      "engine": "duckdb",
+      "previous_seconds": 0.004220202999931644,
+      "current_seconds": 0.004614141999923049,
+      "delta_seconds": 0.0003939389999914056,
+      "time_change_percent": 9.33459835931556
+    },
+    {
+      "suite": "tpcds",
+      "query": "32",
+      "engine": "postgresql",
+      "previous_seconds": 0.0014639369996984897,
+      "current_seconds": 0.0013028719999965688,
+      "delta_seconds": -0.0001610649997019209,
+      "time_change_percent": -11.002181086692497
+    },
+    {
+      "suite": "tpcds",
+      "query": "32",
+      "engine": "clickhouse",
+      "previous_seconds": 0.015940823000164528,
+      "current_seconds": 0.016028897000069264,
+      "delta_seconds": 8.807399990473641e-05,
+      "time_change_percent": 0.5525059772875318
+    },
+    {
+      "suite": "tpcds",
+      "query": "33",
+      "engine": "redis",
+      "previous_seconds": 0.6687303710000378,
+      "current_seconds": 0.6734883280000759,
+      "delta_seconds": 0.0047579570000380045,
+      "time_change_percent": 0.7114910891399706
+    },
+    {
+      "suite": "tpcds",
+      "query": "33",
+      "engine": "duckdb",
+      "previous_seconds": 0.008752439000090817,
+      "current_seconds": 0.008854881999923236,
+      "delta_seconds": 0.00010244299983241945,
+      "time_change_percent": 1.1704508861056562
+    },
+    {
+      "suite": "tpcds",
+      "query": "33",
+      "engine": "postgresql",
+      "previous_seconds": 0.037673134000215214,
+      "current_seconds": 0.03841498299993873,
+      "delta_seconds": 0.0007418489997235156,
+      "time_change_percent": 1.9691725135458027
+    },
+    {
+      "suite": "tpcds",
+      "query": "33",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04166543399969669,
+      "current_seconds": 0.042098657999986244,
+      "delta_seconds": 0.000433224000289556,
+      "time_change_percent": 1.039768361209692
+    },
+    {
+      "suite": "tpcds",
+      "query": "34",
+      "engine": "redis",
+      "previous_seconds": 0.9279750639998383,
+      "current_seconds": 0.93659934599998,
+      "delta_seconds": 0.008624282000141648,
+      "time_change_percent": 0.9293657054714854
+    },
+    {
+      "suite": "tpcds",
+      "query": "34",
+      "engine": "duckdb",
+      "previous_seconds": 0.007649412000318989,
+      "current_seconds": 0.007977042999982586,
+      "delta_seconds": 0.0003276309996635973,
+      "time_change_percent": 4.283087375211769
+    },
+    {
+      "suite": "tpcds",
+      "query": "34",
+      "engine": "postgresql",
+      "previous_seconds": 0.023864444000082585,
+      "current_seconds": 0.02463764199990237,
+      "delta_seconds": 0.0007731979998197858,
+      "time_change_percent": 3.2399581562307045
+    },
+    {
+      "suite": "tpcds",
+      "query": "34",
+      "engine": "clickhouse",
+      "previous_seconds": 0.027645443999972485,
+      "current_seconds": 0.038062505999960194,
+      "delta_seconds": 0.010417061999987709,
+      "time_change_percent": 37.68093578094849
+    },
+    {
+      "suite": "tpcds",
+      "query": "35",
+      "engine": "redis",
+      "previous_seconds": 1.8306870999999774,
+      "current_seconds": 1.8465507679999291,
+      "delta_seconds": 0.015863667999951758,
+      "time_change_percent": 0.8665417481748872
+    },
+    {
+      "suite": "tpcds",
+      "query": "35",
+      "engine": "duckdb",
+      "previous_seconds": 0.014486474000023009,
+      "current_seconds": 0.014418588000012278,
+      "delta_seconds": -6.788600001073064e-05,
+      "time_change_percent": -0.4686164487688549
+    },
+    {
+      "suite": "tpcds",
+      "query": "35",
+      "engine": "postgresql",
+      "previous_seconds": 0.09976873200002956,
+      "current_seconds": 0.09978871499993147,
+      "delta_seconds": 1.998299990191299e-05,
+      "time_change_percent": 0.020029321312731163
+    },
+    {
+      "suite": "tpcds",
+      "query": "35",
+      "engine": "clickhouse",
+      "previous_seconds": 0.046695493000243005,
+      "current_seconds": 0.05531206199998451,
+      "delta_seconds": 0.008616568999741503,
+      "time_change_percent": 18.4526780768685
+    },
+    {
+      "suite": "tpcds",
+      "query": "36",
+      "engine": "redis",
+      "previous_seconds": 1.0898038579998683,
+      "current_seconds": 1.1176950179999494,
+      "delta_seconds": 0.027891160000081072,
+      "time_change_percent": 2.5592825530339036
+    },
+    {
+      "suite": "tpcds",
+      "query": "36",
+      "engine": "duckdb",
+      "previous_seconds": 0.013656188999902952,
+      "current_seconds": 0.014589394000040556,
+      "delta_seconds": 0.0009332050001376047,
+      "time_change_percent": 6.833568282807434
+    },
+    {
+      "suite": "tpcds",
+      "query": "36",
+      "engine": "postgresql",
+      "previous_seconds": 0.03925370800016026,
+      "current_seconds": 0.03946638200000052,
+      "delta_seconds": 0.0002126739998402627,
+      "time_change_percent": 0.5417934016307413
+    },
+    {
+      "suite": "tpcds",
+      "query": "36",
+      "engine": "clickhouse",
+      "previous_seconds": 0.05046918400012146,
+      "current_seconds": 0.04942974999994476,
+      "delta_seconds": -0.0010394340001766977,
+      "time_change_percent": -2.0595419180428953
+    },
+    {
+      "suite": "tpcds",
+      "query": "37",
+      "engine": "redis",
+      "previous_seconds": 0.010596224999972037,
+      "current_seconds": 0.01016315799995482,
+      "delta_seconds": -0.00043306700001721765,
+      "time_change_percent": -4.086993245409198
+    },
+    {
+      "suite": "tpcds",
+      "query": "37",
+      "engine": "duckdb",
+      "previous_seconds": 0.00352560800001811,
+      "current_seconds": 0.0036112120000098002,
+      "delta_seconds": 8.560399999169022e-05,
+      "time_change_percent": 2.428063471357289
+    },
+    {
+      "suite": "tpcds",
+      "query": "37",
+      "engine": "postgresql",
+      "previous_seconds": 0.0015693450000071607,
+      "current_seconds": 0.0016704500000059852,
+      "delta_seconds": 0.0001011049999988245,
+      "time_change_percent": 6.442496710306722
+    },
+    {
+      "suite": "tpcds",
+      "query": "37",
+      "engine": "clickhouse",
+      "previous_seconds": 0.013886844000353449,
+      "current_seconds": 0.014777328000036505,
+      "delta_seconds": 0.000890483999683056,
+      "time_change_percent": 6.412428912288437
+    },
+    {
+      "suite": "tpcds",
+      "query": "38",
+      "engine": "redis",
+      "previous_seconds": 2.017735838000135,
+      "current_seconds": 1.9992864730000974,
+      "delta_seconds": -0.018449365000037687,
+      "time_change_percent": -0.9143597815224225
+    },
+    {
+      "suite": "tpcds",
+      "query": "38",
+      "engine": "duckdb",
+      "previous_seconds": 0.008792463000190764,
+      "current_seconds": 0.009013475000074322,
+      "delta_seconds": 0.00022101199988355802,
+      "time_change_percent": 2.5136528851899875
+    },
+    {
+      "suite": "tpcds",
+      "query": "38",
+      "engine": "postgresql",
+      "previous_seconds": 0.13048817300023074,
+      "current_seconds": 0.132647694999946,
+      "delta_seconds": 0.0021595219997152526,
+      "time_change_percent": 1.6549561159933113
+    },
+    {
+      "suite": "tpcds",
+      "query": "38",
+      "engine": "clickhouse",
+      "previous_seconds": 0.036405251000360295,
+      "current_seconds": 0.03786513299996841,
+      "delta_seconds": 0.0014598819996081147,
+      "time_change_percent": 4.0100863460429625
+    },
+    {
+      "suite": "tpcds",
+      "query": "39",
+      "engine": "redis",
+      "previous_seconds": 0.20724590200006787,
+      "current_seconds": 0.20492262299990216,
+      "delta_seconds": -0.002323279000165712,
+      "time_change_percent": -1.1210253026691652
+    },
+    {
+      "suite": "tpcds",
+      "query": "39",
+      "engine": "duckdb",
+      "previous_seconds": 0.006627164000292396,
+      "current_seconds": 0.006629805999978089,
+      "delta_seconds": 2.6419996856930084e-06,
+      "time_change_percent": 0.03986621857519079
+    },
+    {
+      "suite": "tpcds",
+      "query": "39",
+      "engine": "postgresql",
+      "previous_seconds": 0.07274327000004632,
+      "current_seconds": 0.07310832899997877,
+      "delta_seconds": 0.00036505899993244384,
+      "time_change_percent": 0.5018457376637198
+    },
+    {
+      "suite": "tpcds",
+      "query": "39",
+      "engine": "clickhouse",
+      "previous_seconds": 0.034995254000023124,
+      "current_seconds": 0.036260482999978194,
+      "delta_seconds": 0.0012652289999550703,
+      "time_change_percent": 3.615430252211449
+    },
+    {
+      "suite": "tpcds",
+      "query": "40",
+      "engine": "redis",
+      "previous_seconds": 0.18613614400010192,
+      "current_seconds": 0.18340481299992462,
+      "delta_seconds": -0.002731331000177306,
+      "time_change_percent": -1.4673834653928464
+    },
+    {
+      "suite": "tpcds",
+      "query": "40",
+      "engine": "duckdb",
+      "previous_seconds": 0.0068755279999095364,
+      "current_seconds": 0.0065273949999209435,
+      "delta_seconds": -0.00034813299998859293,
+      "time_change_percent": -5.063363860828918
+    },
+    {
+      "suite": "tpcds",
+      "query": "40",
+      "engine": "postgresql",
+      "previous_seconds": 0.007842901000003621,
+      "current_seconds": 0.007886761000008846,
+      "delta_seconds": 4.386000000522472e-05,
+      "time_change_percent": 0.5592318455276191
+    },
+    {
+      "suite": "tpcds",
+      "query": "40",
+      "engine": "clickhouse",
+      "previous_seconds": 0.020208042999911413,
+      "current_seconds": 0.019600190999994993,
+      "delta_seconds": -0.00060785199991642,
+      "time_change_percent": -3.0079706378251747
+    },
+    {
+      "suite": "tpcds",
+      "query": "41",
+      "engine": "redis",
+      "previous_seconds": 0.020248951999747078,
+      "current_seconds": 0.019107690999931037,
+      "delta_seconds": -0.0011412609998160406,
+      "time_change_percent": -5.6361484773646335
+    },
+    {
+      "suite": "tpcds",
+      "query": "41",
+      "engine": "duckdb",
+      "previous_seconds": 0.010241087999929732,
+      "current_seconds": 0.009939822000092136,
+      "delta_seconds": -0.0003012659998375966,
+      "time_change_percent": -2.9417382199983355
+    },
+    {
+      "suite": "tpcds",
+      "query": "41",
+      "engine": "postgresql",
+      "previous_seconds": 0.009786710000298626,
+      "current_seconds": 0.009904123000069376,
+      "delta_seconds": 0.00011741299977074959,
+      "time_change_percent": 1.199718799955929
+    },
+    {
+      "suite": "tpcds",
+      "query": "41",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02392960499992114,
+      "current_seconds": 0.02466225000000577,
+      "delta_seconds": 0.0007326450000846307,
+      "time_change_percent": 3.0616677545953763
+    },
+    {
+      "suite": "tpcds",
+      "query": "42",
+      "engine": "redis",
+      "previous_seconds": 0.024115791999975045,
+      "current_seconds": 0.025158838999914224,
+      "delta_seconds": 0.001043046999939179,
+      "time_change_percent": 4.32516170292172
+    },
+    {
+      "suite": "tpcds",
+      "query": "42",
+      "engine": "duckdb",
+      "previous_seconds": 0.004205221999654896,
+      "current_seconds": 0.004980964999958815,
+      "delta_seconds": 0.000775743000303919,
+      "time_change_percent": 18.447135498853108
+    },
+    {
+      "suite": "tpcds",
+      "query": "42",
+      "engine": "postgresql",
+      "previous_seconds": 0.017571545999999216,
+      "current_seconds": 0.018517791000022044,
+      "delta_seconds": 0.0009462450000228273,
+      "time_change_percent": 5.385098158254653
+    },
+    {
+      "suite": "tpcds",
+      "query": "42",
+      "engine": "clickhouse",
+      "previous_seconds": 0.014856759999929636,
+      "current_seconds": 0.015495711000085066,
+      "delta_seconds": 0.0006389510001554299,
+      "time_change_percent": 4.30074255866324
+    },
+    {
+      "suite": "tpcds",
+      "query": "43",
+      "engine": "redis",
+      "previous_seconds": 0.9409313520000069,
+      "current_seconds": 0.9623913939999511,
+      "delta_seconds": 0.021460041999944224,
+      "time_change_percent": 2.28072345068846
+    },
+    {
+      "suite": "tpcds",
+      "query": "43",
+      "engine": "duckdb",
+      "previous_seconds": 0.007200419000128022,
+      "current_seconds": 0.007613558999992165,
+      "delta_seconds": 0.00041313999986414274,
+      "time_change_percent": 5.737721650042826
+    },
+    {
+      "suite": "tpcds",
+      "query": "43",
+      "engine": "postgresql",
+      "previous_seconds": 0.03153611799962164,
+      "current_seconds": 0.03195110400008616,
+      "delta_seconds": 0.0004149860004645234,
+      "time_change_percent": 1.315907051303844
+    },
+    {
+      "suite": "tpcds",
+      "query": "43",
+      "engine": "clickhouse",
+      "previous_seconds": 0.022754981000161933,
+      "current_seconds": 0.019341617000009137,
+      "delta_seconds": -0.0034133640001527965,
+      "time_change_percent": -15.00051351450702
+    },
+    {
+      "suite": "tpcds",
+      "query": "44",
+      "engine": "redis",
+      "previous_seconds": 0.009265882999898167,
+      "current_seconds": 0.00956241799997315,
+      "delta_seconds": 0.00029653500007498224,
+      "time_change_percent": 3.200288629569803
+    },
+    {
+      "suite": "tpcds",
+      "query": "44",
+      "engine": "duckdb",
+      "previous_seconds": 0.0043905779998567596,
+      "current_seconds": 0.00456317400005446,
+      "delta_seconds": 0.00017259600019770005,
+      "time_change_percent": 3.9310541847413116
+    },
+    {
+      "suite": "tpcds",
+      "query": "44",
+      "engine": "postgresql",
+      "previous_seconds": 0.0012835960001211788,
+      "current_seconds": 0.0012998400000014954,
+      "delta_seconds": 1.624399988031655e-05,
+      "time_change_percent": 1.2655072062224493
+    },
+    {
+      "suite": "tpcds",
+      "query": "44",
+      "engine": "clickhouse",
+      "previous_seconds": 0.016382337999857555,
+      "current_seconds": 0.01626261500007331,
+      "delta_seconds": -0.00011972299978424417,
+      "time_change_percent": -0.7308053330683628
+    },
+    {
+      "suite": "tpcds",
+      "query": "45",
+      "engine": "redis",
+      "previous_seconds": 0.1557151709998834,
+      "current_seconds": 0.15709664399992107,
+      "delta_seconds": 0.0013814730000376585,
+      "time_change_percent": 0.8871794515376452
+    },
+    {
+      "suite": "tpcds",
+      "query": "45",
+      "engine": "duckdb",
+      "previous_seconds": 0.007552562000000762,
+      "current_seconds": 0.007638797000026898,
+      "delta_seconds": 8.623500002613582e-05,
+      "time_change_percent": 1.1417979756555008
+    },
+    {
+      "suite": "tpcds",
+      "query": "45",
+      "engine": "postgresql",
+      "previous_seconds": 0.022270278000178223,
+      "current_seconds": 0.022340245999998842,
+      "delta_seconds": 6.99679998206193e-05,
+      "time_change_percent": 0.3141765891744086
+    },
+    {
+      "suite": "tpcds",
+      "query": "45",
+      "engine": "clickhouse",
+      "previous_seconds": 0.019832012999813742,
+      "current_seconds": 0.0194411749999972,
+      "delta_seconds": -0.0003908379998165401,
+      "time_change_percent": -1.9707429589735037
+    },
+    {
+      "suite": "tpcds",
+      "query": "46",
+      "engine": "redis",
+      "previous_seconds": 1.3229532049999762,
+      "current_seconds": 1.344805635000057,
+      "delta_seconds": 0.021852430000080858,
+      "time_change_percent": 1.6517916066487892
+    },
+    {
+      "suite": "tpcds",
+      "query": "46",
+      "engine": "duckdb",
+      "previous_seconds": 0.012229055000261724,
+      "current_seconds": 0.012046166999994057,
+      "delta_seconds": -0.00018288800026766694,
+      "time_change_percent": -1.4955203019673458
+    },
+    {
+      "suite": "tpcds",
+      "query": "46",
+      "engine": "postgresql",
+      "previous_seconds": 0.03989798200018413,
+      "current_seconds": 0.04072064100000716,
+      "delta_seconds": 0.0008226589998230338,
+      "time_change_percent": 2.0619062884414507
+    },
+    {
+      "suite": "tpcds",
+      "query": "46",
+      "engine": "clickhouse",
+      "previous_seconds": 0.035029810999731126,
+      "current_seconds": 0.034832462000053965,
+      "delta_seconds": -0.00019734899967716046,
+      "time_change_percent": -0.5633744346456138
+    },
+    {
+      "suite": "tpcds",
+      "query": "47",
+      "engine": "redis",
+      "previous_seconds": 1.2823527470000045,
+      "current_seconds": 1.2779734759999428,
+      "delta_seconds": -0.004379271000061635,
+      "time_change_percent": -0.3415028361195227
+    },
+    {
+      "suite": "tpcds",
+      "query": "47",
+      "engine": "duckdb",
+      "previous_seconds": 0.01894038999989789,
+      "current_seconds": 0.01893932699999823,
+      "delta_seconds": -1.0629998996591894e-06,
+      "time_change_percent": -0.005612344305816475
+    },
+    {
+      "suite": "tpcds",
+      "query": "47",
+      "engine": "postgresql",
+      "previous_seconds": 0.13109385899997505,
+      "current_seconds": 0.13192680499992093,
+      "delta_seconds": 0.0008329459999458777,
+      "time_change_percent": 0.6353814025308768
+    },
+    {
+      "suite": "tpcds",
+      "query": "47",
+      "engine": "clickhouse",
+      "previous_seconds": 0.08257911600003354,
+      "current_seconds": 0.09086019999995187,
+      "delta_seconds": 0.008281083999918337,
+      "time_change_percent": 10.028060847630016
+    },
+    {
+      "suite": "tpcds",
+      "query": "48",
+      "engine": "redis",
+      "previous_seconds": 1.6209303360001286,
+      "current_seconds": 1.654483707000054,
+      "delta_seconds": 0.03355337099992539,
+      "time_change_percent": 2.0700069740642313
+    },
+    {
+      "suite": "tpcds",
+      "query": "48",
+      "engine": "duckdb",
+      "previous_seconds": 0.012938563999796315,
+      "current_seconds": 0.01268890900007591,
+      "delta_seconds": -0.0002496549997204056,
+      "time_change_percent": -1.9295417924611757
+    },
+    {
+      "suite": "tpcds",
+      "query": "48",
+      "engine": "postgresql",
+      "previous_seconds": 0.04426956900033474,
+      "current_seconds": 0.0451053489999822,
+      "delta_seconds": 0.0008357799996474569,
+      "time_change_percent": 1.8879334462035047
+    },
+    {
+      "suite": "tpcds",
+      "query": "48",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04327822400000514,
+      "current_seconds": 0.04073395199998231,
+      "delta_seconds": -0.002544272000022829,
+      "time_change_percent": -5.878873402990214
+    },
+    {
+      "suite": "tpcds",
+      "query": "49",
+      "engine": "redis",
+      "previous_seconds": 0.11731819199985694,
+      "current_seconds": 0.1162292520000392,
+      "delta_seconds": -0.0010889399998177396,
+      "time_change_percent": -0.928193642652686
+    },
+    {
+      "suite": "tpcds",
+      "query": "49",
+      "engine": "duckdb",
+      "previous_seconds": 0.011642988999938098,
+      "current_seconds": 0.01156808500002171,
+      "delta_seconds": -7.490399991638697e-05,
+      "time_change_percent": -0.6433399526254435
+    },
+    {
+      "suite": "tpcds",
+      "query": "49",
+      "engine": "postgresql",
+      "previous_seconds": 0.07814548400028798,
+      "current_seconds": 0.06977583299999424,
+      "delta_seconds": -0.008369651000293743,
+      "time_change_percent": -10.710345079266382
+    },
+    {
+      "suite": "tpcds",
+      "query": "49",
+      "engine": "clickhouse",
+      "previous_seconds": 0.05600736299993514,
+      "current_seconds": 0.056854974999964725,
+      "delta_seconds": 0.000847612000029585,
+      "time_change_percent": 1.5133938729280372
+    },
+    {
+      "suite": "tpcds",
+      "query": "50",
+      "engine": "redis",
+      "previous_seconds": 0.73708350600009,
+      "current_seconds": 0.7473992489999546,
+      "delta_seconds": 0.010315742999864597,
+      "time_change_percent": 1.3995351837195136
+    },
+    {
+      "suite": "tpcds",
+      "query": "50",
+      "engine": "duckdb",
+      "previous_seconds": 0.009704396999950404,
+      "current_seconds": 0.009267642999930104,
+      "delta_seconds": -0.00043675400002030074,
+      "time_change_percent": -4.500578449362003
+    },
+    {
+      "suite": "tpcds",
+      "query": "50",
+      "engine": "postgresql",
+      "previous_seconds": 0.014471578000211593,
+      "current_seconds": 0.014623085000039282,
+      "delta_seconds": 0.00015150699982768856,
+      "time_change_percent": 1.0469279841180734
+    },
+    {
+      "suite": "tpcds",
+      "query": "50",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02531888200019239,
+      "current_seconds": 0.041094153000017286,
+      "delta_seconds": 0.015775270999824897,
+      "time_change_percent": 62.30634907064627
+    },
+    {
+      "suite": "tpcds",
+      "query": "51",
+      "engine": "redis",
+      "previous_seconds": 2.292211486999804,
+      "current_seconds": 2.3341827110000395,
+      "delta_seconds": 0.04197122400023545,
+      "time_change_percent": 1.8310362825713744
+    },
+    {
+      "suite": "tpcds",
+      "query": "51",
+      "engine": "duckdb",
+      "previous_seconds": 0.031749130000207515,
+      "current_seconds": 0.031527038000035645,
+      "delta_seconds": -0.00022209200017186959,
+      "time_change_percent": -0.6995215307330271
+    },
+    {
+      "suite": "tpcds",
+      "query": "51",
+      "engine": "postgresql",
+      "previous_seconds": 0.15941117599959398,
+      "current_seconds": 0.15887051200002134,
+      "delta_seconds": -0.0005406639995726437,
+      "time_change_percent": -0.33916317107780536
+    },
+    {
+      "suite": "tpcds",
+      "query": "51",
+      "engine": "clickhouse",
+      "previous_seconds": 0.040471279000030336,
+      "current_seconds": 0.045580993000044145,
+      "delta_seconds": 0.00510971400001381,
+      "time_change_percent": 12.625531305818093
+    },
+    {
+      "suite": "tpcds",
+      "query": "52",
+      "engine": "redis",
+      "previous_seconds": 0.024862492000011116,
+      "current_seconds": 0.02412876799996866,
+      "delta_seconds": -0.0007337240000424572,
+      "time_change_percent": -2.9511281493509567
+    },
+    {
+      "suite": "tpcds",
+      "query": "52",
+      "engine": "duckdb",
+      "previous_seconds": 0.003995098000359576,
+      "current_seconds": 0.004178990000013982,
+      "delta_seconds": 0.0001838919996544064,
+      "time_change_percent": 4.60294089501323
+    },
+    {
+      "suite": "tpcds",
+      "query": "52",
+      "engine": "postgresql",
+      "previous_seconds": 0.017656836000242038,
+      "current_seconds": 0.017785605999961263,
+      "delta_seconds": 0.00012876999971922487,
+      "time_change_percent": 0.7292926077891781
+    },
+    {
+      "suite": "tpcds",
+      "query": "52",
+      "engine": "clickhouse",
+      "previous_seconds": 0.014968116000090959,
+      "current_seconds": 0.015290942999968138,
+      "delta_seconds": 0.00032282699987717933,
+      "time_change_percent": 2.1567644176141876
+    },
+    {
+      "suite": "tpcds",
+      "query": "53",
+      "engine": "redis",
+      "previous_seconds": 0.2620212219999303,
+      "current_seconds": 0.264913078999939,
+      "delta_seconds": 0.002891857000008713,
+      "time_change_percent": 1.1036728162459708
+    },
+    {
+      "suite": "tpcds",
+      "query": "53",
+      "engine": "duckdb",
+      "previous_seconds": 0.008393109999815351,
+      "current_seconds": 0.009197584000048664,
+      "delta_seconds": 0.0008044740002333128,
+      "time_change_percent": 9.58493335904107
+    },
+    {
+      "suite": "tpcds",
+      "query": "53",
+      "engine": "postgresql",
+      "previous_seconds": 0.02904913199972725,
+      "current_seconds": 0.028193267000006017,
+      "delta_seconds": -0.0008558649997212342,
+      "time_change_percent": -2.9462670338283092
+    },
+    {
+      "suite": "tpcds",
+      "query": "53",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01979297299976679,
+      "current_seconds": 0.021648900999934995,
+      "delta_seconds": 0.0018559280001682055,
+      "time_change_percent": 9.376701520231823
+    },
+    {
+      "suite": "tpcds",
+      "query": "54",
+      "engine": "redis",
+      "previous_seconds": 0.17546018200027902,
+      "current_seconds": 0.17612886899996738,
+      "delta_seconds": 0.0006686869996883615,
+      "time_change_percent": 0.3811046996903933
+    },
+    {
+      "suite": "tpcds",
+      "query": "54",
+      "engine": "duckdb",
+      "previous_seconds": 0.008658778999688366,
+      "current_seconds": 0.008956815000033203,
+      "delta_seconds": 0.0002980360003448368,
+      "time_change_percent": 3.4420095530277806
+    },
+    {
+      "suite": "tpcds",
+      "query": "54",
+      "engine": "postgresql",
+      "previous_seconds": 0.017464580000250862,
+      "current_seconds": 0.01752902800001266,
+      "delta_seconds": 6.444799976179638e-05,
+      "time_change_percent": 0.3690211832226842
+    },
+    {
+      "suite": "tpcds",
+      "query": "54",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04052417200000491,
+      "current_seconds": 0.04075860299997203,
+      "delta_seconds": 0.0002344309999671168,
+      "time_change_percent": 0.5784967055393331
+    },
+    {
+      "suite": "tpcds",
+      "query": "55",
+      "engine": "redis",
+      "previous_seconds": 0.02874822200010385,
+      "current_seconds": 0.02809432599997308,
+      "delta_seconds": -0.0006538960001307714,
+      "time_change_percent": -2.274561536808817
+    },
+    {
+      "suite": "tpcds",
+      "query": "55",
+      "engine": "duckdb",
+      "previous_seconds": 0.004097948999969958,
+      "current_seconds": 0.004124570999920252,
+      "delta_seconds": 2.6621999950293684e-05,
+      "time_change_percent": 0.6496420514381374
+    },
+    {
+      "suite": "tpcds",
+      "query": "55",
+      "engine": "postgresql",
+      "previous_seconds": 0.018011489999935293,
+      "current_seconds": 0.0181420829999297,
+      "delta_seconds": 0.00013059299999440555,
+      "time_change_percent": 0.7250538406032847
+    },
+    {
+      "suite": "tpcds",
+      "query": "55",
+      "engine": "clickhouse",
+      "previous_seconds": 0.015581900000142923,
+      "current_seconds": 0.01575346399999944,
+      "delta_seconds": 0.0001715639998565166,
+      "time_change_percent": 1.1010467263616208
+    },
+    {
+      "suite": "tpcds",
+      "query": "56",
+      "engine": "redis",
+      "previous_seconds": 0.20601941300037652,
+      "current_seconds": 0.2056067629999916,
+      "delta_seconds": -0.0004126500003849287,
+      "time_change_percent": -0.20029665863778856
+    },
+    {
+      "suite": "tpcds",
+      "query": "56",
+      "engine": "duckdb",
+      "previous_seconds": 0.008529625999926793,
+      "current_seconds": 0.008988293000015801,
+      "delta_seconds": 0.00045866700008900807,
+      "time_change_percent": 5.377340109553974
+    },
+    {
+      "suite": "tpcds",
+      "query": "56",
+      "engine": "postgresql",
+      "previous_seconds": 0.031870144000095024,
+      "current_seconds": 0.03527286400003504,
+      "delta_seconds": 0.003402719999940018,
+      "time_change_percent": 10.676826561969332
+    },
+    {
+      "suite": "tpcds",
+      "query": "56",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04079504899982567,
+      "current_seconds": 0.04217783000001418,
+      "delta_seconds": 0.0013827810001885155,
+      "time_change_percent": 3.3895804370633886
+    },
+    {
+      "suite": "tpcds",
+      "query": "57",
+      "engine": "redis",
+      "previous_seconds": 0.7822499059998336,
+      "current_seconds": 0.7709545769999977,
+      "delta_seconds": -0.011295328999835874,
+      "time_change_percent": -1.443954024564409
+    },
+    {
+      "suite": "tpcds",
+      "query": "57",
+      "engine": "duckdb",
+      "previous_seconds": 0.016372870999930456,
+      "current_seconds": 0.016301549999980125,
+      "delta_seconds": -7.132099995033059e-05,
+      "time_change_percent": -0.4356047265664853
+    },
+    {
+      "suite": "tpcds",
+      "query": "57",
+      "engine": "postgresql",
+      "previous_seconds": 0.08447555900011139,
+      "current_seconds": 0.08633818799989967,
+      "delta_seconds": 0.001862628999788285,
+      "time_change_percent": 2.2049324347008126
+    },
+    {
+      "suite": "tpcds",
+      "query": "57",
+      "engine": "clickhouse",
+      "previous_seconds": 0.0758576099997299,
+      "current_seconds": 0.08220770999992055,
+      "delta_seconds": 0.0063501000001906505,
+      "time_change_percent": 8.371078393075205
+    },
+    {
+      "suite": "tpcds",
+      "query": "58",
+      "engine": "redis",
+      "previous_seconds": 0.14634796000018468,
+      "current_seconds": 0.14532518299995445,
+      "delta_seconds": -0.001022777000230235,
+      "time_change_percent": -0.698866591805547
+    },
+    {
+      "suite": "tpcds",
+      "query": "58",
+      "engine": "duckdb",
+      "previous_seconds": 0.009704331000193633,
+      "current_seconds": 0.009824384000012287,
+      "delta_seconds": 0.00012005299981865392,
+      "time_change_percent": 1.2371074298296092
+    },
+    {
+      "suite": "tpcds",
+      "query": "58",
+      "engine": "postgresql",
+      "previous_seconds": 0.027845913999954064,
+      "current_seconds": 0.02814491599997382,
+      "delta_seconds": 0.00029900200001975463,
+      "time_change_percent": 1.0737733371590785
+    },
+    {
+      "suite": "tpcds",
+      "query": "58",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04395278200036046,
+      "current_seconds": 0.050841061000028276,
+      "delta_seconds": 0.006888278999667818,
+      "time_change_percent": 15.671997735231713
+    },
+    {
+      "suite": "tpcds",
+      "query": "59",
+      "engine": "redis",
+      "previous_seconds": 1.8142633319998822,
+      "current_seconds": 1.842449643000009,
+      "delta_seconds": 0.028186311000126807,
+      "time_change_percent": 1.5535953630863908
+    },
+    {
+      "suite": "tpcds",
+      "query": "59",
+      "engine": "duckdb",
+      "previous_seconds": 0.015882313000020076,
+      "current_seconds": 0.015414130000067416,
+      "delta_seconds": -0.0004681829999526599,
+      "time_change_percent": -2.9478263018243522
+    },
+    {
+      "suite": "tpcds",
+      "query": "59",
+      "engine": "postgresql",
+      "previous_seconds": 1.616945630000373,
+      "current_seconds": 1.6067100770000025,
+      "delta_seconds": -0.0102355530003706,
+      "time_change_percent": -0.6330177595624042
+    },
+    {
+      "suite": "tpcds",
+      "query": "59",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04251367699998809,
+      "current_seconds": 0.04144211899995298,
+      "delta_seconds": -0.001071558000035111,
+      "time_change_percent": -2.520501814123044
+    },
+    {
+      "suite": "tpcds",
+      "query": "60",
+      "engine": "redis",
+      "previous_seconds": 0.5261842069999147,
+      "current_seconds": 0.5263871429999654,
+      "delta_seconds": 0.00020293600005061307,
+      "time_change_percent": 0.03856748213855177
+    },
+    {
+      "suite": "tpcds",
+      "query": "60",
+      "engine": "duckdb",
+      "previous_seconds": 0.009272441000121034,
+      "current_seconds": 0.009541017000060492,
+      "delta_seconds": 0.0002685759999394577,
+      "time_change_percent": 2.8964972647003373
+    },
+    {
+      "suite": "tpcds",
+      "query": "60",
+      "engine": "postgresql",
+      "previous_seconds": 0.06945920499993008,
+      "current_seconds": 0.0699531750000233,
+      "delta_seconds": 0.0004939700000932135,
+      "time_change_percent": 0.7111656404557243
+    },
+    {
+      "suite": "tpcds",
+      "query": "60",
+      "engine": "clickhouse",
+      "previous_seconds": 0.042512695000368694,
+      "current_seconds": 0.041977404000022034,
+      "delta_seconds": -0.0005352910003466604,
+      "time_change_percent": -1.2591321259261878
+    },
+    {
+      "suite": "tpcds",
+      "query": "61",
+      "engine": "redis",
+      "previous_seconds": 0.47539754899980835,
+      "current_seconds": 0.4746653960000913,
+      "delta_seconds": -0.0007321529997170728,
+      "time_change_percent": -0.15400857687580816
+    },
+    {
+      "suite": "tpcds",
+      "query": "61",
+      "engine": "duckdb",
+      "previous_seconds": 0.009789109999928769,
+      "current_seconds": 0.009610754000050292,
+      "delta_seconds": -0.00017835599987847672,
+      "time_change_percent": -1.821983815482453
+    },
+    {
+      "suite": "tpcds",
+      "query": "61",
+      "engine": "postgresql",
+      "previous_seconds": 0.050414198999988,
+      "current_seconds": 0.049989504000109264,
+      "delta_seconds": -0.0004246949998787386,
+      "time_change_percent": -0.8424114799063687
+    },
+    {
+      "suite": "tpcds",
+      "query": "61",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04460668799993073,
+      "current_seconds": 0.04586378999999852,
+      "delta_seconds": 0.001257102000067789,
+      "time_change_percent": 2.818191747546339
+    },
+    {
+      "suite": "tpcds",
+      "query": "62",
+      "engine": "redis",
+      "previous_seconds": 0.47372742900006415,
+      "current_seconds": 0.48912489899998945,
+      "delta_seconds": 0.015397469999925306,
+      "time_change_percent": 3.2502804476460367
+    },
+    {
+      "suite": "tpcds",
+      "query": "62",
+      "engine": "duckdb",
+      "previous_seconds": 0.007791694999923493,
+      "current_seconds": 0.00793992100000196,
+      "delta_seconds": 0.0001482260000784663,
+      "time_change_percent": 1.902358858758224
+    },
+    {
+      "suite": "tpcds",
+      "query": "62",
+      "engine": "postgresql",
+      "previous_seconds": 0.026082138000219857,
+      "current_seconds": 0.02604337000002488,
+      "delta_seconds": -3.87680001949775e-05,
+      "time_change_percent": -0.14863812236041163
+    },
+    {
+      "suite": "tpcds",
+      "query": "62",
+      "engine": "clickhouse",
+      "previous_seconds": 0.021624713000164775,
+      "current_seconds": 0.021202181999910863,
+      "delta_seconds": -0.00042253100025391177,
+      "time_change_percent": -1.9539265110741222
+    },
+    {
+      "suite": "tpcds",
+      "query": "63",
+      "engine": "redis",
+      "previous_seconds": 0.26375917800032767,
+      "current_seconds": 0.2659428089999665,
+      "delta_seconds": 0.002183630999638808,
+      "time_change_percent": 0.8278881577482355
+    },
+    {
+      "suite": "tpcds",
+      "query": "63",
+      "engine": "duckdb",
+      "previous_seconds": 0.008807404999970458,
+      "current_seconds": 0.008820644000024913,
+      "delta_seconds": 1.3239000054454664e-05,
+      "time_change_percent": 0.150316694355479
+    },
+    {
+      "suite": "tpcds",
+      "query": "63",
+      "engine": "postgresql",
+      "previous_seconds": 0.027203138999993826,
+      "current_seconds": 0.028737092000028497,
+      "delta_seconds": 0.0015339530000346713,
+      "time_change_percent": 5.63888233646499
+    },
+    {
+      "suite": "tpcds",
+      "query": "63",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01979382399986207,
+      "current_seconds": 0.020170707000033872,
+      "delta_seconds": 0.00037688300017180154,
+      "time_change_percent": 1.9040434035102471
+    },
+    {
+      "suite": "tpcds",
+      "query": "64",
+      "engine": "redis",
+      "previous_seconds": 2.7420619859999533,
+      "current_seconds": 2.760991613999977,
+      "delta_seconds": 0.018929628000023513,
+      "time_change_percent": 0.6903428185311533
+    },
+    {
+      "suite": "tpcds",
+      "query": "64",
+      "engine": "duckdb",
+      "previous_seconds": 0.020741635999911523,
+      "current_seconds": 0.020513825000080033,
+      "delta_seconds": -0.00022781099983149034,
+      "time_change_percent": -1.0983270549751345
+    },
+    {
+      "suite": "tpcds",
+      "query": "64",
+      "engine": "postgresql",
+      "previous_seconds": 0.13485448100027497,
+      "current_seconds": 0.13679550100005144,
+      "delta_seconds": 0.001941019999776472,
+      "time_change_percent": 1.4393440880711372
+    },
+    {
+      "suite": "tpcds",
+      "query": "64",
+      "engine": "clickhouse",
+      "previous_seconds": 0.12589465700011715,
+      "current_seconds": 0.12756298600004357,
+      "delta_seconds": 0.0016683289999264161,
+      "time_change_percent": 1.3251785577563124
+    },
+    {
+      "suite": "tpcds",
+      "query": "65",
+      "engine": "redis",
+      "previous_seconds": 1.7361812439999085,
+      "current_seconds": 1.7758161200000586,
+      "delta_seconds": 0.03963487600015014,
+      "time_change_percent": 2.2828766372822384
+    },
+    {
+      "suite": "tpcds",
+      "query": "65",
+      "engine": "duckdb",
+      "previous_seconds": 0.0072545799998806615,
+      "current_seconds": 0.007427600000028178,
+      "delta_seconds": 0.00017302000014751684,
+      "time_change_percent": 2.3849761137152425
+    },
+    {
+      "suite": "tpcds",
+      "query": "65",
+      "engine": "postgresql",
+      "previous_seconds": 0.07558915600020555,
+      "current_seconds": 0.07854843099994469,
+      "delta_seconds": 0.0029592749997391365,
+      "time_change_percent": 3.914946476887615
+    },
+    {
+      "suite": "tpcds",
+      "query": "65",
+      "engine": "clickhouse",
+      "previous_seconds": 0.027923318999910407,
+      "current_seconds": 0.029017529000043396,
+      "delta_seconds": 0.001094210000132989,
+      "time_change_percent": 3.918624430485851
+    },
+    {
+      "suite": "tpcds",
+      "query": "66",
+      "engine": "redis",
+      "previous_seconds": 0.8228366949997508,
+      "current_seconds": 0.8304769069999338,
+      "delta_seconds": 0.007640212000183055,
+      "time_change_percent": 0.928521059720766
+    },
+    {
+      "suite": "tpcds",
+      "query": "66",
+      "engine": "duckdb",
+      "previous_seconds": 0.025356187000397767,
+      "current_seconds": 0.025903166000034616,
+      "delta_seconds": 0.000546978999636849,
+      "time_change_percent": 2.1571815968555175
+    },
+    {
+      "suite": "tpcds",
+      "query": "66",
+      "engine": "postgresql",
+      "previous_seconds": 0.03719414799979859,
+      "current_seconds": 0.037679054000022916,
+      "delta_seconds": 0.0004849060002243277,
+      "time_change_percent": 1.3037158432206875
+    },
+    {
+      "suite": "tpcds",
+      "query": "66",
+      "engine": "clickhouse",
+      "previous_seconds": 0.06361644399976285,
+      "current_seconds": 0.06497884800000975,
+      "delta_seconds": 0.0013624040002468973,
+      "time_change_percent": 2.141590938739002
+    },
+    {
+      "suite": "tpcds",
+      "query": "67",
+      "engine": "redis",
+      "previous_seconds": 2.851606270999582,
+      "current_seconds": 2.7816702549999945,
+      "delta_seconds": -0.06993601599958765,
+      "time_change_percent": -2.452513052409333
+    },
+    {
+      "suite": "tpcds",
+      "query": "67",
+      "engine": "duckdb",
+      "previous_seconds": 0.025820925000061834,
+      "current_seconds": 0.026100208000002567,
+      "delta_seconds": 0.00027928299994073313,
+      "time_change_percent": 1.081615007750747
+    },
+    {
+      "suite": "tpcds",
+      "query": "67",
+      "engine": "postgresql",
+      "previous_seconds": 0.23478463900028146,
+      "current_seconds": 0.23006121900004928,
+      "delta_seconds": -0.004723420000232181,
+      "time_change_percent": -2.011809639823381
+    },
+    {
+      "suite": "tpcds",
+      "query": "67",
+      "engine": "clickhouse",
+      "previous_seconds": 0.04461860799983697,
+      "current_seconds": 0.04504330600002504,
+      "delta_seconds": 0.0004246980001880729,
+      "time_change_percent": 0.9518405419318032
+    },
+    {
+      "suite": "tpcds",
+      "query": "68",
+      "engine": "redis",
+      "previous_seconds": 0.3605610690001413,
+      "current_seconds": 0.368381807999981,
+      "delta_seconds": 0.007820738999839705,
+      "time_change_percent": 2.1690469860007555
+    },
+    {
+      "suite": "tpcds",
+      "query": "68",
+      "engine": "duckdb",
+      "previous_seconds": 0.010242645000289485,
+      "current_seconds": 0.010143212000002677,
+      "delta_seconds": -9.943300028680824e-05,
+      "time_change_percent": -0.9707746415500873
+    },
+    {
+      "suite": "tpcds",
+      "query": "68",
+      "engine": "postgresql",
+      "previous_seconds": 0.029241380999792455,
+      "current_seconds": 0.029734888999996656,
+      "delta_seconds": 0.0004935080002042014,
+      "time_change_percent": 1.6877041484726796
+    },
+    {
+      "suite": "tpcds",
+      "query": "68",
+      "engine": "clickhouse",
+      "previous_seconds": 0.032921343999987585,
+      "current_seconds": 0.0386151449999943,
+      "delta_seconds": 0.005693801000006715,
+      "time_change_percent": 17.29516571379608
+    },
+    {
+      "suite": "tpcds",
+      "query": "69",
+      "engine": "redis",
+      "previous_seconds": 0.6162492820003536,
+      "current_seconds": 0.6263654570000199,
+      "delta_seconds": 0.010116174999666327,
+      "time_change_percent": 1.6415718922753175
+    },
+    {
+      "suite": "tpcds",
+      "query": "69",
+      "engine": "duckdb",
+      "previous_seconds": 0.011767807000069297,
+      "current_seconds": 0.011971161000019492,
+      "delta_seconds": 0.00020335399995019543,
+      "time_change_percent": 1.7280534933059144
+    },
+    {
+      "suite": "tpcds",
+      "query": "69",
+      "engine": "postgresql",
+      "previous_seconds": 0.022987370000009832,
+      "current_seconds": 0.023091439999916474,
+      "delta_seconds": 0.0001040699999066419,
+      "time_change_percent": 0.45272686656454564
+    },
+    {
+      "suite": "tpcds",
+      "query": "69",
+      "engine": "clickhouse",
+      "previous_seconds": 0.0485372319999442,
+      "current_seconds": 0.04574696999998196,
+      "delta_seconds": -0.0027902619999622402,
+      "time_change_percent": -5.748704417189366
+    },
+    {
+      "suite": "tpcds",
+      "query": "70",
+      "engine": "redis",
+      "previous_seconds": 1.9417371329996058,
+      "current_seconds": 1.9537927279999394,
+      "delta_seconds": 0.012055595000333597,
+      "time_change_percent": 0.6208664806090392
+    },
+    {
+      "suite": "tpcds",
+      "query": "70",
+      "engine": "duckdb",
+      "previous_seconds": 0.009042712999871583,
+      "current_seconds": 0.009479178999981741,
+      "delta_seconds": 0.00043646600011015835,
+      "time_change_percent": 4.8267151696217425
+    },
+    {
+      "suite": "tpcds",
+      "query": "70",
+      "engine": "postgresql",
+      "previous_seconds": 0.05816700500008665,
+      "current_seconds": 0.05663079999999354,
+      "delta_seconds": -0.001536205000093105,
+      "time_change_percent": -2.641024752934784
+    },
+    {
+      "suite": "tpcds",
+      "query": "70",
+      "engine": "clickhouse",
+      "previous_seconds": 0.030738813999960257,
+      "current_seconds": 0.032887344000073426,
+      "delta_seconds": 0.002148530000113169,
+      "time_change_percent": 6.989632066207707
+    },
+    {
+      "suite": "tpcds",
+      "query": "71",
+      "engine": "redis",
+      "previous_seconds": 0.521135121000043,
+      "current_seconds": 0.5255692980000504,
+      "delta_seconds": 0.004434177000007367,
+      "time_change_percent": 0.8508689630240873
+    },
+    {
+      "suite": "tpcds",
+      "query": "71",
+      "engine": "duckdb",
+      "previous_seconds": 0.007156811000186281,
+      "current_seconds": 0.006941407999988769,
+      "delta_seconds": -0.00021540300019751157,
+      "time_change_percent": -3.009762311620423
+    },
+    {
+      "suite": "tpcds",
+      "query": "71",
+      "engine": "postgresql",
+      "previous_seconds": 0.021952625999801967,
+      "current_seconds": 0.02157179100004214,
+      "delta_seconds": -0.00038083499975982704,
+      "time_change_percent": -1.7348038442565494
+    },
+    {
+      "suite": "tpcds",
+      "query": "71",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03392903000030856,
+      "current_seconds": 0.0339742149999438,
+      "delta_seconds": 4.5184999635239365e-05,
+      "time_change_percent": 0.13317504106316047
+    },
+    {
+      "suite": "tpcds",
+      "query": "72",
+      "engine": "redis",
+      "previous_seconds": 2.4813942470000256,
+      "current_seconds": 2.511098192000077,
+      "delta_seconds": 0.029703945000051135,
+      "time_change_percent": 1.197066731171903
+    },
+    {
+      "suite": "tpcds",
+      "query": "72",
+      "engine": "duckdb",
+      "previous_seconds": 0.02606592299980548,
+      "current_seconds": 0.026552282000011473,
+      "delta_seconds": 0.00048635900020599365,
+      "time_change_percent": 1.8658805990089844
+    },
+    {
+      "suite": "tpcds",
+      "query": "72",
+      "engine": "postgresql",
+      "previous_seconds": 0.1281315960000029,
+      "current_seconds": 0.12952095000002828,
+      "delta_seconds": 0.001389354000025378,
+      "time_change_percent": 1.0843180319281664
+    },
+    {
+      "suite": "tpcds",
+      "query": "72",
+      "engine": "clickhouse",
+      "previous_seconds": 0.06620777699981772,
+      "current_seconds": 0.07228539300001557,
+      "delta_seconds": 0.00607761600019785,
+      "time_change_percent": 9.179610425848583
+    },
+    {
+      "suite": "tpcds",
+      "query": "73",
+      "engine": "redis",
+      "previous_seconds": 0.21881013700021867,
+      "current_seconds": 0.22220281299996714,
+      "delta_seconds": 0.0033926759997484623,
+      "time_change_percent": 1.550511345708383
+    },
+    {
+      "suite": "tpcds",
+      "query": "73",
+      "engine": "duckdb",
+      "previous_seconds": 0.006913745000019844,
+      "current_seconds": 0.007260293000058482,
+      "delta_seconds": 0.00034654800003863784,
+      "time_change_percent": 5.012449837788968
+    },
+    {
+      "suite": "tpcds",
+      "query": "73",
+      "engine": "postgresql",
+      "previous_seconds": 0.02296642700002849,
+      "current_seconds": 0.024074071999962143,
+      "delta_seconds": 0.0011076449999336546,
+      "time_change_percent": 4.8228877741073095
+    },
+    {
+      "suite": "tpcds",
+      "query": "73",
+      "engine": "clickhouse",
+      "previous_seconds": 0.026193927000349504,
+      "current_seconds": 0.033385190999979386,
+      "delta_seconds": 0.007191263999629882,
+      "time_change_percent": 27.45393617205214
+    },
+    {
+      "suite": "tpcds",
+      "query": "74",
+      "engine": "redis",
+      "previous_seconds": 1.7084455670001262,
+      "current_seconds": 1.7214179179999292,
+      "delta_seconds": 0.012972350999802984,
+      "time_change_percent": 0.759307246913421
+    },
+    {
+      "suite": "tpcds",
+      "query": "74",
+      "engine": "duckdb",
+      "previous_seconds": 0.014016889000231458,
+      "current_seconds": 0.0139781599999651,
+      "delta_seconds": -3.8729000266357616e-05,
+      "time_change_percent": -0.27630239681372126
+    },
+    {
+      "suite": "tpcds",
+      "query": "74",
+      "engine": "postgresql",
+      "previous_seconds": 1.0291460869998446,
+      "current_seconds": 1.0311669170000641,
+      "delta_seconds": 0.0020208300002195756,
+      "time_change_percent": 0.19635987793633625
+    },
+    {
+      "suite": "tpcds",
+      "query": "74",
+      "engine": "clickhouse",
+      "previous_seconds": 0.0805984300000091,
+      "current_seconds": 0.08573212399994645,
+      "delta_seconds": 0.00513369399993735,
+      "time_change_percent": 6.369471464812371
+    },
+    {
+      "suite": "tpcds",
+      "query": "75",
+      "engine": "redis",
+      "previous_seconds": 2.864953198999956,
+      "current_seconds": 2.8989675909999733,
+      "delta_seconds": 0.034014392000017324,
+      "time_change_percent": 1.1872582076346117
+    },
+    {
+      "suite": "tpcds",
+      "query": "75",
+      "engine": "duckdb",
+      "previous_seconds": 0.014298312999926566,
+      "current_seconds": 0.014441367000017635,
+      "delta_seconds": 0.0001430540000910696,
+      "time_change_percent": 1.0004956535208276
+    },
+    {
+      "suite": "tpcds",
+      "query": "75",
+      "engine": "postgresql",
+      "previous_seconds": 0.14941683900042335,
+      "current_seconds": 0.15576827299992146,
+      "delta_seconds": 0.006351433999498113,
+      "time_change_percent": 4.250815398042329
+    },
+    {
+      "suite": "tpcds",
+      "query": "75",
+      "engine": "clickhouse",
+      "previous_seconds": 0.10273379099999147,
+      "current_seconds": 0.10346473200002038,
+      "delta_seconds": 0.0007309410000289063,
+      "time_change_percent": 0.7114903411176154
+    },
+    {
+      "suite": "tpcds",
+      "query": "76",
+      "engine": "redis",
+      "previous_seconds": 5.118219093999869,
+      "current_seconds": 5.185651006000171,
+      "delta_seconds": 0.06743191200030196,
+      "time_change_percent": 1.3174877972565335
+    },
+    {
+      "suite": "tpcds",
+      "query": "76",
+      "engine": "duckdb",
+      "previous_seconds": 0.007941605999803869,
+      "current_seconds": 0.007917933000044286,
+      "delta_seconds": -2.3672999759583035e-05,
+      "time_change_percent": -0.2980883181584182
+    },
+    {
+      "suite": "tpcds",
+      "query": "76",
+      "engine": "postgresql",
+      "previous_seconds": 0.026123323000319942,
+      "current_seconds": 0.026362067000036404,
+      "delta_seconds": 0.00023874399971646199,
+      "time_change_percent": 0.9139112957166295
+    },
+    {
+      "suite": "tpcds",
+      "query": "76",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02782712799989895,
+      "current_seconds": 0.030081168999913643,
+      "delta_seconds": 0.002254041000014695,
+      "time_change_percent": 8.100156796716075
+    },
+    {
+      "suite": "tpcds",
+      "query": "77",
+      "engine": "redis",
+      "previous_seconds": 0.8013564900002166,
+      "current_seconds": 0.8015583819999392,
+      "delta_seconds": 0.0002018919997226476,
+      "time_change_percent": 0.025193781075216748
+    },
+    {
+      "suite": "tpcds",
+      "query": "77",
+      "engine": "duckdb",
+      "previous_seconds": 0.010801746000197454,
+      "current_seconds": 0.011088467000035962,
+      "delta_seconds": 0.00028672099983850785,
+      "time_change_percent": 2.6543949453474047
+    },
+    {
+      "suite": "tpcds",
+      "query": "77",
+      "engine": "postgresql",
+      "previous_seconds": 0.02604579599983481,
+      "current_seconds": 0.02632435800001076,
+      "delta_seconds": 0.00027856200017595256,
+      "time_change_percent": 1.069508492571014
+    },
+    {
+      "suite": "tpcds",
+      "query": "77",
+      "engine": "clickhouse",
+      "previous_seconds": 0.05170242399981362,
+      "current_seconds": 0.05090864899989356,
+      "delta_seconds": -0.0007937749999200605,
+      "time_change_percent": -1.535276179551892
+    },
+    {
+      "suite": "tpcds",
+      "query": "78",
+      "engine": "redis",
+      "previous_seconds": 3.1444766089998666,
+      "current_seconds": 3.1952276739998524,
+      "delta_seconds": 0.05075106499998583,
+      "time_change_percent": 1.6139749570637685
+    },
+    {
+      "suite": "tpcds",
+      "query": "78",
+      "engine": "duckdb",
+      "previous_seconds": 0.020699226000033377,
+      "current_seconds": 0.020788874000118085,
+      "delta_seconds": 8.964800008470775e-05,
+      "time_change_percent": 0.4330983201234817
+    },
+    {
+      "suite": "tpcds",
+      "query": "78",
+      "engine": "postgresql",
+      "previous_seconds": 0.3867850209999233,
+      "current_seconds": 0.39892999500011683,
+      "delta_seconds": 0.012144974000193542,
+      "time_change_percent": 3.139980438951895
+    },
+    {
+      "suite": "tpcds",
+      "query": "78",
+      "engine": "clickhouse",
+      "previous_seconds": 0.07620678200009934,
+      "current_seconds": 0.08383398499995565,
+      "delta_seconds": 0.0076272029998563085,
+      "time_change_percent": 10.008561967419594
+    },
+    {
+      "suite": "tpcds",
+      "query": "79",
+      "engine": "redis",
+      "previous_seconds": 0.5933727369997541,
+      "current_seconds": 0.6129433440000867,
+      "delta_seconds": 0.01957060700033253,
+      "time_change_percent": 3.2981978746254192
+    },
+    {
+      "suite": "tpcds",
+      "query": "79",
+      "engine": "duckdb",
+      "previous_seconds": 0.009209455000018352,
+      "current_seconds": 0.00988711499985584,
+      "delta_seconds": 0.0006776599998374877,
+      "time_change_percent": 7.35830730305036
+    },
+    {
+      "suite": "tpcds",
+      "query": "79",
+      "engine": "postgresql",
+      "previous_seconds": 0.03565079700001661,
+      "current_seconds": 0.035462880999830304,
+      "delta_seconds": -0.0001879160001863056,
+      "time_change_percent": -0.5271018209949685
+    },
+    {
+      "suite": "tpcds",
+      "query": "79",
+      "engine": "clickhouse",
+      "previous_seconds": 0.029576614999768935,
+      "current_seconds": 0.030391402999839556,
+      "delta_seconds": 0.0008147880000706209,
+      "time_change_percent": 2.754838577967722
+    },
+    {
+      "suite": "tpcds",
+      "query": "80",
+      "engine": "redis",
+      "previous_seconds": 0.8303287670000827,
+      "current_seconds": 0.8342702720001398,
+      "delta_seconds": 0.003941505000057077,
+      "time_change_percent": 0.4746920926631759
+    },
+    {
+      "suite": "tpcds",
+      "query": "80",
+      "engine": "duckdb",
+      "previous_seconds": 0.013879888999781542,
+      "current_seconds": 0.014099171999987448,
+      "delta_seconds": 0.0002192830002059054,
+      "time_change_percent": 1.579861339016153
+    },
+    {
+      "suite": "tpcds",
+      "query": "80",
+      "engine": "postgresql",
+      "previous_seconds": 0.04236285400020279,
+      "current_seconds": 0.043491864000088754,
+      "delta_seconds": 0.001129009999885966,
+      "time_change_percent": 2.6650942825536816
+    },
+    {
+      "suite": "tpcds",
+      "query": "80",
+      "engine": "clickhouse",
+      "previous_seconds": 0.06056204500009699,
+      "current_seconds": 0.061922136000021055,
+      "delta_seconds": 0.0013600909999240685,
+      "time_change_percent": 2.245781165285776
+    },
+    {
+      "suite": "tpcds",
+      "query": "81",
+      "engine": "redis",
+      "previous_seconds": 0.331306241999755,
+      "current_seconds": 0.33380519799993635,
+      "delta_seconds": 0.0024989560001813516,
+      "time_change_percent": 0.7542737453715809
+    },
+    {
+      "suite": "tpcds",
+      "query": "81",
+      "engine": "duckdb",
+      "previous_seconds": 0.01152016400010325,
+      "current_seconds": 0.011445904000083829,
+      "delta_seconds": -7.426000001942157e-05,
+      "time_change_percent": -0.6446088789947457
+    },
+    {
+      "suite": "tpcds",
+      "query": "81",
+      "engine": "postgresql",
+      "previous_seconds": 0.6255213899999035,
+      "current_seconds": 0.6249089839998305,
+      "delta_seconds": -0.0006124060000729514,
+      "time_change_percent": -0.09790328674020854
+    },
+    {
+      "suite": "tpcds",
+      "query": "81",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03239476199996716,
+      "current_seconds": 0.031844816999864634,
+      "delta_seconds": -0.0005499450001025252,
+      "time_change_percent": -1.6976355625118789
+    },
+    {
+      "suite": "tpcds",
+      "query": "82",
+      "engine": "redis",
+      "previous_seconds": 0.010034282999640709,
+      "current_seconds": 0.01001847599991379,
+      "delta_seconds": -1.5806999726919457e-05,
+      "time_change_percent": -0.15752993739049925
+    },
+    {
+      "suite": "tpcds",
+      "query": "82",
+      "engine": "duckdb",
+      "previous_seconds": 0.0033587740003895306,
+      "current_seconds": 0.003434882999954425,
+      "delta_seconds": 7.610899956489448e-05,
+      "time_change_percent": 2.26597560764934
+    },
+    {
+      "suite": "tpcds",
+      "query": "82",
+      "engine": "postgresql",
+      "previous_seconds": 0.0016579009998167749,
+      "current_seconds": 0.0017056140000022424,
+      "delta_seconds": 4.7713000185467536e-05,
+      "time_change_percent": 2.877916123504387
+    },
+    {
+      "suite": "tpcds",
+      "query": "82",
+      "engine": "clickhouse",
+      "previous_seconds": 0.014387875000011263,
+      "current_seconds": 0.01517267899998842,
+      "delta_seconds": 0.0007848039999771572,
+      "time_change_percent": 5.454620643955721
+    },
+    {
+      "suite": "tpcds",
+      "query": "83",
+      "engine": "redis",
+      "previous_seconds": 0.6753107899999122,
+      "current_seconds": 0.6772502000001168,
+      "delta_seconds": 0.0019394100002045889,
+      "time_change_percent": 0.2871877702716574
+    },
+    {
+      "suite": "tpcds",
+      "query": "83",
+      "engine": "duckdb",
+      "previous_seconds": 0.00896370400005253,
+      "current_seconds": 0.009216551999998046,
+      "delta_seconds": 0.00025284799994551577,
+      "time_change_percent": 2.8207981872676147
+    },
+    {
+      "suite": "tpcds",
+      "query": "83",
+      "engine": "postgresql",
+      "previous_seconds": 0.020957490999990114,
+      "current_seconds": 0.020586888000025283,
+      "delta_seconds": -0.0003706029999648308,
+      "time_change_percent": -1.7683557634117775
+    },
+    {
+      "suite": "tpcds",
+      "query": "83",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03974417600011293,
+      "current_seconds": 0.04408334400000058,
+      "delta_seconds": 0.00433916799988765,
+      "time_change_percent": 10.917745533019275
+    },
+    {
+      "suite": "tpcds",
+      "query": "84",
+      "engine": "redis",
+      "previous_seconds": 0.44238290500015864,
+      "current_seconds": 0.46061859299993557,
+      "delta_seconds": 0.01823568799977693,
+      "time_change_percent": 4.122150244429168
+    },
+    {
+      "suite": "tpcds",
+      "query": "84",
+      "engine": "duckdb",
+      "previous_seconds": 0.006285243000093033,
+      "current_seconds": 0.006699384000057762,
+      "delta_seconds": 0.0004141409999647294,
+      "time_change_percent": 6.5891008503346615
+    },
+    {
+      "suite": "tpcds",
+      "query": "84",
+      "engine": "postgresql",
+      "previous_seconds": 0.004787575000136712,
+      "current_seconds": 0.004586711000001742,
+      "delta_seconds": -0.0002008640001349704,
+      "time_change_percent": -4.195526965723451
+    },
+    {
+      "suite": "tpcds",
+      "query": "84",
+      "engine": "clickhouse",
+      "previous_seconds": 0.021615206000205944,
+      "current_seconds": 0.019868890999987343,
+      "delta_seconds": -0.0017463150002186012,
+      "time_change_percent": -8.079104127908677
+    },
+    {
+      "suite": "tpcds",
+      "query": "85",
+      "engine": "redis",
+      "previous_seconds": 0.7721121770000536,
+      "current_seconds": 0.7733180340001127,
+      "delta_seconds": 0.0012058570000590407,
+      "time_change_percent": 0.15617639974858655
+    },
+    {
+      "suite": "tpcds",
+      "query": "85",
+      "engine": "duckdb",
+      "previous_seconds": 0.011588291999942157,
+      "current_seconds": 0.012125194999953237,
+      "delta_seconds": 0.0005369030000110797,
+      "time_change_percent": 4.633150424702448
+    },
+    {
+      "suite": "tpcds",
+      "query": "85",
+      "engine": "postgresql",
+      "previous_seconds": 0.025210202999915055,
+      "current_seconds": 0.025612876999957734,
+      "delta_seconds": 0.00040267400004267984,
+      "time_change_percent": 1.597265996009778
+    },
+    {
+      "suite": "tpcds",
+      "query": "85",
+      "engine": "clickhouse",
+      "previous_seconds": 0.06954414699976041,
+      "current_seconds": 0.05920265999998264,
+      "delta_seconds": -0.010341486999777771,
+      "time_change_percent": -14.870391608676137
+    },
+    {
+      "suite": "tpcds",
+      "query": "86",
+      "engine": "redis",
+      "previous_seconds": 0.37297690299965325,
+      "current_seconds": 0.3750517529999797,
+      "delta_seconds": 0.002074850000326478,
+      "time_change_percent": 0.556294500715615
+    },
+    {
+      "suite": "tpcds",
+      "query": "86",
+      "engine": "duckdb",
+      "previous_seconds": 0.006559433999882458,
+      "current_seconds": 0.0069004509998649155,
+      "delta_seconds": 0.0003410169999824575,
+      "time_change_percent": 5.198878439642329
+    },
+    {
+      "suite": "tpcds",
+      "query": "86",
+      "engine": "postgresql",
+      "previous_seconds": 0.035534602999632625,
+      "current_seconds": 0.03642887399996653,
+      "delta_seconds": 0.0008942710003339016,
+      "time_change_percent": 2.5166202091610357
+    },
+    {
+      "suite": "tpcds",
+      "query": "86",
+      "engine": "clickhouse",
+      "previous_seconds": 0.016387954000038008,
+      "current_seconds": 0.017746109999961845,
+      "delta_seconds": 0.001358155999923838,
+      "time_change_percent": 8.287526313050964
+    },
+    {
+      "suite": "tpcds",
+      "query": "87",
+      "engine": "redis",
+      "previous_seconds": 2.0221680350000497,
+      "current_seconds": 2.037055728000041,
+      "delta_seconds": 0.014887692999991486,
+      "time_change_percent": 0.736224326678725
+    },
+    {
+      "suite": "tpcds",
+      "query": "87",
+      "engine": "duckdb",
+      "previous_seconds": 0.009496279999893886,
+      "current_seconds": 0.009476460000087172,
+      "delta_seconds": -1.9819999806713895e-05,
+      "time_change_percent": -0.20871330465124238
+    },
+    {
+      "suite": "tpcds",
+      "query": "87",
+      "engine": "postgresql",
+      "previous_seconds": 0.13319571100009853,
+      "current_seconds": 0.1329114860000118,
+      "delta_seconds": -0.00028422500008673524,
+      "time_change_percent": -0.21338900325891252
+    },
+    {
+      "suite": "tpcds",
+      "query": "87",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03622179000012693,
+      "current_seconds": 0.03877410399991277,
+      "delta_seconds": 0.002552313999785838,
+      "time_change_percent": 7.046349724231993
+    },
+    {
+      "suite": "tpcds",
+      "query": "88",
+      "engine": "redis",
+      "previous_seconds": 0.38271030000032624,
+      "current_seconds": 0.3839436129999285,
+      "delta_seconds": 0.0012333129996022762,
+      "time_change_percent": 0.3222575926493887
+    },
+    {
+      "suite": "tpcds",
+      "query": "88",
+      "engine": "duckdb",
+      "previous_seconds": 0.02538264099985099,
+      "current_seconds": 0.025781650999988415,
+      "delta_seconds": 0.00039901000013742305,
+      "time_change_percent": 1.5719798429949305
+    },
+    {
+      "suite": "tpcds",
+      "query": "88",
+      "engine": "postgresql",
+      "previous_seconds": 0.038014407999980904,
+      "current_seconds": 0.03855422000015096,
+      "delta_seconds": 0.000539812000170059,
+      "time_change_percent": 1.420019483587187
+    },
+    {
+      "suite": "tpcds",
+      "query": "88",
+      "engine": "clickhouse",
+      "previous_seconds": 0.08007419700015816,
+      "current_seconds": 0.08006556400005138,
+      "delta_seconds": -8.633000106783584e-06,
+      "time_change_percent": -0.01078125092751625
+    },
+    {
+      "suite": "tpcds",
+      "query": "89",
+      "engine": "redis",
+      "previous_seconds": 0.2111058780001258,
+      "current_seconds": 0.21614159600017047,
+      "delta_seconds": 0.005035718000044653,
+      "time_change_percent": 2.3853992355635123
+    },
+    {
+      "suite": "tpcds",
+      "query": "89",
+      "engine": "duckdb",
+      "previous_seconds": 0.008146378000219556,
+      "current_seconds": 0.007886071000029915,
+      "delta_seconds": -0.00026030700018964126,
+      "time_change_percent": -3.195371000248526
+    },
+    {
+      "suite": "tpcds",
+      "query": "89",
+      "engine": "postgresql",
+      "previous_seconds": 0.02591437399996721,
+      "current_seconds": 0.02778470200019001,
+      "delta_seconds": 0.0018703280002227984,
+      "time_change_percent": 7.217338146872332
+    },
+    {
+      "suite": "tpcds",
+      "query": "89",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02297973200029446,
+      "current_seconds": 0.0242887869999322,
+      "delta_seconds": 0.0013090549996377376,
+      "time_change_percent": 5.696563387340481
+    },
+    {
+      "suite": "tpcds",
+      "query": "90",
+      "engine": "redis",
+      "previous_seconds": 0.14485382000020763,
+      "current_seconds": 0.15409980000003998,
+      "delta_seconds": 0.009245979999832343,
+      "time_change_percent": 6.382972847950508
+    },
+    {
+      "suite": "tpcds",
+      "query": "90",
+      "engine": "duckdb",
+      "previous_seconds": 0.004236324999965291,
+      "current_seconds": 0.004406525000149486,
+      "delta_seconds": 0.00017020000018419523,
+      "time_change_percent": 4.0176332124090886
+    },
+    {
+      "suite": "tpcds",
+      "query": "90",
+      "engine": "postgresql",
+      "previous_seconds": 0.0015130739998312492,
+      "current_seconds": 0.001520386000038343,
+      "delta_seconds": 7.312000207093661e-06,
+      "time_change_percent": 0.4832546331447807
+    },
+    {
+      "suite": "tpcds",
+      "query": "90",
+      "engine": "clickhouse",
+      "previous_seconds": 0.018536521999976685,
+      "current_seconds": 0.019028079000008802,
+      "delta_seconds": 0.0004915570000321168,
+      "time_change_percent": 2.6518297231418853
+    },
+    {
+      "suite": "tpcds",
+      "query": "91",
+      "engine": "redis",
+      "previous_seconds": 0.12384232900012648,
+      "current_seconds": 0.12363637799990101,
+      "delta_seconds": -0.0002059510002254683,
+      "time_change_percent": -0.16630097470571314
+    },
+    {
+      "suite": "tpcds",
+      "query": "91",
+      "engine": "duckdb",
+      "previous_seconds": 0.007065654000143695,
+      "current_seconds": 0.007336990000112564,
+      "delta_seconds": 0.00027133599996886915,
+      "time_change_percent": 3.8402106862768903
+    },
+    {
+      "suite": "tpcds",
+      "query": "91",
+      "engine": "postgresql",
+      "previous_seconds": 0.005576072999701864,
+      "current_seconds": 0.00563922499986802,
+      "delta_seconds": 6.315200016615563e-05,
+      "time_change_percent": 1.1325533250646558
+    },
+    {
+      "suite": "tpcds",
+      "query": "91",
+      "engine": "clickhouse",
+      "previous_seconds": 0.027693061000263697,
+      "current_seconds": 0.02698827699987305,
+      "delta_seconds": -0.0007047840003906458,
+      "time_change_percent": -2.544984104082737
+    },
+    {
+      "suite": "tpcds",
+      "query": "92",
+      "engine": "redis",
+      "previous_seconds": 0.0516489769997861,
+      "current_seconds": 0.05222598800014566,
+      "delta_seconds": 0.0005770110003595619,
+      "time_change_percent": 1.117177984690687
+    },
+    {
+      "suite": "tpcds",
+      "query": "92",
+      "engine": "duckdb",
+      "previous_seconds": 0.005275491999782389,
+      "current_seconds": 0.0053926079999655485,
+      "delta_seconds": 0.00011711600018315949,
+      "time_change_percent": 2.220001474516309
+    },
+    {
+      "suite": "tpcds",
+      "query": "92",
+      "engine": "postgresql",
+      "previous_seconds": 0.007229620000089199,
+      "current_seconds": 0.007181039999977656,
+      "delta_seconds": -4.8580000111542176e-05,
+      "time_change_percent": -0.6719578637735202
+    },
+    {
+      "suite": "tpcds",
+      "query": "92",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01772443799973189,
+      "current_seconds": 0.018569792000107554,
+      "delta_seconds": 0.0008453540003756643,
+      "time_change_percent": 4.769426259881704
+    },
+    {
+      "suite": "tpcds",
+      "query": "93",
+      "engine": "redis",
+      "previous_seconds": 0.008391807999942102,
+      "current_seconds": 0.008242947000098866,
+      "delta_seconds": -0.00014886099984323664,
+      "time_change_percent": -1.773884720006269
+    },
+    {
+      "suite": "tpcds",
+      "query": "93",
+      "engine": "duckdb",
+      "previous_seconds": 0.0026293030000488216,
+      "current_seconds": 0.0029783979998683208,
+      "delta_seconds": 0.0003490949998194992,
+      "time_change_percent": 13.277092819390424
+    },
+    {
+      "suite": "tpcds",
+      "query": "93",
+      "engine": "postgresql",
+      "previous_seconds": 0.00660335699967618,
+      "current_seconds": 0.006564125000068088,
+      "delta_seconds": -3.923199960809143e-05,
+      "time_change_percent": -0.5941220444391493
+    },
+    {
+      "suite": "tpcds",
+      "query": "93",
+      "engine": "clickhouse",
+      "previous_seconds": 0.010532031999900937,
+      "current_seconds": 0.010759863999965091,
+      "delta_seconds": 0.00022783200006415427,
+      "time_change_percent": 2.1632292806012865
+    },
+    {
+      "suite": "tpcds",
+      "query": "94",
+      "engine": "redis",
+      "previous_seconds": 0.018489285999748972,
+      "current_seconds": 0.018135778000214486,
+      "delta_seconds": -0.00035350799953448586,
+      "time_change_percent": -1.9119613355501386
+    },
+    {
+      "suite": "tpcds",
+      "query": "94",
+      "engine": "duckdb",
+      "previous_seconds": 0.008390267000322638,
+      "current_seconds": 0.008815388000130042,
+      "delta_seconds": 0.0004251209998074046,
+      "time_change_percent": 5.066835176890749
+    },
+    {
+      "suite": "tpcds",
+      "query": "94",
+      "engine": "postgresql",
+      "previous_seconds": 0.0024674840001353004,
+      "current_seconds": 0.002426476999971783,
+      "delta_seconds": -4.100700016351766e-05,
+      "time_change_percent": -1.661895281236636
+    },
+    {
+      "suite": "tpcds",
+      "query": "94",
+      "engine": "clickhouse",
+      "previous_seconds": 0.02152760799981479,
+      "current_seconds": 0.021410143000139215,
+      "delta_seconds": -0.00011746499967557611,
+      "time_change_percent": -0.5456481726933471
+    },
+    {
+      "suite": "tpcds",
+      "query": "95",
+      "engine": "redis",
+      "previous_seconds": 0.7920672360000935,
+      "current_seconds": 0.8055844200000593,
+      "delta_seconds": 0.01351718399996571,
+      "time_change_percent": 1.7065702740372002
+    },
+    {
+      "suite": "tpcds",
+      "query": "95",
+      "engine": "duckdb",
+      "previous_seconds": 0.007226055000046472,
+      "current_seconds": 0.0073936979999871255,
+      "delta_seconds": 0.00016764299994065368,
+      "time_change_percent": 2.319979573080677
+    },
+    {
+      "suite": "tpcds",
+      "query": "95",
+      "engine": "postgresql",
+      "previous_seconds": 0.0022719150001648813,
+      "current_seconds": 0.0022879299999658542,
+      "delta_seconds": 1.6014999800972873e-05,
+      "time_change_percent": 0.7049119267142689
+    },
+    {
+      "suite": "tpcds",
+      "query": "95",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03638146699995559,
+      "current_seconds": 0.03685496100001728,
+      "delta_seconds": 0.0004734940000616916,
+      "time_change_percent": 1.3014703339540246
+    },
+    {
+      "suite": "tpcds",
+      "query": "96",
+      "engine": "redis",
+      "previous_seconds": 0.03493744300021717,
+      "current_seconds": 0.03335826699981226,
+      "delta_seconds": -0.0015791760004049138,
+      "time_change_percent": -4.520010237712868
+    },
+    {
+      "suite": "tpcds",
+      "query": "96",
+      "engine": "duckdb",
+      "previous_seconds": 0.0035365400003684044,
+      "current_seconds": 0.0037306869999156334,
+      "delta_seconds": 0.00019414699954722892,
+      "time_change_percent": 5.489744199896074
+    },
+    {
+      "suite": "tpcds",
+      "query": "96",
+      "engine": "postgresql",
+      "previous_seconds": 0.006488361000265286,
+      "current_seconds": 0.0066977719998249086,
+      "delta_seconds": 0.00020941099955962272,
+      "time_change_percent": 3.2274868730494566
+    },
+    {
+      "suite": "tpcds",
+      "query": "96",
+      "engine": "clickhouse",
+      "previous_seconds": 0.011455254999873432,
+      "current_seconds": 0.011344007999923633,
+      "delta_seconds": -0.00011124699994979892,
+      "time_change_percent": -0.9711438108625958
+    },
+    {
+      "suite": "tpcds",
+      "query": "97",
+      "engine": "redis",
+      "previous_seconds": 1.7231230529996537,
+      "current_seconds": 1.7413692369998444,
+      "delta_seconds": 0.018246184000190624,
+      "time_change_percent": 1.0589019726958693
+    },
+    {
+      "suite": "tpcds",
+      "query": "97",
+      "engine": "duckdb",
+      "previous_seconds": 0.00825919699991573,
+      "current_seconds": 0.008225279000043884,
+      "delta_seconds": -3.3917999871846405e-05,
+      "time_change_percent": -0.410669461839841
+    },
+    {
+      "suite": "tpcds",
+      "query": "97",
+      "engine": "postgresql",
+      "previous_seconds": 0.05478307700013829,
+      "current_seconds": 0.05695687200000066,
+      "delta_seconds": 0.0021737949998623662,
+      "time_change_percent": 3.9680045716615764
+    },
+    {
+      "suite": "tpcds",
+      "query": "97",
+      "engine": "clickhouse",
+      "previous_seconds": 0.03582132199971966,
+      "current_seconds": 0.03881523400013975,
+      "delta_seconds": 0.002993912000420096,
+      "time_change_percent": 8.357904826749628
+    },
+    {
+      "suite": "tpcds",
+      "query": "98",
+      "engine": "redis",
+      "previous_seconds": 0.23818734799988306,
+      "current_seconds": 0.23807948800003942,
+      "delta_seconds": -0.00010785999984364025,
+      "time_change_percent": -0.04528368141690775
+    },
+    {
+      "suite": "tpcds",
+      "query": "98",
+      "engine": "duckdb",
+      "previous_seconds": 0.006990256999870326,
+      "current_seconds": 0.0069140739999511425,
+      "delta_seconds": -7.61829999191832e-05,
+      "time_change_percent": -1.0898454795094992
+    },
+    {
+      "suite": "tpcds",
+      "query": "98",
+      "engine": "postgresql",
+      "previous_seconds": 0.017088995999984036,
+      "current_seconds": 0.01807817700000669,
+      "delta_seconds": 0.0009891810000226542,
+      "time_change_percent": 5.788409102697312
+    },
+    {
+      "suite": "tpcds",
+      "query": "98",
+      "engine": "clickhouse",
+      "previous_seconds": 0.01899320800021087,
+      "current_seconds": 0.01899512299996786,
+      "delta_seconds": 1.9149997569911648e-06,
+      "time_change_percent": 0.010082550335721585
+    },
+    {
+      "suite": "tpcds",
+      "query": "99",
+      "engine": "redis",
+      "previous_seconds": 0.7740100460000576,
+      "current_seconds": 0.770144468999888,
+      "delta_seconds": -0.003865577000169651,
+      "time_change_percent": -0.49942207083050194
+    },
+    {
+      "suite": "tpcds",
+      "query": "99",
+      "engine": "duckdb",
+      "previous_seconds": 0.0082980890001636,
+      "current_seconds": 0.008769827999913105,
+      "delta_seconds": 0.00047173899974950473,
+      "time_change_percent": 5.684911305967
+    },
+    {
+      "suite": "tpcds",
+      "query": "99",
+      "engine": "postgresql",
+      "previous_seconds": 0.03288119099988762,
+      "current_seconds": 0.033130830999880345,
+      "delta_seconds": 0.00024963999999272346,
+      "time_change_percent": 0.7592182411932047
+    },
+    {
+      "suite": "tpcds",
+      "query": "99",
+      "engine": "clickhouse",
+      "previous_seconds": 0.021062730000267038,
+      "current_seconds": 0.0222413429999051,
+      "delta_seconds": 0.0011786129996380623,
+      "time_change_percent": 5.595727617564861
+    }
+  ]
+}

@@ -15,7 +15,11 @@ import (
 
 // This synthetic RESP3 endpoint measures the real go-redis frame reader and
 // driver decoder together, including frame materialization. No Redis is used.
-func managedReplyBenchmarkClient(b *testing.B, frame []byte) *goredis.Client {
+func managedReplyBenchmarkClient(b testing.TB, frame []byte) *goredis.Client {
+	return managedReplyFramesClient(b, [][]byte{frame})
+}
+
+func managedReplyFramesClient(b testing.TB, frames [][]byte) *goredis.Client {
 	b.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -30,6 +34,7 @@ func managedReplyBenchmarkClient(b *testing.B, frame []byte) *goredis.Client {
 		}
 		defer conn.Close()
 		reader := bufio.NewReader(conn)
+		page := 0
 		for {
 			args, err := readRESPArray(reader)
 			if err != nil {
@@ -42,7 +47,8 @@ func managedReplyBenchmarkClient(b *testing.B, frame []byte) *goredis.Client {
 			case "PING":
 				reply = []byte("+PONG\r\n")
 			case "FT.AGGREGATE", "FT.CURSOR":
-				reply = frame
+				reply = frames[page%len(frames)]
+				page++
 			default:
 				reply = []byte("+OK\r\n")
 			}

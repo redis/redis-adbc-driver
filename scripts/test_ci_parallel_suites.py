@@ -72,11 +72,13 @@ class ParallelSuiteTests(unittest.TestCase):
         self.assertIn('gofmt -l .', shell)
         self.assertIn('go vet ./...', shell)
         self.assertIn('go vet -tags driverlib ./pkg', shell)
+        self.assertIn('go vet -tags driverlib,duckdb ./pkg', shell)
         cases = [(dict(), True),
                  (dict(GOFMT_OUT='infoschema_test.go'), False),
                  (dict(GOFMT_CODE='2'), False),
                  (dict(VET_FAIL='./...'), False),
-                 (dict(VET_FAIL='./pkg'), False)]
+                 (dict(VET_FAIL='./pkg'), False),
+                 (dict(VET_FAIL='driverlib,duckdb'), False)]
         for env, ok in cases:
             with self.subTest(env=env), tempfile.TemporaryDirectory() as bin_dir:
                 stubs = {'gofmt': '[ -n "$GOFMT_OUT" ] && echo "$GOFMT_OUT"; exit "${GOFMT_CODE:-0}"',
@@ -93,7 +95,8 @@ class ParallelSuiteTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
                 if ok:
                     self.assertEqual(calls.read_text().splitlines(),
-                                     ['vet ./...', 'vet -tags driverlib ./pkg'])
+                                     ['vet ./...', 'vet -tags driverlib ./pkg',
+                                      'vet -tags driverlib,duckdb ./pkg'])
 
     def test_original_check_names_wait_for_every_suite_and_verify_coverage(self):
         gate = job('linux')

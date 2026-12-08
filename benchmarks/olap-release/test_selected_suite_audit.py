@@ -76,6 +76,19 @@ def make_suite(root, suite, revision):
 
 
 class SelectedSuiteAuditTest(unittest.TestCase):
+    def test_single_pass_audit_still_requires_every_execution_to_validate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/'single'
+            make_suite(root, 'ssb', BASELINE)
+            result = audit_ec2_results.audit([root], suite_names=['ssb'])
+            self.assertEqual(result['validated_executions'], 13*16)
+            path = root/'ssb/queries.jsonl'
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            rows[0]['redis_validated_executions'] = 3
+            path.write_text('\n'.join(json.dumps(row) for row in rows)+'\n')
+            with self.assertRaisesRegex(ValueError, 'incomplete execution/validation'):
+                audit_ec2_results.audit([root], suite_names=['ssb'])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

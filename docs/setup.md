@@ -90,7 +90,7 @@ the complete package/placement matrix and automated release distributions.
 | SQLAlchemy | Install the `sqlalchemy` extra; use `redis+adbc://` or `rediss+adbc://` | [SQLAlchemy](integrations/sqlalchemy.md) |
 | Superset 6.1 | Unsupported on Python 3.14+; the adapter moved to redis-adbc-integrations | [Superset](integrations/superset.md) |
 | Dagster | Install the `dagster` extra; use RedisADBCIOManager or the documented ADBCResource path | [Dagster](integrations/dagster.md) |
-| DuckDB | Choose the embedded read-only extension or adbc_scanner for catalogs/writes | [DuckDB](duckdb.md) |
+| DuckDB | Choose `redis_adbc`, which has the driver built in and reads only, or `adbc_scanner` with this driver for catalogs and writes | [DuckDB](duckdb.md) |
 | Airflow | Install the `airflow` extra in every task environment; use RedisAdbcHook | [Airflow](integrations/airflow.md) |
 | Prefect / dlt | Install the corresponding extra and configure the task/destination | [Prefect](integrations/prefect.md), [dlt](integrations/dlt.md) |
 | Ray Data / Dask | Install the corresponding extra in every worker environment | [Ray](integrations/ray.md), [Dask](integrations/dask.md) |
@@ -207,13 +207,12 @@ SELECT * FROM adbc_scan('r', 'SELECT 1 AS one');
 DETACH r;
 ```
 
-Use your client’s parameter support for credentials. See [DuckDB setup](duckdb.md)
-for telemetry settings, writes, schema names and version limits. The standalone
-[`redis_adbc` extension](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md) embeds the driver and needs
-no manifest, and supports SELECT only. See [DuckDB setup](duckdb.md) for its
-community-registry status, and the extension guide for the current DuckDB
-version and build/distribution requirements.
-Do not assume its commands are interchangeable with `adbc_scanner`.
+This uses `adbc_scanner`. Use your client’s parameter support for
+credentials. See [DuckDB setup](duckdb.md) for telemetry settings, writes,
+schema names and version limits. If you only read, the separate
+[`redis_adbc` extension](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md) has the driver built in, so it needs no
+manifest, and has its own SQL; [Choose an extension](duckdb.md#choose-an-extension)
+compares the two and gives its registry status.
 
 For native-only installations, download the matching archive and checksum from
 [GitHub releases](https://github.com/redis/redis-adbc-driver/releases), verify

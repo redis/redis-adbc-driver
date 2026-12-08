@@ -5,13 +5,15 @@ import base64
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 import tarfile
 
-from ec2.runner import collect, provision, validate_config, verify_owned
+from ec2.runner import collect, provision, upload_bundle, validate_config, verify_owned
 from ec2.repeat import launch
 from ec2.profile_report import collect_script
 
@@ -25,6 +27,36 @@ def config():
 
 
 class EC2RunnerTests(unittest.TestCase):
+    def test_large_bootstrap_upload_is_bounded_and_rejects_corruption(self):
+        buffer = io.BytesIO()
+        data = os.urandom(90000)
+        with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
+            entry = tarfile.TarInfo('payload.bin');entry.size = len(data)
+            archive.addfile(entry, io.BytesIO(data))
+        payload = base64.b64encode(buffer.getvalue()).decode()
+        self.assertGreater(len(payload), 60000)
+        for corrupt in (False, True):
+            with self.subTest(corrupt=corrupt), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)/'uploaded'
+                calls = []
+                def execute(_ssm, _host, script, _private):
+                    self.assertLessEqual(len(script.encode()), 60000)
+                    calls.append(script)
+                    if corrupt and script.startswith('python3 '):
+                        p = root/'bootstrap.b64'
+                        p.write_bytes(p.read_bytes()+b'x')
+                    return subprocess.check_output(['bash', '-e', '-c', script], text=True, stderr=subprocess.PIPE)
+                with patch('ec2.runner.command', side_effect=execute):
+                    if corrupt:
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            upload_bundle(None, {}, Path(tmp), str(root), payload)
+                        self.assertFalse((root/'payload.bin').exists())
+                    else:
+                        upload_bundle(None, {}, Path(tmp), str(root), payload)
+                        self.assertEqual((root/'payload.bin').read_bytes(), data)
+                        self.assertFalse((root/'bootstrap.b64').exists())
+                self.assertGreater(len(calls), 3)
+
     def test_profile_control_script_keeps_query_mode_and_source_explicit(self):
         script = launch({'root':'/example/private','prefix':'example'}, 'profile',
                         'q76-batched', None, '', '76', 'true', 3)

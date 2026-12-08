@@ -5396,13 +5396,14 @@ and can trail the latest extension release. On 2026-12-07 it served extension
 `cannot allocate memory in static TLS block`; see
 [DuckDB setup](../docs/duckdb.md) for the registry's current status. SQL inside `redis_adbc_scan` runs through the
 Redis driver; surrounding DuckDB filters, projections, joins and aggregates run
-locally. The scanner accepts exactly one SELECT and provides no ATTACH, writes
-or ingestion API. See the [native build and behavior guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md).
+locally. `redis_adbc_scan` accepts exactly one SELECT; the extension provides no
+ATTACH, writes or ingestion API. See the [native build and behavior guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md).
 
-Use the community `adbc_scanner` extension for attached catalogs and Arrow
-bulk loading. Current builds support attached-table autocommit writes; explicit
+Use Query.Farm's separate `adbc_scanner` extension, which loads this driver at
+runtime, for attached catalogs and Arrow bulk loading. Current builds support attached-table autocommit writes; explicit
 transactions remain unsupported. Use `r.public.t` for schema-qualified access.
-See [tested examples, telemetry opt-out, filter behavior and version caveats](../docs/duckdb.md).
+See [tested examples, telemetry opt-out, filter behavior and version caveats](../docs/duckdb.md),
+and [Choose an extension](../docs/duckdb.md#choose-an-extension) for how the two differ.
 Columnar's separate `adbc` extension remains untested.
 
 ### PostgreSQL compatibility upgrade notes
