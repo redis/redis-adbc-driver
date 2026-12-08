@@ -482,6 +482,20 @@ The initial restrictions are deliberate:
   - At the cap, detection still selects Flex mode and `adbc.redis.flex=true`
     still opens (see [selecting the mode](#selecting-the-mode)), so a
     connection can still drop tables to free indexes.
+- A scan's speed depends on whether the table's HASH values fit in the
+  database's RAM for values. That limit (`max_ram_by_data_ratio` in shard
+  `INFO`) grows with the database's data size, not with its RAM setting. A
+  managed scan reads each row once. When the rows it reads exceed the limit,
+  every row comes from flash on every scan, so the scan runs at the storage's
+  read IOPS, and the reads also cause dirty evictions that write back to flash.
+  On the Flex test fixture, a 196,608-row table (three 65,536-row partitions)
+  missed RAM on every pass, with 256 MiB or 512 MiB of RAM. A test that reads
+  it 8 times took 18–24 s when the table fitted and 33–45 s on fast local
+  storage when it didn't. Under gp3-like limits (3,000 IOPS) it took 650 s,
+  with no error or timeout from the driver or the server
+  ([change record](sdlc/changes/flex-read-thrash-slowdown/spec.md)). Size
+  RAM and storage for the rows a query reads, and expect a scan above the
+  limit to slow down by an order of magnitude or more.
 - No automatic migration of plain indexes to sortable indexes when server
   capabilities change. Plain-index metadata requires opting in on later opens.
 

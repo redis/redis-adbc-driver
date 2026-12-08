@@ -5115,6 +5115,15 @@ for the tests that ran then. To use the suite's size for an existing fixture,
 remove it with `docker compose --profile flex down redis-flex` first: the sizes
 apply only when the database is created.
 
+The `TestSQLFlexPartitionedAggregate*` tests each read a 196,608-row table
+several times. Their time depends on the storage as well as on RAM. When the
+table doesn't fit the database's RAM for values (`max_ram_by_data_ratio`, which
+follows the data size), every read goes to flash at the storage's IOPS. More RAM
+alone doesn't avoid that on a mostly empty database. A run that takes tens of
+minutes there is slow, not hung: check the shard's `prefetch_keys` and
+`ram_evictions` counters before suspecting the driver
+([change record](sdlc/changes/flex-read-thrash-slowdown/validation.md)).
+
 The run passes only if its failures are exactly the tests listed in
 [`flex_uri_known_failures.txt`](../scripts/flex_uri_known_failures.txt), each
 with its open bug. Those tests run; they are not skipped. A listed test that
