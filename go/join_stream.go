@@ -529,8 +529,9 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 	}
 	// scanItemWhere reads item i's need columns through filters. Every
 	// consumer copies the rows it keeps and changes none (a dimension's
-	// starDimRows, the date guards, the serial probe's merges and the spill
-	// files), so a stored table's pages may reuse their row maps (rowPool).
+	// starDimRows, the date guards, the serial probe's merges, the spill
+	// files and the fact rows read first by readFactFirst), so a stored
+	// table's pages may reuse their row maps (rowPool).
 	scanItemWhere := func(i int, filters []Expr, need map[string]bool, consume func([]map[string]Value) error) error {
 		it := jp.items[i]
 		view := it.view()

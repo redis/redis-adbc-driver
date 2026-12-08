@@ -102,3 +102,19 @@ keeps its plans) and `make validate`.
 
 The host ran for about 45 minutes and was terminated, with its security group
 deleted, after the results were copied.
+
+## After merging `main` `4b924c4d`
+
+#902 (column-typed streamed join dimension rows, #679) and #903 merged after
+the measurement. They changed `join_stream.go`, `join_snowflake.go` and
+`star_fact_demand.go`, and the branch merged them without conflicts. The
+fact-first read copies the fact rows it keeps, as #902's reused scan row maps
+require (`scanItemWhere`). On the merged tree:
+
+- `go vet ./...` and the unit-only pass passed.
+- On a local Software fixture (macOS, published port; correctness only),
+  `TestSQLStreamedJoinSmallKeyedFactReadsFirst` (all eight cases) and
+  `TestSQLSnowflakeJoinsManaged` passed, as did the other streamed and
+  snowflake join tests.
+
+The timings above are on `3ecc438e`, before #902. They were not re-measured.
