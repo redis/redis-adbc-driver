@@ -1,0 +1,7 @@
+{
+  "attempt": "initial setup",
+  "reason": "Safety guard refused replacing an older tracked test helper in the isolated released-control worktree; corrected to verify pristine bytes before injecting the identical frozen test payload.",
+  "timed_trials_executed": 0,
+  "memory_trials_executed": 0,
+  "raw_setup_log_retained_privately": true
+}

@@ -1,0 +1,39 @@
+File: query.test
+Build ID: 2e4ee22dbdc12fb72c2bb76a0be190be625a513c
+Type: cpu
+Time: 2026-12-08 02:21:14 UTC
+Duration: 14.86s, Total samples = 35.03s (235.73%)
+Showing nodes accounting for 17.64s, 50.36% of 35.03s total
+Dropped 646 nodes (cum <= 0.18s)
+Showing top 30 nodes out of 298
+      flat  flat%   sum%        cum   cum%
+     2.56s  7.31%  7.31%      3.23s  9.22%  runtime.tryDeferToSpanScan
+     1.81s  5.17% 12.48%      3.93s 11.22%  runtime.pcvalue
+     1.18s  3.37% 15.84%      2.38s  6.79%  runtime.scanObjectsSmall
+     1.08s  3.08% 18.93%      1.08s  3.08%  internal/runtime/syscall/linux.Syscall6
+     1.08s  3.08% 22.01%      1.34s  3.83%  runtime.step
+     0.85s  2.43% 24.44%      7.94s 22.67%  github.com/adbc-drivers/redis/go.(*hashReplyLayout).decodeInto
+     0.68s  1.94% 26.38%      0.68s  1.94%  runtime.markBits.setMarked (inline)
+     0.63s  1.80% 28.18%      1.54s  4.40%  github.com/adbc-drivers/redis/go.walkExprResolved
+     0.56s  1.60% 29.77%      0.58s  1.66%  runtime.findfunc
+     0.55s  1.57% 31.34%      0.87s  2.48%  runtime.mapaccess2_faststr
+     0.52s  1.48% 32.83%      0.52s  1.48%  runtime.memmove
+     0.49s  1.40% 34.23%      0.49s  1.40%  internal/bytealg.IndexByteString
+     0.42s  1.20% 35.43%      1.97s  5.62%  github.com/adbc-drivers/redis/go.decodeStored
+     0.39s  1.11% 36.54%      3.63s 10.36%  github.com/adbc-drivers/redis/go.(*evalEnv).evalUnbudgeted
+     0.39s  1.11% 37.65%      0.39s  1.11%  runtime.memclrNoHeapPointers
+     0.38s  1.08% 38.74%      1.17s  3.34%  runtime.scanObjectSmall
+     0.36s  1.03% 39.77%      0.36s  1.03%  runtime.(*moduledata).textAddr
+     0.35s     1% 40.77%      1.27s  3.63%  runtime.mallocgcTinySC2
+     0.32s  0.91% 41.68%      0.33s  0.94%  runtime.unlock2
+     0.31s  0.88% 42.56%      0.31s  0.88%  internal/strconv.ParseUint
+     0.31s  0.88% 43.45%      0.31s  0.88%  runtime.acquirem (inline)
+     0.30s  0.86% 44.30%      0.30s  0.86%  runtime.extractHeapBitsSmall
+     0.29s  0.83% 45.13%      0.29s  0.83%  runtime.memequal
+     0.28s   0.8% 45.93%      0.93s  2.65%  runtime.(*sweepLocked).sweep
+     0.27s  0.77% 46.70%      1.93s  5.51%  runtime.(*unwinder).resolveInternal
+     0.26s  0.74% 47.45%      0.26s  0.74%  internal/runtime/maps.ctrlGroupMatchH2 (inline)
+     0.26s  0.74% 48.19%      0.62s  1.77%  runtime.funcInfo.entry (inline)
+     0.26s  0.74% 48.93%      0.26s  0.74%  runtime.readvarint (inline)
+     0.25s  0.71% 49.64%      0.85s  2.43%  runtime.concatstrings
+     0.25s  0.71% 50.36%      4.98s 14.22%  runtime.mapassign

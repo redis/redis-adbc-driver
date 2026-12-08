@@ -1,0 +1,79 @@
+{
+  "verified_native_libraries": 9,
+  "experimental_replacement_explicit": true,
+  "checks": [
+    {
+      "phase": "pre-upgrade",
+      "suite": "ssb",
+      "driver_source_commit": "48a639b6b1800caeae59500f57fc1465cc1024cf",
+      "native_library_sha256": "97171e30a676beeab466b586e56e2cdafa71e6f0197c5f3f813c58e9ecb284c2",
+      "go_mod_matches_pinned_git_blob": true,
+      "compiled_dependency_and_reader_match": true
+    },
+    {
+      "phase": "pre-upgrade",
+      "suite": "tpch",
+      "driver_source_commit": "48a639b6b1800caeae59500f57fc1465cc1024cf",
+      "native_library_sha256": "97171e30a676beeab466b586e56e2cdafa71e6f0197c5f3f813c58e9ecb284c2",
+      "go_mod_matches_pinned_git_blob": true,
+      "compiled_dependency_and_reader_match": true
+    },
+    {
+      "phase": "pre-upgrade",
+      "suite": "tpcds",
+      "driver_source_commit": "48a639b6b1800caeae59500f57fc1465cc1024cf",
+      "native_library_sha256": "97171e30a676beeab466b586e56e2cdafa71e6f0197c5f3f813c58e9ecb284c2",
+      "go_mod_matches_pinned_git_blob": true,
+      "compiled_dependency_and_reader_match": true
+    },
+    {
+      "phase": "baseline",
+      "suite": "ssb",
+      "driver_source_commit": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+      "native_library_sha256": "5a811c2ee0484930e2e96f2d14a3379ae4af8ffb00948312f3587dcd660ba156",
+      "go_mod_matches_pinned_git_blob": true,
+      "compiled_dependency_and_reader_match": true
+    },
+    {
+      "phase": "baseline",
+      "suite": "tpch",
+      "driver_source_commit": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+      "native_library_sha256": "5a811c2ee0484930e2e96f2d14a3379ae4af8ffb00948312f3587dcd660ba156",
+      "go_mod_matches_pinned_git_blob": true,
+      "compiled_dependency_and_reader_match": true
+    },
+    {
+      "phase": "baseline",
+      "suite": "tpcds",
+      "driver_source_commit": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+      "native_library_sha256": "5a811c2ee0484930e2e96f2d14a3379ae4af8ffb00948312f3587dcd660ba156",
+      "go_mod_matches_pinned_git_blob": true,
+      "compiled_dependency_and_reader_match": true
+    },
+    {
+      "phase": "changed",
+      "suite": "ssb",
+      "driver_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+      "native_library_sha256": "8b0b64b78ff4ffc4b7208cab8f4ce010fa1a6c95a7d4bee425ee15c7ac3beed4",
+      "go_mod_matches_pinned_git_blob": true,
+      "compiled_dependency_and_reader_match": true
+    },
+    {
+      "phase": "changed",
+      "suite": "tpch",
+      "driver_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+      "native_library_sha256": "8b0b64b78ff4ffc4b7208cab8f4ce010fa1a6c95a7d4bee425ee15c7ac3beed4",
+      "go_mod_matches_pinned_git_blob": true,
+      "compiled_dependency_and_reader_match": true
+    },
+    {
+      "phase": "changed",
+      "suite": "tpcds",
+      "driver_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+      "native_library_sha256": "8b0b64b78ff4ffc4b7208cab8f4ce010fa1a6c95a7d4bee425ee15c7ac3beed4",
+      "go_mod_matches_pinned_git_blob": true,
+      "compiled_dependency_and_reader_match": true
+    }
+  ],
+  "merge_prerequisite": "upstream acceptance and removal of temporary replacement; driver PR remains draft"
+}

@@ -1,0 +1,28 @@
+{
+  "driver_source_commit": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+  "native_library_sha256": "5a811c2ee0484930e2e96f2d14a3379ae4af8ffb00948312f3587dcd660ba156",
+  "go_version": "go1.27.4",
+  "native_build_settings": {
+    "-buildmode": "c-shared",
+    "CGO_ENABLED": "1",
+    "GOARCH": "arm64",
+    "GOOS": "linux",
+    "vcs": "git",
+    "vcs.revision": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+    "vcs.time": "2026-12-08T02:10:08Z",
+    "vcs.modified": "false"
+  },
+  "go_mod_sha256": "8ab536ddf2c303387eb5d5ac1fb578df8e678aeb10bb147d8cd7ec89bde879e6",
+  "go_mod_require": {
+    "Path": "github.com/redis/go-redis/v9",
+    "Version": "v9.24.1"
+  },
+  "go_mod_replace": [],
+  "native_go_redis_dependency": {
+    "path": "github.com/redis/go-redis/v9",
+    "version": "v9.24.1",
+    "sum": "h1:WZ9a1QO2mkLFLYyQ1IPFvS4xBuCuZy9eXtIxppdj/Z0="
+  },
+  "native_go_redis_replacement": null,
+  "resolved_reader_go_sha256": "8e316b1c96788294bf97a600b12223603fcf164631498995c01b7c6f511b7edb"
+}
