@@ -580,6 +580,50 @@ func TestSQLRBACSelect(t *testing.T) {
 		}
 		rc.expectError("SELECT id FROM it_rbac_renamed", "NOPERM")
 	})
+	// An ACL provisioned from a reader-acl that predates the Cluster API
+	// topology commands (#883) still serves proxy endpoints. Grant writers
+	// accept it and keep its form: SQL changes only its row prefixes.
+	t.Run("legacy_baseline_keeps_its_form", func(t *testing.T) {
+		ac := *admin
+		ac.t = t
+		domain := rbacACLName(cfg.DatabaseUID, role.UID)
+		path := "redis_acls/" + strconv.Itoa(acl.UID)
+		get := func() string {
+			t.Helper()
+			var got rbacACL
+			if err := fixtureRBACRequest(manager, ctx, "GET", path, nil, &got); err != nil {
+				t.Fatal(err)
+			}
+			return got.ACL
+		}
+		current := get()
+		committed, err := rbacPrefixes(current, rbacReaderACL(domain))
+		if err != nil {
+			t.Fatal("dedicated ACL does not use the current baseline:", err)
+		}
+		legacy := rbacACLString(committed, rbacLegacyReaderACL(domain))
+		if err := fixtureRBACRequest(manager, ctx, "PUT", path, map[string]string{"acl": legacy}, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := fixtureRBACRequest(manager, ctx, "PUT", path, map[string]string{"acl": current}, nil); err != nil {
+				t.Error("restoring the current baseline:", err)
+			}
+		}()
+		if get() != legacy {
+			t.Fatal("management API did not store the legacy baseline verbatim")
+		}
+		ac.exec(`GRANT SELECT ON it_rbac_renamed TO ` + roleName)
+		granted := get()
+		prefixes, err := rbacPrefixes(granted, rbacLegacyReaderACL(domain))
+		if err != nil || len(prefixes) != len(committed)+1 {
+			t.Fatalf("GRANT changed the legacy baseline: %q %v", granted, err)
+		}
+		ac.exec(`REVOKE SELECT ON it_rbac_renamed FROM ` + roleName)
+		if got := get(); got != legacy {
+			t.Fatalf("REVOKE did not restore the legacy ACL: %q", got)
+		}
+	})
 }
 
 // Software serializes database configuration tasks. Retry only explicit busy

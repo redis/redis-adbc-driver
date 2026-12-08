@@ -484,8 +484,10 @@ The ordinary query command profile alongside these lease controls is:
 Add `%R~<table-access-id>~*` per SELECT-authorized logical table, or deliberately
 grant a whole schema with `%R~*~<escaped-schema>:{meta}:snapshot:17:rows:*`.
 Managed copies need permission on their private rows, separate from external
-source grants needed for import/refresh. Cluster clients also need
-`+cluster|shards +cluster|slots +command`.
+source grants needed for import/refresh. The generated policy also grants
+`+cluster|shards +cluster|slots +command`, which a Cluster API client needs to
+load the topology; a policy printed by an older `reader-acl` lacks them (see
+[SQL RBAC](sql-rbac.md)).
 
 Queries, views, `information_schema`, `GetObjects` and `GetTableSchema` use
 immutable metadata and the caller's row grants. Broad snapshot reads need

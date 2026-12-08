@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,8 +37,74 @@ func testRBAC(t *testing.T, handler http.HandlerFunc) (*rbacManager, string) {
 	return manager, string(raw)
 }
 
+// A Cluster API client loads the topology with CLUSTER SHARDS (falling back to
+// CLUSTER SLOTS) and reads command metadata with COMMAND before any statement.
+// A user provisioned from the reader policy must be able to run them, or it
+// can't connect to an OSS Cluster API database (#883).
+func TestRBACReaderACLClusterTopology(t *testing.T) {
+	policy := SnapshotReaderPermissions(rbacACLName(1, 7))
+	for name, acl := range map[string]string{"SQL RBAC baseline": rbacReaderACL(rbacACLName(1, 7)), "reader-acl policy": policy.ACL} {
+		var missing []string
+		for _, command := range []string{"+cluster|shards", "+cluster|slots", "+command"} {
+			if !slices.Contains(strings.Fields(acl), command) {
+				missing = append(missing, command)
+			}
+		}
+		if len(missing) > 0 {
+			t.Errorf("%s lacks %v", name, missing)
+		}
+	}
+	if policy.ACL != rbacReaderACL(rbacACLName(1, 7)) {
+		t.Fatal("reader-acl and SQL RBAC provisioning disagree")
+	}
+}
+
+// Dedicated ACLs provisioned before #883 lack the topology commands. They
+// still serve proxy endpoints, so grant writers accept them and keep their
+// form; a GRANT never changes the command profile. Each ACL parses with
+// exactly one baseline, and a topology command elsewhere is an unmanaged rule.
+func TestRBACReaderBaselines(t *testing.T) {
+	domain := rbacACLName(1, 7)
+	current, legacy := rbacReaderACL(domain), rbacLegacyReaderACL(domain)
+	if current == legacy || strings.HasPrefix(current, legacy) || strings.HasPrefix(legacy, current) {
+		t.Fatal("one reader baseline is a prefix of the other")
+	}
+	for _, base := range []string{current, legacy} {
+		for _, prefixes := range [][]string{nil, {"0123456789abcdef0123456789abcdef~"}, {"b~", "a~"}} {
+			acl := rbacACLString(prefixes, base)
+			got, matched, err := rbacReaderPrefixes(acl, domain)
+			if err != nil || matched != base {
+				t.Fatalf("%q: baseline %q, %v", acl, matched, err)
+			}
+			if rbacACLString(got, matched) != acl {
+				t.Fatalf("%q does not round-trip: %v", acl, got)
+			}
+			// The other baseline never claims this ACL.
+			other := legacy
+			if base == legacy {
+				other = current
+			}
+			if _, err := rbacPrefixes(acl, other); err == nil {
+				t.Fatalf("%q also parses with the other baseline", acl)
+			}
+		}
+	}
+	for _, acl := range []string{
+		legacy + rbacClusterTopologyACL,
+		legacy + " %R~a~*" + rbacClusterTopologyACL,
+		current + rbacClusterTopologyACL,
+		current + " +@all",
+		rbacReaderACL(rbacACLName(1, 8)),
+		rbacLegacyReaderACL(rbacACLName(1, 8)),
+	} {
+		if _, base, err := rbacReaderPrefixes(acl, domain); err == nil {
+			t.Errorf("accepted %q with baseline %q", acl, base)
+		}
+	}
+}
+
 func TestRBACManagementBoundaries(t *testing.T) {
-	for _, mode := range []string{"valid", "shared-role", "shared-database", "missing-binding", "wrong-role", "wrong-acl-name", "extra-rule", "multiple-roles", "http-error"} {
+	for _, mode := range []string{"valid", "legacy-baseline", "shared-role", "shared-database", "missing-binding", "wrong-role", "wrong-acl-name", "extra-rule", "multiple-roles", "http-error"} {
 		t.Run(mode, func(t *testing.T) {
 			manager, _ := testRBAC(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != "GET" {
@@ -88,15 +155,29 @@ func TestRBACManagementBoundaries(t *testing.T) {
 					if mode == "extra-rule" {
 						acl += " +@all"
 					}
+					if mode == "legacy-baseline" {
+						acl = rbacLegacyReaderACL(rbacACLName(1, 7)) + " %R~a~*"
+					}
 					out = rbacACL{UID: 9, Name: name, ACL: acl}
 				default:
 					t.Errorf("unexpected path %s", r.URL.Path)
 				}
 				json.NewEncoder(w).Encode(out)
 			})
-			_, _, err := manager.readRole(context.Background(), "analyst")
-			if (err == nil) != (mode == "valid") {
+			acl, prefixes, err := manager.readRole(context.Background(), "analyst")
+			valid := mode == "valid" || mode == "legacy-baseline"
+			if (err == nil) != valid {
 				t.Fatal(err)
+			}
+			if valid {
+				want, wantPrefixes := rbacReaderACL(rbacACLName(1, 7)), []string(nil)
+				if mode == "legacy-baseline" {
+					want, wantPrefixes = rbacLegacyReaderACL(rbacACLName(1, 7)), []string{"a~"}
+				}
+				// Grant writers rebuild the ACL from this baseline.
+				if acl.Base != want || !slices.Equal(prefixes, wantPrefixes) || rbacACLString(prefixes, acl.Base) != acl.ACL {
+					t.Fatalf("baseline %q, prefixes %v", acl.Base, prefixes)
+				}
 			}
 			if err != nil && strings.Contains(err.Error(), "management-secret") {
 				t.Fatal("leaked management secret")
