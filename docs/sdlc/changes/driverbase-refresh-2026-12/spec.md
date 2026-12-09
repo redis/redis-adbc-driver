@@ -57,6 +57,12 @@ and `NewStatement` still returns `*statementImpl` directly, so the
 AdbcStatementCancel type assertion reaches the driver's own Cancel. Behavior
 is unchanged.
 
+`driverbase.NewStatement`'s wrapper now exposes Cancel, so the comment in
+`connectionImpl.NewStatement` that gave hidden Cancel as the reason to skip it
+was stale. The comment now says what the wrapper still hides: the concrete
+`*statementImpl`, which tests assert, and any optional interface outside
+`StatementImpl`. The driver still returns the statement directly.
+
 ## Acceptance
 
 - Build, vet (including the `driverlib` and `driverlib,duckdb` tags),

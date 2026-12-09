@@ -433,9 +433,10 @@ func (c *connectionImpl) NewStatement(ctx context.Context) (adbc.StatementWithCo
 		diagOpts:          c.diagOpts,
 		partitionCount:    c.partitionCount,
 	}
-	// Not driverbase.NewStatement(st): its wrapper embeds the StatementImpl
-	// interface, which hides Cancel from AdbcStatementCancel (it looks for
-	// driverbase.StatementCanceler).
+	// Not driverbase.NewStatement(st): its wrapper adds no behavior and
+	// exposes only the StatementImpl method set. Before driverbase-go#253 put
+	// StatementCanceler in that set, it hid Cancel from AdbcStatementCancel;
+	// it would still hide the concrete type and any optional interface outside it.
 	return st, nil
 }
 
