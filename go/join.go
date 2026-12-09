@@ -152,7 +152,8 @@ func (e *executor) addJoinItem(ctx context.Context, jp *joinPlan, kind string, t
 			}
 		}
 		m := *rel.meta
-		m.view, m.mem = nil, rows
+		m.view = nil
+		m.setMem(rows)
 		rel.meta = &m
 	}
 	if rel.name == "" {
@@ -517,7 +518,7 @@ func (it *joinItem) view() *tableMeta {
 		v.view = &lv
 	}
 	if it.base.isMem {
-		v.mem = nil
+		v.setMem(nil)
 	}
 	return &v
 }
@@ -540,8 +541,8 @@ func (e *executor) scanJoinItem(ctx context.Context, it *joinItem, req scanReque
 	if err != nil {
 		return nil, nil, err
 	}
-	req.meta.mem = rows
-	defer func() { req.meta.mem = nil }()
+	req.meta.setMem(rows)
+	defer func() { req.meta.setMem(nil) }()
 	return e.scan(ctx, req, params)
 }
 
@@ -740,7 +741,7 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 			// Unknown deferred cardinality must not beat a selective dimension.
 			counts[i] = 1 << 60
 		case it.base.isMem:
-			counts[i] = int64(len(it.base.mem))
+			counts[i] = int64(it.base.memLen())
 		case wps[i].none:
 		case wps[i].keys != nil:
 			counts[i] = int64(len(wps[i].keys))
@@ -866,7 +867,7 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 	for i, it := range jp.items {
 		kinds[i], never[i] = readsKind(it.kind, it.comma), i > 0 && e.neverTrue(ctx, it.on)
 		empty[i] = it.lateral == nil && it.base.isMem && it.base.view == nil && it.base.join == nil && it.base.lazy == nil && it.base.group == nil &&
-			len(it.base.mem) == 0
+			it.base.memLen() == 0
 	}
 	read, none := joinReads(kinds, never, empty)
 	if none {

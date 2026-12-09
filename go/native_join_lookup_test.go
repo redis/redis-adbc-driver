@@ -181,7 +181,7 @@ func TestNativeDimensionProduct8192BoundaryAndUnion1000Limit(t *testing.T) {
 	for _, count := range []int{8192, 8193} {
 		e, p, ctx, _ := nativeQ8OrderFixture(t)
 		jp := p.meta.join
-		jp.items[1].base.mem = make([]map[string]Value, count)
+		jp.items[1].base.setMem(make([]map[string]Value, count))
 		counts := []int64{2880404, int64(count), 1, 1}
 		got := e.boundedDeferredDimension(ctx, jp, counts, map[int]bool{2: true, 3: true}, []bool{true, false, false, false}, 0, 1)
 		if (got == 1) != (count == 8192) {

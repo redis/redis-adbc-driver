@@ -15,7 +15,7 @@ func starTestFixture(n int) (*executor, scanRequest) {
 	cols := []columnMeta{{Name: "id", Type: typeInt64}, {Name: "v", Type: typeInt64}}
 	fact := &tableMeta{isMem: true, Columns: cols}
 	for i := 0; i < n; i++ {
-		fact.mem = append(fact.mem, map[string]Value{"id": intValue(typeInt64, int64(i%3+1)), "v": intValue(typeInt64, int64(i)), "__key": stringValue(fmt.Sprint("source:", i))})
+		fact.setMem(append(fact.memRows(), map[string]Value{"id": intValue(typeInt64, int64(i%3+1)), "v": intValue(typeInt64, int64(i)), "__key": stringValue(fmt.Sprint("source:", i))}))
 	}
 	dim := &tableMeta{isMem: true, Columns: cols, mem: []map[string]Value{
 		{"id": intValue(typeInt64, 1), "v": intValue(typeInt64, 10)},
@@ -38,7 +38,7 @@ func TestStarJoinStreamingBoundedMultiplicityAndProvenance(t *testing.T) {
 			maxBatch = len(rows)
 		}
 		if count == 0 {
-			req.meta.join.items[1].base.mem[4095]["__key"] = stringValue("future-page")
+			req.meta.join.items[1].base.memRows()[4095]["__key"] = stringValue("future-page")
 		}
 		for _, r := range rows {
 			count++
@@ -54,7 +54,7 @@ func TestStarJoinStreamingBoundedMultiplicityAndProvenance(t *testing.T) {
 	if !handled || err != nil || count != 4098 || maxBatch != starOutputPage || !gotLast {
 		t.Fatalf("handled=%v error=%v count=%d max=%d future=%v", handled, err, count, maxBatch, gotLast)
 	}
-	if _, ok := req.meta.join.items[1].base.mem[0]["f.id"]; ok {
+	if _, ok := req.meta.join.items[1].base.memRows()[0]["f.id"]; ok {
 		t.Fatal("source map mutated")
 	}
 }
@@ -144,8 +144,8 @@ func TestStarJoinStreamingEligibilityFallback(t *testing.T) {
 			case "nonstar":
 				jp.items = append(jp.items, &joinItem{base: jp.items[0].base, prefix: "x.", kind: "CROSS", extra: []Expr{&Binary{Op: "=", L: &ColumnRef{Name: "d.id"}, R: &ColumnRef{Name: "x.id"}}}})
 			case "oversize":
-				jp.items[0].base.mem = make([]map[string]Value, starDimensionRows+1)
-				jp.items[1].base.mem = make([]map[string]Value, starDimensionRows+2)
+				jp.items[0].base.setMem(make([]map[string]Value, starDimensionRows+1))
+				jp.items[1].base.setMem(make([]map[string]Value, starDimensionRows+2))
 			case "derived":
 				jp.items[0].base.join = &joinPlan{}
 			case "mismatch":
@@ -345,12 +345,12 @@ func TestStarJoinStreamingOversizeFilteredDimension(t *testing.T) {
 			e, req := starTestFixture(5)
 			dim := req.meta.join.items[0].base
 			row := map[string]Value{"id": intValue(typeInt64, 1), "v": intValue(typeInt64, 10)}
-			dim.mem = make([]map[string]Value, starDimensionRows+1)
-			for i := range dim.mem {
-				dim.mem[i] = row
+			dim.setMem(make([]map[string]Value, starDimensionRows+1))
+			for i := range dim.memRows() {
+				dim.memRows()[i] = row
 			}
 			fact := req.meta.join.items[1].base
-			fact.mem = make([]map[string]Value, starDimensionRows+2)
+			fact.setMem(make([]map[string]Value, starDimensionRows+2))
 			value := int64(11)
 			if exceeds {
 				value = 10

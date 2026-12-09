@@ -250,7 +250,7 @@ func TestOwnedParallelLeavesMayBePrunedByCoordinator(t *testing.T) {
 			t.Fatal("native source was pruned")
 		}
 	}
-	for _, row := range req.meta.join.items[0].base.mem {
+	for _, row := range req.meta.join.items[0].base.memRows() {
 		if _, ok := row["v"]; !ok {
 			t.Fatal("dimension/CTE row was pruned")
 		}

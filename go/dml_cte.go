@@ -108,7 +108,7 @@ func (e *executor) prepareDMLCTEs(ctx context.Context, st Stmt) (bool, error) {
 			}
 			snap := cloneMeta(m)
 			snap.isMem, snap.retainedSource = true, true
-			snap.mem = rows
+			snap.setMem(rows)
 			snap.sourceKeys = keys
 			snapshots[key] = snap
 			return nil

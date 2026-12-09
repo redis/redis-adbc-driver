@@ -46,11 +46,11 @@ func TestJoinViewsInitiallyRetainNoQualifiedRows(t *testing.T) {
 		}
 	}
 	for _, view := range views {
-		if len(view.mem) != 0 {
-			t.Fatalf("unscanned alias retained %d qualified rows; six CTE aliases must not retain six complete copies", len(view.mem))
+		if len(view.memRows()) != 0 {
+			t.Fatalf("unscanned alias retained %d qualified rows; six CTE aliases must not retain six complete copies", len(view.memRows()))
 		}
 	}
-	if len(base.mem) != 4 || base.mem[0]["label"].S != "first" {
+	if len(base.memRows()) != 4 || base.memRows()[0]["label"].S != "first" {
 		t.Fatal("building metadata views changed the cached CTE")
 	}
 }
@@ -79,7 +79,7 @@ func TestJoinViewsRepeatedCTEResults(t *testing.T) {
 
 func TestJoinViewsCostingUsesCachedSourceRows(t *testing.T) {
 	large := joinViewTestSource()
-	small := &tableMeta{isMem: true, Columns: large.Columns, mem: large.mem[:1]}
+	small := &tableMeta{isMem: true, Columns: large.Columns, mem: large.memRows()[:1]}
 	jp := &joinPlan{items: []*joinItem{
 		{base: large, prefix: "a."},
 		{base: small, prefix: "b.", kind: "CROSS"},
@@ -104,7 +104,7 @@ func TestJoinViewScanReleasesInputButRetainsMatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(view.mem) != 0 {
+	if len(view.memRows()) != 0 {
 		t.Fatal("view retained the full qualified input after filtering")
 	}
 	if len(rows) != 1 || rows[0]["a.label"].S != "second" || rows[0]["a.__key"].S != "source:second" {
@@ -115,10 +115,10 @@ func TestJoinViewScanReleasesInputButRetainsMatches(t *testing.T) {
 	}
 	rows[0]["a.label"] = stringValue("changed")
 	rows[0]["presence"] = boolValue(true)
-	if base.mem[2]["label"].S != "second" {
+	if base.memRows()[2]["label"].S != "second" {
 		t.Fatal("qualified scan mutated shared CTE values")
 	}
-	if _, ok := base.mem[2]["presence"]; ok {
+	if _, ok := base.memRows()[2]["presence"]; ok {
 		t.Fatal("join tag leaked into the cached CTE")
 	}
 	other := &joinItem{base: base, prefix: "b."}
@@ -127,7 +127,7 @@ func TestJoinViewScanReleasesInputButRetainsMatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(otherView.mem) != 0 || len(again) != 4 || again[2]["b.label"].S != "second" {
+	if len(otherView.memRows()) != 0 || len(again) != 4 || again[2]["b.label"].S != "second" {
 		t.Fatal("a later alias did not retain its independent matching row maps")
 	}
 }
@@ -141,23 +141,23 @@ func TestJoinViewScanReleasesInputOnErrorOrCancellation(t *testing.T) {
 		Op: "=", L: &Binary{Op: "/", L: &Literal{V: intValue(typeInt64, 1)}, R: &Literal{V: intValue(typeInt64, 0)}},
 		R: &Literal{V: intValue(typeInt64, 1)},
 	}}}, nil)
-	if err == nil || len(view.mem) != 0 {
-		t.Fatalf("predicate error must release the qualified input: err=%v rows=%d", err, len(view.mem))
+	if err == nil || len(view.memRows()) != 0 {
+		t.Fatalf("predicate error must release the qualified input: err=%v rows=%d", err, len(view.memRows()))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, _, err = e.scanJoinItem(ctx, it, scanRequest{meta: view, where: wherePlan{query: "*"}}, nil)
-	if !isStatus(err, adbc.StatusCancelled) || sqlState(err) != stateQueryCanceled || len(view.mem) != 0 {
-		t.Fatalf("cancellation must not retain qualified rows: err=%v rows=%d", err, len(view.mem))
+	if !isStatus(err, adbc.StatusCancelled) || sqlState(err) != stateQueryCanceled || len(view.memRows()) != 0 {
+		t.Fatalf("cancellation must not retain qualified rows: err=%v rows=%d", err, len(view.memRows()))
 	}
 	active, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	duringCopy := &joinViewCancelContext{Context: active, cancel: cancel}
 	_, _, err = e.scanJoinItem(duringCopy, it, scanRequest{meta: view, where: wherePlan{query: "*"}}, nil)
-	if !isStatus(err, adbc.StatusCancelled) || duringCopy.checks < 3 || len(view.mem) != 0 {
-		t.Fatalf("cancellation during qualification must release partial input: err=%v checks=%d rows=%d", err, duringCopy.checks, len(view.mem))
+	if !isStatus(err, adbc.StatusCancelled) || duringCopy.checks < 3 || len(view.memRows()) != 0 {
+		t.Fatalf("cancellation during qualification must release partial input: err=%v checks=%d rows=%d", err, duringCopy.checks, len(view.memRows()))
 	}
-	if len(base.mem) != 4 || base.mem[0]["label"].S != "first" {
+	if len(base.memRows()) != 4 || base.memRows()[0]["label"].S != "first" {
 		t.Fatal("failed scans mutated the cached source")
 	}
 }
@@ -188,7 +188,7 @@ func TestJoinViewsTagsDoNotMutateCachedRows(t *testing.T) {
 	if matched != 5 {
 		t.Fatalf("right presence tags do not distinguish unmatched NULL row: got %d matches", matched)
 	}
-	for _, row := range base.mem {
+	for _, row := range base.memRows() {
 		if _, ok := row["presence_a"]; ok {
 			t.Fatal("left alias tag mutated cached CTE source")
 		}

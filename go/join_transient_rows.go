@@ -24,7 +24,10 @@ import (
 
 // starRowSink receives a streamed join's output rows one at a time, in the
 // materialized join's order. row is valid only until the call returns; the
-// sink changes nothing in it and keeps nothing that refers to it.
+// sink changes nothing in it and keeps nothing that refers to it. An error
+// stops the join where visit's error for the page holding the row would: at
+// the end of the serial probe's page of starOutputPage rows, or at once in a
+// parallel batch, which is that page.
 type starRowSink func(row map[string]Value) error
 
 // starScratch is the map transient output rows are written into. Its layout

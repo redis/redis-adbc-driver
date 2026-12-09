@@ -205,16 +205,24 @@ func renameColumns(meta *tableMeta, alias string, cols []string) (*tableMeta, er
 		}
 	}
 	if m.isMem {
-		m.mem = make([]map[string]Value, len(meta.mem))
-		for r, row := range meta.mem {
-			out := make(map[string]Value, len(row))
-			for k, v := range row {
-				if n, ok := rename[k]; ok {
-					k = n
+		// Rows still held by position are renamed by their names alone.
+		if m.memPos != nil {
+			m.memPos = m.memPos.renamed(rename)
+		}
+		if m.memPos == nil {
+			source := meta.memRows()
+			mem := make([]map[string]Value, len(source))
+			for r, row := range source {
+				out := make(map[string]Value, len(row))
+				for k, v := range row {
+					if n, ok := rename[k]; ok {
+						k = n
+					}
+					out[k] = v
 				}
-				out[k] = v
+				mem[r] = out
 			}
-			m.mem[r] = out
+			m.setMem(mem)
 		}
 	}
 	return &m, nil

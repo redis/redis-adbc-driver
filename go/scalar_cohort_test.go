@@ -115,7 +115,7 @@ func cohortFixture(t *testing.T, outerRows int) (*executor, context.Context, *sc
 	ctx := context.WithValue(context.Background(), snapshotContextKey{}, &snapshotScope{store: s, id: snapshotID(), pin: &snapshotPin{store: s}})
 	gate := &tableMeta{Schema: defaultSchema, Name: "gate", isMem: true, Columns: []columnMeta{{Name: "k", Type: typeInt32}}}
 	for i := 0; i < outerRows; i++ {
-		gate.mem = append(gate.mem, map[string]Value{"k": intValue(typeInt32, 1)})
+		gate.setMem(append(gate.memRows(), map[string]Value{"k": intValue(typeInt32, 1)}))
 	}
 	e := &executor{store: s, cache: newExecCache(), sess: newSession(defaultSchema), schema: defaultSchema,
 		dmlSnapshots: map[string]*tableMeta{metaKey(defaultSchema, "facts"): meta, metaKey(defaultSchema, "gate"): gate}}

@@ -1715,7 +1715,7 @@ func loadsExactly(c columnMeta) bool {
 
 // scanMem filters an in-memory relation.
 func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value) ([]string, []map[string]Value, error) {
-	source := req.meta.mem
+	source := req.meta.memRows()
 	if req.meta.group != nil {
 		rows, err := e.groupedRows(ctx, req.meta.group, params)
 		if err != nil {
@@ -1837,8 +1837,9 @@ func (e *executor) runSelect(ctx context.Context, plan *selectPlan, params []Val
 		if err != nil {
 			return nil, err
 		}
-		rows := make([][]Value, len(meta.mem))
-		for r, m := range meta.mem {
+		mem := meta.memRows()
+		rows := make([][]Value, len(mem))
+		for r, m := range mem {
 			rows[r] = make([]Value, len(meta.Columns))
 			for i, c := range meta.Columns {
 				rows[r][i] = m[c.Name]
@@ -3071,46 +3072,62 @@ func (e *executor) serialDriverAggregate(ctx context.Context, plan *selectPlan, 
 			return nil
 		})
 	}
+	// addRow adds one row to its group. A transient row (transientAggregate)
+	// is valid only during the call, so a new group's representative is a
+	// copy of the entries it needs.
+	addRow := func(vals map[string]Value, transient bool) error {
+		if err := cancelled(ctx); err != nil {
+			return err
+		}
+		env.row = vals
+		// Values that compare equal are one group, as in Postgres ('1 mon'
+		// and '30 days', 0.0 and -0.0), and its first row represents it.
+		var key strings.Builder
+		for _, gexpr := range plan.sel.GroupBy {
+			v, err := env.eval(gexpr)
+			if err != nil {
+				return invalidArg(err)
+			}
+			writeKey(&key, v)
+		}
+		g, ok := groups[key.String()]
+		if !ok {
+			g = newGroup(vals)
+			groups[key.String()] = g
+			order = append(order, key.String())
+		}
+		inputs.nextRow()
+		for i, acc := range g.accs {
+			if root := inputs.roots[i]; root >= 0 {
+				v, err := inputs.value(root, vals)
+				if err != nil {
+					return invalidArg(err)
+				}
+				acc.add(v)
+			} else if err := acc.addRow(env); err != nil {
+				return invalidArg(err)
+			}
+		}
+		if !ok {
+			if transient {
+				g.rep = aggregateRepresentativeCopy(vals, repNeed)
+			} else {
+				// Native rows and proven stream callbacks own their maps.
+				// Prune only after all aggregate inputs; unmarked memory
+				// rows retain their original clone-before-prune behavior.
+				g.rep = aggregateRepresentativeRow(vals, repNeed, meta.isMem && !streamRowsOwned)
+			}
+		}
+		return nil
+	}
+	if !handled {
+		handled, err = e.transientAggregate(ctx, plan, aggs, &req, params, func(row map[string]Value) error { return addRow(row, true) })
+	}
 	if !handled {
 		err = e.scanPages(ctx, req, params, func(rows []map[string]Value) error {
 			for _, vals := range rows {
-				if err := cancelled(ctx); err != nil {
+				if err := addRow(vals, false); err != nil {
 					return err
-				}
-				env.row = vals
-				// Values that compare equal are one group, as in Postgres ('1 mon'
-				// and '30 days', 0.0 and -0.0), and its first row represents it.
-				var key strings.Builder
-				for _, gexpr := range plan.sel.GroupBy {
-					v, err := env.eval(gexpr)
-					if err != nil {
-						return invalidArg(err)
-					}
-					writeKey(&key, v)
-				}
-				g, ok := groups[key.String()]
-				if !ok {
-					g = newGroup(vals)
-					groups[key.String()] = g
-					order = append(order, key.String())
-				}
-				inputs.nextRow()
-				for i, acc := range g.accs {
-					if root := inputs.roots[i]; root >= 0 {
-						v, err := inputs.value(root, vals)
-						if err != nil {
-							return invalidArg(err)
-						}
-						acc.add(v)
-					} else if err := acc.addRow(env); err != nil {
-						return invalidArg(err)
-					}
-				}
-				if !ok {
-					// Native rows and proven stream callbacks own their maps.
-					// Prune only after all aggregate inputs; unmarked memory
-					// rows retain their original clone-before-prune behavior.
-					g.rep = aggregateRepresentativeRow(vals, repNeed, meta.isMem && !streamRowsOwned)
 				}
 			}
 			return nil

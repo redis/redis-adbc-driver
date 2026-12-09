@@ -46,7 +46,7 @@ func TestUnionStarSharedWeeklyBoundaryMaterializesOnce(t *testing.T) {
 	for def, m := range e.cache.ctes {
 		if def.Name == "weekly" {
 			weekly++
-			if m.view != nil || len(m.mem) != 2 {
+			if m.view != nil || len(m.memRows()) != 2 {
 				t.Fatal("shared weekly source became consumer-filtered/deferred")
 			}
 		}
@@ -92,7 +92,8 @@ func TestStarParsedPlanSelectsStreamingDiagnostic(t *testing.T) {
 	if err := json.Unmarshal(*raw, &marker); err != nil {
 		t.Fatal(err)
 	}
-	if marker["kind"] != "streaming_star_join" || marker["dimension_count"] != float64(1) || marker["output_page_rows"] != float64(starOutputPage) || len(marker) != 3 {
+	// The aggregate reads the join's rows as transient rows (#679).
+	if marker["kind"] != "streaming_star_join" || marker["dimension_count"] != float64(1) || marker["output_page_rows"] != float64(starOutputPage) || marker["transient_rows"] != true || len(marker) != 4 {
 		t.Fatalf("unexpected/public-unsafe stream marker: %v", marker)
 	}
 	need := map[string]bool{}

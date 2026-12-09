@@ -1137,7 +1137,7 @@ func (e *executor) semiInputRows(ctx context.Context, m *tableMeta, wp wherePlan
 	case m.view != nil || m.lazy != nil || m.group != nil || m.join != nil:
 		return 0, false
 	case m.isMem:
-		return int64(len(m.mem)), true
+		return int64(m.memLen()), true
 	case wp.none:
 		return 0, true
 	case wp.keys != nil:

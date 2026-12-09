@@ -63,8 +63,8 @@ func TestMemoryAliasPrefilterCopiesOnlyNecessaryYearAndOwnsMaps(t *testing.T) {
 		t.Fatalf("not a year-only filter: %+v %v", filter, err)
 	}
 	copied, err := e.qualifyMemoryJoinRows(ctx, it, req, nil)
-	if err != nil || len(copied) != 6 || len(it.base.mem) != 30 {
-		t.Fatalf("qualified map copies%d source%d err%v", len(copied), len(it.base.mem), err)
+	if err != nil || len(copied) != 6 || len(it.base.memRows()) != 30 {
+		t.Fatalf("qualified map copies%d source%d err%v", len(copied), len(it.base.memRows()), err)
 	}
 	// String/decimal predicates have not run: all three sale types and the
 	// negative metric remain among these six actual allocated qualified maps.
@@ -78,15 +78,15 @@ func TestMemoryAliasPrefilterCopiesOnlyNecessaryYearAndOwnsMaps(t *testing.T) {
 		t.Fatal("string/decimal clause evaluated early")
 	}
 	copied[0][it.prefix+"customer_id"] = intValue(it.base.Columns[0].Type, 99)
-	if it.base.mem[6]["customer_id"].I != 1 {
+	if it.base.memRows()[6]["customer_id"].I != 1 {
 		t.Fatal("qualified copy mutated shared source")
 	}
 	original := req.where.residual
 	_, rows, err := e.scanJoinItem(ctx, it, req, nil)
-	if err != nil || len(rows) != 1 || req.meta.mem != nil || req.where.residual != original {
+	if err != nil || len(rows) != 1 || req.meta.memRows() != nil || req.where.residual != original {
 		t.Fatalf("full residual/cleanup changed: rows%d %v", len(rows), err)
 	}
-	for _, row := range it.base.mem {
+	for _, row := range it.base.memRows() {
 		if _, ok := row[it.prefix+"dyear"]; ok {
 			t.Fatal("shared CTE acquired alias keys")
 		}
@@ -96,7 +96,7 @@ func TestMemoryAliasPrefilterCopiesOnlyNecessaryYearAndOwnsMaps(t *testing.T) {
 func TestMemoryAliasPrefilterNullMissingAndDefaultFallback(t *testing.T) {
 	e, it, req := memoryAliasFixture(t)
 	ctx := context.Background()
-	it.base.mem[6]["year_total"] = nullValue(it.base.Columns[2].Type)
+	it.base.memRows()[6]["year_total"] = nullValue(it.base.Columns[2].Type)
 	copied, err := e.qualifyMemoryJoinRows(ctx, it, req, nil)
 	if err != nil || len(copied) != 6 {
 		t.Fatal("NULL decimal was filtered early")
@@ -105,12 +105,12 @@ func TestMemoryAliasPrefilterNullMissingAndDefaultFallback(t *testing.T) {
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("full residual NULL semantics changed: %v %v", rows, err)
 	}
-	it.base.mem[0]["dyear"] = nullValue(it.base.Columns[1].Type)
+	it.base.memRows()[0]["dyear"] = nullValue(it.base.Columns[1].Type)
 	copied, err = e.qualifyMemoryJoinRows(ctx, it, req, nil)
 	if err != nil || len(copied) != 6 {
 		t.Fatal("NULL year fabricated a match")
 	}
-	delete(it.base.mem[29], "year_total")
+	delete(it.base.memRows()[29], "year_total")
 	it.base.Columns[2].Missing = "9.99"
 	it.base.Columns[2].MissingThrough = 100
 	copied, err = e.qualifyMemoryJoinRows(ctx, it, req, nil)
@@ -147,7 +147,7 @@ func TestMemoryAliasPrefilterDoesNotCrossErrorsOrVolatility(t *testing.T) {
 func TestMemoryAliasPrefilterRejectsTypeErrorsBeforeAnyCopy(t *testing.T) {
 	e, it, req := memoryAliasFixture(t)
 	ctx := context.Background()
-	it.base.mem[0]["dyear"] = stringValue("not an integer")
+	it.base.memRows()[0]["dyear"] = stringValue("not an integer")
 	filter, err := e.bindMemoryAliasFilter(ctx, it, req, nil)
 	if err != nil || filter != nil {
 		t.Fatal("wrong typed source admitted")
@@ -185,7 +185,7 @@ func TestMemoryAliasPrefilterCancellationAndRetainedFallback(t *testing.T) {
 	if err == nil || copied != nil {
 		t.Fatal("cancellation exposed partial qualified maps")
 	}
-	if len(it.base.mem) != 30 || req.meta.mem != nil {
+	if len(it.base.memRows()) != 30 || req.meta.memRows() != nil {
 		t.Fatal("cancellation mutated shared state")
 	}
 	retained := context.WithValue(context.Background(), retainedAllocationKey{}, newRetainedBudget(0))
@@ -264,7 +264,7 @@ func TestMemoryAliasParsedDynamicSumUnionSixAliasSelection(t *testing.T) {
 		t.Fatalf("fixture did not produce dynamic NUMERIC SUM metadata: %+v", metric)
 	}
 	dynamic, typedNull := false, false
-	for _, row := range base.mem {
+	for _, row := range base.memRows() {
 		v := row["year_total"]
 		dynamic = dynamic || !v.Null && v.T.Scale != metric.Type.Scale
 		typedNull = typedNull || v.Null && v.T.Kind == KindDecimal
@@ -287,8 +287,8 @@ func TestMemoryAliasParsedDynamicSumUnionSixAliasSelection(t *testing.T) {
 			t.Fatalf("real parsed alias %s did not select year prefilter: %v", it.alias, err)
 		}
 		copied, err := e.qualifyMemoryJoinRows(ctx, it, req, nil)
-		if err != nil || len(copied) != 6 || len(base.mem) != 30 {
-			t.Fatalf("real parsed alias %s copied%d rows from%d: %v", it.alias, len(copied), len(base.mem), err)
+		if err != nil || len(copied) != 6 || len(base.memRows()) != 30 {
+			t.Fatalf("real parsed alias %s copied%d rows from%d: %v", it.alias, len(copied), len(base.memRows()), err)
 		}
 		for _, row := range copied {
 			v := row[it.prefix+"year_total"]

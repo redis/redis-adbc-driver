@@ -143,7 +143,7 @@ func (e *executor) bindMemoryAliasFilter(ctx context.Context, it *joinItem, req 
 	}
 	// Validate every referenced typed input before consuming/copying any row.
 	// Missing/defaulted memory fields retain the established full-scan semantics.
-	for _, row := range m.mem {
+	for _, row := range m.memRows() {
 		if err := cancelled(ctx); err != nil {
 			return nil, err
 		}
@@ -177,13 +177,14 @@ func (e *executor) qualifyMemoryJoinRows(ctx context.Context, it *joinItem, req 
 	if err != nil {
 		return nil, err
 	}
+	source := it.base.memRows()
 	var out []map[string]Value
 	if filter == nil {
-		out = make([]map[string]Value, len(it.base.mem))
+		out = make([]map[string]Value, len(source))
 	} else {
-		out = make([]map[string]Value, 0, min(len(it.base.mem), wideFetchChunk))
+		out = make([]map[string]Value, 0, min(len(source), wideFetchChunk))
 	}
-	for i, row := range it.base.mem {
+	for i, row := range source {
 		if err := cancelled(ctx); err != nil {
 			return nil, err
 		}

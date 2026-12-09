@@ -97,7 +97,7 @@ func TestSQLSnowflakeJoinsManaged(t *testing.T) {
 			WHERE l_orderkey = o_orderkey AND o_custkey = c_custkey AND c_nationkey < 2`,
 	}
 	// transient is whether the last run's streamed join handed its rows to
-	// a transient consumer (selectStreamedJoin, #679).
+	// a transient consumer (selectStreamedJoin or transientAggregate, #679).
 	var transient bool
 	run := func(sql string, snowflake bool) ([]string, string) {
 		t.Helper()
@@ -174,14 +174,16 @@ func TestSQLSnowflakeJoinsManaged(t *testing.T) {
 			}
 			streamed := transient
 			// q7's derived table evaluates its select list over the joined rows
-			// as they stream, without holding them (#679).
-			if name == "q7" && !streamed {
+			// as they stream, without holding them, and q3's and q5's
+			// aggregates read them as transient rows (#679).
+			if (name == "q7" || name == "q3" || name == "q5") && !streamed {
 				t.Fatalf("plan kind %q without transient rows", kind)
 			}
-			// The same streamed join, materialized before its select list.
-			testNoStreamedJoinSelect = true
+			// The same streamed join, materialized before its select list or
+			// read by its aggregate as map pages.
+			testNoStreamedJoinSelect, testNoTransientAggregate = true, true
 			held, heldKind := run(sql, true)
-			testNoStreamedJoinSelect = false
+			testNoStreamedJoinSelect, testNoTransientAggregate = false, false
 			if transient || heldKind != kind {
 				t.Fatalf("materialized run planned %q (transient %v), want %q", heldKind, transient, kind)
 			}

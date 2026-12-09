@@ -655,7 +655,7 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 			continue
 		}
 		it := jp.items[i]
-		if !it.base.isMem || len(it.base.mem) > snowflakeCrossRows || len(neighbours[i]) > 0 || related[i] || len(outer) > 0 {
+		if !it.base.isMem || it.base.memLen() > snowflakeCrossRows || len(neighbours[i]) > 0 || related[i] || len(outer) > 0 {
 			return nil, false // a cross product, never streamed
 		}
 		parent[i], crossDims[i] = s.fact, true

@@ -1013,6 +1013,28 @@ func (e *executor) planSubquery(ctx context.Context, sq *Subquery) error {
 // memTable builds a relation from query results. Its columns may share a
 // name (see nameColumns).
 func memTable(name string, cols []resultColumn, rows [][]Value, rename []string) (*tableMeta, error) {
+	meta, err := memTableColumns(name, cols, rename)
+	if err != nil {
+		return nil, err
+	}
+	meta.mem = memRowMaps(meta.memNames(), rows)
+	return meta, nil
+}
+
+// heldMemTable is memTable for rows that become the relation's: the caller
+// must not keep or change them. They are held by position until a reader
+// needs maps (mem_rows.go).
+func heldMemTable(name string, cols []resultColumn, rows [][]Value, rename []string) (*tableMeta, error) {
+	meta, err := memTableColumns(name, cols, rename)
+	if err != nil {
+		return nil, err
+	}
+	meta.memPos = newMemPositional(meta.memNames(), rows)
+	return meta, nil
+}
+
+// memTableColumns is memTable's relation without rows.
+func memTableColumns(name string, cols []resultColumn, rename []string) (*tableMeta, error) {
 	if rename != nil && len(rename) != len(cols) {
 		return nil, errorf(adbc.StatusInvalidArgument, "%q has %d columns but %d column names were given", name, len(cols), len(rename))
 	}
@@ -1026,15 +1048,16 @@ func memTable(name string, cols []resultColumn, rows [][]Value, rename []string)
 		meta.Columns = append(meta.Columns, columnMeta{Type: c.Type, Nullable: true})
 	}
 	meta.nameColumns(names)
-	meta.mem = make([]map[string]Value, len(rows))
-	for r, row := range rows {
-		m := make(map[string]Value, len(row))
-		for i, v := range row {
-			m[meta.Columns[i].Name] = v
-		}
-		meta.mem[r] = m
-	}
 	return meta, nil
+}
+
+// memNames is the names memTable holds its columns' values under.
+func (t *tableMeta) memNames() []string {
+	names := make([]string, len(t.Columns))
+	for i, c := range t.Columns {
+		names[i] = c.Name
+	}
+	return names
 }
 
 // nameColumns names the columns of an in-memory relation. As in Postgres,

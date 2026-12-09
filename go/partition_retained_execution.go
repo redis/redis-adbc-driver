@@ -430,5 +430,7 @@ func (e *executor) retainedMemTable(ctx context.Context, name string, cols []res
 	if err := retainedAllocate(ctx, int64(len(rows)), int64(len(cols))*512+128); err != nil {
 		return nil, err
 	}
-	return memTable(name, cols, rows, rename)
+	// Every caller hands over a query's fresh rows, which only the relation
+	// keeps.
+	return heldMemTable(name, cols, rows, rename)
 }

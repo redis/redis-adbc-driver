@@ -41,11 +41,11 @@ func ctePushdownPlan(t *testing.T, q string, enabled bool) []int {
 	defer func() { ctePushdownEnabled = old }()
 	_, p := deferredTestPlan(t, ctePushdownFixture+q)
 	if p.meta.join == nil {
-		return []int{len(p.meta.mem)}
+		return []int{len(p.meta.memRows())}
 	}
 	var out []int
 	for _, it := range p.meta.join.items {
-		out = append(out, len(it.base.mem))
+		out = append(out, len(it.base.memRows()))
 	}
 	return out
 }
@@ -68,7 +68,7 @@ func TestCTEPushdownSharesOneEvaluation(t *testing.T) {
 	if items[0].base != items[1].base {
 		t.Fatal("the two references were evaluated separately")
 	}
-	if n := len(items[0].base.mem); n != 7 {
+	if n := len(items[0].base.memRows()); n != 7 {
 		t.Fatalf("%d rows, want 7", n)
 	}
 }
@@ -113,8 +113,8 @@ func TestCTEPushdownRejectsUnsafeBodies(t *testing.T) {
 			}
 			_, pOff := deferredTestPlanWith(t, q, false)
 			_, pOn := deferredTestPlanWith(t, q, true)
-			if len(pOn.meta.mem) != len(pOff.meta.mem) {
-				t.Fatalf("pushed into an unsafe body: %d rows, unpushed %d", len(pOn.meta.mem), len(pOff.meta.mem))
+			if len(pOn.meta.memRows()) != len(pOff.meta.memRows()) {
+				t.Fatalf("pushed into an unsafe body: %d rows, unpushed %d", len(pOn.meta.memRows()), len(pOff.meta.memRows()))
 			}
 		})
 	}

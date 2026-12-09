@@ -793,7 +793,7 @@ func (e *executor) runGroupingSets(ctx context.Context, plan *selectPlan, params
 		rows = append(rows, groups...)
 	}
 	meta := *plan.meta
-	meta.mem = rows
+	meta.setMem(rows)
 	over := *plan
 	over.meta, over.grouping, over.aggregate = &meta, nil, false
 	over.sel = &SelectStmt{Where: gp.having, Limit: plan.sel.Limit, Offset: plan.sel.Offset}

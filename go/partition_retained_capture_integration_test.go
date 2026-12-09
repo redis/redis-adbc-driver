@@ -91,11 +91,11 @@ func TestRetainedSourceCaptureExactLargeIDsAndMissingValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !snapshot.isMem || len(snapshot.mem) != 2 {
+	if !snapshot.isMem || len(snapshot.memRows()) != 2 {
 		t.Fatal("incomplete capture")
 	}
 	var got []int64
-	for _, row := range snapshot.mem {
+	for _, row := range snapshot.memRows() {
 		got = append(got, row[rowIDField].I)
 		if row["id"].Null || row[rowIDField].Null || row["added"].Null || row["missing"].Null || row["missing"].I != 23 || row["id"].I != row[rowIDField].I || row["added"].I != 17 ||
 			row["label"].Null != (row["id"].I == ids[1]) || row["id"].I == ids[0] && row["label"].S != "exact" {
@@ -145,10 +145,10 @@ func TestRetainedSourceCaptureExactLargeIDsAndMissingValues(t *testing.T) {
 		}
 	}
 	again, err := capture.table(ctx, virtualMissing(old))
-	if err != nil || len(again.mem) != 2 {
+	if err != nil || len(again.memRows()) != 2 {
 		t.Fatal("pinned recapture failed", err)
 	}
-	for _, row := range again.mem {
+	for _, row := range again.memRows() {
 		if row["id"].Null || row[rowIDField].Null || row["added"].Null || row["missing"].Null || row["missing"].I != 23 || row["id"].I != row[rowIDField].I || row["added"].I != 17 ||
 			row["label"].Null != (row["id"].I == ids[1]) || row["id"].I == ids[0] && row["label"].S != "exact" {
 			t.Fatal("recapture changed exact values")
@@ -213,7 +213,7 @@ func TestRetainedSourceCaptureApplicationOwnership(t *testing.T) {
 				t.Fatal(err)
 			}
 			var found []string
-			for _, row := range snapshot.mem {
+			for _, row := range snapshot.memRows() {
 				key := row[keyField].S
 				fields, ok := before[key]
 				if !ok || row[keyField].Null || row["name"].Null || row["name"].S != fields["name"] || row["n"].Null || fmt.Sprint(row["n"].I) != fields["n"] {
@@ -380,7 +380,7 @@ func TestRetainedSourceCaptureForeignPrefixesAndFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	for _, row := range snapshot.mem {
+	for _, row := range snapshot.memRows() {
 		got = append(got, row[keyField].S)
 	}
 	slices.Sort(got)

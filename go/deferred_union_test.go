@@ -38,7 +38,7 @@ func TestDeferredUnionStructureAndResults(t *testing.T) {
 	const prefix = `WITH a(d,v) AS (VALUES (1,10),(1,10),(2,20),(NULL,30)) `
 	q := prefix + `SELECT d,v FROM (SELECT d,v FROM a UNION ALL SELECT d,v FROM a) u WHERE d=1 ORDER BY v`
 	e, p := deferredTestPlan(t, q)
-	if p.meta.view == nil || !p.meta.view.unionDemand || len(p.meta.mem) != 0 {
+	if p.meta.view == nil || !p.meta.view.unionDemand || len(p.meta.memRows()) != 0 {
 		t.Fatal("UNION source was eagerly materialized")
 	}
 	if p.meta.view.plan.setop == nil {
@@ -103,7 +103,7 @@ func TestDeferredUnionConservativeFallback(t *testing.T) {
 	for def, m := range e.cache.ctes {
 		if def.Name == "u" {
 			found = true
-			if m.view != nil || len(m.mem) != 4 {
+			if m.view != nil || len(m.memRows()) != 4 {
 				t.Fatal("shared CTE was deferred or truncated")
 			}
 		}

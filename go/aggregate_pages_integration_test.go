@@ -138,7 +138,7 @@ func TestAggregateSharedMemoryRows(t *testing.T) {
 		if len(groups) != 1 || len(groups[0].rep) != 1 {
 			t.Fatalf("groups: %v", groups)
 		}
-		if meta.mem[0]["v"].I != 10 || meta.mem[1]["v"].I != 20 {
+		if meta.memRows()[0]["v"].I != 10 || meta.memRows()[1]["v"].I != 20 {
 			t.Fatal("pruned shared source rows")
 		}
 	}

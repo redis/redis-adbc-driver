@@ -37,7 +37,7 @@ func (e *executor) deferredPlanRowBound(ctx context.Context, p *selectPlan) (int
 		return e.deferredUnionRowBound(ctx, m)
 	}
 	if m.isMem {
-		return int64(len(m.mem)), true
+		return int64(m.memLen()), true
 	}
 	scope := snapshotOf(ctx)
 	if e.store == nil || !e.store.snapshots || scope == nil || scope.pin == nil || !managedRowIDTable(m) || m.SnapshotRows == nil || len(m.PendingCleanup) != 0 || validateSnapshotDescriptor(ctx, m) != nil {

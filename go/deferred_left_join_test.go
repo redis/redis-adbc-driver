@@ -70,17 +70,17 @@ func TestDeferredLeftDemandClonesAndPushesOnlyPreservedSide(t *testing.T) {
 func TestDeferredLeftDemandNarrowsBeforeJoinWork(t *testing.T) {
 	e, _, _, leaf := leftUnionPlan(t)
 	left := leaf.meta.join.items[0].base
-	retained := left.mem[0]
-	left.mem = nil
+	retained := left.memRows()[0]
+	left.setMem(nil)
 	for range 2000 {
 		row := map[string]Value{}
 		for k, v := range retained {
 			row[k] = v
 		}
 		row["d"] = intValue(typeInt32, 2)
-		left.mem = append(left.mem, row)
+		left.setMem(append(left.memRows(), row))
 	}
-	left.mem = append(left.mem, retained)
+	left.setMem(append(left.memRows(), retained))
 	ctx := context.WithValue(context.Background(), retainedAllocationKey{}, newRetainedBudget(20000))
 	lv := &lazyView{plan: leaf, names: []string{"d", "site", "ret"}, unionDemand: true}
 	filter := &Binary{Op: "AND", L: &Binary{Op: "=", L: &ColumnRef{Name: "d"}, R: &Literal{V: intValue(typeInt32, 1)}}, R: &Binary{Op: "=", L: &ColumnRef{Name: "site"}, R: &Literal{V: intValue(typeInt32, 7)}}}
