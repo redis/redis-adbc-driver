@@ -81,7 +81,11 @@ are unsafe, including nonindexable overlays and native IDs at or above 2^53.
 Each worker seeks an exact signed-int64 interval in every immutable segment
 and resolves newest versions and tombstones before applying the full predicate.
 Flex needs neither aggregate cursors nor SORTABLE. Existing safe Search-backed
-paths remain available on standard Software.
+paths remain available on standard Software. On a Flex table, a Search filter
+whose complete candidates fit the shared candidate budget is read once by the
+coordinator, and the workers divide its 4,096-row chunks instead of ranges
+(`complete_flex_candidates=true`), one worker per chunk at most; a one-worker
+grant reads them too ([Flex](redis-flex.md#statement-snapshot-implementation)).
 
 One-worker grants use the same normalized directory source. Partial reducers keep
 exact integer/decimal accumulation and NULL/NaN semantics. All ranges retain the
