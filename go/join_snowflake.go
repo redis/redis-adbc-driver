@@ -861,7 +861,8 @@ func (e *executor) scanParallelDimension(ctx context.Context, shape *starShape, 
 	}
 	// A dimension filtered by a small fact's keys (factKeyDemand) is one
 	// Search union of at most demandTermLimit keys: read serially, without
-	// the row-sequence read and candidate count of the chunked reader.
+	// the row-sequence read and candidate count of the chunked reader. A
+	// longer demand (factKeysExpr) may not be pushed, so the count decides.
 	for _, dim := range shape.dims {
 		if dim.item == item && dim.factKeyed {
 			return false, nil
