@@ -670,11 +670,12 @@ func (e *executor) havingSubqueryValues(ctx context.Context, x Expr, types map[s
 const flexAggregateCandidateRows = 4096
 
 // flexAggregateCandidates returns, with Flex, the complete Search candidates
-// of a partitioned aggregate's filter and their row-ID chunks, when they fit
-// the table's shared candidate budget (flexSharedFor): the partitions then
-// read only those rows, where exact directory partitions read every row of
-// the table (TPC-DS Q44's ss_store_sk = 4, a sixth of store_sales). The
-// filter is counted first, so
+// of a partitioned or parallel (ungrouped) aggregate's filter and their row-ID
+// chunks, when they fit the table's shared candidate budget (flexSharedFor):
+// the partitions then read only those rows, where exact directory partitions
+// read every row of the table (TPC-DS Q44's ss_store_sk = 4, a sixth of
+// store_sales; ClickBench Q2's AdvEngineID <> 0, 2% of hits). The filter is
+// counted first, so
 // one that selects most of a large table costs a count, not a refused fetch
 // of the budget's rows. Row-ID windows of the count may prove the refusal
 // first (flexCandidatesOverBudget): TPC-H Q1's count of 5.9M lineitem rows
