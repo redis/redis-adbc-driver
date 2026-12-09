@@ -692,7 +692,7 @@ func identityValueError(name string) error {
 func (s *store) ownedSequences(ctx context.Context, schema, table string, ids ...int64) ([]*sequenceMeta, error) {
 	names, err := scanSet(ctx, s.redis(ctx), sequencesKey(schema)).Result()
 	if err != nil {
-		return nil, err
+		return nil, wrapRedis(err, "failed to list owned sequences")
 	}
 	var out []*sequenceMeta
 	for _, name := range names {
