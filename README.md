@@ -238,7 +238,7 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-### Main including #906 (2026-12-08)
+### Analytical suites: main including #906 (2026-12-08)
 
 Reran **SSB, TPC-H and TPC-DS at SF 0.1** from main frozen at run start, `e2080bcf`, including #905 and #906, on three dedicated EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF**. All 134 queries passed full fetched-result validation on four products: **2,144 outputs**. Fresh RAM indexes have live-verified integer-key TAG mirrors. Seconds are sums of per-query native medians including full fetch.
 
@@ -250,7 +250,21 @@ Reran **SSB, TPC-H and TPC-DS at SF 0.1** from main frozen at run start, `e2080b
 
 These are informal comparisons. Embedded DuckDB and client/server products have different resource and transport profiles. The measured source predates #908.
 
-See the [complete results, validation and replay scripts](benchmarks/olap-release/results/main906-sf01-ec2-2026-12-08/README.md) and [historical benchmarks and comparisons](benchmarks/olap-release/HISTORY.md).
+See the [complete analytical results, validation and replay scripts](benchmarks/olap-release/results/main906-sf01-ec2-2026-12-08/README.md).
+
+### Client workloads including live mode (2026-12-08 Pacific)
+
+Reran slide 4's representative workloads from main `47040563` on one dedicated **EC2 m7g.2xlarge** using **Redis Software RAM with verified active 4x QPF**, TLS/RESP3, and a Linux client in the server network namespace. All **60 trials validated**, including 12 warmups and 512 exact typed point results. One client/writer, lower is better. Units differ by row.
+
+| Scenario | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
+|---|---:|---:|---:|---:|
+| Point read, p50 (ms) | 2.989 | 2.872 | 2.687 | 0.200 |
+| Fetch 100K rows, total (s) | 5.912 | 11.661 | 13.083 | 18.716 |
+| Insert 10K rows, total (s) | 7.656 | 6.107 | 11.608 | 4.775 |
+
+Managed mode owns its data and provides statement snapshots. Unmanaged and live modes use application-owned HASHes; **live mode gives the driver ownership of the Search index**. Point reads use a 1K-row, four-column fixture and persistent known-address clients. Fetch/insert use a public deterministic 105-column fixture; bulk totals include fresh worker startup, conversion and connections. Inserts use SQL for ADBC and HSET for redis-py. Server/client caps are 16/4 GiB with four CPUs each and a 4-GiB Redis database. These modes provide different guarantees. The prior November 18 wide fixture and host differ, so this is not a matched before/after speedup comparison.
+
+See the [complete client results and replay scripts](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md). [Earlier analytical summaries](benchmarks/olap-release/HISTORY.md) and the [November 18 client study](benchmarks/table-modes/release-v0029-2026-11-18/report.md) preserve historical measurements.
 
 ## Compatibility and validation
 

@@ -1,0 +1,20 @@
+{
+  "captured_utc": "2026-12-09T03:38:41.772929+00:00",
+  "distribution": "Redis Software",
+  "mode": "RAM",
+  "status": "active",
+  "redis_version": "8.8.0",
+  "qpf": {
+    "active": true,
+    "scaling_factor": 4
+  },
+  "search_workers": 6,
+  "routing": "mnp",
+  "connections": 32,
+  "database_memory_bytes": 4294967296,
+  "eviction_policy": "noeviction",
+  "active_primary_shards": 1,
+  "resp_version": 3,
+  "tls_certificate_and_hostname_verified": true,
+  "database_verified_empty": true
+}
