@@ -1,0 +1,23 @@
+{
+  "region": "us-west-2",
+  "instance_type": "m7g.2xlarge",
+  "ami_id": "YOUR_VERIFIED_UBUNTU_24_04_ARM64_AMI",
+  "subnet_id": "YOUR_EXISTING_SUBNET",
+  "security_group_ids": [
+    "YOUR_EXISTING_RESTRICTED_SECURITY_GROUP"
+  ],
+  "ssm_instance_profile": "YOUR_EXISTING_SSM_INSTANCE_PROFILE_OR_REMOVE_IF_DEFAULT_MANAGEMENT_IS_VERIFIED",
+  "tags": {
+    "Name": "YOUR_NAME-adbc-slide4-live",
+    "owner": "your_verified_owner",
+    "team": "your_verified_team"
+  },
+  "policy_verified_utc": "REVERIFY_CURRENT_POLICY_AND_ENTER_UTC_TIMESTAMP",
+  "policy_reference": "KEEP_ACTUAL_INTERNAL_REFERENCE_ONLY_IN_PRIVATE_CONFIG",
+  "approved_team_values": [
+    "your_verified_team"
+  ],
+  "driver_revision": "47040563dd51f3c4b7f18a0b032516d58333ff04",
+  "redis_image": "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
+  "shutdown_minutes": 180
+}
