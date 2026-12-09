@@ -1,0 +1,9 @@
+{
+  "command": "python3 -m unittest discover -s benchmarks/olap-release -p 'test_*.py'",
+  "status": "passed",
+  "tests": 198,
+  "skipped": 3,
+  "failures": 0,
+  "errors": 0,
+  "duration_seconds": 23.912
+}

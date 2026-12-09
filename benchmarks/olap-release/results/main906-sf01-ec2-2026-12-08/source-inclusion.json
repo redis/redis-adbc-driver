@@ -1,0 +1,23 @@
+{
+  "driver_source_commit": "e2080bcfe232b1a494bda2c31792abe4518f2903",
+  "previous_driver_source_commit": "4b924c4ddbdc1ba3db09a0a0cca6af12cb2d8584",
+  "merge_ancestry": [
+    {
+      "pull_request": 905,
+      "merge_commit": "e973d2f4d1b5f4cf99c1c87e5178afe752ee6311",
+      "ancestor_of_measured_source": true
+    },
+    {
+      "pull_request": 906,
+      "merge_commit": "e2080bcfe232b1a494bda2c31792abe4518f2903",
+      "ancestor_of_measured_source": true
+    }
+  ],
+  "previous_measured_source_is_ancestor": true,
+  "subsequent_main_change_not_measured": {
+    "pull_request": 908,
+    "merge_commit": "786ad06416451d9413e706186f26ccce6ee1fb38",
+    "merged_utc": "2026-12-08T23:01:30Z",
+    "excluded_from_this_frozen_run": true
+  }
+}

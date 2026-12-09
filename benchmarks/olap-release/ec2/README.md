@@ -545,3 +545,7 @@ The [#899 study and replay instructions](../results/issue899-sf01-ec2-2026-12-08
 ## Merged #677/#679/#899 rerun
 
 The [merged-main SF 0.1 study](../results/merged-main-sf01-ec2-2026-12-08/README.md) uses fresh RAM indexes and [replay instructions](../results/merged-main-sf01-ec2-2026-12-08/RUNBOOK.md). `index_mirror_proof.py --root PRIVATE_ROOT`, run postflight in the owned Software network namespace, verifies actual FT.INFO integer-key TAG mirror fields/types and exports counts/schema without physical index names. This observer does not alter indexes or query execution.
+
+## Main including #906 rerun
+
+The [main including #906 SF 0.1 study](../results/main906-sf01-ec2-2026-12-08/README.md) uses fresh RAM indexes and [replay instructions](../results/main906-sf01-ec2-2026-12-08/RUNBOOK.md). `index_mirror_proof.py --root PRIVATE_ROOT`, run postflight in the owned Software network namespace, verifies actual FT.INFO integer-key TAG mirror fields/types and exports counts/schema without physical index names. This observer does not alter indexes or query execution.

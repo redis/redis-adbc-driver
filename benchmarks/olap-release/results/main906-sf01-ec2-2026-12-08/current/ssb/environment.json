@@ -1,0 +1,65 @@
+{
+  "driver_source_commit": "e2080bcfe232b1a494bda2c31792abe4518f2903",
+  "host": {
+    "instance_type": "m7g.2xlarge",
+    "region": "us-west-2",
+    "vcpus": 8,
+    "architecture": "aarch64",
+    "platform": "Linux-7.0.0-1021-aws-aarch64-with-glibc2.39",
+    "physical_memory_bytes": 33014837248
+  },
+  "servers": {
+    "redis": {
+      "cpu_set": "0-3",
+      "memory_limit_bytes": 17179869184,
+      "memory_and_swap_limit_bytes": 17179869184,
+      "image": "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
+      "image_digests": [
+        "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6"
+      ]
+    },
+    "postgresql": {
+      "cpu_set": "0-3",
+      "memory_limit_bytes": 8589934592,
+      "memory_and_swap_limit_bytes": 8589934592,
+      "image": "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+      "image_digests": [
+        "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+      ]
+    },
+    "clickhouse": {
+      "cpu_set": "0-3",
+      "memory_limit_bytes": 8589934592,
+      "memory_and_swap_limit_bytes": 8589934592,
+      "image": "clickhouse/clickhouse-server@sha256:f7a3ed608f6bed90979c88d4abf1e9383d2a07cb2520e8cf4e8462c388333ea0",
+      "image_digests": [
+        "clickhouse/clickhouse-server@sha256:f7a3ed608f6bed90979c88d4abf1e9383d2a07cb2520e8cf4e8462c388333ea0"
+      ]
+    }
+  },
+  "source_tables": {
+    "customer": 3000,
+    "date_": 2557,
+    "lineorder": 600597,
+    "part": 20000,
+    "supplier": 200
+  },
+  "packages": {
+    "duckdb": "2.0.1",
+    "pyarrow": "26.0.1",
+    "adbc-driver-manager": "1.13.0",
+    "adbc-driver-postgresql": "1.13.0",
+    "clickhouse-connect": "1.14.0",
+    "sqlglot": "30.38.0",
+    "psycopg": "3.3.9",
+    "redis": "8.2.0"
+  },
+  "harness_file_sha256": {
+    "run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+    "isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+    "supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+    "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+    "diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+    "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+  }
+}
