@@ -1570,7 +1570,7 @@ func (s *store) rebuildSnapshotTableIndexes(ctx context.Context, tables []*table
 		pipe := s.client.Pipeline()
 		pipe.Set(ctx, metaKey(meta.Schema, meta.Name), raw, 0)
 		if _, err := pipe.Exec(ctx); err != nil {
-			return err
+			return wrapRedis(err, "failed to record the final snapshot index")
 		}
 		if deferred {
 			finishSnapshotIndex(ctx, meta)
@@ -1636,7 +1636,7 @@ func (s *store) validateSnapshotTables(ctx context.Context, tables []*tableMeta)
 						gcOrdered = true
 						polled, err := s.awaitFlexIndexGCCycle(ctx, meta.index(), count, info)
 						if err != nil {
-							return err
+							return wrapRedis(err, "Flex index GC wait stopped")
 						}
 						if polled {
 							continue
@@ -1668,7 +1668,7 @@ func (s *store) validateSnapshotTables(ctx context.Context, tables []*tableMeta)
 			}
 			select {
 			case <-ctx.Done():
-				return ctx.Err()
+				return cancelled(ctx)
 			case <-time.After(10 * time.Millisecond):
 			}
 		}
@@ -1678,7 +1678,7 @@ func (s *store) validateSnapshotTables(ctx context.Context, tables []*tableMeta)
 			return err
 		}
 		if err := s.client.Set(ctx, metaKey(meta.Schema, meta.Name), raw, 0).Err(); err != nil {
-			return err
+			return wrapRedis(err, "failed to record validated snapshot rows")
 		}
 	}
 	return prepareSnapshotCompactionQueue(ctx, tables)
