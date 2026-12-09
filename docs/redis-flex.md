@@ -112,6 +112,12 @@ and each directory worker used to count it, be refused by its own
 read exact directory ranges without counting the filter again
 ([record](sdlc/changes/flex-scalar-aggregate-candidates/validation.md)).
 
+Managed reads in Flex mode pipeline one `HMGET` per row HASH. The
+[`FCALL_RO` batch reader](hash-batch-reads.md) stays refused there even with
+`adbc.redis.hash_batch_reads=true`: on a Software Flex fixture it was slower
+or no faster, both for rows held in the RAM tier and for rows read from
+flash ([record](sdlc/changes/flex-hash-batch-measure/validation.md)).
+
 In Flex mode, `adbc.redis.query_workers` and
 `adbc.redis.query_worker_budget` default to 32 (the driver maximum) when they are not set
 explicitly. Each parallel directory reader mostly waits on server replies here,

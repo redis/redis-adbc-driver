@@ -12,6 +12,9 @@ Eligibility requires an existing published managed snapshot pin, RAM mode and
 at least eight keys. Writers, maintenance, unpinned/staging reads, live external
 HASHes and Flex keep the existing reader. All admitted canonical physical keys
 share the existing `{meta}` Cluster slot, including escaped schema names.
+On Software Flex, batching was slower or no faster than per-row reads, both
+on a table held in the RAM tier and on one read from flash, so Flex mode keeps
+refusing it ([measurement](sdlc/changes/flex-hash-batch-measure/validation.md)).
 
 Each `FCALL_RO` sends projected fields once for up to 128 explicit keys. Requests
 have a conservative 64 KiB budget, replies 256 KiB, with at most 128 fields.

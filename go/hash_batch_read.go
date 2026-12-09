@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -51,9 +52,14 @@ return {#rows,rows}
 
 var hashBatchRead = newReadOnlyRedisFunction(hashBatchReadLua)
 
+// hashBatchFlexMeasurement lets the opt-in measurement test admit Flex mode
+// (docs/sdlc/changes/flex-hash-batch-measure). Nothing else sets it: Flex
+// mode keeps the per-row HMGET reader.
+var hashBatchFlexMeasurement atomic.Bool
+
 func (s *store) hashBatchEligible(ctx context.Context, keys, fields []string) bool {
 	scope := snapshotOf(ctx)
-	if s.hashBatchReadsDisabled || !s.snapshots || s.flexEnabled() || scope == nil || scope.store != s || scope.pin == nil || scope.write || scope.maintenance || len(keys) < 8 || len(fields) == 0 || len(fields) > hashBatchFields {
+	if s.hashBatchReadsDisabled || !s.snapshots || s.flexEnabled() && !hashBatchFlexMeasurement.Load() || scope == nil || scope.store != s || scope.pin == nil || scope.write || scope.maintenance || len(keys) < 8 || len(fields) == 0 || len(fields) > hashBatchFields {
 		return false
 	}
 	bytes := 256
