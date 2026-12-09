@@ -1,0 +1,17 @@
+{
+  "slide_count": 29,
+  "updated_visible_slide_numbers": [
+    4
+  ],
+  "all_12_values_match_audited_native_summary": true,
+  "editable_native_google_slides_table": true,
+  "five_columns_include_live_mode": true,
+  "all_pages_rendered": true,
+  "changed_slide_visually_checked": true,
+  "other_28_slides_pixel_identical": true,
+  "source_link_verified": "https://github.com/redis/redis-adbc-driver/pull/913",
+  "six_prior_release_note_headers_distinguish_current_slide4_from_original_dated_charts": true,
+  "original_release_measurements_preserved": true,
+  "readback_fallback": "Native full-presentation reader unavailable; complete editable PPTX structure and native PDF inspected. Original table text cleared and retained as an empty template underlay; editable five-column replacement occupies the original frame.",
+  "visual_repair_passes": 0
+}

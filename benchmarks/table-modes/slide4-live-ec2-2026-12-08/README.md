@@ -42,3 +42,5 @@ The initial 8-GiB server cap was insufficient for Software to admit a 4-GiB data
 The owned EC2 instance is independently verified terminated; the task-owned temporary security group is verified deleted. The root volume is verified absent. [Cleanup receipt](cleanup.json). Compute upper estimate **$0.1380**, excluding storage/network and billing adjustments. Credentials, license files, actual infrastructure/ownership/policy identifiers, registration names, full configuration and raw operational receipts remain private.
 
 [Publication checks](publication-audit.json) cover finite JSON, full evidence audit, source/library/script identity, local links, privacy and unchanged historical studies. Documentation/tests and CI results are recorded on the pull request.
+
+Slide 4 now includes the live-mode column. All twelve native table values match the audited summary, the current report hyperlink works, and all 29 slides render. The other 28 slides are pixel-identical. Notes on the six older client-workload slides now distinguish the current slide 4 run from their retained November 18 release evidence. See [slide verification](slides-verification.json).
