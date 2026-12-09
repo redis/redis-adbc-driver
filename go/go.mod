@@ -3,7 +3,7 @@ module github.com/adbc-drivers/redis/go
 go 1.27.5
 
 require (
-	github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261115080055-809dff5b62b1
+	github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261208210242-7b9c174d19f1
 	github.com/apache/arrow-adbc/go/adbc v1.13.0
 	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/dlclark/regexp2/v2 v2.14.0
@@ -14,7 +14,7 @@ require (
 )
 
 require (
-	github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20261115080055-809dff5b62b1 // indirect
+	github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20261208210242-7b9c174d19f1 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/apache/thrift v0.25.0 // indirect
 	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
