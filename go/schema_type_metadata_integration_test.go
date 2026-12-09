@@ -81,7 +81,7 @@ func TestSQLDeclarationMetadataSurfaces(t *testing.T) {
 			}
 			// These callbacks populate standard ADBC GetObjects xdbc_type_name.
 			impl := st.(*statementImpl).conn
-			tables, err := impl.GetTablesForDBSchema(h.ctx, "redis", rel.schema, &rel.name, nil, true)
+			tables, err := impl.GetTablesForDBSchema(h.ctx, "redis", rel.schema, &rel.name, nil, nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}

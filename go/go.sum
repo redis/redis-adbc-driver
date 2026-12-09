@@ -1,7 +1,7 @@
-github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261115080055-809dff5b62b1 h1:HOEKspbPKlWHiiWhJSM8IPe7Et8HiqgceCs+VTxstJ4=
-github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261115080055-809dff5b62b1/go.mod h1:Ll9Ioa389zn/env6GvJOpGdUxszi5sSlzvaTeH8AUIQ=
-github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20261115080055-809dff5b62b1 h1:i9tagk1vNIcN/y0YqIEhuQqdgPXlvwW2ZfARMdFiXVc=
-github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20261115080055-809dff5b62b1/go.mod h1:4qbgF82Arsp6sb/1fgBTeSSazLeVhZEIPSx3ooJsW0Y=
+github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261208210242-7b9c174d19f1 h1:ukEcb4stuDs+88nOU+j6PV01UpP6du8OK/ExDTUlfEA=
+github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261208210242-7b9c174d19f1/go.mod h1:iFR4aP5w9VhNn/ds9r7jQx386eVH4PM4mXPJIGGMTWY=
+github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20261208210242-7b9c174d19f1 h1://Akrq8ofiYdy7YYY4PUfgFHpx6P6t+pts09LCibo9Q=
+github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20261208210242-7b9c174d19f1/go.mod h1:c9JshPE0qMUX3+F3Yg/QuU1e7az7pFnHzYESgyrQang=
 github.com/andybalholm/brotli v1.3.0 h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=
 github.com/andybalholm/brotli v1.3.0/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
 github.com/apache/arrow-adbc/go/adbc v1.13.0 h1:MmZz52SJqESrQ3sE2YMTHE+2eUekp9jY4l5WfnO8X6E=
