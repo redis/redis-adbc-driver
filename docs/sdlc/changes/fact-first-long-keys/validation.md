@@ -92,3 +92,17 @@ Not run: the OSS Cluster API shards, Flex (the change is RAM only) and
 
 The host ran for about 35 minutes and was terminated, with its security group
 deleted, after the results were copied.
+
+## After merging `main` `786ad064`
+
+#908 (transient join rows, #679) merged after the measurement and changed
+`join_stream.go`. It already reports `transient_rows` in the fact-first
+plans. The branch merged it without conflicts. On the merged tree:
+
+- `go vet ./...` and the unit-only pass passed.
+- On the local Software fixture (correctness only),
+  `TestSQLStreamedJoinLongFactKeys`,
+  `TestSQLStreamedJoinSmallKeyedFactReadsFirst` and
+  `TestSQLSnowflakeJoinsManaged` passed.
+
+The timings above are on `e2080bcf`, before #908. They were not re-measured.
