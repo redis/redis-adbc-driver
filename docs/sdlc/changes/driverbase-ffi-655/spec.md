@@ -23,6 +23,12 @@ The check covers `driver.go` only. `utils.c` and `utils.h` are clang-formatted t
 | `GetStatisticNames` naming its own function in errors | Template copy/paste bug | upstream fix |
 | Partition release clears `num_partitions` and `release` | Template leaves a released struct looking live | upstream fix |
 
+Update 2026-12-09: the pin moved to `7b9c174d19f1`, which includes #258, so the
+patch no longer carries the `BindStream` row; `driver.go` is unchanged. #258
+also removed the placeholder releases from `StatementImplBase.Bind`/`BindStream`
+(step (b) of driverbase-go#243, which the [intent](intent.md) records as not started). The ASAN/UBSAN C
+validation step remains. See the [driverbase refresh](../driverbase-refresh-2026-12/spec.md).
+
 Removed from the local file and restored to the template form:
 - `setErr` (literal text) and `fmtErr` (format plus arguments) as separate functions. The behavior is unchanged: forwarded text is never a format string, and vet passes with `-tags driverlib`.
 - `case "warn", "warning":`.

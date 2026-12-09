@@ -468,7 +468,7 @@ func (s *store) snapshotDirtyTables(ctx context.Context) ([]*tableMeta, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, wrapRedis(err, "failed to read private snapshot table descriptor")
 		}
 		var m tableMeta
 		if err := json.Unmarshal(raw, &m); err != nil || metaKey(m.Schema, m.Name) != key {
@@ -512,7 +512,7 @@ func (s *store) pruneSnapshotMetadata(ctx context.Context) error {
 		slot := snapshotMetadataSlot(suffix)
 		n, err := once(ctx, s.redis(ctx), "FCALL", redisFunctionName(snapshotMetadataPruneValue), 6, snapshotCatalogKey, snapshotMetadataBucket(scope.id, slot), snapshotWorkspace(scope.id)+suffix, snapshotMetadataGraph, snapshotMetadataValueQueue, snapshotMetadataDirectory(scope.id, slot), scope.id, scope.pin.token, slot, suffix).Int()
 		if err != nil {
-			return err
+			return wrapRedis(err, "failed to prune private snapshot metadata")
 		}
 		if n == 1 {
 			delete(scope.metadata.buckets[slot], suffix)

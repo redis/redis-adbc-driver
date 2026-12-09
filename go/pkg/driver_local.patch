@@ -177,7 +177,7 @@ diff --git template/driver.go local/driver.go
  	rec, e := cdata.ImportCRecordBatch(toCdataArray(values), toCdataSchema(schema))
  	if e != nil {
  		// if there was an error, we need to manually release the input
-@@ -1706,11 +1732,17 @@ func RedisStatementBindStream(stmt *C.struct_AdbcStatement, stream *C.struct_Arr
+@@ -1706,6 +1732,10 @@ func RedisStatementBindStream(stmt *C.struct_AdbcStatement, stream *C.struct_Arr
  		return C.ADBC_STATUS_INVALID_STATE
  	}
  
@@ -188,15 +188,7 @@ diff --git template/driver.go local/driver.go
  	rdr, e := cdata.ImportCRecordReader(toCdataStream(stream), nil)
  	if e != nil {
  		return C.AdbcStatusCode(errToAdbcErr(err, e))
- 	}
--	e = st.stmt.BindStream(st.NewContext(), rdr.(array.RecordReader))
-+	reader := rdr.(array.RecordReader)
-+	defer reader.Release()
-+	e = st.stmt.BindStream(st.NewContext(), reader)
- 	return C.AdbcStatusCode(errToAdbcErr(err, e))
- }
- 
-@@ -1832,6 +1864,8 @@ func releasePartitions(partitions *C.struct_AdbcPartitions) {
+@@ -1834,6 +1864,8 @@ func releasePartitions(partitions *C.struct_AdbcPartitions) {
  	partitions.partitions = nil
  	partitions.partition_lengths = nil
  	partitions.private_data = nil

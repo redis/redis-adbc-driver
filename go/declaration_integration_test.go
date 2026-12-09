@@ -43,7 +43,7 @@ func TestSQLDeclarationMetadataLifecycle(t *testing.T) {
 	constraints := func() []driverbase.ConstraintInfo {
 		t.Helper()
 		table := "it_decl_child"
-		tables, err := impl.GetTablesForDBSchema(h.ctx, catalogName, defaultSchema, &table, nil, true)
+		tables, err := impl.GetTablesForDBSchema(h.ctx, catalogName, defaultSchema, &table, nil, nil, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +156,7 @@ func TestSQLDeclarationAlterAndArrowReplacement(t *testing.T) {
 	usage := func() []driverbase.ConstraintColumnUsage {
 		t.Helper()
 		table := "it_decl_epoch_child"
-		tables, err := impl.GetTablesForDBSchema(h.ctx, catalogName, defaultSchema, &table, nil, true)
+		tables, err := impl.GetTablesForDBSchema(h.ctx, catalogName, defaultSchema, &table, nil, nil, true)
 		if err != nil {
 			t.Fatal(err)
 		}

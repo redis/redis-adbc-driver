@@ -433,9 +433,10 @@ func (c *connectionImpl) NewStatement(ctx context.Context) (adbc.StatementWithCo
 		diagOpts:          c.diagOpts,
 		partitionCount:    c.partitionCount,
 	}
-	// Not driverbase.NewStatement(st): its wrapper embeds the StatementImpl
-	// interface, which hides Cancel from AdbcStatementCancel (it looks for
-	// driverbase.StatementCanceler).
+	// Not driverbase.NewStatement(st): its wrapper adds no behavior and
+	// exposes only the StatementImpl method set. Before driverbase-go#253 put
+	// StatementCanceler in that set, it hid Cancel from AdbcStatementCancel;
+	// it would still hide the concrete type and any optional interface outside it.
 	return st, nil
 }
 
@@ -633,7 +634,12 @@ func (c *connectionImpl) GetDBSchemasForCatalog(ctx context.Context, catalog str
 	return out, nil
 }
 
-func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog string, schema string, tableFilter *string, columnFilter *string, includeColumns bool) ([]driverbase.TableInfo, error) {
+// GetTablesForDBSchema lists the schema's relations. A nonempty tableTypes
+// keeps only those exact kinds ("TABLE", "MATERIALIZED VIEW", "VIEW"), the
+// same match driverbase's GetObjects post-filter applies, so pushing it down
+// changes no result: it skips listing and describing unrequested kinds.
+func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog string, schema string, tableFilter *string, columnFilter *string, tableTypes []string, includeColumns bool) ([]driverbase.TableInfo, error) {
+	wantKind := func(kind string) bool { return len(tableTypes) == 0 || slices.Contains(tableTypes, kind) }
 	ctx, pin, snapshotErr := c.store.acquireSnapshot(ctx)
 	if snapshotErr != nil {
 		return nil, snapshotErr
@@ -658,13 +664,18 @@ func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog strin
 	if !isTempSchema(schema) {
 		schema = catalogSchema(catalog, schema)
 	}
-	tables, err := c.store.listTables(ctx, schema)
-	if err != nil {
-		return nil, err
+	var tables, views []string
+	var err error
+	// Table metadata decides TABLE versus MATERIALIZED VIEW.
+	if wantKind("TABLE") || wantKind("MATERIALIZED VIEW") {
+		if tables, err = c.store.listTables(ctx, schema); err != nil {
+			return nil, err
+		}
 	}
-	views, err := c.store.listViews(ctx, schema)
-	if err != nil {
-		return nil, err
+	if wantKind("VIEW") {
+		if views, err = c.store.listViews(ctx, schema); err != nil {
+			return nil, err
+		}
 	}
 	type entry struct{ name, kind string }
 	var entries []entry
@@ -684,7 +695,9 @@ func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog strin
 		if metas[i] != nil && metas[i].MaterializedSQL != "" {
 			kind = "MATERIALIZED VIEW"
 		}
-		entries = append(entries, entry{n, kind})
+		if wantKind(kind) {
+			entries = append(entries, entry{n, kind})
+		}
 	}
 	for _, n := range views {
 		entries = append(entries, entry{n, "VIEW"})

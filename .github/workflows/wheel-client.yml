@@ -53,7 +53,7 @@ jobs:
         with:
           name: ${{ inputs.artifact }}
           path: dist
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
         if: steps.capability.outputs.enabled == 'true'
       - name: Install the packaged wheel and selected client
         if: steps.capability.outputs.enabled == 'true'

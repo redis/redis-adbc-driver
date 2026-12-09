@@ -2,4 +2,4 @@ pyarrow==26.0.1
 adbc-driver-manager==1.13.0
 redis[hiredis]==8.2.0
 hiredis==3.5.0
-requests==2.32.5
+requests==2.34.2

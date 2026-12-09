@@ -478,7 +478,9 @@ func (s *store) prepareSnapshotDelta(ctx context.Context, schema, table string) 
 	p := s.redis(ctx).Pipeline()
 	p.Set(ctx, metaKey(schema, table), raw, 0)
 	if _, err := p.Exec(ctx); err != nil {
-		return err
+		// Includes the private metadata copy that resolving the key runs. A
+		// stopped caller is CANCELLED/TIMEOUT; the private workspace is aborted.
+		return wrapRedis(err, "failed to stage the snapshot table descriptor")
 	}
 	return nil
 }

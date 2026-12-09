@@ -142,7 +142,7 @@ jobs:
       - name: Check native installer lifecycle and failure recovery
         run: python3 -m unittest discover -s scripts -p test_install_driver.py -v
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Check ClickBench loading helpers
         run: |
@@ -195,7 +195,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       # The validation suite loads go/build/libadbc_driver_redis.so.
       - name: Build
@@ -513,7 +513,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Build
         working-directory: go
