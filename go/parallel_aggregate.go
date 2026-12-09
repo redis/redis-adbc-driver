@@ -194,10 +194,31 @@ func (e *executor) parallelAggregate(ctx context.Context, plan *selectPlan, wp w
 	}
 	tuningQuery := wp.query
 	directoryQuery := "*"
+	// With Flex, cands are the filter's complete Search candidates, read once
+	// here when they fit the shared budget, and candBounds their row-ID
+	// chunks: the workers divide those instead of directory ranges.
+	var cands *snapshotCandidateScan
+	var candBounds [][2]string
+	var windows flexWindowOutcome
 	if directory && e.store.flexSnapshotTable(meta) {
 		// Keep only the already compiled source predicate, never the worker's
 		// synthetic row-ID range. Directory bounds remain exact int64.
 		directoryQuery = wp.query
+		// The grouped aggregate's row source (flexAggregateCandidates).
+		// ClickBench Q2's AdvEngineID <> 0 keeps 202,134 of 10M rows: over a
+		// worker's own budget (flexScanCandidates), so each worker counted
+		// the filter and read its whole directory range. Without candidates
+		// here, a worker's discovery, under a budget within the shared one,
+		// would be refused too: the workers read exact directory ranges
+		// without a query.
+		cands, candBounds, windows, err = e.flexAggregateCandidates(ctx, meta, wp.query, last)
+		e.diagnostics.addWindows(windows)
+		if err != nil {
+			return nil, true, err
+		}
+		if cands == nil {
+			directoryQuery = "*"
+		}
 	}
 	if directory {
 		// Normalize once so a one-worker budget grant uses the same exact
@@ -212,7 +233,7 @@ func (e *executor) parallelAggregate(ctx context.Context, plan *selectPlan, wp w
 	}
 	// Measure actual fetched rows, never sequence IDs (which can have gaps).
 	if e.workerBudget != nil && (e.queryWorkers == 0 || e.workerBudget.automatic()) {
-		key := meta.Schema + "." + meta.Name + ":" + tuningQuery + fmt.Sprint(last/4096) + fmt.Sprint(":directory=", directory)
+		key := meta.Schema + "." + meta.Name + ":" + tuningQuery + fmt.Sprint(last/4096) + fmt.Sprint(":directory=", directory, ":candidates=", cands != nil)
 		for _, f := range aggs {
 			key += ":" + f.Name
 			for _, a := range f.Args {
@@ -228,8 +249,14 @@ func (e *executor) parallelAggregate(ctx context.Context, plan *selectPlan, wp w
 		defer func() { e.workerBudget.finish(start, stats, resultErr != nil) }()
 	}
 	// Even a one-worker eligible scan participates in the shared budget.
+	// Candidates need at most a worker per chunk.
+	partitions := int(min(last/1024, 32))
+	if cands != nil {
+		partitions = max(1, min(partitions, len(candBounds)))
+		workers = min(workers, partitions)
+	}
 	if e.workerBudget != nil {
-		grant, err := e.workerBudget.acquireBounded(ctx, e.queryWorkers, int(min(last/1024, 32)))
+		grant, err := e.workerBudget.acquireBounded(ctx, e.queryWorkers, partitions)
 		if err != nil {
 			return nil, true, cancelled(ctx)
 		}
@@ -251,7 +278,9 @@ func (e *executor) parallelAggregate(ctx context.Context, plan *selectPlan, wp w
 			}
 		}()
 	}
-	if workers == 1 {
+	// One worker reads the candidates too: the serial aggregate discovers its
+	// own under a worker's budget, and reads the whole directory over it.
+	if workers == 1 && cands == nil {
 		groups, err := e.serialDriverAggregate(ctx, plan, wp, aggs, params)
 		return groups, true, err
 	}
@@ -259,7 +288,12 @@ func (e *executor) parallelAggregate(ctx context.Context, plan *selectPlan, wp w
 		e.workerGrant.Store(int64(workers))
 	}
 	e.diagnostics.setPhase("parallel_aggregate")
-	e.diagnostics.setPlan(map[string]any{"kind": "parallel_exact", "workers": workers, "exact_directory_ranges": directory, "checked_integer_inputs": true, "residual": wp.residual})
+	planDiagnostics := map[string]any{"kind": "parallel_exact", "workers": workers, "exact_directory_ranges": directory && cands == nil, "checked_integer_inputs": true, "residual": wp.residual}
+	if directory && e.store.flexSnapshotTable(meta) {
+		planDiagnostics["complete_flex_candidates"], planDiagnostics["candidate_chunks"] = cands != nil, len(candBounds)
+		planDiagnostics["candidate_window_counts"], planDiagnostics["candidate_windows_over_budget"] = windows.counted, windows.over
+	}
+	e.diagnostics.setPlan(planDiagnostics)
 	types := meta.types()
 	aggTypes := make([]ColType, len(aggs))
 	need := map[string]bool{}
@@ -273,10 +307,63 @@ func (e *executor) parallelAggregate(ctx context.Context, plan *selectPlan, wp w
 	parentCtx := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// The partial aggregates of each directory range, or of each candidate
+	// chunk; both are in row-ID order, which the merge below keeps.
 	partial := make([][]*accumulator, workers)
+	if cands != nil {
+		partial = make([][]*accumulator, len(candBounds))
+	}
 	errs := make([]error, workers)
 	inputErrors := make([]bool, workers)
 	scanFailures := make([]bool, workers)
+	// reduce aggregates the rows of req into new reducers, on worker w.
+	reduce := func(local *executor, w int, req scanRequest, inputs *aggregateInputs) ([]*accumulator, error) {
+		reducers := make([]*accumulator, len(aggs))
+		for i, f := range aggs {
+			reducers[i] = newAccumulator(f)
+		}
+		handled, scanErr := local.scanScalarAggregateValues(ctx, req, params, aggs, func(values []Value) error {
+			if err := cancelled(ctx); err != nil {
+				return err
+			}
+			for i, acc := range reducers {
+				acc.add(values[i])
+			}
+			return nil
+		})
+		if handled {
+			return reducers, scanErr
+		}
+		return reducers, local.scanPages(ctx, req, params, func(rows []map[string]Value) error {
+			for _, row := range rows {
+				if err := cancelled(ctx); err != nil {
+					return err
+				}
+				inputs.nextRow()
+				for i, f := range aggs {
+					var v Value
+					if root := inputs.roots[i]; root >= 0 {
+						var err error
+						v, err = inputs.value(root, row)
+						if err != nil {
+							inputErrors[w] = true
+							cancel()
+							return invalidArg(err)
+						}
+					} else if !f.Star {
+						v = row[f.Args[0].(*ColumnRef).Name]
+					}
+					reducers[i].add(v)
+				}
+			}
+			return nil
+		})
+	}
+	chunks := make(chan int, len(candBounds))
+	for c := range candBounds {
+		chunks <- c
+	}
+	close(chunks)
 	var wg sync.WaitGroup
 	for worker := 0; worker < workers; worker++ {
 		wg.Add(1)
@@ -285,84 +372,64 @@ func (e *executor) parallelAggregate(ctx context.Context, plan *selectPlan, wp w
 			local := *e
 			local.cache = newExecCache()
 			inputs := compileAggregateInputs(aggs, types)
-			reducers := make([]*accumulator, len(aggs))
-			for i, f := range aggs {
-				reducers[i] = newAccumulator(f)
-			}
-			lo, hi := "-inf", "+inf"
-			step := last / int64(workers)
-			if w > 0 {
-				lo = fmt.Sprint(int64(w)*step + 1)
-			}
-			if w < workers-1 {
-				hi = fmt.Sprint(int64(w+1) * step)
-			}
-			part := wp
-			part.query = fmt.Sprintf("@%s:[%s %s]", rowIDField, lo, hi)
-			if wp.query != "*" {
-				part.query = fmt.Sprintf("(%s) %s", wp.query, part.query)
-			}
-
-			req := scanRequest{meta: meta, where: part, need: need}
-			if meta.SnapshotOverlay || directory {
-				lower := int64(1)
-				upper := last
+			if cands != nil {
+				// Each chunk's candidates resolve newest-version visibility
+				// and are checked against the complete predicate, as a
+				// directory range's rows are.
+				for c := range chunks {
+					if errs[w] = cancelled(ctx); errs[w] != nil {
+						break
+					}
+					req := scanRequest{meta: meta, where: wherePlan{query: "*", original: predicate, residual: predicate}, need: need,
+						flexCandidates: cands.split(candBounds[c][0], candBounds[c][1], nil)}
+					if partial[c], errs[w] = reduce(&local, w, req, inputs); errs[w] != nil {
+						break
+					}
+				}
+			} else {
+				lo, hi := "-inf", "+inf"
+				step := last / int64(workers)
 				if w > 0 {
-					lower = int64(w)*step + 1
+					lo = fmt.Sprint(int64(w)*step + 1)
 				}
 				if w < workers-1 {
-					upper = int64(w+1) * step
+					hi = fmt.Sprint(int64(w+1) * step)
 				}
-				req.ranges = &rowIDRangeScan{lo: lower, hi: upper}
-			}
-			if directory {
-				req.where.query, req.where.original, req.where.residual = directoryQuery, predicate, predicate
-			}
-			handled, scanErr := local.scanScalarAggregateValues(ctx, req, params, aggs, func(values []Value) error {
-				if err := cancelled(ctx); err != nil {
-					return err
+				part := wp
+				part.query = fmt.Sprintf("@%s:[%s %s]", rowIDField, lo, hi)
+				if wp.query != "*" {
+					part.query = fmt.Sprintf("(%s) %s", wp.query, part.query)
 				}
-				for i, acc := range reducers {
-					acc.add(values[i])
-				}
-				return nil
-			})
-			if handled {
-				errs[w] = scanErr
-			} else {
-				errs[w] = local.scanPages(ctx, req, params, func(rows []map[string]Value) error {
-					for _, row := range rows {
-						if err := cancelled(ctx); err != nil {
-							return err
-						}
-						inputs.nextRow()
-						for i, f := range aggs {
-							var v Value
-							if root := inputs.roots[i]; root >= 0 {
-								var err error
-								v, err = inputs.value(root, row)
-								if err != nil {
-									inputErrors[w] = true
-									cancel()
-									return invalidArg(err)
-								}
-							} else if !f.Star {
-								v = row[f.Args[0].(*ColumnRef).Name]
-							}
-							reducers[i].add(v)
-						}
+
+				req := scanRequest{meta: meta, where: part, need: need}
+				if meta.SnapshotOverlay || directory {
+					lower := int64(1)
+					upper := last
+					if w > 0 {
+						lower = int64(w)*step + 1
 					}
-					return nil
-				})
+					if w < workers-1 {
+						upper = int64(w+1) * step
+					}
+					req.ranges = &rowIDRangeScan{lo: lower, hi: upper}
+				}
+				if directory {
+					req.where.query, req.where.original, req.where.residual = directoryQuery, predicate, predicate
+				}
+				partial[w], errs[w] = reduce(&local, w, req, inputs)
 			}
 			if errs[w] != nil && !inputErrors[w] {
 				scanFailures[w] = ctx.Err() == nil
 				cancel() // Join every peer before releasing the shared worker grant.
 			}
-			partial[w] = reducers
 		}(worker)
 	}
 	wg.Wait()
+	if cands != nil {
+		// The workers' typed input scans record plans of their own: the
+		// execution's is the row source they shared.
+		e.diagnostics.setPlan(planDiagnostics)
+	}
 	for w, failed := range scanFailures {
 		if failed {
 			return nil, true, errs[w] // Preserve the cause rather than a peer cancellation.
@@ -386,8 +453,8 @@ func (e *executor) parallelAggregate(ctx context.Context, plan *selectPlan, wp w
 	results := map[*Func]Value{}
 	for i, f := range aggs {
 		reducer := newAccumulator(f)
-		for w := 0; w < workers; w++ {
-			mergeAccumulator(reducer, partial[w][i])
+		for _, part := range partial {
+			mergeAccumulator(reducer, part[i])
 		}
 		value, err := reducer.result(env, aggTypes[i])
 		if err != nil {

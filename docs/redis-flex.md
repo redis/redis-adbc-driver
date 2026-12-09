@@ -104,6 +104,13 @@ newest-version/tombstone resolution before reduction. This uses no aggregate
 cursor or SORTABLE field. Unsupported aggregate shapes retain their established
 fallback, and no general throughput parity is implied. See the
 [focused evidence](sdlc/changes/issue-551-directory-aggregates/validation.md).
+With a Search filter, such a scan reads the filter's complete candidates
+instead, when they fit the shared budget, exactly as the grouped aggregate
+does (below): ClickBench Q2's `AdvEngineID <> 0` keeps 202,134 of 10M rows,
+and each directory worker used to count it, be refused by its own
+131,072-row budget, and read its whole range. Over the budget, the workers
+read exact directory ranges without counting the filter again
+([record](sdlc/changes/flex-scalar-aggregate-candidates/validation.md)).
 
 In Flex mode, `adbc.redis.query_workers` and
 `adbc.redis.query_worker_budget` default to 32 (the driver maximum) when they are not set
