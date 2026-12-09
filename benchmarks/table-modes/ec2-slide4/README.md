@@ -111,6 +111,12 @@ Run focused offline checks with:
 python3 -m unittest discover -s benchmarks/table-modes -p 'test_slide4_*.py'
 ```
 
+The [2026-12-08 run](../slide4-live-ec2-2026-12-08/README.md) installed requests
+2.32.5, as its environment and script hashes record. The pin is now 2.34.2 for
+[CVE-2026-25645](../../../docs/sdlc/changes/cve-2026-25645/intent.md); requests
+serves only untimed management-API checks. An exact replay of that run needs its
+recorded `requirements.txt`.
+
 Keep historical results unchanged. Publish only the latest client-workload table
 in the root README alongside the latest analytical-suite table, each labeled
 with its own date/build/environment. Link superseded summaries rather than
