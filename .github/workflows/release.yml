@@ -245,7 +245,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       # redis-adbc needs no cgo, so it is statically linked and runs on any
       # Linux of its architecture.
@@ -414,7 +414,7 @@ jobs:
         with:
           name: linux-${{ matrix.arch }}
           path: dist
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Start Redis Software
         timeout-minutes: 5
@@ -557,7 +557,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Build
         working-directory: go

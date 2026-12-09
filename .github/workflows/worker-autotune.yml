@@ -56,7 +56,7 @@ jobs:
             --output /tmp/worker-autotune-evaluation
       - name: Archive evidence even when gate fails
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: worker-autotune-evidence
           path: /tmp/worker-autotune-evaluation
