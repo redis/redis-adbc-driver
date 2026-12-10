@@ -21,4 +21,6 @@
    run the integration test with the fix, and with the classifier disabled as a
    control; run `TestLive|TestACL`; repeat on the OSS Cluster API fixture mode.
 5. Unit-only pass; record results in [validation](validation.md).
-6. Hand the Permissions-paragraph replacement to the doctor-table-modes session.
+6. After #930 merged, merge `main` `be4a893e` into the branch and update the
+   read-only-user paragraph of `docs/live-hash-tables.md#permissions`, keeping
+   its `live evolve` clause and wording MERGE by its write order.

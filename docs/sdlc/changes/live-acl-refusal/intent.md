@@ -36,6 +36,7 @@ inspect source data before every retry even when nothing was written.
 - Nothing is retried, replayed or resent.
 - Other live error paths (publication, withdrawal, removal, Arrow append rows,
   INSERT) and the shared Arrow ingest error prefix are unchanged.
-- The Permissions section of `docs/live-hash-tables.md` exists only on the
-  uncommitted doctor-table-modes branch; its paragraph is handed over rather than
-  created here.
+- The Permissions section of `docs/live-hash-tables.md` arrived with #930
+  (doctor-table-modes), merged into this branch from `main` `be4a893e`. Only its
+  read-only-user sentences about these messages change; that change's
+  validation record keeps the messages observed before this fix.

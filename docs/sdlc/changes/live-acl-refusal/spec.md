@@ -43,6 +43,11 @@ row write is one FCALL whose earlier rows were acknowledged before it was sent.
   written: <reply>`.
 - `go/sqlstate.go`: `statePermissionDenied = "42501"`, also used by `stateStatus`.
 - `docs/live-hash-tables.md#consistency-and-schema`: one sentence on the refusal.
+- `docs/live-hash-tables.md#permissions`: the read-only-user paragraph. MERGE
+  writes updates (`updateLiveRows`), then deletes (`deleteLiveKeys`), then
+  inserts (`go/adopt_write.go`, unchanged), so a reader's MERGE refused at an
+  update or delete gets the definite error and an insert-only MERGE keeps
+  `failed to insert adopted row: NOPERM`. `live evolve` is unchanged.
 
 Arrow ingestion keeps its shared `live Arrow write stopped after 0 acknowledged
 rows; …` prefix; the status and SQLSTATE come from the inner refusal.

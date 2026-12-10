@@ -76,10 +76,36 @@ No test in `scripts/cluster_api_known_failures.txt` matches `Live` or `ACL`.
 
 ## Not covered
 
-- Flex: live tables are refused in Flex mode, so there is no Flex live write path.
+- Flex: live tables in Flex mode arrived on `main` (flex-live-tables) after these
+  runs. Their writes use the same `updateLiveRows`, `deleteLiveKeys` and
+  reservation FCALLs, but no test here ran in Flex mode.
+- MERGE: its wording in the Permissions paragraph follows from its write order in
+  `go/dml.go`; no MERGE ran as the reader in these tests.
 - Redis Community: the throwaway container checked reply forms only; the driver
   suites ran on Software, the default environment.
 - INSERT, Arrow append rows and the other live error paths (publication,
   withdrawal, removal) were not changed.
 - The whole default and Flex `REDIS_URI` suites; pull-request CI runs them.
 - The fixture was removed after the runs.
+
+## After merging `main` `be4a893e` (#930)
+
+Merge commit `8e983106` merged without conflicts. It also brought `main`'s code
+changes, including Flex live tables in `go/live.go`; this change's four call
+sites are unchanged. The unit tests and docs checks below ran on the merged
+tree. The Software fixtures were not rerun.
+
+- `main` renamed the test helper `registerLiveOrSkipFlex` to `registerLive`
+  (Flex now supports live tables), so the merged tree did not build its tests
+  until the integration test used the new name.
+- Docs: `python scripts/prepare_docs.py` (45 pages staged), `python -m mkdocs
+  build --strict`, `python scripts/check_docs.py` (45 HTML pages verified) and
+  `git diff --check`, all with `requirements-docs.txt` on Python 3.14: passed.
+- `gofmt -l .` in `go/`: no output. `go vet ./...`: no findings.
+- Unit-only pass, `env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -count=1 -p 1 ./...`:
+  every package passed (`go` in 48 s), including both regression unit tests.
+- A fresh dedicated `software-setup.sh` fixture (same project and ports; Redis
+  8.8.0, 3 shards, RAM, QPF and policy gates via `--exec`), `-run
+  'TestLive|TestACL'`: 69 passed, 19 skipped (17 for `REDIS_SNAPSHOT_URI`, a
+  subprocess helper, an opt-in profile), 0 failed;
+  `TestACLLiveReaderWritesRefusedDefinitely` passed. The fixture was removed.

@@ -32,7 +32,7 @@ func TestACLLiveReaderWritesRefusedDefinitely(t *testing.T) {
 	}
 	f.hset(f.prefix+"one", "id", "1", "label", "a")
 	f.hset(f.prefix+"two", "id", "2", "label", "b")
-	registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_acl_live", Apply: true})
+	registerLive(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_acl_live", Apply: true})
 	t.Cleanup(func() {
 		for _, table := range []string{"it_acl_live", "it_acl_live_sql", "it_acl_live_arrow"} {
 			if err := UnregisterLiveHashes(context.Background(), f.opts, table); err != nil && !isStatus(err, adbc.StatusNotFound) {
