@@ -75,6 +75,27 @@ func poolErr(ctx, pool context.Context) error {
 	return cancelled(pool)
 }
 
+// callerStopped is err with a stopped caller's context error, bare or as
+// go-redis returns it, made CANCELLED or TIMEOUT with SQLSTATE 57014
+// (wrapRedis). It is for boundaries whose internals pass Redis errors on
+// unchanged. Every other error is returned as it is: adbc.Error values,
+// direct native replies, goredis.Nil and uncertain transport errors keep the
+// type their callers classify. An operation error keeps its handle.
+func callerStopped(err error, prefix string) error {
+	if _, stopped := ctxStatus(err); !stopped {
+		return err
+	}
+	var ae adbc.Error
+	if errors.As(err, &ae) {
+		return err
+	}
+	var oe *SnapshotOperationError
+	if errors.As(err, &oe) {
+		return &SnapshotOperationError{Handle: oe.Handle, Err: callerStopped(oe.Err, prefix)}
+	}
+	return wrapRedis(err, prefix)
+}
+
 // ctxStatus is the status of an error caused by a done context, as go-redis
 // returns one: CANCELLED or TIMEOUT. A socket timeout isn't one
 // (os.ErrDeadlineExceeded): it stays an IO error (see timeout.go).

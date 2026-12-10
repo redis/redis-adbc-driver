@@ -311,8 +311,15 @@ func (d *databaseImpl) dial(ctx context.Context) (client goredis.UniversalClient
 	}
 	t, writeFollows = d.timeouts.resolve(cfg.single)
 	client, err = d.connect(ctx, cfg, t)
+	if hook := testHookDialed.Load(); hook != nil && err == nil {
+		(*hook)(client)
+	}
 	return client, cfg, t, writeFollows, err
 }
+
+// testHookDialed, set only by tests, sees each client that dial connects,
+// including those of the package-level APIs that dial their own.
+var testHookDialed atomic.Pointer[func(goredis.UniversalClient)]
 
 func (d *databaseImpl) Open(ctx context.Context) (adbc.ConnectionWithContext, error) {
 	conn, err := d.openConnection(ctx)
@@ -365,6 +372,11 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 	if !d.readerOnly {
 		if err := st.searchDo(ctx, "", "FT._LIST").Err(); err != nil {
 			_ = client.Close()
+			if _, stopped := ctxStatus(err); stopped {
+				// A stopped caller says nothing about the server's modules:
+				// CANCELLED/TIMEOUT, not NOT_IMPLEMENTED.
+				return nil, wrapRedis(err, "failed to check for the search module")
+			}
 			return nil, errorf(adbc.StatusNotImplemented, "the Redis server does not provide the search (RediSearch) module: %v", err)
 		}
 		if flex, err = d.resolveFlex(ctx, st); err == nil {

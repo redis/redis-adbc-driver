@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"strconv"
@@ -171,6 +172,11 @@ type callerStopCase struct {
 	// statement makes a fresh statement on the swept connection, after any
 	// setup the run needs (which the hook does not count).
 	statement func() adbc.StatementWithContext
+	// run, instead of statement, calls a package-level API with the caller's
+	// context; the hook then counts the commands of every client it dials.
+	// setup, when set, prepares each run before its state is read.
+	run   func(ctx context.Context) (int64, error)
+	setup func()
 	// state reads the target's observable state; done is that state after a
 	// successful run from before, which reports affected rows.
 	state    func() string
@@ -182,6 +188,11 @@ type callerStopCase struct {
 	// reset, when set, restores the starting state after each run (for
 	// example, drops a table that the run created).
 	reset func(after string)
+	// sourceWrites marks writes to application-owned HASHes (live and
+	// unmanaged tables), applied in place without publication: a stopped run
+	// may have applied its acknowledged writes, so a refused run leaves the
+	// state before or done, never partial.
+	sourceWrites bool
 }
 
 // sweepCallerStops runs c once per stop point: by cancel, then by a deadline
@@ -196,6 +207,13 @@ type callerStopCase struct {
 func sweepCallerStops(t *testing.T, h *sqlHarness, raw *goredis.Client, c callerStopCase) {
 	t.Helper()
 	hook := &callerStopHook{clients: map[goredis.UniversalClient]bool{}}
+	if c.run != nil {
+		install := hook.install
+		if !testHookDialed.CompareAndSwap(nil, &install) {
+			t.Fatal("another sweep holds the dial hook")
+		}
+		defer testHookDialed.Store(nil)
+	}
 	for _, stopBy := range []string{"cancel", "deadline"} {
 		want := map[string]adbc.Status{"cancel": adbc.StatusCancelled, "deadline": adbc.StatusTimeout}[stopBy]
 		points := 0
@@ -203,9 +221,13 @@ func sweepCallerStops(t *testing.T, h *sqlHarness, raw *goredis.Client, c caller
 			if point > 2000 {
 				t.Fatal("statement never completed without reaching the stop point")
 			}
-			st := c.statement()
+			var st adbc.StatementWithContext
+			if c.run == nil {
+				st = c.statement()
+			} else if c.setup != nil {
+				c.setup()
+			}
 			before := c.state()
-			impl := st.(*statementImpl)
 			base := context.WithValue(h.ctx, callerStopMark{}, true)
 			caller, cancel := context.WithCancel(base)
 			stop := func() { cancel() }
@@ -213,16 +235,26 @@ func sweepCallerStops(t *testing.T, h *sqlHarness, raw *goredis.Client, c caller
 				expiring := newExpiringContext(base)
 				caller, stop = expiring, expiring.expire
 			}
-			ctx, transport := impl.conn.executionContext(caller)
-			hook.install(impl.conn.store.client)
-			hook.install(transport.client)
-			hook.arm(point, stop)
-			n, err := st.ExecuteUpdate(ctx)
-			transport.finish()
+			var n int64
+			var err error
+			if c.run != nil {
+				hook.arm(point, stop)
+				n, err = c.run(caller)
+			} else {
+				impl := st.(*statementImpl)
+				ctx, transport := impl.conn.executionContext(caller)
+				hook.install(impl.conn.store.client)
+				hook.install(transport.client)
+				hook.arm(point, stop)
+				n, err = st.ExecuteUpdate(ctx)
+				transport.finish()
+			}
 			fired, at, stack := hook.disarm()
 			stop()
 			cancel()
-			_ = st.Close(h.ctx)
+			if st != nil {
+				_ = st.Close(h.ctx)
+			}
 			after := c.state()
 			if c.check != nil {
 				c.check(before, after, err)
@@ -246,7 +278,7 @@ func sweepCallerStops(t *testing.T, h *sqlHarness, raw *goredis.Client, c caller
 					t.Errorf("%s at command %d (%s) succeeded: %d rows, state %q -> %q", stopBy, point, at, n, before, after)
 				}
 			case isStatus(err, want) && asAdbc(err, &ae) && string(ae.SqlState[:]) == stateQueryCanceled:
-				if after != before {
+				if after != before && !(c.sourceWrites && after == c.done(before)) {
 					t.Errorf("%s at command %d (%s) failed but changed state %q -> %q: %v", stopBy, point, at, before, after, err)
 				}
 			case isStatus(err, adbc.StatusIO) && strings.Contains(err.Error(), "outcome is unknown"):
@@ -746,6 +778,305 @@ func TestManagedOperationCallerStopAtEveryCommand(t *testing.T) {
 				}
 				h.expectRows("SELECT COUNT(*) FROM t", plusOne(before))
 			}
+		})
+	}
+}
+
+// Managed RENAME COLUMN, CREATE INDEX and SQL CREATE TEMPORARY TABLE each
+// stage their own descriptor change. A caller cancel or deadline at any of
+// their Redis commands fails them with CANCELLED or TIMEOUT and SQLSTATE
+// 57014, never with a bare context error, and publishes nothing.
+func TestManagedDDLCallerStopAtEveryCommand(t *testing.T) {
+	for _, ddl := range []string{"rename_column", "create_index", "create_temporary_table"} {
+		t.Run(ddl, func(t *testing.T) {
+			h, raw, db := newSnapshotHarnessMode(t, false, false)
+			h.exec("CREATE TABLE t(id BIGINT NOT NULL, v BIGINT NOINDEX)")
+			h.exec("INSERT INTO t VALUES (1, 0), (2, 0)")
+			conn := admissionConnection(t, db)
+			var sql func() string
+			c := callerStopCase{affected: -1}
+			switch ddl {
+			case "rename_column":
+				// The column alternates between v and w.
+				c.state = func() string {
+					got, _ := h.query("SELECT column_name FROM information_schema.columns WHERE table_name='t' ORDER BY ordinal_position")
+					return strings.Join(got, ",")
+				}
+				swap := strings.NewReplacer(",v", ",w", ",w", ",v")
+				c.done = func(before string) string { return swap.Replace(before) }
+				sql = func() string {
+					if strings.HasSuffix(c.state(), ",v") {
+						return "ALTER TABLE t RENAME COLUMN v TO w"
+					}
+					return "ALTER TABLE t RENAME COLUMN w TO v"
+				}
+			case "create_index":
+				c.state = func() string {
+					indexed, _ := h.query("SELECT is_indexed FROM information_schema.columns WHERE table_name='t' AND column_name='v'")
+					named, _ := h.query("SELECT COUNT(*) FROM pg_indexes WHERE indexname='t_v'")
+					return strings.Join(append(indexed, named...), " ")
+				}
+				c.done = func(string) string { return "YES 1" }
+				c.reset = func(after string) {
+					if after == "YES 1" {
+						h.exec("DROP INDEX t_v")
+					}
+				}
+				sql = func() string { return "CREATE INDEX t_v ON t(v)" }
+			case "create_temporary_table":
+				// Temporary tables are visible only to their own connection.
+				own := &sqlHarness{t: t, ctx: h.ctx, conn: conn}
+				c.state = func() string { return tableRows(own, "pg_temp.c") }
+				c.done = func(string) string { return "0" }
+				c.reset = func(after string) {
+					if after != "absent" {
+						own.exec("DROP TABLE pg_temp.c")
+					}
+				}
+				sql = func() string { return "CREATE TEMPORARY TABLE c(id BIGINT)" }
+			}
+			c.statement = func() adbc.StatementWithContext { return callerStopSQL(t, conn, sql(), nil) }
+			sweepCallerStops(t, h, raw, c)
+		})
+	}
+}
+
+// SQL DML and Arrow append on application-owned tables (live tables and
+// explicit unmanaged registrations) write the original HASHes in place,
+// without managed publication. A caller cancel or deadline at any of their
+// Redis commands fails them with CANCELLED or TIMEOUT and SQLSTATE 57014,
+// never with a bare context error or a plain IO error. Each run writes one
+// row, so a stopped run leaves it as before or written, never partial, and
+// nothing is replayed.
+func TestApplicationOwnedCallerStopAtEveryCommand(t *testing.T) {
+	for _, owner := range []string{"live", "unmanaged"} {
+		for _, write := range []string{"insert", "update", "delete", "arrow_append"} {
+			t.Run(owner+"_"+write, func(t *testing.T) {
+				var h *sqlHarness
+				var raw *goredis.Client
+				prefix, table, schema := "app:", "live", "public"
+				if owner == "live" {
+					h, raw, _ = newSnapshotHarnessMode(t, false, false)
+					prefix, table, schema = "liveapp:", "redis_live.live", liveSchema
+					if err := raw.HSet(h.ctx, prefix+"seed", "n", "10").Err(); err != nil {
+						t.Fatal(err)
+					}
+					registerLiveOrSkipFlex(t, h, h.ctx, unmanagedArrowDatabaseOptions(), HashAdoptOptions{Prefix: prefix, Table: "live", Types: map[string]string{"n": "BIGINT"}, Apply: true})
+					t.Cleanup(func() { _ = UnregisterLiveHashes(h.ctx, unmanagedArrowDatabaseOptions(), "live") })
+					if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringLiveTables, "true"); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					h, raw, _ = unmanagedIngestFixture(t, false)
+					prefix += "x"
+				}
+				exists := func(key string) string { return strconv.FormatInt(raw.Exists(h.ctx, key).Val(), 10) }
+				id := int64(1000)
+				key := func() string { return prefix + strconv.FormatInt(id, 10) }
+				c := callerStopCase{affected: 1, sourceWrites: true}
+				switch write {
+				case "insert", "arrow_append":
+					c.state = func() string { return exists(key()) }
+					c.done = func(string) string { return "1" }
+				case "update":
+					seed := strings.TrimSuffix(prefix, "x") + "seed"
+					c.state = func() string { return raw.HGet(h.ctx, seed, "n").Val() }
+					c.done = plusOne
+				case "delete":
+					c.state = func() string { return exists(key()) }
+					c.done = func(string) string { return "0" }
+				}
+				c.statement = func() adbc.StatementWithContext {
+					id++
+					switch write {
+					case "insert":
+						return callerStopSQL(t, h.conn, fmt.Sprintf("INSERT INTO %s(__key, n) VALUES ('%s', 1)", table, key()), nil)
+					case "update":
+						seed := strings.TrimSuffix(prefix, "x") + "seed"
+						return callerStopSQL(t, h.conn, fmt.Sprintf("UPDATE %s SET n = n + 1 WHERE __key = '%s'", table, seed), nil)
+					case "delete":
+						if err := raw.HSet(h.ctx, key(), "n", "0").Err(); err != nil {
+							t.Fatal(err)
+						}
+						return callerStopSQL(t, h.conn, fmt.Sprintf("DELETE FROM %s WHERE __key = '%s'", table, key()), nil)
+					}
+					st, _ := unmanagedArrowInput(t, h, schema, adbc.OptionValueIngestModeAppend, []string{key()}, []int64{1})
+					return st
+				}
+				sweepCallerStops(t, h, raw, c)
+			})
+		}
+	}
+}
+
+// The package-level operation APIs (PrepareCopyHashes, PrepareAdoptHashes,
+// PrepareForeignIndexRefresh, GetOperationStatus, ResumeOperation and
+// AbortOperation) dial their own connection with the caller's context. A
+// caller cancel or deadline at any of their Redis commands fails them with
+// CANCELLED or TIMEOUT and SQLSTATE 57014, never with a bare context error.
+// A preparation never publishes, a resume publishes completely or not at
+// all, and a stopped abort leaves the operation open; every operation the
+// sweep makes is retired.
+func TestOperationAPICallerStopAtEveryCommand(t *testing.T) {
+	for _, api := range []string{"prepare_copy", "prepare_adopt", "prepare_foreign", "status", "resume", "abort"} {
+		t.Run(api, func(t *testing.T) {
+			h, raw, _ := newSnapshotHarnessMode(t, false, false)
+			options := unmanagedArrowDatabaseOptions()
+			for i, v := range []string{"1", "2"} {
+				if err := raw.HSet(h.ctx, "opsrc:"+strconv.Itoa(i), "v", v).Err(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			index := "opsrc_idx"
+			if err := raw.Do(h.ctx, "FT.CREATE", index, "ON", "HASH", "PREFIX", 1, "opsrc:", "SCHEMA", "v", "NUMERIC").Err(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = raw.Do(context.Background(), "FT.DROPINDEX", index).Err() })
+			s := snapshotTestStore(t, raw)
+			if err := s.awaitIndexReady(h.ctx, index); err != nil {
+				t.Fatal(err)
+			}
+			copyTo := func(table string) HashCopyOptions {
+				return HashCopyOptions{Prefix: "opsrc:", Table: table, Types: map[string]string{"v": "BIGINT"}}
+			}
+			// handleOf is the operation a prepare or its error names.
+			handleOf := func(status *SnapshotOperationStatus, err error) string {
+				var oe *SnapshotOperationError
+				switch {
+				case status != nil:
+					return status.Handle
+				case errors.As(err, &oe):
+					return oe.Handle
+				}
+				return ""
+			}
+			opState := func(handle string) string {
+				t.Helper()
+				if handle == "" {
+					return "none"
+				}
+				status, err := s.snapshotOperationStatus(h.ctx, handle)
+				if isStatus(err, adbc.StatusNotFound) {
+					return "missing"
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				return status.State
+			}
+			settled := func(handle string) string {
+				switch got := opState(handle); got {
+				case "committed", "aborted":
+					return got
+				}
+				return "open"
+			}
+			retire := func(handle string) {
+				t.Helper()
+				switch opState(handle) {
+				case "none", "missing", "committed", "aborted":
+					return
+				}
+				if _, err := s.abortSnapshotOperation(h.ctx, handle); err != nil {
+					t.Fatalf("abort %s: %v", handle, err)
+				}
+			}
+			ready := func() string {
+				t.Helper()
+				_, status, err := PrepareCopyHashes(h.ctx, options, copyTo("r"), time.Hour)
+				if err != nil || status == nil || status.State != "ready" {
+					t.Fatal("prepare", status, err)
+				}
+				return status.Handle
+			}
+			var handle string
+			var c callerStopCase
+			switch api {
+			case "prepare_copy", "prepare_adopt", "prepare_foreign":
+				var last string
+				c = callerStopCase{
+					run: func(ctx context.Context) (int64, error) {
+						var status *SnapshotOperationStatus
+						var err error
+						switch api {
+						case "prepare_copy":
+							_, status, err = PrepareCopyHashes(ctx, options, copyTo("p"), time.Hour)
+						case "prepare_adopt":
+							_, status, err = PrepareAdoptHashes(ctx, options, HashAdoptOptions{Prefix: "opsrc:", Table: "p", Types: map[string]string{"v": "BIGINT"}}, time.Hour)
+						default:
+							status, err = PrepareForeignIndexRefresh(ctx, options, index, time.Hour)
+						}
+						last = handleOf(status, err)
+						if err != nil {
+							return -1, err
+						}
+						return 0, nil
+					},
+					state: func() string { return tableRows(h, "p") },
+					done:  func(before string) string { return before },
+					check: func(_, _ string, err error) {
+						got := opState(last)
+						if err == nil && got != "ready" || got == "committed" {
+							t.Errorf("prepared operation %q is %s after %v", last, got, err)
+						}
+						retire(last)
+					},
+				}
+			case "status":
+				handle = ready()
+				t.Cleanup(func() { retire(handle) })
+				c = callerStopCase{
+					run: func(ctx context.Context) (int64, error) {
+						if _, err := GetOperationStatus(ctx, options, handle); err != nil {
+							return -1, err
+						}
+						return 0, nil
+					},
+					state: func() string { return tableRows(h, "r") + " " + opState(handle) },
+					done:  func(before string) string { return before },
+				}
+			case "resume", "abort":
+				want := map[string]string{"resume": "committed", "abort": "aborted"}[api]
+				c = callerStopCase{
+					run: func(ctx context.Context) (int64, error) {
+						var status *SnapshotOperationStatus
+						var err error
+						if api == "resume" {
+							status, err = ResumeOperation(ctx, options, handle)
+						} else {
+							status, err = AbortOperation(ctx, options, handle)
+						}
+						if err != nil {
+							return -1, err
+						}
+						return status.AffectedRows, nil
+					},
+					state: func() string { return tableRows(h, "r") + " " + settled(handle) },
+					done: func(string) string {
+						if api == "resume" {
+							return "2 " + want
+						}
+						return "absent " + want
+					},
+					check: func(_, _ string, _ error) { retire(handle) },
+					reset: func(after string) {
+						if strings.HasPrefix(after, "2 ") {
+							h.exec("DROP TABLE r")
+						}
+					},
+				}
+				if api == "resume" {
+					c.affected = 2
+				}
+			}
+			if c.state == nil {
+				t.Fatal("no case")
+			}
+			if api == "resume" || api == "abort" {
+				// Each run resumes or aborts a fresh prepared copy.
+				c.setup = func() { handle = ready() }
+			}
+			sweepCallerStops(t, h, raw, c)
 		})
 	}
 }

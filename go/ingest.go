@@ -420,7 +420,8 @@ const (
 func sourceIngestError(mode string, acknowledged int64, err error) error {
 	var ae adbc.Error
 	if !errors.As(err, &ae) {
-		ae = adbc.Error{Code: adbc.StatusIO, Msg: err.Error()}
+		// IO, or CANCELLED/TIMEOUT with SQLSTATE 57014 for a stopped caller.
+		_ = errors.As(wrapErr(adbc.StatusIO, err, ""), &ae)
 	}
 	ae.Msg = mode + " Arrow write stopped after " + strconv.FormatInt(acknowledged, 10) +
 		" acknowledged rows; source writes may be partially applied; inspect source state before retrying: " + ae.Msg

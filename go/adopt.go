@@ -93,7 +93,9 @@ type HashAdoption struct {
 // completed plan alongside the error. Applied reports acknowledged publication;
 // a publication error can still require resolving an uncertain outcome.
 // The options are the driver's database options.
-func AdoptHashes(ctx context.Context, options map[string]string, o HashAdoptOptions) (*HashAdoption, error) {
+func AdoptHashes(ctx context.Context, options map[string]string, o HashAdoptOptions) (_ *HashAdoption, err error) {
+	// A stopped caller is CANCELLED/TIMEOUT with SQLSTATE 57014.
+	defer func() { err = callerStopped(err, "hash adoption stopped") }()
 	if _, err := parseTableMode(o.Mode); err != nil {
 		return nil, err
 	}
