@@ -355,7 +355,7 @@ func (d *snapshotCandidateScan) verify(ctx context.Context) error {
 		}
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
-		return err
+		return wrapRedis(err, "failed snapshot directory verification")
 	}
 	j := 0
 	for _, src := range d.sources {

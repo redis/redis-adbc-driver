@@ -236,3 +236,113 @@ func TestManagedArrowCallerStopAtEveryCommand(t *testing.T) {
 		})
 	}
 }
+
+// SQL DML shares the managed staging and publication steps, and DELETE also
+// ends a snapshot candidate scan with a directory recheck. A caller cancel or
+// deadline at any Redis command of a managed INSERT, UPDATE, DELETE or MERGE
+// fails it with CANCELLED or TIMEOUT and SQLSTATE 57014, or it succeeds after
+// its outcome is durable. Nothing partial publishes and no admission pin
+// remains.
+func TestManagedSQLCallerStopAtEveryCommand(t *testing.T) {
+	for _, dml := range []struct {
+		name, query string
+		affected    int64
+		inserted    int    // rows a completed statement adds
+		restore     string // undoes a completed DELETE for the next attempt
+	}{
+		{"insert", "INSERT INTO t VALUES (3, 0)", 1, 1, ""},
+		{"update", "UPDATE t SET v = v + 1", 2, 0, ""},
+		{"delete", "DELETE FROM t WHERE id = 1", 1, 0, "INSERT INTO t VALUES (1, 0)"},
+		{"merge", "MERGE INTO t USING (SELECT 2 AS id) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET v = t.v + 1", 1, 0, ""},
+	} {
+		t.Run(dml.name, func(t *testing.T) {
+			h, raw, db := newSnapshotHarnessMode(t, false, false)
+			h.exec("CREATE TABLE t(id BIGINT NOT NULL, v BIGINT)")
+			h.exec("INSERT INTO t VALUES (1, 0), (2, 0)")
+			conn := admissionConnection(t, db)
+			hook := &callerStopHook{clients: map[goredis.UniversalClient]bool{}}
+			rows := 2
+			succeeded := func() {
+				rows += dml.inserted
+				if dml.restore != "" {
+					h.exec(dml.restore)
+				}
+			}
+			for _, stopBy := range []string{"cancel", "deadline"} {
+				want := map[string]adbc.Status{"cancel": adbc.StatusCancelled, "deadline": adbc.StatusTimeout}[stopBy]
+				points := 0
+				for point := 1; ; point++ {
+					if point > 2000 {
+						t.Fatal("statement never completed without reaching the stop point")
+					}
+					st, err := conn.NewStatement(h.ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := st.SetSqlQuery(h.ctx, dml.query); err != nil {
+						t.Fatal(err)
+					}
+					impl := st.(*statementImpl)
+					base := context.WithValue(h.ctx, callerStopMark{}, true)
+					caller, cancel := context.WithCancel(base)
+					stop := func() { cancel() }
+					if stopBy == "deadline" {
+						expiring := newExpiringContext(base)
+						caller, stop = expiring, expiring.expire
+					}
+					ctx, transport := impl.conn.executionContext(caller)
+					hook.install(impl.conn.store.client)
+					hook.install(transport.client)
+					hook.arm(point, stop)
+					n, err := st.ExecuteUpdate(ctx)
+					transport.finish()
+					fired := hook.disarm()
+					stop()
+					cancel()
+					_ = st.Close(h.ctx)
+					count := "SELECT COUNT(*) FROM t"
+					if !fired {
+						// Every command of the statement has been a stop point.
+						if err != nil || n != dml.affected {
+							t.Fatalf("unstopped %s: %d %v", dml.name, n, err)
+						}
+						succeeded()
+						h.expectRows(count, strconv.Itoa(rows))
+						break
+					}
+					points++
+					var ae adbc.Error
+					switch {
+					case err == nil:
+						// Stopped only after its outcome was durable (cleanup).
+						if n != dml.affected {
+							t.Fatalf("%s at command %d: count %d", stopBy, point, n)
+						}
+						succeeded()
+					case isStatus(err, want) && asAdbc(err, &ae) && string(ae.SqlState[:]) == stateQueryCanceled:
+					case isStatus(err, adbc.StatusIO) && strings.Contains(err.Error(), "outcome is unknown"):
+						// Indeterminate publication keeps its diagnostics; never replayed.
+						got, _ := h.query(count)
+						n, err := strconv.Atoi(got[0])
+						if err != nil {
+							t.Fatal(err)
+						}
+						if dml.restore != "" && n < rows {
+							h.exec(dml.restore)
+						} else {
+							rows = n
+						}
+					default:
+						t.Errorf("%s at statement command %d: want %v/57014, got %T: %v", stopBy, point, want, err, err)
+					}
+					h.expectRows(count, strconv.Itoa(rows))
+					noAdmissionPins(t, h, raw)
+				}
+				if points == 0 {
+					t.Fatalf("%s: no statement command was reached", stopBy)
+				}
+				t.Logf("%s: stopped at each of %d statement commands", stopBy, points)
+			}
+		})
+	}
+}
