@@ -1,10 +1,10 @@
 # Direct-read lease checks in the row-read pipeline
 
-Date: 2026-12-09. Baseline `51afd10e`; candidate is this change. [Provenance](provenance.json), [SDLC](../../docs/sdlc/changes/direct-read-lease-pipeline/intent.md), earlier [stage attribution](../point-stage-attribution/README.md).
+Date: 2026-12-09. Baseline `51afd10e`; candidate is this change (`2883d9ad`). Round 2 is a separate [three-way comparison](three-way/README.md). [Provenance](provenance.json), [SDLC](../../docs/sdlc/changes/direct-read-lease-pipeline/intent.md), earlier [stage attribution](../point-stage-attribution/README.md).
 
 The change sends the two lease checks around a managed direct row-ID read in the newest segment's `HMGET` pipeline. Every check still reaches Redis, in the same order. A hit in the newest segment drops from 11 to 9 serial round trips. A read that needs a missing-row proof or an older segment drops one round trip, but now validates the lease four times instead of three.
 
-**From a Linux client in the server's network namespace, a single-segment hit's median fell by 0.042 ms (5.6%), with a run-level 95% bootstrap interval of −0.092 to +0.003 ms. Reads that miss the newest segment showed no median change. The oldest-overlay case's p95 rose by 0.28 ms (interval +0.07 to +0.62 ms).** On this same-host route a round trip costs little end to end. The saving should grow with network latency, but that was not measured.
+**From a Linux client in the server's network namespace, a single-segment hit's median fell by 0.042 ms (5.6%), with a run-level 95% bootstrap interval of −0.092 to +0.003 ms. Reads that miss the newest segment showed no median change. The oldest-overlay case's p95 rose by 0.28 ms (interval +0.07 to +0.62 ms) in this round, but did not reproduce in [round 2](three-way/README.md) (−0.07 ms over 30 runs, interval −0.36 to +0.24), which also confirmed the hit gain (−0.041 ms, −0.070 to −0.015).** On this same-host route a round trip costs little end to end. The saving should grow with network latency, but that was not measured.
 
 ## Results, Linux network namespace
 
@@ -17,7 +17,7 @@ The change sends the two lease checks around a managed direct row-ID read in the
 | overlay_newest (3 segments) | 11 → 9 | 3 → 3 | 0.838 → 0.833 | −0.004 (−0.058 to +0.052) | 1.469 → 1.402 | −0.066 (−0.322 to +0.261) |
 | overlay_oldest (3 segments) | 15 → 14 | 3 → 4 | 0.995 → 0.998 | +0.003 (−0.112 to +0.093) | 1.569 → 1.847 | **+0.278 (+0.068 to +0.617)** |
 
-Run medians varied from 0.6 to 1.0 ms within each build, more than any difference above. The three planned runs alone showed a larger single-segment gain: −0.087 ms (−11%), with every candidate run median below every baseline run median. The ten extension runs showed −0.029 ms. Read the planned result as an overstatement. The oldest-overlay candidate p95 was higher in 11 of 13 runs. Per-run and per-set numbers are in [runs.csv](runs.csv) and [comparison.csv](comparison.csv).
+Run medians varied from 0.6 to 1.0 ms within each build, more than any difference above. The three planned runs alone showed a larger single-segment gain: −0.087 ms (−11%), with every candidate run median below every baseline run median. The ten extension runs showed −0.029 ms. Read the planned result as an overstatement. The oldest-overlay candidate p95 was higher in 11 of 13 runs; round 2 did not reproduce it. Per-run and per-set numbers are in [runs.csv](runs.csv) and [comparison.csv](comparison.csv).
 
 ## Where the time went
 
@@ -31,7 +31,7 @@ Hooked stage medians from all Linux attributed samples ([stages.csv](stages.csv)
 
 The hooked intervals credit the removed round trips with about 0.10 ms, but the unhooked medians moved by only about 0.04 ms. The hook's per-round-trip cost is not fully subtracted, so use the unhooked numbers for latency claims and the hooked ones for attribution.
 
-For the miss cases, the merged second check proves the lease only up to the newest segment's read. The missing-row proof or older-segment read that follows still needs the standalone check, so Redis runs one more lease validation than before. Its server time roughly cancels the saved round trip at the median and appears to widen the tail.
+For the miss cases, the merged second check proves the lease only up to the newest segment's read. The missing-row proof or older-segment read that follows still needs the standalone check, so Redis runs one more lease validation than before. Its server time roughly cancels the saved round trip at the median. This round suggested it widens the tail; round 2 did not reproduce that.
 
 ## macOS published port
 
@@ -46,7 +46,7 @@ One run of each build. Single-segment hit 2.159 → 2.043 ms, miss 2.173 → 2.1
 ## Interpretation
 
 - The round-trip reduction is deterministic. On this route it is worth about 0.04 ms for a newest-segment hit and nothing measurable otherwise.
-- Misses and older-segment hits pay an extra lease validation. A variant that merges only the first check would save one round trip on every direct read without adding server work. Queuing the newest segment's absence proof in the same pipeline would remove the miss's extra round trip instead. Neither was implemented or measured.
+- Misses and older-segment hits pay an extra lease validation. [Round 2](three-way/README.md) measured a variant that merges only the first check, which adds no server work: it gave about half the hit gain, with no clear change in any case, so the change keeps both checks merged. Queuing the newest segment's absence proof in the same pipeline would remove the miss's extra round trip instead; it was not implemented.
 - After a single-page hit, the final statement check now follows the merged check with no read in between. Whether it could be skipped needs its own proof; it is unchanged here.
 
 ## Method
