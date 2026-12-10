@@ -580,15 +580,21 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
+      - name: Create a read-only module release token
+        id: arrow_release_token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.ARROW_MODULE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ARROW_MODULE_APP_PRIVATE_KEY }}
+          owner: Redislabs-Solution-Architects
+          repositories: apachearrow-module
+          permission-contents: read
+
       - name: Download verified Arrow module v0.0.1 release
         env:
-          GH_TOKEN: ${{ secrets.ARROW_MODULE_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.arrow_release_token.outputs.token }}
           SOFTWARE_ARROW_MODULE_DIR: ${{ runner.temp }}/redis-arrow
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Set ARROW_MODULE_RELEASE_TOKEN to a Contents: read token scoped to Redislabs-Solution-Architects/apachearrow-module."
-            exit 1
-          fi
           mkdir -p "$SOFTWARE_ARROW_MODULE_DIR"
           cd "$SOFTWARE_ARROW_MODULE_DIR"
           gh release download v0.0.1 --repo Redislabs-Solution-Architects/apachearrow-module \
