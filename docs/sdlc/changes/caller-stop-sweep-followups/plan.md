@@ -24,7 +24,10 @@ and its test, `go/unmanaged_replace.go`, `go/unmanaged_ingest_source.go`,
 `go/live_create.go`, `go/snapshot_import_spool.go`, `go/native_reader.go`,
 `go/hashcheck.go`, `go/sweep.go`, `go/snapshot_import.go`, `go/live.go`,
 `go/live_evolve.go`, `docs/driver-reference.md` and the FFI patch record
-(`docs/sdlc/changes/driverbase-ffi-655/spec.md`).
+(`docs/sdlc/changes/driverbase-ffi-655/spec.md`). Third pass: `go/flex.go`,
+`go/snapshot.go`, `go/statement_cancel_points_test.go`,
+`go/flex_detect_test.go`, `go/snapshot_integration_test.go` and
+`docs/driver-reference.md`.
 
 ## Evidence — 2026-12-09
 
@@ -156,6 +159,74 @@ Not run: the OSS Cluster API fixture, `TestSnapshotCluster*`, Flex, the
 Python ADBC validation suite (`make validate`), and the full snapshot and
 ordinary suites (CI's shards cover them).
 
+## Evidence — third pass, 2026-12-09
+
+Same client (macOS, Docker published ports). Two dedicated fixtures, one
+after the other, each with its own Compose project and ports:
+
+- RAM: `software-setup.sh` (Redis 8.8.0, 3 shards, Search; 4x QPF verified
+  at setup, policy and QPF gates passed again through `--exec`).
+- Flex: `flex-setup.sh` (Redis 8.8.0, `bigstore_version` 2,
+  `search_on_bigstore`, noeviction, 1 shard, QPF active at 4x, 6 Search
+  workers). Runs used `REDIS_SNAPSHOT_URI` set to its endpoint and
+  `REDIS_SNAPSHOT_FLEX=true`.
+
+RAM, before any driver change: the new `TestHashCopyAdoptCallerStopAtEveryCommand`
+and the `cancel_live_evolution` case passed on their first run. Stop points
+per kind (cancel; deadline): each copy mode 50; `adopt_managed` 111; 117;
+`adopt_unmanaged` 58; 63; `cancel_live_evolution` 23. With the
+`CancelLiveHashEvolutionInSchema` wrap removed for one run, the case failed at
+points 1, 2 and 4 for both kinds with bare context errors. The wrap was
+restored.
+
+Flex, before the third pass's fixes (`-race -count=1 -p 1`, the full sweep
+pattern; 326 s, no race reports). 17 stop points failed:
+
+| Subtests | Failing point (cancel and deadline) | Error |
+|---|---|---|
+| copy `create`, `append`, `replace`, `create_append`; `prepare_copy` | 21 (`FCALL_RO`) | IO "Flex capability probe permission check for adbc:flex-probe:… failed: context canceled" |
+| `adopt_unmanaged` | 17 (`FCALL_RO`) | same |
+| API `open`, `open_native_reader` | 2 (`FCALL_RO`) | same |
+| `adopt_managed` | 104, deadline only (publication `FCALL`) | IO "snapshot write lease expired before publication" |
+
+The ALTER `definition_only` and `rewrite` sweeps and the DDL `rename_column`
+and `create_index` sweeps also failed: their unstopped run got Flex mode's
+refusal (NotImplemented, `0A000`). That is a test gap, not a driver defect.
+
+Captures, each failing before its fix and passing after:
+
+- `TestFlexProbeCheckCallerStop` (unit): IO before the fix.
+- `TestSnapshotPublicationAfterCallerStop` (Flex fixture): IO "snapshot write
+  lease expired before publication" before the fix.
+
+PASS with the fixes, `-race -count=1 -p 1`, `-run
+'CallerStopAtEveryCommand|TestManagedStatementTimeout|TestStatementTimeout|TestSnapshotPublicationAfterCallerStop|TestSnapshotLostPublicationReply'`:
+
+- Flex: 317.8 s, no race reports, no failures. 18 subtests skip, each after
+  asserting Flex mode's refusal:
+  - 4 ALTER/DDL sweeps (`ALTER TABLE` 3, `CREATE INDEX` 1);
+  - 13 live-table cases (live HASH tables);
+  - `refresh_foreign` (foreign indexes).
+  `adopt_managed` stopped at each of 98 (cancel) and 104 (deadline)
+  commands; each copy mode at 53.
+- RAM: 337.2 s, 20 tests and 66 subtests pass, no skips, no race reports.
+
+PASS, RAM, `env -u REDIS_URI`, `-count=1 -p 1`, `-run
+'TestSnapshot|Publication|Publish|Operation'`: 396 tests and 554 subtests
+pass, 0 fail (328.8 s). The 130 skips are the Cluster API snapshot fixture
+(33 tests), the ordinary suite's `REDIS_URI` (14), Flex-only tests, owned-fixture
+profiles and recovery orchestrators, and subprocess helpers.
+
+Unit and static checks: `env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test
+-count=1 -p 1 ./...` (unit-only; integration skips expected), `go vet ./...`,
+`go vet -tags driverlib ./pkg`, `go run ./internal/cmd/ffitemplate`, the pkg
+test in CI's form and `gofmt -l` (empty) passed. No server functions changed.
+
+Not run: the OSS Cluster API fixture, the Flex package suite
+(`make test-flex-uri`), the Python ADBC validation suite and the full
+ordinary suite. `configureSearch` changed only for a context error from the
+permission check, which the unit test covers.
+
 ## Follow-ups
 
 - `errorHook` (`go/timeout.go`) turns every command error into the bare
@@ -163,9 +234,11 @@ ordinary suites (CI's shards cover them).
   cancellation, close and uncertain-outcome classification depend on that
   type. Mapping errors where they leave builders and public APIs, plus the
   C-boundary fallback, covers what callers see.
-- Unswept after the second pass: application-owned `CopyHashes`/`AdoptHashes`
-  modes other than managed preparation, `CancelLiveHashEvolution` (mapped at
-  its boundary; setup needs an interrupted evolution), and Flex mode.
+- The third pass swept what the second pass left (application-owned
+  `CopyHashes`/`AdoptHashes` modes, `CancelLiveHashEvolution`, Flex mode).
+  Still not swept: the OSS Cluster API fixture. Flex mode refuses live
+  tables, foreign indexes, most `ALTER TABLE` and `CREATE INDEX`, so those
+  sweeps assert the refusal there instead.
 - A live creation stopped after its reservation keeps a building
   registration, because withdrawal runs on the stopped context. Its message
   says DROP TABLE or live unregister removes it. But by the code
@@ -189,5 +262,10 @@ errors that are not `adbc.Error` values and that wrap a context error.
 keep their phase, outcome and acknowledged details. The joined live-creation
 message is unchanged. The journal check still reports a wrong count as
 "incomplete". `errorHook` and every internal error type are unchanged.
+Third pass: the probe change maps only a context error from the permission
+check; other check errors stay IO, and nothing is created or resent. The
+publication change applies only when the server refused publication (a
+definite outcome) and the caller's context is done. Lost replies still
+resolve the durable outcome, and an unknown outcome is still IO.
 Security/data ownership: no key, ACL or ownership path changed. Human
 maintainer review remains outstanding.

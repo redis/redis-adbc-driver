@@ -552,6 +552,8 @@ func TestManagedAlterCallerStopAtEveryCommand(t *testing.T) {
 		done         func(before string, k int) string
 		table        func(state string) string
 		sharesLayout bool
+		// flexRefuses names the operation Flex mode refuses for this ALTER.
+		flexRefuses string
 	}{
 		{
 			name: "definition_only",
@@ -563,6 +565,7 @@ func TestManagedAlterCallerStopAtEveryCommand(t *testing.T) {
 			done:         func(_ string, k int) string { return strconv.Itoa(k) },
 			table:        func(string) string { return "t" },
 			sharesLayout: true,
+			flexRefuses:  "ALTER TABLE",
 		},
 		{
 			name: "rewrite",
@@ -576,7 +579,8 @@ func TestManagedAlterCallerStopAtEveryCommand(t *testing.T) {
 				n, _ := strconv.Atoi(sum)
 				return count + "|" + strconv.Itoa(n+2)
 			},
-			table: func(string) string { return "t" },
+			table:       func(string) string { return "t" },
+			flexRefuses: "ALTER TABLE",
 		},
 		{
 			name:    "rekey",
@@ -610,6 +614,14 @@ func TestManagedAlterCallerStopAtEveryCommand(t *testing.T) {
 				if err := conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, k, v); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if c.flexRefuses != "" && h.isFlex() {
+				before := c.state(h)
+				_, err := callerStopSQL(t, conn, c.sql(before, 0), nil).ExecuteUpdate(h.ctx)
+				if after := c.state(h); after != before {
+					t.Fatalf("refused ALTER changed state %q -> %q", before, after)
+				}
+				skipFlexRefusal(t, true, err, c.flexRefuses)
 			}
 			inspect := snapshotTestStore(t, raw)
 			layout := func(table string) string {
@@ -802,9 +814,12 @@ func TestManagedDDLCallerStopAtEveryCommand(t *testing.T) {
 			h.exec("INSERT INTO t VALUES (1, 0), (2, 0)")
 			conn := admissionConnection(t, db)
 			var sql func() string
+			// flexRefuses names the operation Flex mode refuses for this DDL.
+			var flexRefuses string
 			c := callerStopCase{affected: -1}
 			switch ddl {
 			case "rename_column":
+				flexRefuses = "ALTER TABLE"
 				// The column alternates between v and w.
 				c.state = func() string {
 					got, _ := h.query("SELECT column_name FROM information_schema.columns WHERE table_name='t' ORDER BY ordinal_position")
@@ -819,6 +834,7 @@ func TestManagedDDLCallerStopAtEveryCommand(t *testing.T) {
 					return "ALTER TABLE t RENAME COLUMN w TO v"
 				}
 			case "create_index":
+				flexRefuses = "CREATE INDEX"
 				c.state = func() string {
 					indexed, _ := h.query("SELECT is_indexed FROM information_schema.columns WHERE table_name='t' AND column_name='v'")
 					named, _ := h.query("SELECT COUNT(*) FROM pg_indexes WHERE indexname='t_v'")
@@ -842,6 +858,14 @@ func TestManagedDDLCallerStopAtEveryCommand(t *testing.T) {
 					}
 				}
 				sql = func() string { return "CREATE TEMPORARY TABLE c(id BIGINT)" }
+			}
+			if flexRefuses != "" && h.isFlex() {
+				before := c.state()
+				_, err := callerStopSQL(t, conn, sql(), nil).ExecuteUpdate(h.ctx)
+				if after := c.state(); after != before {
+					t.Fatalf("refused %s changed state %q -> %q", ddl, before, after)
+				}
+				skipFlexRefusal(t, true, err, flexRefuses)
 			}
 			c.statement = func() adbc.StatementWithContext { return callerStopSQL(t, conn, sql(), nil) }
 			sweepCallerStops(t, h, raw, c)
@@ -1299,7 +1323,7 @@ func TestApplicationOwnedCreateReplaceCallerStopAtEveryCommand(t *testing.T) {
 // error. Read-only calls change nothing; a stopped live registration change
 // keeps only the steps it completed. Each live run has its own table.
 func TestPackageAPICallerStopAtEveryCommand(t *testing.T) {
-	for _, api := range []string{"open", "open_native_reader", "inspect", "sweep_preview", "refresh_foreign", "register_live", "resume_live", "evolve_live", "unregister_live"} {
+	for _, api := range []string{"open", "open_native_reader", "inspect", "sweep_preview", "refresh_foreign", "register_live", "resume_live", "evolve_live", "cancel_live_evolution", "unregister_live"} {
 		t.Run(api, func(t *testing.T) {
 			h, raw, _ := newSnapshotHarnessMode(t, false, false)
 			options := unmanagedArrowDatabaseOptions()
@@ -1336,6 +1360,15 @@ func TestPackageAPICallerStopAtEveryCommand(t *testing.T) {
 				if err := raw.HSet(h.ctx, prefix()+"0", "label", "x").Err(); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if strings.HasSuffix(api, "_live") || strings.HasSuffix(api, "_live_evolution") {
+				// Flex mode refuses live tables: assert that, and skip the rest.
+				if err := raw.HSet(h.ctx, "ap0:0", "n", "1").Err(); err != nil {
+					t.Fatal(err)
+				}
+				_, err := RegisterLiveHashes(h.ctx, options, HashAdoptOptions{Prefix: "ap0:", Table: "t0", Types: map[string]string{"n": "BIGINT"}, Apply: true})
+				skipFlexRefusal(t, h.isFlex(), err, "live HASH tables")
+				t.Cleanup(func() { _ = UnregisterLiveHashes(context.Background(), options, "t0") })
 			}
 			unchanged := func(before string) string { return before }
 			c := callerStopCase{done: unchanged, state: func() string { return "" }}
@@ -1421,6 +1454,46 @@ func TestPackageAPICallerStopAtEveryCommand(t *testing.T) {
 					})
 					return err
 				})
+			case "cancel_live_evolution":
+				// Each run cancels a fresh transition: an evolving record with
+				// its candidate index created, as an interrupted evolution
+				// leaves it (see TestLiveEvolutionResumeCancelAndIdentity).
+				// The staging connection is closed before the run, so the
+				// sweep's no-pin check sees only the run's own pins.
+				c.setup = func() {
+					register()
+					dialed, err := dialHashes(h.ctx, options)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer dialed.close(h.ctx)
+					raw, r, err := dialed.st.readLiveRecord(h.ctx, liveRef{schema: liveSchema}, table())
+					if err != nil {
+						t.Fatal(err)
+					}
+					encoded, err := json.Marshal(r.Meta)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var next tableMeta
+					if err := json.Unmarshal(encoded, &next); err != nil {
+						t.Fatal(err)
+					}
+					next.IndexName = liveIndexPrefix + snapshotID()
+					next.LiveVersion = snapshotID()
+					if _, err := dialed.st.swapLiveEvolution(h.ctx, raw, &liveRecord{State: "evolving", Meta: r.Meta, Pending: &next}); err != nil {
+						t.Fatal(err)
+					}
+					if err := dialed.st.searchDo(h.ctx, next.index(), liveIndexArgs(&next)...).Err(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				c.state = liveState
+				c.done = func(string) string { return "ready 1" }
+				c.stoppedState = func(_, after string) bool {
+					return after == "evolving 1" || after == "aborting 1" || after == "ready 1"
+				}
+				c.run = call(func(ctx context.Context) error { return CancelLiveHashEvolution(ctx, options, table(), index) })
 			case "unregister_live":
 				c.setup = register
 				c.state = func() string { return strings.Fields(liveState())[0] }
@@ -1428,13 +1501,127 @@ func TestPackageAPICallerStopAtEveryCommand(t *testing.T) {
 				c.stoppedState = func(_, after string) bool { return after == "ready" || after == "deleting" || after == "absent" }
 				c.run = call(func(ctx context.Context) error { return UnregisterLiveHashes(ctx, options, table()) })
 			}
-			if strings.HasSuffix(api, "_live") && api != "resume_live" {
+			if (strings.HasSuffix(api, "_live") || strings.HasSuffix(api, "_live_evolution")) && api != "resume_live" {
 				c.reset = func(string) {
 					_ = UnregisterLiveHashes(h.ctx, options, table())
 					_ = raw.Del(h.ctx, prefix()+"0").Err()
 				}
 			}
 			sweepCallerStops(t, h, raw, c)
+		})
+	}
+}
+
+// CopyHashes in each ingest mode and AdoptHashes in managed and unmanaged
+// mode, called directly rather than through a prepared operation, dial their
+// own connection with the caller's context. A caller cancel or deadline at
+// any of their Redis commands fails them with CANCELLED or TIMEOUT and
+// SQLSTATE 57014, never with a bare context error. A managed copy publishes
+// its complete input or nothing; an unmanaged registration is either made or
+// not, and its source HASHes and index are never changed.
+func TestHashCopyAdoptCallerStopAtEveryCommand(t *testing.T) {
+	for _, api := range []string{"copy_create", "copy_append", "copy_replace", "copy_create_append", "adopt_managed", "adopt_unmanaged"} {
+		t.Run(api, func(t *testing.T) {
+			h, raw, _ := newSnapshotHarnessMode(t, false, false)
+			options := unmanagedArrowDatabaseOptions()
+			for i, v := range []string{"1", "2", "3"} {
+				if err := raw.HSet(h.ctx, "opsrc:"+strconv.Itoa(i), "v", v).Err(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			index := "opsrc_idx"
+			if err := raw.Do(h.ctx, "FT.CREATE", index, "ON", "HASH", "PREFIX", 1, "opsrc:", "SCHEMA", "v", "NUMERIC").Err(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = raw.Do(context.Background(), "FT.DROPINDEX", index).Err() })
+			if err := snapshotTestStore(t, raw).awaitIndexReady(h.ctx, index); err != nil {
+				t.Fatal(err)
+			}
+			copyOptions := func(mode string) HashCopyOptions {
+				return HashCopyOptions{Prefix: "opsrc:", Table: "r", Types: map[string]string{"v": "BIGINT"}, Mode: mode}
+			}
+			// sources is the source HASHes' values, which no mode changes.
+			sources := func() string {
+				return raw.HGet(h.ctx, "opsrc:0", "v").Val() + raw.HGet(h.ctx, "opsrc:1", "v").Val() + raw.HGet(h.ctx, "opsrc:2", "v").Val()
+			}
+			drop := func(after string) {
+				if !strings.HasPrefix(after, "absent") {
+					h.exec("DROP TABLE r")
+				}
+			}
+			c := callerStopCase{
+				state: func() string { return tableRows(h, "r") + " " + sources() },
+				reset: drop,
+			}
+			call := func(f func(ctx context.Context) error) func(ctx context.Context) (int64, error) {
+				return func(ctx context.Context) (int64, error) {
+					if err := f(ctx); err != nil {
+						return -1, err
+					}
+					return 0, nil
+				}
+			}
+			created := func(string) string { return "3 " + sources() }
+			switch api {
+			case "copy_create", "copy_create_append":
+				mode := adbc.OptionValueIngestModeCreate
+				if api == "copy_create_append" {
+					mode = adbc.OptionValueIngestModeCreateAppend
+				}
+				c.done = created
+				c.run = call(func(ctx context.Context) error { _, err := CopyHashes(ctx, options, copyOptions(mode)); return err })
+			case "copy_append":
+				// Each run appends the three source rows to the table.
+				c.setup = func() {
+					if tableRows(h, "r") == "absent" {
+						if _, err := CopyHashes(h.ctx, options, copyOptions(adbc.OptionValueIngestModeCreate)); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				c.done = func(before string) string {
+					f := strings.SplitN(before, " ", 2)
+					n, _ := strconv.Atoi(f[0])
+					return strconv.Itoa(n+3) + " " + f[1]
+				}
+				c.reset = nil
+				c.run = call(func(ctx context.Context) error {
+					_, err := CopyHashes(ctx, options, copyOptions(adbc.OptionValueIngestModeAppend))
+					return err
+				})
+			case "copy_replace":
+				// Each run replaces a two-row table with the three source rows.
+				c.setup = func() {
+					if tableRows(h, "r") == "absent" {
+						if _, err := CopyHashes(h.ctx, options, copyOptions(adbc.OptionValueIngestModeCreate)); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if tableRows(h, "r") != "2" {
+						h.exec("DELETE FROM r WHERE v = 3")
+					}
+				}
+				c.done = created
+				c.reset = nil
+				c.run = call(func(ctx context.Context) error {
+					_, err := CopyHashes(ctx, options, copyOptions(adbc.OptionValueIngestModeReplace))
+					return err
+				})
+			case "adopt_managed", "adopt_unmanaged":
+				mode := ""
+				if api == "adopt_unmanaged" {
+					mode = "unmanaged"
+				}
+				c.done = created
+				c.run = call(func(ctx context.Context) error {
+					_, err := AdoptHashes(ctx, options, HashAdoptOptions{Mode: mode, Prefix: "opsrc:", Table: "r", Types: map[string]string{"v": "BIGINT"}, Apply: true})
+					return err
+				})
+			}
+			sweepCallerStops(t, h, raw, c)
+			if got := raw.Do(h.ctx, "FT.INFO", index).Err(); got != nil {
+				t.Fatalf("the application index is gone: %v", got)
+			}
 		})
 	}
 }

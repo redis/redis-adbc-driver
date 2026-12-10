@@ -291,7 +291,10 @@ with CANCELLED:
   its deadline passes. A stopped live or unmanaged Arrow create or replace
   keeps its phase and acknowledged-row details and the steps it completed.
   Through the C API, a context error the driver did not map itself is still
-  CANCELLED or TIMEOUT with `57014`, never UNKNOWN.
+  CANCELLED or TIMEOUT with `57014`, never UNKNOWN. This holds in Flex mode,
+  including the capability probe at connection open. A stop that races a
+  managed publication also fails this way when the stop's lease release made
+  the server refuse it: nothing was published.
 - **Earlier versions** (v0.0.11 and before) noticed a cancel only at the
   statement's next Redis command, which then failed with IO.
 

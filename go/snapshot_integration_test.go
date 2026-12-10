@@ -381,6 +381,76 @@ func TestSnapshotLostPublicationReply(t *testing.T) {
 	h.expectRows("SELECT v FROM t", "7")
 }
 
+// snapshotStopAtPublish stops the caller at the publication command and holds
+// that command until the pin heartbeat has exited, which releases the write
+// lease. The command is still sent, as one already on the socket would be.
+type snapshotStopAtPublish struct {
+	snapshotHook
+	stop  context.CancelFunc
+	done  <-chan struct{}
+	fired atomic.Bool
+}
+
+func (h *snapshotStopAtPublish) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		args := snapshotObservedControlArgs(cmd)
+		op := -1
+		if len(args) > 2 && fmt.Sprint(args[0]) == "EVAL" && args[1] == snapshotControl {
+			if n, e := strconv.Atoi(fmt.Sprint(args[2])); e == nil {
+				op = 3 + n
+			}
+		}
+		if op >= 0 && op < len(args) && args[op] == "publish" && h.fired.CompareAndSwap(false, true) {
+			h.stop()
+			<-h.done
+			return next(context.WithoutCancel(ctx), cmd)
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// A caller stop racing publication: the heartbeat releases the write lease,
+// so the server refuses the publication. That outcome is definite and nothing
+// was published, so the caller gets the stop (CANCELLED, 57014), not an I/O
+// lease error (found by the Flex caller-stop sweep of AdoptHashes).
+func TestSnapshotPublicationAfterCallerStop(t *testing.T) {
+	h, raw, _ := newSnapshotHarness(t)
+	h.exec("CREATE TABLE t(v INTEGER)")
+	s := snapshotTestStore(t, raw)
+	stopCtx, stop := context.WithCancel(h.ctx)
+	defer stop()
+	ctx, pin, err := s.acquireSnapshot(stopCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pin.release()
+	hook := &snapshotStopAtPublish{stop: stop, done: pin.done}
+	addTestHook(s.client, hook)
+	wctx, id, err := s.beginSnapshotWrite(ctx, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.prepareSnapshotTable(wctx, "public", "t"); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := s.getTable(wctx, "public", "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.insertRows(wctx, meta, [][]Value{{intValue(typeInt32, 7)}}); err != nil {
+		t.Fatal(err)
+	}
+	err = s.publishSnapshot(wctx, pin, id)
+	if !hook.fired.Load() {
+		t.Fatalf("publication hook not exercised: %v", err)
+	}
+	var ae adbc.Error
+	if !errors.As(err, &ae) || ae.Code != adbc.StatusCancelled || string(ae.SqlState[:]) != stateQueryCanceled {
+		t.Fatalf("want Cancelled/57014 after the released lease refused publication, got %v", err)
+	}
+	h.expectRows("SELECT v FROM t")
+}
+
 type snapshotPendingIndex struct {
 	snapshotHook
 	reads atomic.Int32

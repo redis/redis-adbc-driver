@@ -122,3 +122,60 @@ New sweeps:
 - `TestBoundaryReportsBareContextErrors` and `TestBoundaryKeepsOtherErrors`
   (`go/pkg`, `driverlib` tag): they call `errToAdbcErr` through a small cgo
   helper (`go/pkg/error_report.go`), because `_test.go` files cannot use cgo.
+
+## Third pass: the last unswept paths and Flex mode
+
+New sweeps and cases, on the default (RAM) fixture:
+
+- `TestHashCopyAdoptCallerStopAtEveryCommand` sweeps direct (not prepared)
+  `CopyHashes` in `create`, `append`, `replace` and `create_append` mode, and
+  `AdoptHashes` in managed and unmanaged mode.
+  - Each copy publishes its complete input or nothing.
+  - An unmanaged registration is either made or not.
+  - The source HASHes and the application index never change.
+  - It passed on its first run on RAM: the boundary wraps of the second pass
+    cover these.
+- `TestPackageAPICallerStopAtEveryCommand/cancel_live_evolution` sweeps
+  `CancelLiveHashEvolution`.
+  - Each run stages a transition as an interrupted evolution leaves it: an
+    `evolving` record plus its created candidate index, as in
+    `TestLiveEvolutionResumeCancelAndIdentity`.
+  - A stopped cancel leaves the registration evolving, aborting or ready with
+    its old columns.
+  - With the second pass's wrap removed for one run, it failed with bare
+    context errors at the dial and registry reads.
+- The live cases of the API sweep first assert Flex mode's refusal of live
+  tables and skip, as the other live tests do.
+
+Flex mode runs every sweep with `REDIS_SNAPSHOT_FLEX=true` against a dedicated
+`flex-setup.sh` fixture (see the plan). It found two driver defects:
+
+| Site | Before | After |
+|---|---|---|
+| `configureSearch` (`flex.go`), the Flex probe's permission check at connection open | IO "Flex capability probe permission check for … failed: context canceled" | CANCELLED/TIMEOUT, `57014`, naming the probe. Other check errors stay IO. Nothing was created and the check is not resent, as before. |
+| `publishPreparedSnapshot` (`snapshot.go`), a publication the server refuses (reply other than 1, 0 or -4) | IO "snapshot write lease expired before publication" | The caller's stop when its context is done; otherwise unchanged. |
+
+The second row is a race, seen once in the Flex sweep (`AdoptHashes` managed,
+deadline at the publication `FCALL`). The pin heartbeat watches the caller's
+context and, on a stop, releases the write lease. When that release reaches
+Redis before the publication, the script refuses with -1. That refusal is
+definite: nothing was published, and the outcome is not uncertain. So the
+caller gets the stop. A transport error at publication still resolves the
+durable outcome first, as before, and an unknown outcome is still IO.
+
+Flex mode refuses `ALTER TABLE` (other than a rekeying rename) and `CREATE
+INDEX`. The `definition_only` and `rewrite` ALTER sweeps and the
+`rename_column` and `create_index` DDL sweeps now run their statement once on
+Flex, assert that refusal (NotImplemented, `0A000`) and an unchanged state,
+and skip. Live tables and foreign indexes are refused there too, and their
+subtests assert that refusal.
+
+Captures:
+
+- `TestFlexProbeCheckCallerStop` (unit, no Redis): a wrapped
+  `context.Canceled` or `context.DeadlineExceeded` from the permission check.
+  It failed before the fix with IO.
+- `TestSnapshotPublicationAfterCallerStop` (snapshot suite): a hook cancels the
+  caller at the publication command and holds it until the heartbeat has
+  released the lease, then sends it. It failed before the fix with the IO
+  lease error, and it checks that nothing was published.

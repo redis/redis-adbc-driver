@@ -58,3 +58,12 @@ the driver does not map is never UNKNOWN to a C caller. `errorHook` is
 unchanged. Still not swept: application-owned `CopyHashes`/`AdoptHashes` modes
 other than managed preparation, `CancelLiveHashEvolution` (mapped at its
 boundary, but its setup needs an interrupted evolution), and Flex mode.
+
+## Third pass (same day, PR #925)
+
+The user asked for the rest of the sweep. The third pass sweeps the paths the
+second pass left: application-owned `CopyHashes`/`AdoptHashes` modes other
+than managed preparation, `CancelLiveHashEvolution`, and every sweep in Flex
+mode. It fixes what Flex mode found: the Flex probe's permission check, and a
+publication refused because the stop released its lease. Both were reported
+as IO.

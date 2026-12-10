@@ -258,6 +258,24 @@ func TestFlexCapabilityPermission(t *testing.T) {
 	}
 }
 
+// A caller stop during the probe's permission check is the stop
+// (CANCELLED/TIMEOUT, 57014), not an I/O failure. Nothing was created, the
+// check is not resent and the connection keeps default mode.
+func TestFlexProbeCheckCallerStop(t *testing.T) {
+	for _, tc := range []struct {
+		stop error
+		code adbc.Status
+	}{{context.Canceled, adbc.StatusCancelled}, {context.DeadlineExceeded, adbc.StatusTimeout}} {
+		s, hook := flexDetectStore(t, fmt.Errorf("transport: %w", tc.stop))
+		probe, err := s.configureSearch(context.Background(), true)
+		var ae adbc.Error
+		if probe != flexProbeNone || s.flex || len(hook.cmds) != 1 || !errors.As(err, &ae) || ae.Code != tc.code ||
+			string(ae.SqlState[:]) != stateQueryCanceled || !strings.Contains(err.Error(), "adbc:flex-probe:") {
+			t.Fatalf("%v: probe %v, flex %v, commands %v: %v", tc.stop, probe, s.flex, hook.names(), err)
+		}
+	}
+}
+
 // A plain-index table on a default-mode connection names the table and the
 // option, and says when auto detection didn't decide.
 func TestFlexTableRequired(t *testing.T) {
