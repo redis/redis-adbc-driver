@@ -75,8 +75,15 @@ func TestLiveManagedWritesReadLiveTables(t *testing.T) {
 	}
 	h.expectAffected(`MERGE INTO s815.m t USING redis_live.users815 u ON t.name = u.name
  WHEN NOT MATCHED THEN INSERT (name, age) VALUES (u.name, u.age)`, 0)
-	h.exec("CREATE MATERIALIZED VIEW s815.mv AS SELECT count(*) AS n FROM redis_live.users815")
-	h.expectRows("SELECT n FROM s815.mv", "2")
+	// Flex mode refuses materialized views (#839), over live tables too; the
+	// rest of the rebuild runs in both modes.
+	flex := h.isFlex()
+	if flex {
+		checkFlexRefusal(t, "CREATE MATERIALIZED VIEW", h.execErr("CREATE MATERIALIZED VIEW s815.mv AS SELECT count(*) AS n FROM redis_live.users815"), "materialized views")
+	} else {
+		h.exec("CREATE MATERIALIZED VIEW s815.mv AS SELECT count(*) AS n FROM redis_live.users815")
+		h.expectRows("SELECT n FROM s815.mv", "2")
+	}
 	h.exec("UPDATE s815.m SET age = u.age + 1 FROM redis_live.users815 u WHERE m.name = u.name AND u.name = 'Ada'")
 	h.expectRows("SELECT age FROM s815.m WHERE name = 'Ada'", "38")
 
@@ -89,8 +96,10 @@ func TestLiveManagedWritesReadLiveTables(t *testing.T) {
 	h.expectAffected(`MERGE INTO s815.m t USING redis_live.users815 u ON t.name = u.name
  WHEN NOT MATCHED THEN INSERT (name, age) VALUES (u.name, u.age)`, 1)
 	h.expectRows("SELECT name FROM s815.m ORDER BY name", "Ada", "Grace", "Linus")
-	h.exec("REFRESH MATERIALIZED VIEW s815.mv")
-	h.expectRows("SELECT n FROM s815.mv", "3")
+	if !flex {
+		h.exec("REFRESH MATERIALIZED VIEW s815.mv")
+		h.expectRows("SELECT n FROM s815.mv", "3")
+	}
 
 	// Live tables are still never managed DDL targets, and a shared read
 	// snapshot still cannot read them, even through a managed view.

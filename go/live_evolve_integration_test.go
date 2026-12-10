@@ -22,7 +22,7 @@ func TestLiveEvolutionSourcePreservation(t *testing.T) {
 		t.Fatal("binary fixture lacks zero byte")
 	}
 	f.hset(key, "n", "9007199254740993", "old", "keep")
-	reg := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve", Types: map[string]string{"n": "BIGINT"}, Apply: true})
+	reg := registerLive(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve", Types: map[string]string{"n": "BIGINT"}, Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_evolve"); err != nil {
 			t.Error(err)
@@ -32,7 +32,7 @@ func TestLiveEvolutionSourcePreservation(t *testing.T) {
 	if err := f.raw.Expire(h.ctx, key, time.Hour).Err(); err != nil {
 		t.Fatal(err)
 	}
-	before := f.raw.Dump(h.ctx, key).Val()
+	before := sourceImage(t, h.ctx, f.raw, key, h.isFlex())
 	expiry := f.raw.PExpireTime(h.ctx, key).Val()
 	if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringLiveTables, "true"); err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestLiveEvolutionSourcePreservation(t *testing.T) {
 	}
 	h.expectRows("SELECT __key,n,label FROM redis_live.it_live_evolve WHERE label='new'", key+"|9007199254740993|new")
 	h.expectError("SELECT old FROM redis_live.it_live_evolve", "old")
-	if f.raw.Dump(h.ctx, key).Val() != before || f.raw.PExpireTime(h.ctx, key).Val() != expiry {
+	if sourceImage(t, h.ctx, f.raw, key, h.isFlex()) != before || f.raw.PExpireTime(h.ctx, key).Val() != expiry {
 		t.Fatal("evolution changed source bytes or expiry")
 	}
 	if err := f.raw.Do(h.ctx, "FT.INFO", reg.Index).Err(); !isUnknownIndex(err) {
@@ -92,7 +92,7 @@ func TestLiveEvolutionResumeCancelAndIdentity(t *testing.T) {
 	f := newHashFixture(t, "it:live:evolve-state:")
 	h := f.h
 	f.hset(f.prefix+"one", "n", "7")
-	reg := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve_state", Apply: true})
+	reg := registerLive(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve_state", Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_evolve_state"); err != nil {
 			t.Error(err)
@@ -258,7 +258,7 @@ func TestLiveEvolutionIndexRefusalAndLostCleanup(t *testing.T) {
 	f := newHashFixture(t, "it:live:evolve-fault:")
 	h := f.h
 	f.hset(f.prefix+"one", "n", "7")
-	reg := registerLiveOrSkipFlex(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve_fault", Apply: true})
+	reg := registerLive(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_evolve_fault", Apply: true})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(h.ctx, f.opts, "it_live_evolve_fault"); err != nil {
 			t.Error(err)

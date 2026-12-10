@@ -31,7 +31,7 @@ def run_checks(fixture, output, no_search_uri=None):
         manifests = Path(directory)
         install_manifest(_driver_path(), directory=manifests)
 
-        def check(name, endpoint, expected, message, *, trust=ca, discovery=False, overrides=None):
+        def check(name, endpoint, expected, message, *, trust=ca, discovery=False, overrides=None, mode=None):
             env = {**os.environ, 'REDIS_URI': endpoint, 'ADBC_DRIVER_PATH': str(manifests)}
             env.update(overrides or {})
             command = [sys.executable, '-m', 'adbc_driver_redis', 'doctor']
@@ -39,6 +39,8 @@ def run_checks(fixture, output, no_search_uri=None):
                 command += ['--ca-file', str(trust)]
             if discovery:
                 command.append('--check-manifests')
+            if mode is not None:
+                command += ['--mode', mode]
             process = subprocess.run(command, env=env, capture_output=True, text=True, timeout=90)
             combined = process.stdout + process.stderr
             if process.returncode != expected or message not in combined:
@@ -51,6 +53,8 @@ def run_checks(fixture, output, no_search_uri=None):
 
         try:
             check('verified Software TLS and both manifests', uri, 0, "driver='rediss' discovery", discovery=True)
+            check('live HASH table mode', uri, 0, 'Connected (live HASH tables)', mode='live')
+            check('unmanaged registration mode', uri, 0, 'Connected (unmanaged registrations)', mode='unmanaged')
             check('untrusted CA rejected', uri, 1, 'TLS failed', trust=fixture / 'untrusted.crt')
             parts = urlsplit(uri)
             wrong = urlunsplit((parts.scheme, 'default:' + secrets.token_hex(24) + '@' + parts.netloc.split('@')[-1], parts.path, '', ''))

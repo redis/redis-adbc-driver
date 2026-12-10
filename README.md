@@ -284,8 +284,8 @@ Redis Software role/ACL mapping. They do not implement general SQL privileges.
 
 The driver supports Redis Flex v2 with Search on disk: it detects Flex when it
 connects and uses its Flex mode, which has a separate
-[scope and evidence](docs/redis-flex.md). The new driver-index-owned live
-mode is not supported on Flex.
+[scope and evidence](docs/redis-flex.md). That includes the driver-index-owned
+[live mode](docs/redis-flex.md#live-hash-tables), with a plain index.
 
 ## Apache Arrow feature matrix
 

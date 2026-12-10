@@ -168,6 +168,7 @@ func (s *store) requireUnusedLivePrefix(ctx context.Context, prefix string) erro
 // registration or its index, recoverable with live resume/unregister. An
 // uncertain index creation is never replayed.
 func (s *store) createLiveRegistration(ctx context.Context, meta *tableMeta) (string, error) {
+	s.setLiveIndexMode(meta)
 	if err := s.requireEmptyUnmanagedPrefix(ctx, meta.prefix()); err != nil {
 		return "", err
 	}
@@ -210,9 +211,6 @@ func (e *executor) tryCreateLiveTable(ctx context.Context, st *CreateTableStmt, 
 	}
 	if name == "" || !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
 		return true, execResult{}, errorf(adbc.StatusInvalidArgument, "a live table name is required")
-	}
-	if e.store.flexEnabled() {
-		return true, execResult{}, flexUnsupported("live HASH tables")
 	}
 	ctx, cancel := statementOperationContext(ctx, e.sess)
 	defer cancel()

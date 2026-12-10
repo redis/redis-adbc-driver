@@ -5,10 +5,12 @@ The standard way to integrate your application with Redis is to use the
 for your programming language. Redis ADBC is another option for workflows that
 benefit from SQL and Apache Arrow, including the data-tool integrations described here.
 
-Start here to install Redis ADBC. The driver requires a Redis RAM database with
+Start here to install Redis ADBC. The driver requires a Redis database with
 Search (Query Engine). Redis Software is the default development target; Redis
-Cloud and supported Redis Open Source deployments also work. Flex, Valkey and
-Redis 7.2 derivatives are unsupported. See [server requirements](driver-reference.md#server-requirements)
+Cloud and supported Redis Open Source deployments also work. Redis Flex v2 with
+Search on disk runs in [Flex mode](redis-flex.md), which excludes live HASH
+tables. Older Flex builds, Valkey and Redis 7.2 derivatives are unsupported.
+See [server requirements](driver-reference.md#server-requirements)
 for versions and ACL permissions. Set QPF to 4× where supported, with sufficient
 server CPU capacity, for concurrent query performance. Connections use autocommit; transactions are
 unsupported. Managed tables are the default for SQL/Arrow workflows. Compare
@@ -78,6 +80,42 @@ plaintext connection does not test TLS. Use your actual `rediss://` endpoint to
 check TLS, leaving certificate verification enabled.
 For a private CA, add `--ca-file /path/to/ca.pem`; it applies the driver's explicit
 trust-bundle option to the direct connection and both manifest discovery checks.
+
+By default `doctor` checks the connection that managed tables use. Add `--mode`
+to check the connection options another [table mode](managed-vs-unmanaged-tables.md)
+sets; it applies to the direct connection and both manifest discovery checks:
+
+- `--mode live` sets `adbc.redis.live_tables=true`, as [live HASH table](live-hash-tables.md)
+  clients do. Flex mode refuses it.
+- `--mode unmanaged` sets `adbc.redis.foreign_indexes=true` with mode `unmanaged`,
+  as [unmanaged foreign-index](unmanaged-tables.md#register-foreign-indexes) clients
+  do. It uses discovery `existing`, so `doctor` registers no application indexes.
+  Tables from unmanaged HASH adoption need no connection option; the default
+  check covers them.
+
+On a database whose application Search indexes exist before the driver's catalog,
+managed setup refuses the connection; live and unmanaged modes create the catalog
+next to those indexes (in Flex mode, unmanaged only). Run `doctor` with the mode
+your application uses.
+
+`--mode live` also fails on a [managed schema named `redis_live`](live-hash-tables.md#a-managed-schema-named-redis_live)
+left by driver releases v0.0.23 to v0.0.29, and names the fix.
+
+Every mode fails unless the database's eviction policy is `noeviction`, and
+`doctor` says so. Redis Cloud databases start with `volatile-lru`; see the
+[server requirements](driver-reference.md#prerequisites).
+
+`doctor` checks connection setup, not table grants, so a pass does not prove that
+a user can read or write a given table. For example, live tables also need the
+source key pattern, `+scan` and, for registration, `+hkeys`; see
+[live table permissions](live-hash-tables.md#permissions). On the Cluster API, a
+user without `+cluster|shards +cluster|slots +command` cannot connect in any mode;
+`doctor` fails and names those commands. On Redis Flex, the option's default
+`adbc.redis.flex=auto` picks Flex mode only when the user may run Flex detection.
+A user without those permissions, such as the read-only user, gets the non-Flex
+default mode, so `doctor` passes in every mode, `--mode live` included. Such a
+user must set `adbc.redis.flex=true` to read Flex tables; see
+[selecting the mode](redis-flex.md#selecting-the-mode).
 
 See [driver installation for all 50 integrations](integration-installation.md) for
 the complete package/placement matrix and automated release distributions.

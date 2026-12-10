@@ -91,6 +91,12 @@ support and compatibility-testing scope of this project.
   Redis Software with Search enabled. Redis Cloud and Redis 8.x Open Source
   with Search are also supported; older versions need Redis Stack. The driver
   runs `FT._LIST` when it connects and refuses to connect if search isn't available.
+- **The `noeviction` eviction policy on every primary.** In every table mode,
+  the driver refuses to connect otherwise, with `snapshot catalogs require
+  maxmemory-policy noeviction`. Redis Cloud databases start with
+  `volatile-lru`: change the database's data eviction policy to `noeviction`.
+  On Redis Software, set the database's eviction policy (`eviction_policy` in
+  the REST API) to `noeviction`. Verified on Redis Cloud Pro with Redis 8.8.
 - **A standalone server, Redis Cloud / Redis Software, or a Redis Cluster.**
   The driver picks its client automatically (`adbc.redis.cluster=auto`):
   - If the server reports `cluster_enabled:1` (OSS Cluster API), it uses a
@@ -496,7 +502,8 @@ The ordinary query command profile alongside these lease controls is:
 Add `%R~<table-access-id>~*` per SELECT-authorized logical table, or deliberately
 grant a whole schema with `%R~*~<escaped-schema>:{meta}:snapshot:17:rows:*`.
 Managed copies need permission on their private rows, separate from external
-source grants needed for import/refresh. The generated policy also grants
+source grants needed for import/refresh. Live HASH tables need further grants;
+see [live table permissions](live-hash-tables.md#permissions). The generated policy also grants
 `+cluster|shards +cluster|slots +command`, which a Cluster API client needs to
 load the topology; a policy printed by an older `reader-acl` lacks them (see
 [SQL RBAC](sql-rbac.md)).
@@ -1904,7 +1911,10 @@ for that array element).
   `CREATE TABLE [IF NOT EXISTS] t AS SELECT …` (column names and types come
   from the query; every indexable column is indexed),
   `DROP TABLE [IF EXISTS] t [, …] [CASCADE | RESTRICT]`,
-  `CREATE SCHEMA [IF NOT EXISTS] s` (live schemas also support
+  `CREATE SCHEMA [IF NOT EXISTS] s` (`redis_live`, `redis_foreign` and
+  `pg_catalog` are reserved and read-only, even with `IF NOT EXISTS`;
+  `information_schema` always exists; managed tables, views and sequences cannot
+  be created in `redis_live`; live schemas also support
   `ALTER SCHEMA s RENAME TO n`; live tables support `CREATE TABLE … [WITH (prefix
   = '…')]` and `CREATE TABLE … AS SELECT`, `DROP TABLE` as unregister and
   `ALTER TABLE … RENAME TO`; see [live schemas](live-hash-tables.md#live-schemas-and-sql-ddl)),
@@ -4627,8 +4637,8 @@ FT.AGGREGATE each; for a temporary table that count can differ from
 `count(*)`. Flex mode refuses that aggregate, so there every other table counts
 the rows its `SELECT count(*)` reads. For an unmanaged table that is a SCAN of
 its prefixes, singleton INKEYS membership and a read of each member HASH, with
-that count's cost and permissions. Live tables aren't listed in Flex mode, which
-refuses `adbc.redis.live_tables`.
+that count's cost and permissions. For a live table it is a SCAN of its prefix
+and a read of each HASH directly under it.
 Catalog names are searched implicitly before the current schema.
 
 OID aliases (`oid`, `regclass`, `regtype`, `regproc`, `regnamespace`) support
@@ -4711,7 +4721,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.ipc.output` | statement | Absolute new local file path for native SELECT-to-IPC export; empty disables. Existing files are not replaced. See [IPC contract](../docs/arrow-ipc.md). |
 | `adbc.redis.ipc.format` | statement | `stream` (default) or `file`, for native IPC input/output. |
 | `adbc.redis.stream_batch_bytes` | database, statement | Optional accounted-byte ceiling per streamed batch (default 0: disabled); complements the row ceiling. One oversized row progresses; cursor-page overshoot and allocator/consumer memory are outside this budget. See streaming accounting above. Also an integer option on the statement |
-| `adbc.redis.partition_source_mode` | statement | `managed` (default), `live_hash`, or `unmanaged`. The explicit external-source modes select bounded raw-key hash buckets while source HASH values remain live and ownership is unchanged. Every worker repeats discovery. See [live HASH partitions](live-hash-tables.md#partitioned-reads-of-live-hashes) and [unmanaged partitions](unmanaged-partitions.md). Retained external-source mode combinations are rejected; Flex supports the compatible unmanaged path, while live HASH registrations remain unsupported on Flex. |
+| `adbc.redis.partition_source_mode` | statement | `managed` (default), `live_hash`, or `unmanaged`. The explicit external-source modes select bounded raw-key hash buckets while source HASH values remain live and ownership is unchanged. Every worker repeats discovery. See [live HASH partitions](live-hash-tables.md#partitioned-reads-of-live-hashes) and [unmanaged partitions](unmanaged-partitions.md). Retained external-source mode combinations are rejected; Flex supports both external-source paths ([live HASH tables on Flex](redis-flex.md#live-hash-tables)). |
 | `adbc.redis.partition_count` | database, connection, statement | Maximum partitions returned by `ExecutePartitions`: integer or string from 1 to 1024 (default 8). Database defaults are copied into new connections; connection defaults into new statements; explicit statement overrides win. Later parent changes leave existing children/discovery/descriptors unchanged. Splits allocated internal row-ID ranges; does not set concurrency or guarantee equal row counts. See [ADBC partitioned reads](#adbc-partitioned-reads). |
 | `adbc.redis.partition_result_mode` | statement | `live` (default) or `retained`: bounded global execution and immutable final Arrow replay. See [retained results](../docs/retained-partition-results.md). |
 | `adbc.redis.partition_result_namespace` | database | Explicit tenant namespace for retained publication/replay; 1–64 ASCII letters/digits/underscores/hyphens. |

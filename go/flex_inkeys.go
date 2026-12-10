@@ -66,6 +66,14 @@ const flexHashSizeRounds = 1 << 16
 // Only direct, complete replies decide: any error, including a refusal inside a
 // pipeline, fails the read rather than omitting a key.
 func (s *store) flexInkeysMisses(ctx context.Context, keys []string) error {
+	return s.flexInkeysSizes(ctx, keys, flexInkeysUnreadable)
+}
+
+// flexInkeysSizes measures keys as flexInkeysMisses describes and calls
+// uncertain for each HASH that may be over flexInkeysHashBytes; an error from
+// it ends the check. Live reads (liveCandidates) keep such a key as a candidate
+// instead, since they check the full predicate on every fetched row.
+func (s *store) flexInkeysSizes(ctx context.Context, keys []string, uncertain func(key string) error) error {
 	type probe struct {
 		key, cursor string
 		bytes       int64
@@ -79,7 +87,7 @@ func (s *store) flexInkeysMisses(ctx context.Context, keys []string) error {
 			return err
 		}
 		if round >= flexHashSizeRounds {
-			return errorf(adbc.StatusIO, "Flex unmanaged HASH size check did not finish")
+			return errorf(adbc.StatusIO, "Flex HASH size check did not finish")
 		}
 		pipe := s.redis(ctx).Pipeline()
 		commands := make([]*goredis.Cmd, len(pending))
@@ -93,7 +101,7 @@ func (s *store) flexInkeysMisses(ctx context.Context, keys []string) error {
 		for i, command := range commands {
 			reply, err := command.Slice()
 			if err != nil {
-				return wrapRedis(err, "Flex unmanaged HASH size check failed")
+				return wrapRedis(err, "Flex HASH size check failed")
 			}
 			state, ok := int64(-1), len(reply) > 0
 			if ok {
@@ -103,7 +111,10 @@ func (s *store) flexInkeysMisses(ctx context.Context, keys []string) error {
 			case ok && state == 0 && len(reply) == 1:
 				continue
 			case ok && state == 2 && len(reply) == 1:
-				return flexInkeysUnreadable(pending[i].key)
+				if err := uncertain(pending[i].key); err != nil {
+					return err
+				}
+				continue
 			case ok && state == 1 && len(reply) == 3:
 				cursor, cursorOK := reply[1].(string)
 				bytes, bytesOK := reply[2].(int64)
@@ -114,11 +125,11 @@ func (s *store) flexInkeysMisses(ctx context.Context, keys []string) error {
 					continue
 				}
 			}
-			return errorf(adbc.StatusIO, "invalid Flex unmanaged HASH size reply")
+			return errorf(adbc.StatusIO, "invalid Flex HASH size reply")
 		}
 		// Every reply was direct; an outer error is still unaccounted reply loss.
 		if execErr != nil {
-			return wrapRedis(execErr, "Flex unmanaged HASH size check failed")
+			return wrapRedis(execErr, "Flex HASH size check failed")
 		}
 		pending = next
 	}

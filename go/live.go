@@ -92,9 +92,6 @@ func RegisterLiveHashes(ctx context.Context, options map[string]string, o HashAd
 	}
 	defer c.close(ctx)
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
-	if c.st.flexEnabled() {
-		return nil, flexUnsupported("live HASH tables")
-	}
 	ref, err := c.st.liveAPIRef(ctx, o.Schema)
 	if err != nil {
 		return nil, err
@@ -119,6 +116,7 @@ func RegisterLiveHashes(ctx context.Context, options map[string]string, o HashAd
 		return nil, err
 	}
 	meta.Live, meta.Schema, meta.LiveSchemaID = true, ref.schema, ref.id
+	c.st.setLiveIndexMode(meta)
 	if len(meta.Columns) > 1024 {
 		return nil, errorf(adbc.StatusInvalidArgument, "live tables support at most 1024 columns")
 	}
@@ -179,16 +177,44 @@ func RegisterLiveHashes(ctx context.Context, options map[string]string, o HashAd
 // NULL for NUL-containing keys. SQL collection membership is checked against the
 // original bytes before INKEYS/fetch. The prefix index may also cover nested
 // HASHes, but those can never become SQL rows.
+//
+// A plain index (setLiveIndexMode) omits PAYLOAD_FIELD, which Search on Flex
+// refuses ("Unsupported argument for Flex index"); it has no payloads, so an
+// application __payload field is an ordinary unindexed field there.
 func liveIndexArgs(m *tableMeta) []any {
 	args := []any{"FT.CREATE", m.index(), "ON", "HASH", "PREFIX", 1, m.prefix(),
-		"LANGUAGE_FIELD", "__adbc_language", "SCORE_FIELD", "__adbc_score", "PAYLOAD_FIELD", "__adbc_payload",
-		"SCHEMA", rowIDField, "NUMERIC"}
+		"LANGUAGE_FIELD", "__adbc_language", "SCORE_FIELD", "__adbc_score"}
+	if !m.PlainIndex {
+		args = append(args, "PAYLOAD_FIELD", "__adbc_payload")
+	}
+	args = append(args, "SCHEMA", rowIDField, "NUMERIC")
 	for _, c := range m.Columns {
 		if c.Indexed {
-			args = append(args, indexAttrArgs(c)...)
+			args = append(args, liveIndexAttrArgs(c)...)
 		}
 	}
 	return args
+}
+
+// liveIndexAttrArgs is the attribute of an indexed live column: indexAttrArgs
+// without a TAG key mirror, which only managed Flex reads use. A default-mode
+// column keeps its SORTABLE attribute; a plain one (Flex mode) has neither
+// SORTABLE nor INDEXEMPTY.
+func liveIndexAttrArgs(c columnMeta) []any { return indexAttrArgsMirror(c, false) }
+
+// setLiveIndexMode gives a new live registration, or the candidate definition
+// of an evolution, the index layout of this connection's mode. Flex mode
+// builds a plain index, as it does for managed tables (see createTable). The
+// flag is part of the registration, so validation, resume and replacement
+// rebuild the same definition, and the planner pushes down only what a plain
+// index answers (tagLookup, inPipeline, loadsExactly). A default-mode
+// connection refuses a plain registration (liveTable).
+func (s *store) setLiveIndexMode(meta *tableMeta) {
+	plain := s.flexEnabled()
+	meta.PlainIndex = plain
+	for i := range meta.Columns {
+		meta.Columns[i].PlainIndex = plain
+	}
 }
 
 func (s *store) publishLive(ctx context.Context, name, before string, meta *tableMeta) error {
@@ -310,7 +336,7 @@ func validateLiveIndexDefinition(m *tableMeta, i indexInfo) error {
 			continue
 		}
 		want++
-		args := indexAttrArgs(c)
+		args := liveIndexAttrArgs(c)
 		// An attribute's identifier and alias must continue to identify the
 		// registered HASH field. Type/options are checked against FT.CREATE.
 		found := false
@@ -356,6 +382,11 @@ func (s *store) liveTable(ctx context.Context, ref liveRef, name string) (*table
 	}
 	if r.State != "ready" {
 		return nil, errorf(adbc.StatusInvalidState, "live registration is %s", r.State)
+	}
+	if r.Meta.PlainIndex && !s.flexEnabled() {
+		// A plain index is Flex mode's: default mode lacks its Search on Flex
+		// safeguards (liveCandidates, rowCallBytes), as for managed tables.
+		return nil, s.flexTableRequired(r.Meta)
 	}
 	if err := s.validateLiveIndex(ctx, r.Meta); err != nil {
 		return nil, err
@@ -425,6 +456,12 @@ func (s *store) checkLiveIdentity(ctx context.Context, m *tableMeta) error {
 // Search aggregate LOAD @__key can return NULL for binary document keys. Keep
 // exact keys from bounded source SCAN pages, ask Search only for membership,
 // and fetch authoritative HASH images. INKEYS avoids deep Search OFFSET caps.
+//
+// In Flex mode a key INKEYS doesn't match is a candidate too when it may be a
+// HASH over 8 MiB, which Search on Flex INKEYS can miss (#796; see
+// flexInkeysSizes): planWhere keeps a live table's full predicate as the
+// residual, so an extra candidate costs a fetch, and a missed one would be a
+// silently omitted row. Other misses are excluded as before.
 func (s *store) liveCandidates(ctx context.Context, m *tableMeta, query string, keys []string) ([]string, error) {
 	if err := s.checkLiveIdentity(ctx, m); err != nil {
 		return nil, err
@@ -470,7 +507,26 @@ func (s *store) liveCandidates(ctx context.Context, m *tableMeta, query string, 
 				return nil, errorf(adbc.StatusIO, "live candidate key is outside its requested batch")
 			}
 			delete(allowed, key)
-			out = append(out, key)
+		}
+		if s.flexEnabled() && len(allowed) > 0 {
+			misses := make([]string, 0, len(allowed))
+			for _, key := range batch {
+				if allowed[key] {
+					misses = append(misses, key)
+				}
+			}
+			if err := s.flexInkeysSizes(ctx, misses, func(key string) error {
+				delete(allowed, key) // may be over 8 MiB: keep it as a candidate
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+		}
+		// allowed now holds the excluded keys; keep the SCAN order.
+		for _, key := range batch {
+			if !allowed[key] {
+				out = append(out, key)
+			}
 		}
 	}
 	return out, nil
@@ -605,7 +661,10 @@ func (e *executor) runLiveWrite(ctx context.Context, ps ParsedStmt, params []Val
 // store under a short metadata pin.
 func (s *store) liveExecutionStore(ctx context.Context) *store {
 	parent := s
-	return &store{client: s.redis(ctx), liveTables: true, liveExecution: true, liveResolve: func(c context.Context, schema string) (liveRef, bool, error) {
+	// The connection's mode carries over: live statements in Flex mode keep its
+	// plain-index planning (no TAG prefix queries), INKEYS size checks and
+	// Redis Function size ceiling.
+	return &store{client: s.redis(ctx), flex: s.flex, flexUndecided: s.flexUndecided, liveTables: true, liveExecution: true, liveResolve: func(c context.Context, schema string) (liveRef, bool, error) {
 		return parent.liveSchemaRef(context.WithValue(c, snapshotContextKey{}, (*snapshotScope)(nil)), schema)
 	}}
 }

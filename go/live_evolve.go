@@ -48,9 +48,6 @@ func EvolveLiveHashes(ctx context.Context, options map[string]string, o LiveHash
 
 func evolveLiveHashes(ctx context.Context, c *hashConn, o LiveHashEvolutionOptions) (*LiveHashRegistration, error) {
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
-	if c.st.flexEnabled() {
-		return nil, flexUnsupported("live HASH tables")
-	}
 	ref, err := c.st.liveAPIRef(ctx, o.Schema)
 	if err != nil {
 		return nil, err
@@ -61,6 +58,9 @@ func evolveLiveHashes(ctx context.Context, c *hashConn, o LiveHashEvolutionOptio
 	}
 	if r.State != "ready" || r.Pending != nil || r.Meta.prefix() != o.Prefix || r.Meta.index() != o.ExpectedIndex {
 		return nil, stateErrorf("40001", "live evolution target identity changed or transition is unfinished")
+	}
+	if r.Meta.PlainIndex && !c.st.flexEnabled() {
+		return nil, c.st.flexTableRequired(r.Meta)
 	}
 	if err := c.st.validateLiveIndex(ctx, r.Meta); err != nil {
 		return nil, err
@@ -116,6 +116,8 @@ func evolveLiveHashes(ctx context.Context, c *hashConn, o LiveHashEvolutionOptio
 	if err != nil {
 		return nil, err
 	}
+	// The candidate is a fresh index, built in this connection's mode.
+	c.st.setLiveIndexMode(meta)
 	result := &LiveHashRegistration{Table: ref.schema + "." + o.Table, Prefix: o.Prefix, Index: meta.index()}
 	for _, col := range meta.Columns {
 		result.Columns = append(result.Columns, HashColumn{Name: col.Name, Field: col.field(), Type: col.Type.SQLName(), Encoding: col.Encoding})

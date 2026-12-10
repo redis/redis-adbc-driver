@@ -893,7 +893,7 @@ func TestApplicationOwnedCallerStopAtEveryCommand(t *testing.T) {
 					if err := raw.HSet(h.ctx, prefix+"seed", "n", "10").Err(); err != nil {
 						t.Fatal(err)
 					}
-					registerLiveOrSkipFlex(t, h, h.ctx, unmanagedArrowDatabaseOptions(), HashAdoptOptions{Prefix: prefix, Table: "live", Types: map[string]string{"n": "BIGINT"}, Apply: true})
+					registerLive(t, h, h.ctx, unmanagedArrowDatabaseOptions(), HashAdoptOptions{Prefix: prefix, Table: "live", Types: map[string]string{"n": "BIGINT"}, Apply: true})
 					t.Cleanup(func() { _ = UnregisterLiveHashes(h.ctx, unmanagedArrowDatabaseOptions(), "live") })
 					if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringLiveTables, "true"); err != nil {
 						t.Fatal(err)
@@ -1354,21 +1354,12 @@ func TestPackageAPICallerStopAtEveryCommand(t *testing.T) {
 				if err := raw.HSet(h.ctx, prefix()+"0", "n", "1").Err(); err != nil {
 					t.Fatal(err)
 				}
-				reg := registerLiveOrSkipFlex(t, h, h.ctx, options, HashAdoptOptions{Prefix: prefix(), Table: table(), Types: map[string]string{"n": "BIGINT"}, Apply: true})
+				reg := registerLive(t, h, h.ctx, options, HashAdoptOptions{Prefix: prefix(), Table: table(), Types: map[string]string{"n": "BIGINT"}, Apply: true})
 				index = reg.Index
 				// A field added after registration, for evolve_live to expose.
 				if err := raw.HSet(h.ctx, prefix()+"0", "label", "x").Err(); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if strings.HasSuffix(api, "_live") || strings.HasSuffix(api, "_live_evolution") {
-				// Flex mode refuses live tables: assert that, and skip the rest.
-				if err := raw.HSet(h.ctx, "ap0:0", "n", "1").Err(); err != nil {
-					t.Fatal(err)
-				}
-				_, err := RegisterLiveHashes(h.ctx, options, HashAdoptOptions{Prefix: "ap0:", Table: "t0", Types: map[string]string{"n": "BIGINT"}, Apply: true})
-				skipFlexRefusal(t, h.isFlex(), err, "live HASH tables")
-				t.Cleanup(func() { _ = UnregisterLiveHashes(context.Background(), options, "t0") })
 			}
 			unchanged := func(before string) string { return before }
 			c := callerStopCase{done: unchanged, state: func() string { return "" }}

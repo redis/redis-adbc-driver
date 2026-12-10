@@ -211,7 +211,10 @@ func (*snapshotFlexCommandGuard) check(cmd goredis.Cmder) error {
 			return fmt.Errorf("Flex selected unsupported %s argument %s", name, arg)
 		}
 	}
-	if name == "ft.create" && !skip {
+	// A live index is the exception: it indexes application HASHes, and
+	// registration needs its initial scan of the existing ones. Arrow
+	// creation and replacement check that the prefix is still empty after it.
+	if name == "ft.create" && !skip && !strings.HasPrefix(fmt.Sprint(a[1]), liveIndexPrefix) {
 		return fmt.Errorf("Flex attempted initial index scan")
 	}
 	return nil
