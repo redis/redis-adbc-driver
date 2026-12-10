@@ -24,6 +24,7 @@ STAGES = [
     "metadata_chain",
     "segment_index_proof",
     "row_read",
+    "row_read_with_leases",
     "lease_validate",
     "pin_release",
     "other",
@@ -40,6 +41,10 @@ def stage(call):
         return "segment_index_proof"
     if shape == "control_release":
         return "pin_release"
+    # docs/sdlc/changes/direct-read-lease-pipeline: both direct-read lease
+    # checks in the newest segment's row-read pipeline.
+    if {"control_valid", "hmget"} <= set(shape.split(",")):
+        return "row_read_with_leases"
     if shape == "control_valid":
         return "lease_validate"
     if any("fetchSnapshotVisible" in f for f in frames):
@@ -106,10 +111,15 @@ def rows_for(route, run, path):
         yield [route, run, case, len(samples), "control_hgetall", 1, f"{m:.3f}", ""]
 
 
-inputs = FINAL
-if len(sys.argv) > 1:
-    inputs = [("argument", i + 1, Path(p)) for i, p in enumerate(sys.argv[1:])]
-writer = csv.writer(sys.stdout, lineterminator="\n")
-writer.writerow(["route", "run", "case", "samples", "stage", "round_trips_p50", "ms_p50", "share_of_total_p50_pct"])
-for route, run, path in inputs:
-    writer.writerows(rows_for(route, run, path))
+def main():
+    inputs = FINAL
+    if len(sys.argv) > 1:
+        inputs = [("argument", i + 1, Path(p)) for i, p in enumerate(sys.argv[1:])]
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(["route", "run", "case", "samples", "stage", "round_trips_p50", "ms_p50", "share_of_total_p50_pct"])
+    for route, run, path in inputs:
+        writer.writerows(rows_for(route, run, path))
+
+
+if __name__ == "__main__":
+    main()

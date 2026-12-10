@@ -1312,19 +1312,28 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		if it.directOffset == len(it.directKeys) {
 			return nil, nil, io.EOF
 		}
-		if err := it.store.checkKeys(ctx, it.meta, false); err != nil {
-			return nil, nil, err
-		}
 		end := min(it.directOffset+pipelineChunk, len(it.directKeys))
 		keys := it.directKeys[it.directOffset:end]
+		// An eligible managed read sends both lease checks in its row-read
+		// pipeline (fetchSnapshotVisibleLeased); every other read checks
+		// before and after, as the read itself may not.
+		pipelined := it.unmanagedRead == nil && it.store.directReadLeasePipelined(ctx, it.meta, keys, it.fetch)
+		if !pipelined {
+			if err := it.store.checkKeys(ctx, it.meta, false); err != nil {
+				return nil, nil, err
+			}
+		}
 		fetch := it.store.fetchRows
 		if it.meta.KeyRows {
 			fetch = it.store.fetchKeyRows
 		}
 		var rows []aggRow
 		var err error
+		proven := false
 		if it.unmanagedRead != nil {
 			rows, err = it.unmanagedRead.read(ctx, keys)
+		} else if pipelined {
+			rows, proven, err = it.store.fetchSnapshotVisibleLeased(ctx, it.meta, keys, it.fetch)
 		} else if snapshotOf(ctx) != nil && snapshotDataID(it.meta.prefix()) != "" {
 			rows, err = it.store.fetchSnapshotVisible(ctx, it.meta, keys, it.fetch)
 		} else {
@@ -1333,8 +1342,10 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := it.store.checkKeys(ctx, it.meta, false); err != nil {
-			return nil, nil, err
+		if !proven {
+			if err := it.store.checkKeys(ctx, it.meta, false); err != nil {
+				return nil, nil, err
+			}
 		}
 		it.directOffset = end
 		return it.keep(keys, rows)

@@ -199,8 +199,15 @@ func TestSnapshotClusterManagedStatements(t *testing.T) {
 	h.exec("UPDATE t SET v=42 WHERE id=2")
 	h.exec("DELETE FROM t WHERE id=3")
 	h.expectRows("SELECT id,v FROM t ORDER BY id", "1|9007199254740993", "2|42")
+	// Direct row-ID reads over three segments on the Cluster API: a newest
+	// tombstone, a newer image and the oldest image, with their lease checks
+	// in the row-read pipeline (docs/sdlc/changes/direct-read-lease-pipeline).
+	h.expectRows("SELECT id,v FROM t WHERE __rowid=3")
+	h.expectRows("SELECT id,v FROM t WHERE __rowid=2", "2|42")
+	h.expectRows("SELECT id,v FROM t WHERE __rowid=1", "1|9007199254740993")
 	h.exec("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7")
 	h.expectRows("SELECT id,v,n FROM t ORDER BY id", "1|9007199254740993|7", "2|42|7")
+	h.expectRows("SELECT id,v,n FROM t WHERE __rowid=2", "2|42|7")
 	h.exec("CREATE TEMP TABLE temp_t(v INTEGER)")
 	h.exec("INSERT INTO temp_t VALUES (99)")
 	other, err := db.Open(h.ctx)

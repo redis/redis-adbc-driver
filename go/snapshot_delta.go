@@ -295,11 +295,19 @@ func (s *store) fetchSnapshotPhysical(ctx context.Context, keys, fields []string
 // Direct row-ID lookups preserve exact IDs and resolve newest-to-oldest without
 // enumerating other rows. Tombstones stop lookup just like a live replacement.
 func (s *store) fetchSnapshotVisible(ctx context.Context, m *tableMeta, keys, fields []string) ([]aggRow, error) {
+	out, _, err := s.resolveSnapshotVisible(ctx, m, keys, fields, nil)
+	return out, err
+}
+
+// resolveSnapshotVisible is fetchSnapshotVisible. A non-nil newest holds the
+// newest segment's rows for keys, already read with fields in a read scope
+// (fetchSnapshotVisibleLeased). sent reports whether any command was sent.
+func (s *store) resolveSnapshotVisible(ctx context.Context, m *tableMeta, keys, fields []string, newest []aggRow) (out []aggRow, sent bool, err error) {
 	strict, _ := ctx.Value(snapshotDirectReadKey{}).(bool)
-	out := make([]aggRow, len(keys))
+	out = make([]aggRow, len(keys))
 	resolved := make([]bool, len(keys))
 	segments := m.snapshotSegments()
-	point := !strict && len(keys) == 1 && snapshotOf(ctx) != nil && snapshotOf(ctx).write
+	point := newest == nil && !strict && len(keys) == 1 && snapshotOf(ctx) != nil && snapshotOf(ctx).write
 	for seg := len(segments) - 1; seg >= 0; seg-- {
 		var physical []string
 		var slots []int
@@ -307,7 +315,7 @@ func (s *store) fetchSnapshotVisible(ctx context.Context, m *tableMeta, keys, fi
 			if !resolved[i] {
 				suffix, ok := strings.CutPrefix(key, m.prefix())
 				if !ok {
-					return nil, errorf(adbc.StatusIO, "invalid logical snapshot key")
+					return nil, sent, errorf(adbc.StatusIO, "invalid logical snapshot key")
 				}
 				physical = append(physical, segments[seg].Prefix+suffix)
 				slots = append(slots, i)
@@ -317,52 +325,62 @@ func (s *store) fetchSnapshotVisible(ctx context.Context, m *tableMeta, keys, fi
 			break
 		}
 		var rows []aggRow
-		var err error
 		absenceVerified := false
-		if point {
-			var row aggRow
-			row, absenceVerified, err = s.fetchSnapshotPoint(ctx, segments[seg], physical[0], fields)
-			if err != nil {
-				return nil, err
+		if newest != nil && seg == len(segments)-1 {
+			if len(newest) != len(physical) {
+				return nil, sent, errorf(adbc.StatusIO, "invalid newest snapshot rows")
 			}
-			if absenceVerified {
-				rows = []aggRow{row}
-			} else {
-				point = false
+			rows = newest
+		} else {
+			if point {
+				var row aggRow
+				sent = true
+				row, absenceVerified, err = s.fetchSnapshotPoint(ctx, segments[seg], physical[0], fields)
+				if err != nil {
+					return nil, sent, err
+				}
+				if absenceVerified {
+					rows = []aggRow{row}
+				} else {
+					point = false
+				}
 			}
-		}
-		if !absenceVerified {
-			rows, err = s.fetchSnapshotPhysical(ctx, physical, fields)
-			if err != nil {
-				return nil, err
+			if !absenceVerified {
+				sent = true
+				rows, err = s.fetchSnapshotPhysical(ctx, physical, fields)
+				if err != nil {
+					return nil, sent, err
+				}
 			}
 		}
 		var members []bool
 		if strict {
+			sent = true
 			members, err = s.snapshotDirectMembers(ctx, segments[seg], physical)
 			if err != nil {
-				return nil, err
+				return nil, sent, err
 			}
 		}
 		for j, row := range rows {
 			if strict {
 				if row == nil && members[j] {
-					return nil, errorf(adbc.StatusIO, "snapshot directory references a missing row")
+					return nil, sent, errorf(adbc.StatusIO, "snapshot directory references a missing row")
 				}
 				if row != nil && !members[j] {
-					return nil, errorf(adbc.StatusIO, "direct snapshot HASH is not a registered row")
+					return nil, sent, errorf(adbc.StatusIO, "direct snapshot HASH is not a registered row")
 				}
 				if row == nil {
 					continue
 				}
 			} else if row == nil && !absenceVerified {
+				sent = true
 				if err := s.verifySnapshotMissingRow(ctx, segments[seg], physical[j]); err != nil {
-					return nil, err
+					return nil, sent, err
 				}
 			}
 			if row != nil {
 				if row[rowIDField] != strings.TrimPrefix(physical[j], segments[seg].Prefix) {
-					return nil, errorf(adbc.StatusIO, "snapshot row identity does not match its key")
+					return nil, sent, errorf(adbc.StatusIO, "snapshot row identity does not match its key")
 				}
 				i := slots[j]
 				resolved[i] = true
@@ -372,7 +390,88 @@ func (s *store) fetchSnapshotVisible(ctx context.Context, m *tableMeta, keys, fi
 			}
 		}
 	}
-	return out, nil
+	return out, sent, nil
+}
+
+// directReadLeasePipelined reports whether a page of direct row-ID keys can
+// send its statement lease checks in the newest segment's row-read pipeline
+// (fetchSnapshotVisibleLeased) instead of around it. Only a managed read scope
+// with its own pin and the per-row HMGET reader qualifies; shared views keep
+// their terminal-loss handling, and writers, strict partition reads, live
+// tables and the batched reader keep their standalone checks.
+func (s *store) directReadLeasePipelined(ctx context.Context, m *tableMeta, keys, fields []string) bool {
+	scope := snapshotOf(ctx)
+	if !s.snapshots || scope == nil || scope.store != s || scope.pin == nil || scope.pin.shared != nil || scope.pin.store != s || scope.write || scope.maintenance {
+		return false
+	}
+	if m.Live || snapshotDataID(m.prefix()) == "" || len(fields) == 0 || len(keys) == 0 || len(keys) > pipelineChunk {
+		return false
+	}
+	if strict, _ := ctx.Value(snapshotDirectReadKey{}).(bool); strict {
+		return false
+	}
+	return !s.hashBatchEligible(ctx, keys, snapshotReplyFields(fields))
+}
+
+// fetchSnapshotVisibleLeased is fetchSnapshotVisible for a page that
+// directReadLeasePipelined admits. It sends the pin's unchanged lease check,
+// the newest segment's HMGETs and a second lease check in one non-retried
+// pipeline, in that order, so Redis still validates the lease before and after
+// the read. Nothing is cached or resent. proven reports that the second check
+// came after every read; otherwise (a missing-row proof or an older segment
+// was read) the caller checks the lease again after this returns.
+func (s *store) fetchSnapshotVisibleLeased(ctx context.Context, m *tableMeta, keys, fields []string) (rows []aggRow, proven bool, err error) {
+	pin := snapshotOf(ctx).pin
+	segments := m.snapshotSegments()
+	newest := segments[len(segments)-1].Prefix
+	physical := make([]string, len(keys))
+	for i, key := range keys {
+		suffix, ok := strings.CutPrefix(key, m.prefix())
+		if !ok {
+			return nil, false, errorf(adbc.StatusIO, "invalid logical snapshot key")
+		}
+		physical[i] = newest + suffix
+	}
+	if err := pin.validLocal(ctx); err != nil {
+		return nil, false, err
+	}
+	replyFields := snapshotReplyFields(fields)
+	pipe := s.redis(ctx).Pipeline()
+	before := pin.queueValid(ctx, pipe)
+	cmds := queueHashFetchCommands(ctx, pipe, physical, replyFields)
+	after := pin.queueValid(ctx, pipe)
+	_, execErr := pipe.Exec(ctx)
+	// Resolve in the order the standalone checks would have failed. Exec
+	// reports the first error by position, so it never decides which command
+	// failed; it only rejects a batch whose own replies look complete.
+	if err := before.command.Err(); err != nil {
+		return nil, false, wrapRedis(transportContextError(ctx, err), "failed to validate statement snapshot")
+	}
+	if err := pin.validLocal(ctx); err != nil {
+		return nil, false, err
+	}
+	if err := pin.validReply(before.command); err != nil {
+		return nil, false, err
+	}
+	values, err := hashCommandValues(cmds)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := after.command.Err(); err != nil {
+		return nil, false, wrapRedis(transportContextError(ctx, err), "failed to validate statement snapshot")
+	}
+	if execErr != nil {
+		return nil, false, wrapRedis(transportContextError(ctx, execErr), "failed to read rows")
+	}
+	if err := pin.validReply(after.command); err != nil {
+		return nil, false, err
+	}
+	newestRows := make([]aggRow, len(values))
+	for i, vals := range values {
+		newestRows[i] = hashValueRow(replyFields, vals)
+	}
+	rows, sent, err := s.resolveSnapshotVisible(ctx, m, keys, fields, newestRows)
+	return rows, err == nil && !sent, err
 }
 
 func (e *executor) writeSnapshotUpdates(ctx context.Context, m *tableMeta, changes []rowChange) error {

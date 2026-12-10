@@ -1,0 +1,5 @@
+route,case,runs_each,delta_pooled_p50_ms,ci95_low_ms,ci95_high_ms,delta_pooled_p95_ms,p95_ci95_low_ms,p95_ci95_high_ms
+linux_netns,single_segment_hit,13,-0.042,-0.092,0.003,0.007,-0.246,0.276
+linux_netns,single_segment_absent,13,0.021,-0.025,0.093,0.149,-0.280,0.588
+linux_netns,overlay_newest,13,-0.004,-0.058,0.052,-0.066,-0.322,0.261
+linux_netns,overlay_oldest,13,0.003,-0.112,0.093,0.278,0.068,0.617
