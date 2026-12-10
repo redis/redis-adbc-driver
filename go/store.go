@@ -1275,6 +1275,9 @@ func (s *store) createTable(ctx context.Context, meta *tableMeta, ifNotExists bo
 	if err := s.checkWritableSchema(ctx, meta.Schema); err != nil && !(meta.Schema == foreignSchema && snapshotImporting(ctx)) {
 		return false, err
 	}
+	if err := s.refuseImplicitSystemSchema(ctx, meta.Schema); err != nil {
+		return false, err
+	}
 	if len(meta.Columns) == 0 {
 		return false, errorf(adbc.StatusInvalidArgument, "table %q must have at least one column", meta.Name)
 	}
@@ -1906,7 +1909,13 @@ func (s *store) schemaExists(ctx context.Context, schema string) (bool, error) {
 }
 
 func (s *store) createSchema(ctx context.Context, schema string, ifNotExists bool) error {
-	if schema == foreignSchema || schema == pgCatalog || schema == liveSchema {
+	// As in PostgreSQL, the reserved prefix is checked before an existing
+	// schema, so IF NOT EXISTS does not accept pg_catalog, pg_temp or a pg_
+	// schema that an earlier release created.
+	if err := refuseSystemSchemaName(schema); err != nil {
+		return err
+	}
+	if schema == foreignSchema || schema == liveSchema {
 		return virtualReadOnly(schema)
 	}
 	if schema == "" {
@@ -1917,9 +1926,6 @@ func (s *store) createSchema(ctx context.Context, schema string, ifNotExists boo
 			return nil
 		}
 		return stateErrorf(stateDuplicateSchema, "schema %q already exists", displaySchema(schema))
-	}
-	if reservedSchema(schema) {
-		return errorf(adbc.StatusInvalidArgument, "schema name %q is reserved for temporary tables and views", displaySchema(schema))
 	}
 	if live, err := s.isLiveSchemaName(ctx, schema); err != nil {
 		return err

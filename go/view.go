@@ -102,6 +102,9 @@ func (s *store) putView(ctx context.Context, v *viewMeta) error {
 	if err := s.checkWritableSchema(ctx, v.Schema); err != nil {
 		return err
 	}
+	if err := s.refuseImplicitSystemSchema(ctx, v.Schema); err != nil {
+		return err
+	}
 	key := viewKey(v.Schema, v.Name)
 	for attempt := 0; attempt < 20; attempt++ {
 		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {

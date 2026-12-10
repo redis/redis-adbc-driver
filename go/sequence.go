@@ -304,6 +304,9 @@ func (e *executor) runSequence(ctx context.Context, st *SequenceStmt) error {
 	}
 	key := sequenceKey(schema, name)
 	if st.Action == "CREATE" {
+		if err := e.store.refuseImplicitSystemSchema(ctx, schema); err != nil {
+			return err
+		}
 		for _, check := range []func(context.Context, string, string) (bool, error){e.store.tableExists, e.store.viewExists} {
 			exists, err := check(ctx, schema, name)
 			if err != nil {

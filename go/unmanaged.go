@@ -142,6 +142,9 @@ func (s *store) registerUnmanagedExpected(ctx context.Context, meta *tableMeta, 
 		if err := s.checkWritableSchema(wctx, meta.Schema); err != nil {
 			return err
 		}
+		if err := s.refuseImplicitSystemSchema(wctx, meta.Schema); err != nil {
+			return err
+		}
 	}
 	if isTempSchema(meta.Schema) || isTempAlias(meta.Schema) {
 		return unmanagedUnsupported("temporary registration")
