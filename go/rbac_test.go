@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -56,6 +58,107 @@ func TestRBACReaderACLClusterTopology(t *testing.T) {
 	}
 	if policy.ACL != rbacReaderACL(rbacACLName(1, 7)) {
 		t.Fatal("reader-acl and SQL RBAC provisioning disagree")
+	}
+}
+
+// aclReads reports whether an ACL's root permissions let a read command such
+// as HGET access key. Parenthesized selectors grant keys only to their own
+// commands (FCALL, the lease HASH writes), so they don't count.
+func aclReads(acl, key string) bool {
+	for _, token := range regexp.MustCompile(`\([^)]*\)|\S+`).FindAllString(acl, -1) {
+		pattern, ok := strings.CutPrefix(token, "%R~")
+		if !ok {
+			pattern, ok = strings.CutPrefix(token, "~")
+		}
+		// Redis glob and path.Match agree on these patterns: no key here has a '/'.
+		if ok && !strings.Contains(key, "/") {
+			if match, err := path.Match(pattern, key); err == nil && match {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A reader resolves a live table through its registration in the live control
+// namespace, and a table in a named live schema also through the live schema
+// name map, a snapshot metadata object. On Redis Software 8.8 a reader with the
+// generated policy failed every live statement with `failed to read live
+// registration: NOPERM`, and named live schemas with `snapshot metadata object
+// unavailable: NOPERM`. The live option grants exactly those reads; the default
+// policy and the SQL RBAC baselines stay as they were.
+func TestSnapshotReaderLiveTables(t *testing.T) {
+	domain := "acl-fixture:live"
+	def := SnapshotReaderPermissions(domain)
+	live := SnapshotReaderPermissionsFor(domain, SnapshotReaderOptions{LiveTables: true})
+	if def != SnapshotReaderPermissionsFor(domain, SnapshotReaderOptions{}) || def.ACL != rbacReaderACL(domain) {
+		t.Fatal("the default reader policy changed")
+	}
+	if live.Format != def.Format || live.Namespace != def.Namespace || live.Registry != def.Registry {
+		t.Fatalf("the live option changed the lease domain: %+v", live)
+	}
+
+	owner, schemaID := snapshotID(), snapshotID()
+	ref := liveRef{schema: "app", id: schemaID}
+	// The keys the live read path reads. The live schema map is resolved to
+	// the immutable value of the workspace that published it.
+	liveKeys := []string{liveRegistry, ref.registry(), ref.stateKey(), liveCreationClaims,
+		snapshotWorkspace(owner) + strings.TrimPrefix(liveSchemasKey, metaPrefix)}
+	for _, key := range liveKeys {
+		if !aclReads(live.ACL, key) {
+			t.Errorf("the live reader policy cannot read %s", key)
+		}
+		if aclReads(def.ACL, key) {
+			t.Errorf("the default reader policy reads %s", key)
+		}
+	}
+
+	// Nothing else becomes readable: not captured import values, managed or
+	// source rows, other workspace values or other metadata.
+	for _, key := range []string{
+		snapshotWorkspace(owner) + "import:rows:" + owner,
+		snapshotWorkspace(owner) + "import:keys:" + owner,
+		snapshotWorkspace(owner) + "matview:readers:x",
+		snapshotWorkspace(owner) + "schemas",
+		snapshotWorkspace(owner) + "table:public:t",
+		metaPrefix + "live_schemas",
+		metaPrefix + "rekey",
+		metaPrefix + "rbac:lock",
+		snapshotPrefix + "rbac:lock",
+		"0123456789abcdef0123456789abcdef~public" + snapshotRowMarker + owner + ":1",
+		"app:users:1",
+		"adbc:schemas",
+	} {
+		if aclReads(live.ACL, key) != aclReads(def.ACL, key) {
+			t.Errorf("the live option changes access to %s", key)
+		}
+	}
+
+	// The live policy is the default policy followed by read-only key
+	// patterns: the command profile and both selectors are unchanged.
+	added, ok := strings.CutPrefix(live.ACL, def.ACL+" ")
+	if !ok {
+		t.Fatalf("the live policy is not the default policy plus grants:\n%s", live.ACL)
+	}
+	for _, token := range strings.Fields(added) {
+		if !strings.HasPrefix(token, "%R~") {
+			t.Errorf("the live option adds %q, not a read-only key pattern", token)
+		}
+	}
+
+	// SQL RBAC grant writers keep refusing it as a dedicated ACL: it has rules
+	// they do not own, and GRANT cannot add the source patterns a live read needs.
+	if _, base, err := rbacReaderPrefixes(live.ACL, domain); err == nil {
+		t.Errorf("grant writers accepted the live policy with baseline %q", base)
+	}
+
+	// The permissions guide lists the grants this option prints.
+	if raw, err := os.ReadFile("../docs/live-hash-tables.md"); err == nil {
+		for _, token := range strings.Fields(added) {
+			if !strings.Contains(string(raw), "`"+token+"`") {
+				t.Errorf("docs/live-hash-tables.md does not list %s", token)
+			}
+		}
 	}
 }
 

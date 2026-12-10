@@ -118,11 +118,37 @@ type SnapshotReaderPolicy struct {
 	Registry  string `json:"registry"`
 }
 
+// rbacLiveReaderACL lets a reader resolve live HASH tables: their registrations
+// in the separate live control namespace, and the live schema name map, which
+// is snapshot metadata read from the workspace value that published it. Both
+// hold definitions (prefixes, columns, index names, schema IDs), never row
+// values. The policy can't know an application's source pattern, so a live read
+// still needs that pattern and +scan, which also reveals every key name; the
+// administrator adds both. SQL RBAC dedicated ACLs never use these grants:
+// GRANT manages only driver-owned tables, and the source rules a live read
+// needs would make the ACL unmanaged.
+const rbacLiveReaderACL = " %R~" + livePrefix + "*" + " %R~" + snapshotPrefix + "workspace:*:live_schemas"
+
+// SnapshotReaderOptions selects optional grants of a reader policy.
+type SnapshotReaderOptions struct {
+	// LiveTables grants read access to live HASH table definitions.
+	LiveTables bool
+}
+
 // SnapshotReaderPermissions constructs a policy without contacting Redis.
 // SQL RBAC uses its dedicated ACL name as domain. Users sharing the ACL share
 // this trust boundary; row SELECT grants are added separately.
 func SnapshotReaderPermissions(domain string) SnapshotReaderPolicy {
-	return SnapshotReaderPolicy{17, snapshotReaderNamespace(domain), rbacReaderACL(domain), snapshotReaderDomains}
+	return SnapshotReaderPermissionsFor(domain, SnapshotReaderOptions{})
+}
+
+// SnapshotReaderPermissionsFor is SnapshotReaderPermissions with optional grants.
+func SnapshotReaderPermissionsFor(domain string, o SnapshotReaderOptions) SnapshotReaderPolicy {
+	acl := rbacReaderACL(domain)
+	if o.LiveTables {
+		acl += rbacLiveReaderACL
+	}
+	return SnapshotReaderPolicy{17, snapshotReaderNamespace(domain), acl, snapshotReaderDomains}
 }
 
 func newRBAC(raw string) (*rbacManager, error) {

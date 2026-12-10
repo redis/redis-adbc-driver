@@ -502,8 +502,12 @@ The ordinary query command profile alongside these lease controls is:
 Add `%R~<table-access-id>~*` per SELECT-authorized logical table, or deliberately
 grant a whole schema with `%R~*~<escaped-schema>:{meta}:snapshot:17:rows:*`.
 Managed copies need permission on their private rows, separate from external
-source grants needed for import/refresh. Live HASH tables need further grants;
-see [live table permissions](live-hash-tables.md#permissions). The generated policy also grants
+source grants needed for import/refresh. For live HASH tables, generate the
+policy with `reader-acl -live-tables`, which adds read access to their
+definitions, and add the application's source pattern and `+scan`; see
+[live table permissions](live-hash-tables.md#permissions). Keep the default
+policy for an [SQL RBAC](sql-rbac.md) dedicated ACL: grant writers refuse one
+with the live grants, and GRANT doesn't apply to live tables. The generated policy also grants
 `+cluster|shards +cluster|slots +command`, which a Cluster API client needs to
 load the topology; a policy printed by an older `reader-acl` lacks them (see
 [SQL RBAC](sql-rbac.md)).

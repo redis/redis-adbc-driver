@@ -12,9 +12,15 @@ import subprocess
 
 
 @functools.lru_cache(maxsize=128)
-def reader_policy(domain):
+def reader_policy(domain, live_tables=False):
+    """Print the policy with `redis-adbc reader-acl`, so it is the CLI's exactly.
+
+    live_tables adds `-live-tables`: reads of live HASH table definitions. The
+    caller still grants the application's source pattern and +scan.
+    """
+    flags = ['-live-tables'] if live_tables else []
     result = subprocess.run(
-        ['go', 'run', './cmd/redis-adbc', 'reader-acl', '-domain', domain],
+        ['go', 'run', './cmd/redis-adbc', 'reader-acl', '-domain', domain, *flags],
         cwd=Path(__file__).resolve().parents[1] / 'go',
         capture_output=True, text=True, timeout=120)
     if result.returncode:
@@ -25,8 +31,8 @@ def reader_policy(domain):
     return policy
 
 
-def reader_rules(domain, prefixes=()):
-    policy = reader_policy(domain)
+def reader_rules(domain, prefixes=(), live_tables=False):
+    policy = reader_policy(domain, live_tables)
     # Each ACL selector remains a single argument for protocol ACL SETUSER.
     rules = re.findall(r'\([^)]*\)|\S+', policy['acl'])
     for prefix in prefixes:
