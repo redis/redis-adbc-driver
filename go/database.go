@@ -508,11 +508,10 @@ func (d *databaseImpl) resolveFlex(ctx context.Context, st *store) (bool, error)
 	return d.flexMemo.flex, nil
 }
 
-// flexRefusals rejects options that Flex mode doesn't support.
+// flexRefusals rejects options that Flex mode doesn't support. Live tables are
+// supported: Flex mode gives their driver-owned indexes plain attributes
+// (setLiveIndexMode).
 func (d *databaseImpl) flexRefusals(flex bool) error {
-	if flex && d.liveTables {
-		return flexUnsupported("live tables")
-	}
 	if flex && d.foreignIndexes && d.foreignIndexesMode != "unmanaged" {
 		return flexUnsupported("foreign_indexes")
 	}

@@ -38,15 +38,15 @@ func (e *executor) liveHashPartitionPlan(ctx context.Context, sel *SelectStmt) (
 	if err != nil {
 		return nil, err
 	}
-	if !e.store.liveTables || e.store.flexEnabled() {
-		return nil, errorf(adbc.StatusNotImplemented, "live_hash partitions require an enabled live HASH table on standard Redis Software")
+	if !e.store.liveTables {
+		return nil, errorf(adbc.StatusNotImplemented, "live_hash partitions require an enabled live HASH table")
 	}
 	ref, live, err := e.store.liveRefFor(ctx, schema)
 	if err != nil {
 		return nil, err
 	}
 	if !live {
-		return nil, errorf(adbc.StatusNotImplemented, "live_hash partitions require an enabled live HASH table on standard Redis Software")
+		return nil, errorf(adbc.StatusNotImplemented, "live_hash partitions require an enabled live HASH table")
 	}
 	meta, err := e.store.liveTable(ctx, ref, name)
 	if err != nil {
@@ -144,8 +144,8 @@ func (c *connectionImpl) readLiveHashPartition(ctx context.Context, data []byte)
 	if err != nil {
 		return nil, err
 	}
-	if !c.store.liveTables || c.store.flexEnabled() {
-		return nil, errorf(adbc.StatusNotImplemented, "live HASH partition readers require live_tables on standard Redis Software")
+	if !c.store.liveTables {
+		return nil, errorf(adbc.StatusNotImplemented, "live HASH partition readers require live_tables")
 	}
 	ctx, stop := context.WithTimeout(ctx, snapshotTimeout)
 	ctx, pin, err := c.store.acquirePartitionSnapshot(ctx, d.Snapshot)

@@ -40,7 +40,7 @@ func livePartitionFixture(t *testing.T) (*hashFixture, string) {
 	f.hset(key, "n", "9007199254740993", "v", string([]byte{'v', 0, 'x'}))
 	f.hset(f.prefix+"unknown", "unknown", "untouched")
 	f.hset(f.prefix+"nested:excluded", "n", "9999", "v", "nested")
-	registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}, IndexColumns: []string{"n", "v"}})
+	registerLive(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}, IndexColumns: []string{"n", "v"}})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(context.Background(), f.opts, name); err != nil && !isStatus(err, adbc.StatusNotFound) {
 			t.Error(err)
@@ -214,7 +214,7 @@ func TestLiveHashPartitionLiveValuesAndStaleRegistration(t *testing.T) {
 	if err := UnregisterLiveHashes(f.h.ctx, f.opts, name); err != nil {
 		t.Fatal(err)
 	}
-	registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}, IndexColumns: []string{"n", "v"}})
+	registerLive(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, Types: map[string]string{"n": "BIGINT", "v": "VARCHAR"}, IndexColumns: []string{"n", "v"}})
 	if _, err := worker.ReadPartition(f.h.ctx, parts.PartitionIDs[0]); err == nil {
 		t.Fatal("stale registration descriptor succeeded")
 	}
@@ -546,7 +546,16 @@ func TestLiveHashPartitionIndexDefinitionChanged(t *testing.T) {
 	if !r.Next() {
 		t.Fatal(r.Err())
 	}
-	if err := f.raw.Do(f.h.ctx, "FT.ALTER", meta.index(), "SCHEMA", "ADD", "unexpected", "TAG").Err(); err != nil {
+	if f.h.isFlex() {
+		// Search on Flex has no FT.ALTER ("FT.ALTER is not supported in Redis
+		// Flex"): recreate the index under its name with the extra attribute.
+		if err := f.raw.Do(f.h.ctx, "FT.DROPINDEX", meta.index()).Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.raw.Do(f.h.ctx, append(liveIndexArgs(meta), "unexpected", "TAG")...).Err(); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := f.raw.Do(f.h.ctx, "FT.ALTER", meta.index(), "SCHEMA", "ADD", "unexpected", "TAG").Err(); err != nil {
 		t.Fatal(err)
 	}
 	if r.Next() || r.Err() == nil {
@@ -577,10 +586,7 @@ func TestLiveHashPartitionEvolutionInvalidatesReaders(t *testing.T) {
 	if !reader.Next() {
 		t.Fatal(reader.Err())
 	}
-	before, err := f.raw.Dump(f.h.ctx, f.prefix+"0").Result()
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := sourceImage(t, f.h.ctx, f.raw, f.prefix+"0", f.h.isFlex())
 	if _, err := EvolveLiveHashes(f.h.ctx, f.opts, LiveHashEvolutionOptions{HashAdoptOptions: HashAdoptOptions{Prefix: f.prefix, Table: name, Apply: true, IndexColumns: []string{"n"}}, Columns: []string{"n", "v"}, ExpectedIndex: meta.index(), ExclusiveQuiescent: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -595,9 +601,8 @@ func TestLiveHashPartitionEvolutionInvalidatesReaders(t *testing.T) {
 	if err != nil || len(rows) != 66 {
 		t.Fatal("fresh evolved partitions", len(rows), err)
 	}
-	after, err := f.raw.Dump(f.h.ctx, f.prefix+"0").Result()
-	if err != nil || before != after {
-		t.Fatal("evolution/partition changed source HASH", err)
+	if after := sourceImage(t, f.h.ctx, f.raw, f.prefix+"0", f.h.isFlex()); before != after {
+		t.Fatalf("evolution/partition changed source HASH: %q, then %q", before, after)
 	}
 }
 

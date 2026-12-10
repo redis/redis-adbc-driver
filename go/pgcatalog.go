@@ -424,9 +424,9 @@ func (e *executor) pgCatalogTable(ctx context.Context, name string) (*tableMeta,
 // tombstones included. Flex mode never aggregates in the index (#830), so there
 // every other table counts the rows its SELECT count(*) reads. For an unmanaged
 // registration those are the SCAN candidates that the application index's
-// singleton INKEYS counts confirm. Live tables aren't listed in Flex mode,
-// which refuses live_tables. On RAM, unmanaged, live and other tables keep the
-// index count.
+// singleton INKEYS counts confirm. For a live table they are the HASHes
+// directly under its prefix that its SCAN returns. On RAM, unmanaged, live and
+// other tables keep the index count.
 func (e *executor) statUserTableRows(ctx context.Context, m *tableMeta) (int64, error) {
 	if snapshotRelation(m) {
 		return e.store.snapshotVisibleRows(ctx, m)

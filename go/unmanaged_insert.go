@@ -22,6 +22,16 @@ func (s *store) writeUnmanagedKeyRows(ctx context.Context, meta *tableMeta, rows
 	return s.writeSourceKeyRows(ctx, meta, rows)
 }
 
+// rowCallSize is the size rowCallBytes bounds for one row-carrying Redis
+// Function call: its RESP array header and each argument, with margins.
+func rowCallSize(command []any) int {
+	size := 32 // RESP array header and margin
+	for _, arg := range command {
+		size += len(fmt.Sprint(arg)) + 32
+	}
+	return size
+}
+
 // Live Arrow append shares the bounded source writer with unmanaged INSERT.
 // Callers validate the complete conversion slice before submitting any rows.
 func (s *store) writeSourceKeyRows(ctx context.Context, meta *tableMeta, rows [][]Value) (int64, error) {
@@ -56,16 +66,15 @@ func (s *store) writeSourceKeyRows(ctx context.Context, meta *tableMeta, rows []
 					command = append(command, c.field(), c.encode(row[j], c.TextFormat))
 				}
 			}
-			size := 32 // RESP array header and margin
-			for _, arg := range command {
-				size += len(fmt.Sprint(arg)) + 32
-			}
+			size := rowCallSize(command)
 			if limit := s.rowCallBytes(); size > limit {
 				return written, errorf(adbc.StatusInvalidArgument, "%s INSERT row exceeds %d MiB", mode, limit>>20)
 			}
-			// Search on Flex INKEYS could miss the new HASH, and Flex reads
-			// would then fail on the row (see flexInkeysHashBytes).
-			if s.flexEnabled() && flexHashBytes((len(command)-4)/2, functionArgBytes(command[4:])) >= flexInkeysHashBytes {
+			// Search on Flex INKEYS could miss the new HASH, and unmanaged Flex
+			// reads would then fail on the row (see flexInkeysHashBytes). Live
+			// reads keep such a HASH as a candidate (liveCandidates), so live
+			// rows have no such bound, as for live SQL INSERT and UPDATE.
+			if s.flexEnabled() && !meta.Live && flexHashBytes((len(command)-4)/2, functionArgBytes(command[4:])) >= flexInkeysHashBytes {
 				return written, errorf(adbc.StatusInvalidArgument, "%s INSERT row reaches 8 MiB; Search on Flex FT.SEARCH INKEYS can miss such HASHes, so Flex reads could not return it", mode)
 			}
 			if len(args) > 0 && bytes+size > unmanagedInsertPipelineBytes {

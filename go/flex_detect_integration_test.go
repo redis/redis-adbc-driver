@@ -16,7 +16,6 @@ package redis
 
 import (
 	"context"
-	"errors"
 	"os"
 	"slices"
 	"strconv"
@@ -90,11 +89,17 @@ func TestFlexAutoDetectOnFlex(t *testing.T) {
 		t.Fatalf("probe indexes left behind: %v", left)
 	}
 
-	// Direct HASH entry points resolve the mode too.
-	_, err = RegisterLiveHashes(h.ctx, map[string]string{adbc.OptionKeyURI: uri}, HashAdoptOptions{Prefix: "flexdetect:"})
-	var ae adbc.Error
-	if !errors.As(err, &ae) || ae.Code != adbc.StatusNotImplemented || !strings.Contains(err.Error(), "live HASH tables") {
-		t.Fatalf("live registration on Flex: %v", err)
+	// Direct HASH entry points resolve the mode too: live registration builds
+	// a plain index, which Search on Flex accepts (a SORTABLE one is refused).
+	if err := raw.HSet(h.ctx, "flexdetectlive:1", "name", "n1", "qty", 1).Err(); err != nil {
+		t.Fatal(err)
+	}
+	live, err := RegisterLiveHashes(h.ctx, map[string]string{adbc.OptionKeyURI: uri}, HashAdoptOptions{Prefix: "flexdetectlive:", Table: "flexdetect_live", Apply: true})
+	if err != nil || !live.Applied {
+		t.Fatalf("live registration on Flex: %+v, %v", live, err)
+	}
+	if err := UnregisterLiveHashes(h.ctx, map[string]string{adbc.OptionKeyURI: uri}, "flexdetect_live"); err != nil {
+		t.Fatal(err)
 	}
 	// The HASH check reports Search on Flex without a Flex blocker, and a copy
 	// into a driver table and a managed-copy import both work, as they do with

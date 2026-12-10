@@ -25,7 +25,7 @@ func liveArrowFixture(t *testing.T, name string) (*hashFixture, *LiveHashRegistr
 	t.Helper()
 	f := newHashFixture(t, "it:live:arrow:"+name+":")
 	f.hset(f.prefix+"seed", "n", "10", "payload", "seed", "extra", "keep")
-	r := registerLiveOrSkipFlex(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_arrow_" + name, Apply: true, Types: map[string]string{"n": "BIGINT"}})
+	r := registerLive(t, f.h, f.h.ctx, f.opts, HashAdoptOptions{Prefix: f.prefix, Table: "it_live_arrow_" + name, Apply: true, Types: map[string]string{"n": "BIGINT"}})
 	t.Cleanup(func() {
 		if err := UnregisterLiveHashes(f.h.ctx, f.opts, "it_live_arrow_"+name); err != nil {
 			t.Error(err)

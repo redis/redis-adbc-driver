@@ -19,8 +19,7 @@ import (
 func liveSchemaHarness(t *testing.T) (*sqlHarness, *goredis.Client) {
 	t.Helper()
 	h, raw, _ := newSnapshotHarness(t)
-	// Flex mode refuses live tables: assert that, and skip the rest.
-	skipFlexRefusal(t, h.isFlex(), h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringLiveTables, "true"), "live HASH tables")
+	setConnOption(t, h, OptionStringLiveTables, "true")
 	setConnOption(t, h, OptionStringSchemaOwnership, "live")
 	return h, raw
 }

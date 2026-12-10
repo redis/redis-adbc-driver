@@ -4627,8 +4627,8 @@ FT.AGGREGATE each; for a temporary table that count can differ from
 `count(*)`. Flex mode refuses that aggregate, so there every other table counts
 the rows its `SELECT count(*)` reads. For an unmanaged table that is a SCAN of
 its prefixes, singleton INKEYS membership and a read of each member HASH, with
-that count's cost and permissions. Live tables aren't listed in Flex mode, which
-refuses `adbc.redis.live_tables`.
+that count's cost and permissions. For a live table it is a SCAN of its prefix
+and a read of each HASH directly under it.
 Catalog names are searched implicitly before the current schema.
 
 OID aliases (`oid`, `regclass`, `regtype`, `regproc`, `regnamespace`) support
@@ -4711,7 +4711,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.ipc.output` | statement | Absolute new local file path for native SELECT-to-IPC export; empty disables. Existing files are not replaced. See [IPC contract](../docs/arrow-ipc.md). |
 | `adbc.redis.ipc.format` | statement | `stream` (default) or `file`, for native IPC input/output. |
 | `adbc.redis.stream_batch_bytes` | database, statement | Optional accounted-byte ceiling per streamed batch (default 0: disabled); complements the row ceiling. One oversized row progresses; cursor-page overshoot and allocator/consumer memory are outside this budget. See streaming accounting above. Also an integer option on the statement |
-| `adbc.redis.partition_source_mode` | statement | `managed` (default), `live_hash`, or `unmanaged`. The explicit external-source modes select bounded raw-key hash buckets while source HASH values remain live and ownership is unchanged. Every worker repeats discovery. See [live HASH partitions](live-hash-tables.md#partitioned-reads-of-live-hashes) and [unmanaged partitions](unmanaged-partitions.md). Retained external-source mode combinations are rejected; Flex supports the compatible unmanaged path, while live HASH registrations remain unsupported on Flex. |
+| `adbc.redis.partition_source_mode` | statement | `managed` (default), `live_hash`, or `unmanaged`. The explicit external-source modes select bounded raw-key hash buckets while source HASH values remain live and ownership is unchanged. Every worker repeats discovery. See [live HASH partitions](live-hash-tables.md#partitioned-reads-of-live-hashes) and [unmanaged partitions](unmanaged-partitions.md). Retained external-source mode combinations are rejected; Flex supports both external-source paths ([live HASH tables on Flex](redis-flex.md#live-hash-tables)). |
 | `adbc.redis.partition_count` | database, connection, statement | Maximum partitions returned by `ExecutePartitions`: integer or string from 1 to 1024 (default 8). Database defaults are copied into new connections; connection defaults into new statements; explicit statement overrides win. Later parent changes leave existing children/discovery/descriptors unchanged. Splits allocated internal row-ID ranges; does not set concurrency or guarantee equal row counts. See [ADBC partitioned reads](#adbc-partitioned-reads). |
 | `adbc.redis.partition_result_mode` | statement | `live` (default) or `retained`: bounded global execution and immutable final Arrow replay. See [retained results](../docs/retained-partition-results.md). |
 | `adbc.redis.partition_result_namespace` | database | Explicit tenant namespace for retained publication/replay; 1–64 ASCII letters/digits/underscores/hyphens. |

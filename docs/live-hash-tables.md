@@ -468,7 +468,8 @@ recreation with the exact same name/definition cannot be distinguished as a new
 physical index incarnation.
 
 Retained-result capture is still rejected for live registrations and is a
-separate unfinished capability. Flex still excludes the live HASH ownership mode.
+separate unfinished capability. Flex mode supports these partitions too; see
+[Redis Flex](redis-flex.md#live-hash-tables).
 See the [#550 specification and evidence](sdlc/changes/issue-550-live-partitions/spec.md).
 
 ## Write Arrow data to live HASHes

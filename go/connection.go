@@ -195,9 +195,6 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		if value != "true" && value != "false" {
 			return errorf(adbc.StatusInvalidArgument, "live_tables must be true or false")
 		}
-		if value == "true" && c.store.flexEnabled() {
-			return flexUnsupported("live HASH tables")
-		}
 		if value == "true" {
 			if err := c.store.checkLiveNamespace(ctx); err != nil {
 				return err

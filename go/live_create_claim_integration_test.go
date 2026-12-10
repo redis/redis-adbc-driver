@@ -22,7 +22,7 @@ import (
 func liveClaimHarness(t *testing.T) (*sqlHarness, *goredis.Client, func() *sqlHarness) {
 	t.Helper()
 	h, raw, db := newSnapshotHarness(t)
-	skipFlexRefusal(t, h.isFlex(), h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringLiveTables, "true"), "live HASH tables")
+	setConnOption(t, h, OptionStringLiveTables, "true")
 	setConnOption(t, h, OptionStringSchemaOwnership, "live")
 	h.exec("CREATE SCHEMA app")
 	open := func() *sqlHarness {
