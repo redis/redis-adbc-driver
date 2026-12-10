@@ -239,6 +239,24 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
+### Arrow Search connection pooling (2026-12-10)
+
+For SQL reads from application HASH indexes, pooling direct RESP3/TLS
+connections reduced median `ARROW.SEARCH` latency by 76% for one row and 36%
+for 100 rows compared with opening a fresh connection for each SELECT.
+
+| Rows returned | Samples per path | Existing go-redis p50 / p95 | Arrow Search with fresh TLS p50 / p95 | Arrow Search with pooled TLS p50 / p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 600 | 3.32 / 6.35 ms | 3.14 / 4.57 ms | **0.74 / 1.18 ms** |
+| 100 | 480 | 16.03 / 28.58 ms | 24.07 / 27.48 ms | **15.33 / 16.88 ms** |
+
+Each path executed the same ordered, four-column SQL queries and consumed
+the complete Arrow results from the same 24,000 HASH rows and Search index.
+Queries ran one at a time on an Apple M4 host against a local, three-shard
+Redis Software 8.8.0 fixture with TLS, verified 4× QPF, and Arrow module
+release `v0.0.1`. See [Arrow Search setup and limits](docs/arrow-search-select.md)
+and [the benchmark notes in PR #933](https://github.com/redis/redis-adbc-driver/pull/933#connection-pooling-benchmark).
+
 ### Analytical suites: main including #906 (2026-12-08)
 
 Reran **SSB, TPC-H and TPC-DS at SF 0.1** from main frozen at run start, `e2080bcf`, including #905 and #906, on three dedicated EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF**. All 134 queries passed full fetched-result validation on four products: **2,144 outputs**. Fresh RAM indexes have live-verified integer-key TAG mirrors. Seconds are sums of per-query native medians including full fetch.
