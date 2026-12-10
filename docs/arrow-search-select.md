@@ -7,11 +7,14 @@ on the Redis Software database. That GitHub release registers module version
 0.3.0. Give the statement's Redis user permission
 to run `ARROW.SEARCH` and `FT.SEARCH` and read the index's prefixes.
 
-The statement resolves its SQL table and columns from the binding, opens a
-direct RESP3 connection with the ordinary driver URI and credentials, and
-sends `ARROW.SEARCH`. It uses the Redis Software database endpoint, including
-a sharded database accessed through the proxy. The driver still uses its
-normal connection setup and clients for catalog operations and writes. This
+The statement resolves its SQL table and columns from the binding and sends
+`ARROW.SEARCH` over a direct RESP3 connection using the driver URI and
+credentials. Each ADBC connection lazily pools up to eight sockets and leases
+one exclusively for all pages of a SELECT. Failed or canceled reads discard
+the socket. The pool uses the Redis Software database endpoint, including a
+sharded database accessed through the proxy. Redis returns the Arrow IPC
+stream as a binary RESP3 reply on the same connection. The driver still uses
+its normal connection setup and clients for catalog operations and writes. This
 mode reads application-owned, live indexes. Managed or shared snapshots,
 SQL RBAC sessions, Flex, CUDA, and stream-required execution are outside
 this mode.

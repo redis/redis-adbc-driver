@@ -364,12 +364,12 @@ func (s *statementImpl) executeArrowSearch(ctx context.Context) (array.RecordRea
 		reader, err := array.NewRecordReader(plan.schema, nil)
 		return reader, 0, err
 	}
-	wire, err := s.conn.dialArrowSearch(ctx)
+	wire, err := s.conn.leaseArrowSearch(ctx)
 	if err != nil {
 		return nil, -1, arrowSearchIOError(ctx, err)
 	}
-	defer wire.Close()
 	reader, count, err := s.readArrowSearch(ctx, wire, plan)
+	s.conn.arrowSearchPool.release(wire, err == nil && ctx.Err() == nil)
 	if err != nil || plan.local == nil {
 		return reader, count, err
 	}

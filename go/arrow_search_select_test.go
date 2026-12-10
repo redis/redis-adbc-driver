@@ -252,6 +252,7 @@ func TestArrowSearchCancel(t *testing.T) {
 		clientCfg: &clientConfig{single: &goredis.Options{Addr: server.addr}},
 		timeouts:  timeouts{read: 30 * time.Second, write: time.Second, dial: time.Second},
 	}
+	t.Cleanup(conn.arrowSearchPool.close)
 	stmt := &statementImpl{conn: conn}
 	ctx := t.Context()
 	if err := stmt.SetOption(ctx, OptionStringArrowSearchTable, `{
@@ -289,5 +290,14 @@ func TestArrowSearchCancel(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("cancellation did not unblock the RESP3 read")
+	}
+
+	wire, err := conn.leaseArrowSearch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.arrowSearchPool.release(wire, true)
+	if server.count("HELLO") != 2 {
+		t.Fatal("canceled command left its socket available for reuse")
 	}
 }

@@ -32,18 +32,22 @@ type arrowSearchWire struct {
 	stop     func() bool
 }
 
+func (w *arrowSearchWire) watch(ctx context.Context) {
+	w.stop = context.AfterFunc(ctx, func() { _ = w.Conn.Close() })
+}
+
 func (w *arrowSearchWire) Close() error {
 	w.stop()
 	return w.Conn.Close()
 }
 
-func (c *connectionImpl) dialArrowSearch(ctx context.Context) (*arrowSearchWire, error) {
+func (c *connectionImpl) dialArrowSearch(ctx context.Context, t timeouts) (*arrowSearchWire, error) {
 	opts := c.clientCfg.single
 	network := opts.Network
 	if network == "" {
 		network = "tcp"
 	}
-	dialer := &net.Dialer{Timeout: c.timeouts.dial}
+	dialer := &net.Dialer{Timeout: t.dial}
 	var conn net.Conn
 	var err error
 	if opts.TLSConfig == nil {
@@ -55,8 +59,8 @@ func (c *connectionImpl) dialArrowSearch(ctx context.Context) (*arrowSearchWire,
 	if err != nil {
 		return nil, err
 	}
-	wire := &arrowSearchWire{Conn: conn, reader: bufio.NewReader(conn), writer: bufio.NewWriter(conn), timeouts: c.timeouts}
-	wire.stop = context.AfterFunc(ctx, func() { _ = conn.Close() })
+	wire := &arrowSearchWire{Conn: conn, reader: bufio.NewReader(conn), writer: bufio.NewWriter(conn), timeouts: t}
+	wire.watch(ctx)
 	args := []string{"HELLO", "3"}
 	if opts.Username != "" || opts.Password != "" {
 		user := opts.Username
