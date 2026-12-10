@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime/debug"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow/memory"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -193,6 +195,11 @@ type callerStopCase struct {
 	// may have applied its acknowledged writes, so a refused run leaves the
 	// state before or done, never partial.
 	sourceWrites bool
+	// stoppedState, when set, decides which states a refused run may leave:
+	// application-owned creation and replacement take steps that are not
+	// atomic (an index, a registration, guarded deletes, rows), and a stopped
+	// run may keep the steps it completed, in order.
+	stoppedState func(before, after string) bool
 }
 
 // sweepCallerStops runs c once per stop point: by cancel, then by a deadline
@@ -278,7 +285,8 @@ func sweepCallerStops(t *testing.T, h *sqlHarness, raw *goredis.Client, c caller
 					t.Errorf("%s at command %d (%s) succeeded: %d rows, state %q -> %q", stopBy, point, at, n, before, after)
 				}
 			case isStatus(err, want) && asAdbc(err, &ae) && string(ae.SqlState[:]) == stateQueryCanceled:
-				if after != before && !(c.sourceWrites && after == c.done(before)) {
+				if c.stoppedState != nil && !c.stoppedState(before, after) ||
+					c.stoppedState == nil && after != before && !(c.sourceWrites && after == c.done(before)) {
 					t.Errorf("%s at command %d (%s) failed but changed state %q -> %q: %v", stopBy, point, at, before, after, err)
 				}
 			case isStatus(err, adbc.StatusIO) && strings.Contains(err.Error(), "outcome is unknown"):
@@ -1075,6 +1083,356 @@ func TestOperationAPICallerStopAtEveryCommand(t *testing.T) {
 			if api == "resume" || api == "abort" {
 				// Each run resumes or aborts a fresh prepared copy.
 				c.setup = func() { handle = ready() }
+			}
+			sweepCallerStops(t, h, raw, c)
+		})
+	}
+}
+
+// Arrow create, create_append (of a new table) and replace on
+// application-owned tables (live tables and explicit unmanaged registrations)
+// take steps that are not atomic: an index, a registration, guarded deletes
+// of the old rows and the new rows. A caller cancel or deadline at any of
+// their Redis commands fails them with CANCELLED or TIMEOUT and SQLSTATE 57014,
+// keeping their phase and acknowledged details, never with a bare context
+// error or a plain IO error. A stopped run keeps only the steps it completed,
+// in order, and nothing is replayed. Each run has its own table, prefix and
+// index, because a stopped live creation can retain its registration.
+func TestApplicationOwnedCreateReplaceCallerStopAtEveryCommand(t *testing.T) {
+	for _, owner := range []string{"live", "unmanaged"} {
+		for _, mode := range []string{adbc.OptionValueIngestModeCreate, adbc.OptionValueIngestModeCreateAppend, adbc.OptionValueIngestModeReplace} {
+			t.Run(owner+"_"+mode, func(t *testing.T) {
+				h, raw, _ := newSnapshotHarnessMode(t, false, false)
+				schema, sqlSchema := "public", ""
+				if owner == "live" {
+					enableLiveIngest(t, h)
+					schema, sqlSchema = liveSchema, liveSchema+"."
+				}
+				options := unmanagedArrowDatabaseOptions()
+				s := snapshotTestStore(t, raw)
+				id := 0
+				table := func() string { return "t" + strconv.Itoa(id) }
+				prefix := func() string { return "ap" + strconv.Itoa(id) + ":" }
+				index := func() string { return "ap" + strconv.Itoa(id) + "_idx" }
+				exists := func(key string) string { return strconv.FormatInt(raw.Exists(h.ctx, key).Val(), 10) }
+				indexExists := func(name string) string {
+					if name != "" && raw.Do(h.ctx, "FT.INFO", name).Err() == nil {
+						return "1"
+					}
+					return "0"
+				}
+				// liveState is the live registration's state and its index.
+				liveState := func() (string, string) {
+					_, r, err := s.readLiveRecord(h.ctx, liveRef{schema: liveSchema}, table())
+					if isStatus(err, adbc.StatusNotFound) || sqlState(err) == stateUndefinedTable {
+						return "absent", ""
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					return r.State, r.Meta.index()
+				}
+				// registered says whether SQL resolves the unmanaged table.
+				registered := func() string {
+					st, err := h.conn.NewStatement(h.ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer st.Close(h.ctx)
+					if err := st.SetSqlQuery(h.ctx, "SELECT COUNT(*) FROM "+table()); err != nil {
+						t.Fatal(err)
+					}
+					rdr, _, err := st.ExecuteQuery(h.ctx)
+					if sqlState(err) == stateUndefinedTable {
+						return "absent"
+					}
+					if rdr != nil {
+						rdr.Release()
+					}
+					return "present"
+				}
+				input := func(mode string, key string, value int64) adbc.StatementWithContext {
+					st, _ := unmanagedArrowInput(t, h, schema, mode, []string{key}, []int64{value})
+					if err := st.SetOption(h.ctx, adbc.OptionKeyIngestTargetTable, table()); err != nil {
+						t.Fatal(err)
+					}
+					return st
+				}
+				source := func(st adbc.StatementWithContext, cfg unmanagedIngestSource) {
+					b, err := json.Marshal(cfg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					option := OptionStringIngestUnmanagedSource
+					if owner == "live" {
+						option = OptionStringIngestLiveSource
+					}
+					if err := st.SetOption(h.ctx, option, string(b)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				// seed makes the table a replacement replaces: one row, seed.
+				seed := func() {
+					t.Helper()
+					if owner == "live" {
+						st := input(adbc.OptionValueIngestModeCreate, prefix()+"seed", 9)
+						source(st, unmanagedIngestSource{Prefix: prefix()})
+						if _, err := st.ExecuteUpdate(h.ctx); err != nil {
+							t.Fatal(err)
+						}
+						_ = st.Close(h.ctx)
+						return
+					}
+					if err := raw.HSet(h.ctx, prefix()+"seed", "n", "10").Err(); err != nil {
+						t.Fatal(err)
+					}
+					if err := raw.Do(h.ctx, "FT.CREATE", index(), "ON", "HASH", "PREFIX", 1, prefix(), "SCHEMA", "n", "NUMERIC").Err(); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.awaitIndexReady(h.ctx, index()); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Mode: "unmanaged", Prefix: prefix(), Table: table(), Types: map[string]string{"n": "BIGINT"}, Apply: true}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				c := callerStopCase{affected: 1, sourceWrites: true}
+				if mode == adbc.OptionValueIngestModeReplace {
+					// State: seed row, new row, index, and (live) registration.
+					c.state = func() string {
+						name := index()
+						state := ""
+						if owner == "live" {
+							state, name = liveState()
+							state = " " + state
+						}
+						return exists(prefix()+"seed") + " " + exists(prefix()+"new") + " " + indexExists(name) + state
+					}
+					c.done = func(before string) string { return "0 1 1" + strings.TrimPrefix(before, "1 0 1") }
+					c.stoppedState = func(before, after string) bool {
+						f := strings.Fields(after)
+						// The seed goes before the index is reset, and new rows
+						// follow the new index.
+						return after == before || after == c.done(before) ||
+							f[0] == "0" && f[1] == "0" || f[0] == "0" && f[1] == "1" && f[2] == "1"
+					}
+					c.statement = func() adbc.StatementWithContext {
+						id++
+						seed()
+						st := input(mode, prefix()+"new", 1)
+						name := index()
+						if owner == "live" {
+							_, name = liveState()
+						}
+						source(st, unmanagedIngestSource{Prefix: prefix(), Index: name, Replace: &unmanagedReplaceConsent{Schema: schema, Table: table(), ExclusiveQuiescent: true, DiscardTTLs: true, ResetIndex: true}})
+						return st
+					}
+				} else {
+					// State: registration, index and the new row.
+					c.state = func() string {
+						if owner == "live" {
+							state, name := liveState()
+							return state + " " + indexExists(name) + " " + exists(prefix()+"one")
+						}
+						return registered() + " " + indexExists(index()) + " " + exists(prefix()+"one")
+					}
+					c.done = func(string) string {
+						if owner == "live" {
+							return "ready 1 1"
+						}
+						return "present 1 1"
+					}
+					c.stoppedState = func(before, after string) bool {
+						f := strings.Fields(after)
+						// A row needs a usable registration; a registration of an
+						// unmanaged table needs its index.
+						switch {
+						case f[2] == "1":
+							return after == c.done(before)
+						case owner == "unmanaged" && f[0] == "present":
+							return f[1] == "1"
+						}
+						return true
+					}
+					c.statement = func() adbc.StatementWithContext {
+						id++
+						st := input(mode, prefix()+"one", 1)
+						cfg := unmanagedIngestSource{Prefix: prefix()}
+						if owner == "unmanaged" {
+							cfg.Index = index()
+						}
+						source(st, cfg)
+						return st
+					}
+				}
+				c.reset = func(string) {
+					// Best-effort cleanup of this run's resources; a later run
+					// uses new names, so anything left cannot interfere.
+					if owner == "live" {
+						_, name := liveState()
+						_ = UnregisterLiveHashes(h.ctx, options, table())
+						if name != "" {
+							_ = raw.Do(h.ctx, "FT.DROPINDEX", name).Err()
+						}
+					} else {
+						if st, err := h.conn.NewStatement(h.ctx); err == nil {
+							if st.SetSqlQuery(h.ctx, "DROP TABLE "+sqlSchema+table()) == nil {
+								_, _ = st.ExecuteUpdate(h.ctx)
+							}
+							_ = st.Close(h.ctx)
+						}
+						_ = raw.Do(h.ctx, "FT.DROPINDEX", index()).Err()
+					}
+					_ = raw.Del(h.ctx, prefix()+"seed", prefix()+"new", prefix()+"one").Err()
+				}
+				sweepCallerStops(t, h, raw, c)
+			})
+		}
+	}
+}
+
+// The other package-level APIs (database Open, OpenNativeReader,
+// InspectHashes, SweepReleased, RefreshForeignIndexes and the live
+// administration functions) dial their own connection with the caller's
+// context. A caller cancel or deadline at any of their Redis commands fails
+// them with CANCELLED or TIMEOUT and SQLSTATE 57014, never with a bare context
+// error. Read-only calls change nothing; a stopped live registration change
+// keeps only the steps it completed. Each live run has its own table.
+func TestPackageAPICallerStopAtEveryCommand(t *testing.T) {
+	for _, api := range []string{"open", "open_native_reader", "inspect", "sweep_preview", "refresh_foreign", "register_live", "resume_live", "evolve_live", "unregister_live"} {
+		t.Run(api, func(t *testing.T) {
+			h, raw, _ := newSnapshotHarnessMode(t, false, false)
+			options := unmanagedArrowDatabaseOptions()
+			for i, v := range []string{"1", "2"} {
+				if err := raw.HSet(h.ctx, "opsrc:"+strconv.Itoa(i), "v", v).Err(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := snapshotTestStore(t, raw)
+			id := 0
+			table := func() string { return "t" + strconv.Itoa(id) }
+			prefix := func() string { return "ap" + strconv.Itoa(id) + ":" }
+			// liveState is the live registration's state and column count.
+			liveState := func() string {
+				_, r, err := s.readLiveRecord(h.ctx, liveRef{schema: liveSchema}, table())
+				if isStatus(err, adbc.StatusNotFound) || sqlState(err) == stateUndefinedTable {
+					return "absent"
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r.State + " " + strconv.Itoa(len(r.Meta.Columns))
+			}
+			var index string // the live registration's index, for evolve_live
+			register := func() {
+				t.Helper()
+				id++
+				if err := raw.HSet(h.ctx, prefix()+"0", "n", "1").Err(); err != nil {
+					t.Fatal(err)
+				}
+				reg := registerLiveOrSkipFlex(t, h, h.ctx, options, HashAdoptOptions{Prefix: prefix(), Table: table(), Types: map[string]string{"n": "BIGINT"}, Apply: true})
+				index = reg.Index
+				// A field added after registration, for evolve_live to expose.
+				if err := raw.HSet(h.ctx, prefix()+"0", "label", "x").Err(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			unchanged := func(before string) string { return before }
+			c := callerStopCase{done: unchanged, state: func() string { return "" }}
+			call := func(f func(ctx context.Context) error) func(ctx context.Context) (int64, error) {
+				return func(ctx context.Context) (int64, error) {
+					if err := f(ctx); err != nil {
+						return -1, err
+					}
+					return 0, nil
+				}
+			}
+			switch api {
+			case "open":
+				db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = db.Close(context.Background()) })
+				c.run = call(func(ctx context.Context) error {
+					cnxn, err := db.Open(ctx)
+					if err == nil {
+						err = cnxn.Close(h.ctx)
+					}
+					return err
+				})
+			case "open_native_reader":
+				c.run = call(func(ctx context.Context) error {
+					r, err := OpenNativeReader(ctx, options)
+					if err == nil {
+						err = r.Close()
+					}
+					return err
+				})
+			case "inspect":
+				c.run = call(func(ctx context.Context) error {
+					_, err := InspectHashes(ctx, options, HashInspectOptions{Prefix: "opsrc:"})
+					return err
+				})
+			case "sweep_preview":
+				c.run = call(func(ctx context.Context) error {
+					_, err := SweepReleased(ctx, options, SweepOptions{})
+					return err
+				})
+			case "refresh_foreign":
+				if err := raw.Do(h.ctx, "FT.CREATE", "opsrc_idx", "ON", "HASH", "PREFIX", 1, "opsrc:", "SCHEMA", "v", "NUMERIC").Err(); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = raw.Do(context.Background(), "FT.DROPINDEX", "opsrc_idx").Err() })
+				if err := s.awaitIndexReady(h.ctx, "opsrc_idx"); err != nil {
+					t.Fatal(err)
+				}
+				skipFlexRefusal(t, h.isFlex(), h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringForeignIndexes, "true"), "foreign indexes")
+				h.expectRows("SELECT COUNT(*) FROM redis_foreign.opsrc_idx", "2")
+				c.state = func() string { return tableRows(h, "redis_foreign.opsrc_idx") }
+				c.run = call(func(ctx context.Context) error { return RefreshForeignIndexes(ctx, options) })
+			case "resume_live":
+				register()
+				c.state = liveState
+				c.run = call(func(ctx context.Context) error { return ResumeLiveHashes(ctx, options, table()) })
+			case "register_live":
+				c.setup = func() {
+					id++
+					if err := raw.HSet(h.ctx, prefix()+"0", "n", "1").Err(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				c.state = liveState
+				c.done = func(string) string { return "ready 1" }
+				c.stoppedState = func(_, after string) bool { return true } // any step, never replayed
+				c.run = call(func(ctx context.Context) error {
+					_, err := RegisterLiveHashes(ctx, options, HashAdoptOptions{Prefix: prefix(), Table: table(), Types: map[string]string{"n": "BIGINT"}, Apply: true})
+					return err
+				})
+			case "evolve_live":
+				c.setup = register
+				c.state = liveState
+				c.done = func(string) string { return "ready 2" }
+				c.stoppedState = func(before, after string) bool { return after != "absent" }
+				c.run = call(func(ctx context.Context) error {
+					_, err := EvolveLiveHashes(ctx, options, LiveHashEvolutionOptions{
+						HashAdoptOptions: HashAdoptOptions{Prefix: prefix(), Table: table(), IndexColumns: []string{"label"}, Apply: true},
+						Columns:          []string{"n", "label"}, ExpectedIndex: index, ExclusiveQuiescent: true,
+					})
+					return err
+				})
+			case "unregister_live":
+				c.setup = register
+				c.state = func() string { return strings.Fields(liveState())[0] }
+				c.done = func(string) string { return "absent" }
+				c.stoppedState = func(_, after string) bool { return after == "ready" || after == "deleting" || after == "absent" }
+				c.run = call(func(ctx context.Context) error { return UnregisterLiveHashes(ctx, options, table()) })
+			}
+			if strings.HasSuffix(api, "_live") && api != "resume_live" {
+				c.reset = func(string) {
+					_ = UnregisterLiveHashes(h.ctx, options, table())
+					_ = raw.Del(h.ctx, prefix()+"0").Err()
+				}
 			}
 			sweepCallerStops(t, h, raw, c)
 		})

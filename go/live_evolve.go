@@ -30,7 +30,8 @@ type LiveHashEvolutionOptions struct {
 // driver-owned index policy. It builds a fresh index without changing HASHes.
 // A durable transition blocks new SQL while retaining both index identities.
 // ResumeLiveHashes only observes an existing candidate; it never retries CREATE.
-func EvolveLiveHashes(ctx context.Context, options map[string]string, o LiveHashEvolutionOptions) (*LiveHashRegistration, error) {
+func EvolveLiveHashes(ctx context.Context, options map[string]string, o LiveHashEvolutionOptions) (_ *LiveHashRegistration, err error) {
+	defer func() { err = callerStopped(err, "live evolution stopped") }()
 	if o.Table == "" || o.ExpectedIndex == "" || !o.ExclusiveQuiescent || o.Prefix == "" || len(o.Columns) == 0 {
 		return nil, errorf(adbc.StatusInvalidArgument, "live evolution requires table, exact prefix/index, columns and exclusive quiescence")
 	}
@@ -289,7 +290,8 @@ func CancelLiveHashEvolution(ctx context.Context, options map[string]string, tab
 }
 
 // CancelLiveHashEvolutionInSchema is CancelLiveHashEvolution for a named live schema.
-func CancelLiveHashEvolutionInSchema(ctx context.Context, options map[string]string, schema, table, expectedIndex string) error {
+func CancelLiveHashEvolutionInSchema(ctx context.Context, options map[string]string, schema, table, expectedIndex string) (err error) {
+	defer func() { err = callerStopped(err, "live evolution cancel stopped") }()
 	c, err := dialHashes(ctx, options)
 	if err != nil {
 		return err

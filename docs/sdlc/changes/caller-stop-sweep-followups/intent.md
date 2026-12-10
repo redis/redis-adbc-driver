@@ -42,7 +42,19 @@ resolver follow-up is either done or replaced by a recorded finding.
 - Never retry or replay input or uncertain mutations. Do not weaken
   assertions or add skips. No storage format, fence, lease, admission or
   publication change, and no new server functions.
-- Not swept: live and unmanaged `replace`/`create`, application-owned
-  `CopyHashes`/`AdoptHashes` modes other than managed preparation,
-  `RegisterLiveHashes` and the other live administration functions, ADBC
-  connection `Open`, and Flex mode.
+- Not swept in the first pass: live and unmanaged `replace`/`create`,
+  application-owned `CopyHashes`/`AdoptHashes` modes other than managed
+  preparation, `RegisterLiveHashes` and the other live administration
+  functions, ADBC connection `Open`, and Flex mode.
+
+## Second pass (same day, PR #925)
+
+The user asked whether the remaining gap needed an upstream fix, then asked
+for it to be fixed here. The second pass sweeps and fixes live and unmanaged
+Arrow `create`, `create_append` and `replace`, the live administration
+functions, `Open`, `OpenNativeReader`, `InspectHashes`, `SweepReleased` and
+`RefreshForeignIndexes`. It also adds a C-boundary fallback, so a context error
+the driver does not map is never UNKNOWN to a C caller. `errorHook` is
+unchanged. Still not swept: application-owned `CopyHashes`/`AdoptHashes` modes
+other than managed preparation, `CancelLiveHashEvolution` (mapped at its
+boundary, but its setup needs an interrupted evolution), and Flex mode.

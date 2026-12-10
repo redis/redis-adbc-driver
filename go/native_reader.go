@@ -32,7 +32,8 @@ const nativeMaxFields = 4096
 // OpenNativeReader accepts the same database options as ADBC. It uses the same
 // RESP3, TLS, storage-version and backend authorization checks. A read-only
 // public API still needs backend reader-control permissions to maintain pins.
-func OpenNativeReader(ctx context.Context, options map[string]string) (*NativeReader, error) {
+func OpenNativeReader(ctx context.Context, options map[string]string) (_ *NativeReader, err error) {
+	defer func() { err = callerStopped(err, "native reader open stopped") }()
 	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, options)
 	if err != nil {
 		return nil, err

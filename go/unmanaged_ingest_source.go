@@ -279,7 +279,8 @@ func (s *statementImpl) executeUnmanagedSourceIngest(ctx context.Context) (int64
 		attempted := func(err error) (int64, error) {
 			var ae adbc.Error
 			if !errors.As(err, &ae) {
-				ae = adbc.Error{Code: adbc.StatusIO, Msg: err.Error()}
+				// IO, or CANCELLED/TIMEOUT with SQLSTATE 57014 for a stopped caller.
+				_ = errors.As(wrapErr(adbc.StatusIO, err, ""), &ae)
 			}
 			ae.Msg = "unmanaged creation may have left an application index or registration; inspect before retrying: " + ae.Msg
 			return fail(ae)

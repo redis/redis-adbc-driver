@@ -115,7 +115,8 @@ type SkippedPrefix struct {
 // deletions, partial errors and More. Active references and unregistered objects
 // are protected. Legacy catalogs use their historical released-prefix registry.
 // The options are the driver's database options.
-func SweepReleased(ctx context.Context, options map[string]string, o SweepOptions) (*Sweep, error) {
+func SweepReleased(ctx context.Context, options map[string]string, o SweepOptions) (_ *Sweep, err error) {
+	defer func() { err = callerStopped(err, "sweep stopped") }()
 	c, err := dialHashesMode(ctx, options, false)
 	if err != nil {
 		return nil, err

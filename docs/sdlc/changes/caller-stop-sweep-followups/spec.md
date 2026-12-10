@@ -82,3 +82,43 @@ New sweeps, by cancel and by deadline, before every Redis command:
 Before the change, live Arrow append and every package-level API fail at the
 points recorded in the plan. The managed DDL, live SQL and unmanaged sweeps
 already pass.
+
+## Second pass: the remaining paths and the C boundary
+
+Asked whether an upstream fix was needed, the answer was no. go-redis returns
+context errors correctly, `errorHook` is this driver's code, and SQLSTATE
+`57014` is this driver's choice. The user then asked for the rest to be fixed
+in the driver. `errorHook` stays as it is: cancellation, close and
+uncertain-outcome classification depend on the error type it returns.
+
+| Site | Failure before | Fix |
+|---|---|---|
+| `errToAdbcErr` (`go/pkg/driver.go`, local patch) | any error that is not an `adbc.Error` reached a C caller as UNKNOWN, a context error included | a context error is CANCELLED or TIMEOUT with `57014` and the same message; `adbc.Error` values and other errors are unchanged |
+| `unmanagedReplaceProgress.failure` (`go/unmanaged_replace.go`), live and unmanaged Arrow replace | a non-ADBC error, a stopped caller included, became IO | goes through `wrapErr(StatusIO, …)`; phase, acknowledged deletes/rows and current-outcome details are unchanged |
+| `attempted` in `executeUnmanagedSourceIngest` (`go/unmanaged_ingest_source.go`), unmanaged create/create_append after `FT.CREATE` | the same IO relabeling | the same `wrapErr` mapping; its message is unchanged |
+| `createLiveRegistration` (`go/live_create.go`), a failed index check with a failed withdrawal | the two errors joined as IO | if the first error is a stopped caller (`callerStopStatus`), CANCELLED/TIMEOUT with `57014`; the joined message, which says the registration may remain building, is unchanged |
+| `snapshotImportSpool.apply` (`go/snapshot_import_spool.go`) | a failed `ZCARD`, a stopped caller included, was reported as IO "import journal directory is incomplete" | a command error is mapped with `wrapRedis`; only a wrong count is "incomplete" |
+| `databaseImpl.Open`, `OpenNativeReader`, `InspectHashes`, `SweepReleased`, `RefreshForeignIndexes`, `RegisterLiveHashes`, `ResumeLiveHashesInSchema`, `UnregisterLiveHashesInSchema`, `EvolveLiveHashes`, `CancelLiveHashEvolutionInSchema` | bare context errors from dialing (`HELLO`, `CLIENT`), catalog and registry reads and fenced `FCALL`s | each maps its returned error with `callerStopped`; the non-schema wrappers call these |
+
+`callerStopStatus(err)` (`go/cancel.go`) reports CANCELLED or TIMEOUT for a
+context error or for an `adbc.Error` with that status. No error type changes
+inside the driver. Mapping happens only where an error leaves a builder or a
+public API.
+
+New sweeps:
+
+- `TestApplicationOwnedCreateReplaceCallerStopAtEveryCommand`: Arrow `create`,
+  `create_append` of a new table and `replace`, on live tables and unmanaged
+  registrations. Each run has its own table, prefix and index, because a stopped
+  live creation can keep a building registration that unregister refuses by
+  design. A new `stoppedState` rule accepts only the steps completed, in order:
+  - creation: index, then registration, then the row;
+  - replacement: guarded deletes, then index reset, then the new rows. Never the
+    old row beside the new one, and never the index reset while the old row remains.
+- `TestPackageAPICallerStopAtEveryCommand`: `Open`, `OpenNativeReader`,
+  `InspectHashes`, `SweepReleased` (preview), `RefreshForeignIndexes`, and
+  `RegisterLiveHashes`, `ResumeLiveHashes`, `EvolveLiveHashes` and
+  `UnregisterLiveHashes`, each live run on a fresh registration.
+- `TestBoundaryReportsBareContextErrors` and `TestBoundaryKeepsOtherErrors`
+  (`go/pkg`, `driverlib` tag): they call `errToAdbcErr` through a small cgo
+  helper (`go/pkg/error_report.go`), because `_test.go` files cannot use cgo.

@@ -51,7 +51,8 @@ func sameUnmanagedRegistration(a, b *tableMeta) bool {
 func (p *unmanagedReplaceProgress) failure(written int64, err error) error {
 	var ae adbc.Error
 	if !errors.As(err, &ae) {
-		ae = adbc.Error{Code: adbc.StatusIO, Msg: err.Error()}
+		// IO, or CANCELLED/TIMEOUT with SQLSTATE 57014 for a stopped caller.
+		_ = errors.As(wrapErr(adbc.StatusIO, err, ""), &ae)
 	}
 	mode := "unmanaged"
 	if p.live {

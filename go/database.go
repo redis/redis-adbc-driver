@@ -321,7 +321,8 @@ func (d *databaseImpl) dial(ctx context.Context) (client goredis.UniversalClient
 // including those of the package-level APIs that dial their own.
 var testHookDialed atomic.Pointer[func(goredis.UniversalClient)]
 
-func (d *databaseImpl) Open(ctx context.Context) (adbc.ConnectionWithContext, error) {
+func (d *databaseImpl) Open(ctx context.Context) (_ adbc.ConnectionWithContext, err error) {
+	defer func() { err = callerStopped(err, "connection open stopped") }()
 	conn, err := d.openConnection(ctx)
 	if err != nil {
 		return nil, err

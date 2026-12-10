@@ -284,6 +284,14 @@ with CANCELLED:
   caller deadline.
 - **SQLSTATE** `57014` (query_canceled) in both cases, as Postgres reports a
   cancel and a statement timeout (see [Error handling](#error-handling)).
+- **Package-level functions and connection open** (`Open`,
+  `OpenNativeReader`, HASH copy, adoption and inspection, the live
+  administration functions, `SweepReleased`, `RefreshForeignIndexes` and the
+  operation functions) fail the same way when their context is cancelled or
+  its deadline passes. A stopped live or unmanaged Arrow create or replace
+  keeps its phase and acknowledged-row details and the steps it completed.
+  Through the C API, a context error the driver did not map itself is still
+  CANCELLED or TIMEOUT with `57014`, never UNKNOWN.
 - **Earlier versions** (v0.0.11 and before) noticed a cancel only at the
   statement's next Redis command, which then failed with IO.
 

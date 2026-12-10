@@ -109,6 +109,16 @@ func ctxStatus(err error) (adbc.Status, bool) {
 	return 0, false
 }
 
+// callerStopStatus is CANCELLED or TIMEOUT when err reports a stopped caller:
+// a context error, or an adbc.Error with that status.
+func callerStopStatus(err error) (adbc.Status, bool) {
+	var ae adbc.Error
+	if errors.As(err, &ae) {
+		return ae.Code, ae.Code == adbc.StatusCancelled || ae.Code == adbc.StatusTimeout
+	}
+	return ctxStatus(err)
+}
+
 // Closing an owner can interrupt Redis with context.Canceled. Preserve the
 // InvalidState cause while retaining the command's diagnostic/outcome details.
 // In particular, an IO error for indeterminate publication is never replaced.
