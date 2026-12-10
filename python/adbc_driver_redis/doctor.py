@@ -7,6 +7,18 @@ import sys
 
 from . import _driver_path
 
+# Table ownership mode -> (label, the connection options that mode's users set).
+# Unmanaged discovery is "existing": doctor must not register application indexes.
+MODES = {
+    "managed": ("managed tables", {}),
+    "live": ("live HASH tables", {"adbc.redis.live_tables": "true"}),
+    "unmanaged": ("unmanaged registrations", {
+        "adbc.redis.foreign_indexes_mode": "unmanaged",
+        "adbc.redis.foreign_indexes": "true",
+        "adbc.redis.foreign_indexes_discovery": "existing",
+    }),
+}
+
 
 def connection_hint(error):
     # Errors may include credentials, URI query values or server-provided text.
@@ -14,12 +26,22 @@ def connection_hint(error):
     message = str(error).lower()
     if any(word in message for word in ("wrongpass", "noauth", "authentication")):
         return "Authentication failed. Check the Redis ACL username and password in REDIS_URI."
+    if "cluster|shards" in message or "cluster|slots" in message:
+        return "Redis denied the Cluster API topology commands. Cluster API clients need +cluster|shards +cluster|slots +command in the Redis ACL."
     if "noperm" in message or "permission" in message:
         return "Redis denied a command. Check the ACL permissions in the server requirements guide."
     if any(word in message for word in ("certificate", "tls", "x509")):
         return "TLS failed. Use rediss:// with the correct hostname and trusted CA certificates."
+    if "flex mode does not support live" in message:
+        return "Flex mode does not support live HASH tables. Use managed tables or unmanaged registrations (doctor --mode managed or --mode unmanaged)."
     if "flex" in message:
-        return "Redis Flex is unsupported. Use a supported RAM database with Search."
+        return "Flex mode setup failed. It needs Redis Flex v2 with Search on disk; older Flex builds are unsupported. See the Redis Flex guide for requirements."
+    if "without existing search indexes" in message:
+        return "This database has Search indexes but no driver catalog, so managed setup refused it. For application HASHes, rerun with --mode unmanaged, or --mode live outside Flex mode."
+    if "noeviction" in message:
+        return "The database's eviction policy must be noeviction (maxmemory-policy noeviction on every primary). Redis Cloud databases start with volatile-lru: change the data eviction policy in the database configuration."
+    if "redis_live already exists as a managed schema" in message:
+        return "A managed schema named redis_live, created by a driver before v0.0.30, blocks live HASH tables. Copy its tables to another schema, then run DROP SCHEMA redis_live CASCADE on a connection without live tables. See the live HASH tables guide."
     if "search" in message or "ft._list" in message:
         return "Search is unavailable. Enable the Query Engine and allow FT._LIST in the Redis ACL."
     if any(word in message for word in ("timeout", "timed out", "deadline")):
@@ -27,10 +49,10 @@ def connection_hint(error):
     return "Connection/query failed. Check REDIS_URI, network access, server requirements and ACL permissions."
 
 
-def _query(uri, driver=None, *, ca_file=None):
+def _query(uri, driver=None, *, ca_file=None, mode="managed"):
     from . import dbapi
 
-    options = {"adbc.redis.read_timeout": "5s", "adbc.redis.write_timeout": "5s"}
+    options = {"adbc.redis.read_timeout": "5s", "adbc.redis.write_timeout": "5s", **MODES[mode][1]}
     if ca_file is not None:
         options["adbc.redis.tls_ca_file"] = str(ca_file)
     if driver is None:
@@ -47,7 +69,9 @@ def _query(uri, driver=None, *, ca_file=None):
             raise ValueError("Unexpected SELECT 1 result")
 
 
-def diagnose(*, uri=None, check_manifests=False, ca_file=None, output=None):
+def diagnose(*, uri=None, check_manifests=False, ca_file=None, mode="managed", output=None):
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {', '.join(MODES)}")
     output = output or sys.stdout
 
     def report(status, message):
@@ -82,12 +106,14 @@ def diagnose(*, uri=None, check_manifests=False, ca_file=None, output=None):
         report("SKIP", "Connection and manifest discovery not tested. Set REDIS_URI and rerun doctor --check-manifests.")
         return 0
     query_options = {"ca_file": ca_file} if ca_file is not None else {}
+    if mode != "managed":
+        query_options["mode"] = mode
     try:
         _query(uri, **query_options)
     except Exception as error:
         report("FAIL", connection_hint(error))
         return 1
-    report("OK", "Connected; driver Search checks and SELECT 1 passed. TLS verification follows the supplied URI.")
+    report("OK", f"Connected ({MODES[mode][0]}); driver Search checks and SELECT 1 passed. TLS verification follows the supplied URI.")
     if check_manifests:
         failed = False
         for driver in ("redis", "rediss"):

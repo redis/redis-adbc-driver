@@ -40,7 +40,8 @@ become SQL columns.
 Enable `adbc.redis.live_tables=true` as a database or connection option. Registered
 tables appear in the `redis_live` schema, or in a [named live schema](#live-schemas-and-sql-ddl)
 selected with `-schema`. The `redis_live` name must not already be used by a
-managed schema, and it is reserved for new schemas. Each live schema holds at most
+[managed schema](#a-managed-schema-named-redis_live), and it is reserved for new
+schemas. For the ACL grants, see [Permissions](#permissions). Each live schema holds at most
 1,024 registrations, each with at most 1,024 columns and a 1 MiB
 definition. Prefixes and column names must be valid UTF-8; row keys may contain
 binary suffixes.
@@ -193,6 +194,90 @@ stops the statement without replay. Concurrent application edits can still
 interleave between those checks and mutations. Managed and temporary MERGE
 sources are read into memory as described above. Modifying CTEs remain excluded
 from live writes.
+
+## Permissions
+
+Live tables need more than the driver's
+[writer profile](driver-reference.md#acl-users). Grant the application's source
+key pattern (for example `~app:users:*`) and the commands each operation needs:
+
+| Operation | Also needs |
+| --- | --- |
+| INSERT, Arrow `append`, `create_append` to an existing table, and UPDATE or DELETE restricted to `__key` | the source key pattern |
+| Reads, MERGE, and UPDATE or DELETE without a `__key` restriction | the source key pattern and `+scan` |
+| SQL `CREATE TABLE`, Arrow `create` and `create_append` creation | `+scan` and a key pattern covering the new prefix |
+| `redis-adbc live register` and `live evolve` | the source key pattern, `+scan` and `+hkeys` |
+| `redis-adbc live resume` | the same as the operation it resumes, including a key pattern covering the prefix |
+| Arrow `replace` | the source key pattern, `+scan`, `+dump` and `+pexpiretime` |
+| `CREATE SCHEMA`, `ALTER SCHEMA … RENAME` and `DROP SCHEMA … CASCADE` of a [live schema](#live-schemas-and-sql-ddl) | nothing beyond the writer profile; tables inside it follow the rows above |
+
+- Without the key pattern, Search refuses the live index, and every statement
+  on the table fails with `live table index is unavailable: NOPERM`.
+- A statement without a key restriction finds its rows by scanning the
+  registered prefix (`SCAN … TYPE hash`), not through the index. Creation checks
+  that the new prefix is empty the same way. Without `+scan` they fail with
+  `SCAN failed: NOPERM`.
+- The default prefix of an SQL-created table is `<schema>:<table>-<id>:`, so a
+  table in `redis_live` needs a pattern such as `~redis_live:*`, or a
+  `WITH (prefix = …)` inside the granted pattern. Without it, creation is
+  refused with `bounded Search reads require FT.INFO permission`, and leaves a
+  registration in the building state. `redis-adbc live resume` by the same user
+  fails with `failed to read the search index: NOPERM`; after the grant it
+  completes the table.
+- Registration infers columns with `HKEYS`. Without it, registration fails with
+  `HKEYS failed: NOPERM`. `redis-adbc live unregister` succeeded with the same
+  profile.
+- Arrow `replace` checks its commands before reading input. Without `+dump` and
+  `+pexpiretime` it stops with `replacement permission preflight failed: NOPERM`
+  and changes nothing. See the [replacement guide](unmanaged-arrow-replace.md)
+  for the full command list.
+- SQL `CREATE TABLE` and Arrow `replace` read every Search index definition
+  first. One index whose prefix the user may not read, even on an unrelated
+  prefix, makes `CREATE TABLE` fail with `cannot verify that no Search index
+  covers prefix …: N index definitions are unreadable` and `replace` fail with
+  `replacement with unreadable index definitions is not supported`.
+- Cluster API clients also need `+cluster|shards +cluster|slots +command`.
+
+A [read-only user](driver-reference.md#acl-users) also needs
+`%R~adbc:{meta}:live:1:*` for the live registrations, read access to the source
+pattern (for example `%R~app:users:*`) and `+scan`. Without the first, every
+live statement fails with `failed to read live registration: NOPERM`. With all
+three it reads live tables in `redis_live`. Tables in named live schemas also
+need `%R~adbc:{meta}:snapshot:17:workspace:*:live_schemas`, which
+`redis-adbc reader-acl` does not yet generate; without it they fail with
+`snapshot metadata object unavailable: NOPERM`. The read-only user's INSERT, UPDATE, DELETE,
+MERGE, Arrow ingestion, `live evolve`, schema changes and table creation are
+refused with `NOPERM`, and the source HASHes and indexes stay unchanged. The
+error of a refused UPDATE or DELETE still says its `outcome is uncertain`, a
+refused `live evolve` says `live evolution transition outcome uncertain`, and a
+refused creation says `live registration outcome uncertain`.
+
+`python -m adbc_driver_redis doctor --mode live` opens a live-table connection
+but reads no table, so it passes without these grants. Verified for `redis_live`
+on Redis Software 8.8, with and without the OSS Cluster API; named live schemas,
+MERGE, `live evolve`, `live resume` and Arrow `create_append` and `replace` were
+verified with restricted users on Redis Software 8.8 without the Cluster API.
+
+## A managed schema named redis_live
+
+Driver releases v0.0.23 to v0.0.29 predate live tables. They accepted
+`CREATE SCHEMA redis_live` as an ordinary managed schema. Current drivers still
+read that schema on connections without live tables. Every live-table
+connection, and `redis-adbc live register`, fails instead with
+`redis_live already exists as a managed schema`, and
+`python -m adbc_driver_redis doctor --mode live` reports it.
+
+To use live tables, copy the schema's tables elsewhere, then drop it on a
+connection without `adbc.redis.live_tables`:
+
+```sql
+CREATE TABLE public.users AS SELECT * FROM redis_live.users;
+DROP SCHEMA redis_live CASCADE;
+```
+
+A live-table connection refuses that `DROP SCHEMA` with the same error.
+Verified with a schema created by v0.0.29 on Redis Software 8.8, with and
+without the OSS Cluster API.
 
 ## Evolve a live registration
 
