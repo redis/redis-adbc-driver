@@ -43,7 +43,14 @@ nothing is kept. Default mode refuses tables created in Flex mode; the error
 names the table and `adbc.redis.flex=true`, and says when detection was
 inconclusive.
 
-On Flex such a user must set `true`. A Flex-mode connection first runs a
+On Flex such a user must set `true`. Until it does, its default-mode connection
+refuses managed Flex tables as above, and unmanaged and foreign-index reads fail
+with `FT.AGGREGATE failed: SEARCH_FLEX_UNSUPPORTED_ARGUMENT WITHCURSOR is not
+supported in Redis Flex`. Live-table connections still open, although Flex mode
+refuses them, and `python -m adbc_driver_redis doctor` passes in every mode.
+Verified with the read-only user on the Redis Software 8.8 Flex test fixture.
+
+A Flex-mode connection first runs a
 capability probe: it creates a plain index, writes, searches, reads and deletes
 one HASH under `adbc:flex-probe:*` (`HSET`, `FT.SEARCH`, `HMGET`, `DEL`), and
 drops the index. The same kind of no-writes check comes first. A user who may
@@ -467,7 +474,7 @@ The initial restrictions are deliberate:
 - Row IDs must be positive integers at most 2^53. This limit applies to hidden
   IDs, not user BIGINT/DECIMAL values, which retain their exact HASH values.
   Allocation beyond the limit fails atomically before advancing the sequence
-  or writing rows, so existing rows remain readable. Writer ACLs require EVAL,
+  or writing rows, so existing rows remain readable. Writer ACLs require FCALL,
   GET and INCRBY on the metadata-slot keys. Other failed writes can leave gaps.
 - One row is limited to 24 MiB of Redis Function keys and arguments, not the
   default 64 MiB ([#785](https://github.com/redis/redis-adbc-driver/issues/785)).

@@ -36,11 +36,15 @@ def test_missing_library(monkeypatch):
 @pytest.mark.parametrize("error,hint", [
     ("WRONGPASS", "Authentication failed"),
     ("NOPERM FT._LIST", "denied a command"),
+    ("failed to connect to Redis Cluster: NOPERM this user has no permissions to run the 'cluster|shards' command",
+     "+cluster|shards +cluster|slots +command"),
     ("x509 certificate", "TLS failed"),
     ("search (RediSearch) module", "Search is unavailable"),
     ("Flex capability probe did not become visible in Search", "Flex mode setup failed"),
     ("Flex mode does not support live tables", "--mode unmanaged"),
-    ("snapshot initialization requires a database without existing search indexes", "--mode live or --mode unmanaged"),
+    ("snapshot initialization requires a database without existing search indexes", "--mode unmanaged, or --mode live outside Flex"),
+    ("redis_live already exists as a managed schema", "DROP SCHEMA redis_live CASCADE"),
+    ("Invalid State: [redis] snapshot catalogs require maxmemory-policy noeviction", "eviction policy must be noeviction"),
     ("i/o timeout", "timed out"),
     ("unknown failure", "Connection/query failed"),
 ])

@@ -23,8 +23,32 @@ Inputs: [intent](intent.md). Execution: [plan](plan.md). Evidence: [validation](
   - Other errors mentioning Flex → Flex mode setup failed; Flex v2 with Search on
     disk is required and older Flex builds are unsupported. Never "Flex is unsupported".
   - "… without existing search indexes" → the database has Search indexes but no
-    driver catalog; rerun with `--mode live` or `--mode unmanaged`. Checked before
-    the generic Search hint.
+    driver catalog; rerun with `--mode unmanaged`, or `--mode live` outside Flex
+    mode. Checked before the generic Search hint.
+  - "redis_live already exists as a managed schema" → a managed `redis_live`
+    schema from a driver before v0.0.30 blocks live tables; copy its tables,
+    then `DROP SCHEMA redis_live CASCADE` without live tables.
+  - A refused `cluster|shards` or `cluster|slots` → Cluster API clients need
+    `+cluster|shards +cluster|slots +command`. Checked before the generic
+    "Redis denied a command" hint.
+  - "… require maxmemory-policy noeviction" → the eviction policy must be
+    `noeviction`; Redis Cloud databases start with `volatile-lru`.
+- Doctor checks connection setup, not table grants. The setup guide says so and
+  notes that a Flex user without detection permissions passes in default mode.
+  The guides document the grants found while validating this change:
+  - Live tables, per operation: source key pattern; `+scan` for reads, MERGE,
+    predicate writes and creation; `+hkeys` for registration and evolution;
+    `+dump +pexpiretime` for Arrow `replace`; a pattern covering default SQL
+    prefixes (also for `live resume`); readable definitions of every index for
+    SQL creation and `replace`. Read-only users need `%R~adbc:{meta}:live:1:*`
+    and, for named live schemas,
+    `%R~adbc:{meta}:snapshot:17:workspace:*:live_schemas`.
+  - Unmanaged and foreign SQL writes: source key pattern, no `+scan`.
+  - The `noeviction` prerequisite in the server requirements.
+  - The reserved schema names in the `CREATE SCHEMA` reference.
+  - The legacy managed `redis_live` schema and its fix.
+  - Flex default-mode behavior for read-only users.
+  - FCALL rather than EVAL in three permission lists: the driver sends no EVAL.
 - The release's installed-doctor check also runs `--mode live` and
   `--mode unmanaged` against its verified Software TLS fixture.
 

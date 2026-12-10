@@ -95,7 +95,27 @@ sets; it applies to the direct connection and both manifest discovery checks:
 
 On a database whose application Search indexes exist before the driver's catalog,
 managed setup refuses the connection; live and unmanaged modes create the catalog
-next to those indexes. Run `doctor` with the mode your application uses.
+next to those indexes (in Flex mode, unmanaged only). Run `doctor` with the mode
+your application uses.
+
+`--mode live` also fails on a [managed schema named `redis_live`](live-hash-tables.md#a-managed-schema-named-redis_live)
+left by driver releases v0.0.23 to v0.0.29, and names the fix.
+
+Every mode fails unless the database's eviction policy is `noeviction`, and
+`doctor` says so. Redis Cloud databases start with `volatile-lru`; see the
+[server requirements](driver-reference.md#prerequisites).
+
+`doctor` checks connection setup, not table grants, so a pass does not prove that
+a user can read or write a given table. For example, live tables also need the
+source key pattern, `+scan` and, for registration, `+hkeys`; see
+[live table permissions](live-hash-tables.md#permissions). On the Cluster API, a
+user without `+cluster|shards +cluster|slots +command` cannot connect in any mode;
+`doctor` fails and names those commands. On Redis Flex, the option's default
+`adbc.redis.flex=auto` picks Flex mode only when the user may run Flex detection.
+A user without those permissions, such as the read-only user, gets the non-Flex
+default mode, so `doctor` passes in every mode, `--mode live` included. Such a
+user must set `adbc.redis.flex=true` to read Flex tables; see
+[selecting the mode](redis-flex.md#selecting-the-mode).
 
 See [driver installation for all 50 integrations](integration-installation.md) for
 the complete package/placement matrix and automated release distributions.

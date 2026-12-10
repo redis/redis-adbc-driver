@@ -58,7 +58,7 @@ Scope, target identity, Arrow schema and command permissions are checked before
 calling Arrow `Next` or modifying source data. Permission checks use the actual
 script principal via `redis.acl_check_cmd`; they cannot guarantee permissions for
 unseen input keys or prevent later permission changes. Required source commands
-include SCAN, EVAL, TYPE, DUMP, PEXPIRETIME, EXISTS, DEL and HSET; Search requires
+include SCAN, FCALL, FCALL_RO, TYPE, DUMP, PEXPIRETIME, EXISTS, DEL and HSET; Search requires
 FT._LIST, FT.INFO, FT.DROPINDEX and FT.CREATE, plus normal catalog permissions.
 
 ## Data, schema, TTLs and indexes

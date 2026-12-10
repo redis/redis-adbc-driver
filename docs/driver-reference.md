@@ -91,6 +91,12 @@ support and compatibility-testing scope of this project.
   Redis Software with Search enabled. Redis Cloud and Redis 8.x Open Source
   with Search are also supported; older versions need Redis Stack. The driver
   runs `FT._LIST` when it connects and refuses to connect if search isn't available.
+- **The `noeviction` eviction policy on every primary.** In every table mode,
+  the driver refuses to connect otherwise, with `snapshot catalogs require
+  maxmemory-policy noeviction`. Redis Cloud databases start with
+  `volatile-lru`: change the database's data eviction policy to `noeviction`.
+  On Redis Software, set the database's eviction policy (`eviction_policy` in
+  the REST API) to `noeviction`. Verified on Redis Cloud Pro with Redis 8.8.
 - **A standalone server, Redis Cloud / Redis Software, or a Redis Cluster.**
   The driver picks its client automatically (`adbc.redis.cluster=auto`):
   - If the server reports `cluster_enabled:1` (OSS Cluster API), it uses a
@@ -496,7 +502,8 @@ The ordinary query command profile alongside these lease controls is:
 Add `%R~<table-access-id>~*` per SELECT-authorized logical table, or deliberately
 grant a whole schema with `%R~*~<escaped-schema>:{meta}:snapshot:17:rows:*`.
 Managed copies need permission on their private rows, separate from external
-source grants needed for import/refresh. The generated policy also grants
+source grants needed for import/refresh. Live HASH tables need further grants;
+see [live table permissions](live-hash-tables.md#permissions). The generated policy also grants
 `+cluster|shards +cluster|slots +command`, which a Cluster API client needs to
 load the topology; a policy printed by an older `reader-acl` lacks them (see
 [SQL RBAC](sql-rbac.md)).
@@ -1904,7 +1911,10 @@ for that array element).
   `CREATE TABLE [IF NOT EXISTS] t AS SELECT …` (column names and types come
   from the query; every indexable column is indexed),
   `DROP TABLE [IF EXISTS] t [, …] [CASCADE | RESTRICT]`,
-  `CREATE SCHEMA [IF NOT EXISTS] s` (live schemas also support
+  `CREATE SCHEMA [IF NOT EXISTS] s` (`redis_live`, `redis_foreign` and
+  `pg_catalog` are reserved and read-only, even with `IF NOT EXISTS`;
+  `information_schema` always exists; managed tables, views and sequences cannot
+  be created in `redis_live`; live schemas also support
   `ALTER SCHEMA s RENAME TO n`; live tables support `CREATE TABLE … [WITH (prefix
   = '…')]` and `CREATE TABLE … AS SELECT`, `DROP TABLE` as unregister and
   `ALTER TABLE … RENAME TO`; see [live schemas](live-hash-tables.md#live-schemas-and-sql-ddl)),

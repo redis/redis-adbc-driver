@@ -26,6 +26,8 @@ def connection_hint(error):
     message = str(error).lower()
     if any(word in message for word in ("wrongpass", "noauth", "authentication")):
         return "Authentication failed. Check the Redis ACL username and password in REDIS_URI."
+    if "cluster|shards" in message or "cluster|slots" in message:
+        return "Redis denied the Cluster API topology commands. Cluster API clients need +cluster|shards +cluster|slots +command in the Redis ACL."
     if "noperm" in message or "permission" in message:
         return "Redis denied a command. Check the ACL permissions in the server requirements guide."
     if any(word in message for word in ("certificate", "tls", "x509")):
@@ -35,7 +37,11 @@ def connection_hint(error):
     if "flex" in message:
         return "Flex mode setup failed. It needs Redis Flex v2 with Search on disk; older Flex builds are unsupported. See the Redis Flex guide for requirements."
     if "without existing search indexes" in message:
-        return "This database has Search indexes but no driver catalog, so managed setup refused it. For application HASHes, rerun with --mode live or --mode unmanaged."
+        return "This database has Search indexes but no driver catalog, so managed setup refused it. For application HASHes, rerun with --mode unmanaged, or --mode live outside Flex mode."
+    if "noeviction" in message:
+        return "The database's eviction policy must be noeviction (maxmemory-policy noeviction on every primary). Redis Cloud databases start with volatile-lru: change the data eviction policy in the database configuration."
+    if "redis_live already exists as a managed schema" in message:
+        return "A managed schema named redis_live, created by a driver before v0.0.30, blocks live HASH tables. Copy its tables to another schema, then run DROP SCHEMA redis_live CASCADE on a connection without live tables. See the live HASH tables guide."
     if "search" in message or "ft._list" in message:
         return "Search is unavailable. Enable the Query Engine and allow FT._LIST in the Redis ACL."
     if any(word in message for word in ("timeout", "timed out", "deadline")):

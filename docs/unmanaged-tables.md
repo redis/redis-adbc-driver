@@ -106,6 +106,14 @@ reads/writes and scripts; registration does not grant source-key access. In
 [Flex mode](#redis-software-flex), UPDATE's size check also needs HEXISTS,
 HSCAN and HSTRLEN (with FCALL_RO for the check before writing).
 
+Outside Flex mode, the driver's [writer profile](driver-reference.md#acl-users)
+plus the source key pattern (for example `~app:*`) is enough for INSERT, UPDATE
+and DELETE on adopted and foreign tables, including UPDATE by a predicate:
+rows are found through the application's index, so `+scan` is not needed. A
+[read-only user](driver-reference.md#acl-users) is refused with
+`restricted snapshot reader cannot acquire a writer lease`, and the source
+HASHes stay unchanged. Verified on Redis Software 8.8 without the Cluster API.
+
 DROP removes only the table registration. Source HASHes, TTLs and Search indexes
 remain application-owned and survive managed sweep/compaction. Foreign indexes
 can be registered again by a later discovery/refresh.
