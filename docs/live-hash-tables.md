@@ -243,13 +243,17 @@ key pattern (for example `~app:users:*`) and the commands each operation needs:
   `replacement with unreadable index definitions is not supported`.
 - Cluster API clients also need `+cluster|shards +cluster|slots +command`.
 
-A [read-only user](driver-reference.md#acl-users) also needs
-`%R~adbc:{meta}:live:1:*` for the live registrations, read access to the source
-pattern (for example `%R~app:users:*`) and `+scan`. Without the first, every
-live statement fails with `failed to read live registration: NOPERM`. With all
-three it reads live tables in `redis_live`. Tables in named live schemas also
-need `%R~adbc:{meta}:snapshot:17:workspace:*:live_schemas`, which
-`redis-adbc reader-acl` does not yet generate; without it they fail with
+A [read-only user](driver-reference.md#acl-users) provisioned from
+`redis-adbc reader-acl -live-tables` reads live tables, in `redis_live` and in
+named live schemas, once you add read access to the source pattern (for example
+`%R~app:users:*`) and `+scan`. The option adds `%R~adbc:{meta}:live:1:*` for the
+live registrations and `%R~adbc:{meta}:snapshot:17:workspace:*:live_schemas` for
+the names of live schemas. Both hold table definitions, not row values. The
+policy can't know the source pattern, and it leaves out `+scan` because `SCAN`
+ignores key patterns: a reader with it listed every key name in the database,
+not just its source keys. Without the option, a statement on a table in
+`redis_live` fails with `failed to read live registration: NOPERM`, and one on a
+table in a named live schema fails with
 `snapshot metadata object unavailable: NOPERM`. The read-only user's INSERT, UPDATE, DELETE,
 MERGE, Arrow ingestion, `live evolve`, schema changes and table creation are
 refused with `NOPERM`, and the source HASHes and indexes stay unchanged. A
