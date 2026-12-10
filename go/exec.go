@@ -442,7 +442,8 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 		if e.store.schemaOwnershipLive {
 			return execResult{}, errorf(adbc.StatusNotImplemented, "%s=live requires %s=true on a statement-snapshot connection in the redis catalog", OptionStringSchemaOwnership, OptionStringLiveTables)
 		}
-		if e.currentCatalog() != catalogName && (st.Name == liveSchema || st.Name == foreignSchema || st.Name == pgCatalog || st.Name == infoSchema || reservedSchema(st.Name)) {
+		// createSchema refuses pg_ names, including pg_catalog and pg_temp.
+		if e.currentCatalog() != catalogName && (st.Name == liveSchema || st.Name == foreignSchema || st.Name == infoSchema) {
 			return execResult{}, errorf(adbc.StatusInvalidArgument, "reserved schema name")
 		}
 		if err := validateLogicalSchema(st.Name); err != nil {

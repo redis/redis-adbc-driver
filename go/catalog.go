@@ -54,6 +54,34 @@ func validateLogicalSchema(schema string) error {
 	return nil
 }
 
+// refuseSystemSchemaName refuses a new schema name that begins with pg_, which
+// PostgreSQL reserves for system schemas (SQLSTATE 42939), in any catalog. As
+// in PostgreSQL the test is case-sensitive. Callers apply it only to names that
+// a statement would add: a pg_ schema that an earlier release created stays
+// readable, writable and droppable.
+func refuseSystemSchemaName(schema string) error {
+	if name := logicalSchema(schema); strings.HasPrefix(name, "pg_") {
+		return stateErrorf(stateReservedName, `unacceptable schema name %q: the prefix "pg_" is reserved for system schemas`, name)
+	}
+	return nil
+}
+
+// refuseImplicitSystemSchema refuses creating an object in a pg_ schema that
+// does not exist yet, which would add its name implicitly. Temporary schemas
+// are the connection's own. Under a statement scope the existence read is a
+// publication dependency.
+func (s *store) refuseImplicitSystemSchema(ctx context.Context, schema string) error {
+	refusal := refuseSystemSchemaName(schema)
+	if refusal == nil || isTempSchema(schema) {
+		return nil
+	}
+	exists, err := s.schemaExists(ctx, schema)
+	if err != nil || exists {
+		return err
+	}
+	return refusal
+}
+
 func (s *session) currentCatalog() string {
 	if s == nil || s.catalog == "" {
 		return catalogName

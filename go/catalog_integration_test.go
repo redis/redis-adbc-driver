@@ -75,6 +75,9 @@ func TestSnapshotCatalogSelectionGenerationAndBoundaries(t *testing.T) {
 	peerHarness := &sqlHarness{t: t, ctx: h.ctx, conn: peer}
 	peerHarness.expectRows("SELECT analytics.information_schema.tables.table_catalog FROM analytics.information_schema.tables ORDER BY table_name", "analytics", "analytics")
 	peerHarness.expectError("CREATE SCHEMA redis_live", "reserved")
+	expectReservedSchemaName(t, peerHarness.execErr("CREATE SCHEMA pg_it_catalog"), "CREATE SCHEMA pg_it_catalog in analytics", "pg_it_catalog")
+	expectReservedSchemaName(t, peerHarness.execErr("CREATE SCHEMA pg_catalog"), "CREATE SCHEMA pg_catalog in analytics", "pg_catalog")
+	expectReservedSchemaName(t, peerHarness.execErr("CREATE TABLE pg_it_catalog.t (a INTEGER)"), "CREATE TABLE pg_it_catalog.t in analytics", "pg_it_catalog")
 	peerHarness.expectError("DROP DATABASE analytics CASCADE", "current catalog")
 	h.exec("DROP DATABASE analytics CASCADE")
 	h.exec("CREATE DATABASE analytics")

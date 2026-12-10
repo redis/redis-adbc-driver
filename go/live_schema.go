@@ -74,8 +74,12 @@ func validLiveSchemaName(name string) error {
 	if name == "" || len(name) > 1024 || !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
 		return errorf(adbc.StatusInvalidArgument, "live schema names must be 1..1024 bytes of valid UTF-8 without NUL")
 	}
-	// As in PostgreSQL, the pg_ prefix is reserved for system schemas.
-	if name == defaultSchema || name == liveSchema || name == foreignSchema || strings.HasPrefix(name, "pg_") || isPgCatalog(name) || isInfoSchema(name) || reservedSchema(name) {
+	// As in PostgreSQL, the pg_ prefix (with pg_catalog and pg_temp) is
+	// reserved for system schemas.
+	if err := refuseSystemSchemaName(name); err != nil {
+		return err
+	}
+	if name == defaultSchema || name == liveSchema || name == foreignSchema || isInfoSchema(name) {
 		return errorf(adbc.StatusInvalidArgument, "schema name %q is reserved", name)
 	}
 	return nil

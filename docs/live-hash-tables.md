@@ -409,7 +409,8 @@ with dbapi.connect(uri, db_kwargs={
 
 `redis_live` cannot be dropped or renamed. Live schema names are valid UTF-8 without
 NUL, at most 1,024 bytes, and cannot be `public`, `redis_live`, `redis_foreign`,
-`information_schema`, start with `pg_` or name a temporary schema. A database
+`information_schema`, start with `pg_` (SQLSTATE `42939`, as for managed schemas)
+or name a temporary schema. A database
 holds at most 1,024 live schemas. Managed and live schemas share one namespace:
 a live schema cannot reuse a managed schema's name, and managed tables, views,
 sequences and imports cannot be created in a live schema. The error names the

@@ -1911,9 +1911,14 @@ for that array element).
   `CREATE TABLE [IF NOT EXISTS] t AS SELECT …` (column names and types come
   from the query; every indexable column is indexed),
   `DROP TABLE [IF EXISTS] t [, …] [CASCADE | RESTRICT]`,
-  `CREATE SCHEMA [IF NOT EXISTS] s` (`redis_live`, `redis_foreign` and
-  `pg_catalog` are reserved and read-only, even with `IF NOT EXISTS`;
-  `information_schema` always exists; managed tables, views and sequences cannot
+  `CREATE SCHEMA [IF NOT EXISTS] s` (as in PostgreSQL, a name beginning with
+  lower-case `pg_`, including `pg_catalog` and `pg_temp`, is refused with
+  SQLSTATE `42939` even with `IF NOT EXISTS`, and so is a `CREATE TABLE`, `CREATE
+  TABLE … AS`, view, sequence or Arrow ingestion that would add such a schema; a
+  `pg_` schema created by an earlier release stays readable, writable and
+  droppable; `redis_live` and `redis_foreign` are reserved and read-only, though
+  with `adbc.redis.live_tables=true` `redis_live` exists and `IF NOT EXISTS`
+  accepts it; `information_schema` always exists; managed tables, views and sequences cannot
   be created in `redis_live`; live schemas also support
   `ALTER SCHEMA s RENAME TO n`; live tables support `CREATE TABLE … [WITH (prefix
   = '…')]` and `CREATE TABLE … AS SELECT`, `DROP TABLE` as unregister and

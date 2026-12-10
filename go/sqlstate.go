@@ -78,6 +78,7 @@ const (
 	stateUndefinedObject     = "42704" // undefined_object
 	stateWrongObjectType     = "42809" // wrong_object_type
 	stateDuplicateObject     = "42710" // duplicate_object
+	stateReservedName        = "42939" // reserved_name
 	stateUndefinedTable      = "42P01" // undefined_table
 	stateUndefinedParameter  = "42P02" // undefined_parameter
 	stateDuplicateSchema     = "42P06" // duplicate_schema
