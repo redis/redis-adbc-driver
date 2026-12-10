@@ -176,6 +176,9 @@ type callerStopCase struct {
 	state    func() string
 	done     func(before string) string
 	affected int64
+	// check, when set, inspects each run beyond state (for example, the
+	// table's layout or a prepared operation's handle), given the run's error.
+	check func(before, after string, err error)
 	// reset, when set, restores the starting state after each run (for
 	// example, drops a table that the run created).
 	reset func(after string)
@@ -221,6 +224,9 @@ func sweepCallerStops(t *testing.T, h *sqlHarness, raw *goredis.Client, c caller
 			cancel()
 			_ = st.Close(h.ctx)
 			after := c.state()
+			if c.check != nil {
+				c.check(before, after, err)
+			}
 			if !fired {
 				// Every command of the statement has been a stop point.
 				if err != nil || n != c.affected || after != c.done(before) {
@@ -335,8 +341,8 @@ func TestManagedArrowCallerStopAtEveryCommand(t *testing.T) {
 
 // The same holds when the Arrow ingestion creates its target: create and
 // create_append into a new managed table, and the connection's temporary
-// table (adbc.ingest.temporary), created or appended to. A stopped creation
-// publishes no table.
+// table (adbc.ingest.temporary), created, appended to or replaced. A stopped
+// creation publishes no table.
 func TestManagedArrowCreateCallerStopAtEveryCommand(t *testing.T) {
 	for _, ingest := range []struct {
 		name, mode string
@@ -345,7 +351,9 @@ func TestManagedArrowCreateCallerStopAtEveryCommand(t *testing.T) {
 		{"create", adbc.OptionValueIngestModeCreate, false},
 		{"create_append", adbc.OptionValueIngestModeCreateAppend, false},
 		{"temporary_create", adbc.OptionValueIngestModeCreate, true},
+		{"temporary_create_append", adbc.OptionValueIngestModeCreateAppend, true},
 		{"temporary_append", adbc.OptionValueIngestModeAppend, true},
+		{"temporary_replace", adbc.OptionValueIngestModeReplace, true},
 	} {
 		t.Run(ingest.name, func(t *testing.T) {
 			h, raw, db := newSnapshotHarnessMode(t, false, false)
@@ -365,9 +373,19 @@ func TestManagedArrowCreateCallerStopAtEveryCommand(t *testing.T) {
 					}
 				},
 			}
-			if ingest.mode == adbc.OptionValueIngestModeAppend {
+			switch ingest.mode {
+			case adbc.OptionValueIngestModeAppend:
 				view.exec("CREATE TEMP TABLE c(id BIGINT NOT NULL)")
 				c.done, c.reset = plusOne, nil
+			case adbc.OptionValueIngestModeReplace:
+				// Two rows before every run, so that a replace (one row) shows.
+				view.exec("CREATE TEMP TABLE c(id BIGINT NOT NULL)")
+				view.exec("INSERT INTO c VALUES (1), (2)")
+				c.reset = func(after string) {
+					if after == "1" {
+						view.exec("INSERT INTO c VALUES (2)")
+					}
+				}
 			}
 			id := int64(1000)
 			c.statement = func() adbc.StatementWithContext {
@@ -449,6 +467,285 @@ func TestManagedDMLCallerStopAtEveryCommand(t *testing.T) {
 				done:     delta,
 				affected: 1,
 			})
+		})
+	}
+}
+
+// callerStopSQL is a statement on conn for query (empty for an operation
+// action), with options set.
+func callerStopSQL(t *testing.T, conn adbc.ConnectionWithContext, query string, options map[string]string) adbc.StatementWithContext {
+	t.Helper()
+	st, err := conn.NewStatement(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close(context.Background()) })
+	for k, v := range options {
+		if err := st.SetOption(context.Background(), k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if query != "" {
+		if err := st.SetSqlQuery(context.Background(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return st
+}
+
+// Managed ALTER TABLE stages its private descriptor through the guarded
+// workspace. A definition-only change shares the published rows and index;
+// a conversion stages a replacement layout (fresh rows and index); with
+// adbc.redis.rename_rekey, RENAME TO also allocates a fresh layout. A caller
+// cancel or deadline at any Redis command of each fails it with CANCELLED or
+// TIMEOUT and SQLSTATE 57014, never with a bare context error, and publishes
+// neither its definition nor its layout.
+func TestManagedAlterCallerStopAtEveryCommand(t *testing.T) {
+	swap := map[string]string{"t": "u", "u": "t"}
+	for _, c := range []struct {
+		name    string
+		options map[string]string
+		// sql is run k's ALTER from the table's state; done is the state after
+		// it succeeds; table names the table a state describes.
+		sql          func(state string, k int) string
+		state        func(h *sqlHarness) string
+		done         func(before string, k int) string
+		table        func(state string) string
+		sharesLayout bool
+	}{
+		{
+			name: "definition_only",
+			sql:  func(_ string, k int) string { return "ALTER TABLE t ALTER COLUMN v SET DEFAULT " + strconv.Itoa(k) },
+			state: func(h *sqlHarness) string {
+				got, _ := h.query("SELECT column_default FROM information_schema.columns WHERE table_name='t' AND column_name='v'")
+				return strings.Join(got, ",")
+			},
+			done:         func(_ string, k int) string { return strconv.Itoa(k) },
+			table:        func(string) string { return "t" },
+			sharesLayout: true,
+		},
+		{
+			name: "rewrite",
+			sql:  func(string, int) string { return "ALTER TABLE t ALTER COLUMN v TYPE BIGINT USING v + 1" },
+			state: func(h *sqlHarness) string {
+				got, _ := h.query("SELECT COUNT(*), SUM(v) FROM t")
+				return got[0]
+			},
+			done: func(before string, _ int) string {
+				count, sum, _ := strings.Cut(before, "|")
+				n, _ := strconv.Atoi(sum)
+				return count + "|" + strconv.Itoa(n+2)
+			},
+			table: func(string) string { return "t" },
+		},
+		{
+			name:    "rekey",
+			options: map[string]string{OptionStringRenameRekey: "true"},
+			sql: func(state string, _ int) string {
+				from, _, _ := strings.Cut(state, ":")
+				return "ALTER TABLE " + from + " RENAME TO " + swap[from]
+			},
+			state: func(h *sqlHarness) string {
+				var names []string
+				for _, name := range []string{"t", "u"} {
+					if n := tableRows(h, name); n != "absent" {
+						names = append(names, name+":"+n)
+					}
+				}
+				return strings.Join(names, ",")
+			},
+			done: func(before string, _ int) string {
+				from, rows, _ := strings.Cut(before, ":")
+				return swap[from] + ":" + rows
+			},
+			table: func(state string) string { from, _, _ := strings.Cut(state, ":"); return from },
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, raw, db := newSnapshotHarnessMode(t, false, false)
+			h.exec("CREATE TABLE t(id BIGINT NOT NULL, v BIGINT)")
+			h.exec("INSERT INTO t VALUES (1, 0), (2, 0)")
+			conn := admissionConnection(t, db)
+			for k, v := range c.options {
+				if err := conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, k, v); err != nil {
+					t.Fatal(err)
+				}
+			}
+			inspect := snapshotTestStore(t, raw)
+			layout := func(table string) string {
+				t.Helper()
+				ctx, pin, err := inspect.acquireSnapshotMode(h.ctx, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer pin.release()
+				meta, err := inspect.getTable(ctx, defaultSchema, table)
+				if err != nil {
+					t.Fatalf("table %q: %v", table, err)
+				}
+				return meta.prefix() + " " + meta.index() + " " + meta.SnapshotLineage
+			}
+			shape := layout("t")
+			k := 0
+			sweepCallerStops(t, h, raw, callerStopCase{
+				statement: func() adbc.StatementWithContext {
+					k++
+					return callerStopSQL(t, conn, c.sql(c.state(h), k), nil)
+				},
+				state:    func() string { return c.state(h) },
+				done:     func(before string) string { return c.done(before, k) },
+				affected: -1,
+				check: func(before, after string, _ error) {
+					// The layout changes exactly when a replacing ALTER published.
+					now := layout(c.table(after))
+					if replaced := after != before && !c.sharesLayout; replaced == (now == shape) {
+						t.Errorf("run %d: layout %q -> %q, state %q -> %q", k, shape, now, before, after)
+					}
+					shape = now
+				},
+			})
+		})
+	}
+}
+
+// A prepared managed operation (adbc.redis.operation_action=prepare) stages
+// SQL or Arrow work under a handle without publishing; status reads it,
+// resume publishes it and abort retires it. A caller cancel or deadline at any
+// Redis command of each action fails it with CANCELLED or TIMEOUT and
+// SQLSTATE 57014, never with a bare context error (the resume takeover's
+// metadata reload). A stopped preparation publishes nothing, a stopped resume
+// publishes completely or not at all, and a stopped abort leaves the
+// operation open; abort then retires it.
+func TestManagedOperationCallerStopAtEveryCommand(t *testing.T) {
+	for _, action := range []string{"prepare_sql", "prepare_arrow", "status", "resume", "abort"} {
+		t.Run(action, func(t *testing.T) {
+			h, raw, db := newSnapshotHarnessMode(t, false, false)
+			h.exec("CREATE TABLE t(id BIGINT NOT NULL)")
+			h.exec("INSERT INTO t VALUES (1), (2)")
+			conn := admissionConnection(t, db)
+			s := callerStopSQL(t, conn, "", nil).(*statementImpl).conn.store
+			operation := func(action, handle string) adbc.StatementWithContext {
+				return callerStopSQL(t, conn, "", map[string]string{OptionStringOperationAction: action, OptionStringOperationHandle: handle})
+			}
+			prepare := func(arrow bool) *statementImpl {
+				if !arrow {
+					return callerStopSQL(t, conn, "INSERT INTO t VALUES (3)", map[string]string{OptionStringOperationAction: "prepare"}).(*statementImpl)
+				}
+				st, _ := admissionStatement(t, conn, "t", adbc.OptionValueIngestModeAppend, 3, nil)
+				if err := st.SetOption(h.ctx, OptionStringOperationAction, "prepare"); err != nil {
+					t.Fatal(err)
+				}
+				return st.(*statementImpl)
+			}
+			opState := func(handle string) string {
+				t.Helper()
+				if handle == "" {
+					return "none"
+				}
+				status, err := s.snapshotOperationStatus(h.ctx, handle)
+				if isStatus(err, adbc.StatusNotFound) {
+					return "missing"
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				return status.State
+			}
+			retire := func(handle string) {
+				t.Helper()
+				switch opState(handle) {
+				case "none", "missing", "committed", "aborted":
+					return
+				}
+				if _, err := operation("abort", handle).ExecuteUpdate(h.ctx); err != nil {
+					t.Fatalf("abort %s: %v", handle, err)
+				}
+				if got := opState(handle); got != "aborted" {
+					t.Fatalf("abort %s left state %s", handle, got)
+				}
+			}
+			ready := func(arrow bool) string {
+				t.Helper()
+				st := prepare(arrow)
+				if n, err := st.ExecuteUpdate(h.ctx); err != nil || n != 0 {
+					t.Fatal("prepare", n, err)
+				}
+				if got := opState(st.operationHandle); got != "ready" {
+					t.Fatalf("prepared operation is %s", got)
+				}
+				return st.operationHandle
+			}
+			// settled is the operation's state once published or retired, else open.
+			settled := func(handle string) string {
+				switch got := opState(handle); got {
+				case "committed", "aborted":
+					return got
+				}
+				return "open"
+			}
+			rows := func(state string) string { n, _, _ := strings.Cut(state, " "); return n }
+			var handle string
+			var c callerStopCase
+			switch action {
+			case "prepare_sql", "prepare_arrow":
+				var last *statementImpl
+				c = callerStopCase{
+					statement: func() adbc.StatementWithContext {
+						last = prepare(action == "prepare_arrow")
+						return last
+					},
+					state: func() string { return tableRows(h, "t") },
+					done:  func(before string) string { return before },
+					check: func(_, _ string, err error) {
+						got := opState(last.operationHandle)
+						if err == nil && got != "ready" || got == "committed" {
+							t.Errorf("prepared operation %q is %s after %v", last.operationHandle, got, err)
+						}
+						retire(last.operationHandle)
+					},
+				}
+			case "status":
+				handle = ready(false)
+				t.Cleanup(func() { retire(handle) })
+				c = callerStopCase{
+					statement: func() adbc.StatementWithContext { return operation("status", handle) },
+					state:     func() string { return tableRows(h, "t") + " " + opState(handle) },
+					done:      func(before string) string { return before },
+					check: func(_, _ string, err error) {
+						if err != nil && strings.Contains(err.Error(), "outcome is unknown") {
+							t.Errorf("status reported an unknown outcome: %v", err)
+						}
+					},
+				}
+			case "resume", "abort":
+				want := map[string]string{"resume": "committed", "abort": "aborted"}[action]
+				c = callerStopCase{
+					statement: func() adbc.StatementWithContext {
+						handle = ready(false)
+						return operation(action, handle)
+					},
+					state: func() string { return tableRows(h, "t") + " " + settled(handle) },
+					done: func(before string) string {
+						if action == "resume" {
+							return plusOne(rows(before)) + " " + want
+						}
+						return rows(before) + " " + want
+					},
+					check: func(_, _ string, _ error) { retire(handle) },
+				}
+				if action == "resume" {
+					c.affected = 1
+				}
+			}
+			sweepCallerStops(t, h, raw, c)
+			if strings.HasPrefix(action, "prepare") {
+				// Operations prepared on the swept connection still publish.
+				before := tableRows(h, "t")
+				if n, err := operation("resume", ready(action == "prepare_arrow")).ExecuteUpdate(h.ctx); err != nil || n != 1 {
+					t.Fatal("resume", n, err)
+				}
+				h.expectRows("SELECT COUNT(*) FROM t", plusOne(before))
+			}
 		})
 	}
 }

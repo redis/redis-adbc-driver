@@ -384,7 +384,9 @@ func (s *store) takeSnapshotOperation(ctx context.Context, id string) (*snapshot
 	// while the original semantic read set must survive the resolver reload.
 	for key := range plan.Changed {
 		if _, err := resolveSnapshotMetadata(work, key, false); err != nil {
-			return fail(err)
+			// A stopped caller is CANCELLED/TIMEOUT; the takeover still fails
+			// and releases its token as before.
+			return fail(wrapRedis(err, "failed to reload retained operation metadata"))
 		}
 	}
 	for slot, owner := range scope.metadata.roots {
