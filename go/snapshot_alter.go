@@ -116,7 +116,9 @@ func (e *executor) alterSnapshotTable(ctx context.Context, source *tableMeta, cm
 		pipe.Del(ctx, sqlIndexKey(source.Schema, name))
 	}
 	if _, err = pipe.Exec(ctx); err != nil {
-		return err
+		// Includes the private metadata copy that resolving the key runs. A
+		// stopped caller is CANCELLED/TIMEOUT; the private workspace is aborted.
+		return wrapRedis(err, "failed to stage the altered table descriptor")
 	}
 	for _, ref := range res.droppedSequences {
 		seq, err := e.store.getSequence(ctx, ref.Schema, ref.Name)
