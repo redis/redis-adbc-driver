@@ -355,7 +355,8 @@ func (d *snapshotCandidateScan) verify(ctx context.Context) error {
 		}
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
-		return err
+		// A stopped caller is CANCELLED/TIMEOUT, as for the other merge reads.
+		return wrapRedis(err, "failed snapshot directory verification")
 	}
 	j := 0
 	for _, src := range d.sources {

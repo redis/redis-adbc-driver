@@ -23,7 +23,9 @@ func (s *store) registerSnapshotTemp(ctx context.Context, schema string) error {
 	if !s.snapshots {
 		return nil
 	}
-	return s.redis(ctx).SAdd(ctx, snapshotTempSchemasKey, schema).Err()
+	// Includes the private metadata copy that resolving the key runs. A
+	// stopped caller is CANCELLED/TIMEOUT for Arrow and SQL temporary creation.
+	return wrapRedis(s.redis(ctx).SAdd(ctx, snapshotTempSchemasKey, schema).Err(), "failed to register the temporary schema")
 }
 
 func (s *store) refreshSnapshotTemp(ctx context.Context) error {
