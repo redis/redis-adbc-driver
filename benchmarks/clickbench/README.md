@@ -276,6 +276,24 @@ pilot timings must not be ranked against full-data leaderboard entries.
 The default Cloud mode continues to require `REDIS_CLOUD_URI` and an allowed
 Cloud hostname; self-hosted mode does not silently change that default.
 
+### Redis Software on the runner host
+
+`--deployment software` uses the same local `REDIS_URI` rule as self-hosted
+mode and also reads the database back through the Redis Software management
+API (`REDIS_SOFTWARE_API`, `REDIS_SOFTWARE_API_USER`,
+`REDIS_SOFTWARE_API_PASSWORD`, `REDIS_SOFTWARE_BDB_UID`; the API certificate
+is verified with `REDIS_SOFTWARE_API_CA` or `SSL_CERT_FILE`). It requires
+active 4× QPF (6 Search workers, `mnp`, 32 connections), noeviction and TLS
+before loading, again before timing, and records a final readback. `--storage
+flex` also requires Flex v2 with Search on disk. Trials inherit only the
+`SSL_CERT_FILE`/`SSL_CERT_DIR` trust paths, never credentials.
+`--skip-repeats-after-timeout` records trials 2 and 3 as skipped when trial 1
+reaches `--query-timeout`. `--reuse-published-result <run.json>` skips
+ingestion: it times the retained table of an untimed `managed-streams`
+result whose load published every row. The identity checks must pass and
+the full load validation must succeed again first. See
+[flex-ec2](flex-ec2/README.md) for the EC2 Flex procedure.
+
 ### Compare statement and public partition APIs
 
 The 43-query ClickBench run calls ordinary `cursor.execute()` and fully fetches

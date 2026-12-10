@@ -1,0 +1,1 @@
+{"driver": "/opt/adbc/repo/go/build/libadbc_driver_redis.so", "namespace": "clickbench_b8a142fb836c", "sql": "SELECT WatchID, ClientIP, COUNT(*) AS c, SUM(IsRefresh), AVG(ResolutionWidth) FROM hits GROUP BY WatchID, ClientIP ORDER BY c DESC LIMIT 10;", "storage": "flex", "query_workers": null, "output": "/mnt/nvme/work/results/run-raw/q33-1.json"}

@@ -1,0 +1,1 @@
+{"driver": "/opt/adbc/repo/go/build/libadbc_driver_redis.so", "namespace": "clickbench_b8a142fb836c", "sql": "SELECT * FROM hits WHERE URL LIKE '%google%' ORDER BY EventTime LIMIT 10;", "storage": "flex", "query_workers": null, "output": "/mnt/nvme/work/results/run-raw/q24-1.json"}

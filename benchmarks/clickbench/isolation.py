@@ -12,6 +12,10 @@ import subprocess
 import uuid
 
 MIB = 1024 * 1024
+# Transient services start with the system manager's environment, not the
+# supervisor's. Forward only TLS trust paths (never credentials), so trials
+# verify the same private CA as the supervisor's control client.
+TRUST_ENVIRONMENT = ('SSL_CERT_FILE', 'SSL_CERT_DIR')
 
 
 def memory_capacity(proc=Path('/proc'), cgroup=Path('/sys/fs/cgroup')):
@@ -67,6 +71,8 @@ def run_isolated(command, timeout, memory_mib, *, credentials=None, on_start=Non
               '--property=MemorySwapMax=0', '--property=OOMPolicy=stop',
               '--property=KillMode=control-group', '--property=TimeoutStopSec=5s',
               f'--property=RuntimeMaxSec={timeout}s',
+              *(f'--setenv={name}={os.environ[name]}' for name in TRUST_ENVIRONMENT
+                if os.environ.get(name)),
               '--', *map(str, command)]
     # Credentials cross stdin only, never command arguments, job files or logs.
     secret = json.dumps(credentials).encode() if credentials is not None else b''

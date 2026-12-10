@@ -32,6 +32,7 @@ from stream_loading import ingest_streams, row_group_assignments, StreamWriter
 from stream_validation import validate_managed_stream
 from isolation import check_isolation, resolve_memory_limit, run_isolated
 from progress import progress_path, execution_path, annotate_failure
+import software_api
 
 FULL_ROWS = 99_997_497
 HERE = Path(__file__).resolve().parent
@@ -122,8 +123,9 @@ def validate_placement(placement):
 
 
 def deployment_uri(deployment, environment, allowed_hosts=()):
-    """Keep Cloud the default; self-hosted mode seeds Redis from this host."""
-    variable = "REDIS_URI" if deployment == "self-hosted" else "REDIS_CLOUD_URI"
+    """Keep Cloud the default; self-hosted and Software modes seed Redis from this host."""
+    local = deployment in ("self-hosted", "software")
+    variable = "REDIS_URI" if local else "REDIS_CLOUD_URI"
     uri = environment.get(variable)
     if not uri:
         raise ValueError(f"Set {variable} for the selected deployment")
@@ -131,7 +133,7 @@ def deployment_uri(deployment, environment, allowed_hosts=()):
     host = endpoint.hostname or ""
     if endpoint.scheme not in ("redis", "rediss"):
         raise ValueError("Redis URI must use redis:// or rediss://")
-    if deployment == "self-hosted":
+    if local:
         if host not in ("127.0.0.1", "::1", "localhost"):
             if host not in allowed_hosts or not ipaddress.ip_address(host).is_private:
                 raise ValueError("Self-hosted mode requires loopback or a verified private primary")
@@ -153,6 +155,64 @@ def index_status(client, name):
     return documents, indexing
 
 
+def loader_options(uri, storage, statement_timeout):
+    """Options for the loading/validation connections (not timed query trials).
+
+    The driver's managed statement deadline defaults to 15 minutes, shorter
+    than one long append of millions of rows plus index population on Flex.
+    """
+    if statement_timeout < 0 or not math.isfinite(statement_timeout):
+        raise ValueError("Load statement timeout must be finite and nonnegative (0 is unlimited)")
+    return {"uri": uri, **driver_options(storage), "adbc.redis.aggregate_pushdown": "exact",
+            "adbc.redis.statement_timeout": f"{statement_timeout:g}"}
+
+
+def skip_repeats(policy, first_trial):
+    """Under the first-trial timeout policy, a query-deadline trial 1 skips trials 2 and 3."""
+    return bool(policy and first_trial.get("trial") == 1
+                and first_trial.get("error_type") == "QueryDeadline")
+
+
+REUSE_IDENTITY = ("storage", "requested_rows", "driver_commit", "driver_binary_sha256",
+                  "upstream_commit", "schema_sha256", "arrow_schema_sha256", "source_fingerprint")
+
+
+def published_load(previous, current):
+    """The recorded load that a run may reuse instead of ingesting again.
+
+    Only a managed-streams load that published every requested row qualifies;
+    the reusing run still executes the full membership/sample validation
+    before timing. An uncertain or partial stream is never reused.
+    """
+    metadata = previous["metadata"]
+    if metadata.get("load_strategy") != "managed-streams":
+        raise ValueError("Only managed-streams loads can be reused")
+    for key in REUSE_IDENTITY:
+        if metadata.get(key) != current.get(key):
+            raise ValueError(f"Reused load {key} differs")
+    if previous["trials"] or metadata.get("cleaned_up") or metadata.get("preserve_owned_data"):
+        raise ValueError("Reused load must be untimed, retained and fully acknowledged")
+    stream = metadata.get("stream_load") or {}
+    workers = stream.get("workers") or []
+    rows = metadata["requested_rows"]
+    if (stream.get("acknowledged_rows") != rows or metadata.get("loaded_rows") != rows or not workers
+            or any(w.get("phase") != "published" or not w.get("worker_finished") or w.get("cancel_requested")
+                   for w in workers)
+            or sum(w.get("acknowledged_rows", 0) for w in workers) != rows):
+        raise ValueError("Reused load did not publish every requested row")
+    if not re.fullmatch(r"clickbench_[a-f0-9]{12}", metadata.get("namespace", "")):
+        raise ValueError("Invalid benchmark namespace")
+    return {"namespace": metadata["namespace"], "rows": rows,
+            "publication_seconds": max(w["publication_ack_seconds"] for w in workers),
+            "source_complete_seconds": max(w["source_complete_seconds"] for w in workers)}
+
+
+def system_label(deployment, storage):
+    if deployment == "software":
+        return "Redis Software Flex + Redis ADBC" if storage == "flex" else "Redis Software + Redis ADBC"
+    return "Redis Cloud + Redis ADBC" if deployment == "cloud" else "Self-hosted Redis + Redis ADBC"
+
+
 def cleanup_allowed(requested, metadata):
     """Unknown publication outcomes retain owned data for explicit inspection."""
     return bool(requested and not metadata.get("preserve_owned_data", False))
@@ -162,8 +222,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--upstream", type=Path, required=True)
     ap.add_argument("--parquet", type=Path, required=True)
-    ap.add_argument("--deployment", choices=("cloud", "self-hosted"), default="cloud",
-                    help="Self-hosted requires a loopback or verified private seed; uses REDIS_URI")
+    ap.add_argument("--deployment", choices=("cloud", "self-hosted", "software"), default="cloud",
+                    help="Self-hosted and software require a loopback or verified private seed (REDIS_URI); "
+                         "software also verifies the database through the Redis Software management API")
     ap.add_argument("--rows", type=int, default=100_000,
                     help="Pilot row limit; use 99997497 for the full benchmark")
     ap.add_argument("--storage", choices=("ram", "flex"),
@@ -179,6 +240,9 @@ def main():
     ap.add_argument("--load-validation-temp-mib", type=int, default=4096)
     ap.add_argument("--load-validation-timeout", type=float, default=1200)
     ap.add_argument("--load-validation-temp-directory", type=Path)
+    ap.add_argument("--load-statement-timeout", type=float, default=21600,
+                    help="Managed statement deadline in seconds for loading and load validation "
+                         "(driver default 900; 0 is unlimited). Query trials keep --query-timeout")
     ap.add_argument("--load-prefetch", action="store_true",
                     help="Also overlap preparation and writes with a single worker")
     ap.add_argument("--machine", required=True,
@@ -190,11 +254,16 @@ def main():
                      else "libadbc_driver_redis.so"))
     ap.add_argument("--output", type=Path, default=HERE / "results.json")
     ap.add_argument("--resume-result", type=Path, help="Resume a interrupted load after prefix validation")
+    ap.add_argument("--reuse-published-result", type=Path,
+                    help="Skip ingestion: reuse the retained table of an untimed managed-streams result "
+                         "that published every row; full load validation still runs before timing")
     ap.add_argument("--cleanup", action="store_true",
                     help="Drop only this run's generated table and schema on completion")
     ap.add_argument("--query-workers", type=int, default=None, choices=range(1, 33),
                     help="Override automatic driver workers for eligible individual aggregates")
     ap.add_argument("--query-timeout", type=float, default=1200)
+    ap.add_argument("--skip-repeats-after-timeout", action="store_true",
+                    help="Skip trials 2 and 3 of a query whose first trial reaches --query-timeout")
     ap.add_argument("--trial-memory-mib", type=int, default=None,
                     help="Hard per-trial RAM limit; defaults to half the available host/cgroup RAM")
     ap.add_argument("--deadline", type=float, default=float("inf"),
@@ -205,6 +274,10 @@ def main():
                     help="Read short-lived SDK credentials for cluster preflight from stdin; never persist them")
     args = ap.parse_args()
     storage = storage_mode(args.rows, args.storage)
+    try:
+        loader_options("", storage, args.load_statement_timeout)  # validate before any work
+    except ValueError as error:
+        ap.error(str(error))
     if args.query_timeout <= 0 or not math.isfinite(args.query_timeout):
         ap.error("Query timeout must be finite and positive")
     try:
@@ -224,14 +297,23 @@ def main():
             ap.error("managed-streams requires 1..4 writers")
         if args.load_prefetch or args.resume_result:
             ap.error("managed-streams has no producer queue and cannot resume uncertain streams")
+    elif args.reuse_published_result:
+        ap.error("--reuse-published-result applies only to managed-streams loads")
     prefetch = args.load_strategy == "batches" and (args.load_workers > 1 or args.load_prefetch)
     placement = validate_placement(json.loads(args.placement.read_text()))
     try:
         uri = deployment_uri(args.deployment, os.environ, placement["database"].get("primary_hosts", ()))
     except ValueError as error:
         ap.error(str(error))
-    if args.deployment == "self-hosted" and not math.isfinite(args.deadline):
-        ap.error("Self-hosted runs require a finite --deadline (UTC epoch)")
+    if args.deployment in ("self-hosted", "software") and not math.isfinite(args.deadline):
+        ap.error("Self-hosted and software runs require a finite --deadline (UTC epoch)")
+    software = None
+    if args.deployment == "software":
+        try:
+            software = software_api.config_from_environment(os.environ)
+            software_preflight = software_api.verify(software, storage)
+        except (OSError, ValueError) as error:
+            ap.error(f"Redis Software verification failed: {error}")
     if not 0 < args.rows <= FULL_ROWS or args.batch_size <= 0 or args.load_workers <= 0:
         ap.error("Invalid row limit or batch size")
     if args.output.exists():
@@ -265,11 +347,12 @@ def main():
             raise ValueError("Resume driver binary differs")
         if previous["metadata"]["driver_commit"] != commit(HERE.parents[1]):
             raise ValueError("Resume driver commit differs")
+    reused = json.loads(args.reuse_published_result.read_text()) if args.reuse_published_result else None
     namespace = previous["metadata"]["namespace"] if previous else "clickbench_" + uuid.uuid4().hex[:12]
     if not re.fullmatch(r"clickbench_[a-f0-9]{12}", namespace):
         raise ValueError("Invalid benchmark namespace")
     result = {
-        "system": "Redis Cloud + Redis ADBC" if args.deployment == "cloud" else "Self-hosted Redis + Redis ADBC",
+        "system": system_label(args.deployment, storage),
         "machine": args.machine,
         "date": datetime.date.today().isoformat(),
         "tags": ["managed" if args.deployment == "cloud" else "self-hosted", "no-cold"],
@@ -296,15 +379,34 @@ def main():
                      "deployment": args.deployment,
                      "storage": storage,
                      "query_timeout_seconds": args.query_timeout,
+                     "load_statement_timeout_seconds": args.load_statement_timeout,
+                     "repeat_policy": ("trials 2 and 3 skipped after a first-trial query deadline"
+                                       if args.skip_repeats_after_timeout else "three trials per query"),
                      "trial_memory_limit_mib": trial_memory_mib,
                      "trial_isolation": "systemd-cgroup-v2",
                      "query_workers": args.query_workers,
-                     "connection_protocol": "RESP3 (driver default); fresh connection per trial",
+                     "connection_protocol": "RESP3 (driver and control client); fresh driver connection per trial",
                      "aggregate_pushdown": "exact", "timing": "execute + Arrow fetch",
                      "correctness": "row count checked; query fingerprints need reference validation",
                      "queries_sha256": hashlib.sha256("\n".join(queries).encode()).hexdigest()},
         "queries": queries, "trials": [],
     }
+    if software:
+        result["metadata"]["software_preflight"] = software_preflight
+    reuse = None
+    if reused:
+        try:
+            reuse = published_load(reused, result["metadata"])
+        except (KeyError, ValueError) as error:
+            ap.error(f"Cannot reuse the published load: {error}")
+        namespace = result["metadata"]["namespace"] = reuse["namespace"]
+        result["metadata"]["reused_load"] = {
+            "source_result_sha256": hashlib.sha256(args.reuse_published_result.read_bytes()).hexdigest(),
+            "source_result_date": reused.get("date"),
+            "publication_ack_seconds": reuse["publication_seconds"],
+            "source_complete_seconds": reuse["source_complete_seconds"],
+            "stream_load": reused["metadata"]["stream_load"],
+            "validation": "full native row-ID membership and typed source samples rerun in this session before timing"}
     if args.rows == FULL_ROWS and placement["runner"]["provider"].lower() == "aws":
         if not args.finops_config:
             ap.error("Full AWS runs require --finops-config; ownership tags do not prove protection")
@@ -328,11 +430,11 @@ def main():
         result["metadata"]["spending_deadline_utc"] = config["expires_at"]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     # No connection URI or raw server errors are written to the output.
-    client = redis.Redis.from_url(uri, socket_connect_timeout=10, socket_timeout=30, protocol=2)
+    client = redis.Redis.from_url(uri, socket_connect_timeout=10, socket_timeout=30, protocol=3)
     client.ping()
     if args.deployment == "self-hosted" and client.info("cluster").get("cluster_enabled"):
         client.close()
-        client = redis.RedisCluster.from_url(uri, socket_connect_timeout=10, socket_timeout=30, protocol=2)
+        client = redis.RedisCluster.from_url(uri, socket_connect_timeout=10, socket_timeout=30, protocol=3)
         if previous:
             ap.error("Cluster loads do not support --resume-result")
         result["metadata"]["cluster_primaries"] = len(client.get_primaries())
@@ -342,16 +444,17 @@ def main():
     result["metadata"]["redis_version"] = info.get("redis_version")
     result["metadata"]["modules"] = str(client.execute_command("MODULE", "LIST"))
     save(args.output, result)
+    load_kwargs = loader_options(uri, storage, args.load_statement_timeout)
     with dbapi.connect(driver=str(args.driver.resolve()), autocommit=True,
-                       db_kwargs={"uri": uri, **driver_options(storage), "adbc.redis.aggregate_pushdown": "exact"}) as conn:
+                       db_kwargs=load_kwargs) as conn:
         with conn.cursor() as cur:
             # Unique schema; no existing tables, indexes, or Cloud settings are replaced.
-            if not previous:
+            if not previous and not reuse:
                 cur.execute(f"CREATE SCHEMA {namespace}")
             cur.execute(f"SET search_path TO {namespace}")
             try:
                 started = time.perf_counter()
-                if not previous:
+                if not previous and not reuse:
                     cur.execute(ddl)
                 loaded = 0
                 if previous:
@@ -403,7 +506,7 @@ def main():
                         yield lambda batch: cur.adbc_ingest("hits", ingest_batch(batch), mode="append", db_schema_name=namespace)
                         return
                     with dbapi.connect(driver=str(args.driver.resolve()), autocommit=True,
-                                       db_kwargs={"uri": uri, **driver_options(storage), "adbc.redis.aggregate_pushdown": "exact"}) as worker_conn:
+                                       db_kwargs=load_kwargs) as worker_conn:
                         with worker_conn.cursor() as worker_cur:
                             def append(batch):
                                 if time.time() >= args.deadline:
@@ -411,13 +514,15 @@ def main():
                                 worker_cur.adbc_ingest("hits", ingest_batch(batch), mode="append", db_schema_name=namespace)
                             yield append
 
-                if args.load_strategy == "managed-streams":
+                if reuse:
+                    loaded = reuse["rows"]
+                elif args.load_strategy == "managed-streams":
                     assignments = row_group_assignments(source_metadata, args.rows, args.load_workers)
 
                     @contextmanager
                     def stream_writer():
                         with dbapi.connect(driver=str(args.driver.resolve()), autocommit=True,
-                                           db_kwargs={"uri": uri, **driver_options(storage), "adbc.redis.aggregate_pushdown": "exact"}) as worker_conn:
+                                           db_kwargs=load_kwargs) as worker_conn:
                             with worker_conn.cursor() as worker_cur:
                                 yield StreamWriter(
                                     lambda reader: worker_cur.adbc_ingest("hits", reader, mode="append", db_schema_name=namespace),
@@ -479,15 +584,26 @@ def main():
                     if actual != loaded:
                         raise RuntimeError(f"Ingest count mismatch: expected {loaded}, got {actual}")
                 elapsed_load = time.perf_counter() - started
-                result["load_time"] = None if previous else elapsed_load
+                result["load_time"] = None if previous or reuse else elapsed_load
                 if previous:
                     result["metadata"]["resumed_remaining_load_seconds"] = elapsed_load
+                if reuse:
+                    result["metadata"]["reused_load"]["validation_seconds"] = elapsed_load
                 result["metadata"]["loaded_rows"] = loaded
                 save(args.output, result)
                 print(f"Loaded {loaded:,} rows in {elapsed_load:.2f}s in this session; schema {namespace}", flush=True)
+                if software:
+                    # Re-verify after loading: timing starts only on the verified target.
+                    result["metadata"]["software_prequery"] = software_api.verify(software, storage)
+                    save(args.output, result)
                 for number, sql in enumerate(queries, 1):
                     for trial in range(3):
                         record = {"query": number, "trial": trial + 1}
+                        if trial and skip_repeats(args.skip_repeats_after_timeout, result["trials"][-trial]):
+                            record.update(seconds=None, skipped="first trial reached the query deadline")
+                            result["trials"].append(record)
+                            save(args.output, result)
+                            continue
                         raw = args.output.parent / (args.output.stem + "-raw")
                         raw.mkdir(exist_ok=True)
                         job_path = raw / f"q{number:02}-{trial + 1}-job.json"
@@ -524,6 +640,9 @@ def main():
                         result["trials"].append(record)
                         save(args.output, result)
                     print(f"Q{number:02}: {result['result'][number - 1]}", flush=True)
+                if software:
+                    result["metadata"]["software_postflight"] = software_api.verify(software, storage)
+                    save(args.output, result)
             finally:
                 if cleanup_allowed(args.cleanup, result["metadata"]):
                     cur.execute("DROP TABLE IF EXISTS hits")
