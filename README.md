@@ -48,6 +48,7 @@ See [connection and ACL requirements](docs/driver-reference.md#acl-users).
 - [Redis Software feature matrix](#redis-software-feature-matrix)
 - [Usage analytics](#usage-analytics)
 - [Development](#development)
+- [SQL over hash and JSON indexes with ARROW.SEARCH](docs/arrow-search-select.md)
 
 ## How tables and snapshots work
 

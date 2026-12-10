@@ -70,8 +70,9 @@ type statementImpl struct {
 	stream streamSettings
 	// streams are the statement's results being streamed, which Cancel
 	// closes.
-	streams streams
-	ipc     ipcSettings
+	streams     streams
+	ipc         ipcSettings
+	arrowSearch *arrowSearchTable
 
 	// Bound parameters (or ingest data).
 	params                  array.RecordReader
@@ -141,6 +142,8 @@ func (s *statementImpl) GetOption(ctx context.Context, key string) (string, erro
 			return "{}", nil
 		}
 		return string(b), nil
+	case OptionStringArrowSearchTable:
+		return s.arrowSearch.option(), nil
 	case OptionStringIPCInput, OptionStringIPCOutput, OptionStringIPCFormat:
 		return s.ipc.get(key), nil
 	case OptionStringPartitionSnapshotID:
@@ -303,6 +306,14 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		return err
 	}
 	switch key {
+	case OptionStringArrowSearchTable:
+		table, err := parseArrowSearchTable(val)
+		if err != nil {
+			return err
+		}
+		s.arrowSearch = table
+		s.parsed, s.partitionExecution = nil, nil
+		return nil
 	case OptionStringStatementTimeout:
 		d, err := parseTimeout(key, val)
 		if err != nil {
@@ -529,6 +540,10 @@ func (s *statementImpl) Prepare(ctx context.Context) error {
 	if err := s.checkExecution(); err != nil {
 		return err
 	}
+	if s.arrowSearch != nil {
+		_, _, err := s.arrowSearchSelect()
+		return err
+	}
 	if s.ingest.TableName != "" {
 		return nil
 	}
@@ -601,28 +616,40 @@ func (s *statementImpl) BindStream(ctx context.Context, stream array.RecordReade
 // $2, … and ? numbered as they appear. A parameter's type is the one it is
 // used as (see params.go), or NULL if it can't be told; names are empty.
 func (s *statementImpl) GetParameterSchema(ctx context.Context) (*arrow.Schema, error) {
-	if s.substrait != nil {
+	if s.arrowSearch == nil && s.substrait != nil {
 		return arrow.NewSchema(nil, nil), s.checkOpen()
 	}
 	if err := s.checkExecution(); err != nil {
 		return nil, err
 	}
-	if err := s.registerForeignReferences(ctx); err != nil {
-		return nil, err
+	var e *executor
+	var parsed []ParsedStmt
+	if s.arrowSearch != nil {
+		executor, ps, err := s.arrowSearchSelect()
+		if err != nil {
+			return nil, err
+		}
+		e, parsed = executor, []ParsedStmt{ps}
+	} else {
+		if err := s.registerForeignReferences(ctx); err != nil {
+			return nil, err
+		}
+		snapshotCtx, pin, err := s.conn.store.acquireSnapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer pin.release()
+		ctx = snapshotCtx
+		if s.ingest.TableName != "" {
+			return nil, errorf(adbc.StatusInvalidState, "a bulk ingest has no parameters")
+		}
+		parsed, err = s.parse()
+		if err != nil {
+			return nil, err
+		}
+		e = s.executor()
 	}
-	ctx, pin, snapshotErr := s.conn.store.acquireSnapshot(ctx)
-	if snapshotErr != nil {
-		return nil, snapshotErr
-	}
-	defer pin.release()
-	if s.ingest.TableName != "" {
-		return nil, errorf(adbc.StatusInvalidState, "a bulk ingest has no parameters")
-	}
-	parsed, err := s.parse()
-	if err != nil {
-		return nil, err
-	}
-	types, err := s.executor().parameterTypes(ctx, parsed)
+	types, err := e.parameterTypes(ctx, parsed)
 	if err != nil {
 		return nil, err
 	}
@@ -878,6 +905,14 @@ func (s *statementImpl) executeQuery(ctx context.Context) (array.RecordReader, i
 	if err := s.checkExecution(); err != nil {
 		return nil, -1, err
 	}
+	if s.arrowSearch != nil {
+		reader, count, err := s.executeArrowSearch(ctx)
+		if err != nil {
+			return nil, -1, err
+		}
+		reader, err = s.resultLayouts.wrap(ctx, s.conn.Alloc, reader)
+		return reader, count, err
+	}
 	if s.substrait != nil {
 		return s.subQuery(ctx)
 	}
@@ -926,6 +961,9 @@ func (s *statementImpl) ExecuteUpdate(ctx context.Context) (count int64, resultE
 	if err := s.checkExecution(); err != nil {
 		return -1, err
 	}
+	if s.arrowSearch != nil {
+		return -1, errorf(adbc.StatusInvalidState, "ARROW.SEARCH requires ExecuteQuery")
+	}
 	if s.operationAction != "" && s.operationAction != "prepare" {
 		return s.executeOperationAction(ctx)
 	}
@@ -967,6 +1005,18 @@ func (s *statementImpl) ExecuteUpdate(ctx context.Context) (count int64, resultE
 func (s *statementImpl) ExecuteSchema(ctx context.Context) (*arrow.Schema, error) {
 	if err := s.checkExecution(); err != nil {
 		return nil, err
+	}
+	if s.arrowSearch != nil {
+		e, ps, err := s.arrowSearchSelect()
+		if err != nil {
+			return nil, err
+		}
+		defer e.planningOnly(true)()
+		p, err := e.planSelect(ctx, ps.Stmt.(*SelectStmt), nil)
+		if err != nil {
+			return nil, err
+		}
+		return s.resultLayouts.schema(resultSchema(p.columns()))
 	}
 	if err := s.registerForeignReferences(ctx); err != nil {
 		return nil, err

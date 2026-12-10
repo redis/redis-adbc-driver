@@ -77,6 +77,11 @@ type connectionImpl struct {
 	writeFollows bool
 }
 
+func (c *connectionImpl) arrowSearchSingleEndpoint() bool {
+	_, cluster := c.store.client.(*goredis.ClusterClient)
+	return !cluster
+}
+
 func (c *connectionImpl) executor() *executor {
 	metrics := &partitionMetrics{}
 	c.aggregateMetrics.Store(metrics)
