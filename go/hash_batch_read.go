@@ -87,11 +87,18 @@ func (s *store) legacyHashValues(ctx context.Context, keys, fields []string) ([]
 	if err != nil {
 		return nil, err
 	}
-	values := make([][]any, len(keys))
+	return hashCommandValues(cmds)
+}
+
+// hashCommandValues returns each queued HMGET's reply. A nil command (an
+// empty key) has no reply.
+func hashCommandValues(cmds []*goredis.SliceCmd) ([][]any, error) {
+	values := make([][]any, len(cmds))
 	for i, cmd := range cmds {
 		if cmd == nil {
 			continue
 		}
+		var err error
 		values[i], err = cmd.Result()
 		if err != nil {
 			return nil, wrapRedis(err, "failed to read rows")

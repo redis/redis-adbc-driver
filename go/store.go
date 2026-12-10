@@ -2329,16 +2329,19 @@ func (s *store) fetchRowsChunk(ctx context.Context, keys []string, fields []stri
 			return nil, err
 		}
 		for i, vals := range values {
-			if vals == nil {
-				continue
-			}
-			if vals[0] == nil {
-				continue // row vanished
-			}
-			out[start+i] = hashReplyRow(fields, vals)
+			out[start+i] = hashValueRow(fields, vals)
 		}
 	}
 	return out, nil
+}
+
+// hashValueRow is an HMGET reply whose first field is rowIDField, or nil when
+// there was no reply or the row vanished (its row ID is absent).
+func hashValueRow(fields []string, vals []any) aggRow {
+	if vals == nil || vals[0] == nil {
+		return nil
+	}
+	return hashReplyRow(fields, vals)
 }
 
 // fetchHashCommands queues independent HMGET commands. Both map and positional

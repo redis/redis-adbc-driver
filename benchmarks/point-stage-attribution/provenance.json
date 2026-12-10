@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-09",
+  "base_commit": "780b115d",
+  "runtime_change_from_base": false,
+  "diagnostic": {
+    "test": "TestSnapshotPointStageProfile",
+    "source": "go/snapshot_point_stage_profile_test.go",
+    "source_sha256": "7ad9feb4b835cd155243c2e63661ffa770b82fbff5ed4f17e6b990e7207aceab",
+    "linux_binary_sha256": "3eb8c5f3f53477bed849764f33d3ddb4f24b589d5678e086ade5768604cee344",
+    "linux_binary_build": "GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c, from the same source after the macOS final run",
+    "macos_build": "go test -count=1 from the same source; not a separately frozen binary",
+    "samples_per_case": 40,
+    "attributed_samples_per_case": 20,
+    "plain_samples_per_case": 20,
+    "warmups_per_case": 8,
+    "cases": ["single_segment_hit", "single_segment_absent", "overlay_newest", "overlay_oldest"],
+    "overlay_segments": 3
+  },
+  "fixture": {
+    "product": "Redis Software",
+    "software_version": "8.2.6-58",
+    "database_redis_version": "8.8.0",
+    "image": "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
+    "image_architecture": "arm64",
+    "setup": "COMPOSE_PROJECT_NAME dedicated to this run; SOFTWARE_SHARDS=1 bash go/software-setup.sh; memory raised to 4 GiB through the management API",
+    "shards": 1,
+    "memory_bytes": 4294967296,
+    "eviction_policy": "noeviction",
+    "qpf": {"active": true, "scaling_factor": 4},
+    "search_workers": 6,
+    "sched_policy": "mnp",
+    "connections": 32,
+    "tls": true,
+    "tls_certificate_verified": true,
+    "resp": 3,
+    "verification": "software-setup.sh QPF gate passed, then management API re-read after the memory change: status active, 4 GiB, noeviction, 1 shard, QPF active x4, 6 Search workers, mnp, 32 connections, TLS enabled",
+    "exclusive": "no other containers were running; the fixture used its own Compose project and ports",
+    "docker_engine": "29.10.1 (Docker Desktop)",
+    "cleanup": "docker compose down removed the fixture container and network after the last run"
+  },
+  "routes": {
+    "macos_published_port": {
+      "client_os": "macOS 26.7.3 (Darwin 25.6.0), arm64, 18 logical CPUs",
+      "client_go": "go1.27.5 darwin/arm64",
+      "network": "host client to the Docker published localhost port of the database endpoint",
+      "files": ["macos-published-port.json.gz"]
+    },
+    "linux_netns": {
+      "client_os": "ubuntu:24.04 arm64 container (image sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391) on the same Docker Desktop VM",
+      "client_go": "go1.27.5 linux/arm64 static test binary",
+      "network": "docker run --network container:<fixture>; the client shares the server container's network namespace and connects to the database's internal port",
+      "files": ["linux-netns-1.json.gz", "linux-netns-2.json.gz", "linux-netns-3.json.gz"]
+    }
+  },
+  "runtime_environment": {
+    "GOMAXPROCS": 4,
+    "GOTELEMETRY": "off",
+    "background_compaction": "production worker enabled on its own unhooked pool",
+    "host_memory_pressure": "vm_stat observed once before the first macOS run only; not monitored during runs"
+  },
+  "checks": {
+    "runs": 4,
+    "pass": 4,
+    "fail": 0,
+    "skip": 0,
+    "samples_per_run": 160,
+    "result_oracles": "every statement fully fetched; Arrow INT64/INT64/STRING types and exact rows checked, including int64 extrema, values above 2^53, NULL, empty string, absence and overlay visibility",
+    "execution_pool_reused_every_sample": true,
+    "overlapping_round_trips": 0
+  },
+  "earlier_versions": {
+    "earlier-versions/macos-v1-inline-symbols.json.gz": "first macOS run; the hook symbolized call stacks inside the statement, so totals include that cost; no hook-overhead field",
+    "earlier-versions/macos-v2-no-overhead-timer.json.gz": "second macOS run; symbolization deferred until after each statement, but the hook's command categorization still ran inside the statement and was not timed; no hook-overhead field",
+    "note": "Same fixture and base commit. Their sources differ from the final source only in the hook bookkeeping described here; the timed round-trip intervals are measured the same way. Not summarized by summarize.py."
+  },
+  "privacy": "Only command categories, driver function names, timings and case labels are retained. No SQL, keys, field values, endpoints, credentials, client identities or native IDs."
+}

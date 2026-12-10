@@ -445,7 +445,11 @@ explicit ORDER BY or LIMIT. Single-directory positional reads use at most 4,096
 identities per page; multi-segment and compaction bounds stay unchanged. The newest
 version wins, including deletion markers, **before** SQL predicates, grouping,
 aggregates, ordering, OFFSET or LIMIT. Direct row-ID lookups search newest to
-oldest. Unbounded implicit insertion-order reads use that exact ascending merge
+oldest. In a read-only statement with its own pin, the lease checks before and
+after such a lookup travel in the newest segment's HMGET pipeline, in that order,
+rather than as separate round trips; a lookup that needs a missing-row proof or
+an older segment checks the lease once more after its last read
+([change record](sdlc/changes/direct-read-lease-pipeline/spec.md)). Unbounded implicit insertion-order reads use that exact ascending merge
 at every projection width, without redundant per-segment Search sorting or
 visibility masks. Unordered results remain streamed with bounded pages; explicit sorting
 may materialize. Segmented reads can use Search candidates, resolving newer exact-directory

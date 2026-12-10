@@ -1,0 +1,13 @@
+route,case,pair,blocks,median_block_delta_ms,blocks_lower
+linux_netns,single_segment_hit,both-baseline,30,-0.044,21
+linux_netns,single_segment_hit,first-baseline,30,-0.022,20
+linux_netns,single_segment_hit,first-both,30,0.030,11
+linux_netns,single_segment_absent,both-baseline,30,-0.004,16
+linux_netns,single_segment_absent,first-baseline,30,-0.010,16
+linux_netns,single_segment_absent,first-both,30,-0.021,18
+linux_netns,overlay_newest,both-baseline,30,-0.035,20
+linux_netns,overlay_newest,first-baseline,30,-0.016,17
+linux_netns,overlay_newest,first-both,30,0.021,11
+linux_netns,overlay_oldest,both-baseline,30,0.004,14
+linux_netns,overlay_oldest,first-baseline,30,-0.039,22
+linux_netns,overlay_oldest,first-both,30,-0.033,19
