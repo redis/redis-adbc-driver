@@ -134,8 +134,13 @@ Live tables have no managed statement snapshot. Queries, joins and cursor pages
 can observe changes made while they run. Search-based reads follow the index's
 visibility; an exact `__key` lookup fetches the current HASH directly. SQL updates
 are atomic per row, but a statement affecting many rows can partially apply
-before a failure. A lost response can leave a row's outcome uncertain. Do not
-automatically retry a failed write unless the application can resolve its effect.
+before a failure. A lost response can leave a row's outcome uncertain. When Redis
+refuses a row's write, or a table creation's registration, with its own ACL check
+before running it (`NOPERM`), the error is SQLSTATE 42501 (ADBC `UNAUTHORIZED`)
+and says that the row is unchanged or that nothing was registered. A refusal from
+inside a running write, or a refusal combined with a lost reply, still reports an
+uncertain outcome. Do not automatically retry a failed write unless the
+application can resolve its effect.
 
 SQL expressions are evaluated from the matched row. A concurrent writer can
 change it before the SQL write, so read-modify-write expressions such as

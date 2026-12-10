@@ -108,6 +108,9 @@ func (s *store) reserveLiveCreation(ctx context.Context, meta *tableMeta) (strin
 	}
 	n, err := once(ctx, s.client, "FCALL", redisFunctionName(liveCreateReserveLua), 3, ref.registry(), liveCreationClaims, tombstone,
 		meta.Name, string(raw), liveMaxTables, meta.prefix(), meta.index(), liveCreationLease.Milliseconds(), check, liveCreationMaxClaims).Int()
+	if liveFCALLRefused(err) {
+		return "", liveRefused(err, "live registration refused by Redis ACL before it ran; no registration or prefix claim was written")
+	}
 	if err != nil {
 		return "", wrapRedis(err, "live registration outcome uncertain; inspect before retrying")
 	}

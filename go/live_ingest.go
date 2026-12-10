@@ -211,6 +211,9 @@ redis.call('HSET',KEYS[1],ARGV[1],ARGV[2]); return 1`), 1, liveRegistry, meta.Na
 	} else {
 		n, err = once(ctx, s.client, "FCALL", redisFunctionName(liveSchemaReserveLua), 2, ref.registry(), ref.stateKey(), meta.Name, string(raw), liveMaxTables).Int()
 	}
+	if liveFCALLRefused(err) {
+		return "", liveRefused(err, "live registration refused by Redis ACL before it ran; no registration was written")
+	}
 	if err != nil {
 		return "", wrapRedis(err, "live registration outcome uncertain; inspect before retrying")
 	}

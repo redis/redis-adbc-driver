@@ -77,6 +77,7 @@ const (
 	stateAmbiguousFunction   = "42725" // ambiguous_function
 	stateUndefinedObject     = "42704" // undefined_object
 	stateWrongObjectType     = "42809" // wrong_object_type
+	statePermissionDenied    = "42501" // insufficient_privilege
 	stateDuplicateObject     = "42710" // duplicate_object
 	stateUndefinedTable      = "42P01" // undefined_table
 	stateUndefinedParameter  = "42P02" // undefined_parameter
@@ -96,7 +97,7 @@ func stateStatus(state string) adbc.Status {
 		return adbc.StatusCancelled
 	case stateFeatureNotSupported:
 		return adbc.StatusNotImplemented
-	case "42501":
+	case statePermissionDenied:
 		return adbc.StatusUnauthorized
 	case "42P01", "42P02", "42703", "42883", "42704", "42602", "34000", "3D000", "3F000", "26000", "58P01":
 		return adbc.StatusNotFound
