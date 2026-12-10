@@ -38,7 +38,9 @@ def test_missing_library(monkeypatch):
     ("NOPERM FT._LIST", "denied a command"),
     ("x509 certificate", "TLS failed"),
     ("search (RediSearch) module", "Search is unavailable"),
-    ("Redis Flex", "Flex is unsupported"),
+    ("Flex capability probe did not become visible in Search", "Flex mode setup failed"),
+    ("Flex mode does not support live tables", "--mode unmanaged"),
+    ("snapshot initialization requires a database without existing search indexes", "--mode live or --mode unmanaged"),
     ("i/o timeout", "timed out"),
     ("unknown failure", "Connection/query failed"),
 ])
@@ -128,13 +130,16 @@ def test_cli_offline_ignores_environment(installed, monkeypatch, capsys):
     assert error.value.code == 2
 
 
-def test_live_driver_and_discovery(uri, tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["managed", "live", "unmanaged"])
+def test_live_driver_and_discovery(uri, tmp_path, monkeypatch, mode):
     from adbc_driver_redis import _driver_path
     from adbc_driver_redis.manifest import install_manifest
 
     install_manifest(_driver_path(), directory=tmp_path)
     monkeypatch.setenv("ADBC_DRIVER_PATH", str(tmp_path))
-    assert doctor.diagnose(uri=uri, check_manifests=True) == 0
+    output = io.StringIO()
+    assert doctor.diagnose(uri=uri, check_manifests=True, mode=mode, output=output) == 0, output.getvalue()
+    assert f"({doctor.MODES[mode][0]})" in output.getvalue()
 
 
 def test_ca_bundle_reaches_all_discovery_queries(installed, monkeypatch):
@@ -143,6 +148,80 @@ def test_ca_bundle_reaches_all_discovery_queries(installed, monkeypatch):
     assert doctor.diagnose(uri="rediss://host", ca_file="test-ca.pem", check_manifests=True, output=io.StringIO()) == 0
     assert len(calls) == 3
     assert all(kwargs == {"ca_file": "test-ca.pem"} for _, kwargs in calls)
+
+
+@pytest.mark.parametrize("error", [
+    "Flex requires plain NUMERIC fields: unsupported",
+    "Flex mode does not support live tables",
+])
+def test_flex_hints_do_not_reject_flex(error):
+    # Flex mode supports managed and unmanaged tables; only live tables are refused.
+    hint = doctor.connection_hint(RuntimeError(error))
+    assert "Flex is unsupported" not in hint
+    assert "RAM database" not in hint
+
+
+@pytest.mark.parametrize("mode,expected", [
+    ("managed", {}),
+    ("live", {"adbc.redis.live_tables": "true"}),
+    ("unmanaged", {
+        "adbc.redis.foreign_indexes_mode": "unmanaged",
+        "adbc.redis.foreign_indexes": "true",
+        # Doctor must not register application indexes.
+        "adbc.redis.foreign_indexes_discovery": "existing",
+    }),
+])
+@pytest.mark.parametrize("driver", [None, "redis"])
+def test_query_applies_mode_options(monkeypatch, mode, expected, driver):
+    import adbc_driver_manager.dbapi as manager
+    from adbc_driver_redis import dbapi
+
+    seen = []
+
+    class Stop(Exception):
+        pass
+
+    def connect(*args, db_kwargs, **kwargs):
+        seen.append(db_kwargs)
+        raise Stop
+
+    monkeypatch.setattr(dbapi, "connect", connect)
+    monkeypatch.setattr(manager, "connect", connect)
+    with pytest.raises(Stop):
+        doctor._query("redis://host", driver, mode=mode)
+    options = {k: v for k, v in seen[0].items() if k not in ("uri", "adbc.redis.read_timeout", "adbc.redis.write_timeout")}
+    assert options == expected
+
+
+def test_mode_reaches_all_discovery_queries(installed, monkeypatch):
+    calls = []
+    monkeypatch.setattr(doctor, "_query", lambda *args, **kwargs: calls.append(kwargs))
+    output = io.StringIO()
+    assert doctor.diagnose(uri="redis://host", mode="live", check_manifests=True, output=output) == 0
+    assert calls == [{"mode": "live"}] * 3
+    assert "live HASH tables" in output.getvalue()
+
+
+def test_unknown_mode_is_rejected(installed, monkeypatch):
+    monkeypatch.setattr(doctor, "_query", lambda *args, **kwargs: pytest.fail("connected"))
+    with pytest.raises(ValueError):
+        doctor.diagnose(uri="redis://host", mode="shared", output=io.StringIO())
+
+
+def test_cli_mode(installed, monkeypatch):
+    from adbc_driver_redis.__main__ import main
+
+    seen = []
+    monkeypatch.setattr(doctor, "_query", lambda *args, **kwargs: seen.append(kwargs))
+    monkeypatch.setenv("REDIS_URI", "redis://host")
+    monkeypatch.setattr(sys, "argv", ["redis", "doctor", "--mode", "unmanaged"])
+    assert main() == 0
+    assert seen == [{"mode": "unmanaged"}]
+    for argv in (["redis", "doctor", "--mode", "shared"], ["redis", "doctor", "--offline", "--mode", "live"]):
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit) as error:
+            main()
+        assert error.value.code == 2
 
 
 def test_cli_ca_bundle_requires_online_uri(monkeypatch):

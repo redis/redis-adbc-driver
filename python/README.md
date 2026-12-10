@@ -26,7 +26,8 @@ for configuration and CPU sizing guidance.
 
 Set `REDIS_URI` and run `python -m adbc_driver_redis doctor` to check connectivity,
 Search and a fetched `SELECT 1`. Add `--check-manifests` after registration for
-native clients that load drivers by name.
+native clients that load drivers by name, and `--mode live` or `--mode unmanaged`
+to check the connection options those table modes use.
 
 With Redis and Search running:
 

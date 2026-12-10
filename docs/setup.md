@@ -5,10 +5,12 @@ The standard way to integrate your application with Redis is to use the
 for your programming language. Redis ADBC is another option for workflows that
 benefit from SQL and Apache Arrow, including the data-tool integrations described here.
 
-Start here to install Redis ADBC. The driver requires a Redis RAM database with
+Start here to install Redis ADBC. The driver requires a Redis database with
 Search (Query Engine). Redis Software is the default development target; Redis
-Cloud and supported Redis Open Source deployments also work. Flex, Valkey and
-Redis 7.2 derivatives are unsupported. See [server requirements](driver-reference.md#server-requirements)
+Cloud and supported Redis Open Source deployments also work. Redis Flex v2 with
+Search on disk runs in [Flex mode](redis-flex.md), which excludes live HASH
+tables. Older Flex builds, Valkey and Redis 7.2 derivatives are unsupported.
+See [server requirements](driver-reference.md#server-requirements)
 for versions and ACL permissions. Set QPF to 4× where supported, with sufficient
 server CPU capacity, for concurrent query performance. Connections use autocommit; transactions are
 unsupported. Managed tables are the default for SQL/Arrow workflows. Compare
@@ -78,6 +80,22 @@ plaintext connection does not test TLS. Use your actual `rediss://` endpoint to
 check TLS, leaving certificate verification enabled.
 For a private CA, add `--ca-file /path/to/ca.pem`; it applies the driver's explicit
 trust-bundle option to the direct connection and both manifest discovery checks.
+
+By default `doctor` checks the connection that managed tables use. Add `--mode`
+to check the connection options another [table mode](managed-vs-unmanaged-tables.md)
+sets; it applies to the direct connection and both manifest discovery checks:
+
+- `--mode live` sets `adbc.redis.live_tables=true`, as [live HASH table](live-hash-tables.md)
+  clients do. Flex mode refuses it.
+- `--mode unmanaged` sets `adbc.redis.foreign_indexes=true` with mode `unmanaged`,
+  as [unmanaged foreign-index](unmanaged-tables.md#register-foreign-indexes) clients
+  do. It uses discovery `existing`, so `doctor` registers no application indexes.
+  Tables from unmanaged HASH adoption need no connection option; the default
+  check covers them.
+
+On a database whose application Search indexes exist before the driver's catalog,
+managed setup refuses the connection; live and unmanaged modes create the catalog
+next to those indexes. Run `doctor` with the mode your application uses.
 
 See [driver installation for all 50 integrations](integration-installation.md) for
 the complete package/placement matrix and automated release distributions.
