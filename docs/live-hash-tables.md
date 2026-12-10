@@ -135,8 +135,13 @@ Live tables have no managed statement snapshot. Queries, joins and cursor pages
 can observe changes made while they run. Search-based reads follow the index's
 visibility; an exact `__key` lookup fetches the current HASH directly. SQL updates
 are atomic per row, but a statement affecting many rows can partially apply
-before a failure. A lost response can leave a row's outcome uncertain. Do not
-automatically retry a failed write unless the application can resolve its effect.
+before a failure. A lost response can leave a row's outcome uncertain. When Redis
+refuses a row's write, or a table creation's registration, with its own ACL check
+before running it (`NOPERM`), the error is SQLSTATE 42501 (ADBC `UNAUTHORIZED`)
+and says that the row is unchanged or that nothing was registered. A refusal from
+inside a running write, or a refusal combined with a lost reply, still reports an
+uncertain outcome. Do not automatically retry a failed write unless the
+application can resolve its effect.
 
 SQL expressions are evaluated from the matched row. A concurrent writer can
 change it before the SQL write, so read-modify-write expressions such as
@@ -247,10 +252,16 @@ need `%R~adbc:{meta}:snapshot:17:workspace:*:live_schemas`, which
 `redis-adbc reader-acl` does not yet generate; without it they fail with
 `snapshot metadata object unavailable: NOPERM`. The read-only user's INSERT, UPDATE, DELETE,
 MERGE, Arrow ingestion, `live evolve`, schema changes and table creation are
-refused with `NOPERM`, and the source HASHes and indexes stay unchanged. The
-error of a refused UPDATE or DELETE still says its `outcome is uncertain`, a
-refused `live evolve` says `live evolution transition outcome uncertain`, and a
-refused creation says `live registration outcome uncertain`.
+refused with `NOPERM`, and the source HASHes and indexes stay unchanged. A
+refused UPDATE or DELETE reports SQLSTATE 42501 (ADBC `UNAUTHORIZED`) and says
+that the row is unchanged. It still says that earlier row changes may have
+applied, because a statement writes its rows one at a time. MERGE writes its
+updates, then its deletes, then its inserts: a MERGE refused at an update or a
+delete reports the same, and one with only insert actions fails with `failed to
+insert adopted row: NOPERM`. A refused SQL `CREATE TABLE` or Arrow `create`
+reports SQLSTATE 42501 and says that no registration or prefix claim was
+written. A refused `live evolve` still says `live evolution transition outcome
+uncertain`.
 
 `python -m adbc_driver_redis doctor --mode live` opens a live-table connection
 but reads no table, so it passes without these grants. Verified for `redis_live`

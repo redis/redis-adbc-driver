@@ -552,6 +552,9 @@ func (s *store) updateLiveRows(ctx context.Context, m *tableMeta, changes []rowC
 		args := []any{"FCALL", redisFunctionName(keyRowUpdateLua), 1, ch.key}
 		args = append(args, keyRowArgs(ch)...)
 		n, err := once(ctx, s.redis(ctx), args...).Int()
+		if liveFCALLRefused(err) {
+			return liveRefused(err, "live UPDATE refused by Redis ACL before it ran; this row is unchanged; earlier row changes may have applied")
+		}
 		if err != nil {
 			return wrapRedis(err, "live UPDATE outcome is uncertain; earlier row changes may have applied")
 		}
@@ -577,6 +580,9 @@ func (s *store) deleteLiveKeys(ctx context.Context, m *tableMeta, keys []string)
 			return err
 		}
 		n, err := once(ctx, s.redis(ctx), "FCALL", redisFunctionName(`if redis.call('TYPE',KEYS[1]).ok ~= 'hash' then return 0 end; return redis.call('DEL',KEYS[1])`), 1, key).Int()
+		if liveFCALLRefused(err) {
+			return liveRefused(err, "live DELETE refused by Redis ACL before it ran; this row is unchanged; earlier row changes may have applied")
+		}
 		if err != nil {
 			return wrapRedis(err, "live DELETE outcome is uncertain; earlier row changes may have applied")
 		}
