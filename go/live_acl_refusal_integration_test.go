@@ -41,7 +41,13 @@ func TestACLLiveReaderWritesRefusedDefinitely(t *testing.T) {
 		}
 	})
 
-	a.user("it_acl_live_ro", append(a.readOnlyCommands(), "%R~adbc:*", "%R~"+livePrefix+"*", "%R~"+prefix+"*", "+scan")...)
+	// Live creation checks every index for overlapping prefixes before the
+	// guarded write. Include an index outside the reader's source-key grant
+	// and allow FT.INFO to read definitions across the fixture.
+	unrelated := &hashFixture{h: f.h, raw: f.raw, opts: f.opts, prefix: "it:acl:unrelated:"}
+	unrelated.appIndex("it_acl_live_unrelated_idx", "SCHEMA", "label", "TAG")
+	a.user("it_acl_live_ro", append(a.readOnlyCommands(),
+		"%R~adbc:*", "%R~"+livePrefix+"*", "%R~"+prefix+"*", "+scan", "(+ft.info %R~*)")...)
 	u := a.connectReader("it_acl_live_ro", map[string]string{OptionStringReadTimeout: "60s"})
 	if err := u.conn.(adbc.GetSetOptionsWithContext).SetOption(u.ctx, OptionStringLiveTables, "true"); err != nil {
 		t.Fatal(err)
