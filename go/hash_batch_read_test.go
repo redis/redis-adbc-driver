@@ -128,6 +128,11 @@ func hashBatchFixture(t *testing.T, hook func(context.Context, []goredis.Cmder) 
 }
 
 func TestHashBatchEligibility(t *testing.T) {
+	// Only the opt-in Flex measurement (TestFlexHashBatchMeasure) admits
+	// Flex mode; batch reads were not faster there.
+	if hashBatchFlexMeasurement.Load() {
+		t.Fatal("Flex batch measurement gate is set outside its test")
+	}
 	s, ctx, keys := hashBatchFixture(t, nil)
 	fields := []string{"x"}
 	if !s.hashBatchEligible(ctx, keys, fields) {
