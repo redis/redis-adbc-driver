@@ -17,6 +17,8 @@ package redis
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -188,14 +190,48 @@ func (h *sqlHarness) appIndexDef(def ...any) []any {
 	return slices.DeleteFunc(slices.Clone(def), func(a any) bool { return a == "SORTABLE" })
 }
 
-// registerLiveOrSkipFlex registers live HASHes and ends the test on an error.
-// Flex mode excludes live HASH tables (docs/redis-flex.md): there the
-// registration must be refused, and the rest of the test is skipped.
-func registerLiveOrSkipFlex(t testing.TB, h *sqlHarness, ctx context.Context, options map[string]string, o HashAdoptOptions) *LiveHashRegistration {
+// registerLive registers live HASHes and ends the test on an error. Flex mode
+// supports live HASH tables with a plain driver-owned index
+// (docs/redis-flex.md), so the same tests run in both modes.
+func registerLive(t testing.TB, h *sqlHarness, ctx context.Context, options map[string]string, o HashAdoptOptions) *LiveHashRegistration {
 	t.Helper()
 	r, err := RegisterLiveHashes(ctx, options, o)
-	skipFlexRefusal(t, h.isFlex(), err, "live HASH tables")
+	if err != nil {
+		t.Fatalf("live registration (flex %v): %v", h.isFlex(), err)
+	}
 	return r
+}
+
+// sourceImage is a source HASH's stored state, for tests that check the driver
+// didn't change it: its DUMP payload on RAM. Search on Flex also keeps, in a
+// key's DUMP, an entry for each disk index over the key, which creating or
+// dropping an index changes without any write to the HASH (seen on Software
+// 8.2.6-58 with Search on Flex, 2026-12-09). In Flex mode the image is every
+// field name and value, exactly, with each field's expiry. Compare the key's
+// own expiry separately (PEXPIRETIME).
+func sourceImage(t testing.TB, ctx context.Context, raw goredis.UniversalClient, key string, flex bool) string {
+	t.Helper()
+	if !flex {
+		dump, err := raw.Dump(ctx, key).Result()
+		if err != nil {
+			t.Fatalf("DUMP %q: %v", key, err)
+		}
+		return dump
+	}
+	fields, err := raw.HGetAll(ctx, key).Result()
+	if err != nil || len(fields) == 0 {
+		t.Fatalf("HGETALL %q: %d fields, %v", key, len(fields), err)
+	}
+	names := slices.Sorted(maps.Keys(fields))
+	expiry, err := raw.HPExpireTime(ctx, key, names...).Result()
+	if err != nil || len(expiry) != len(names) {
+		t.Fatalf("HPEXPIRETIME %q: %v, %v", key, expiry, err)
+	}
+	var b strings.Builder
+	for i, name := range names {
+		fmt.Fprintf(&b, "%q=%q@%d\n", name, fields[name], expiry[i])
+	}
+	return b.String()
 }
 
 // flexRefusalOr returns want, or in Flex mode the error text (errText) of

@@ -46,12 +46,12 @@ func TestFlexRefusalSQLState(t *testing.T) {
 	}
 
 	// A refusal of a database option before any Redis connection: Open with
-	// adbc.redis.flex=true refuses live tables at once.
+	// adbc.redis.flex=true refuses managed foreign indexes at once.
 	ctx := context.Background()
 	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
-		adbc.OptionKeyURI:      "redis://default:unused@localhost:1/0",
-		OptionStringFlex:       "true",
-		OptionStringLiveTables: "true",
+		adbc.OptionKeyURI:          "redis://default:unused@localhost:1/0",
+		OptionStringFlex:           "true",
+		OptionStringForeignIndexes: "true",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,9 +60,13 @@ func TestFlexRefusalSQLState(t *testing.T) {
 	conn, err := db.Open(ctx)
 	if err == nil {
 		conn.Close(ctx)
-		t.Fatal("Flex mode opened a connection with live tables")
+		t.Fatal("Flex mode opened a connection with managed foreign indexes")
 	}
-	if !isFlexRefusal(err, "live tables") {
+	if !isFlexRefusal(err, "foreign_indexes") {
 		t.Fatalf("Open: %v, SQLSTATE %q", err, sqlState(err))
+	}
+	// Live tables are no longer refused in Flex mode.
+	if err := (&databaseImpl{liveTables: true}).flexRefusals(true); err != nil {
+		t.Fatalf("Flex mode refuses live tables: %v", err)
 	}
 }

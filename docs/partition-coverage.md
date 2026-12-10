@@ -49,8 +49,8 @@ source partition workers and retained-output readers are different operations.
 | Application owns data and indexes; unmanaged registrations on supported Software/Flex | Supported; source remains live | Opt-in [raw-key hash buckets](unmanaged-partitions.md); fixed-source exact coverage, live values | Existing external-key capture path; no managed source snapshot; see qualification below | Numeric managed range workers do not apply; bounded typed aggregate page fetches can run concurrently |
 | Application owns data; driver owns indexes; live HASH registrations | Supported; source remains live | Opt-in bounded key buckets; source remains live; [#550 evidence](sdlc/changes/issue-550-live-partitions/verification.md) | Explicitly rejected | Managed row-ID range workers do not apply |
 
-Live HASH registrations themselves are unsupported in Flex mode;
-this is a deployment exclusion, not a supported mode with reduced parallelism.
+Live HASH registrations and their partitions are also supported in Flex mode,
+with a plain driver-owned index ([Redis Flex](redis-flex.md#live-hash-tables)).
 Managed copies of application/foreign data belong to the first two rows, since
 the driver owns the captured copy and its private indexes.
 

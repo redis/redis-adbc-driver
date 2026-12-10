@@ -337,7 +337,7 @@ established by the focused snapshot validation.
 | [Statement snapshots](snapshots.md) on managed tables | Always on, as in default mode. |
 | Connection-scoped [shared read snapshots](shared-read-snapshots.md) | Supported on managed tables, with the default mode's contract: acquire, reads of several tables and their metadata from one generation, DML and compaction on other connections while bound, lease renewal, expiry and release. ALTER TABLE is refused in Flex mode whether or not a view is bound. See the [validation](sdlc/changes/flex-shared-snapshot-775/validation.md) ([#775](https://github.com/redis/redis-adbc-driver/issues/775)). |
 | [Unmanaged registrations](#unmanaged-application-tables) | No snapshot: reads are live. A bound shared view lists them but refuses SELECT on them, as in default mode. |
-| [Live HASH tables](live-hash-tables.md) | Unavailable: Flex mode refuses `adbc.redis.live_tables`. |
+| [Live HASH tables](live-hash-tables.md) | No snapshot: reads and writes are live, as in default mode, and shared read views refuse them. See [live HASH tables](#live-hash-tables). |
 
 ## Unmanaged application tables
 
@@ -382,6 +382,38 @@ need SCAN, FT.SEARCH and FT.INFO, and FCALL_RO with TYPE, HLEN, HSCAN and
 HSTRLEN for keys INKEYS doesn't match. Their key deduplication memory grows with
 source cardinality. See [current unmanaged validation](sdlc/changes/flex-unmanaged/validation.md)
 and the [8 MiB INKEYS limit](sdlc/changes/flex-inkeys-hash-limit/validation.md).
+
+## Live HASH tables
+
+Flex mode supports [live HASH tables](live-hash-tables.md) with the default
+mode's live contract: registration, SQL and Arrow creation, reads, writes,
+MERGE, TRUNCATE, evolution, live schemas and `live_hash` partitions. Rows stay
+live, without source snapshots.
+
+Their driver-owned index is plain, like Flex mode's managed indexes: NUMERIC
+and TAG attributes without SORTABLE, and TAGs without INDEXEMPTY. It also
+omits PAYLOAD_FIELD, which Search on Flex refuses ("Unsupported argument for
+Flex index"), so an application `__payload` field is an ordinary unindexed
+field there. The registration records that its index is plain. A default-mode
+connection refuses such a table, naming it and `adbc.redis.flex=true`, as it
+refuses managed tables created in Flex mode.
+
+A live read checks the full SQL predicate on every HASH it fetches; Search only
+narrows the candidates. In Flex mode, empty-string comparisons and `LIKE`
+prefixes are checked on the rows alone. Search on Flex INKEYS can miss a HASH
+over 8 MiB ([above](#unmanaged-application-tables)). A live read measures each
+key that INKEYS didn't match with the same bounded, read-only Redis Function,
+and keeps a HASH that may be over the limit as a candidate. So unlike an
+unmanaged read, a live read returns such a HASH whenever it matches, at the
+cost of fetching it. Live readers therefore need FCALL_RO with TYPE, HLEN,
+HSCAN and HSTRLEN too. Unlike unmanaged writes, live SQL INSERT, UPDATE, MERGE
+and Arrow append have no 8 MiB bound. Flex mode's 24 MiB ceiling on one row's
+Redis Function call ([below](#capabilities-and-scope)) still refuses a larger
+live INSERT or Arrow row before sending it; a SQL INSERT checks all its rows
+before writing any.
+
+Each live table's index counts toward the shard's disk-index cap. See the
+[change record](sdlc/changes/flex-live-tables/validation.md).
 
 ## Historical pre-snapshot implementation
 
@@ -440,8 +472,8 @@ Every other table's `n_live_tup` is the rows its `SELECT count(*)` reads. For an
 unmanaged table these are the SCAN candidates whose membership singleton INKEYS
 counts confirm ([above](#unmanaged-application-tables)), each read from its
 HASH, with that count's cost and permissions. A temporary table's are its
-visible rows. Live tables are never listed, since Flex mode refuses
-`adbc.redis.live_tables`
+visible rows. A live table's are the HASHes directly under its prefix that a
+SCAN returns, each read from its HASH
 ([change record](sdlc/changes/pg-stat-user-tables-flex-unmanaged/spec.md)).
 
 The initial restrictions are deliberate:
@@ -452,7 +484,7 @@ The initial restrictions are deliberate:
   their own contract ([above](#unmanaged-application-tables)).
 - ALTER TABLE schema changes, CREATE INDEX and materialized views are unsupported.
   Rejected SQL operations, like Flex mode's other refusals ("Flex mode does
-  not support …": live HASH tables, foreign indexes, adopted-index range reads,
+  not support …": foreign indexes, adopted-index range reads,
   row IDs beyond 2^53), return ADBC NotImplemented with SQLSTATE `0A000`
   (feature_not_supported), as the driver's other unsupported features do.
   A single table rename with

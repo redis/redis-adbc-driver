@@ -345,6 +345,9 @@ func (s *statementImpl) executeSourceReplace(ctx context.Context, cfg *unmanaged
 			if record.State != "ready" {
 				return 0, errorf(adbc.StatusInvalidState, "live registration is not ready")
 			}
+			if record.Meta.PlainIndex && !st.flexEnabled() {
+				return 0, st.flexTableRequired(record.Meta)
+			}
 			old = record.Meta
 		}
 	} else {
@@ -375,6 +378,8 @@ func (s *statementImpl) executeSourceReplace(ctx context.Context, cfg *unmanaged
 	}
 	if live {
 		meta.Schema, meta.LiveSchemaID = ref.schema, ref.id
+		// The replacement index is new: build it in this connection's mode.
+		st.setLiveIndexMode(meta)
 	}
 	definition, err := st.unmanagedReplaceIndexDefinition(ctx, old.index())
 	if err != nil {
