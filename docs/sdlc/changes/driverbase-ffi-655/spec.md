@@ -22,6 +22,7 @@ The check covers `driver.go` only. `utils.c` and `utils.h` are clang-formatted t
 | `cStmt.sqlQuery` tracking and the Substrait plan-size admission | Redis device-output preflight and Substrait budget | local by design |
 | `GetStatisticNames` naming its own function in errors | Template copy/paste bug | upstream fix |
 | Partition release clears `num_partitions` and `release` | Template leaves a released struct looking live | upstream fix |
+| `errToAdbcErr` reports a context error that is not an `adbc.Error` as CANCELLED or TIMEOUT with SQLSTATE `57014`, not UNKNOWN | A caller stop on a path the driver does not map; see [caller-stop sweep follow-ups](../caller-stop-sweep-followups/spec.md) | local by design: `57014` is this driver's SQLSTATE |
 
 Update 2026-12-09: the pin moved to `7b9c174d19f1`, which includes #258, so the
 patch no longer carries the `BindStream` row; `driver.go` is unchanged. #258
@@ -36,7 +37,7 @@ Removed from the local file and restored to the template form:
 ## Behavior
 
 - `ADBC_DRIVER_REDIS_LOG_LEVEL=warn` (any case) and `warning` select slog Warn. The other levels are unchanged. `TestLogLevelFromEnv` (`go/pkg/logging_test.go`, `driverlib` tag) fails before the fix for `warn`/`WARN` and passes after.
-- Error text, status and SQLSTATE at the C boundary are otherwise unchanged. This includes literal `%` markers, which `lifetime.py` checks.
+- Error text, status and SQLSTATE at the C boundary are otherwise unchanged, apart from the context-error hunk above (2026-12-09). This includes literal `%` markers, which `lifetime.py` checks.
 - All four `runtime.GC()` release calls remain.
 
 ## Probe builder

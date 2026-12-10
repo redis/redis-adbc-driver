@@ -214,6 +214,21 @@ func errToAdbcErr(adbcerr *C.struct_AdbcError, err error) adbc.Status {
 		return adbcError.Code
 	}
 
+	// A context error the driver did not map is the caller's cancellation
+	// or deadline: report it as the driver does, CANCELLED or TIMEOUT with
+	// SQLSTATE 57014 (query_canceled), rather than UNKNOWN.
+	stopped := adbc.Error{Msg: errPrefix + err.Error(), SqlState: [5]byte{'5', '7', '0', '1', '4'}}
+	switch {
+	case errors.Is(err, context.Canceled):
+		stopped.Code = adbc.StatusCancelled
+	case errors.Is(err, context.DeadlineExceeded):
+		stopped.Code = adbc.StatusTimeout
+	}
+	if stopped.Code != adbc.StatusOK {
+		setErrWithDetails(adbcerr, stopped)
+		return stopped.Code
+	}
+
 	setErr(adbcerr, err.Error())
 	return adbc.StatusUnknown
 }

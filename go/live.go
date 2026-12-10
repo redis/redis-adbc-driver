@@ -78,7 +78,8 @@ func (s *store) checkLiveNamespace(ctx context.Context) error {
 // not accepted. Without Apply,
 // only schema inference is performed. A failed registration retains its private
 // index identity; ResumeLiveHashes observes it without replaying FT.CREATE.
-func RegisterLiveHashes(ctx context.Context, options map[string]string, o HashAdoptOptions) (*LiveHashRegistration, error) {
+func RegisterLiveHashes(ctx context.Context, options map[string]string, o HashAdoptOptions) (_ *LiveHashRegistration, err error) {
+	defer func() { err = callerStopped(err, "live registration stopped") }()
 	if err := validLivePrefix(o.Prefix); err != nil {
 		return nil, err
 	}
@@ -217,7 +218,8 @@ func ResumeLiveHashes(ctx context.Context, options map[string]string, table stri
 }
 
 // ResumeLiveHashesInSchema is ResumeLiveHashes for a named live schema.
-func ResumeLiveHashesInSchema(ctx context.Context, options map[string]string, schema, table string) error {
+func ResumeLiveHashesInSchema(ctx context.Context, options map[string]string, schema, table string) (err error) {
+	defer func() { err = callerStopped(err, "live resume stopped") }()
 	c, err := dialHashes(ctx, options)
 	if err != nil {
 		return err
@@ -612,7 +614,8 @@ func UnregisterLiveHashes(ctx context.Context, options map[string]string, table 
 
 // UnregisterLiveHashesInSchema is UnregisterLiveHashes for a named live schema.
 // SQL DROP TABLE on a live table runs the same lifecycle.
-func UnregisterLiveHashesInSchema(ctx context.Context, options map[string]string, schema, table string) error {
+func UnregisterLiveHashesInSchema(ctx context.Context, options map[string]string, schema, table string) (err error) {
+	defer func() { err = callerStopped(err, "live unregistration stopped") }()
 	c, err := dialHashes(ctx, options)
 	if err != nil {
 		return err

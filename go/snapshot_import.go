@@ -149,7 +149,8 @@ func (s *store) importSnapshotTable(ctx context.Context, source *tableMeta, sche
 // index. It never alters the source HASHes or Search definitions. Enabling
 // foreign_indexes imports missing copies; call this API (or the connection
 // refresh option) explicitly to observe subsequent application changes.
-func RefreshForeignIndexes(ctx context.Context, options map[string]string) error {
+func RefreshForeignIndexes(ctx context.Context, options map[string]string) (err error) {
+	defer func() { err = callerStopped(err, "foreign index refresh stopped") }()
 	c, err := dialHashes(ctx, options)
 	if err != nil {
 		return err

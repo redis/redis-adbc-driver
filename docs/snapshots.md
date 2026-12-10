@@ -149,7 +149,10 @@ In the native Go API, `PrepareCopyHashes`, `PrepareAdoptHashes` and
 `PrepareForeignIndexRefresh` return a `SnapshotOperationStatus` with a handle.
 Use `GetOperationStatus`, `ResumeOperation` and `AbortOperation` with that handle
 and normal connection options in a new process. `SnapshotOperationError.Handle`
-and the ADBC error message preserve the handle after uncertain replies. A native
+and the ADBC error message preserve the handle after uncertain replies. A cancelled
+context or a passed deadline fails these functions, and `CopyHashes` and
+`AdoptHashes`, with CANCELLED or TIMEOUT and SQLSTATE `57014`, as it fails a
+statement; an error keeps the handle of an operation already registered. A native
 retention of zero uses the default hour. Capture failures before durable
 registration return no resumable operation; do not automatically rerun their input.
 

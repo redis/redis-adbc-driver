@@ -225,7 +225,9 @@ func AbortOperation(ctx context.Context, options map[string]string, handle strin
 
 // withOperationCatalog validates handle and runs action on a fresh connection
 // to an existing snapshot catalog, closing it afterwards.
-func withOperationCatalog(ctx context.Context, options map[string]string, handle string, action func(*store, context.Context, string) (*SnapshotOperationStatus, error)) (*SnapshotOperationStatus, error) {
+func withOperationCatalog(ctx context.Context, options map[string]string, handle string, action func(*store, context.Context, string) (*SnapshotOperationStatus, error)) (_ *SnapshotOperationStatus, err error) {
+	// A stopped caller is CANCELLED/TIMEOUT with SQLSTATE 57014.
+	defer func() { err = callerStopped(err, "operation action stopped") }()
 	if !snapshotMetadataID(handle) {
 		return nil, errorf(adbc.StatusInvalidArgument, "invalid operation handle")
 	}
@@ -328,11 +330,13 @@ func PrepareAdoptHashes(ctx context.Context, options map[string]string, o HashAd
 
 // PrepareForeignIndexRefresh captures one external index as a managed copy.
 // Other external indexes are not refreshed or removed by this operation.
-func PrepareForeignIndexRefresh(ctx context.Context, options map[string]string, index string, retention time.Duration) (*SnapshotOperationStatus, error) {
+func PrepareForeignIndexRefresh(ctx context.Context, options map[string]string, index string, retention time.Duration) (_ *SnapshotOperationStatus, err error) {
+	// A stopped caller is CANCELLED/TIMEOUT with SQLSTATE 57014.
+	defer func() { err = callerStopped(err, "foreign index refresh stopped") }()
 	if options[OptionStringForeignIndexesMode] == "unmanaged" {
 		return nil, unmanagedUnsupported("retained operation preparation")
 	}
-	retention, err := operationRetention(retention)
+	retention, err = operationRetention(retention)
 	if err != nil {
 		return nil, err
 	}

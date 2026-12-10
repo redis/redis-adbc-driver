@@ -219,7 +219,11 @@ func (s *store) configureSearch(ctx context.Context, flex bool) (flexProbe, erro
 	check := append(newReadOnlyRedisFunction(flexCapabilityPermissionLua).Args(0), name, meta.prefix(), key)
 	permitted, err := s.searchDo(ctx, name, append(check, create[1:]...)...).Int()
 	if err != nil {
-		// Nothing was created, and the check is not resent.
+		// Nothing was created, and the check is not resent. A stopped caller
+		// gets the stop (CANCELLED/TIMEOUT, 57014).
+		if _, stopped := ctxStatus(err); stopped {
+			return flexProbeNone, wrapRedis(err, "Flex capability probe permission check for "+name+" stopped")
+		}
 		return flexProbeNone, errorf(adbc.StatusIO, "Flex capability probe permission check for %s failed: %v", name, err)
 	}
 	if permitted != 1 {

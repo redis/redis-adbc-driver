@@ -215,7 +215,11 @@ func (p *snapshotImportSpool) apply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if n, err := p.store.client.ZCard(ctx, directory).Result(); err != nil || n != count {
+	n, err := p.store.client.ZCard(ctx, directory).Result()
+	if err != nil {
+		return wrapRedis(err, "failed to read the import journal directory")
+	}
+	if n != count {
 		return errorf(adbc.StatusIO, "import journal directory is incomplete")
 	}
 	min := "-"

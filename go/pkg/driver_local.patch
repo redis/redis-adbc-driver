@@ -9,7 +9,29 @@ diff --git template/driver.go local/driver.go
  // #include <errno.h>
  // #include <stdint.h>
  // #include <string.h>
-@@ -272,18 +273,27 @@ func initLoggingFromEnv(db adbc.DatabaseLogging) {
+@@ -213,6 +214,21 @@ func errToAdbcErr(adbcerr *C.struct_AdbcError, err error) adbc.Status {
+ 		return adbcError.Code
+ 	}
+ 
++	// A context error the driver did not map is the caller's cancellation
++	// or deadline: report it as the driver does, CANCELLED or TIMEOUT with
++	// SQLSTATE 57014 (query_canceled), rather than UNKNOWN.
++	stopped := adbc.Error{Msg: errPrefix + err.Error(), SqlState: [5]byte{'5', '7', '0', '1', '4'}}
++	switch {
++	case errors.Is(err, context.Canceled):
++		stopped.Code = adbc.StatusCancelled
++	case errors.Is(err, context.DeadlineExceeded):
++		stopped.Code = adbc.StatusTimeout
++	}
++	if stopped.Code != adbc.StatusOK {
++		setErrWithDetails(adbcerr, stopped)
++		return stopped.Code
++	}
++
+ 	setErr(adbcerr, err.Error())
+ 	return adbc.StatusUnknown
+ }
+@@ -272,18 +288,27 @@ func initLoggingFromEnv(db adbc.DatabaseLogging) {
  	db.SetLogger(logger)
  }
  
@@ -45,7 +67,7 @@ diff --git template/driver.go local/driver.go
  }
  
  func getFromHandle[T any](ptr unsafe.Pointer) *T {
-@@ -442,11 +452,11 @@ func RedisArrayStreamRelease(stream *C.struct_ArrowArrayStream) {
+@@ -442,11 +467,11 @@ func RedisArrayStreamRelease(stream *C.struct_ArrowArrayStream) {
  	if stream == nil || stream.release != (*[0]byte)(C.RedisArrayStreamRelease) || stream.private_data == nil {
  		return
  	}
@@ -60,7 +82,7 @@ diff --git template/driver.go local/driver.go
  	cStream.rdr.Release()
  	if cStream.adbcErr != nil {
  		C.RediserrRelease(cStream.adbcErr)
-@@ -657,11 +667,10 @@ func RedisDatabaseRelease(db *C.struct_AdbcDatabase, err *C.struct_AdbcError) (c
+@@ -657,11 +682,10 @@ func RedisDatabaseRelease(db *C.struct_AdbcDatabase, err *C.struct_AdbcError) (c
  	if !checkDBAlloc(db, err, "AdbcDatabaseRelease") {
  		return C.ADBC_STATUS_INVALID_STATE
  	}
@@ -74,7 +96,7 @@ diff --git template/driver.go local/driver.go
  	if cdb.db != nil {
  		cdb.db.Close(cdb.NewContext())
  		cdb.db = nil
-@@ -1029,11 +1038,10 @@ func RedisConnectionRelease(cnxn *C.struct_AdbcConnection, err *C.struct_AdbcErr
+@@ -1029,11 +1053,10 @@ func RedisConnectionRelease(cnxn *C.struct_AdbcConnection, err *C.struct_AdbcErr
  	if !checkConnAlloc(cnxn, err, "AdbcConnectionRelease") {
  		return C.ADBC_STATUS_INVALID_STATE
  	}
@@ -88,7 +110,7 @@ diff --git template/driver.go local/driver.go
  	defer func() {
  		conn.CancelContext()
  		conn.cnxn = nil
-@@ -1202,17 +1210,17 @@ func RedisConnectionGetStatistics(cnxn *C.struct_AdbcConnection, catalog, dbSche
+@@ -1202,17 +1225,17 @@ func RedisConnectionGetStatistics(cnxn *C.struct_AdbcConnection, catalog, dbSche
  func RedisConnectionGetStatisticNames(cnxn *C.struct_AdbcConnection, out *C.struct_ArrowArrayStream, err *C.struct_AdbcError) (code C.AdbcStatusCode) {
  	defer func() {
  		if e := recover(); e != nil {
@@ -109,7 +131,7 @@ diff --git template/driver.go local/driver.go
  		return C.ADBC_STATUS_NOT_IMPLEMENTED
  	}
  
-@@ -1322,6 +1330,7 @@ func RedisConnectionRollback(cnxn *C.struct_AdbcConnection, err *C.struct_AdbcEr
+@@ -1322,6 +1345,7 @@ func RedisConnectionRollback(cnxn *C.struct_AdbcConnection, err *C.struct_AdbcEr
  }
  
  type cStmt struct {
@@ -117,7 +139,7 @@ diff --git template/driver.go local/driver.go
  	driverbase.CancellableContext
  	// Non-execution calls must not make StatementCancel report success.
  	executionContext driverbase.CancellableContext
-@@ -1497,11 +1506,10 @@ func RedisStatementRelease(stmt *C.struct_AdbcStatement, err *C.struct_AdbcError
+@@ -1497,11 +1521,10 @@ func RedisStatementRelease(stmt *C.struct_AdbcStatement, err *C.struct_AdbcError
  	if !checkStmtAlloc(stmt, err, "AdbcStatementRelease") {
  		return C.ADBC_STATUS_INVALID_STATE
  	}
@@ -131,7 +153,7 @@ diff --git template/driver.go local/driver.go
  	defer func() {
  		st.CancelContext()
  		st.executionContext.CancelContext()
-@@ -1647,7 +1655,11 @@ func RedisStatementSetSqlQuery(stmt *C.struct_AdbcStatement, query *C.cchar_t, e
+@@ -1647,7 +1670,11 @@ func RedisStatementSetSqlQuery(stmt *C.struct_AdbcStatement, query *C.cchar_t, e
  		return C.ADBC_STATUS_INVALID_STATE
  	}
  
@@ -144,7 +166,7 @@ diff --git template/driver.go local/driver.go
  	return C.AdbcStatusCode(errToAdbcErr(err, e))
  }
  
-@@ -1663,11 +1675,20 @@ func RedisStatementSetSubstraitPlan(stmt *C.struct_AdbcStatement, plan *C.cuint8
+@@ -1663,11 +1690,20 @@ func RedisStatementSetSubstraitPlan(stmt *C.struct_AdbcStatement, plan *C.cuint8
  		return C.ADBC_STATUS_INVALID_STATE
  	}
  
@@ -165,7 +187,7 @@ diff --git template/driver.go local/driver.go
  	return C.AdbcStatusCode(errToAdbcErr(err, e))
  }
  
-@@ -1683,6 +1704,11 @@ func RedisStatementBind(stmt *C.struct_AdbcStatement, values *C.struct_ArrowArra
+@@ -1683,6 +1719,11 @@ func RedisStatementBind(stmt *C.struct_AdbcStatement, values *C.struct_ArrowArra
  		return C.ADBC_STATUS_INVALID_STATE
  	}
  
@@ -177,7 +199,7 @@ diff --git template/driver.go local/driver.go
  	rec, e := cdata.ImportCRecordBatch(toCdataArray(values), toCdataSchema(schema))
  	if e != nil {
  		// if there was an error, we need to manually release the input
-@@ -1706,6 +1732,10 @@ func RedisStatementBindStream(stmt *C.struct_AdbcStatement, stream *C.struct_Arr
+@@ -1706,6 +1747,10 @@ func RedisStatementBindStream(stmt *C.struct_AdbcStatement, stream *C.struct_Arr
  		return C.ADBC_STATUS_INVALID_STATE
  	}
  
@@ -188,7 +210,7 @@ diff --git template/driver.go local/driver.go
  	rdr, e := cdata.ImportCRecordReader(toCdataStream(stream), nil)
  	if e != nil {
  		return C.AdbcStatusCode(errToAdbcErr(err, e))
-@@ -1834,6 +1864,8 @@ func releasePartitions(partitions *C.struct_AdbcPartitions) {
+@@ -1834,6 +1879,8 @@ func releasePartitions(partitions *C.struct_AdbcPartitions) {
  	partitions.partitions = nil
  	partitions.partition_lengths = nil
  	partitions.private_data = nil

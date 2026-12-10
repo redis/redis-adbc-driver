@@ -1463,6 +1463,11 @@ func (s *store) publishPreparedSnapshot(ctx context.Context, pin *snapshotPin, i
 		return errOwnerAlive
 	}
 	if n != 1 {
+		// The refusal is definite: nothing was published. A caller stop makes
+		// the heartbeat release the lease, so report the stop itself.
+		if err := cancelled(ctx); err != nil {
+			return err
+		}
 		return errorf(adbc.StatusIO, "snapshot write lease expired before publication")
 	}
 	return nil

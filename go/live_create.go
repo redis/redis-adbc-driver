@@ -178,6 +178,9 @@ func (s *store) createLiveRegistration(ctx context.Context, meta *tableMeta) (st
 	if err := s.requireNoOtherLiveIndex(ctx, meta); err != nil {
 		// Nothing was created yet: withdraw the reservation and its claim.
 		if werr := s.withdrawLiveCreation(ctx, meta, before); werr != nil {
+			if code, stopped := callerStopStatus(err); stopped {
+				return "", codeStateErrorf(code, stateQueryCanceled, "%v; %v", err, werr)
+			}
 			return "", errorf(adbc.StatusIO, "%v; %v", err, werr)
 		}
 		return "", err
