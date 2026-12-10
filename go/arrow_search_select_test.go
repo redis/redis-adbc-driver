@@ -80,6 +80,9 @@ func TestSQLArrowSearch(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_SEARCH_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_SEARCH_TEST=1 with REDIS_URI for a module-enabled test database")
 	}
+	if os.Getenv("REDIS_URI") == "" {
+		t.Fatal("REDIS_ARROW_SEARCH_TEST=1 requires REDIS_URI for a module-enabled test database")
+	}
 	h := newSQLHarness(t)
 	ctx := t.Context()
 	raw, err := dialHashes(ctx, retainedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI")}))

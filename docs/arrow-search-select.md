@@ -2,8 +2,9 @@
 
 Use `adbc.redis.arrow_search_table` on a statement when its source is an
 application-owned Query Engine index over hashes or JSON documents. Install
-[Apache Arrow for Redis 0.3.0 or later](https://github.com/Redislabs-Solution-Architects/apachearrow-module)
-on the Redis Software database. Give the statement's Redis user permission
+[Apache Arrow for Redis](https://github.com/Redislabs-Solution-Architects/apachearrow-module/releases/tag/v0.0.1)
+on the Redis Software database. That GitHub release registers module version
+0.3.0. Give the statement's Redis user permission
 to run `ARROW.SEARCH` and `FT.SEARCH` and read the index's prefixes.
 
 The statement resolves its SQL table and columns from the binding, opens a
