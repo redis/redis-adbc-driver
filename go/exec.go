@@ -29,6 +29,7 @@ import (
 
 // executor runs parsed statements against a store.
 type executor struct {
+	arrowSearchTable *tableMeta // statement-local application index binding
 	rbac             *rbacManager
 	gpuRequested     bool
 	cudaDevice       int

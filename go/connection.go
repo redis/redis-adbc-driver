@@ -66,8 +66,9 @@ type connectionImpl struct {
 	diagOpts diagnosticsOptions
 	// stream is adbc.redis.stream_results and stream_batch_rows, from the
 	// database; streams are the results being streamed (see stream.go).
-	stream  streamSettings
-	streams streams
+	stream          streamSettings
+	streams         streams
+	arrowSearchPool arrowSearchPool
 
 	// clientCfg is what the client was made from, and timeouts its
 	// timeouts (see timeout.go). writeFollows is set while the write
@@ -75,6 +76,13 @@ type connectionImpl struct {
 	clientCfg    *clientConfig
 	timeouts     timeouts
 	writeFollows bool
+}
+
+func (c *connectionImpl) arrowSearchSingleEndpoint() bool {
+	c.store.mu.Lock()
+	defer c.store.mu.Unlock()
+	_, cluster := c.store.client.(*goredis.ClusterClient)
+	return !cluster
 }
 
 func (c *connectionImpl) executor() *executor {
@@ -338,9 +346,9 @@ func (c *connectionImpl) setTimeouts(ctx context.Context, t timeouts) error {
 	c.store.mu.Lock()
 	c.store.retired = append(c.store.retired, c.store.client)
 	c.retainedClient = nil
-	c.store.mu.Unlock()
 	c.store.client = client
 	c.timeouts = t
+	c.store.mu.Unlock()
 	return nil
 }
 
@@ -353,6 +361,7 @@ func (c *connectionImpl) Close(ctx context.Context) error {
 	if c.store == nil || !c.store.setClosed() {
 		return nil
 	}
+	c.arrowSearchPool.close()
 	// Renames running on other goroutines stop, and are rolled back, while
 	// the client is open (see rekey.go).
 	c.store.closeIdleExecutionPool()

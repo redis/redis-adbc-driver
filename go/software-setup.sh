@@ -173,11 +173,53 @@ if [ "$oss_cluster" = 1 ]; then
         call -f -o /dev/null -X PUT "$api/nodes/$node_uid" -d '{"external_addr": ["127.0.0.1"]}'
     fi
 fi
+# Register the pinned Arrow package before database creation. This Compose
+# cluster has one node, even when the database uses three shards.
+arrow_module_id=
+if [ -n "${SOFTWARE_ARROW_MODULE_DIR:-}" ]; then
+    arrow_config="$SOFTWARE_ARROW_MODULE_DIR/redis-arrow.config.json"
+    arrow_artifact="$SOFTWARE_ARROW_MODULE_DIR/redis-arrow.zip"
+    jq -e '.module_name == "arrow" and .version == 3 and .semantic_version == "0.3.0"' "$arrow_config" >/dev/null
+    test -s "$arrow_artifact"
+
+    arrow_api() {
+        call -f --no-insecure --cacert "$tls_dir/ca.pem" "$@"
+    }
+    api_v2="${api%/v1}/v2"
+    arrow_module_id=$(arrow_api "$api/modules" | jq -r '
+        [.[] | select(.module_name == "arrow" and .version == 3) | .uid][0] // empty')
+    if [ -z "$arrow_module_id" ] || ! arrow_api "$api_v2/local/modules/user-defined/artifacts" |
+        jq -e 'any(.[]; .module_name == "arrow" and .version == 3)' >/dev/null; then
+        arrow_module_id=$(
+            set -e
+            disable_arrow_uploads() {
+                arrow_api -X PUT "$api/cluster" -d '{"allow_modules_upload":false}' >/dev/null
+            }
+            uploads_allowed=$(arrow_api "$api/cluster" | jq -er '.allow_modules_upload | tostring')
+            if [ "$uploads_allowed" = false ]; then
+                arrow_api -X PUT "$api/cluster" -d '{"allow_modules_upload":true}' >/dev/null
+                trap disable_arrow_uploads EXIT
+            fi
+            if [ -z "$arrow_module_id" ]; then
+                arrow_module_id=$(arrow_api -X POST "$api_v2/modules/user-defined" \
+                    --data-binary "@$arrow_config" | jq -er .uid)
+            fi
+            curl --silent --show-error --fail --connect-timeout 5 --max-time 60 \
+                --cacert "$tls_dir/ca.pem" -u "$admin_user:$admin_pass" \
+                -F "module=@$arrow_artifact" "$api_v2/local/modules/user-defined/artifacts" >/dev/null
+            if [ "$uploads_allowed" = false ]; then
+                disable_arrow_uploads
+                trap - EXIT
+            fi
+            printf '%s\n' "$arrow_module_id"
+        )
+    fi
+fi
 uid=$(call -f "$api/bdbs" | jq -r '[.[] | select(.name == "adbc-test") | .uid][0] // empty')
 if [ -z "$uid" ]; then
-    # Redis 8 includes Search; an explicit module_list is unnecessary.
+    # Redis 8 supplies Search and JSON. Only explicitly requested add-ons go into module_list.
     body=$(jq -n --argjson shards "$shards" --arg pass "$db_pass" --arg version "$redis_version" \
-        --argjson port "$bdb_port" --argjson oss "$oss_cluster" '{
+        --argjson port "$bdb_port" --argjson oss "$oss_cluster" --arg arrow "$arrow_module_id" '{
         name: "adbc-test", type: "redis", redis_version: $version, port: $port,
         memory_size: 1073741824, replication: false,
         query_performance_factor: {active: true, scaling_factor: 4},
@@ -190,6 +232,8 @@ if [ -z "$uid" ]; then
     } else {} end + if $oss == 1 then {
         oss_cluster: true, oss_cluster_api_preferred_ip_type: "external",
         proxy_policy: "all-master-shards"
+    } else {} end + if $arrow != "" then {
+        module_list: [{module_id: $arrow, module_args: ""}]
     } else {} end')
     create() {
         local reply code
@@ -219,6 +263,11 @@ if ! call -f "$api/bdbs/$uid" | jq -e --argjson shards "$shards" --argjson port 
     echo "Existing database does not match the requested $shards-shard RAM/noeviction topology (SOFTWARE_OSS_CLUSTER=$oss_cluster); run make redis-down before changing topology." >&2
     exit 1
 fi
+if [ -n "$arrow_module_id" ] && ! arrow_api "$api/bdbs/$uid" |
+    jq -e --arg id "$arrow_module_id" 'any(.module_list[]; .module_id == $id)' >/dev/null; then
+    echo 'Existing database does not have the Arrow module; use a fresh Compose fixture.' >&2
+    exit 1
+fi
 source ./software-qpf.sh
 software_qpf_4x
 shards_ready() {
@@ -235,6 +284,10 @@ cli() {
 }
 ready() { cli FT._LIST >/dev/null; }
 wait_for 'Search endpoint' ready
+if [ -n "$arrow_module_id" ]; then
+    arrow_ready() { cli --json COMMAND INFO ARROW.SEARCH | jq -e '.[0][0] == "arrow.search"' >/dev/null; }
+    wait_for 'Arrow Search endpoint' arrow_ready
+fi
 if [ "$oss_cluster" = 1 ]; then
     # Clients follow CLUSTER SLOTS: every slot must be served at the published
     # 127.0.0.1 endpoint, so the driver's auto mode selects a cluster client.

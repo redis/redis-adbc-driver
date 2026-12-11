@@ -33,6 +33,9 @@ type incrementalPartitions struct {
 }
 
 func (s *statementImpl) ExecutePartitions(ctx context.Context) (*arrow.Schema, adbc.Partitions, int64, error) {
+	if s.arrowSearch != nil {
+		return nil, adbc.Partitions{}, -1, errorf(adbc.StatusNotImplemented, "ARROW.SEARCH does not support ExecutePartitions")
+	}
 	if s.conn.store.hasSharedReadView() {
 		return nil, adbc.Partitions{}, -1, sharedSnapshotUnsupported()
 	}

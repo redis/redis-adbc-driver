@@ -1357,6 +1357,14 @@ func (e *executor) resolveFromItem(ctx context.Context, table *TableName, sub *S
 		if alias == "" {
 			rel.name = table.Name
 		}
+		if meta := e.arrowSearchTable; meta != nil {
+			if table.Name != meta.Name || (table.Schema != "" && table.Schema != meta.Schema) ||
+				(table.Catalog != "" && table.Catalog != e.currentCatalog()) {
+				return relation{}, errorf(adbc.StatusNotFound, "table %q is outside the ARROW.SEARCH binding", table.String())
+			}
+			rel.meta, rel.schema = meta, catalogSchema(e.currentCatalog(), meta.Schema)
+			return rel, nil
+		}
 		if isInfoSchema(table.Schema) && (table.Catalog == "" || table.Catalog == e.currentCatalog()) {
 			meta, err := e.infoSchemaTable(ctx, table.Name)
 			rel.meta, rel.schema = meta, catalogSchema(e.currentCatalog(), infoSchema)

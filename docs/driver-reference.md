@@ -4726,6 +4726,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.ingest.unmanaged_source` | statement | JSON application prefix/index and optional encodings for unmanaged creation; dedicated `replace` requires [explicit destructive consent](unmanaged-arrow-replace.md). Empty clears. |
 | `adbc.redis.stream_results` | database, statement | `true` (default): [stream](#streamed-results) the results of queries that can be. `false`: build every result whole before `ExecuteQuery` returns. The statement option overrides the database's |
 | `adbc.redis.stream_batch_rows` | database, statement | Rows per record batch of a streamed result (default 65,536). A result that fits in the first batch is returned whole. Also an integer option on the statement |
+| `adbc.redis.arrow_search_table` | statement | JSON binding for an application-owned HASH or JSON index. SELECT uses direct RESP3 and returns Arrow batches. Empty disables it. See [SQL reads through ARROW.SEARCH](arrow-search-select.md). |
 | `adbc.redis.ipc.input` | statement | Absolute local regular-file path for native Arrow IPC ingestion; empty disables. Requires an ingest target and ExecuteUpdate (C ExecuteQuery with NULL output). See [IPC contract](../docs/arrow-ipc.md). |
 | `adbc.redis.ipc.output` | statement | Absolute new local file path for native SELECT-to-IPC export; empty disables. Existing files are not replaced. See [IPC contract](../docs/arrow-ipc.md). |
 | `adbc.redis.ipc.format` | statement | `stream` (default) or `file`, for native IPC input/output. |
