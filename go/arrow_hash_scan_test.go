@@ -309,21 +309,27 @@ func TestArrowHashPipelineDrainsErrorAndReusesSocket(t *testing.T) {
 	}()
 	metrics := &arrowHashScanMetrics{}
 	ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, metrics)
+	var payloads []string
+	decode := func(_ int, input io.Reader) error {
+		b, err := io.ReadAll(input)
+		payloads = append(payloads, string(b))
+		return err
+	}
 	replies, err := conn.requestArrowHashBatch(ctx, []arrowHashRequest{
 		{args: []string{"ARROW.HGETALL", "wrong-type"}},
 		{args: []string{"ARROW.HGETALL", "correct-type"}},
-	})
+	}, decode)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(replies) != 2 || replies[0].err == nil || replies[1].err != nil || string(replies[1].payload) != "ok" {
+	if len(replies) != 2 || replies[0].err == nil || replies[1].err != nil || !reflect.DeepEqual(payloads, []string{"ok"}) {
 		t.Fatalf("pipeline replies = %+v", replies)
 	}
 	if count := metrics.wireBatches.Load(); count != 1 {
 		t.Fatalf("sent %d Redis batches, want one", count)
 	}
-	replies, err = conn.requestArrowHashBatch(ctx, []arrowHashRequest{{args: []string{"ARROW.HGETALL", "next-match"}}})
-	if err != nil || len(replies) != 1 || string(replies[0].payload) != "next" {
+	replies, err = conn.requestArrowHashBatch(ctx, []arrowHashRequest{{args: []string{"ARROW.HGETALL", "next-match"}}}, decode)
+	if err != nil || len(replies) != 1 || !reflect.DeepEqual(payloads, []string{"ok", "next"}) {
 		t.Fatalf("reused socket reply = %+v, %v", replies, err)
 	}
 	if err := <-done; err != nil {

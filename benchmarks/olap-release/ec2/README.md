@@ -179,15 +179,23 @@ existing source tree; it never silently resets an existing benchmark database.
 ## Arrow-backed managed scans
 
 For this variant, add `arrow_scan` to the private controller configuration.
-Set `driver_patch` to a patch against the pinned driver revision and
-`module_source` to a local Apache Arrow module source checkout. The runner
-uploads the patch and the module build inputs over SSM. Each host builds its
+Set `module_source` to a local Apache Arrow module source checkout and
+`module_revision` to its commit SHA for the result record. To measure
+uncommitted driver changes, also set `driver_patch` to a patch against the
+pinned driver revision. The runner uploads the optional patch and the module
+build inputs over SSM. Each host builds its
 own package, installs it before creating the database, and verifies that
 Redis Software exposes `ARROW.HMGET`. Set `arrow_scan.backend` to `arrow`
 to use the independent direct RESP3 backend throughout the run. The default
 `native` backend applies Arrow transport only to the benchmark's SELECTs.
 
-The harness selects the Arrow statement transport, disables aggregate
+Set `arrow_scan.aggregate_pushdown` to `exact` for a separately labeled
+Query Engine pushdown profile. Set `arrow_scan.compute` to `true` to
+exercise the module 0.6 opt-in managed integer compute path and record
+its page and row counters. The default profile keeps aggregate pushdown
+disabled.
+
+The default harness profile selects the Arrow statement transport, disables aggregate
 pushdown, and buffers query outputs and reads the statement scan counters after fetching the complete
 result. It verifies the module path for a query when every warm-up and timed
 execution decodes Arrow pages and the results match DuckDB. Collection exports

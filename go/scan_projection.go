@@ -267,6 +267,8 @@ func (p *scanProjection) decodeHashInto(vals []any, row []Value) error {
 type hashProjectionRow struct {
 	native  []any
 	columns []*array.Binary
+	typed   []*array.Int64
+	rowID   int64
 	index   int
 }
 
@@ -283,6 +285,22 @@ func (r hashProjectionRow) value(i int) (string, bool) {
 }
 
 func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Value) error {
+	if input.typed != nil {
+		for _, output := range p.rowID {
+			row[output] = intValue(typeInt64, input.rowID)
+		}
+		for i, c := range p.columns {
+			col := input.typed[p.hashPositions[i]-1]
+			v := nullValue(c.column.Type)
+			if !col.IsNull(input.index) {
+				v = intValue(c.column.Type, col.Value(input.index))
+			}
+			for _, output := range c.outputs {
+				row[output] = v
+			}
+		}
+		return nil
+	}
 	if len(input.native)+len(input.columns) != len(p.hashFields)+1 {
 		return errorf(adbc.StatusInternal, "unexpected HMGET row width %d", len(input.native)+len(input.columns))
 	}

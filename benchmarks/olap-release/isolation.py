@@ -639,7 +639,13 @@ def connect_engine(args):
         try:
             with conn.cursor() as cur:
                 cur.execute("SET statement_timeout = '60s'")
-            return conn, {"redis_library": library, "driver_info": driver_info(conn)}
+            provenance = {"redis_library": library, "driver_info": driver_info(conn)}
+            if config.get("db_kwargs", {}).get("adbc.redis.backend") == "arrow":
+                backend = conn.adbc_connection.get_option("adbc.redis.backend")
+                if backend != "arrow":
+                    raise ValueError("driver did not select the Arrow backend")
+                provenance["redis_backend"] = backend
+            return conn, provenance
         except BaseException:
             conn.close()
             raise
@@ -743,8 +749,9 @@ def engine_worker(args):
     # Only the warm-up is instrumented, so the timed runs stay comparable with
     # earlier records. The coordinator reads and sanitizes the private sidecar.
     sidecar = args.artifacts / diagnostics.WARMUP_SIDECAR.format(engine=args.engine)
-    arrow_scan = args.engine == "redis" and uses_arrow_scan(
-        json.loads((args.private / "connection.json").read_text()))
+    redis_config = (json.loads((args.private / "connection.json").read_text())
+                    if args.engine == "redis" else {})
+    arrow_scan = uses_arrow_scan(redis_config)
     try:
         conn, provenance = connect_engine(args)
         provenance["process_cpu_affinity"] = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
@@ -788,9 +795,11 @@ def engine_worker(args):
                         if arrow_scan:
                             cur.adbc_statement.set_options(**{
                                 "adbc.redis.scan_transport": "arrow",
-                                "adbc.redis.aggregate_pushdown": "none",
+                                "adbc.redis.aggregate_pushdown": redis_config.get("arrow_aggregate_pushdown", "none"),
                                 "adbc.redis.stream_results": "false",
                             })
+                            if redis_config.get("arrow_compute"):
+                                cur.adbc_statement.set_options(**{"adbc.redis.arrow_compute": "true"})
                             start = time.perf_counter()
                         elif repeat == 0:
                             try:
@@ -827,7 +836,12 @@ def engine_worker(args):
                 keys = ("hmget_pages", "hgetall_pages", "rows", "ipc_bytes", "request_ns", "decode_ns")
                 if any(type(proof.get(key)) is not int or proof[key] < 0 for key in keys):
                     raise ValueError("invalid Arrow scan metrics")
-                performance_keys = ("wire_batches", "columnar_pages")
+                compute_keys = ("compute_pages", "compute_input_rows", "compute_rows",
+                                "compute_projection_pages", "compute_filter_pages", "compute_reduction_pages",
+                                "compute_join_pages")
+                if redis_config.get("arrow_compute") and any(key not in proof for key in compute_keys):
+                    raise ValueError("missing Arrow module compute metrics")
+                performance_keys = ("wire_batches", "columnar_pages") + compute_keys
                 if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
                        for key in performance_keys):
                     raise ValueError("invalid Arrow scan performance metrics")

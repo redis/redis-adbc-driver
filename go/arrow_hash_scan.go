@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -39,9 +40,10 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
-	projectedPages, fullPages, rows, ipcBytes atomic.Int64
-	requestNanos, decodeNanos, wireBatches    atomic.Int64
-	columnarPages                             atomic.Int64
+	projectedPages, fullPages, rows, ipcBytes                                           atomic.Int64
+	requestNanos, decodeNanos, wireBatches                                              atomic.Int64
+	columnarPages, computePages, computeInputs, computeRows                             atomic.Int64
+	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -53,6 +55,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
 		"wire_batches": m.wireBatches.Load(), "columnar_pages": m.columnarPages.Load(),
+		"compute_pages": m.computePages.Load(), "compute_input_rows": m.computeInputs.Load(), "compute_rows": m.computeRows.Load(),
+		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
+		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 	})
 	return string(b)
 }
@@ -154,7 +159,19 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 }
 
 func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed string, keys []string, fields int, requests []arrowHashRequest, consume func(arrow.RecordBatch, []int) error) error {
-	replies, err := c.requestArrowHashBatch(ctx, requests)
+	records := make([]arrow.RecordBatch, len(requests))
+	defer func() {
+		for _, record := range records {
+			if record != nil {
+				record.Release()
+			}
+		}
+	}()
+	replies, err := c.requestArrowHashBatch(ctx, requests, func(i int, payload io.Reader) error {
+		var err error
+		records[i], err = readArrowHashPageFrom(payload, keys, requests[i].positions, fields)
+		return err
+	})
 	if err != nil {
 		return arrowHashReadError(ctx, "ARROW.HMGET", err)
 	}
@@ -176,35 +193,31 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 			}
 			return arrowHashReadError(ctx, "ARROW.HMGET", reply.err)
 		}
-		start := time.Now()
-		record, err := readArrowHashPage(reply.payload, keys, positions, fields)
-		if err != nil {
+		recordArrowHashMetrics(ctx, true, len(positions), reply.bytes, reply.decode)
+		if err := consume(records[i], positions); err != nil {
 			return err
 		}
-		recordArrowHashMetrics(ctx, true, len(positions), len(reply.payload), time.Since(start))
-		err = consume(record, positions)
-		record.Release()
-		if err != nil {
-			return err
-		}
-		replies[i].payload = nil
+		records[i].Release()
+		records[i] = nil
 	}
 	return cancelled(ctx)
 }
 
 type arrowHashReply struct {
-	payload []byte
-	err     error // a complete Redis error reply, which does not desynchronize RESP
+	bytes  int
+	decode time.Duration
+	err    error // a complete Redis error reply, which does not desynchronize RESP
 }
 
-func (c *connectionImpl) requestArrowHashBatch(ctx context.Context, requests []arrowHashRequest) ([]arrowHashReply, error) {
+func (c *connectionImpl) requestArrowHashBatch(ctx context.Context, requests []arrowHashRequest, decode func(int, io.Reader) error) ([]arrowHashReply, error) {
 	if len(requests) == 0 {
 		return nil, nil
 	}
 	start := time.Now()
 	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	var decodeTime time.Duration
 	if metrics != nil {
-		defer func() { metrics.requestNanos.Add(int64(time.Since(start))) }()
+		defer func() { metrics.requestNanos.Add(int64(time.Since(start) - decodeTime)) }()
 	}
 	wire, err := c.leaseArrowSearch(ctx)
 	if err != nil {
@@ -224,11 +237,17 @@ func (c *connectionImpl) requestArrowHashBatch(ctx context.Context, requests []a
 	}
 	replies := make([]arrowHashReply, len(requests))
 	for i, req := range requests {
-		payload, err := wire.readIPC(req.args[0], arrowHashScanReplyBytes)
+		size, err := wire.readArrowHashFrame(req.args[0], func(input io.Reader) error {
+			started := time.Now()
+			err := decode(i, input)
+			replies[i].decode = time.Since(started)
+			decodeTime += replies[i].decode
+			return err
+		})
 		if _, complete := err.(arrowSearchServerError); err != nil && !complete {
 			return nil, err
 		}
-		replies[i] = arrowHashReply{payload: payload, err: err}
+		replies[i].bytes, replies[i].err = size, err
 	}
 	reusable = true
 	return replies, nil
@@ -281,6 +300,10 @@ func decodeArrowHashPage(payload []byte, keys []string, positions []int, fields 
 }
 
 func readArrowHashPage(payload []byte, keys []string, positions []int, fields int) (arrow.RecordBatch, error) {
+	return readArrowHashPageFrom(bytes.NewReader(payload), keys, positions, fields)
+}
+
+func readArrowHashPageFrom(payload io.Reader, keys []string, positions []int, fields int) (arrow.RecordBatch, error) {
 	invalid := func() (arrow.RecordBatch, error) {
 		return nil, errorf(adbc.StatusInvalidData, "invalid ARROW.HMGET IPC page")
 	}
@@ -310,7 +333,7 @@ func readArrowHashPage(payload []byte, keys []string, positions []int, fields in
 		}
 	}
 	record.Retain()
-	if reader.Next() || reader.Err() != nil || wire.Len() != 0 {
+	if reader.Next() || reader.Err() != nil || !wire.complete() {
 		record.Release()
 		return invalid()
 	}
@@ -346,7 +369,14 @@ func (c *connectionImpl) readFullArrowHashes(ctx context.Context, keys []string,
 			size += len(key)
 			end++
 		}
-		replies, err := c.requestArrowHashBatch(ctx, requests)
+		replies, err := c.requestArrowHashBatch(ctx, requests, func(offset int, payload io.Reader) error {
+			row, err := decodeFullArrowHash(payload)
+			if row != nil && external {
+				row[keyField] = keys[start+offset]
+			}
+			out[start+offset] = row
+			return err
+		})
 		if err != nil {
 			return nil, arrowHashReadError(ctx, "ARROW.HGETALL", err)
 		}
@@ -357,27 +387,18 @@ func (c *connectionImpl) readFullArrowHashes(ctx context.Context, keys []string,
 				}
 				return nil, arrowHashReadError(ctx, "ARROW.HGETALL", reply.err)
 			}
-			started := time.Now()
-			row, err := decodeFullArrowHash(reply.payload)
-			if err != nil {
-				return nil, err
-			}
 			rows := 0
-			if row != nil {
+			if out[start+offset] != nil {
 				rows = 1
-				if external {
-					row[keyField] = keys[start+offset]
-				}
 			}
-			out[start+offset] = row
-			recordArrowHashMetrics(ctx, false, rows, len(reply.payload), time.Since(started))
+			recordArrowHashMetrics(ctx, false, rows, reply.bytes, reply.decode)
 		}
 		start = end
 	}
 	return out, cancelled(ctx)
 }
 
-func decodeFullArrowHash(payload []byte) (aggRow, error) {
+func decodeFullArrowHash(payload io.Reader) (aggRow, error) {
 	invalid := func() error { return errorf(adbc.StatusInvalidData, "invalid ARROW.HGETALL IPC page") }
 	wire, reader, err := readHashScanIPC(payload)
 	if err != nil {
@@ -413,19 +434,73 @@ func decodeFullArrowHash(payload []byte) (aggRow, error) {
 		}
 		row[field] = string(values.Value(i))
 	}
-	if reader.Next() || reader.Err() != nil || wire.Len() != 0 {
+	if reader.Next() || reader.Err() != nil || !wire.complete() {
 		return nil, invalid()
 	}
 	return row, nil
 }
 
-func readHashScanIPC(payload []byte) (*bytes.Reader, *ipc.Reader, error) {
-	end := []byte{0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0}
-	if len(payload) > arrowHashScanReplyBytes || !bytes.HasSuffix(payload, end) {
-		return nil, nil, errorf(adbc.StatusInvalidData, "incomplete Arrow HASH read IPC stream")
+// Hash pages contain exactly one complete IPC stream. Track the end marker
+// while IPC reads its own body buffers directly from the bounded RESP frame.
+type arrowHashIPCStream struct {
+	io.Reader
+	tail [8]byte
+	size int
+}
+
+func (r *arrowHashIPCStream) Read(dst []byte) (int, error) {
+	n, err := r.Reader.Read(dst)
+	r.size += n
+	if n >= len(r.tail) {
+		copy(r.tail[:], dst[n-len(r.tail):n])
+	} else if n != 0 {
+		copy(r.tail[:], r.tail[n:])
+		copy(r.tail[len(r.tail)-n:], dst[:n])
 	}
-	wire := bytes.NewReader(payload)
+	return n, err
+}
+
+func (r *arrowHashIPCStream) complete() bool {
+	if r.size < len(r.tail) || r.size > arrowHashScanReplyBytes || r.tail != [8]byte{0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0} {
+		return false
+	}
+	var remaining [1]byte
+	_, err := io.ReadFull(r, remaining[:])
+	return err == io.EOF
+}
+
+func readHashScanIPC(payload io.Reader) (*arrowHashIPCStream, *ipc.Reader, error) {
+	wire := &arrowHashIPCStream{Reader: &io.LimitedReader{R: payload, N: arrowHashScanReplyBytes + 1}}
 	reader, err := ipc.NewReader(wire, ipc.WithMetadataSizeLimit(arrowHashScanReplyBytes),
 		ipc.WithBodySizeLimit(arrowHashScanReplyBytes))
 	return wire, reader, err
+}
+
+func (w *arrowSearchWire) readArrowHashFrame(command string, decode func(io.Reader) error) (int, error) {
+	kind, header, err := w.header()
+	if err != nil {
+		return 0, err
+	}
+	if kind != '$' {
+		return 0, errArrowSearchRESP
+	}
+	size, err := respSize(header, arrowHashScanReplyBytes)
+	if err != nil {
+		return 0, errorf(adbc.StatusInvalidData, "%s result exceeds its byte budget or has an invalid length", command)
+	}
+	frame := &io.LimitedReader{R: w.reader, N: int64(size)}
+	if err := decode(frame); err != nil {
+		return 0, err
+	}
+	if frame.N != 0 {
+		return 0, errArrowSearchRESP
+	}
+	var trailer [2]byte
+	if _, err := io.ReadFull(w.reader, trailer[:]); err != nil {
+		return 0, err
+	}
+	if trailer != [2]byte{'\r', '\n'} {
+		return 0, errArrowSearchRESP
+	}
+	return size, nil
 }
