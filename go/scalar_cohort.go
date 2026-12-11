@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 )
@@ -391,12 +392,23 @@ func (c *scalarCohort) input(raw aggRow, lane *scalarCohortLane, decoded []scala
 func (c *scalarCohort) scan(ctx context.Context, active *scalarCohortLane) error {
 	c.scans++
 	d := newSnapshotDeltaScan(c.store, c.meta, c.fields)
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	// A 2,048-row visibility window fills an Arrow wire pipeline. Keep
+	// one window at a time and retain the existing pin checks around it.
+	if !c.store.flexEnabled() && c.store.arrowHashConnection(ctx, nil) != nil {
+		d.pageRows = arrowHashPipelinePages * arrowHashScanRows
+		d.directoryPageRows = d.pageRows
+	}
 	decoded := make([]scalarCohortDecoded, len(c.columns))
 	for {
 		if err := c.store.checkKeys(ctx, c.meta, false); err != nil {
 			return err
 		}
+		started := time.Now()
 		_, rows, err := d.next(ctx)
+		if metrics != nil {
+			metrics.cohortSourceNanos.Add(int64(time.Since(started)))
+		}
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
@@ -406,6 +418,7 @@ func (c *scalarCohort) scan(ctx context.Context, active *scalarCohortLane) error
 		if err := c.store.checkKeys(ctx, c.meta, false); err != nil {
 			return err
 		}
+		started = time.Now()
 		for _, raw := range rows {
 			if err := cancelled(ctx); err != nil {
 				return err
@@ -424,6 +437,9 @@ func (c *scalarCohort) scan(ctx context.Context, active *scalarCohortLane) error
 					lane.err = err
 				}
 			}
+		}
+		if metrics != nil {
+			metrics.cohortEvalNanos.Add(int64(time.Since(started)))
 		}
 	}
 }

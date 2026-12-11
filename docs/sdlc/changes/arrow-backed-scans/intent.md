@@ -26,3 +26,12 @@ December 10, 2026. Requestor Albert Wong. Author Codex. Base commit `bd6875ee`.
 Reduce payload reads for selective star joins and push shared CTE year filters
 through UNION ALL. Extend opt-in Arrow compute to fixed-point scalar and grouped
 aggregation. Measure which unchanged SF 0.1 queries use the new command.
+
+## Grouped aggregation and cohort performance
+
+December 10, 2026. Requestor Albert Wong. Author Codex. Base commit `262c0c47`.
+
+Preserve grouped module execution for TPC-H Q1 while reducing time spent
+enumerating keys, issuing requests, and evaluating fixed-point expressions.
+Reduce wire batches for the fused TPC-DS Q9 scan. Compare both queries at SF
+0.1 against the previous Arrow run and the native backend.

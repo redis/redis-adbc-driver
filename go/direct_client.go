@@ -20,12 +20,12 @@ import (
 // client owns its sockets and fills those envelopes from its own RESP reader.
 type directRedisClient struct {
 	directCommandSet
-	cfg           *clientConfig
-	timeouts      timeouts
-	pool          arrowSearchPool
-	hooks         []goredis.Hook
-	fixed         *arrowSearchWire // non-nil only on a WATCH callback
-	hashAggregate bool             // discovered before the endpoint is handed to the store
+	cfg                              *clientConfig
+	timeouts                         timeouts
+	pool                             arrowSearchPool
+	hooks                            []goredis.Hook
+	fixed                            *arrowSearchWire // non-nil only on a WATCH callback
+	hashAggregate, hashAggregateBulk bool             // discovered before the endpoint is handed to the store
 }
 
 var _ goredis.UniversalClient = (*directRedisClient)(nil)

@@ -284,12 +284,25 @@ func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp
 		view.SnapshotOverlay = true
 		meta = &view
 	}
+	bulk := direct.hashAggregateBulk && len(bound.groups) != 0
+	// On a single immutable generation, a broad index query is more
+	// expensive than the exact directory. The same bound predicate is
+	// still evaluated by the module against every winning row.
+	if bulk && !e.store.flexEnabled() && len(meta.SnapshotSegments) == 0 &&
+		meta.SnapshotRows != nil && *meta.SnapshotRows >= aggregatePartitionRows && wp.query != "" && wp.query != "*" {
+		if n, err := e.store.countMatches(ctx, meta.index(), wp.query); err == nil && n >= *meta.SnapshotRows-*meta.SnapshotRows/8 {
+			wp.query = "*"
+		}
+	}
 	wp.original, wp.residual = nil, nil
 	it, err := e.openScan(ctx, scanRequest{meta: meta, where: wp}, params)
 	if err != nil {
 		return nil, true, err
 	}
 	defer it.close(ctx)
+	if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok && it.delta != nil {
+		m.computeDirectoryScans.Add(1)
+	}
 
 	type group struct {
 		rep  map[string]Value
@@ -316,7 +329,7 @@ func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp
 	if len(bound.groups) == 0 {
 		get(nil)
 	}
-	handled, err := it.computeVisibleArrowPages(ctx, bound.fields, arrowComputePlan{Aggregate: &bound.spec}, func(batch arrow.RecordBatch, keys []string) error {
+	handled, err := it.computeVisibleArrowPages(ctx, bound.fields, arrowComputePlan{Aggregate: &bound.spec, bulk: bulk}, func(batch arrow.RecordBatch, keys []string) error {
 		if err := bound.read(batch, len(keys), func(values []Value) []*accumulator { return get(values).accs }); err != nil {
 			return err
 		}
