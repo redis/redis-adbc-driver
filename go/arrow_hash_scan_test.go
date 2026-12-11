@@ -337,6 +337,90 @@ func TestArrowHashPipelineDrainsErrorAndReusesSocket(t *testing.T) {
 	}
 }
 
+func TestArrowHashFilterHandleMissRetriesOnlyRefusedPage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	client, server := net.Pipe()
+	defer server.Close()
+	defer client.Close()
+	wire := &arrowSearchWire{Conn: client, reader: bufio.NewReader(client), writer: bufio.NewWriter(client)}
+	wire.watch(ctx)
+	conn := &connectionImpl{store: &store{}}
+	t.Cleanup(conn.arrowSearchPool.close)
+	if _, err := conn.arrowSearchPool.acquire(ctx); err != nil {
+		t.Fatal(err)
+	}
+	conn.arrowSearchPool.release(wire, true)
+
+	reply := func(key, value string) string {
+		t.Helper()
+		schema := arrow.NewSchema([]arrow.Field{
+			{Name: "__key", Type: arrow.BinaryTypes.Binary},
+			{Name: "0", Type: arrow.BinaryTypes.Binary, Nullable: true},
+		}, nil)
+		builder := array.NewRecordBuilder(memory.DefaultAllocator, schema)
+		defer builder.Release()
+		builder.Field(0).(*array.BinaryBuilder).Append([]byte(key))
+		builder.Field(1).(*array.BinaryBuilder).Append([]byte(value))
+		record := builder.NewRecordBatch()
+		defer record.Release()
+		var payload bytes.Buffer
+		writer := ipc.NewWriter(&payload, ipc.WithSchema(schema))
+		if err := writer.Write(record); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("$%d\r\n%s\r\n", payload.Len(), payload.String())
+	}
+	firstReply, retriedReply := reply("first", "a"), reply("second", "b")
+	scan := &arrowHashFilterScan{conn: conn, fields: []string{"value"}, packed: "fields", plan: "inline"}
+	requests := []arrowHashRequest{
+		{args: []string{"ARROW.HASHFILTER", "fields", "@handle:inline", "first"}, positions: []int{0}},
+		{args: []string{"ARROW.HASHFILTER", "fields", "@handle", "second"}, positions: []int{1}},
+	}
+	done := make(chan error, 1)
+	go func() {
+		reader := bufio.NewReader(server)
+		verify := func(want []string) error {
+			args, err := readRESPArray(reader)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(args, want) {
+				return fmt.Errorf("Redis request = %q, want %q", args, want)
+			}
+			return nil
+		}
+		done <- func() error {
+			for _, req := range requests {
+				if err := verify(req.args); err != nil {
+					return err
+				}
+			}
+			if _, err := io.WriteString(server, firstReply+"-ERR Arrow filter plan handle missing\r\n"); err != nil {
+				return err
+			}
+			if err := verify([]string{"ARROW.HASHFILTER", "fields", "inline", "second"}); err != nil {
+				return err
+			}
+			_, err := io.WriteString(server, retriedReply)
+			return err
+		}()
+	}()
+	out := make([][]any, 2)
+	if err := scan.fetchBatch(ctx, requests, []string{"first", "second"}, out); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]any{{"a"}, {"b"}}; !reflect.DeepEqual(out, want) {
+		t.Fatalf("filtered values = %#v, want %#v", out, want)
+	}
+}
+
 func BenchmarkArrowHashColumnInput(b *testing.B) {
 	const fields = 8
 	const rows = arrowHashScanRows

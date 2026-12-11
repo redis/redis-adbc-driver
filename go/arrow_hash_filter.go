@@ -5,9 +5,12 @@ package redis
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -235,9 +238,25 @@ func (s *arrowHashFilterScan) makeRequest(physical []string, positions []int) ar
 func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string, prefix string) ([]string, [][]any, error) {
 	out := make([][]any, len(keys))
 	requests := make([]arrowHashRequest, 0, arrowHashPipelinePages)
+	var planHandle string
+	if s.membership && len(s.plan) >= 1024 && os.Getenv("REDIS_ARROW_FILTER_PLAN_HANDLES") == "1" {
+		var nonce [16]byte
+		if _, err := rand.Read(nonce[:]); err == nil {
+			planHandle = "@" + hex.EncodeToString(nonce[:])
+		}
+	}
 	batchBytes := 0
 	for start := 0; start < len(keys); {
-		end, size := start, len(s.packed)+len(s.plan)
+		wirePlan := s.plan
+		if planHandle != "" {
+			wirePlan = planHandle
+			if start == 0 {
+				wirePlan += ":" + s.plan
+			}
+		}
+		// Preserve the inline plan's per-page limit so recovery always fits.
+		planSize := max(len(s.plan), len(wirePlan))
+		end, size := start, len(s.packed)+planSize
 		for end < len(keys) && end-start < arrowFilterRows && size+len(physical[end]) <= arrowHashScanRequestBytes {
 			size += len(physical[end])
 			end++
@@ -245,6 +264,7 @@ func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string
 		if start == end {
 			return nil, nil, errorf(adbc.StatusInvalidArgument, "Arrow HASH filter request exceeds byte budget")
 		}
+		size += len(wirePlan) - planSize
 		if len(requests) == cap(requests) || len(requests) > 0 && batchBytes+size > arrowHashScanRequestBytes {
 			if err := s.fetchBatch(ctx, requests, physical, out); err != nil {
 				return nil, nil, err
@@ -256,7 +276,9 @@ func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string
 		for i := range positions {
 			positions[i] = start + i
 		}
-		requests = append(requests, s.makeRequest(physical, positions))
+		request := s.makeRequest(physical, positions)
+		request.args[2] = wirePlan
+		requests = append(requests, request)
 		batchBytes += size
 		start = end
 	}
@@ -298,7 +320,17 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 	for i, reply := range replies {
 		positions := requests[i].positions
 		if reply.err != nil {
-			if reply.err.Error() != "ERR Arrow HASH read exceeds reply budget" || len(positions) == 1 {
+			reason := reply.err.Error()
+			if strings.HasPrefix(requests[i].args[2], "@") &&
+				(reason == "ERR Arrow filter plan handle missing" || reason == "ERR invalid Arrow HASH filter") {
+				// The pipeline is drained. Retry only the refused page with its
+				// complete inline plan, preserving other pages' results.
+				if err := s.fetchBatch(ctx, []arrowHashRequest{s.makeRequest(physical, positions)}, physical, out); err != nil {
+					return err
+				}
+				continue
+			}
+			if reason != "ERR Arrow HASH read exceeds reply budget" || len(positions) == 1 {
 				return arrowHashReadError(ctx, "ARROW.HASHFILTER", reply.err)
 			}
 			// The request was drained. Split only this refused page.
