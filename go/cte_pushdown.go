@@ -455,23 +455,11 @@ func pushIntoSelect(sel *SelectStmt, columns []string, preds []Expr) (*SelectStm
 		}
 		outputs[name] = c
 	}
-	group := sel.writtenGroupBy
-	if group == nil {
-		group = sel.GroupBy
-	}
-	grouping := func(c *ColumnRef) bool {
-		for _, g := range group {
-			if gc, ok := g.(*ColumnRef); ok && gc.writtenName() == c.writtenName() && gc.Qualifier == c.Qualifier && gc.Schema == c.Schema && gc.Catalog == c.Catalog {
-				return true
-			}
-		}
-		return false
-	}
 	var pushed []Expr
 	for _, p := range preds {
 		q, ok := pushableCopy(p, func(r *ColumnRef) (Expr, bool) {
 			c, ok := outputs[r.writtenName()]
-			if !ok || r.Qualifier != "" || grouped && !grouping(c) {
+			if !ok || r.Qualifier != "" || grouped && !ctePlainGroupingColumn(sel, c) {
 				return nil, false
 			}
 			return &ColumnRef{Name: c.writtenName(), Qualifier: c.Qualifier, Schema: c.Schema, Catalog: c.Catalog}, true
@@ -507,6 +495,20 @@ func pushIntoSelect(sel *SelectStmt, columns []string, preds []Expr) (*SelectStm
 		}
 	}
 	return &out, true
+}
+
+func ctePlainGroupingColumn(sel *SelectStmt, column *ColumnRef) bool {
+	group := sel.writtenGroupBy
+	if group == nil {
+		group = sel.GroupBy
+	}
+	for _, expr := range group {
+		if key, ok := expr.(*ColumnRef); ok && key.writtenName() == column.writtenName() &&
+			key.Qualifier == column.Qualifier && key.Schema == column.Schema && key.Catalog == column.Catalog {
+			return true
+		}
+	}
+	return false
 }
 
 // pushedCTERelation materializes def for one reference with preds pushed

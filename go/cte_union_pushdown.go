@@ -57,7 +57,12 @@ func pushCTEUnionBranches(sel *SelectStmt, plan *selectPlan, names []string, res
 			allowed[name] = false
 			continue
 		}
-		allowed[name] = plan.items[i].typ == result[i].Type && result[i].Type.Kind.isInteger()
+		// Integer aggregate outputs (for example SUM of an integer
+		// input) still cannot move below GROUP BY. Exclude them before
+		// weakening the Boolean predicate.
+		col, direct := sel.Items[i].Expr.(*ColumnRef)
+		allowed[name] = direct && plan.items[i].typ == result[i].Type && result[i].Type.Kind.isInteger() &&
+			(!plan.aggregate || ctePlainGroupingColumn(sel, col))
 	}
 	var safe []Expr
 	for _, pred := range preds {
