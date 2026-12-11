@@ -113,8 +113,22 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 	ownedFacts := smallChunks && shape.sink == nil
 	factCapacity := 0
 	chunks := grant
+	chunkRows := starChunkRows
+	if e.arrowFilterAvailable(ctx) {
+		fact, membership := ctx.Value(arrowFactFilterKey{}).(arrowFactFilter)
+		if membership && fact.prefix == view.prefix() {
+			chunkRows = arrowFilterWindow
+		} else {
+			for _, expr := range conjuncts(predicate, nil) {
+				if _, bound := bindArrowHashPredicate(view, expr); bound {
+					chunkRows = arrowFilterWindow
+					break
+				}
+			}
+		}
+	}
 	if smallChunks {
-		chunks = starFactChunkCount(last, grant)
+		chunks = starFactChunkCountFor(last, grant, chunkRows)
 	}
 	if ownedFacts {
 		factCapacity = ownedFactRowCapacity(len(shape.need))
@@ -127,7 +141,7 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 		locals[w] = *e
 		locals[w].cache = newExecCache()
 	}
-	marker := map[string]any{"kind": "parallel_streaming_star_join", "workers": grant, "dimension_count": len(shape.dims), "output_page_rows": starOutputPage, "exact_directory_ranges": true, "chunk_count": chunks, "chunk_row_target": starChunkRows, "source_cache_per_worker": true}
+	marker := map[string]any{"kind": "parallel_streaming_star_join", "workers": grant, "dimension_count": len(shape.dims), "output_page_rows": starOutputPage, "exact_directory_ranges": true, "chunk_count": chunks, "chunk_row_target": chunkRows, "source_cache_per_worker": true}
 	if shape.snowflake {
 		marker["snowflake"], marker["parallel_dimensions"] = true, shape.parallelDimensions
 	}
@@ -139,7 +153,7 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 		bounds := starFactRange(last, chunks, chunk)
 		if smallChunks {
 			bounds = starFactChunkRange(last, chunks, chunk)
-			bounds.cap = starChunkRows
+			bounds.cap = chunkRows
 		}
 		local := &locals[chunk%grant]
 		req := scanRequest{meta: view, where: wp, need: need, ranges: &bounds, rowCapacity: factCapacity, rowPool: pools[chunk%grant]}

@@ -18,10 +18,14 @@ const maxStarChunks int64 = 65536
 // retains the MaxInt64 tail. Only the optional CPU native composition selects
 // this policy; shared compatibility entry points keep one chunk per worker.
 func starFactChunkCount(last int64, workers int) int {
+	return starFactChunkCountFor(last, workers, starChunkRows)
+}
+
+func starFactChunkCountFor(last int64, workers int, chunkRows int64) int {
 	if last < int64(workers) || workers < 1 || workers > 32 {
 		return 0
 	}
-	return int(max(int64(workers), min((last-1)/starChunkRows+1, maxStarChunks)))
+	return int(max(int64(workers), min((last-1)/chunkRows+1, maxStarChunks)))
 }
 
 // Distribute the remainder across the finite prefix instead of accumulating it
