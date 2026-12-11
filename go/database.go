@@ -529,7 +529,7 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 		single := newClient(cfg, false, t)
 		if err := single.Ping(ctx).Err(); err != nil {
 			_ = single.Close()
-			return nil, errorf(adbc.StatusIO, "failed to connect to Redis: %v", err)
+			return nil, wrapRedis(err, "failed to connect to Redis")
 		}
 		if d.cluster == "false" {
 			return single, nil
@@ -537,6 +537,10 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 		// Proxied databases (Redis Cloud, Redis Software) report
 		// cluster_enabled:0 or reject the section; both mean single endpoint.
 		info, err := single.Info(ctx, "cluster").Result()
+		if stop := cancelled(ctx); stop != nil {
+			_ = single.Close()
+			return nil, stop
+		}
 		if err != nil || !strings.Contains(info, "cluster_enabled:1") {
 			if len(cfg.clusterParams) > 0 {
 				_ = single.Close()
@@ -556,7 +560,7 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 	cluster := newClient(cfg, true, t)
 	if err := cluster.Ping(ctx).Err(); err != nil {
 		_ = cluster.Close()
-		return nil, errorf(adbc.StatusIO, "failed to connect to Redis Cluster: %v", err)
+		return nil, wrapRedis(err, "failed to connect to Redis Cluster")
 	}
 	return cluster, nil
 }

@@ -469,6 +469,13 @@ func (s *store) liveCandidates(ctx context.Context, m *tableMeta, query string, 
 	if query == "" || query == "*" || len(keys) == 0 {
 		return keys, nil
 	}
+	// A restricted reader's FCALL_RO selector covers driver metadata, not
+	// application HASHes. On Flex we cannot validate Search misses with the
+	// size function under that ACL. Keep the scanned keys and let the full
+	// SQL predicate decide from the source HASHes.
+	if s.flexEnabled() && s.restrictedReader {
+		return keys, nil
+	}
 	cap := s.paginationCaps(ctx, m.index())[0]
 	if cap < 1 {
 		return keys, nil
