@@ -242,7 +242,7 @@ def setup_metadata(args, threads, worker_limit, scale_check, library, info):
 
 def setup(args):
     # This process always exits before any timed worker starts.
-    from isolation import client_threads, driver_info, redis_library, redis_options, worker_memory_limit
+    from isolation import client_threads, driver_info, redis_library, redis_options, uses_arrow_scan, worker_memory_limit
     threads = client_threads(args.private)
     worker_limit = worker_memory_limit(args.private)
     out = args.output / args.suite
@@ -273,8 +273,9 @@ def setup(args):
                               "adbc.redis.statement_timeout": "1h"})
             info = driver_info(r)
         metadata = setup_metadata(args, threads, worker_limit, scale_check, library, info)
-        if r is not None and config.get("scan_transport") == "arrow":
-            metadata["redis_scan_transport"] = {"command": "ARROW.HMGET", "aggregate_pushdown": "none",
+        if r is not None and uses_arrow_scan(config):
+            metadata["redis_scan_transport"] = {"backend": config.get("db_kwargs", {}).get("adbc.redis.backend", "native"),
+                                                "command": "ARROW.HMGET", "aggregate_pushdown": "none",
                                                 "proof": "statement scan metrics",
                                                 "diagnostics_enabled_in_timed_runs": False}
         if not args.query:

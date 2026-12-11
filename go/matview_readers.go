@@ -80,7 +80,7 @@ func (s *store) pinMatview(ctx context.Context, m *tableMeta) (*tableMeta, error
 	}
 	for attempt := 0; attempt < 32; attempt++ {
 		var pinned *tableMeta
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			cur, err := s.getTableWith(ctx, tx, m.Schema, m.Name)
 			if err != nil {
 				return err

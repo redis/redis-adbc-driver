@@ -137,6 +137,12 @@ func (t timeouts) goRedis() (read, write time.Duration) {
 // it.
 func newClient(cfg *clientConfig, cluster bool, t timeouts) goredis.UniversalClient {
 	hook := errorHook{t: t}
+	if cfg.direct {
+		c := newDirectRedisClient(cfg, t)
+		c.AddHook(hook)
+		c.AddHook(diagnosticsHook{active: &cfg.diagnostics})
+		return c
+	}
 	if !cluster {
 		opts := *cfg.single
 		opts.ReadTimeout, opts.WriteTimeout = t.goRedis()

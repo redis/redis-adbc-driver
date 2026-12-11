@@ -989,7 +989,7 @@ func (e *executor) switchRewrite(ctx context.Context, job *rekeyJob, rw *rewrite
 	schema, name := job.Schema, job.From
 	key := metaKey(schema, name)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if _, err := ownRekey(ctx, tx, job); err != nil {
 				return err
 			}

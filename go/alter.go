@@ -197,7 +197,7 @@ func (e *executor) renameTable(ctx context.Context, meta *tableMeta, to TableNam
 	// All keys are in the {meta} hash slot, so this is one transaction even
 	// on a cluster.
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			cur, err := s.getTableWith(ctx, tx, meta.Schema, meta.Name)
 			if err != nil {
 				return err
@@ -1150,7 +1150,7 @@ func marshalMeta(m *tableMeta) ([]byte, error) {
 }
 
 // getTableWith reads table metadata inside a WATCH transaction.
-func (s *store) getTableWith(ctx context.Context, tx *goredis.Tx, schema, table string) (*tableMeta, error) {
+func (s *store) getTableWith(ctx context.Context, tx redisWatchTx, schema, table string) (*tableMeta, error) {
 	raw, err := tx.Get(ctx, metaKey(schema, table)).Result()
 	if err == goredis.Nil {
 		return nil, tableNotFound(schema, table)

@@ -28,6 +28,7 @@ const OptionStringArrowScanMetrics = "adbc.redis.arrow_scan_metrics"
 
 const (
 	arrowHashScanRows         = 256
+	arrowHashPipelinePages    = 8
 	arrowHashScanFields       = 512
 	arrowHashScanRequestBytes = 1 << 20
 	arrowHashScanReplyBytes   = 8 << 20
@@ -39,7 +40,8 @@ type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
 	projectedPages, fullPages, rows, ipcBytes atomic.Int64
-	requestNanos, decodeNanos                 atomic.Int64
+	requestNanos, decodeNanos, wireBatches    atomic.Int64
+	columnarPages                             atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -50,6 +52,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"hmget_pages": m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
+		"wire_batches": m.wireBatches.Load(), "columnar_pages": m.columnarPages.Load(),
 	})
 	return string(b)
 }
@@ -71,116 +74,216 @@ func (s *store) arrowHashConnection(ctx context.Context, keys []string) *connect
 	return conn
 }
 
+// fetchArrowHashValues adapts the columnar reply for SQL operators still using
+// row-oriented inputs. Simple snapshot projections can consume it directly.
 func (c *connectionImpl) fetchArrowHashValues(ctx context.Context, keys, fields []string) ([][]any, error) {
-	if len(fields) == 0 || len(fields) > arrowHashScanFields {
-		return nil, errorf(adbc.StatusInvalidArgument, "ARROW.HMGET requires 1 to %d fields", arrowHashScanFields)
-	}
-	var packed []byte
-	for _, field := range fields {
-		if len(field) > 65535 || len(packed)+2+len(field) >= arrowHashScanRequestBytes {
-			return nil, errorf(adbc.StatusInvalidArgument, "ARROW.HMGET field list exceeds its request budget")
-		}
-		packed = binary.BigEndian.AppendUint16(packed, uint16(len(field)))
-		packed = append(packed, field...)
-	}
 	out := make([][]any, len(keys))
-	for start := 0; start < len(keys); {
-		end, size, count := start, len(packed), 0
-		for end < len(keys) && count < arrowHashScanRows && size+len(keys[end]) <= arrowHashScanRequestBytes {
-			if keys[end] != "" {
-				size += len(keys[end])
-				count++
-			}
-			end++
-		}
-		if start == end {
-			return nil, errorf(adbc.StatusInvalidArgument, "ARROW.HMGET key exceeds its request budget")
-		}
-		if count != 0 {
-			if err := c.fetchArrowHashPage(ctx, string(packed), keys[start:end], len(fields), out[start:end]); err != nil {
-				return nil, err
-			}
-		}
-		start = end
+	err := c.fetchArrowHashPages(ctx, keys, fields, func(record arrow.RecordBatch, positions []int) error {
+		materializeArrowHashRows(record, positions, out)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
-func (c *connectionImpl) fetchArrowHashPage(ctx context.Context, packed string, keys []string, fields int, out [][]any) error {
-	if err := cancelled(ctx); err != nil {
+func packArrowHashFields(fields []string) (string, error) {
+	if len(fields) == 0 || len(fields) > arrowHashScanFields {
+		return "", errorf(adbc.StatusInvalidArgument, "ARROW.HMGET requires 1 to %d fields", arrowHashScanFields)
+	}
+	var packed []byte
+	for _, field := range fields {
+		if len(field) > 65535 || len(packed)+2+len(field) >= arrowHashScanRequestBytes {
+			return "", errorf(adbc.StatusInvalidArgument, "ARROW.HMGET field list exceeds its request budget")
+		}
+		packed = binary.BigEndian.AppendUint16(packed, uint16(len(field)))
+		packed = append(packed, field...)
+	}
+	return string(packed), nil
+}
+
+type arrowHashRequest struct {
+	args      []string
+	positions []int
+}
+
+func projectedArrowHashRequest(packed string, keys []string, positions []int) arrowHashRequest {
+	args := make([]string, 2, len(positions)+2)
+	args[0], args[1] = "ARROW.HMGET", packed
+	for _, i := range positions {
+		args = append(args, keys[i])
+	}
+	return arrowHashRequest{args: args, positions: positions}
+}
+
+func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields []string, consume func(arrow.RecordBatch, []int) error) error {
+	packed, err := packArrowHashFields(fields)
+	if err != nil {
 		return err
 	}
-	args := make([]string, 2, len(keys)+2)
-	args[0], args[1] = "ARROW.HMGET", packed
-	positions := make([]int, 0, len(keys))
-	for i, key := range keys {
-		if key != "" {
-			args = append(args, key)
-			positions = append(positions, i)
+	requests := make([]arrowHashRequest, 0, arrowHashPipelinePages)
+	batchBytes := 0
+	for start := 0; start < len(keys); {
+		end, size := start, len(packed)
+		positions := make([]int, 0, min(arrowHashScanRows, len(keys)-start))
+		for end < len(keys) && len(positions) < arrowHashScanRows && size+len(keys[end]) <= arrowHashScanRequestBytes {
+			if keys[end] != "" {
+				size += len(keys[end])
+				positions = append(positions, end)
+			}
+			end++
 		}
-	}
-	if len(positions) == 0 {
-		return nil
-	}
-	payload, err := c.requestArrowHashPage(ctx, args)
-	if err != nil {
-		if ctxErr := cancelled(ctx); ctxErr != nil {
-			return ctxErr
+		if start == end {
+			return errorf(adbc.StatusInvalidArgument, "ARROW.HMGET key exceeds its request budget")
 		}
-		if native, ok := err.(arrowSearchServerError); ok {
-			switch {
-			case native.Error() == "ERR Arrow HASH read exceeds reply budget" && len(positions) > 1:
-				mid := positions[len(positions)/2]
-				if err := c.fetchArrowHashPage(ctx, packed, keys[:mid], fields, out[:mid]); err != nil {
+		if len(positions) != 0 {
+			if len(requests) == cap(requests) || len(requests) > 0 && batchBytes+size > arrowHashScanRequestBytes {
+				if err := c.consumeArrowHashRequests(ctx, packed, keys, len(fields), requests, consume); err != nil {
 					return err
 				}
-				return c.fetchArrowHashPage(ctx, packed, keys[mid:], fields, out[mid:])
-			case strings.HasPrefix(native.Error(), "ERR unknown command"):
-				return errorf(adbc.StatusNotImplemented, "Arrow scan transport requires the Apache Arrow Redis module with ARROW.HMGET")
-			case strings.HasPrefix(native.Error(), "NOPERM "):
-				return errorf(adbc.StatusUnauthorized, "ARROW.HMGET: %v", native)
+				clear(requests)
+				requests, batchBytes = requests[:0], 0
 			}
+			requests = append(requests, projectedArrowHashRequest(packed, keys, positions))
+			batchBytes += size
 		}
-		var status adbc.Error
-		if errors.As(err, &status) {
-			return status
+		start = end
+	}
+	return c.consumeArrowHashRequests(ctx, packed, keys, len(fields), requests, consume)
+}
+
+func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed string, keys []string, fields int, requests []arrowHashRequest, consume func(arrow.RecordBatch, []int) error) error {
+	replies, err := c.requestArrowHashBatch(ctx, requests)
+	if err != nil {
+		return arrowHashReadError(ctx, "ARROW.HMGET", err)
+	}
+	for i, reply := range replies {
+		positions := requests[i].positions
+		if reply.err != nil {
+			if reply.err.Error() == "ERR Arrow HASH read exceeds reply budget" && len(positions) > 1 {
+				// The socket has already been drained. Split only the command
+				// that Redis explicitly refused and preserve input row order.
+				mid := len(positions) / 2
+				halves := []arrowHashRequest{
+					projectedArrowHashRequest(packed, keys, positions[:mid]),
+					projectedArrowHashRequest(packed, keys, positions[mid:]),
+				}
+				if err := c.consumeArrowHashRequests(ctx, packed, keys, fields, halves, consume); err != nil {
+					return err
+				}
+				continue
+			}
+			return arrowHashReadError(ctx, "ARROW.HMGET", reply.err)
 		}
-		return errorf(adbc.StatusIO, "ARROW.HMGET failed: %v", err)
-	}
-	start := time.Now()
-	if err := decodeArrowHashPage(payload, keys, positions, fields, out); err != nil {
-		return err
-	}
-	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-		metrics.projectedPages.Add(1)
-		metrics.rows.Add(int64(len(positions)))
-		metrics.ipcBytes.Add(int64(len(payload)))
-		metrics.decodeNanos.Add(int64(time.Since(start)))
-	}
-	if d, _ := ctx.Value(diagnosticsContextKey{}).(*executionDiagnostics); d != nil {
-		d.arrowHashPages.Add(1)
-		d.arrowHashRows.Add(int64(len(positions)))
+		start := time.Now()
+		record, err := readArrowHashPage(reply.payload, keys, positions, fields)
+		if err != nil {
+			return err
+		}
+		recordArrowHashMetrics(ctx, true, len(positions), len(reply.payload), time.Since(start))
+		err = consume(record, positions)
+		record.Release()
+		if err != nil {
+			return err
+		}
+		replies[i].payload = nil
 	}
 	return cancelled(ctx)
 }
 
-func (c *connectionImpl) requestArrowHashPage(ctx context.Context, args []string) ([]byte, error) {
+type arrowHashReply struct {
+	payload []byte
+	err     error // a complete Redis error reply, which does not desynchronize RESP
+}
+
+func (c *connectionImpl) requestArrowHashBatch(ctx context.Context, requests []arrowHashRequest) ([]arrowHashReply, error) {
+	if len(requests) == 0 {
+		return nil, nil
+	}
 	start := time.Now()
-	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	if metrics != nil {
 		defer func() { metrics.requestNanos.Add(int64(time.Since(start))) }()
 	}
 	wire, err := c.leaseArrowSearch(ctx)
 	if err != nil {
 		return nil, err
 	}
-	payload, err := wire.requestIPC(ctx, args, arrowHashScanReplyBytes)
-	_, completeErrorReply := err.(arrowSearchServerError)
-	c.arrowSearchPool.release(wire, err == nil || completeErrorReply)
-	return payload, err
+	reusable := false
+	defer func() { c.arrowSearchPool.release(wire, reusable) }()
+	commands := make([][]string, len(requests))
+	for i, req := range requests {
+		commands[i] = req.args
+	}
+	if err := wire.sendDirect(ctx, commands); err != nil {
+		return nil, err
+	}
+	if metrics != nil {
+		metrics.wireBatches.Add(1)
+	}
+	replies := make([]arrowHashReply, len(requests))
+	for i, req := range requests {
+		payload, err := wire.readIPC(req.args[0], arrowHashScanReplyBytes)
+		if _, complete := err.(arrowSearchServerError); err != nil && !complete {
+			return nil, err
+		}
+		replies[i] = arrowHashReply{payload: payload, err: err}
+	}
+	reusable = true
+	return replies, nil
+}
+
+func arrowHashReadError(ctx context.Context, command string, err error) error {
+	if ctxErr := cancelled(ctx); ctxErr != nil {
+		return ctxErr
+	}
+	if native, ok := err.(arrowSearchServerError); ok {
+		switch {
+		case strings.HasPrefix(native.Error(), "ERR unknown command"):
+			return errorf(adbc.StatusNotImplemented, "Arrow scan transport requires the Apache Arrow Redis module with %s", command)
+		case strings.HasPrefix(native.Error(), "NOPERM "):
+			return errorf(adbc.StatusUnauthorized, "%s: %v", command, native)
+		}
+	}
+	var status adbc.Error
+	if errors.As(err, &status) {
+		return status
+	}
+	return errorf(adbc.StatusIO, "%s failed: %v", command, err)
+}
+
+func recordArrowHashMetrics(ctx context.Context, projected bool, rows, size int, elapsed time.Duration) {
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		if projected {
+			metrics.projectedPages.Add(1)
+		} else {
+			metrics.fullPages.Add(1)
+		}
+		metrics.rows.Add(int64(rows))
+		metrics.ipcBytes.Add(int64(size))
+		metrics.decodeNanos.Add(int64(elapsed))
+	}
+	if d, _ := ctx.Value(diagnosticsContextKey{}).(*executionDiagnostics); d != nil {
+		d.arrowHashPages.Add(1)
+		d.arrowHashRows.Add(int64(rows))
+	}
 }
 
 func decodeArrowHashPage(payload []byte, keys []string, positions []int, fields int, out [][]any) error {
-	invalid := func() error { return errorf(adbc.StatusInvalidData, "invalid ARROW.HMGET IPC page") }
+	record, err := readArrowHashPage(payload, keys, positions, fields)
+	if err != nil {
+		return err
+	}
+	defer record.Release()
+	materializeArrowHashRows(record, positions, out)
+	return nil
+}
+
+func readArrowHashPage(payload []byte, keys []string, positions []int, fields int) (arrow.RecordBatch, error) {
+	invalid := func() (arrow.RecordBatch, error) {
+		return nil, errorf(adbc.StatusInvalidData, "invalid ARROW.HMGET IPC page")
+	}
 	wire, reader, err := readHashScanIPC(payload)
 	if err != nil {
 		return invalid()
@@ -201,15 +304,26 @@ func decodeArrowHashPage(payload []byte, keys []string, positions []int, fields 
 	}
 	record := reader.RecordBatch()
 	keyColumn := record.Column(0).(*array.Binary)
-	columns := make([]*array.Binary, fields)
+	for row, pos := range positions {
+		if keyColumn.IsNull(row) || string(keyColumn.Value(row)) != keys[pos] {
+			return invalid()
+		}
+	}
+	record.Retain()
+	if reader.Next() || reader.Err() != nil || wire.Len() != 0 {
+		record.Release()
+		return invalid()
+	}
+	return record, nil
+}
+
+func materializeArrowHashRows(record arrow.RecordBatch, positions []int, out [][]any) {
+	columns := make([]*array.Binary, int(record.NumCols())-1)
 	for i := range columns {
 		columns[i] = record.Column(i + 1).(*array.Binary)
 	}
 	for row, pos := range positions {
-		if keyColumn.IsNull(row) || !bytes.Equal(keyColumn.Value(row), []byte(keys[pos])) {
-			return invalid()
-		}
-		values := make([]any, fields)
+		values := make([]any, len(columns))
 		for i, column := range columns {
 			if !column.IsNull(row) {
 				values[i] = string(column.Value(row))
@@ -217,61 +331,48 @@ func decodeArrowHashPage(payload []byte, keys []string, positions []int, fields 
 		}
 		out[pos] = values
 	}
-	if reader.Next() || reader.Err() != nil || wire.Len() != 0 {
-		return invalid()
-	}
-	return nil
 }
 
-// readFullArrowHashes preserves the application's atomic whole-HASH images.
-// Each command has one key, so Redis Software can route unrelated live keys
-// independently. Callers retain their existing identity and predicate checks.
+// Each command retains the atomic whole-HASH image and uses one key so
+// Redis Software can route unrelated live keys independently.
 func (c *connectionImpl) readFullArrowHashes(ctx context.Context, keys []string, external bool) ([]aggRow, error) {
 	out := make([]aggRow, len(keys))
-	for i, key := range keys {
-		if err := cancelled(ctx); err != nil {
-			return nil, err
+	for start := 0; start < len(keys); {
+		end, size := start, 0
+		requests := make([]arrowHashRequest, 0, min(len(keys)-start, arrowHashPipelinePages))
+		for end < len(keys) && len(requests) < cap(requests) && (end == start || size+len(keys[end]) <= arrowHashScanRequestBytes) {
+			key := keys[end]
+			requests = append(requests, arrowHashRequest{args: []string{"ARROW.HGETALL", key}})
+			size += len(key)
+			end++
 		}
-		payload, err := c.requestArrowHashPage(ctx, []string{"ARROW.HGETALL", key})
+		replies, err := c.requestArrowHashBatch(ctx, requests)
 		if err != nil {
-			if ctxErr := cancelled(ctx); ctxErr != nil {
-				return nil, ctxErr
-			}
-			if native, ok := err.(arrowSearchServerError); ok {
-				switch {
-				case external && strings.HasPrefix(native.Error(), "WRONGTYPE "):
+			return nil, arrowHashReadError(ctx, "ARROW.HGETALL", err)
+		}
+		for offset, reply := range replies {
+			if reply.err != nil {
+				if external && strings.HasPrefix(reply.err.Error(), "WRONGTYPE ") {
 					continue
-				case strings.HasPrefix(native.Error(), "ERR unknown command"):
-					return nil, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires the Apache Arrow Redis module with ARROW.HGETALL")
-				case strings.HasPrefix(native.Error(), "NOPERM "):
-					return nil, errorf(adbc.StatusUnauthorized, "ARROW.HGETALL: %v", native)
+				}
+				return nil, arrowHashReadError(ctx, "ARROW.HGETALL", reply.err)
+			}
+			started := time.Now()
+			row, err := decodeFullArrowHash(reply.payload)
+			if err != nil {
+				return nil, err
+			}
+			rows := 0
+			if row != nil {
+				rows = 1
+				if external {
+					row[keyField] = keys[start+offset]
 				}
 			}
-			return nil, errorf(adbc.StatusIO, "ARROW.HGETALL failed: %v", err)
+			out[start+offset] = row
+			recordArrowHashMetrics(ctx, false, rows, len(reply.payload), time.Since(started))
 		}
-		start := time.Now()
-		row, err := decodeFullArrowHash(payload)
-		if err != nil {
-			return nil, err
-		}
-		if external && row != nil {
-			row[keyField] = key
-		}
-		out[i] = row
-		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-			metrics.fullPages.Add(1)
-			metrics.ipcBytes.Add(int64(len(payload)))
-			metrics.decodeNanos.Add(int64(time.Since(start)))
-			if row != nil {
-				metrics.rows.Add(1)
-			}
-		}
-		if d, _ := ctx.Value(diagnosticsContextKey{}).(*executionDiagnostics); d != nil {
-			d.arrowHashPages.Add(1)
-			if row != nil {
-				d.arrowHashRows.Add(1)
-			}
-		}
+		start = end
 	}
 	return out, cancelled(ctx)
 }

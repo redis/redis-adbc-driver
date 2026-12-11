@@ -399,7 +399,7 @@ func (s *store) sweepTempOwner(ctx context.Context, id string) error {
 		}
 	}
 	// Remove the owner entry unless the owner came back meanwhile.
-	err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+	err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 		n, err := tx.Exists(ctx, key).Result()
 		if err != nil || n > 0 {
 			return err

@@ -107,7 +107,7 @@ func (s *store) putView(ctx context.Context, v *viewMeta) error {
 	}
 	key := viewKey(v.Schema, v.Name)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if n, err := tx.Exists(ctx, metaKey(v.Schema, v.Name), sequenceKey(v.Schema, v.Name), sqlIndexKey(v.Schema, v.Name)).Result(); err != nil {
 				return err
 			} else if n > 0 {
@@ -162,7 +162,7 @@ func (s *store) putView(ctx context.Context, v *viewMeta) error {
 func (s *store) updateView(ctx context.Context, schema, name string, fn func(*viewMeta) error) error {
 	key := viewKey(schema, name)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			raw, err := tx.Get(ctx, key).Result()
 			if errors.Is(err, goredis.Nil) {
 				return viewNotFound(schema, name)
@@ -233,7 +233,7 @@ func (s *store) renameView(ctx context.Context, schema, name string, to TableNam
 	}
 	oldKey, newKey, tableKey := viewKey(schema, name), viewKey(schema, newName), metaKey(schema, newName)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			raw, err := tx.Get(ctx, oldKey).Result()
 			if errors.Is(err, goredis.Nil) {
 				return viewNotFound(schema, name)

@@ -333,7 +333,7 @@ func (e *executor) runSequence(ctx context.Context, st *SequenceStmt) error {
 			}
 		}
 		raw, _ := json.Marshal(m)
-		return e.store.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		return watchRedis(ctx, e.store.redis(ctx), func(tx redisWatchTx) error {
 			n, err := tx.Exists(ctx, key, metaKey(schema, name), viewKey(schema, name), sqlIndexKey(schema, name)).Result()
 			if err != nil {
 				return err
@@ -377,7 +377,7 @@ func (e *executor) runSequence(ctx context.Context, st *SequenceStmt) error {
 func (e *executor) mutateSequence(ctx context.Context, schema, name string, fn func(*sequenceMeta) error, drop, ifExists bool) error {
 	key := sequenceKey(schema, name)
 	for attempt := 0; attempt < 100; attempt++ {
-		err := e.store.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, e.store.redis(ctx), func(tx redisWatchTx) error {
 			raw, err := tx.Get(ctx, key).Bytes()
 			if errors.Is(err, goredis.Nil) {
 				if ifExists {

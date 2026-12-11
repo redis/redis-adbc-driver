@@ -33,6 +33,8 @@ func (s *store) paginationCaps(ctx context.Context, index string) [2]int64 {
 		// Do not probe administrative commands and pollute their ACL log.
 		username := ""
 		switch c := s.redis(ctx).(type) {
+		case *directRedisClient:
+			username = c.cfg.single.Username
 		case *goredis.Client:
 			username = c.Options().Username
 		case *goredis.ClusterClient:

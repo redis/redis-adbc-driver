@@ -21,6 +21,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/ipc"
 	"github.com/apache/arrow-go/v18/arrow/memory"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 type arrowSearchWire struct {
@@ -42,7 +43,10 @@ func (w *arrowSearchWire) Close() error {
 }
 
 func (c *connectionImpl) dialArrowSearch(ctx context.Context, t timeouts) (*arrowSearchWire, error) {
-	opts := c.clientCfg.single
+	return dialRedisWire(ctx, c.clientCfg.single, t, false)
+}
+
+func dialRedisWire(ctx context.Context, opts *goredis.Options, t timeouts, useConfiguredDialer bool) (*arrowSearchWire, error) {
 	network := opts.Network
 	if network == "" {
 		network = "tcp"
@@ -50,7 +54,9 @@ func (c *connectionImpl) dialArrowSearch(ctx context.Context, t timeouts) (*arro
 	dialer := &net.Dialer{Timeout: t.dial}
 	var conn net.Conn
 	var err error
-	if opts.TLSConfig == nil {
+	if useConfiguredDialer && opts.Dialer != nil {
+		conn, err = opts.Dialer(ctx, network, opts.Addr)
+	} else if opts.TLSConfig == nil {
 		conn, err = dialer.DialContext(ctx, network, opts.Addr)
 	} else {
 		tlsDialer := tls.Dialer{NetDialer: dialer, Config: opts.TLSConfig}
@@ -72,7 +78,7 @@ func (c *connectionImpl) dialArrowSearch(ctx context.Context, t timeouts) (*arro
 	if err = wire.hello(ctx, args); err != nil {
 		wire.Close()
 		// Never include an authentication reply that could echo a credential.
-		return nil, errorf(adbc.StatusIO, "ARROW.SEARCH could not negotiate RESP3 or authenticate")
+		return nil, errorf(adbc.StatusIO, "direct Redis connection could not negotiate RESP3 or authenticate")
 	}
 	if opts.DB != 0 {
 		if err := wire.send(ctx, []string{"SELECT", strconv.Itoa(opts.DB)}); err != nil {
@@ -82,7 +88,7 @@ func (c *connectionImpl) dialArrowSearch(ctx context.Context, t timeouts) (*arro
 		kind, header, err := wire.header()
 		if err != nil || kind != '+' || header != "OK" {
 			wire.Close()
-			return nil, errorf(adbc.StatusIO, "ARROW.SEARCH could not select the Redis database")
+			return nil, errorf(adbc.StatusIO, "direct Redis connection could not select the database")
 		}
 	}
 	return wire, nil
@@ -247,6 +253,10 @@ func (w *arrowSearchWire) requestIPC(ctx context.Context, args []string, limit i
 	if err := w.send(ctx, args); err != nil {
 		return nil, err
 	}
+	return w.readIPC(args[0], limit)
+}
+
+func (w *arrowSearchWire) readIPC(command string, limit int) ([]byte, error) {
 	kind, header, err := w.header()
 	if err != nil {
 		return nil, err
@@ -256,7 +266,7 @@ func (w *arrowSearchWire) requestIPC(ctx context.Context, args []string, limit i
 	}
 	size, err := respSize(header, limit)
 	if err != nil {
-		return nil, errorf(adbc.StatusInvalidData, "%s result exceeds its byte budget or has an invalid length", args[0])
+		return nil, errorf(adbc.StatusInvalidData, "%s result exceeds its byte budget or has an invalid length", command)
 	}
 	return w.bulk(size)
 }

@@ -226,7 +226,7 @@ func (e *executor) refreshMatView(ctx context.Context, m *tableMeta, noData bool
 		return 0, err
 	}
 	sent := false
-	err = e.store.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+	err = watchRedis(ctx, e.store.redis(ctx), func(tx redisWatchTx) error {
 		cur, err := e.store.getTableWith(ctx, tx, m.Schema, m.Name)
 		if err != nil {
 			return err

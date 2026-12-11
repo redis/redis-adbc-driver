@@ -571,7 +571,9 @@ func namesFor(schema, table string, n int64) tableNames {
 
 // lastNames returns the N of the last names handed out for a table name.
 // The counter only saves probing: every candidate is still checked.
-func (s *store) lastNames(ctx context.Context, c goredis.Cmdable, schema, table string) (int64, error) {
+func (s *store) lastNames(ctx context.Context, c interface {
+	HGet(context.Context, string, string) *goredis.StringCmd
+}, schema, table string) (int64, error) {
 	if isTempSchema(schema) {
 		return s.tempLastNames(rowPrefix(schema, table)), nil
 	}
@@ -662,7 +664,7 @@ func (s *store) claimNames(ctx context.Context, schema, table string, access ...
 // freeNames is claimNames inside a transaction that watches prefixesKey,
 // indexesKey and releasedKey: it only reads, and the caller reserves the
 // names it returns in the transaction (reserveNames).
-func (s *store) freeNames(ctx context.Context, tx *goredis.Tx, schema, table string) (tableNames, error) {
+func (s *store) freeNames(ctx context.Context, tx redisWatchTx, schema, table string) (tableNames, error) {
 	last, err := s.lastNames(ctx, tx, schema, table)
 	if err != nil {
 		return tableNames{}, err
@@ -968,7 +970,7 @@ func (s *store) updateTableTx(ctx context.Context, schema, table string, atRowID
 		watch = append(watch, seq)
 	}
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			m, err := s.getTableWith(ctx, tx, schema, table)
 			if err != nil {
 				return err
@@ -1067,7 +1069,7 @@ type store struct {
 	searchCaps             [2]int64
 
 	searchAggregateCapKnown bool // initialized with searchCapsOnce
-	// client is a *goredis.Client, or a *goredis.ClusterClient when the
+	// A native client is a *goredis.Client, or a *goredis.ClusterClient when the
 	// server exposes the OSS Cluster API.
 	client goredis.UniversalClient
 
@@ -1132,6 +1134,17 @@ func (n searchConn) Do(ctx context.Context, args ...any) *goredis.Cmd { return o
 // search command for an index (including FT.CURSOR READ, whose cursor lives
 // on the node that created it) goes to the same node, which coordinates the
 // query across shards.
+func (c searchConn) endpoint() string {
+	switch client := c.c.(type) {
+	case *goredis.Client:
+		return client.Options().Addr
+	case *directRedisClient:
+		return client.cfg.single.Addr
+	default:
+		return ""
+	}
+}
+
 func (s *store) search(ctx context.Context, index string) (searchConn, error) {
 	cc, ok := s.redis(ctx).(*goredis.ClusterClient)
 	if !ok {
@@ -1372,7 +1385,7 @@ func (s *store) createTable(ctx context.Context, meta *tableMeta, ifNotExists bo
 	// transaction, unless the table was created meanwhile.
 	won := false
 	for attempt := 0; attempt < 20 && !won; attempt++ {
-		err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if n, err := tx.Exists(ctx, key, viewKey(meta.Schema, meta.Name), sequenceKey(meta.Schema, meta.Name), sqlIndexKey(meta.Schema, meta.Name)).Result(); err != nil || n > 0 {
 				return err
 			}
@@ -1561,7 +1574,7 @@ func (s *store) truncateTables(ctx context.Context, metas []*tableMeta, restartI
 	sent := false
 	for attempt := 0; attempt < 20; attempt++ {
 		sent = false
-		err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			raws := make([][]byte, len(ts))
 			for i, t := range ts {
 				cur, err := s.getTableWith(ctx, tx, t.meta.Schema, t.meta.Name)
@@ -1776,7 +1789,7 @@ func (s *store) dropTable(ctx context.Context, schema, table string, ifExists bo
 		if testHookDropping != nil {
 			testHookDropping()
 		}
-		err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			raw, err := tx.Get(ctx, key).Result()
 			if err != nil && !errors.Is(err, goredis.Nil) {
 				return err

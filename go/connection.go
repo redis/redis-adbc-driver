@@ -78,6 +78,10 @@ type connectionImpl struct {
 	writeFollows bool
 }
 
+func (c *connectionImpl) directArrowBackend() bool {
+	return c != nil && c.clientCfg != nil && c.clientCfg.direct
+}
+
 func (c *connectionImpl) arrowSearchSingleEndpoint() bool {
 	c.store.mu.Lock()
 	defer c.store.mu.Unlock()
@@ -92,6 +96,9 @@ func (c *connectionImpl) executor() *executor {
 }
 
 func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, error) {
+	if key == OptionStringBackend {
+		return backendName(c.directArrowBackend()), nil
+	}
 	if key == OptionStringTelemetrySnapshot {
 		if c.usage == nil {
 			return "{}", nil

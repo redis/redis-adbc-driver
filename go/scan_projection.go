@@ -3,7 +3,10 @@
 
 package redis
 
-import "github.com/apache/arrow-adbc/go/adbc"
+import (
+	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow/array"
+)
 
 // scanProjection binds bare output columns to HASH fields once. The ordinary
 // scan still owns fetching, existence/readiness checks and cancellation. Only
@@ -32,6 +35,7 @@ type scanProjection struct {
 	consumeUnmanaged func(string, []any) error
 	// Positional HASH bindings are private to authoritative simple projections.
 	consumeHash       func([]any) error
+	consumeArrowHash  func(hashProjectionRow) error
 	hashExclusive     bool // scalar consumer: every needed field comes from HMGET
 	hashFields        []string
 	hashPositions     []int
@@ -255,11 +259,35 @@ func (p *scanProjection) decodeInto(raw aggRow, row []Value) error {
 // decodeHashInto preserves decodeInto's metadata order and missing-value rules.
 // Bound NULL-marker positions preserve defaults without constructing row maps.
 func (p *scanProjection) decodeHashInto(vals []any, row []Value) error {
-	if len(vals) != len(p.hashFields)+1 {
-		return errorf(adbc.StatusInternal, "unexpected HMGET row width %d", len(vals))
+	return p.decodeHashProjection(hashProjectionRow{native: vals}, row)
+}
+
+// hashProjectionRow reads SQL inputs directly from an IPC batch's binary
+// columns when available. Only decoded SQL values outlive the input page.
+type hashProjectionRow struct {
+	native  []any
+	columns []*array.Binary
+	index   int
+}
+
+func (r hashProjectionRow) value(i int) (string, bool) {
+	if r.columns == nil {
+		value, ok := r.native[i].(string)
+		return value, ok
+	}
+	column := r.columns[i]
+	if column.IsNull(r.index) {
+		return "", false
+	}
+	return string(column.Value(r.index)), true
+}
+
+func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Value) error {
+	if len(input.native)+len(input.columns) != len(p.hashFields)+1 {
+		return errorf(adbc.StatusInternal, "unexpected HMGET row width %d", len(input.native)+len(input.columns))
 	}
 	id := nullValue(typeInt64)
-	if raw, ok := vals[0].(string); ok {
+	if raw, ok := input.value(0); ok {
 		var err error
 		id, err = decodeStored(raw, typeInt64)
 		if err != nil {
@@ -273,12 +301,12 @@ func (p *scanProjection) decodeHashInto(vals []any, row []Value) error {
 		c := &p.columns[i]
 		var v Value
 		var err error
-		if raw, ok := vals[p.hashPositions[i]].(string); ok {
+		if raw, ok := input.value(p.hashPositions[i]); ok {
 			v, err = c.decode(raw)
 		} else {
 			v = nullValue(c.column.Type)
 			if c.column.MissingThrough > 0 && !id.Null {
-				if _, explicitNull := vals[p.hashNullPositions[i]].(string); !explicitNull {
+				if _, explicitNull := input.value(p.hashNullPositions[i]); !explicitNull {
 					v, err = c.column.missingValueForID(id.I)
 				}
 			}

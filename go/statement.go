@@ -147,7 +147,7 @@ func (s *statementImpl) GetOption(ctx context.Context, key string) (string, erro
 	case OptionStringArrowScanMetrics:
 		return s.scanMetrics.json(), nil
 	case OptionStringScanTransport:
-		if s.scanWithArrow {
+		if s.scanWithArrow || s.conn.directArrowBackend() {
 			return "arrow", nil
 		}
 		return "native", nil
@@ -318,6 +318,9 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 	case OptionStringScanTransport:
 		if val != "native" && val != "arrow" {
 			return errorf(adbc.StatusInvalidArgument, "scan_transport must be native or arrow")
+		}
+		if val == "native" && s.conn.directArrowBackend() {
+			return errorf(adbc.StatusInvalidArgument, "native scan transport requires the native database backend")
 		}
 		s.scanWithArrow = val == "arrow"
 		return nil
@@ -753,13 +756,14 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	if err != nil {
 		return execResult{}, err
 	}
-	if s.scanWithArrow {
-		if len(parsed) != 1 {
-			return execResult{}, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires one SQL SELECT")
-		}
-		if _, ok := parsed[0].Stmt.(*SelectStmt); !ok {
-			return execResult{}, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires one SQL SELECT")
-		}
+	var selectStatement bool
+	if len(parsed) == 1 {
+		_, selectStatement = parsed[0].Stmt.(*SelectStmt)
+	}
+	if s.scanWithArrow && !selectStatement {
+		return execResult{}, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires one SQL SELECT")
+	}
+	if s.scanWithArrow || (selectStatement && s.conn.directArrowBackend() && !s.conn.store.hasSharedReadView()) {
 		s.scanMetrics = &arrowHashScanMetrics{}
 		ctx = context.WithValue(ctx, arrowHashScanKey{}, s.conn)
 		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, s.scanMetrics)

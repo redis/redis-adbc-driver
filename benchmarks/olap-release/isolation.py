@@ -381,6 +381,11 @@ def redis_options(config):
             "adbc.redis.telemetry.enabled": "false"}
 
 
+def uses_arrow_scan(config):
+    return (config.get("scan_transport") == "arrow"
+            or config.get("db_kwargs", {}).get("adbc.redis.backend") == "arrow")
+
+
 def redis_library():
     """The native library the Redis routes load (#754): its file name and SHA-256, never its path."""
     from adbc_driver_redis import _driver_path
@@ -738,8 +743,8 @@ def engine_worker(args):
     # Only the warm-up is instrumented, so the timed runs stay comparable with
     # earlier records. The coordinator reads and sanitizes the private sidecar.
     sidecar = args.artifacts / diagnostics.WARMUP_SIDECAR.format(engine=args.engine)
-    arrow_scan = args.engine == "redis" and (
-        json.loads((args.private / "connection.json").read_text()).get("scan_transport") == "arrow")
+    arrow_scan = args.engine == "redis" and uses_arrow_scan(
+        json.loads((args.private / "connection.json").read_text()))
     try:
         conn, provenance = connect_engine(args)
         provenance["process_cpu_affinity"] = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
@@ -822,9 +827,14 @@ def engine_worker(args):
                 keys = ("hmget_pages", "hgetall_pages", "rows", "ipc_bytes", "request_ns", "decode_ns")
                 if any(type(proof.get(key)) is not int or proof[key] < 0 for key in keys):
                     raise ValueError("invalid Arrow scan metrics")
+                performance_keys = ("wire_batches", "columnar_pages")
+                if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
+                       for key in performance_keys):
+                    raise ValueError("invalid Arrow scan performance metrics")
                 status.setdefault("redis_arrow_scans", []).append({
                     "repeat": repeat, "command": "ARROW.HMGET", "pages": proof["hmget_pages"],
-                    **{key: proof[key] for key in keys if key != "hmget_pages"}})
+                    **{key: proof[key] for key in keys if key != "hmget_pages"},
+                    **{key: proof[key] for key in performance_keys if key in proof}})
             if diagnostics_dir is not None:
                 status["duckdb_adbc_execution_diagnostics"]["runs"].append(
                     {"repeat": repeat, **diagnostics.collect_run(diagnostics_dir, repeat)})
