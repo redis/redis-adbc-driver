@@ -17,7 +17,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/array"
 )
 
-// OptionStringArrowCompute enables bounded integer compute on managed Arrow scans.
+// OptionStringArrowCompute enables bounded compute on managed Arrow scans.
 const OptionStringArrowCompute = "adbc.redis.arrow_compute"
 
 type arrowComputeKey struct{}
@@ -27,6 +27,7 @@ type arrowComputePlan struct {
 	Projection []int                   `json:"projection,omitempty"`
 	Filters    []arrowComputeFilter    `json:"filters,omitempty"`
 	Reductions []arrowComputeReduction `json:"reductions,omitempty"`
+	Aggregate  *arrowFixedPlan         `json:"aggregate,omitempty"`
 	Join       *arrowComputeJoin       `json:"join,omitempty"`
 }
 
@@ -39,6 +40,13 @@ type arrowComputeFilter struct {
 type arrowComputeReduction struct {
 	Op    string `json:"op"`
 	Field *int   `json:"field,omitempty"`
+}
+
+func (p arrowComputePlan) command() string {
+	if p.Aggregate != nil {
+		return "ARROW.HASHAGGREGATE"
+	}
+	return "ARROW.HASHCOMPUTE"
 }
 
 func readArrowComputePage(payload io.Reader) (arrow.RecordBatch, error) {
@@ -92,7 +100,7 @@ func (c *connectionImpl) computeArrowHashes(ctx context.Context, prefix string, 
 			if len(requests) > 0 && size+bytes > arrowHashScanRequestBytes {
 				break
 			}
-			args := []string{"ARROW.HASHCOMPUTE", string(spec), packed}
+			args := []string{plan.command(), string(spec), packed}
 			requests = append(requests, arrowHashRequest{args: append(args, physical[end:stop]...)})
 			sizes = append(sizes, stop-end)
 			bytes += size
@@ -121,11 +129,17 @@ func (c *connectionImpl) computeArrowHashBatch(ctx context.Context, requests []a
 		return err
 	})
 	if err != nil {
-		return arrowHashReadError(ctx, "ARROW.HASHCOMPUTE", err)
+		return arrowHashReadError(ctx, plan.command(), err)
 	}
 	for _, reply := range replies {
 		if reply.err != nil {
-			return arrowHashReadError(ctx, "ARROW.HASHCOMPUTE", reply.err)
+			if plan.Aggregate != nil {
+				if native, ok := reply.err.(arrowSearchServerError); ok &&
+					native.Error() == "ERR Arrow HASH aggregate value exceeds fixed-point budget" {
+					return errArrowFixedBudget
+				}
+			}
+			return arrowHashReadError(ctx, plan.command(), reply.err)
 		}
 	}
 	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
@@ -140,11 +154,17 @@ func (c *connectionImpl) computeArrowHashBatch(ctx context.Context, requests []a
 			if len(plan.Projection) != 0 {
 				metrics.computeProjectionPages.Add(1)
 			}
-			if len(plan.Filters) != 0 {
+			if len(plan.Filters) != 0 || plan.Aggregate != nil && len(plan.Aggregate.Filters) != 0 {
 				metrics.computeFilterPages.Add(1)
 			}
-			if len(plan.Reductions) != 0 {
+			if len(plan.Reductions) != 0 || plan.Aggregate != nil {
 				metrics.computeReductionPages.Add(1)
+			}
+			if plan.Aggregate != nil {
+				metrics.computeFixedPages.Add(1)
+				if len(plan.Aggregate.Groups) != 0 {
+					metrics.computeGroupedPages.Add(1)
+				}
 			}
 			if plan.Join != nil {
 				metrics.computeJoinPages.Add(1)

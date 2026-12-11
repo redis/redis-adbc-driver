@@ -2990,6 +2990,9 @@ func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp whe
 	if groups, handled, err := e.snapshotMetadataCount(ctx, plan, wp, aggs); handled {
 		return groups, err
 	}
+	if groups, handled, err := e.arrowFixedAggregate(ctx, plan, wp, aggs, params); handled || err != nil {
+		return groups, err
+	}
 	if ctx.Value(arrowComputeKey{}) != nil && len(plan.sel.GroupBy) == 0 &&
 		len(aggregateRepresentativeNeed(plan, aggs)) == 0 && parallelAggregates(aggs, plan.meta.types()) {
 		if _, ok := bindArrowScalarPlan(plan.meta, wp, params, aggs); ok {
@@ -3338,7 +3341,11 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 			if e.largeFactDemand() {
 				limit = flexDemandTermsMax
 			}
-			ranges = e.store != nil && e.store.flexEnabled()
+			ram := e.ramFactDemand(meta)
+			if ram {
+				limit = ramDemandTerms
+			}
+			ranges = ram || e.store != nil && e.store.flexEnabled()
 			if name := demandColumn(leaves); ranges && name != "" {
 				// With Flex, a demand on a column with a TAG key mirror is a
 				// TAG union (keyTagUnionQuery), and a large fact's may hold up

@@ -66,13 +66,17 @@ def export(root):
            'resp_version':3,'tls_certificate_verification':True}
     if cfg.get('arrow_scan'):
         config = json.loads((root/'arrow-build'/'redis-arrow.config.json').read_text())
-        assert config['module_name'] == 'arrow' and config['version'] in (4, 5, 6)
+        assert config['module_name'] == 'arrow' and config['version'] in (4, 5, 6, 7)
         commands = client.execute_command('COMMAND', 'INFO', 'ARROW.HMGET')
         assert isinstance(commands, dict) and 'arrow.hmget' in commands
         compute_enabled = cfg['arrow_scan'].get('compute', False) if isinstance(cfg['arrow_scan'], dict) else False
         if compute_enabled:
             commands = client.execute_command('COMMAND', 'INFO', 'ARROW.HASHCOMPUTE')
             assert isinstance(commands, dict) and 'arrow.hashcompute' in commands
+        if config['version'] >= 7:
+            commands = client.execute_command('COMMAND', 'INFO', 'ARROW.HASHAGGREGATE')
+            assert isinstance(commands, dict) and 'arrow.hashaggregate' in commands
+            proof['arrow_hashaggregate_registered'] = True
         proof.update(arrow_module_version=config['semantic_version'],
                      arrow_module_sha256=digest(root/'arrow-build'/'redis_arrow.so'),
                      arrow_driver_patch_sha256=digest(root/'driver.patch') if (root/'driver.patch').is_file() else None,

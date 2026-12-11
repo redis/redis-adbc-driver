@@ -1,0 +1,412 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
+)
+
+// The module cannot represent every SQL NUMERIC intermediate in 38
+// digits. A budget refusal is read-only and discards the entire partial plan.
+var errArrowFixedBudget = errors.New("Arrow fixed-point page exceeds its precision budget")
+
+type arrowFixedPlan struct {
+	Scales     []*int32              `json:"scales"`
+	Groups     []int                 `json:"groups"`
+	Filters    []arrowFixedFilter    `json:"filters"`
+	Reductions []arrowFixedReduction `json:"reductions"`
+}
+
+type arrowFixedFilter struct {
+	Field int    `json:"field"`
+	Op    string `json:"op"`
+	Value string `json:"value,omitempty"`
+}
+
+type arrowFixedReduction struct {
+	Op    string          `json:"op"`
+	Input *arrowFixedExpr `json:"input,omitempty"`
+}
+
+type arrowFixedExpr struct {
+	Op    string          `json:"op"`
+	Field *int            `json:"field,omitempty"`
+	Value string          `json:"value,omitempty"`
+	Scale *int32          `json:"scale,omitempty"`
+	Left  *arrowFixedExpr `json:"left,omitempty"`
+	Right *arrowFixedExpr `json:"right,omitempty"`
+}
+
+type arrowFixedShape struct {
+	expr  *arrowFixedExpr
+	kind  Kind
+	width int32
+	scale int32
+}
+
+type arrowFixedBinding struct {
+	fields []string
+	groups []columnMeta
+	types  []arrowFixedShape
+	spec   arrowFixedPlan
+}
+
+func (b *arrowFixedBinding) slot(col columnMeta) int {
+	field := col.field()
+	if i := slices.Index(b.fields, field); i >= 0 {
+		return i
+	}
+	b.fields = append(b.fields, field)
+	var scale *int32
+	if col.Type.Kind != KindString {
+		s := col.Type.Scale
+		scale = &s
+	}
+	b.spec.Scales = append(b.spec.Scales, scale)
+	return len(b.fields) - 1
+}
+
+func arrowFixedColumn(meta *tableMeta, expr Expr) (columnMeta, bool) {
+	ref, ok := arrowComputeColumn(expr)
+	if !ok {
+		return columnMeta{}, false
+	}
+	col, ok := meta.column(ref.Name)
+	return col, ok && col.MissingThrough == 0 && col.Type.Alias == ""
+}
+
+func (b *arrowFixedBinding) expression(meta *tableMeta, expr Expr, depth int) arrowFixedShape {
+	if depth == 8 {
+		return arrowFixedShape{}
+	}
+	if col, ok := arrowFixedColumn(meta, expr); ok && (col.Type.Kind.isInteger() ||
+		col.Type.Kind == KindDecimal && col.Type.Precision > 0 && col.Type.Precision <= 34 && col.Type.Scale >= 0 && col.Type.Scale <= 18) {
+		slot := b.slot(col)
+		precision, scale := numericShape(col.Type)
+		return arrowFixedShape{&arrowFixedExpr{Op: "field", Field: &slot}, col.Type.Kind, precision, scale}
+	}
+	switch x := expr.(type) {
+	case *Literal:
+		if x.Unknown || x.V.Null || !(x.V.T.Kind.isInteger() || x.V.T.Kind == KindDecimal) {
+			break
+		}
+		n, scale, _ := asDecimal(x.V)
+		if scale >= 0 && scale <= 18 && decimalDigits(n) <= 34 {
+			return arrowFixedShape{&arrowFixedExpr{Op: "literal", Value: n.String(), Scale: &scale}, x.V.T.Kind, decimalDigits(n), scale}
+		}
+	case *Binary:
+		if x.nested || x.Op != "+" && x.Op != "-" && x.Op != "*" {
+			break
+		}
+		l, r := b.expression(meta, x.L, depth+1), b.expression(meta, x.R, depth+1)
+		// SQL integer arithmetic checks each node's declared width. This
+		// expression protocol only offloads arithmetic with a decimal result.
+		if l.expr == nil || r.expr == nil || l.kind != KindDecimal && r.kind != KindDecimal {
+			break
+		}
+		scale := max(l.scale, r.scale)
+		width := max(l.width-l.scale, r.width-r.scale) + scale + 1
+		op := "add"
+		if x.Op == "-" {
+			op = "sub"
+		}
+		if x.Op == "*" {
+			op, scale, width = "mul", l.scale+r.scale, l.width+r.width
+		}
+		// Actual values can be smaller than their declared widths. The
+		// module checks each operation and partial sum before returning it.
+		if scale <= 18 && width <= 76 {
+			return arrowFixedShape{&arrowFixedExpr{Op: op, Left: l.expr, Right: r.expr}, KindDecimal, width, scale}
+		}
+	}
+	return arrowFixedShape{}
+}
+
+func (b *arrowFixedBinding) filter(expr Expr, meta *tableMeta, env *evalEnv) bool {
+	if expr == nil {
+		return true
+	}
+	if len(b.spec.Filters) >= 32 {
+		return false
+	}
+	if x, ok := expr.(*Binary); ok && x.Op == "AND" && !x.nested {
+		return b.filter(x.L, meta, env) && b.filter(x.R, meta, env)
+	}
+	if x, ok := expr.(*IsNull); ok && !x.field {
+		col, ok := arrowFixedColumn(meta, x.X)
+		if !ok || !arrowFixedComparable(col.Type) {
+			return false
+		}
+		op := "is_null"
+		if x.Not {
+			op = "is_not_null"
+		}
+		b.spec.Filters = append(b.spec.Filters, arrowFixedFilter{Field: b.slot(col), Op: op})
+		return true
+	}
+	ref, op, other, ok := comparison(expr)
+	if !ok || !isConstantTree(other) {
+		return false
+	}
+	op, ok = arrowComputeOperator(op)
+	col, found := arrowFixedColumn(meta, ref)
+	if !ok || !found || !arrowFixedComparable(col.Type) {
+		return false
+	}
+	v, err := env.eval(other)
+	if err != nil || v.Null {
+		return false
+	}
+	var raw string
+	if col.Type.Kind == KindDate {
+		if v.T.Kind != KindDate {
+			return false
+		}
+		raw = strconv.FormatInt(v.I, 10)
+	} else {
+		if !(v.T.Kind.isInteger() || v.T.Kind == KindDecimal) {
+			return false
+		}
+		n, scale, _ := asDecimal(v)
+		aligned := rescaleDecimal(n, scale, col.Type.Scale)
+		if rescaleDecimal(aligned, col.Type.Scale, scale).Cmp(n) != 0 || decimalDigits(aligned) > 38 {
+			return false
+		}
+		raw = aligned.String()
+	}
+	b.spec.Filters = append(b.spec.Filters, arrowFixedFilter{Field: b.slot(col), Op: op, Value: raw})
+	return true
+}
+
+func arrowFixedComparable(t ColType) bool {
+	return t.Kind == KindDate || t.Kind.isInteger() ||
+		t.Kind == KindDecimal && t.Precision > 0 && t.Precision <= 34 && t.Scale >= 0 && t.Scale <= 18
+}
+
+func bindArrowFixed(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv) (arrowFixedBinding, bool) {
+	meta := plan.meta
+	b := arrowFixedBinding{spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
+	if len(aggs) == 0 || len(aggs) > 32 || len(plan.sel.GroupBy) > 4 || plan.grouping != nil ||
+		wp.none || wp.keys != nil || !b.filter(arrowWherePredicate(wp), meta, env) {
+		return b, false
+	}
+	repNeed := aggregateRepresentativeNeed(plan, aggs)
+	for _, expr := range plan.sel.GroupBy {
+		col, ok := arrowFixedColumn(meta, expr)
+		if !ok || !col.Type.Kind.isInteger() && col.Type.Kind != KindString && col.Type.Kind != KindDate {
+			return b, false
+		}
+		delete(repNeed, col.Name)
+		b.groups = append(b.groups, col)
+		b.spec.Groups = append(b.spec.Groups, b.slot(col))
+	}
+	if len(repNeed) != 0 {
+		return b, false
+	}
+	decimal := false
+	for _, f := range aggs {
+		var shape arrowFixedShape
+		if f.Distinct || f.Filter != nil || len(f.OrderBy) != 0 || f.WithinGroup {
+			return b, false
+		}
+		op := strings.ToLower(f.Name)
+		switch op {
+		case "count", "sum", "min", "max":
+		case "avg":
+			op = "sum"
+		default:
+			return b, false
+		}
+		if !f.Star {
+			if len(f.Args) != 1 {
+				return b, false
+			}
+			shape = b.expression(meta, f.Args[0], 0)
+			if shape.expr == nil {
+				return b, false
+			}
+		} else if op != "count" {
+			return b, false
+		}
+		decimal = decimal || shape.kind == KindDecimal
+		b.types = append(b.types, shape)
+		b.spec.Reductions = append(b.spec.Reductions, arrowFixedReduction{Op: op, Input: shape.expr})
+	}
+	return b, decimal && len(b.fields)+2 <= arrowHashScanFields
+}
+
+func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
+	if ctx.Value(arrowComputeKey{}) == nil || ctx.Value(arrowHashScanKey{}) == nil || e.store == nil {
+		return nil, false, nil
+	}
+	direct, ok := e.store.client.(*directRedisClient)
+	meta := plan.meta
+	pin := snapshotOf(ctx)
+	if !ok || !direct.hashAggregate ||
+		e.gpu != nil || e.retained != nil || !managedRowIDTable(meta) || pin == nil || pin.pin == nil || pin.write || pin.maintenance ||
+		meta.SnapshotRows == nil || len(meta.PendingCleanup) != 0 {
+		return nil, false, nil
+	}
+	types := meta.types()
+	env := e.newEnv(ctx, types, params)
+	bound, ok := bindArrowFixed(plan, wp, aggs, env)
+	if !ok {
+		return nil, false, nil
+	}
+	aggTypes := make([]ColType, len(aggs))
+	for i, f := range aggs {
+		t, err := inferType(f, types, nil)
+		if err != nil {
+			return nil, true, invalidArg(err)
+		}
+		aggTypes[i] = t
+	}
+	// A single published generation has the same exact directory as an
+	// overlay. Use a request-local view, with the existing pin held.
+	if !meta.SnapshotOverlay && !e.store.flexSnapshotTable(meta) {
+		if len(meta.SnapshotSegments) != 0 || snapshotDataID(meta.prefix()) == "" || snapshotOwns(ctx, meta.prefix()) {
+			return nil, false, nil
+		}
+		view := *meta
+		view.SnapshotOverlay = true
+		meta = &view
+	}
+	wp.original, wp.residual = nil, nil
+	it, err := e.openScan(ctx, scanRequest{meta: meta, where: wp}, params)
+	if err != nil {
+		return nil, true, err
+	}
+	defer it.close(ctx)
+
+	type group struct {
+		rep  map[string]Value
+		accs []*accumulator
+	}
+	groups := map[string]*group{}
+	var order []*group
+	get := func(values []Value) *group {
+		key := rowKey(values)
+		if g := groups[key]; g != nil {
+			return g
+		}
+		g := &group{rep: map[string]Value{}, accs: make([]*accumulator, len(aggs))}
+		for i, col := range bound.groups {
+			g.rep[col.Name] = values[i]
+		}
+		for i, f := range aggs {
+			g.accs[i] = newAccumulator(f)
+		}
+		groups[key] = g
+		order = append(order, g)
+		return g
+	}
+	if len(bound.groups) == 0 {
+		get(nil)
+	}
+	handled, err := it.computeVisibleArrowPages(ctx, bound.fields, arrowComputePlan{Aggregate: &bound.spec}, func(batch arrow.RecordBatch, keys []string) error {
+		return bound.read(batch, len(keys), func(values []Value) []*accumulator { return get(values).accs })
+	})
+	if errors.Is(err, errArrowFixedBudget) {
+		return nil, false, nil
+	}
+	if err != nil || !handled {
+		return nil, handled, err
+	}
+	result := make([]aggGroup, 0, len(order))
+	for _, g := range order {
+		if err := cancelled(ctx); err != nil {
+			return nil, true, err
+		}
+		env.row = g.rep
+		results := make(map[*Func]Value, len(aggs))
+		for i, f := range aggs {
+			value, err := g.accs[i].result(env, aggTypes[i])
+			if err != nil {
+				return nil, true, invalidArg(err)
+			}
+			results[f] = value
+		}
+		result = append(result, aggGroup{rep: g.rep, results: results})
+	}
+	return result, true, nil
+}
+
+func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, accumulators func([]Value) []*accumulator) error {
+	invalid := errorf(adbc.StatusInvalidData, "invalid Arrow fixed-point partial aggregates")
+	if batch.NumCols() != int64(len(b.groups)+2*len(b.types)) ||
+		batch.NumRows() > int64(rows) || len(b.groups) == 0 && batch.NumRows() != 1 {
+		return invalid
+	}
+	keys := make([]*array.Binary, len(b.groups))
+	counts, values := make([]*array.Int64, len(b.types)), make([]*array.Decimal128, len(b.types))
+	for i := range keys {
+		var ok bool
+		keys[i], ok = batch.Column(i).(*array.Binary)
+		if !ok || batch.Schema().Field(i).Name != "group_"+strconv.Itoa(i) {
+			return invalid
+		}
+	}
+	for i := range b.types {
+		var okCount, okValue bool
+		j := len(keys) + 2*i
+		counts[i], okCount = batch.Column(j).(*array.Int64)
+		values[i], okValue = batch.Column(j + 1).(*array.Decimal128)
+		if !okCount || !okValue || batch.Schema().Field(j).Name != "count_"+strconv.Itoa(i) ||
+			batch.Schema().Field(j+1).Name != "value_"+strconv.Itoa(i) ||
+			!arrow.TypeEqual(values[i].DataType(), &arrow.Decimal128Type{Precision: 38}) {
+			return invalid
+		}
+	}
+	groupValues := make([]Value, len(keys))
+	for row := 0; row < int(batch.NumRows()); row++ {
+		for i, key := range keys {
+			t := b.groups[i].Type
+			groupValues[i] = nullValue(t)
+			if !key.IsNull(row) {
+				v, err := decodeStored(string(key.Value(row)), t)
+				if err != nil {
+					return invalid
+				}
+				groupValues[i] = v
+			}
+		}
+		accs := accumulators(groupValues)
+		for i, t := range b.types {
+			acc := accs[i]
+			n := counts[i].Value(row)
+			if counts[i].IsNull(row) || n < 0 || n > int64(rows) || values[i].IsNull(row) != (n == 0 || acc.fn.Name == "COUNT") {
+				return invalid
+			}
+			if acc.fn.Name == "COUNT" || n == 0 {
+				acc.count += n
+				continue
+			}
+			v := values[i].Value(row).BigInt()
+			if acc.sum != nil {
+				part := exactSum{n: n, scale: t.scale, exp: -int(t.scale)}
+				part.sum.Set(v)
+				mergeExactSum(acc.sum, &part)
+				acc.count += n
+				continue
+			}
+			if t.kind == KindDecimal {
+				acc.add(decimalValue(v, max(38, t.width), t.scale))
+			} else if v.IsInt64() {
+				acc.add(intValue(ColType{Kind: t.kind}, v.Int64()))
+			} else {
+				return invalid
+			}
+			acc.count += n - 1
+		}
+	}
+	return nil
+}

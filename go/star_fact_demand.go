@@ -119,3 +119,15 @@ func keyDemandExpr(col string, values map[string]Value) Expr {
 	}
 	return demand
 }
+
+// Bound expanded RAM membership searches to large, pinned managed facts.
+// Correlated subqueries would pay the cost of the union on each invocation.
+const ramDemandTerms = 4096
+
+func (e *executor) ramFactDemand(meta *tableMeta) bool {
+	if e.store == nil || e.store.flexEnabled() || e.outer != nil || !managedRowIDTable(meta) {
+		return false
+	}
+	rows, ok := starRows(meta)
+	return ok && rows >= 128*1024
+}

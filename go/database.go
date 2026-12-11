@@ -600,12 +600,15 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 }
 
 func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error {
-	commands, err := client.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL").Slice()
+	commands, err := client.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HASHAGGREGATE").Slice()
 	if err != nil {
 		return wrapRedis(err, "failed to check for the Apache Arrow Redis module")
 	}
-	if len(commands) != 2 || commands[0] == nil || commands[1] == nil {
+	if len(commands) < 2 || commands[0] == nil || commands[1] == nil {
 		return errorf(adbc.StatusNotImplemented, "Arrow backend requires the Apache Arrow Redis module with ARROW.HMGET and ARROW.HGETALL")
+	}
+	if direct, ok := client.(*directRedisClient); ok {
+		direct.hashAggregate = len(commands) == 3 && commands[2] != nil
 	}
 	return nil
 }
