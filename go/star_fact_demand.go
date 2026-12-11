@@ -84,7 +84,11 @@ func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDi
 			if len(values) == 0 {
 				return &Literal{V: boolValue(false)}, nil
 			}
-			combined = andAll([]Expr{combined, keyDemandExpr(factName, values)})
+			demand := keyDemandExpr(factName, values)
+			if or, ok := demand.(*Binary); ok && or.keyDemand && dim.ramFactDemand && len(values) > maxUnionTerms {
+				or.ramFactDemand = true
+			}
+			combined = andAll([]Expr{combined, demand})
 		}
 	}
 	return combined, nil

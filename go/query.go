@@ -3341,7 +3341,7 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 			if e.largeFactDemand() {
 				limit = flexDemandTermsMax
 			}
-			ram := e.ramFactDemand(meta)
+			ram := x.ramFactDemand && e.ramFactDemand(meta)
 			if ram {
 				limit = ramDemandTerms
 			}
