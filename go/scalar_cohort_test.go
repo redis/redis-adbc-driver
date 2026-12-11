@@ -496,3 +496,28 @@ func TestScalarCohortCountOnlyStaysNarrowAndSourceProofsFailClosed(t *testing.T)
 		}
 	}
 }
+
+func TestScalarRAMCohortFusesCaseSiblings(t *testing.T) {
+	e, ctx, replies, meta := cohortFixture(t, 1)
+	e.store.flex = false
+	meta.PlainIndex = false
+	q := `SELECT
+		CASE WHEN (SELECT COUNT(*) FROM facts WHERE qty<=2)>0
+		  THEN (SELECT AVG(good) FROM facts WHERE qty<=2)
+		  ELSE (SELECT AVG(bad) FROM facts WHERE qty<=2) END,
+		CASE WHEN (SELECT COUNT(*) FROM facts WHERE qty>2)>0
+		  THEN (SELECT AVG(good) FROM facts WHERE qty>2)
+		  ELSE (SELECT AVG(bad) FROM facts WHERE qty>2) END
+		FROM gate`
+	p := cohortPlan(t, e, ctx, q)
+	if got := len(e.cache.scalarCohorts); got != 6 {
+		t.Fatalf("registered %d siblings, want 6", got)
+	}
+	rows, err := e.runSelect(ctx, p, nil)
+	if err != nil || len(rows) != 1 || rows[0][0].Text() != "12.5000000000000000" || rows[0][1].Text() != "7.5000000000000000" {
+		t.Fatalf("incorrect RAM cohort result: %v, %v", rows, err)
+	}
+	if replies.reads != 1 || replies.fetches != 3 {
+		t.Fatalf("RAM cohort made %d directory and %d HASH reads, want 1 and 3", replies.reads, replies.fetches)
+	}
+}

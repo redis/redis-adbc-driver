@@ -2436,9 +2436,22 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.partitionedAggregate(ctx, plan, wp, aggs, params, false)
-	if err != nil {
-		return nil, err
+	var groups []aggGroup
+	var ok bool
+	// Give eligible grouped Arrow reductions a chance before the client
+	// partitioner consumes the same scan. Unsupported plans still spill
+	// and merge through partitionedAggregate as before.
+	if len(plan.sel.GroupBy) != 0 {
+		groups, ok, err = e.arrowFixedAggregate(ctx, plan, wp, aggs, params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !ok {
+		groups, ok, err = e.partitionedAggregate(ctx, plan, wp, aggs, params, false)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if !ok {
 		groups, ok, err = e.indexAggregate(ctx, plan, wp, aggs)
@@ -2990,8 +3003,10 @@ func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp whe
 	if groups, handled, err := e.snapshotMetadataCount(ctx, plan, wp, aggs); handled {
 		return groups, err
 	}
-	if groups, handled, err := e.arrowFixedAggregate(ctx, plan, wp, aggs, params); handled || err != nil {
-		return groups, err
+	if len(plan.sel.GroupBy) == 0 {
+		if groups, handled, err := e.arrowFixedAggregate(ctx, plan, wp, aggs, params); handled || err != nil {
+			return groups, err
+		}
 	}
 	if ctx.Value(arrowComputeKey{}) != nil && len(plan.sel.GroupBy) == 0 &&
 		len(aggregateRepresentativeNeed(plan, aggs)) == 0 && parallelAggregates(aggs, plan.meta.types()) {

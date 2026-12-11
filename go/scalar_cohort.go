@@ -14,6 +14,10 @@ import (
 const scalarCohortMembers = 32
 const scalarCohortFields = 8
 
+// RAM can use a selective Search plan for each subquery. Only replace
+// multiple such plans when a statement has a substantial group of siblings.
+const scalarRAMCohortMinimum = 6
+
 type scalarCohortLane struct {
 	sq             *Subquery
 	fn             *Func
@@ -46,9 +50,9 @@ type scalarCohort struct {
 func (e *executor) scalarCohortSource(ctx context.Context, m *tableMeta) bool {
 	scope := snapshotOf(ctx)
 	if e.planOnly || e.retained != nil || e.gpu != nil || e.partitionDirectTable != nil || e.partitionForeignTable != "" ||
-		e.store == nil || !e.store.snapshots || !e.store.flex || scope == nil || scope.pin == nil || scope.store != e.store ||
+		e.store == nil || !e.store.snapshots || scope == nil || scope.pin == nil || scope.store != e.store ||
 		scope.operation || scope.partition || scope.write || scope.maintenance || scope.pin.shared != nil ||
-		!managedRowIDTable(m) || !e.store.flexSnapshotTable(m) || !m.PlainIndex || m.Live || m.Unmanaged ||
+		!managedRowIDTable(m) || e.store.flexEnabled() != m.PlainIndex || m.Live || m.Unmanaged ||
 		m.MaterializedSQL != "" || m.matviewRead != nil || m.retainedSource || m.view != nil || m.lazy != nil || m.group != nil || m.join != nil ||
 		m.SnapshotRows == nil || len(m.PendingCleanup) != 0 {
 		return false
@@ -178,7 +182,11 @@ func (e *executor) registerScalarCohorts(ctx context.Context, p *selectPlan) {
 		return
 	}
 	for _, c := range groups {
-		if len(c.lanes) < 2 || len(c.lanes) > scalarCohortMembers {
+		minimum := 2
+		if !c.store.flexEnabled() {
+			minimum = scalarRAMCohortMinimum
+		}
+		if len(c.lanes) < minimum || len(c.lanes) > scalarCohortMembers {
 			continue
 		}
 		need := map[string]bool{}
@@ -292,6 +300,10 @@ func (e *executor) scalarCohortRows(ctx context.Context, sq *Subquery) ([][]Valu
 	subqueryStats.runs.Add(1)
 	if !c.started {
 		c.started = true
+		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+			m.scalarCohortScans.Add(1)
+			m.scalarCohortMembers.Add(int64(len(c.lanes)))
+		}
 		if e.diagnostics != nil && !e.diagnostics.metricsOnly {
 			e.diagnostics.setPlan(map[string]any{"kind": "lazy_scalar_aggregate_cohort", "cohort_members": len(c.lanes), "physical_fields": len(c.columns), "source": "exact_snapshot_directory"})
 		}

@@ -841,7 +841,8 @@ def engine_worker(args):
                                 "compute_join_pages")
                 if redis_config.get("arrow_compute") and any(key not in proof for key in compute_keys):
                     raise ValueError("missing Arrow module compute metrics")
-                performance_keys = ("wire_batches", "columnar_pages", "compute_fixed_pages", "compute_grouped_pages") + compute_keys
+                performance_keys = ("wire_batches", "columnar_pages", "compute_fixed_pages", "compute_grouped_pages",
+                                    "scalar_cohort_scans", "scalar_cohort_members", "cte_union_pushes") + compute_keys
                 if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
                        for key in performance_keys):
                     raise ValueError("invalid Arrow scan performance metrics")

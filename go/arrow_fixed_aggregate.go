@@ -17,7 +17,11 @@ import (
 
 // The module cannot represent every SQL NUMERIC intermediate in 38
 // digits. A budget refusal is read-only and discards the entire partial plan.
-var errArrowFixedBudget = errors.New("Arrow fixed-point page exceeds its precision budget")
+var errArrowFixedBudget = errors.New("Arrow fixed-point aggregate exceeds its budget")
+
+// Keep low-cardinality grouping in memory. Larger shapes fall back to the
+// bounded partition and spill planner under the same statement snapshot.
+const arrowFixedGroupLimit = 1024
 
 type arrowFixedPlan struct {
 	Scales     []*int32              `json:"scales"`
@@ -313,7 +317,13 @@ func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp
 		get(nil)
 	}
 	handled, err := it.computeVisibleArrowPages(ctx, bound.fields, arrowComputePlan{Aggregate: &bound.spec}, func(batch arrow.RecordBatch, keys []string) error {
-		return bound.read(batch, len(keys), func(values []Value) []*accumulator { return get(values).accs })
+		if err := bound.read(batch, len(keys), func(values []Value) []*accumulator { return get(values).accs }); err != nil {
+			return err
+		}
+		if len(groups) > arrowFixedGroupLimit {
+			return errArrowFixedBudget
+		}
+		return nil
 	})
 	if errors.Is(err, errArrowFixedBudget) {
 		return nil, false, nil
