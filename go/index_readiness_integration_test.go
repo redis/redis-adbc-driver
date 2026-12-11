@@ -325,15 +325,25 @@ func TestTruncateAttributeReadinessRetry(t *testing.T) {
 	// Exercise the legacy readiness primitive with attributes already present;
 	// this issues only FT.INFO, never FT.ALTER on published snapshot storage.
 	st := &store{client: h.rawClient(hook)}
-	ctx, cancel := context.WithTimeout(h.ctx, 10*time.Millisecond)
+	ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
 	defer cancel()
-	if err := st.addIndexedColumns(ctx, tr, meta); !isStatus(err, adbc.StatusTimeout) || !tr.attrsPending {
-		t.Fatal("lost pending readiness on retry", err, tr.attrsPending)
-	}
+	finished := make(chan error, 1)
+	go func() { finished <- st.addIndexedColumns(ctx, tr, meta) }()
 	select {
 	case <-hook.waiting:
-	default:
-		t.Fatal("readiness timeout did not inspect the target index")
+	case err := <-finished:
+		t.Fatal("readiness retry finished before checking the target index", err)
+	case <-ctx.Done():
+		t.Fatal("readiness retry did not inspect the target index", ctx.Err())
+	}
+	cancel()
+	select {
+	case err := <-finished:
+		if !isStatus(err, adbc.StatusCancelled) || !tr.attrsPending {
+			t.Fatal("lost pending readiness on retry", err, tr.attrsPending)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("readiness retry did not stop after cancellation")
 	}
 	hook.ready.Store(true)
 	if err := st.addIndexedColumns(h.ctx, tr, meta); err != nil || tr.attrsPending {
