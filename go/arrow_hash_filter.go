@@ -22,7 +22,7 @@ import (
 const arrowFilterRows = 1024
 const arrowFilterWindow = 4 * arrowFilterRows
 const arrowFilterKeys = 8192
-const arrowFilterHandlePipelinePages = 2
+const arrowFilterHandleRows = 256
 
 type arrowHashFilter struct {
 	Fields []int     `json:"fields"`
@@ -239,14 +239,16 @@ func (s *arrowHashFilterScan) makeRequest(physical []string, positions []int) ar
 func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string, prefix string) ([]string, [][]any, error) {
 	out := make([][]any, len(keys))
 	pipelinePages := arrowHashPipelinePages
+	pageRows := arrowFilterRows
 	var planHandle string
 	if s.membership && len(s.plan) >= 1024 && os.Getenv("REDIS_ARROW_FILTER_PLAN_HANDLES") == "1" {
 		var nonce [16]byte
 		if _, err := rand.Read(nonce[:]); err == nil {
 			planHandle = "@" + hex.EncodeToString(nonce[:])
-			// Keep the amount of shard work released by one write bounded
-			// when the compact plan leaves room for more pages on the wire.
-			pipelinePages = arrowFilterHandlePipelinePages
+			// Let foreground commands run between short filter pages, even
+			// when the compact handle would allow a larger write.
+			pipelinePages = 1
+			pageRows = arrowFilterHandleRows
 		}
 	}
 	requests := make([]arrowHashRequest, 0, pipelinePages)
@@ -262,7 +264,7 @@ func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string
 		// Preserve the inline plan's per-page limit so recovery always fits.
 		planSize := max(len(s.plan), len(wirePlan))
 		end, size := start, len(s.packed)+planSize
-		for end < len(keys) && end-start < arrowFilterRows && size+len(physical[end]) <= arrowHashScanRequestBytes {
+		for end < len(keys) && end-start < pageRows && size+len(physical[end]) <= arrowHashScanRequestBytes {
 			size += len(physical[end])
 			end++
 		}
