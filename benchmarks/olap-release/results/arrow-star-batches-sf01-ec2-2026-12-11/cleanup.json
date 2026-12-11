@@ -1,0 +1,13 @@
+{
+  "state": {
+    "hosts": {
+      "ssb": "terminated",
+      "tpch": "terminated",
+      "tpcds": "terminated"
+    },
+    "owned_volumes": 1,
+    "volume_states": [
+      "deleting"
+    ]
+  }
+}
