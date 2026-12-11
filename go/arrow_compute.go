@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -22,7 +23,10 @@ const OptionStringArrowCompute = "adbc.redis.arrow_compute"
 
 type arrowComputeKey struct{}
 
+const arrowGroupedComputeRows = 1024
+
 type arrowComputePlan struct {
+	bulk       bool                    `json:"-"`
 	RowIDs     []string                `json:"row_ids"`
 	Projection []int                   `json:"projection,omitempty"`
 	Filters    []arrowComputeFilter    `json:"filters,omitempty"`
@@ -43,6 +47,9 @@ type arrowComputeReduction struct {
 }
 
 func (p arrowComputePlan) command() string {
+	if p.bulk {
+		return "ARROW.HASHAGGREGATE.BULK"
+	}
 	if p.Aggregate != nil {
 		return "ARROW.HASHAGGREGATE"
 	}
@@ -76,26 +83,40 @@ func (c *connectionImpl) computeArrowHashes(ctx context.Context, prefix string, 
 	if err != nil {
 		return err
 	}
+	pageRows := arrowHashScanRows
+	if plan.bulk {
+		pageRows = arrowGroupedComputeRows
+	}
 	for start := 0; start < len(logical); {
 		end, bytes := start, 0
 		requests := make([]arrowHashRequest, 0, arrowHashPipelinePages)
 		var sizes []int
 		for end < len(logical) && len(requests) < cap(requests) {
-			stop := min(end+arrowHashScanRows, len(logical))
-			plan.RowIDs = make([]string, stop-end)
-			for i, key := range logical[end:stop] {
-				plan.RowIDs[i] = strings.TrimPrefix(key, prefix)
-			}
-			spec, err := json.Marshal(plan)
-			if err != nil {
-				return err
-			}
-			size := len(spec) + len(packed)
-			for _, key := range physical[end:stop] {
-				size += len(key)
-			}
-			if size > arrowHashScanRequestBytes {
-				return errorf(adbc.StatusInvalidArgument, "Arrow HASH compute exceeds request budget")
+			stop := min(end+pageRows, len(logical))
+			var spec []byte
+			var size int
+			for {
+				plan.RowIDs = make([]string, stop-end)
+				for i, key := range logical[end:stop] {
+					plan.RowIDs[i] = strings.TrimPrefix(key, prefix)
+				}
+				spec, err = json.Marshal(plan)
+				if err != nil {
+					return err
+				}
+				size = len(spec) + len(packed)
+				for _, key := range physical[end:stop] {
+					size += len(key)
+				}
+				if size <= arrowHashScanRequestBytes {
+					break
+				}
+				if stop-end <= arrowHashScanRows {
+					return errorf(adbc.StatusInvalidArgument, "Arrow HASH compute exceeds request budget")
+				}
+				// A bulk page with long keys keeps the legacy request
+				// bound by shrinking before any bytes go to Redis.
+				stop = end + arrowHashScanRows
 			}
 			if len(requests) > 0 && size+bytes > arrowHashScanRequestBytes {
 				break
@@ -146,11 +167,16 @@ func (c *connectionImpl) computeArrowHashBatch(ctx context.Context, requests []a
 	start := 0
 	for i, reply := range replies {
 		end := start + sizes[i]
+		started := time.Now()
 		if err := visit(records[i], logical[start:end]); err != nil {
 			return err
 		}
 		if metrics != nil {
 			metrics.computePages.Add(1)
+			metrics.computeMergeNanos.Add(int64(time.Since(started)))
+			if plan.bulk {
+				metrics.computeBulkPages.Add(1)
+			}
 			if len(plan.Projection) != 0 {
 				metrics.computeProjectionPages.Add(1)
 			}
@@ -400,9 +426,18 @@ func (it *scanIter) computeVisibleArrowPages(ctx context.Context, fields []strin
 		return false, nil
 	}
 	limit := arrowHashPipelinePages * arrowHashScanRows
+	if plan.bulk && it.delta != nil {
+		it.delta.directoryPageRows = limit
+		it.delta.pageRows = limit
+	}
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
 	logical, physical := make([]string, 0, limit), make([]string, 0, limit)
 	for {
+		started := time.Now()
 		nextLogical, nextPhysical, err := next(ctx)
+		if metrics != nil {
+			metrics.computeDirectoryNanos.Add(int64(time.Since(started)))
+		}
 		done := errors.Is(err, io.EOF)
 		if err != nil && !done {
 			return true, err

@@ -46,6 +46,8 @@ type arrowHashScanMetrics struct {
 	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages atomic.Int64
 	computeFixedPages, computeGroupedPages                                              atomic.Int64
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                               atomic.Int64
+	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans   atomic.Int64
+	cohortSourceNanos, cohortEvalNanos                                                  atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -61,7 +63,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
-		"cte_union_pushes":    m.cteUnionScans.Load(),
+		"cte_union_pushes":     m.cteUnionScans.Load(),
+		"compute_directory_ns": m.computeDirectoryNanos.Load(), "compute_merge_ns": m.computeMergeNanos.Load(),
+		"compute_bulk_pages": m.computeBulkPages.Load(), "compute_directory_scans": m.computeDirectoryScans.Load(),
+		"cohort_source_ns": m.cohortSourceNanos.Load(), "cohort_eval_ns": m.cohortEvalNanos.Load(),
 		"compute_fixed_pages": m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
 	})
 	return string(b)

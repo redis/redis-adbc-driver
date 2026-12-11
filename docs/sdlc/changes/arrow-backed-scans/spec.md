@@ -112,3 +112,11 @@ remaining safe conjuncts. A disjunction still requires a safe predicate in
 every arm. In TPC-DS Q4 this leaves a year restriction in each sales branch
 while retaining the original channel and aggregate comparisons at each
 consumer. The statement's Arrow metrics count accepted shared UNION pushes.
+
+A driver that detects `ARROW.HASHAGGREGATE.BULK` can use up to 1,024 keys per
+grouped compute page. Older modules use the existing page size. For a broad
+filter over a single immutable generation, the driver can enumerate the exact
+row directory and apply the original predicate in the module. Shared Arrow
+scalar cohorts fetch up to 2,048 keys per pinned snapshot window. The statement
+metrics attribute time to directory enumeration, request, IPC decode, merge,
+and shared-scan evaluation.

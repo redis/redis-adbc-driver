@@ -48,3 +48,10 @@ December 10, 2026. Requestor Albert Wong. Author Codex. Base commit `552ca9c9`.
   finalization and lane errors lazy.
 - Verify the SF 0.1 TPC-H Q1 and TPC-DS Q9 SQL, including output values,
   grouped response counters and the number of shared source scans.
+
+## Grouped aggregation and cohort performance
+
+- Negotiate bulk aggregate support and keep grouped module output exact.
+- Batch pinned Arrow cohort directory reads and sends across eight IPC pages.
+- Check results against DuckDB and compare native, Arrow scans, and grouped
+  Arrow compute for the affected queries on the same loaded AWS hosts.
