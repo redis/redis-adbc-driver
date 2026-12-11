@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -421,7 +422,7 @@ func TestArrowHashFilterHandleMissRetriesOnlyRefusedPage(t *testing.T) {
 	}
 }
 
-func TestArrowHashFilterHandleKeepsTwoPagePipelines(t *testing.T) {
+func TestArrowHashFilterHandleSendsOneBoundedPageAtATime(t *testing.T) {
 	t.Setenv("REDIS_ARROW_FILTER_PLAN_HANDLES", "1")
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -456,7 +457,7 @@ func TestArrowHashFilterHandleKeepsTwoPagePipelines(t *testing.T) {
 	reply := fmt.Sprintf("$%d\r\n%s\r\n", payload.Len(), payload.String())
 	plan := strings.Repeat("x", 1200)
 	scan := &arrowHashFilterScan{conn: conn, fields: []string{"value"}, packed: "fields", plan: plan, membership: true}
-	keys := make([]string, 4*arrowFilterRows)
+	keys := make([]string, 2*256+17)
 	for i := range keys {
 		keys[i] = strconv.Itoa(i)
 	}
@@ -465,14 +466,19 @@ func TestArrowHashFilterHandleKeepsTwoPagePipelines(t *testing.T) {
 		reader := bufio.NewReader(server)
 		done <- func() error {
 			var handle string
-			for i := range 4 {
+			offset := 0
+			for i, rows := range []int{256, 256, 17} {
 				args, err := readRESPArray(reader)
 				if err != nil {
 					return err
 				}
-				if len(args) != 3+arrowFilterRows || args[0] != "ARROW.HASHFILTER" {
+				if len(args) != 3+rows || args[0] != "ARROW.HASHFILTER" {
 					return fmt.Errorf("unexpected page with %d arguments", len(args))
 				}
+				if !slices.Equal(args[3:], keys[offset:offset+rows]) {
+					return fmt.Errorf("page %d has unexpected keys", i)
+				}
+				offset += rows
 				if i == 0 {
 					var ok bool
 					handle, ok = strings.CutSuffix(args[2], ":"+plan)
@@ -482,12 +488,10 @@ func TestArrowHashFilterHandleKeepsTwoPagePipelines(t *testing.T) {
 				} else if args[2] != handle {
 					return fmt.Errorf("page %d did not reuse the handle", i)
 				}
-				// A client that sends a third page before reading these replies
-				// deadlocks against net.Pipe until the test deadline.
-				if i%2 == 1 {
-					if _, err := io.WriteString(server, reply+reply); err != nil {
-						return err
-					}
+				// A second page sent before reading this reply blocks both
+				// ends of net.Pipe until the test deadline.
+				if _, err := io.WriteString(server, reply); err != nil {
+					return err
 				}
 			}
 			return nil
@@ -502,7 +506,7 @@ func TestArrowHashFilterHandleKeepsTwoPagePipelines(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if len(kept) != 0 || len(values) != 0 || metrics.computeHashFilterPages.Load() != 4 || metrics.wireBatches.Load() != 2 {
+	if len(kept) != 0 || len(values) != 0 || metrics.computeHashFilterPages.Load() != 3 || metrics.wireBatches.Load() != 3 {
 		t.Fatalf("unexpected rows, pages, or batches: %d, %d, %s", len(kept), len(values), metrics.json())
 	}
 }
