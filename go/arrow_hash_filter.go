@@ -22,6 +22,7 @@ import (
 const arrowFilterRows = 1024
 const arrowFilterWindow = 4 * arrowFilterRows
 const arrowFilterKeys = 8192
+const arrowFilterHandlePipelinePages = 2
 
 type arrowHashFilter struct {
 	Fields []int     `json:"fields"`
@@ -237,14 +238,18 @@ func (s *arrowHashFilterScan) makeRequest(physical []string, positions []int) ar
 
 func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string, prefix string) ([]string, [][]any, error) {
 	out := make([][]any, len(keys))
-	requests := make([]arrowHashRequest, 0, arrowHashPipelinePages)
+	pipelinePages := arrowHashPipelinePages
 	var planHandle string
 	if s.membership && len(s.plan) >= 1024 && os.Getenv("REDIS_ARROW_FILTER_PLAN_HANDLES") == "1" {
 		var nonce [16]byte
 		if _, err := rand.Read(nonce[:]); err == nil {
 			planHandle = "@" + hex.EncodeToString(nonce[:])
+			// Keep the amount of shard work released by one write bounded
+			// when the compact plan leaves room for more pages on the wire.
+			pipelinePages = arrowFilterHandlePipelinePages
 		}
 	}
+	requests := make([]arrowHashRequest, 0, pipelinePages)
 	batchBytes := 0
 	for start := 0; start < len(keys); {
 		wirePlan := s.plan
@@ -264,7 +269,8 @@ func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string
 		if start == end {
 			return nil, nil, errorf(adbc.StatusInvalidArgument, "Arrow HASH filter request exceeds byte budget")
 		}
-		size += len(wirePlan) - planSize
+		// Charge the inline plan to the pipeline budget as well as the page
+		// budget. The smaller wire representation preserves the work bound.
 		if len(requests) == cap(requests) || len(requests) > 0 && batchBytes+size > arrowHashScanRequestBytes {
 			if err := s.fetchBatch(ctx, requests, physical, out); err != nil {
 				return nil, nil, err

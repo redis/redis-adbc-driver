@@ -421,6 +421,92 @@ func TestArrowHashFilterHandleMissRetriesOnlyRefusedPage(t *testing.T) {
 	}
 }
 
+func TestArrowHashFilterHandleKeepsTwoPagePipelines(t *testing.T) {
+	t.Setenv("REDIS_ARROW_FILTER_PLAN_HANDLES", "1")
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	client, server := net.Pipe()
+	defer server.Close()
+	defer client.Close()
+	wire := &arrowSearchWire{Conn: client, reader: bufio.NewReader(client), writer: bufio.NewWriter(client)}
+	wire.watch(ctx)
+	conn := &connectionImpl{store: &store{}}
+	t.Cleanup(conn.arrowSearchPool.close)
+	if _, err := conn.arrowSearchPool.acquire(ctx); err != nil {
+		t.Fatal(err)
+	}
+	conn.arrowSearchPool.release(wire, true)
+
+	schema := arrow.NewSchema([]arrow.Field{
+		{Name: "__key", Type: arrow.BinaryTypes.Binary},
+		{Name: "0", Type: arrow.BinaryTypes.Binary, Nullable: true},
+	}, nil)
+	builder := array.NewRecordBuilder(memory.DefaultAllocator, schema)
+	defer builder.Release()
+	record := builder.NewRecordBatch()
+	defer record.Release()
+	var payload bytes.Buffer
+	writer := ipc.NewWriter(&payload, ipc.WithSchema(schema))
+	if err := writer.Write(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reply := fmt.Sprintf("$%d\r\n%s\r\n", payload.Len(), payload.String())
+	plan := strings.Repeat("x", 1200)
+	scan := &arrowHashFilterScan{conn: conn, fields: []string{"value"}, packed: "fields", plan: plan, membership: true}
+	keys := make([]string, 4*arrowFilterRows)
+	for i := range keys {
+		keys[i] = strconv.Itoa(i)
+	}
+	done := make(chan error, 1)
+	go func() {
+		reader := bufio.NewReader(server)
+		done <- func() error {
+			var handle string
+			for i := range 4 {
+				args, err := readRESPArray(reader)
+				if err != nil {
+					return err
+				}
+				if len(args) != 3+arrowFilterRows || args[0] != "ARROW.HASHFILTER" {
+					return fmt.Errorf("unexpected page with %d arguments", len(args))
+				}
+				if i == 0 {
+					var ok bool
+					handle, ok = strings.CutSuffix(args[2], ":"+plan)
+					if !ok || len(handle) != 33 || handle[0] != '@' {
+						return fmt.Errorf("first page did not register the full plan")
+					}
+				} else if args[2] != handle {
+					return fmt.Errorf("page %d did not reuse the handle", i)
+				}
+				// A client that sends a third page before reading these replies
+				// deadlocks against net.Pipe until the test deadline.
+				if i%2 == 1 {
+					if _, err := io.WriteString(server, reply+reply); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}()
+	}()
+	metrics := &arrowHashScanMetrics{}
+	ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, metrics)
+	kept, values, err := scan.fetch(ctx, append([]string(nil), keys...), keys, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 0 || len(values) != 0 || metrics.computeHashFilterPages.Load() != 4 || metrics.wireBatches.Load() != 2 {
+		t.Fatalf("unexpected rows, pages, or batches: %d, %d, %s", len(kept), len(values), metrics.json())
+	}
+}
+
 func BenchmarkArrowHashColumnInput(b *testing.B) {
 	const fields = 8
 	const rows = arrowHashScanRows
