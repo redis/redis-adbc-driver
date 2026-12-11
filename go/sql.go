@@ -155,6 +155,8 @@ type Binary struct {
 	// large fact (flexFactDemandLimit, unionTerm), or flexKeyTagTermsMax
 	// on a column with a TAG key mirror (keyTagUnionQuery).
 	keyDemand bool
+	// ramFactDemand opts this proven selective star demand into the larger RAM budget.
+	ramFactDemand bool
 }
 type IsNull struct {
 	X   Expr

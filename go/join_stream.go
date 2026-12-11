@@ -38,7 +38,8 @@ type starDimension struct {
 	// demandLimit, when larger than the limit starFactDimensionDemand is
 	// given, caps this dimension's fact key demand instead: a large fact's
 	// demand with Flex (flexFactDemandLimit).
-	demandLimit int
+	demandLimit   int
+	ramFactDemand bool
 	// keyTagLimits, parallel to factCols, raises the cap of a fact column
 	// with a TAG key mirror (flexKeyTagDemandLimit; 0: none). A dimension
 	// proven unfiltered keeps its cap.
@@ -693,6 +694,7 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 			}
 			if rows, ok := starRows(jp.items[dim.item].base); ok && rows > 0 {
 				dim.demandLimit = min(ramDemandTerms, flexFactDemandLimit(factRows, rows))
+				dim.ramFactDemand = dim.demandLimit > maxUnionTerms
 			}
 		}
 	}

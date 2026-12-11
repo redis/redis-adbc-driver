@@ -260,6 +260,25 @@ func TestLongInListUsesTagMirror(t *testing.T) {
 	if q, ok := push(ram, demand); ok {
 		t.Errorf("a key demand over its limit was pushed: %.80q…", q)
 	}
+
+	// The larger RAM limit belongs only to key demand derived from a
+	// prepared, selective dimension of a large fact.
+	rows := make([]map[string]Value, len(keys))
+	for i, key := range keys {
+		rows[i] = map[string]Value{"d.id": intValue(typeInt64, key)}
+	}
+	membership, err := starFactDimensionDemand(ctx, m, []starDimension{{
+		factCols: []string{"f.a"}, dimCols: []string{"d.id"},
+		rows:        starDimRowsFromBuckets(map[string][]map[string]Value{"dimension": rows}),
+		demandLimit: len(keys), ramFactDemand: true,
+	}}, maxUnionTerms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, ok = push(ram, membership)
+	if !ok || !strings.HasPrefix(q, "@__adbc_ktag_a:{") {
+		t.Errorf("selective RAM fact demand pushed %v, query %.80q…", ok, q)
+	}
 }
 
 // A long literal row IN list is a union on each item's TAG key mirror; an
