@@ -822,6 +822,7 @@ func (e *executor) scan(ctx context.Context, req scanRequest, params []Value) ([
 // scanIter reads the rows of a scan: decodes them and applies the residual
 // predicate, a cursor page at a time for a scan through the index.
 type scanIter struct {
+	hashFilter    *arrowHashFilterScan
 	rowCapacity   int
 	livePartition *livePartitionScan
 	liveScan      *liveCollectionScan
@@ -965,6 +966,18 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		it.flexUnmanaged.partition = req.unmanagedPartition
 		return it, nil
 	}
+	// A single immutable managed generation has an exact row directory
+	// too. Promote only matching requests so legacy scan selection is intact.
+	if !req.meta.SnapshotOverlay && e.arrowFilterAvailable(ctx) && managedRowIDTable(req.meta) &&
+		req.meta.SnapshotRows != nil && len(req.meta.SnapshotSegments) == 0 && snapshotDataID(req.meta.prefix()) != "" &&
+		len(req.sortBy) == 0 && req.ties == nil && req.limit == nil {
+		_, fields, _ := e.newScanIter(ctx, req, params)
+		if e.bindArrowHashFilter(ctx, req, fields) != nil {
+			view := *req.meta
+			view.SnapshotOverlay = true
+			req.meta = &view
+		}
+	}
 	// Flex's plain-index contract excludes sorted candidates and aggregate
 	// cursors. Resolve even single-segment snapshots through exact directories.
 	if req.meta.SnapshotOverlay || e.store.flexSnapshotTable(req.meta) {
@@ -1043,6 +1056,10 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		if req.ranges != nil && req.ranges.cap > 0 && it.delta != nil {
 			page := int(min(req.ranges.cap, int64(snapshotDeltaPage)))
 			it.delta.pageRows, it.delta.directoryPageRows = page, page
+		}
+		it.hashFilter = e.bindArrowHashFilter(ctx, req, fields)
+		if it.hashFilter != nil && it.delta != nil && len(it.delta.sources) == 1 && req.ranges == nil {
+			it.delta.pageRows, it.delta.directoryPageRows = arrowFilterRows, arrowFilterRows
 		}
 		return it, nil
 	}
@@ -1271,6 +1288,21 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		it.directKeys == nil && it.ties == nil && it.late == nil &&
 		it.hasHashLookahead() {
 		return it.nextPrefetchedHash(ctx)
+	}
+	if it.hashFilter != nil && it.projection == nil && (it.delta != nil || it.candidates != nil) {
+		next := it.delta.nextKeys
+		if it.candidates != nil {
+			next = it.candidates.nextKeys
+		}
+		logical, physical, err := next(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		keys, values, err := it.hashFilter.fetch(ctx, logical, physical, it.meta.prefix())
+		if err != nil {
+			return nil, nil, err
+		}
+		return it.keepReplies(keys, it.hashFilter.fields, values)
 	}
 	if it.candidates != nil {
 		if it.hashFetch && it.projection != nil && it.projection.consumeHash != nil {
@@ -2447,6 +2479,13 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 			return nil, err
 		}
 	}
+	if !ok && meta.join != nil {
+		groups, ok, err = e.arrowStarAggregate(ctx, plan, wp, aggs, params)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	if !ok {
 		groups, ok, err = e.partitionedAggregate(ctx, plan, wp, aggs, params, false)
 		if err != nil {

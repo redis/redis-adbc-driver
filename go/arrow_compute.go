@@ -33,6 +33,7 @@ type arrowComputePlan struct {
 	Reductions []arrowComputeReduction `json:"reductions,omitempty"`
 	Aggregate  *arrowFixedPlan         `json:"aggregate,omitempty"`
 	Join       *arrowComputeJoin       `json:"join,omitempty"`
+	Lookups    []arrowStarLookup       `json:"lookups,omitempty"`
 }
 
 type arrowComputeFilter struct {
@@ -192,7 +193,7 @@ func (c *connectionImpl) computeArrowHashBatch(ctx context.Context, requests []a
 					metrics.computeGroupedPages.Add(1)
 				}
 			}
-			if plan.Join != nil {
+			if plan.Join != nil || len(plan.Lookups) != 0 {
 				metrics.computeJoinPages.Add(1)
 			}
 			metrics.computeInputs.Add(int64(sizes[i]))

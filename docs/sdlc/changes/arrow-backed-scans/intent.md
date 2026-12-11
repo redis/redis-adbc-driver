@@ -35,3 +35,11 @@ Preserve grouped module execution for TPC-H Q1 while reducing time spent
 enumerating keys, issuing requests, and evaluating fixed-point expressions.
 Reduce wire batches for the fused TPC-DS Q9 scan. Compare both queries at SF
 0.1 against the previous Arrow run and the native backend.
+
+## Star and snowflake pushdown
+
+December 11, 2026. Requestor Albert Wong. Author Codex. Base commit `91e18711`.
+
+Reduce the rows sent from managed fact scans in TPC-DS and SSB. Reuse the
+SQL planner's filtered dimensions and return mergeable partial states for
+eligible star aggregates.

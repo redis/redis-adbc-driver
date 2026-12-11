@@ -48,6 +48,7 @@ type arrowFixedExpr struct {
 	Scale *int32          `json:"scale,omitempty"`
 	Left  *arrowFixedExpr `json:"left,omitempty"`
 	Right *arrowFixedExpr `json:"right,omitempty"`
+	Bits  uint8           `json:"bits,omitempty"`
 }
 
 type arrowFixedShape struct {
@@ -62,6 +63,7 @@ type arrowFixedBinding struct {
 	groups []columnMeta
 	types  []arrowFixedShape
 	spec   arrowFixedPlan
+	star   bool
 }
 
 func (b *arrowFixedBinding) slot(col columnMeta) int {
@@ -114,7 +116,25 @@ func (b *arrowFixedBinding) expression(meta *tableMeta, expr Expr, depth int) ar
 		l, r := b.expression(meta, x.L, depth+1), b.expression(meta, x.R, depth+1)
 		// SQL integer arithmetic checks each node's declared width. This
 		// expression protocol only offloads arithmetic with a decimal result.
-		if l.expr == nil || r.expr == nil || l.kind != KindDecimal && r.kind != KindDecimal {
+		if l.expr == nil || r.expr == nil {
+			break
+		}
+		if l.kind != KindDecimal && r.kind != KindDecimal {
+			if !b.star || x.Op != "-" {
+				break
+			}
+			t, err := inferType(x, meta.types(), nil)
+			if err != nil {
+				break
+			}
+			bits := map[Kind]uint8{KindInt16: 16, KindInt32: 32, KindInt64: 64}[t.Kind]
+			if bits == 0 {
+				break
+			}
+			width, scale := numericShape(t)
+			return arrowFixedShape{&arrowFixedExpr{Op: "sub", Left: l.expr, Right: r.expr, Bits: bits}, t.Kind, width, scale}
+		}
+		if !l.kind.isInteger() && l.kind != KindDecimal || !r.kind.isInteger() && r.kind != KindDecimal {
 			break
 		}
 		scale := max(l.scale, r.scale)
@@ -198,7 +218,7 @@ func arrowFixedComparable(t ColType) bool {
 
 func bindArrowFixed(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv) (arrowFixedBinding, bool) {
 	meta := plan.meta
-	b := arrowFixedBinding{spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
+	b := arrowFixedBinding{star: meta.join != nil, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
 	if len(aggs) == 0 || len(aggs) > 32 || len(plan.sel.GroupBy) > 4 || plan.grouping != nil ||
 		wp.none || wp.keys != nil || !b.filter(arrowWherePredicate(wp), meta, env) {
 		return b, false
@@ -245,7 +265,7 @@ func bindArrowFixed(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv) 
 		b.types = append(b.types, shape)
 		b.spec.Reductions = append(b.spec.Reductions, arrowFixedReduction{Op: op, Input: shape.expr})
 	}
-	return b, decimal && len(b.fields)+2 <= arrowHashScanFields
+	return b, (decimal || b.star) && len(b.fields)+2 <= arrowHashScanFields
 }
 
 func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
@@ -265,14 +285,6 @@ func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp
 	bound, ok := bindArrowFixed(plan, wp, aggs, env)
 	if !ok {
 		return nil, false, nil
-	}
-	aggTypes := make([]ColType, len(aggs))
-	for i, f := range aggs {
-		t, err := inferType(f, types, nil)
-		if err != nil {
-			return nil, true, invalidArg(err)
-		}
-		aggTypes[i] = t
 	}
 	// A single published generation has the same exact directory as an
 	// overlay. Use a request-local view, with the existing pin held.
@@ -304,6 +316,20 @@ func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp
 		m.computeDirectoryScans.Add(1)
 	}
 
+	return e.computeArrowFixedGroups(ctx, it, bound, aggs, types, env, arrowComputePlan{Aggregate: &bound.spec, bulk: bulk})
+}
+
+func (e *executor) computeArrowFixedGroups(ctx context.Context, it *scanIter, bound arrowFixedBinding, aggs []*Func,
+	types map[string]ColType, env *evalEnv, spec arrowComputePlan) ([]aggGroup, bool, error) {
+	aggTypes := make([]ColType, len(aggs))
+	for i, f := range aggs {
+		t, err := inferType(f, types, nil)
+		if err != nil {
+			return nil, true, invalidArg(err)
+		}
+		aggTypes[i] = t
+	}
+
 	type group struct {
 		rep  map[string]Value
 		accs []*accumulator
@@ -329,7 +355,7 @@ func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp
 	if len(bound.groups) == 0 {
 		get(nil)
 	}
-	handled, err := it.computeVisibleArrowPages(ctx, bound.fields, arrowComputePlan{Aggregate: &bound.spec, bulk: bulk}, func(batch arrow.RecordBatch, keys []string) error {
+	handled, err := it.computeVisibleArrowPages(ctx, bound.fields, spec, func(batch arrow.RecordBatch, keys []string) error {
 		if err := bound.read(batch, len(keys), func(values []Value) []*accumulator { return get(values).accs }); err != nil {
 			return err
 		}
