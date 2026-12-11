@@ -36,3 +36,15 @@ See [intent](intent.md) and [specification](spec.md).
   Redis Software at verified 4× QPF. Confirm positive command counters.
 - Run TPC-H, TPC-DS and SSB at SF 0.1 on separate EC2 hosts and capture
   per-query coverage, complete fetch timings and DuckDB validation.
+
+## Grouped compute and shared scans
+
+December 10, 2026. Requestor Albert Wong. Author Codex. Base commit `552ca9c9`.
+
+- Try bounded grouped Arrow aggregation before partitioning the same input in
+  the driver. Preserve the partition and spill path after a budget refusal.
+- Extend lazy scalar aggregate cohorts to pinned RAM sources when enough
+  compatible siblings can share one directory scan. Keep CASE result
+  finalization and lane errors lazy.
+- Verify the SF 0.1 TPC-H Q1 and TPC-DS Q9 SQL, including output values,
+  grouped response counters and the number of shared source scans.
