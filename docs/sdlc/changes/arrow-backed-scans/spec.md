@@ -106,3 +106,9 @@ bounded exact decimal arithmetic, conjunctive filters and partial scalar or
 grouped reductions. The driver merges unscaled states at their bound scales
 and uses its normal SQL result conversion. A module precision budget refusal
 discards partial state and resumes through the usual driver aggregate.
+
+For a shared UNION ALL CTE, dropping an unsupported conjunct leaves only the
+remaining safe conjuncts. A disjunction still requires a safe predicate in
+every arm. In TPC-DS Q4 this leaves a year restriction in each sales branch
+while retaining the original channel and aggregate comparisons at each
+consumer. The statement's Arrow metrics count accepted shared UNION pushes.

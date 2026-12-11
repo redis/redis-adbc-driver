@@ -83,7 +83,16 @@ func cteUnionIntegerPredicate(expr Expr, allowed map[string]bool, env *evalEnv) 
 		l := cteUnionIntegerPredicate(b.L, allowed, env)
 		r := cteUnionIntegerPredicate(b.R, allowed, env)
 		if b.Op == "AND" {
-			return andAll([]Expr{l, r})
+			// An omitted conjunct means true in the weakened predicate.
+			// andAll retains a trailing nil operand, which pushableCopy
+			// cannot bind as SQL and therefore drops the entire branch.
+			if l == nil {
+				return r
+			}
+			if r == nil {
+				return l
+			}
+			return &Binary{Op: "AND", L: l, R: r}
 		}
 		if l != nil && r != nil {
 			return &Binary{Op: "OR", L: l, R: r}

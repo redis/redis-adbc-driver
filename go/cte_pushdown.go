@@ -539,5 +539,10 @@ func (e *executor) pushedCTERelation(ctx context.Context, def *CTE, list int, pr
 	if m.lazy != nil {
 		return nil, false, nil
 	}
+	if body.SetOp != nil {
+		if metrics, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+			metrics.cteUnionScans.Add(1)
+		}
+	}
 	return m, true, nil
 }
