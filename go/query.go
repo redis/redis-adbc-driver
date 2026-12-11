@@ -1064,6 +1064,9 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 	}
 	it, fields, exactly := e.newScanIter(ctx, req, params)
 	meta := req.meta
+	arrowSelected := ctx.Value(arrowHashScanKey{}) != nil
+	arrowManaged := arrowSelected && managedRowIDTable(meta) && snapshotOf(ctx) != nil &&
+		snapshotDataID(meta.prefix()) != "" && req.ties == nil
 	ar := &aggRequest{
 		meta:      meta,
 		index:     meta.index(),
@@ -1082,7 +1085,7 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		it.cur = cur
 		return it, nil
 	}
-	if !meta.KeyRows && !exactly && len(it.need)*2 <= len(meta.Columns) {
+	if !arrowManaged && !meta.KeyRows && !exactly && len(it.need)*2 <= len(meta.Columns) {
 		// Keep narrow projections narrow even when a SORTABLE value rounds
 		// in the index. Require at least half the columns to be omitted to
 		// justify the extra pipeline round trips. Wider projections and
@@ -1121,9 +1124,12 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 	// live values, existence and the all-NULL/ACL fallback. Keep the one-stage
 	// source for broad projections and small schemas.
 	narrowUnmanaged := len(meta.Columns) >= 64 && len(it.need)*2 <= len(meta.Columns)
-	if meta.Unmanaged && (req.where.query != "*" || narrowUnmanaged) && len(req.sortBy) == 0 && req.ties == nil && req.late == nil {
+	if meta.Unmanaged && (arrowSelected || req.where.query != "*" || narrowUnmanaged) && len(req.sortBy) == 0 && req.ties == nil && req.late == nil {
 		it.store, it.unmanagedHashFetch = e.store, true
 		it.unmanagedRead = newUnmanagedProjectionRead(e.store, meta, it.need)
+		if arrowSelected && it.unmanagedRead == nil {
+			it.unmanagedRead = &unmanagedProjectionRead{store: e.store}
+		}
 		ar.load, ar.loadAll, ar.hashFetch = []string{"__key"}, false, true
 		if req.aggregateInputs && it.unmanagedRead != nil && len(it.unmanagedRead.fields) > 0 {
 			ar.aggregateInputs = true
@@ -1137,7 +1143,7 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 			}
 		}
 	}
-	if req.authoritative {
+	if req.authoritative || arrowManaged {
 		it.store, it.fetch, it.hashFetch = e.store, append(fields, it.fetch...), true
 		ar.load, ar.loadAll, ar.hashFetch = []string{"__key", rowIDField}, false, true
 	}
@@ -1151,7 +1157,7 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 			ar.limit = it.ties.windowLimit(*ar.limit)
 		}
 	}
-	if len(req.aggregateProjection) > 0 && len(req.sortBy) == 0 && req.limit == nil && !e.store.flexEnabled() && ar.managedRawReply() && len(ar.listLengths) == 0 {
+	if !arrowSelected && len(req.aggregateProjection) > 0 && len(req.sortBy) == 0 && req.limit == nil && !e.store.flexEnabled() && ar.managedRawReply() && len(ar.listLengths) == 0 {
 		ar.inputs = newManagedInputLayout(it, req.aggregateProjection)
 		if ar.inputs != nil && len(ar.inputs.fields) > managedInputMaxCells/ar.pageRows() {
 			ar.inputs = nil
@@ -1317,7 +1323,7 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		// An eligible managed read sends both lease checks in its row-read
 		// pipeline (fetchSnapshotVisibleLeased); every other read checks
 		// before and after, as the read itself may not.
-		pipelined := it.unmanagedRead == nil && it.store.directReadLeasePipelined(ctx, it.meta, keys, it.fetch)
+		pipelined := it.unmanagedRead == nil && it.store.arrowHashConnection(ctx, keys) == nil && it.store.directReadLeasePipelined(ctx, it.meta, keys, it.fetch)
 		if !pipelined {
 			if err := it.store.checkKeys(ctx, it.meta, false); err != nil {
 				return nil, nil, err
@@ -1447,7 +1453,7 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 	if it.projection != nil && it.projection.consumeHash != nil && (it.hashFetch || it.projection.hashExclusive) {
 		return it.nextHashValues(ctx, keys)
 	}
-	if len(it.fetch) > 0 {
+	if len(it.fetch) > 0 || it.hashFetch {
 		// fetchRows includes __rowid, so a row deleted between the cursor
 		// lookup and HMGET is skipped, including rows with all NULL values.
 		chunk := pipelineChunk

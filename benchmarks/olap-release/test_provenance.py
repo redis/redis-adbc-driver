@@ -126,9 +126,9 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(prepared.call_args.args[3], args.scale_factor)
         return folder, library, redis, connected
 
-    def test_sf01_load_with_library_override_records_scale_and_library(self):
+    def test_default_sf01_load_with_library_override_records_scale_and_library(self):
         with tempfile.TemporaryDirectory() as tmp:
-            folder, library, redis, _ = self.setup(Path(tmp), ["--scale-factor", "0.1"], SF01_TPCH)
+            folder, library, redis, _ = self.setup(Path(tmp), [], SF01_TPCH)
             text = (folder / "metadata.json").read_text()
             metadata = json.loads(text)
             self.assertEqual(metadata["scale_factor"], 0.1)
@@ -147,10 +147,10 @@ class ProvenanceTests(unittest.TestCase):
             self.assertEqual(prepared["scale_factor"], 0.1)
             self.assertTrue(redis.closed)
 
-    def test_sf01_source_without_its_scale_factor_is_refused(self):
+    def test_sf01_source_with_explicit_sf1_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(ValueError, "supplier has 1000 rows, but scale factor 1 has 10000"):
-                self.setup(Path(tmp), [], SF01_TPCH)
+                self.setup(Path(tmp), ["--scale-factor", "1"], SF01_TPCH)
             folder = Path(tmp) / "results" / "tpch"
             self.assertFalse((folder / "metadata.json").exists())
             events = [json.loads(l) for l in (folder / "events.jsonl").read_text().splitlines()]
@@ -182,7 +182,7 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(run.scale_label(run.scale_factor("1.0")), "1")
         self.assertEqual(run.scale_label(run.scale_factor("10")), "10")
         self.assertEqual(run.source_path(Path("p"), "tpch", run.scale_factor("0.10")), Path("p/tpch-sf0.1.duckdb"))
-        self.assertEqual(run.source_path(Path("p"), "tpch"), Path("p/tpch-sf1.duckdb"))
+        self.assertEqual(run.source_path(Path("p"), "tpch"), Path("p/tpch-sf0.1.duckdb"))
 
     def test_preparation_generates_the_requested_scale_into_its_own_source(self):
         with tempfile.TemporaryDirectory() as tmp:

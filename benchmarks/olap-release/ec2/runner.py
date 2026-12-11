@@ -32,7 +32,7 @@ def write_private(path, value):
 
 def validate_config(cfg):
     required = ('region', 'ami_id', 'subnet_id', 'security_group_ids', 'tags',
-                'policy_verified_utc', 'policy_reference', 'approved_team_values',
+                'policy_verified_utc', 'policy_reference',
                 'driver_revision', 'redis_image', 'postgresql_image', 'clickhouse_image')
     for key in required:
         if not cfg.get(key):
@@ -43,16 +43,21 @@ def validate_config(cfg):
     age = dt.datetime.now(dt.timezone.utc) - checked
     if not dt.timedelta() <= age <= dt.timedelta(days=1):
         raise ValueError('reverify current naming/tagging policy within 24 hours before provisioning')
-    if not isinstance(cfg['approved_team_values'], list):
-        raise ValueError('approved_team_values must be the privately verified list')
     tags = cfg['tags']
-    for key in ('Name', 'owner', 'team'):
+    for key in ('Name', 'owner'):
         if not tags.get(key):
             raise ValueError(f'missing creation-time tag: {key}')
-    if tags['team'] not in cfg['approved_team_values']:
-        raise ValueError('team tag must match the privately verified approved team list')
-    if any(not re.fullmatch(r'[a-z0-9]+(?:_[a-z0-9]+)*', tags[k]) for k in ('owner', 'team')):
-        raise ValueError('owner and team must use lowercase words separated by single underscores')
+    if not re.fullmatch(r'[a-z0-9]+(?:_[a-z0-9]+)+', tags['owner']):
+        raise ValueError('owner must use lowercase words separated by single underscores')
+    teams = cfg.get('approved_team_values')
+    if 'team' in tags or teams is not None:
+        if (not isinstance(teams, list) or tags.get('team') not in teams
+                or not re.fullmatch(r'[a-z0-9]+(?:_[a-z0-9]+)*', tags['team'])):
+            raise ValueError('team must match the privately verified approved team list')
+    arrow = cfg.get('arrow_scan')
+    if arrow:
+        if not Path(arrow['driver_patch']).is_file() or not Path(arrow['module_source']).is_dir():
+            raise ValueError('Arrow scan mode requires a local driver patch and module source directory')
     if not re.fullmatch(r'[0-9a-f]{40}', cfg['driver_revision']):
         raise ValueError('pin driver_revision to a full commit SHA')
     for key in ('redis_image', 'postgresql_image', 'clickhouse_image'):
@@ -108,7 +113,7 @@ def provision(cfg, state, path, ec2):
                                           'Ebs': {'VolumeSize': 100, 'VolumeType': 'gp3', 'Encrypted': True,
                                                   'DeleteOnTermination': True}}],
                     TagSpecifications=[{'ResourceType': kind, 'Tags': [{'Key': k, 'Value': v} for k, v in tags.items()]}
-                                       for kind in ('instance', 'volume')])
+                                       for kind in ('instance', 'volume', 'network-interface')])
         if cfg.get('ssm_instance_profile'):
             spec['IamInstanceProfile'] = {'Name': cfg['ssm_instance_profile']}
         reply = ec2.run_instances(**spec)['Instances'][0]
@@ -131,7 +136,7 @@ def verify_owned(ec2, state):
     return instances
 
 
-def bundle():
+def bundle(config=None):
     buffer = io.BytesIO()
     files = ['run.py', 'isolation.py', 'supervise.py', 'comparison_adapters.py', 'diagnostics.py', 'flex_compaction.py']
     with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
@@ -139,6 +144,12 @@ def bundle():
             archive.add(HARNESS / name, arcname=name)
         for name in ('prepare.sh', 'export.py', 'Dockerfile.client', 'requirements.txt'):
             archive.add(HERE / name, arcname='ec2/' + name)
+        if arrow := (config or {}).get('arrow_scan'):
+            archive.add(arrow['driver_patch'], arcname='driver.patch')
+            module = Path(arrow['module_source'])
+            for name in ('Cargo.toml', 'Cargo.lock', 'Dockerfile', '.dockerignore', 'Makefile',
+                         'src', 'tools/package_module.py'):
+                archive.add(module / name, arcname='arrow-module/' + name)
     return base64.b64encode(buffer.getvalue()).decode()
 
 
@@ -172,20 +183,36 @@ def start(ec2, ssm, state, private, path):
         time.sleep(5)
     else:
         raise TimeoutError('hosts did not register with SSM; verify the existing instance profile/default SSM management')
-    payload = bundle()
-    for host in state['hosts']:
+    payload = bundle(state['config'])
+
+    def launch(host):
         if host.get('started'):
             raise ValueError('a host was already started; use a fresh run for another benchmark')
         prefix = 'sf01-' + state['token'][:8]
         root = '/opt/' + prefix
         cfg = {**state['config'], 'suite': host['suite'], 'prefix': prefix, 'root': root,
                'credentials': {name: secrets.token_urlsafe(32) for name in ('admin', 'redis', 'postgresql', 'clickhouse')}}
+        if cfg.get('arrow_scan'):
+            cfg['arrow_scan'] = True
+        for key in ('policy_reference', 'approved_team_values', 'tags'):
+            cfg.pop(key, None)
         encoded = base64.b64encode(json.dumps(cfg).encode()).decode()
         upload_bundle(ssm, host, private, root, payload)
         text = f"set -eu\necho {shlex.quote(encoded)} | base64 -d > {shlex.quote(root + '/config.json')}\nchmod 600 {shlex.quote(root + '/config.json')}\nsystemd-run --unit {prefix}-prepare --property StandardOutput=append:{root}/prepare.log --property StandardError=append:{root}/prepare.log /bin/bash {root}/ec2/prepare.sh {root}"
         command(ssm, host, text, private)
-        host.update(started=True, root=root, prefix=prefix)
-        write_private(path, state)
+        return dict(started=True, root=root, prefix=prefix)
+
+    with concurrent.futures.ThreadPoolExecutor(len(state['hosts'])) as pool:
+        jobs = [(host, pool.submit(launch, host)) for host in state['hosts']]
+        errors = []
+        for host, job in jobs:
+            try:
+                host.update(job.result())
+                write_private(path, state)
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise errors[0]
     print('Started the three suite jobs. No dataset above SF 0.1 is generated or tested.')
 
 

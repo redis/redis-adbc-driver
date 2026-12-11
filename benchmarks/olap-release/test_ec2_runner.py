@@ -107,7 +107,7 @@ class EC2RunnerTests(unittest.TestCase):
         cfg=config();cfg['tags']['team']='unapproved'
         with self.assertRaisesRegex(ValueError,'approved team'):validate_config(cfg)
 
-    def test_all_instances_and_volumes_receive_creation_time_ownership(self):
+    def test_instances_volumes_and_interfaces_receive_creation_time_ownership(self):
         class EC2:
             def __init__(self):self.calls=[]
             def run_instances(self,**kwargs):
@@ -119,7 +119,7 @@ class EC2RunnerTests(unittest.TestCase):
             provision(config(),state,path,ec2)
             self.assertEqual(len(ec2.calls),3)
             for request in ec2.calls:
-                self.assertEqual({t['ResourceType'] for t in request['TagSpecifications']},{'instance','volume'})
+                self.assertEqual({t['ResourceType'] for t in request['TagSpecifications']},{'instance','volume','network-interface'})
                 for entry in request['TagSpecifications']:
                     tags={t['Key']:t['Value'] for t in entry['Tags']}
                     self.assertEqual(tags['owner'],'example_owner')

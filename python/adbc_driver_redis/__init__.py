@@ -75,6 +75,8 @@ class DatabaseOptions(str, enum.Enum):
 
 
 class StatementOptions(str, enum.Enum):
+    SCAN_TRANSPORT = "adbc.redis.scan_transport"
+    ARROW_SCAN_METRICS = "adbc.redis.arrow_scan_metrics"
     IPC_INPUT = "adbc.redis.ipc.input"
     IPC_OUTPUT = "adbc.redis.ipc.output"
     IPC_FORMAT = "adbc.redis.ipc.format"

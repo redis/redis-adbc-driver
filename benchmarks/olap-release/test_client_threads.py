@@ -61,9 +61,9 @@ class ClientThreadsTests(unittest.TestCase):
                     self.assertNotIn("synthetic-secret", json.dumps(provenance))
                     self.assertNotIn(str(private), json.dumps(provenance))
                     if engine == "duckdb":
-                        connect.assert_called_once_with(str(private / "tpch-sf1.duckdb"), read_only=True)
+                        connect.assert_called_once_with(str(private / "tpch-sf0.1.duckdb"), read_only=True)
                     else:
-                        self.assertNotIn(str(private / "tpch-sf1.duckdb"), str(connect.call_args))
+                        self.assertNotIn(str(private / "tpch-sf0.1.duckdb"), str(connect.call_args))
                         self.assertTrue(any("query_pushdown false" in call.args[0] for call in conn.execute.call_args_list))
 
 

@@ -10,7 +10,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"strconv"
@@ -28,6 +27,7 @@ type arrowSearchWire struct {
 	net.Conn
 	reader   *bufio.Reader
 	writer   *bufio.Writer
+	frame    [32]byte
 	timeouts timeouts
 	stop     func() bool
 }
@@ -102,18 +102,38 @@ func (w *arrowSearchWire) send(ctx context.Context, args []string) error {
 	if err := w.SetWriteDeadline(deadline(w.timeouts.write)); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w.writer, "*%d\r\n", len(args)); err != nil {
+	if err := writeRESPCommand(w.writer, args, w.frame[:]); err != nil {
 		return err
-	}
-	for _, arg := range args {
-		if _, err := fmt.Fprintf(w.writer, "$%d\r\n%s\r\n", len(arg), arg); err != nil {
-			return err
-		}
 	}
 	if err := w.writer.Flush(); err != nil {
 		return err
 	}
 	return w.SetReadDeadline(deadline(w.timeouts.read))
+}
+
+// writeRESPCommand keeps RESP framing allocation-free even when every scan
+// request names hundreds of physical rows.
+func writeRESPCommand(writer *bufio.Writer, args []string, scratch []byte) error {
+	writeCount := func(prefix byte, count int) error {
+		frame := strconv.AppendInt(append(scratch[:0], prefix), int64(count), 10)
+		_, err := writer.Write(append(frame, '\r', '\n'))
+		return err
+	}
+	if err := writeCount('*', len(args)); err != nil {
+		return err
+	}
+	for _, arg := range args {
+		if err := writeCount('$', len(arg)); err != nil {
+			return err
+		}
+		if _, err := writer.WriteString(arg); err != nil {
+			return err
+		}
+		if _, err := writer.WriteString("\r\n"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var errArrowSearchRESP = errors.New("invalid ARROW.SEARCH RESP3 reply")
@@ -223,7 +243,7 @@ func (w *arrowSearchWire) helloValue(depth int, budget *int) (string, error) {
 	}
 }
 
-func (w *arrowSearchWire) search(ctx context.Context, args []string, limit int) ([]byte, error) {
+func (w *arrowSearchWire) requestIPC(ctx context.Context, args []string, limit int) ([]byte, error) {
 	if err := w.send(ctx, args); err != nil {
 		return nil, err
 	}
@@ -236,7 +256,7 @@ func (w *arrowSearchWire) search(ctx context.Context, args []string, limit int) 
 	}
 	size, err := respSize(header, limit)
 	if err != nil {
-		return nil, errorf(adbc.StatusInvalidData, "ARROW.SEARCH result exceeds its byte budget or has an invalid length")
+		return nil, errorf(adbc.StatusInvalidData, "%s result exceeds its byte budget or has an invalid length", args[0])
 	}
 	return w.bulk(size)
 }

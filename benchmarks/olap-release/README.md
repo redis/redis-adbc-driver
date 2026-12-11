@@ -21,11 +21,11 @@ Historical shared-worker output and duplicate query records are refused; use a n
 
 Run inside a Linux ARM64 client sharing an owned Redis Software server's network namespace, with authenticated TLS and effective active 4× QPF verified before tests. Do not substitute Redis Community or unsupported services. The caller supplies a dedicated preloaded fixture or explicitly chooses to load it. No database is automatically reset.
 
-Install DuckDB, the Redis ADBC release wheel, PyArrow and ADBC driver manager, plus `redis-py` for the [Flex compaction gate](#flex-index-compaction-gate) and the [Flex object sample](#per-query-diagnostics). A private directory supplies `connection.json` (`uri` and optional `db_kwargs`), `server.json` containing verified public settings only, and `tpch-sf1.duckdb` or `tpcds-sf1.duckdb`. First-time preparation uses the DuckDB TPC-H/TPC-DS extension generators at SF1. SSB also needs upstream `ssb-tools` and generated `ssb-dbgen` files. Set `SSL_CERT_FILE`. Data, credentials, license files and operational identifiers must stay outside public output.
+Install DuckDB, the Redis ADBC release wheel, PyArrow and ADBC driver manager, plus `redis-py` for the [Flex compaction gate](#flex-index-compaction-gate) and the [Flex object sample](#per-query-diagnostics). A private directory supplies `connection.json` (`uri` and optional `db_kwargs`), `server.json` containing verified public settings only, and `tpch-sf0.1.duckdb` or `tpcds-sf0.1.duckdb`. First-time preparation uses the DuckDB TPC-H and TPC-DS generators at the selected scale. SSB also needs upstream `ssb-tools` and generated `ssb-dbgen` files. Set `SSL_CERT_FILE`. Data, credentials, license files and operational identifiers must stay outside public output.
 
 ### Scale factor and driver provenance
 
-`--scale-factor` (default `1`; `run.py` and `supervise.py`) names the source's scale ([#754](https://github.com/redis/redis-adbc-driver/issues/754)).
+`--scale-factor` (default `0.1`; `run.py` and `supervise.py`) names the source's scale ([#754](https://github.com/redis/redis-adbc-driver/issues/754)).
 - **The source file is per scale:** `tpch-sf0.1.duckdb` at SF 0.1; SF1 keeps `tpch-sf1.duckdb`. A missing TPC-H or TPC-DS source is generated at that scale.
 - **Setup checks it against the source** before loading or writing `metadata.json`, and refuses a mismatch with `suite_error`:
   - TPC-H: `supplier` has 10,000 × SF rows. SSB: `supplier` has 2,000 × SF rows.

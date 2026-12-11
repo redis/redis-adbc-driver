@@ -76,6 +76,9 @@ func errAdoptedByRowID(meta *tableMeta) error {
 // A key that doesn't exist, or isn't a HASH, is no row. The rows hold their
 // keys under __key, as rows read through the index do.
 func (s *store) fetchKeyRows(ctx context.Context, keys []string, _ []string) ([]aggRow, error) {
+	if conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl); conn != nil {
+		return conn.readFullArrowHashes(ctx, keys, true)
+	}
 	out := make([]aggRow, len(keys))
 	for start := 0; start < len(keys); start += pipelineChunk {
 		end := min(start+pipelineChunk, len(keys))

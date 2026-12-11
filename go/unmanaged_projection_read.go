@@ -158,6 +158,9 @@ func (r *unmanagedProjectionRead) readInputs(ctx context.Context, keys []string)
 			return nil, errorf(adbc.StatusInvalidArgument, "unmanaged index contains a key overlapping driver storage")
 		}
 	}
+	if conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl); conn != nil {
+		return r.nativeInputs(ctx, keys)
+	}
 	if workers := min(r.workers, (len(keys)+pipelineChunk-1)/pipelineChunk); workers > 1 {
 		return r.parallelInputs(ctx, keys, workers)
 	}
@@ -355,6 +358,9 @@ func (r *unmanagedProjectionRead) batchInputs(ctx context.Context, keys []string
 // WRONGTYPE outcomes and accounts for the whole pipeline before returning rows.
 // A large external field is copied once as a native reply, never into a Lua VM.
 func (r *unmanagedProjectionRead) native(ctx context.Context, keys []string) ([]aggRow, error) {
+	if conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl); conn != nil {
+		return conn.readFullArrowHashes(ctx, keys, true)
+	}
 	out := make([]aggRow, len(keys))
 	for start := 0; start < len(keys); {
 		if err := cancelled(ctx); err != nil {
