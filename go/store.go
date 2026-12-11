@@ -2340,6 +2340,9 @@ func (s *store) fetchRows(ctx context.Context, keys []string, fields []string) (
 
 func (s *store) fetchRowsChunk(ctx context.Context, keys []string, fields []string, chunk int) ([]aggRow, error) {
 	fields = append([]string{rowIDField}, fields...)
+	if s.arrowHashConnection(ctx, keys) != nil {
+		chunk = max(chunk, arrowHashPipelinePages*arrowHashScanRows)
+	}
 	out := make([]aggRow, len(keys))
 	for start := 0; start < len(keys); start += chunk {
 		end := min(start+chunk, len(keys))

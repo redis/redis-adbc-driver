@@ -43,6 +43,37 @@ includes go-redis for the native backend and uses its command result types
 internally in both paths. An Arrow connection creates and uses only the
 driver's direct Redis clients.
 
+## Managed module compute
+
+Arrow module version 0.6 adds bounded, opt-in SQL execution for supported
+managed integer scans. Set the statement option
+`adbc.redis.arrow_compute=true` alongside the Arrow database backend or
+Arrow statement scan transport. It enables pipeline coalescing across
+independent same-projection HASH reads under one snapshot pin and lets
+eligible plans use `ARROW.HASHCOMPUTE` for these operations:
+
+- Typed integer projections and conjunctions of integer comparisons and
+  NULL tests.
+- Partial `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX` on an ungrouped
+  managed scan. The driver merges widened integer states before SQL result
+  conversion.
+- A two-table inner integer equijoin with at most 256 rows on the right.
+  The driver reads the bounded dimension and the module probes it with
+  already-resolved managed fact pages. Duplicate dimension keys and
+  unsupported shapes keep the ordinary SQL join path.
+
+The driver retains snapshot visibility, planner eligibility and query
+ordering. HASH compute checks expected row IDs, suppresses tombstones and
+enforces native HASH permissions before working on inputs. It currently
+covers managed integer inputs without legacy missing-value defaults. The
+module returns positions with projected rows so the caller can validate
+ordering and associate each row with its source key.
+
+HASH IPC is now decoded directly from a length-limited RESP reply. The
+driver still verifies END framing, the declared response length, and native
+errors before reusing the socket. New statement counters are
+`compute_pages`, `compute_input_rows`, and `compute_rows`.
+
 ## Measurement
 
 Run the existing SF 0.1 suites on independent Redis Software hosts at

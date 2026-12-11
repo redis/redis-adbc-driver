@@ -58,8 +58,16 @@ def validate_config(cfg):
     if arrow:
         if arrow.get('backend', 'native') not in ('native', 'arrow'):
             raise ValueError('arrow_scan backend must be native or arrow')
-        if not Path(arrow['driver_patch']).is_file() or not Path(arrow['module_source']).is_dir():
-            raise ValueError('Arrow scan mode requires a local driver patch and module source directory')
+        if arrow.get('aggregate_pushdown', 'none') not in ('none', 'exact'):
+            raise ValueError('arrow_scan aggregate_pushdown must be none or exact')
+        if not isinstance(arrow.get('compute', False), bool):
+            raise ValueError('arrow_scan compute must be boolean')
+        if not Path(arrow['module_source']).is_dir():
+            raise ValueError('Arrow scan mode requires a local module source directory')
+        if arrow.get('driver_patch') and not Path(arrow['driver_patch']).is_file():
+            raise ValueError('the optional Arrow driver patch must be a local file')
+        if arrow.get('module_revision') and not re.fullmatch(r'[0-9a-f]{40}', arrow['module_revision']):
+            raise ValueError('module_revision must be a full commit SHA')
     if not re.fullmatch(r'[0-9a-f]{40}', cfg['driver_revision']):
         raise ValueError('pin driver_revision to a full commit SHA')
     for key in ('redis_image', 'postgresql_image', 'clickhouse_image'):
@@ -147,7 +155,8 @@ def bundle(config=None):
         for name in ('prepare.sh', 'export.py', 'Dockerfile.client', 'requirements.txt'):
             archive.add(HERE / name, arcname='ec2/' + name)
         if arrow := (config or {}).get('arrow_scan'):
-            archive.add(arrow['driver_patch'], arcname='driver.patch')
+            if arrow.get('driver_patch'):
+                archive.add(arrow['driver_patch'], arcname='driver.patch')
             module = Path(arrow['module_source'])
             for name in ('Cargo.toml', 'Cargo.lock', 'Dockerfile', '.dockerignore', 'Makefile',
                          'src', 'tools/package_module.py'):
@@ -195,7 +204,11 @@ def start(ec2, ssm, state, private, path):
         cfg = {**state['config'], 'suite': host['suite'], 'prefix': prefix, 'root': root,
                'credentials': {name: secrets.token_urlsafe(32) for name in ('admin', 'redis', 'postgresql', 'clickhouse')}}
         if cfg.get('arrow_scan'):
-            cfg['arrow_scan'] = {'backend': cfg['arrow_scan'].get('backend', 'native')}
+            scan = cfg['arrow_scan']
+            cfg['arrow_scan'] = {'backend': scan.get('backend', 'native'),
+                                 'aggregate_pushdown': scan.get('aggregate_pushdown', 'none'),
+                                 'compute': scan.get('compute', False),
+                                 'module_revision': scan.get('module_revision')}
         for key in ('policy_reference', 'approved_team_values', 'tags'):
             cfg.pop(key, None)
         encoded = base64.b64encode(json.dumps(cfg).encode()).decode()

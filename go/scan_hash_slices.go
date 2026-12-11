@@ -18,6 +18,9 @@ import (
 func (it *scanIter) nextSnapshotHashValues(ctx context.Context, logical, physical []string) ([]string, []map[string]Value, error) {
 	fields := append(append([]string(nil), it.fetch...), snapshotDeletedField)
 	if conn := it.store.arrowHashConnection(ctx, physical); conn != nil && it.projection.consumeArrowHash != nil {
+		if kept, handled, err := it.arrowTypedProjection(ctx, conn, logical, physical); handled {
+			return kept, nil, err
+		}
 		return it.nextArrowHashValues(ctx, conn, logical, physical, fields, true)
 	}
 	values, err := it.store.fetchRowSlices(ctx, physical, fields, wideFetchChunk)
@@ -62,6 +65,9 @@ func (it *scanIter) consumeSnapshotHashValues(ctx context.Context, logical []str
 // in Arrow records. The generic path still materializes aggRow maps.
 func (s *store) fetchRowSlices(ctx context.Context, keys []string, fields []string, chunk int) ([][]any, error) {
 	fields = append([]string{rowIDField}, fields...)
+	if s.arrowHashConnection(ctx, keys) != nil {
+		chunk = max(chunk, arrowHashPipelinePages*arrowHashScanRows)
+	}
 	out := make([][]any, len(keys))
 	for start := 0; start < len(keys); start += chunk {
 		end := min(start+chunk, len(keys))

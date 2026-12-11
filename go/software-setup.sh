@@ -183,7 +183,8 @@ if [ -n "${SOFTWARE_ARROW_MODULE_DIR:-}" ]; then
         select(.module_name == "arrow")
         | select((.version == 3 and .semantic_version == "0.3.0")
               or (.version == 4 and .semantic_version == "0.4.0")
-              or (.version == 5 and .semantic_version == "0.5.0"))
+              or (.version == 5 and .semantic_version == "0.5.0")
+              or (.version == 6 and .semantic_version == "0.6.0"))
         | .version' "$arrow_config")
     test -s "$arrow_artifact"
 
@@ -299,6 +300,10 @@ if [ -n "$arrow_module_id" ]; then
     if [ "$arrow_version" -ge 5 ]; then
         arrow_hgetall_ready() { cli --json COMMAND INFO ARROW.HGETALL | jq -e '.[0][0] == "arrow.hgetall"' >/dev/null; }
         wait_for 'Arrow full HASH scan endpoint' arrow_hgetall_ready
+    fi
+    if [ "$arrow_version" -ge 6 ]; then
+        arrow_compute_ready() { cli --json COMMAND INFO ARROW.HASHCOMPUTE | jq -e '.[0][0] == "arrow.hashcompute"' >/dev/null; }
+        wait_for 'Arrow HASH compute endpoint' arrow_compute_ready
     fi
 fi
 if [ "$oss_cluster" = 1 ]; then

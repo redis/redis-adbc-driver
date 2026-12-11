@@ -2214,6 +2214,9 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 // selectScanned reads the rows prepareScan planned, then computes windows,
 // sorts, limits and evaluates the select list.
 func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selectScan, params []Value) ([][]Value, error) {
+	if rows, handled, err := e.tryArrowFilteredSelect(ctx, plan, sc, params); handled {
+		return rows, err
+	}
 	if rows, handled, err := e.selectStreamedJoin(ctx, plan, sc, params); handled {
 		return rows, err
 	}
@@ -2987,6 +2990,12 @@ func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp whe
 	if groups, handled, err := e.snapshotMetadataCount(ctx, plan, wp, aggs); handled {
 		return groups, err
 	}
+	if ctx.Value(arrowComputeKey{}) != nil && len(plan.sel.GroupBy) == 0 &&
+		len(aggregateRepresentativeNeed(plan, aggs)) == 0 && parallelAggregates(aggs, plan.meta.types()) {
+		if _, ok := bindArrowScalarPlan(plan.meta, wp, params, aggs); ok {
+			return e.serialDriverAggregate(ctx, plan, wp, aggs, params)
+		}
+	}
 	if groups, handled, err := e.parallelAggregate(ctx, plan, wp, aggs, params); handled {
 		return groups, err
 	}
@@ -3056,15 +3065,21 @@ func (e *executor) serialDriverAggregate(ctx context.Context, plan *selectPlan, 
 
 	handled := false
 	if len(plan.sel.GroupBy) == 0 && len(repNeed) == 0 && parallelAggregates(aggs, types) {
-		handled, err = e.scanScalarAggregateValues(ctx, req, params, aggs, func(values []Value) error {
-			if err := cancelled(ctx); err != nil {
-				return err
-			}
-			for i, acc := range groups[""].accs {
-				acc.add(values[i])
-			}
-			return nil
-		})
+		handled, err = e.arrowScalarAggregate(ctx, req, params, aggs, groups[""].accs)
+		if err != nil {
+			return nil, err
+		}
+		if !handled {
+			handled, err = e.scanScalarAggregateValues(ctx, req, params, aggs, func(values []Value) error {
+				if err := cancelled(ctx); err != nil {
+					return err
+				}
+				for i, acc := range groups[""].accs {
+					acc.add(values[i])
+				}
+				return nil
+			})
+		}
 	}
 	if !handled && len(plan.sel.GroupBy) > 0 {
 		handled, err = e.scanGroupedAggregateValues(ctx, req, params, plan.sel.GroupBy, aggs, repNeed, func(values []Value) error {

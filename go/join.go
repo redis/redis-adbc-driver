@@ -893,6 +893,9 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 	if read, none = joinReads(kinds, never, empty); none {
 		return nil, nil
 	}
+	if rows, handled, err := e.tryArrowComputeJoin(ctx, jp, views, wps, allNeed, params); handled {
+		return rows, err
+	}
 	steps, err := e.joinOrder(ctx, jp, wps)
 	if err != nil {
 		return nil, err

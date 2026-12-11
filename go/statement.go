@@ -74,6 +74,7 @@ type statementImpl struct {
 	ipc           ipcSettings
 	arrowSearch   *arrowSearchTable
 	scanWithArrow bool
+	arrowCompute  bool
 	scanMetrics   *arrowHashScanMetrics
 
 	// Bound parameters (or ingest data).
@@ -146,6 +147,8 @@ func (s *statementImpl) GetOption(ctx context.Context, key string) (string, erro
 		return string(b), nil
 	case OptionStringArrowScanMetrics:
 		return s.scanMetrics.json(), nil
+	case OptionStringArrowCompute:
+		return strconv.FormatBool(s.arrowCompute), nil
 	case OptionStringScanTransport:
 		if s.scanWithArrow || s.conn.directArrowBackend() {
 			return "arrow", nil
@@ -315,6 +318,12 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		return err
 	}
 	switch key {
+	case OptionStringArrowCompute:
+		if val != "true" && val != "false" {
+			return errorf(adbc.StatusInvalidArgument, "%s must be true or false", key)
+		}
+		s.arrowCompute = val == "true"
+		return nil
 	case OptionStringScanTransport:
 		if val != "native" && val != "arrow" {
 			return errorf(adbc.StatusInvalidArgument, "scan_transport must be native or arrow")
@@ -767,6 +776,12 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 		s.scanMetrics = &arrowHashScanMetrics{}
 		ctx = context.WithValue(ctx, arrowHashScanKey{}, s.conn)
 		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, s.scanMetrics)
+		if s.arrowCompute {
+			ctx = context.WithValue(ctx, arrowComputeKey{}, true)
+			ctx = context.WithValue(ctx, arrowHashWindowKey{}, &arrowHashWindow{
+				ctx: ctx, queues: make(map[arrowWindowGroup][]arrowWindowJob),
+			})
+		}
 	}
 
 	if err := s.registerForeignReferences(ctx); err != nil {

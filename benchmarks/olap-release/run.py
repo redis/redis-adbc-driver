@@ -275,7 +275,9 @@ def setup(args):
         metadata = setup_metadata(args, threads, worker_limit, scale_check, library, info)
         if r is not None and uses_arrow_scan(config):
             metadata["redis_scan_transport"] = {"backend": config.get("db_kwargs", {}).get("adbc.redis.backend", "native"),
-                                                "command": "ARROW.HMGET", "aggregate_pushdown": "none",
+                                                "command": "ARROW.HMGET",
+                                                "aggregate_pushdown": config.get("arrow_aggregate_pushdown", "none"),
+                                                "module_compute": config.get("arrow_compute", False),
                                                 "proof": "statement scan metrics",
                                                 "diagnostics_enabled_in_timed_runs": False}
         if not args.query:
