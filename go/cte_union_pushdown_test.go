@@ -32,8 +32,13 @@ func TestCTEUnionAllRestrictsSharedGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	right := &ColumnRef{Name: "y"}
-	pred := &Binary{Op: "=", L: right, R: &Literal{V: intValue(typeInt64, 2001)}}
+	pushes := ctePushdowns(sel)
+	if len(pushes) != 2 || pushes[sel.From] == nil {
+		t.Fatal("expected the two consumers to share one predicate")
+	}
+	// The actual consumer predicate combines a grouping key with an
+	// aggregate comparison. Only the grouping key belongs in each branch.
+	pred := pushes[sel.From].pred
 	newBody, pushed := pushCTEUnionBranches(body, p, []string{"y", "total"}, p.columns(), []Expr{pred}, &evalEnv{ctx: ctx})
 	if !pushed || newBody.SetOp.Left.Where == nil || newBody.SetOp.Right.Where == nil || body.SetOp.Left.Where != nil {
 		t.Fatal("expected independent, request-local predicates in both UNION ALL branches")

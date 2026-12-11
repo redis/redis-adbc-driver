@@ -287,8 +287,10 @@ func TestMemoryAliasParsedDynamicSumUnionSixAliasSelection(t *testing.T) {
 			t.Fatalf("real parsed alias %s did not select year prefilter: %v", it.alias, err)
 		}
 		copied, err := e.qualifyMemoryJoinRows(ctx, it, req, nil)
-		if err != nil || len(copied) != 6 || len(base.memRows()) != 30 {
-			t.Fatalf("real parsed alias %s copied%d rows from%d: %v", it.alias, len(copied), len(base.memRows()), err)
+		// The shared CTE now keeps only the years needed by its six
+		// consumers. The alias-specific prefilter still copies six rows.
+		if err != nil || len(copied) != 6 || len(base.memRows()) != 12 {
+			t.Fatalf("real parsed alias %s copied %d rows from %d: %v", it.alias, len(copied), len(base.memRows()), err)
 		}
 		for _, row := range copied {
 			v := row[it.prefix+"year_total"]
