@@ -31,6 +31,7 @@ import (
 )
 
 type databaseImpl struct {
+	direct                     bool
 	writerAdmissionQueue       bool // process-local managed writer scheduling, opt-in
 	snapshotCompactionDisabled bool // internal deterministic protocol-test fixture only
 	// flexOption is adbc.redis.flex: "" (auto, the default), "true" or
@@ -90,6 +91,7 @@ type databaseImpl struct {
 // go-redis's options for both kinds of client, from the URI (or the address
 // and database) and the credentials.
 type clientConfig struct {
+	direct       bool
 	writerDomain [32]byte // opaque, process-local scheduling identity only
 	diagnostics  atomic.Pointer[executionDiagnostics]
 	// single are a single-endpoint client's options.
@@ -144,6 +146,7 @@ func (d *databaseImpl) clientConfig() (*clientConfig, error) {
 	// deadlines enforced on socket I/O, independently of ordinary timeouts.
 	opts.ContextTimeoutEnabled = true
 	cfg := newClientConfig(opts)
+	cfg.direct = d.direct
 	cfg.clusterParams = params
 	if extra != nil {
 		cfg.cluster.Addrs = append(cfg.cluster.Addrs, extra.Addrs[1:]...)
@@ -383,6 +386,9 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 		if flex, err = d.resolveFlex(ctx, st); err == nil {
 			err = d.flexRefusals(flex)
 		}
+		if err == nil && cfg.direct && flex {
+			err = errorf(adbc.StatusNotImplemented, "Arrow backend requires a RAM database")
+		}
 		if err != nil {
 			_ = client.Close()
 			return nil, err
@@ -521,6 +527,34 @@ func (d *databaseImpl) flexRefusals(flex bool) error {
 // connect opens a single-endpoint or OSS Cluster API client, depending on
 // the cluster option and (for "auto") what the server reports.
 func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeouts) (goredis.UniversalClient, error) {
+	if cfg.direct {
+		if d.cluster == "true" || len(cfg.clusterParams) != 0 {
+			return nil, errorf(adbc.StatusNotImplemented, "Arrow backend requires a single Redis database endpoint")
+		}
+		client := newClient(cfg, false, t)
+		if err := client.Ping(ctx).Err(); err != nil {
+			_ = client.Close()
+			return nil, wrapRedis(err, "failed to connect to Redis")
+		}
+		if d.cluster != "false" {
+			info, _ := client.Info(ctx, "cluster").Result()
+			if strings.Contains(info, "cluster_enabled:1") {
+				_ = client.Close()
+				return nil, errorf(adbc.StatusNotImplemented, "Arrow backend requires a single Redis database endpoint")
+			}
+		}
+		if err := checkArrowModule(ctx, client); err != nil {
+			_ = client.Close()
+			return nil, err
+		}
+		// Functions belong to the server, so execution and maintenance
+		// pools on this endpoint can use the same installed library.
+		if err := ensureRedisFunctions(ctx, client); err != nil {
+			_ = client.Close()
+			return nil, wrapRedis(err, "Redis Functions initialization failed")
+		}
+		return client, nil
+	}
 	if d.cluster == "false" && len(cfg.clusterParams) > 0 {
 		return nil, clusterParamsError(cfg.clusterParams, OptionStringCluster+" is false")
 	}
@@ -565,6 +599,17 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 	return cluster, nil
 }
 
+func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error {
+	commands, err := client.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL").Slice()
+	if err != nil {
+		return wrapRedis(err, "failed to check for the Apache Arrow Redis module")
+	}
+	if len(commands) != 2 || commands[0] == nil || commands[1] == nil {
+		return errorf(adbc.StatusNotImplemented, "Arrow backend requires the Apache Arrow Redis module with ARROW.HMGET and ARROW.HGETALL")
+	}
+	return nil
+}
+
 // clusterParamsError is the error for a URI with cluster parameters when
 // the client is a single endpoint's.
 func clusterParamsError(params []string, why string) error {
@@ -585,6 +630,9 @@ func (d *databaseImpl) Close(ctx context.Context) error {
 }
 
 func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error) {
+	if key == OptionStringBackend {
+		return backendName(d.direct), nil
+	}
 	if key == OptionStringFlex {
 		if d.flexOption == "" {
 			return "auto", nil
@@ -685,7 +733,21 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 	return d.DatabaseImplBase.GetOption(ctx, key)
 }
 
+func backendName(direct bool) string {
+	if direct {
+		return "arrow"
+	}
+	return "native"
+}
+
 func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
+	if key == OptionStringBackend {
+		if value != "native" && value != "arrow" {
+			return errorf(adbc.StatusInvalidArgument, "backend must be native or arrow")
+		}
+		d.direct = value == "arrow"
+		return nil
+	}
 	if key == OptionStringTelemetryFlush {
 		if value != "true" {
 			return errorf(adbc.StatusInvalidArgument, "telemetry flush must be true")

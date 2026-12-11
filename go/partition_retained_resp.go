@@ -174,12 +174,15 @@ func (c *retainedRESPConn) Read(dst []byte) (int, error) {
 // budgets across all Cluster primaries; replacing ordinary connection timeouts
 // cannot silently reset a running coordinator's accounting.
 func newRetainedSourceClient(cfg *clientConfig, cluster bool, t timeouts, budget *retainedBudget, lifetime ...context.Context) goredis.UniversalClient {
-	wrap := func(options *goredis.Options) *goredis.Client {
+	guard := func(options *goredis.Options) *goredis.Options {
 		opts := *options
 		opts.PushNotificationProcessor = nil
 		opts.MaxRetries = -1
 		opts.ContextTimeoutEnabled = true
 		dial := opts.Dialer
+		if dial == nil && cfg.direct {
+			dial = directDialer(opts.TLSConfig, t.dial)
+		}
 		if dial == nil {
 			dial = goredis.NewDialer(&opts)
 		}
@@ -194,19 +197,25 @@ func newRetainedSourceClient(cfg *clientConfig, cluster bool, t timeouts, budget
 			}
 			return guarded, nil
 		}
-		return goredis.NewClient(&opts)
+		return &opts
 	}
-	copyConfig := &clientConfig{}
+	copyConfig := &clientConfig{direct: cfg.direct}
 	if !cluster {
 		opts := *cfg.single
 		opts.ReadTimeout, opts.WriteTimeout = t.goRedis()
-		client := wrap(&opts)
+		copyConfig.single = guard(&opts)
+		var client goredis.UniversalClient
+		if cfg.direct {
+			client = newDirectRedisClient(copyConfig, t)
+		} else {
+			client = goredis.NewClient(copyConfig.single)
+		}
 		client.AddHook(errorHook{t: t})
 		return client
 	}
 	options := *cfg.cluster
 	options.PushNotificationProcessor = nil
-	options.NewClient = wrap
+	options.NewClient = func(opts *goredis.Options) *goredis.Client { return goredis.NewClient(guard(opts)) }
 	options.MaxRetries = -1
 	options.ContextTimeoutEnabled = true
 	options.ReadTimeout, options.WriteTimeout = t.goRedis()

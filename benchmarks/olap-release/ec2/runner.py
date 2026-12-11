@@ -56,6 +56,8 @@ def validate_config(cfg):
             raise ValueError('team must match the privately verified approved team list')
     arrow = cfg.get('arrow_scan')
     if arrow:
+        if arrow.get('backend', 'native') not in ('native', 'arrow'):
+            raise ValueError('arrow_scan backend must be native or arrow')
         if not Path(arrow['driver_patch']).is_file() or not Path(arrow['module_source']).is_dir():
             raise ValueError('Arrow scan mode requires a local driver patch and module source directory')
     if not re.fullmatch(r'[0-9a-f]{40}', cfg['driver_revision']):
@@ -193,7 +195,7 @@ def start(ec2, ssm, state, private, path):
         cfg = {**state['config'], 'suite': host['suite'], 'prefix': prefix, 'root': root,
                'credentials': {name: secrets.token_urlsafe(32) for name in ('admin', 'redis', 'postgresql', 'clickhouse')}}
         if cfg.get('arrow_scan'):
-            cfg['arrow_scan'] = True
+            cfg['arrow_scan'] = {'backend': cfg['arrow_scan'].get('backend', 'native')}
         for key in ('policy_reference', 'approved_team_values', 'tags'):
             cfg.pop(key, None)
         encoded = base64.b64encode(json.dumps(cfg).encode()).decode()

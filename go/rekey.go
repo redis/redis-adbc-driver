@@ -265,7 +265,7 @@ func (s *store) beginMove(ctx context.Context, schema, from, to string, rewrite 
 		var moving *tableMeta
 		var busy string
 		sent := time.Now()
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			cur, err := s.getTableWith(ctx, tx, schema, from)
 			if err != nil {
 				return err
@@ -667,7 +667,7 @@ func (s *store) switchRekey(ctx context.Context, job *rekeyJob, start *tableMeta
 	}
 	for attempt := 0; attempt < 20; attempt++ {
 		var next tableMeta
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if _, err := ownRekey(ctx, tx, job); err != nil {
 				return err
 			}
@@ -819,7 +819,7 @@ func (s *store) endRekey(ctx context.Context, job *rekeyJob) error {
 	}
 	oldKey := metaKey(job.Schema, job.From)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if _, err := ownRekey(ctx, tx, job); err != nil {
 				return err
 			}
@@ -862,7 +862,7 @@ func (s *store) endRekey(ctx context.Context, job *rekeyJob) error {
 
 // ownRekey reads a job inside a transaction and checks that it still has
 // the given owner.
-func ownRekey(ctx context.Context, tx *goredis.Tx, job *rekeyJob) (*rekeyJob, error) {
+func ownRekey(ctx context.Context, tx redisWatchTx, job *rekeyJob) (*rekeyJob, error) {
 	raw, err := tx.HGet(ctx, rekeyKey, job.OldPrefix).Result()
 	if errors.Is(err, goredis.Nil) {
 		return nil, errLostRekey
@@ -1054,7 +1054,7 @@ func (s *store) takeOver(ctx context.Context, job *rekeyJob) (*rekeyJob, error) 
 	owner := strconv.FormatInt(n, 10)
 	var taken *rekeyJob
 	sent := time.Now()
-	err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+	err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 		cur, err := ownRekey(ctx, tx, job)
 		if err != nil {
 			return err

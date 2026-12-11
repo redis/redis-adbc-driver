@@ -29,14 +29,14 @@ func (s *retainedStore) checkControlPolicy(ctx context.Context, declaration stri
 	if declaration == "guaranteed" {
 		return nil
 	}
-	check := func(client *goredis.Client) error {
+	check := func(client goredis.Cmdable) error {
 		config, err := client.ConfigGet(ctx, "maxmemory-policy").Result()
 		return retainedControlPolicyReply(config, err)
 	}
 	if cluster, ok := s.client.(*goredis.ClusterClient); ok {
 		return cluster.ForEachMaster(ctx, func(_ context.Context, client *goredis.Client) error { return check(client) })
 	}
-	return check(s.client.(*goredis.Client))
+	return check(s.client)
 }
 
 // Software's proxy may return an empty successful CONFIG reply. That is an

@@ -11,4 +11,18 @@
    module page use per execution, collect suite outcomes, and terminate
    owned resources.
 
+## Direct backend and scan performance
+
+1. Route catalog operations, search, snapshot transactions, and writes through
+   direct RESP3 on Arrow connections. Keep module-backed scans eligible under
+   the same visibility and planning checks.
+2. Pipeline bounded HASH scan command groups and feed eligible managed
+   projections and scalar reductions from decoded IPC columns.
+3. Verify all three table modes on module-enabled Redis Software and verify
+   native SQL on a separate module-free Redis Software database. Check the
+   pipeline wire behavior and measure IPC input processing separately from
+   end-to-end suite latency.
+4. Record the selected backend and scan counters in future OLAP runs. The
+   focused implementation checks do not replace the SF 0.1 AWS suites.
+
 See [intent](intent.md) and [specification](spec.md).

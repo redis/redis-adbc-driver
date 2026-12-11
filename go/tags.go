@@ -458,7 +458,7 @@ func (s *store) runTagCheck(ctx context.Context, schema, table string) error {
 		if err != nil || levels == nil {
 			return err
 		}
-		err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			cur, err := tx.Get(ctx, key).Result()
 			if err != nil {
 				return err

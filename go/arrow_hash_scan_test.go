@@ -4,13 +4,20 @@
 package redis
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -85,9 +92,16 @@ func TestSQLArrowHashScan(t *testing.T) {
 	want, schema := h.query(sql)
 
 	checkSQLArrowHashScan(t, h, sql, want, schema)
+
+	sql = "SELECT amount FROM arrow_scan_fact"
+	want, schema = h.query(sql)
+	metrics := checkSQLArrowHashScan(t, h, sql, want, schema)
+	if metrics["columnar_pages"] == 0 {
+		t.Fatalf("managed projection did not consume IPC columns: %v", metrics)
+	}
 }
 
-func checkSQLArrowHashScan(t *testing.T, h *sqlHarness, sql string, want []string, schema *arrow.Schema) {
+func checkSQLArrowHashScan(t *testing.T, h *sqlHarness, sql string, want []string, schema *arrow.Schema) map[string]int64 {
 	t.Helper()
 	stmt, err := h.conn.NewStatement(h.ctx)
 	if err != nil {
@@ -120,8 +134,12 @@ func checkSQLArrowHashScan(t *testing.T, h *sqlHarness, sql string, want []strin
 		record := reader.RecordBatch()
 		for row := range int(record.NumRows()) {
 			var cells []string
-			for col := range int(record.NumCols()) {
-				cells = append(cells, record.Column(col).ValueStr(row))
+			for _, column := range record.Columns() {
+				if column.IsNull(row) {
+					cells = append(cells, "NULL")
+				} else {
+					cells = append(cells, column.ValueStr(row))
+				}
 			}
 			rows = append(rows, strings.Join(cells, "|"))
 		}
@@ -153,9 +171,10 @@ func checkSQLArrowHashScan(t *testing.T, h *sqlHarness, sql string, want []strin
 	}
 	if metrics["hmget_pages"]+metrics["hgetall_pages"] != int64(proof.Pages) ||
 		metrics["rows"] != int64(proof.Rows) || metrics["ipc_bytes"] <= 0 ||
-		metrics["request_ns"] <= 0 || metrics["decode_ns"] <= 0 {
+		metrics["request_ns"] <= 0 || metrics["decode_ns"] <= 0 || metrics["wire_batches"] <= 0 {
 		t.Fatalf("invalid Arrow statement metrics %s; diagnostics %+v", metricsJSON, proof)
 	}
+	return metrics
 }
 
 func TestSQLArrowHashExternalModes(t *testing.T) {
@@ -238,5 +257,154 @@ func TestSQLNativeWithoutArrowModule(t *testing.T) {
 	}
 	if !isStatus(err, adbc.StatusNotImplemented) {
 		t.Fatalf("expected a missing Arrow command error, got %v", err)
+	}
+}
+
+func TestArrowHashPipelineDrainsErrorAndReusesSocket(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	client, server := net.Pipe()
+	defer server.Close()
+	defer client.Close()
+	wire := &arrowSearchWire{Conn: client, reader: bufio.NewReader(client), writer: bufio.NewWriter(client)}
+	wire.watch(ctx)
+	conn := &connectionImpl{store: &store{}}
+	t.Cleanup(conn.arrowSearchPool.close)
+	if _, err := conn.arrowSearchPool.acquire(ctx); err != nil {
+		t.Fatal(err)
+	}
+	conn.arrowSearchPool.release(wire, true)
+
+	done := make(chan error, 1)
+	go func() {
+		reader := bufio.NewReader(server)
+		verify := func(expected ...string) error {
+			args, err := readRESPArray(reader)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(args, expected) {
+				return fmt.Errorf("Redis request = %q, want %q", args, expected)
+			}
+			return nil
+		}
+		done <- func() error {
+			if err := verify("ARROW.HGETALL", "wrong-type"); err != nil {
+				return err
+			}
+			// Withhold the first reply until both commands have arrived over
+			// the same socket. A sequential request would time out.
+			if err := verify("ARROW.HGETALL", "correct-type"); err != nil {
+				return err
+			}
+			if _, err := io.WriteString(server, "-WRONGTYPE invalid HASH\r\n$2\r\nok\r\n"); err != nil {
+				return err
+			}
+			if err := verify("ARROW.HGETALL", "next-match"); err != nil {
+				return err
+			}
+			_, err := io.WriteString(server, "$4\r\nnext\r\n")
+			return err
+		}()
+	}()
+	metrics := &arrowHashScanMetrics{}
+	ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, metrics)
+	replies, err := conn.requestArrowHashBatch(ctx, []arrowHashRequest{
+		{args: []string{"ARROW.HGETALL", "wrong-type"}},
+		{args: []string{"ARROW.HGETALL", "correct-type"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replies) != 2 || replies[0].err == nil || replies[1].err != nil || string(replies[1].payload) != "ok" {
+		t.Fatalf("pipeline replies = %+v", replies)
+	}
+	if count := metrics.wireBatches.Load(); count != 1 {
+		t.Fatalf("sent %d Redis batches, want one", count)
+	}
+	replies, err = conn.requestArrowHashBatch(ctx, []arrowHashRequest{{args: []string{"ARROW.HGETALL", "next-match"}}})
+	if err != nil || len(replies) != 1 || string(replies[0].payload) != "next" {
+		t.Fatalf("reused socket reply = %+v, %v", replies, err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func BenchmarkArrowHashColumnInput(b *testing.B) {
+	const fields = 8
+	const rows = arrowHashScanRows
+	schemaFields := make([]arrow.Field, fields+1)
+	schemaFields[0] = arrow.Field{Name: "__key", Type: arrow.BinaryTypes.Binary}
+	projection := &scanProjection{hashFields: make([]string, fields-1)}
+	for i := range fields {
+		schemaFields[i+1] = arrow.Field{Name: strconv.Itoa(i), Type: arrow.BinaryTypes.Binary, Nullable: true}
+		if i != 0 {
+			column := columnMeta{Name: strconv.Itoa(i), Type: typeInt64}
+			projection.columns = append(projection.columns, projectionColumn{column: column,
+				decode: func(s string) (Value, error) { return decodeStored(s, typeInt64) }, outputs: []int{i - 1}})
+			projection.hashPositions = append(projection.hashPositions, i)
+		}
+	}
+	schema := arrow.NewSchema(schemaFields, nil)
+	builder := array.NewRecordBuilder(memory.DefaultAllocator, schema)
+	defer builder.Release()
+	keys := make([]string, rows)
+	positions := make([]int, rows)
+	for i := range rows {
+		key := strconv.Itoa(i + 1)
+		keys[i], positions[i] = key, i
+		for _, field := range builder.Fields() {
+			field.(*array.BinaryBuilder).Append([]byte(key))
+		}
+	}
+	record := builder.NewRecordBatch()
+	defer record.Release()
+	var payload bytes.Buffer
+	writer := ipc.NewWriter(&payload, ipc.WithSchema(schema))
+	if err := writer.Write(record); err != nil {
+		b.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		b.Fatal(err)
+	}
+
+	for _, mode := range []string{"row_input", "column_input"} {
+		b.Run(mode, func(b *testing.B) {
+			scratch := make([]Value, fields-1)
+			b.ReportAllocs()
+			for b.Loop() {
+				rec, err := readArrowHashPage(payload.Bytes(), keys, positions, fields)
+				if err != nil {
+					b.Fatal(err)
+				}
+				var sum int64
+				if mode == "row_input" {
+					page := make([][]any, rows)
+					materializeArrowHashRows(rec, positions, page)
+					for _, row := range page {
+						if err := projection.decodeHashInto(row, scratch); err != nil {
+							b.Fatal(err)
+						}
+						sum += scratch[0].I
+					}
+				} else {
+					columns := make([]*array.Binary, fields)
+					for i := range columns {
+						columns[i] = rec.Column(i + 1).(*array.Binary)
+					}
+					for row := range rows {
+						if err := projection.decodeHashProjection(hashProjectionRow{columns: columns, index: row}, scratch); err != nil {
+							b.Fatal(err)
+						}
+						sum += scratch[0].I
+					}
+				}
+				rec.Release()
+				if sum != rows*(rows+1)/2 {
+					b.Fatalf("sum = %d", sum)
+				}
+			}
+		})
 	}
 }

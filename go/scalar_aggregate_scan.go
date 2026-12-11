@@ -149,17 +149,20 @@ func (e *executor) scanAggregateProjection(ctx context.Context, req scanRequest,
 		}
 	}
 	if p.hashFields != nil {
-		p.consumeHash = func(raw []any) error {
-			if err := p.decodeHashInto(raw, scratch); err != nil {
+		p.consumeArrowHash = func(input hashProjectionRow) error {
+			if err := p.decodeHashProjection(input, scratch); err != nil {
 				return err
 			}
 			return consume()
+		}
+		p.consumeHash = func(raw []any) error {
+			return p.consumeArrowHash(hashProjectionRow{native: raw})
 		}
 	}
 	defer func() {
 		p.inputValues, p.consumeValues = nil, nil
 		p.consume = nil
-		p.consumeHash = nil
+		p.consumeHash, p.consumeArrowHash = nil, nil
 		p.consumeUnmanaged = nil
 		p.consumeMatched = nil
 		p.predicateRow = nil

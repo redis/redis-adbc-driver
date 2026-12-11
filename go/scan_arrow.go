@@ -51,8 +51,12 @@ func (r *streamReader) fillArrow() error {
 	}
 	if p.hashFields != nil {
 		p.consumeHash = r.appendArrowHash
+		p.consumeArrowHash = r.appendArrowHashProjection
 	}
-	defer func() { p.consume = nil; p.consumeHash = nil; p.consumeMatched = nil; p.predicateRow = nil }()
+	defer func() {
+		p.consume, p.consumeHash, p.consumeArrowHash = nil, nil, nil
+		p.consumeMatched, p.predicateRow = nil, nil
+	}()
 	for !r.exhausted && len(a.ready) == 0 {
 		_, _, err := r.it.next(r.ctx)
 		if errors.Is(err, io.EOF) {
@@ -87,6 +91,13 @@ func (r *streamReader) appendArrow(raw aggRow) error {
 
 func (r *streamReader) appendArrowHash(vals []any) error {
 	if err := r.it.projection.decodeHashInto(vals, r.arrow.scratch); err != nil {
+		return err
+	}
+	return r.appendDecodedArrow()
+}
+
+func (r *streamReader) appendArrowHashProjection(input hashProjectionRow) error {
+	if err := r.it.projection.decodeHashProjection(input, r.arrow.scratch); err != nil {
 		return err
 	}
 	return r.appendDecodedArrow()

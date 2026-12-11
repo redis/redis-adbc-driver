@@ -41,6 +41,8 @@ func (s *store) partitionScanCap(ctx context.Context, index string, configured i
 	}
 	username := ""
 	switch c := s.redis(ctx).(type) {
+	case *directRedisClient:
+		username = c.cfg.single.Username
 	case *goredis.Client:
 		username = c.Options().Username
 	case *goredis.ClusterClient:

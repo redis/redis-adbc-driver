@@ -371,6 +371,9 @@ func (c *connectionImpl) newExecutionPool(timeouts timeouts) *executionPool {
 	p := &executionPool{cfg: c.clientCfg, timeouts: timeouts, sockets: map[*executionSocket]bool{}}
 	single, cluster := *c.clientCfg.single, *c.clientCfg.cluster
 	dial := single.Dialer
+	if dial == nil && c.clientCfg.direct {
+		dial = directDialer(single.TLSConfig, timeouts.dial)
+	}
 	if dial == nil {
 		dial = goredis.NewDialer(&single)
 	}
@@ -400,7 +403,7 @@ func (c *connectionImpl) newExecutionPool(timeouts timeouts) *executionPool {
 	// Never replay a consumed cursor page or an uncertain mutation.
 	single.MaxRetries, cluster.MaxRetries = -1, -1
 	single.MinIdleConns, cluster.MinIdleConns = 0, 0
-	cfg := &clientConfig{single: &single, cluster: &cluster}
+	cfg := &clientConfig{direct: c.clientCfg.direct, single: &single, cluster: &cluster}
 	_, isCluster := c.store.client.(*goredis.ClusterClient)
 	p.client = newClient(cfg, isCluster, timeouts)
 	if c.store.snapshots {

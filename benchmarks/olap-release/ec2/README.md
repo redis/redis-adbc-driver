@@ -183,7 +183,9 @@ Set `driver_patch` to a patch against the pinned driver revision and
 `module_source` to a local Apache Arrow module source checkout. The runner
 uploads the patch and the module build inputs over SSM. Each host builds its
 own package, installs it before creating the database, and verifies that
-Redis Software exposes `ARROW.HMGET`.
+Redis Software exposes `ARROW.HMGET`. Set `arrow_scan.backend` to `arrow`
+to use the independent direct RESP3 backend throughout the run. The default
+`native` backend applies Arrow transport only to the benchmark's SELECTs.
 
 The harness selects the Arrow statement transport, disables aggregate
 pushdown, and buffers query outputs and reads the statement scan counters after fetching the complete

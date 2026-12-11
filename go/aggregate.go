@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
-	goredis "github.com/redis/go-redis/v9"
 )
 
 // aggRequest describes one FT.AGGREGATE pipeline:
@@ -407,11 +406,10 @@ func (c *aggCursor) close(ctx context.Context) {
 			// independent maintenance pool for deletion, never replay READ.
 			cleanup = context.WithValue(cleanup, transportContextKey{}, (*executionTransport)(nil))
 			if maintenance, err := c.store.search(cleanup, c.index); err == nil {
-				original, originalOK := c.node.c.(*goredis.Client)
-				replacement, replacementOK := maintenance.c.(*goredis.Client)
+				original, replacement := c.node.endpoint(), maintenance.endpoint()
 				// Cursor IDs belong to their original coordinator. A routing
 				// change must not delete an unrelated cursor on another node.
-				if originalOK && replacementOK && original.Options().Addr == replacement.Options().Addr {
+				if original != "" && original == replacement {
 					node = maintenance
 				}
 			}

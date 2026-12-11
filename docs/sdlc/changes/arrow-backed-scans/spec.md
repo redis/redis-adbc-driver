@@ -18,10 +18,30 @@ than the Redis ADBC driver retain their original transports.
   managed read only after a direct response-budget refusal. It preserves the
   statement pin across each resulting slice.
 
-The independent RESP3 scan path is implemented here. Redis catalog,
-snapshot, discovery, and write operations still use the existing go-redis
-transport. A database-wide module mode independent of go-redis would need a
-replacement transport for those operations and equivalent behavioral coverage.
+## Database backend
+
+Set `adbc.redis.backend=arrow` when creating the ADBC database to use
+direct RESP3 for the entire connection. Managed, live, and unmanaged
+tables use the Apache Arrow Redis module for eligible SQL HASH scans. The
+driver also sends catalog, discovery, Redis Search, snapshot, transaction,
+and write commands over its own RESP3 sockets. Those commands keep their
+existing Redis data formats and publication semantics. They use RESP3
+command replies rather than Arrow IPC.
+
+The Arrow backend requires an authenticated single Redis Software or Redis
+Cloud RAM database endpoint, with Redis Search and an Apache Arrow Redis
+module providing `ARROW.HMGET` and `ARROW.HGETALL`. The account must permit
+`COMMAND INFO` at connection setup and the module and underlying HASH
+commands used by its SQL workloads. Redis OSS Cluster API routing and Flex
+are unsupported. Query plans can use Redis Search pushdown without fetching
+HASH payloads. Shared snapshot read views use the direct RESP3 HASH path.
+
+The default `adbc.redis.backend=native` uses go-redis, and can connect to a
+database without the Arrow module. A native connection may still select
+`adbc.redis.scan_transport=arrow` on an individual SELECT. The driver binary
+includes go-redis for the native backend and uses its command result types
+internally in both paths. An Arrow connection creates and uses only the
+driver's direct Redis clients.
 
 ## Measurement
 
@@ -32,6 +52,10 @@ pass the harness's independent result check. Store the actual module binary
 digest alongside the driver patch digest. The first EC2 run used timed
 diagnostics to verify page use. The statement metrics option lets later runs
 collect byte counts and request/decode times without sampling or writing
-diagnostics sidecars during timing.
+diagnostics sidecars during timing. `wire_batches` counts flushed Arrow HASH
+command groups, with up to eight commands per group and a 1 MiB request
+budget. `columnar_pages` counts `ARROW.HMGET` IPC batches that eligible
+projections and reductions consume directly without building intermediate SQL
+rows.
 
 See [intent](intent.md) and [implementation plan](plan.md).

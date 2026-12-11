@@ -119,6 +119,8 @@ conn={'uri':'rediss://default:'+quote(pwd['redis'],safe='')+'@localhost:12000/0'
        'clickhouse':{'host':'localhost','port':8123,'username':'default','password':pwd['clickhouse']}}
 if c.get('arrow_scan'):
     conn['scan_transport']='arrow'
+    if isinstance(c['arrow_scan'], dict) and c['arrow_scan'].get('backend') == 'arrow':
+        conn['db_kwargs']['adbc.redis.backend']='arrow'
 p=root/'private/connection.json';p.write_text(json.dumps(conn));p.chmod(0o600)
 PY
 chmod 755 "$run_root"
