@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -139,6 +140,27 @@ func TestSnapshotAcquireProofDoesNotReplayRefusals(t *testing.T) {
 		}
 		if h.batches != 1 || h.direct != 0 || len(h.wires) != 1 || h.wires[0][0] != "FCALL" {
 			t.Fatal("refused function replayed", h.wires)
+		}
+	}
+}
+
+func TestSnapshotNegativeLeaseProofPreservesCallerStop(t *testing.T) {
+	pin := &snapshotPin{}
+	cancelledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	deadlineCtx := newExpiringContext(t.Context())
+	deadlineCtx.expire()
+	for _, test := range []struct {
+		ctx    context.Context
+		status adbc.Status
+	}{
+		{cancelledCtx, adbc.StatusCancelled},
+		{deadlineCtx, adbc.StatusTimeout},
+	} {
+		reply := goredis.NewCmd(test.ctx, "lease proof")
+		reply.SetVal(int64(0))
+		if err := pin.validReply(test.ctx, reply); !isStatus(err, test.status) || sqlState(err) != stateQueryCanceled {
+			t.Fatalf("want %s/57014 after a negative lease proof, got %v", test.status, err)
 		}
 	}
 }

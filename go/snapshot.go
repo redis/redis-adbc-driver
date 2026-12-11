@@ -868,7 +868,7 @@ func (p *snapshotPin) valid(ctx context.Context) error {
 	if err := p.validLocal(ctx); err != nil {
 		return err
 	}
-	return p.validReply(p.control(ctx, "valid", ""))
+	return p.validReply(ctx, p.control(ctx, "valid", ""))
 }
 
 // Local errors are checked before issuing the unchanged server lease proof.
@@ -882,12 +882,16 @@ func (p *snapshotPin) validLocal(ctx context.Context) error {
 	p.mu.Unlock()
 	return err
 }
-func (p *snapshotPin) validReply(command *goredis.Cmd) error {
+func (p *snapshotPin) validReply(ctx context.Context, command *goredis.Cmd) error {
 	n, err := command.Int()
 	if err != nil {
 		return wrapRedis(err, "failed to validate statement snapshot")
 	}
 	if n != 1 {
+		// Caller cancellation can release the token before this proof replies.
+		if stop := cancelled(ctx); stop != nil {
+			return stop
+		}
 		p.mu.Lock()
 		materialized := p.materialized
 		p.mu.Unlock()
