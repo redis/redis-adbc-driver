@@ -511,6 +511,12 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 // streamJoin is streamJoinPages, with the output rows going to sink instead
 // of visit when sink is set. A shape that falls back does so before either.
 func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[string]bool, residual Expr, params []Value, star bool, visit func([]map[string]Value) error, sink starRowSink) (bool, error) {
+	return e.streamJoinPrepared(ctx, jp, reqNeed, residual, params, star, visit, sink, nil)
+}
+
+func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed map[string]bool, residual Expr, params []Value, star bool,
+	visit func([]map[string]Value) error, sink starRowSink, prepared func(*starShape, Expr) (bool, error)) (bool, error) {
+
 	if ctx.Value(retainedAllocationKey{}) != nil {
 		return false, nil
 	}
@@ -519,7 +525,7 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 	if star {
 		shape, ok = e.planStarShape(ctx, jp, reqNeed, residual)
 	}
-	if !ok {
+	if !ok && prepared == nil {
 		shape, ok = e.planSnowflakeShape(ctx, jp, reqNeed, residual)
 	}
 	if !ok {
@@ -634,12 +640,18 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 	}
 	// A small keyed fact is read first, and its keys filter the dimensions
 	// (join_fact_first.go). Without fact rows there is no output.
-	facts, factFirst, err := e.readFactFirst(ctx, shape, jp, params, scanItem)
-	if err != nil {
-		return true, err
+	var facts []map[string]Value
+	var factFirst bool
+	if prepared == nil {
+		var err error
+		facts, factFirst, err = e.readFactFirst(ctx, shape, jp, params, scanItem)
+		if err != nil {
+			return true, err
+		}
 	}
 	factKeyed := 0
 	if factFirst {
+		var err error
 		if len(facts) == 0 {
 			plan := map[string]any{"kind": kind, "fact": shape.fact, "fact_first_rows": 0, "output_page_rows": starOutputPage}
 			if sink != nil {
@@ -909,6 +921,7 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 		}
 		e.diagnostics.setPlan(plan)
 	}
+	originalFact := andAll(shape.filters[shape.fact])
 	// A fact read first is probed as it was read; a spilled join reads it
 	// again by partition (joinSpilledFacts).
 	if !factFirst || spill != nil {
@@ -920,7 +933,12 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 			shape.filters[shape.fact] = append(shape.filters[shape.fact], demand)
 		}
 	}
+
+	if prepared != nil {
+		return prepared(shape, originalFact)
+	}
 	if spill == nil && !factFirst {
+		ctx = e.arrowFactFilters(ctx, shape, jp.items[shape.fact].view())
 		if handled, err := e.scanParallelStarFacts(ctx, shape, jp, params, visit); handled {
 			return true, err
 		}

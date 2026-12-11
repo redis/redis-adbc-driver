@@ -55,3 +55,12 @@ December 10, 2026. Requestor Albert Wong. Author Codex. Base commit `552ca9c9`.
 - Batch pinned Arrow cohort directory reads and sends across eight IPC pages.
 - Check results against DuckDB and compare native, Arrow scans, and grouped
   Arrow compute for the affected queries on the same loaded AWS hosts.
+
+## Star and snowflake pushdown
+
+- Negotiate the module 0.9 filter command and use existing snapshot sources.
+- Build exact key sets for selective joins and supply unique prepared
+  dimensions to eligible grouped fact probes.
+- Validate NULLs, unmatched keys, group states, and fixed-width arithmetic.
+- Run all three benchmarks at SF 0.1 and compare operation counters and
+  timings against the native baseline and Arrow 0.8.

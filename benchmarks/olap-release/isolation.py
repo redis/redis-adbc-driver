@@ -844,7 +844,7 @@ def engine_worker(args):
                 performance_keys = ("wire_batches", "columnar_pages", "compute_fixed_pages", "compute_grouped_pages",
                                     "scalar_cohort_scans", "scalar_cohort_members", "cte_union_pushes",
                                     "compute_directory_ns", "compute_merge_ns", "compute_bulk_pages",
-                                    "compute_directory_scans", "cohort_source_ns", "cohort_eval_ns") + compute_keys
+                                    "compute_directory_scans", "compute_hashfilter_pages", "compute_semijoin_pages", "cohort_source_ns", "cohort_eval_ns") + compute_keys
                 if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
                        for key in performance_keys):
                     raise ValueError("invalid Arrow scan performance metrics")

@@ -186,7 +186,8 @@ if [ -n "${SOFTWARE_ARROW_MODULE_DIR:-}" ]; then
               or (.version == 5 and .semantic_version == "0.5.0")
               or (.version == 6 and .semantic_version == "0.6.0")
               or (.version == 7 and .semantic_version == "0.7.0")
-              or (.version == 8 and .semantic_version == "0.8.0"))
+              or (.version == 8 and .semantic_version == "0.8.0")
+              or (.version == 9 and .semantic_version == "0.9.0"))
         | .version' "$arrow_config")
     test -s "$arrow_artifact"
 
@@ -314,6 +315,10 @@ if [ -n "$arrow_module_id" ]; then
     if [ "$arrow_version" -ge 8 ]; then
         arrow_aggregate_bulk_ready() { cli --json COMMAND INFO ARROW.HASHAGGREGATE.BULK | jq -e '.[0][0] == "arrow.hashaggregate.bulk"' >/dev/null; }
         wait_for 'Arrow bulk HASH aggregate endpoint' arrow_aggregate_bulk_ready
+    fi
+    if [ "$arrow_version" -ge 9 ]; then
+        arrow_filter_ready() { cli --json COMMAND INFO ARROW.HASHFILTER | jq -e '.[0][0] == "arrow.hashfilter"' >/dev/null; }
+        wait_for 'Arrow HASH filter endpoint' arrow_filter_ready
     fi
 fi
 if [ "$oss_cluster" = 1 ]; then

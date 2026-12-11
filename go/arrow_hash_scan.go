@@ -40,14 +40,14 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
-	projectedPages, fullPages, rows, ipcBytes                                           atomic.Int64
-	requestNanos, decodeNanos, wireBatches                                              atomic.Int64
-	columnarPages, computePages, computeInputs, computeRows                             atomic.Int64
-	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages atomic.Int64
-	computeFixedPages, computeGroupedPages                                              atomic.Int64
-	scalarCohortScans, scalarCohortMembers, cteUnionScans                               atomic.Int64
-	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans   atomic.Int64
-	cohortSourceNanos, cohortEvalNanos                                                  atomic.Int64
+	projectedPages, fullPages, rows, ipcBytes                                            atomic.Int64
+	requestNanos, decodeNanos, wireBatches                                               atomic.Int64
+	columnarPages, computePages, computeInputs, computeRows                              atomic.Int64
+	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages  atomic.Int64
+	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages atomic.Int64
+	scalarCohortScans, scalarCohortMembers, cteUnionScans                                atomic.Int64
+	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans    atomic.Int64
+	cohortSourceNanos, cohortEvalNanos                                                   atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -67,7 +67,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_directory_ns": m.computeDirectoryNanos.Load(), "compute_merge_ns": m.computeMergeNanos.Load(),
 		"compute_bulk_pages": m.computeBulkPages.Load(), "compute_directory_scans": m.computeDirectoryScans.Load(),
 		"cohort_source_ns": m.cohortSourceNanos.Load(), "cohort_eval_ns": m.cohortEvalNanos.Load(),
-		"compute_fixed_pages": m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
+		"compute_hashfilter_pages": m.computeHashFilterPages.Load(),
+		"compute_semijoin_pages":   m.computeSemiJoinPages.Load(),
+		"compute_fixed_pages":      m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
 	})
 	return string(b)
 }
@@ -314,6 +316,10 @@ func readArrowHashPage(payload []byte, keys []string, positions []int, fields in
 }
 
 func readArrowHashPageFrom(payload io.Reader, keys []string, positions []int, fields int) (arrow.RecordBatch, error) {
+	return readArrowHashSelection(payload, keys, positions, fields, nil)
+}
+
+func readArrowHashSelection(payload io.Reader, keys []string, positions []int, fields int, selected *[]int) (arrow.RecordBatch, error) {
 	invalid := func() (arrow.RecordBatch, error) {
 		return nil, errorf(adbc.StatusInvalidData, "invalid ARROW.HMGET IPC page")
 	}
@@ -332,15 +338,30 @@ func readArrowHashPageFrom(payload io.Reader, keys []string, positions []int, fi
 			return invalid()
 		}
 	}
-	if !reader.Next() || reader.RecordBatch().NumRows() != int64(len(positions)) {
+	if !reader.Next() || reader.RecordBatch().NumRows() > int64(len(positions)) ||
+		selected == nil && reader.RecordBatch().NumRows() != int64(len(positions)) {
 		return invalid()
 	}
 	record := reader.RecordBatch()
 	keyColumn := record.Column(0).(*array.Binary)
-	for row, pos := range positions {
-		if keyColumn.IsNull(row) || string(keyColumn.Value(row)) != keys[pos] {
+	remaining := positions
+	for row := range keyColumn.Len() {
+		if keyColumn.IsNull(row) {
 			return invalid()
 		}
+		key := string(keyColumn.Value(row))
+		if selected != nil {
+			for len(remaining) != 0 && keys[remaining[0]] != key {
+				remaining = remaining[1:]
+			}
+		}
+		if len(remaining) == 0 || keys[remaining[0]] != key {
+			return invalid()
+		}
+		if selected != nil {
+			*selected = append(*selected, remaining[0])
+		}
+		remaining = remaining[1:]
 	}
 	record.Retain()
 	if reader.Next() || reader.Err() != nil || !wire.complete() {

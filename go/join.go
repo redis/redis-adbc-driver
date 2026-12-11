@@ -1025,7 +1025,11 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 				wp.residual = andAll([]Expr{wp.residual, demand})
 			}
 		}
-		keys, right, err := e.scanJoinItem(ctx, it, scanRequest{meta: view, where: wp, need: itemNeed}, params)
+		readCtx := ctx
+		if !first && innerLike {
+			readCtx = e.arrowJoinDemand(ctx, view, pairs, left)
+		}
+		keys, right, err := e.scanJoinItem(readCtx, it, scanRequest{meta: view, where: wp, need: itemNeed}, params)
 		if err != nil {
 			return nil, err
 		}

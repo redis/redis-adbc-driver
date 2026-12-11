@@ -120,3 +120,11 @@ row directory and apply the original predicate in the module. Shared Arrow
 scalar cohorts fetch up to 2,048 keys per pinned snapshot window. The statement
 metrics attribute time to directory enumeration, request, IPC decode, merge,
 and shared-scan evaluation.
+
+Arrow 0.9 can filter immutable managed HASH pages after exact visibility
+resolution, preserving row identity, ACL checks, and tombstones across all
+keys. Exact integer tuple membership is a necessary join condition. The
+driver retains the full SQL join and its duplicate and outer-row semantics
+for this path. A separate grouped path accepts bounded, unique inner-star
+lookups and merges partial COUNT, SUM, MIN, MAX, and AVG states in the
+driver. Bounded or unsupported plans may use the ordinary executor.
