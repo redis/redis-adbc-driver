@@ -68,7 +68,7 @@ The December 8 native release benchmark and first Arrow IPC run are included for
 
 ## Verified server-side execution
 
-The worker read back the Arrow backend from the ADBC connection. Postflight evidence confirms the loaded module and registration of `ARROW.HASHCOMPUTE`, `ARROW.HASHAGGREGATE`, `ARROW.HASHAGGREGATE.BULK`, and `ARROW.HASHFILTER`. A query counts toward compute coverage when the driver consumed a compute response in every execution, including warm-up. Operation columns count response pages and can overlap.
+The worker read back the Arrow backend from the ADBC connection. Postflight evidence confirms the loaded module and registration of `ARROW.HASHCOMPUTE`, `ARROW.HASHAGGREGATE`, `ARROW.HASHAGGREGATE.BULK`, and `ARROW.HASHFILTER`. A query counts toward compute coverage when the driver consumed a response from a module compute command in every execution, including warm-up. A fetch-only `ARROW.HMGET` response counts toward Arrow module scan coverage. A query with compute can still perform other operations in the driver. Operation columns count response pages and can overlap.
 
 | Suite | Arrow-module queries | Module-compute queries | Compute pages | Projection | Filter | Reduction | Join | Fixed-point | Grouped |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
