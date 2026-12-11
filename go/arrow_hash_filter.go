@@ -17,6 +17,7 @@ import (
 )
 
 const arrowFilterRows = 1024
+const arrowFilterWindow = 4 * arrowFilterRows
 const arrowFilterKeys = 8192
 
 type arrowHashFilter struct {
@@ -222,58 +223,45 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 	return &arrowHashFilterScan{conn: conn, fields: physical, packed: packed, plan: string(data), membership: membership}
 }
 
+func (s *arrowHashFilterScan) makeRequest(physical []string, positions []int) arrowHashRequest {
+	args := make([]string, 3, 3+len(positions))
+	args[0], args[1], args[2] = "ARROW.HASHFILTER", s.packed, s.plan
+	for _, at := range positions {
+		args = append(args, physical[at])
+	}
+	return arrowHashRequest{args: args, positions: positions}
+}
+
 func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string, prefix string) ([]string, [][]any, error) {
 	out := make([][]any, len(keys))
-	pageLimit := arrowFilterRows
+	requests := make([]arrowHashRequest, 0, arrowHashPipelinePages)
+	batchBytes := 0
 	for start := 0; start < len(keys); {
 		end, size := start, len(s.packed)+len(s.plan)
-		for end < len(keys) && end-start < pageLimit && size+len(physical[end]) <= arrowHashScanRequestBytes {
+		for end < len(keys) && end-start < arrowFilterRows && size+len(physical[end]) <= arrowHashScanRequestBytes {
 			size += len(physical[end])
 			end++
 		}
 		if start == end {
 			return nil, nil, errorf(adbc.StatusInvalidArgument, "Arrow HASH filter request exceeds byte budget")
 		}
+		if len(requests) == cap(requests) || len(requests) > 0 && batchBytes+size > arrowHashScanRequestBytes {
+			if err := s.fetchBatch(ctx, requests, physical, out); err != nil {
+				return nil, nil, err
+			}
+			clear(requests)
+			requests, batchBytes = requests[:0], 0
+		}
 		positions := make([]int, end-start)
 		for i := range positions {
 			positions[i] = start + i
 		}
-		args := append([]string{"ARROW.HASHFILTER", s.packed, s.plan}, physical[start:end]...)
-		var record arrow.RecordBatch
-		var selected []int
-		replies, err := s.conn.requestArrowHashBatch(ctx, []arrowHashRequest{{args: args}}, func(_ int, payload io.Reader) error {
-			var err error
-			record, err = readArrowHashSelection(payload, physical, positions, len(s.fields), &selected)
-			return err
-		})
-		if err != nil {
-			if record != nil {
-				record.Release()
-			}
-			return nil, nil, arrowHashReadError(ctx, args[0], err)
-		}
-		if replies[0].err != nil {
-			if replies[0].err.Error() == "ERR Arrow HASH read exceeds reply budget" && end-start > 1 {
-				pageLimit = (end - start) / 2
-				continue
-			}
-			return nil, nil, arrowHashReadError(ctx, args[0], replies[0].err)
-		}
-		materializeArrowHashRows(record, selected, out)
-		record.Release()
-		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
-			m.computePages.Add(1)
-			m.computeFilterPages.Add(1)
-			m.computeInputs.Add(int64(len(positions)))
-			m.computeRows.Add(int64(len(selected)))
-			m.ipcBytes.Add(int64(replies[0].bytes))
-			m.decodeNanos.Add(int64(replies[0].decode))
-			m.computeHashFilterPages.Add(1)
-			if s.membership {
-				m.computeSemiJoinPages.Add(1)
-			}
-		}
+		requests = append(requests, s.makeRequest(physical, positions))
+		batchBytes += size
 		start = end
+	}
+	if err := s.fetchBatch(ctx, requests, physical, out); err != nil {
+		return nil, nil, err
 	}
 	kept, rows := keys[:0], out[:0]
 	for i, vals := range out {
@@ -287,6 +275,59 @@ func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string
 		rows = append(rows, vals)
 	}
 	return kept, rows, nil
+}
+
+func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHashRequest, physical []string, out [][]any) error {
+	records := make([]arrow.RecordBatch, len(requests))
+	selections := make([][]int, len(requests))
+	defer func() {
+		for _, r := range records {
+			if r != nil {
+				r.Release()
+			}
+		}
+	}()
+	replies, err := s.conn.requestArrowHashBatch(ctx, requests, func(i int, payload io.Reader) error {
+		var err error
+		records[i], err = readArrowHashSelection(payload, physical, requests[i].positions, len(s.fields), &selections[i])
+		return err
+	})
+	if err != nil {
+		return arrowHashReadError(ctx, "ARROW.HASHFILTER", err)
+	}
+	for i, reply := range replies {
+		positions := requests[i].positions
+		if reply.err != nil {
+			if reply.err.Error() != "ERR Arrow HASH read exceeds reply budget" || len(positions) == 1 {
+				return arrowHashReadError(ctx, "ARROW.HASHFILTER", reply.err)
+			}
+			// The request was drained. Split only this refused page.
+			mid := len(positions) / 2
+			for _, half := range [][]int{positions[:mid], positions[mid:]} {
+				requests := []arrowHashRequest{s.makeRequest(physical, half)}
+				if err := s.fetchBatch(ctx, requests, physical, out); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		materializeArrowHashRows(records[i], selections[i], out)
+		records[i].Release()
+		records[i] = nil
+		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+			m.computePages.Add(1)
+			m.computeFilterPages.Add(1)
+			m.computeInputs.Add(int64(len(positions)))
+			m.computeRows.Add(int64(len(selections[i])))
+			m.ipcBytes.Add(int64(reply.bytes))
+			m.decodeNanos.Add(int64(reply.decode))
+			m.computeHashFilterPages.Add(1)
+			if s.membership {
+				m.computeSemiJoinPages.Add(1)
+			}
+		}
+	}
+	return cancelled(ctx)
 }
 
 // Bound an eager inner/left join's right scan by the exact tuple keys observed

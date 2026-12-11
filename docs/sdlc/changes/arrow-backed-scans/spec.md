@@ -128,3 +128,9 @@ driver retains the full SQL join and its duplicate and outer-row semantics
 for this path. A separate grouped path accepts bounded, unique inner-star
 lookups and merges partial COUNT, SUM, MIN, MAX, and AVG states in the
 driver. Bounded or unsupported plans may use the ordinary executor.
+
+Eligible parallel fact scans use 4,096-key windows for sparse filtering.
+Each request stays within the module's 1,024-key limit, and the driver
+pipelines the requests within its existing byte and page limits. The
+snapshot still bounds every worker's row-ID range, and the driver splits
+only a read explicitly refused by the reply byte limit.

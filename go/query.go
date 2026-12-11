@@ -1058,8 +1058,17 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 			it.delta.pageRows, it.delta.directoryPageRows = page, page
 		}
 		it.hashFilter = e.bindArrowHashFilter(ctx, req, fields)
-		if it.hashFilter != nil && it.delta != nil && len(it.delta.sources) == 1 && req.ranges == nil {
-			it.delta.pageRows, it.delta.directoryPageRows = arrowFilterRows, arrowFilterRows
+		if it.hashFilter != nil {
+			if it.delta != nil && len(it.delta.sources) == 1 {
+				limit := arrowFilterWindow
+				if req.ranges != nil && req.ranges.cap > 0 {
+					limit = int(min(int64(limit), req.ranges.cap))
+				}
+				it.delta.pageRows, it.delta.directoryPageRows = limit, limit
+			}
+			if it.candidates != nil && len(it.candidates.sources) == 1 && req.ranges == nil {
+				it.candidates.page = max(it.candidates.page, arrowFilterWindow)
+			}
 		}
 		return it, nil
 	}
