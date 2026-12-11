@@ -179,17 +179,22 @@ arrow_module_id=
 if [ -n "${SOFTWARE_ARROW_MODULE_DIR:-}" ]; then
     arrow_config="$SOFTWARE_ARROW_MODULE_DIR/redis-arrow.config.json"
     arrow_artifact="$SOFTWARE_ARROW_MODULE_DIR/redis-arrow.zip"
-    jq -e '.module_name == "arrow" and .version == 3 and .semantic_version == "0.3.0"' "$arrow_config" >/dev/null
+    arrow_version=$(jq -er '
+        select(.module_name == "arrow")
+        | select((.version == 3 and .semantic_version == "0.3.0")
+              or (.version == 4 and .semantic_version == "0.4.0")
+              or (.version == 5 and .semantic_version == "0.5.0"))
+        | .version' "$arrow_config")
     test -s "$arrow_artifact"
 
     arrow_api() {
         call -f --no-insecure --cacert "$tls_dir/ca.pem" "$@"
     }
     api_v2="${api%/v1}/v2"
-    arrow_module_id=$(arrow_api "$api/modules" | jq -r '
-        [.[] | select(.module_name == "arrow" and .version == 3) | .uid][0] // empty')
+    arrow_module_id=$(arrow_api "$api/modules" | jq -r --argjson version "$arrow_version" '
+        [.[] | select(.module_name == "arrow" and .version == $version) | .uid][0] // empty')
     if [ -z "$arrow_module_id" ] || ! arrow_api "$api_v2/local/modules/user-defined/artifacts" |
-        jq -e 'any(.[]; .module_name == "arrow" and .version == 3)' >/dev/null; then
+        jq -e --argjson version "$arrow_version" 'any(.[]; .module_name == "arrow" and .version == $version)' >/dev/null; then
         arrow_module_id=$(
             set -e
             disable_arrow_uploads() {
@@ -287,6 +292,14 @@ wait_for 'Search endpoint' ready
 if [ -n "$arrow_module_id" ]; then
     arrow_ready() { cli --json COMMAND INFO ARROW.SEARCH | jq -e '.[0][0] == "arrow.search"' >/dev/null; }
     wait_for 'Arrow Search endpoint' arrow_ready
+    if [ "$arrow_version" -ge 4 ]; then
+        arrow_hmget_ready() { cli --json COMMAND INFO ARROW.HMGET | jq -e '.[0][0] == "arrow.hmget"' >/dev/null; }
+        wait_for 'Arrow HASH scan endpoint' arrow_hmget_ready
+    fi
+    if [ "$arrow_version" -ge 5 ]; then
+        arrow_hgetall_ready() { cli --json COMMAND INFO ARROW.HGETALL | jq -e '.[0][0] == "arrow.hgetall"' >/dev/null; }
+        wait_for 'Arrow full HASH scan endpoint' arrow_hgetall_ready
+    fi
 fi
 if [ "$oss_cluster" = 1 ]; then
     # Clients follow CLUSTER SLOTS: every slot must be served at the published

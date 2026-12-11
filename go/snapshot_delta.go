@@ -271,6 +271,9 @@ func (d *snapshotDeltaScan) next(ctx context.Context) ([]string, []aggRow, error
 }
 func (s *store) fetchSnapshotPhysical(ctx context.Context, keys, fields []string) ([]aggRow, error) {
 	if fields == nil {
+		if conn := s.arrowHashConnection(ctx, keys); conn != nil {
+			return conn.readFullArrowHashes(ctx, keys, false)
+		}
 		out := make([]aggRow, len(keys))
 		p := s.redis(ctx).Pipeline()
 		cmds := make([]*goredis.MapStringStringCmd, len(keys))

@@ -738,6 +738,8 @@ def engine_worker(args):
     # Only the warm-up is instrumented, so the timed runs stay comparable with
     # earlier records. The coordinator reads and sanitizes the private sidecar.
     sidecar = args.artifacts / diagnostics.WARMUP_SIDECAR.format(engine=args.engine)
+    arrow_scan = args.engine == "redis" and (
+        json.loads((args.private / "connection.json").read_text()).get("scan_transport") == "arrow")
     try:
         conn, provenance = connect_engine(args)
         provenance["process_cpu_affinity"] = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
@@ -778,7 +780,14 @@ def engine_worker(args):
                 start = time.perf_counter()
                 if args.engine == "redis":
                     with conn.cursor() as cur:
-                        if repeat == 0:
+                        if arrow_scan:
+                            cur.adbc_statement.set_options(**{
+                                "adbc.redis.scan_transport": "arrow",
+                                "adbc.redis.aggregate_pushdown": "none",
+                                "adbc.redis.stream_results": "false",
+                            })
+                            start = time.perf_counter()
+                        elif repeat == 0:
                             try:
                                 cur.adbc_statement.set_options(**{diagnostics.OPTION: str(sidecar)})
                             except Exception as exc:  # an older driver: run without diagnostics
@@ -793,10 +802,14 @@ def engine_worker(args):
                         cur.execute(sql)
                         columns = len(cur.description)
                         data = cur.fetchall()
+                        if arrow_scan:
+                            seconds = time.perf_counter() - start
+                            proof = json.loads(cur.adbc_statement.get_option("adbc.redis.arrow_scan_metrics"))
                 else:
                     data = conn.execute(sql).fetchall()
                     columns = len(conn.description)
-                seconds = time.perf_counter() - start
+                if not arrow_scan:
+                    seconds = time.perf_counter() - start
             finally:
                 if timer:
                     timer.cancel()
@@ -805,6 +818,13 @@ def engine_worker(args):
             # as successful just because the engine returned without raising.
             if deadline_fired.is_set():
                 raise TimeoutError("60-second statement deadline exceeded: DuckDB interrupt timer fired")
+            if arrow_scan:
+                keys = ("hmget_pages", "hgetall_pages", "rows", "ipc_bytes", "request_ns", "decode_ns")
+                if any(type(proof.get(key)) is not int or proof[key] < 0 for key in keys):
+                    raise ValueError("invalid Arrow scan metrics")
+                status.setdefault("redis_arrow_scans", []).append({
+                    "repeat": repeat, "command": "ARROW.HMGET", "pages": proof["hmget_pages"],
+                    **{key: proof[key] for key in keys if key != "hmget_pages"}})
             if diagnostics_dir is not None:
                 status["duckdb_adbc_execution_diagnostics"]["runs"].append(
                     {"repeat": repeat, **diagnostics.collect_run(diagnostics_dir, repeat)})

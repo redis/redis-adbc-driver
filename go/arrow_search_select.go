@@ -412,7 +412,7 @@ func (s *statementImpl) readArrowSearch(ctx context.Context, wire *arrowSearchWi
 		}
 		args := []string{"ARROW.SEARCH", s.arrowSearch.Storage, s.arrowSearch.Index, query,
 			strconv.FormatInt(p.offset, 10), strconv.FormatInt(size, 10), p.pageAttribute, direction}
-		payload, err := wire.search(ctx, append(args, p.args...), min(budget, arrowSearchMaxPageBytes))
+		payload, err := wire.requestIPC(ctx, append(args, p.args...), min(budget, arrowSearchMaxPageBytes))
 		if err != nil {
 			return nil, -1, arrowSearchIOError(ctx, err)
 		}

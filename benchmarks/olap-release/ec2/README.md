@@ -25,11 +25,12 @@ reproduce its frozen baseline, set `driver_revision` explicitly to
 
 Before provisioning, follow the repository's current company naming and
 ownership-tagging instructions in [AGENTS.md](../../../AGENTS.md). Verify the
-current policy, owner value, approved team value and owner-identifiable resource
-name. The script requires a verification timestamp within 24 hours, a private
-policy reference and an approved-team list; these are caller declarations, not
-automatic policy verification. It applies Name, owner, team and run ownership
-tags to **instances and volumes in the creation request**.
+current policy, owner value, and owner-identifiable resource name. If the
+applicable policy requires a team tag, supply the verified team value and
+approved-team list. The script requires a private policy reference and a
+verification timestamp within 24 hours. These fields record caller
+verification. The runner applies ownership tags to instances, root volumes,
+and network interfaces in the creation request.
 
 Copy [config.example.json](config.example.json) outside the repository. Replace
 every placeholder, including the policy timestamp/reference and ownership tags.
@@ -174,6 +175,31 @@ python benchmarks/olap-release/supervise.py tpcds --scale-factor 0.1 \
 Substitute `ssb` or `tpch` for the other suites. Reverify active QPF/effective
 workers/routing before timing. The fresh-host bootstrap deliberately refuses an
 existing source tree; it never silently resets an existing benchmark database.
+
+## Arrow-backed managed scans
+
+For this variant, add `arrow_scan` to the private controller configuration.
+Set `driver_patch` to a patch against the pinned driver revision and
+`module_source` to a local Apache Arrow module source checkout. The runner
+uploads the patch and the module build inputs over SSM. Each host builds its
+own package, installs it before creating the database, and verifies that
+Redis Software exposes `ARROW.HMGET`.
+
+The harness selects the Arrow statement transport, disables aggregate
+pushdown, and buffers query outputs and reads the statement scan counters after fetching the complete
+result. It verifies the module path for a query when every warm-up and timed
+execution decodes Arrow pages and the results match DuckDB. Collection exports
+per-query scan evidence in `arrow-scans.json` and binds it to the module
+binary SHA-256 and driver patch SHA-256 in `redis-postflight.json`. Record
+module and native runs as distinct transport profiles.
+
+For a same-host comparison, run [arrow_scan_compare.py](../arrow_scan_compare.py)
+on the original Linux client profile and loaded SF 0.1 fixture. Pass the
+suite, private configuration directory, exported SQL directory, and one or
+more `--query` numbers. It alternates native and Arrow execution order with
+aggregate pushdown disabled in both. It checks every result against DuckDB
+and records request and decode timings for the Arrow reads. Run this after
+the full suite to avoid competing for the fixture's CPUs.
 
 ## Paired driver comparisons without reloading
 

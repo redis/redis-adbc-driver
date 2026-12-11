@@ -102,9 +102,12 @@ def scale_number(sf):
     return int(sf) if sf == sf.to_integral_value() else float(sf)
 
 
+DEFAULT_SCALE_FACTOR = Decimal("0.1")
+
+
 def source_path(private, suite, sf=None):
     """The DuckDB source: tpch-sf1.duckdb at SF1 (the default), tpch-sf0.1.duckdb at SF 0.1."""
-    return Path(private) / f"{suite}-sf{scale_label(Decimal(1) if sf is None else sf)}.duckdb"
+    return Path(private) / f"{suite}-sf{scale_label(DEFAULT_SCALE_FACTOR if sf is None else sf)}.duckdb"
 
 
 def expected_scale_rows(suite, sf):
@@ -142,15 +145,16 @@ def package_version(name):
         return None
 
 
-def prepare(suite, private, query_dir, sf=Decimal(1)):
+def prepare(suite, private, query_dir, sf=DEFAULT_SCALE_FACTOR):
     import duckdb
 
     source = source_path(private, suite, sf)
     c = duckdb.connect(str(source))
     c.execute("SET threads=4; SET memory_limit='8GB'")
+    if suite in ("tpch", "tpcds"):
+        c.execute(f"INSTALL {suite}; LOAD {suite}")
     if not c.execute("SHOW TABLES").fetchall():
         if suite in ("tpch", "tpcds"):
-            c.execute(f"INSTALL {suite}; LOAD {suite}")
             gen = "dbgen" if suite == "tpch" else "dsdgen"
             c.execute(f"CALL {gen}(sf={scale_label(sf)})")
         else:
@@ -170,7 +174,6 @@ def prepare(suite, private, query_dir, sf=Decimal(1)):
     if suite == "ssb":
         queries = [(p.stem, p.read_text()) for p in sorted((private / "ssb-tools/benchmark_queries").glob("*.sql"))]
     else:
-        c.execute(f"LOAD {suite}")
         queries = [(str(n), sql) for n, sql in c.execute(f"SELECT * FROM {suite}_queries() ORDER BY query_nr").fetchall()]
     for n, sql in queries:
         (query_dir / f"{n}.sql").write_text(sql)
@@ -186,7 +189,7 @@ def parse_args():
     p.add_argument("--load-only", action="store_true")
     p.add_argument("--reuse-loaded", action="store_true")
     p.add_argument("--query")
-    p.add_argument("--scale-factor", type=scale_factor, default=Decimal(1),
+    p.add_argument("--scale-factor", type=scale_factor, default=DEFAULT_SCALE_FACTOR,
                    help="the source's scale factor; setup checks it against the source's row counts")
     p.add_argument("--duckdb-only", action="store_true")
     p.add_argument("--include-postgresql", action="store_true")
@@ -270,6 +273,10 @@ def setup(args):
                               "adbc.redis.statement_timeout": "1h"})
             info = driver_info(r)
         metadata = setup_metadata(args, threads, worker_limit, scale_check, library, info)
+        if r is not None and config.get("scan_transport") == "arrow":
+            metadata["redis_scan_transport"] = {"command": "ARROW.HMGET", "aggregate_pushdown": "none",
+                                                "proof": "statement scan metrics",
+                                                "diagnostics_enabled_in_timed_runs": False}
         if not args.query:
             (out / "metadata.json").write_text(json.dumps(metadata, indent=2))
         tables = c.execute("SHOW TABLES").fetchall()

@@ -72,6 +72,7 @@ type executionDiagnostics struct {
 	plan                                                  atomic.Pointer[json.RawMessage]
 	processed, matched, readBytes, writtenBytes, commands atomic.Int64
 	pipelines, hmgets, fcallRO                            atomic.Int64
+	arrowHashPages, arrowHashRows                         atomic.Int64
 	redisWait, socketRead                                 liveTimer
 	metrics                                               *partitionMetrics
 	grant                                                 *atomic.Int64
@@ -154,6 +155,7 @@ func (d *executionDiagnostics) snapshot(status string) map[string]any {
 		"plan": plan, "processed_rows": d.processed.Load(), "matched_rows": d.matched.Load(),
 		"aggregate_metrics":         json.RawMessage(d.metrics.json()),
 		"redis_pipeline_executions": d.pipelines.Load(), "redis_hmget_commands": d.hmgets.Load(), "redis_fcall_ro_commands": d.fcallRO.Load(),
+		"arrow_hash_pages": d.arrowHashPages.Load(), "arrow_hash_rows": d.arrowHashRows.Load(),
 		"redis_commands": d.commands.Load(), "redis_round_trip_worker_seconds": d.redisWait.seconds(),
 		"socket_read_worker_seconds": d.socketRead.seconds(),
 		"connection_read_bytes":      d.readBytes.Load(), "connection_written_bytes": d.writtenBytes.Load(),

@@ -70,9 +70,11 @@ type statementImpl struct {
 	stream streamSettings
 	// streams are the statement's results being streamed, which Cancel
 	// closes.
-	streams     streams
-	ipc         ipcSettings
-	arrowSearch *arrowSearchTable
+	streams       streams
+	ipc           ipcSettings
+	arrowSearch   *arrowSearchTable
+	scanWithArrow bool
+	scanMetrics   *arrowHashScanMetrics
 
 	// Bound parameters (or ingest data).
 	params                  array.RecordReader
@@ -142,6 +144,13 @@ func (s *statementImpl) GetOption(ctx context.Context, key string) (string, erro
 			return "{}", nil
 		}
 		return string(b), nil
+	case OptionStringArrowScanMetrics:
+		return s.scanMetrics.json(), nil
+	case OptionStringScanTransport:
+		if s.scanWithArrow {
+			return "arrow", nil
+		}
+		return "native", nil
 	case OptionStringArrowSearchTable:
 		return s.arrowSearch.option(), nil
 	case OptionStringIPCInput, OptionStringIPCOutput, OptionStringIPCFormat:
@@ -306,6 +315,12 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		return err
 	}
 	switch key {
+	case OptionStringScanTransport:
+		if val != "native" && val != "arrow" {
+			return errorf(adbc.StatusInvalidArgument, "scan_transport must be native or arrow")
+		}
+		s.scanWithArrow = val == "arrow"
+		return nil
 	case OptionStringArrowSearchTable:
 		table, err := parseArrowSearchTable(val)
 		if err != nil {
@@ -738,6 +753,18 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	if err != nil {
 		return execResult{}, err
 	}
+	if s.scanWithArrow {
+		if len(parsed) != 1 {
+			return execResult{}, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires one SQL SELECT")
+		}
+		if _, ok := parsed[0].Stmt.(*SelectStmt); !ok {
+			return execResult{}, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires one SQL SELECT")
+		}
+		s.scanMetrics = &arrowHashScanMetrics{}
+		ctx = context.WithValue(ctx, arrowHashScanKey{}, s.conn)
+		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, s.scanMetrics)
+	}
+
 	if err := s.registerForeignReferences(ctx); err != nil {
 		return execResult{}, err
 	}
@@ -902,9 +929,17 @@ func (s *statementImpl) ExecuteQuery(ctx context.Context) (reader array.RecordRe
 }
 
 func (s *statementImpl) executeQuery(ctx context.Context) (array.RecordReader, int64, error) {
+	s.scanMetrics = nil
 	if err := s.checkExecution(); err != nil {
 		return nil, -1, err
 	}
+	if s.scanWithArrow && (s.arrowSearch != nil || s.substrait != nil || s.ingest.TableName != "" || s.conn.flex || s.executionBackend == "cuda") {
+		return nil, -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires managed SQL on a RAM database")
+	}
+	if s.scanWithArrow && (!s.conn.arrowSearchSingleEndpoint() || s.conn.store.hasSharedReadView()) {
+		return nil, -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires a single Redis database endpoint without a shared read view")
+	}
+
 	if s.arrowSearch != nil {
 		reader, count, err := s.executeArrowSearch(ctx)
 		if err != nil {
@@ -948,6 +983,9 @@ func (s *statementImpl) executeQuery(ctx context.Context) (array.RecordReader, i
 }
 
 func (s *statementImpl) ExecuteUpdate(ctx context.Context) (count int64, resultErr error) {
+	if s.scanWithArrow {
+		return -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires ExecuteQuery")
+	}
 	op := s.startUsage()
 	if op != nil {
 		ctx = context.WithValue(ctx, usageOperationContextKey{}, op)

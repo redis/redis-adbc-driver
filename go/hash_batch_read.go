@@ -113,6 +113,9 @@ type hashReadBatch struct {
 }
 
 func (s *store) fetchHashValues(ctx context.Context, keys, fields []string) ([][]any, error) {
+	if conn := s.arrowHashConnection(ctx, keys); conn != nil {
+		return conn.fetchArrowHashValues(ctx, keys, fields)
+	}
 	if !s.hashBatchEligible(ctx, keys, fields) {
 		return s.legacyHashValues(ctx, keys, fields)
 	}

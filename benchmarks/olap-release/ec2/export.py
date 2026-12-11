@@ -64,6 +64,24 @@ def export(root):
            'search_workers':6,'sched_policy':'mnp','conns':32,'memory_size':r['memory_size'],
            'eviction_policy':r['eviction_policy'],'active_primary_shards':len(masters),
            'resp_version':3,'tls_certificate_verification':True}
+    if cfg.get('arrow_scan'):
+        config = json.loads((root/'arrow-build'/'redis-arrow.config.json').read_text())
+        assert config['module_name'] == 'arrow' and config['version'] in (4, 5)
+        commands = client.execute_command('COMMAND', 'INFO', 'ARROW.HMGET')
+        assert isinstance(commands, dict) and 'arrow.hmget' in commands
+        proof.update(arrow_module_version=config['semantic_version'],
+                     arrow_module_sha256=digest(root/'arrow-build'/'redis_arrow.so'),
+                     arrow_driver_patch_sha256=digest(root/'driver.patch'))
+        coverage = []
+        for record in records:
+            scans = record.get('redis_arrow_scans', [])
+            for scan in scans:
+                assert scan['command'] == 'ARROW.HMGET' and 0 <= scan['pages'] <= scan['rows']
+            coverage.append({'query': record['query'], 'status': record['redis_status'],
+                             'scans': scans, 'verified': record['redis_status'] == 'ok'
+                             and [scan['repeat'] for scan in scans] == list(range(4))
+                             and all(scan['pages'] > 0 for scan in scans)})
+        (target/'arrow-scans.json').write_text(json.dumps(coverage,indent=2)+'\n')
     (target/'redis-postflight.json').write_text(json.dumps(proof,indent=2)+'\n')
     def run(*args): return subprocess.check_output(args,text=True).strip()
     servers={}

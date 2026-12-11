@@ -29,6 +29,10 @@ mkdir -p "$results"
 test ! -e "$repo"
 git clone "$bench_repository" "$repo"
 git -C "$repo" checkout --detach "$bench_revision"
+if [ -f "$run_root/driver.patch" ]; then
+    git -C "$repo" apply --check "$run_root/driver.patch"
+    git -C "$repo" apply "$run_root/driver.patch"
+fi
 for file in run.py isolation.py supervise.py comparison_adapters.py diagnostics.py flex_compaction.py; do
     cp "$run_root/$file" "$repo/benchmarks/olap-release/$file"
 done
@@ -52,6 +56,11 @@ services:
 EOF
 export COMPOSE_PROJECT_NAME="$bench_prefix" SOFTWARE_SHARDS=1
 export COMPOSE_FILE="$repo/go/compose.yaml:$run_root/compose.benchmark.yaml"
+if [ -d "$run_root/arrow-module" ]; then
+    docker buildx version >/dev/null 2>&1 || apt-get install -y docker-buildx
+    export SOFTWARE_ARROW_MODULE_DIR="$run_root/arrow-build"
+    make -C "$run_root/arrow-module" package PLATFORM="linux/$bench_arch" DIST_DIR="$SOFTWARE_ARROW_MODULE_DIR"
+fi
 make -C "$repo/go" redis-up
 bench_server=$(cd "$repo/go" && docker compose ps -q redis-software)
 docker update --cpuset-cpus 0-3 --memory 16g --memory-swap 16g "$bench_server"
@@ -107,7 +116,9 @@ root=pathlib.Path(sys.argv[1]);c=json.loads((root/'config.json').read_text());pw
 conn={'uri':'rediss://default:'+quote(pwd['redis'],safe='')+'@localhost:12000/0',
       'client_threads':4,'db_kwargs':{'adbc.redis.flex':'false'},
       'postgresql_uri':'postgresql://postgres:'+quote(pwd['postgresql'],safe='')+'@localhost:5432/postgres',
-      'clickhouse':{'host':'localhost','port':8123,'username':'default','password':pwd['clickhouse']}}
+       'clickhouse':{'host':'localhost','port':8123,'username':'default','password':pwd['clickhouse']}}
+if c.get('arrow_scan'):
+    conn['scan_transport']='arrow'
 p=root/'private/connection.json';p.write_text(json.dumps(conn));p.chmod(0o600)
 PY
 chmod 755 "$run_root"
