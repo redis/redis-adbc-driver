@@ -450,7 +450,7 @@ func (s *store) fetchSnapshotVisibleLeased(ctx context.Context, m *tableMeta, ke
 	if err := pin.validLocal(ctx); err != nil {
 		return nil, false, err
 	}
-	if err := pin.validReply(before.command); err != nil {
+	if err := pin.validReply(ctx, before.command); err != nil {
 		return nil, false, err
 	}
 	values, err := hashCommandValues(cmds)
@@ -463,7 +463,7 @@ func (s *store) fetchSnapshotVisibleLeased(ctx context.Context, m *tableMeta, ke
 	if execErr != nil {
 		return nil, false, wrapRedis(transportContextError(ctx, execErr), "failed to read rows")
 	}
-	if err := pin.validReply(after.command); err != nil {
+	if err := pin.validReply(ctx, after.command); err != nil {
 		return nil, false, err
 	}
 	newestRows := make([]aggRow, len(values))

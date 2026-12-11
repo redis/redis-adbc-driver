@@ -40,5 +40,5 @@ func (q *queuedSnapshotValidation) resolve(ctx context.Context, pipelineErr erro
 	if err := q.pin.validLocal(ctx); err != nil {
 		return err
 	}
-	return q.pin.validReply(q.command)
+	return q.pin.validReply(ctx, q.command)
 }

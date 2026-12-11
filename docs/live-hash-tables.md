@@ -246,7 +246,9 @@ key pattern (for example `~app:users:*`) and the commands each operation needs:
 A [read-only user](driver-reference.md#acl-users) provisioned from
 `redis-adbc reader-acl -live-tables` reads live tables, in `redis_live` and in
 named live schemas, once you add read access to the source pattern (for example
-`%R~app:users:*`) and `+scan`. The option adds `%R~adbc:{meta}:live:1:*` for the
+`%R~app:users:*`) and `+scan`. On Flex, this reader scans the source prefix and
+evaluates the full SQL predicate from the HASH values with those same grants.
+The option adds `%R~adbc:{meta}:live:1:*` for the
 live registrations and `%R~adbc:{meta}:snapshot:17:workspace:*:live_schemas` for
 the names of live schemas. Both hold table definitions, not row values. The
 policy can't know the source pattern, and it leaves out `+scan` because `SCAN`
