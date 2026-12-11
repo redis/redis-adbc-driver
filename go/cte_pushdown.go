@@ -518,13 +518,16 @@ func (e *executor) pushedCTERelation(ctx context.Context, def *CTE, list int, pr
 	if def.Statement != nil || def.Recursive || def.Search != nil || def.Cycle != nil || def.Select == nil {
 		return nil, false, nil
 	}
+	level := min(e.cteLevel[list], len(e.scopes))
 	body, ok := pushIntoSelect(def.Select, def.Columns, preds)
+	if !ok {
+		body, ok = e.pushIntoCTEUnion(ctx, def, list, level, preds)
+	}
 	if !ok {
 		return nil, false, nil
 	}
 	pushed := *def
 	pushed.Select = body
-	level := min(e.cteLevel[list], len(e.scopes))
 	m, err := e.planCTE(ctx, &pushed, list, level)
 	if err != nil {
 		var ae adbc.Error

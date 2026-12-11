@@ -26,3 +26,13 @@
    focused implementation checks do not replace the SF 0.1 AWS suites.
 
 See [intent](intent.md) and [specification](spec.md).
+
+## Benchmark query coverage
+
+- Verify key-demand bounds and exact residual joins with the star-join tests.
+- Test CTE branch filters with distinct output aliases and compare with
+  pushdown disabled.
+- Compare fixed-point scalar and grouped results with compute disabled on
+  Redis Software at verified 4× QPF. Confirm positive command counters.
+- Run TPC-H, TPC-DS and SSB at SF 0.1 on separate EC2 hosts and capture
+  per-query coverage, complete fetch timings and DuckDB validation.

@@ -18,3 +18,11 @@ servers without the Arrow module. Reduce time spent waiting for HASH replies
 and materializing IPC inputs. Preserve the existing SQL and storage semantics.
 
 See [specification](spec.md) and [implementation plan](plan.md).
+
+## Benchmark query coverage
+
+December 10, 2026. Requestor Albert Wong. Author Codex. Base commit `bd6875ee`.
+
+Reduce payload reads for selective star joins and push shared CTE year filters
+through UNION ALL. Extend opt-in Arrow compute to fixed-point scalar and grouped
+aggregation. Measure which unchanged SF 0.1 queries use the new command.

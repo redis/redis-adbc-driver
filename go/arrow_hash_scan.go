@@ -44,6 +44,7 @@ type arrowHashScanMetrics struct {
 	requestNanos, decodeNanos, wireBatches                                              atomic.Int64
 	columnarPages, computePages, computeInputs, computeRows                             atomic.Int64
 	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages atomic.Int64
+	computeFixedPages, computeGroupedPages                                              atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -58,6 +59,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_pages": m.computePages.Load(), "compute_input_rows": m.computeInputs.Load(), "compute_rows": m.computeRows.Load(),
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
+		"compute_fixed_pages": m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
 	})
 	return string(b)
 }

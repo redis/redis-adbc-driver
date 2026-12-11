@@ -684,6 +684,18 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 			}
 		}
 	}
+	if !factFirst && e.ramFactDemand(jp.items[shape.fact].view()) {
+		factRows, _ := starRows(jp.items[shape.fact].base)
+		for i := range shape.dims {
+			dim := &shape.dims[i]
+			if dim.outer || dim.unfiltered {
+				continue
+			}
+			if rows, ok := starRows(jp.items[dim.item].base); ok && rows > 0 {
+				dim.demandLimit = min(ramDemandTerms, flexFactDemandLimit(factRows, rows))
+			}
+		}
+	}
 	// Every exit waits for a started prefetch; it is never cancelled.
 	defer func() { shape.factPrefetch.wait() }()
 	for pos, d := range order {

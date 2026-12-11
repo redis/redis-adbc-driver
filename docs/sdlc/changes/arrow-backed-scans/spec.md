@@ -90,3 +90,19 @@ projections and reductions consume directly without building intermediate SQL
 rows.
 
 See [intent](intent.md) and [implementation plan](plan.md).
+
+## Benchmark query coverage
+
+The RAM star-join planner may expand exact dimension key demand up to 4,096
+terms for a large managed fact. Contiguous integer keys share a Search range.
+The join still enforces exact matching, compound key correlation and duplicates.
+
+A shared CTE can use weaker integer predicates in individual UNION ALL branches
+when output types match across the set operation. The original consumer
+predicates remain active. Conditions on an aggregate result stay after grouping.
+
+Arrow module 0.7 exposes ARROW.HASHAGGREGATE for pinned managed scans with
+bounded exact decimal arithmetic, conjunctive filters and partial scalar or
+grouped reductions. The driver merges unscaled states at their bound scales
+and uses its normal SQL result conversion. A module precision budget refusal
+discards partial state and resumes through the usual driver aggregate.
