@@ -162,3 +162,66 @@ func TestArrowSegmentTableJoinResults(t *testing.T) {
 		})
 	}
 }
+
+func TestArrowSegmentTableJoinProbePipeline(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 with REDIS_URI for an Arrow segment module database")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow",
+	}))
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_join_pipeline_fact:k,qty;public.it_join_pipeline_dim:k,weight")
+	for _, table := range []string{"it_join_pipeline_fact", "it_join_pipeline_dim"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	// Nine pages give two four-page non-final requests and a separate final one.
+	h.exec(`CREATE TABLE it_join_pipeline_fact AS SELECT
+		CAST(g % 4 AS INTEGER) AS k, CAST(2 AS INTEGER) AS qty
+		FROM generate_series(1,65537) AS s(g)`)
+	h.exec(`CREATE TABLE it_join_pipeline_dim AS
+		SELECT k,weight FROM (VALUES (0,2),(1,3),(3,4)) AS d(k,weight)`)
+	const query = `SELECT s.k,COUNT(*),SUM(s.qty*d.weight)
+		FROM it_join_pipeline_fact s LEFT JOIN it_join_pipeline_dim d ON s.k=d.k
+		GROUP BY s.k ORDER BY s.k`
+	want := []string{"0|16384|65536", "1|16385|98310", "2|16384|NULL", "3|16384|131072"}
+	for _, tc := range []struct {
+		gate      string
+		pipelines int64
+		exchanges int64
+	}{{"0", 0, 3}, {"1", 1, 2}} {
+		t.Run(tc.gate, func(t *testing.T) {
+			t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE", tc.gate)
+			h.expectRows(query, want...)
+			stmt, err := h.conn.NewStatement(h.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stmt.Close(h.ctx)
+			if err := stmt.SetSqlQuery(h.ctx, query); err != nil {
+				t.Fatal(err)
+			}
+			reader, _, err := stmt.ExecuteQuery(h.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for reader.Next() {
+			}
+			err = reader.Err()
+			reader.Release()
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := stmt.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringArrowScanMetrics)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var metrics map[string]int64
+			if err := json.Unmarshal([]byte(raw), &metrics); err != nil ||
+				metrics["managed_table_join_plans"] != 1 || metrics["managed_table_join_probe_pages"] != 9 ||
+				metrics["managed_table_join_pipelines"] != tc.pipelines || metrics["wire_batches"] != tc.exchanges {
+				t.Fatalf("unexpected table join pipeline metrics: %s (%v)", raw, err)
+			}
+		})
+	}
+}
