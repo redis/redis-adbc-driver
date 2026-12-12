@@ -42,7 +42,11 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 		need[field] = true
 	}
 	var groups []aggGroup
-	handled, err := e.streamJoinPrepared(ctx, jp, need, residual, params, true, nil, nil,
+	var segmentEnv *evalEnv
+	if e.managedSegmentStarEnabled() {
+		segmentEnv = env
+	}
+	handled, err := e.streamJoinPrepared(ctx, jp, need, residual, params, true, nil, nil, segmentEnv,
 		func(shape *starShape, factPredicate Expr) (bool, error) {
 			fact := jp.items[shape.fact].view()
 			if shape.hasOuter() || !managedRowIDTable(fact) || snapshotOwns(ctx, fact.prefix()) ||
@@ -65,6 +69,7 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 				return false, nil
 			}
 			lookups := make([]arrowStarLookup, 0, len(shape.dims))
+			membershipUsed := make([]bool, len(shape.segmentMembership))
 			for _, dim := range shape.dims {
 				if len(dim.factCols) != 1 || dim.rows == nil || dim.rows.keys() == 0 ||
 					dim.rows.keys() != len(dim.rows.ints) || dim.rows.keys() > arrowFilterKeys {
@@ -101,7 +106,16 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 					}
 					lookup.Rows[k] = row
 				}
+				if err := e.filterSegmentStarLookup(ctx, shape.segmentMembership, membershipUsed, env,
+					dim.factCols[0], dim.dimCols[0], lookup.Rows); err != nil {
+					return false, err
+				}
 				lookups = append(lookups, lookup)
+			}
+			for _, used := range membershipUsed {
+				if !used {
+					return false, nil
+				}
 			}
 			encoded, err := json.Marshal(lookups)
 			if err != nil || len(encoded) > arrowHashScanRequestBytes/5 || len(binding.fields) > 32 {
@@ -120,6 +134,13 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 			localWhere, err := e.planWhere(ctx, andAll(shape.filters[shape.fact]), fact, params)
 			if err != nil || localWhere.keys != nil || localWhere.none {
 				return false, err
+			}
+			if result, used, err := e.managedSegmentStar(ctx, fact, binding, lookups, aggs, types, env); used || err != nil {
+				groups = result
+				return used, err
+			}
+			if len(shape.segmentMembership) != 0 {
+				return false, nil
 			}
 			fact.SnapshotOverlay = true
 			localWhere.original, localWhere.residual = nil, nil

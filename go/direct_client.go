@@ -25,7 +25,7 @@ type directRedisClient struct {
 	pool                                         arrowSearchPool
 	hooks                                        []goredis.Hook
 	fixed                                        *arrowSearchWire // non-nil only on a WATCH callback
-	segmentReduce, segmentGroup                  bool
+	segmentReduce, segmentGroup, segmentStar     bool
 	hashAggregate, hashAggregateBulk, hashFilter bool // discovered before the endpoint is handed to the store
 }
 

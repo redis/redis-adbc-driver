@@ -55,11 +55,12 @@ type starDimension struct {
 	factKeyed bool
 }
 type starShape struct {
-	fact     int
-	dims     []starDimension
-	need     map[string]bool
-	filters  map[int][]Expr
-	filtered bool
+	segmentMembership []*Subquery // positive integer membership folded into a projected join key
+	fact              int
+	dims              []starDimension
+	need              map[string]bool
+	filters           map[int][]Expr
+	filtered          bool
 	// Snowflake shapes check residual on every complete output row, with an
 	// evaluator and statement cache per probing worker (newEnv, residualEnvs;
 	// called before the workers start), and retain up to dimensionRows
@@ -294,6 +295,10 @@ func starRows(m *tableMeta) (int64, bool) {
 // Only column equalities are admitted. Their same-type keys are exactly the
 // existing joinKey contract, with no casts, temporal normalization or errors.
 func (e *executor) planStarShape(ctx context.Context, jp *joinPlan, need map[string]bool, residual Expr) (*starShape, bool) {
+	return e.planPreparedStarShape(ctx, jp, need, residual, nil)
+}
+
+func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need map[string]bool, residual Expr, segmentEnv *evalEnv) (*starShape, bool) {
 	if len(jp.items) < 2 || len(jp.merged) > 0 {
 		return nil, false
 	}
@@ -366,9 +371,21 @@ func (e *executor) planStarShape(ctx context.Context, jp *joinPlan, need map[str
 	if residual != nil {
 		conds = append(conds, conjuncts(residual, nil)...)
 	}
+	if segmentEnv != nil && jp.items[s.fact].base.SnapshotArrow == nil {
+		segmentEnv = nil
+	}
 	seen := map[*Binary]bool{}
 	for _, x := range conds {
 		idx, movable := jp.itemsOf(x)
+		if segmentEnv != nil && movable && len(idx) == 1 {
+			if sq, ok := x.(*Subquery); ok && segmentStarMembership(sq, types) {
+				if !slices.Contains(s.segmentMembership, sq) {
+					s.segmentMembership = append(s.segmentMembership, sq)
+				}
+				continue
+			}
+			x = segmentStarConstant(x, segmentEnv)
+		}
 		if movable && len(idx) == 1 && starPurePredicate(x, types) {
 			s.filters[idx[0]] = append(s.filters[idx[0]], x)
 			columnRefs(x, s.need)
@@ -512,11 +529,11 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 // streamJoin is streamJoinPages, with the output rows going to sink instead
 // of visit when sink is set. A shape that falls back does so before either.
 func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[string]bool, residual Expr, params []Value, star bool, visit func([]map[string]Value) error, sink starRowSink) (bool, error) {
-	return e.streamJoinPrepared(ctx, jp, reqNeed, residual, params, star, visit, sink, nil)
+	return e.streamJoinPrepared(ctx, jp, reqNeed, residual, params, star, visit, sink, nil, nil)
 }
 
 func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed map[string]bool, residual Expr, params []Value, star bool,
-	visit func([]map[string]Value) error, sink starRowSink, prepared func(*starShape, Expr) (bool, error)) (bool, error) {
+	visit func([]map[string]Value) error, sink starRowSink, segmentEnv *evalEnv, prepared func(*starShape, Expr) (bool, error)) (bool, error) {
 
 	if ctx.Value(retainedAllocationKey{}) != nil {
 		return false, nil
@@ -524,7 +541,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	var shape *starShape
 	ok := false
 	if star {
-		shape, ok = e.planStarShape(ctx, jp, reqNeed, residual)
+		shape, ok = e.planPreparedStarShape(ctx, jp, reqNeed, residual, segmentEnv)
 	}
 	if !ok && prepared == nil {
 		shape, ok = e.planSnowflakeShape(ctx, jp, reqNeed, residual)
