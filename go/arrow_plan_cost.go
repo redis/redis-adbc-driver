@@ -6,15 +6,25 @@ package redis
 import (
 	"context"
 	"math"
+	"slices"
+	"strconv"
 )
 
 const maxExactProjectionDistinct = 1024
+const maxProjectionCommonValues = 16
+
+type arrowProjectionFrequency struct {
+	Value string
+	Rows  int
+}
+
 const arrowIndexMinSegmentRows = 16 * arrowManagedSegmentRows
 
 type arrowProjectionColumnStats struct {
-	Distinct     int `json:",omitempty"`
-	Nulls        int `json:",omitempty"`
-	MaxFrequency int `json:",omitempty"`
+	Distinct     int                        `json:",omitempty"`
+	Nulls        int                        `json:",omitempty"`
+	MaxFrequency int                        `json:",omitempty"`
+	Common       []arrowProjectionFrequency `json:",omitempty"`
 }
 
 // A missing distinct count means the column exceeded the bounded counter.
@@ -47,6 +57,28 @@ func (p *arrowProjectionBuffer) collectCostStats(ctx context.Context) error {
 		stats.Distinct = len(keys)
 		if keys == nil {
 			stats.MaxFrequency = 0
+		} else if len(keys) != 0 {
+			common := make([]arrowProjectionFrequency, 0, len(keys))
+			for key, count := range keys {
+				value := strconv.FormatInt(key, 10)
+				if column.meta.Type.Kind == KindString {
+					value = column.strings[key]
+				}
+				common = append(common, arrowProjectionFrequency{Value: value, Rows: count})
+			}
+			slices.SortFunc(common, func(a, b arrowProjectionFrequency) int {
+				if a.Rows != b.Rows {
+					return b.Rows - a.Rows
+				}
+				if a.Value < b.Value {
+					return -1
+				}
+				if a.Value > b.Value {
+					return 1
+				}
+				return 0
+			})
+			stats.Common = slices.Clone(common[:min(len(common), maxProjectionCommonValues)])
 		}
 		p.projection.Stats[column.meta.field()] = stats
 	}
@@ -179,4 +211,44 @@ func arrowFixedIndexPreferred(meta *tableMeta, wp wherePlan, bound arrowFixedBin
 		}
 	}
 	return false
+}
+
+// Exact frequencies for retained values and the mean of the remaining
+// distinct values model skew without attaching a full dictionary to the
+// snapshot. Unsupported literals and older projections retain the prior estimate.
+func projectionEqualityRows(column columnMeta, other Expr, stats arrowProjectionColumnStats, total int64) (float64, bool) {
+	lit, ok := other.(*Literal)
+	if !ok || lit.V.Null || len(stats.Common) == 0 || stats.Distinct < len(stats.Common) ||
+		stats.Nulls < 0 || int64(stats.Nulls) > total {
+		return 0, false
+	}
+	var key string
+	switch {
+	case column.Type.Kind == KindString && lit.V.T.Kind == KindString:
+		key = lit.V.S
+	case column.Type.Kind.isInteger() && lit.V.T.Kind.isInteger():
+		key = strconv.FormatInt(lit.V.I, 10)
+	case column.Type.Kind == KindDate && lit.V.T.Kind == KindDate:
+		key = strconv.FormatInt(lit.V.I, 10)
+	default:
+		return 0, false
+	}
+	remaining := total - int64(stats.Nulls)
+	var matches int64 = -1
+	for _, frequency := range stats.Common {
+		if frequency.Rows <= 0 || int64(frequency.Rows) > remaining {
+			return 0, false
+		}
+		remaining -= int64(frequency.Rows)
+		if frequency.Value == key {
+			matches = int64(frequency.Rows)
+		}
+	}
+	if matches >= 0 {
+		return float64(matches), true
+	}
+	if missing := stats.Distinct - len(stats.Common); missing > 0 {
+		return float64(remaining) / float64(missing), true
+	}
+	return 0, true
 }

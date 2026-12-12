@@ -4792,6 +4792,17 @@ Set `REDIS_ARROW_SEGMENT_MULTI_JOIN=0` to disable the multiway path,
 `REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING=0` to disable probe-page pruning, or
 `REDIS_ARROW_SEGMENT_SPARSE_PROBE=0` to keep only min/max pruning.
 
+The Arrow module can look up exact row positions for sparse integer-key joins,
+cache repeated join lookups for each dimension, and reduce independent probe
+pages across two workers. On modules advertising
+`ARROW.SEGMENT.TABLEJOIN.PLAN.V2`, the driver requests all three optimizations
+by default. Set `REDIS_ARROW_INDEXED_PROBE=0`, `REDIS_ARROW_JOIN_MEMOIZE=0`,
+or `REDIS_ARROW_PARALLEL_JOIN=0` to disable individual optimizations for
+comparison. The module uses its shared `arrow.segment-parallel` budget for
+parallel joins.
+For compatible multiway joins, the V2 program can also filter a projected
+string column by a bounded set of equality values.
+
 Eligible grouped membership queries can reuse a typed per-key SUM as their
 join input. Set `REDIS_ARROW_REUSE_GROUPED_JOIN=0` to disable this rewrite.
 Eligible COUNT queries can preaggregate duplicate build keys or filtered
@@ -4802,8 +4813,10 @@ Compatible grouped UNION ALL branches can reduce
 before concatenation. Set `REDIS_ARROW_SEGMENT_TABLE_JOIN=0` or
 `REDIS_ARROW_SEGMENT_UNION_GROUPS=0` to disable these paths individually.
 Managed snapshot statistics help choose the build side
-and identify selective indexed scans. Set `REDIS_ARROW_PLAN_COST=0` to use the
-existing rule-based choices.
+and identify selective indexed scans. Newly published projections also record
+frequencies of up to 16 common values for low-cardinality columns, so the
+planner can distinguish common equality predicates from rare ones.
+Set `REDIS_ARROW_PLAN_COST=0` to use the existing rule-based choices.
 Eligible Arrow `IS NULL` predicates can use an existing verified missing-value
 index for fields in `REDIS_ARROW_NULL_INDEX_FIELDS`.
 Set `REDIS_ARROW_NULL_CANDIDATES=0` to disable these candidate reads.

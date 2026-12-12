@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -187,5 +188,67 @@ func TestColumnarJoinProbeKeepsDuplicateAndNullSelections(t *testing.T) {
 	}, func() bool { return false })
 	if want := [][2]int32{{0, 0}, {0, 1}, {1, outerMiss}, {2, outerMiss}}; err != nil || !slices.Equal(got, want) {
 		t.Fatalf("selections = %v, want %v, err %v", got, want, err)
+	}
+}
+
+func TestArrowMultiJoinStringSetAndAdjacentIntegerBounds(t *testing.T) {
+	const query = `WITH
+		f(k,measure) AS (VALUES (1,10)),
+		p(k,brand,category) AS (VALUES (1,'MFGR#1','retail')),
+		d(k,yr) AS (VALUES (1,1997))
+		SELECT d.yr,p.category,SUM(f.measure) FROM f,p,d
+		WHERE f.k=p.k AND f.k=d.k AND %s GROUP BY d.yr,p.category`
+	for _, tc := range []struct {
+		name, condition string
+		v2, want        bool
+	}{
+		{"Q4.1 disjunction", "(p.brand='MFGR#1' OR 'MFGR#2'=p.brand)", true, true},
+		{"Q4.2 adjacent years", "p.brand IN ('MFGR#1','MFGR#2') AND (d.yr=1998 OR d.yr=1997)", true, true},
+		{"legacy module", "p.brand IN ('MFGR#1','MFGR#2')", false, false},
+		{"mixed fields", "(p.brand='MFGR#1' OR p.category='MFGR#2')", true, false},
+		{"null constant", "p.brand IN ('MFGR#1',NULL)", true, false},
+		{"gaps in year list", "p.brand IN ('MFGR#1','MFGR#2') AND (d.yr=1997 OR d.yr=2000)", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, p := deferredTestPlan(t, fmt.Sprintf(query, tc.condition))
+			for _, item := range p.meta.join.items {
+				rows := int64(1)
+				item.base.SnapshotRows = &rows
+				projection := &arrowSegmentProjection{
+					Data:   snapshotDataID(item.base.prefix()),
+					Pages:  []arrowSegmentBounds{{Rows: 1}},
+					Scales: map[string]int32{}, Strings: map[string]bool{},
+				}
+				for _, col := range item.base.Columns {
+					if col.Type.Kind == KindString {
+						projection.Strings[col.field()] = true
+					} else {
+						projection.Scales[col.field()] = 0
+					}
+				}
+				item.base.SnapshotArrow = projection
+			}
+			env := e.newEnv(context.Background(), p.meta.types(), nil)
+			_, program, _, ok := bindArrowMultiJoin(p, wherePlan{residual: p.sel.Where}, p.aggregateCalls(), env, tc.v2)
+			if ok != tc.want {
+				t.Fatalf("binder admitted = %t, want %t", ok, tc.want)
+			}
+			if !ok {
+				return
+			}
+			filter := program.TextFilters[0]
+			if len(program.TextFilters) != 1 || filter.Op != "in" || filter.Value != nil ||
+				!slices.Equal(filter.Values, []string{"MFGR#1", "MFGR#2"}) ||
+				program.Fields[filter.Field].Name != "brand" {
+				t.Fatalf("unexpected membership filter: %+v", program.TextFilters)
+			}
+			if tc.name == "Q4.2 adjacent years" {
+				if len(program.Aggregate.Filters) != 2 ||
+					program.Aggregate.Filters[0].Op != "ge" || program.Aggregate.Filters[0].Value != "1997" ||
+					program.Aggregate.Filters[1].Op != "le" || program.Aggregate.Filters[1].Value != "1998" {
+					t.Fatalf("unexpected year bounds: %+v", program.Aggregate.Filters)
+				}
+			}
+		})
 	}
 }

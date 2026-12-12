@@ -1,0 +1,6962 @@
+{
+  "tpch": {
+    "matched": 22,
+    "query_count": 22,
+    "totals": {
+      "before_seconds": 11.425941448999936,
+      "after_seconds": 11.317607626000381
+    },
+    "postgres_comparable": 22,
+    "postgres_seconds": 1.1572282120000636,
+    "redis_seconds_for_postgres_queries": 11.317607626000381,
+    "manifests": {
+      "queries.sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+      "sources.sha256": "b5bf111733c4d3ddb1936def9ad468798d21eddbd72c575c94e0d8d29c947115"
+    },
+    "services": {
+      "baseline": {
+        "version": "8.8.0",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "arrow_module_version": "0.10.0",
+        "arrow_module_source_commit": "7393f46deaafe8e59b1dc0c366ea1d4c17f043d8",
+        "arrow_module_sha256": "b1e389a81df58fa9c4e48d4b25b932b4971e67fdb17c1cb1e2c81c62b7db0513",
+        "arrow_performance_commands": [
+          "arrow.hashfilter.bitmap",
+          "arrow.segment.cohort",
+          "arrow.segment.groupfilter",
+          "arrow.segment.star",
+          "arrow.segment.star.fusedplan",
+          "arrow.segment.star.joinplan",
+          "arrow.segment.tablejoin",
+          "arrow.segment.tablejoin.multiplan",
+          "arrow.segment.tablejoin.plan"
+        ],
+        "driver_source_commit": "503b70da373f84828e2c256a2c6d2a044ba56d5e"
+      },
+      "candidate": {
+        "version": "8.8.0",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "arrow_module_version": "0.10.0",
+        "arrow_module_source_commit": "eb250f9aee487c922c2efbd2cdef1f280cbf86c5",
+        "arrow_module_sha256": "03b53a0b80edca5cc10060153991025efae37b88c8b6a7fb95a8f2624ace298c",
+        "arrow_performance_commands": [
+          "arrow.hashfilter.bitmap",
+          "arrow.segment.cohort",
+          "arrow.segment.groupfilter",
+          "arrow.segment.star",
+          "arrow.segment.star.fusedplan",
+          "arrow.segment.star.joinplan",
+          "arrow.segment.tablejoin",
+          "arrow.segment.tablejoin.multiplan",
+          "arrow.segment.tablejoin.plan",
+          "arrow.segment.tablejoin.plan.v2"
+        ],
+        "driver_source_commit": "4f085e3ad3c94ad0cd0a39505e8150f9a9254557"
+      }
+    },
+    "coverage": {
+      "managed_join_index_pages": [],
+      "managed_join_memo_hits": [
+        "3"
+      ],
+      "managed_join_parallel_batches": [
+        "3"
+      ],
+      "managed_multi_join_plans": [
+        "3"
+      ]
+    },
+    "module_compute": {
+      "baseline": [
+        "1",
+        "2",
+        "3",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "21"
+      ],
+      "candidate": [
+        "1",
+        "2",
+        "3",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "21"
+      ]
+    },
+    "queries": {
+      "1": {
+        "before_seconds": 0.06437232099995072,
+        "after_seconds": 0.06476779399997667,
+        "postgres_seconds": 0.1331658349999998,
+        "trials_seconds": {
+          "before": [
+            0.06437232099995072,
+            0.06509242999999287,
+            0.06412668199999416
+          ],
+          "after": [
+            0.06440292800004954,
+            0.06697226400001455,
+            0.06476779399997667
+          ],
+          "postgres": [
+            0.1331658349999998,
+            0.1383529060000228,
+            0.12878910400002042
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 4,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "2": {
+        "before_seconds": 0.17103012499995884,
+        "after_seconds": 0.1671148960000437,
+        "postgres_seconds": 0.024688404000016817,
+        "trials_seconds": {
+          "before": [
+            0.168614228000024,
+            0.17136103499996125,
+            0.17103012499995884
+          ],
+          "after": [
+            0.1671148960000437,
+            0.1675834179999356,
+            0.16122567499996876
+          ],
+          "postgres": [
+            0.025074303999986114,
+            0.024656886000002487,
+            0.024688404000016817
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 44,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "3": {
+        "before_seconds": 0.07093435899997758,
+        "after_seconds": 0.05726875499999551,
+        "postgres_seconds": 0.042215306000002784,
+        "trials_seconds": {
+          "before": [
+            0.07187292000003254,
+            0.0699285009999926,
+            0.07093435899997758
+          ],
+          "after": [
+            0.05726875499999551,
+            0.05621932500002913,
+            0.05802181700005349
+          ],
+          "postgres": [
+            0.04309686099998089,
+            0.042101119000108156,
+            0.042215306000002784
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 10,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            1128,
+            1128,
+            1128
+          ],
+          "managed_join_parallel_batches": [
+            22,
+            22,
+            22
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "4": {
+        "before_seconds": 0.22512378199996874,
+        "after_seconds": 0.2242330320000292,
+        "postgres_seconds": 0.01713298399999985,
+        "trials_seconds": {
+          "before": [
+            0.22806727199997567,
+            0.22512378199996874,
+            0.2247909879999952
+          ],
+          "after": [
+            0.22934423199990306,
+            0.22116914800005816,
+            0.2242330320000292
+          ],
+          "postgres": [
+            0.01735782699995525,
+            0.01713298399999985,
+            0.017126969000059944
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 5,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "5": {
+        "before_seconds": 1.9535438770000155,
+        "after_seconds": 1.9124065760000803,
+        "postgres_seconds": 0.02441447100000005,
+        "trials_seconds": {
+          "before": [
+            2.099413889999994,
+            1.9363784799999735,
+            1.9535438770000155
+          ],
+          "after": [
+            1.9106747769999401,
+            1.9591394359999867,
+            1.9124065760000803
+          ],
+          "postgres": [
+            0.026513366000017413,
+            0.02441447100000005,
+            0.024378953999985242
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 5,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "6": {
+        "before_seconds": 0.007297773000004781,
+        "after_seconds": 0.007027374000017517,
+        "postgres_seconds": 0.021553950999987137,
+        "trials_seconds": {
+          "before": [
+            0.00790989099999706,
+            0.007297773000004781,
+            0.007032466999987719
+          ],
+          "after": [
+            0.007027374000017517,
+            0.007249447000049258,
+            0.006884741999897415
+          ],
+          "postgres": [
+            0.021553950999987137,
+            0.021619899000029363,
+            0.021297520999951303
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "7": {
+        "before_seconds": 0.3510370939999916,
+        "after_seconds": 0.35049920500000553,
+        "postgres_seconds": 0.05856720999997833,
+        "trials_seconds": {
+          "before": [
+            0.3514217470000176,
+            0.35050315499995577,
+            0.3510370939999916
+          ],
+          "after": [
+            0.34748025999999754,
+            0.3512829410000222,
+            0.35049920500000553
+          ],
+          "postgres": [
+            0.05856720999997833,
+            0.0569510730000502,
+            0.05939614400006121
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 4,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "8": {
+        "before_seconds": 0.3466150799999923,
+        "after_seconds": 0.34749180200003593,
+        "postgres_seconds": 0.035322740000083286,
+        "trials_seconds": {
+          "before": [
+            0.35033452200002557,
+            0.3466150799999923,
+            0.34282752500001834
+          ],
+          "after": [
+            0.34863087300004736,
+            0.34289001800004826,
+            0.34749180200003593
+          ],
+          "postgres": [
+            0.03536647700002504,
+            0.035322740000083286,
+            0.03517255999997815
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 2,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "9": {
+        "before_seconds": 1.8495898430000466,
+        "after_seconds": 1.833475132999979,
+        "postgres_seconds": 0.1541298669999378,
+        "trials_seconds": {
+          "before": [
+            1.842612368999994,
+            1.8495898430000466,
+            1.8546872430000008
+          ],
+          "after": [
+            1.8195805889999974,
+            1.8548165800000334,
+            1.833475132999979
+          ],
+          "postgres": [
+            0.15476489200000287,
+            0.1541298669999378,
+            0.15316766300009022
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 175,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "10": {
+        "before_seconds": 1.2840337409999734,
+        "after_seconds": 1.2662882590000208,
+        "postgres_seconds": 0.044409468999901947,
+        "trials_seconds": {
+          "before": [
+            1.263820036000027,
+            1.29873963,
+            1.2840337409999734
+          ],
+          "after": [
+            1.2480704429999605,
+            1.2662882590000208,
+            1.2784000460000016
+          ],
+          "postgres": [
+            0.044409468999901947,
+            0.04561963399999058,
+            0.04413113699990845
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 20,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "11": {
+        "before_seconds": 0.1622949669999798,
+        "after_seconds": 0.16246701600005053,
+        "postgres_seconds": 0.01690401700000166,
+        "trials_seconds": {
+          "before": [
+            0.1593786399999999,
+            0.1622949669999798,
+            0.16511787500002129
+          ],
+          "after": [
+            0.1585483800000702,
+            0.1641472190000286,
+            0.16246701600005053
+          ],
+          "postgres": [
+            0.017017141999986052,
+            0.01690401700000166,
+            0.01661389900004906
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 2541,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "12": {
+        "before_seconds": 0.4462846740000259,
+        "after_seconds": 0.44436869200001183,
+        "postgres_seconds": 0.028530196000019714,
+        "trials_seconds": {
+          "before": [
+            0.44676716800000804,
+            0.4462846740000259,
+            0.44590177800000674
+          ],
+          "after": [
+            0.44436869200001183,
+            0.4387620990000869,
+            0.44531813300000067
+          ],
+          "postgres": [
+            0.029660510999974576,
+            0.028530196000019714,
+            0.025006594999922527
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 2,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "13": {
+        "before_seconds": 1.633334222999963,
+        "after_seconds": 1.635786324000037,
+        "postgres_seconds": 0.08386545899998055,
+        "trials_seconds": {
+          "before": [
+            1.6291396080000027,
+            1.633334222999963,
+            1.6386189930000228
+          ],
+          "after": [
+            1.636278331000085,
+            1.635786324000037,
+            1.6334286820000443
+          ],
+          "postgres": [
+            0.08536412700004803,
+            0.08386545899998055,
+            0.08372479399997701
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 37,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "14": {
+        "before_seconds": 0.25758655499998895,
+        "after_seconds": 0.25572515600003953,
+        "postgres_seconds": 0.014143300000000636,
+        "trials_seconds": {
+          "before": [
+            0.2551547919999848,
+            0.2597201259999906,
+            0.25758655499998895
+          ],
+          "after": [
+            0.25572515600003953,
+            0.257591629999979,
+            0.2541230770000311
+          ],
+          "postgres": [
+            0.014359038999941731,
+            0.014129012000012153,
+            0.014143300000000636
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "15": {
+        "before_seconds": 0.02331043200001659,
+        "after_seconds": 0.023063958000079765,
+        "postgres_seconds": 0.019143875000054322,
+        "trials_seconds": {
+          "before": [
+            0.02348248399999875,
+            0.02279170700001032,
+            0.02331043200001659
+          ],
+          "after": [
+            0.023637152000105743,
+            0.023063958000079765,
+            0.022803340999985267
+          ],
+          "postgres": [
+            0.01909545999990314,
+            0.019143875000054322,
+            0.01915239900006327
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "16": {
+        "before_seconds": 0.3462332930000116,
+        "after_seconds": 0.33737126799996986,
+        "postgres_seconds": 0.0462219419999883,
+        "trials_seconds": {
+          "before": [
+            0.3463663530000076,
+            0.3438238610000326,
+            0.3462332930000116
+          ],
+          "after": [
+            0.33737126799996986,
+            0.3375574039999947,
+            0.3362560200000644
+          ],
+          "postgres": [
+            0.046331158000043615,
+            0.0462219419999883,
+            0.04621609600008014
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 2762,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "17": {
+        "before_seconds": 0.029179698999996617,
+        "after_seconds": 0.02786478799998804,
+        "postgres_seconds": 0.012958760000060465,
+        "trials_seconds": {
+          "before": [
+            0.029179698999996617,
+            0.029286861000002773,
+            0.028680801999996675
+          ],
+          "after": [
+            0.027839279999966493,
+            0.02786478799998804,
+            0.028202265000004445
+          ],
+          "postgres": [
+            0.012958760000060465,
+            0.012860360999980003,
+            0.012999444999991283
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "18": {
+        "before_seconds": 0.04296017000001484,
+        "after_seconds": 0.043152874000043084,
+        "postgres_seconds": 0.25041168600000674,
+        "trials_seconds": {
+          "before": [
+            0.04792280800000981,
+            0.04296017000001484,
+            0.042777542999999696
+          ],
+          "after": [
+            0.045775777000017115,
+            0.043152874000043084,
+            0.042260170999952607
+          ],
+          "postgres": [
+            0.25012777899996763,
+            0.25041168600000674,
+            0.2517776340000637
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 5,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "19": {
+        "before_seconds": 0.04641499800004567,
+        "after_seconds": 0.04626575399993271,
+        "postgres_seconds": 0.005596384999989823,
+        "trials_seconds": {
+          "before": [
+            0.046142341999996006,
+            0.04641499800004567,
+            0.04678600400001187
+          ],
+          "after": [
+            0.04626575399993271,
+            0.046032717000002776,
+            0.046295545000020866
+          ],
+          "postgres": [
+            0.0057541209999953935,
+            0.0055927130000554826,
+            0.005596384999989823
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "20": {
+        "before_seconds": 0.04861190799999804,
+        "after_seconds": 0.04802269100002832,
+        "postgres_seconds": 0.040329494000047816,
+        "trials_seconds": {
+          "before": [
+            0.04868427899998551,
+            0.04834012100002383,
+            0.04861190799999804
+          ],
+          "after": [
+            0.04807602199991834,
+            0.04777761900004407,
+            0.04802269100002832
+          ],
+          "postgres": [
+            0.04041154300000471,
+            0.03996835300006296,
+            0.040329494000047816
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 9,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "21": {
+        "before_seconds": 1.3757778140000028,
+        "after_seconds": 1.3722120290000248,
+        "postgres_seconds": 0.07353002900003958,
+        "trials_seconds": {
+          "before": [
+            1.3714907140000037,
+            1.3865845430000263,
+            1.3757778140000028
+          ],
+          "after": [
+            1.3806769489999624,
+            1.3722120290000248,
+            1.368421157000057
+          ],
+          "postgres": [
+            0.07353002900003958,
+            0.0760580989999653,
+            0.07261106999999356
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 47,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "22": {
+        "before_seconds": 0.690374721000012,
+        "after_seconds": 0.6907342499999913,
+        "postgres_seconds": 0.009992831999966256,
+        "trials_seconds": {
+          "before": [
+            0.690374721000012,
+            0.6839332440000021,
+            0.6943050709999739
+          ],
+          "after": [
+            0.7000593639999124,
+            0.6855056320000585,
+            0.6907342499999913
+          ],
+          "postgres": [
+            0.010132303999967007,
+            0.00987393700006578,
+            0.009992831999966256
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 7,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  },
+  "tpcds": {
+    "matched": 99,
+    "query_count": 99,
+    "totals": {
+      "before_seconds": 49.931133132999946,
+      "after_seconds": 49.87329454799942
+    },
+    "postgres_comparable": 99,
+    "postgres_seconds": 35.37441448999948,
+    "redis_seconds_for_postgres_queries": 49.87329454799942,
+    "manifests": {
+      "queries.sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+      "sources.sha256": "639635149dcf1dcd2d924bcfff08ca1793dce8b4991bd32bc99486096797848c"
+    },
+    "services": {
+      "baseline": {
+        "version": "8.8.0",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "arrow_module_version": "0.10.0",
+        "arrow_module_source_commit": "7393f46deaafe8e59b1dc0c366ea1d4c17f043d8",
+        "arrow_module_sha256": "b1e389a81df58fa9c4e48d4b25b932b4971e67fdb17c1cb1e2c81c62b7db0513",
+        "arrow_performance_commands": [
+          "arrow.hashfilter.bitmap",
+          "arrow.segment.cohort",
+          "arrow.segment.groupfilter",
+          "arrow.segment.star",
+          "arrow.segment.star.fusedplan",
+          "arrow.segment.star.joinplan",
+          "arrow.segment.tablejoin",
+          "arrow.segment.tablejoin.multiplan",
+          "arrow.segment.tablejoin.plan"
+        ],
+        "driver_source_commit": "503b70da373f84828e2c256a2c6d2a044ba56d5e"
+      },
+      "candidate": {
+        "version": "8.8.0",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "arrow_module_version": "0.10.0",
+        "arrow_module_source_commit": "eb250f9aee487c922c2efbd2cdef1f280cbf86c5",
+        "arrow_module_sha256": "03b53a0b80edca5cc10060153991025efae37b88c8b6a7fb95a8f2624ace298c",
+        "arrow_performance_commands": [
+          "arrow.hashfilter.bitmap",
+          "arrow.segment.cohort",
+          "arrow.segment.groupfilter",
+          "arrow.segment.star",
+          "arrow.segment.star.fusedplan",
+          "arrow.segment.star.joinplan",
+          "arrow.segment.tablejoin",
+          "arrow.segment.tablejoin.multiplan",
+          "arrow.segment.tablejoin.plan",
+          "arrow.segment.tablejoin.plan.v2"
+        ],
+        "driver_source_commit": "4f085e3ad3c94ad0cd0a39505e8150f9a9254557"
+      }
+    },
+    "coverage": {
+      "managed_join_index_pages": [
+        "42"
+      ],
+      "managed_join_memo_hits": [
+        "42"
+      ],
+      "managed_join_parallel_batches": [
+        "42"
+      ],
+      "managed_multi_join_plans": [
+        "42"
+      ]
+    },
+    "module_compute": {
+      "baseline": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30",
+        "31",
+        "33",
+        "34",
+        "35",
+        "36",
+        "38",
+        "39",
+        "40",
+        "41",
+        "42",
+        "45",
+        "46",
+        "47",
+        "48",
+        "49",
+        "50",
+        "51",
+        "52",
+        "53",
+        "54",
+        "55",
+        "56",
+        "57",
+        "58",
+        "59",
+        "60",
+        "61",
+        "62",
+        "63",
+        "64",
+        "65",
+        "66",
+        "67",
+        "68",
+        "69",
+        "70",
+        "71",
+        "72",
+        "73",
+        "74",
+        "75",
+        "77",
+        "78",
+        "79",
+        "80",
+        "81",
+        "83",
+        "84",
+        "85",
+        "86",
+        "87",
+        "88",
+        "89",
+        "90",
+        "91",
+        "92",
+        "95",
+        "96",
+        "97",
+        "98",
+        "99"
+      ],
+      "candidate": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30",
+        "31",
+        "33",
+        "34",
+        "35",
+        "36",
+        "38",
+        "39",
+        "40",
+        "41",
+        "42",
+        "45",
+        "46",
+        "47",
+        "48",
+        "49",
+        "50",
+        "51",
+        "52",
+        "53",
+        "54",
+        "55",
+        "56",
+        "57",
+        "58",
+        "59",
+        "60",
+        "61",
+        "62",
+        "63",
+        "64",
+        "65",
+        "66",
+        "67",
+        "68",
+        "69",
+        "70",
+        "71",
+        "72",
+        "73",
+        "74",
+        "75",
+        "77",
+        "78",
+        "79",
+        "80",
+        "81",
+        "83",
+        "84",
+        "85",
+        "86",
+        "87",
+        "88",
+        "89",
+        "90",
+        "91",
+        "92",
+        "95",
+        "96",
+        "97",
+        "98",
+        "99"
+      ]
+    },
+    "queries": {
+      "1": {
+        "before_seconds": 0.4204222399999935,
+        "after_seconds": 0.4225331869999991,
+        "postgres_seconds": 1.6004574839998895,
+        "trials_seconds": {
+          "before": [
+            0.4185334310000144,
+            0.4204222399999935,
+            0.42535105199999634
+          ],
+          "after": [
+            0.4225331869999991,
+            0.42098586199995225,
+            0.4276790549999987
+          ],
+          "postgres": [
+            1.5971618889998354,
+            1.6004574839998895,
+            1.6131761289998394
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "2": {
+        "before_seconds": 0.19716841500002147,
+        "after_seconds": 0.19859548599993104,
+        "postgres_seconds": 0.12240567399999236,
+        "trials_seconds": {
+          "before": [
+            0.19756969500002697,
+            0.1962713599999688,
+            0.19716841500002147
+          ],
+          "after": [
+            0.19859548599993104,
+            0.2004159250000157,
+            0.19508165199999894
+          ],
+          "postgres": [
+            0.1219228509999084,
+            0.12240567399999236,
+            0.12502199999994446
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 2513,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "3": {
+        "before_seconds": 0.06611484300003667,
+        "after_seconds": 0.06655941200006055,
+        "postgres_seconds": 0.003717858000072738,
+        "trials_seconds": {
+          "before": [
+            0.06533293399996865,
+            0.06611484300003667,
+            0.06889747100001387
+          ],
+          "after": [
+            0.06884850100004769,
+            0.06655941200006055,
+            0.06470789700006208
+          ],
+          "postgres": [
+            0.0037557969999397756,
+            0.0034716530001333012,
+            0.003717858000072738
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 15,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "4": {
+        "before_seconds": 3.237233586000002,
+        "after_seconds": 3.2013117530000272,
+        "postgres_seconds": 21.055112819999977,
+        "trials_seconds": {
+          "before": [
+            3.2402709690000506,
+            3.231910244000005,
+            3.237233586000002
+          ],
+          "after": [
+            3.201974930999995,
+            3.188468680999904,
+            3.2013117530000272
+          ],
+          "postgres": [
+            21.07069012399984,
+            21.03952122099986,
+            21.055112819999977
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "5": {
+        "before_seconds": 0.20214856699999473,
+        "after_seconds": 0.20244558699982917,
+        "postgres_seconds": 0.039500598000131504,
+        "trials_seconds": {
+          "before": [
+            0.20598564900001293,
+            0.20214856699999473,
+            0.20121572799996557
+          ],
+          "after": [
+            0.20255274800001644,
+            0.20244558699982917,
+            0.20237684400012768
+          ],
+          "postgres": [
+            0.039721885000062684,
+            0.03911720299993249,
+            0.039500598000131504
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "6": {
+        "before_seconds": 0.2289844939999739,
+        "after_seconds": 0.22442668600001525,
+        "postgres_seconds": 0.6566222410001501,
+        "trials_seconds": {
+          "before": [
+            0.2289844939999739,
+            0.2349917579999783,
+            0.22317580900005396
+          ],
+          "after": [
+            0.22982900900001368,
+            0.22338270900013413,
+            0.22442668600001525
+          ],
+          "postgres": [
+            0.6541552650000995,
+            0.6566222410001501,
+            0.6634635620000608
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 12,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "7": {
+        "before_seconds": 0.085900960999993,
+        "after_seconds": 0.0854937209999207,
+        "postgres_seconds": 0.06113095000000612,
+        "trials_seconds": {
+          "before": [
+            0.08543320599994786,
+            0.085900960999993,
+            0.08734647500000392
+          ],
+          "after": [
+            0.0863009189999957,
+            0.0854937209999207,
+            0.08138907700003983
+          ],
+          "postgres": [
+            0.06211150700005419,
+            0.06076365500007341,
+            0.06113095000000612
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "8": {
+        "before_seconds": 0.16577986699996927,
+        "after_seconds": 0.16285986299999422,
+        "postgres_seconds": 0.00648600899990015,
+        "trials_seconds": {
+          "before": [
+            0.16577986699996927,
+            0.16877109400002155,
+            0.16127846100005172
+          ],
+          "after": [
+            0.16285986299999422,
+            0.15955509900004472,
+            0.1636643169999843
+          ],
+          "postgres": [
+            0.00648600899990015,
+            0.006514307000088593,
+            0.006354899999905683
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "9": {
+        "before_seconds": 0.027431907999925897,
+        "after_seconds": 0.027773174000003564,
+        "postgres_seconds": 0.18143223199990643,
+        "trials_seconds": {
+          "before": [
+            0.027605746000062936,
+            0.026602676000038628,
+            0.027431907999925897
+          ],
+          "after": [
+            0.027085102000000916,
+            0.027872182999999495,
+            0.027773174000003564
+          ],
+          "postgres": [
+            0.18074435100015762,
+            0.18143223199990643,
+            0.18190892300003725
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "10": {
+        "before_seconds": 0.3052438859999711,
+        "after_seconds": 0.3050422169999365,
+        "postgres_seconds": 0.007559232999938104,
+        "trials_seconds": {
+          "before": [
+            0.30450634200008153,
+            0.3052438859999711,
+            0.30772803500008195
+          ],
+          "after": [
+            0.3050422169999365,
+            0.30397488600010547,
+            0.3109360370001468
+          ],
+          "postgres": [
+            0.007692160000033255,
+            0.007501859000058175,
+            0.007559232999938104
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 2,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "11": {
+        "before_seconds": 1.683567665000055,
+        "after_seconds": 1.6841092489999028,
+        "postgres_seconds": 2.4950100170001406,
+        "trials_seconds": {
+          "before": [
+            1.684385902000031,
+            1.6762902100000474,
+            1.683567665000055
+          ],
+          "after": [
+            1.684864202999961,
+            1.6841092489999028,
+            1.6770883960000447
+          ],
+          "postgres": [
+            2.4947026650002044,
+            2.5213326949999555,
+            2.4950100170001406
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 6,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "12": {
+        "before_seconds": 0.03669545000002472,
+        "after_seconds": 0.03369572900010098,
+        "postgres_seconds": 0.009096426000041902,
+        "trials_seconds": {
+          "before": [
+            0.03669545000002472,
+            0.036950303000026,
+            0.03528307500005212
+          ],
+          "after": [
+            0.03369572900010098,
+            0.033143074999998134,
+            0.03427292599985776
+          ],
+          "postgres": [
+            0.009098316999825329,
+            0.009059394999894721,
+            0.009096426000041902
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "13": {
+        "before_seconds": 0.7543053529999497,
+        "after_seconds": 0.7506139159997929,
+        "postgres_seconds": 0.03762750500004586,
+        "trials_seconds": {
+          "before": [
+            0.7543053529999497,
+            0.7453841100000318,
+            0.7551999930000193
+          ],
+          "after": [
+            0.7388161670000954,
+            0.7535622959999273,
+            0.7506139159997929
+          ],
+          "postgres": [
+            0.03791129399996862,
+            0.037554137999904924,
+            0.03762750500004586
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "14": {
+        "before_seconds": 2.0632060169999704,
+        "after_seconds": 2.1020317170000453,
+        "postgres_seconds": 1.1113047989999814,
+        "trials_seconds": {
+          "before": [
+            2.0632060169999704,
+            2.070626235000077,
+            2.0589009970000234
+          ],
+          "after": [
+            2.1020317170000453,
+            2.0693716109999514,
+            2.1031374409999444
+          ],
+          "postgres": [
+            1.1302612130000398,
+            1.1113047989999814,
+            1.1057684309998876
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "15": {
+        "before_seconds": 0.1590741510000271,
+        "after_seconds": 0.15974509799980297,
+        "postgres_seconds": 0.015455462000090847,
+        "trials_seconds": {
+          "before": [
+            0.16052467199995135,
+            0.1590741510000271,
+            0.15782806300001084
+          ],
+          "after": [
+            0.15974509799980297,
+            0.16164597100009814,
+            0.15788354199980859
+          ],
+          "postgres": [
+            0.015846540999973513,
+            0.015455462000090847,
+            0.01540895800008002
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 33,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "16": {
+        "before_seconds": 0.05154511800003547,
+        "after_seconds": 0.04886091399998804,
+        "postgres_seconds": 0.024433133999991696,
+        "trials_seconds": {
+          "before": [
+            0.05154511800003547,
+            0.05005112599997119,
+            0.05287236100002701
+          ],
+          "after": [
+            0.0490735500000028,
+            0.04801900999996178,
+            0.04886091399998804
+          ],
+          "postgres": [
+            0.024564214999827527,
+            0.024156569000069794,
+            0.024433133999991696
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "17": {
+        "before_seconds": 0.18688032099998964,
+        "after_seconds": 0.18662968599983287,
+        "postgres_seconds": 0.04643998999995347,
+        "trials_seconds": {
+          "before": [
+            0.1876250190000519,
+            0.18688032099998964,
+            0.1862108210000315
+          ],
+          "after": [
+            0.18642774900013137,
+            0.18662968599983287,
+            0.18709241600004134
+          ],
+          "postgres": [
+            0.04643998999995347,
+            0.046656532000042716,
+            0.04615957700002582
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "18": {
+        "before_seconds": 0.24590140100008284,
+        "after_seconds": 0.24222131999999874,
+        "postgres_seconds": 0.027010562999976173,
+        "trials_seconds": {
+          "before": [
+            0.24590140100008284,
+            0.24403000099994188,
+            0.2476253720000159
+          ],
+          "after": [
+            0.24222131999999874,
+            0.24578332600003705,
+            0.23696102600001723
+          ],
+          "postgres": [
+            0.027237589999913325,
+            0.02691459500010751,
+            0.027010562999976173
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "19": {
+        "before_seconds": 0.047293577000004916,
+        "after_seconds": 0.047171013000024686,
+        "postgres_seconds": 0.021464716999844313,
+        "trials_seconds": {
+          "before": [
+            0.04787485600002128,
+            0.04634533700004795,
+            0.047293577000004916
+          ],
+          "after": [
+            0.047593052999900465,
+            0.04639344300017001,
+            0.047171013000024686
+          ],
+          "postgres": [
+            0.021464716999844313,
+            0.021489805000101114,
+            0.021264994999910414
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 10,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "20": {
+        "before_seconds": 0.03650812599994424,
+        "after_seconds": 0.03667187800010652,
+        "postgres_seconds": 0.00537364499996329,
+        "trials_seconds": {
+          "before": [
+            0.036402833000011015,
+            0.03652177899994058,
+            0.03650812599994424
+          ],
+          "after": [
+            0.036531802999888896,
+            0.037243539999963104,
+            0.03667187800010652
+          ],
+          "postgres": [
+            0.005531181999913315,
+            0.00537364499996329,
+            0.005292329999974754
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "21": {
+        "before_seconds": 0.024248792999969737,
+        "after_seconds": 0.024361251000073025,
+        "postgres_seconds": 0.012731536999808668,
+        "trials_seconds": {
+          "before": [
+            0.022907130000021425,
+            0.024248792999969737,
+            0.02461876300003496
+          ],
+          "after": [
+            0.024361251000073025,
+            0.02489295299983496,
+            0.023544710999885865
+          ],
+          "postgres": [
+            0.012868174000004728,
+            0.012574150999853373,
+            0.012731536999808668
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 32,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "22": {
+        "before_seconds": 0.48239243499995155,
+        "after_seconds": 0.482541086999845,
+        "postgres_seconds": 0.0588831879999816,
+        "trials_seconds": {
+          "before": [
+            0.501288837000061,
+            0.4773332260000416,
+            0.48239243499995155
+          ],
+          "after": [
+            0.49655696199988597,
+            0.4598672440001792,
+            0.482541086999845
+          ],
+          "postgres": [
+            0.0588831879999816,
+            0.0588232060001701,
+            0.05955293000010897
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "23": {
+        "before_seconds": 3.0424216989999877,
+        "after_seconds": 3.038463143999934,
+        "postgres_seconds": 0.3494847080000909,
+        "trials_seconds": {
+          "before": [
+            3.032511348000071,
+            3.0450754570000527,
+            3.0424216989999877
+          ],
+          "after": [
+            3.038463143999934,
+            3.0772723620000306,
+            2.9933608509998066
+          ],
+          "postgres": [
+            0.3462718869998298,
+            0.35167397999998684,
+            0.3494847080000909
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "24": {
+        "before_seconds": 0.03189543799999228,
+        "after_seconds": 0.03203699199980292,
+        "postgres_seconds": 0.0024696870000298077,
+        "trials_seconds": {
+          "before": [
+            0.032605402999934086,
+            0.03189543799999228,
+            0.03168994399993608
+          ],
+          "after": [
+            0.03203699199980292,
+            0.03203796599996167,
+            0.03185261100020398
+          ],
+          "postgres": [
+            0.002881327000068268,
+            0.0024696870000298077,
+            0.0023547850000795734
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "25": {
+        "before_seconds": 0.14156296800001655,
+        "after_seconds": 0.1429239859999143,
+        "postgres_seconds": 0.06361567199996898,
+        "trials_seconds": {
+          "before": [
+            0.14202197999998134,
+            0.14042477899999994,
+            0.14156296800001655
+          ],
+          "after": [
+            0.1429239859999143,
+            0.14276478299984774,
+            0.1435137279997889
+          ],
+          "postgres": [
+            0.06468166000013298,
+            0.06361567199996898,
+            0.06348126500006401
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "26": {
+        "before_seconds": 0.08606536399997822,
+        "after_seconds": 0.08721183700004076,
+        "postgres_seconds": 0.04078892300003645,
+        "trials_seconds": {
+          "before": [
+            0.08872398400001202,
+            0.08606536399997822,
+            0.08424985800002105
+          ],
+          "after": [
+            0.08773486099994443,
+            0.08682138299991493,
+            0.08721183700004076
+          ],
+          "postgres": [
+            0.041342916000076,
+            0.040686985000093046,
+            0.04078892300003645
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "27": {
+        "before_seconds": 0.11206633899996632,
+        "after_seconds": 0.11305107099997258,
+        "postgres_seconds": 0.06119034599987572,
+        "trials_seconds": {
+          "before": [
+            0.11186243499992088,
+            0.11206633899996632,
+            0.11289020799995342
+          ],
+          "after": [
+            0.11305107099997258,
+            0.11046162100001311,
+            0.11478384199995162
+          ],
+          "postgres": [
+            0.06119034599987572,
+            0.06065226499981691,
+            0.06274652699994476
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "28": {
+        "before_seconds": 0.3237553829999342,
+        "after_seconds": 0.3296234929998718,
+        "postgres_seconds": 0.12048491299992747,
+        "trials_seconds": {
+          "before": [
+            0.3237553829999342,
+            0.3261165899999696,
+            0.32347335999997995
+          ],
+          "after": [
+            0.33304992500006847,
+            0.3296234929998718,
+            0.32364975400014373
+          ],
+          "postgres": [
+            0.11516631600011351,
+            0.12285921100010455,
+            0.12048491299992747
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "29": {
+        "before_seconds": 0.17612070600000607,
+        "after_seconds": 0.17765881700006503,
+        "postgres_seconds": 0.042025106999972195,
+        "trials_seconds": {
+          "before": [
+            0.1780213279999998,
+            0.17543179300002976,
+            0.17612070600000607
+          ],
+          "after": [
+            0.17765881700006503,
+            0.17949903399994582,
+            0.17714800700014166
+          ],
+          "postgres": [
+            0.042043642999942676,
+            0.042025106999972195,
+            0.04177298099989457
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "30": {
+        "before_seconds": 0.21225630000003548,
+        "after_seconds": 0.21355838499994206,
+        "postgres_seconds": 0.1662272699998084,
+        "trials_seconds": {
+          "before": [
+            0.21158168400006616,
+            0.21286943899997368,
+            0.21225630000003548
+          ],
+          "after": [
+            0.21666307600003165,
+            0.21045821099983186,
+            0.21355838499994206
+          ],
+          "postgres": [
+            0.1657514580001589,
+            0.16641468099987833,
+            0.1662272699998084
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 21,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "31": {
+        "before_seconds": 0.7330916909999132,
+        "after_seconds": 0.7182883250000032,
+        "postgres_seconds": 0.3499652779998996,
+        "trials_seconds": {
+          "before": [
+            0.7330916909999132,
+            0.7446584539999321,
+            0.7295592510000688
+          ],
+          "after": [
+            0.7182883250000032,
+            0.7177469179998752,
+            0.7308588559999407
+          ],
+          "postgres": [
+            0.3499652779998996,
+            0.3496952609998516,
+            0.3524114050001117
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 3,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "32": {
+        "before_seconds": 0.010542965000013282,
+        "after_seconds": 0.011006747000010364,
+        "postgres_seconds": 0.0013821779998579586,
+        "trials_seconds": {
+          "before": [
+            0.010530975000051512,
+            0.010542965000013282,
+            0.01082424000003357
+          ],
+          "after": [
+            0.011006747000010364,
+            0.011132501000020056,
+            0.010911856000120679
+          ],
+          "postgres": [
+            0.0014703300000746822,
+            0.0013372839998737618,
+            0.0013821779998579586
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "33": {
+        "before_seconds": 0.2489100849999204,
+        "after_seconds": 0.2463843299999553,
+        "postgres_seconds": 0.03756255100006456,
+        "trials_seconds": {
+          "before": [
+            0.2489100849999204,
+            0.2552985339999623,
+            0.24763139100002718
+          ],
+          "after": [
+            0.2501873510000223,
+            0.2463843299999553,
+            0.2455972620000466
+          ],
+          "postgres": [
+            0.03756255100006456,
+            0.03737931600016964,
+            0.03762130899986005
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "34": {
+        "before_seconds": 0.14014561800001957,
+        "after_seconds": 0.1404897229999733,
+        "postgres_seconds": 0.024497826000015266,
+        "trials_seconds": {
+          "before": [
+            0.13896214400006102,
+            0.14124710500004767,
+            0.14014561800001957
+          ],
+          "after": [
+            0.14294248400005927,
+            0.1404897229999733,
+            0.13894003600012184
+          ],
+          "postgres": [
+            0.02444619400012016,
+            0.024535378999871682,
+            0.024497826000015266
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 51,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "35": {
+        "before_seconds": 1.0316530960000136,
+        "after_seconds": 1.021661258999984,
+        "postgres_seconds": 0.09891260300014437,
+        "trials_seconds": {
+          "before": [
+            1.045212265000032,
+            1.0316530960000136,
+            1.0244897899999614
+          ],
+          "after": [
+            1.021661258999984,
+            1.0346105810001518,
+            1.0176854569999705
+          ],
+          "postgres": [
+            0.1002169309999772,
+            0.09857186400017781,
+            0.09891260300014437
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "36": {
+        "before_seconds": 0.518226598999945,
+        "after_seconds": 0.5166568490001282,
+        "postgres_seconds": 0.03935936300013054,
+        "trials_seconds": {
+          "before": [
+            0.5156335540000327,
+            0.518226598999945,
+            0.521367596999994
+          ],
+          "after": [
+            0.5203239779998512,
+            0.5109231269998418,
+            0.5166568490001282
+          ],
+          "postgres": [
+            0.03966050999997606,
+            0.03935936300013054,
+            0.039053943999988405
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "37": {
+        "before_seconds": 0.00963002299999971,
+        "after_seconds": 0.010073426000190011,
+        "postgres_seconds": 0.0015836929999295535,
+        "trials_seconds": {
+          "before": [
+            0.009960602999967705,
+            0.00963002299999971,
+            0.009226606999959586
+          ],
+          "after": [
+            0.010024627000120745,
+            0.010123733000000357,
+            0.010073426000190011
+          ],
+          "postgres": [
+            0.001734123999995063,
+            0.0015836929999295535,
+            0.001546379000046727
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "38": {
+        "before_seconds": 0.9764166969999906,
+        "after_seconds": 0.9640419029999521,
+        "postgres_seconds": 0.15510762500002784,
+        "trials_seconds": {
+          "before": [
+            0.9497532830000637,
+            0.9808691879999287,
+            0.9764166969999906
+          ],
+          "after": [
+            0.9590809859998899,
+            0.9640419029999521,
+            0.9873007950000101
+          ],
+          "postgres": [
+            0.15557927500003643,
+            0.15510762500002784,
+            0.1496575420001136
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "39": {
+        "before_seconds": 0.14329017900001872,
+        "after_seconds": 0.14308242699985385,
+        "postgres_seconds": 0.07347105600001669,
+        "trials_seconds": {
+          "before": [
+            0.1449836569998979,
+            0.14065035800001624,
+            0.14329017900001872
+          ],
+          "after": [
+            0.14308242699985385,
+            0.14211627500003488,
+            0.1431996200001322
+          ],
+          "postgres": [
+            0.07305239400011487,
+            0.07701370700010557,
+            0.07347105600001669
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 5,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "40": {
+        "before_seconds": 0.1458161090000658,
+        "after_seconds": 0.14768671700016966,
+        "postgres_seconds": 0.007743883000102869,
+        "trials_seconds": {
+          "before": [
+            0.14659586400000535,
+            0.1458161090000658,
+            0.14565527900003872
+          ],
+          "after": [
+            0.148512023999956,
+            0.14768671700016966,
+            0.1461510569999973
+          ],
+          "postgres": [
+            0.010951381999802834,
+            0.007743883000102869,
+            0.007578208000040831
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 44,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "41": {
+        "before_seconds": 0.026282992000005834,
+        "after_seconds": 0.0258594509998602,
+        "postgres_seconds": 0.009822824000139008,
+        "trials_seconds": {
+          "before": [
+            0.02637973100002,
+            0.026282992000005834,
+            0.026251817999991545
+          ],
+          "after": [
+            0.027129619999868737,
+            0.025690071999861175,
+            0.0258594509998602
+          ],
+          "postgres": [
+            0.009822824000139008,
+            0.009681556000032288,
+            0.009997182999995857
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "42": {
+        "before_seconds": 0.009743978999949832,
+        "after_seconds": 0.0090335889999551,
+        "postgres_seconds": 0.01813700399998197,
+        "trials_seconds": {
+          "before": [
+            0.009922759000005499,
+            0.009743978999949832,
+            0.00914355700001579
+          ],
+          "after": [
+            0.009114505000070494,
+            0.008870885000078488,
+            0.0090335889999551
+          ],
+          "postgres": [
+            0.01813700399998197,
+            0.01795946700008244,
+            0.018345558999953937
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 4,
+        "receipts": {
+          "managed_join_index_pages": [
+            3,
+            3,
+            3
+          ],
+          "managed_join_memo_hits": [
+            282,
+            282,
+            282
+          ],
+          "managed_join_parallel_batches": [
+            1,
+            1,
+            1
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "43": {
+        "before_seconds": 0.620515370000021,
+        "after_seconds": 0.6171584090000124,
+        "postgres_seconds": 0.031812319999971805,
+        "trials_seconds": {
+          "before": [
+            0.620515370000021,
+            0.6186765639999976,
+            0.6276007270000719
+          ],
+          "after": [
+            0.616941832999828,
+            0.6171584090000124,
+            0.6188554189998285
+          ],
+          "postgres": [
+            0.03229776399984985,
+            0.03174333800006934,
+            0.031812319999971805
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "44": {
+        "before_seconds": 0.009467044999951213,
+        "after_seconds": 0.009724473999995098,
+        "postgres_seconds": 0.0013103410001349403,
+        "trials_seconds": {
+          "before": [
+            0.009939725999970506,
+            0.009467044999951213,
+            0.00921431599999778
+          ],
+          "after": [
+            0.009724473999995098,
+            0.009701016999997591,
+            0.010063655000067229
+          ],
+          "postgres": [
+            0.0014230740000584774,
+            0.0012858709999363782,
+            0.0013103410001349403
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "45": {
+        "before_seconds": 0.11774391100004777,
+        "after_seconds": 0.11497134999990521,
+        "postgres_seconds": 0.022982904999935272,
+        "trials_seconds": {
+          "before": [
+            0.11782066799992208,
+            0.11721129800002927,
+            0.11774391100004777
+          ],
+          "after": [
+            0.11587742200003959,
+            0.11494189399991228,
+            0.11497134999990521
+          ],
+          "postgres": [
+            0.022999755000000732,
+            0.02279398400014543,
+            0.022982904999935272
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 24,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "46": {
+        "before_seconds": 0.3119892150000396,
+        "after_seconds": 0.31099224000013237,
+        "postgres_seconds": 0.04041288199982773,
+        "trials_seconds": {
+          "before": [
+            0.31667976299991096,
+            0.30931857099994886,
+            0.3119892150000396
+          ],
+          "after": [
+            0.31099224000013237,
+            0.30766166799980965,
+            0.31428976100005457
+          ],
+          "postgres": [
+            0.04024234299981799,
+            0.04041288199982773,
+            0.04092582099997344
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "47": {
+        "before_seconds": 0.6417389519999688,
+        "after_seconds": 0.6353527290000329,
+        "postgres_seconds": 0.1328061430001526,
+        "trials_seconds": {
+          "before": [
+            0.6334012009999697,
+            0.6417389519999688,
+            0.6462171679999074
+          ],
+          "after": [
+            0.6448605650000445,
+            0.6352058859999943,
+            0.6353527290000329
+          ],
+          "postgres": [
+            0.13228992599988487,
+            0.13285775100007413,
+            0.1328061430001526
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "48": {
+        "before_seconds": 0.862665254000035,
+        "after_seconds": 0.8594831460000023,
+        "postgres_seconds": 0.045378970999991,
+        "trials_seconds": {
+          "before": [
+            0.8691063180000356,
+            0.862665254000035,
+            0.852082944000017
+          ],
+          "after": [
+            0.856519943999956,
+            0.8606061899999986,
+            0.8594831460000023
+          ],
+          "postgres": [
+            0.04643930499992166,
+            0.045378970999991,
+            0.04512581800008775
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "49": {
+        "before_seconds": 0.04093932200009931,
+        "after_seconds": 0.04223446299988609,
+        "postgres_seconds": 0.06875912999998945,
+        "trials_seconds": {
+          "before": [
+            0.04191521199993531,
+            0.04093932200009931,
+            0.04044979599996168
+          ],
+          "after": [
+            0.04223446299988609,
+            0.041386983000165856,
+            0.04279777099986859
+          ],
+          "postgres": [
+            0.06872709000003852,
+            0.06875912999998945,
+            0.06994679499985068
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 6,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "50": {
+        "before_seconds": 0.2561908840000342,
+        "after_seconds": 0.2553509730000769,
+        "postgres_seconds": 0.014688090000163356,
+        "trials_seconds": {
+          "before": [
+            0.257810946999939,
+            0.2561908840000342,
+            0.2500550419999854
+          ],
+          "after": [
+            0.2515699130001394,
+            0.25717746700001953,
+            0.2553509730000769
+          ],
+          "postgres": [
+            0.014868875999809461,
+            0.014688090000163356,
+            0.014564527999937127
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "51": {
+        "before_seconds": 2.1574449209999784,
+        "after_seconds": 2.1361702120000245,
+        "postgres_seconds": 0.1594736179999927,
+        "trials_seconds": {
+          "before": [
+            2.1379111660000945,
+            2.1574449209999784,
+            2.1616443450000133
+          ],
+          "after": [
+            2.1515828849999252,
+            2.1361702120000245,
+            2.127350512000021
+          ],
+          "postgres": [
+            0.1594736179999927,
+            0.15961827000000994,
+            0.1590069730000323
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "52": {
+        "before_seconds": 0.012890078000054928,
+        "after_seconds": 0.013635840999995708,
+        "postgres_seconds": 0.017904630000202815,
+        "trials_seconds": {
+          "before": [
+            0.01345770500006438,
+            0.012200635999988663,
+            0.012890078000054928
+          ],
+          "after": [
+            0.012266655999837894,
+            0.013635840999995708,
+            0.013898625000138054
+          ],
+          "postgres": [
+            0.017927499000052194,
+            0.017901163999795244,
+            0.017904630000202815
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 11,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "53": {
+        "before_seconds": 0.028565222999986872,
+        "after_seconds": 0.03154657300001418,
+        "postgres_seconds": 0.028412675000026866,
+        "trials_seconds": {
+          "before": [
+            0.02932798400001957,
+            0.028565222999986872,
+            0.02848212499998226
+          ],
+          "after": [
+            0.030165547000024162,
+            0.03154657300001418,
+            0.03480602800004817
+          ],
+          "postgres": [
+            0.028538432000004832,
+            0.028016131999947902,
+            0.028412675000026866
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "54": {
+        "before_seconds": 0.160462898999981,
+        "after_seconds": 0.16182366300017748,
+        "postgres_seconds": 0.01778391599987117,
+        "trials_seconds": {
+          "before": [
+            0.15806930899998406,
+            0.160462898999981,
+            0.1620943510000643
+          ],
+          "after": [
+            0.16081292299986671,
+            0.16182366300017748,
+            0.1638157869999759
+          ],
+          "postgres": [
+            0.017867258000023867,
+            0.017730390999986412,
+            0.01778391599987117
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "55": {
+        "before_seconds": 0.01228225400006977,
+        "after_seconds": 0.012390180000011242,
+        "postgres_seconds": 0.018337900999995327,
+        "trials_seconds": {
+          "before": [
+            0.012122041999987232,
+            0.012415367000016886,
+            0.01228225400006977
+          ],
+          "after": [
+            0.012283117999913884,
+            0.012390180000011242,
+            0.012748726999916471
+          ],
+          "postgres": [
+            0.01858092499992381,
+            0.018337900999995327,
+            0.018294467000032455
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 20,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "56": {
+        "before_seconds": 0.12999335199992856,
+        "after_seconds": 0.1271052150000287,
+        "postgres_seconds": 0.03350861099988833,
+        "trials_seconds": {
+          "before": [
+            0.12999335199992856,
+            0.1301945909999631,
+            0.12809504199992716
+          ],
+          "after": [
+            0.1311164269998244,
+            0.1271052150000287,
+            0.12618935599994074
+          ],
+          "postgres": [
+            0.03350861099988833,
+            0.033326072000136264,
+            0.03397988200003965
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 37,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "57": {
+        "before_seconds": 0.4368147100000215,
+        "after_seconds": 0.4464834719999544,
+        "postgres_seconds": 0.08426555100004407,
+        "trials_seconds": {
+          "before": [
+            0.42627470299999004,
+            0.4368147100000215,
+            0.44128098500004853
+          ],
+          "after": [
+            0.4369088430000829,
+            0.4529694870000185,
+            0.4464834719999544
+          ],
+          "postgres": [
+            0.08567163400016398,
+            0.08425606900004823,
+            0.08426555100004407
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "58": {
+        "before_seconds": 0.09914802499997677,
+        "after_seconds": 0.1020683280000867,
+        "postgres_seconds": 0.02802568699985386,
+        "trials_seconds": {
+          "before": [
+            0.09914802499997677,
+            0.0940903220000564,
+            0.1003079350000462
+          ],
+          "after": [
+            0.10279990600020028,
+            0.09915494699998817,
+            0.1020683280000867
+          ],
+          "postgres": [
+            0.02841740500002743,
+            0.027870569000015166,
+            0.02802568699985386
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "59": {
+        "before_seconds": 1.7037505250000322,
+        "after_seconds": 1.6985973509999894,
+        "postgres_seconds": 1.6197492490000513,
+        "trials_seconds": {
+          "before": [
+            1.6999844030000304,
+            1.7082605809999905,
+            1.7037505250000322
+          ],
+          "after": [
+            1.7136489209999581,
+            1.6985973509999894,
+            1.690259855000022
+          ],
+          "postgres": [
+            1.6197492490000513,
+            1.6415800839999974,
+            1.6120589990000553
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "60": {
+        "before_seconds": 0.1715835509999124,
+        "after_seconds": 0.17015999700015527,
+        "postgres_seconds": 0.07099567399995976,
+        "trials_seconds": {
+          "before": [
+            0.1715835509999124,
+            0.17135747800000445,
+            0.17633459599994694
+          ],
+          "after": [
+            0.17015999700015527,
+            0.1695470889999342,
+            0.17526073199996972
+          ],
+          "postgres": [
+            0.07101618699994106,
+            0.07099567399995976,
+            0.06842020999988563
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "61": {
+        "before_seconds": 0.1993867630000068,
+        "after_seconds": 0.19929465799987156,
+        "postgres_seconds": 0.049056663999863304,
+        "trials_seconds": {
+          "before": [
+            0.19987378499990882,
+            0.1993867630000068,
+            0.19773176399996828
+          ],
+          "after": [
+            0.19525258700014092,
+            0.20140882300006524,
+            0.19929465799987156
+          ],
+          "postgres": [
+            0.05043393300002208,
+            0.049056663999863304,
+            0.04804197199996452
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "62": {
+        "before_seconds": 0.2156027849999873,
+        "after_seconds": 0.21543585099993834,
+        "postgres_seconds": 0.02635159900000872,
+        "trials_seconds": {
+          "before": [
+            0.2156027849999873,
+            0.2157366210000191,
+            0.2143241730000227
+          ],
+          "after": [
+            0.21533170499992593,
+            0.21543585099993834,
+            0.2170450210001036
+          ],
+          "postgres": [
+            0.02635159900000872,
+            0.026286356999889904,
+            0.026632944999846586
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 6,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "63": {
+        "before_seconds": 0.03007884000010108,
+        "after_seconds": 0.03014925200000107,
+        "postgres_seconds": 0.02831656499984092,
+        "trials_seconds": {
+          "before": [
+            0.030699209999966115,
+            0.02996795900003235,
+            0.03007884000010108
+          ],
+          "after": [
+            0.02979529200001707,
+            0.031048728999849118,
+            0.03014925200000107
+          ],
+          "postgres": [
+            0.02831656499984092,
+            0.02856080199990174,
+            0.027966087999857336
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "64": {
+        "before_seconds": 2.6289741749999394,
+        "after_seconds": 2.6067553200000475,
+        "postgres_seconds": 0.1339876340000501,
+        "trials_seconds": {
+          "before": [
+            2.6289741749999394,
+            2.6400865609999755,
+            2.5984392780000007
+          ],
+          "after": [
+            2.612378777999993,
+            2.5508522720001565,
+            2.6067553200000475
+          ],
+          "postgres": [
+            0.13626345299985587,
+            0.1339876340000501,
+            0.1325466430000688
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "65": {
+        "before_seconds": 0.6419567579999921,
+        "after_seconds": 0.6404744829999345,
+        "postgres_seconds": 0.07806856900015191,
+        "trials_seconds": {
+          "before": [
+            0.6572523199999978,
+            0.6419567579999921,
+            0.6327705149999474
+          ],
+          "after": [
+            0.6280057249998663,
+            0.6404744829999345,
+            0.6407100799999625
+          ],
+          "postgres": [
+            0.07866293600000063,
+            0.07806856900015191,
+            0.0746156099999098
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "66": {
+        "before_seconds": 0.4805142870000054,
+        "after_seconds": 0.49957483299999694,
+        "postgres_seconds": 0.03840807999995377,
+        "trials_seconds": {
+          "before": [
+            0.4805142870000054,
+            0.47841669600006753,
+            0.4858904210000219
+          ],
+          "after": [
+            0.49957483299999694,
+            0.4885571259999324,
+            0.5004523560000962
+          ],
+          "postgres": [
+            0.0425263099998574,
+            0.03840807999995377,
+            0.037632747999850835
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "67": {
+        "before_seconds": 2.050358654999968,
+        "after_seconds": 2.0854457049999837,
+        "postgres_seconds": 0.23700676299995393,
+        "trials_seconds": {
+          "before": [
+            2.079075098999965,
+            2.050358654999968,
+            2.0502864410000257
+          ],
+          "after": [
+            2.0860901590001504,
+            2.0461611859998357,
+            2.0854457049999837
+          ],
+          "postgres": [
+            0.23582868899984533,
+            0.23700676299995393,
+            0.24135807199991177
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "68": {
+        "before_seconds": 0.1498006010000381,
+        "after_seconds": 0.1453902340001605,
+        "postgres_seconds": 0.02992982899991148,
+        "trials_seconds": {
+          "before": [
+            0.1485318150000694,
+            0.15138481200006026,
+            0.1498006010000381
+          ],
+          "after": [
+            0.14958627800001523,
+            0.1453902340001605,
+            0.14274578100003055
+          ],
+          "postgres": [
+            0.02998772299997654,
+            0.02992982899991148,
+            0.029866373000004387
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "69": {
+        "before_seconds": 0.2902370729999575,
+        "after_seconds": 0.2878913769998235,
+        "postgres_seconds": 0.0230781290001687,
+        "trials_seconds": {
+          "before": [
+            0.28823298999998315,
+            0.2902370729999575,
+            0.2902966529999276
+          ],
+          "after": [
+            0.2878913769998235,
+            0.28776241100013067,
+            0.30215375500006303
+          ],
+          "postgres": [
+            0.02369119199988745,
+            0.0230781290001687,
+            0.02289360100007798
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 72,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "70": {
+        "before_seconds": 0.8400478529999873,
+        "after_seconds": 0.829763555999989,
+        "postgres_seconds": 0.057314936000011585,
+        "trials_seconds": {
+          "before": [
+            0.8400478529999873,
+            0.8338768659999687,
+            0.8421004119999225
+          ],
+          "after": [
+            0.8332425789999434,
+            0.829763555999989,
+            0.8291055839999899
+          ],
+          "postgres": [
+            0.05726075400002628,
+            0.057314936000011585,
+            0.05778681999981927
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 3,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "71": {
+        "before_seconds": 0.25041614899998876,
+        "after_seconds": 0.2501495389999491,
+        "postgres_seconds": 0.02200051100021483,
+        "trials_seconds": {
+          "before": [
+            0.24809429000004002,
+            0.25041614899998876,
+            0.2504288090000273
+          ],
+          "after": [
+            0.2501495389999491,
+            0.2491464489999089,
+            0.25114556599987736
+          ],
+          "postgres": [
+            0.02498661100003119,
+            0.02200051100021483,
+            0.021967895999978282
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 58,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "72": {
+        "before_seconds": 2.0648509390000527,
+        "after_seconds": 2.0798226430001705,
+        "postgres_seconds": 0.13358699599984902,
+        "trials_seconds": {
+          "before": [
+            2.064322527999934,
+            2.121941731999982,
+            2.0648509390000527
+          ],
+          "after": [
+            2.0798226430001705,
+            2.0794087550000313,
+            2.098480385999892
+          ],
+          "postgres": [
+            0.13358699599984902,
+            0.13117281100016953,
+            0.13403277000020353
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 49,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "73": {
+        "before_seconds": 0.07403921400009494,
+        "after_seconds": 0.07550437300005797,
+        "postgres_seconds": 0.02349417400000675,
+        "trials_seconds": {
+          "before": [
+            0.07403921400009494,
+            0.07414534800000183,
+            0.07255636100001084
+          ],
+          "after": [
+            0.07342752899990046,
+            0.07550437300005797,
+            0.07636148100004903
+          ],
+          "postgres": [
+            0.023763670000107595,
+            0.02328424899997117,
+            0.02349417400000675
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "74": {
+        "before_seconds": 0.9418558149999399,
+        "after_seconds": 0.9405572000000575,
+        "postgres_seconds": 1.0316410489999726,
+        "trials_seconds": {
+          "before": [
+            0.9489748140000529,
+            0.9418558149999399,
+            0.9353485219999129
+          ],
+          "after": [
+            0.9173718770000505,
+            0.9772135569999136,
+            0.9405572000000575
+          ],
+          "postgres": [
+            1.030717672000037,
+            1.0426050039998245,
+            1.0316410489999726
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 7,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "75": {
+        "before_seconds": 2.3602977519999513,
+        "after_seconds": 2.3863613860000896,
+        "postgres_seconds": 0.1563567170001079,
+        "trials_seconds": {
+          "before": [
+            2.3731071459999384,
+            2.3602977519999513,
+            2.352329599999962
+          ],
+          "after": [
+            2.4010348350000186,
+            2.3863613860000896,
+            2.3770930030000272
+          ],
+          "postgres": [
+            0.15826485600018714,
+            0.1563567170001079,
+            0.15333751399998619
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 23,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "76": {
+        "before_seconds": 1.6273026769999888,
+        "after_seconds": 1.6255384559999584,
+        "postgres_seconds": 0.026526906000071904,
+        "trials_seconds": {
+          "before": [
+            1.6194427820000783,
+            1.6273026769999888,
+            1.6324297090000073
+          ],
+          "after": [
+            1.6255384559999584,
+            1.6281855820000146,
+            1.6247942549998697
+          ],
+          "postgres": [
+            0.027020625999966796,
+            0.026526906000071904,
+            0.026324528000031933
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "77": {
+        "before_seconds": 0.6277506879999919,
+        "after_seconds": 0.6193723789999694,
+        "postgres_seconds": 0.02630100000010316,
+        "trials_seconds": {
+          "before": [
+            0.6283528489999526,
+            0.6277506879999919,
+            0.6223183799999106
+          ],
+          "after": [
+            0.6182382949998555,
+            0.6193723789999694,
+            0.6306307429999833
+          ],
+          "postgres": [
+            0.02630100000010316,
+            0.02899249699999018,
+            0.026106600000048275
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 10,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "78": {
+        "before_seconds": 1.703911832000017,
+        "after_seconds": 1.6928359739999905,
+        "postgres_seconds": 0.40411363299995173,
+        "trials_seconds": {
+          "before": [
+            1.703911832000017,
+            1.7008418080000638,
+            1.713623044999963
+          ],
+          "after": [
+            1.6930988320000324,
+            1.6824185790001138,
+            1.6928359739999905
+          ],
+          "postgres": [
+            0.40411363299995173,
+            0.39859288999991804,
+            0.4055626309998388
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "79": {
+        "before_seconds": 0.22795916000006855,
+        "after_seconds": 0.22934027799988144,
+        "postgres_seconds": 0.03603246699981355,
+        "trials_seconds": {
+          "before": [
+            0.23291330799997922,
+            0.22795916000006855,
+            0.22789809000005334
+          ],
+          "after": [
+            0.22934027799988144,
+            0.2297826060000716,
+            0.22907108799995513
+          ],
+          "postgres": [
+            0.03628476999983832,
+            0.035945386000094004,
+            0.03603246699981355
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "80": {
+        "before_seconds": 0.608933855000032,
+        "after_seconds": 0.6076712379999663,
+        "postgres_seconds": 0.04298285200002283,
+        "trials_seconds": {
+          "before": [
+            0.608933855000032,
+            0.6093279430000393,
+            0.6044947490000823
+          ],
+          "after": [
+            0.6048406410000098,
+            0.6129089799999292,
+            0.6076712379999663
+          ],
+          "postgres": [
+            0.04375263599990831,
+            0.04298285200002283,
+            0.04288106900003186
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "81": {
+        "before_seconds": 0.2919071190000295,
+        "after_seconds": 0.29444934899993314,
+        "postgres_seconds": 0.6250040600000375,
+        "trials_seconds": {
+          "before": [
+            0.29389708000007886,
+            0.2915978930000165,
+            0.2919071190000295
+          ],
+          "after": [
+            0.29444934899993314,
+            0.29252308599984644,
+            0.2984483640000235
+          ],
+          "postgres": [
+            0.6250040600000375,
+            0.6239995020000606,
+            0.6257780920000187
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 34,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "82": {
+        "before_seconds": 0.00940024099998027,
+        "after_seconds": 0.009607950000145138,
+        "postgres_seconds": 0.0017113480000716663,
+        "trials_seconds": {
+          "before": [
+            0.00927560499997071,
+            0.00940024099998027,
+            0.010536698999999317
+          ],
+          "after": [
+            0.00992173500003446,
+            0.00930337799991321,
+            0.009607950000145138
+          ],
+          "postgres": [
+            0.001844091000066328,
+            0.0016385650001211616,
+            0.0017113480000716663
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "83": {
+        "before_seconds": 0.4383705859999054,
+        "after_seconds": 0.4320454310000059,
+        "postgres_seconds": 0.020756076999987272,
+        "trials_seconds": {
+          "before": [
+            0.4383705859999054,
+            0.43496419799998876,
+            0.4437443780000194
+          ],
+          "after": [
+            0.4326680600001964,
+            0.4319226959999014,
+            0.4320454310000059
+          ],
+          "postgres": [
+            0.02001970300011635,
+            0.023408978000134084,
+            0.020756076999987272
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 6,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "84": {
+        "before_seconds": 0.43495534700002736,
+        "after_seconds": 0.4331597810000858,
+        "postgres_seconds": 0.00469570800009933,
+        "trials_seconds": {
+          "before": [
+            0.43495534700002736,
+            0.44269212100005007,
+            0.43143861099997594
+          ],
+          "after": [
+            0.4380321080000158,
+            0.4331597810000858,
+            0.42136302800008707
+          ],
+          "postgres": [
+            0.0047161920001599356,
+            0.00469570800009933,
+            0.004662988000063706
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 4,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "85": {
+        "before_seconds": 0.1811273020000499,
+        "after_seconds": 0.18190324199986208,
+        "postgres_seconds": 0.026465453999890087,
+        "trials_seconds": {
+          "before": [
+            0.1811273020000499,
+            0.18142687400006707,
+            0.1799214520000305
+          ],
+          "after": [
+            0.18824531599989314,
+            0.18190324199986208,
+            0.17998732699993525
+          ],
+          "postgres": [
+            0.026842934000114838,
+            0.026465453999890087,
+            0.02602278400013347
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "86": {
+        "before_seconds": 0.144228910000038,
+        "after_seconds": 0.14609248300007494,
+        "postgres_seconds": 0.03720702800001163,
+        "trials_seconds": {
+          "before": [
+            0.14261776000000737,
+            0.1481780820000722,
+            0.144228910000038
+          ],
+          "after": [
+            0.14621858300006352,
+            0.14609248300007494,
+            0.14501176199996735
+          ],
+          "postgres": [
+            0.037814489000083995,
+            0.03720702800001163,
+            0.036456427999837615
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "87": {
+        "before_seconds": 0.9864408349999394,
+        "after_seconds": 0.9910599840000032,
+        "postgres_seconds": 0.14941343500004223,
+        "trials_seconds": {
+          "before": [
+            0.9677004400000442,
+            0.9864408349999394,
+            0.9897724740000058
+          ],
+          "after": [
+            0.9910599840000032,
+            0.9943692120000378,
+            0.9891928429999552
+          ],
+          "postgres": [
+            0.14941343500004223,
+            0.14901484400002118,
+            0.151427768999838
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "88": {
+        "before_seconds": 0.4152132920000895,
+        "after_seconds": 0.4145797319999929,
+        "postgres_seconds": 0.04088898400004837,
+        "trials_seconds": {
+          "before": [
+            0.41405883499987794,
+            0.4187936109999555,
+            0.4152132920000895
+          ],
+          "after": [
+            0.41159917300001325,
+            0.4145797319999929,
+            0.4182306630000312
+          ],
+          "postgres": [
+            0.045227918999898975,
+            0.0408343930000683,
+            0.04088898400004837
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "89": {
+        "before_seconds": 0.08191368300003887,
+        "after_seconds": 0.0818476910001209,
+        "postgres_seconds": 0.026438010999981998,
+        "trials_seconds": {
+          "before": [
+            0.08055304699996668,
+            0.08337800200001766,
+            0.08191368300003887
+          ],
+          "after": [
+            0.08045169799993346,
+            0.0818476910001209,
+            0.08242873799986228
+          ],
+          "postgres": [
+            0.026438010999981998,
+            0.026169978000098126,
+            0.028192381999815552
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "90": {
+        "before_seconds": 0.11284180000006927,
+        "after_seconds": 0.11164769199990587,
+        "postgres_seconds": 0.00127447799991387,
+        "trials_seconds": {
+          "before": [
+            0.11216659699994125,
+            0.11284180000006927,
+            0.11299933800000872
+          ],
+          "after": [
+            0.11092825399987305,
+            0.11164769199990587,
+            0.11166982300005657
+          ],
+          "postgres": [
+            0.0015179790000274807,
+            0.00127447799991387,
+            0.0012638759999390459
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "91": {
+        "before_seconds": 0.04236022999998568,
+        "after_seconds": 0.04255203499997151,
+        "postgres_seconds": 0.005253039000081117,
+        "trials_seconds": {
+          "before": [
+            0.04236022999998568,
+            0.042102216000103,
+            0.04361908800001402
+          ],
+          "after": [
+            0.04320800799996505,
+            0.04255203499997151,
+            0.04101379399980942
+          ],
+          "postgres": [
+            0.005496776999962094,
+            0.005253039000081117,
+            0.00521082600016598
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "92": {
+        "before_seconds": 0.012880601000006209,
+        "after_seconds": 0.013753886000131388,
+        "postgres_seconds": 0.006906374999971376,
+        "trials_seconds": {
+          "before": [
+            0.013280543999826477,
+            0.012880601000006209,
+            0.01268083500008288
+          ],
+          "after": [
+            0.013641439999901195,
+            0.013895090999994864,
+            0.013753886000131388
+          ],
+          "postgres": [
+            0.006906374999971376,
+            0.006710999000006268,
+            0.006931638999958523
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "93": {
+        "before_seconds": 0.009051949999957287,
+        "after_seconds": 0.009111136999990777,
+        "postgres_seconds": 0.00634517200001028,
+        "trials_seconds": {
+          "before": [
+            0.009268599999813887,
+            0.009051949999957287,
+            0.008824507000099402
+          ],
+          "after": [
+            0.008741851999957362,
+            0.01065982799991616,
+            0.009111136999990777
+          ],
+          "postgres": [
+            0.00634517200001028,
+            0.006228008000107366,
+            0.006358349000038288
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "94": {
+        "before_seconds": 0.019634528000096907,
+        "after_seconds": 0.019846558999915942,
+        "postgres_seconds": 0.0024371419999624777,
+        "trials_seconds": {
+          "before": [
+            0.019634528000096907,
+            0.019931260999783262,
+            0.01945216400008576
+          ],
+          "after": [
+            0.019955707999997685,
+            0.01951738299999306,
+            0.019846558999915942
+          ],
+          "postgres": [
+            0.0028818210000736144,
+            0.0024371419999624777,
+            0.002406005000011646
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "95": {
+        "before_seconds": 0.7748558589998993,
+        "after_seconds": 0.752988035000044,
+        "postgres_seconds": 0.0023231009997743968,
+        "trials_seconds": {
+          "before": [
+            0.7748558589998993,
+            0.7823356219998914,
+            0.7725341180000669
+          ],
+          "after": [
+            0.774603782999975,
+            0.752988035000044,
+            0.7500655999999708
+          ],
+          "postgres": [
+            0.0026556410000466713,
+            0.0023008790001313173,
+            0.0023231009997743968
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "96": {
+        "before_seconds": 0.04506053499994778,
+        "after_seconds": 0.044392574000085006,
+        "postgres_seconds": 0.0065065069998127,
+        "trials_seconds": {
+          "before": [
+            0.04576367399999981,
+            0.04506053499994778,
+            0.0442953529998249
+          ],
+          "after": [
+            0.044392574000085006,
+            0.04475993699998071,
+            0.0440995250000924
+          ],
+          "postgres": [
+            0.0065065069998127,
+            0.00655879299984008,
+            0.006400815000006332
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "97": {
+        "before_seconds": 0.9012460060000649,
+        "after_seconds": 0.8974783950000074,
+        "postgres_seconds": 0.055291951999834055,
+        "trials_seconds": {
+          "before": [
+            0.9012460060000649,
+            0.9042411919999722,
+            0.8991219720001027
+          ],
+          "after": [
+            0.8974783950000074,
+            0.8963408090000939,
+            0.899516518999917
+          ],
+          "postgres": [
+            0.055291951999834055,
+            0.05529910999985077,
+            0.05490495399999418
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "98": {
+        "before_seconds": 0.05116082899985486,
+        "after_seconds": 0.05101528599993799,
+        "postgres_seconds": 0.018334288000005472,
+        "trials_seconds": {
+          "before": [
+            0.052208006999990175,
+            0.05116082899985486,
+            0.050927778999948714
+          ],
+          "after": [
+            0.05101528599993799,
+            0.0509567409999363,
+            0.051274203000048146
+          ],
+          "postgres": [
+            0.018334288000005472,
+            0.019844417999820507,
+            0.017933982999920772
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 250,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "99": {
+        "before_seconds": 0.3620807140000579,
+        "after_seconds": 0.36869954000007965,
+        "postgres_seconds": 0.032910372000060306,
+        "trials_seconds": {
+          "before": [
+            0.3735696530000041,
+            0.3620807140000579,
+            0.36192464999999174
+          ],
+          "after": [
+            0.36869954000007965,
+            0.3782867120000901,
+            0.3577011089998905
+          ],
+          "postgres": [
+            0.0329061070001444,
+            0.032910372000060306,
+            0.033226866999939375
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 6,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  },
+  "ssb": {
+    "matched": 13,
+    "query_count": 13,
+    "totals": {
+      "before_seconds": 0.6899923530000933,
+      "after_seconds": 0.2587192359999335
+    },
+    "postgres_comparable": 13,
+    "postgres_seconds": 0.2963728899999296,
+    "redis_seconds_for_postgres_queries": 0.2587192359999335,
+    "manifests": {
+      "queries.sha256": "03d8eb9e0897825cb3d658d49aac1a9c8ed82f38620bfd45b4bcbce105c57f0c",
+      "sources.sha256": "6f3b2c4a22c32ffe5a581c79282aa960edbd110cf4ec869e0fd69b121d369944"
+    },
+    "services": {
+      "baseline": {
+        "version": "8.8.0",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "arrow_module_version": "0.10.0",
+        "arrow_module_source_commit": "7393f46deaafe8e59b1dc0c366ea1d4c17f043d8",
+        "arrow_module_sha256": "b1e389a81df58fa9c4e48d4b25b932b4971e67fdb17c1cb1e2c81c62b7db0513",
+        "arrow_performance_commands": [
+          "arrow.hashfilter.bitmap",
+          "arrow.segment.cohort",
+          "arrow.segment.groupfilter",
+          "arrow.segment.star",
+          "arrow.segment.star.fusedplan",
+          "arrow.segment.star.joinplan",
+          "arrow.segment.tablejoin",
+          "arrow.segment.tablejoin.multiplan",
+          "arrow.segment.tablejoin.plan"
+        ],
+        "driver_source_commit": "503b70da373f84828e2c256a2c6d2a044ba56d5e"
+      },
+      "candidate": {
+        "version": "8.8.0",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "arrow_module_version": "0.10.0",
+        "arrow_module_source_commit": "eb250f9aee487c922c2efbd2cdef1f280cbf86c5",
+        "arrow_module_sha256": "03b53a0b80edca5cc10060153991025efae37b88c8b6a7fb95a8f2624ace298c",
+        "arrow_performance_commands": [
+          "arrow.hashfilter.bitmap",
+          "arrow.segment.cohort",
+          "arrow.segment.groupfilter",
+          "arrow.segment.star",
+          "arrow.segment.star.fusedplan",
+          "arrow.segment.star.joinplan",
+          "arrow.segment.tablejoin",
+          "arrow.segment.tablejoin.multiplan",
+          "arrow.segment.tablejoin.plan",
+          "arrow.segment.tablejoin.plan.v2"
+        ],
+        "driver_source_commit": "4f085e3ad3c94ad0cd0a39505e8150f9a9254557"
+      }
+    },
+    "coverage": {
+      "managed_join_index_pages": [
+        "1.3",
+        "2.1",
+        "2.2",
+        "2.3",
+        "3.1",
+        "3.2",
+        "3.3",
+        "4.1",
+        "4.2",
+        "4.3"
+      ],
+      "managed_join_memo_hits": [
+        "1.1",
+        "1.2",
+        "2.1",
+        "2.2",
+        "2.3",
+        "3.1",
+        "3.2",
+        "3.3",
+        "4.1",
+        "4.2",
+        "4.3"
+      ],
+      "managed_join_parallel_batches": [
+        "1.1",
+        "2.1",
+        "2.2",
+        "2.3",
+        "3.1",
+        "3.2",
+        "3.3",
+        "4.1",
+        "4.2",
+        "4.3"
+      ],
+      "managed_multi_join_plans": [
+        "2.1",
+        "2.2",
+        "2.3",
+        "3.1",
+        "3.2",
+        "3.3",
+        "4.1",
+        "4.2",
+        "4.3"
+      ]
+    },
+    "module_compute": {
+      "baseline": [
+        "1.1",
+        "1.2",
+        "1.3",
+        "2.1",
+        "2.2",
+        "2.3",
+        "3.1",
+        "3.2",
+        "3.3",
+        "3.4",
+        "4.1",
+        "4.2",
+        "4.3"
+      ],
+      "candidate": [
+        "1.1",
+        "1.2",
+        "1.3",
+        "2.1",
+        "2.2",
+        "2.3",
+        "3.1",
+        "3.2",
+        "3.3",
+        "3.4",
+        "4.1",
+        "4.2",
+        "4.3"
+      ]
+    },
+    "queries": {
+      "1.1": {
+        "before_seconds": 0.012274269000045024,
+        "after_seconds": 0.00936936000005062,
+        "postgres_seconds": 0.027367333000029248,
+        "trials_seconds": {
+          "before": [
+            0.012553752000030727,
+            0.012267651999991358,
+            0.012274269000045024
+          ],
+          "after": [
+            0.00936936000005062,
+            0.00946730500004378,
+            0.009243727000011859
+          ],
+          "postgres": [
+            0.027367333000029248,
+            0.027088489999982812,
+            0.02743937000002461
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            97899,
+            97899,
+            97899
+          ],
+          "managed_join_parallel_batches": [
+            3,
+            3,
+            3
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "1.2": {
+        "before_seconds": 0.00608984299998383,
+        "after_seconds": 0.005958869999972194,
+        "postgres_seconds": 0.02652486299996326,
+        "trials_seconds": {
+          "before": [
+            0.00608984299998383,
+            0.006067696000002343,
+            0.006227611000042543
+          ],
+          "after": [
+            0.006349161000002823,
+            0.00571561100002782,
+            0.005958869999972194
+          ],
+          "postgres": [
+            0.02635298400002739,
+            0.02678906200003439,
+            0.02652486299996326
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            16319,
+            16319,
+            16319
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "1.3": {
+        "before_seconds": 0.00559067500000765,
+        "after_seconds": 0.005719784999996591,
+        "postgres_seconds": 0.02627642000004471,
+        "trials_seconds": {
+          "before": [
+            0.005582043000003978,
+            0.005781113000011828,
+            0.00559067500000765
+          ],
+          "after": [
+            0.005719784999996591,
+            0.005675021000001834,
+            0.005753828000024441
+          ],
+          "postgres": [
+            0.026381924000020263,
+            0.026074318000041785,
+            0.02627642000004471
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 1,
+        "receipts": {
+          "managed_join_index_pages": [
+            1,
+            1,
+            1
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "2.1": {
+        "before_seconds": 0.046213547999968796,
+        "after_seconds": 0.02831703300000754,
+        "postgres_seconds": 0.03077813699997023,
+        "trials_seconds": {
+          "before": [
+            0.04523836100003109,
+            0.046213547999968796,
+            0.04699418299998115
+          ],
+          "after": [
+            0.027374661000067135,
+            0.02831703300000754,
+            0.030402061000017966
+          ],
+          "postgres": [
+            0.03077813699997023,
+            0.030629363999992165,
+            0.030800275000046895
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 280,
+        "receipts": {
+          "managed_join_index_pages": [
+            70,
+            70,
+            70
+          ],
+          "managed_join_memo_hits": [
+            4827,
+            4827,
+            4827
+          ],
+          "managed_join_parallel_batches": [
+            18,
+            18,
+            18
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "2.2": {
+        "before_seconds": 0.04755906899998763,
+        "after_seconds": 0.01993318300003466,
+        "postgres_seconds": 0.016304331000014827,
+        "trials_seconds": {
+          "before": [
+            0.04747977400000991,
+            0.04755906899998763,
+            0.04820284400000219
+          ],
+          "after": [
+            0.01993318300003466,
+            0.02008592000004228,
+            0.019654851000041162
+          ],
+          "postgres": [
+            0.01642253799991522,
+            0.016304331000014827,
+            0.016163657999982206
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 56,
+        "receipts": {
+          "managed_join_index_pages": [
+            73,
+            73,
+            73
+          ],
+          "managed_join_memo_hits": [
+            8210,
+            8210,
+            8210
+          ],
+          "managed_join_parallel_batches": [
+            18,
+            18,
+            18
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "2.3": {
+        "before_seconds": 0.02962121500002013,
+        "after_seconds": 0.016398352000010163,
+        "postgres_seconds": 0.003471752999985256,
+        "trials_seconds": {
+          "before": [
+            0.029705677000038122,
+            0.02962121500002013,
+            0.02960860100000673
+          ],
+          "after": [
+            0.016167695000035565,
+            0.016839864999951715,
+            0.016398352000010163
+          ],
+          "postgres": [
+            0.003584127000067383,
+            0.003471752999985256,
+            0.00347011000008024
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 7,
+        "receipts": {
+          "managed_join_index_pages": [
+            73,
+            73,
+            73
+          ],
+          "managed_join_memo_hits": [
+            91,
+            91,
+            91
+          ],
+          "managed_join_parallel_batches": [
+            18,
+            18,
+            18
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "3.1": {
+        "before_seconds": 0.049013840999975855,
+        "after_seconds": 0.03425795799989828,
+        "postgres_seconds": 0.03541773599999942,
+        "trials_seconds": {
+          "before": [
+            0.04847570399999768,
+            0.049013840999975855,
+            0.04981380999998919
+          ],
+          "after": [
+            0.03438888800008044,
+            0.033967591999953584,
+            0.03425795799989828
+          ],
+          "postgres": [
+            0.03541773599999942,
+            0.03480848800006697,
+            0.03605690799997774
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 150,
+        "receipts": {
+          "managed_join_index_pages": [
+            29,
+            29,
+            29
+          ],
+          "managed_join_memo_hits": [
+            376696,
+            376696,
+            376696
+          ],
+          "managed_join_parallel_batches": [
+            18,
+            18,
+            18
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "3.2": {
+        "before_seconds": 0.03776008800002728,
+        "after_seconds": 0.028678877999936958,
+        "postgres_seconds": 0.024905250999950113,
+        "trials_seconds": {
+          "before": [
+            0.03857964299999139,
+            0.03776008800002728,
+            0.03767804400001751
+          ],
+          "after": [
+            0.028253481999968244,
+            0.028978253999980552,
+            0.028678877999936958
+          ],
+          "postgres": [
+            0.025207392999959666,
+            0.024905250999950113,
+            0.024889636000011706
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 343,
+        "receipts": {
+          "managed_join_index_pages": [
+            34,
+            34,
+            34
+          ],
+          "managed_join_memo_hits": [
+            249275,
+            249275,
+            249275
+          ],
+          "managed_join_parallel_batches": [
+            18,
+            18,
+            18
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "3.3": {
+        "before_seconds": 0.048878460999958406,
+        "after_seconds": 0.020558437000090635,
+        "postgres_seconds": 0.003642304999971202,
+        "trials_seconds": {
+          "before": [
+            0.048878460999958406,
+            0.050590784000007716,
+            0.04678052600002047
+          ],
+          "after": [
+            0.020558437000090635,
+            0.019975918000000092,
+            0.020625096000003396
+          ],
+          "postgres": [
+            0.003619958000058432,
+            0.0036486410000406977,
+            0.003642304999971202
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 11,
+        "receipts": {
+          "managed_join_index_pages": [
+            52,
+            52,
+            52
+          ],
+          "managed_join_memo_hits": [
+            130651,
+            130651,
+            130651
+          ],
+          "managed_join_parallel_batches": [
+            18,
+            18,
+            18
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "3.4": {
+        "before_seconds": 0.011674861000017245,
+        "after_seconds": 0.011709343000006811,
+        "postgres_seconds": 0.00365132900003573,
+        "trials_seconds": {
+          "before": [
+            0.011676977000036004,
+            0.011674861000017245,
+            0.011639952999985326
+          ],
+          "after": [
+            0.01169257000003654,
+            0.012487830999930338,
+            0.011709343000006811
+          ],
+          "postgres": [
+            0.0036690570000246225,
+            0.00365132900003573,
+            0.0036341839999067815
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 0,
+        "receipts": {
+          "managed_join_index_pages": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_memo_hits": [
+            0,
+            0,
+            0
+          ],
+          "managed_join_parallel_batches": [
+            0,
+            0,
+            0
+          ],
+          "managed_multi_join_plans": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "4.1": {
+        "before_seconds": 0.18142002300004378,
+        "after_seconds": 0.029337770999973145,
+        "postgres_seconds": 0.03544723499999236,
+        "trials_seconds": {
+          "before": [
+            0.18346216599996978,
+            0.18023392300000296,
+            0.18142002300004378
+          ],
+          "after": [
+            0.029337770999973145,
+            0.028406313000004957,
+            0.02987123499997324
+          ],
+          "postgres": [
+            0.03544723499999236,
+            0.035951532000012776,
+            0.03526484999997592
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 35,
+        "receipts": {
+          "managed_join_index_pages": [
+            70,
+            70,
+            70
+          ],
+          "managed_join_memo_hits": [
+            136751,
+            136751,
+            136751
+          ],
+          "managed_join_parallel_batches": [
+            18,
+            18,
+            18
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "4.2": {
+        "before_seconds": 0.16254565100001628,
+        "after_seconds": 0.0271661240000185,
+        "postgres_seconds": 0.03483605099995657,
+        "trials_seconds": {
+          "before": [
+            0.16254565100001628,
+            0.16167194600001267,
+            0.1659025280000037
+          ],
+          "after": [
+            0.02667457099994408,
+            0.028744243000005554,
+            0.0271661240000185
+          ],
+          "postgres": [
+            0.03483605099995657,
+            0.034623114000055466,
+            0.03543303499998274
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 100,
+        "receipts": {
+          "managed_join_index_pages": [
+            70,
+            70,
+            70
+          ],
+          "managed_join_memo_hits": [
+            136685,
+            136685,
+            136685
+          ],
+          "managed_join_parallel_batches": [
+            18,
+            18,
+            18
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "4.3": {
+        "before_seconds": 0.05135080900004141,
+        "after_seconds": 0.02131414199993742,
+        "postgres_seconds": 0.027750146000016684,
+        "trials_seconds": {
+          "before": [
+            0.051102934000027744,
+            0.05135080900004141,
+            0.05208858399998917
+          ],
+          "after": [
+            0.02131414199993742,
+            0.021701785999994172,
+            0.02094147200000407
+          ],
+          "postgres": [
+            0.027750146000016684,
+            0.027970584000058807,
+            0.027638135000074726
+          ]
+        },
+        "before_status": "ok",
+        "after_status": "ok",
+        "postgres_status": "ok",
+        "rows": 64,
+        "receipts": {
+          "managed_join_index_pages": [
+            74,
+            74,
+            74
+          ],
+          "managed_join_memo_hits": [
+            1039,
+            1039,
+            1039
+          ],
+          "managed_join_parallel_batches": [
+            18,
+            18,
+            18
+          ],
+          "managed_multi_join_plans": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    }
+  }
+}
