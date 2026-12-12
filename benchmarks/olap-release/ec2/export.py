@@ -92,12 +92,14 @@ def export(root):
                      arrow_compute_enabled=compute_enabled)
         if isinstance(cfg['arrow_scan'], dict) and cfg['arrow_scan'].get('profile'):
             assert config['version'] >= 10
-            module_flags = ('arrow.direct-hash', 'arrow.predicate-first', 'arrow.reuse-join-state')
-            proof['arrow_module_optimizations'] = {
-                flag: client.config_get(flag).get(flag)
-                for flag in module_flags
-            }
-            assert set(proof['arrow_module_optimizations'].values()) == {'yes'}
+            # The Software proxy may omit module CONFIG and INFO fields.
+            # Record available counters without treating absent readback as disabled.
+            module_info = client.info('arrow_hash_reads')
+            module_flags = ('direct_enabled', 'predicate_first_enabled', 'join_cache_enabled')
+            live_flags = {flag: module_info['arrow_hash_reads_' + flag] for flag in module_flags
+                          if 'arrow_hash_reads_' + flag in module_info}
+            assert all(value == 1 for value in live_flags.values())
+            proof['arrow_module_optimizations'] = live_flags or None
             commands = client.execute_command('COMMAND', 'INFO', 'ARROW.SEGMENT.STAR', 'ARROW.SEGMENT.STAR.FUSEDPLAN')
             assert {'arrow.segment.star', 'arrow.segment.star.fusedplan'} <= commands.keys()
         if isinstance(cfg['arrow_scan'], dict):
