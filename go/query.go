@@ -2616,8 +2616,11 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	var out []aggregateOutput
 	top := aggregateTopK{order: plan.order}
 	k := aggregateTopLimit(plan, len(idx))
+	var scratch aggregateOutput
 	if k > 0 {
 		top.rows = make([]aggregateOutput, 0, k)
+		scratch.vals = make([]Value, 0, len(plan.items))
+		scratch.keys = make([]Value, 0, len(plan.order))
 	} else {
 		out = make([]aggregateOutput, 0, len(idx))
 	}
@@ -2626,7 +2629,7 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 			return nil, err
 		}
 		setRow(i)
-		row := aggregateOutput{ordinal: ordinal}
+		row := aggregateOutput{ordinal: ordinal, vals: scratch.vals[:0], keys: scratch.keys[:0]}
 		for _, it := range plan.items {
 			v, err := env.eval(it.expr)
 			if err != nil {
@@ -2644,9 +2647,13 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		if k == 0 {
 			out = append(out, row)
 		} else if len(top.rows) < k {
-			heap.Push(&top, row)
+			heap.Push(&top, aggregateOutput{ordinal: row.ordinal, vals: slices.Clone(row.vals), keys: slices.Clone(row.keys)})
 		} else if top.better(row, top.rows[0]) {
-			top.rows[0] = row
+			// The existing root owns these slices. Reuse them on replacement
+			// and keep the rejected candidate in scratch for the next group.
+			copy(top.rows[0].vals, row.vals)
+			copy(top.rows[0].keys, row.keys)
+			top.rows[0].ordinal = row.ordinal
 			heap.Fix(&top, 0)
 		}
 	}
