@@ -74,6 +74,17 @@ return redis.call('ARROW.SEGMENT.PUT',KEYS[4],payload)
 
 var snapshotPutArrowSegment = newRedisFunction(snapshotPutArrowSegmentLua)
 
+// A semicolon-delimited list permits a projection on each managed table
+// participating in a set operation. A single table specification is valid.
+func arrowProjectionColumns(setting, relation string) (string, bool) {
+	for spec := range strings.SplitSeq(setting, ";") {
+		if table, columns, ok := strings.Cut(spec, ":"); ok && table == relation {
+			return columns, true
+		}
+	}
+	return "", false
+}
+
 type arrowProjectionRow struct {
 	filter, value, group                      int64
 	filterPresent, valuePresent, groupPresent bool
@@ -83,8 +94,8 @@ type arrowProjectionRow struct {
 // The selected projection is derived from the sealed generation's own HASHes.
 // The descriptor becomes visible through the ordinary snapshot publication fence.
 func (s *store) buildArrowSegmentProjection(ctx context.Context, meta *tableMeta, rows int64) error {
-	table, fields, enabled := strings.Cut(os.Getenv("REDIS_ARROW_SEGMENT_PROJECTION"), ":")
-	if !enabled || table != meta.Schema+"."+meta.Name || s.flexEnabled() || meta.SnapshotOverlay ||
+	fields, enabled := arrowProjectionColumns(os.Getenv("REDIS_ARROW_SEGMENT_PROJECTION"), meta.Schema+"."+meta.Name)
+	if !enabled || s.flexEnabled() || meta.SnapshotOverlay ||
 		len(meta.SnapshotSegments) != 0 || rows <= 0 || rows > arrowManagedSegmentPages*arrowManagedSegmentRows {
 		return nil
 	}
