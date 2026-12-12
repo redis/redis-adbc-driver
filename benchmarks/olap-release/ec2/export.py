@@ -107,7 +107,8 @@ def export(root):
                                               'ARROW.SEGMENT.COHORT', 'ARROW.SEGMENT.STAR.JOINPLAN', 'ARROW.HASHFILTER.BITMAP',
                                               'ARROW.SEGMENT.TABLEJOIN.PLAN', 'ARROW.SEGMENT.TABLEJOIN',
                                               'ARROW.SEGMENT.TABLEJOIN.MULTIPLAN', 'ARROW.SEGMENT.GROUPFILTER',
-                                              'ARROW.SEGMENT.TABLEJOIN.PLAN.V2', 'ARROW.SEGMENT.GROUPCOUNT')
+                                              'ARROW.SEGMENT.TABLEJOIN.PLAN.V2', 'ARROW.SEGMENT.GROUPCOUNT',
+                                              'ARROW.SEGMENT.TABLEJOIN.PLAN.V3', 'ARROW.SEGMENT.KEYSET')
             commands = {entry[0].lower() for entry in entries if entry is not None}
             expected = {'arrow.segment.star', 'arrow.segment.star.fusedplan', 'arrow.segment.cohort',
                         'arrow.segment.star.joinplan', 'arrow.hashfilter.bitmap'}
@@ -125,6 +126,7 @@ def export(root):
                 expected.add('arrow.segment.tablejoin.plan.v2')
             if 'arrow.segment.groupcount' in commands:
                 expected.add('arrow.segment.groupcount')
+            expected |= commands & {'arrow.segment.tablejoin.plan.v3', 'arrow.segment.keyset'}
             proof['arrow_performance_commands'] = sorted(expected | observed_table_join)
         if isinstance(cfg['arrow_scan'], dict):
             proof['arrow_module_source_commit'] = cfg['arrow_scan'].get('module_revision')
