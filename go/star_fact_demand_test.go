@@ -445,3 +445,53 @@ func TestStarDimensionUnfilteredProof(t *testing.T) {
 		}
 	}
 }
+
+func TestExactStarIntegerRange(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		keys     []int64
+		factType ColType
+		want     bool
+	}{
+		{"unsorted with duplicates", []int64{11, 10, 12, 11}, typeInt64, true},
+		{"sparse", []int64{10, 12}, typeInt64, false},
+		{"outside exact index domain", []int64{exactDoubleLimit - 1, exactDoubleLimit}, typeInt64, false},
+		{"different types", []int64{10, 11, 12}, typeInt32, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rows := newStarDimRows()
+			for _, key := range tt.keys {
+				rows.add(map[string]Value{"d.key": intValue(typeInt64, key)}, []string{"d.key"}, nil)
+			}
+			dim := starDimension{rows: rows, factCols: []string{"f.key"}, dimCols: []string{"d.key"}}
+			got := exactStarIntegerRange(dim, "f.key", tt.factType)
+			if (got != nil) != tt.want {
+				t.Fatalf("range availability = %v, want %v", got != nil, tt.want)
+			}
+			if got != nil {
+				terms := conjuncts(got, nil)
+				low, high := terms[0].(*Binary), terms[1].(*Binary)
+				if low.Op != ">=" || low.R.(*Literal).V.I != 10 ||
+					high.Op != "<=" || high.R.(*Literal).V.I != 12 {
+					t.Fatalf("unexpected bounds: %v, %v", low, high)
+				}
+			}
+		})
+	}
+}
+
+func TestStarCandidateChunkBounds(t *testing.T) {
+	scan := snapshotCandidateScan{
+		query: "@sold_date:[10 12]", page: 8, completeUnion: true,
+		sources: []snapshotCandidateSource{{}},
+	}
+	scan.restrictRange(21, 30)
+	query, high := scan.candidateQuery(&scan.sources[0])
+	if query != "(@sold_date:[10 12]) @__rowid:[(20 30]" || high != 30 || scan.completeUnion {
+		t.Fatalf("unexpected bounded query %q, high %d, complete union %v", query, high, scan.completeUnion)
+	}
+	scan.sources[0].after = 30
+	if id, err := scan.head(context.Background(), 0); id != "" || err != nil {
+		t.Fatalf("completed chunk returned %q, %v", id, err)
+	}
+}
