@@ -70,12 +70,13 @@ type statementImpl struct {
 	stream streamSettings
 	// streams are the statement's results being streamed, which Cancel
 	// closes.
-	streams       streams
-	ipc           ipcSettings
-	arrowSearch   *arrowSearchTable
-	scanWithArrow bool
-	arrowCompute  bool
-	scanMetrics   *arrowHashScanMetrics
+	streams         streams
+	ipc             ipcSettings
+	arrowSearch     *arrowSearchTable
+	scanWithArrow   bool
+	arrowCompute    bool
+	arrowComputeSet bool // an explicit false also disables automatic Arrow read optimizations
+	scanMetrics     *arrowHashScanMetrics
 
 	// Bound parameters (or ingest data).
 	params                  array.RecordReader
@@ -322,7 +323,7 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		if val != "true" && val != "false" {
 			return errorf(adbc.StatusInvalidArgument, "%s must be true or false", key)
 		}
-		s.arrowCompute = val == "true"
+		s.arrowCompute, s.arrowComputeSet = val == "true", true
 		return nil
 	case OptionStringScanTransport:
 		if val != "native" && val != "arrow" {
@@ -776,6 +777,10 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 		s.scanMetrics = &arrowHashScanMetrics{}
 		ctx = context.WithValue(ctx, arrowHashScanKey{}, s.conn)
 		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, s.scanMetrics)
+		if s.arrowCompute || s.conn.directArrowBackend() && !s.arrowComputeSet {
+			ctx = context.WithValue(ctx, arrowReadDefaultsKey{}, true)
+			ctx = withSegmentFusion(ctx)
+		}
 		if s.arrowCompute {
 			ctx = context.WithValue(ctx, arrowComputeKey{}, true)
 			ctx = context.WithValue(ctx, arrowHashWindowKey{}, &arrowHashWindow{

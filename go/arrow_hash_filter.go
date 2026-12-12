@@ -45,7 +45,15 @@ type arrowFactFilter struct {
 }
 
 func (e *executor) arrowFilterAvailable(ctx context.Context) bool {
-	if ctx.Value(arrowHashScanKey{}) == nil || ctx.Value(arrowComputeKey{}) == nil || e.store == nil || e.store.flexEnabled() || e.gpu != nil {
+	return ctx.Value(arrowComputeKey{}) != nil && e.arrowHashFilterSupported(ctx)
+}
+
+func (e *executor) arrowIndexCandidatesAvailable(ctx context.Context) bool {
+	return arrowReadDefaultsAllowed(ctx) && e.arrowHashFilterSupported(ctx)
+}
+
+func (e *executor) arrowHashFilterSupported(ctx context.Context) bool {
+	if ctx.Value(arrowHashScanKey{}) == nil || e.store == nil || e.store.flexEnabled() || e.gpu != nil {
 		return false
 	}
 	direct, ok := e.store.client.(*directRedisClient)

@@ -318,8 +318,36 @@ func (s *store) deleteArrowProjection(ctx context.Context, prefix, id string) er
 	return s.client.Do(ctx, args...).Err()
 }
 
+type arrowReadDefaultsKey struct{}
+
+// Managed reads may use already-published projections by default. Keep
+// publishing projections and the broader Arrow compute paths separately gated.
+func managedSegmentReadsAllowed(ctx context.Context) bool {
+	return arrowReadOptimizationEnabled("REDIS_ARROW_MANAGED_SEGMENTS") && arrowReadDefaultsAllowed(ctx)
+}
+
+func arrowReadDefaultsAllowed(ctx context.Context) bool {
+	return ctx.Value(arrowReadDefaultsKey{}) != nil || ctx.Value(arrowComputeKey{}) != nil
+}
+
+// A snapshot reader can hold the older HASH grants without permission
+// to call the optional segment commands or read their physical keys.
+func automaticSegmentDenied(ctx context.Context, err error) bool {
+	return ctx.Value(arrowReadDefaultsKey{}) != nil && ctx.Value(arrowComputeKey{}) == nil &&
+		strings.HasPrefix(err.Error(), "NOPERM ")
+}
+
+func arrowReadOptimizationEnabled(name string) bool {
+	switch os.Getenv(name) {
+	case "", "1":
+		return true
+	default:
+		return false
+	}
+}
+
 func (e *executor) managedArrowAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	if os.Getenv("REDIS_ARROW_MANAGED_SEGMENTS") != "1" || ctx.Value(arrowComputeKey{}) == nil ||
+	if !managedSegmentReadsAllowed(ctx) ||
 		len(plan.extraNeed) != 0 || len(plan.outerAggs) != 0 || wp.keys != nil || wp.none {
 		return nil, false, nil
 	}
@@ -373,6 +401,9 @@ func (e *executor) managedArrowAggregate(ctx context.Context, plan *selectPlan, 
 			cmds = append(cmds, pipe.Do(ctx, "ARROW.SEGMENT.REDUCE", arrowSegmentKey(m.prefix(), i), p.Filter, p.Value, lo, hi))
 		}
 		if _, err := pipe.Exec(ctx); err != nil {
+			if automaticSegmentDenied(ctx, err) {
+				return nil, false, nil
+			}
 			return nil, true, arrowHashReadError(ctx, "ARROW.SEGMENT.REDUCE", err)
 		}
 		for i, cmd := range cmds {

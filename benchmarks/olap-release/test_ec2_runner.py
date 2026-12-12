@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 import tarfile
 
-from ec2.runner import collect, provision, upload_bundle, validate_config, verify_owned
+from ec2.runner import arrow_worker_config, collect, provision, upload_bundle, validate_config, verify_owned
 from ec2.repeat import launch
 from ec2.profile_report import collect_script
 
@@ -27,6 +27,25 @@ def config():
 
 
 class EC2RunnerTests(unittest.TestCase):
+    def test_arrow_performance_profiles_set_compute_and_suite_specific_ingest(self):
+        all_features = arrow_worker_config({'profile': 'all-features'}, 'tpcds')
+        fastest = arrow_worker_config({'profile': 'fastest'}, 'tpcds')
+        self.assertEqual(all_features['backend'], 'arrow')
+        self.assertEqual(all_features['aggregate_pushdown'], 'exact')
+        self.assertIs(all_features['compute'], True)
+        full_env, fast_env = all_features['optimization_env'], fastest['optimization_env']
+        differences = {key for key in full_env if full_env[key] != fast_env[key]}
+        self.assertEqual(differences, {'REDIS_ARROW_SHARD_CURSOR', 'REDIS_ARROW_FILTER_PLAN_HANDLES'})
+        self.assertTrue(all(full_env[key] == '1' and fast_env[key] == '0' for key in differences))
+        self.assertIn('public.store_sales:', full_env['REDIS_ARROW_SEGMENT_PROJECTION'])
+        self.assertIn('ss_store_sk', full_env['REDIS_ARROW_NULL_INDEX_FIELDS'])
+        for suite in ('ssb', 'tpch'):
+            env = arrow_worker_config({'profile': 'all-features'}, suite)['optimization_env']
+            self.assertNotIn('REDIS_ARROW_SEGMENT_PROJECTION', env)
+        self.assertNotIn('optimization_env', arrow_worker_config({'compute': True}, 'tpcds'))
+        with self.assertRaises(ValueError):
+            arrow_worker_config({'profile': 'fastest', 'compute': False}, 'tpcds')
+
     def test_large_bootstrap_upload_is_bounded_and_rejects_corruption(self):
         buffer = io.BytesIO()
         data = os.urandom(90000)

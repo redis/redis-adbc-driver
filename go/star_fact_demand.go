@@ -4,7 +4,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"sort"
 )
 
@@ -170,7 +169,7 @@ func exactStarIntegerRange(dim starDimension, factName string, typ ColType) Expr
 }
 
 func (e *executor) enableStarRangeDemand(ctx context.Context, fact *tableMeta, dims []starDimension) {
-	if os.Getenv("REDIS_ARROW_STAR_RANGE_DEMAND") != "1" || !e.arrowFilterAvailable(ctx) ||
+	if !arrowReadOptimizationEnabled("REDIS_ARROW_STAR_RANGE_DEMAND") || !e.arrowIndexCandidatesAvailable(ctx) ||
 		!ramKeyTagMirrored(fact) || fact.SnapshotRows == nil || len(fact.SnapshotSegments) != 0 ||
 		len(fact.PendingCleanup) != 0 || snapshotDataID(fact.prefix()) == "" || snapshotOwns(ctx, fact.prefix()) {
 		return

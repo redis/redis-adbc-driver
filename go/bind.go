@@ -1104,12 +1104,9 @@ func errAmbiguousColumn(name string) error {
 	return stateErrorf(stateAmbiguousColumn, "column reference %q is ambiguous", name)
 }
 
-// lazyRelation is a derived table or WITH query that reads an enclosing
-// query: its rows are computed when the query that reads it is scanned
-// (see lazyRows), for the enclosing rows it is scanned for. sq is its
-// query, planned as a correlated subquery whose body is that of the derived
-// table or WITH query (the queries around it are its enclosing scopes), so
-// that it runs once per distinct set of outer values (see subqueryRows). up
+// lazyRelation defers a derived table or WITH query until its reader scans
+// it (see lazyRows). Its query runs once per statement, or once per distinct
+// set of enclosing values for a correlated query (see subqueryRows). up
 // is the number of levels between the query that reads it and the level
 // whose FROM or WITH list it is in, where sq is evaluated: 0 for a derived
 // table. scopes are the scopes around that level, as it was planned.
@@ -1117,6 +1114,7 @@ type lazyRelation struct {
 	sq     *Subquery
 	up     int
 	scopes []*scope
+	begin  func()
 }
 
 // materialize plans the query of a derived table or WITH query, as level's
@@ -1185,6 +1183,14 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 				names[i] = c.Name
 			}
 			meta.view = &lazyView{plan: plan, names: names, streamOnly: true}
+		}
+		return meta, err
+	}
+	if _, ok := key.(*CTE); ok && e.deferSegmentAverage(ctx, plan) {
+		sq.plan = plan
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			meta.lazy = &lazyRelation{sq: sq, begin: ctx.Value(segmentFusionKey{}).(*segmentFusionCache).registerAverage()}
 		}
 		return meta, err
 	}
@@ -1271,7 +1277,7 @@ func (e *executor) cteRelation(ctx context.Context, def *CTE, list int) (*tableM
 	if bounded {
 		ok = false
 	}
-	if ok && m.lazy != nil && !slices.Equal(m.lazy.scopes, e.scopes[:level]) {
+	if ok && m.lazy != nil && m.lazy.sq.correlated && !slices.Equal(m.lazy.scopes, e.scopes[:level]) {
 		ok = false
 	}
 	if !ok {
@@ -1283,7 +1289,7 @@ func (e *executor) cteRelation(ctx context.Context, def *CTE, list int) (*tableM
 			e.cache.ctes[def] = m
 		}
 	}
-	if m.lazy == nil {
+	if m.lazy == nil || !m.lazy.sq.correlated {
 		return m, nil
 	}
 	lz := *m.lazy
@@ -1520,6 +1526,9 @@ func subqueryMemoKey(sq *Subquery, lookup func(outerRef) (Value, error)) (string
 // executor runs for.
 func (e *executor) lazyRows(ctx context.Context, meta *tableMeta, params []Value) ([]map[string]Value, error) {
 	lz := meta.lazy
+	if lz.begin != nil {
+		lz.begin()
+	}
 	env := e.newEnv(ctx, nil, params)
 	for i := 0; i < lz.up; i++ {
 		if env.outer == nil {

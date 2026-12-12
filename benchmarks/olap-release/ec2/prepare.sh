@@ -124,6 +124,9 @@ if c.get('arrow_scan'):
             conn['db_kwargs']['adbc.redis.backend']='arrow'
         conn['arrow_aggregate_pushdown']=c['arrow_scan'].get('aggregate_pushdown','none')
         conn['arrow_compute']=c['arrow_scan'].get('compute',False)
+        if profile := c['arrow_scan'].get('profile'):
+            conn['arrow_profile']=profile
+            conn['arrow_optimization_env']=c['arrow_scan']['optimization_env']
 p=root/'private/connection.json';p.write_text(json.dumps(conn));p.chmod(0o600)
 PY
 chmod 755 "$run_root"
@@ -139,6 +142,7 @@ for k,v in {'HOME':'/tmp','SSL_CERT_FILE':str(repo/'go/build/test-tls/ca.pem'),
             'REDIS_ADBC_LIBRARY':str(repo/'go/build/libadbc_driver_redis.so'),
             'REDIS_RETAINED_CONTROL_PERSISTENCE':'guaranteed','GOMAXPROCS':'4',
             'QUERY_FARM_TELEMETRY_OPT_OUT':'1','TMPDIR':str(root/'private')}.items():args+=['-e',k+'='+v]
+for k,v in c.get('arrow_scan', {}).get('optimization_env', {}).items():args+=['-e',k+'='+v]
 args += [c['prefix']+'-client',str(root/'venv/bin/python'),'-u',
          'benchmarks/olap-release/supervise.py',c['suite'],'--scale-factor','0.1',
          '--private',str(root/'private'),'--output',str(root/'results'),

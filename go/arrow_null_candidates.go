@@ -21,8 +21,8 @@ func arrowNullIndexField(c columnMeta) bool {
 // generation whose live index advertises a complete missing-value posting.
 func (e *executor) arrowNullCandidateTerm(ctx context.Context, meta *tableMeta, expr Expr) string {
 	isNull, ok := expr.(*IsNull)
-	if !ok || isNull.Not || isNull.field || os.Getenv("REDIS_ARROW_NULL_CANDIDATES") != "1" ||
-		!e.arrowFilterAvailable(ctx) || !ramKeyTagMirrored(meta) || len(meta.PendingCleanup) != 0 {
+	if !ok || isNull.Not || isNull.field || !arrowReadOptimizationEnabled("REDIS_ARROW_NULL_CANDIDATES") ||
+		!e.arrowIndexCandidatesAvailable(ctx) || !ramKeyTagMirrored(meta) || len(meta.PendingCleanup) != 0 {
 		return ""
 	}
 	col, ok := isNull.X.(*ColumnRef)

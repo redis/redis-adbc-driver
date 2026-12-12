@@ -4727,7 +4727,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.stream_results` | database, statement | `true` (default): [stream](#streamed-results) the results of queries that can be. `false`: build every result whole before `ExecuteQuery` returns. The statement option overrides the database's |
 | `adbc.redis.stream_batch_rows` | database, statement | Rows per record batch of a streamed result (default 65,536). A result that fits in the first batch is returned whole. Also an integer option on the statement |
 | `adbc.redis.backend` | database | `native` (default, go-redis) or `arrow` (direct RESP3 with module-backed HASH scans for managed, live, and unmanaged tables). See [Arrow database backend](sdlc/changes/arrow-backed-scans/spec.md#database-backend). |
-| `adbc.redis.arrow_compute` | statement | `false` by default. Enables bounded module compute and coalesced reads for eligible managed plans with the Arrow backend. Module 0.6 adds integer compute. Module 0.7 also supports bounded exact decimal expressions and scalar or grouped reductions. |
+| `adbc.redis.arrow_compute` | statement | Omit to let eligible managed segment reductions and indexed candidate pruning run automatically on the Arrow backend. Use `true` to also enable broader module compute and coalesced reads. An explicit `false` disables both. |
 | `adbc.redis.scan_transport` | statement | `native` (default on the native backend) or `arrow` for module-backed HASH reads used by eligible SQL SELECT statements. See [Arrow-backed scans](sdlc/changes/arrow-backed-scans/spec.md). |
 | `adbc.redis.arrow_scan_metrics` | statement, read-only | JSON counters for Arrow pages, rows, IPC bytes, cumulative request nanoseconds, and decode nanoseconds for the latest SELECT. Read after the final fetch. |
 | `adbc.redis.arrow_search_table` | statement | JSON binding for an application-owned HASH or JSON index. SELECT uses direct RESP3 and returns Arrow batches. Empty disables it. See [SQL reads through ARROW.SEARCH](arrow-search-select.md). |
@@ -4753,6 +4753,20 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.foreign_indexes` | database, connection | `false` (default); `true` imports application HASH indexes into `redis_foreign`, using the selected ownership mode. |
 | `adbc.redis.foreign_indexes_mode` | database, connection | `managed` (default) creates read-only copies; `unmanaged` registers live source HASHes with SQL INSERT/UPDATE/DELETE. Set before enabling discovery. Existing registrations cannot silently change modes; statements that name one in the other mode fail. |
 | `adbc.redis.foreign_indexes_discovery` | database, connection | When new application indexes are registered or imported: `open` (default) at connection open or when enabling `foreign_indexes`; `reference` only for the `redis_foreign` tables a statement, `GetTableSchema` or Arrow append names; `existing` never. See [when indexes are registered](#when-indexes-are-registered). |
+
+Eligible star joins and CTE reductions on the Arrow backend use compatible
+segment projections already published for the managed snapshot. The driver publishes
+projections only for tables configured by `REDIS_ARROW_SEGMENT_PROJECTION`.
+Set `REDIS_ARROW_MANAGED_SEGMENTS=0` to disable these reductions for the process.
+Set `REDIS_ARROW_SEGMENT_STAR_JOIN=0` to disable module-side star joins outside
+the CTE reductions. Set `REDIS_ARROW_SEGMENT_CTE=0` to disable just the CTE reductions.
+Compatible date-scoped reductions can share a segment scan when a deferred
+average is pending in the same statement. Set `REDIS_ARROW_SEGMENT_CTE_FUSION=0`
+to use separate scans. Set `REDIS_ARROW_STAR_RANGE_DEMAND=0` to disable
+automatic exact date-key range pruning for eligible Arrow star joins.
+Eligible Arrow `IS NULL` predicates can use an existing verified missing-value
+index for fields in `REDIS_ARROW_NULL_INDEX_FIELDS`.
+Set `REDIS_ARROW_NULL_CANDIDATES=0` to disable these candidate reads.
 
 Aggregate worker tokens control concurrency; a token does not reserve a
 physical CPU. Connections should reuse one ADBC database handle to share

@@ -22,11 +22,23 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 }
 
 func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, segmentOnly bool) ([]aggGroup, bool, error) {
-	if !e.arrowFilterAvailable(ctx) || !e.store.client.(*directRedisClient).hashAggregateBulk || wp.none ||
-		len(plan.outerAggs) != 0 || len(aggs) == 0 || plan.meta.join == nil {
+	if wp.none || len(plan.outerAggs) != 0 || len(aggs) == 0 || plan.meta.join == nil {
+		return nil, false, nil
+	}
+	allowHash := !segmentOnly && e.arrowFilterAvailable(ctx) && e.store.client.(*directRedisClient).hashAggregateBulk
+	allowSegment := e.managedSegmentStarAvailable(ctx) && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_STAR_JOIN")
+	if segmentOnly {
+		allowSegment = e.segmentCTEEnabled(ctx)
+	}
+	if !allowHash && !allowSegment {
 		return nil, false, nil
 	}
 	jp := plan.meta.join
+	if !allowHash && !slices.ContainsFunc(jp.items, func(item *joinItem) bool {
+		return item.base.SnapshotArrow != nil
+	}) {
+		return nil, false, nil
+	}
 	// Only pure star predicates enter the prepared path. Complex residuals,
 	// nullable joins, and duplicate build keys use the normal evaluator.
 	residual := arrowWherePredicate(wp)
@@ -47,10 +59,10 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 	}
 	var groups []aggGroup
 	var segmentEnv *evalEnv
-	if e.managedSegmentStarEnabled() {
+	if allowSegment {
 		segmentEnv = env
 	}
-	handled, err := e.streamJoinPrepared(ctx, jp, need, residual, params, true, nil, nil, segmentEnv, segmentOnly,
+	handled, err := e.streamJoinPrepared(ctx, jp, need, residual, params, true, nil, nil, segmentEnv, !allowHash,
 		func(shape *starShape, factPredicate Expr) (bool, error) {
 			fact := jp.items[shape.fact].view()
 			if shape.hasOuter() || !managedRowIDTable(fact) || snapshotOwns(ctx, fact.prefix()) ||
@@ -139,11 +151,13 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 			if err != nil || localWhere.keys != nil || localWhere.none {
 				return false, err
 			}
-			if result, used, err := e.managedSegmentStar(ctx, fact, binding, lookups, aggs, types, env); used || err != nil {
-				groups = result
-				return used, err
+			if allowSegment {
+				if result, used, err := e.managedSegmentStar(ctx, fact, binding, lookups, aggs, types, env); used || err != nil {
+					groups = result
+					return used, err
+				}
 			}
-			if segmentOnly || len(shape.segmentMembership) != 0 {
+			if !allowHash || len(shape.segmentMembership) != 0 {
 				return false, nil
 			}
 			fact.SnapshotOverlay = true

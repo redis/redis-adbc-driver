@@ -77,7 +77,7 @@ func (e *executor) managedArrowGroupAggregate(ctx context.Context, plan *selectP
 				p.Filter, p.Value, p.Group, p.Price, lo, hi))
 		}
 		if _, err := pipe.Exec(ctx); err != nil {
-			if err.Error() == "ERR Arrow segment fixed-point budget exceeded" {
+			if err.Error() == "ERR Arrow segment fixed-point budget exceeded" || automaticSegmentDenied(ctx, err) {
 				return nil, false, nil
 			}
 			return nil, true, arrowHashReadError(ctx, "ARROW.SEGMENT.GROUPSUM", err)

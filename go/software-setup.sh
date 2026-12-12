@@ -187,7 +187,8 @@ if [ -n "${SOFTWARE_ARROW_MODULE_DIR:-}" ]; then
               or (.version == 6 and .semantic_version == "0.6.0")
               or (.version == 7 and .semantic_version == "0.7.0")
               or (.version == 8 and .semantic_version == "0.8.0")
-              or (.version == 9 and .semantic_version == "0.9.0"))
+              or (.version == 9 and .semantic_version == "0.9.0")
+              or (.version == 10 and .semantic_version == "0.10.0"))
         | .version' "$arrow_config")
     test -s "$arrow_artifact"
 
