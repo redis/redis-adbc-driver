@@ -417,6 +417,13 @@ func bindArrowScalarPlan(meta *tableMeta, where wherePlan, params []Value, aggs 
 // Fill the wire window across independent visibility pages. A single
 // cursor advances in order and the query keeps the same snapshot pin.
 func (it *scanIter) computeVisibleArrowPages(ctx context.Context, fields []string, plan arrowComputePlan, visit func(arrow.RecordBatch, []string) error) (bool, error) {
+	if it.hashCursor != nil && plan.Aggregate != nil {
+		used, err := it.hashCursor.aggregate(ctx, it, fields, plan, visit)
+		if used || err != nil {
+			return used, err
+		}
+		it.hashCursor = nil
+	}
 	var next func(context.Context) ([]string, []string, error)
 	switch {
 	case it.candidates != nil:
