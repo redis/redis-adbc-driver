@@ -321,6 +321,15 @@ func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp
 
 func (e *executor) computeArrowFixedGroups(ctx context.Context, it *scanIter, bound arrowFixedBinding, aggs []*Func,
 	types map[string]ColType, env *evalEnv, spec arrowComputePlan) ([]aggGroup, bool, error) {
+	return e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+		return it.computeVisibleArrowPages(ctx, bound.fields, spec, func(batch arrow.RecordBatch, keys []string) error {
+			return consume(batch, len(keys))
+		})
+	})
+}
+
+func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBinding, aggs []*Func,
+	types map[string]ColType, env *evalEnv, read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
 	aggTypes := make([]ColType, len(aggs))
 	for i, f := range aggs {
 		t, err := inferType(f, types, nil)
@@ -355,8 +364,8 @@ func (e *executor) computeArrowFixedGroups(ctx context.Context, it *scanIter, bo
 	if len(bound.groups) == 0 {
 		get(nil)
 	}
-	handled, err := it.computeVisibleArrowPages(ctx, bound.fields, spec, func(batch arrow.RecordBatch, keys []string) error {
-		if err := bound.read(batch, len(keys), func(values []Value) []*accumulator { return get(values).accs }); err != nil {
+	handled, err := read(func(batch arrow.RecordBatch, rows int) error {
+		if err := bound.read(batch, rows, func(values []Value) []*accumulator { return get(values).accs }); err != nil {
 			return err
 		}
 		if len(groups) > arrowFixedGroupLimit {
