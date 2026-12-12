@@ -2510,12 +2510,14 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	var groups []aggGroup
-	var ok bool
+	groups, ok, err := e.managedArrowAggregate(ctx, plan, wp, aggs, params)
+	if err != nil {
+		return nil, err
+	}
 	// Give eligible grouped Arrow reductions a chance before the client
 	// partitioner consumes the same scan. Unsupported plans still spill
 	// and merge through partitionedAggregate as before.
-	if len(plan.sel.GroupBy) != 0 {
+	if !ok && len(plan.sel.GroupBy) != 0 {
 		groups, ok, err = e.arrowFixedAggregate(ctx, plan, wp, aggs, params)
 		if err != nil {
 			return nil, err

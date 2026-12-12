@@ -1682,6 +1682,10 @@ func (s *store) validateSnapshotTables(ctx context.Context, tables []*tableMeta)
 			}
 		}
 		meta.SnapshotRows = &count
+		meta.SnapshotArrow = nil
+		if err := s.buildArrowSegmentProjection(ctx, meta, count); err != nil {
+			return err
+		}
 		raw, err := json.Marshal(meta)
 		if err != nil {
 			return err
@@ -1928,6 +1932,9 @@ func (s *store) reapSnapshotStep(ctx context.Context) (result snapshotReapResult
 	}
 	result.deleted, err = s.deleteSnapshotKeys(ctx, prefix)
 	if err != nil {
+		return result, err
+	}
+	if err := s.deleteArrowProjection(ctx, prefix, data); err != nil {
 		return result, err
 	}
 	if err := s.client.Del(ctx, snapshotMembers(data)).Err(); err != nil {

@@ -212,6 +212,7 @@ func (t *tableMeta) applyIndexPolicy(only map[string]bool, noIndex map[string]bo
 }
 
 type tableMeta struct {
+	SnapshotArrow *arrowSegmentProjection `json:"snapshot_arrow,omitempty"`
 	// DeclarationEpoch distinguishes fresh SQL/Arrow column declarations even
 	// when replacement preserves the public table OID. Empty legacy epochs
 	// remain empty through clones/rewrites; only fresh constructors assign one.

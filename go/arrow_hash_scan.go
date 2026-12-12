@@ -40,6 +40,7 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	managedSegmentPages, managedSegmentSkipped                                                      atomic.Int64
 	starRangeDemands, starRangeIndexScans                                                           atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync atomic.Int64
 	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages            atomic.Int64
@@ -58,9 +59,11 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
-		"star_range_index_scans": m.starRangeIndexScans.Load(),
-		"star_range_demands":     m.starRangeDemands.Load(),
-		"hmget_pages":            m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
+		"managed_segment_pages":   m.managedSegmentPages.Load(),
+		"managed_segment_skipped": m.managedSegmentSkipped.Load(),
+		"star_range_index_scans":  m.starRangeIndexScans.Load(),
+		"star_range_demands":      m.starRangeDemands.Load(),
+		"hmget_pages":             m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
 		"shard_candidate_windows": m.shardCandidateWindows.Load(), "shard_candidate_bytes": m.shardCandidateBytes.Load(),
 		"shard_candidate_search_sync": m.shardCandidateSearchSync.Load(), "shard_candidate_search_async": m.shardCandidateSearchAsync.Load(),
 		"shard_cursor_pages": m.shardCursorPages.Load(), "shard_cursor_rows": m.shardCursorRows.Load(),

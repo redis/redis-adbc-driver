@@ -69,6 +69,7 @@ return 0
 	snapshotOperationLua,
 	snapshotOperationStatusLua,
 	snapshotPointReadLua,
+	snapshotPutArrowSegmentLua,
 	snapshotReaderControl,
 	snapshotReaderDomainProbeLua,
 	snapshotRowMutation,
