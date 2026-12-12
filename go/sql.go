@@ -156,7 +156,8 @@ type Binary struct {
 	// on a column with a TAG key mirror (keyTagUnionQuery).
 	keyDemand bool
 	// ramFactDemand opts this proven selective star demand into the larger RAM budget.
-	ramFactDemand bool
+	ramFactDemand   bool
+	starRangeDemand bool // one exact bound from a prepared inner dimension
 }
 type IsNull struct {
 	X   Expr

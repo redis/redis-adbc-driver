@@ -4,6 +4,7 @@ package redis
 
 import (
 	"context"
+	"os"
 	"sort"
 )
 
@@ -38,6 +39,16 @@ func starFactDimensionDemand(ctx context.Context, fact *tableMeta, dims []starDi
 			cm, ok := fact.column(factName)
 			if !ok || !(cm.Type.Kind.isInteger() || cm.Type.Kind == KindDate) {
 				continue
+			}
+			if dim.ramRangeDemand && cm.Indexed && cm.Type.Kind.isInteger() &&
+				cm.Encoding == "" && cm.MissingThrough == 0 && len(dim.factCols) == 1 && len(dim.dimCols) == 1 {
+				if demand := exactStarIntegerRange(dim, factName, cm.Type); demand != nil {
+					combined = andAll([]Expr{combined, demand})
+					if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+						m.starRangeDemands.Add(1)
+					}
+					continue
+				}
 			}
 			pairLimit := dimLimit
 			if !dim.unfiltered && pair < len(dim.keyTagLimits) {
@@ -134,4 +145,41 @@ func (e *executor) ramFactDemand(meta *tableMeta) bool {
 	}
 	rows, ok := starRows(meta)
 	return ok && rows >= 128*1024
+}
+
+// Only compact a complete, gap-free set. Duplicate dimension rows remain in
+// the join buckets, so the bounds preserve the original join multiplicity.
+func exactStarIntegerRange(dim starDimension, factName string, typ ColType) Expr {
+	col := dim.rows.column(dim.dimCols[0])
+	keys := dim.rows.ints
+	if col == nil || col.t != typ || len(keys) < 2 || len(keys) != dim.rows.keys() {
+		return nil
+	}
+	lo, hi := int64(exactDoubleLimit), -int64(exactDoubleLimit)
+	for key := range keys {
+		lo, hi = min(lo, key), max(hi, key)
+	}
+	if lo <= -exactDoubleLimit || hi >= exactDoubleLimit || hi-lo+1 != int64(len(keys)) {
+		return nil
+	}
+	ref := &ColumnRef{Name: factName}
+	return andAll([]Expr{
+		&Binary{Op: ">=", L: ref, R: &Literal{V: Value{T: typ, I: lo}}, starRangeDemand: true},
+		&Binary{Op: "<=", L: ref, R: &Literal{V: Value{T: typ, I: hi}}, starRangeDemand: true},
+	})
+}
+
+func (e *executor) enableStarRangeDemand(ctx context.Context, fact *tableMeta, dims []starDimension) {
+	if os.Getenv("REDIS_ARROW_STAR_RANGE_DEMAND") != "1" || !e.arrowFilterAvailable(ctx) ||
+		!ramKeyTagMirrored(fact) || fact.SnapshotRows == nil || len(fact.SnapshotSegments) != 0 ||
+		len(fact.PendingCleanup) != 0 || snapshotDataID(fact.prefix()) == "" || snapshotOwns(ctx, fact.prefix()) {
+		return
+	}
+	scope := snapshotOf(ctx)
+	if scope == nil || scope.pin == nil {
+		return
+	}
+	for i := range dims {
+		dims[i].ramRangeDemand = dims[i].constrained
+	}
 }

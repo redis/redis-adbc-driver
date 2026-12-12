@@ -89,6 +89,7 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 	if last < 2048 {
 		return false, nil
 	}
+	indexedRange := wp.starRange && wp.query != "*" && last < exactDoubleLimit
 	grant, err := e.workerBudget.acquireBounded(ctx, e.queryWorkers, int(min(last/1024, 32)))
 	if err != nil {
 		return true, cancelled(ctx)
@@ -98,12 +99,15 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 		e.workerGrant.Store(int64(grant))
 	}
 	e.diagnostics.setPhase("parallel_streaming_star_join")
-	// Use existing exact directories even for a single plain managed generation;
-	// no numeric row-ID Search interval or floating point bound is introduced.
+	// Use the managed visibility-aware reader even for a single generation.
+	// A proven exact dimension range can keep candidate enumeration parallel.
 	copy := *view
 	copy.SnapshotOverlay = true
 	view = &copy
-	wp.query, wp.residual, wp.original = "*", predicate, predicate
+	wp.residual, wp.original = predicate, predicate
+	if !indexedRange {
+		wp.query, wp.starRange = "*", false
+	}
 	// This CPU-only direct request has no projection/ties/late/keys and keep()
 	// allocates each typed map via decodeRow. No downstream cursor/progress path
 	// reads the map again; native row IDs and residuals are consumed beforehand.
@@ -154,6 +158,9 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 		if smallChunks {
 			bounds = starFactChunkRange(last, chunks, chunk)
 			bounds.cap = chunkRows
+		}
+		if indexedRange {
+			bounds.hi = min(bounds.hi, last)
 		}
 		local := &locals[chunk%grant]
 		req := scanRequest{meta: view, where: wp, need: need, ranges: &bounds, rowCapacity: factCapacity, rowPool: pools[chunk%grant]}

@@ -113,7 +113,8 @@ type snapshotCandidateScan struct {
 	cap           int64
 	// bound is an upper bound of the sources' row IDs (the table's row
 	// sequence, read once). Windows end there; 0 keeps open-ended pages.
-	bound int64
+	bound     int64
+	rangeStop int64 // inclusive upper bound of a parallel candidate scan
 }
 
 // Numeric keyset bounds are exact only below 2^53. A nonempty private segment
@@ -249,6 +250,15 @@ func (d *snapshotCandidateScan) readCompleteUnion(ctx context.Context, src *snap
 	return false, nil
 }
 
+func (d *snapshotCandidateScan) restrictRange(lo, hi int64) {
+	d.bound, d.rangeStop = hi, hi
+	d.completeUnion = false
+	for i := range d.sources {
+		d.sources[i].after = lo - 1
+		d.sources[i].width = hi - lo + 1
+	}
+}
+
 func (d *snapshotCandidateScan) head(ctx context.Context, i int) (string, error) {
 	src := &d.sources[i]
 	if d.completeUnion && !src.tried && !src.done && src.at == len(src.ids) {
@@ -260,6 +270,10 @@ func (d *snapshotCandidateScan) head(ctx context.Context, i int) (string, error)
 	// An exhausted window that matched nothing reads the next one, so an empty
 	// head still means the source is done for this page.
 	for src.at == len(src.ids) && !src.done {
+		if d.rangeStop > 0 && src.after >= d.rangeStop {
+			src.done = true
+			break
+		}
 		if err := cancelled(ctx); err != nil {
 			return "", err
 		}

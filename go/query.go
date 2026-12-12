@@ -53,9 +53,10 @@ const exactDoubleLimit = 1 << 53
 // wherePlan is the part of a WHERE clause answered by the index plus the
 // residual predicate evaluated by the driver on fetched rows.
 type wherePlan struct {
-	original Expr // full overlay predicate for authoritative-directory fallback
-	query    string
-	residual Expr
+	starRange bool // query includes a prepared inner dimension range
+	original  Expr // full overlay predicate for authoritative-directory fallback
+	query     string
+	residual  Expr
 	// keys is set for a direct lookup (WHERE __rowid = N): the rows are read
 	// straight from their HASHes without consulting the index.
 	keys []string
@@ -310,6 +311,9 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 		}
 		if ok {
 			terms = append(terms, term)
+			if bound, binary := c.(*Binary); binary && bound.starRangeDemand {
+				wp.starRange = true
+			}
 		}
 		if !ok || recheck {
 			addResidual(c)
@@ -1026,7 +1030,20 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 				!snapshotOwns(ctx, req.meta.prefix()) && req.meta.SnapshotRows != nil {
 				page = wideFetchChunk
 			}
+			if bounds := req.ranges; req.where.starRange && bounds != nil {
+				// Discover candidates for a bounded chunk in larger index
+				// pages. The HASH compute path still slices those IDs.
+				page = max(page, int(min(int64(arrowFilterWindow), bounds.hi-bounds.lo+1)))
+			}
 			it.candidates = newSnapshotCandidateScan(ctx, e.store, req.meta, req.where.query, fields, page)
+			if req.where.starRange {
+				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+					m.starRangeIndexScans.Add(1)
+				}
+				if bounds := req.ranges; bounds != nil {
+					it.candidates.restrictRange(bounds.lo, bounds.hi)
+				}
+			}
 		} else if req.flexCandidates != nil {
 			it.candidates = req.flexCandidates.split("", "~", fields)
 		} else {
