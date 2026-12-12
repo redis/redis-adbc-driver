@@ -73,6 +73,7 @@ func TestArrowSegmentTableJoinProbeBounds(t *testing.T) {
 	}{
 		{"inclusive endpoints", []any{int64(-2), int64(4)}, true, []int{1, 2, 3}, true, false},
 		{"key gaps", []any{int64(-1), int64(2)}, true, nil, true, false},
+		{"sparse interior gap", []any{int64(-2), int64(4), []any{int64(-2), int64(4)}}, true, []int{1, 3}, true, false},
 		{"maximum signed key", []any{int64(math.MaxInt64), int64(math.MaxInt64)}, true, []int{4}, true, false},
 		{"empty build", []any{}, true, nil, false, false},
 		{"legacy acknowledgement", int64(1), false, all, true, false},

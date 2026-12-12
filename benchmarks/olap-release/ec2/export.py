@@ -102,7 +102,8 @@ def export(root):
             proof['arrow_module_optimizations'] = live_flags or None
             commands = client.execute_command('COMMAND', 'INFO', 'ARROW.SEGMENT.STAR', 'ARROW.SEGMENT.STAR.FUSEDPLAN',
                                               'ARROW.SEGMENT.COHORT', 'ARROW.SEGMENT.STAR.JOINPLAN', 'ARROW.HASHFILTER.BITMAP',
-                                              'ARROW.SEGMENT.TABLEJOIN.PLAN', 'ARROW.SEGMENT.TABLEJOIN')
+                                              'ARROW.SEGMENT.TABLEJOIN.PLAN', 'ARROW.SEGMENT.TABLEJOIN',
+                                              'ARROW.SEGMENT.TABLEJOIN.MULTIPLAN', 'ARROW.SEGMENT.GROUPFILTER')
             expected = {'arrow.segment.star', 'arrow.segment.star.fusedplan', 'arrow.segment.cohort',
                         'arrow.segment.star.joinplan', 'arrow.hashfilter.bitmap'}
             assert expected <= commands.keys()
@@ -110,6 +111,11 @@ def export(root):
             observed_table_join = {command for command in table_join if commands.get(command)}
             if observed_table_join:
                 assert table_join == observed_table_join
+            if commands.get('arrow.segment.tablejoin.multiplan'):
+                assert observed_table_join == table_join
+                expected.add('arrow.segment.tablejoin.multiplan')
+            if commands.get('arrow.segment.groupfilter'):
+                expected.add('arrow.segment.groupfilter')
             proof['arrow_performance_commands'] = sorted(expected | observed_table_join)
         if isinstance(cfg['arrow_scan'], dict):
             proof['arrow_module_source_commit'] = cfg['arrow_scan'].get('module_revision')

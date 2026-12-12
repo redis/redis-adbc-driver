@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -24,16 +25,21 @@ const (
 )
 
 type arrowTableJoinField struct {
-	Build bool   `json:"build"`
-	Name  string `json:"name"`
+	Build    bool   `json:"build,omitempty"`
+	Relation int    `json:"relation,omitempty"`
+	Name     string `json:"name"`
 }
 
 type arrowTableJoinProgram struct {
-	Fields      []arrowTableJoinField `json:"fields"`
-	Keys        [][2]int              `json:"keys"`
-	Left        bool                  `json:"left"`
-	ProbeBounds bool                  `json:"probe_bounds,omitempty"`
-	Aggregate   arrowFixedPlan        `json:"aggregate"`
+	Fields             []arrowTableJoinField      `json:"fields"`
+	Keys               [][2]int                   `json:"keys,omitempty"`
+	Dimensions         []arrowMultiJoinDimension  `json:"dimensions,omitempty"`
+	TextFilters        []arrowMultiJoinTextFilter `json:"text_filters,omitempty"`
+	PreaggregateCounts bool                       `json:"preaggregate_counts,omitempty"`
+	SparseProbeKeys    bool                       `json:"sparse_probe_keys,omitempty"`
+	Left               bool                       `json:"left"`
+	ProbeBounds        bool                       `json:"probe_bounds,omitempty"`
+	Aggregate          arrowFixedPlan             `json:"aggregate"`
 }
 
 // Bind a bounded two-table equijoin from the original SQL predicates. For a
@@ -142,6 +148,10 @@ func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 // build-side WHERE filters. Only the ordered probe key has authoritative
 // bounds for every page, including an explicit NULL-only page marker.
 func tableJoinProbePages(ack any, pruning bool, projection *arrowSegmentProjection, pages []int) (selected []int, retained bool, err error) {
+	return tableJoinProbeFieldPages(ack, pruning, projection, projection.Filter, pages)
+}
+
+func tableJoinProbeFieldPages(ack any, pruning bool, projection *arrowSegmentProjection, field string, pages []int) (selected []int, retained bool, err error) {
 	invalid := errorf(adbc.StatusInvalidData, "invalid Arrow segment table join acknowledgement")
 	if !pruning {
 		if value, ok := ack.(int64); ok && value == 1 {
@@ -156,7 +166,7 @@ func tableJoinProbePages(ack any, pruning bool, projection *arrowSegmentProjecti
 	if len(bounds) == 0 {
 		return nil, false, nil
 	}
-	if len(bounds) != 2 {
+	if len(bounds) != 2 && len(bounds) != 3 {
 		return nil, false, invalid
 	}
 	lo, loOK := bounds[0].(int64)
@@ -164,9 +174,45 @@ func tableJoinProbePages(ack any, pruning bool, projection *arrowSegmentProjecti
 	if !loOK || !hiOK || lo > hi {
 		return nil, false, invalid
 	}
+	var exact []int64
+	if len(bounds) == 3 {
+		values, ok := bounds[2].([]any)
+		if !ok || len(values) == 0 || len(values) > 1024 {
+			return nil, false, invalid
+		}
+		for _, value := range values {
+			key, ok := value.(int64)
+			if !ok || (len(exact) != 0 && key <= exact[len(exact)-1]) {
+				return nil, false, invalid
+			}
+			exact = append(exact, key)
+		}
+		if exact[0] != lo || exact[len(exact)-1] != hi {
+			return nil, false, invalid
+		}
+	}
 	selected = slices.DeleteFunc(pages, func(i int) bool {
 		page := projection.Pages[i]
-		return !page.HasFilter || page.Min > hi || page.Max < lo
+		lower, upper := page.Min, page.Max
+		if field == projection.Filter {
+			if !page.HasFilter {
+				return true
+			}
+		} else {
+			bounds, known := page.IntegerBounds[field]
+			if !known {
+				return false
+			}
+			lower, upper = bounds.Min, bounds.Max
+		}
+		if lower > hi || upper < lo {
+			return true
+		}
+		if len(exact) != 0 {
+			at, _ := slices.BinarySearch(exact, lower)
+			return at == len(exact) || exact[at] > upper
+		}
+		return false
 	})
 	return selected, true, nil
 }
@@ -178,7 +224,12 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 		return nil, false, nil
 	}
 	jp := plan.meta.join
-	if jp == nil || len(jp.items) != 2 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
+	if jp == nil || len(jp.items) < 2 || len(jp.items) > 5 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
+		return nil, false, nil
+	}
+	multi := len(jp.items) > 2
+	direct := e.store.client.(*directRedisClient)
+	if multi && (!direct.segmentMultiJoin || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN")) {
 		return nil, false, nil
 	}
 	for _, it := range jp.items {
@@ -189,37 +240,82 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			return nil, false, nil
 		}
 	}
-	build := 1
-	switch jp.items[1].kind {
-	case "LEFT":
-	case "INNER", "CROSS", "":
-		if *jp.items[0].base.SnapshotRows < *jp.items[1].base.SnapshotRows {
-			build = 0
-		}
-	default:
-		return nil, false, nil
-	}
-	buildTable, probeTable := jp.items[build].base, jp.items[1-build].base
-	if *buildTable.SnapshotRows > arrowTableJoinBuildRows || len(buildTable.SnapshotArrow.Pages) > arrowTableJoinBuildPages {
-		return nil, false, nil
-	}
 	types := plan.meta.types()
 	env := e.newEnv(ctx, types, params)
-	bound, program, ok := bindArrowTableJoin(plan, wp, aggs, env, build)
+	var bound arrowFixedBinding
+	var program arrowTableJoinProgram
+	var choice arrowMultiJoinChoice
+	var ok bool
+	prepare := arrowTableJoinPlanCommand
+	if multi {
+		bound, program, choice, ok = bindArrowMultiJoin(plan, wp, aggs, env)
+		prepare = arrowMultiJoinPlanCommand
+	} else {
+		build := 1
+		switch jp.items[1].kind {
+		case "LEFT":
+		case "INNER", "CROSS", "":
+			if *jp.items[0].base.SnapshotRows < *jp.items[1].base.SnapshotRows {
+				build = 0
+			}
+		default:
+			return nil, false, nil
+		}
+		m := jp.items[build].base
+		if *m.SnapshotRows > arrowTableJoinBuildRows || len(m.SnapshotArrow.Pages) > arrowTableJoinBuildPages {
+			return nil, false, nil
+		}
+		bound, program, ok = bindArrowTableJoin(plan, wp, aggs, env, build)
+		choice.order = []int{1 - build, build}
+	}
 	if !ok {
 		return nil, false, nil
 	}
-	buildPages, err := buildTable.SnapshotArrow.allPages(*buildTable.SnapshotRows)
-	if err != nil {
-		return nil, true, err
-	}
+	probeTable := jp.items[choice.order[0]].base
 	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
 	if err != nil {
 		return nil, true, err
 	}
-	program.ProbeBounds = !program.Left && len(program.Keys) == 1 &&
-		program.Fields[program.Keys[0][0]].Name == probeTable.SnapshotArrow.Filter &&
+	if len(probePages) == 0 {
+		return nil, false, nil
+	}
+	buildKeys := make([]string, 0)
+	var buildRows, buildIPCBytes int64
+	var buildRowsByRelation, buildBytesByRelation []int64
+	for _, i := range choice.order[1:] {
+		table := jp.items[i].base
+		pages, err := table.SnapshotArrow.allPages(*table.SnapshotRows)
+		if err != nil {
+			return nil, true, err
+		}
+		if len(pages) == 0 {
+			return nil, false, nil
+		}
+		var rows, bytes int64
+		for _, page := range pages {
+			buildKeys = append(buildKeys, arrowSegmentKey(table.prefix(), page))
+			bounds := table.SnapshotArrow.Pages[page]
+			rows += int64(bounds.Rows)
+			bytes += int64(bounds.IPCBytes)
+		}
+		buildRows += rows
+		buildIPCBytes += bytes
+		buildRowsByRelation = append(buildRowsByRelation, rows)
+		buildBytesByRelation = append(buildBytesByRelation, bytes)
+	}
+	keys, firstLeft := program.Keys, program.Left
+	if multi {
+		keys, firstLeft = program.Dimensions[0].Keys, program.Dimensions[0].Left
+	}
+	probeField := program.Fields[keys[0][0]].Name
+	program.ProbeBounds = !firstLeft && len(keys) == 1 &&
+		(probeField == probeTable.SnapshotArrow.Filter || direct.segmentMultiJoin) &&
 		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
+	program.SparseProbeKeys = program.ProbeBounds && direct.segmentMultiJoin &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_SPARSE_PROBE")
+	program.PreaggregateCounts = direct.segmentMultiJoin &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREAGGREGATE") &&
+		slices.IndexFunc(program.Aggregate.Reductions, func(r arrowFixedReduction) bool { return r.Op != "count" }) < 0
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
 		return nil, false, nil
@@ -239,19 +335,21 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 		}
 		token := snapshotID()
 		routeKey := arrowSegmentKey(probeTable.prefix(), probePages[0])
-		args := []any{arrowTableJoinPlanCommand, token, string(payload), routeKey}
-		buildKeys := make([]string, 0, len(buildPages))
-		for _, i := range buildPages {
-			key := arrowSegmentKey(buildTable.prefix(), i)
-			buildKeys = append(buildKeys, key)
+		args := []any{prepare, token, string(payload), routeKey}
+		for _, key := range buildKeys {
 			args = append(args, key)
 		}
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); multi && metrics != nil {
+			metrics.managedMultiJoinAttempts.Add(1)
+		}
+		buildStart := time.Now()
 		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
+		buildNanos := time.Since(buildStart).Nanoseconds()
 		if err != nil {
-			return arrowTableJoinError(ctx, arrowTableJoinPlanCommand, err)
+			return arrowTableJoinError(ctx, prepare, err)
 		}
 		unpruned := len(probePages)
-		probePages, retained, err := tableJoinProbePages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probePages)
+		probePages, retained, err := tableJoinProbeFieldPages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probeField, probePages)
 		if err != nil {
 			return true, err
 		}
@@ -269,6 +367,8 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 				return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment table join final acknowledgement")
 			}
 		}
+		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
+		probeStart := time.Now()
 		for start := 0; start < len(probePages); start += arrowTableJoinProbePages {
 			end := min(start+arrowTableJoinProbePages, len(probePages))
 			last := "0"
@@ -279,8 +379,11 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			inputs := 0
 			for _, i := range probePages[start:end] {
 				args = append(args, arrowSegmentKey(probeTable.prefix(), i))
-				inputs += probeTable.SnapshotArrow.Pages[i].Rows
+				page := probeTable.SnapshotArrow.Pages[i]
+				inputs += page.Rows
+				probeIPCBytes += int64(page.IPCBytes)
 			}
+			actualProbeRows += int64(inputs)
 			args = append(args, buildKeys...)
 			replies, err := wire.requestArrowHashBatch(ctx, []arrowHashRequest{{args: args}}, func(_ int, r io.Reader) error {
 				batch, err := readArrowComputePage(r)
@@ -288,7 +391,20 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 					return err
 				}
 				defer batch.Release()
-				return consume(batch, inputs*arrowTableJoinMaxMatches)
+				partialGroups += batch.NumRows()
+				limit := inputs * arrowTableJoinMaxMatches
+				if multi || program.PreaggregateCounts {
+					limit = 512 * 1024
+				}
+				if value, ok := batch.Schema().Metadata().GetValue("redis.arrow.preaggregated_build_rows"); ok {
+					rows, parseErr := strconv.ParseInt(value, 10, 64)
+					if !program.PreaggregateCounts || parseErr != nil || rows < 1 || rows > arrowTableJoinBuildRows ||
+						collapsed != 0 && rows != collapsed {
+						return errorf(adbc.StatusInvalidData, "invalid Arrow segment preaggregation receipt")
+					}
+					collapsed = rows
+				}
+				return consume(batch, limit)
 			})
 			if err == nil {
 				err = replies[0].err
@@ -300,9 +416,26 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
+		if multi {
+			order := make([]string, len(choice.order))
+			for i, item := range choice.order {
+				order[i] = jp.items[item].alias
+			}
+			e.diagnostics.setPlan(map[string]any{"kind": "managed_arrow_multiway_join", "order": order,
+				"estimated_work": choice.cost, "estimated_rows_by_step": choice.estimatedRows,
+				"probe_pages": len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
+				"build_pages": len(buildKeys), "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
+				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
+				"partial_groups": partialGroups, "build_ns": buildNanos,
+				"probe_and_merge_ns": time.Since(probeStart).Nanoseconds()})
+		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
-			m.managedTableJoinBuildPages.Add(int64(len(buildPages)))
+			m.managedPreaggregatedJoinRows.Add(collapsed)
+			if multi {
+				m.managedMultiJoinPlans.Add(1)
+			}
+			m.managedTableJoinBuildPages.Add(int64(len(buildKeys)))
 			m.managedTableJoinProbePages.Add(int64(len(probePages)))
 			m.managedTableJoinPrunedPages.Add(int64(unpruned - len(probePages)))
 		}

@@ -854,7 +854,8 @@ def engine_worker(args):
                                     "managed_segment_parallel_batches", "cost_reoriented", "cost_index_preferred",
                                     "managed_cte_grouped_branches", "managed_table_join_plans",
                                     "managed_table_join_build_pages", "managed_table_join_probe_pages",
-                                    "managed_table_join_pruned_pages") + compute_keys
+                                    "managed_table_join_pruned_pages", "managed_multi_join_plans", "managed_multi_join_attempts",
+                                    "managed_preaggregated_join_rows", "columnar_join_probe_rows", "reused_grouped_join", "preaggregated_left_join") + compute_keys
                 if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
                        for key in performance_keys):
                     raise ValueError("invalid Arrow scan performance metrics")

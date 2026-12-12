@@ -29,7 +29,7 @@ const arrowManagedSegmentPages = 256
 const arrowManagedSegmentColumns = 16
 const arrowManagedSegmentBytes = 1 << 20
 const arrowSegmentStringBytes = 64
-const arrowSegmentStringValues = 256
+const arrowSegmentStringValues = 1024
 
 type arrowSegmentIntegerBounds struct {
 	Min int64 `json:",string"`
@@ -214,8 +214,7 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 		kind := col.Type.Kind
 		text := kind == KindString && !col.Type.Fixed && col.Type.Collation == ""
 		if col.MissingThrough != 0 || col.Encoding != "" || duplicate || p.Strings[col.field()] || len(col.field()) > 128 ||
-			!arrowFixedComparable(col.Type) && !text || i == 0 && kind != KindDate && !kind.isInteger() ||
-			i == 1 && !kind.isInteger() {
+			!arrowFixedComparable(col.Type) && !text || i == 0 && kind != KindDate && !kind.isInteger() {
 			return nil, errorf(adbc.StatusInvalidArgument, "invalid managed Arrow projection column %q", name)
 		}
 		column := arrowProjectionColumn{meta: col, index: idx}
@@ -238,7 +237,10 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 		buffer.columns = append(buffer.columns, column)
 	}
 	buffer.pageRows = min(arrowManagedSegmentRows, (arrowManagedSegmentBytes-headerBytes)/rowBytes)
-	p.Filter, p.Value = buffer.columns[0].meta.field(), buffer.columns[1].meta.field()
+	p.Filter = buffer.columns[0].meta.field()
+	if buffer.columns[1].meta.Type.Kind.isInteger() {
+		p.Value = buffer.columns[1].meta.field()
+	}
 	// Preserve the existing four-column group reducer and Q14 fusion layout.
 	if len(buffer.columns) >= 4 && direct.segmentGroup {
 		group, price := buffer.columns[2].meta, buffer.columns[3].meta
@@ -581,6 +583,9 @@ func (e *executor) managedArrowAggregate(ctx context.Context, plan *selectPlan, 
 				return groups, used, err
 			}
 		}
+	}
+	if p.Value == "" {
+		return nil, false, nil
 	}
 	lo, hi, ok := bindManagedArrowRange(m, p.Filter, arrowWherePredicate(wp), params)
 	if !ok {

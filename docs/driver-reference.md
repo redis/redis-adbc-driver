@@ -4758,8 +4758,9 @@ Eligible star joins and CTE reductions on the Arrow backend use compatible
 segment projections already published for the managed snapshot. The driver publishes
 projections only for tables configured by `REDIS_ARROW_SEGMENT_PROJECTION`.
 A projection lists 2 to 16 fields as `schema.table:field1,field2,...`. Put the
-integer or DATE ordering field first and an integer measure or key second.
-Additional fields may be integers, DATE values, strings, or exact decimals up to
+integer or DATE ordering field first. Put an integer measure or key second
+when using the legacy scalar reducer. Join projections can use a string,
+DATE value, or decimal in that position. Projected fields support exact decimals up to
 precision 34 and scale 18. String group keys can use a dictionary within each
 page. Fresh Arrow ingest collects these fields from the
 validated rows, then publishes up to 256 ordered pages with the managed
@@ -4780,10 +4781,23 @@ Compatible date-scoped reductions can share a segment scan when a deferred
 average is pending in the same statement. Set `REDIS_ARROW_SEGMENT_CTE_FUSION=0`
 to use separate scans. Set `REDIS_ARROW_STAR_RANGE_DEMAND=0` to disable
 automatic exact date-key range pruning for eligible Arrow star joins.
-Eligible two-table equijoins can build and probe a bounded hash table from
-shard-local projections. For an inner join on the probe projection's
-ordering key, the driver can skip pages outside the filtered build keys'
-range. Set `REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING=0` to disable this pruning.
+Eligible equijoins can build and probe bounded hash tables for up to five
+projected relations on one shard. The driver costs connected inner join
+orders with projected row counts, widths, distinct counts and skew. Supported
+LEFT joins keep their SQL order and preserve composite keys and NULL extension.
+The module intersects exact fact-facing inner join memberships before
+decoding probe measures. Sorted build keys can also prune probe pages with
+verified single-column date or integer bounds.
+Set `REDIS_ARROW_SEGMENT_MULTI_JOIN=0` to disable the multiway path,
+`REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING=0` to disable probe-page pruning, or
+`REDIS_ARROW_SEGMENT_SPARSE_PROBE=0` to keep only min/max pruning.
+
+Eligible grouped membership queries can reuse a typed per-key SUM as their
+join input. Set `REDIS_ARROW_REUSE_GROUPED_JOIN=0` to disable this rewrite.
+Eligible COUNT queries can preaggregate duplicate build keys or filtered
+LEFT join counts before probing. Set `REDIS_ARROW_SEGMENT_PREAGGREGATE=0` to
+disable those paths. Set `REDIS_ARROW_COLUMNAR_PROBE=0` to disable the serial
+typed probe for transient join consumers.
 Compatible grouped UNION ALL branches can reduce
 before concatenation. Set `REDIS_ARROW_SEGMENT_TABLE_JOIN=0` or
 `REDIS_ARROW_SEGMENT_UNION_GROUPS=0` to disable these paths individually.

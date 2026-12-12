@@ -166,17 +166,20 @@ func (s *starScratch) putFact(fact map[string]Value) int {
 // fillBatch writes output row i of b, whose fact columns layout already made
 // the scratch's (consumeBatch).
 func (s *starScratch) fillBatch(b *starBatch, i int) map[string]Value {
+	n := len(s.stores)
+	return s.fillStore(&b.facts, int(b.outFact[i]), b.sel[i*n:(i+1)*n])
+}
+
+func (s *starScratch) fillStore(store *colStore, row int, selected []int32) map[string]Value {
 	if s.overlap {
 		clear(s.row)
 	}
-	f := int(b.outFact[i])
-	for k := range b.facts.cols {
-		c := &b.facts.cols[k]
-		v, ok := c.value(f)
+	for k := range store.cols {
+		c := &store.cols[k]
+		v, ok := c.value(row)
 		s.put(k, c.name, v, ok)
 	}
-	n := len(s.stores)
-	s.putDims(b.sel[i*n : (i+1)*n])
+	s.putDims(selected)
 	return s.row
 }
 

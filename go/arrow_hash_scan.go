@@ -40,9 +40,13 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	preaggregatedLeftJoin                                                                                      atomic.Int64
+	reusedGroupedJoin                                                                                          atomic.Int64
+	managedPreaggregatedJoinRows                                                                               atomic.Int64
+	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
-	managedCohortPages, columnarJoinRows                                                                       atomic.Int64
+	managedCohortPages, columnarJoinRows, columnarJoinProbeRows                                                atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
@@ -66,9 +70,15 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
+		"managed_preaggregated_join_rows":  m.managedPreaggregatedJoinRows.Load(),
+		"preaggregated_left_join":          m.preaggregatedLeftJoin.Load(),
+		"reused_grouped_join":              m.reusedGroupedJoin.Load(),
+		"managed_multi_join_attempts":      m.managedMultiJoinAttempts.Load(),
+		"managed_multi_join_plans":         m.managedMultiJoinPlans.Load(),
 		"managed_star_plans":               m.managedStarPlans.Load(),
 		"managed_star_join_plans":          m.managedStarJoinPlans.Load(),
 		"managed_cohort_pages":             m.managedCohortPages.Load(),
+		"columnar_join_probe_rows":         m.columnarJoinProbeRows.Load(),
 		"columnar_join_input_rows":         m.columnarJoinRows.Load(),
 		"managed_star_pages":               m.managedStarPages.Load(),
 		"managed_segment_parallel_batches": m.managedSegmentParallelBatches.Load(),

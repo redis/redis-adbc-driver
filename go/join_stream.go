@@ -1041,6 +1041,20 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	// (outerMiss for none), written into one scratch map.
 	var scratch starScratch
 	selected := make([]int32, len(shape.dims))
+	emitSink := func(row map[string]Value) error {
+		if env != nil {
+			if ok, err := starResidualPasses(env, shape.residual, row); err != nil || !ok {
+				return err
+			}
+		}
+		if sinkErr == nil {
+			sinkErr = sink(row)
+		}
+		if sunk++; sunk == starOutputPage {
+			pending, sunk = sinkErr, 0
+		}
+		return nil
+	}
 	// probe joins row with dims d…; merged says row is a fresh map (some
 	// dimension was merged into a copy), not the scanned fact row itself.
 	var probe func(int, map[string]Value, bool) error
@@ -1052,19 +1066,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			return nil
 		}
 		if d == len(shape.dims) && sink != nil {
-			out := scratch.fillMap(row, shape.dims, selected)
-			if env != nil {
-				if ok, err := starResidualPasses(env, shape.residual, out); err != nil || !ok {
-					return err
-				}
-			}
-			if sinkErr == nil {
-				sinkErr = sink(out)
-			}
-			if sunk++; sunk == starOutputPage {
-				pending, sunk = sinkErr, 0
-			}
-			return nil
+			return emitSink(scratch.fillMap(row, shape.dims, selected))
 		}
 		if d == len(shape.dims) {
 			if !merged {
@@ -1111,6 +1113,35 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			}
 		}
 	case spill == nil:
+		if arrowReadOptimizationEnabled("REDIS_ARROW_COLUMNAR_PROBE") {
+			var handled bool
+			handled, err = e.scanArrowJoinColumns(ctx, shape, jp.items[shape.fact], shape.fact, params, true, func(page *colStore) error {
+				names := make([]string, len(page.cols))
+				for i := range names {
+					names[i] = page.cols[i].name
+				}
+				scratch.layout(names, shape.dims)
+				return probeArrowJoinColumns(ctx, shape, page, selected, func(page *colStore, row int) error {
+					joined := scratch.fillStore(page, row, selected)
+					if sink != nil {
+						return emitSink(joined)
+					}
+					if env != nil {
+						if ok, err := starResidualPasses(env, shape.residual, joined); err != nil || !ok {
+							return err
+						}
+					}
+					out = append(out, maps.Clone(joined))
+					if len(out) == starOutputPage {
+						flush()
+					}
+					return nil
+				}, func() bool { return pending != nil })
+			})
+			if handled || err != nil {
+				break
+			}
+		}
 		err = scanItem(shape.fact, func(rows []map[string]Value) error {
 			for _, r := range rows {
 				if err := probe(0, r, false); err != nil {

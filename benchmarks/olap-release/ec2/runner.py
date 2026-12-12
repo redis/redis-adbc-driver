@@ -63,12 +63,16 @@ def arrow_worker_config(scan, suite):
         'ssb': (
             'public.lineorder:lo_orderdate,lo_orderkey,lo_partkey,lo_suppkey,lo_custkey,'
             'lo_revenue,lo_supplycost,lo_quantity,lo_extendedprice,lo_discount;'
-            'public.date_:d_datekey,d_year,d_weeknuminyear,d_yearmonthnum'
+            'public.date_:d_datekey,d_year,d_weeknuminyear,d_yearmonthnum;'
+            'public.part:p_partkey,p_category,p_brand1,p_mfgr;'
+            'public.supplier:s_suppkey,s_region,s_nation,s_city;'
+            'public.customer:c_custkey,c_region,c_nation,c_city'
         ),
         'tpch': (
             'public.lineitem:l_shipdate,l_orderkey,l_partkey,l_suppkey,l_extendedprice,'
             'l_discount,l_quantity,l_tax,l_commitdate,l_receiptdate,l_returnflag,l_linestatus;'
-            'public.orders:o_orderdate,o_orderkey,o_custkey,o_shippriority,o_totalprice'
+            'public.orders:o_orderdate,o_orderkey,o_custkey,o_shippriority,o_totalprice;'
+            'public.customer:c_custkey,c_nationkey,c_mktsegment'
         ),
         'tpcds': ';'.join((
             'public.store_sales:ss_sold_date_sk,ss_quantity,ss_item_sk,ss_list_price,'
@@ -76,6 +80,8 @@ def arrow_worker_config(scan, suite):
             'public.catalog_sales:cs_sold_date_sk,cs_quantity,cs_item_sk,cs_list_price,'
             'cs_ext_sales_price,cs_bill_customer_sk,cs_ship_addr_sk,cs_ship_date_sk,cs_order_number,'
             'cs_bill_cdemo_sk,cs_bill_hdemo_sk,cs_promo_sk',
+            'public.date_dim:d_date_sk,d_year,d_moy',
+            'public.item:i_item_sk,i_category_id,i_category,i_manager_id',
             'public.web_sales:ws_sold_date_sk,ws_quantity,ws_item_sk,ws_list_price,'
             'ws_ext_sales_price,ws_bill_customer_sk,ws_ship_customer_sk,ws_ship_date_sk,ws_order_number',
         )),
