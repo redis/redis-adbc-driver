@@ -42,6 +42,7 @@ type arrowHashScanMetricsKey struct{}
 type arrowHashScanMetrics struct {
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
 	preaggregatedLeftJoin                                                                                      atomic.Int64
+	managedLeftCountPages                                                                                      atomic.Int64
 	reusedGroupedJoin                                                                                          atomic.Int64
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
@@ -73,6 +74,7 @@ func (m *arrowHashScanMetrics) json() string {
 	b, _ := json.Marshal(map[string]int64{
 		"managed_preaggregated_join_rows":  m.managedPreaggregatedJoinRows.Load(),
 		"preaggregated_left_join":          m.preaggregatedLeftJoin.Load(),
+		"managed_left_count_pages":         m.managedLeftCountPages.Load(),
 		"reused_grouped_join":              m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":      m.managedMultiJoinAttempts.Load(),
 		"managed_multi_join_plans":         m.managedMultiJoinPlans.Load(),
