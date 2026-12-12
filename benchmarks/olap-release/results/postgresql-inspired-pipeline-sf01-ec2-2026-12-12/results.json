@@ -1,0 +1,6337 @@
+{
+  "workload": "SSB, TPC-H and TPC-DS at SF 0.1",
+  "method": "Dedicated EC2 hosts; baseline then candidate on the same host per suite; four validated executions including one warm-up, three timed full fetches.",
+  "suites": {
+    "ssb": {
+      "count": 13,
+      "validated_redis_pairs": 13,
+      "before_seconds": 0.2507613079999942,
+      "after_seconds": 0.23088773899985426,
+      "change_percent": -7.925293243461784,
+      "baseline_postgresql_fully_validated": 13,
+      "baseline_postgresql_seconds": 0.29160237500002495,
+      "fixture_manifests": {
+        "queries.sha256": "03d8eb9e0897825cb3d658d49aac1a9c8ed82f38620bfd45b4bcbce105c57f0c",
+        "sources.sha256": "71dc04ae29df62bc1fdc9845004bdf0825756e9cacd99a3bc871d50a15f4d140"
+      },
+      "revisions": {
+        "baseline": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "24a84616bf008b18b8923f1e1c20c0130e370a7b",
+          "arrow_module_sha256": "03b53a0b80edca5cc10060153991025efae37b88c8b6a7fb95a8f2624ace298c",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "d673097480b52f9247e8ff5fd83fd85ed84e42c2"
+        },
+        "candidate": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "05ee8746e2b1c6eeedf2c77c0c8db1d9bc5268ad",
+          "arrow_module_sha256": "4249c2234f6018b92b6b997a2d9b968f53e504646cdbeef66f65b74698902df4",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "b3e37717adc842b19b84cb9c4ecd341f97f0959d"
+        }
+      },
+      "harness_file_sha256": {
+        "run.py": "f2fc9a8bedbbb225fe1e9fb5e57581e4a69b7f3414ac8aac8ec1b83ac31f9c3f",
+        "isolation.py": "701d67d2f098af3e6dee638616122945533d725f19a2542949760b095660a4ae",
+        "supervise.py": "77532c2c619c2cdb2a37e4f60dbd2a0013be9e1be463e0022b6d95dc0696b7fd",
+        "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+        "diagnostics.py": "a2c713476196be00d7d342ed02025abc80fecb86643c29213de274d1e77f64e4",
+        "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+      },
+      "queries": {
+        "1.1": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.009540114999992966,
+              0.009068765999984407,
+              0.008714078000025438
+            ],
+            "candidate_redis": [
+              0.008523408999963067,
+              0.008311056000025019,
+              0.008446723000020029
+            ],
+            "baseline_postgresql": [
+              0.027067722000026606,
+              0.02693115699997861,
+              0.026863669000022128
+            ],
+            "candidate_postgresql": [
+              0.02679170700002942,
+              0.026658327000063764,
+              0.026567398999986835
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.009068765999984407,
+            "candidate_redis": 0.008446723000020029,
+            "baseline_postgresql": 0.02693115699997861,
+            "candidate_postgresql": 0.026658327000063764
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "1.2": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.006307800000001862,
+              0.005972165999992285,
+              0.005861903999971219
+            ],
+            "candidate_redis": [
+              0.0058309340000732846,
+              0.005542858000012529,
+              0.005734111000037956
+            ],
+            "baseline_postgresql": [
+              0.026538157999993928,
+              0.0272813820000124,
+              0.026679781999973784
+            ],
+            "candidate_postgresql": [
+              0.027178014000014628,
+              0.026366126999960215,
+              0.026135219000025245
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.005972165999992285,
+            "candidate_redis": 0.005734111000037956,
+            "baseline_postgresql": 0.026679781999973784,
+            "candidate_postgresql": 0.026366126999960215
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "1.3": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.005616712000005464,
+              0.006257607999998527,
+              0.005517613999984405
+            ],
+            "candidate_redis": [
+              0.00536722499998632,
+              0.005427366999924743,
+              0.00543378199995459
+            ],
+            "baseline_postgresql": [
+              0.02584686199998032,
+              0.025908957000012833,
+              0.02631320600005438
+            ],
+            "candidate_postgresql": [
+              0.02581425300002138,
+              0.025898509999933594,
+              0.02568784400000368
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.005616712000005464,
+            "candidate_redis": 0.005427366999924743,
+            "baseline_postgresql": 0.025908957000012833,
+            "candidate_postgresql": 0.02581425300002138
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "2.1": {
+          "rows": 280,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.027188441000021157,
+              0.027797374999977364,
+              0.02744258899997476
+            ],
+            "candidate_redis": [
+              0.02555165399996895,
+              0.025209331000041857,
+              0.02464325000005374
+            ],
+            "baseline_postgresql": [
+              0.037094443000000865,
+              0.03812971899998274,
+              0.03126248299997769
+            ],
+            "candidate_postgresql": [
+              0.030111242999964816,
+              0.030068749999941247,
+              0.03358514199999263
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.02744258899997476,
+            "candidate_redis": 0.025209331000041857,
+            "baseline_postgresql": 0.037094443000000865,
+            "candidate_postgresql": 0.030111242999964816
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "2.2": {
+          "rows": 56,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.019863349999980073,
+              0.01973688100002846,
+              0.019396169999993162
+            ],
+            "candidate_redis": [
+              0.017366436999964208,
+              0.018521478000025127,
+              0.01689347199999247
+            ],
+            "baseline_postgresql": [
+              0.015839610000000448,
+              0.016042964000007487,
+              0.015719931999967685
+            ],
+            "candidate_postgresql": [
+              0.01622999999995045,
+              0.016130054000086602,
+              0.01564145500003633
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.01973688100002846,
+            "candidate_redis": 0.017366436999964208,
+            "baseline_postgresql": 0.015839610000000448,
+            "candidate_postgresql": 0.016130054000086602
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "2.3": {
+          "rows": 7,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.01630316699998957,
+              0.016530873000021984,
+              0.016236655000000155
+            ],
+            "candidate_redis": [
+              0.01401727799998298,
+              0.01416607600003772,
+              0.014150981000057072
+            ],
+            "baseline_postgresql": [
+              0.0035196169999949234,
+              0.003391910999994252,
+              0.003310968999983288
+            ],
+            "candidate_postgresql": [
+              0.003564149999988331,
+              0.0034456309999768564,
+              0.0034860580000213304
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.01630316699998957,
+            "candidate_redis": 0.014150981000057072,
+            "baseline_postgresql": 0.003391910999994252,
+            "candidate_postgresql": 0.0034860580000213304
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "3.1": {
+          "rows": 150,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.03346891000001051,
+              0.0331372770000371,
+              0.035506237999982204
+            ],
+            "candidate_redis": [
+              0.03454744299995127,
+              0.03173180700002831,
+              0.030820774000062556
+            ],
+            "baseline_postgresql": [
+              0.036061217999986184,
+              0.03429120300000932,
+              0.03450612699998601
+            ],
+            "candidate_postgresql": [
+              0.034938440000019,
+              0.034260990999996466,
+              0.03408694400002332
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.03346891000001051,
+            "candidate_redis": 0.03173180700002831,
+            "baseline_postgresql": 0.03450612699998601,
+            "candidate_postgresql": 0.034260990999996466
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "3.2": {
+          "rows": 343,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.027664625999989312,
+              0.02717565199998262,
+              0.027352259999986472
+            ],
+            "candidate_redis": [
+              0.02590697799996633,
+              0.025468517999911455,
+              0.02539339200006907
+            ],
+            "baseline_postgresql": [
+              0.024656304999950862,
+              0.024376835999987634,
+              0.024489373000051273
+            ],
+            "candidate_postgresql": [
+              0.025233325999920453,
+              0.024646281999935127,
+              0.024999852000064493
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.027352259999986472,
+            "candidate_redis": 0.025468517999911455,
+            "baseline_postgresql": 0.024489373000051273,
+            "candidate_postgresql": 0.024999852000064493
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "3.3": {
+          "rows": 11,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.019071434000011322,
+              0.019707944999993288,
+              0.019048389000033694
+            ],
+            "candidate_redis": [
+              0.01711375100001078,
+              0.016544190999979946,
+              0.017048480999960702
+            ],
+            "baseline_postgresql": [
+              0.00361408499998106,
+              0.003398035999964577,
+              0.0035339789999966342
+            ],
+            "candidate_postgresql": [
+              0.003409000000033302,
+              0.0033275170000024445,
+              0.003463533999934043
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.019071434000011322,
+            "candidate_redis": 0.017048480999960702,
+            "baseline_postgresql": 0.0035339789999966342,
+            "candidate_postgresql": 0.003409000000033302
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "3.4": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.010816556000008859,
+              0.011112284000034833,
+              0.01150245899998481
+            ],
+            "candidate_redis": [
+              0.01138714399996843,
+              0.011012911999955577,
+              0.010922971000013604
+            ],
+            "baseline_postgresql": [
+              0.003253339000025335,
+              0.0030822589999957017,
+              0.0031465220000086447
+            ],
+            "candidate_postgresql": [
+              0.0034921600000643593,
+              0.003272378000019671,
+              0.0032654670000056285
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.011112284000034833,
+            "candidate_redis": 0.011012911999955577,
+            "baseline_postgresql": 0.0031465220000086447,
+            "candidate_postgresql": 0.003272378000019671
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "4.1": {
+          "rows": 35,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.032686163999983364,
+              0.028939229999991767,
+              0.028506379000020843
+            ],
+            "candidate_redis": [
+              0.02572334100000262,
+              0.02571761400008654,
+              0.02593957599992791
+            ],
+            "baseline_postgresql": [
+              0.03329679199998736,
+              0.03283679499998016,
+              0.032694429000002856
+            ],
+            "candidate_postgresql": [
+              0.035534934999986945,
+              0.03498911700000917,
+              0.035932169000034264
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.028939229999991767,
+            "candidate_redis": 0.02572334100000262,
+            "baseline_postgresql": 0.03283679499998016,
+            "candidate_postgresql": 0.035534934999986945
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "4.2": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.026715566999996554,
+              0.027291296999976566,
+              0.026629510999953254
+            ],
+            "candidate_redis": [
+              0.02454411699989123,
+              0.024287420999939968,
+              0.024416871999960676
+            ],
+            "baseline_postgresql": [
+              0.031903292000038164,
+              0.03171689599997762,
+              0.03214777799996682
+            ],
+            "candidate_postgresql": [
+              0.034228345000087756,
+              0.03466765899997881,
+              0.03511101100002634
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.026715566999996554,
+            "candidate_redis": 0.024416871999960676,
+            "baseline_postgresql": 0.031903292000038164,
+            "candidate_postgresql": 0.03466765899997881
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "4.3": {
+          "rows": 64,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.01996134199998778,
+              0.020753108999997494,
+              0.01995286699997223
+            ],
+            "candidate_redis": [
+              0.01929686200003289,
+              0.018604966999987482,
+              0.019150857999989057
+            ],
+            "baseline_postgresql": [
+              0.025352141999974265,
+              0.025175471000011385,
+              0.025340427000003274
+            ],
+            "candidate_postgresql": [
+              0.03812074199993276,
+              0.027665136999985407,
+              0.02750915200010695
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.01996134199998778,
+            "candidate_redis": 0.019150857999989057,
+            "baseline_postgresql": 0.025340427000003274,
+            "candidate_postgresql": 0.027665136999985407
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        }
+      }
+    },
+    "tpch": {
+      "count": 22,
+      "validated_redis_pairs": 22,
+      "before_seconds": 11.230371808000086,
+      "after_seconds": 11.047787264999783,
+      "change_percent": -1.6258103126223888,
+      "baseline_postgresql_fully_validated": 22,
+      "baseline_postgresql_seconds": 1.1304223700000193,
+      "fixture_manifests": {
+        "queries.sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+        "sources.sha256": "a8294ecef70a26b75fd80f32833914ea56a4486abb66ab05826ae98f02a43e6e"
+      },
+      "revisions": {
+        "baseline": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "24a84616bf008b18b8923f1e1c20c0130e370a7b",
+          "arrow_module_sha256": "03b53a0b80edca5cc10060153991025efae37b88c8b6a7fb95a8f2624ace298c",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "d673097480b52f9247e8ff5fd83fd85ed84e42c2"
+        },
+        "candidate": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "05ee8746e2b1c6eeedf2c77c0c8db1d9bc5268ad",
+          "arrow_module_sha256": "4249c2234f6018b92b6b997a2d9b968f53e504646cdbeef66f65b74698902df4",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "b3e37717adc842b19b84cb9c4ecd341f97f0959d"
+        }
+      },
+      "harness_file_sha256": {
+        "run.py": "f2fc9a8bedbbb225fe1e9fb5e57581e4a69b7f3414ac8aac8ec1b83ac31f9c3f",
+        "isolation.py": "701d67d2f098af3e6dee638616122945533d725f19a2542949760b095660a4ae",
+        "supervise.py": "77532c2c619c2cdb2a37e4f60dbd2a0013be9e1be463e0022b6d95dc0696b7fd",
+        "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+        "diagnostics.py": "a2c713476196be00d7d342ed02025abc80fecb86643c29213de274d1e77f64e4",
+        "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+      },
+      "queries": {
+        "1": {
+          "rows": 4,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.06523792699999831,
+              0.06422642100000076,
+              0.06299280899997939
+            ],
+            "candidate_redis": [
+              0.06507031800003915,
+              0.06252621800001634,
+              0.0627282870000272
+            ],
+            "baseline_postgresql": [
+              0.13026477500000055,
+              0.13187692500002868,
+              0.1349196809999853
+            ],
+            "candidate_postgresql": [
+              0.1425970249999864,
+              0.1350450439999804,
+              0.1316837790000136
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.06422642100000076,
+            "candidate_redis": 0.0627282870000272,
+            "baseline_postgresql": 0.13187692500002868,
+            "candidate_postgresql": 0.1350450439999804
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "2": {
+          "rows": 44,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.1627844739999773,
+              0.15701085800003511,
+              0.1656409139999937
+            ],
+            "candidate_redis": [
+              0.15885714800003825,
+              0.20167621300004157,
+              0.1625234929999806
+            ],
+            "baseline_postgresql": [
+              0.02398790900002723,
+              0.024003766000021187,
+              0.023756189999971866
+            ],
+            "candidate_postgresql": [
+              0.023804010999924685,
+              0.023864997999908155,
+              0.02368099699992854
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.1627844739999773,
+            "candidate_redis": 0.1625234929999806,
+            "baseline_postgresql": 0.02398790900002723,
+            "candidate_postgresql": 0.023804010999924685
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "3": {
+          "rows": 10,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.05294589999999744,
+              0.052502783000022646,
+              0.052526526999997714
+            ],
+            "candidate_redis": [
+              0.05674027899999601,
+              0.05088610799998605,
+              0.05164607500000784
+            ],
+            "baseline_postgresql": [
+              0.04277605799995854,
+              0.04173809799999617,
+              0.04168288700003586
+            ],
+            "candidate_postgresql": [
+              0.04276324199997816,
+              0.04168262999996841,
+              0.041577115999984926
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.052526526999997714,
+            "candidate_redis": 0.05164607500000784,
+            "baseline_postgresql": 0.04173809799999617,
+            "candidate_postgresql": 0.04168262999996841
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "4": {
+          "rows": 5,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.22004179300000715,
+              0.217560423000009,
+              0.22355826400001888
+            ],
+            "candidate_redis": [
+              0.21813908900003298,
+              0.22064249300001393,
+              0.2210394510000242
+            ],
+            "baseline_postgresql": [
+              0.016220555000018066,
+              0.015380101000005197,
+              0.01578413800001499
+            ],
+            "candidate_postgresql": [
+              0.01677404499992008,
+              0.01645573999996941,
+              0.0163764800000763
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.22004179300000715,
+            "candidate_redis": 0.22064249300001393,
+            "baseline_postgresql": 0.01578413800001499,
+            "candidate_postgresql": 0.01645573999996941
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "5": {
+          "rows": 5,
+          "samples_seconds": {
+            "baseline_redis": [
+              2.035868769999979,
+              1.9507328450000045,
+              1.8955702769999903
+            ],
+            "candidate_redis": [
+              1.925153575999957,
+              1.9152019580000115,
+              1.9392504050000525
+            ],
+            "baseline_postgresql": [
+              0.025663296999994145,
+              0.024605326999960653,
+              0.024104973000021346
+            ],
+            "candidate_postgresql": [
+              0.024068064999937633,
+              0.023933923999948092,
+              0.02371800000003077
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.9507328450000045,
+            "candidate_redis": 1.925153575999957,
+            "baseline_postgresql": 0.024605326999960653,
+            "candidate_postgresql": 0.023933923999948092
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "6": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.007301716000029046,
+              0.0071093349999955535,
+              0.00680355999998028
+            ],
+            "candidate_redis": [
+              0.0066772430000128224,
+              0.006313912999985405,
+              0.006404624999959196
+            ],
+            "baseline_postgresql": [
+              0.020996529000001374,
+              0.027382265999960964,
+              0.022442995000005794
+            ],
+            "candidate_postgresql": [
+              0.021283321999931104,
+              0.021180118999950537,
+              0.0213394119999748
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.0071093349999955535,
+            "candidate_redis": 0.006404624999959196,
+            "baseline_postgresql": 0.022442995000005794,
+            "candidate_postgresql": 0.021283321999931104
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "7": {
+          "rows": 4,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.3362016660000222,
+              0.34933705599996756,
+              0.34570746899998994
+            ],
+            "candidate_redis": [
+              0.33121958399999585,
+              0.36217541500002426,
+              0.3617255039999918
+            ],
+            "baseline_postgresql": [
+              0.051656181999987894,
+              0.05023000799997135,
+              0.04902670900003159
+            ],
+            "candidate_postgresql": [
+              0.05012826299991957,
+              0.0529235480000807,
+              0.054192037000007076
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.34570746899998994,
+            "candidate_redis": 0.3617255039999918,
+            "baseline_postgresql": 0.05023000799997135,
+            "candidate_postgresql": 0.0529235480000807
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "8": {
+          "rows": 2,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.33452469200000223,
+              0.3442277890000014,
+              0.3392865190000407
+            ],
+            "candidate_redis": [
+              0.3329815669999334,
+              0.33602944199992635,
+              0.33723439400000643
+            ],
+            "baseline_postgresql": [
+              0.03416870000000927,
+              0.034503215000029286,
+              0.03409363000002941
+            ],
+            "candidate_postgresql": [
+              0.033760153999992326,
+              0.03290539700003592,
+              0.03370892299994921
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.3392865190000407,
+            "candidate_redis": 0.33602944199992635,
+            "baseline_postgresql": 0.03416870000000927,
+            "candidate_postgresql": 0.03370892299994921
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "9": {
+          "rows": 175,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.8106610930000215,
+              1.8201668309999945,
+              1.8386115010000026
+            ],
+            "candidate_redis": [
+              1.8257781329999716,
+              1.7878808230000232,
+              1.7844698530000187
+            ],
+            "baseline_postgresql": [
+              0.15050846399998363,
+              0.147204596999984,
+              0.14792844599998034
+            ],
+            "candidate_postgresql": [
+              0.14547975200002838,
+              0.14560680900001444,
+              0.14409556500004328
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.8201668309999945,
+            "candidate_redis": 1.7878808230000232,
+            "baseline_postgresql": 0.14792844599998034,
+            "candidate_postgresql": 0.14547975200002838
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "10": {
+          "rows": 20,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.22654224300004,
+              1.2271106629999622,
+              1.2448415220000015
+            ],
+            "candidate_redis": [
+              1.2198596870000529,
+              1.2116034049998916,
+              1.2047798119999698
+            ],
+            "baseline_postgresql": [
+              0.046087478999993436,
+              0.046079678000012336,
+              0.04355225000000473
+            ],
+            "candidate_postgresql": [
+              0.043609995999986495,
+              0.04639141500001642,
+              0.04279267399999753
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.2271106629999622,
+            "candidate_redis": 1.2116034049998916,
+            "baseline_postgresql": 0.046079678000012336,
+            "candidate_postgresql": 0.043609995999986495
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "11": {
+          "rows": 2541,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.1558251710000036,
+              0.151539788999969,
+              0.15289856199996166
+            ],
+            "candidate_redis": [
+              0.1545796870000231,
+              0.15565615600007732,
+              0.15639779000002818
+            ],
+            "baseline_postgresql": [
+              0.017095732000029784,
+              0.015973988000041572,
+              0.016069358000038392
+            ],
+            "candidate_postgresql": [
+              0.015045104000023457,
+              0.014592869000011888,
+              0.014558254999997189
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.15289856199996166,
+            "candidate_redis": 0.15565615600007732,
+            "baseline_postgresql": 0.016069358000038392,
+            "candidate_postgresql": 0.014592869000011888
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "12": {
+          "rows": 2,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.4236590770000248,
+              0.42681516599998304,
+              0.4231830720000289
+            ],
+            "candidate_redis": [
+              0.43323937999991813,
+              0.41628297700003714,
+              0.41935999300005733
+            ],
+            "baseline_postgresql": [
+              0.024325468999961686,
+              0.024917059000017616,
+              0.024384859999997843
+            ],
+            "candidate_postgresql": [
+              0.02443661000006614,
+              0.02539318499998444,
+              0.024214429000039672
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.4236590770000248,
+            "candidate_redis": 0.41935999300005733,
+            "baseline_postgresql": 0.024384859999997843,
+            "candidate_postgresql": 0.02443661000006614
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "13": {
+          "rows": 37,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.6028525980000268,
+              1.5955035669999802,
+              1.6043697549999933
+            ],
+            "candidate_redis": [
+              1.5938061310000649,
+              1.586950801999933,
+              1.5908608390000154
+            ],
+            "baseline_postgresql": [
+              0.0890849269999876,
+              0.08246966299998348,
+              0.0969301650000034
+            ],
+            "candidate_postgresql": [
+              0.08325664899996355,
+              0.08158004200004143,
+              0.08149493799999163
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.6028525980000268,
+            "candidate_redis": 1.5908608390000154,
+            "baseline_postgresql": 0.0890849269999876,
+            "candidate_postgresql": 0.08158004200004143
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "14": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.24512482500000488,
+              0.24967011100000036,
+              0.25641487699999743
+            ],
+            "candidate_redis": [
+              0.24272611300000335,
+              0.24734581500001696,
+              0.25019489500004966
+            ],
+            "baseline_postgresql": [
+              0.015254148999986228,
+              0.01553681199999346,
+              0.015188347999981033
+            ],
+            "candidate_postgresql": [
+              0.013304363999964153,
+              0.012462507999998707,
+              0.012564785999984451
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.24967011100000036,
+            "candidate_redis": 0.24734581500001696,
+            "baseline_postgresql": 0.015254148999986228,
+            "candidate_postgresql": 0.012564785999984451
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "15": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.0225436950000244,
+              0.022429600000009486,
+              0.022259715000018332
+            ],
+            "candidate_redis": [
+              0.02215349599998717,
+              0.021636034000039217,
+              0.02175827799999297
+            ],
+            "baseline_postgresql": [
+              0.018389904999992268,
+              0.01825005699998883,
+              0.018309842000007848
+            ],
+            "candidate_postgresql": [
+              0.017851033999932042,
+              0.017366447999961565,
+              0.01693173699993622
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.022429600000009486,
+            "candidate_redis": 0.02175827799999297,
+            "baseline_postgresql": 0.018309842000007848,
+            "candidate_postgresql": 0.017366447999961565
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "16": {
+          "rows": 2762,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.32735773799998924,
+              0.3293232830000079,
+              0.33998170099999925
+            ],
+            "candidate_redis": [
+              0.3291555040000276,
+              0.32945682499996565,
+              0.3404677180000135
+            ],
+            "baseline_postgresql": [
+              0.04683230599999888,
+              0.046671660000015436,
+              0.046577608000006876
+            ],
+            "candidate_postgresql": [
+              0.04565265400003682,
+              0.04558920299996316,
+              0.04539334499997949
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.3293232830000079,
+            "candidate_redis": 0.32945682499996565,
+            "baseline_postgresql": 0.046671660000015436,
+            "candidate_postgresql": 0.04558920299996316
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "17": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.026125694000029398,
+              0.025674707999996826,
+              0.025748476999979175
+            ],
+            "candidate_redis": [
+              0.025672534000023006,
+              0.025278995000007853,
+              0.024459900000010748
+            ],
+            "baseline_postgresql": [
+              0.012707159000001411,
+              0.01265639499996496,
+              0.012682259000030172
+            ],
+            "candidate_postgresql": [
+              0.012814286999969227,
+              0.012665415000014946,
+              0.01275746600003913
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.025748476999979175,
+            "candidate_redis": 0.025278995000007853,
+            "baseline_postgresql": 0.012682259000030172,
+            "candidate_postgresql": 0.01275746600003913
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "18": {
+          "rows": 5,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.04416736100000662,
+              0.04186614700000746,
+              0.04169439700001476
+            ],
+            "candidate_redis": [
+              0.0446331169999894,
+              0.041236709000031624,
+              0.04099687799998719
+            ],
+            "baseline_postgresql": [
+              0.24923640100001876,
+              0.2454134090000366,
+              0.2490246950000028
+            ],
+            "candidate_postgresql": [
+              0.2439379339999732,
+              0.24401789500006998,
+              0.2449426120000453
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.04186614700000746,
+            "candidate_redis": 0.041236709000031624,
+            "baseline_postgresql": 0.2490246950000028,
+            "candidate_postgresql": 0.24401789500006998
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "19": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.04769782400001077,
+              0.046977255000001605,
+              0.04737441200001058
+            ],
+            "candidate_redis": [
+              0.043236102000037135,
+              0.04305989499994212,
+              0.04206709499999306
+            ],
+            "baseline_postgresql": [
+              0.005536359000018365,
+              0.005467787999975826,
+              0.005412020999983724
+            ],
+            "candidate_postgresql": [
+              0.004852941000081046,
+              0.004674381999961952,
+              0.004652007999993657
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.04737441200001058,
+            "candidate_redis": 0.04305989499994212,
+            "baseline_postgresql": 0.005467787999975826,
+            "candidate_postgresql": 0.004674381999961952
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "20": {
+          "rows": 9,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.04895263299999897,
+              0.04667073000001665,
+              0.04813169200002676
+            ],
+            "candidate_redis": [
+              0.04424990600000456,
+              0.04389916499985702,
+              0.04407533499988858
+            ],
+            "baseline_postgresql": [
+              0.03873312500002157,
+              0.03806839399999262,
+              0.03967621300000701
+            ],
+            "candidate_postgresql": [
+              0.03729469900008553,
+              0.036473353000019415,
+              0.03689095400000042
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.04813169200002676,
+            "candidate_redis": 0.04407533499988858,
+            "baseline_postgresql": 0.03873312500002157,
+            "candidate_postgresql": 0.03689095400000042
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "21": {
+          "rows": 47,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.341797893999967,
+              1.4333211459999688,
+              1.4240943720000132
+            ],
+            "candidate_redis": [
+              1.333021355000028,
+              1.3032531199999084,
+              1.340909725000074
+            ],
+            "baseline_postgresql": [
+              0.06896493400000736,
+              0.06576419499998565,
+              0.06604929399998127
+            ],
+            "candidate_postgresql": [
+              0.06465130900005533,
+              0.0664723419999973,
+              0.06676020199984123
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.4240943720000132,
+            "candidate_redis": 1.333021355000028,
+            "baseline_postgresql": 0.06604929399998127,
+            "candidate_postgresql": 0.0664723419999973
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "22": {
+          "rows": 7,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.6726306000000477,
+              0.6942811079999842,
+              0.662610175999987
+            ],
+            "candidate_redis": [
+              0.6654508879998957,
+              0.6807199320001018,
+              0.670339346999981
+            ],
+            "baseline_postgresql": [
+              0.009848188999967533,
+              0.009687922000011895,
+              0.0098526820000302
+            ],
+            "candidate_postgresql": [
+              0.009609456999896793,
+              0.00940760000003138,
+              0.009483966000061628
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.6726306000000477,
+            "candidate_redis": 0.670339346999981,
+            "baseline_postgresql": 0.009848188999967533,
+            "candidate_postgresql": 0.009483966000061628
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        }
+      }
+    },
+    "tpcds": {
+      "count": 99,
+      "validated_redis_pairs": 99,
+      "before_seconds": 50.29632043700008,
+      "after_seconds": 50.267554341001414,
+      "change_percent": -0.05719324147119842,
+      "baseline_postgresql_fully_validated": 99,
+      "baseline_postgresql_seconds": 35.60423858599984,
+      "fixture_manifests": {
+        "queries.sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+        "sources.sha256": "4e1d8b6d3b12b49e376757339d09eb11afa1babe3bfd298464549e2a369b6590"
+      },
+      "revisions": {
+        "baseline": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "24a84616bf008b18b8923f1e1c20c0130e370a7b",
+          "arrow_module_sha256": "03b53a0b80edca5cc10060153991025efae37b88c8b6a7fb95a8f2624ace298c",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "d673097480b52f9247e8ff5fd83fd85ed84e42c2"
+        },
+        "candidate": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "05ee8746e2b1c6eeedf2c77c0c8db1d9bc5268ad",
+          "arrow_module_sha256": "4249c2234f6018b92b6b997a2d9b968f53e504646cdbeef66f65b74698902df4",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "b3e37717adc842b19b84cb9c4ecd341f97f0959d"
+        }
+      },
+      "harness_file_sha256": {
+        "run.py": "f2fc9a8bedbbb225fe1e9fb5e57581e4a69b7f3414ac8aac8ec1b83ac31f9c3f",
+        "isolation.py": "701d67d2f098af3e6dee638616122945533d725f19a2542949760b095660a4ae",
+        "supervise.py": "77532c2c619c2cdb2a37e4f60dbd2a0013be9e1be463e0022b6d95dc0696b7fd",
+        "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+        "diagnostics.py": "a2c713476196be00d7d342ed02025abc80fecb86643c29213de274d1e77f64e4",
+        "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+      },
+      "queries": {
+        "1": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.42428299299996297,
+              0.42188920799998186,
+              0.4237213440000005
+            ],
+            "candidate_redis": [
+              0.4199446079999234,
+              0.4252124449999428,
+              0.4218156970000564
+            ],
+            "baseline_postgresql": [
+              1.6079951870000286,
+              1.6067944710000006,
+              1.6210349550000274
+            ],
+            "candidate_postgresql": [
+              1.6082727709999745,
+              1.61753282199993,
+              1.6030974440000136
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.4237213440000005,
+            "candidate_redis": 0.4218156970000564,
+            "baseline_postgresql": 1.6079951870000286,
+            "candidate_postgresql": 1.6082727709999745
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "2": {
+          "rows": 2513,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.20043250700001636,
+              0.20231860900003085,
+              0.20383738200001744
+            ],
+            "candidate_redis": [
+              0.19945070700009637,
+              0.19936764499993842,
+              0.20091293799987398
+            ],
+            "baseline_postgresql": [
+              0.12481353799995532,
+              0.12483339200002774,
+              0.12454692900001874
+            ],
+            "candidate_postgresql": [
+              0.12208222900017063,
+              0.12216765299990584,
+              0.12175568900011058
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.20231860900003085,
+            "candidate_redis": 0.19945070700009637,
+            "baseline_postgresql": 0.12481353799995532,
+            "candidate_postgresql": 0.12208222900017063
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "3": {
+          "rows": 15,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.06740609499996708,
+              0.06897959200000514,
+              0.06648307399996156
+            ],
+            "candidate_redis": [
+              0.06683029500004523,
+              0.06591250999986187,
+              0.06684461899999405
+            ],
+            "baseline_postgresql": [
+              0.004308560000026773,
+              0.004144834999976865,
+              0.004095828000004076
+            ],
+            "candidate_postgresql": [
+              0.004369732999975895,
+              0.004204714000024978,
+              0.004169232999856831
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.06740609499996708,
+            "candidate_redis": 0.06683029500004523,
+            "baseline_postgresql": 0.004144834999976865,
+            "candidate_postgresql": 0.004204714000024978
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "4": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              3.2334386379999955,
+              3.2437006920000044,
+              3.2443464809999796
+            ],
+            "candidate_redis": [
+              3.235147439000002,
+              3.2635135000000446,
+              3.265041912000015
+            ],
+            "baseline_postgresql": [
+              21.207587966999938,
+              21.144182709999995,
+              21.09512106300008
+            ],
+            "candidate_postgresql": [
+              21.04421692799997,
+              21.004741343999967,
+              21.063120940999852
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 3.2437006920000044,
+            "candidate_redis": 3.2635135000000446,
+            "baseline_postgresql": 21.144182709999995,
+            "candidate_postgresql": 21.04421692799997
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "5": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.20408451700006935,
+              0.2063388679999889,
+              0.2032860790000086
+            ],
+            "candidate_redis": [
+              0.20303912300005322,
+              0.20149314400009644,
+              0.2024587440000687
+            ],
+            "baseline_postgresql": [
+              0.04122563800001444,
+              0.040175184000077024,
+              0.041029342000001634
+            ],
+            "candidate_postgresql": [
+              0.03985100800014152,
+              0.039683273000036934,
+              0.03972765599996819
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.20408451700006935,
+            "candidate_redis": 0.2024587440000687,
+            "baseline_postgresql": 0.041029342000001634,
+            "candidate_postgresql": 0.03972765599996819
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "6": {
+          "rows": 12,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.23334856899998613,
+              0.2280390850000913,
+              0.22957240400000956
+            ],
+            "candidate_redis": [
+              0.22602042699986669,
+              0.2319628059999559,
+              0.22916037200002393
+            ],
+            "baseline_postgresql": [
+              0.6604266379999899,
+              0.658936103999963,
+              0.6618656080000846
+            ],
+            "candidate_postgresql": [
+              0.6603134399999817,
+              0.6615829460001805,
+              0.6599909670001125
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.22957240400000956,
+            "candidate_redis": 0.22916037200002393,
+            "baseline_postgresql": 0.6604266379999899,
+            "candidate_postgresql": 0.6603134399999817
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "7": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.08667259399999239,
+              0.08556874699991113,
+              0.08519459600006485
+            ],
+            "candidate_redis": [
+              0.08492604699995354,
+              0.08616008800004238,
+              0.08688774999995985
+            ],
+            "baseline_postgresql": [
+              0.06112286300003689,
+              0.0606737159999966,
+              0.06125051899994105
+            ],
+            "candidate_postgresql": [
+              0.061318897999854016,
+              0.061575316000016755,
+              0.06027109899991956
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.08556874699991113,
+            "candidate_redis": 0.08616008800004238,
+            "baseline_postgresql": 0.06112286300003689,
+            "candidate_postgresql": 0.061318897999854016
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "8": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.16580343500004346,
+              0.1634600390000287,
+              0.1643858249999539
+            ],
+            "candidate_redis": [
+              0.16150055899993276,
+              0.16288622699994448,
+              0.16763833000004524
+            ],
+            "baseline_postgresql": [
+              0.006816793999973925,
+              0.006751967000013792,
+              0.006780301000048894
+            ],
+            "candidate_postgresql": [
+              0.006864500000119733,
+              0.006824018999850523,
+              0.006945193000092331
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.1643858249999539,
+            "candidate_redis": 0.16288622699994448,
+            "baseline_postgresql": 0.006780301000048894,
+            "candidate_postgresql": 0.006864500000119733
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "9": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.02790521000008539,
+              0.028934409999919808,
+              0.02727951800000028
+            ],
+            "candidate_redis": [
+              0.02751625599989893,
+              0.02768542100011473,
+              0.028337468000017907
+            ],
+            "baseline_postgresql": [
+              0.17442133499991996,
+              0.16471532399998523,
+              0.17120821499997874
+            ],
+            "candidate_postgresql": [
+              0.1784334179999405,
+              0.16058819399995627,
+              0.17216417600002387
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.02790521000008539,
+            "candidate_redis": 0.02768542100011473,
+            "baseline_postgresql": 0.17120821499997874,
+            "candidate_postgresql": 0.17216417600002387
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "10": {
+          "rows": 2,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.30700487600006454,
+              0.30596620000005714,
+              0.30342919800000345
+            ],
+            "candidate_redis": [
+              0.30471755099983966,
+              0.3044545109999035,
+              0.303189409999959
+            ],
+            "baseline_postgresql": [
+              0.008008181999912267,
+              0.007898141999930886,
+              0.007831554999938817
+            ],
+            "candidate_postgresql": [
+              0.008038251000016317,
+              0.007906962000106432,
+              0.007845838000093863
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.30596620000005714,
+            "candidate_redis": 0.3044545109999035,
+            "baseline_postgresql": 0.007898141999930886,
+            "candidate_postgresql": 0.007906962000106432
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "11": {
+          "rows": 6,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.720633623000026,
+              1.7080886490000466,
+              1.6975234719999435
+            ],
+            "candidate_redis": [
+              1.6969264700001077,
+              1.6909004429999186,
+              1.7047187969999413
+            ],
+            "baseline_postgresql": [
+              2.4883041319999393,
+              2.4980780040000354,
+              2.49820579499999
+            ],
+            "candidate_postgresql": [
+              2.506884341999921,
+              2.4975403949999873,
+              2.5064909489999536
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.7080886490000466,
+            "candidate_redis": 1.6969264700001077,
+            "baseline_postgresql": 2.4980780040000354,
+            "candidate_postgresql": 2.5064909489999536
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "12": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.03489867799999047,
+              0.03509393900003488,
+              0.036969552999948974
+            ],
+            "candidate_redis": [
+              0.0347565360000317,
+              0.0364035759998842,
+              0.03458866599999055
+            ],
+            "baseline_postgresql": [
+              0.009224685000049249,
+              0.009115566999980729,
+              0.00911564900002304
+            ],
+            "candidate_postgresql": [
+              0.00937563999991653,
+              0.00923676700017495,
+              0.00919421899993722
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.03509393900003488,
+            "candidate_redis": 0.0347565360000317,
+            "baseline_postgresql": 0.00911564900002304,
+            "candidate_postgresql": 0.00923676700017495
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "13": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.7358886740000798,
+              0.7442175990000806,
+              0.7431591580000259
+            ],
+            "candidate_redis": [
+              0.7374215570000615,
+              0.7381991380000272,
+              0.7480923840000742
+            ],
+            "baseline_postgresql": [
+              0.03762452299997676,
+              0.03740672899994024,
+              0.03739245499991739
+            ],
+            "candidate_postgresql": [
+              0.03882191699995019,
+              0.03812585300011051,
+              0.0379191780000383
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.7431591580000259,
+            "candidate_redis": 0.7381991380000272,
+            "baseline_postgresql": 0.03740672899994024,
+            "candidate_postgresql": 0.03812585300011051
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "14": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              2.067768499000067,
+              2.051962634000006,
+              2.054815572999928
+            ],
+            "candidate_redis": [
+              2.0648546069999156,
+              2.0886998949999906,
+              2.0880763310001385
+            ],
+            "baseline_postgresql": [
+              1.1416409079999994,
+              1.1404018169999972,
+              1.1280745990000014
+            ],
+            "candidate_postgresql": [
+              1.1465790879999531,
+              1.1374146110001675,
+              1.1335976149998714
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 2.054815572999928,
+            "candidate_redis": 2.0880763310001385,
+            "baseline_postgresql": 1.1404018169999972,
+            "candidate_postgresql": 1.1374146110001675
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "15": {
+          "rows": 33,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.16182810500004052,
+              0.16191133100005572,
+              0.15748631799999657
+            ],
+            "candidate_redis": [
+              0.160024612999905,
+              0.1602751369998714,
+              0.16555377800000315
+            ],
+            "baseline_postgresql": [
+              0.01577011599999878,
+              0.015610885000000962,
+              0.01537916100005532
+            ],
+            "candidate_postgresql": [
+              0.015724479000027713,
+              0.0157977869998831,
+              0.01561236300017299
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.16182810500004052,
+            "candidate_redis": 0.1602751369998714,
+            "baseline_postgresql": 0.015610885000000962,
+            "candidate_postgresql": 0.015724479000027713
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "16": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.052636536000022716,
+              0.05021929600002295,
+              0.05233436699995764
+            ],
+            "candidate_redis": [
+              0.05133574299998145,
+              0.051549131999991005,
+              0.05076755499999308
+            ],
+            "baseline_postgresql": [
+              0.024557187000027625,
+              0.024539488000073106,
+              0.024547314999949776
+            ],
+            "candidate_postgresql": [
+              0.025332295999987764,
+              0.024634708999883514,
+              0.02473959200005993
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.05233436699995764,
+            "candidate_redis": 0.05133574299998145,
+            "baseline_postgresql": 0.024547314999949776,
+            "candidate_postgresql": 0.02473959200005993
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "17": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.18807299599995986,
+              0.18496482699993066,
+              0.19023717599998236
+            ],
+            "candidate_redis": [
+              0.18899252400001387,
+              0.1870675550001124,
+              0.1882923699999992
+            ],
+            "baseline_postgresql": [
+              0.04811573099993893,
+              0.047909167000057096,
+              0.04767042599996785
+            ],
+            "candidate_postgresql": [
+              0.04807675899996866,
+              0.0476084950000768,
+              0.04762402200003635
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.18807299599995986,
+            "candidate_redis": 0.1882923699999992,
+            "baseline_postgresql": 0.047909167000057096,
+            "candidate_postgresql": 0.04762402200003635
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "18": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.2432974700000159,
+              0.25041147699994326,
+              0.2432506000000103
+            ],
+            "candidate_redis": [
+              0.24230095600000823,
+              0.24214569700006905,
+              0.2453416460000426
+            ],
+            "baseline_postgresql": [
+              0.02744623099999899,
+              0.0270153730000402,
+              0.027061625999976968
+            ],
+            "candidate_postgresql": [
+              0.027370130999997855,
+              0.026970394000045417,
+              0.02714719100004004
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.2432974700000159,
+            "candidate_redis": 0.24230095600000823,
+            "baseline_postgresql": 0.027061625999976968,
+            "candidate_postgresql": 0.02714719100004004
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "19": {
+          "rows": 10,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.04640247800000452,
+              0.04787420499997097,
+              0.048401359999957094
+            ],
+            "candidate_redis": [
+              0.047978247999935775,
+              0.04776736400003756,
+              0.047549593999974604
+            ],
+            "baseline_postgresql": [
+              0.02116254800000661,
+              0.020970769000086875,
+              0.023174607999976615
+            ],
+            "candidate_postgresql": [
+              0.021592405000092185,
+              0.020982525999897916,
+              0.02110509700014518
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.04787420499997097,
+            "candidate_redis": 0.04776736400003756,
+            "baseline_postgresql": 0.02116254800000661,
+            "candidate_postgresql": 0.02110509700014518
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "20": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.03739214600000196,
+              0.037088010999923426,
+              0.03760823800007529
+            ],
+            "candidate_redis": [
+              0.037491520999992645,
+              0.03610192799987999,
+              0.038274210000054154
+            ],
+            "baseline_postgresql": [
+              0.005666990999998234,
+              0.005590230000052543,
+              0.0055156520000991804
+            ],
+            "candidate_postgresql": [
+              0.005621425000072122,
+              0.005469818999927156,
+              0.005401001999871369
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.03739214600000196,
+            "candidate_redis": 0.037491520999992645,
+            "baseline_postgresql": 0.005590230000052543,
+            "candidate_postgresql": 0.005469818999927156
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "21": {
+          "rows": 32,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.02460809399997288,
+              0.023701240000036705,
+              0.024603985999988254
+            ],
+            "candidate_redis": [
+              0.024301296000203365,
+              0.023902570000018386,
+              0.026999408000165204
+            ],
+            "baseline_postgresql": [
+              0.012736409000012827,
+              0.012585743999920851,
+              0.012848242000018217
+            ],
+            "candidate_postgresql": [
+              0.013139128000148048,
+              0.0130210669999542,
+              0.013012720999995508
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.024603985999988254,
+            "candidate_redis": 0.024301296000203365,
+            "baseline_postgresql": 0.012736409000012827,
+            "candidate_postgresql": 0.0130210669999542
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "22": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.4684603209999523,
+              0.48164397199991527,
+              0.4664877019999949
+            ],
+            "candidate_redis": [
+              0.4700581869999496,
+              0.4685332669998843,
+              0.47735943800012137
+            ],
+            "baseline_postgresql": [
+              0.05904395800007478,
+              0.05930909000005613,
+              0.059795515000018895
+            ],
+            "candidate_postgresql": [
+              0.05920105799987141,
+              0.05920190699998784,
+              0.05899640899997394
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.4684603209999523,
+            "candidate_redis": 0.4700581869999496,
+            "baseline_postgresql": 0.05930909000005613,
+            "candidate_postgresql": 0.05920105799987141
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "23": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              3.05609192299994,
+              3.0648924979999492,
+              3.056103394000047
+            ],
+            "candidate_redis": [
+              3.022557816000017,
+              3.0462271249998594,
+              3.0544420399999126
+            ],
+            "baseline_postgresql": [
+              0.3573039200000494,
+              0.3577156469999636,
+              0.35592761600003087
+            ],
+            "candidate_postgresql": [
+              0.3543988779999836,
+              0.3576058450000801,
+              0.35706521299994165
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 3.056103394000047,
+            "candidate_redis": 3.0462271249998594,
+            "baseline_postgresql": 0.3573039200000494,
+            "candidate_postgresql": 0.35706521299994165
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "24": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.03311957200003235,
+              0.032108961000062664,
+              0.03265849700005674
+            ],
+            "candidate_redis": [
+              0.033502469000040946,
+              0.03239794199998869,
+              0.03295321500013415
+            ],
+            "baseline_postgresql": [
+              0.003136552999990272,
+              0.0026696249999531574,
+              0.002703005000057601
+            ],
+            "candidate_postgresql": [
+              0.0030718200000592333,
+              0.0025513640000554005,
+              0.0026317610002024594
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.03265849700005674,
+            "candidate_redis": 0.03295321500013415,
+            "baseline_postgresql": 0.002703005000057601,
+            "candidate_postgresql": 0.0026317610002024594
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "25": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.14466550600002392,
+              0.1425465610000174,
+              0.15548680100005186
+            ],
+            "candidate_redis": [
+              0.14691774200014152,
+              0.14634391100003086,
+              0.1479423850000785
+            ],
+            "baseline_postgresql": [
+              0.06359855300001982,
+              0.06356432500001574,
+              0.06332159900000534
+            ],
+            "candidate_postgresql": [
+              0.06521957400013889,
+              0.06441343400001642,
+              0.06484501699992506
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.14466550600002392,
+            "candidate_redis": 0.14691774200014152,
+            "baseline_postgresql": 0.06356432500001574,
+            "candidate_postgresql": 0.06484501699992506
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "26": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.08813440100004755,
+              0.08955307600001561,
+              0.08737881000001835
+            ],
+            "candidate_redis": [
+              0.08933666799998718,
+              0.08727392000014333,
+              0.088446913000098
+            ],
+            "baseline_postgresql": [
+              0.041798501000016586,
+              0.04139059699991776,
+              0.04196658400007891
+            ],
+            "candidate_postgresql": [
+              0.04149164999989807,
+              0.041308480999987296,
+              0.04134147300010227
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.08813440100004755,
+            "candidate_redis": 0.088446913000098,
+            "baseline_postgresql": 0.041798501000016586,
+            "candidate_postgresql": 0.04134147300010227
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "27": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.11301237399993624,
+              0.11308258100007151,
+              0.11225696299993615
+            ],
+            "candidate_redis": [
+              0.11354393000010532,
+              0.11360018200002742,
+              0.1128914480000276
+            ],
+            "baseline_postgresql": [
+              0.06456363200004489,
+              0.06444409299990639,
+              0.0642027760000019
+            ],
+            "candidate_postgresql": [
+              0.06066820700016251,
+              0.06124005200013016,
+              0.06004868900004112
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.11301237399993624,
+            "candidate_redis": 0.11354393000010532,
+            "baseline_postgresql": 0.06444409299990639,
+            "candidate_postgresql": 0.06066820700016251
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "28": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.32872444400004497,
+              0.32687755200004176,
+              0.3282622360000005
+            ],
+            "candidate_redis": [
+              0.3329279019999376,
+              0.33171582799991484,
+              0.3286290739999913
+            ],
+            "baseline_postgresql": [
+              0.11926463899999362,
+              0.12180991899992932,
+              0.11828446699996675
+            ],
+            "candidate_postgresql": [
+              0.11440232499990088,
+              0.12143484500006707,
+              0.11736536000012165
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.3282622360000005,
+            "candidate_redis": 0.33171582799991484,
+            "baseline_postgresql": 0.11926463899999362,
+            "candidate_postgresql": 0.11736536000012165
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "29": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.18261723199998414,
+              0.1853983870000775,
+              0.17874699500009683
+            ],
+            "candidate_redis": [
+              0.18184354599998187,
+              0.1802670469999157,
+              0.17993362099991828
+            ],
+            "baseline_postgresql": [
+              0.04257423799992921,
+              0.04294013100002303,
+              0.04272145300001284
+            ],
+            "candidate_postgresql": [
+              0.042805620000081035,
+              0.04259760099989762,
+              0.04257614800008014
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.18261723199998414,
+            "candidate_redis": 0.1802670469999157,
+            "baseline_postgresql": 0.04272145300001284,
+            "candidate_postgresql": 0.04259760099989762
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "30": {
+          "rows": 21,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.2148738420000882,
+              0.2154552159998957,
+              0.2151800969999158
+            ],
+            "candidate_redis": [
+              0.21587334199989527,
+              0.2179535370000849,
+              0.21795921200009616
+            ],
+            "baseline_postgresql": [
+              0.16731059399990045,
+              0.167020932000014,
+              0.1668164819999447
+            ],
+            "candidate_postgresql": [
+              0.16586131300005036,
+              0.1663533240000561,
+              0.16652016700004424
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.2151800969999158,
+            "candidate_redis": 0.2179535370000849,
+            "baseline_postgresql": 0.167020932000014,
+            "candidate_postgresql": 0.1663533240000561
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "31": {
+          "rows": 3,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.7371932519999973,
+              0.7352548300000308,
+              0.7351860239999723
+            ],
+            "candidate_redis": [
+              0.7451370649998807,
+              0.7409279080000033,
+              0.7490040080001563
+            ],
+            "baseline_postgresql": [
+              0.3561360460000742,
+              0.3544347929999958,
+              0.35635387000002083
+            ],
+            "candidate_postgresql": [
+              0.3602742319999379,
+              0.35693068799992034,
+              0.35658274000002166
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.7352548300000308,
+            "candidate_redis": 0.7451370649998807,
+            "baseline_postgresql": 0.3561360460000742,
+            "candidate_postgresql": 0.35693068799992034
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "32": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.012299157000029481,
+              0.010925946999918779,
+              0.011180222999996658
+            ],
+            "candidate_redis": [
+              0.010860578000119858,
+              0.010536316000070656,
+              0.010821387000078175
+            ],
+            "baseline_postgresql": [
+              0.0016113600000835504,
+              0.001429306999966684,
+              0.0014141079999490103
+            ],
+            "candidate_postgresql": [
+              0.0016486529998473998,
+              0.0015850089998821204,
+              0.0016687410000031377
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.011180222999996658,
+            "candidate_redis": 0.010821387000078175,
+            "baseline_postgresql": 0.001429306999966684,
+            "candidate_postgresql": 0.0016486529998473998
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "33": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.2550484340000594,
+              0.25259517699998923,
+              0.25299230799998895
+            ],
+            "candidate_redis": [
+              0.25284018500019556,
+              0.25292855899988353,
+              0.25279241799989904
+            ],
+            "baseline_postgresql": [
+              0.03866791699999794,
+              0.03817513399997097,
+              0.038229994999937844
+            ],
+            "candidate_postgresql": [
+              0.038565056000152254,
+              0.03818499299995892,
+              0.03824462299985498
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.25299230799998895,
+            "candidate_redis": 0.25284018500019556,
+            "baseline_postgresql": 0.038229994999937844,
+            "candidate_postgresql": 0.03824462299985498
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "34": {
+          "rows": 51,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.14334338100002242,
+              0.1410882530000208,
+              0.14246652499991797
+            ],
+            "candidate_redis": [
+              0.143228820999866,
+              0.14234278499998254,
+              0.14327121599990278
+            ],
+            "baseline_postgresql": [
+              0.024500558999989153,
+              0.024440246000040133,
+              0.024498509000068225
+            ],
+            "candidate_postgresql": [
+              0.025638807999939672,
+              0.026295909000054962,
+              0.025334549000035622
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.14246652499991797,
+            "candidate_redis": 0.143228820999866,
+            "baseline_postgresql": 0.024498509000068225,
+            "candidate_postgresql": 0.025638807999939672
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "35": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.0527281449999464,
+              1.0368957580000142,
+              1.0317076000000043
+            ],
+            "candidate_redis": [
+              1.0430557000001954,
+              1.0532271770000534,
+              1.0342615510000996
+            ],
+            "baseline_postgresql": [
+              0.10281554400000914,
+              0.10310662599999887,
+              0.10266549100003886
+            ],
+            "candidate_postgresql": [
+              0.10221134299990808,
+              0.10253291300000456,
+              0.11003081400008341
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.0368957580000142,
+            "candidate_redis": 1.0430557000001954,
+            "baseline_postgresql": 0.10281554400000914,
+            "candidate_postgresql": 0.10253291300000456
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "36": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.5294704169999704,
+              0.5313071529999434,
+              0.5319973480000044
+            ],
+            "candidate_redis": [
+              0.5282129209999766,
+              0.5321973269999489,
+              0.5353495909998855
+            ],
+            "baseline_postgresql": [
+              0.03977226800009248,
+              0.03923825399999714,
+              0.03931494800008295
+            ],
+            "candidate_postgresql": [
+              0.03942307499983144,
+              0.03932767300011619,
+              0.03933760500012795
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.5313071529999434,
+            "candidate_redis": 0.5321973269999489,
+            "baseline_postgresql": 0.03931494800008295,
+            "candidate_postgresql": 0.03933760500012795
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "37": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.01019667900004606,
+              0.010408254000026318,
+              0.010695811000005051
+            ],
+            "candidate_redis": [
+              0.010842917999980273,
+              0.010262181000143755,
+              0.010119116000169015
+            ],
+            "baseline_postgresql": [
+              0.0018571619999647737,
+              0.0017268390000708678,
+              0.0017271980000259646
+            ],
+            "candidate_postgresql": [
+              0.001869553000005908,
+              0.0017494820001502376,
+              0.0017740910000156873
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.010408254000026318,
+            "candidate_redis": 0.010262181000143755,
+            "baseline_postgresql": 0.0017271980000259646,
+            "candidate_postgresql": 0.0017740910000156873
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "38": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.9768542269999898,
+              0.9687624760000517,
+              0.9651399860000538
+            ],
+            "candidate_redis": [
+              0.9551704580001115,
+              0.9763559339999119,
+              0.9768164199999774
+            ],
+            "baseline_postgresql": [
+              0.14354532900006234,
+              0.15306555400002253,
+              0.14364875699993718
+            ],
+            "candidate_postgresql": [
+              0.1484173579999606,
+              0.1491361840000991,
+              0.14865601299993614
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.9687624760000517,
+            "candidate_redis": 0.9763559339999119,
+            "baseline_postgresql": 0.14364875699993718,
+            "candidate_postgresql": 0.14865601299993614
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "39": {
+          "rows": 5,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.14355158700004722,
+              0.14372175999994852,
+              0.14282275100003972
+            ],
+            "candidate_redis": [
+              0.14203811799984578,
+              0.14801603099999738,
+              0.14111701599995286
+            ],
+            "baseline_postgresql": [
+              0.0731237100000044,
+              0.07624033800004781,
+              0.07321294799999123
+            ],
+            "candidate_postgresql": [
+              0.07336297300003025,
+              0.07708865099994,
+              0.07418529500000659
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.14355158700004722,
+            "candidate_redis": 0.14203811799984578,
+            "baseline_postgresql": 0.07321294799999123,
+            "candidate_postgresql": 0.07418529500000659
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "40": {
+          "rows": 44,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.1461578879999479,
+              0.14608683500000552,
+              0.14524360400002934
+            ],
+            "candidate_redis": [
+              0.14728999700014356,
+              0.1479196969999066,
+              0.1446924399999716
+            ],
+            "baseline_postgresql": [
+              0.011414811999998165,
+              0.008118908000028568,
+              0.008030530000041836
+            ],
+            "candidate_postgresql": [
+              0.011804295000047205,
+              0.008133102999863695,
+              0.007945688999825506
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.14608683500000552,
+            "candidate_redis": 0.14728999700014356,
+            "baseline_postgresql": 0.008118908000028568,
+            "candidate_postgresql": 0.008133102999863695
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "41": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.027751806999958717,
+              0.026058551000005536,
+              0.023998350000056234
+            ],
+            "candidate_redis": [
+              0.02675763399997777,
+              0.025364258000081463,
+              0.026350194000087868
+            ],
+            "baseline_postgresql": [
+              0.00996421599995756,
+              0.009837548999939827,
+              0.009798044000035588
+            ],
+            "candidate_postgresql": [
+              0.00987670400013485,
+              0.0098019120000572,
+              0.009811614999989615
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.026058551000005536,
+            "candidate_redis": 0.026350194000087868,
+            "baseline_postgresql": 0.009837548999939827,
+            "candidate_postgresql": 0.009811614999989615
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "42": {
+          "rows": 4,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.009469046000049275,
+              0.009325482000008378,
+              0.009187036000071203
+            ],
+            "candidate_redis": [
+              0.009319301999994423,
+              0.009438788000124987,
+              0.008741837000115993
+            ],
+            "baseline_postgresql": [
+              0.018119931000001088,
+              0.018127079999999296,
+              0.018013242000051832
+            ],
+            "candidate_postgresql": [
+              0.018339911000111897,
+              0.018706578000092122,
+              0.018250037000143493
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.009325482000008378,
+            "candidate_redis": 0.009319301999994423,
+            "baseline_postgresql": 0.018119931000001088,
+            "candidate_postgresql": 0.018339911000111897
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "43": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.6234783780000726,
+              0.6230765400000564,
+              0.6264644259999841
+            ],
+            "candidate_redis": [
+              0.6431521260001318,
+              0.634181301000126,
+              0.6383941100000357
+            ],
+            "baseline_postgresql": [
+              0.032475736000037614,
+              0.03187203300001329,
+              0.03219017900005383
+            ],
+            "candidate_postgresql": [
+              0.032634975000064514,
+              0.032580645000052755,
+              0.032273898000084955
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.6234783780000726,
+            "candidate_redis": 0.6383941100000357,
+            "baseline_postgresql": 0.03219017900005383,
+            "candidate_postgresql": 0.032580645000052755
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "44": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.009624260999999024,
+              0.009918900000002395,
+              0.009602698000094279
+            ],
+            "candidate_redis": [
+              0.010207995999962804,
+              0.010166029999936654,
+              0.009537044000126116
+            ],
+            "baseline_postgresql": [
+              0.0014302990000487625,
+              0.0012623470000789894,
+              0.0013045629999623998
+            ],
+            "candidate_postgresql": [
+              0.00139764299979106,
+              0.0013438739999855898,
+              0.0013816939999742317
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.009624260999999024,
+            "candidate_redis": 0.010166029999936654,
+            "baseline_postgresql": 0.0013045629999623998,
+            "candidate_postgresql": 0.0013816939999742317
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "45": {
+          "rows": 24,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.11747179899998628,
+              0.1150082400000656,
+              0.11586525799998526
+            ],
+            "candidate_redis": [
+              0.1168066049999652,
+              0.11927400299987312,
+              0.11646485999995093
+            ],
+            "baseline_postgresql": [
+              0.022660950000044977,
+              0.02284569100004319,
+              0.022749218000058136
+            ],
+            "candidate_postgresql": [
+              0.023312066000016785,
+              0.022804330999861122,
+              0.022793072000013126
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.11586525799998526,
+            "candidate_redis": 0.1168066049999652,
+            "baseline_postgresql": 0.022749218000058136,
+            "candidate_postgresql": 0.022804330999861122
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "46": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.3198866199999202,
+              0.31159636299992144,
+              0.31623739099995873
+            ],
+            "candidate_redis": [
+              0.3201392109999688,
+              0.31739791499990133,
+              0.31310270000017226
+            ],
+            "baseline_postgresql": [
+              0.04076458500003355,
+              0.04064287300002434,
+              0.04038729900003091
+            ],
+            "candidate_postgresql": [
+              0.04120106400000623,
+              0.040942183999959525,
+              0.04083257799993589
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.31623739099995873,
+            "candidate_redis": 0.31739791499990133,
+            "baseline_postgresql": 0.04064287300002434,
+            "candidate_postgresql": 0.040942183999959525
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "47": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.6436416299999337,
+              0.6389623580000716,
+              0.6432705619999979
+            ],
+            "candidate_redis": [
+              0.6402011630000288,
+              0.6541934910001146,
+              0.6546299380001983
+            ],
+            "baseline_postgresql": [
+              0.13266612400002487,
+              0.1340725630000179,
+              0.13333698799999638
+            ],
+            "candidate_postgresql": [
+              0.13616669200018805,
+              0.1358621909998874,
+              0.1360908419999305
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.6432705619999979,
+            "candidate_redis": 0.6541934910001146,
+            "baseline_postgresql": 0.13333698799999638,
+            "candidate_postgresql": 0.1360908419999305
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "48": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.8563481729999012,
+              0.8639629040000045,
+              0.8612111659999755
+            ],
+            "candidate_redis": [
+              0.8710519840001325,
+              0.8566929529999925,
+              0.853272521000008
+            ],
+            "baseline_postgresql": [
+              0.04508002799991573,
+              0.045307100999934846,
+              0.04475808400002279
+            ],
+            "candidate_postgresql": [
+              0.04529593300003398,
+              0.04519830999993246,
+              0.045273540999914985
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.8612111659999755,
+            "candidate_redis": 0.8566929529999925,
+            "baseline_postgresql": 0.04508002799991573,
+            "candidate_postgresql": 0.045273540999914985
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "49": {
+          "rows": 6,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.042819387000008646,
+              0.04341127600002892,
+              0.045184543999994276
+            ],
+            "candidate_redis": [
+              0.04347712200001297,
+              0.04356797299988102,
+              0.042956476999961524
+            ],
+            "baseline_postgresql": [
+              0.07071335700004511,
+              0.07016541799998777,
+              0.06991269000002376
+            ],
+            "candidate_postgresql": [
+              0.07002487800014023,
+              0.07040058899997348,
+              0.06924876799985213
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.04341127600002892,
+            "candidate_redis": 0.04347712200001297,
+            "baseline_postgresql": 0.07016541799998777,
+            "candidate_postgresql": 0.07002487800014023
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "50": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.26370526799996696,
+              0.2557941230001006,
+              0.2601791409999805
+            ],
+            "candidate_redis": [
+              0.2725197500001286,
+              0.2695696029998089,
+              0.2650548180001806
+            ],
+            "baseline_postgresql": [
+              0.014962466999918433,
+              0.014722736999942754,
+              0.014769462999993266
+            ],
+            "candidate_postgresql": [
+              0.015177044999973077,
+              0.015130457000168462,
+              0.01502458699997078
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.2601791409999805,
+            "candidate_redis": 0.2695696029998089,
+            "baseline_postgresql": 0.014769462999993266,
+            "candidate_postgresql": 0.015130457000168462
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "51": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              2.1478840670000636,
+              2.180410158999962,
+              2.18573779999997
+            ],
+            "candidate_redis": [
+              2.1574470139998994,
+              2.1881252810001115,
+              2.1572339060001013
+            ],
+            "baseline_postgresql": [
+              0.15996175299994775,
+              0.1598678390000714,
+              0.1674282400000493
+            ],
+            "candidate_postgresql": [
+              0.16536000300015985,
+              0.1597524640001211,
+              0.1602566870001283
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 2.180410158999962,
+            "candidate_redis": 2.1574470139998994,
+            "baseline_postgresql": 0.15996175299994775,
+            "candidate_postgresql": 0.1602566870001283
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "52": {
+          "rows": 11,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.012453252999989672,
+              0.013058283000077608,
+              0.012660188000040762
+            ],
+            "candidate_redis": [
+              0.014164318999974057,
+              0.012878663000037704,
+              0.012495438999849284
+            ],
+            "baseline_postgresql": [
+              0.018674897999972018,
+              0.01807894099999885,
+              0.018326645000001918
+            ],
+            "candidate_postgresql": [
+              0.01879693700016105,
+              0.018974479000007705,
+              0.018562738999889916
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.012660188000040762,
+            "candidate_redis": 0.012878663000037704,
+            "baseline_postgresql": 0.018326645000001918,
+            "candidate_postgresql": 0.01879693700016105
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "53": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.02929664999999204,
+              0.029734415000007175,
+              0.029028483999923083
+            ],
+            "candidate_redis": [
+              0.02962345900004948,
+              0.029366092999907778,
+              0.028618252000114808
+            ],
+            "baseline_postgresql": [
+              0.03027729099994758,
+              0.030783046999999897,
+              0.03022228300005736
+            ],
+            "candidate_postgresql": [
+              0.02967403699994975,
+              0.029372444000046016,
+              0.029913163999935932
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.02929664999999204,
+            "candidate_redis": 0.029366092999907778,
+            "baseline_postgresql": 0.03027729099994758,
+            "candidate_postgresql": 0.02967403699994975
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "54": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.1618283990000009,
+              0.1615464220000149,
+              0.159492795999995
+            ],
+            "candidate_redis": [
+              0.16400786199983486,
+              0.16547997599991504,
+              0.16829374100007044
+            ],
+            "baseline_postgresql": [
+              0.01817041499998595,
+              0.01788730700002361,
+              0.01763523099998565
+            ],
+            "candidate_postgresql": [
+              0.018192365999993854,
+              0.01815726699987863,
+              0.018100377000109802
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.1615464220000149,
+            "candidate_redis": 0.16547997599991504,
+            "baseline_postgresql": 0.01788730700002361,
+            "candidate_postgresql": 0.01815726699987863
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "55": {
+          "rows": 20,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.013077857999974185,
+              0.013000270000020464,
+              0.013096927999981745
+            ],
+            "candidate_redis": [
+              0.015272554999910426,
+              0.013056018000042968,
+              0.012707587000022613
+            ],
+            "baseline_postgresql": [
+              0.018369636999977956,
+              0.020051503999980014,
+              0.019016609999994216
+            ],
+            "candidate_postgresql": [
+              0.019549361000144927,
+              0.018928037000023323,
+              0.01888645200006067
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.013077857999974185,
+            "candidate_redis": 0.013056018000042968,
+            "baseline_postgresql": 0.019016609999994216,
+            "candidate_postgresql": 0.018928037000023323
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "56": {
+          "rows": 37,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.13832446599997184,
+              0.13220287399997233,
+              0.1271361630000456
+            ],
+            "candidate_redis": [
+              0.12951443599990853,
+              0.13575747499999125,
+              0.13294387800010554
+            ],
+            "baseline_postgresql": [
+              0.036096504000056484,
+              0.036450174000037805,
+              0.03578871299998809
+            ],
+            "candidate_postgresql": [
+              0.03513715400004003,
+              0.03514360899998792,
+              0.035610031999794955
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.13220287399997233,
+            "candidate_redis": 0.13294387800010554,
+            "baseline_postgresql": 0.036096504000056484,
+            "candidate_postgresql": 0.03514360899998792
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "57": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.4447605290000638,
+              0.4450105089999852,
+              0.43415948700010176
+            ],
+            "candidate_redis": [
+              0.4418617809999432,
+              0.43439796799998476,
+              0.4605536299998221
+            ],
+            "baseline_postgresql": [
+              0.08601090199999817,
+              0.08547270199994728,
+              0.08564857400006076
+            ],
+            "candidate_postgresql": [
+              0.08642760099996849,
+              0.08674757900007535,
+              0.08663223400003517
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.4447605290000638,
+            "candidate_redis": 0.4418617809999432,
+            "baseline_postgresql": 0.08564857400006076,
+            "candidate_postgresql": 0.08663223400003517
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "58": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.10102307700003621,
+              0.10351785800003199,
+              0.10747648300002766
+            ],
+            "candidate_redis": [
+              0.10056303299984393,
+              0.10459793999984868,
+              0.10112955899990084
+            ],
+            "baseline_postgresql": [
+              0.028413670999952956,
+              0.028292869999972936,
+              0.02817080399995575
+            ],
+            "candidate_postgresql": [
+              0.028496607000079166,
+              0.028249156000129005,
+              0.028288095000107205
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.10351785800003199,
+            "candidate_redis": 0.10112955899990084,
+            "baseline_postgresql": 0.028292869999972936,
+            "candidate_postgresql": 0.028288095000107205
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "59": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.7097702810000328,
+              1.7019547779999584,
+              1.7081787280000071
+            ],
+            "candidate_redis": [
+              1.7136352110001098,
+              1.7086616060000779,
+              1.7212839209998947
+            ],
+            "baseline_postgresql": [
+              1.7707910899999888,
+              1.7731863629999225,
+              1.7750596470000346
+            ],
+            "candidate_postgresql": [
+              1.7478927199999816,
+              1.7680877799998598,
+              1.7575373619999937
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.7081787280000071,
+            "candidate_redis": 1.7136352110001098,
+            "baseline_postgresql": 1.7731863629999225,
+            "candidate_postgresql": 1.7575373619999937
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "60": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.17770659200004957,
+              0.17291285700002845,
+              0.17663136800001666
+            ],
+            "candidate_redis": [
+              0.17780796100009866,
+              0.17496138800015615,
+              0.17081661800011716
+            ],
+            "baseline_postgresql": [
+              0.0752556459999596,
+              0.07599837300006129,
+              0.07416151699999318
+            ],
+            "candidate_postgresql": [
+              0.07715927599997485,
+              0.07650421800008189,
+              0.07723819100010587
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.17663136800001666,
+            "candidate_redis": 0.17496138800015615,
+            "baseline_postgresql": 0.0752556459999596,
+            "candidate_postgresql": 0.07715927599997485
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "61": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.20746081799995864,
+              0.2046902440000622,
+              0.20321885999999267
+            ],
+            "candidate_redis": [
+              0.19870471200010797,
+              0.2008658940001169,
+              0.20246271800010618
+            ],
+            "baseline_postgresql": [
+              0.04923568300000625,
+              0.04836592999993172,
+              0.04922994900005051
+            ],
+            "candidate_postgresql": [
+              0.04998382600001605,
+              0.052006144999950266,
+              0.04929938800000855
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.2046902440000622,
+            "candidate_redis": 0.2008658940001169,
+            "baseline_postgresql": 0.04922994900005051,
+            "candidate_postgresql": 0.04998382600001605
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "62": {
+          "rows": 6,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.22236564100001033,
+              0.2198923639999748,
+              0.22031450200006475
+            ],
+            "candidate_redis": [
+              0.22024775399995633,
+              0.21512133500004893,
+              0.2187902150001264
+            ],
+            "baseline_postgresql": [
+              0.02675555300004362,
+              0.026564361999930952,
+              0.026604513000052066
+            ],
+            "candidate_postgresql": [
+              0.026785739999922953,
+              0.0266879149999113,
+              0.026689987999816367
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.22031450200006475,
+            "candidate_redis": 0.2187902150001264,
+            "baseline_postgresql": 0.026604513000052066,
+            "candidate_postgresql": 0.026689987999816367
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "63": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.03121600600002239,
+              0.03089678800006368,
+              0.030827881000050184
+            ],
+            "candidate_redis": [
+              0.031020291999993788,
+              0.030646150999928068,
+              0.03130163600008018
+            ],
+            "baseline_postgresql": [
+              0.030056177000005846,
+              0.030381422000004932,
+              0.02991856899996037
+            ],
+            "candidate_postgresql": [
+              0.030120263000071645,
+              0.030276682000021538,
+              0.02997142000003805
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.03089678800006368,
+            "candidate_redis": 0.031020291999993788,
+            "baseline_postgresql": 0.030056177000005846,
+            "candidate_postgresql": 0.030120263000071645
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "64": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              2.6524889870000834,
+              2.6751012009999613,
+              2.6617234939999435
+            ],
+            "candidate_redis": [
+              2.6133668840000155,
+              2.6621898990001682,
+              2.6242924460000268
+            ],
+            "baseline_postgresql": [
+              0.13676650399997925,
+              0.13622105599995393,
+              0.1363703470000246
+            ],
+            "candidate_postgresql": [
+              0.13656639599980736,
+              0.13590167200004544,
+              0.1371209930000532
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 2.6617234939999435,
+            "candidate_redis": 2.6242924460000268,
+            "baseline_postgresql": 0.1363703470000246,
+            "candidate_postgresql": 0.13656639599980736
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "65": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.6523106050000251,
+              0.6607774310000423,
+              0.6635015330000442
+            ],
+            "candidate_redis": [
+              0.650460030999966,
+              0.664941380000073,
+              0.6525112560000252
+            ],
+            "baseline_postgresql": [
+              0.0728802999999516,
+              0.07332859500002087,
+              0.07282362199998715
+            ],
+            "candidate_postgresql": [
+              0.08258949699984441,
+              0.08434659699992153,
+              0.07750082399979874
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.6607774310000423,
+            "candidate_redis": 0.6525112560000252,
+            "baseline_postgresql": 0.0728802999999516,
+            "candidate_postgresql": 0.08258949699984441
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "66": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.48882468400006474,
+              0.4852172479999126,
+              0.5005743639999309
+            ],
+            "candidate_redis": [
+              0.4780479949999972,
+              0.4908928669999568,
+              0.48443261500005974
+            ],
+            "baseline_postgresql": [
+              0.04237337600000046,
+              0.03858882800000174,
+              0.038414165000062894
+            ],
+            "candidate_postgresql": [
+              0.04190681699992638,
+              0.037890937000156555,
+              0.03785652900000969
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.48882468400006474,
+            "candidate_redis": 0.48443261500005974,
+            "baseline_postgresql": 0.03858882800000174,
+            "candidate_postgresql": 0.037890937000156555
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "67": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              2.125246369000024,
+              2.101231525000003,
+              2.088911594000024
+            ],
+            "candidate_redis": [
+              2.076115055999935,
+              2.077330465000159,
+              2.0748239580000245
+            ],
+            "baseline_postgresql": [
+              0.1590490350000664,
+              0.15942245899998397,
+              0.15989745299998503
+            ],
+            "candidate_postgresql": [
+              0.24301843399985046,
+              0.2422944979998647,
+              0.24199030800014043
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 2.101231525000003,
+            "candidate_redis": 2.076115055999935,
+            "baseline_postgresql": 0.15942245899998397,
+            "candidate_postgresql": 0.2422944979998647
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "68": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.14931657700003598,
+              0.1494464389999166,
+              0.14815519199999017
+            ],
+            "candidate_redis": [
+              0.15001166199999716,
+              0.1499763620001886,
+              0.15142836700010776
+            ],
+            "baseline_postgresql": [
+              0.030390641999929358,
+              0.029985162000002674,
+              0.030155703999980688
+            ],
+            "candidate_postgresql": [
+              0.032777153000097314,
+              0.03282813599980727,
+              0.03321880599992255
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.14931657700003598,
+            "candidate_redis": 0.15001166199999716,
+            "baseline_postgresql": 0.030155703999980688,
+            "candidate_postgresql": 0.03282813599980727
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "69": {
+          "rows": 72,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.2930038609999883,
+              0.2909318389999953,
+              0.29101570500006346
+            ],
+            "candidate_redis": [
+              0.28665300699981344,
+              0.2876557839999805,
+              0.2876531930000965
+            ],
+            "baseline_postgresql": [
+              0.02359448100003192,
+              0.023175731000037558,
+              0.02391510899997229
+            ],
+            "candidate_postgresql": [
+              0.023920532999909483,
+              0.024687310999979672,
+              0.025195400000029622
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.29101570500006346,
+            "candidate_redis": 0.2876531930000965,
+            "baseline_postgresql": 0.02359448100003192,
+            "candidate_postgresql": 0.024687310999979672
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "70": {
+          "rows": 3,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.8499755590000859,
+              0.8461998500000618,
+              0.8544634999999516
+            ],
+            "candidate_redis": [
+              0.8395989690000079,
+              0.8410020569999688,
+              0.8409901940001419
+            ],
+            "baseline_postgresql": [
+              0.05742146000000048,
+              0.059039637999944716,
+              0.05710294199991495
+            ],
+            "candidate_postgresql": [
+              0.057284822000156055,
+              0.05733519700015677,
+              0.05681014900005721
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.8499755590000859,
+            "candidate_redis": 0.8409901940001419,
+            "baseline_postgresql": 0.05742146000000048,
+            "candidate_postgresql": 0.057284822000156055
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "71": {
+          "rows": 58,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.25279709500000536,
+              0.25072356199996193,
+              0.25344513799996093
+            ],
+            "candidate_redis": [
+              0.24951367299991034,
+              0.24962728299988157,
+              0.2515408690001095
+            ],
+            "baseline_postgresql": [
+              0.02575652199993783,
+              0.02204396199999792,
+              0.02239478700005293
+            ],
+            "candidate_postgresql": [
+              0.025201638999988063,
+              0.022120698999970045,
+              0.02183786799992049
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.25279709500000536,
+            "candidate_redis": 0.24962728299988157,
+            "baseline_postgresql": 0.02239478700005293,
+            "candidate_postgresql": 0.022120698999970045
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "72": {
+          "rows": 49,
+          "samples_seconds": {
+            "baseline_redis": [
+              2.10000569500005,
+              2.1080449070000213,
+              2.096337783000081
+            ],
+            "candidate_redis": [
+              2.064146773999937,
+              2.111448682999935,
+              2.086675934999903
+            ],
+            "baseline_postgresql": [
+              0.1360590819999743,
+              0.13041092599996773,
+              0.13051153100002466
+            ],
+            "candidate_postgresql": [
+              0.13796199900002648,
+              0.13223578299994188,
+              0.1302373680000528
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 2.10000569500005,
+            "candidate_redis": 2.086675934999903,
+            "baseline_postgresql": 0.13051153100002466,
+            "candidate_postgresql": 0.13223578299994188
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "73": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.074826643999927,
+              0.07480820099999619,
+              0.07518307899999854
+            ],
+            "candidate_redis": [
+              0.0757308039999316,
+              0.07370736900020347,
+              0.07493603300008544
+            ],
+            "baseline_postgresql": [
+              0.023457438999912483,
+              0.023496735999970042,
+              0.02322728100000404
+            ],
+            "candidate_postgresql": [
+              0.023821840999971755,
+              0.02346293200002947,
+              0.023596369999950184
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.074826643999927,
+            "candidate_redis": 0.07493603300008544,
+            "baseline_postgresql": 0.023457438999912483,
+            "candidate_postgresql": 0.023596369999950184
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "74": {
+          "rows": 7,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.9609177870000849,
+              0.9635066069999993,
+              0.9464695670000083
+            ],
+            "candidate_redis": [
+              0.9636889639998572,
+              0.9642493809999451,
+              0.9536430509999718
+            ],
+            "baseline_postgresql": [
+              1.0286583480000218,
+              1.0358123159999195,
+              1.023918545000015
+            ],
+            "candidate_postgresql": [
+              1.0332036570000582,
+              1.0279570539998986,
+              1.0292104850000214
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.9609177870000849,
+            "candidate_redis": 0.9636889639998572,
+            "baseline_postgresql": 1.0286583480000218,
+            "candidate_postgresql": 1.0292104850000214
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "75": {
+          "rows": 23,
+          "samples_seconds": {
+            "baseline_redis": [
+              2.3856125109999766,
+              2.3841054590000113,
+              2.392366700000025
+            ],
+            "candidate_redis": [
+              2.396515218999866,
+              2.381815799999913,
+              2.38043569499996
+            ],
+            "baseline_postgresql": [
+              0.15814834400009659,
+              0.1559756080000625,
+              0.1561272100000224
+            ],
+            "candidate_postgresql": [
+              0.15849873399997705,
+              0.1554371560000618,
+              0.1555351580000206
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 2.3856125109999766,
+            "candidate_redis": 2.381815799999913,
+            "baseline_postgresql": 0.1561272100000224,
+            "candidate_postgresql": 0.1555351580000206
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "76": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.6155894009999656,
+              1.6251135559999739,
+              1.6453153779999639
+            ],
+            "candidate_redis": [
+              1.627637998999944,
+              1.629403413000091,
+              1.6275037990001238
+            ],
+            "baseline_postgresql": [
+              0.026920031999907224,
+              0.026678534999973635,
+              0.026621874000056778
+            ],
+            "candidate_postgresql": [
+              0.02696203699997568,
+              0.02714645199989718,
+              0.02677158300002702
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.6251135559999739,
+            "candidate_redis": 1.627637998999944,
+            "baseline_postgresql": 0.026678534999973635,
+            "candidate_postgresql": 0.02696203699997568
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "77": {
+          "rows": 10,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.6331195259999731,
+              0.6359113020000677,
+              0.6330266530000017
+            ],
+            "candidate_redis": [
+              0.6355077379998875,
+              0.6332687970000279,
+              0.6331763410000804
+            ],
+            "baseline_postgresql": [
+              0.02658986099993399,
+              0.029496805000007953,
+              0.02664587100002791
+            ],
+            "candidate_postgresql": [
+              0.02670608199991875,
+              0.030093579999856956,
+              0.026731709999921804
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.6331195259999731,
+            "candidate_redis": 0.6332687970000279,
+            "baseline_postgresql": 0.02664587100002791,
+            "candidate_postgresql": 0.026731709999921804
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "78": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.7001781809999557,
+              1.7068142449999186,
+              1.706880534999982
+            ],
+            "candidate_redis": [
+              1.7105301149999832,
+              1.683386849000044,
+              1.7145764150000105
+            ],
+            "baseline_postgresql": [
+              0.4099398849999716,
+              0.40674541700002464,
+              0.4038076369999999
+            ],
+            "candidate_postgresql": [
+              0.40791441700002906,
+              0.40588724499980344,
+              0.41380299400020704
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.7068142449999186,
+            "candidate_redis": 1.7105301149999832,
+            "baseline_postgresql": 0.40674541700002464,
+            "candidate_postgresql": 0.40791441700002906
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "79": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.23012559699998292,
+              0.23073287299996537,
+              0.22972788800007038
+            ],
+            "candidate_redis": [
+              0.23083773799999108,
+              0.22971799600009035,
+              0.23149420400000054
+            ],
+            "baseline_postgresql": [
+              0.04395798600000944,
+              0.03745043899994016,
+              0.03755258399996819
+            ],
+            "candidate_postgresql": [
+              0.03832233800017093,
+              0.03695640999990246,
+              0.039752455999860103
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.23012559699998292,
+            "candidate_redis": 0.23083773799999108,
+            "baseline_postgresql": 0.03755258399996819,
+            "candidate_postgresql": 0.03832233800017093
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "80": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.6087657130000252,
+              0.6188039099999969,
+              0.6133512449999898
+            ],
+            "candidate_redis": [
+              0.6181937989999824,
+              0.622735652999836,
+              0.6186869339999248
+            ],
+            "baseline_postgresql": [
+              0.044378900999959114,
+              0.04426427299995339,
+              0.04402052000000367
+            ],
+            "candidate_postgresql": [
+              0.04449297500013927,
+              0.044676928000171756,
+              0.04383644400013509
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.6133512449999898,
+            "candidate_redis": 0.6186869339999248,
+            "baseline_postgresql": 0.04426427299995339,
+            "candidate_postgresql": 0.04449297500013927
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "81": {
+          "rows": 34,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.30308284399995955,
+              0.2986394089999749,
+              0.2972241559999702
+            ],
+            "candidate_redis": [
+              0.301274463000027,
+              0.29433154399998784,
+              0.2928397200000745
+            ],
+            "baseline_postgresql": [
+              0.6250160459999279,
+              0.6213955489999989,
+              0.6261057340000207
+            ],
+            "candidate_postgresql": [
+              0.6285701269998754,
+              0.6252155810000204,
+              0.6255054949999703
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.2986394089999749,
+            "candidate_redis": 0.29433154399998784,
+            "baseline_postgresql": 0.6250160459999279,
+            "candidate_postgresql": 0.6255054949999703
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "82": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.009702414000003046,
+              0.009320903000002545,
+              0.00995459499995377
+            ],
+            "candidate_redis": [
+              0.010477763999915624,
+              0.009998093999911362,
+              0.010253825000063443
+            ],
+            "baseline_postgresql": [
+              0.0018778239999619473,
+              0.001708452999992005,
+              0.001717847999998412
+            ],
+            "candidate_postgresql": [
+              0.001826732999916203,
+              0.0016602319999492465,
+              0.0017266959998778475
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.009702414000003046,
+            "candidate_redis": 0.010253825000063443,
+            "baseline_postgresql": 0.001717847999998412,
+            "candidate_postgresql": 0.0017266959998778475
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "83": {
+          "rows": 6,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.4306952380001121,
+              0.43253999700004897,
+              0.4415106310000283
+            ],
+            "candidate_redis": [
+              0.43994006699995225,
+              0.44136924200006433,
+              0.44246472800000447
+            ],
+            "baseline_postgresql": [
+              0.02083647499989638,
+              0.02371610599993801,
+              0.020728494999957547
+            ],
+            "candidate_postgresql": [
+              0.022221432000151253,
+              0.023996295999950235,
+              0.020985705999919446
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.43253999700004897,
+            "candidate_redis": 0.44136924200006433,
+            "baseline_postgresql": 0.02083647499989638,
+            "candidate_postgresql": 0.022221432000151253
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "84": {
+          "rows": 4,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.4319508040000528,
+              0.42470437999986643,
+              0.43964671499998076
+            ],
+            "candidate_redis": [
+              0.43441836399983913,
+              0.4312733140000091,
+              0.44503340100004607
+            ],
+            "baseline_postgresql": [
+              0.005000759000040489,
+              0.00478559199996198,
+              0.004819377000103486
+            ],
+            "candidate_postgresql": [
+              0.0048857599999792,
+              0.004775354999992487,
+              0.004759095000054003
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.4319508040000528,
+            "candidate_redis": 0.43441836399983913,
+            "baseline_postgresql": 0.004819377000103486,
+            "candidate_postgresql": 0.004775354999992487
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "85": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.18032529399988562,
+              0.18282143500005077,
+              0.1829341249999743
+            ],
+            "candidate_redis": [
+              0.18530998900018858,
+              0.1797629049999614,
+              0.1798405100000764
+            ],
+            "baseline_postgresql": [
+              0.026587146999872857,
+              0.02640490600015255,
+              0.02667940599985741
+            ],
+            "candidate_postgresql": [
+              0.026709447999792246,
+              0.02812990200004606,
+              0.026753206999956092
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.18282143500005077,
+            "candidate_redis": 0.1798405100000764,
+            "baseline_postgresql": 0.026587146999872857,
+            "candidate_postgresql": 0.026753206999956092
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "86": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.14782164899997952,
+              0.14367663100006212,
+              0.14689158700002736
+            ],
+            "candidate_redis": [
+              0.14150870899993606,
+              0.1447826940000141,
+              0.14923325199993087
+            ],
+            "baseline_postgresql": [
+              0.03630756999996265,
+              0.03571631700015132,
+              0.03582560399991053
+            ],
+            "candidate_postgresql": [
+              0.036393385000110356,
+              0.036236155000096915,
+              0.03654166899991651
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.14689158700002736,
+            "candidate_redis": 0.1447826940000141,
+            "baseline_postgresql": 0.03582560399991053,
+            "candidate_postgresql": 0.036393385000110356
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "87": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.9817136249998839,
+              0.9747707100000298,
+              0.9760516080000343
+            ],
+            "candidate_redis": [
+              0.9905657689998861,
+              0.9850674060000983,
+              0.9787123039998278
+            ],
+            "baseline_postgresql": [
+              0.14819418499996573,
+              0.14648170100008429,
+              0.1459763089999342
+            ],
+            "candidate_postgresql": [
+              0.14922452200016778,
+              0.15282150400003047,
+              0.15034901500007436
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.9760516080000343,
+            "candidate_redis": 0.9850674060000983,
+            "baseline_postgresql": 0.14648170100008429,
+            "candidate_postgresql": 0.15034901500007436
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "88": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.41778441399992516,
+              0.41589269599990075,
+              0.41919345599990265
+            ],
+            "candidate_redis": [
+              0.418692012000065,
+              0.4186717449999833,
+              0.41686038300008477
+            ],
+            "baseline_postgresql": [
+              0.04011041899980228,
+              0.038825466999924174,
+              0.04163798099989435
+            ],
+            "candidate_postgresql": [
+              0.03977084200005265,
+              0.039676013999951465,
+              0.03935211500015612
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.41778441399992516,
+            "candidate_redis": 0.4186717449999833,
+            "baseline_postgresql": 0.04011041899980228,
+            "candidate_postgresql": 0.039676013999951465
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "89": {
+          "rows": 100,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.08164500399993813,
+              0.08469848599997931,
+              0.08330998600013118
+            ],
+            "candidate_redis": [
+              0.08070634399996379,
+              0.08217737299992223,
+              0.08236052200004451
+            ],
+            "baseline_postgresql": [
+              0.026758928999925047,
+              0.026237569999921107,
+              0.02605666700014808
+            ],
+            "candidate_postgresql": [
+              0.026839540999844758,
+              0.02670461200000318,
+              0.02698259099997813
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.08330998600013118,
+            "candidate_redis": 0.08217737299992223,
+            "baseline_postgresql": 0.026237569999921107,
+            "candidate_postgresql": 0.026839540999844758
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "90": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.1180257480000364,
+              0.11333164500001658,
+              0.1160008150000067
+            ],
+            "candidate_redis": [
+              0.11495008399992912,
+              0.11945855300018593,
+              0.11606829900006232
+            ],
+            "baseline_postgresql": [
+              0.0017954659999759315,
+              0.0015422470000885369,
+              0.001554403000000093
+            ],
+            "candidate_postgresql": [
+              0.0018181210000420833,
+              0.0015424460000303952,
+              0.0014800760000071023
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.1160008150000067,
+            "candidate_redis": 0.11606829900006232,
+            "baseline_postgresql": 0.001554403000000093,
+            "candidate_postgresql": 0.0015424460000303952
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "91": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.044020730000056574,
+              0.04322694400002547,
+              0.044051610999986224
+            ],
+            "candidate_redis": [
+              0.044843723000212776,
+              0.044978910999816435,
+              0.044282002000045395
+            ],
+            "baseline_postgresql": [
+              0.005851949000089007,
+              0.005660442999896986,
+              0.00569554200001221
+            ],
+            "candidate_postgresql": [
+              0.005743273999996745,
+              0.0056263070000568405,
+              0.005609262999996645
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.044020730000056574,
+            "candidate_redis": 0.044843723000212776,
+            "baseline_postgresql": 0.00569554200001221,
+            "candidate_postgresql": 0.0056263070000568405
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "92": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.013388911999982156,
+              0.013113246999864714,
+              0.012759708999965369
+            ],
+            "candidate_redis": [
+              0.013414302000001044,
+              0.013044787999888285,
+              0.013685233999922275
+            ],
+            "baseline_postgresql": [
+              0.007406705999983387,
+              0.007307748999892283,
+              0.007375886000090759
+            ],
+            "candidate_postgresql": [
+              0.007441495000193754,
+              0.007303389000071547,
+              0.007347163000076762
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.013113246999864714,
+            "candidate_redis": 0.013414302000001044,
+            "baseline_postgresql": 0.007375886000090759,
+            "candidate_postgresql": 0.007347163000076762
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "93": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.00900448399988818,
+              0.008632978000150615,
+              0.008695827999872563
+            ],
+            "candidate_redis": [
+              0.008791371000143045,
+              0.009377914999959103,
+              0.009386187000018253
+            ],
+            "baseline_postgresql": [
+              0.006760595999821817,
+              0.006635491999986698,
+              0.00682565700003579
+            ],
+            "candidate_postgresql": [
+              0.006947770999886416,
+              0.006879798999989362,
+              0.0069982279999294406
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.008695827999872563,
+            "candidate_redis": 0.009377914999959103,
+            "baseline_postgresql": 0.006760595999821817,
+            "candidate_postgresql": 0.006947770999886416
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "94": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.020100181000088924,
+              0.020340638999869043,
+              0.02064994400006981
+            ],
+            "candidate_redis": [
+              0.0197134529998948,
+              0.020175315000187766,
+              0.019795761999830574
+            ],
+            "baseline_postgresql": [
+              0.0029034100000444596,
+              0.0024501130001226556,
+              0.0024892490000638645
+            ],
+            "candidate_postgresql": [
+              0.0029590210001515516,
+              0.0025463069998750143,
+              0.0025443129998166114
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.020340638999869043,
+            "candidate_redis": 0.019795761999830574,
+            "baseline_postgresql": 0.0024892490000638645,
+            "candidate_postgresql": 0.0025463069998750143
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "95": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.7516053270001066,
+              0.7695404439998583,
+              0.7709129879999637
+            ],
+            "candidate_redis": [
+              0.778169410999908,
+              0.7559520370000428,
+              0.7617142359999889
+            ],
+            "baseline_postgresql": [
+              0.0028643309999552002,
+              0.002452847000085967,
+              0.002566646000104811
+            ],
+            "candidate_postgresql": [
+              0.002667576000021654,
+              0.0023123900000427966,
+              0.0023244060000706668
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.7695404439998583,
+            "candidate_redis": 0.7617142359999889,
+            "baseline_postgresql": 0.002566646000104811,
+            "candidate_postgresql": 0.0023244060000706668
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "96": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.04529381399993326,
+              0.04611270300006254,
+              0.045857948000048054
+            ],
+            "candidate_redis": [
+              0.04591173900007561,
+              0.045597647000022334,
+              0.04459181500010345
+            ],
+            "baseline_postgresql": [
+              0.007113934000017252,
+              0.0068259340000622615,
+              0.0068092870001237316
+            ],
+            "candidate_postgresql": [
+              0.007086419999950522,
+              0.007108116999916092,
+              0.006813315000044895
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.045857948000048054,
+            "candidate_redis": 0.045597647000022334,
+            "baseline_postgresql": 0.0068259340000622615,
+            "candidate_postgresql": 0.007086419999950522
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "97": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.9059222930000033,
+              0.9152838610000344,
+              0.9090399910000997
+            ],
+            "candidate_redis": [
+              0.8914867929997854,
+              0.9253241870001148,
+              0.9056303290001324
+            ],
+            "baseline_postgresql": [
+              0.05604523100009828,
+              0.05598938800017095,
+              0.055476214999998774
+            ],
+            "candidate_postgresql": [
+              0.05635082000003422,
+              0.05568777799999225,
+              0.05569323499980783
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.9090399910000997,
+            "candidate_redis": 0.9056303290001324,
+            "baseline_postgresql": 0.05598938800017095,
+            "candidate_postgresql": 0.05569323499980783
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "98": {
+          "rows": 250,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.052300246999948286,
+              0.05325051799991343,
+              0.05287650299987945
+            ],
+            "candidate_redis": [
+              0.05213162700010798,
+              0.05166850900013742,
+              0.05157089499994072
+            ],
+            "baseline_postgresql": [
+              0.017931860000089728,
+              0.017859893999911947,
+              0.01777550099996006
+            ],
+            "candidate_postgresql": [
+              0.01848728300001312,
+              0.01810654800010525,
+              0.017933335000179795
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.05287650299987945,
+            "candidate_redis": 0.05166850900013742,
+            "baseline_postgresql": 0.017859893999911947,
+            "candidate_postgresql": 0.01810654800010525
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "99": {
+          "rows": 6,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.37567354400016484,
+              0.3624466650001068,
+              0.365557883999827
+            ],
+            "candidate_redis": [
+              0.37507470499986084,
+              0.37356692599996677,
+              0.37260170400008974
+            ],
+            "baseline_postgresql": [
+              0.0334312319998844,
+              0.03349860699995588,
+              0.03358359999992899
+            ],
+            "candidate_postgresql": [
+              0.0342013950000819,
+              0.0332962579998366,
+              0.03342230000021118
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.365557883999827,
+            "candidate_redis": 0.37356692599996677,
+            "baseline_postgresql": 0.03349860699995588,
+            "candidate_postgresql": 0.03342230000021118
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        }
+      }
+    }
+  },
+  "effective_profiles": {
+    "ssb": {
+      "profile": "fastest",
+      "backend": "arrow",
+      "aggregate_pushdown": "exact",
+      "compute": true,
+      "optimization_env_sha256": "0233106ddf1181bce832eb78b477e886c94c10b2d69926808adc98447b5bd34f",
+      "projection_sha256": "8a8eeae5e2dc739c73201023b523e70bf69000178652af21cc949ef7fc366356"
+    },
+    "tpch": {
+      "profile": "fastest",
+      "backend": "arrow",
+      "aggregate_pushdown": "exact",
+      "compute": true,
+      "optimization_env_sha256": "24be23311d18ebf2e528cbc868684e505e27135d4b966254d2f2c9f05de79347",
+      "projection_sha256": "76e5b8fb1ecdcd434e861cdfea922d4ab29b609dafc985a0267a837039a37d6e"
+    },
+    "tpcds": {
+      "profile": "fastest",
+      "backend": "arrow",
+      "aggregate_pushdown": "exact",
+      "compute": true,
+      "optimization_env_sha256": "0c2ea5e20260a659f26a69a5ed712597aacf10509fece3d645a950bac087a6ec",
+      "projection_sha256": "01a994317545b17e2f19c0aee3272b9e1b75feaff7e92e06a12b5d246a93ba29"
+    }
+  },
+  "cleanup_receipt": {
+    "verified_terminated_instances": 3,
+    "verified_residual_root_volumes": 0,
+    "verified_residual_network_interfaces": 0,
+    "elapsed_instance_minutes_upper_bound": 84.91,
+    "public_on_demand_compute_and_root_storage_usd_upper_bound": 0.48,
+    "note": "Estimate excludes incidental transfer and uses public us-west-2 on-demand and gp3 rates."
+  },
+  "fact_reduction_command_experiment": {
+    "baseline": {
+      "rows": 32768,
+      "pages": 4,
+      "result": [
+        {
+          "filter_percent_parameter": 0,
+          "grouped": false,
+          "qualified_rows": 0,
+          "median_microseconds": 1199.4850000000001,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            1204.77,
+            1263.235,
+            1260.569,
+            1177.062,
+            1214.831,
+            1175.131,
+            1138.37,
+            1218.441,
+            1172.076,
+            1156.236,
+            1253.021,
+            1201.944,
+            1218.753,
+            1192.48,
+            1175.793,
+            1247.904,
+            1258.948,
+            1204.225,
+            1195.964,
+            1185.682,
+            1219.033,
+            1197.026,
+            1149.227,
+            1172.712,
+            1186.218,
+            1139.169,
+            1207.314,
+            1188.167,
+            1206.947,
+            1239.645
+          ],
+          "result_sha256": "f68aee0c79daf6451960e12aadfd67b8ee4243e51845ae2a01a5cab6bae6a939"
+        },
+        {
+          "filter_percent_parameter": 1,
+          "grouped": false,
+          "qualified_rows": 328,
+          "median_microseconds": 1214.5210000000002,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            1272.501,
+            1210.447,
+            1170.263,
+            1263.95,
+            1235.432,
+            1180.122,
+            1166.223,
+            1215.378,
+            1272.786,
+            1227.732,
+            1239.587,
+            1192.271,
+            1169.847,
+            1221.941,
+            1203.127,
+            1230.56,
+            1296.438,
+            1166.274,
+            1197.183,
+            1202.642,
+            1239.588,
+            1267.639,
+            1184.63,
+            1220.003,
+            1175.719,
+            1176.1,
+            1221.215,
+            1215.342,
+            1191.904,
+            1213.7
+          ],
+          "result_sha256": "b7c55888e920d9171bfc0588aa1d8db71a52ca2860cbee9e6b18b909f59db133"
+        },
+        {
+          "filter_percent_parameter": 50,
+          "grouped": false,
+          "qualified_rows": 16400,
+          "median_microseconds": 1915.5115,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            1926.103,
+            1995.427,
+            1935.607,
+            1928.59,
+            1890.214,
+            1920.133,
+            1908.856,
+            1933.353,
+            1921.758,
+            1915.439,
+            1875.982,
+            1924.038,
+            1906.702,
+            1894.065,
+            1919.393,
+            1976.238,
+            1918.278,
+            1934.876,
+            1909.311,
+            1873.509,
+            1876.909,
+            1923.522,
+            1904.367,
+            1889.784,
+            1933.158,
+            1889.049,
+            1914.692,
+            1899.349,
+            1915.584,
+            1842.007
+          ],
+          "result_sha256": "9af410c875b0177347a87474681d8d1e502d72ff2239cafb0258646c7ced35b4"
+        },
+        {
+          "filter_percent_parameter": 100,
+          "grouped": false,
+          "qualified_rows": 32768,
+          "median_microseconds": 2595.6255,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            2634.974,
+            2882.858,
+            2554.799,
+            2622.984,
+            2689.348,
+            2588.911,
+            2569.48,
+            2641.269,
+            2569.846,
+            2649.406,
+            2576.121,
+            2593.896,
+            2597.355,
+            2577.304,
+            2701.596,
+            2605.645,
+            2632.796,
+            2649.704,
+            2639.26,
+            2615.047,
+            2575.565,
+            2576.389,
+            2578.433,
+            2571.561,
+            2629.631,
+            2585.305,
+            2590.331,
+            2628.533,
+            2564.656,
+            2574.28
+          ],
+          "result_sha256": "5daf1fa2fa4373eb04a413276aa67dd94ba290b5bc409dc32e4589fa5b260940"
+        },
+        {
+          "filter_percent_parameter": 0,
+          "grouped": true,
+          "qualified_rows": 0,
+          "median_microseconds": 1886.9785,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            1853.123,
+            1957.254,
+            1916.859,
+            1837.798,
+            1886.009,
+            1886.764,
+            1814.57,
+            1798.277,
+            1855.771,
+            1919.907,
+            1860.789,
+            1852.337,
+            1905.977,
+            1870.057,
+            1941.26,
+            1935.308,
+            1888.151,
+            1894.779,
+            1909.677,
+            1917.495,
+            1900.76,
+            1887.193,
+            1867.981,
+            1835.454,
+            1917.178,
+            1855.492,
+            1896.079,
+            1895.296,
+            1870.311,
+            1861.523
+          ],
+          "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        },
+        {
+          "filter_percent_parameter": 1,
+          "grouped": true,
+          "qualified_rows": 328,
+          "median_microseconds": 1938.6390000000001,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            2004.253,
+            1933.299,
+            1962.583,
+            1929.345,
+            1916.057,
+            1942.203,
+            1925.572,
+            1887.39,
+            1946.196,
+            1938.232,
+            1947.467,
+            1931.501,
+            1946.055,
+            1967.846,
+            1964.759,
+            1936.191,
+            1939.046,
+            1916.264,
+            1957.933,
+            1972.794,
+            1900.257,
+            1951.063,
+            1905.533,
+            1916.67,
+            1890.02,
+            1941.202,
+            1913.664,
+            1970.537,
+            1994.942,
+            1899.851
+          ],
+          "result_sha256": "9ba9d726cb7abf630909e3d19d2e3d5461d549d7c8a7ffdd17b7165b455c2fad"
+        },
+        {
+          "filter_percent_parameter": 50,
+          "grouped": true,
+          "qualified_rows": 16400,
+          "median_microseconds": 2954.075,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            2997.526,
+            2963.031,
+            3032.057,
+            2983.832,
+            2919.009,
+            3009.805,
+            2921.462,
+            2931.558,
+            3082.153,
+            2942.512,
+            2944.193,
+            2959.916,
+            2931.051,
+            2997.187,
+            3032.61,
+            3032.835,
+            2936.645,
+            2951.826,
+            2925.988,
+            2999.325,
+            2923.215,
+            2982.793,
+            2925.332,
+            2933.609,
+            2956.324,
+            2948.451,
+            3011.879,
+            2962.026,
+            2922.69,
+            2912.963
+          ],
+          "result_sha256": "28c463f78a2760143a4f89e097f805bec53b25967066ef6f63a72083b8268a10"
+        },
+        {
+          "filter_percent_parameter": 100,
+          "grouped": true,
+          "qualified_rows": 32768,
+          "median_microseconds": 3887.4584999999997,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            3885.031,
+            3931.354,
+            3956.181,
+            3882.735,
+            3861.087,
+            3838.897,
+            3804.717,
+            3813.701,
+            3979.02,
+            3928.521,
+            3846.608,
+            3820.029,
+            3889.886,
+            3894.473,
+            3976.24,
+            3930.952,
+            3881.004,
+            3924.632,
+            3841.287,
+            3952.159,
+            3914.032,
+            4006.516,
+            3892.579,
+            3788.892,
+            3974.428,
+            3926.331,
+            3878.947,
+            3847.23,
+            3880.464,
+            3882.204
+          ],
+          "result_sha256": "874df281b15d9d848bf17d29ca800e0acf1a63cab7c5d90ef5d0c712570471d4"
+        }
+      ]
+    },
+    "candidate": {
+      "rows": 32768,
+      "pages": 4,
+      "result": [
+        {
+          "filter_percent_parameter": 0,
+          "grouped": false,
+          "qualified_rows": 0,
+          "median_microseconds": 606.8834999999999,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            496.73,
+            638.219,
+            601.635,
+            642.75,
+            723.531,
+            655.932,
+            623.706,
+            596.466,
+            581.2,
+            529.503,
+            520.075,
+            613.008,
+            614.761,
+            537.922,
+            532.926,
+            611.263,
+            604.79,
+            649.49,
+            610.386,
+            636.637,
+            673.443,
+            640.235,
+            644.611,
+            570.066,
+            509.894,
+            591.121,
+            608.977,
+            581.382,
+            573.509,
+            582.221
+          ],
+          "result_sha256": "f68aee0c79daf6451960e12aadfd67b8ee4243e51845ae2a01a5cab6bae6a939"
+        },
+        {
+          "filter_percent_parameter": 1,
+          "grouped": false,
+          "qualified_rows": 328,
+          "median_microseconds": 681.6575,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            644.301,
+            716.433,
+            675.343,
+            694.68,
+            647.498,
+            683.97,
+            707.9,
+            708.533,
+            669.159,
+            681.696,
+            593.358,
+            731.663,
+            614.312,
+            684.34,
+            605.882,
+            724.706,
+            698.985,
+            793.366,
+            657.472,
+            717.249,
+            713.098,
+            741.738,
+            678.202,
+            619.474,
+            657.872,
+            695.642,
+            663.698,
+            681.619,
+            620.017,
+            668.869
+          ],
+          "result_sha256": "b7c55888e920d9171bfc0588aa1d8db71a52ca2860cbee9e6b18b909f59db133"
+        },
+        {
+          "filter_percent_parameter": 50,
+          "grouped": false,
+          "qualified_rows": 16400,
+          "median_microseconds": 1929.0,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            1916.154,
+            1959.425,
+            1903.849,
+            1967.42,
+            1974.73,
+            2001.807,
+            1902.864,
+            1930.88,
+            1961.71,
+            1875.779,
+            1887.114,
+            1946.474,
+            1907.315,
+            1979.891,
+            1894.613,
+            1974.216,
+            1925.251,
+            1991.055,
+            1947.337,
+            2010.336,
+            1997.236,
+            2063.535,
+            1941.585,
+            1908.618,
+            1885.247,
+            1927.12,
+            1841.235,
+            1920.775,
+            1870.566,
+            1866.48
+          ],
+          "result_sha256": "9af410c875b0177347a87474681d8d1e502d72ff2239cafb0258646c7ced35b4"
+        },
+        {
+          "filter_percent_parameter": 100,
+          "grouped": false,
+          "qualified_rows": 32768,
+          "median_microseconds": 2805.6414999999997,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            2745.195,
+            2778.874,
+            2828.91,
+            2839.565,
+            2854.097,
+            2830.226,
+            2817.423,
+            2798.382,
+            2837.293,
+            2719.912,
+            2772.826,
+            2866.093,
+            2803.341,
+            2883.476,
+            2821.197,
+            2731.727,
+            2814.918,
+            2757.635,
+            2794.44,
+            2841.911,
+            2921.238,
+            3066.779,
+            2781.918,
+            2735.368,
+            2807.942,
+            2740.434,
+            2813.121,
+            2771.684,
+            2753.464,
+            2682.021
+          ],
+          "result_sha256": "5daf1fa2fa4373eb04a413276aa67dd94ba290b5bc409dc32e4589fa5b260940"
+        },
+        {
+          "filter_percent_parameter": 0,
+          "grouped": true,
+          "qualified_rows": 0,
+          "median_microseconds": 616.8295,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            604.023,
+            609.336,
+            669.337,
+            618.419,
+            648.69,
+            699.33,
+            609.409,
+            599.246,
+            595.504,
+            539.084,
+            642.581,
+            620.339,
+            643.248,
+            678.307,
+            577.599,
+            599.224,
+            606.568,
+            625.318,
+            640.978,
+            653.255,
+            1283.2,
+            619.309,
+            615.24,
+            625.148,
+            554.909,
+            649.082,
+            599.997,
+            551.596,
+            544.107,
+            508.362
+          ],
+          "result_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        },
+        {
+          "filter_percent_parameter": 1,
+          "grouped": true,
+          "qualified_rows": 328,
+          "median_microseconds": 750.483,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            729.493,
+            757.622,
+            678.047,
+            792.281,
+            733.359,
+            857.341,
+            776.513,
+            769.728,
+            677.133,
+            799.93,
+            745.956,
+            767.791,
+            729.123,
+            754.437,
+            641.25,
+            771.0,
+            732.632,
+            787.485,
+            734.345,
+            818.821,
+            1314.23,
+            807.576,
+            752.021,
+            748.945,
+            716.829,
+            739.413,
+            720.5,
+            762.67,
+            647.753,
+            711.751
+          ],
+          "result_sha256": "9ba9d726cb7abf630909e3d19d2e3d5461d549d7c8a7ffdd17b7165b455c2fad"
+        },
+        {
+          "filter_percent_parameter": 50,
+          "grouped": true,
+          "qualified_rows": 16400,
+          "median_microseconds": 2492.9525,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            2413.679,
+            2497.755,
+            2470.17,
+            2560.553,
+            2477.162,
+            2542.647,
+            2544.387,
+            2491.006,
+            2412.071,
+            2479.437,
+            2516.845,
+            2568.124,
+            2516.838,
+            2594.728,
+            2479.756,
+            2469.307,
+            2415.683,
+            2581.699,
+            2526.078,
+            2506.337,
+            2537.421,
+            2504.365,
+            2440.467,
+            2527.113,
+            2385.973,
+            2482.681,
+            2494.899,
+            2428.249,
+            2428.766,
+            2364.349
+          ],
+          "result_sha256": "28c463f78a2760143a4f89e097f805bec53b25967066ef6f63a72083b8268a10"
+        },
+        {
+          "filter_percent_parameter": 100,
+          "grouped": true,
+          "qualified_rows": 32768,
+          "median_microseconds": 4203.634,
+          "workers": {
+            "2": 30
+          },
+          "samples_microseconds": [
+            4184.187,
+            4070.299,
+            4135.764,
+            4137.983,
+            4265.067,
+            4229.205,
+            4183.852,
+            4150.518,
+            4147.026,
+            4244.024,
+            4449.765,
+            4219.395,
+            4209.919,
+            4229.081,
+            4168.065,
+            4230.201,
+            4220.103,
+            4204.093,
+            4174.793,
+            4266.221,
+            4203.175,
+            4289.244,
+            4243.484,
+            4180.779,
+            4205.044,
+            4191.773,
+            4163.805,
+            4239.756,
+            4084.895,
+            4056.272
+          ],
+          "result_sha256": "874df281b15d9d848bf17d29ca800e0acf1a63cab7c5d90ef5d0c712570471d4"
+        }
+      ]
+    }
+  },
+  "same_binary_ssb_pipeline_control": {
+    "2.1": {
+      "samples": {
+        "serial": [
+          {
+            "milliseconds": 29.750204,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 28.313553,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.184927,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.945495,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.249635,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.364638,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.22548,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.549385,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.44622,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 28.211487,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 28.284084,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.751503,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          }
+        ],
+        "pipelined": [
+          {
+            "milliseconds": 34.030864,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 26.285583,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.475497,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 26.100923,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.12175,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.60275,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.702258,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.288924,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.530916,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.94055,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.807848,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.309824,
+            "rows": 280,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          }
+        ]
+      },
+      "query_sha256": "821a6754dfcc7e56bb5a45308c62cc53ce81c673d0efda78ad491bc42719904b",
+      "median_milliseconds": {
+        "serial": 27.650444,
+        "pipelined": 25.392660499999998
+      }
+    },
+    "2.2": {
+      "samples": {
+        "serial": [
+          {
+            "milliseconds": 20.339191,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.485036,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.145053,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 18.912788,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.352567,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.204322,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.958497,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.713645,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.483559,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.236476,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.734513,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 19.365827,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          }
+        ],
+        "pipelined": [
+          {
+            "milliseconds": 17.827635,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 17.538966,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 17.297821,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 18.039776,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 17.302614,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 17.1789,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 17.622917,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 17.690972,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 18.679703,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 17.775723,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 17.413211,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 17.196155,
+            "rows": 56,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          }
+        ]
+      },
+      "query_sha256": "0f5ae4f053f9c973afe83a8b29671de7eecdfe3c4c9a950d3731021e8cbcd6bd",
+      "median_milliseconds": {
+        "serial": 19.424692999999998,
+        "pipelined": 17.5809415
+      }
+    },
+    "4.1": {
+      "samples": {
+        "serial": [
+          {
+            "milliseconds": 28.691265,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 29.800177,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.145515,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 28.4282,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.397401,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.886665,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 29.187007,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.320398,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.432123,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 29.859777,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.492629,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.899404,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          }
+        ],
+        "pipelined": [
+          {
+            "milliseconds": 25.432524,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.915191,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.514031,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 27.401887,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.404301,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 26.584855,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.754339,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.318061,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.591549,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.982092,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.755217,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.648437,
+            "rows": 35,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          }
+        ]
+      },
+      "query_sha256": "bc5bb020e5c0fc2c9b08ab0a65fc5644f49c88da750db64f23f377ddc98897ad",
+      "median_milliseconds": {
+        "serial": 27.6960165,
+        "pipelined": 25.619993
+      }
+    },
+    "4.2": {
+      "samples": {
+        "serial": [
+          {
+            "milliseconds": 26.635359,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.136502,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.541847,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.167709,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.820297,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.281156,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.539931,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.736827,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.629036,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.006596,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 26.46286,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          },
+          {
+            "milliseconds": 27.436399,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 0,
+            "wire_batches": 19
+          }
+        ],
+        "pipelined": [
+          {
+            "milliseconds": 24.685745,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 23.983722,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.417883,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.314367,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.074009,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.04921,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.35188,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.970167,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.599231,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.65818,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 24.600134,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          },
+          {
+            "milliseconds": 25.191835,
+            "rows": 100,
+            "probe_pages": 74,
+            "pipeline_windows": 9,
+            "wire_batches": 10
+          }
+        ]
+      },
+      "query_sha256": "f85bbff201d5ebac19fe6d34e7b075fcceb4a5b4cc95ad435d9fc954925b8ed7",
+      "median_milliseconds": {
+        "serial": 26.540889,
+        "pipelined": 24.827956
+      }
+    }
+  }
+}
