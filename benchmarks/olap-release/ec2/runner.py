@@ -30,6 +30,43 @@ def write_private(path, value):
     path.chmod(0o600)
 
 
+def arrow_worker_config(scan, suite):
+    profile = scan.get('profile', 'comparison')
+    if profile not in ('comparison', 'fastest', 'all-features'):
+        raise ValueError('arrow_scan profile must be comparison, fastest, or all-features')
+    worker = {'backend': scan.get('backend', 'native'),
+              'aggregate_pushdown': scan.get('aggregate_pushdown', 'none'),
+              'compute': scan.get('compute', False),
+              'module_revision': scan.get('module_revision')}
+    if profile == 'comparison':
+        return worker
+    if any(key in scan and scan[key] != value for key, value in
+           {'backend': 'arrow', 'aggregate_pushdown': 'exact', 'compute': True}.items()):
+        raise ValueError('SQL performance profiles require the Arrow backend, exact pushdown, and compute')
+    experimental = '1' if profile == 'all-features' else '0'
+    env = {
+        'REDIS_ARROW_MANAGED_SEGMENTS': '1',
+        'REDIS_ARROW_SEGMENT_STAR_JOIN': '1',
+        'REDIS_ARROW_SEGMENT_CTE': '1',
+        'REDIS_ARROW_SEGMENT_CTE_FUSION': '1',
+        'REDIS_ARROW_STAR_RANGE_DEMAND': '1',
+        'REDIS_ARROW_NULL_CANDIDATES': '1',
+        'REDIS_ARROW_SHARD_CURSOR': experimental,
+        'REDIS_ARROW_FILTER_PLAN_HANDLES': experimental,
+    }
+    if suite == 'tpcds':
+        env.update({
+            'REDIS_ARROW_SEGMENT_PROJECTION': ';'.join(
+                f'public.{table}:{key}_sold_date_sk,{key}_quantity,{key}_item_sk,{key}_list_price'
+                for table, key in (('store_sales', 'ss'), ('catalog_sales', 'cs'), ('web_sales', 'ws'))
+            ),
+            'REDIS_ARROW_NULL_INDEX_FIELDS': 'ss_store_sk,ws_ship_customer_sk,cs_ship_addr_sk',
+        })
+    worker.update(backend='arrow', aggregate_pushdown='exact', compute=True,
+                  profile=profile, optimization_env=env)
+    return worker
+
+
 def validate_config(cfg):
     required = ('region', 'ami_id', 'subnet_id', 'security_group_ids', 'tags',
                 'policy_verified_utc', 'policy_reference',
@@ -56,6 +93,7 @@ def validate_config(cfg):
             raise ValueError('team must match the privately verified approved team list')
     arrow = cfg.get('arrow_scan')
     if arrow:
+        arrow_worker_config(arrow, 'tpcds')
         if arrow.get('backend', 'native') not in ('native', 'arrow'):
             raise ValueError('arrow_scan backend must be native or arrow')
         if arrow.get('aggregate_pushdown', 'none') not in ('none', 'exact'):
@@ -204,11 +242,7 @@ def start(ec2, ssm, state, private, path):
         cfg = {**state['config'], 'suite': host['suite'], 'prefix': prefix, 'root': root,
                'credentials': {name: secrets.token_urlsafe(32) for name in ('admin', 'redis', 'postgresql', 'clickhouse')}}
         if cfg.get('arrow_scan'):
-            scan = cfg['arrow_scan']
-            cfg['arrow_scan'] = {'backend': scan.get('backend', 'native'),
-                                 'aggregate_pushdown': scan.get('aggregate_pushdown', 'none'),
-                                 'compute': scan.get('compute', False),
-                                 'module_revision': scan.get('module_revision')}
+            cfg['arrow_scan'] = arrow_worker_config(cfg['arrow_scan'], host['suite'])
         for key in ('policy_reference', 'approved_team_values', 'tags'):
             cfg.pop(key, None)
         encoded = base64.b64encode(json.dumps(cfg).encode()).decode()

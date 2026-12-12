@@ -5,12 +5,10 @@ package redis
 
 import (
 	"context"
-	"os"
 )
 
 func (e *executor) segmentCTEEnabled(ctx context.Context) bool {
-	return os.Getenv("REDIS_ARROW_SEGMENT_CTE") == "1" &&
-		e.arrowFilterAvailable(ctx) && e.managedSegmentStarEnabled()
+	return arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_CTE") && e.managedSegmentStarAvailable(ctx)
 }
 
 func (e *executor) segmentDistinctSetRows(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, bool, error) {
@@ -32,7 +30,7 @@ func (e *executor) segmentDistinctSetRows(ctx context.Context, plan *selectPlan,
 	if err != nil {
 		return nil, true, err
 	}
-	groups, used, err := e.arrowPreparedStarAggregate(ctx, &branch, wp, []*Func{{Name: "COUNT", Star: true}}, params, true)
+	groups, used, err := e.arrowPreparedStarAggregate(context.WithValue(ctx, segmentFusionModeKey{}, segmentFusionSet), &branch, wp, []*Func{{Name: "COUNT", Star: true}}, params, true)
 	if !used || err != nil {
 		return nil, used, err
 	}
@@ -52,35 +50,72 @@ func (e *executor) segmentDistinctSetRows(ctx context.Context, plan *selectPlan,
 	return rows, true, nil
 }
 
+func segmentAveragePlan(plan *selectPlan, aggs []*Func) (*Func, *Binary, []*selectPlan) {
+	lv := plan.meta.view
+	if lv == nil || !lv.streamOnly || !streamedUnionSafe(lv.plan) ||
+		plan.sel.Where != nil || len(plan.sel.GroupBy) != 0 || plan.grouping != nil ||
+		plan.having != nil || len(plan.outerAggs) != 0 || len(plan.items) != 1 || len(aggs) != 1 || plan.items[0].expr != aggs[0] {
+		return nil, nil, nil
+	}
+	avg := aggs[0]
+	if avg.Name != "AVG" || len(avg.Args) != 1 || avg.Star || avg.Distinct || avg.Filter != nil ||
+		avg.WithinGroup || len(avg.OrderBy) != 0 || plan.items[0].typ.Kind != KindDecimal {
+		return nil, nil, nil
+	}
+	expr, ok := avg.Args[0].(*Binary)
+	if !ok || expr.Op != "*" {
+		return nil, nil, nil
+	}
+	left, lok := expr.L.(*ColumnRef)
+	right, rok := expr.R.(*ColumnRef)
+	if !lok || !rok || left.Outer != 0 || right.Outer != 0 || left.Name == right.Name || len(lv.names) != 2 {
+		return nil, nil, nil
+	}
+	var branches []*selectPlan
+	if !segmentAverageBranches(lv.plan, lv.plan.items, &branches) {
+		return nil, nil, nil
+	}
+	return avg, expr, branches
+}
+
+// Delay only the shape the segment average can execute. Keep the original
+// plan and let the normal statement subquery cache evaluate it on first use.
+func (e *executor) deferSegmentAverage(ctx context.Context, plan *selectPlan) bool {
+	if ctx.Value(segmentFusionKey{}) == nil || !e.segmentCTEEnabled(ctx) ||
+		!e.store.client.(*directRedisClient).segmentFused || e.retained != nil || !plan.aggregate {
+		return false
+	}
+	avg, _, branches := segmentAveragePlan(plan, plan.aggregateCalls())
+	if avg == nil {
+		return false
+	}
+	for _, branch := range branches {
+		projected := 0
+		for _, item := range branch.meta.join.items {
+			if p := item.base.SnapshotArrow; p != nil && p.Price != "" && p.Group != "" {
+				projected++
+			}
+		}
+		if projected != 1 {
+			return false
+		}
+	}
+	return true
+}
+
 // A plain exact AVG over a streamed UNION ALL may merge per-leaf exact sums
 // and non-NULL counts. Check each UNION coercion before changing the input
 // representation, and round only once after merging all branches.
 func (e *executor) segmentUnionAverage(ctx context.Context, plan *selectPlan, wp wherePlan,
 	aggs []*Func, env *evalEnv, params []Value) ([]aggGroup, bool, error) {
+	if !e.segmentCTEEnabled(ctx) || wp.none || wp.keys != nil {
+		return nil, false, nil
+	}
+	avg, expr, branches := segmentAveragePlan(plan, aggs)
+	if avg == nil {
+		return nil, false, nil
+	}
 	lv := plan.meta.view
-	if !e.segmentCTEEnabled(ctx) || lv == nil || !lv.streamOnly || !streamedUnionSafe(lv.plan) ||
-		plan.sel.Where != nil || wp.none || wp.keys != nil || len(plan.sel.GroupBy) != 0 || plan.grouping != nil ||
-		plan.having != nil || len(plan.outerAggs) != 0 || len(plan.items) != 1 || len(aggs) != 1 || plan.items[0].expr != aggs[0] {
-		return nil, false, nil
-	}
-	avg := aggs[0]
-	if avg.Name != "AVG" || len(avg.Args) != 1 || avg.Star || avg.Distinct || avg.Filter != nil ||
-		avg.WithinGroup || len(avg.OrderBy) != 0 || plan.items[0].typ.Kind != KindDecimal {
-		return nil, false, nil
-	}
-	expr, ok := avg.Args[0].(*Binary)
-	if !ok || expr.Op != "*" {
-		return nil, false, nil
-	}
-	left, lok := expr.L.(*ColumnRef)
-	right, rok := expr.R.(*ColumnRef)
-	if !lok || !rok || left.Outer != 0 || right.Outer != 0 || left.Name == right.Name || len(lv.names) != 2 {
-		return nil, false, nil
-	}
-	var branches []*selectPlan
-	if !segmentAverageBranches(lv.plan, lv.plan.items, &branches) {
-		return nil, false, nil
-	}
 	acc := newAccumulator(avg)
 	for _, branch := range branches {
 		repl := map[string]Expr{lv.names[0]: branch.items[0].expr, lv.names[1]: branch.items[1].expr}
@@ -96,7 +131,7 @@ func (e *executor) segmentUnionAverage(ctx context.Context, plan *selectPlan, wp
 		if err != nil {
 			return nil, true, err
 		}
-		groups, used, err := e.arrowPreparedStarAggregate(ctx, &partial, where, []*Func{sum, count}, params, true)
+		groups, used, err := e.arrowPreparedStarAggregate(context.WithValue(ctx, segmentFusionModeKey{}, segmentFusionAverage), &partial, where, []*Func{sum, count}, params, true)
 		if err != nil {
 			return nil, true, err
 		}

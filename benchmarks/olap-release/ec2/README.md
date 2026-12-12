@@ -195,6 +195,19 @@ exercise the module 0.6 opt-in managed integer compute path and record
 its page and row counters. The default profile keeps aggregate pushdown
 disabled.
 
+For SQL latency runs, set `arrow_scan.profile` to `all-features` or
+`fastest`. Both select direct Arrow, exact Query Engine pushdown, module
+compute, managed segment joins and CTE fusion, and indexed candidate
+pruning. TPC-DS loads compatible sales projections and Q76 missing-value
+indexes before timing. The two profiles use the same SQL and validate full
+results, with no concurrent foreground GET workload. Use Arrow module 0.10
+with direct HASH reads, predicate-first reads, and join-state reuse enabled.
+
+`all-features` also enables shard cursors and plan handles. `fastest` uses
+driver paging and inline plans, which previously had lower suite SQL latency.
+Compare the two profiles using the same pinned versions and SF 0.1 source
+data. The recorded counters show which optimizations each query actually used.
+
 The default harness profile selects the Arrow statement transport, disables aggregate
 pushdown, and buffers query outputs and reads the statement scan counters after fetching the complete
 result. It verifies the module path for a query when every warm-up and timed

@@ -453,6 +453,7 @@ func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need
 			return nil, false
 		}
 		s.dims[i].unfiltered = starDimensionUnfiltered(jp, s.filters, []int{d.item}, nil)
+		s.dims[i].constrained = len(s.filters[d.item]) != 0
 	}
 	return s, true
 }

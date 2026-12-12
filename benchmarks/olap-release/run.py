@@ -280,6 +280,12 @@ def setup(args):
                                                 "module_compute": config.get("arrow_compute", False),
                                                 "proof": "statement scan metrics",
                                                 "diagnostics_enabled_in_timed_runs": False}
+            if profile := config.get("arrow_profile"):
+                settings = config["arrow_optimization_env"]
+                if any(os.environ.get(name) != value for name, value in settings.items()):
+                    raise ValueError("Arrow benchmark optimization environment does not match the profile")
+                metadata["redis_scan_transport"].update(profile=profile, optimization_env=settings,
+                                                         foreground_get=False)
         if not args.query:
             (out / "metadata.json").write_text(json.dumps(metadata, indent=2))
         tables = c.execute("SHOW TABLES").fetchall()

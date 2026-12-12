@@ -41,6 +41,7 @@ type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
 	managedStarPlans, managedStarPages, managedStarReturnedGroups                                   atomic.Int64
+	managedCTEFusedBuilds, managedCTEFusedHits                                                      atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches                                                    atomic.Int64
 	managedSegmentPages, managedSegmentSkipped                                                      atomic.Int64
 	starRangeDemands, starRangeIndexScans                                                           atomic.Int64
@@ -66,6 +67,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_returned_groups": m.managedStarReturnedGroups.Load(),
 		"managed_cte_set_branches":     m.managedCTESetBranches.Load(),
 		"managed_cte_avg_branches":     m.managedCTEAvgBranches.Load(),
+		"managed_cte_fused_builds":     m.managedCTEFusedBuilds.Load(),
+		"managed_cte_fused_hits":       m.managedCTEFusedHits.Load(),
 		"managed_segment_pages":        m.managedSegmentPages.Load(),
 		"managed_segment_skipped":      m.managedSegmentSkipped.Load(),
 		"star_range_index_scans":       m.starRangeIndexScans.Load(),

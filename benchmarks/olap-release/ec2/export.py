@@ -66,7 +66,7 @@ def export(root):
            'resp_version':3,'tls_certificate_verification':True}
     if cfg.get('arrow_scan'):
         config = json.loads((root/'arrow-build'/'redis-arrow.config.json').read_text())
-        assert config['module_name'] == 'arrow' and config['version'] in (4, 5, 6, 7, 8, 9)
+        assert config['module_name'] == 'arrow' and config['version'] in (4, 5, 6, 7, 8, 9, 10)
         commands = client.execute_command('COMMAND', 'INFO', 'ARROW.HMGET')
         assert isinstance(commands, dict) and 'arrow.hmget' in commands
         compute_enabled = cfg['arrow_scan'].get('compute', False) if isinstance(cfg['arrow_scan'], dict) else False
@@ -90,6 +90,16 @@ def export(root):
                      arrow_driver_patch_sha256=digest(root/'driver.patch') if (root/'driver.patch').is_file() else None,
                      redis_backend=connection.get('db_kwargs', {}).get('adbc.redis.backend', 'native'),
                      arrow_compute_enabled=compute_enabled)
+        if isinstance(cfg['arrow_scan'], dict) and cfg['arrow_scan'].get('profile'):
+            assert config['version'] >= 10
+            module_flags = ('arrow.direct-hash', 'arrow.predicate-first', 'arrow.reuse-join-state')
+            proof['arrow_module_optimizations'] = {
+                flag: client.config_get(flag).get(flag)
+                for flag in module_flags
+            }
+            assert set(proof['arrow_module_optimizations'].values()) == {'yes'}
+            commands = client.execute_command('COMMAND', 'INFO', 'ARROW.SEGMENT.STAR', 'ARROW.SEGMENT.STAR.FUSEDPLAN')
+            assert {'arrow.segment.star', 'arrow.segment.star.fusedplan'} <= commands.keys()
         if isinstance(cfg['arrow_scan'], dict):
             proof['arrow_module_source_commit'] = cfg['arrow_scan'].get('module_revision')
         coverage = []
@@ -101,9 +111,12 @@ def export(root):
             coverage.append({'query': record['query'], 'status': record['redis_status'],
                              'scans': scans,
                              'verified': validated and all(
-                                 scan['pages'] + scan.get('hgetall_pages', 0) + scan.get('compute_pages', 0) > 0
+                                 sum(scan.get(key, 0) for key in ('pages', 'hgetall_pages', 'compute_pages',
+                                     'managed_segment_pages', 'managed_star_pages')) > 0
                                  for scan in scans),
-                             'compute_verified': validated and all(scan.get('compute_pages', 0) > 0 for scan in scans)})
+                             'compute_verified': validated and all(
+                                 sum(scan.get(key, 0) for key in ('compute_pages', 'managed_segment_pages',
+                                     'managed_star_pages')) > 0 for scan in scans)})
         (target/'arrow-scans.json').write_text(json.dumps(coverage,indent=2)+'\n')
     (target/'redis-postflight.json').write_text(json.dumps(proof,indent=2)+'\n')
     def run(*args): return subprocess.check_output(args,text=True).strip()

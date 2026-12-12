@@ -8,22 +8,25 @@ import (
 	"encoding/json"
 	"io"
 	"math"
-	"os"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
 )
 
 type arrowSegmentStarPlan struct {
-	Fields    []string          `json:"fields"`
-	Lookups   []arrowStarLookup `json:"lookups"`
-	Aggregate arrowFixedPlan    `json:"aggregate"`
+	Fields        []string              `json:"fields"`
+	Lookups       []arrowStarLookup     `json:"lookups"`
+	Aggregate     arrowFixedPlan        `json:"aggregate"`
+	DateReduction *segmentDateReduction `json:"date_reduction,omitempty"`
 }
 
-func (e *executor) managedSegmentStarEnabled() bool {
+func (e *executor) managedSegmentStarAvailable(ctx context.Context) bool {
+	if !managedSegmentReadsAllowed(ctx) || ctx.Value(arrowHashScanKey{}) == nil ||
+		e.store == nil || e.store.flexEnabled() || e.gpu != nil {
+		return false
+	}
 	direct, ok := e.store.client.(*directRedisClient)
-	return ok && direct.segmentStar && os.Getenv("REDIS_ARROW_MANAGED_SEGMENTS") == "1" &&
-		os.Getenv("REDIS_ARROW_SEGMENT_STAR_JOIN") == "1"
+	return ok && direct.segmentStar
 }
 
 // Positive IN on either side of an inner integer equality selects the same
@@ -75,8 +78,7 @@ func (e *executor) filterSegmentStarLookup(ctx context.Context, memberships []*S
 
 func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, bound arrowFixedBinding,
 	lookups []arrowStarLookup, aggs []*Func, types map[string]ColType, env *evalEnv) ([]aggGroup, bool, error) {
-	if !e.managedSegmentStarEnabled() ||
-		!e.scalarCohortSource(ctx, fact) || fact.SnapshotOverlay || len(fact.SnapshotSegments) != 0 {
+	if !e.scalarCohortSource(ctx, fact) || fact.SnapshotOverlay || len(fact.SnapshotSegments) != 0 {
 		return nil, false, nil
 	}
 	p := fact.SnapshotArrow
@@ -91,6 +93,37 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 			return nil, true, snapshotOf(ctx).pin.valid(ctx)
 		}
 	}
+	cache, _ := ctx.Value(segmentFusionKey{}).(*segmentFusionCache)
+	mode, _ := ctx.Value(segmentFusionModeKey{}).(segmentFusionMode)
+	var dateKey segmentDateKey
+	var dateReduction *segmentDateReduction
+	snapshot := snapshotOf(ctx)
+	if cache != nil && mode != 0 && e.store.client.(*directRedisClient).segmentFused {
+		if date := segmentFusionDateLookup(p, bound, lookups); date >= 0 {
+			dateKey = newSegmentDateKey(fact.prefix(), lookups[date].Rows)
+			if mode == segmentFusionSet && len(lookups) == 2 && cache.pending.Load() > 0 {
+				dateReduction = bindSegmentDateReduction(p, &bound, date)
+			} else if mode == segmentFusionAverage && segmentDateAverageMatches(p, bound, lookups) {
+				if state := cache.load(dateKey); state != nil {
+					if err := snapshot.pin.valid(ctx); err != nil {
+						return nil, true, err
+					}
+					t, err := inferType(aggs[0], types, nil)
+					if err != nil {
+						return nil, true, invalidArg(err)
+					}
+					sum := nullValue(t)
+					if state.count != 0 {
+						sum = decimalValue(&state.sum, t.Precision, p.PriceScale)
+					}
+					if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+						m.managedCTEFusedHits.Add(1)
+					}
+					return []aggGroup{{rep: map[string]Value{}, results: map[*Func]Value{aggs[0]: sum, aggs[1]: intValue(typeInt64, state.count)}}}, true, nil
+				}
+			}
+		}
+	}
 	lo, hi, ok := managedSegmentStarBounds(p, bound, lookups)
 	if !ok {
 		return nil, false, nil
@@ -99,8 +132,8 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 	if err != nil {
 		return nil, true, err
 	}
-	snapshot := snapshotOf(ctx)
-	return e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+	state := &segmentDateState{}
+	groups, handled, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if len(pages) == 0 {
 			return true, snapshot.pin.valid(ctx)
 		}
@@ -108,18 +141,22 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 		if wire == nil {
 			return false, nil
 		}
-		payload, err := json.Marshal(arrowSegmentStarPlan{Fields: bound.fields, Lookups: lookups, Aggregate: bound.spec})
+		payload, err := json.Marshal(arrowSegmentStarPlan{Fields: bound.fields, Lookups: lookups, Aggregate: bound.spec, DateReduction: dateReduction})
 		if err != nil || len(payload) > 256*1024 {
 			return false, nil
 		}
 		token := snapshotID()
 		first := arrowSegmentKey(fact.prefix(), pages[0])
-		n, err := e.store.redis(ctx).Do(ctx, "ARROW.SEGMENT.STAR.PLAN", first, token, payload).Int64()
+		command := "ARROW.SEGMENT.STAR.PLAN"
+		if dateReduction != nil {
+			command = "ARROW.SEGMENT.STAR.FUSEDPLAN"
+		}
+		n, err := e.store.redis(ctx).Do(ctx, command, first, token, payload).Int64()
 		if err != nil {
-			if err.Error() == "ERR Arrow segment star plan unavailable" {
+			if err.Error() == "ERR Arrow segment star plan unavailable" || automaticSegmentDenied(ctx, err) {
 				return false, nil
 			}
-			return true, arrowHashReadError(ctx, "ARROW.SEGMENT.STAR.PLAN", err)
+			return true, arrowHashReadError(ctx, command, err)
 		}
 		if n != 1 {
 			return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment plan acknowledgement")
@@ -146,12 +183,20 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 					m.managedStarReturnedGroups.Add(batch.NumRows())
 				}
+				if dateReduction != nil {
+					if err := state.add(batch.Schema().Metadata(), inputs); err != nil {
+						return err
+					}
+				}
 				return consume(batch, inputs)
 			})
 			if err == nil {
 				err = replies[0].err
 			}
 			if err != nil {
+				if automaticSegmentDenied(ctx, err) {
+					return false, nil
+				}
 				switch err.Error() {
 				case "ERR Arrow segment star plan unavailable", "ERR Arrow HASH aggregate value exceeds fixed-point budget", "ERR Arrow segment worker queue is full":
 					return false, nil
@@ -169,6 +214,13 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 		}
 		return true, nil
 	})
+	if handled && err == nil && dateReduction != nil {
+		cache.save(dateKey, state)
+		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+			m.managedCTEFusedBuilds.Add(1)
+		}
+	}
+	return groups, handled, err
 }
 
 func managedSegmentStarBounds(p *arrowSegmentProjection, bound arrowFixedBinding, lookups []arrowStarLookup) (int64, int64, bool) {
