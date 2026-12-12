@@ -619,7 +619,8 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		// additional optimizations are discovered on the same connection.
 		optional, err := client.Do(ctx, "COMMAND", "INFO",
 			"ARROW.HASHFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT",
-			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand).Slice()
+			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
+			arrowSegmentGroupCountCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -630,6 +631,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentMultiJoin = direct.segmentTableJoin && len(optional) >= 6 && optional[5] != nil
 		direct.segmentGroupedMembership = len(optional) >= 7 && optional[6] != nil
 		direct.segmentJoinExecution = direct.segmentTableJoin && len(optional) >= 8 && optional[7] != nil
+		direct.segmentGroupCount = len(optional) >= 9 && optional[8] != nil
 	}
 	return nil
 }

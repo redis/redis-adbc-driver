@@ -385,6 +385,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 		}
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches int64
+		var buildDictionaries, probeDictionaries int64
 		probeStart := time.Now()
 		for start := 0; start < len(probePages); start += arrowTableJoinProbePages {
 			end := min(start+arrowTableJoinProbePages, len(probePages))
@@ -420,6 +421,21 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 						return errorf(adbc.StatusInvalidData, "invalid Arrow segment preaggregation receipt")
 					}
 					collapsed = rows
+				}
+				if value, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_text_build_dictionaries"); ok {
+					n, parseErr := strconv.ParseInt(value, 10, 64)
+					if parseErr != nil || n < 1 || n > int64(len(buildKeys)*len(program.TextFilters)) ||
+						buildDictionaries != 0 && n != buildDictionaries {
+						return errorf(adbc.StatusInvalidData, "invalid Arrow segment join build dictionary receipt")
+					}
+					buildDictionaries = n
+				}
+				if value, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_text_probe_dictionaries"); ok {
+					n, parseErr := strconv.ParseInt(value, 10, 64)
+					if parseErr != nil || n < 1 || n > int64((end-start)*len(program.TextFilters)) {
+						return errorf(adbc.StatusInvalidData, "invalid Arrow segment join probe dictionary receipt")
+					}
+					probeDictionaries += n
 				}
 				if execution := program.Execution; execution != nil {
 					for _, receipt := range []struct {
@@ -473,6 +489,8 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			m.managedJoinIndexPages.Add(indexedPages)
 			m.managedJoinIndexSkipped.Add(indexedRowsSkipped)
 			m.managedJoinParallelBatches.Add(parallelBatches)
+			m.managedJoinTextBuild.Add(buildDictionaries)
+			m.managedJoinTextProbe.Add(probeDictionaries)
 			m.managedPreaggregatedJoinRows.Add(collapsed)
 			if multi {
 				m.managedMultiJoinPlans.Add(1)

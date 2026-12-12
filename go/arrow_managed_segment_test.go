@@ -6,6 +6,7 @@ package redis
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"math/big"
 	"slices"
@@ -40,6 +41,47 @@ func TestArrowManagedSegmentBounds(t *testing.T) {
 	}
 	if _, err = projection.overlappingPages(17, 9, 10); err == nil {
 		t.Fatal("partial projection was accepted")
+	}
+}
+
+func TestWideArrowProjectionDictionariesStayWithinPageBudget(t *testing.T) {
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.wide_text:key,value:text")
+	s := &store{client: &directRedisClient{segmentReduce: true}}
+	meta := &tableMeta{Schema: "public", Name: "wide_text", Columns: []columnMeta{
+		{Name: "key", Type: typeInt64}, {Name: "value", Type: typeString},
+	}}
+	buf, err := s.newArrowProjection(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := make([][]Value, buf.pageRows)
+	for i := range rows {
+		rows[i] = []Value{intValue(typeInt64, int64(i)), stringValue(fmt.Sprintf("%0*d", arrowSegmentWideStringBytes, i))}
+	}
+	buf.capture(rows)
+	if buf.rows <= arrowSegmentStringValues {
+		t.Fatalf("wide dictionary stopped at %d rows", buf.rows)
+	}
+	order := make([]int, buf.rows)
+	for i := range order {
+		order[i] = i
+	}
+	payload, _, err := buf.encodePage(buf.schema(), order)
+	if err != nil || len(payload) > arrowManagedSegmentBytes {
+		t.Fatalf("encoded %d bytes, err %v", len(payload), err)
+	}
+	reader, err := ipc.NewReader(bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Release()
+	if !reader.Next() {
+		t.Fatal("missing wide text projection")
+	}
+	values := reader.RecordBatch().Column(1).(*array.Dictionary)
+	text := values.Dictionary().(*array.String)
+	if text.Len() != len(rows) || text.Value(values.GetValueIndex(len(rows)-1)) != rows[len(rows)-1][1].S {
+		t.Fatal("wide projection did not retain all unique values")
 	}
 }
 
