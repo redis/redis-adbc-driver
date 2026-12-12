@@ -27,6 +27,7 @@ type directRedisClient struct {
 	fixed                                                                                                                                                                  *arrowSearchWire // non-nil only on a WATCH callback
 	segmentReduce, segmentGroup, segmentStar, segmentFused, segmentJoin, segmentCohort, segmentTableJoin, segmentMultiJoin, segmentGroupedMembership, segmentJoinExecution bool
 	hashAggregate, hashAggregateBulk, hashFilter, hashFilterBitmap                                                                                                         bool // discovered before the endpoint is handed to the store
+	segmentFactReduce                                                                                                                                                      bool
 }
 
 var _ goredis.UniversalClient = (*directRedisClient)(nil)

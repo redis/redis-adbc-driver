@@ -11,9 +11,16 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
+)
+
+const (
+	arrowSegmentFactReduceCommand = "ARROW.SEGMENT.FACTREDUCE"
+	arrowSegmentStarPages         = 4
+	arrowSegmentFactPlanBytes     = 8 * 1024
 )
 
 type arrowSegmentStarPlan struct {
@@ -270,39 +277,9 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 		if err != nil || len(payload) > 256*1024 {
 			return false, nil
 		}
-		token := snapshotID()
-		first := arrowSegmentKey(fact.prefix(), pages[0])
-		command := "ARROW.SEGMENT.STAR.PLAN"
-		if expanded {
-			command = "ARROW.SEGMENT.STAR.JOINPLAN"
-		} else if dateReduction != nil {
-			command = "ARROW.SEGMENT.STAR.FUSEDPLAN"
-		}
-		n, err := e.store.redis(ctx).Do(ctx, command, first, token, payload).Int64()
-		if err != nil {
-			if err.Error() == "ERR Arrow segment star plan unavailable" ||
-				factOnly && err.Error() == "ERR invalid Arrow segment star plan" || automaticSegmentDenied(ctx, err) {
-				return false, nil
-			}
-			return true, arrowHashReadError(ctx, command, err)
-		}
-		if n != 1 {
-			return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment plan acknowledgement")
-		}
-		if factOnly {
-			e.diagnostics.setPhase("managed_arrow_segment_fixed_aggregate")
-		} else {
-			e.diagnostics.setPhase("managed_arrow_segment_star_aggregate")
-		}
-		for start := 0; start < len(pages); start += 4 {
-			end := min(start+4, len(pages))
-			last := "0"
-			if end == len(pages) {
-				last = "1"
-			}
-			args := []string{"ARROW.SEGMENT.STAR", token, last}
+		request := func(args []string, pages []int) error {
 			inputs := 0
-			for _, i := range pages[start:end] {
+			for _, i := range pages {
 				args = append(args, arrowSegmentKey(fact.prefix(), i))
 				inputs += p.Pages[i].Rows
 			}
@@ -327,23 +304,82 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 				}
 				return consume(batch, inputs*fanout)
 			})
-			if err == nil {
-				err = replies[0].err
-			}
 			if err != nil {
-				// A locally merged group budget belongs to the ordinary fixed
-				// aggregate fallback. Preserve the sentinel before adding I/O context.
-				if errors.Is(err, errArrowFixedBudget) {
+				return err
+			}
+			return replies[0].err
+		}
+		requestError := func(command string, err error) (bool, error) {
+			if errors.Is(err, errArrowFixedBudget) {
+				return true, err
+			}
+			if automaticSegmentDenied(ctx, err) {
+				return false, nil
+			}
+			switch err.Error() {
+			case "ERR Arrow segment star plan unavailable", "ERR Arrow HASH aggregate value exceeds fixed-point budget", "ERR Arrow segment worker queue is full":
+				return false, nil
+			}
+			return true, arrowHashReadError(ctx, command, err)
+		}
+		if factOnly {
+			e.diagnostics.setPhase("managed_arrow_segment_fixed_aggregate")
+		} else {
+			e.diagnostics.setPhase("managed_arrow_segment_star_aggregate")
+		}
+		direct := e.store.client.(*directRedisClient)
+		if factOnly && direct.segmentFactReduce && len(pages) <= arrowSegmentStarPages &&
+			len(payload) <= arrowSegmentFactPlanBytes && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_FACTREDUCE") {
+			command := arrowSegmentFactReduceCommand
+			err := request([]string{command, string(payload)}, pages)
+			if err == nil {
+				if err := snapshot.pin.valid(ctx); err != nil {
 					return true, err
 				}
-				if automaticSegmentDenied(ctx, err) {
+				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+					m.managedSegmentPages.Add(int64(len(pages)))
+					m.managedSegmentFactReductions.Add(1)
+				}
+				return true, nil
+			}
+			// A missing command or grant can occur during a rolling upgrade.
+			// Both are complete server replies, before any partial was merged.
+			if _, server := err.(arrowSearchServerError); !server ||
+				!strings.HasPrefix(err.Error(), "ERR unknown command") && !strings.HasPrefix(err.Error(), "NOPERM ") {
+				if err.Error() == "ERR invalid Arrow segment star plan" {
 					return false, nil
 				}
-				switch err.Error() {
-				case "ERR Arrow segment star plan unavailable", "ERR Arrow HASH aggregate value exceeds fixed-point budget", "ERR Arrow segment worker queue is full":
-					return false, nil
-				}
-				return true, arrowHashReadError(ctx, "ARROW.SEGMENT.STAR", err)
+				return requestError(command, err)
+			}
+		}
+		token := snapshotID()
+		first := arrowSegmentKey(fact.prefix(), pages[0])
+		command := "ARROW.SEGMENT.STAR.PLAN"
+		if expanded {
+			command = "ARROW.SEGMENT.STAR.JOINPLAN"
+		} else if dateReduction != nil {
+			command = "ARROW.SEGMENT.STAR.FUSEDPLAN"
+		}
+		n, err := e.store.redis(ctx).Do(ctx, command, first, token, payload).Int64()
+		if err != nil {
+			if err.Error() == "ERR Arrow segment star plan unavailable" ||
+				factOnly && err.Error() == "ERR invalid Arrow segment star plan" || automaticSegmentDenied(ctx, err) {
+				return false, nil
+			}
+			return true, arrowHashReadError(ctx, command, err)
+		}
+		if n != 1 {
+			return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment plan acknowledgement")
+		}
+		for start := 0; start < len(pages); start += arrowSegmentStarPages {
+			end := min(start+arrowSegmentStarPages, len(pages))
+			last := "0"
+			if end == len(pages) {
+				last = "1"
+			}
+			const command = "ARROW.SEGMENT.STAR"
+			if err := request([]string{command, token, last}, pages[start:end]); err != nil {
+				return requestError(command, err)
 			}
 		}
 		if err := snapshot.pin.valid(ctx); err != nil {
