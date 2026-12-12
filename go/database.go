@@ -618,13 +618,17 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		// Keep the established module command-info probe bounded as
 		// additional optimizations are discovered on the same connection.
 		optional, err := client.Do(ctx, "COMMAND", "INFO",
-			"ARROW.HASHFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT").Slice()
+			"ARROW.HASHFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT",
+			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
 		direct.hashFilterBitmap = len(optional) >= 1 && optional[0] != nil
 		direct.segmentJoin = len(optional) >= 2 && optional[1] != nil
 		direct.segmentCohort = len(optional) >= 3 && optional[2] != nil
+		direct.segmentTableJoin = len(optional) >= 5 && optional[3] != nil && optional[4] != nil
+		direct.segmentMultiJoin = direct.segmentTableJoin && len(optional) >= 6 && optional[5] != nil
+		direct.segmentGroupedMembership = len(optional) >= 7 && optional[6] != nil
 	}
 	return nil
 }

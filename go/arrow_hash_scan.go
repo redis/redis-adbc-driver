@@ -40,23 +40,29 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
-	managedCohortPages, columnarJoinRows                                                            atomic.Int64
-	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups             atomic.Int64
-	managedCTEFusedBuilds, managedCTEFusedHits                                                      atomic.Int64
-	managedCTESetBranches, managedCTEAvgBranches                                                    atomic.Int64
-	managedSegmentPages, managedSegmentSkipped                                                      atomic.Int64
-	starRangeDemands, starRangeIndexScans                                                           atomic.Int64
-	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync atomic.Int64
-	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages            atomic.Int64
-	projectedPages, fullPages, rows, ipcBytes                                                       atomic.Int64
-	requestNanos, decodeNanos, wireBatches                                                          atomic.Int64
-	columnarPages, computePages, computeInputs, computeRows                                         atomic.Int64
-	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages             atomic.Int64
-	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages            atomic.Int64
-	scalarCohortScans, scalarCohortMembers, cteUnionScans                                           atomic.Int64
-	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans               atomic.Int64
-	managedStarJoinPrunedPages, computeBitmapPages                                                  atomic.Int64
-	cohortSourceNanos, cohortEvalNanos                                                              atomic.Int64
+	preaggregatedLeftJoin                                                                                      atomic.Int64
+	reusedGroupedJoin                                                                                          atomic.Int64
+	managedPreaggregatedJoinRows                                                                               atomic.Int64
+	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
+	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
+	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
+	managedCohortPages, columnarJoinRows, columnarJoinProbeRows                                                atomic.Int64
+	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
+	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
+	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
+	managedSegmentPages, managedSegmentSkipped                                                                 atomic.Int64
+	starRangeDemands, starRangeIndexScans                                                                      atomic.Int64
+	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
+	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
+	projectedPages, fullPages, rows, ipcBytes                                                                  atomic.Int64
+	requestNanos, decodeNanos, wireBatches                                                                     atomic.Int64
+	columnarPages, computePages, computeInputs, computeRows                                                    atomic.Int64
+	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                        atomic.Int64
+	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
+	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
+	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                          atomic.Int64
+	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
+	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -64,21 +70,31 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
-		"managed_star_plans":           m.managedStarPlans.Load(),
-		"managed_star_join_plans":      m.managedStarJoinPlans.Load(),
-		"managed_cohort_pages":         m.managedCohortPages.Load(),
-		"columnar_join_input_rows":     m.columnarJoinRows.Load(),
-		"managed_star_pages":           m.managedStarPages.Load(),
-		"managed_star_returned_groups": m.managedStarReturnedGroups.Load(),
-		"managed_cte_set_branches":     m.managedCTESetBranches.Load(),
-		"managed_cte_avg_branches":     m.managedCTEAvgBranches.Load(),
-		"managed_cte_fused_builds":     m.managedCTEFusedBuilds.Load(),
-		"managed_cte_fused_hits":       m.managedCTEFusedHits.Load(),
-		"managed_segment_pages":        m.managedSegmentPages.Load(),
-		"managed_segment_skipped":      m.managedSegmentSkipped.Load(),
-		"star_range_index_scans":       m.starRangeIndexScans.Load(),
-		"star_range_demands":           m.starRangeDemands.Load(),
-		"hmget_pages":                  m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
+		"managed_preaggregated_join_rows":  m.managedPreaggregatedJoinRows.Load(),
+		"preaggregated_left_join":          m.preaggregatedLeftJoin.Load(),
+		"reused_grouped_join":              m.reusedGroupedJoin.Load(),
+		"managed_multi_join_attempts":      m.managedMultiJoinAttempts.Load(),
+		"managed_multi_join_plans":         m.managedMultiJoinPlans.Load(),
+		"managed_star_plans":               m.managedStarPlans.Load(),
+		"managed_star_join_plans":          m.managedStarJoinPlans.Load(),
+		"managed_cohort_pages":             m.managedCohortPages.Load(),
+		"columnar_join_probe_rows":         m.columnarJoinProbeRows.Load(),
+		"columnar_join_input_rows":         m.columnarJoinRows.Load(),
+		"managed_star_pages":               m.managedStarPages.Load(),
+		"managed_segment_parallel_batches": m.managedSegmentParallelBatches.Load(),
+		"cost_reoriented":                  m.costReoriented.Load(),
+		"cost_index_preferred":             m.costIndexPreferred.Load(),
+		"managed_star_returned_groups":     m.managedStarReturnedGroups.Load(),
+		"managed_cte_set_branches":         m.managedCTESetBranches.Load(),
+		"managed_cte_avg_branches":         m.managedCTEAvgBranches.Load(),
+		"managed_cte_grouped_branches":     m.managedCTEGroupedBranches.Load(),
+		"managed_cte_fused_builds":         m.managedCTEFusedBuilds.Load(),
+		"managed_cte_fused_hits":           m.managedCTEFusedHits.Load(),
+		"managed_segment_pages":            m.managedSegmentPages.Load(),
+		"managed_segment_skipped":          m.managedSegmentSkipped.Load(),
+		"star_range_index_scans":           m.starRangeIndexScans.Load(),
+		"star_range_demands":               m.starRangeDemands.Load(),
+		"hmget_pages":                      m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
 		"shard_candidate_windows": m.shardCandidateWindows.Load(), "shard_candidate_bytes": m.shardCandidateBytes.Load(),
 		"shard_candidate_search_sync": m.shardCandidateSearchSync.Load(), "shard_candidate_search_async": m.shardCandidateSearchAsync.Load(),
 		"shard_cursor_pages": m.shardCursorPages.Load(), "shard_cursor_rows": m.shardCursorRows.Load(),
@@ -98,8 +114,12 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_semijoin_pages":   m.computeSemiJoinPages.Load(),
 		"compute_fixed_pages":      m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
 
-		"managed_star_join_pruned_pages": m.managedStarJoinPrunedPages.Load(),
-		"compute_bitmap_pages":           m.computeBitmapPages.Load(),
+		"managed_table_join_plans":        m.managedTableJoinPlans.Load(),
+		"managed_table_join_build_pages":  m.managedTableJoinBuildPages.Load(),
+		"managed_table_join_probe_pages":  m.managedTableJoinProbePages.Load(),
+		"managed_table_join_pruned_pages": m.managedTableJoinPrunedPages.Load(),
+		"managed_star_join_pruned_pages":  m.managedStarJoinPrunedPages.Load(),
+		"compute_bitmap_pages":            m.computeBitmapPages.Load(),
 	})
 	return string(b)
 }

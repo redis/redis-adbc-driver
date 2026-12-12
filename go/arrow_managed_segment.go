@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -27,6 +28,8 @@ const arrowManagedSegmentRows = 8192
 const arrowManagedSegmentPages = 256
 const arrowManagedSegmentColumns = 16
 const arrowManagedSegmentBytes = 1 << 20
+const arrowSegmentStringBytes = 64
+const arrowSegmentStringValues = 1024
 
 type arrowSegmentIntegerBounds struct {
 	Min int64 `json:",string"`
@@ -35,6 +38,7 @@ type arrowSegmentIntegerBounds struct {
 
 type arrowSegmentBounds struct {
 	Rows          int
+	IPCBytes      int   `json:",omitempty"`
 	Min           int64 `json:",string"`
 	Max           int64 `json:",string"`
 	HasFilter     bool
@@ -46,7 +50,9 @@ type arrowSegmentProjection struct {
 	Group, Price               string
 	PricePrecision, PriceScale int32
 	Pages                      []arrowSegmentBounds
-	Scales                     map[string]int32 `json:",omitempty"`
+	Scales                     map[string]int32                      `json:",omitempty"`
+	Stats                      map[string]arrowProjectionColumnStats `json:",omitempty"`
+	Strings                    map[string]bool                       `json:",omitempty"`
 }
 
 func (p *arrowSegmentProjection) columnScale(name string) (int32, bool) {
@@ -120,14 +126,29 @@ type arrowProjectionBuffer struct {
 }
 
 type arrowProjectionColumn struct {
-	meta   columnMeta
-	index  int
-	values []arrowProjectionCell
+	meta      columnMeta
+	index     int
+	values    []arrowProjectionCell
+	stringIDs map[string]int
+	strings   []string
 }
 
 type arrowProjectionCell struct {
 	value decimal128.Num
 	valid bool
+}
+
+func (c *arrowProjectionColumn) stringCell(text string) (arrowProjectionCell, bool) {
+	if id, ok := c.stringIDs[text]; ok {
+		return arrowProjectionCell{value: decimal128.FromI64(int64(id)), valid: true}, true
+	}
+	if len(text) > arrowSegmentStringBytes || !utf8.ValidString(text) || len(c.strings) == arrowSegmentStringValues {
+		return arrowProjectionCell{}, false
+	}
+	id := len(c.strings)
+	c.stringIDs[text] = id
+	c.strings = append(c.strings, text)
+	return arrowProjectionCell{value: decimal128.FromI64(int64(id)), valid: true}, true
 }
 
 func (p *arrowProjectionBuffer) capture(rows [][]Value) {
@@ -147,9 +168,17 @@ func (p *arrowProjectionBuffer) capture(rows [][]Value) {
 			var cell arrowProjectionCell
 			if !v.Null {
 				cell.valid = true
-				if column.meta.Type.Kind == KindDecimal {
+				switch column.meta.Type.Kind {
+				case KindString:
+					var ok bool
+					cell, ok = column.stringCell(v.S)
+					if !ok {
+						p.rows, p.columns = -1, nil
+						return
+					}
+				case KindDecimal:
 					cell.value = decimal128.FromBigInt(v.D)
-				} else {
+				default:
 					cell.value = decimal128.FromI64(v.I)
 				}
 			}
@@ -174,7 +203,7 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 	}
 	p := &arrowSegmentProjection{Data: snapshotDataID(meta.prefix()), Scales: make(map[string]int32, len(names))}
 	buffer := &arrowProjectionBuffer{prefix: meta.prefix(), projection: p, columns: make([]arrowProjectionColumn, 0, len(names))}
-	var rowBytes int
+	rowBytes, headerBytes := 0, 8192
 	for i, name := range names {
 		idx, found := meta.resolve(strings.TrimSpace(name))
 		if !found || idx >= len(meta.Columns) {
@@ -183,22 +212,35 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 		col := meta.Columns[idx]
 		_, duplicate := p.Scales[col.field()]
 		kind := col.Type.Kind
-		if col.MissingThrough != 0 || col.Encoding != "" || duplicate || len(col.field()) > 128 ||
-			!arrowFixedComparable(col.Type) || i == 0 && kind != KindDate && !kind.isInteger() ||
-			i == 1 && !kind.isInteger() {
+		text := kind == KindString && !col.Type.Fixed && col.Type.Collation == ""
+		if col.MissingThrough != 0 || col.Encoding != "" || duplicate || p.Strings[col.field()] || len(col.field()) > 128 ||
+			!arrowFixedComparable(col.Type) && !text || i == 0 && kind != KindDate && !kind.isInteger() {
 			return nil, errorf(adbc.StatusInvalidArgument, "invalid managed Arrow projection column %q", name)
 		}
-		p.Scales[col.field()] = col.Type.Scale
-		// Budget a full byte per validity bit and reserve space for the
-		// schema, IPC framing, and buffer alignment.
-		rowBytes += 9
-		if kind == KindDecimal {
-			rowBytes += 8
+		column := arrowProjectionColumn{meta: col, index: idx}
+		if text {
+			if p.Strings == nil {
+				p.Strings = make(map[string]bool)
+			}
+			p.Strings[col.field()] = true
+			column.stringIDs = make(map[string]int)
+			rowBytes += 5
+			headerBytes += (arrowSegmentStringBytes+4)*arrowSegmentStringValues + 128
+		} else {
+			p.Scales[col.field()] = col.Type.Scale
+			// Reserve a full byte per validity bit and account for alignment.
+			rowBytes += 9
+			if kind == KindDecimal {
+				rowBytes += 8
+			}
 		}
-		buffer.columns = append(buffer.columns, arrowProjectionColumn{meta: col, index: idx})
+		buffer.columns = append(buffer.columns, column)
 	}
-	buffer.pageRows = min(arrowManagedSegmentRows, (arrowManagedSegmentBytes-8192)/rowBytes)
-	p.Filter, p.Value = buffer.columns[0].meta.field(), buffer.columns[1].meta.field()
+	buffer.pageRows = min(arrowManagedSegmentRows, (arrowManagedSegmentBytes-headerBytes)/rowBytes)
+	p.Filter = buffer.columns[0].meta.field()
+	if buffer.columns[1].meta.Type.Kind.isInteger() {
+		p.Value = buffer.columns[1].meta.field()
+	}
 	// Preserve the existing four-column group reducer and Q14 fusion layout.
 	if len(buffer.columns) >= 4 && direct.segmentGroup {
 		group, price := buffer.columns[2].meta, buffer.columns[3].meta
@@ -237,6 +279,9 @@ func (s *store) buildArrowSegmentProjection(ctx context.Context, meta *tableMeta
 			return wrapRedis(err, "reading sealed Arrow projection")
 		}
 	}
+	if buffer.rows < 0 {
+		return nil
+	}
 	if int64(buffer.rows) != rows {
 		return errorf(adbc.StatusInvalidData, "Arrow projection row count changed")
 	}
@@ -249,6 +294,9 @@ func (s *store) readArrowProjection(ctx context.Context, buffer *arrowProjection
 		scanFields = append(scanFields, col.meta.field())
 	}
 	return s.walkSnapshotDirectory(ctx, snapshotMembers(buffer.projection.Data), func(members []string) error {
+		if buffer.rows < 0 {
+			return nil
+		}
 		pipe := s.redis(ctx).Pipeline()
 		reads := make([]*goredis.SliceCmd, 0, len(members))
 		for _, member := range members {
@@ -270,7 +318,21 @@ func (s *store) readArrowProjection(ctx context.Context, buffer *arrowProjection
 			}
 			for pos := range buffer.columns {
 				column := &buffer.columns[pos]
-				cell, err := decodeArrowProjectionCell(v[pos+2], column.meta.Type)
+				raw := v[pos+2]
+				if column.meta.Type.Kind == KindString && raw != nil {
+					text, ok := raw.(string)
+					if !ok {
+						return errorf(adbc.StatusInvalidData, "invalid Arrow projection field reply")
+					}
+					cell, ok := column.stringCell(text)
+					if !ok {
+						buffer.rows, buffer.columns = -1, nil
+						return nil
+					}
+					column.values = append(column.values, cell)
+					continue
+				}
+				cell, err := decodeArrowProjectionCell(raw, column.meta.Type)
 				if err != nil {
 					return err
 				}
@@ -345,7 +407,11 @@ func (s *store) sealArrowProjection(ctx context.Context, meta *tableMeta, buffer
 		if n != len(page) {
 			return errorf(adbc.StatusInvalidData, "native Arrow segment row count mismatch")
 		}
+		bounds.IPCBytes = len(payload)
 		projection.Pages = append(projection.Pages, bounds)
+	}
+	if err := buffer.collectCostStats(ctx); err != nil {
+		return err
 	}
 	meta.SnapshotArrow = projection
 	return nil
@@ -356,8 +422,11 @@ func (p *arrowProjectionBuffer) schema() *arrow.Schema {
 	for _, col := range p.columns {
 		var typ arrow.DataType = arrow.PrimitiveTypes.Int64
 		ct := col.meta.Type
-		if ct.Kind == KindDecimal {
+		switch ct.Kind {
+		case KindDecimal:
 			typ = &arrow.Decimal128Type{Precision: ct.Precision, Scale: ct.Scale}
+		case KindString:
+			typ = &arrow.DictionaryType{IndexType: arrow.PrimitiveTypes.Int32, ValueType: arrow.BinaryTypes.String}
 		}
 		fields = append(fields, arrow.Field{Name: col.meta.field(), Type: typ, Nullable: true})
 	}
@@ -393,6 +462,15 @@ func (p *arrowProjectionBuffer) encodePage(schema *arrow.Schema, order []int) ([
 				bounds.Min, bounds.Max, bounds.HasFilter = numeric.Min, numeric.Max, seen
 			} else if seen {
 				bounds.IntegerBounds[column.meta.field()] = numeric
+			}
+		case *array.BinaryDictionaryBuilder:
+			for _, row := range order {
+				cell := column.values[row]
+				if !cell.valid {
+					b.AppendNull()
+				} else if err := b.AppendString(column.strings[cell.value.LowBits()]); err != nil {
+					return nil, bounds, err
+				}
 			}
 		case *array.Decimal128Builder:
 			for _, row := range order {
@@ -495,10 +573,19 @@ func (e *executor) managedArrowAggregate(ctx context.Context, plan *selectPlan, 
 		types := m.types()
 		env := e.newEnv(ctx, types, params)
 		if bound, ok := bindManagedSegmentFixed(plan, wp, aggs, env); ok {
+			if arrowFixedIndexPreferred(m, wp, bound) {
+				if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+					metrics.costIndexPreferred.Add(1)
+				}
+				return nil, false, nil
+			}
 			if groups, used, err := e.managedSegmentStar(ctx, m, bound, []arrowStarLookup{}, nil, aggs, types, env, 1); used || err != nil {
 				return groups, used, err
 			}
 		}
+	}
+	if p.Value == "" {
+		return nil, false, nil
 	}
 	lo, hi, ok := bindManagedArrowRange(m, p.Filter, arrowWherePredicate(wp), params)
 	if !ok {

@@ -2501,6 +2501,12 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 // ---- aggregates ----
 
 func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
+	if rows, used, err := e.arrowLeftJoinCounts(ctx, plan, params); used || err != nil {
+		return rows, err
+	}
+	if rows, used, err := e.reuseArrowJoinGroupedMembership(ctx, plan, params); used || err != nil {
+		return rows, err
+	}
 	meta := plan.meta
 	wp, err := e.planWhere(ctx, plan.sel.Where, meta, params)
 	if err != nil {
@@ -2511,6 +2517,9 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	env := e.newEnv(ctx, types, params)
 
 	groups, ok, err := e.segmentUnionAverage(ctx, plan, wp, aggs, env, params)
+	if !ok && err == nil {
+		groups, ok, err = e.segmentUnionGroupedAggregate(ctx, plan, wp, aggs, params)
+	}
 	if !ok && err == nil {
 		groups, ok, err = e.managedArrowAggregate(ctx, plan, wp, aggs, params)
 	}

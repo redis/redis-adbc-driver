@@ -1,0 +1,164 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"context"
+	"encoding/json"
+	"math"
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+)
+
+func TestArrowSegmentTableJoinSSBShape(t *testing.T) {
+	e, p := deferredTestPlan(t, `WITH
+		lineorder(lo_orderdate,lo_extendedprice,lo_discount,lo_quantity) AS (VALUES (1,100,3,4)),
+		date_(d_datekey,d_year) AS (VALUES (1,1993))
+		SELECT SUM(lo_extendedprice*lo_discount)
+		FROM lineorder,date_
+		WHERE lo_orderdate=d_datekey AND d_year=1993 AND lo_discount BETWEEN 1 AND 3 AND lo_quantity < 25`)
+	for _, it := range p.meta.join.items {
+		scales := make(map[string]int32)
+		for _, c := range it.base.Columns {
+			scales[c.field()] = 0
+		}
+		it.base.SnapshotArrow = &arrowSegmentProjection{Scales: scales}
+	}
+	ctx := context.Background()
+	wp, err := e.planWhere(ctx, p.sel.Where, p.meta, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := e.newEnv(ctx, p.meta.types(), nil)
+	for _, build := range []int{0, 1} {
+		bound, program, ok := bindArrowTableJoin(p, wp, p.aggregateCalls(), env, build)
+		if !ok || len(program.Keys) != 1 || len(program.Aggregate.Filters) != 4 {
+			t.Fatalf("expected SSB Q1 binder with build %d, got %+v", build, program)
+		}
+		if product := bound.spec.Reductions[0].Input; product.Op != "mul" || product.Bits != 32 {
+			t.Fatalf("expected checked integer revenue expression, got %+v", product)
+		}
+		key := program.Keys[0]
+		if program.Fields[key[0]].Build || !program.Fields[key[1]].Build {
+			t.Fatalf("expected probe key then build key, got %+v", program.Fields)
+		}
+	}
+	delete(p.meta.join.items[0].base.SnapshotArrow.Scales, "lo_quantity")
+	if _, _, ok := bindArrowTableJoin(p, wp, p.aggregateCalls(), env, 1); ok {
+		t.Fatal("admitted an unprojected filter")
+	}
+}
+
+func TestArrowSegmentTableJoinProbeBounds(t *testing.T) {
+	p := &arrowSegmentProjection{Pages: []arrowSegmentBounds{
+		{Rows: 6}, {Rows: 3, HasFilter: true, Min: math.MinInt64, Max: -2},
+		{Rows: 1, HasFilter: true, Min: 3, Max: 3}, {Rows: 2, HasFilter: true, Min: 4, Max: 8},
+		{Rows: 3, HasFilter: true, Min: 11, Max: math.MaxInt64},
+	}}
+	all, err := p.allPages(15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name     string
+		ack      any
+		pruning  bool
+		want     []int
+		retained bool
+		invalid  bool
+	}{
+		{"inclusive endpoints", []any{int64(-2), int64(4)}, true, []int{1, 2, 3}, true, false},
+		{"key gaps", []any{int64(-1), int64(2)}, true, nil, true, false},
+		{"sparse interior gap", []any{int64(-2), int64(4), []any{int64(-2), int64(4)}}, true, []int{1, 3}, true, false},
+		{"maximum signed key", []any{int64(math.MaxInt64), int64(math.MaxInt64)}, true, []int{4}, true, false},
+		{"empty build", []any{}, true, nil, false, false},
+		{"legacy acknowledgement", int64(1), false, all, true, false},
+		{"bad acknowledgement", []any{int64(1)}, true, nil, false, true},
+		{"inverted bounds", []any{int64(10), int64(9)}, true, nil, false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, retained, err := tableJoinProbePages(test.ack, test.pruning, p, slices.Clone(all))
+			if (err != nil) != test.invalid || retained != test.retained || !slices.Equal(got, test.want) {
+				t.Fatalf("pages %v, retained %v, error %v", got, retained, err)
+			}
+		})
+	}
+}
+
+func TestArrowSegmentTableJoinResults(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 with REDIS_URI for an Arrow segment module database")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow",
+	}))
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_tablejoin_sales:day,line,price,discount,units;public.it_tablejoin_days:day,line,yr")
+	for _, table := range []string{"it_tablejoin_sales", "it_tablejoin_days"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec(`CREATE TABLE it_tablejoin_sales AS
+		SELECT day,line,price,discount,units FROM (VALUES
+		(1,7,100,2,8),(2,8,55,3,2),(2,NULL,200,1,8),
+		(3,7,400,2,39),(4,7,50,4,1),(NULL,7,30,1,8),(1,7,NULL,0,1000)
+		) t(day,line,price,discount,units)`)
+	h.exec(`CREATE TABLE it_tablejoin_days AS
+		SELECT day,line,yr FROM (VALUES
+		(1,7,1993),(1,7,1993),(2,8,1994),(2,NULL,1993),(3,7,1993),(5,7,NULL),(-4,7,1995)
+		) t(day,line,yr)`)
+	for _, tc := range []struct {
+		name, sql string
+		want      []string
+		pruned    int64
+	}{
+		{"inner", `SELECT SUM(s.price*s.discount) FROM it_tablejoin_sales s,it_tablejoin_days d
+			WHERE s.day=d.day AND d.yr=1993 AND s.discount BETWEEN 1 AND 3 AND s.units < 25`, []string{"765"}, 0},
+		{"empty build", `SELECT COUNT(*),SUM(s.price) FROM it_tablejoin_sales s,it_tablejoin_days d
+			WHERE s.day=d.day AND d.yr=1999`, []string{"0|NULL"}, 1},
+		{"disjoint keys", `SELECT COUNT(*),SUM(s.price) FROM it_tablejoin_sales s,it_tablejoin_days d
+			WHERE s.day=d.day AND d.yr=1995`, []string{"0|NULL"}, 1},
+		{"left", `SELECT s.line,COUNT(*),SUM(s.price) FROM it_tablejoin_sales s
+			LEFT JOIN it_tablejoin_days d ON s.day=d.day AND s.line=d.line WHERE d.yr IS NULL
+			GROUP BY s.line ORDER BY s.line NULLS LAST`, []string{"7|2|80", "NULL|1|200"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "0")
+			h.expectRows(tc.sql, tc.want...)
+			t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "1")
+			h.expectRows(tc.sql, tc.want...)
+			stmt, err := h.conn.NewStatement(h.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stmt.Close(h.ctx)
+			if err := stmt.SetSqlQuery(h.ctx, tc.sql); err != nil {
+				t.Fatal(err)
+			}
+			reader, _, err := stmt.ExecuteQuery(h.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for reader.Next() {
+			}
+			err = reader.Err()
+			reader.Release()
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := stmt.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringArrowScanMetrics)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var metrics map[string]int64
+			if err := json.Unmarshal([]byte(raw), &metrics); err != nil || metrics["managed_table_join_plans"] != 1 ||
+				metrics["managed_table_join_build_pages"] != 1 || metrics["managed_table_join_probe_pages"] != 1-tc.pruned ||
+				metrics["managed_table_join_pruned_pages"] != tc.pruned {
+				t.Fatalf("expected one module table join: %s (%v)", raw, err)
+			}
+		})
+	}
+}

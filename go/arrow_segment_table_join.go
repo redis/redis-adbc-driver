@@ -1,0 +1,458 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+package redis
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow"
+)
+
+const (
+	arrowTableJoinPlanCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN"
+	arrowTableJoinCommand     = "ARROW.SEGMENT.TABLEJOIN"
+	arrowTableJoinBuildRows   = 512 * 1024
+	arrowTableJoinBuildPages  = 256
+	arrowTableJoinProbePages  = 4
+	arrowTableJoinMaxMatches  = 64
+)
+
+type arrowTableJoinField struct {
+	Build    bool   `json:"build,omitempty"`
+	Relation int    `json:"relation,omitempty"`
+	Name     string `json:"name"`
+}
+
+type arrowTableJoinProgram struct {
+	Fields             []arrowTableJoinField      `json:"fields"`
+	Keys               [][2]int                   `json:"keys,omitempty"`
+	Dimensions         []arrowMultiJoinDimension  `json:"dimensions,omitempty"`
+	TextFilters        []arrowMultiJoinTextFilter `json:"text_filters,omitempty"`
+	PreaggregateCounts bool                       `json:"preaggregate_counts,omitempty"`
+	SparseProbeKeys    bool                       `json:"sparse_probe_keys,omitempty"`
+	Left               bool                       `json:"left"`
+	ProbeBounds        bool                       `json:"probe_bounds,omitempty"`
+	Aggregate          arrowFixedPlan             `json:"aggregate"`
+}
+
+// Bind a bounded two-table equijoin from the original SQL predicates. For a
+// LEFT join only ON equalities can determine matches. Every WHERE condition
+// retains its position after null extension.
+func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int) (arrowFixedBinding, arrowTableJoinProgram, bool) {
+	var bound arrowFixedBinding
+	var program arrowTableJoinProgram
+	jp := plan.meta.join
+	views := [2]*tableMeta{jp.items[0].view(), jp.items[1].view()}
+	side := func(name string) (int, columnMeta, bool) {
+		for i, v := range views {
+			if col, ok := v.column(name); ok {
+				return i, col, true
+			}
+		}
+		return 0, columnMeta{}, false
+	}
+	key := func(expr Expr) (pair [2]columnMeta, ok bool) {
+		b, ok := expr.(*Binary)
+		if !ok || b.Op != "=" || b.nested {
+			return pair, false
+		}
+		l, lok := arrowFixedColumn(plan.meta, b.L)
+		r, rok := arrowFixedColumn(plan.meta, b.R)
+		if !lok || !rok || l.Type != r.Type || !l.Type.Kind.isInteger() {
+			return pair, false
+		}
+		ls, _, lok := side(l.Name)
+		rs, _, rok := side(r.Name)
+		if !lok || !rok || ls == rs {
+			return pair, false
+		}
+		if ls == build {
+			l, r = r, l
+		}
+		return [2]columnMeta{l, r}, true
+	}
+
+	program.Left = jp.items[1].kind == "LEFT"
+	var keys [][2]columnMeta
+	if on := jp.items[1].on; on != nil {
+		for _, expr := range conjuncts(on, nil) {
+			pair, ok := key(expr)
+			if !ok {
+				return bound, program, false
+			}
+			if !slices.Contains(keys, pair) {
+				keys = append(keys, pair)
+			}
+		}
+	}
+	var filters []Expr
+	if where := arrowWherePredicate(wp); where != nil {
+		for _, expr := range conjuncts(where, nil) {
+			if pair, ok := key(expr); ok && !program.Left {
+				if !slices.Contains(keys, pair) {
+					keys = append(keys, pair)
+				}
+				continue
+			}
+			filters = append(filters, expr)
+		}
+	}
+	if len(keys) == 0 || len(keys) > 2 {
+		return bound, program, false
+	}
+
+	bound, ok := bindArrowFixedPlanMode(plan, wherePlan{residual: andAll(filters)}, aggs, env, true, false, true)
+	if !ok {
+		return bound, program, false
+	}
+	for _, col := range bound.groups {
+		if col.Type.Fixed || col.Type.Collation != "" {
+			return bound, program, false
+		}
+	}
+	for _, pair := range keys {
+		program.Keys = append(program.Keys, [2]int{bound.slot(pair[0]), bound.slot(pair[1])})
+	}
+	if len(bound.fields) > 32 {
+		return bound, program, false
+	}
+	for i, name := range bound.fields {
+		relation, col, found := side(name)
+		if !found || col.MissingThrough != 0 || col.Type.Alias != "" || col.Encoding != "" {
+			return bound, program, false
+		}
+		p := views[relation].SnapshotArrow
+		field := col.field()
+		if scale := bound.spec.Scales[i]; scale != nil {
+			got, present := p.columnScale(field)
+			if !present || got != *scale {
+				return bound, program, false
+			}
+		} else if !p.Strings[field] {
+			return bound, program, false
+		}
+		program.Fields = append(program.Fields, arrowTableJoinField{Build: relation == build, Name: field})
+	}
+	program.Aggregate = bound.spec
+	return bound, program, true
+}
+
+// The prepared plan returns the extrema of the keys that survived all
+// build-side WHERE filters. Only the ordered probe key has authoritative
+// bounds for every page, including an explicit NULL-only page marker.
+func tableJoinProbePages(ack any, pruning bool, projection *arrowSegmentProjection, pages []int) (selected []int, retained bool, err error) {
+	return tableJoinProbeFieldPages(ack, pruning, projection, projection.Filter, pages)
+}
+
+func tableJoinProbeFieldPages(ack any, pruning bool, projection *arrowSegmentProjection, field string, pages []int) (selected []int, retained bool, err error) {
+	invalid := errorf(adbc.StatusInvalidData, "invalid Arrow segment table join acknowledgement")
+	if !pruning {
+		if value, ok := ack.(int64); ok && value == 1 {
+			return pages, true, nil
+		}
+		return nil, false, invalid
+	}
+	bounds, ok := ack.([]any)
+	if !ok {
+		return nil, false, invalid
+	}
+	if len(bounds) == 0 {
+		return nil, false, nil
+	}
+	if len(bounds) != 2 && len(bounds) != 3 {
+		return nil, false, invalid
+	}
+	lo, loOK := bounds[0].(int64)
+	hi, hiOK := bounds[1].(int64)
+	if !loOK || !hiOK || lo > hi {
+		return nil, false, invalid
+	}
+	var exact []int64
+	if len(bounds) == 3 {
+		values, ok := bounds[2].([]any)
+		if !ok || len(values) == 0 || len(values) > 1024 {
+			return nil, false, invalid
+		}
+		for _, value := range values {
+			key, ok := value.(int64)
+			if !ok || (len(exact) != 0 && key <= exact[len(exact)-1]) {
+				return nil, false, invalid
+			}
+			exact = append(exact, key)
+		}
+		if exact[0] != lo || exact[len(exact)-1] != hi {
+			return nil, false, invalid
+		}
+	}
+	selected = slices.DeleteFunc(pages, func(i int) bool {
+		page := projection.Pages[i]
+		lower, upper := page.Min, page.Max
+		if field == projection.Filter {
+			if !page.HasFilter {
+				return true
+			}
+		} else {
+			bounds, known := page.IntegerBounds[field]
+			if !known {
+				return false
+			}
+			lower, upper = bounds.Min, bounds.Max
+		}
+		if lower > hi || upper < lo {
+			return true
+		}
+		if len(exact) != 0 {
+			at, _ := slices.BinarySearch(exact, lower)
+			return at == len(exact) || exact[at] > upper
+		}
+		return false
+	})
+	return selected, true, nil
+}
+
+func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
+	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 || len(aggs) == 0 ||
+		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
+		!e.store.client.(*directRedisClient).segmentTableJoin {
+		return nil, false, nil
+	}
+	jp := plan.meta.join
+	if jp == nil || len(jp.items) < 2 || len(jp.items) > 5 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
+		return nil, false, nil
+	}
+	multi := len(jp.items) > 2
+	direct := e.store.client.(*directRedisClient)
+	if multi && (!direct.segmentMultiJoin || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN")) {
+		return nil, false, nil
+	}
+	for _, it := range jp.items {
+		m := it.base
+		if it.natural || len(it.using) != 0 || it.lateral != nil || len(it.scopeRels) != 0 || it.isolated ||
+			!e.scalarCohortSource(ctx, m) || m.SnapshotOverlay || len(m.SnapshotSegments) != 0 ||
+			m.SnapshotArrow == nil || m.SnapshotArrow.Data != snapshotDataID(m.prefix()) {
+			return nil, false, nil
+		}
+	}
+	types := plan.meta.types()
+	env := e.newEnv(ctx, types, params)
+	var bound arrowFixedBinding
+	var program arrowTableJoinProgram
+	var choice arrowMultiJoinChoice
+	var ok bool
+	prepare := arrowTableJoinPlanCommand
+	if multi {
+		bound, program, choice, ok = bindArrowMultiJoin(plan, wp, aggs, env)
+		prepare = arrowMultiJoinPlanCommand
+	} else {
+		build := 1
+		switch jp.items[1].kind {
+		case "LEFT":
+		case "INNER", "CROSS", "":
+			if *jp.items[0].base.SnapshotRows < *jp.items[1].base.SnapshotRows {
+				build = 0
+			}
+		default:
+			return nil, false, nil
+		}
+		m := jp.items[build].base
+		if *m.SnapshotRows > arrowTableJoinBuildRows || len(m.SnapshotArrow.Pages) > arrowTableJoinBuildPages {
+			return nil, false, nil
+		}
+		bound, program, ok = bindArrowTableJoin(plan, wp, aggs, env, build)
+		choice.order = []int{1 - build, build}
+	}
+	if !ok {
+		return nil, false, nil
+	}
+	probeTable := jp.items[choice.order[0]].base
+	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
+	if err != nil {
+		return nil, true, err
+	}
+	if len(probePages) == 0 {
+		return nil, false, nil
+	}
+	buildKeys := make([]string, 0)
+	var buildRows, buildIPCBytes int64
+	var buildRowsByRelation, buildBytesByRelation []int64
+	for _, i := range choice.order[1:] {
+		table := jp.items[i].base
+		pages, err := table.SnapshotArrow.allPages(*table.SnapshotRows)
+		if err != nil {
+			return nil, true, err
+		}
+		if len(pages) == 0 {
+			return nil, false, nil
+		}
+		var rows, bytes int64
+		for _, page := range pages {
+			buildKeys = append(buildKeys, arrowSegmentKey(table.prefix(), page))
+			bounds := table.SnapshotArrow.Pages[page]
+			rows += int64(bounds.Rows)
+			bytes += int64(bounds.IPCBytes)
+		}
+		buildRows += rows
+		buildIPCBytes += bytes
+		buildRowsByRelation = append(buildRowsByRelation, rows)
+		buildBytesByRelation = append(buildBytesByRelation, bytes)
+	}
+	keys, firstLeft := program.Keys, program.Left
+	if multi {
+		keys, firstLeft = program.Dimensions[0].Keys, program.Dimensions[0].Left
+	}
+	probeField := program.Fields[keys[0][0]].Name
+	program.ProbeBounds = !firstLeft && len(keys) == 1 &&
+		(probeField == probeTable.SnapshotArrow.Filter || direct.segmentMultiJoin) &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
+	program.SparseProbeKeys = program.ProbeBounds && direct.segmentMultiJoin &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_SPARSE_PROBE")
+	program.PreaggregateCounts = direct.segmentMultiJoin &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREAGGREGATE") &&
+		slices.IndexFunc(program.Aggregate.Reductions, func(r arrowFixedReduction) bool { return r.Op != "count" }) < 0
+	wire := e.store.arrowHashConnection(ctx, nil)
+	if wire == nil {
+		return nil, false, nil
+	}
+	payload, err := json.Marshal(program)
+	if err != nil {
+		return nil, true, err
+	}
+	if len(payload) > 32*1024 {
+		return nil, false, nil
+	}
+
+	pin := snapshotOf(ctx).pin
+	return e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+		if err := pin.valid(ctx); err != nil {
+			return true, err
+		}
+		token := snapshotID()
+		routeKey := arrowSegmentKey(probeTable.prefix(), probePages[0])
+		args := []any{prepare, token, string(payload), routeKey}
+		for _, key := range buildKeys {
+			args = append(args, key)
+		}
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); multi && metrics != nil {
+			metrics.managedMultiJoinAttempts.Add(1)
+		}
+		buildStart := time.Now()
+		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
+		buildNanos := time.Since(buildStart).Nanoseconds()
+		if err != nil {
+			return arrowTableJoinError(ctx, prepare, err)
+		}
+		unpruned := len(probePages)
+		probePages, retained, err := tableJoinProbeFieldPages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probeField, probePages)
+		if err != nil {
+			return true, err
+		}
+		e.diagnostics.setPhase("managed_arrow_segment_table_join")
+		if retained && len(probePages) == 0 {
+			args := []any{arrowTableJoinCommand, token, "1", "0", routeKey}
+			for _, key := range buildKeys {
+				args = append(args, key)
+			}
+			n, err := e.store.redis(ctx).Do(ctx, args...).Int64()
+			if err != nil {
+				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
+			}
+			if n != 1 {
+				return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment table join final acknowledgement")
+			}
+		}
+		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
+		probeStart := time.Now()
+		for start := 0; start < len(probePages); start += arrowTableJoinProbePages {
+			end := min(start+arrowTableJoinProbePages, len(probePages))
+			last := "0"
+			if end == len(probePages) {
+				last = "1"
+			}
+			args := []string{arrowTableJoinCommand, token, last, strconv.Itoa(end - start)}
+			inputs := 0
+			for _, i := range probePages[start:end] {
+				args = append(args, arrowSegmentKey(probeTable.prefix(), i))
+				page := probeTable.SnapshotArrow.Pages[i]
+				inputs += page.Rows
+				probeIPCBytes += int64(page.IPCBytes)
+			}
+			actualProbeRows += int64(inputs)
+			args = append(args, buildKeys...)
+			replies, err := wire.requestArrowHashBatch(ctx, []arrowHashRequest{{args: args}}, func(_ int, r io.Reader) error {
+				batch, err := readArrowComputePage(r)
+				if err != nil {
+					return err
+				}
+				defer batch.Release()
+				partialGroups += batch.NumRows()
+				limit := inputs * arrowTableJoinMaxMatches
+				if multi || program.PreaggregateCounts {
+					limit = 512 * 1024
+				}
+				if value, ok := batch.Schema().Metadata().GetValue("redis.arrow.preaggregated_build_rows"); ok {
+					rows, parseErr := strconv.ParseInt(value, 10, 64)
+					if !program.PreaggregateCounts || parseErr != nil || rows < 1 || rows > arrowTableJoinBuildRows ||
+						collapsed != 0 && rows != collapsed {
+						return errorf(adbc.StatusInvalidData, "invalid Arrow segment preaggregation receipt")
+					}
+					collapsed = rows
+				}
+				return consume(batch, limit)
+			})
+			if err == nil {
+				err = replies[0].err
+			}
+			if err != nil {
+				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
+			}
+		}
+		if err := pin.valid(ctx); err != nil {
+			return true, err
+		}
+		if multi {
+			order := make([]string, len(choice.order))
+			for i, item := range choice.order {
+				order[i] = jp.items[item].alias
+			}
+			e.diagnostics.setPlan(map[string]any{"kind": "managed_arrow_multiway_join", "order": order,
+				"estimated_work": choice.cost, "estimated_rows_by_step": choice.estimatedRows,
+				"probe_pages": len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
+				"build_pages": len(buildKeys), "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
+				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
+				"partial_groups": partialGroups, "build_ns": buildNanos,
+				"probe_and_merge_ns": time.Since(probeStart).Nanoseconds()})
+		}
+		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+			m.managedTableJoinPlans.Add(1)
+			m.managedPreaggregatedJoinRows.Add(collapsed)
+			if multi {
+				m.managedMultiJoinPlans.Add(1)
+			}
+			m.managedTableJoinBuildPages.Add(int64(len(buildKeys)))
+			m.managedTableJoinProbePages.Add(int64(len(probePages)))
+			m.managedTableJoinPrunedPages.Add(int64(unpruned - len(probePages)))
+		}
+		return true, nil
+	})
+}
+
+func arrowTableJoinError(ctx context.Context, command string, err error) (bool, error) {
+	if errors.Is(err, errArrowFixedBudget) {
+		return true, err
+	}
+	if automaticSegmentDenied(ctx, err) {
+		return false, nil
+	}
+	switch err.Error() {
+	case "ERR Arrow segment table join unavailable", "ERR Arrow HASH aggregate value exceeds fixed-point budget", "ERR Arrow segment worker queue is full":
+		return false, nil
+	}
+	return true, arrowHashReadError(ctx, command, err)
+}
