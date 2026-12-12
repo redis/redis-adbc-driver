@@ -828,6 +828,7 @@ func (e *executor) scan(ctx context.Context, req scanRequest, params []Value) ([
 // predicate, a cursor page at a time for a scan through the index.
 type scanIter struct {
 	hashFilter    *arrowHashFilterScan
+	hashCursor    *arrowHashCursor
 	rowCapacity   int
 	livePartition *livePartitionScan
 	liveScan      *liveCollectionScan
@@ -1075,6 +1076,9 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 				it.candidates.page = max(it.candidates.page, arrowFilterWindow)
 			}
 		}
+		if it.hashFilter != nil || req.need == nil {
+			it.hashCursor = e.openArrowHashCursor(ctx, it, req)
+		}
 		return it, nil
 	}
 	if req.where.keys != nil {
@@ -1302,6 +1306,13 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		it.directKeys == nil && it.ties == nil && it.late == nil &&
 		it.hasHashLookahead() {
 		return it.nextPrefetchedHash(ctx)
+	}
+	if it.hashCursor != nil && it.hashFilter != nil && it.projection == nil {
+		keys, rows, err := it.hashCursor.filter(ctx, it)
+		if err == nil || it.hashCursor.begun || !arrowCursorUnavailable(err) {
+			return keys, rows, err
+		}
+		it.hashCursor = nil
 	}
 	if it.hashFilter != nil && it.projection == nil && (it.delta != nil || it.candidates != nil) {
 		next := it.delta.nextKeys

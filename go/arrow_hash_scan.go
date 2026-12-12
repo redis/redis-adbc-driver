@@ -40,6 +40,7 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages atomic.Int64
 	projectedPages, fullPages, rows, ipcBytes                                            atomic.Int64
 	requestNanos, decodeNanos, wireBatches                                               atomic.Int64
 	columnarPages, computePages, computeInputs, computeRows                              atomic.Int64
@@ -56,6 +57,8 @@ func (m *arrowHashScanMetrics) json() string {
 	}
 	b, _ := json.Marshal(map[string]int64{
 		"hmget_pages": m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
+		"shard_cursor_pages": m.shardCursorPages.Load(), "shard_cursor_rows": m.shardCursorRows.Load(),
+		"shard_cursor_search_pages": m.shardCursorSearchPages.Load(), "shard_cursor_aggregate_pages": m.shardCursorAggregatePages.Load(),
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
 		"wire_batches": m.wireBatches.Load(), "columnar_pages": m.columnarPages.Load(),
