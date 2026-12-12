@@ -53,7 +53,7 @@ type arrowHashScanMetrics struct {
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
-	managedSegmentPages, managedSegmentSkipped                                                                 atomic.Int64
+	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands                                               atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
 	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
@@ -100,6 +100,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_cte_grouped_branches":         m.managedCTEGroupedBranches.Load(),
 		"managed_cte_fused_builds":             m.managedCTEFusedBuilds.Load(),
 		"managed_cte_fused_hits":               m.managedCTEFusedHits.Load(),
+		"managed_segment_fact_reductions":      m.managedSegmentFactReductions.Load(),
 		"managed_segment_pages":                m.managedSegmentPages.Load(),
 		"managed_segment_skipped":              m.managedSegmentSkipped.Load(),
 		"star_range_index_scans":               m.starRangeIndexScans.Load(),

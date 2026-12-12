@@ -28,6 +28,7 @@ type directRedisClient struct {
 	segmentReduce, segmentGroup, segmentStar, segmentFused, segmentJoin, segmentCohort, segmentTableJoin, segmentMultiJoin, segmentGroupedMembership, segmentJoinExecution bool
 	segmentGroupCount                                                                                                                                                      bool
 	hashAggregate, hashAggregateBulk, hashFilter, hashFilterBitmap                                                                                                         bool // discovered before the endpoint is handed to the store
+	segmentFactReduce                                                                                                                                                      bool
 }
 
 var _ goredis.UniversalClient = (*directRedisClient)(nil)

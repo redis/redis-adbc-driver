@@ -600,7 +600,7 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 }
 
 func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error {
-	commands, err := client.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HASHAGGREGATE", "ARROW.HASHAGGREGATE.BULK", "ARROW.HASHFILTER", "ARROW.SEGMENT.PUT", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN").Slice()
+	commands, err := client.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HASHAGGREGATE", "ARROW.HASHAGGREGATE.BULK", "ARROW.HASHFILTER", "ARROW.SEGMENT.PUT", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand).Slice()
 	if err != nil {
 		return wrapRedis(err, "failed to check for the Apache Arrow Redis module")
 	}
@@ -615,6 +615,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentGroup = len(commands) >= 8 && commands[7] != nil
 		direct.segmentStar = len(commands) >= 10 && commands[8] != nil && commands[9] != nil
 		direct.segmentFused = len(commands) >= 11 && commands[10] != nil
+		direct.segmentFactReduce = len(commands) >= 12 && commands[11] != nil
 		// Keep the established module command-info probe bounded as
 		// additional optimizations are discovered on the same connection.
 		optional, err := client.Do(ctx, "COMMAND", "INFO",
