@@ -1441,7 +1441,11 @@ func indexCreateArgs(meta *tableMeta) []any {
 			if mirror {
 				mirrors--
 			}
-			args = append(args, indexAttrArgsMirror(c, mirror)...)
+			if !meta.PlainIndex && ramKeyTagMirrored(meta) && snapshotDataID(meta.prefix()) != "" && arrowNullIndexField(c) {
+				args = append(args, keyTagMirrorArgs([]any{c.field(), "NUMERIC", "INDEXMISSING", "SORTABLE"}, c, mirror)...)
+			} else {
+				args = append(args, indexAttrArgsMirror(c, mirror)...)
+			}
 		}
 	}
 	return args
