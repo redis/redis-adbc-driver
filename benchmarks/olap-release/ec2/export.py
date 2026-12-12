@@ -100,24 +100,28 @@ def export(root):
                           if 'arrow_hash_reads_' + flag in module_info}
             assert all(value == 1 for value in live_flags.values())
             proof['arrow_module_optimizations'] = live_flags or None
-            commands = client.execute_command('COMMAND', 'INFO', 'ARROW.SEGMENT.STAR', 'ARROW.SEGMENT.STAR.FUSEDPLAN',
+            # COMMAND INFO returns a null entry for an unregistered command.
+            # Read the raw entries because redis-py's callback assumes none are null.
+            client.set_response_callback('COMMAND', lambda response: response)
+            entries = client.execute_command('COMMAND', 'INFO', 'ARROW.SEGMENT.STAR', 'ARROW.SEGMENT.STAR.FUSEDPLAN',
                                               'ARROW.SEGMENT.COHORT', 'ARROW.SEGMENT.STAR.JOINPLAN', 'ARROW.HASHFILTER.BITMAP',
                                               'ARROW.SEGMENT.TABLEJOIN.PLAN', 'ARROW.SEGMENT.TABLEJOIN',
                                               'ARROW.SEGMENT.TABLEJOIN.MULTIPLAN', 'ARROW.SEGMENT.GROUPFILTER',
                                               'ARROW.SEGMENT.TABLEJOIN.PLAN.V2')
+            commands = {entry[0].lower() for entry in entries if entry is not None}
             expected = {'arrow.segment.star', 'arrow.segment.star.fusedplan', 'arrow.segment.cohort',
                         'arrow.segment.star.joinplan', 'arrow.hashfilter.bitmap'}
-            assert expected <= commands.keys()
+            assert expected <= commands
             table_join = {'arrow.segment.tablejoin.plan', 'arrow.segment.tablejoin'}
-            observed_table_join = {command for command in table_join if commands.get(command)}
+            observed_table_join = table_join & commands
             if observed_table_join:
                 assert table_join == observed_table_join
-            if commands.get('arrow.segment.tablejoin.multiplan'):
+            if 'arrow.segment.tablejoin.multiplan' in commands:
                 assert observed_table_join == table_join
                 expected.add('arrow.segment.tablejoin.multiplan')
-            if commands.get('arrow.segment.groupfilter'):
+            if 'arrow.segment.groupfilter' in commands:
                 expected.add('arrow.segment.groupfilter')
-            if commands.get('arrow.segment.tablejoin.plan.v2'):
+            if 'arrow.segment.tablejoin.plan.v2' in commands:
                 expected.add('arrow.segment.tablejoin.plan.v2')
             proof['arrow_performance_commands'] = sorted(expected | observed_table_join)
         if isinstance(cfg['arrow_scan'], dict):
