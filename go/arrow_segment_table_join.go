@@ -416,7 +416,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 				}
 				actualProbeRows += int64(rowCounts[i])
 				args = append(args, buildKeys...)
-				requests[i] = arrowHashRequest{args: args, discardAfterServerError: true}
+				requests[i] = arrowHashRequest{args: args, discardAfterServerError: true, renewReadDeadline: i > 0}
 				start = end
 			}
 			_, err := wire.requestArrowHashBatch(ctx, requests[:batchSize], func(i int, r io.Reader) error {

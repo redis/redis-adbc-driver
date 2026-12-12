@@ -4,7 +4,8 @@ The Arrow driver sends up to two non-final probe commands per exchange using
 the existing binary Arrow stream. Each command retains its four-page cap.
 The driver merges replies in probe order. The final command consumes the
 prepared handle, so it runs in a separate exchange after prior replies have
-arrived.
+arrived. Each reply retains its own socket read timeout, capped by the
+statement deadline.
 
 On a complete Redis error, the driver retains the first failure and drains
 subsequent replies without decoding their Arrow payloads. If framing fails

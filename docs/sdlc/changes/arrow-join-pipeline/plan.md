@@ -15,6 +15,9 @@ The focused tests passed on Redis Software 8.8 with verified 4× QPF and
 TLS. The nine-page LEFT join returned identical rows with the gate on and
 off. Its probe exchanges fell from three to two, and the enabled path
 reported one two-command pipeline. The socket test also verified reuse
-after the first error was returned and the later payload drained.
+after the first error was returned and the later payload drained. It also
+verified that the second reply gets a fresh socket timeout when the socket
+limit is earlier, and that the driver retains an earlier statement deadline
+without setting another socket deadline.
 
 See the [intent](intent.md) and [specification](spec.md).

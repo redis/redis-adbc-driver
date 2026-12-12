@@ -188,6 +188,8 @@ type arrowHashRequest struct {
 	positions []int
 	// A native error on this request invalidates the remainder of the batch.
 	discardAfterServerError bool
+	// A later request may get a fresh socket read timeout, still capped by the statement.
+	renewReadDeadline bool
 }
 
 func projectedArrowHashRequest(packed string, keys []string, positions []int) arrowHashRequest {
@@ -306,7 +308,8 @@ func (c *connectionImpl) requestArrowHashBatch(ctx context.Context, requests []a
 	for i, req := range requests {
 		commands[i] = req.args
 	}
-	if err := wire.sendDirect(ctx, commands); err != nil {
+	readDeadline, err := wire.sendDirectWithReadDeadline(ctx, commands)
+	if err != nil {
 		return nil, err
 	}
 	if metrics != nil {
@@ -315,6 +318,18 @@ func (c *connectionImpl) requestArrowHashBatch(ctx context.Context, requests []a
 	replies := make([]arrowHashReply, len(requests))
 	var serverError error
 	for i, req := range requests {
+		if req.renewReadDeadline && wire.timeouts.read > 0 {
+			nextDeadline := directDeadline(ctx, wire.timeouts.read)
+			if !nextDeadline.Equal(readDeadline) {
+				if err := wire.SetReadDeadline(nextDeadline); err != nil {
+					if serverError != nil {
+						return nil, serverError
+					}
+					return nil, err
+				}
+				readDeadline = nextDeadline
+			}
+		}
 		size, err := wire.readArrowHashFrame(req.args[0], func(input io.Reader) error {
 			started := time.Now()
 			if serverError != nil {
