@@ -4773,6 +4773,10 @@ equijoin with COUNT(column) and a LIKE or NOT LIKE filter. Supported patterns
 use ASCII literal characters and the percent wildcard. The driver merges
 partial counts and preserves unmatched left rows with zero counts.
 Set `REDIS_ARROW_SEGMENT_GROUP_COUNT=0` to disable this module path.
+A flat inner join with a read-only CTE can check selective managed indexes
+before evaluating the CTE. A zero candidate count proves the join has no
+input rows, while an aggregate such as COUNT(*) still produces its result.
+Set `REDIS_ARROW_EARLY_EMPTY_JOIN=0` to disable this check.
 Compatible scalar fixed-point expressions and comparisons can be reduced
 directly on a published fact projection, including eligible grouped reductions.
 Large reductions can split projected pages across two module workers and merge

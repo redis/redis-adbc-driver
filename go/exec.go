@@ -1137,6 +1137,15 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		}
 	}
 	noInput := e.neverTrue(ctx, sel.Where)
+	emptyJoin := false
+	if !noInput {
+		var err error
+		emptyJoin, err = e.earlyEmptyJoin(ctx, sel)
+		if err != nil {
+			return nil, err
+		}
+		noInput = emptyJoin
+	}
 	fromOnly := e.planningOnly(noInput)
 	var types map[string]ColType
 	var rels []relation
@@ -1322,6 +1331,14 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 			return nil, err
 		}
 		linkSemiSiblings(sel.Where)
+	}
+	if emptyJoin {
+		// Bind the original predicates above so an empty input still has the
+		// statement's normal schema and reports invalid references and types.
+		sel.Where = &Literal{V: boolValue(false)}
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.earlyEmptyJoins.Add(1)
+		}
 	}
 	if jp != nil {
 		jp.reduceOuterJoins(sel.Where)
