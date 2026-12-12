@@ -4795,10 +4795,11 @@ projected relations on one shard. Six-relation plans require
 orders with projected row counts, widths, distinct counts and skew. Supported
 LEFT joins keep their SQL order and preserve composite keys and NULL extension.
 The module intersects exact fact-facing inner join memberships before
-decoding probe measures. Sorted build keys can also prune probe pages with
-verified single-column date or integer bounds.
+decoding probe measures. Sorted build keys can prune probe pages with
+verified single-column date or integer bounds. Bound filters on the leading
+field can also prune INNER build pages.
 Set `REDIS_ARROW_SEGMENT_MULTI_JOIN=0` to disable the multiway path,
-`REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING=0` to disable probe-page pruning, or
+`REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING=0` to disable join page pruning, or
 `REDIS_ARROW_SEGMENT_SPARSE_PROBE=0` to keep only min/max pruning.
 
 The Arrow module can look up exact row positions for sparse integer-key joins,

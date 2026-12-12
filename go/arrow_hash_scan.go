@@ -50,6 +50,7 @@ type arrowHashScanMetrics struct {
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
 	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
+	managedTableJoinBuildPrunedPages                                                                           atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows                                                atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
@@ -131,12 +132,13 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_semijoin_pages":   m.computeSemiJoinPages.Load(),
 		"compute_fixed_pages":      m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
 
-		"managed_table_join_plans":        m.managedTableJoinPlans.Load(),
-		"managed_table_join_build_pages":  m.managedTableJoinBuildPages.Load(),
-		"managed_table_join_probe_pages":  m.managedTableJoinProbePages.Load(),
-		"managed_table_join_pruned_pages": m.managedTableJoinPrunedPages.Load(),
-		"managed_star_join_pruned_pages":  m.managedStarJoinPrunedPages.Load(),
-		"compute_bitmap_pages":            m.computeBitmapPages.Load(),
+		"managed_table_join_plans":              m.managedTableJoinPlans.Load(),
+		"managed_table_join_build_pages":        m.managedTableJoinBuildPages.Load(),
+		"managed_table_join_probe_pages":        m.managedTableJoinProbePages.Load(),
+		"managed_table_join_pruned_pages":       m.managedTableJoinPrunedPages.Load(),
+		"managed_table_join_build_pruned_pages": m.managedTableJoinBuildPrunedPages.Load(),
+		"managed_star_join_pruned_pages":        m.managedStarJoinPrunedPages.Load(),
+		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 	})
 	return string(b)
 }

@@ -89,6 +89,40 @@ func TestArrowSegmentTableJoinProbeBounds(t *testing.T) {
 	}
 }
 
+func TestArrowSegmentTableJoinBuildBounds(t *testing.T) {
+	projection := &arrowSegmentProjection{Filter: "day", Pages: []arrowSegmentBounds{
+		{Rows: 1}, {Rows: 1, HasFilter: true, Min: 1, Max: 3},
+		{Rows: 2, HasFilter: true, Min: 4, Max: 9}, {Rows: 1, HasFilter: true, Min: 10, Max: 10},
+	}}
+	all, err := projection.allPages(5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := arrowTableJoinProgram{
+		Fields:     []arrowTableJoinField{{Name: "day"}, {Name: "day", Relation: 1}, {Name: "day", Relation: 2}},
+		Dimensions: []arrowMultiJoinDimension{{Pages: 4}, {Pages: 4}},
+		Aggregate: arrowFixedPlan{Filters: []arrowFixedFilter{
+			{Field: 0, Op: "lt", Value: "1"}, {Field: 1, Op: "ge", Value: "4"},
+			{Field: 1, Op: "lt", Value: "10"}, {Field: 2, Op: "eq", Value: "11"},
+		}},
+	}
+	if got := tableJoinBuildPages(program, 0, projection, slices.Clone(all)); !slices.Equal(got, []int{2}) {
+		t.Fatalf("first build retained pages %v, want [2]", got)
+	}
+	if got := tableJoinBuildPages(program, 1, projection, slices.Clone(all)); !slices.Equal(got, []int{0}) {
+		t.Fatalf("empty build retained pages %v, want one disjoint page", got)
+	}
+	program.Dimensions[0].Left = true
+	if got := tableJoinBuildPages(program, 0, projection, slices.Clone(all)); !slices.Equal(got, all) {
+		t.Fatalf("LEFT build retained pages %v, want all pages", got)
+	}
+	program.Dimensions = nil
+	program.Fields[1].Build = true
+	if got := tableJoinBuildPages(program, 0, projection, slices.Clone(all)); !slices.Equal(got, []int{2}) {
+		t.Fatalf("two-relation INNER build retained pages %v, want [2]", got)
+	}
+}
+
 func TestArrowSegmentTableJoinResults(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 with REDIS_URI for an Arrow segment module database")
