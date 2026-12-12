@@ -40,15 +40,16 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
-	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages atomic.Int64
-	projectedPages, fullPages, rows, ipcBytes                                            atomic.Int64
-	requestNanos, decodeNanos, wireBatches                                               atomic.Int64
-	columnarPages, computePages, computeInputs, computeRows                              atomic.Int64
-	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages  atomic.Int64
-	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages atomic.Int64
-	scalarCohortScans, scalarCohortMembers, cteUnionScans                                atomic.Int64
-	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans    atomic.Int64
-	cohortSourceNanos, cohortEvalNanos                                                   atomic.Int64
+	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync atomic.Int64
+	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages            atomic.Int64
+	projectedPages, fullPages, rows, ipcBytes                                                       atomic.Int64
+	requestNanos, decodeNanos, wireBatches                                                          atomic.Int64
+	columnarPages, computePages, computeInputs, computeRows                                         atomic.Int64
+	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages             atomic.Int64
+	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages            atomic.Int64
+	scalarCohortScans, scalarCohortMembers, cteUnionScans                                           atomic.Int64
+	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans               atomic.Int64
+	cohortSourceNanos, cohortEvalNanos                                                              atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -57,6 +58,8 @@ func (m *arrowHashScanMetrics) json() string {
 	}
 	b, _ := json.Marshal(map[string]int64{
 		"hmget_pages": m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
+		"shard_candidate_windows": m.shardCandidateWindows.Load(), "shard_candidate_bytes": m.shardCandidateBytes.Load(),
+		"shard_candidate_search_sync": m.shardCandidateSearchSync.Load(), "shard_candidate_search_async": m.shardCandidateSearchAsync.Load(),
 		"shard_cursor_pages": m.shardCursorPages.Load(), "shard_cursor_rows": m.shardCursorRows.Load(),
 		"shard_cursor_search_pages": m.shardCursorSearchPages.Load(), "shard_cursor_aggregate_pages": m.shardCursorAggregatePages.Load(),
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),

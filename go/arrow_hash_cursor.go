@@ -20,7 +20,10 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/array"
 )
 
-const arrowCursorRows = 256
+const (
+	arrowCursorRows    = 256
+	arrowCandidateRows = 1024
+)
 
 type arrowHashCursor struct {
 	conn                  *connectionImpl
@@ -28,6 +31,8 @@ type arrowHashCursor struct {
 	index, query          string
 	after, stop, expected int64
 	begun, done           bool
+	window, consumed      []byte
+	windowEnd             bool
 	handle                string
 }
 
@@ -97,27 +102,73 @@ func (c *arrowHashCursor) verify(ctx context.Context, s *store) error {
 	return nil
 }
 
-func (c *arrowHashCursor) page(ctx context.Context, cmd, packed, plan string) (batch arrow.RecordBatch, count int, err error) {
-	var last int64
-	var more bool
+func (c *arrowHashCursor) refill(ctx context.Context) error {
+	var window []byte
 	request := arrowHashRequest{args: []string{
-		cmd, c.directory, c.prefix, c.index, c.query,
-		strconv.FormatInt(c.after, 10), strconv.FormatInt(c.stop, 10), packed, plan,
+		"ARROW.HASHCANDIDATES", c.directory, c.prefix, c.index, c.query,
+		strconv.FormatInt(c.after, 10), strconv.FormatInt(c.stop, 10),
 	}}
 	replies, err := c.conn.requestArrowHashBatch(ctx, []arrowHashRequest{request}, func(_ int, r io.Reader) error {
-		var header [12]byte
+		var readErr error
+		window, readErr = io.ReadAll(io.LimitReader(r, 2+8*arrowCandidateRows))
+		return readErr
+	})
+	if err != nil {
+		return err
+	}
+	if err := replies[0].err; err != nil {
+		return err
+	}
+	if len(window) == 0 || len(window) > 1+8*arrowCandidateRows || (len(window)-1)%8 != 0 {
+		return errorf(adbc.StatusInvalidData, "invalid Arrow candidate window")
+	}
+	kind := window[0]
+	if c.index == "" && kind != 0 || c.index != "" && kind != 1 && kind != 2 {
+		return errorf(adbc.StatusInvalidData, "invalid Arrow candidate source")
+	}
+	window = window[1:]
+	last := c.after
+	for offset := 0; offset < len(window); offset += 8 {
+		id := int64(binary.BigEndian.Uint64(window[offset:]))
+		if id <= last || id > c.stop {
+			return errorf(adbc.StatusInvalidData, "invalid Arrow candidate row identity")
+		}
+		last = id
+	}
+	c.window = window
+	c.windowEnd = len(window) < 8*arrowCandidateRows || last == c.stop
+	c.done = len(window) == 0
+	if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+		m.shardCandidateWindows.Add(1)
+		m.shardCandidateBytes.Add(int64(len(window) + 1))
+		if kind == 1 {
+			m.shardCandidateSearchSync.Add(1)
+		}
+		if kind == 2 {
+			m.shardCandidateSearchAsync.Add(1)
+		}
+	}
+	return nil
+}
+
+func (c *arrowHashCursor) page(ctx context.Context, cmd, packed, plan string) (batch arrow.RecordBatch, count int, err error) {
+	if len(c.window) == 0 {
+		if err := c.refill(ctx); err != nil || c.done {
+			return nil, 0, err
+		}
+	}
+	candidates := min(len(c.window)/8, arrowCursorRows)
+	request := arrowHashRequest{args: []string{
+		cmd, c.directory, c.prefix, string(c.window[:8*candidates]), packed, plan,
+	}}
+	replies, err := c.conn.requestArrowHashBatch(ctx, []arrowHashRequest{request}, func(_ int, r io.Reader) error {
+		var header [4]byte
 		if _, err := io.ReadFull(r, header[:]); err != nil {
 			return err
 		}
-		last = int64(binary.BigEndian.Uint64(header[:8]))
-		flags := binary.BigEndian.Uint32(header[8:])
-		more = flags&(1<<31) != 0
-		count = int(flags & ((1 << 31) - 1))
-		if count > arrowCursorRows || more && count == 0 || last > c.stop || last < c.after || count != 0 && last == c.after {
-			return errorf(adbc.StatusInvalidData, "invalid Arrow HASH cursor position")
-		}
-		if count == 0 {
-			return nil
+		count = int(binary.BigEndian.Uint32(header[:]))
+		if count < 1 || count > candidates {
+			return errorf(adbc.StatusInvalidData, "invalid Arrow HASH cursor count")
 		}
 		var e error
 		batch, e = readArrowComputePage(r)
@@ -145,8 +196,10 @@ func (c *arrowHashCursor) page(ctx context.Context, cmd, packed, plan string) (b
 		m.ipcBytes.Add(int64(replies[0].bytes))
 		m.decodeNanos.Add(int64(replies[0].decode))
 	}
-	c.after = last
-	c.done = !more || last == c.stop
+	c.consumed = c.window[:count*8]
+	c.after = int64(binary.BigEndian.Uint64(c.consumed[(count-1)*8:]))
+	c.window = c.window[count*8:]
+	c.done = c.windowEnd && len(c.window) == 0
 	return batch, count, nil
 }
 
@@ -168,7 +221,6 @@ func (c *arrowHashCursor) filter(ctx context.Context, it *scanIter) ([]string, [
 			plan = c.handle + ":" + plan
 		}
 	}
-	prev := c.after
 	batch, count, err := c.page(ctx, "ARROW.HASHFILTER.PAGE", scan.packed, plan)
 	if err != nil && c.handle != "" && err.Error() == "ERR Arrow filter plan handle missing" {
 		c.handle = ""
@@ -198,14 +250,20 @@ func (c *arrowHashCursor) filter(ctx context.Context, it *scanIter) ([]string, [
 	keys := make([]string, column.Len())
 	positions := make([]int, column.Len())
 	values := make([][]any, column.Len())
+	candidate := 0
 	for i := range keys {
 		key := string(column.Value(i))
 		suffix, ok := strings.CutPrefix(key, c.prefix)
 		id, err := strconv.ParseInt(suffix, 10, 64)
-		if column.IsNull(i) || !ok || err != nil || id <= prev || id > c.after || strconv.FormatInt(id, 10) != suffix {
+		for candidate < len(c.consumed) && int64(binary.BigEndian.Uint64(c.consumed[candidate:])) < id {
+			candidate += 8
+		}
+		if column.IsNull(i) || !ok || err != nil || strconv.FormatInt(id, 10) != suffix ||
+			candidate >= len(c.consumed) || int64(binary.BigEndian.Uint64(c.consumed[candidate:])) != id {
 			return nil, nil, errorf(adbc.StatusInvalidData, "invalid Arrow HASH cursor row identity")
 		}
-		keys[i], positions[i], prev = key, i, id
+		keys[i], positions[i] = key, i
+		candidate += 8
 	}
 	materializeArrowHashRows(batch, positions, values)
 	for i, row := range values {
