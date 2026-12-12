@@ -37,14 +37,14 @@ func TestArrowProjectedSemiKeyset(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_KEYSET_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_KEYSET_EXTERNAL_TEST=1 on Redis Software with ARROW.SEGMENT.KEYSET")
 	}
-	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_arrow_keyset_inner:k")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_arrow_keyset_inner:k,v")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	for _, table := range []string{"it_arrow_keyset_outer", "it_arrow_keyset_inner"} {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
 	h.exec("CREATE TABLE it_arrow_keyset_outer AS SELECT x AS k FROM generate_series(-100,300) s(x) UNION ALL SELECT NULL")
-	h.exec("CREATE TABLE it_arrow_keyset_inner AS SELECT x % 101 - 50 AS k FROM generate_series(1,2500) s(x) UNION ALL SELECT NULL")
+	h.exec("CREATE TABLE it_arrow_keyset_inner AS SELECT x % 101 - 50 AS k, x AS v FROM generate_series(1,2500) s(x) UNION ALL SELECT NULL,0")
 	const q = "SELECT COUNT(*) FROM it_arrow_keyset_outer o WHERE NOT EXISTS (SELECT 1 FROM it_arrow_keyset_inner i WHERE i.k = o.k)"
 	t.Setenv("REDIS_ARROW_SEGMENT_KEYSET", "0")
 	h.expectRows(q, "301")
