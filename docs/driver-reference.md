@@ -4789,8 +4789,9 @@ Compatible date-scoped reductions can share a segment scan when a deferred
 average is pending in the same statement. Set `REDIS_ARROW_SEGMENT_CTE_FUSION=0`
 to use separate scans. Set `REDIS_ARROW_STAR_RANGE_DEMAND=0` to disable
 automatic exact date-key range pruning for eligible Arrow star joins.
-Eligible equijoins can build and probe bounded hash tables for up to five
-projected relations on one shard. The driver costs connected inner join
+Eligible equijoins can build and probe bounded hash tables for up to six
+projected relations on one shard. Six-relation plans require
+`ARROW.SEGMENT.TABLEJOIN.PLAN.V3`. The driver costs connected inner join
 orders with projected row counts, widths, distinct counts and skew. Supported
 LEFT joins keep their SQL order and preserve composite keys and NULL extension.
 The module intersects exact fact-facing inner join memberships before

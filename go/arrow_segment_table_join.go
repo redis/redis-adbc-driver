@@ -18,7 +18,10 @@ import (
 const (
 	arrowTableJoinPlanCommand      = "ARROW.SEGMENT.TABLEJOIN.PLAN"
 	arrowTableJoinExecutionCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V2"
+	arrowTableJoinExpandedCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V3"
 	arrowTableJoinCommand          = "ARROW.SEGMENT.TABLEJOIN"
+	arrowTableJoinMaxRelations     = 5
+	arrowTableJoinV3MaxRelations   = 6
 	arrowTableJoinBuildRows        = 512 * 1024
 	arrowTableJoinBuildPages       = 256
 	arrowTableJoinProbePages       = 4
@@ -232,11 +235,16 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 		return nil, false, nil
 	}
 	jp := plan.meta.join
-	if jp == nil || len(jp.items) < 2 || len(jp.items) > 5 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
+	if jp == nil || len(jp.items) < 2 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
 		return nil, false, nil
 	}
-	multi := len(jp.items) > 2
 	direct := e.store.client.(*directRedisClient)
+	relations := len(jp.items)
+	expanded := relations > arrowTableJoinMaxRelations
+	if relations > arrowTableJoinV3MaxRelations || expanded && !direct.segmentJoinExpanded {
+		return nil, false, nil
+	}
+	multi := relations > 2
 	if multi && (!direct.segmentMultiJoin || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN")) {
 		return nil, false, nil
 	}
@@ -331,6 +339,9 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			Memoize:      arrowReadOptimizationEnabled("REDIS_ARROW_JOIN_MEMOIZE"),
 			Parallel:     arrowReadOptimizationEnabled("REDIS_ARROW_PARALLEL_JOIN"),
 		}
+	}
+	if expanded {
+		prepare = arrowTableJoinExpandedCommand
 	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
@@ -494,6 +505,9 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			m.managedPreaggregatedJoinRows.Add(collapsed)
 			if multi {
 				m.managedMultiJoinPlans.Add(1)
+			}
+			if expanded {
+				m.managedExpandedJoinPlans.Add(1)
 			}
 			m.managedTableJoinBuildPages.Add(int64(len(buildKeys)))
 			m.managedTableJoinProbePages.Add(int64(len(probePages)))
