@@ -671,6 +671,9 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 			cross = append(cross, edge.expr)
 		}
 	}
+	for _, expr := range cross {
+		e.projectedSnowflakeRanges(ctx, jp, s, expr, outer)
+	}
 	// branchOf is the fact's child whose subtree holds an item.
 	branchOf := func(i int) int {
 		for parent[i] != s.fact && parent[i] >= 0 {
