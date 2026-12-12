@@ -312,8 +312,13 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 					return err
 				}
 				defer batch.Release()
-				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok && !factOnly {
-					m.managedStarReturnedGroups.Add(batch.NumRows())
+				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+					if !factOnly {
+						m.managedStarReturnedGroups.Add(batch.NumRows())
+					}
+					if workers, ok := batch.Schema().Metadata().GetValue("redis.arrow.segment_workers"); ok && workers == "2" {
+						m.managedSegmentParallelBatches.Add(1)
+					}
 				}
 				if dateReduction != nil {
 					if err := state.add(batch.Schema().Metadata(), inputs); err != nil {
@@ -408,7 +413,7 @@ func managedSegmentStarBounds(p *arrowSegmentProjection, bound arrowFixedBinding
 		}
 	}
 	for _, slot := range bound.spec.Groups {
-		if !synthetic[slot] {
+		if len(lookups) != 0 && !synthetic[slot] {
 			return 0, 0, false, false
 		}
 	}
@@ -417,6 +422,9 @@ func managedSegmentStarBounds(p *arrowSegmentProjection, bound arrowFixedBinding
 			continue
 		}
 		scale := bound.spec.Scales[i]
+		if scale == nil && len(lookups) == 0 && p.Strings[name] {
+			continue
+		}
 		if projected, ok := p.columnScale(name); !ok || scale == nil || projected != *scale {
 			return 0, 0, false, false
 		}
@@ -424,13 +432,13 @@ func managedSegmentStarBounds(p *arrowSegmentProjection, bound arrowFixedBinding
 	return lo, hi, bounded, true
 }
 
-// Scalar fixed-point SQL and its complete WHERE use the same binder as
+// Fact-only fixed-point SQL and its complete WHERE use the same binder as
 // the HASH module lane. Projection eligibility includes every referenced field.
 func bindManagedSegmentFixed(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv) (arrowFixedBinding, bool) {
-	if len(plan.sel.GroupBy) != 0 || plan.meta.join != nil || plan.meta.SnapshotArrow == nil {
+	if plan.meta.join != nil || plan.meta.SnapshotArrow == nil {
 		return arrowFixedBinding{}, false
 	}
-	b, ok := bindArrowFixed(plan, wp, aggs, env)
+	b, ok := bindArrowFixedPlan(plan, wp, aggs, env, false, len(plan.sel.GroupBy) != 0)
 	if !ok || len(b.fields) == 0 {
 		return b, false
 	}

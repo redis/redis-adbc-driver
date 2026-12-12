@@ -353,6 +353,21 @@ func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need
 		}
 		s.fact = projectedFact
 	}
+	var conds []Expr
+	for _, it := range jp.items {
+		if it.on != nil {
+			conds = append(conds, conjuncts(it.on, nil)...)
+		}
+		conds = append(conds, it.extra...)
+		conds = append(conds, it.pushed...)
+	}
+	if residual != nil {
+		conds = append(conds, conjuncts(residual, nil)...)
+	}
+	originalFact := s.fact
+	if !segmentOnly && segmentEnv != nil && arrowReadOptimizationEnabled("REDIS_ARROW_PLAN_COST") {
+		s.fact = costArrowStarPair(jp, sourceRows, conds, need, segmentEnv, s.fact)
+	}
 	var dimRows, physicalDimRows int64
 	for i, it := range jp.items {
 		if i != s.fact {
@@ -373,17 +388,6 @@ func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need
 		}
 	}
 	s.filtered = physicalDimRows > starDimensionRows
-	var conds []Expr
-	for _, it := range jp.items {
-		if it.on != nil {
-			conds = append(conds, conjuncts(it.on, nil)...)
-		}
-		conds = append(conds, it.extra...)
-		conds = append(conds, it.pushed...)
-	}
-	if residual != nil {
-		conds = append(conds, conjuncts(residual, nil)...)
-	}
 	if segmentEnv != nil && jp.items[s.fact].base.SnapshotArrow == nil {
 		segmentEnv = nil
 	}
@@ -454,6 +458,11 @@ func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need
 		}
 		s.dims[i].unfiltered = starDimensionUnfiltered(jp, s.filters, []int{d.item}, nil)
 		s.dims[i].constrained = len(s.filters[d.item]) != 0
+	}
+	if s.fact != originalFact {
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.costReoriented.Add(1)
+		}
 	}
 	return s, true
 }

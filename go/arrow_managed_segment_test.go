@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/big"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/apache/arrow-go/v18/arrow/array"
@@ -112,5 +113,47 @@ func TestArrowManagedSegmentAboveLegacyPageLimit(t *testing.T) {
 	all, err := p.allPages(rows)
 	if err != nil || len(all) != 74 || all[0] != 0 {
 		t.Fatalf("full scan must include a NULL-only page: %v, %v", all, err)
+	}
+}
+
+func TestArrowProjectionDictionaryPreservesNullAndEmptyText(t *testing.T) {
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.fact:day,key,label")
+	s := &store{client: &directRedisClient{segmentReduce: true, segmentGroup: true}}
+	meta := &tableMeta{Schema: "public", Name: "fact", Columns: []columnMeta{
+		{Name: "day", Type: typeDate}, {Name: "key", Type: typeInt64}, {Name: "label", Type: typeString},
+	}}
+	buffer, err := s.newArrowProjection(meta)
+	if err != nil || buffer == nil || !buffer.projection.Strings["label"] {
+		t.Fatalf("string projection unavailable: %v, %v", buffer, err)
+	}
+	buffer.capture([][]Value{
+		{intValue(typeDate, 10), intValue(typeInt64, 1), stringValue("Å")},
+		{intValue(typeDate, 10), intValue(typeInt64, 2), nullValue(typeString)},
+		{intValue(typeDate, 10), intValue(typeInt64, 3), stringValue("Å")},
+		{intValue(typeDate, 10), intValue(typeInt64, 4), stringValue("")},
+	})
+	payload, _, err := buffer.encodePage(buffer.schema(), []int{0, 1, 2, 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := ipc.NewReader(bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Release()
+	if !reader.Next() {
+		t.Fatalf("projection encoded no record: %v", reader.Err())
+	}
+	labels := reader.RecordBatch().Column(2).(*array.Dictionary)
+	values := labels.Dictionary().(*array.String)
+	if values.Len() != 2 || values.Value(labels.GetValueIndex(0)) != "Å" ||
+		!labels.IsNull(1) || labels.GetValueIndex(2) != labels.GetValueIndex(0) ||
+		labels.IsNull(3) || values.Value(labels.GetValueIndex(3)) != "" {
+		t.Fatalf("wrong dictionary array: %v", labels)
+	}
+	buffer.capture([][]Value{{intValue(typeDate, 10), intValue(typeInt64, 5),
+		stringValue(strings.Repeat("a", arrowSegmentStringBytes+1))}})
+	if buffer.rows != -1 || buffer.columns != nil {
+		t.Fatal("retained an incomplete projection after a dictionary limit")
 	}
 }

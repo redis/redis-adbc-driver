@@ -51,6 +51,9 @@ def arrow_worker_config(scan, suite):
         'REDIS_ARROW_SEGMENT_CTE_FUSION': '1',
         'REDIS_ARROW_SEGMENT_COHORT': '1',
         'REDIS_ARROW_SEGMENT_FIXED_AGGREGATE': '1',
+        'REDIS_ARROW_PLAN_COST': '1',
+        'REDIS_ARROW_SEGMENT_UNION_GROUPS': '1',
+        'REDIS_ARROW_SEGMENT_TABLE_JOIN': '1',
         'REDIS_ARROW_STAR_RANGE_DEMAND': '1',
         'REDIS_ARROW_NULL_CANDIDATES': '1',
         'REDIS_ARROW_SHARD_CURSOR': experimental,
@@ -59,11 +62,13 @@ def arrow_worker_config(scan, suite):
     projections = {
         'ssb': (
             'public.lineorder:lo_orderdate,lo_orderkey,lo_partkey,lo_suppkey,lo_custkey,'
-            'lo_revenue,lo_supplycost,lo_quantity,lo_extendedprice,lo_discount'
+            'lo_revenue,lo_supplycost,lo_quantity,lo_extendedprice,lo_discount;'
+            'public.date_:d_datekey,d_year,d_weeknuminyear,d_yearmonthnum'
         ),
         'tpch': (
             'public.lineitem:l_shipdate,l_orderkey,l_partkey,l_suppkey,l_extendedprice,'
-            'l_discount,l_quantity,l_tax,l_commitdate,l_receiptdate'
+            'l_discount,l_quantity,l_tax,l_commitdate,l_receiptdate,l_returnflag,l_linestatus;'
+            'public.orders:o_orderdate,o_orderkey,o_custkey,o_shippriority,o_totalprice'
         ),
         'tpcds': ';'.join((
             'public.store_sales:ss_sold_date_sk,ss_quantity,ss_item_sk,ss_list_price,'

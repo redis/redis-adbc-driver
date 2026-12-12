@@ -22,6 +22,7 @@ var errArrowFixedBudget = errors.New("Arrow fixed-point aggregate exceeds its bu
 // Keep low-cardinality grouping in memory. Larger shapes fall back to the
 // bounded partition and spill planner under the same statement snapshot.
 const arrowFixedGroupLimit = 1024
+const arrowSegmentFactGroupLimit = 4096
 
 type arrowFixedPlan struct {
 	Scales     []*int32              `json:"scales"`
@@ -59,13 +60,15 @@ type arrowFixedShape struct {
 }
 
 type arrowFixedBinding struct {
-	fields    []string
-	groups    []columnMeta
-	types     []arrowFixedShape
-	spec      arrowFixedPlan
-	star      bool
-	allowCase bool
-	usesCase  bool
+	fields     []string
+	groups     []columnMeta
+	types      []arrowFixedShape
+	spec       arrowFixedPlan
+	star       bool
+	allowCase  bool
+	tableJoin  bool
+	usesCase   bool
+	groupLimit int
 }
 
 func (b *arrowFixedBinding) slot(col columnMeta) int {
@@ -151,12 +154,12 @@ func (b *arrowFixedBinding) expression(meta *tableMeta, expr Expr, depth int) ar
 		}
 		l, r := b.expression(meta, x.L, depth+1), b.expression(meta, x.R, depth+1)
 		// SQL integer arithmetic checks each node's declared width. This
-		// expression protocol only offloads arithmetic with a decimal result.
+		// expression protocol carries an explicit width for supported nodes.
 		if l.expr == nil || r.expr == nil {
 			break
 		}
 		if l.kind != KindDecimal && r.kind != KindDecimal {
-			if !b.star || x.Op != "-" {
+			if !b.star || (x.Op != "-" && !(x.Op == "*" && b.tableJoin)) {
 				break
 			}
 			t, err := inferType(x, meta.types(), nil)
@@ -168,7 +171,11 @@ func (b *arrowFixedBinding) expression(meta *tableMeta, expr Expr, depth int) ar
 				break
 			}
 			width, scale := numericShape(t)
-			return arrowFixedShape{&arrowFixedExpr{Op: "sub", Left: l.expr, Right: r.expr, Bits: bits}, t.Kind, width, scale}
+			op := "sub"
+			if x.Op == "*" {
+				op = "mul"
+			}
+			return arrowFixedShape{&arrowFixedExpr{Op: op, Left: l.expr, Right: r.expr, Bits: bits}, t.Kind, width, scale}
 		}
 		if !l.kind.isInteger() && l.kind != KindDecimal || !r.kind.isInteger() && r.kind != KindDecimal {
 			break
@@ -253,12 +260,19 @@ func arrowFixedComparable(t ColType) bool {
 }
 
 func bindArrowFixed(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv) (arrowFixedBinding, bool) {
-	return bindArrowFixedPlan(plan, wp, aggs, env, false)
+	return bindArrowFixedPlan(plan, wp, aggs, env, false, false)
 }
 
-func bindArrowFixedPlan(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase bool) (arrowFixedBinding, bool) {
+func bindArrowFixedPlan(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups bool) (arrowFixedBinding, bool) {
+	return bindArrowFixedPlanMode(plan, wp, aggs, env, allowCase, factGroups, false)
+}
+
+func bindArrowFixedPlanMode(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups, tableJoin bool) (arrowFixedBinding, bool) {
 	meta := plan.meta
-	b := arrowFixedBinding{star: meta.join != nil, allowCase: allowCase, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
+	b := arrowFixedBinding{star: meta.join != nil, allowCase: allowCase, tableJoin: tableJoin, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
+	if factGroups {
+		b.groupLimit = arrowSegmentFactGroupLimit
+	}
 	if len(aggs) == 0 || len(aggs) > 32 || len(plan.sel.GroupBy) > 4 || plan.grouping != nil ||
 		wp.none || wp.keys != nil || !b.filter(arrowWherePredicate(wp), meta, env) {
 		return b, false
@@ -266,7 +280,8 @@ func bindArrowFixedPlan(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 	repNeed := aggregateRepresentativeNeed(plan, aggs)
 	for _, expr := range plan.sel.GroupBy {
 		col, ok := arrowFixedColumn(meta, expr)
-		if !ok || !col.Type.Kind.isInteger() && col.Type.Kind != KindString && col.Type.Kind != KindDate {
+		if !ok || !col.Type.Kind.isInteger() && col.Type.Kind != KindString && col.Type.Kind != KindDate ||
+			factGroups && col.Type.Kind == KindString && (col.Type.Fixed || col.Type.Collation != "") {
 			return b, false
 		}
 		delete(repNeed, col.Name)
@@ -305,7 +320,7 @@ func bindArrowFixedPlan(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 		b.types = append(b.types, shape)
 		b.spec.Reductions = append(b.spec.Reductions, arrowFixedReduction{Op: op, Input: shape.expr})
 	}
-	return b, (decimal || b.star) && len(b.fields)+2 <= arrowHashScanFields
+	return b, (decimal || b.star || factGroups && len(b.groups) != 0) && len(b.fields)+2 <= arrowHashScanFields
 }
 
 func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
@@ -408,7 +423,7 @@ func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBi
 		if err := bound.read(batch, rows, func(values []Value) []*accumulator { return get(values).accs }); err != nil {
 			return err
 		}
-		if len(groups) > arrowFixedGroupLimit {
+		if len(groups) > max(arrowFixedGroupLimit, bound.groupLimit) {
 			return errArrowFixedBudget
 		}
 		return nil

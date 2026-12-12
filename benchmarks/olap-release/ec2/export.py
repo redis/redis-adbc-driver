@@ -101,11 +101,16 @@ def export(root):
             assert all(value == 1 for value in live_flags.values())
             proof['arrow_module_optimizations'] = live_flags or None
             commands = client.execute_command('COMMAND', 'INFO', 'ARROW.SEGMENT.STAR', 'ARROW.SEGMENT.STAR.FUSEDPLAN',
-                                              'ARROW.SEGMENT.COHORT', 'ARROW.SEGMENT.STAR.JOINPLAN', 'ARROW.HASHFILTER.BITMAP')
+                                              'ARROW.SEGMENT.COHORT', 'ARROW.SEGMENT.STAR.JOINPLAN', 'ARROW.HASHFILTER.BITMAP',
+                                              'ARROW.SEGMENT.TABLEJOIN.PLAN', 'ARROW.SEGMENT.TABLEJOIN')
             expected = {'arrow.segment.star', 'arrow.segment.star.fusedplan', 'arrow.segment.cohort',
                         'arrow.segment.star.joinplan', 'arrow.hashfilter.bitmap'}
             assert expected <= commands.keys()
-            proof['arrow_performance_commands'] = sorted(expected)
+            table_join = {'arrow.segment.tablejoin.plan', 'arrow.segment.tablejoin'}
+            observed_table_join = {command for command in table_join if commands.get(command)}
+            if observed_table_join:
+                assert table_join == observed_table_join
+            proof['arrow_performance_commands'] = sorted(expected | observed_table_join)
         if isinstance(cfg['arrow_scan'], dict):
             proof['arrow_module_source_commit'] = cfg['arrow_scan'].get('module_revision')
         coverage = []
@@ -118,11 +123,11 @@ def export(root):
                              'scans': scans,
                              'verified': validated and all(
                                  sum(scan.get(key, 0) for key in ('pages', 'hgetall_pages', 'compute_pages',
-                                     'managed_segment_pages', 'managed_star_pages', 'managed_cohort_pages')) > 0
+                                     'managed_segment_pages', 'managed_star_pages', 'managed_cohort_pages', 'managed_table_join_probe_pages')) > 0
                                  for scan in scans),
                              'compute_verified': validated and all(
                                  sum(scan.get(key, 0) for key in ('compute_pages', 'managed_segment_pages',
-                                     'managed_star_pages', 'managed_cohort_pages')) > 0 for scan in scans)})
+                                     'managed_star_pages', 'managed_cohort_pages', 'managed_table_join_probe_pages')) > 0 for scan in scans)})
         (target/'arrow-scans.json').write_text(json.dumps(coverage,indent=2)+'\n')
     (target/'redis-postflight.json').write_text(json.dumps(proof,indent=2)+'\n')
     def run(*args): return subprocess.check_output(args,text=True).strip()

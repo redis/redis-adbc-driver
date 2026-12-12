@@ -127,6 +127,9 @@ func bindArrowStarLookup(binding *arrowFixedBinding, names *tableMeta, jp *joinP
 }
 
 func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
+	if groups, used, err := e.arrowSegmentTableJoin(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, used, err
+	}
 	return e.arrowPreparedStarAggregate(ctx, plan, wp, aggs, params, false)
 }
 
@@ -152,7 +155,7 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 	types := plan.meta.types()
 	env := e.newEnv(ctx, types, params)
 	allowAdvanced := !segmentOnly && allowSegment && e.advancedSegmentStarAvailable()
-	binding, ok := bindArrowFixedPlan(plan, wherePlan{}, aggs, env, allowAdvanced)
+	binding, ok := bindArrowFixedPlan(plan, wherePlan{}, aggs, env, allowAdvanced, false)
 	if !ok {
 		return nil, false, nil
 	}
