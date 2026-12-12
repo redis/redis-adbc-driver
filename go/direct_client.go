@@ -20,13 +20,13 @@ import (
 // client owns its sockets and fills those envelopes from its own RESP reader.
 type directRedisClient struct {
 	directCommandSet
-	cfg                                                                                                                                              *clientConfig
-	timeouts                                                                                                                                         timeouts
-	pool                                                                                                                                             arrowSearchPool
-	hooks                                                                                                                                            []goredis.Hook
-	fixed                                                                                                                                            *arrowSearchWire // non-nil only on a WATCH callback
-	segmentReduce, segmentGroup, segmentStar, segmentFused, segmentJoin, segmentCohort, segmentTableJoin, segmentMultiJoin, segmentGroupedMembership bool
-	hashAggregate, hashAggregateBulk, hashFilter, hashFilterBitmap                                                                                   bool // discovered before the endpoint is handed to the store
+	cfg                                                                                                                                                                    *clientConfig
+	timeouts                                                                                                                                                               timeouts
+	pool                                                                                                                                                                   arrowSearchPool
+	hooks                                                                                                                                                                  []goredis.Hook
+	fixed                                                                                                                                                                  *arrowSearchWire // non-nil only on a WATCH callback
+	segmentReduce, segmentGroup, segmentStar, segmentFused, segmentJoin, segmentCohort, segmentTableJoin, segmentMultiJoin, segmentGroupedMembership, segmentJoinExecution bool
+	hashAggregate, hashAggregateBulk, hashFilter, hashFilterBitmap                                                                                                         bool // discovered before the endpoint is handed to the store
 }
 
 var _ goredis.UniversalClient = (*directRedisClient)(nil)
