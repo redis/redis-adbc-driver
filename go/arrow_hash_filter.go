@@ -31,6 +31,8 @@ type arrowHashFilter struct {
 	Min    *int64    `json:"min,omitempty"`
 	Max    *int64    `json:"max,omitempty"`
 	Keys   [][]int64 `json:"keys,omitempty"`
+	Base   *int64    `json:"base,omitempty"`
+	Bits   []byte    `json:"bits,omitempty"`
 }
 
 type arrowHashPredicate struct {
@@ -64,9 +66,10 @@ func (e *executor) arrowFactFilters(ctx context.Context, shape *starShape, meta 
 	if !e.arrowFilterAvailable(ctx) || !managedRowIDTable(meta) {
 		return ctx
 	}
+	bitmap := e.store.client.(*directRedisClient).hashFilterBitmap
 	var tests []arrowHashPredicate
 	for _, dim := range shape.dims {
-		if dim.outer || dim.rows == nil || dim.rows.keys() == 0 || dim.rows.keys() > arrowFilterKeys || len(dim.factCols) > 2 {
+		if dim.outer || dim.rows == nil || dim.rows.keys() == 0 || len(dim.factCols) == 0 || len(dim.factCols) > 2 {
 			continue
 		}
 		fields := make([]string, 0, len(dim.factCols))
@@ -80,17 +83,23 @@ func (e *executor) arrowFactFilters(ctx context.Context, shape *starShape, meta 
 		if len(fields) != len(dim.factCols) {
 			continue
 		}
-		keys := make([][]int64, 0, dim.rows.keys())
-		for k := range dim.rows.ints {
-			keys = append(keys, []int64{k})
+		var test arrowHashFilter
+		if len(fields) == 1 && len(dim.rows.ints) == dim.rows.keys() && dim.rows.keys() <= arrowBitmapMaxKeys {
+			keys := make([]int64, 0, len(dim.rows.ints))
+			for key := range dim.rows.ints {
+				keys = append(keys, key)
+			}
+			test = arrowRuntimeIntegerMembership(keys, bitmap)
+		} else if len(fields) == 2 && len(dim.rows.pairs) == dim.rows.keys() && dim.rows.keys() <= arrowFilterKeys {
+			test.Op = "member"
+			test.Keys = make([][]int64, 0, dim.rows.keys())
+			for key := range dim.rows.pairs {
+				test.Keys = append(test.Keys, []int64{key[0], key[1]})
+			}
 		}
-		for k := range dim.rows.pairs {
-			keys = append(keys, []int64{k[0], k[1]})
+		if test.Op != "" {
+			tests = append(tests, arrowHashPredicate{fields: fields, test: test})
 		}
-		if len(keys) != dim.rows.keys() {
-			continue
-		}
-		tests = append(tests, arrowHashPredicate{fields: fields, test: arrowHashFilter{Op: "member", Keys: keys}})
 	}
 	if len(tests) == 0 {
 		return ctx
@@ -180,6 +189,7 @@ type arrowHashFilterScan struct {
 	packed     string
 	plan       string
 	membership bool
+	bitmap     bool
 }
 
 func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fields []string) *arrowHashFilterScan {
@@ -196,6 +206,7 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 	if fact, ok := ctx.Value(arrowFactFilterKey{}).(arrowFactFilter); ok && fact.prefix == req.meta.prefix() {
 		tests = append(tests, fact.tests...)
 	}
+	membership := len(tests) != 0
 	for _, expr := range conjuncts(arrowWherePredicate(req.where), nil) {
 		if pred, ok := bindArrowHashPredicate(req.meta, expr); ok {
 			tests = append(tests, pred)
@@ -231,8 +242,8 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 	if err != nil || len(data)+len(packed) > arrowHashScanRequestBytes/4 {
 		return nil
 	}
-	membership := slices.ContainsFunc(plan, func(t arrowHashFilter) bool { return t.Op == "member" })
-	return &arrowHashFilterScan{conn: conn, fields: physical, packed: packed, plan: string(data), membership: membership}
+	bitmap := slices.ContainsFunc(plan, func(t arrowHashFilter) bool { return t.Op == "member_bitmap" })
+	return &arrowHashFilterScan{conn: conn, fields: physical, packed: packed, plan: string(data), membership: membership, bitmap: bitmap}
 }
 
 func (s *arrowHashFilterScan) makeRequest(physical []string, positions []int) arrowHashRequest {
@@ -370,6 +381,9 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 			m.ipcBytes.Add(int64(reply.bytes))
 			m.decodeNanos.Add(int64(reply.decode))
 			m.computeHashFilterPages.Add(1)
+			if s.bitmap {
+				m.computeBitmapPages.Add(1)
+			}
 			if s.membership {
 				m.computeSemiJoinPages.Add(1)
 			}
@@ -427,6 +441,14 @@ func (e *executor) arrowJoinDemand(ctx context.Context, view *tableMeta, pairs [
 	if len(keys) == 0 {
 		return ctx
 	}
-	pred := arrowHashPredicate{fields: fields, test: arrowHashFilter{Op: "member", Keys: keys}}
+	test := arrowHashFilter{Op: "member", Keys: keys}
+	if len(fields) == 1 {
+		integers := make([]int64, len(keys))
+		for i, key := range keys {
+			integers[i] = key[0]
+		}
+		test = arrowRuntimeIntegerMembership(integers, e.store.client.(*directRedisClient).hashFilterBitmap)
+	}
+	pred := arrowHashPredicate{fields: fields, test: test}
 	return context.WithValue(ctx, arrowFactFilterKey{}, arrowFactFilter{prefix: view.prefix(), tests: []arrowHashPredicate{pred}})
 }

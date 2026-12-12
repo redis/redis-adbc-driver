@@ -61,6 +61,7 @@ type snapshotScope struct {
 	rowBatchMu          sync.Mutex
 	bytes, writes       int64
 	batchedWrites       int64 // acknowledged row images, outside the cumulative command quota
+	ingestProjection    *arrowProjectionBuffer
 }
 
 func snapshotOf(ctx context.Context) *snapshotScope {

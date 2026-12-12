@@ -11,10 +11,119 @@ import (
 	"unicode/utf8"
 )
 
+const arrowSegmentJoinFanout = 64
+
 type arrowStarLookup struct {
-	Key     int                 `json:"key"`
-	Outputs []int               `json:"outputs"`
-	Rows    map[int64][]*string `json:"rows"`
+	Key       int                 `json:"key"`
+	Outputs   []int               `json:"outputs"`
+	Rows      map[int64][]*string `json:"rows,omitempty"`
+	Matches   *[]arrowStarMatches `json:"matches,omitempty"`
+	SecondKey *int                `json:"second_key,omitempty"`
+	Left      bool                `json:"left,omitempty"`
+}
+
+type arrowStarMatches struct {
+	Key  [2]int64    `json:"key"`
+	Rows [][]*string `json:"rows"`
+}
+
+func bindArrowStarLookup(binding *arrowFixedBinding, names *tableMeta, jp *joinPlan, dim starDimension, expanded bool) (arrowStarLookup, int, bool) {
+	var lookup arrowStarLookup
+	nkeys := len(dim.factCols)
+	if dim.rows == nil || !dim.outer && dim.rows.keys() == 0 || dim.rows.live > arrowFilterKeys ||
+		nkeys == 0 || nkeys > 2 || !expanded && (dim.outer || nkeys != 1) ||
+		nkeys == 1 && dim.rows.keys() != len(dim.rows.ints) ||
+		nkeys == 2 && dim.rows.keys() != len(dim.rows.pairs) {
+		return lookup, 0, false
+	}
+	c, ok := arrowIntegerField(names, dim.factCols[0])
+	if !ok {
+		return lookup, 0, false
+	}
+	lookup = arrowStarLookup{Key: binding.slot(c), Outputs: []int{}, Left: dim.outer}
+	if nkeys == 2 {
+		c, ok := arrowIntegerField(names, dim.factCols[1])
+		if !ok || c.Name == dim.factCols[0] {
+			return lookup, 0, false
+		}
+		second := binding.slot(c)
+		lookup.SecondKey = &second
+	}
+	items := dim.branchItems
+	if len(items) == 0 {
+		items = []int{dim.item}
+	}
+	for slot, field := range binding.fields {
+		for _, item := range items {
+			if strings.HasPrefix(field, jp.items[item].prefix) {
+				lookup.Outputs = append(lookup.Outputs, slot)
+				break
+			}
+		}
+	}
+	rowAt := func(row int32) ([]*string, bool) {
+		values := make([]*string, len(lookup.Outputs))
+		for j, i := range lookup.Outputs {
+			col := dim.rows.column(binding.fields[i])
+			if col == nil {
+				// A NULL-only column can be absent from the prepared store.
+				// Once any live rows are present their output schema still
+				// defines this slot.
+				continue
+			}
+			if v, ok := col.value(int(row)); ok && !v.Null {
+				s := encodeStored(v)
+				if !utf8.ValidString(s) {
+					return nil, false
+				}
+				values[j] = &s
+			}
+		}
+		return values, true
+	}
+	// The legacy shape remains compact when every key has exactly one match.
+	multiple := dim.rows.live != dim.rows.keys()
+	if !dim.outer && nkeys == 1 && !multiple {
+		lookup.Rows = make(map[int64][]*string, dim.rows.keys())
+		for k, chain := range dim.rows.ints {
+			row, ok := rowAt(chain.head)
+			if !ok {
+				return lookup, 0, false
+			}
+			lookup.Rows[k] = row
+		}
+		return lookup, 1, true
+	}
+	if !expanded {
+		return lookup, 0, false
+	}
+	matches := make([]arrowStarMatches, 0, dim.rows.keys())
+	fanout := 1
+	add := func(key [2]int64, head int32) bool {
+		entry := arrowStarMatches{Key: key}
+		for row := head; row >= 0; row = dim.rows.next[row] {
+			values, ok := rowAt(row)
+			if !ok || len(entry.Rows) == arrowSegmentJoinFanout {
+				return false
+			}
+			entry.Rows = append(entry.Rows, values)
+		}
+		fanout = max(fanout, len(entry.Rows))
+		matches = append(matches, entry)
+		return true
+	}
+	for k, chain := range dim.rows.ints {
+		if !add([2]int64{k, 0}, chain.head) {
+			return lookup, 0, false
+		}
+	}
+	for k, chain := range dim.rows.pairs {
+		if !add(k, chain.head) {
+			return lookup, 0, false
+		}
+	}
+	lookup.Matches = &matches
+	return lookup, fanout, true
 }
 
 func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
@@ -30,21 +139,20 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 	if segmentOnly {
 		allowSegment = e.segmentCTEEnabled(ctx)
 	}
+	jp := plan.meta.join
+	allowSegment = allowSegment && slices.ContainsFunc(jp.items, func(item *joinItem) bool {
+		return item.base.SnapshotArrow != nil
+	})
 	if !allowHash && !allowSegment {
 		return nil, false, nil
 	}
-	jp := plan.meta.join
-	if !allowHash && !slices.ContainsFunc(jp.items, func(item *joinItem) bool {
-		return item.base.SnapshotArrow != nil
-	}) {
-		return nil, false, nil
-	}
-	// Only pure star predicates enter the prepared path. Complex residuals,
-	// nullable joins, and duplicate build keys use the normal evaluator.
+	// The prepared shape proves each dimension can be probed independently.
+	// Compound keys and duplicate matches need the segment join protocol.
 	residual := arrowWherePredicate(wp)
 	types := plan.meta.types()
 	env := e.newEnv(ctx, types, params)
-	binding, ok := bindArrowFixed(plan, wherePlan{}, aggs, env)
+	allowAdvanced := !segmentOnly && allowSegment && e.advancedSegmentStarAvailable()
+	binding, ok := bindArrowFixedPlan(plan, wherePlan{}, aggs, env, allowAdvanced)
 	if !ok {
 		return nil, false, nil
 	}
@@ -65,7 +173,9 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 	handled, err := e.streamJoinPrepared(ctx, jp, need, residual, params, true, nil, nil, segmentEnv, !allowHash,
 		func(shape *starShape, factPredicate Expr) (bool, error) {
 			fact := jp.items[shape.fact].view()
-			if shape.hasOuter() || !managedRowIDTable(fact) || snapshotOwns(ctx, fact.prefix()) ||
+			expanded := allowAdvanced && fact.SnapshotArrow != nil && len(shape.segmentMembership) == 0
+			if !expanded && (shape.hasOuter() || shape.residual != nil) ||
+				!managedRowIDTable(fact) || snapshotOwns(ctx, fact.prefix()) ||
 				len(fact.PendingCleanup) != 0 || len(shape.dims) > 8 {
 				return false, nil
 			}
@@ -84,43 +194,22 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 			if !binding.filter(factPredicate, &names, env) {
 				return false, nil
 			}
+			comparisons, ok := bindSegmentStarComparisons(shape.residual, &binding, plan.meta, types)
+			if !ok {
+				return false, nil
+			}
 			lookups := make([]arrowStarLookup, 0, len(shape.dims))
 			membershipUsed := make([]bool, len(shape.segmentMembership))
+			fanout := 1
+			segmentRequired := binding.usesCase || shape.snowflake || len(comparisons) != 0
 			for _, dim := range shape.dims {
-				if len(dim.factCols) != 1 || dim.rows == nil || dim.rows.keys() == 0 ||
-					dim.rows.keys() != len(dim.rows.ints) || dim.rows.keys() > arrowFilterKeys {
+				lookup, maxMatches, ok := bindArrowStarLookup(&binding, &names, jp, dim, expanded)
+				if !ok || fanout*maxMatches > arrowSegmentJoinFanout {
 					return false, nil
 				}
-				c, ok := arrowIntegerField(&names, dim.factCols[0])
-				if !ok {
-					return false, nil
-				}
-				lookup := arrowStarLookup{Key: binding.slot(c), Outputs: []int{}, Rows: make(map[int64][]*string, dim.rows.keys())}
-				prefix := jp.items[dim.item].prefix
-				for i, f := range binding.fields {
-					if strings.HasPrefix(f, prefix) {
-						lookup.Outputs = append(lookup.Outputs, i)
-					}
-				}
-				for k, chain := range dim.rows.ints {
-					if dim.rows.next[chain.head] != -1 {
-						return false, nil
-					}
-					row := make([]*string, len(lookup.Outputs))
-					for j, i := range lookup.Outputs {
-						col := dim.rows.column(binding.fields[i])
-						if col == nil {
-							return false, nil
-						}
-						if v, ok := col.value(int(chain.head)); ok && !v.Null {
-							s := encodeStored(v)
-							if !utf8.ValidString(s) {
-								return false, nil
-							}
-							row[j] = &s
-						}
-					}
-					lookup.Rows[k] = row
+				fanout *= maxMatches
+				if lookup.Matches != nil {
+					segmentRequired = true
 				}
 				if err := e.filterSegmentStarLookup(ctx, shape.segmentMembership, membershipUsed, env,
 					dim.factCols[0], dim.dimCols[0], lookup.Rows); err != nil {
@@ -152,12 +241,12 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 				return false, err
 			}
 			if allowSegment {
-				if result, used, err := e.managedSegmentStar(ctx, fact, binding, lookups, aggs, types, env); used || err != nil {
+				if result, used, err := e.managedSegmentStar(ctx, fact, binding, lookups, comparisons, aggs, types, env, fanout); used || err != nil {
 					groups = result
 					return used, err
 				}
 			}
-			if !allowHash || len(shape.segmentMembership) != 0 {
+			if !allowHash || segmentRequired || len(shape.segmentMembership) != 0 {
 				return false, nil
 			}
 			fact.SnapshotOverlay = true

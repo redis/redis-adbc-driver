@@ -198,8 +198,9 @@ disabled.
 For SQL latency runs, set `arrow_scan.profile` to `all-features` or
 `fastest`. Both select direct Arrow, exact Query Engine pushdown, module
 compute, managed segment joins and CTE fusion, and indexed candidate
-pruning. TPC-DS loads compatible sales projections and Q76 missing-value
-indexes before timing. The two profiles use the same SQL and validate full
+pruning. The setup publishes compatible fact projections for TPC-H
+`lineitem`, SSB `lineorder`, and the three TPC-DS sales tables. It also
+builds the TPC-DS Q76 missing-value indexes before timing. The two profiles use the same SQL and validate full
 results, with no concurrent foreground GET workload. Use Arrow module 0.10
 with direct HASH reads, predicate-first reads, and join-state reuse enabled.
 

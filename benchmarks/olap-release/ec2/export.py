@@ -100,8 +100,12 @@ def export(root):
                           if 'arrow_hash_reads_' + flag in module_info}
             assert all(value == 1 for value in live_flags.values())
             proof['arrow_module_optimizations'] = live_flags or None
-            commands = client.execute_command('COMMAND', 'INFO', 'ARROW.SEGMENT.STAR', 'ARROW.SEGMENT.STAR.FUSEDPLAN')
-            assert {'arrow.segment.star', 'arrow.segment.star.fusedplan'} <= commands.keys()
+            commands = client.execute_command('COMMAND', 'INFO', 'ARROW.SEGMENT.STAR', 'ARROW.SEGMENT.STAR.FUSEDPLAN',
+                                              'ARROW.SEGMENT.COHORT', 'ARROW.SEGMENT.STAR.JOINPLAN', 'ARROW.HASHFILTER.BITMAP')
+            expected = {'arrow.segment.star', 'arrow.segment.star.fusedplan', 'arrow.segment.cohort',
+                        'arrow.segment.star.joinplan', 'arrow.hashfilter.bitmap'}
+            assert expected <= commands.keys()
+            proof['arrow_performance_commands'] = sorted(expected)
         if isinstance(cfg['arrow_scan'], dict):
             proof['arrow_module_source_commit'] = cfg['arrow_scan'].get('module_revision')
         coverage = []
@@ -114,11 +118,11 @@ def export(root):
                              'scans': scans,
                              'verified': validated and all(
                                  sum(scan.get(key, 0) for key in ('pages', 'hgetall_pages', 'compute_pages',
-                                     'managed_segment_pages', 'managed_star_pages')) > 0
+                                     'managed_segment_pages', 'managed_star_pages', 'managed_cohort_pages')) > 0
                                  for scan in scans),
                              'compute_verified': validated and all(
                                  sum(scan.get(key, 0) for key in ('compute_pages', 'managed_segment_pages',
-                                     'managed_star_pages')) > 0 for scan in scans)})
+                                     'managed_star_pages', 'managed_cohort_pages')) > 0 for scan in scans)})
         (target/'arrow-scans.json').write_text(json.dumps(coverage,indent=2)+'\n')
     (target/'redis-postflight.json').write_text(json.dumps(proof,indent=2)+'\n')
     def run(*args): return subprocess.check_output(args,text=True).strip()

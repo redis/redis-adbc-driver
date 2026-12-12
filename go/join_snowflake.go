@@ -124,33 +124,38 @@ func snowflakePredicateClass(x Expr, types map[string]ColType, guard func(col st
 		}
 		return class(v.V.T)
 	case *Binary:
-		// date ± integer literal, or integer literal + date (guarded).
-		if guard == nil || v.Op != "+" && v.Op != "-" {
+		col, delta, ok := snowflakeDateOperand(v, types)
+		if guard == nil || !ok {
 			return 0, false
-		}
-		c, lit := v.L, v.R
-		if _, ok := c.(*Literal); ok && v.Op == "+" {
-			c, lit = lit, c
-		}
-		col, cok := c.(*ColumnRef)
-		n, nok := lit.(*Literal)
-		if !cok || !nok || col.Outer != 0 || col.whole != nil || n.V.Null || n.Unknown || !n.V.T.Kind.isInteger() {
-			return 0, false
-		}
-		if t, ok := types[col.Name]; !ok || t.Kind != KindDate {
-			return 0, false
-		}
-		delta := n.V.I
-		if v.Op == "-" {
-			if delta == math.MinInt64 {
-				return 0, false
-			}
-			delta = -delta
 		}
 		guard(col.Name, delta)
 		return 3, true
 	}
 	return 0, false
+}
+
+// snowflakeDateOperand recognizes DATE ± integer literal and integer + DATE.
+func snowflakeDateOperand(expr *Binary, types map[string]ColType) (*ColumnRef, int64, bool) {
+	if expr.Op != "+" && expr.Op != "-" {
+		return nil, 0, false
+	}
+	c, lit := expr.L, expr.R
+	if _, ok := c.(*Literal); ok && expr.Op == "+" {
+		c, lit = lit, c
+	}
+	col, cok := arrowComputeColumn(c)
+	n, nok := lit.(*Literal)
+	if !cok || !nok || types[col.Name].Kind != KindDate || n.V.Null || n.Unknown || !n.V.T.Kind.isInteger() {
+		return nil, 0, false
+	}
+	delta := n.V.I
+	if expr.Op == "-" {
+		if delta == math.MinInt64 {
+			return nil, 0, false
+		}
+		delta = -delta
+	}
+	return col, delta, true
 }
 
 type snowflakeEdge struct {

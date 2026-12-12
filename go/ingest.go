@@ -201,12 +201,13 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		return -1, errorf(adbc.StatusInvalidArgument, "__key ingestion requires append or create_append mode")
 	}
 	var meta *tableMeta
+	fresh := false
 	switch opts.Mode {
 	case adbc.OptionValueIngestModeCreate:
 		if _, err := st.createTable(ctx, wanted, false); err != nil {
 			return -1, err
 		}
-		meta = wanted
+		meta, fresh = wanted, true
 	case adbc.OptionValueIngestModeReplace:
 		exists, err := st.tableExists(ctx, schemaName, opts.TableName)
 		if err != nil {
@@ -234,7 +235,7 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		if _, err := st.createTable(ctx, wanted, false); err != nil {
 			return -1, err
 		}
-		meta = wanted
+		meta, fresh = wanted, true
 	case adbc.OptionValueIngestModeAppend:
 		meta, err = st.getTable(ctx, schemaName, opts.TableName)
 		if err != nil {
@@ -259,7 +260,7 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 			return -1, err
 		}
 		if created {
-			meta = wanted
+			meta, fresh = wanted, true
 		} else if meta, err = st.getTable(ctx, schemaName, opts.TableName); err != nil {
 			return -1, err
 		}
@@ -334,6 +335,14 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		return -1, err
 	}
 
+	var projection *arrowProjectionBuffer
+	if scope := snapshotOf(ctx); fresh && scope != nil && scope.write && snapshotOwns(ctx, meta.prefix()) {
+		projection, err = st.newArrowProjection(meta)
+		if err != nil {
+			return -1, err
+		}
+		scope.ingestProjection = projection
+	}
 	writeRecord := func(rec arrow.RecordBatch) (int64, error) {
 		n := int(rec.NumRows())
 		rows := make([][]Value, n)
@@ -360,7 +369,11 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 				return -1, err
 			}
 		}
-		return st.insertRows(ctx, meta, rows)
+		written, err := st.insertRows(ctx, meta, rows)
+		if err == nil && projection != nil && written == int64(n) {
+			projection.capture(rows)
+		}
+		return written, err
 	}
 	for {
 		if meta.Unmanaged && ctx.Err() != nil {
