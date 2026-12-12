@@ -18,6 +18,7 @@ import (
 	"container/heap"
 	"context"
 	"math"
+	"slices"
 )
 
 // Ordered narrow projections whose index ordering is lossy retain only the
@@ -31,20 +32,21 @@ func (e *executor) selectTopK(ctx context.Context, plan *selectPlan, sc selectSc
 	e.diagnostics.setPhase("select_topk")
 	top := aggregateTopK{order: plan.order}
 	ordinal := 0
+	keys := make([]Value, len(plan.order))
 	err := e.scanPages(ctx, sc.req, params, func(rows []map[string]Value) error {
 		for _, vals := range rows {
 			if err := cancelled(ctx); err != nil {
 				return err
 			}
 			env.row = vals
-			row := aggregateOutput{ordinal: ordinal}
+			row := aggregateOutput{ordinal: ordinal, keys: keys}
 			ordinal++
-			for _, o := range plan.order {
+			for i, o := range plan.order {
 				v, err := env.eval(o.expr)
 				if err != nil {
 					return invalidArg(err)
 				}
-				row.keys = append(row.keys, v)
+				keys[i] = v
 			}
 			if len(top.rows) == k && !top.better(row, top.rows[0]) {
 				continue
@@ -54,12 +56,7 @@ func (e *executor) selectTopK(ctx context.Context, plan *selectPlan, sc selectSc
 			if err != nil {
 				return err
 			}
-			if len(top.rows) < k {
-				heap.Push(&top, row)
-			} else {
-				top.rows[0] = row
-				heap.Fix(&top, 0)
-			}
+			retainTopKKeys(&top, row, k)
 		}
 		return nil
 	})
@@ -105,6 +102,19 @@ func retainTopK(top *aggregateTopK, row aggregateOutput, k int) {
 	if len(top.rows) < k {
 		heap.Push(top, row)
 	} else {
+		top.rows[0] = row
+		heap.Fix(top, 0)
+	}
+}
+
+// The caller has already checked admission. Preserve its scratch keys only
+// while entering the heap, then reuse the root's storage on replacement.
+func retainTopKKeys(top *aggregateTopK, row aggregateOutput, k int) {
+	if len(top.rows) < k {
+		row.keys = slices.Clone(row.keys)
+		heap.Push(top, row)
+	} else {
+		row.keys = append(top.rows[0].keys[:0], row.keys...)
 		top.rows[0] = row
 		heap.Fix(top, 0)
 	}
