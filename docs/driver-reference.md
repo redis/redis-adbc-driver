@@ -4800,6 +4800,8 @@ by default. Set `REDIS_ARROW_INDEXED_PROBE=0`, `REDIS_ARROW_JOIN_MEMOIZE=0`,
 or `REDIS_ARROW_PARALLEL_JOIN=0` to disable individual optimizations for
 comparison. The module uses its shared `arrow.segment-parallel` budget for
 parallel joins.
+For compatible multiway joins, the V2 program can also filter a projected
+string column by a bounded set of equality values.
 
 Eligible grouped membership queries can reuse a typed per-key SUM as their
 join input. Set `REDIS_ARROW_REUSE_GROUPED_JOIN=0` to disable this rewrite.

@@ -256,7 +256,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 	var ok bool
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoin(plan, wp, aggs, env)
+		bound, program, choice, ok = bindArrowMultiJoin(plan, wp, aggs, env, direct.segmentJoinExecution)
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1

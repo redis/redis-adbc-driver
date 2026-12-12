@@ -148,3 +148,48 @@ func TestArrowProjectionEqualityAcceptsExactMissAndOlderStatistics(t *testing.T)
 		t.Fatal("older projection unexpectedly supplied a common value estimate")
 	}
 }
+
+func TestArrowMultiJoinKeepsUnfilteredFactAsProbe(t *testing.T) {
+	t.Setenv("REDIS_ARROW_PLAN_COST", "1")
+	e, plan := deferredTestPlan(t, `WITH
+		d(day,year,month) AS (VALUES (1,2000,11)),
+		f(day,item,price) AS (VALUES (1,1,1)),
+		i(item,manager,category) AS (VALUES (1,1,'other'))
+		SELECT d.year,i.category,SUM(f.price) FROM d,f,i
+		WHERE d.day=f.day AND f.item=i.item AND d.year=2000 AND d.month=11 AND i.manager=1
+		GROUP BY d.year,i.category`)
+	rows := [...]int64{73049, 288464, 1800}
+	width := [...]int{24, 24, 20}
+	stats := [...]map[string]arrowProjectionColumnStats{
+		{"year": {Distinct: 201, MaxFrequency: 366, Common: []arrowProjectionFrequency{{Value: "2000", Rows: 366}}},
+			"month": {Distinct: 12, MaxFrequency: 6200, Common: []arrowProjectionFrequency{{Value: "11", Rows: 6000}}}},
+		{},
+		{"item": {Distinct: 1800}, "manager": {Distinct: 100, MaxFrequency: 35,
+			Common: []arrowProjectionFrequency{{Value: "1", Rows: 23}}}},
+	}
+	for i, item := range plan.meta.join.items {
+		item.base.SnapshotRows = &rows[i]
+		projection := &arrowSegmentProjection{
+			Data: snapshotDataID(item.base.prefix()), Stats: stats[i],
+			Scales: map[string]int32{}, Strings: map[string]bool{},
+		}
+		for _, col := range item.base.Columns {
+			if col.Type.Kind == KindString {
+				projection.Strings[col.field()] = true
+			} else {
+				projection.Scales[col.field()] = 0
+			}
+		}
+		for remaining := int(rows[i]); remaining > 0; {
+			pageRows := min(remaining, arrowManagedSegmentRows)
+			projection.Pages = append(projection.Pages, arrowSegmentBounds{Rows: pageRows, IPCBytes: pageRows * width[i]})
+			remaining -= pageRows
+		}
+		item.base.SnapshotArrow = projection
+	}
+	env := e.newEnv(context.Background(), plan.meta.types(), nil)
+	_, _, choice, ok := bindArrowMultiJoin(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true)
+	if !ok || !slices.Equal(choice.order, []int{1, 0, 2}) {
+		t.Fatalf("expected the fact probe to prune with the date dimension first, got %+v, bound %t", choice, ok)
+	}
+}

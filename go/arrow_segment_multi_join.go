@@ -9,6 +9,7 @@ import (
 )
 
 const arrowMultiJoinPlanCommand = "ARROW.SEGMENT.TABLEJOIN.MULTIPLAN"
+const arrowMultiJoinTextSetLimit = 16
 
 type arrowMultiJoinDimension struct {
 	Keys  [][2]int `json:"keys"`
@@ -17,9 +18,10 @@ type arrowMultiJoinDimension struct {
 }
 
 type arrowMultiJoinTextFilter struct {
-	Field int    `json:"field"`
-	Op    string `json:"op"`
-	Value string `json:"value"`
+	Field  int      `json:"field"`
+	Op     string   `json:"op"`
+	Value  *string  `json:"value,omitempty"`
+	Values []string `json:"values,omitempty"`
 }
 
 type arrowMultiJoinEdge struct {
@@ -34,7 +36,7 @@ type arrowMultiJoinChoice struct {
 	estimatedRows []float64
 }
 
-func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv) (
+func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
 	var bound arrowFixedBinding
@@ -68,7 +70,7 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 	var edges []arrowMultiJoinEdge
 	var numeric []Expr
 	var textColumns []columnMeta
-	var textValues, textOperators []string
+	var textFilters []arrowMultiJoinTextFilter
 	filters := make([][]Expr, size)
 	type term struct {
 		predicate Expr
@@ -109,40 +111,22 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 					continue
 				}
 			}
-			if leftOn {
-				return bound, program, choice, false
-			}
-			op, comparable := arrowComputeOperator(b.Op)
-			col, ok := l, lok
-			value := b.R
-			if !ok {
-				col, ok, value = r, rok, b.L
-				switch op {
-				case "lt":
-					op = "gt"
-				case "le":
-					op = "ge"
-				case "gt":
-					op = "lt"
-				case "ge":
-					op = "le"
-				}
-			}
-			if literal, literalOK := value.(*Literal); ok && literalOK && col.Type.Kind == KindString && comparable &&
-				!col.Type.Fixed && col.Type.Collation == "" && !literal.V.Null &&
-				literal.V.T.Kind == KindString && len(literal.V.S) <= 128 {
-				relation, _, related := side(col.Name)
-				if !related || jp.items[relation].kind == "LEFT" {
-					return bound, program, choice, false
-				}
-				textColumns = append(textColumns, col)
-				textValues = append(textValues, literal.V.S)
-				textOperators = append(textOperators, op)
-				continue
-			}
 		}
 		if leftOn {
 			return bound, program, choice, false
+		}
+		if col, predicate, ok := bindArrowMultiJoinText(plan.meta, expr, supportsTextSets); ok {
+			relation, _, related := side(col.Name)
+			if !related || jp.items[relation].kind == "LEFT" {
+				return bound, program, choice, false
+			}
+			textColumns = append(textColumns, col)
+			textFilters = append(textFilters, predicate)
+			continue
+		}
+		if lo, hi, ok := arrowAdjacentIntegerBounds(plan.meta, expr); ok {
+			numeric = append(numeric, lo, hi)
+			continue
 		}
 		numeric = append(numeric, expr)
 	}
@@ -163,8 +147,9 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 		}
 	}
 	for i, col := range textColumns {
-		program.TextFilters = append(program.TextFilters, arrowMultiJoinTextFilter{bound.slot(col), textOperators[i], textValues[i]})
+		textFilters[i].Field = bound.slot(col)
 	}
+	program.TextFilters = textFilters
 	order := make([]int, size)
 	for i, relation := range choice.order {
 		order[relation] = i
@@ -203,6 +188,97 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 	bound.groupLimit = min(32*1024, 512*1024/max(1, len(aggs)))
 	program.Aggregate = bound.spec
 	return bound, program, choice, true
+}
+
+func bindArrowMultiJoinText(meta *tableMeta, expr Expr, supportsTextSets bool) (columnMeta, arrowMultiJoinTextFilter, bool) {
+	if root, ok := expr.(*Binary); supportsTextSets && ok && root.Op == "OR" && !root.nested {
+		// SQL IN with literal values is parsed as the same disjunction.
+		var terms [2*arrowMultiJoinTextSetLimit - 1]Expr
+		terms[0] = expr
+		termCount := 1
+		var col columnMeta
+		var values []string
+		for i := 0; i < termCount; i++ {
+			if term, ok := terms[i].(*Binary); ok && term.Op == "OR" && !term.nested {
+				if termCount+2 > len(terms) {
+					return columnMeta{}, arrowMultiJoinTextFilter{}, false
+				}
+				terms[termCount], terms[termCount+1] = term.L, term.R
+				termCount += 2
+				continue
+			}
+			field, op, value, ok := arrowMultiJoinTextComparison(meta, terms[i])
+			if !ok || op != "eq" || len(values) > 0 && field != col {
+				return columnMeta{}, arrowMultiJoinTextFilter{}, false
+			}
+			col = field
+			values = append(values, value)
+		}
+		return col, arrowMultiJoinTextFilter{Op: "in", Values: values}, true
+	}
+	col, op, value, ok := arrowMultiJoinTextComparison(meta, expr)
+	if !ok {
+		return columnMeta{}, arrowMultiJoinTextFilter{}, false
+	}
+	return col, arrowMultiJoinTextFilter{Op: op, Value: &value}, true
+}
+
+func arrowMultiJoinTextComparison(meta *tableMeta, expr Expr) (columnMeta, string, string, bool) {
+	b, ok := expr.(*Binary)
+	if !ok || b.nested {
+		return columnMeta{}, "", "", false
+	}
+	ref, op, other, ok := comparison(expr)
+	if !ok {
+		return columnMeta{}, "", "", false
+	}
+	col, ok := arrowFixedColumn(meta, ref)
+	if !ok || col.Type.Kind != KindString || col.Type.Fixed || col.Type.Collation != "" {
+		return columnMeta{}, "", "", false
+	}
+	op, comparable := arrowComputeOperator(op)
+	literal, ok := other.(*Literal)
+	if !comparable || !ok || literal.V.Null || literal.V.T.Kind != KindString || len(literal.V.S) > 128 {
+		return columnMeta{}, "", "", false
+	}
+	return col, op, literal.V.S, true
+}
+
+// Two adjacent integral equalities cover exactly the inclusive interval.
+func arrowAdjacentIntegerBounds(meta *tableMeta, expr Expr) (Expr, Expr, bool) {
+	root, ok := expr.(*Binary)
+	if !ok || root.nested || root.Op != "OR" {
+		return nil, nil, false
+	}
+	refs := [2]*ColumnRef{}
+	values := [2]*Literal{}
+	for i, term := range [2]Expr{root.L, root.R} {
+		equality, ok := term.(*Binary)
+		if !ok || equality.nested || equality.Op != "=" {
+			return nil, nil, false
+		}
+		ref, _, other, ok := comparison(term)
+		if !ok {
+			return nil, nil, false
+		}
+		literal, ok := other.(*Literal)
+		if !ok || literal.V.Null || !literal.V.T.Kind.isInteger() {
+			return nil, nil, false
+		}
+		refs[i], values[i] = ref, literal
+	}
+	col, ok := arrowFixedColumn(meta, refs[0])
+	otherCol, otherOK := arrowFixedColumn(meta, refs[1])
+	if !ok || !otherOK || !col.Type.Kind.isInteger() || col != otherCol {
+		return nil, nil, false
+	}
+	if values[0].V.I > values[1].V.I {
+		values[0], values[1] = values[1], values[0]
+	}
+	if values[1].V.I == math.MinInt64 || values[0].V.I != values[1].V.I-1 {
+		return nil, nil, false
+	}
+	return &Binary{Op: ">=", L: refs[0], R: values[0]}, &Binary{Op: "<=", L: refs[0], R: values[1]}, true
 }
 
 func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv, fixedOrder bool) arrowMultiJoinChoice {
@@ -244,12 +320,19 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 			fanout := max(1, cost.rows/max(1, cost.distinct))
 			// Unknown filter distributions may guide ordering, never eligibility.
 			selectivity := 1.0
+			buildWork := cost.rows * 16
 			if costing {
 				selectivity = multiJoinSelectivity(view, filters[next], physical, cost.rows)
+				// A build decodes the projected input and retains match
+				// links and hash buckets. Pricing only its input rows makes
+				// a selective probe appear to justify materializing an
+				// otherwise unfiltered fact table.
+				kept := float64(physical) * selectivity
+				buildWork = cost.rows*8 + kept*64
 			}
 			out := rows * fanout * selectivity
 			walk(append(order, next), append(steps, keys), append(estimatedRows, out), seen|1<<next, out,
-				work+cost.bytes+cost.rows*16+rows*8+out*8, buildRows+physical, buildPages+pages)
+				work+cost.bytes+buildWork+rows*8+out*8, buildRows+physical, buildPages+pages)
 		}
 	}
 	for probe, view := range views {
