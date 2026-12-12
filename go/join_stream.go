@@ -559,6 +559,13 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	}
 	if !ok && prepared == nil {
 		shape, ok = e.planSnowflakeShape(ctx, jp, reqNeed, residual)
+	} else if !ok && segmentEnv != nil && e.advancedSegmentStarAvailable() {
+		shape, ok = e.planSnowflakeShape(ctx, jp, reqNeed, residual)
+		if ok {
+			fact := jp.items[shape.fact].view()
+			ok = segmentStarCanReadFact(fact, shape.need) &&
+				supportsSegmentStarComparisons(shape.residual, segmentEnv.types)
+		}
 	}
 	if !ok {
 		return false, nil
@@ -705,7 +712,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	defer func() { spill.remove() }()
 	// The spilled join (joinSpilledFacts) keeps only facts that match their
 	// partition, so a shape with an outer dimension falls back over the cap.
-	spillable := shape.snowflake && !testNoJoinSpill && !shape.hasOuter()
+	spillable := prepared == nil && shape.snowflake && !testNoJoinSpill && !shape.hasOuter()
 	// A dimension read sideways (snowflakeSidewaysPlan) is prepared after its
 	// sources, through their values: an exact filter on its own rows, which
 	// also bounds the key demand it then derives for its branch or the fact.
@@ -745,7 +752,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	// Every exit waits for a started prefetch; it is never cancelled.
 	defer func() { shape.factPrefetch.wait() }()
 	for pos, d := range order {
-		if shape.factPrefetch == nil && spill == nil && !factFirst && factPrefetchReady(shape, jp, order, pos) {
+		if prepared == nil && shape.factPrefetch == nil && spill == nil && !factFirst && factPrefetchReady(shape, jp, order, pos) {
 			if shape.factPrefetch = e.startFactPrefetch(ctx, shape, jp, params); shape.factPrefetch != nil {
 				shape.factPrefetch.after = pos
 			}
@@ -778,6 +785,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		dim.rows = newStarDimRows()
 		fresh := dim.branch == nil && freshDimensionRows(jp.items[dim.item].base)
 		keep := func(rows []map[string]Value) error {
+			if prepared != nil && shape.snowflake && branchRows[d]+len(rows) > arrowFilterKeys {
+				return errStarDimensionCap
+			}
 			for _, row := range rows {
 				branchRows[d]++
 				if spill != nil && spill.dim == d {
@@ -849,18 +859,33 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			// through the parallel readers and its children are dimensions
 			// (orders⋈customer in TPC-H Q3/Q5/Q7/Q8, which Flex must otherwise
 			// read whole and serially). Small branches keep the eager join.
-			rows, streamed, branchErr := e.snowflakeJoinRows(ctx, dim.branch, need, params)
-			if err = branchErr; err == nil && !streamed {
-				rows, err = e.runJoin(ctx, dim.branch, need, params)
-			}
-			if err == nil {
-				err = keep(rows)
+			if prepared == nil {
+				rows, streamed, branchErr := e.snowflakeJoinRows(ctx, dim.branch, need, params)
+				if err = branchErr; err == nil && !streamed {
+					rows, err = e.runJoin(ctx, dim.branch, need, params)
+				}
+				if err == nil {
+					err = keep(rows)
+				}
+			} else {
+				var streamed bool
+				streamed, err = e.streamJoinPages(ctx, dim.branch, need, nil, params, false, keep)
+				if err == nil && !streamed {
+					var rows []map[string]Value
+					rows, err = e.runJoin(ctx, dim.branch, need, params)
+					if err == nil {
+						err = keep(rows)
+					}
+				}
 			}
 		} else {
 			// The parallel reader's chunks arrive as column stores (copies of
 			// transient rows): appended whole while under the cap, row by row
 			// through keep, with its spill and cap handling, otherwise.
 			keepStore := func(st *colStore) error {
+				if prepared != nil && shape.snowflake && branchRows[d]+st.n > arrowFilterKeys {
+					return errStarDimensionCap
+				}
 				if spill != nil || observed+st.n > shape.dimensionCap() {
 					rows := make([]map[string]Value, 0, min(st.n, starOutputPage))
 					for r := range st.n {
@@ -886,7 +911,11 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			}
 			var parallel bool
 			if parallel, err = e.scanParallelDimension(ctx, shape, jp, dim.item, params, keepStore); !parallel {
-				err = scanItem(dim.item, keep)
+				var columnar bool
+				columnar, err = e.scanArrowJoinDimension(ctx, shape, jp.items[dim.item], dim.item, params, keepStore)
+				if !columnar && err == nil {
+					err = scanItem(dim.item, keep)
+				}
 			} else if err == errStarDimensionCap && spill == nil && spillable {
 				// The parallel reader holds a whole dimension before keep sees it
 				// and stopped at the cap: read it again a page at a time, spilling.

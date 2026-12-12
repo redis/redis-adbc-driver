@@ -88,7 +88,7 @@ func (e *executor) scalarCohortLane(ctx context.Context, sq *Subquery) *scalarCo
 	}
 	lane := &scalarCohortLane{sq: sq, fn: f, need: map[string]bool{}}
 	if f.Name == "COUNT" && f.Star && len(f.Args) == 0 {
-	} else if f.Name == "AVG" && !f.Star && len(f.Args) == 1 {
+	} else if (f.Name == "AVG" || f.Name == "SUM" || f.Name == "COUNT") && !f.Star && len(f.Args) == 1 {
 		ref, ok := f.Args[0].(*ColumnRef)
 		if !ok || ref.Outer != 0 || ref.item != "" || ref.outerAgg != nil || ref.whole != nil {
 			return nil
@@ -261,13 +261,14 @@ func (c *scalarCohort) bindLanes() bool {
 				b.predicate = append(b.predicate, at)
 			}
 		}
-		if lane.fn.Name == "AVG" && !lane.fn.Star {
+		if !lane.fn.Star && len(lane.fn.Args) == 1 &&
+			(lane.fn.Name == "AVG" || lane.fn.Name == "SUM" || lane.fn.Name == "COUNT") {
 			at, ok := slots[lane.input]
 			if !ok || !lane.need[lane.input] {
 				return false
 			}
 			b.input = at
-		} else if lane.fn.Name != "COUNT" || !lane.fn.Star || lane.input != "" {
+		} else if lane.fn.Name != "COUNT" || !lane.fn.Star || len(lane.fn.Args) != 0 || lane.input != "" {
 			return false
 		}
 	}
@@ -311,8 +312,11 @@ func (e *executor) scalarCohortRows(ctx context.Context, sq *Subquery) ([][]Valu
 		for _, lane := range c.lanes {
 			lane.acc = newAccumulator(lane.fn)
 		}
-		c.sourceErr = c.scan(ctx, active)
-		c.done = true
+		handled, err := e.scanSegmentCohort(ctx, c)
+		if !handled {
+			err = c.scan(ctx, active)
+		}
+		c.sourceErr, c.done = err, true
 	}
 	if c.sourceErr != nil {
 		return nil, true, c.sourceErr

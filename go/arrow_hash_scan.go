@@ -40,7 +40,8 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
-	managedStarPlans, managedStarPages, managedStarReturnedGroups                                   atomic.Int64
+	managedCohortPages, columnarJoinRows                                                            atomic.Int64
+	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups             atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                      atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches                                                    atomic.Int64
 	managedSegmentPages, managedSegmentSkipped                                                      atomic.Int64
@@ -54,6 +55,7 @@ type arrowHashScanMetrics struct {
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages            atomic.Int64
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                           atomic.Int64
 	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans               atomic.Int64
+	managedStarJoinPrunedPages, computeBitmapPages                                                  atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                              atomic.Int64
 }
 
@@ -63,6 +65,9 @@ func (m *arrowHashScanMetrics) json() string {
 	}
 	b, _ := json.Marshal(map[string]int64{
 		"managed_star_plans":           m.managedStarPlans.Load(),
+		"managed_star_join_plans":      m.managedStarJoinPlans.Load(),
+		"managed_cohort_pages":         m.managedCohortPages.Load(),
+		"columnar_join_input_rows":     m.columnarJoinRows.Load(),
 		"managed_star_pages":           m.managedStarPages.Load(),
 		"managed_star_returned_groups": m.managedStarReturnedGroups.Load(),
 		"managed_cte_set_branches":     m.managedCTESetBranches.Load(),
@@ -92,6 +97,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_hashfilter_pages": m.computeHashFilterPages.Load(),
 		"compute_semijoin_pages":   m.computeSemiJoinPages.Load(),
 		"compute_fixed_pages":      m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
+
+		"managed_star_join_pruned_pages": m.managedStarJoinPrunedPages.Load(),
+		"compute_bitmap_pages":           m.computeBitmapPages.Load(),
 	})
 	return string(b)
 }

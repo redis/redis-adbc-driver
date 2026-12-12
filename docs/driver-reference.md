@@ -4757,7 +4757,18 @@ before opting in; unsupported CUDA operations return errors without fallback.
 Eligible star joins and CTE reductions on the Arrow backend use compatible
 segment projections already published for the managed snapshot. The driver publishes
 projections only for tables configured by `REDIS_ARROW_SEGMENT_PROJECTION`.
-Set `REDIS_ARROW_MANAGED_SEGMENTS=0` to disable these reductions for the process.
+A projection lists 2 to 16 fields as `schema.table:field1,field2,...`. Put the
+integer or DATE ordering field first and an integer measure or key second.
+Additional fields may be integers, DATE values, or exact decimals up to
+precision 34 and scale 18. Fresh Arrow ingest collects these fields from the
+validated rows, then publishes up to 256 ordered pages with the managed
+snapshot.
+Compatible scalar fixed-point expressions and comparisons can be reduced
+directly on a published fact projection. Compatible sibling scalar
+aggregates can share the same segment scan. Set
+`REDIS_ARROW_SEGMENT_FIXED_AGGREGATE=0` to disable the fact-only fixed-point
+path or `REDIS_ARROW_SEGMENT_COHORT=0` to disable shared scalar scans.
+Set `REDIS_ARROW_MANAGED_SEGMENTS=0` to disable segment reductions for the process.
 Set `REDIS_ARROW_SEGMENT_STAR_JOIN=0` to disable module-side star joins outside
 the CTE reductions. Set `REDIS_ARROW_SEGMENT_CTE=0` to disable just the CTE reductions.
 Compatible date-scoped reductions can share a segment scan when a deferred

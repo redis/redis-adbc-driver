@@ -353,7 +353,7 @@ func TestScalarCohortEligibilityAndCaps(t *testing.T) {
 			case "ordered":
 				q = `SELECT (SELECT AVG(good) FROM facts ORDER BY AVG(good)),(SELECT COUNT(*) FROM facts WHERE qty>=1) FROM gate`
 			case "sum":
-				q = `SELECT (SELECT SUM(good) FROM facts WHERE qty>=1),(SELECT COUNT(*) FROM facts WHERE qty>=1) FROM gate`
+				q = `SELECT (SELECT SUM(good * 2) FROM facts WHERE qty>=1),(SELECT COUNT(*) FROM facts WHERE qty>=1) FROM gate`
 			case "float":
 				m.Columns[1].Type = typeFloat64
 				q = `SELECT (SELECT AVG(good) FROM facts WHERE qty>=1),(SELECT COUNT(*) FROM facts WHERE qty>=1) FROM gate`

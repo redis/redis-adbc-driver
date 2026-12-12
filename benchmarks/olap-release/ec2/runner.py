@@ -49,19 +49,35 @@ def arrow_worker_config(scan, suite):
         'REDIS_ARROW_SEGMENT_STAR_JOIN': '1',
         'REDIS_ARROW_SEGMENT_CTE': '1',
         'REDIS_ARROW_SEGMENT_CTE_FUSION': '1',
+        'REDIS_ARROW_SEGMENT_COHORT': '1',
+        'REDIS_ARROW_SEGMENT_FIXED_AGGREGATE': '1',
         'REDIS_ARROW_STAR_RANGE_DEMAND': '1',
         'REDIS_ARROW_NULL_CANDIDATES': '1',
         'REDIS_ARROW_SHARD_CURSOR': experimental,
         'REDIS_ARROW_FILTER_PLAN_HANDLES': experimental,
     }
+    projections = {
+        'ssb': (
+            'public.lineorder:lo_orderdate,lo_orderkey,lo_partkey,lo_suppkey,lo_custkey,'
+            'lo_revenue,lo_supplycost,lo_quantity,lo_extendedprice,lo_discount'
+        ),
+        'tpch': (
+            'public.lineitem:l_shipdate,l_orderkey,l_partkey,l_suppkey,l_extendedprice,'
+            'l_discount,l_quantity,l_tax,l_commitdate,l_receiptdate'
+        ),
+        'tpcds': ';'.join((
+            'public.store_sales:ss_sold_date_sk,ss_quantity,ss_item_sk,ss_list_price,'
+            'ss_ext_discount_amt,ss_net_paid,ss_ext_sales_price,ss_sales_price,ss_customer_sk,ss_store_sk',
+            'public.catalog_sales:cs_sold_date_sk,cs_quantity,cs_item_sk,cs_list_price,'
+            'cs_ext_sales_price,cs_bill_customer_sk,cs_ship_addr_sk,cs_ship_date_sk,cs_order_number,'
+            'cs_bill_cdemo_sk,cs_bill_hdemo_sk,cs_promo_sk',
+            'public.web_sales:ws_sold_date_sk,ws_quantity,ws_item_sk,ws_list_price,'
+            'ws_ext_sales_price,ws_bill_customer_sk,ws_ship_customer_sk,ws_ship_date_sk,ws_order_number',
+        )),
+    }
+    env['REDIS_ARROW_SEGMENT_PROJECTION'] = projections[suite]
     if suite == 'tpcds':
-        env.update({
-            'REDIS_ARROW_SEGMENT_PROJECTION': ';'.join(
-                f'public.{table}:{key}_sold_date_sk,{key}_quantity,{key}_item_sk,{key}_list_price'
-                for table, key in (('store_sales', 'ss'), ('catalog_sales', 'cs'), ('web_sales', 'ws'))
-            ),
-            'REDIS_ARROW_NULL_INDEX_FIELDS': 'ss_store_sk,ws_ship_customer_sk,cs_ship_addr_sk',
-        })
+        env['REDIS_ARROW_NULL_INDEX_FIELDS'] = 'ss_store_sk,ws_ship_customer_sk,cs_ship_addr_sk'
     worker.update(backend='arrow', aggregate_pushdown='exact', compute=True,
                   profile=profile, optimization_env=env)
     return worker

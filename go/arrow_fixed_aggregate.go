@@ -59,11 +59,13 @@ type arrowFixedShape struct {
 }
 
 type arrowFixedBinding struct {
-	fields []string
-	groups []columnMeta
-	types  []arrowFixedShape
-	spec   arrowFixedPlan
-	star   bool
+	fields    []string
+	groups    []columnMeta
+	types     []arrowFixedShape
+	spec      arrowFixedPlan
+	star      bool
+	allowCase bool
+	usesCase  bool
 }
 
 func (b *arrowFixedBinding) slot(col columnMeta) int {
@@ -108,6 +110,40 @@ func (b *arrowFixedBinding) expression(meta *tableMeta, expr Expr, depth int) ar
 		n, scale, _ := asDecimal(x.V)
 		if scale >= 0 && scale <= 18 && decimalDigits(n) <= 34 {
 			return arrowFixedShape{&arrowFixedExpr{Op: "literal", Value: n.String(), Scale: &scale}, x.V.T.Kind, decimalDigits(n), scale}
+		}
+	case *Case:
+		if !b.allowCase || x.Operand != nil || len(x.Whens) != 1 {
+			break
+		}
+		when := x.Whens[0]
+		test, tok := when.When.(*IsNull)
+		yes, yok := when.Then.(*Literal)
+		no, nok := x.Else.(*Literal)
+		if !tok || test.field || !yok || !nok || yes.Unknown || no.Unknown ||
+			yes.V.Null || no.V.Null || !yes.V.T.Kind.isInteger() || !no.V.T.Kind.isInteger() {
+			break
+		}
+		col, ok := arrowFixedColumn(meta, test.X)
+		if !ok || !arrowFixedComparable(col.Type) {
+			break
+		}
+		t, err := inferType(x, meta.types(), nil)
+		if err != nil || !t.Kind.isInteger() {
+			break
+		}
+		onNull, onValue := b.expression(meta, yes, depth+1), b.expression(meta, no, depth+1)
+		if onNull.expr == nil || onValue.expr == nil {
+			break
+		}
+		if test.Not {
+			onNull, onValue = onValue, onNull
+		}
+		field := b.slot(col)
+		width, scale := numericShape(t)
+		b.usesCase = true
+		return arrowFixedShape{
+			&arrowFixedExpr{Op: "if_null", Field: &field, Left: onNull.expr, Right: onValue.expr},
+			t.Kind, width, scale,
 		}
 	case *Binary:
 		if x.nested || x.Op != "+" && x.Op != "-" && x.Op != "*" {
@@ -217,8 +253,12 @@ func arrowFixedComparable(t ColType) bool {
 }
 
 func bindArrowFixed(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv) (arrowFixedBinding, bool) {
+	return bindArrowFixedPlan(plan, wp, aggs, env, false)
+}
+
+func bindArrowFixedPlan(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase bool) (arrowFixedBinding, bool) {
 	meta := plan.meta
-	b := arrowFixedBinding{star: meta.join != nil, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
+	b := arrowFixedBinding{star: meta.join != nil, allowCase: allowCase, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
 	if len(aggs) == 0 || len(aggs) > 32 || len(plan.sel.GroupBy) > 4 || plan.grouping != nil ||
 		wp.none || wp.keys != nil || !b.filter(arrowWherePredicate(wp), meta, env) {
 		return b, false

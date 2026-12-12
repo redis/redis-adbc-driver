@@ -39,9 +39,9 @@ class EC2RunnerTests(unittest.TestCase):
         self.assertTrue(all(full_env[key] == '1' and fast_env[key] == '0' for key in differences))
         self.assertIn('public.store_sales:', full_env['REDIS_ARROW_SEGMENT_PROJECTION'])
         self.assertIn('ss_store_sk', full_env['REDIS_ARROW_NULL_INDEX_FIELDS'])
-        for suite in ('ssb', 'tpch'):
+        for suite, table in (('ssb', 'lineorder'), ('tpch', 'lineitem')):
             env = arrow_worker_config({'profile': 'all-features'}, suite)['optimization_env']
-            self.assertNotIn('REDIS_ARROW_SEGMENT_PROJECTION', env)
+            self.assertTrue(env['REDIS_ARROW_SEGMENT_PROJECTION'].startswith('public.' + table + ':'))
         self.assertNotIn('optimization_env', arrow_worker_config({'compute': True}, 'tpcds'))
         with self.assertRaises(ValueError):
             arrow_worker_config({'profile': 'fastest', 'compute': False}, 'tpcds')

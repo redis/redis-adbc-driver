@@ -6,8 +6,11 @@ package redis
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"math"
+	"slices"
+	"strconv"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -18,6 +21,102 @@ type arrowSegmentStarPlan struct {
 	Lookups       []arrowStarLookup     `json:"lookups"`
 	Aggregate     arrowFixedPlan        `json:"aggregate"`
 	DateReduction *segmentDateReduction `json:"date_reduction,omitempty"`
+	Comparisons   []arrowStarComparison `json:"comparisons,omitempty"`
+}
+
+type arrowStarComparison struct {
+	Left          int    `json:"left"`
+	Right         int    `json:"right"`
+	Op            string `json:"op"`
+	LeftDateDays  int64  `json:"left_date_days,omitempty"`
+	RightDateDays int64  `json:"right_date_days,omitempty"`
+}
+
+func segmentStarComparison(x Expr, types map[string]ColType) (left, right *ColumnRef, cmp arrowStarComparison, ok bool) {
+	condition, ok := x.(*Binary)
+	if !ok || condition.nested {
+		return nil, nil, cmp, false
+	}
+	operand := func(expr Expr) (*ColumnRef, int64, bool) {
+		if angle, ok := expr.(*Binary); ok {
+			return snowflakeDateOperand(angle, types)
+		}
+		col, ok := arrowComputeColumn(expr)
+		return col, 0, ok
+	}
+	left, cmp.LeftDateDays, ok = operand(condition.L)
+	if !ok {
+		return nil, nil, cmp, false
+	}
+	right, cmp.RightDateDays, ok = operand(condition.R)
+	if !ok {
+		return nil, nil, cmp, false
+	}
+	cmp.Op, ok = arrowComputeOperator(condition.Op)
+	lt, rt := types[left.Name], types[right.Name]
+	if !ok || !arrowFixedComparable(lt) || !arrowFixedComparable(rt) || lt.Scale != rt.Scale ||
+		(lt.Kind == KindDate) != (rt.Kind == KindDate) {
+		return nil, nil, cmp, false
+	}
+	return left, right, cmp, true
+}
+
+// The module must be able to supply all of the fact columns used by
+// the prepared join before spending time reading its dimensions.
+func segmentStarCanReadFact(fact *tableMeta, need map[string]bool) bool {
+	p := fact.SnapshotArrow
+	if p == nil {
+		return false
+	}
+	for name := range need {
+		if col, ok := fact.column(name); ok {
+			if _, projected := p.columnScale(col.field()); !projected || col.MissingThrough != 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func supportsSegmentStarComparisons(expr Expr, types map[string]ColType) bool {
+	if expr == nil {
+		return true
+	}
+	for _, x := range conjuncts(expr, nil) {
+		if _, _, _, ok := segmentStarComparison(x, types); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func bindSegmentStarComparisons(expr Expr, binding *arrowFixedBinding, meta *tableMeta,
+	types map[string]ColType) ([]arrowStarComparison, bool) {
+	if expr == nil {
+		return nil, true
+	}
+	terms := conjuncts(expr, nil)
+	if len(terms) > 16 {
+		return nil, false
+	}
+	comparisons := make([]arrowStarComparison, 0, len(terms))
+	for _, term := range terms {
+		left, right, cmp, ok := segmentStarComparison(term, types)
+		if !ok {
+			return nil, false
+		}
+		lc, lok := arrowFixedColumn(meta, left)
+		rc, rok := arrowFixedColumn(meta, right)
+		if !lok || !rok {
+			return nil, false
+		}
+		// Join meta columns refer to qualified names. Preserve that identity
+		// until binding.columns is translated to physical projection names.
+		lc.Field, rc.Field = lc.Name, rc.Name
+		cmp.Left, cmp.Right = binding.slot(lc), binding.slot(rc)
+		comparisons = append(comparisons, cmp)
+	}
+	return comparisons, true
 }
 
 func (e *executor) managedSegmentStarAvailable(ctx context.Context) bool {
@@ -27,6 +126,14 @@ func (e *executor) managedSegmentStarAvailable(ctx context.Context) bool {
 	}
 	direct, ok := e.store.client.(*directRedisClient)
 	return ok && direct.segmentStar
+}
+
+func (e *executor) advancedSegmentStarAvailable() bool {
+	if e.store == nil {
+		return false
+	}
+	direct, ok := e.store.client.(*directRedisClient)
+	return ok && direct.segmentJoin
 }
 
 // Positive IN on either side of an inner integer equality selects the same
@@ -77,7 +184,7 @@ func (e *executor) filterSegmentStarLookup(ctx context.Context, memberships []*S
 }
 
 func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, bound arrowFixedBinding,
-	lookups []arrowStarLookup, aggs []*Func, types map[string]ColType, env *evalEnv) ([]aggGroup, bool, error) {
+	lookups []arrowStarLookup, comparisons []arrowStarComparison, aggs []*Func, types map[string]ColType, env *evalEnv, fanout int) ([]aggGroup, bool, error) {
 	if !e.scalarCohortSource(ctx, fact) || fact.SnapshotOverlay || len(fact.SnapshotSegments) != 0 {
 		return nil, false, nil
 	}
@@ -85,8 +192,10 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 	if p == nil || p.Data != snapshotDataID(fact.prefix()) {
 		return nil, false, nil
 	}
+	factOnly := !bound.star && len(lookups) == 0
+	expanded := factOnly || len(comparisons) != 0 || slices.ContainsFunc(lookups, func(lookup arrowStarLookup) bool { return lookup.Matches != nil })
 	for _, lookup := range lookups {
-		if len(lookup.Rows) == 0 {
+		if lookup.Matches == nil && len(lookup.Rows) == 0 {
 			if len(bound.groups) == 0 {
 				return nil, false, nil
 			}
@@ -98,7 +207,7 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 	var dateKey segmentDateKey
 	var dateReduction *segmentDateReduction
 	snapshot := snapshotOf(ctx)
-	if cache != nil && mode != 0 && e.store.client.(*directRedisClient).segmentFused {
+	if !expanded && cache != nil && mode != 0 && e.store.client.(*directRedisClient).segmentFused {
 		if date := segmentFusionDateLookup(p, bound, lookups); date >= 0 {
 			dateKey = newSegmentDateKey(fact.prefix(), lookups[date].Rows)
 			if mode == segmentFusionSet && len(lookups) == 2 && cache.pending.Load() > 0 {
@@ -124,14 +233,27 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 			}
 		}
 	}
-	lo, hi, ok := managedSegmentStarBounds(p, bound, lookups)
-	if !ok {
+	lo, hi, bounded, ok := managedSegmentStarBounds(p, bound, lookups)
+	if factOnly && ok {
+		lo, hi, bounded = managedSegmentFixedBounds(p, bound)
+	}
+	if !ok || !bounded && !e.advancedSegmentStarAvailable() {
 		return nil, false, nil
 	}
-	pages, err := p.overlappingPages(*fact.SnapshotRows, lo, hi)
+	var pages []int
+	var err error
+	if factOnly && bounded && lo > hi {
+		pages, err = p.selectPages(*fact.SnapshotRows, func(arrowSegmentBounds) bool { return false })
+	} else if bounded {
+		pages, err = p.overlappingPages(*fact.SnapshotRows, lo, hi)
+	} else {
+		pages, err = p.allPages(*fact.SnapshotRows)
+	}
 	if err != nil {
 		return nil, true, err
 	}
+	unpruned := len(pages)
+	pages = pruneSegmentJoinPages(p, bound.fields, lookups, pages, dateReduction)
 	state := &segmentDateState{}
 	groups, handled, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if len(pages) == 0 {
@@ -141,19 +263,25 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 		if wire == nil {
 			return false, nil
 		}
-		payload, err := json.Marshal(arrowSegmentStarPlan{Fields: bound.fields, Lookups: lookups, Aggregate: bound.spec, DateReduction: dateReduction})
+		payload, err := json.Marshal(arrowSegmentStarPlan{
+			Fields: bound.fields, Lookups: lookups, Aggregate: bound.spec, DateReduction: dateReduction,
+			Comparisons: comparisons,
+		})
 		if err != nil || len(payload) > 256*1024 {
 			return false, nil
 		}
 		token := snapshotID()
 		first := arrowSegmentKey(fact.prefix(), pages[0])
 		command := "ARROW.SEGMENT.STAR.PLAN"
-		if dateReduction != nil {
+		if expanded {
+			command = "ARROW.SEGMENT.STAR.JOINPLAN"
+		} else if dateReduction != nil {
 			command = "ARROW.SEGMENT.STAR.FUSEDPLAN"
 		}
 		n, err := e.store.redis(ctx).Do(ctx, command, first, token, payload).Int64()
 		if err != nil {
-			if err.Error() == "ERR Arrow segment star plan unavailable" || automaticSegmentDenied(ctx, err) {
+			if err.Error() == "ERR Arrow segment star plan unavailable" ||
+				factOnly && err.Error() == "ERR invalid Arrow segment star plan" || automaticSegmentDenied(ctx, err) {
 				return false, nil
 			}
 			return true, arrowHashReadError(ctx, command, err)
@@ -161,7 +289,11 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 		if n != 1 {
 			return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment plan acknowledgement")
 		}
-		e.diagnostics.setPhase("managed_arrow_segment_star_aggregate")
+		if factOnly {
+			e.diagnostics.setPhase("managed_arrow_segment_fixed_aggregate")
+		} else {
+			e.diagnostics.setPhase("managed_arrow_segment_star_aggregate")
+		}
 		for start := 0; start < len(pages); start += 4 {
 			end := min(start+4, len(pages))
 			last := "0"
@@ -180,7 +312,7 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 					return err
 				}
 				defer batch.Release()
-				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok && !factOnly {
 					m.managedStarReturnedGroups.Add(batch.NumRows())
 				}
 				if dateReduction != nil {
@@ -188,12 +320,17 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 						return err
 					}
 				}
-				return consume(batch, inputs)
+				return consume(batch, inputs*fanout)
 			})
 			if err == nil {
 				err = replies[0].err
 			}
 			if err != nil {
+				// A locally merged group budget belongs to the ordinary fixed
+				// aggregate fallback. Preserve the sentinel before adding I/O context.
+				if errors.Is(err, errArrowFixedBudget) {
+					return true, err
+				}
 				if automaticSegmentDenied(ctx, err) {
 					return false, nil
 				}
@@ -208,12 +345,24 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 			return true, err
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
-			m.managedStarPlans.Add(1)
-			m.managedStarPages.Add(int64(len(pages)))
-			m.managedSegmentSkipped.Add(int64(len(p.Pages) - len(pages)))
+			if factOnly {
+				m.managedSegmentPages.Add(int64(len(pages)))
+			} else {
+				m.managedStarPlans.Add(1)
+				if expanded {
+					m.managedStarJoinPlans.Add(1)
+				}
+				m.managedStarPages.Add(int64(len(pages)))
+			}
 		}
 		return true, nil
 	})
+	if handled && err == nil {
+		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+			m.managedSegmentSkipped.Add(int64(len(p.Pages) - len(pages)))
+			m.managedStarJoinPrunedPages.Add(int64(unpruned - len(pages)))
+		}
+	}
 	if handled && err == nil && dateReduction != nil {
 		cache.save(dateKey, state)
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
@@ -223,27 +372,44 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 	return groups, handled, err
 }
 
-func managedSegmentStarBounds(p *arrowSegmentProjection, bound arrowFixedBinding, lookups []arrowStarLookup) (int64, int64, bool) {
-	lo, hi := int64(math.MinInt64), int64(math.MaxInt64)
+func managedSegmentStarBounds(p *arrowSegmentProjection, bound arrowFixedBinding, lookups []arrowStarLookup) (lo, hi int64, bounded, valid bool) {
+	lo, hi = math.MinInt64, math.MaxInt64
 	synthetic := make([]bool, len(bound.fields))
-	bounded := false
 	for _, lookup := range lookups {
 		for _, slot := range lookup.Outputs {
 			synthetic[slot] = true
 		}
-		if bound.fields[lookup.Key] != p.Filter || len(lookup.Rows) == 0 {
+		if lookup.Left {
 			continue
 		}
-		a, b := int64(math.MaxInt64), int64(math.MinInt64)
-		for day := range lookup.Rows {
-			a, b = min(a, day), max(b, day)
+		if lookup.Matches == nil {
+			if bound.fields[lookup.Key] != p.Filter || len(lookup.Rows) == 0 {
+				continue
+			}
+			a, b := int64(math.MaxInt64), int64(math.MinInt64)
+			for key := range lookup.Rows {
+				a, b = min(a, key), max(b, key)
+			}
+			lo, hi = max(lo, a), min(hi, b)
+			bounded = true
+			continue
 		}
-		lo, hi = max(lo, a), min(hi, b)
-		bounded = true
+		for component, slot := range []*int{&lookup.Key, lookup.SecondKey} {
+			if slot == nil || bound.fields[*slot] != p.Filter || len(*lookup.Matches) == 0 {
+				continue
+			}
+			a, b := int64(math.MaxInt64), int64(math.MinInt64)
+			for _, entry := range *lookup.Matches {
+				key := entry.Key[component]
+				a, b = min(a, key), max(b, key)
+			}
+			lo, hi = max(lo, a), min(hi, b)
+			bounded = true
+		}
 	}
 	for _, slot := range bound.spec.Groups {
 		if !synthetic[slot] {
-			return 0, 0, false
+			return 0, 0, false, false
 		}
 	}
 	for i, name := range bound.fields {
@@ -251,21 +417,64 @@ func managedSegmentStarBounds(p *arrowSegmentProjection, bound arrowFixedBinding
 			continue
 		}
 		scale := bound.spec.Scales[i]
-		if scale == nil {
-			return 0, 0, false
-		}
-		switch {
-		case name == p.Filter || name == p.Value || p.Group != "" && name == p.Group:
-			if *scale != 0 {
-				return 0, 0, false
-			}
-		case p.Price != "" && name == p.Price:
-			if *scale != p.PriceScale {
-				return 0, 0, false
-			}
-		default:
-			return 0, 0, false
+		if projected, ok := p.columnScale(name); !ok || scale == nil || projected != *scale {
+			return 0, 0, false, false
 		}
 	}
-	return lo, hi, bounded
+	return lo, hi, bounded, true
+}
+
+// Scalar fixed-point SQL and its complete WHERE use the same binder as
+// the HASH module lane. Projection eligibility includes every referenced field.
+func bindManagedSegmentFixed(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv) (arrowFixedBinding, bool) {
+	if len(plan.sel.GroupBy) != 0 || plan.meta.join != nil || plan.meta.SnapshotArrow == nil {
+		return arrowFixedBinding{}, false
+	}
+	b, ok := bindArrowFixed(plan, wp, aggs, env)
+	if !ok || len(b.fields) == 0 {
+		return b, false
+	}
+	_, _, _, ok = managedSegmentStarBounds(plan.meta.SnapshotArrow, b, nil)
+	return b, ok
+}
+
+// Bound only the sorted leading field. Every original SQL comparison,
+// including discount and quantity, still executes against each retained row.
+func managedSegmentFixedBounds(p *arrowSegmentProjection, bound arrowFixedBinding) (lo, hi int64, bounded bool) {
+	lo, hi = math.MinInt64, math.MaxInt64
+	for _, filter := range bound.spec.Filters {
+		if bound.fields[filter.Field] != p.Filter {
+			continue
+		}
+		if filter.Op == "is_not_null" {
+			bounded = true
+			continue
+		}
+		value, err := strconv.ParseInt(filter.Value, 10, 64)
+		if err != nil {
+			continue
+		}
+		switch filter.Op {
+		case "eq":
+			lo, hi = max(lo, value), min(hi, value)
+		case "ge":
+			lo = max(lo, value)
+		case "gt":
+			if value == math.MaxInt64 {
+				return 1, 0, true
+			}
+			lo = max(lo, value+1)
+		case "le":
+			hi = min(hi, value)
+		case "lt":
+			if value == math.MinInt64 {
+				return 1, 0, true
+			}
+			hi = min(hi, value-1)
+		default:
+			continue
+		}
+		bounded = true
+	}
+	return
 }

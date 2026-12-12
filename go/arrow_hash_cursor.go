@@ -275,6 +275,9 @@ func (c *arrowHashCursor) filter(ctx context.Context, it *scanIter) ([]string, [
 	if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 		m.computePages.Add(1)
 		m.computeHashFilterPages.Add(1)
+		if scan.bitmap {
+			m.computeBitmapPages.Add(1)
+		}
 		m.computeInputs.Add(int64(count))
 		m.computeRows.Add(int64(len(keys)))
 		if scan.membership {
