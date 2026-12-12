@@ -80,14 +80,20 @@ func (e *executor) arrowLeftJoinCounts(ctx context.Context, plan *selectPlan, pa
 		!groupFirst && (!exprEqual(plan.items[0].expr, count) || !exprEqual(plan.items[1].expr, plan.sel.GroupBy[0])) {
 		return nil, false, nil
 	}
-	counts := make(map[int64]int64)
-	if err := e.scanArrowCountJoinColumns(ctx, rightView, params, andAll(filters), []columnMeta{rightKey, value}, func(row []Value) error {
-		if !row[0].Null && !row[1].Null {
-			counts[row[0].I]++
-		}
-		return nil
-	}); err != nil {
+	counts, projected, err := e.readArrowProjectedLeftCounts(ctx, rightView, rightKey, value, filters)
+	if err != nil {
 		return nil, true, err
+	}
+	if !projected {
+		counts = make(map[int64]int64)
+		if err := e.scanArrowCountJoinColumns(ctx, rightView, params, andAll(filters), []columnMeta{rightKey, value}, func(row []Value) error {
+			if !row[0].Null && !row[1].Null {
+				counts[row[0].I]++
+			}
+			return nil
+		}); err != nil {
+			return nil, true, err
+		}
 	}
 
 	type key struct {
@@ -100,7 +106,7 @@ func (e *executor) arrowLeftJoinCounts(ctx context.Context, plan *selectPlan, pa
 	}
 	seen := make(map[key]int)
 	var result [][]Value
-	err := e.scanArrowCountJoinColumns(ctx, leftView, params, nil, []columnMeta{groupKey}, func(row []Value) error {
+	err = e.scanArrowCountJoinColumns(ctx, leftView, params, nil, []columnMeta{groupKey}, func(row []Value) error {
 		col := row[0]
 		k := key{col.I, col.Null}
 		var n int64

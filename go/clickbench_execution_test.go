@@ -366,4 +366,25 @@ func TestSQLParallelExactTopK(t *testing.T) {
 			t.Fatalf("late projection got=%v want=%v err=%v", got, want, err)
 		}
 	}
+
+	ctx, e, plan, _ := distinctSnapshotTestPlan(t, h,
+		"SELECT phrase FROM it_parallel_topk_exact WHERE phrase<>'' ORDER BY payload LIMIT 2 OFFSET 1")
+	e.queryWorkers = 2
+	sc, err = e.prepareScan(ctx, plan, nil)
+	if err != nil || sc.req.late == nil || !e.publishedJoinSource(ctx, plan.meta) {
+		t.Fatalf("expected an immutable source and late projection: %v", err)
+	}
+	e.diagnostics = &executionDiagnostics{}
+	got, handled, err = e.parallelSelectTopK(ctx, plan, sc, nil)
+	if err != nil || !handled {
+		t.Fatalf("batched projection handled=%v err=%v", handled, err)
+	}
+	proof := e.diagnostics.plan.Load()
+	if proof == nil || !strings.Contains(string(*proof), `"batched_projection":true`) {
+		t.Fatalf("no batched projection receipt: %v", proof)
+	}
+	want, err = e.selectScanned(ctx, plan, sc, nil)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("batched projection got=%v want=%v err=%v", got, want, err)
+	}
 }

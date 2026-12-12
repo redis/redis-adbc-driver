@@ -4762,9 +4762,17 @@ integer or DATE ordering field first. Put an integer measure or key second
 when using the legacy scalar reducer. Join projections can use a string,
 DATE value, or decimal in that position. Projected fields support exact decimals up to
 precision 34 and scale 18. String group keys can use a dictionary within each
-page. Fresh Arrow ingest collects these fields from the
+page. Add a `:text` suffix to a string field in the projection specification
+for text with many distinct values, such as `public.orders:o_custkey,o_orderkey,o_comment:text`.
+These values may contain up to 128 UTF-8 bytes. Page size accounts for the
+worst-case size of this dictionary. Fresh Arrow ingest collects these fields from the
 validated rows, then publishes up to 256 ordered pages with the managed
 snapshot.
+The module can preaggregate the projected right side of an eligible LEFT
+equijoin with COUNT(column) and a LIKE or NOT LIKE filter. Supported patterns
+use ASCII literal characters and the percent wildcard. The driver merges
+partial counts and preserves unmatched left rows with zero counts.
+Set `REDIS_ARROW_SEGMENT_GROUP_COUNT=0` to disable this module path.
 Compatible scalar fixed-point expressions and comparisons can be reduced
 directly on a published fact projection, including eligible grouped reductions.
 Large reductions can split projected pages across two module workers and merge

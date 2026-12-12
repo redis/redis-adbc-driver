@@ -80,6 +80,8 @@ type starShape struct {
 	// crossKeys are residual equalities between two inner dimensions, which
 	// reduce each other's prepared rows (reduceSnowflakeCrossKeys).
 	crossKeys []snowflakeCrossKey
+	// rangeDemands counts necessary integer bounds derived from other sources.
+	rangeDemands int
 	// factPrefetch is the fact's complete Flex candidate read, started while
 	// the last dimensions are prepared (startFactPrefetch), or nil.
 	factPrefetch *factPrefetch
@@ -965,10 +967,22 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	if err != nil {
 		return true, err
 	}
+	if spill == nil && !factFirst && prepared == nil {
+		filters, err := e.preparedSnowflakeRanges(ctx, shape, jp.items[shape.fact].view())
+		if err != nil {
+			return true, err
+		}
+		shape.rangeDemands += len(filters)
+		shape.filters[shape.fact] = append(shape.filters[shape.fact], filters...)
+	}
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		metrics.snowflakeRangeDemands.Add(int64(shape.rangeDemands))
+	}
 	if shape.snowflake {
 		e.diagnostics.setPhase(kind)
 		plan := map[string]any{"kind": kind, "fact": shape.fact, "dimension_rows": branchRows, "cross_key_dropped": crossDropped, "sideways_filters": sideways,
 			"dimension_cap": shape.dimensionCap(), "residual": shape.residual != nil, "output_page_rows": starOutputPage,
+			"range_demands":       shape.rangeDemands,
 			"parallel_dimensions": shape.parallelDimensions, "outer_dimensions": shape.outerCount()}
 		if spill != nil {
 			plan["spilled_dimension"], plan["spill_partitions"] = spill.dim, len(spillDimRows)

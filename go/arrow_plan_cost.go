@@ -32,7 +32,7 @@ type arrowProjectionColumnStats struct {
 func (p *arrowProjectionBuffer) collectCostStats(ctx context.Context) error {
 	p.projection.Stats = make(map[string]arrowProjectionColumnStats, len(p.columns))
 	for _, column := range p.columns {
-		if !column.meta.Type.Kind.isInteger() && column.meta.Type.Kind != KindDate && column.meta.Type.Kind != KindString {
+		if column.wideText || !column.meta.Type.Kind.isInteger() && column.meta.Type.Kind != KindDate && column.meta.Type.Kind != KindString {
 			continue
 		}
 		keys := make(map[int64]int)

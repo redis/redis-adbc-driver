@@ -41,7 +41,9 @@ type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
+	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
 	preaggregatedLeftJoin                                                                                      atomic.Int64
+	managedLeftCountPages                                                                                      atomic.Int64
 	reusedGroupedJoin                                                                                          atomic.Int64
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
@@ -52,7 +54,7 @@ type arrowHashScanMetrics struct {
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
 	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
-	starRangeDemands, starRangeIndexScans                                                                      atomic.Int64
+	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands                                               atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
 	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
 	projectedPages, fullPages, rows, ipcBytes                                                                  atomic.Int64
@@ -71,36 +73,40 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
-		"managed_preaggregated_join_rows":  m.managedPreaggregatedJoinRows.Load(),
-		"preaggregated_left_join":          m.preaggregatedLeftJoin.Load(),
-		"reused_grouped_join":              m.reusedGroupedJoin.Load(),
-		"managed_multi_join_attempts":      m.managedMultiJoinAttempts.Load(),
-		"managed_multi_join_plans":         m.managedMultiJoinPlans.Load(),
-		"managed_join_memo_hits":           m.managedJoinMemoHits.Load(),
-		"managed_join_index_pages":         m.managedJoinIndexPages.Load(),
-		"managed_join_index_skipped":       m.managedJoinIndexSkipped.Load(),
-		"managed_join_parallel_batches":    m.managedJoinParallelBatches.Load(),
-		"managed_star_plans":               m.managedStarPlans.Load(),
-		"managed_star_join_plans":          m.managedStarJoinPlans.Load(),
-		"managed_cohort_pages":             m.managedCohortPages.Load(),
-		"columnar_join_probe_rows":         m.columnarJoinProbeRows.Load(),
-		"columnar_join_input_rows":         m.columnarJoinRows.Load(),
-		"managed_star_pages":               m.managedStarPages.Load(),
-		"managed_segment_parallel_batches": m.managedSegmentParallelBatches.Load(),
-		"cost_reoriented":                  m.costReoriented.Load(),
-		"cost_index_preferred":             m.costIndexPreferred.Load(),
-		"managed_star_returned_groups":     m.managedStarReturnedGroups.Load(),
-		"managed_cte_set_branches":         m.managedCTESetBranches.Load(),
-		"managed_cte_avg_branches":         m.managedCTEAvgBranches.Load(),
-		"managed_cte_grouped_branches":     m.managedCTEGroupedBranches.Load(),
-		"managed_cte_fused_builds":         m.managedCTEFusedBuilds.Load(),
-		"managed_cte_fused_hits":           m.managedCTEFusedHits.Load(),
-		"managed_segment_fact_reductions":  m.managedSegmentFactReductions.Load(),
-		"managed_segment_pages":            m.managedSegmentPages.Load(),
-		"managed_segment_skipped":          m.managedSegmentSkipped.Load(),
-		"star_range_index_scans":           m.starRangeIndexScans.Load(),
-		"star_range_demands":               m.starRangeDemands.Load(),
-		"hmget_pages":                      m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
+		"managed_preaggregated_join_rows":      m.managedPreaggregatedJoinRows.Load(),
+		"preaggregated_left_join":              m.preaggregatedLeftJoin.Load(),
+		"managed_left_count_pages":             m.managedLeftCountPages.Load(),
+		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
+		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
+		"managed_multi_join_plans":             m.managedMultiJoinPlans.Load(),
+		"managed_join_memo_hits":               m.managedJoinMemoHits.Load(),
+		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
+		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),
+		"managed_join_parallel_batches":        m.managedJoinParallelBatches.Load(),
+		"managed_join_text_build_dictionaries": m.managedJoinTextBuild.Load(),
+		"managed_join_text_probe_dictionaries": m.managedJoinTextProbe.Load(),
+		"managed_star_plans":                   m.managedStarPlans.Load(),
+		"managed_star_join_plans":              m.managedStarJoinPlans.Load(),
+		"managed_cohort_pages":                 m.managedCohortPages.Load(),
+		"columnar_join_probe_rows":             m.columnarJoinProbeRows.Load(),
+		"columnar_join_input_rows":             m.columnarJoinRows.Load(),
+		"managed_star_pages":                   m.managedStarPages.Load(),
+		"managed_segment_parallel_batches":     m.managedSegmentParallelBatches.Load(),
+		"cost_reoriented":                      m.costReoriented.Load(),
+		"cost_index_preferred":                 m.costIndexPreferred.Load(),
+		"managed_star_returned_groups":         m.managedStarReturnedGroups.Load(),
+		"managed_cte_set_branches":             m.managedCTESetBranches.Load(),
+		"managed_cte_avg_branches":             m.managedCTEAvgBranches.Load(),
+		"managed_cte_grouped_branches":         m.managedCTEGroupedBranches.Load(),
+		"managed_cte_fused_builds":             m.managedCTEFusedBuilds.Load(),
+		"managed_cte_fused_hits":               m.managedCTEFusedHits.Load(),
+		"managed_segment_fact_reductions":      m.managedSegmentFactReductions.Load(),
+		"managed_segment_pages":                m.managedSegmentPages.Load(),
+		"managed_segment_skipped":              m.managedSegmentSkipped.Load(),
+		"star_range_index_scans":               m.starRangeIndexScans.Load(),
+		"snowflake_range_demands":              m.snowflakeRangeDemands.Load(),
+		"star_range_demands":                   m.starRangeDemands.Load(),
+		"hmget_pages":                          m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
 		"shard_candidate_windows": m.shardCandidateWindows.Load(), "shard_candidate_bytes": m.shardCandidateBytes.Load(),
 		"shard_candidate_search_sync": m.shardCandidateSearchSync.Load(), "shard_candidate_search_async": m.shardCandidateSearchAsync.Load(),
 		"shard_cursor_pages": m.shardCursorPages.Load(), "shard_cursor_rows": m.shardCursorRows.Load(),

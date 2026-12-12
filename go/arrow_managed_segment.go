@@ -30,6 +30,7 @@ const arrowManagedSegmentColumns = 16
 const arrowManagedSegmentBytes = 1 << 20
 const arrowSegmentStringBytes = 64
 const arrowSegmentStringValues = 1024
+const arrowSegmentWideStringBytes = 128
 
 type arrowSegmentIntegerBounds struct {
 	Min int64 `json:",string"`
@@ -128,6 +129,7 @@ type arrowProjectionBuffer struct {
 type arrowProjectionColumn struct {
 	meta      columnMeta
 	index     int
+	wideText  bool
 	values    []arrowProjectionCell
 	stringIDs map[string]int
 	strings   []string
@@ -139,6 +141,14 @@ type arrowProjectionCell struct {
 }
 
 func (c *arrowProjectionColumn) stringCell(text string) (arrowProjectionCell, bool) {
+	if c.wideText {
+		if len(text) > arrowSegmentWideStringBytes || !utf8.ValidString(text) {
+			return arrowProjectionCell{}, false
+		}
+		id := len(c.strings)
+		c.strings = append(c.strings, text)
+		return arrowProjectionCell{value: decimal128.FromI64(int64(id)), valid: true}, true
+	}
 	if id, ok := c.stringIDs[text]; ok {
 		return arrowProjectionCell{value: decimal128.FromI64(int64(id)), valid: true}, true
 	}
@@ -205,7 +215,16 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 	buffer := &arrowProjectionBuffer{prefix: meta.prefix(), projection: p, columns: make([]arrowProjectionColumn, 0, len(names))}
 	rowBytes, headerBytes := 0, 8192
 	for i, name := range names {
-		idx, found := meta.resolve(strings.TrimSpace(name))
+		name = strings.TrimSpace(name)
+		idx, found := meta.resolve(name)
+		var wide bool
+		if !found {
+			var field string
+			field, wide = strings.CutSuffix(name, ":text")
+			if wide {
+				idx, found = meta.resolve(field)
+			}
+		}
 		if !found || idx >= len(meta.Columns) {
 			return nil, errorf(adbc.StatusInvalidArgument, "unknown managed Arrow projection column %q", name)
 		}
@@ -214,18 +233,24 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 		kind := col.Type.Kind
 		text := kind == KindString && !col.Type.Fixed && col.Type.Collation == ""
 		if col.MissingThrough != 0 || col.Encoding != "" || duplicate || p.Strings[col.field()] || len(col.field()) > 128 ||
-			!arrowFixedComparable(col.Type) && !text || i == 0 && kind != KindDate && !kind.isInteger() {
+			!arrowFixedComparable(col.Type) && !text || wide && !text || i == 0 && kind != KindDate && !kind.isInteger() {
 			return nil, errorf(adbc.StatusInvalidArgument, "invalid managed Arrow projection column %q", name)
 		}
-		column := arrowProjectionColumn{meta: col, index: idx}
+		column := arrowProjectionColumn{meta: col, index: idx, wideText: wide}
 		if text {
 			if p.Strings == nil {
 				p.Strings = make(map[string]bool)
 			}
 			p.Strings[col.field()] = true
-			column.stringIDs = make(map[string]int)
 			rowBytes += 5
-			headerBytes += (arrowSegmentStringBytes+4)*arrowSegmentStringValues + 128
+			if wide {
+				// Every row may add a distinct dictionary entry to the page.
+				rowBytes += arrowSegmentWideStringBytes + 4
+				headerBytes += 128
+			} else {
+				column.stringIDs = make(map[string]int)
+				headerBytes += (arrowSegmentStringBytes+4)*arrowSegmentStringValues + 128
+			}
 		} else {
 			p.Scales[col.field()] = col.Type.Scale
 			// Reserve a full byte per validity bit and account for alignment.
