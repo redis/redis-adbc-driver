@@ -1101,6 +1101,8 @@ func starPurePredicate(x Expr, types map[string]ColType) bool {
 		return true
 	case *Literal:
 		return v.V.Null || v.V.T.Kind == KindBool
+	case *IsNull:
+		return !v.field && starPredicateValue(v.X, types)
 	case *Unary:
 		return v.Op == "NOT" && starPurePredicate(v.X, types)
 	case *Binary:

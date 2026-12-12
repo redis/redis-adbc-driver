@@ -259,6 +259,11 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 	}
 	var terms []string
 	for _, c := range parts {
+		if term := e.arrowNullCandidateTerm(ctx, meta, c); term != "" {
+			terms = append(terms, term)
+			addResidual(c)
+			continue
+		}
 		// col IN (SELECT …) / col IN (a, b, …) / col = a OR col = b:
 		// an index union query. The predicate is re-checked on fetched rows
 		// (it also carries SQL's NULL semantics).
