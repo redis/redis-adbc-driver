@@ -103,7 +103,8 @@ def export(root):
             commands = client.execute_command('COMMAND', 'INFO', 'ARROW.SEGMENT.STAR', 'ARROW.SEGMENT.STAR.FUSEDPLAN',
                                               'ARROW.SEGMENT.COHORT', 'ARROW.SEGMENT.STAR.JOINPLAN', 'ARROW.HASHFILTER.BITMAP',
                                               'ARROW.SEGMENT.TABLEJOIN.PLAN', 'ARROW.SEGMENT.TABLEJOIN',
-                                              'ARROW.SEGMENT.TABLEJOIN.MULTIPLAN', 'ARROW.SEGMENT.GROUPFILTER')
+                                              'ARROW.SEGMENT.TABLEJOIN.MULTIPLAN', 'ARROW.SEGMENT.GROUPFILTER',
+                                              'ARROW.SEGMENT.TABLEJOIN.PLAN.V2')
             expected = {'arrow.segment.star', 'arrow.segment.star.fusedplan', 'arrow.segment.cohort',
                         'arrow.segment.star.joinplan', 'arrow.hashfilter.bitmap'}
             assert expected <= commands.keys()
@@ -116,6 +117,8 @@ def export(root):
                 expected.add('arrow.segment.tablejoin.multiplan')
             if commands.get('arrow.segment.groupfilter'):
                 expected.add('arrow.segment.groupfilter')
+            if commands.get('arrow.segment.tablejoin.plan.v2'):
+                expected.add('arrow.segment.tablejoin.plan.v2')
             proof['arrow_performance_commands'] = sorted(expected | observed_table_join)
         if isinstance(cfg['arrow_scan'], dict):
             proof['arrow_module_source_commit'] = cfg['arrow_scan'].get('module_revision')

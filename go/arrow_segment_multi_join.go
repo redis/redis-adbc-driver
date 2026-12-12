@@ -263,7 +263,11 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 		if !costing {
 			work = -float64(physical) * 1e9
 		}
-		walk([]int{probe}, nil, []float64{cost.rows}, 1<<probe, cost.rows, work, 0, 0)
+		estimated := cost.rows
+		if costing {
+			estimated = float64(physical) * multiJoinSelectivity(view, filters[probe], physical, cost.rows)
+		}
+		walk([]int{probe}, nil, []float64{estimated}, 1<<probe, estimated, work, 0, 0)
 	}
 	return best
 }
@@ -292,9 +296,12 @@ func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPag
 		}
 		fraction := 0.25
 		if stats, present := view.SnapshotArrow.Stats[col.field()]; present && stats.Distinct > 0 {
-			mean := float64(rows-int64(stats.Nulls)) / float64(stats.Distinct)
-			// An equality on a skewed field can hit much more than its mean.
-			fraction = min(1, max(mean, float64(stats.MaxFrequency)/4)/total)
+			if estimate, known := projectionEqualityRows(col, other, stats, rows); known {
+				fraction = min(1, estimate/total)
+			} else {
+				mean := float64(rows-int64(stats.Nulls)) / float64(stats.Distinct)
+				fraction = min(1, max(mean, float64(stats.MaxFrequency)/4)/total)
+			}
 		}
 		selectivity *= fraction
 	}

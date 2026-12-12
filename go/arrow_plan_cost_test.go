@@ -5,6 +5,8 @@ package redis
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -71,5 +73,78 @@ func TestArrowCostReorientsSelectivelyPrunedProbe(t *testing.T) {
 	delete(jp.items[0].base.SnapshotArrow.Scales, "d")
 	if got := costArrowStarPair(jp, []int64{10000, 11000}, conditions, map[string]bool{"a.d": true}, env, 1); got != 1 {
 		t.Fatalf("unprojected predicate must keep the original orientation, got %d", got)
+	}
+}
+
+func TestArrowProjectionEqualityUsesSkewAndBoundsCommonValues(t *testing.T) {
+	column := columnMeta{Name: "region", Type: typeString}
+	buffer := arrowProjectionBuffer{
+		projection: &arrowSegmentProjection{},
+		columns:    []arrowProjectionColumn{{meta: column, stringIDs: map[string]int{}}},
+		pageRows:   arrowManagedSegmentRows,
+	}
+	rows := make([][]Value, 0, 100)
+	for range 72 {
+		rows = append(rows, []Value{stringValue("hot")})
+	}
+	for i := range 18 {
+		rows = append(rows, []Value{stringValue(strconv.Itoa(100 + i))})
+	}
+	for range 10 {
+		rows = append(rows, []Value{nullValue(typeString)})
+	}
+	buffer.capture(rows)
+	if err := buffer.collectCostStats(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	stats := buffer.projection.Stats[column.field()]
+	if stats.Distinct != 19 || stats.Nulls != 10 || len(stats.Common) != maxProjectionCommonValues {
+		t.Fatalf("unexpected projected distribution: %+v", stats)
+	}
+	if want := []arrowProjectionFrequency{{Value: "hot", Rows: 72}, {Value: "100", Rows: 1}}; !slices.Equal(stats.Common[:2], want) {
+		t.Fatalf("common values %v, want prefix %v", stats.Common, want)
+	}
+	for _, tc := range []struct {
+		value Value
+		want  float64
+		known bool
+	}{
+		{stringValue("hot"), 72, true},
+		{stringValue("115"), 1, true}, // Estimated from the tail.
+		{nullValue(typeString), 0, false},
+		{intValue(typeInt64, 9), 0, false},
+	} {
+		got, known := projectionEqualityRows(column, &Literal{V: tc.value}, stats, int64(len(rows)))
+		if got != tc.want || known != tc.known {
+			t.Errorf("estimate for %v = %v, %t, want %v, %t", tc.value, got, known, tc.want, tc.known)
+		}
+	}
+	view := &tableMeta{Columns: []columnMeta{column}, SnapshotArrow: buffer.projection}
+	filter := &Binary{Op: "=", L: &ColumnRef{Name: "region"}, R: &Literal{V: stringValue("hot")}}
+	if got := multiJoinSelectivity(view, []Expr{filter}, 100, 100); got != 0.72 {
+		t.Errorf("join selectivity for hot = %v, want 0.72", got)
+	}
+}
+
+func TestArrowProjectionEqualityAcceptsExactMissAndOlderStatistics(t *testing.T) {
+	stats := arrowProjectionColumnStats{
+		Distinct: 2, Nulls: 4,
+		Common: []arrowProjectionFrequency{{Value: "-10", Rows: 75}, {Value: "100", Rows: 21}},
+	}
+	for _, typ := range []ColType{typeInt64, typeDate} {
+		column := columnMeta{Name: "k", Type: typ}
+		for _, tc := range []struct {
+			value int64
+			want  float64
+		}{{-10, 75}, {2, 0}} {
+			got, known := projectionEqualityRows(column, &Literal{V: intValue(typ, tc.value)}, stats, 100)
+			if got != tc.want || !known {
+				t.Errorf("%v %d estimated as %v, %t, want %v", typ.Kind, tc.value, got, known, tc.want)
+			}
+		}
+	}
+	stats.Common = nil
+	if _, known := projectionEqualityRows(columnMeta{Type: typeInt64}, &Literal{V: intValue(typeInt64, -10)}, stats, 100); known {
+		t.Fatal("older projection unexpectedly supplied a common value estimate")
 	}
 }

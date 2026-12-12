@@ -16,18 +16,25 @@ import (
 )
 
 const (
-	arrowTableJoinPlanCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN"
-	arrowTableJoinCommand     = "ARROW.SEGMENT.TABLEJOIN"
-	arrowTableJoinBuildRows   = 512 * 1024
-	arrowTableJoinBuildPages  = 256
-	arrowTableJoinProbePages  = 4
-	arrowTableJoinMaxMatches  = 64
+	arrowTableJoinPlanCommand      = "ARROW.SEGMENT.TABLEJOIN.PLAN"
+	arrowTableJoinExecutionCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V2"
+	arrowTableJoinCommand          = "ARROW.SEGMENT.TABLEJOIN"
+	arrowTableJoinBuildRows        = 512 * 1024
+	arrowTableJoinBuildPages       = 256
+	arrowTableJoinProbePages       = 4
+	arrowTableJoinMaxMatches       = 64
 )
 
 type arrowTableJoinField struct {
 	Build    bool   `json:"build,omitempty"`
 	Relation int    `json:"relation,omitempty"`
 	Name     string `json:"name"`
+}
+
+type arrowTableJoinExecution struct {
+	IndexedProbe bool `json:"indexed_probe"`
+	Memoize      bool `json:"memoize"`
+	Parallel     bool `json:"parallel"`
 }
 
 type arrowTableJoinProgram struct {
@@ -40,6 +47,7 @@ type arrowTableJoinProgram struct {
 	Left               bool                       `json:"left"`
 	ProbeBounds        bool                       `json:"probe_bounds,omitempty"`
 	Aggregate          arrowFixedPlan             `json:"aggregate"`
+	Execution          *arrowTableJoinExecution   `json:"execution,omitempty"`
 }
 
 // Bind a bounded two-table equijoin from the original SQL predicates. For a
@@ -316,6 +324,14 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 	program.PreaggregateCounts = direct.segmentMultiJoin &&
 		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREAGGREGATE") &&
 		slices.IndexFunc(program.Aggregate.Reductions, func(r arrowFixedReduction) bool { return r.Op != "count" }) < 0
+	if direct.segmentJoinExecution {
+		prepare = arrowTableJoinExecutionCommand
+		program.Execution = &arrowTableJoinExecution{
+			IndexedProbe: arrowReadOptimizationEnabled("REDIS_ARROW_INDEXED_PROBE"),
+			Memoize:      arrowReadOptimizationEnabled("REDIS_ARROW_JOIN_MEMOIZE"),
+			Parallel:     arrowReadOptimizationEnabled("REDIS_ARROW_PARALLEL_JOIN"),
+		}
+	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
 		return nil, false, nil
@@ -368,6 +384,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			}
 		}
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
+		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches int64
 		probeStart := time.Now()
 		for start := 0; start < len(probePages); start += arrowTableJoinProbePages {
 			end := min(start+arrowTableJoinProbePages, len(probePages))
@@ -404,6 +421,27 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 					}
 					collapsed = rows
 				}
+				if execution := program.Execution; execution != nil {
+					for _, receipt := range []struct {
+						key     string
+						count   *int64
+						maximum int64
+						enabled bool
+					}{
+						{"redis.arrow.join_memo_hits", &memoHits, 1 << 22, execution.Memoize},
+						{"redis.arrow.join_index_pages", &indexedPages, int64(end - start), execution.IndexedProbe},
+						{"redis.arrow.join_index_skipped", &indexedRowsSkipped, int64(inputs), execution.IndexedProbe},
+						{"redis.arrow.join_parallel", &parallelBatches, 1, execution.Parallel},
+					} {
+						if value, ok := batch.Schema().Metadata().GetValue(receipt.key); ok {
+							n, parseErr := strconv.ParseInt(value, 10, 64)
+							if !receipt.enabled || parseErr != nil || n < 1 || n > receipt.maximum {
+								return errorf(adbc.StatusInvalidData, "invalid Arrow segment join execution receipt")
+							}
+							*receipt.count += n
+						}
+					}
+				}
 				return consume(batch, limit)
 			})
 			if err == nil {
@@ -431,6 +469,10 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
+			m.managedJoinMemoHits.Add(memoHits)
+			m.managedJoinIndexPages.Add(indexedPages)
+			m.managedJoinIndexSkipped.Add(indexedRowsSkipped)
+			m.managedJoinParallelBatches.Add(parallelBatches)
 			m.managedPreaggregatedJoinRows.Add(collapsed)
 			if multi {
 				m.managedMultiJoinPlans.Add(1)
