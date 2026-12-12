@@ -46,6 +46,7 @@ type arrowHashScanMetrics struct {
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
+	managedTableJoinPipelines                                                                                  atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows                                                atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
@@ -119,6 +120,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_semijoin_pages":   m.computeSemiJoinPages.Load(),
 		"compute_fixed_pages":      m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
 
+		"managed_table_join_pipelines":    m.managedTableJoinPipelines.Load(),
 		"managed_table_join_plans":        m.managedTableJoinPlans.Load(),
 		"managed_table_join_build_pages":  m.managedTableJoinBuildPages.Load(),
 		"managed_table_join_probe_pages":  m.managedTableJoinProbePages.Load(),
@@ -178,6 +180,8 @@ func packArrowHashFields(fields []string) (string, error) {
 type arrowHashRequest struct {
 	args      []string
 	positions []int
+	// A native error on this request invalidates the remainder of the batch.
+	discardAfterServerError bool
 }
 
 func projectedArrowHashRequest(packed string, keys []string, positions []int) arrowHashRequest {
@@ -303,20 +307,38 @@ func (c *connectionImpl) requestArrowHashBatch(ctx context.Context, requests []a
 		metrics.wireBatches.Add(1)
 	}
 	replies := make([]arrowHashReply, len(requests))
+	var serverError error
 	for i, req := range requests {
 		size, err := wire.readArrowHashFrame(req.args[0], func(input io.Reader) error {
 			started := time.Now()
+			if serverError != nil {
+				// Drain the remaining RESP frames without decoding or merging
+				// rows that cannot contribute to the result.
+				_, err := io.Copy(io.Discard, input)
+				return err
+			}
 			err := decode(i, input)
 			replies[i].decode = time.Since(started)
 			decodeTime += replies[i].decode
 			return err
 		})
-		if _, complete := err.(arrowSearchServerError); err != nil && !complete {
-			return nil, err
+		if err != nil {
+			if _, complete := err.(arrowSearchServerError); !complete {
+				if serverError != nil {
+					return nil, serverError
+				}
+				return nil, err
+			}
+			if req.discardAfterServerError && serverError == nil {
+				serverError = err
+			}
 		}
 		replies[i].bytes, replies[i].err = size, err
 	}
 	reusable = true
+	if serverError != nil {
+		return nil, serverError
+	}
 	return replies, nil
 }
 

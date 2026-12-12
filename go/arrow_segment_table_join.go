@@ -22,6 +22,7 @@ const (
 	arrowTableJoinBuildRows        = 512 * 1024
 	arrowTableJoinBuildPages       = 256
 	arrowTableJoinProbePages       = 4
+	arrowTableJoinProbePipeline    = 2
 	arrowTableJoinMaxMatches       = 64
 )
 
@@ -384,32 +385,47 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			}
 		}
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
-		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches int64
+		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
+		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
 		probeStart := time.Now()
-		for start := 0; start < len(probePages); start += arrowTableJoinProbePages {
-			end := min(start+arrowTableJoinProbePages, len(probePages))
-			last := "0"
-			if end == len(probePages) {
-				last = "1"
+		for start := 0; start < len(probePages); {
+			batchSize := 1
+			// The final probe consumes the prepared handle. Wait for every
+			// earlier probe before sending it, even through a Redis proxy.
+			if pipelineEnabled && len(probePages)-start > arrowTableJoinProbePipeline*arrowTableJoinProbePages {
+				batchSize = arrowTableJoinProbePipeline
+				pipelines++
 			}
-			args := []string{arrowTableJoinCommand, token, last, strconv.Itoa(end - start)}
-			inputs := 0
-			for _, i := range probePages[start:end] {
-				args = append(args, arrowSegmentKey(probeTable.prefix(), i))
-				page := probeTable.SnapshotArrow.Pages[i]
-				inputs += page.Rows
-				probeIPCBytes += int64(page.IPCBytes)
+			var requests [arrowTableJoinProbePipeline]arrowHashRequest
+			var pageCounts, rowCounts [arrowTableJoinProbePipeline]int
+			for i := range batchSize {
+				end := min(start+arrowTableJoinProbePages, len(probePages))
+				last := "0"
+				if end == len(probePages) {
+					last = "1"
+				}
+				pageCounts[i] = end - start
+				args := make([]string, 0, 4+pageCounts[i]+len(buildKeys))
+				args = append(args, arrowTableJoinCommand, token, last, strconv.Itoa(pageCounts[i]))
+				for _, pageIndex := range probePages[start:end] {
+					args = append(args, arrowSegmentKey(probeTable.prefix(), pageIndex))
+					page := probeTable.SnapshotArrow.Pages[pageIndex]
+					rowCounts[i] += page.Rows
+					probeIPCBytes += int64(page.IPCBytes)
+				}
+				actualProbeRows += int64(rowCounts[i])
+				args = append(args, buildKeys...)
+				requests[i] = arrowHashRequest{args: args, discardAfterServerError: true}
+				start = end
 			}
-			actualProbeRows += int64(inputs)
-			args = append(args, buildKeys...)
-			replies, err := wire.requestArrowHashBatch(ctx, []arrowHashRequest{{args: args}}, func(_ int, r io.Reader) error {
+			_, err := wire.requestArrowHashBatch(ctx, requests[:batchSize], func(i int, r io.Reader) error {
 				batch, err := readArrowComputePage(r)
 				if err != nil {
 					return err
 				}
 				defer batch.Release()
 				partialGroups += batch.NumRows()
-				limit := inputs * arrowTableJoinMaxMatches
+				limit := rowCounts[i] * arrowTableJoinMaxMatches
 				if multi || program.PreaggregateCounts {
 					limit = 512 * 1024
 				}
@@ -429,8 +445,8 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 						enabled bool
 					}{
 						{"redis.arrow.join_memo_hits", &memoHits, 1 << 22, execution.Memoize},
-						{"redis.arrow.join_index_pages", &indexedPages, int64(end - start), execution.IndexedProbe},
-						{"redis.arrow.join_index_skipped", &indexedRowsSkipped, int64(inputs), execution.IndexedProbe},
+						{"redis.arrow.join_index_pages", &indexedPages, int64(pageCounts[i]), execution.IndexedProbe},
+						{"redis.arrow.join_index_skipped", &indexedRowsSkipped, int64(rowCounts[i]), execution.IndexedProbe},
 						{"redis.arrow.join_parallel", &parallelBatches, 1, execution.Parallel},
 					} {
 						if value, ok := batch.Schema().Metadata().GetValue(receipt.key); ok {
@@ -444,9 +460,6 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 				}
 				return consume(batch, limit)
 			})
-			if err == nil {
-				err = replies[0].err
-			}
 			if err != nil {
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
 			}
@@ -469,6 +482,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
+			m.managedTableJoinPipelines.Add(pipelines)
 			m.managedJoinMemoHits.Add(memoHits)
 			m.managedJoinIndexPages.Add(indexedPages)
 			m.managedJoinIndexSkipped.Add(indexedRowsSkipped)

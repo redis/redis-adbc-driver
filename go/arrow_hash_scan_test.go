@@ -262,6 +262,16 @@ func TestSQLNativeWithoutArrowModule(t *testing.T) {
 }
 
 func TestArrowHashPipelineDrainsErrorAndReusesSocket(t *testing.T) {
+	t.Run("keep independent replies", func(t *testing.T) {
+		testArrowHashPipelineDrainsError(t, false)
+	})
+	t.Run("discard later replies", func(t *testing.T) {
+		testArrowHashPipelineDrainsError(t, true)
+	})
+}
+
+func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	client, server := net.Pipe()
@@ -317,20 +327,26 @@ func TestArrowHashPipelineDrainsErrorAndReusesSocket(t *testing.T) {
 		return err
 	}
 	replies, err := conn.requestArrowHashBatch(ctx, []arrowHashRequest{
-		{args: []string{"ARROW.HGETALL", "wrong-type"}},
+		{args: []string{"ARROW.HGETALL", "wrong-type"}, discardAfterServerError: discardAfterServerError},
 		{args: []string{"ARROW.HGETALL", "correct-type"}},
 	}, decode)
-	if err != nil {
-		t.Fatal(err)
+	wantPayloads := []string{"ok"}
+	if discardAfterServerError {
+		wantPayloads = nil
+		if err != arrowSearchServerError("WRONGTYPE invalid HASH") || len(replies) != 0 {
+			t.Fatalf("pipeline replied %+v, %v, want first native error", replies, err)
+		}
+	} else if err != nil || len(replies) != 2 || replies[0].err == nil || replies[1].err != nil {
+		t.Fatalf("pipeline replied %+v, %v", replies, err)
 	}
-	if len(replies) != 2 || replies[0].err == nil || replies[1].err != nil || !reflect.DeepEqual(payloads, []string{"ok"}) {
-		t.Fatalf("pipeline replies = %+v", replies)
+	if !reflect.DeepEqual(payloads, wantPayloads) {
+		t.Fatalf("decoded payloads = %q, want %q", payloads, wantPayloads)
 	}
 	if count := metrics.wireBatches.Load(); count != 1 {
 		t.Fatalf("sent %d Redis batches, want one", count)
 	}
 	replies, err = conn.requestArrowHashBatch(ctx, []arrowHashRequest{{args: []string{"ARROW.HGETALL", "next-match"}}}, decode)
-	if err != nil || len(replies) != 1 || !reflect.DeepEqual(payloads, []string{"ok", "next"}) {
+	if err != nil || len(replies) != 1 || !reflect.DeepEqual(payloads, append(wantPayloads, "next")) {
 		t.Fatalf("reused socket reply = %+v, %v", replies, err)
 	}
 	if err := <-done; err != nil {
