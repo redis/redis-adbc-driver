@@ -18,6 +18,10 @@ type arrowStarLookup struct {
 }
 
 func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
+	return e.arrowPreparedStarAggregate(ctx, plan, wp, aggs, params, false)
+}
+
+func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, segmentOnly bool) ([]aggGroup, bool, error) {
 	if !e.arrowFilterAvailable(ctx) || !e.store.client.(*directRedisClient).hashAggregateBulk || wp.none ||
 		len(plan.outerAggs) != 0 || len(aggs) == 0 || plan.meta.join == nil {
 		return nil, false, nil
@@ -46,7 +50,7 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 	if e.managedSegmentStarEnabled() {
 		segmentEnv = env
 	}
-	handled, err := e.streamJoinPrepared(ctx, jp, need, residual, params, true, nil, nil, segmentEnv,
+	handled, err := e.streamJoinPrepared(ctx, jp, need, residual, params, true, nil, nil, segmentEnv, segmentOnly,
 		func(shape *starShape, factPredicate Expr) (bool, error) {
 			fact := jp.items[shape.fact].view()
 			if shape.hasOuter() || !managedRowIDTable(fact) || snapshotOwns(ctx, fact.prefix()) ||
@@ -139,7 +143,7 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 				groups = result
 				return used, err
 			}
-			if len(shape.segmentMembership) != 0 {
+			if segmentOnly || len(shape.segmentMembership) != 0 {
 				return false, nil
 			}
 			fact.SnapshotOverlay = true

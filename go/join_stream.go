@@ -295,10 +295,10 @@ func starRows(m *tableMeta) (int64, bool) {
 // Only column equalities are admitted. Their same-type keys are exactly the
 // existing joinKey contract, with no casts, temporal normalization or errors.
 func (e *executor) planStarShape(ctx context.Context, jp *joinPlan, need map[string]bool, residual Expr) (*starShape, bool) {
-	return e.planPreparedStarShape(ctx, jp, need, residual, nil)
+	return e.planPreparedStarShape(ctx, jp, need, residual, nil, false)
 }
 
-func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need map[string]bool, residual Expr, segmentEnv *evalEnv) (*starShape, bool) {
+func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need map[string]bool, residual Expr, segmentEnv *evalEnv, segmentOnly bool) (*starShape, bool) {
 	if len(jp.items) < 2 || len(jp.merged) > 0 {
 		return nil, false
 	}
@@ -313,6 +313,7 @@ func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need
 		s.need[k] = true
 	}
 	var maxRows int64 = -1
+	projectedFact := -1
 	sourceRows := make([]int64, len(jp.items))
 	for i, it := range jp.items {
 		if it.kind != "" && it.kind != "INNER" && it.kind != "CROSS" || it.lateral != nil || it.isolated || it.tag != "" && need[it.tag] || len(it.scopeRels) > 0 || it.natural || len(it.using) > 0 {
@@ -335,10 +336,22 @@ func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need
 			return nil, false
 		}
 		sourceRows[i] = n
+		if segmentOnly && it.base.SnapshotArrow != nil {
+			if projectedFact >= 0 {
+				return nil, false
+			}
+			projectedFact = i
+		}
 		if n > maxRows {
 			maxRows = n
 			s.fact = i
 		}
+	}
+	if segmentOnly {
+		if projectedFact < 0 {
+			return nil, false
+		}
+		s.fact = projectedFact
 	}
 	var dimRows, physicalDimRows int64
 	for i, it := range jp.items {
@@ -529,11 +542,11 @@ func (e *executor) streamJoinPages(ctx context.Context, jp *joinPlan, reqNeed ma
 // streamJoin is streamJoinPages, with the output rows going to sink instead
 // of visit when sink is set. A shape that falls back does so before either.
 func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[string]bool, residual Expr, params []Value, star bool, visit func([]map[string]Value) error, sink starRowSink) (bool, error) {
-	return e.streamJoinPrepared(ctx, jp, reqNeed, residual, params, star, visit, sink, nil, nil)
+	return e.streamJoinPrepared(ctx, jp, reqNeed, residual, params, star, visit, sink, nil, false, nil)
 }
 
 func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed map[string]bool, residual Expr, params []Value, star bool,
-	visit func([]map[string]Value) error, sink starRowSink, segmentEnv *evalEnv, prepared func(*starShape, Expr) (bool, error)) (bool, error) {
+	visit func([]map[string]Value) error, sink starRowSink, segmentEnv *evalEnv, segmentOnly bool, prepared func(*starShape, Expr) (bool, error)) (bool, error) {
 
 	if ctx.Value(retainedAllocationKey{}) != nil {
 		return false, nil
@@ -541,7 +554,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	var shape *starShape
 	ok := false
 	if star {
-		shape, ok = e.planPreparedStarShape(ctx, jp, reqNeed, residual, segmentEnv)
+		shape, ok = e.planPreparedStarShape(ctx, jp, reqNeed, residual, segmentEnv, segmentOnly)
 	}
 	if !ok && prepared == nil {
 		shape, ok = e.planSnowflakeShape(ctx, jp, reqNeed, residual)

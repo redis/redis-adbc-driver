@@ -33,6 +33,9 @@ func (e *executor) distinctSetRows(ctx context.Context, plan *selectPlan, params
 		p.hasSetReturning() || len(p.order) > 0 || p.sel.Limit != nil || p.sel.Offset != nil || len(p.distinctOn) > 0 {
 		return nil, false, nil
 	}
+	if rows, ok, err := e.segmentDistinctSetRows(ctx, plan, params); ok || err != nil {
+		return rows, ok, err
+	}
 	sc, err := e.prepareScan(ctx, plan, params)
 	if err != nil {
 		return nil, true, err
