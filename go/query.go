@@ -260,10 +260,30 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 	}
 	var terms []string
 	for _, c := range parts {
+		// A bounded relation-local OR can preserve each arm's ranges and
+		// nested IN lists. Try it before unionTerm, which may select only
+		// a shared equality column and discard the other candidate filters.
+		if b, ok := c.(*Binary); ok && b.localJoinDisjunction {
+			if term, ok := e.disjunctionTerm(c, meta, env); ok {
+				terms = append(terms, term)
+				addResidual(c)
+				continue
+			}
+		}
 		if term := e.arrowNullCandidateTerm(ctx, meta, c); term != "" {
 			terms = append(terms, term)
 			addResidual(c)
 			continue
+		}
+		if b, ok := c.(*Binary); ok && b.localJoinDisjunction {
+			// The ordinary union may find a condition on just one column.
+			// Try the complete bounded arms first, keeping the broader union
+			// available if an arm cannot be expressed in the index.
+			if term, ok := e.disjunctionTerm(c, meta, env); ok {
+				terms = append(terms, term)
+				addResidual(c)
+				continue
+			}
 		}
 		// col IN (SELECT …) / col IN (a, b, …) / col = a OR col = b:
 		// an index union query. The predicate is re-checked on fetched rows

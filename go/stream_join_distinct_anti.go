@@ -6,10 +6,13 @@ package redis
 import (
 	"context"
 	"errors"
+	"os"
+	"slices"
 	"strings"
 )
 
 type streamedDistinctAntiKey struct{}
+type projectedDistinctAntiKey struct{}
 
 var errStreamedDistinctKeyLimit = errors.New("streamed distinct join key limit exceeded")
 
@@ -111,17 +114,6 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 	}
 
 	where := andAll(terms)
-	// Remove the original subquery from any input filter captured during
-	// planning. Testing the exclusions in the sink keeps the fact's
-	// dimension membership filter eligible for Arrow HASHFILTER.
-	joined := *jp
-	joined.items = make([]*joinItem, len(jp.items))
-	for i, item := range jp.items {
-		clone := *item
-		joined.items[i] = &clone
-	}
-	joined.planPushdown(where)
-
 	type distinctGroup struct {
 		rep  map[string]Value
 		keys map[int64]struct{}
@@ -129,8 +121,7 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 	groups := map[string]*distinctGroup{}
 	var order []*distinctGroup
 	totalKeys := 0
-	ctx = context.WithValue(ctx, streamedDistinctAntiKey{}, true)
-	used, err := e.streamJoin(ctx, &joined, need, where, params, true, nil, func(row map[string]Value) error {
+	consume := func(row map[string]Value) error {
 		value, err := rowValue(row, types, key.Name)
 		if err != nil {
 			return err
@@ -165,7 +156,28 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 			}
 		}
 		return nil
-	})
+	}
+	partials, used, err := e.projectedDistinctAntiGroups(ctx, plan, where, key, columns, params)
+	if used && err == nil {
+		for _, partial := range partials {
+			if err = consume(partial.rep); err != nil {
+				break
+			}
+		}
+	}
+	if !used && err == nil {
+		// Remove the original subquery from filters captured during planning.
+		// Checking it in the sink preserves fact membership filtering.
+		joined := *jp
+		joined.items = make([]*joinItem, len(jp.items))
+		for i, item := range jp.items {
+			clone := *item
+			joined.items[i] = &clone
+		}
+		joined.planPushdown(where)
+		ctx = context.WithValue(ctx, streamedDistinctAntiKey{}, true)
+		used, err = e.streamJoin(ctx, &joined, need, where, params, true, nil, consume)
+	}
 	if !used || errors.Is(err, errStreamedDistinctKeyLimit) {
 		return nil, false, nil
 	}
@@ -183,4 +195,27 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 		metrics.streamedDistinctKeys.Add(int64(totalKeys))
 	}
 	return out, true, nil
+}
+
+// The grouped native join can return a single tuple per distinct supplier
+// and group. The driver keeps the ordinary NULL-aware NOT IN and COUNT rules.
+func (e *executor) projectedDistinctAntiGroups(ctx context.Context, plan *selectPlan, where Expr,
+	key columnMeta, columns []columnMeta, params []Value,
+) ([]aggGroup, bool, error) {
+	if os.Getenv("REDIS_ARROW_PROJECTED_DISTINCT_ANTI") != "1" || len(columns) > 3 ||
+		len(plan.meta.join.items) != 2 || !e.managedSegmentStarAvailable(ctx) ||
+		!e.store.client.(*directRedisClient).segmentJoinIntegerSets ||
+		slices.ContainsFunc(columns, func(col columnMeta) bool { return col.Name == key.Name }) {
+		return nil, false, nil
+	}
+	groupBy := append(slices.Clone(plan.sel.GroupBy), &ColumnRef{Name: key.Name})
+	projection := &selectPlan{meta: plan.meta, sel: &SelectStmt{GroupBy: groupBy}}
+	grouped, used, err := e.arrowSegmentTableJoin(context.WithValue(ctx, projectedDistinctAntiKey{}, true),
+		projection, wherePlan{residual: where}, []*Func{{Name: "COUNT", Star: true}}, params)
+	if used && err == nil {
+		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+			m.projectedDistinctAntiGroups.Add(int64(len(grouped)))
+		}
+	}
+	return grouped, used, err
 }
