@@ -11,6 +11,7 @@ import (
 const arrowMultiJoinPlanCommand = "ARROW.SEGMENT.TABLEJOIN.MULTIPLAN"
 const arrowMultiJoinTextSetLimit = 16
 const arrowPairCostStatsOption = "REDIS_ARROW_PAIR_COST_STATS"
+const arrowSetCostStatsOption = "REDIS_ARROW_SET_COST_STATS"
 
 type arrowMultiJoinDimension struct {
 	Keys  [][2]int `json:"keys"`
@@ -408,6 +409,18 @@ func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPag
 	var estimates []equalityEstimate
 	fields := make(map[string]int)
 	for _, filter := range filters {
+		if arrowReadOptimizationEnabled(arrowSetCostStatsOption) {
+			if col, fraction, known := projectionSetSelectivity(view, filter, rows); known {
+				field := col.field()
+				if _, seen := fields[field]; !seen && !(field == view.SnapshotArrow.Filter && rowsInPages < total) {
+					// A set is not a scalar equality: retain its selectivity but
+					// do not combine it with scalar pair-frequency estimates.
+					fields[field] = len(estimates)
+					estimates = append(estimates, equalityEstimate{fraction: fraction})
+				}
+				continue
+			}
+		}
 		equality, ok := filter.(*Binary)
 		if !ok || equality.Op != "=" {
 			continue
