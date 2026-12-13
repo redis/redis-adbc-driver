@@ -77,7 +77,7 @@ def arrow_worker_config(scan, suite):
             'public.supplier:s_suppkey,s_nationkey;'
             'public.nation:n_nationkey,n_regionkey,n_name;'
             'public.region:r_regionkey,r_name;'
-            'public.part:p_partkey,p_name:text;'
+            'public.part:p_partkey,p_name:text,p_type;'
             'public.partsupp:ps_partkey,ps_suppkey,ps_supplycost'
         ),
         'tpcds': ';'.join((
@@ -87,7 +87,7 @@ def arrow_worker_config(scan, suite):
             'cs_ext_sales_price,cs_bill_customer_sk,cs_ship_addr_sk,cs_ship_date_sk,cs_order_number,'
             'cs_bill_cdemo_sk,cs_bill_hdemo_sk,cs_promo_sk',
             'public.date_dim:d_date_sk,d_year,d_moy,d_qoy,d_date,d_month_seq',
-            'public.item:i_item_sk,i_category_id,i_category,i_manager_id',
+            'public.item:i_item_sk,i_category_id,i_category,i_manager_id,i_brand_id,i_brand:text,i_manufact_id',
             'public.inventory:inv_quantity_on_hand,inv_item_sk,inv_date_sk,inv_warehouse_sk',
             'public.web_sales:ws_sold_date_sk,ws_quantity,ws_item_sk,ws_list_price,'
             'ws_ext_sales_price,ws_sales_price,ws_bill_customer_sk,ws_ship_customer_sk,ws_ship_date_sk,ws_order_number',

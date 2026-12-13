@@ -168,7 +168,7 @@ func TestArrowSegmentTableJoinChoosesFilteredBuild(t *testing.T) {
 				initial = 1
 			}
 			_, program, build, ok := bindArrowTableJoinBuild(plan, wp, plan.aggregateCalls(),
-				e.newEnv(ctx, plan.meta.types(), nil), initial, false, tc.pruning)
+				e.newEnv(ctx, plan.meta.types(), nil), initial, false, false, tc.pruning)
 			if !ok || build != tc.build {
 				t.Fatalf("build %d, admitted %v, want build %d", build, ok, tc.build)
 			}
