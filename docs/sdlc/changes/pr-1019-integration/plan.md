@@ -1,7 +1,9 @@
 # Plan and validation
 
 1. Merge main `7218f1e0` into PR head `9ca26365`, preserving both paths at
-   each conflict and adapting all witness helper callers.
+   each conflict and adapting all witness helper callers. Main subsequently
+   advanced to `0f1b72cb`; its typed set keys and scalar probe changes merge
+   cleanly, with unit, vet, library and focused SQL checks rerun afterward.
 2. Extend the name-based capability matrix to cover V7 witnesses and V8
    anti-joins alongside all existing independent flags and truncated replies.
 3. Run unit tests, vet, formatting checks and focused SQL window/full-join
@@ -19,7 +21,7 @@ Validation on macOS arm64:
   all 704 combinations in the expanded capability matrix.
 - `go vet ./...`, `make -C go build`, `gofmt -l` and `git diff --check`: passed.
 - `make -C go redis-up`, then `make -C go test-software` with
-  `TEST_ARGS=-run 'TestSQL.*(Window|FullJoin)'`: passed on a dedicated
+  `TEST_ARGS=-run 'TestSQL.*(Window|FullJoin|ScalarProbe)'`: passed on a dedicated
   three-shard Redis Software 8.8.0 fixture. Setup verified active 4x QPF,
   six Search workers, mnp routing, 32 connections and noeviction before testing.
   Thirteen SQL window tests executed; module-dependent FULL JOIN/window tests
