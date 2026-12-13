@@ -109,7 +109,7 @@ func radixWindowEntries(ctx context.Context, values []windowRadixEntry, varying 
 		var offsets [256]int
 		for i, value := range values {
 			if i&1023 == 0 {
-				if err := cancelled(ctx); err != nil {
+				if err := sortCheckpoint(ctx); err != nil {
 					return nil, err
 				}
 			}
@@ -122,7 +122,7 @@ func radixWindowEntries(ctx context.Context, values []windowRadixEntry, varying 
 		}
 		for i, value := range values {
 			if i&1023 == 0 {
-				if err := cancelled(ctx); err != nil {
+				if err := sortCheckpoint(ctx); err != nil {
 					return nil, err
 				}
 			}

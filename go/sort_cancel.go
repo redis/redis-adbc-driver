@@ -7,8 +7,15 @@ import (
 	"sort"
 )
 
-// Test seam for deterministic interruption inside active comparison work.
+// Test seam for deterministic interruption inside active sort work.
 var testHookSortCheckpoint func()
+
+func sortCheckpoint(ctx context.Context) error {
+	if testHookSortCheckpoint != nil {
+		testHookSortCheckpoint()
+	}
+	return cancelled(ctx)
+}
 
 // sortSlice uses the established stable ordering algorithm and comparators.
 // Cancellation aborts the stack immediately, never returning inconsistent
@@ -35,10 +42,7 @@ func sortSliceWith(ctx context.Context, rows any, less func(int, int) bool, sort
 	comparisons := 0
 	sorter(rows, func(i, j int) bool {
 		if comparisons&255 == 0 {
-			if testHookSortCheckpoint != nil {
-				testHookSortCheckpoint()
-			}
-			if err = cancelled(ctx); err != nil {
+			if err = sortCheckpoint(ctx); err != nil {
 				panic(token)
 			}
 		}
