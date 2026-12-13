@@ -25,30 +25,50 @@ var setCTEStats struct{ runs, duplicates atomic.Int64 }
 // (aggregates, windows, ordering, limits, DISTINCT, set operations, a late
 // projection); it then runs as before.
 func (e *executor) distinctSetRows(ctx context.Context, plan *selectPlan, params []Value) (rows [][]Value, handled bool, err error) {
-	p := plan
-	// streamable's conditions, but for a join, whose rows stream from its
-	// in-memory join relation's shape (scanStarJoinPages).
-	if p.noRows || p.distinct || p.setop != nil || p.grouping != nil || p.meta == nil || p.meta.isMem && p.meta.join == nil ||
-		p.aggregate || p.having != nil || len(p.outerAggs) > 0 || p.windowed() || len(p.extraNeed) > 0 || p.hasCorrelated() ||
-		p.hasSetReturning() || len(p.order) > 0 || p.sel.Limit != nil || p.sel.Offset != nil || len(p.distinctOn) > 0 {
+	if !streamableSetRows(plan) {
 		return nil, false, nil
 	}
 	if rows, ok, err := e.segmentDistinctSetRows(ctx, plan, params); ok || err != nil {
 		return rows, ok, err
 	}
+	seen := map[string]bool{}
+	keyFor := setKeyEncoder()
+	handled, err = e.streamSetRows(ctx, plan, params, func(vals []Value) error {
+		key := keyFor(vals)
+		if seen[key] {
+			setCTEStats.duplicates.Add(1)
+			return nil
+		}
+		if err := retainedAllocate(ctx, 1, int64(len(key))+64); err != nil {
+			return err
+		}
+		seen[key] = true
+		rows = append(rows, vals)
+		return nil
+	})
+	return rows, handled, err
+}
+
+func streamableSetRows(p *selectPlan) bool {
+	// A join streams from the shape of its in-memory join relation.
+	return !(p.noRows || p.distinct || p.setop != nil || p.grouping != nil || p.meta == nil || p.meta.isMem && p.meta.join == nil ||
+		p.aggregate || p.having != nil || len(p.outerAggs) > 0 || p.windowed() || len(p.extraNeed) > 0 || p.hasCorrelated() ||
+		p.hasSetReturning() || len(p.order) > 0 || p.sel.Limit != nil || p.sel.Offset != nil || len(p.distinctOn) > 0)
+}
+
+// The caller has checked streamableSetRows.
+func (e *executor) streamSetRows(ctx context.Context, plan *selectPlan, params []Value, visit func([]Value) error) (bool, error) {
 	sc, err := e.prepareScan(ctx, plan, params)
 	if err != nil {
-		return nil, true, err
+		return true, err
 	}
 	if sc.req.late != nil {
-		return nil, false, nil
+		return false, nil
 	}
 	setCTEStats.runs.Add(1)
 	req := sc.req
 	req.streamJoin = req.meta.join != nil
 	env := e.newEnv(ctx, plan.meta.types(), params)
-	seen := map[string]bool{}
-	keyFor := setKeyEncoder()
 	err = e.scanPages(ctx, req, params, func(page []map[string]Value) error {
 		for _, row := range page {
 			if err := cancelled(ctx); err != nil {
@@ -59,18 +79,11 @@ func (e *executor) distinctSetRows(ctx context.Context, plan *selectPlan, params
 			if err != nil {
 				return err
 			}
-			key := keyFor(vals)
-			if seen[key] {
-				setCTEStats.duplicates.Add(1)
-				continue
-			}
-			if err := retainedAllocate(ctx, 1, int64(len(key))+64); err != nil {
+			if err := visit(vals); err != nil {
 				return err
 			}
-			seen[key] = true
-			rows = append(rows, vals)
 		}
 		return nil
 	})
-	return rows, true, err
+	return true, err
 }

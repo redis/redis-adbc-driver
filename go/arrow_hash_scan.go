@@ -118,6 +118,7 @@ type arrowHashScanMetrics struct {
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
 	cteDerivedUnionDistinctPushes                                                                              atomic.Int64
+	sharedUnionDistincts                                                                                       atomic.Int64
 	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                          atomic.Int64
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
@@ -275,6 +276,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"reused_grouped_having_subtotal":    m.reusedGroupedHavingSubtotal.Load(),
 		"cte_union_pushes":                  m.cteUnionScans.Load(),
 		"cte_derived_union_distinct_pushes": m.cteDerivedUnionDistinctPushes.Load(),
+		"shared_union_distincts":            m.sharedUnionDistincts.Load(),
 		"compute_directory_ns":              m.computeDirectoryNanos.Load(), "compute_merge_ns": m.computeMergeNanos.Load(),
 		"compute_bulk_pages": m.computeBulkPages.Load(), "compute_directory_scans": m.computeDirectoryScans.Load(),
 		"cohort_source_ns": m.cohortSourceNanos.Load(), "cohort_eval_ns": m.cohortEvalNanos.Load(),

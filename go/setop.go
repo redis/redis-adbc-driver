@@ -195,6 +195,12 @@ var setOpDistinctBranches = true
 
 func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
 	sp := plan.setop
+	if sp.op == "UNION" && !sp.all && !e.gpuRequested && setOpDistinctBranches &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_SHARED_UNION_DISTINCT") {
+		if leaves := sharedUnionDistinctLeaves(plan); len(leaves) >= 3 {
+			return e.runSharedUnionDistinct(ctx, plan, leaves, params)
+		}
+	}
 	branch := func(p *selectPlan) ([][]Value, error) {
 		var rows [][]Value
 		handled := false
@@ -216,13 +222,8 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 			}
 		}
 		for _, row := range rows {
-			if err := cancelled(ctx); err != nil {
+			if err := e.coerceSetRow(ctx, row, plan.items); err != nil {
 				return nil, err
-			}
-			for i := range row {
-				if row[i], err = coerceIn(row[i], plan.items[i].typ, e.zone()); err != nil {
-					return nil, invalidArg(err)
-				}
 			}
 		}
 		return rows, nil
@@ -338,4 +339,18 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 		out = sorted
 	}
 	return applyLimit(out, plan.sel.Offset, plan.sel.Limit), nil
+}
+
+func (e *executor) coerceSetRow(ctx context.Context, row []Value, items []planItem) error {
+	if err := cancelled(ctx); err != nil {
+		return err
+	}
+	for i, value := range row {
+		converted, err := coerceIn(value, items[i].typ, e.zone())
+		if err != nil {
+			return invalidArg(err)
+		}
+		row[i] = converted
+	}
+	return nil
 }
