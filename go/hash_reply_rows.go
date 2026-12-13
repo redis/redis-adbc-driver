@@ -208,8 +208,25 @@ func (it *scanIter) pageProbes() bool {
 	}
 	if !it.semiProbesReady {
 		it.semiProbes, it.scalarSites, it.semiProbesReady = semiProbeSubqueries(it.residual), scalarProbeSites(it.residual), true
+		it.reuseSemiKeyset = len(it.semiProbes) != 0 && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_KEYSET_REUSE")
 	}
-	return len(it.semiProbes) > 0 || len(it.scalarSites) > 0
+	return len(it.scalarSites) > 0 || len(it.semiProbes) > 0 && !it.hasCompleteSemiKeysets()
+}
+
+// A completed membership bitmap covers all outer keys. Only skip whole-page
+// preparation when every semi-probe is covered. The residual still runs for
+// each row and handles predicates, NULL, and NOT EXISTS as before.
+func (it *scanIter) hasCompleteSemiKeysets() bool {
+	if !it.reuseSemiKeyset || it.env.exec.cache == nil {
+		return false
+	}
+	for _, sq := range it.semiProbes {
+		r := it.env.exec.cache.semi[sq]
+		if r == nil || !r.built || r.projectedKeys == nil || r.projectedErr != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // rowMap is the map the next decoded row is written into: the row map the
@@ -248,6 +265,11 @@ func (it *scanIter) keepReplies(keys, fields []string, values [][]any) ([]string
 			}
 		}
 		return it.keep(keys, rows)
+	}
+	if len(values) != 0 && it.hasCompleteSemiKeysets() {
+		if m, _ := it.env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+			m.segmentSemiPositionalPages.Add(1)
+		}
 	}
 	if it.diagnostics != nil {
 		it.diagnostics.processed.Add(int64(len(values)))
