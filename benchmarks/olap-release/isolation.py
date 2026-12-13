@@ -883,7 +883,8 @@ def engine_worker(args):
                                     "segment_semijoin_witness_pages_pruned",
                                     "segment_semijoin_witness_request_key_bytes",
                                     "segment_semijoin_witness_waves", "segment_semijoin_witness_streamed_replies",
-                                    "segment_semijoin_witness_cursor_hits") + compute_keys
+                                    "segment_semijoin_witness_cursor_hits",
+                                    "segment_semijoin_witness_compact_replies") + compute_keys
                 if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
                        for key in performance_keys):
                     raise ValueError("invalid Arrow scan performance metrics")

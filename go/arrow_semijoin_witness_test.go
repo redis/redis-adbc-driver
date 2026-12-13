@@ -71,9 +71,26 @@ func TestArrowProjectedSemiWitness(t *testing.T) {
 	t.Setenv("REDIS_ARROW_SEGMENT_KEY_WITNESS", "0")
 	h.expectRows(query, "label|125")
 	t.Setenv("REDIS_ARROW_SEGMENT_KEY_WITNESS", "1")
+	t.Setenv("REDIS_ARROW_COMPACT_KEY_WITNESS", "0")
 	h.expectRows(query, "label|125")
-	if m := projectedJoinMetrics(t, h, query); m["segment_semijoin_witness_pages"] != 1 || m["segment_semijoin_witness_bytes"] != 25*500 {
-		t.Fatalf("expected both witnesses from one projected page: %v", m)
+	legacy := projectedJoinMetrics(t, h, query)
+	if legacy["segment_semijoin_witness_pages"] != 1 || legacy["segment_semijoin_witness_bytes"] != 25*500 {
+		t.Fatalf("expected both witnesses from one projected page: %v", legacy)
+	}
+
+	t.Setenv("REDIS_ARROW_COMPACT_KEY_WITNESS", "1")
+	h.expectRows(query, "label|125")
+	if os.Getenv("REDIS_ARROW_COMPACT_KEY_WITNESS_EXTERNAL_TEST") == "1" {
+		compact := projectedJoinMetrics(t, h, query)
+		if compact["segment_semijoin_witness_compact_replies"] != 1 ||
+			compact["segment_semijoin_witness_pages"] != legacy["segment_semijoin_witness_pages"] ||
+			compact["segment_semijoin_witness_bytes"] >= legacy["segment_semijoin_witness_bytes"] ||
+			compact["segment_semijoin_witness_request_key_bytes"] >= legacy["segment_semijoin_witness_request_key_bytes"] {
+			t.Fatalf("expected smaller requests and replies for identical witnesses: v1=%v v2=%v", legacy, compact)
+		}
+		t.Logf("request key bytes %d -> %d, reply bytes %d -> %d",
+			legacy["segment_semijoin_witness_request_key_bytes"], compact["segment_semijoin_witness_request_key_bytes"],
+			legacy["segment_semijoin_witness_bytes"], compact["segment_semijoin_witness_bytes"])
 	}
 }
 
