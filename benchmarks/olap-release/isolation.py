@@ -867,6 +867,8 @@ def engine_worker(args):
                                     "window_radix_sort_partitions",
                                     "window_integer_partition_rows",
                                     "window_running_extrema_rows",
+                                    "fixed_width_full_join_rows",
+                                    "managed_join_group_memo_hits",
                                     "segment_semijoin_keyset_pages", "segment_semijoin_keyset_bytes",
                                     "segment_semijoin_reused_pages", "segment_semijoin_positional_pages",
                                     "managed_weighted_join_rows", "managed_weighted_projected_join_rows",

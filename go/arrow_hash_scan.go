@@ -41,6 +41,7 @@ type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
+	managedJoinGroupMemoHits                                                                                   atomic.Int64
 	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
 	preaggregatedLeftJoin                                                                                      atomic.Int64
 	managedLeftCountPages                                                                                      atomic.Int64
@@ -68,6 +69,7 @@ type arrowHashScanMetrics struct {
 	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands                                               atomic.Int64
 	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows                          atomic.Int64
+	fixedWidthFullJoinRows                                                                                     atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
 	typedAggregateResiduals                                                                                    atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
@@ -115,6 +117,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_window_join_plans":            m.managedWindowJoinPlans.Load(),
 		"managed_window_join_groups":           m.managedWindowJoinGroups.Load(),
 		"managed_join_memo_hits":               m.managedJoinMemoHits.Load(),
+		"managed_join_group_memo_hits":         m.managedJoinGroupMemoHits.Load(),
 		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
 		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),
 		"managed_join_parallel_batches":        m.managedJoinParallelBatches.Load(),
@@ -145,6 +148,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"window_radix_sort_partitions":         m.windowRadixSortPartitions.Load(),
 		"window_integer_partition_rows":        m.windowIntegerPartitionRows.Load(),
 		"window_running_extrema_rows":          m.windowRunningExtremaRows.Load(),
+		"fixed_width_full_join_rows":           m.fixedWidthFullJoinRows.Load(),
 		"typed_aggregate_residuals":            m.typedAggregateResiduals.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
