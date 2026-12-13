@@ -1,0 +1,37 @@
+# Implementation and validation
+
+Date: 2026-12-13. Baseline: `57760e22`. Status: implementation.
+[Intent](intent.md) · [Contract](spec.md)
+
+1. Prepare partition tuple positions once after aggregate shape binding; retain
+   exact key format, expression evaluation and retained-accounting fallback.
+2. Add bounded per-slot rollup dictionaries, exact prefix IDs, and state-preserving
+   migration to legacy keys on capacity/type fallback.
+3. Integrate the independently prepared rollup input evaluator at the existing
+   accumulator position; preserve original scalar arithmetic and error order.
+4. Expose independent default-on controls and path/work counters; parse optional
+   companion-module counters without making execution depend on them.
+5. Check boundary values, NULLs, duplicates, CHAR padding, embedded zero bytes,
+   first representatives, all rollup levels, fallback after partial accumulation,
+   expression overflow, tuple format equality and original error propagation.
+6. Run focused checks, full sequential Go unit tests, vet, formatting and diff
+   checks, then independent review before freezing candidate source.
+7. Run unchanged TPC-DS/TPC-H/SSB SQL on dedicated verified Redis Software/4x-QPF
+   EC2 hosts and same-binary flag controls. Fully fetch and validate every result.
+   Preserve source/binary/SQL identities, original no-op paths and regressions,
+   independent audits and verified EC2 deletion receipts in immutable evidence.
+
+## Local verification before the measured source freeze
+
+Full sequential unit tests passed (root package 48.673 seconds, all subpackages
+passed); `go vet ./...`, formatting and diff checks passed. Redis-dependent
+tests skip without an endpoint, including the opt-in timing harness. Independent
+cross-review found no material issue and its focused checks passed. Focused
+coverage includes scalar/prepared tuple equality, invalid reprepare, retained
+budgets, cancellation, expression overflow, exact rollup NULL/CHAR/binary keys,
+bounded dictionaries and state migration after partial accumulation, plus the
+prepared evaluator's precision, scale, NULL, empty, error and budget parity.
+
+Final measured source pins, results and limitations will be recorded after
+dedicated-host validation. No performance claim is established by implementation
+or local microbenchmarks alone.

@@ -64,8 +64,9 @@ func (gp *groupingPlan) canReducePrefixRollup(types map[string]ColType, paramTyp
 }
 
 type rollupGroup struct {
-	keys []Value
-	accs []accumulator
+	interned rollupInternKey
+	keys     []Value
+	accs     []accumulator
 }
 
 func newRollupGroup(keys []Value, aggs []groupingAgg) *rollupGroup {
@@ -82,6 +83,20 @@ func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, inp
 	for i, s := range gp.slots {
 		refs[i] = s.expr.(*ColumnRef)
 	}
+	types := make([]ColType, len(refs))
+	for i, ref := range refs {
+		types[i] = input.types()[ref.Name]
+	}
+	var interner *rollupKeyInterner
+	if e.retained == nil {
+		interner = newRollupKeyInterner(types)
+	}
+	byInterned := map[rollupInternKey]*rollupGroup{}
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	var prepared []*rollupPreparedInput
+	if e.retained == nil && arrowReadOptimizationEnabled("REDIS_ROLLUP_PREPARED_INPUTS") {
+		prepared = compileRollupInputs(gp.aggs, input.types())
+	}
 	keys := make([]Value, len(refs))
 	var groups []*rollupGroup
 	byKey := map[string]*rollupGroup{}
@@ -97,15 +112,51 @@ func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, inp
 			}
 			keys[i] = v
 		}
-		key := rowKey(keys)
-		g := byKey[key]
-		if g == nil {
-			g = newRollupGroup(keys, gp.aggs)
-			byKey[key] = g
-			groups = append(groups, g)
+		var g *rollupGroup
+		if interner != nil {
+			key, ok := interner.key(keys)
+			if ok {
+				g = byInterned[key]
+				if g == nil {
+					g = newRollupGroup(keys, gp.aggs)
+					g.interned = key
+					byInterned[key] = g
+					groups = append(groups, g)
+				}
+				if metrics != nil {
+					metrics.rollupInternedRows.Add(1)
+				}
+			} else {
+				// Preserve states and first representatives; do not replay inputs.
+				for _, existing := range groups {
+					byKey[rowKey(existing.keys)] = existing
+				}
+				interner, byInterned = nil, nil
+				if metrics != nil {
+					metrics.rollupKeyFallbacks.Add(1)
+				}
+			}
+		}
+		if interner == nil {
+			key := rowKey(keys)
+			g = byKey[key]
+			if g == nil {
+				g = newRollupGroup(keys, gp.aggs)
+				byKey[key] = g
+				groups = append(groups, g)
+			}
 		}
 		for i := range g.accs {
-			if err := g.accs[i].addRow(env); err != nil {
+			if i < len(prepared) && prepared[i] != nil {
+				v, err := prepared[i].value(env)
+				if err != nil {
+					return nil, invalidArg(err)
+				}
+				g.accs[i].add(v)
+				if metrics != nil {
+					metrics.rollupPreparedInputRows.Add(1)
+				}
+			} else if err := g.accs[i].addRow(env); err != nil {
 				return nil, invalidArg(err)
 			}
 		}
@@ -115,7 +166,7 @@ func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, inp
 	for i, set := range gp.sets {
 		if i > 0 {
 			var err error
-			groups, err = mergeRollupGroups(ctx, groups, len(set), gp.aggs)
+			groups, err = mergeRollupGroupsMode(ctx, groups, len(set), gp.aggs, interner != nil)
 			if err != nil {
 				return nil, err
 			}
@@ -142,6 +193,12 @@ func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, inp
 }
 
 func mergeRollupGroups(ctx context.Context, children []*rollupGroup, prefix int, aggs []groupingAgg) ([]*rollupGroup, error) {
+	return mergeRollupGroupsMode(ctx, children, prefix, aggs, false)
+}
+
+func mergeRollupGroupsMode(ctx context.Context, children []*rollupGroup, prefix int, aggs []groupingAgg, interned bool) ([]*rollupGroup, error) {
+	byInterned := map[rollupInternKey]*rollupGroup{}
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
 	var parents []*rollupGroup
 	byKey := map[string]*rollupGroup{}
 	if prefix == 0 {
@@ -149,6 +206,7 @@ func mergeRollupGroups(ctx context.Context, children []*rollupGroup, prefix int,
 		total := newRollupGroup(nil, aggs)
 		parents = append(parents, total)
 		byKey[""] = total
+		byInterned[rollupInternKey{}] = total
 	}
 	// Walking children in insertion order also preserves the first input
 	// representative and group order for their prefixes.
@@ -157,12 +215,27 @@ func mergeRollupGroups(ctx context.Context, children []*rollupGroup, prefix int,
 			return nil, err
 		}
 		keys := child.keys[:prefix]
-		key := rowKey(keys)
-		parent := byKey[key]
-		if parent == nil {
-			parent = newRollupGroup(keys, aggs)
-			byKey[key] = parent
-			parents = append(parents, parent)
+		var parent *rollupGroup
+		if interned {
+			key := child.interned.prefix(prefix)
+			parent = byInterned[key]
+			if parent == nil {
+				parent = newRollupGroup(keys, aggs)
+				parent.interned = key
+				byInterned[key] = parent
+				parents = append(parents, parent)
+			}
+			if metrics != nil {
+				metrics.rollupInternedMerges.Add(1)
+			}
+		} else {
+			key := rowKey(keys)
+			parent = byKey[key]
+			if parent == nil {
+				parent = newRollupGroup(keys, aggs)
+				byKey[key] = parent
+				parents = append(parents, parent)
+			}
 		}
 		for i := range child.accs {
 			mergeAccumulator(&parent.accs[i], &child.accs[i])

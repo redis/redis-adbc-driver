@@ -54,6 +54,7 @@ func aggregateSpillShard(key string) int {
 }
 
 type tupleAggregatePlan struct {
+	preparedLayout  *aggregateTupleLayout
 	visibilityReady bool
 	visibility      []snapshotIndexQuery
 	cols, distinct  []columnMeta
@@ -394,6 +395,7 @@ func tupleAggregateShape(plan *selectPlan, aggs []*Func) (*tupleAggregatePlan, b
 		}
 		p.countAlias += "_"
 	}
+	p.prepareTupleLayout()
 	return p, true
 }
 
@@ -433,10 +435,25 @@ func partitionWhere(wp wherePlan, lo, hi int64, tail bool) wherePlan {
 // Source values remain in the record so final projection uses a representative
 // row with the driver's timestamp, string and NULL semantics.
 func (p *tupleAggregatePlan) tuple(env *evalEnv, vals []Value, count int64) (spillTuple, error) {
-	env.row = p.row(vals)
-	keys, err := p.groupValues(env)
-	if err != nil {
-		return spillTuple{}, err
+	var keys []Value
+	var err error
+	layout := p.preparedLayout
+	if layout != nil && layout.directGroups && (env.exec == nil || env.exec.retained == nil) {
+		if env.ctx != nil {
+			if err := cancelled(env.ctx); err != nil {
+				return spillTuple{}, err
+			}
+		}
+		keys = make([]Value, len(layout.groupSlots))
+		for i, index := range layout.groupSlots {
+			keys[i] = vals[index]
+		}
+	} else {
+		env.row = p.row(vals)
+		keys, err = p.groupValues(env)
+		if err != nil {
+			return spillTuple{}, err
+		}
 	}
 	groupKey := rowKey(keys)
 	if len(p.groupKeyMask) > 0 {
@@ -448,24 +465,48 @@ func (p *tupleAggregatePlan) tuple(env *evalEnv, vals []Value, count int64) (spi
 		}
 		keys = compact
 	}
-	prefixCols := map[string]bool{}
-	for _, x := range p.groupExprs {
-		if c, ok := x.(*ColumnRef); ok {
-			prefixCols[c.Name] = true
+	key := ""
+	if layout := p.preparedLayout; layout != nil {
+		for _, index := range layout.distinctSlots {
+			keys = append(keys, vals[index])
 		}
-	}
-	for _, c := range p.distinct {
-		keys = append(keys, env.row[c.Name])
-		prefixCols[c.Name] = true
-	}
-	if !p.countGroups && !p.partialGroups {
-		for i, c := range p.cols {
-			if !prefixCols[c.Name] {
-				keys = append(keys, vals[i])
+		for _, index := range layout.suffixSlots {
+			keys = append(keys, vals[index])
+		}
+		if layout.reuseGroupKey {
+			key = groupKey
+		} else {
+			key = rowKey(keys)
+		}
+		if env.ctx != nil {
+			if metrics, _ := env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+				metrics.preparedAggregateTuples.Add(1)
+				if layout.reuseGroupKey {
+					metrics.reusedAggregateGroupKeys.Add(1)
+				}
 			}
 		}
+	} else {
+		prefixCols := map[string]bool{}
+		for _, x := range p.groupExprs {
+			if c, ok := x.(*ColumnRef); ok {
+				prefixCols[c.Name] = true
+			}
+		}
+		for _, c := range p.distinct {
+			keys = append(keys, env.row[c.Name])
+			prefixCols[c.Name] = true
+		}
+		if !p.countGroups && !p.partialGroups {
+			for i, c := range p.cols {
+				if !prefixCols[c.Name] {
+					keys = append(keys, vals[i])
+				}
+			}
+		}
+		key = rowKey(keys)
 	}
-	row := spillTuple{key: rowKey(keys), groupKey: groupKey, raw: make([]string, len(vals)), null: make([]bool, len(vals)), count: count}
+	row := spillTuple{key: key, groupKey: groupKey, raw: make([]string, len(vals)), null: make([]bool, len(vals)), count: count}
 	for i, v := range vals {
 		row.null[i] = v.Null
 		if !v.Null {
@@ -1196,8 +1237,8 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 	e.diagnostics.setPlan(map[string]any{"kind": "partitioned_exact", "server_source_tuples": p.server,
 		"client_compact_tuples": p.compactRows, "compact_probe_max_seconds": compactRTT.Seconds(),
 		"partial_groups": p.partialGroups, "count_groups": p.countGroups, "group_expressions": p.groupExprs,
-		"encoded_group_key_mask": p.groupKeyMask,
-		"input_columns":          p.cols, "residual": wp.residual, "search_query": wp.query, "partition_rows": aggregatePartitionRows,
+		"encoded_group_key_mask": p.groupKeyMask, "prepared_tuple_layout": p.preparedLayout != nil,
+		"input_columns": p.cols, "residual": wp.residual, "search_query": wp.query, "partition_rows": aggregatePartitionRows,
 		"complete_flex_candidates": cands != nil, "candidate_chunks": len(candBounds),
 		"candidate_window_counts": windows.counted, "candidate_windows_over_budget": windows.over})
 	if e.workerBudget != nil && (e.queryWorkers == 0 || e.workerBudget.automatic()) {
