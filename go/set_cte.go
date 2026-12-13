@@ -48,6 +48,7 @@ func (e *executor) distinctSetRows(ctx context.Context, plan *selectPlan, params
 	req.streamJoin = req.meta.join != nil
 	env := e.newEnv(ctx, plan.meta.types(), params)
 	seen := map[string]bool{}
+	keyFor := setKeyEncoder()
 	err = e.scanPages(ctx, req, params, func(page []map[string]Value) error {
 		for _, row := range page {
 			if err := cancelled(ctx); err != nil {
@@ -58,7 +59,7 @@ func (e *executor) distinctSetRows(ctx context.Context, plan *selectPlan, params
 			if err != nil {
 				return err
 			}
-			key := rowKey(vals)
+			key := keyFor(vals)
 			if seen[key] {
 				setCTEStats.duplicates.Add(1)
 				continue
