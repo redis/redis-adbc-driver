@@ -213,9 +213,9 @@ func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 	return bound, program, true
 }
 
-// The prepared plan returns the extrema of the keys that survived all
-// build-side WHERE filters. Only the ordered probe key has authoritative
-// bounds for every page, including an explicit NULL-only page marker.
+// The prepared plan returns bounds after build-side WHERE filters. Its
+// optional exact keys may be narrower after build-to-build semi-join
+// pruning. The ordered probe key also has a NULL-only page marker.
 func tableJoinProbePages(ack any, pruning bool, projection *arrowSegmentProjection, pages []int) (selected []int, retained bool, err error) {
 	return tableJoinProbeFieldPages(ack, pruning, projection, projection.Filter, pages)
 }
@@ -246,18 +246,20 @@ func tableJoinProbeFieldPages(ack any, pruning bool, projection *arrowSegmentPro
 	var exact []int64
 	if len(bounds) == 3 {
 		values, ok := bounds[2].([]any)
-		if !ok || len(values) == 0 || len(values) > 1024 {
+		if !ok || len(values) > 1024 {
 			return nil, false, invalid
+		}
+		if len(values) == 0 {
+			// Unlike an empty top-level reply, this acknowledgement
+			// has a retained plan that needs its final request.
+			return nil, true, nil
 		}
 		for _, value := range values {
 			key, ok := value.(int64)
-			if !ok || (len(exact) != 0 && key <= exact[len(exact)-1]) {
+			if !ok || key < lo || key > hi || (len(exact) != 0 && key <= exact[len(exact)-1]) {
 				return nil, false, invalid
 			}
 			exact = append(exact, key)
-		}
-		if exact[0] != lo || exact[len(exact)-1] != hi {
-			return nil, false, invalid
 		}
 	}
 	selected = slices.DeleteFunc(pages, func(i int) bool {
