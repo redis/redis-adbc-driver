@@ -849,6 +849,7 @@ def engine_worker(args):
                                     "compute_directory_scans", "compute_hashfilter_pages", "compute_semijoin_pages",
                                     "cohort_source_ns", "cohort_eval_ns", "managed_segment_pages",
                                     "managed_star_plans", "managed_star_join_plans", "managed_star_pages", "managed_cte_set_branches",
+                                    "compact_joined_set_arms",
                                     "managed_cte_avg_branches", "managed_cte_fused_hits",
                                     "star_range_index_scans", "parallel_snowflake_candidate_chunks", "star_range_demands", "shard_cursor_pages",
                                     "shard_candidate_windows", "managed_cohort_pages", "columnar_join_input_rows",
