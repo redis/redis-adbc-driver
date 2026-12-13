@@ -10,3 +10,22 @@
   in both phases. Record exact results, changed read counters and latency.
 
 [Intent](intent.md) · [Specification](spec.md)
+
+## PR #1003 merge repair — 2026-12-13
+
+Merged `main` at `0cf5b0086` into the PR head `0e1d8cc4a`. Resolved the
+metrics-list conflicts by retaining both the projected key counters and the
+prepared-cap/date-sideways/cross-key counters from `main`. The existing join
+caps and fallback paths remain in place.
+
+Validation after resolution:
+
+- `cd go && env -u REDIS_URI go test -count=1 -p 1 ./...` passed. Redis and
+  external Arrow module integration cases were skipped without an endpoint;
+  this run is unit-only evidence.
+- `cd go && env -u REDIS_URI go vet ./...` passed.
+- `python3 -m unittest discover -s benchmarks/olap-release -p 'test_*.py'`
+  passed: 200 tests, 3 skips.
+- Python AST parsing, preservation of both conflicting metrics sets, Go
+  formatting, and `git diff --check` passed. No live Redis tests or benchmarks
+  were rerun for this merge-only repair.

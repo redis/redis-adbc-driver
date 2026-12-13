@@ -75,10 +75,10 @@ func TestArrowDerivedJoinProfitBinding(t *testing.T) {
 	}
 	env := e.newEnv(ctx, inner.meta.types(), nil)
 	wp := wherePlan{residual: inner.sel.Where}
-	if _, _, _, ok := bindArrowMultiJoinOptions(lower, wp, aggs, env, true, false); ok {
+	if _, _, _, ok := bindArrowMultiJoinOptions(lower, wp, aggs, env, true, false, false); ok {
 		t.Fatal("the legacy command accepted LIKE")
 	}
-	_, program, _, ok := bindArrowMultiJoinOptions(lower, wp, aggs, env, true, true)
+	_, program, _, ok := bindArrowMultiJoinOptions(lower, wp, aggs, env, true, true, false)
 	if !ok || len(program.Dimensions) != 5 || len(program.TextFilters) != 1 {
 		t.Fatalf("profit join plan = %+v, admitted = %t", program, ok)
 	}
