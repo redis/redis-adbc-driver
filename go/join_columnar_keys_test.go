@@ -46,7 +46,8 @@ func TestColumnarTypedJoinKeys(t *testing.T) {
 			got = append(got, [2]int{row, int(selected[0])})
 			return nil
 		}, func() bool { return false })
-		want := [][2]int{{0, 0}, {0, 1}, {1, -1}, {2, -1}, {3, -1}, {4, -1}, {5, -1}, {6, 2}}
+		miss := int(outerMiss)
+		want := [][2]int{{0, 0}, {0, 1}, {1, miss}, {2, miss}, {3, miss}, {4, miss}, {5, miss}, {6, 2}}
 		wantLookups := int64(0)
 		if gate == "1" {
 			wantLookups = 3
