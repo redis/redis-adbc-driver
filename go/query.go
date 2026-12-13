@@ -2589,7 +2589,8 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	if !ok && meta.join != nil {
 		var windowRows [][]Value
 		groups, ok, err = e.arrowStarAggregate(ctx, plan, wp, aggs, params, &windowRows)
-		if err != nil || windowRows != nil {
+		capture := compactCapture(ctx, plan)
+		if err != nil || windowRows != nil || capture != nil && capture.result != nil {
 			return windowRows, err
 		}
 	}
