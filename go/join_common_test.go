@@ -3,10 +3,59 @@
 package redis
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
 )
+
+func TestLocalJoinQ19PartDisjunction(t *testing.T) {
+	t.Setenv(localJoinDisjunctionOption, "1")
+	sql, err := os.ReadFile("testdata/olap/tpch-q19.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts, err := ParseScript(string(sql))
+	if err != nil {
+		t.Fatal(err)
+	}
+	where := stmts[0].Stmt.(*SelectStmt).Where
+	bindCommonFixture(where)
+	jp := commonJoinFixture()
+	for i := range jp.items[1].base.Columns {
+		c := &jp.items[1].base.Columns[i]
+		c.Indexed, c.TagsChecked = true, true
+	}
+	jp.planPushdown(where)
+	if jp.items[1].extra[0] != where {
+		t.Fatal("original OR must remain a joined-row residual")
+	}
+	part := jp.items[1].view()
+	env := &evalEnv{types: part.types()}
+	accepts := func(brand, container string, size int64) bool {
+		t.Helper()
+		env.row = map[string]Value{"p.p_brand": stringValue(brand), "p.p_container": stringValue(container), "p.p_size": intValue(typeInt32, size)}
+		v, err := env.eval(andAll(jp.items[1].pushed))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := truthy(v)
+		return got
+	}
+	if !accepts("Brand#12", "SM CASE", 3) || accepts("Brand#12", "MED BAG", 3) || accepts("Brand#12", "SM CASE", 12) {
+		t.Fatal("part-side disjunction lost an association between brand, container or size")
+	}
+	e := &executor{}
+	wp, err := e.planWhere(context.Background(), andAll(jp.items[1].pushed), part, nil)
+	if err != nil || !strings.Contains(wp.query, "@p_size:[1 5]") || !strings.Contains(wp.query, "@p_size:[1 15]") || wp.residual == nil {
+		t.Fatalf("part-side disjunction did not reach the Search candidates with a recheck: %+v, %v", wp, err)
+	}
+	missing := parseTestExpr(t, "(p_brand='b' AND p_size=1) OR l_shipmode='AIR'")
+	bindCommonFixture(missing)
+	if got := jp.localJoinDisjunctions(missing); len(got) != 0 {
+		t.Fatal("relation was restricted despite an arm with no predicate on it")
+	}
+}
 
 func commonJoinFixture() *joinPlan {
 	return &joinPlan{items: []*joinItem{
