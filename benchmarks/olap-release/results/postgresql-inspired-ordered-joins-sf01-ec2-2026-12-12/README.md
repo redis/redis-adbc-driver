@@ -100,7 +100,7 @@ Arrow fixture explicitly and passed on that fixture.
 
 AWS confirmed termination of all three instances and no surviving network
 interfaces for this run. The root volumes were unattached with deletion
-in progress at the recorded snapshot.
+in progress on the final recheck at 5:31 p.m. Pacific on Dec 12.
 
 ## References
 

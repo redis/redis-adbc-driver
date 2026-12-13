@@ -6771,7 +6771,7 @@
     }
   },
   "cleanup_receipt": {
-    "verified_at_utc": "2026-12-13T01:27:39.496478+00:00",
+    "verified_at_utc": "2026-12-13T01:31:44.107817+00:00",
     "verified_terminated_instances": 3,
     "verified_residual_root_volumes": 3,
     "residual_root_volume_states": [
