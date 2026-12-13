@@ -48,6 +48,7 @@ type arrowHashScanMetrics struct {
 	projectedDistinctAntiGroups                                                                                atomic.Int64
 	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
+	managedJoinSortedPages, managedJoinSortedSkipped                                                           atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
 	managedJoinEarlyProbes                                                                                     atomic.Int64
 	managedJoinSparseMembershipSkips                                                                           atomic.Int64
@@ -220,6 +221,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_compact_anti_group_plans":     m.managedCompactAntiGroupPlans.Load(),
 		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
 		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),
+		"managed_join_sorted_pages":            m.managedJoinSortedPages.Load(),
+		"managed_join_sorted_skipped":          m.managedJoinSortedSkipped.Load(),
 		"managed_join_parallel_batches":        m.managedJoinParallelBatches.Load(),
 		"managed_join_text_build_dictionaries": m.managedJoinTextBuild.Load(),
 		"managed_join_text_probe_dictionaries": m.managedJoinTextProbe.Load(),
