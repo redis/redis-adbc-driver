@@ -4757,7 +4757,12 @@ before opting in; unsupported CUDA operations return errors without fallback.
 Eligible star joins and CTE reductions on the Arrow backend use compatible
 segment projections already published for the managed snapshot. The driver publishes
 projections only for tables configured by `REDIS_ARROW_SEGMENT_PROJECTION`.
-A projection lists 2 to 16 fields as `schema.table:field1,field2,...`. Put the
+A projection lists fields as `schema.table:field1,field2,...`. The driver uses
+`ARROW.SEGMENT.PUT` for 2 to 16 fields. With a module that advertises
+`ARROW.SEGMENT.PUT.V2`, the same setting accepts up to 24 fields and uses V2
+for pages with more than 16. Before downgrading to a module with only the
+legacy writer, retire snapshot generations containing wide segments and
+recreate their projections with up to 16 fields. Put the
 integer or DATE ordering field first. Put an integer measure or key second
 when using the legacy scalar reducer. Join projections can use a string,
 DATE value, or decimal in that position. Projected fields support exact decimals up to

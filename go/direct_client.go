@@ -33,7 +33,7 @@ type directRedisClient struct {
 	segmentKeyset, segmentKeyWitness, segmentPrefixAggregate, segmentRangeCount, segmentCompactKeyWitness                                                                  bool
 	hashAggregate, hashAggregateBulk, hashFilter, hashFilterBitmap                                                                                                         bool // discovered before the endpoint is handed to the store
 	hashFilterAntiBitmap                                                                                                                                                   bool
-	segmentFactReduce                                                                                                                                                      bool
+	segmentFactReduce, segmentProjectionWide                                                                                                                               bool
 }
 
 var _ goredis.UniversalClient = (*directRedisClient)(nil)
