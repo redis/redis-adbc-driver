@@ -31,32 +31,44 @@ func TestSQLParallelSnowflakeIndexRanges(t *testing.T) {
 		i%13 AS amount FROM generate_series(0,8191) g(i)`)
 	h.exec(`CREATE TABLE it_psr_link AS SELECT i AS id, i%3 AS class_id FROM generate_series(0,31) g(i)`)
 	h.exec(`CREATE TABLE it_psr_class AS SELECT i AS id FROM generate_series(0,2) g(i)`)
-	const sql = `SELECT COUNT(*), SUM(f.id), SUM(d.amount) FROM it_psr_fact f
+	const join = `SELECT COUNT(*), SUM(f.id), SUM(d.amount) FROM it_psr_fact f
 		JOIN it_psr_dim d ON f.dim_id=d.id JOIN it_psr_link l ON f.link_id=l.id
-		JOIN it_psr_class c ON l.class_id=c.id WHERE d.band=1`
-	var count, factSum, dimSum int64
-	for i := int64(0); i < 32768; i++ {
-		if i%4 == 1 {
-			count++
-			factSum += i
-			dimSum += (i % 8192) % 13
-		}
-	}
-	want := fmt.Sprintf("%d|%d|%d", count, factSum, dimSum)
-	var baselineRows int64
-	for _, gate := range []string{"0", "1"} {
-		t.Setenv("REDIS_ARROW_PARALLEL_SNOWFLAKE_INDEX_RANGES", gate)
-		h.expectRows(sql, want)
-		metrics := projectedJoinMetrics(t, h, sql)
-		chunks, rows := metrics["parallel_snowflake_candidate_chunks"], metrics["rows"]
-		if (chunks > 0) != (gate == "1") {
-			t.Fatalf("gate %s recorded %d indexed chunks, diagnostics %v", gate, chunks, metrics)
-		}
-		if gate == "0" {
-			baselineRows = rows
-		} else if baselineRows-rows < 8192-2048 {
-			t.Fatalf("indexed scan decoded %d of %d baseline rows, want to avoid at least 6144", rows, baselineRows)
-		}
-		t.Logf("gate %s decoded %d rows through %d indexed chunks", gate, rows, chunks)
+		JOIN it_psr_class c ON l.class_id=c.id WHERE `
+	for _, test := range []struct {
+		name, predicate string
+		matches         func(int64) bool
+		readsSaved      int64
+	}{
+		{"dimension", "d.band=1", func(i int64) bool { return i%4 == 1 }, 6144},
+		{"fact", "f.id>=8192 AND f.id<16384", func(i int64) bool { return i >= 8192 && i < 16384 }, 24576},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var count, factSum, dimSum int64
+			for i := int64(0); i < 32768; i++ {
+				if test.matches(i) {
+					count++
+					factSum += i
+					dimSum += (i % 8192) % 13
+				}
+			}
+			want := fmt.Sprintf("%d|%d|%d", count, factSum, dimSum)
+			sql := join + test.predicate
+			var baselineRows int64
+			for _, gate := range []string{"0", "1"} {
+				t.Setenv("REDIS_ARROW_PARALLEL_SNOWFLAKE_INDEX_RANGES", gate)
+				h.expectRows(sql, want)
+				metrics := projectedJoinMetrics(t, h, sql)
+				chunks, rows := metrics["parallel_snowflake_candidate_chunks"], metrics["rows"]
+				if (chunks > 0) != (gate == "1") {
+					t.Fatalf("gate %s recorded %d indexed chunks, diagnostics %v", gate, chunks, metrics)
+				}
+				if gate == "0" {
+					baselineRows = rows
+				} else if baselineRows-rows < test.readsSaved {
+					t.Fatalf("indexed scan decoded %d of %d baseline rows, want to avoid at least %d", rows, baselineRows, test.readsSaved)
+				}
+				t.Logf("gate %s decoded %d rows through %d indexed chunks", gate, rows, chunks)
+			}
+		})
 	}
 }
