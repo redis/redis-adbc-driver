@@ -115,6 +115,7 @@ type arrowHashScanMetrics struct {
 	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                        atomic.Int64
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
+	cteDerivedUnionDistinctPushes                                                                              atomic.Int64
 	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                          atomic.Int64
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
@@ -268,8 +269,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
-		"cte_union_pushes":     m.cteUnionScans.Load(),
-		"compute_directory_ns": m.computeDirectoryNanos.Load(), "compute_merge_ns": m.computeMergeNanos.Load(),
+		"cte_union_pushes":                  m.cteUnionScans.Load(),
+		"cte_derived_union_distinct_pushes": m.cteDerivedUnionDistinctPushes.Load(),
+		"compute_directory_ns":              m.computeDirectoryNanos.Load(), "compute_merge_ns": m.computeMergeNanos.Load(),
 		"compute_bulk_pages": m.computeBulkPages.Load(), "compute_directory_scans": m.computeDirectoryScans.Load(),
 		"cohort_source_ns": m.cohortSourceNanos.Load(), "cohort_eval_ns": m.cohortEvalNanos.Load(),
 		"compute_hashfilter_pages": m.computeHashFilterPages.Load(),
