@@ -72,7 +72,7 @@ attribute effects to one driver statistic. Dedicated EC2 instances were
 terminated, with volume/network cleanup and zero remaining owned resources
 verified in retained receipts.
 
-[Immutable EC2 report and raw receipts](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/75ee7a70f3bd4b1be4585007b87897bcbd218516/docs/performance/results/postgresql-five-ec2-2026-12-13/README.md)
+[Immutable EC2 report and raw receipts](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/a1b9b75f8137bf6dae066509855c59da27aa5035/docs/performance/results/postgresql-five-ec2-2026-12-13/README.md)
 contain the full source/binary identities, selected SQL timings, same-binary
 controls, independent audit and EC2 deletion verification. The baseline collector
 was frozen before candidate execution; new optional counter fields absent from
