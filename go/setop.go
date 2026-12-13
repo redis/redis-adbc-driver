@@ -238,8 +238,9 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 
 	var out [][]Value
 	seen := map[string]bool{}
-	distinct := func(row []Value) {
-		if k := rowKey(row); !seen[k] {
+	keyFor := setKeyEncoder()
+	distinct := func(k string, row []Value) {
+		if !seen[k] {
 			seen[k] = true
 			out = append(out, row)
 		}
@@ -247,7 +248,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 	counts := func(rows [][]Value) map[string]int {
 		m := make(map[string]int, len(rows))
 		for _, r := range rows {
-			m[rowKey(r)]++
+			m[keyFor(r)]++
 		}
 		return m
 	}
@@ -260,13 +261,13 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 				if err := cancelled(ctx); err != nil {
 					return nil, err
 				}
-				distinct(r)
+				distinct(keyFor(r), r)
 			}
 			for _, r := range right {
 				if err := cancelled(ctx); err != nil {
 					return nil, err
 				}
-				distinct(r)
+				distinct(keyFor(r), r)
 			}
 		}
 	case "INTERSECT":
@@ -275,7 +276,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 			if err := cancelled(ctx); err != nil {
 				return nil, err
 			}
-			k := rowKey(r)
+			k := keyFor(r)
 			if inRight[k] == 0 {
 				continue
 			}
@@ -283,7 +284,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 				inRight[k]--
 				out = append(out, r)
 			} else {
-				distinct(r)
+				distinct(k, r)
 			}
 		}
 	case "EXCEPT":
@@ -292,7 +293,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 			if err := cancelled(ctx); err != nil {
 				return nil, err
 			}
-			k := rowKey(r)
+			k := keyFor(r)
 			if inRight[k] > 0 {
 				if sp.all {
 					inRight[k]--
@@ -302,7 +303,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 			if sp.all {
 				out = append(out, r)
 			} else {
-				distinct(r)
+				distinct(k, r)
 			}
 		}
 	default:
