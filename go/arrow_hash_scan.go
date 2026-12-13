@@ -69,6 +69,7 @@ type arrowHashScanMetrics struct {
 	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands                                               atomic.Int64
 	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows                          atomic.Int64
+	fixedWidthFullJoinRows                                                                                     atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
 	typedAggregateResiduals                                                                                    atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
@@ -150,6 +151,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"window_radix_sort_partitions":         m.windowRadixSortPartitions.Load(),
 		"window_integer_partition_rows":        m.windowIntegerPartitionRows.Load(),
 		"window_running_extrema_rows":          m.windowRunningExtremaRows.Load(),
+		"fixed_width_full_join_rows":           m.fixedWidthFullJoinRows.Load(),
 		"typed_aggregate_residuals":            m.typedAggregateResiduals.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
