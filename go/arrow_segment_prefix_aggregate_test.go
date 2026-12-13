@@ -59,10 +59,10 @@ func TestSQLSegmentPrefixMeanAndAntiAggregate(t *testing.T) {
 	h.exec(`INSERT INTO it_prefix_agg_cust SELECT i,
 		CAST(((i%113)-27)*100+i%5 AS DECIMAL(12,2))/100,
 		(CASE WHEN i%4<2 THEN '13' WHEN i%4=2 THEN '29' ELSE '99' END)||'-x'
-		FROM generate_series(0,8191) g(i)
+		FROM generate_series(0,32767) g(i)
 		UNION ALL SELECT NULL, 150, '29-x' UNION ALL SELECT 9000, NULL, '13-x'`)
 	h.exec("CREATE TABLE it_prefix_agg_order (k BIGINT, i BIGINT)")
-	h.exec("INSERT INTO it_prefix_agg_order SELECT i*2,i FROM generate_series(0,4095) g(i) UNION ALL SELECT NULL,4096")
+	h.exec("INSERT INTO it_prefix_agg_order SELECT i*2,i FROM generate_series(0,16383) g(i) UNION ALL SELECT NULL,16384")
 
 	const avg = `SELECT AVG(amount) FROM it_prefix_agg_cust
 		WHERE amount>0.00 AND SUBSTRING(phone FROM 1 FOR 2) IN ('13','29')`
@@ -72,14 +72,14 @@ func TestSQLSegmentPrefixMeanAndAntiAggregate(t *testing.T) {
 		 AND NOT EXISTS (SELECT 1 FROM it_prefix_agg_order o WHERE o.k=it_prefix_agg_cust.k)) v
 		 GROUP BY code ORDER BY code`
 	var positiveCount, positiveSum int64 = 1, 15000
-	for i := int64(0); i < 8192; i++ {
+	for i := int64(0); i < 32768; i++ {
 		if cents := (i%113-27)*100 + i%5; i%4 != 3 && cents > 0 {
 			positiveCount++
 			positiveSum += cents
 		}
 	}
 	var largeCount, largeSum int64
-	for i := int64(1); i < 8192; i += 4 {
+	for i := int64(1); i < 32768; i += 4 {
 		if cents := (i%113-27)*100 + i%5; cents*positiveCount > positiveSum {
 			largeCount++
 			largeSum += cents
@@ -97,11 +97,14 @@ func TestSQLSegmentPrefixMeanAndAntiAggregate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var baseline [][]string
-	for _, mode := range []struct{ name, mean, anti string }{
-		{"fallback", "0", "0"}, {"mean", "1", "0"}, {"anti", "0", "1"}, {"both", "1", "1"},
+	var serialWaves int64
+	for _, mode := range []struct{ name, mean, anti, pipeline string }{
+		{"fallback", "0", "0", "0"}, {"mean", "1", "0", "0"}, {"anti", "0", "1", "0"},
+		{"both", "1", "1", "0"}, {"pipelined", "1", "1", "1"},
 	} {
 		t.Setenv("REDIS_ARROW_SEGMENT_PREFIX_MEAN", mode.mean)
 		t.Setenv("REDIS_ARROW_SEGMENT_PREFIX_ANTI_AGGREGATE", mode.anti)
+		t.Setenv("REDIS_ARROW_PREFIX_AGGREGATE_PIPELINE", mode.pipeline)
 		reader, _, err := stmt.ExecuteQuery(h.ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -145,6 +148,16 @@ func TestSQLSegmentPrefixMeanAndAntiAggregate(t *testing.T) {
 		mean := metrics["segment_prefix_aggregate_pages"] - anti
 		if (mode.mean == "1") != (mean > 0) || (mode.anti == "1") != (anti > 0) {
 			t.Fatalf("mode %s expected independent mean and anti receipts, got %d and %d", mode.name, mean, anti)
+		}
+		waves := metrics["segment_prefix_aggregate_waves"]
+		switch mode.name {
+		case "both":
+			serialWaves = waves
+		case "pipelined":
+			if waves >= serialWaves || waves != 2 {
+				t.Fatalf("expected one wave for each stage, got %d from %d serial waves", waves, serialWaves)
+			}
+			t.Logf("mean and anti read waves %d to %d", serialWaves, waves)
 		}
 	}
 	// If no outer phone prefix passes, the original query does not evaluate

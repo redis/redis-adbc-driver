@@ -865,7 +865,7 @@ def engine_worker(args):
                                     "managed_table_join_build_pruned_pages", "early_empty_joins", "typed_aggregate_residuals",
                                     "window_order_reuse_partitions",
                                     "window_radix_sort_partitions",
-                                    "segment_prefix_aggregate_pages", "segment_prefix_aggregate_rows",
+                                    "segment_prefix_aggregate_pages", "segment_prefix_aggregate_waves", "segment_prefix_aggregate_rows",
                                     "segment_prefix_anti_aggregate_pages",
                                     "window_fixed_width_sort_partitions", "window_peer_layout_skipped_rows",
                                     "window_integer_partition_rows",
