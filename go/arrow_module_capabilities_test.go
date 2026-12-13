@@ -16,9 +16,10 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
-	anti, conditional, missingV5 bool
-	optionalLimit                int
-	calls                        int
+	anti, conditional, textAny, missingV5 bool
+	compact                               bool
+	optionalLimit                         int
+	calls                                 int
 }
 
 func (*arrowModuleCapabilityReplies) DialHook(next goredis.DialHook) goredis.DialHook {
@@ -46,6 +47,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.anti
 			case arrowTableJoinConditionalCommand:
 				present = h.conditional
+			case arrowTableJoinTextAnyCommand:
+				present = h.textAny
+			case arrowSegmentCompactKeyWitnessCommand:
+				present = h.compact
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			}
@@ -94,6 +99,57 @@ func TestArrowModuleConditionalAndAntiBitmapCapabilitiesAreIndependent(t *testin
 			if client.hashFilterAntiBitmap != tc.wantAnti || client.segmentJoinConditionalSums != tc.wantConditional {
 				t.Fatalf("anti=%v V6=%v, want anti=%v V6=%v", client.hashFilterAntiBitmap,
 					client.segmentJoinConditionalSums, tc.wantAnti, tc.wantConditional)
+			}
+		})
+	}
+}
+
+func TestArrowModuleTextAnyCapabilityIsIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		conditional, any bool
+		limit            int
+		want             bool
+	}{
+		{"both", true, true, -1, true}, {"V6 only", true, false, -1, false}, {"V7 needs V6", false, true, -1, false}, {"truncated before V7", true, true, 16, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{conditional: tc.conditional, textAny: tc.any, optionalLimit: tc.limit}
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinTextAny != tc.want {
+				t.Fatalf("V7=%v want %v", client.segmentJoinTextAny, tc.want)
+			}
+		})
+	}
+}
+
+func TestArrowModuleCompactWitnessAndTextAnyCapabilitiesAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		compact, textAny         bool
+		limit                    int
+		wantCompact, wantTextAny bool
+	}{
+		{"compact only", true, false, -1, true, false},
+		{"text any only", false, true, -1, false, true},
+		{"both", true, true, -1, true, true},
+		{"neither", false, false, -1, false, false},
+		{"truncated before both", true, true, 16, false, false},
+		{"truncated before compact", true, true, 17, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{conditional: true, compact: tc.compact, textAny: tc.textAny, optionalLimit: tc.limit}
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentCompactKeyWitness != tc.wantCompact || client.segmentJoinTextAny != tc.wantTextAny {
+				t.Fatalf("compact=%v textAny=%v, want compact=%v textAny=%v", client.segmentCompactKeyWitness, client.segmentJoinTextAny, tc.wantCompact, tc.wantTextAny)
 			}
 		})
 	}

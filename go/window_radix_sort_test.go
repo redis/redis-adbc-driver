@@ -80,7 +80,7 @@ func TestSQLWindowRadixSort(t *testing.T) {
 	const query = `SELECT SUM(r), SUM(r*i) FROM
 		(SELECT i, ROW_NUMBER() OVER (ORDER BY (i*10009)%65536) AS r
 		 FROM generate_series(0, 65535) AS g(i)) w`
-	testSQLWindowGate(t, query, "REDIS_WINDOW_RADIX_SORT", "window_radix_sort_partitions", 1,
+	testSQLWindowGate(t, query, "REDIS_WINDOW_RADIX_SORT", "window_radix_sort_partitions", 65536, 1,
 		func(i int64) int64 { return (i*10009)%65536 + 1 })
 }
 
@@ -88,7 +88,7 @@ func TestSQLWindowIntegerPartitions(t *testing.T) {
 	const query = `SELECT SUM(r), SUM(r*i) FROM
 		(SELECT i, ROW_NUMBER() OVER (PARTITION BY i%1024 ORDER BY i) AS r
 		 FROM generate_series(0, 65535) AS g(i)) w`
-	testSQLWindowGate(t, query, "REDIS_WINDOW_INTEGER_PARTITIONS", "window_integer_partition_rows", 65536,
+	testSQLWindowGate(t, query, "REDIS_WINDOW_INTEGER_PARTITIONS", "window_integer_partition_rows", 65536, 65536,
 		func(i int64) int64 { return i/1024 + 1 })
 }
 
@@ -98,7 +98,7 @@ func TestSQLWindowRunningExtrema(t *testing.T) {
 		 (PARTITION BY i%128 ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS m
 		 FROM generate_series(0, 65535) AS g(i)) w`
 	var running [128]int64
-	testSQLWindowGate(t, query, "REDIS_WINDOW_RUNNING_EXTREMA", "window_running_extrema_rows", 65536,
+	testSQLWindowGate(t, query, "REDIS_WINDOW_RUNNING_EXTREMA", "window_running_extrema_rows", 65536, 65536,
 		func(i int64) int64 {
 			p := i % 128
 			running[p] = max(running[p], (i*73)%257)
@@ -106,7 +106,7 @@ func TestSQLWindowRunningExtrema(t *testing.T) {
 		})
 }
 
-func testSQLWindowGate(t *testing.T, query, gate, metric string, enabledReceipt int64, rank func(int64) int64) {
+func testSQLWindowGate(t *testing.T, query, gate, metric string, rows, enabledReceipt int64, rank func(int64) int64) {
 	t.Helper()
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on Redis Software with the Arrow module")
@@ -115,7 +115,7 @@ func testSQLWindowGate(t *testing.T, query, gate, metric string, enabledReceipt 
 		OptionStringBackend: "arrow",
 	}))
 	var rankSum, checksum int64
-	for i := int64(0); i < 65536; i++ {
+	for i := int64(0); i < rows; i++ {
 		r := rank(i)
 		rankSum += r
 		checksum += i * r

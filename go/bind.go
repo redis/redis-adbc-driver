@@ -1195,6 +1195,17 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		}
 		return meta, err
 	}
+	if sel == e.orderedPrefixFrom {
+		if prefix, ok := bindOrderedPrefixWindow(plan); ok {
+			sq.plan = plan
+			meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+			if err == nil {
+				meta.lazy = &lazyRelation{sq: sq}
+				meta.orderedPrefix = prefix
+			}
+			return meta, err
+		}
+	}
 	if _, ok := key.(*CTE); ok && e.deferSegmentAverage(ctx, plan) {
 		sq.plan = plan
 		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
@@ -1332,7 +1343,15 @@ func (e *executor) fromRelation(ctx context.Context, sel *SelectStmt) (relation,
 		meta, err := e.valuesRelation(ctx, sel.Values)
 		return relation{meta: meta}, err
 	}
-	return e.resolveFromItem(ctx, sel.From, sel.FromSelect, sel.FromAlias, nil)
+	saved := e.orderedPrefixFrom
+	e.orderedPrefixFrom = nil
+	if e.retained == nil && !e.gpuRequested && ctx.Value(retainedAllocationKey{}) == nil &&
+		arrowReadOptimizationEnabled("REDIS_ORDERED_PREFIX_WINDOW_LIMIT") && orderedPrefixConsumer(sel) {
+		e.orderedPrefixFrom = sel.FromSelect
+	}
+	rel, err := e.resolveFromItem(ctx, sel.From, sel.FromSelect, sel.FromAlias, nil)
+	e.orderedPrefixFrom = saved
+	return rel, err
 }
 
 // resolveFromItem resolves one FROM item: a table, a view, a CTE, or a
