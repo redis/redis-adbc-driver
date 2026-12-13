@@ -77,6 +77,7 @@ type arrowHashScanMetrics struct {
 	fixedWidthMaterializedJoinRows, denseJoinBuildRows, disjointJoinInputs                                     atomic.Int64
 	fixedWidthFullJoinRows                                                                                     atomic.Int64
 	orderedPrefixFullJoinRows                                                                                  atomic.Int64
+	orderedPrefixArmSumRows                                                                                    atomic.Int64
 	windowPrefixAggregateRows, windowCompactSumRows, windowSharedFrameRows                                     atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
 	typedAggregateResiduals                                                                                    atomic.Int64
@@ -180,6 +181,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"window_shared_frame_rows":             m.windowSharedFrameRows.Load(),
 		"fixed_width_full_join_rows":           m.fixedWidthFullJoinRows.Load(),
 		"ordered_prefix_full_join_rows":        m.orderedPrefixFullJoinRows.Load(),
+		"ordered_prefix_arm_sum_rows":          m.orderedPrefixArmSumRows.Load(),
 		"fixed_width_materialized_join_rows":   m.fixedWidthMaterializedJoinRows.Load(),
 		"dense_join_build_rows":                m.denseJoinBuildRows.Load(),
 		"disjoint_join_inputs":                 m.disjointJoinInputs.Load(),

@@ -803,11 +803,16 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if windowInput && !multi && len(grouping) == 0 && windowRows != nil &&
 		arrowReadOptimizationEnabled("REDIS_COMPACT_FIXED_WINDOW_SUM") {
 		if layout, ok := bindCompactFixedWindow(plan, bound, aggs); ok {
-			*windowRows, used, err = layout.run(ctx, bound, read)
+			capture := compactCapture(ctx, plan)
+			*windowRows, used, err = layout.run(ctx, bound, read, capture)
 			if used && err == nil {
 				if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 					metrics.managedWindowJoinPlans.Add(1)
-					metrics.managedWindowJoinGroups.Add(int64(len(*windowRows)))
+					count := len(*windowRows)
+					if capture != nil && capture.result != nil {
+						count = len(capture.result.groups)
+					}
+					metrics.managedWindowJoinGroups.Add(int64(count))
 				}
 			}
 			return nil, used, err

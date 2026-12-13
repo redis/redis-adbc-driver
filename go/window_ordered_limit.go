@@ -323,7 +323,15 @@ func (e *executor) selectOrderedPrefix(ctx context.Context, plan *selectPlan, pa
 			}
 			examined++
 			for i, field := range p.projection {
-				v := p.value(ordinal, field.slot)
+				var v Value
+				if p.joined == nil {
+					v = p.rows[ordinal][field.slot]
+				} else {
+					v, err = p.joined.projectedValue(ctx, ordinal, field.slot)
+					if err != nil {
+						return nil, true, err
+					}
+				}
 				if field.direction != 0 {
 					if !v.Null {
 						if best[i].Null {
@@ -365,6 +373,12 @@ func (e *executor) selectOrderedPrefix(ctx context.Context, plan *selectPlan, pa
 		if p.joined != nil {
 			metrics.orderedPrefixFullJoinRows.Add(int64(p.rowCount()))
 			metrics.positionalFullJoinRows.Add(int64(p.rowCount()))
+			for _, arm := range p.joined.arms {
+				if arm != nil {
+					metrics.orderedPrefixArmSumRows.Add(arm.rows)
+					metrics.compactFixedWindowWideSums.Add(arm.wide)
+				}
+			}
 		}
 		metrics.orderedPrefixEvaluatedRows.Add(examined)
 		metrics.orderedPrefixPartitions.Add(visited)
