@@ -71,10 +71,10 @@ def arrow_worker_config(scan, suite):
         'tpch': (
             'public.lineitem:l_shipdate,l_orderkey,l_partkey,l_suppkey,l_extendedprice,'
             'l_discount,l_quantity,l_tax,l_commitdate,l_receiptdate,l_returnflag,l_linestatus,l_shipmode:text;'
-            'public.orders:o_orderdate,o_orderkey,o_custkey,o_shippriority,o_totalprice,o_comment:text,o_orderpriority:text;'
+            'public.orders:o_orderdate,o_orderkey,o_custkey,o_shippriority,o_totalprice,o_comment:text,o_orderpriority:text,o_orderstatus:text;'
             'public.customer:c_custkey,c_nationkey,c_mktsegment,c_name:text,c_acctbal,'
             'c_address:text,c_phone:text,c_comment:text;'
-            'public.supplier:s_suppkey,s_nationkey;'
+            'public.supplier:s_suppkey,s_nationkey,s_name:text;'
             'public.nation:n_nationkey,n_regionkey,n_name;'
             'public.region:r_regionkey,r_name;'
             'public.part:p_partkey,p_name:text,p_type;'

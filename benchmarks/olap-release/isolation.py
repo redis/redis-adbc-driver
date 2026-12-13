@@ -880,6 +880,7 @@ def engine_worker(args):
                                     "managed_join_column_comparisons", "managed_join_conditional_sums",
                                     "managed_join_predicate_pruned_pages", "managed_window_join_plans", "managed_window_join_groups",
                                     "segment_semijoin_witness_pages", "segment_semijoin_witness_bytes",
+                                    "segment_witness_outer_groups", "segment_witness_outer_rows",
                                     "segment_semijoin_witness_pages_pruned",
                                     "segment_semijoin_witness_request_key_bytes",
                                     "segment_semijoin_witness_waves", "segment_semijoin_witness_streamed_replies",

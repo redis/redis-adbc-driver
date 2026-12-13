@@ -438,7 +438,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinOptions(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection)
+		bound, program, choice, ok = bindArrowMultiJoinOptions(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"))
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -544,7 +545,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		slices.ContainsFunc(program.TextFilters, func(f arrowMultiJoinTextFilter) bool { return f.Op == "like" || f.Op == "not_like" }) {
 		prepare = arrowTableJoinProjectionCommand
 	}
-	if !multi && (len(program.Comparisons) != 0 || len(bound.joinCases) != 0 || len(program.TextFilters) != 0) {
+	if len(program.Comparisons) != 0 || !multi && (len(bound.joinCases) != 0 || len(program.TextFilters) != 0) {
 		prepare = arrowTableJoinExpressionCommand
 	}
 	if slices.ContainsFunc(program.Aggregate.Reductions, func(r arrowFixedReduction) bool { return r.When != nil }) {
