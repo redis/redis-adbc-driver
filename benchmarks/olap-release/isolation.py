@@ -843,6 +843,7 @@ def engine_worker(args):
                     raise ValueError("missing Arrow module compute metrics")
                 performance_keys = ("wire_batches", "columnar_pages", "compute_fixed_pages", "compute_grouped_pages",
                                     "scalar_cohort_scans", "scalar_cohort_members", "cte_union_pushes",
+                                    "cte_derived_union_distinct_pushes",
                                     "compute_directory_ns", "compute_merge_ns", "compute_bulk_pages",
                                     "compute_directory_scans", "compute_hashfilter_pages", "compute_semijoin_pages",
                                     "cohort_source_ns", "cohort_eval_ns", "managed_segment_pages",
