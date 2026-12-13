@@ -2,7 +2,15 @@
 // Licensed under the Apache License, Version 2.0.
 package redis
 
-import "strings"
+import (
+	"os"
+	"slices"
+	"strings"
+)
+
+const localJoinDisjunctionOption = "REDIS_ARROW_LOCAL_JOIN_DISJUNCTION"
+const localJoinDisjunctionBound = 8
+const localJoinDisjunctionTerms = 16
 
 // pushdownConjuncts exposes conditions implied by every branch of a safe OR,
 // without rewriting the predicate. In particular, TPC-H Q19 repeats its join
@@ -16,7 +24,11 @@ func (jp *joinPlan) pushdownConjuncts(where Expr) []Expr {
 		if !ok || b.Op != "OR" || !jp.safeCommonPredicate(c) {
 			continue
 		}
-		for _, common := range impliedJoinConjuncts(c) {
+		implied := impliedJoinConjuncts(c)
+		if os.Getenv(localJoinDisjunctionOption) == "1" {
+			implied = append(implied, jp.localJoinDisjunctions(c)...)
+		}
+		for _, common := range implied {
 			found := false
 			for _, existing := range out {
 				found = found || exprEqual(existing, common)
@@ -27,6 +39,50 @@ func (jp *joinPlan) pushdownConjuncts(where Expr) []Expr {
 		}
 	}
 	return out
+}
+
+// Each arm of an OR must pass all its predicates on a given relation.
+// Removing only other relations' terms from every arm gives a necessary
+// local predicate. An arm with no local term prevents this restriction.
+// Keep the original OR in the joined-row residual.
+func (jp *joinPlan) localJoinDisjunctions(expr Expr) []Expr {
+	if ref, local := jp.itemsOf(expr); !local || len(ref) < 2 {
+		return nil
+	}
+	arms := orDisjuncts(expr, nil)
+	if len(arms) < 2 || len(arms) > localJoinDisjunctionBound {
+		return nil
+	}
+	byItem := make([][]Expr, len(jp.items))
+	compound := make([]bool, len(jp.items))
+	for _, arm := range arms {
+		terms := conjuncts(arm, nil)
+		if len(terms) > localJoinDisjunctionTerms {
+			return nil
+		}
+		byArm := make([][]Expr, len(jp.items))
+		for _, term := range terms {
+			if ref, local := jp.itemsOf(term); local && len(ref) == 1 {
+				byArm[ref[0]] = append(byArm[ref[0]], term)
+			}
+		}
+		for i, parts := range byArm {
+			byItem[i] = append(byItem[i], andAll(parts))
+			compound[i] = compound[i] || len(parts) > 1
+		}
+	}
+	var result []Expr
+	for i, parts := range byItem {
+		// The existing common-conjunct path handles literal unions.
+		if compound[i] && !slices.Contains(parts, nil) {
+			predicate := parts[0]
+			for _, arm := range parts[1:] {
+				predicate = &Binary{Op: "OR", L: predicate, R: arm, localJoinDisjunction: true}
+			}
+			result = append(result, predicate)
+		}
+	}
+	return result
 }
 
 // impliedJoinConjuncts intersects OR branches and unions AND branches. It does

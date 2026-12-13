@@ -341,7 +341,8 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 // evaluate: the OR is then a residual, as before. A same-column OR of
 // equalities is unionTerm's.
 func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (string, bool) {
-	if b, ok := c.(*Binary); !ok || b.Op != "OR" || b.nested || b.keyDemand {
+	b, ok := c.(*Binary)
+	if !ok || b.Op != "OR" || b.nested || b.keyDemand {
 		return "", false
 	}
 	disjuncts := orDisjuncts(c, nil)
@@ -351,10 +352,19 @@ func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (strin
 		// unionTerm pushed a TAG key mirror's union (longKeyUnionQuery).
 		return "", false
 	}
+	localUnions := b.localJoinDisjunction && len(disjuncts) <= localJoinDisjunctionBound
 	var parts []string
 	for _, d := range disjuncts {
 		var ands []string
 		for _, x := range conjuncts(d, nil) {
+			if b, binary := x.(*Binary); localUnions && binary && b.Op == "OR" {
+				if _, list := literalDisjunctionColumn(x); list && len(orDisjuncts(x, nil)) <= localJoinDisjunctionBound {
+					if term, ok, err := e.unionTerm(env.ctx, x, meta, env); err == nil && ok && term != noMatchQuery {
+						ands = append(ands, term)
+						continue
+					}
+				}
+			}
 			term, _, ok, err := e.comparisonTerm(x, meta, env)
 			if err != nil || !ok || term == "" || term == "*" || term == noMatchQuery {
 				return "", false

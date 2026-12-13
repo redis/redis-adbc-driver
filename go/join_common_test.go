@@ -3,10 +3,68 @@
 package redis
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
 )
+
+func TestLocalJoinQ19PartDisjunction(t *testing.T) {
+	t.Setenv(localJoinDisjunctionOption, "1")
+	where := parseTestExpr(t, `(l_partkey=p_partkey AND p_brand='small' AND p_container IN ('box','case') AND p_size BETWEEN 1 AND 5)
+		OR (l_partkey=p_partkey AND p_brand='large' AND p_container IN ('bag','crate') AND p_size BETWEEN 1 AND 10)`)
+	bindCommonFixture(where)
+	jp := commonJoinFixture()
+	for i := range jp.items[1].base.Columns {
+		c := &jp.items[1].base.Columns[i]
+		c.Indexed, c.TagsChecked = true, true
+	}
+	jp.planPushdown(where)
+	if jp.items[1].extra[0] != where {
+		t.Fatal("original OR must remain a joined-row residual")
+	}
+	var predicate Expr
+	for _, expr := range jp.items[1].pushed {
+		if b, ok := expr.(*Binary); ok && b.localJoinDisjunction {
+			predicate = b
+			break
+		}
+	}
+	if predicate == nil {
+		t.Fatal("no bounded part-side disjunction was pushed")
+	}
+	part := jp.items[1].view()
+	env := &evalEnv{types: part.types()}
+	accepts := func(brand, container string, size int64) bool {
+		t.Helper()
+		env.row = map[string]Value{"p.p_brand": stringValue(brand), "p.p_container": stringValue(container), "p.p_size": intValue(typeInt32, size)}
+		v, err := env.eval(predicate)
+		if err != nil {
+			t.Fatalf("part %q %q size %d: %v", brand, container, size, err)
+		}
+		got, _ := truthy(v)
+		return got
+	}
+	for _, tc := range []struct {
+		brand, container string
+		size             int64
+		want             bool
+	}{{"small", "box", 3, true}, {"small", "bag", 3, false}, {"small", "box", 8, false}, {"large", "crate", 8, true}} {
+		if accepted := accepts(tc.brand, tc.container, tc.size); accepted != tc.want {
+			t.Fatalf("part %q %q size %d accepted %v, want %v", tc.brand, tc.container, tc.size, accepted, tc.want)
+		}
+	}
+	e := &executor{}
+	wp, err := e.planWhere(context.Background(), predicate, part, nil)
+	if err != nil || strings.Count(wp.query, "@p_size:") != 2 || strings.Count(wp.query, "@p_container:") != 2 || wp.residual == nil {
+		t.Fatalf("part-side disjunction did not reach the Search candidates with a recheck: %+v, %v", wp, err)
+	}
+	missing := parseTestExpr(t, "(p_brand='b' AND p_size=1) OR l_shipmode='AIR'")
+	bindCommonFixture(missing)
+	if got := jp.localJoinDisjunctions(missing); len(got) != 0 {
+		t.Fatal("relation was restricted despite an arm with no predicate on it")
+	}
+}
 
 func commonJoinFixture() *joinPlan {
 	return &joinPlan{items: []*joinItem{
