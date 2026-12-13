@@ -114,7 +114,7 @@ func TestArrowCompactProjectedGroups(t *testing.T) {
 	if len(want) != 2050 || !slices.Equal(got, want) || !gotSchema.Equal(wantSchema) {
 		t.Fatalf("received %d compact and %d control rows, equal schema %t", len(got), len(want), gotSchema.Equal(wantSchema))
 	}
-	if m := projectedJoinMetrics(t, h, query); m["managed_compact_projected_group_rows"] != 2050 {
+	if m := projectedJoinMetrics(t, h, query); m["managed_compact_group_rows"] != 2050 {
 		t.Fatalf("expected 2050 native groups: %v", m)
 	}
 }
