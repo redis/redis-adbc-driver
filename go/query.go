@@ -977,13 +977,17 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		it.flexUnmanaged.partition = req.unmanagedPartition
 		return it, nil
 	}
+	// Keep the optional anti filter on this scan's binding context. The
+	// residual may itself read this table, and that read needs its own plan.
+	filterCtx := e.arrowAntiHashFilter(ctx, req)
+	factFilter, _ := filterCtx.Value(arrowFactFilterKey{}).(arrowFactFilter)
 	// A single immutable managed generation has an exact row directory
 	// too. Promote only matching requests so legacy scan selection is intact.
-	if !req.meta.SnapshotOverlay && e.arrowFilterAvailable(ctx) && managedRowIDTable(req.meta) &&
+	if !req.meta.SnapshotOverlay && (factFilter.anti || e.arrowFilterAvailable(ctx)) && managedRowIDTable(req.meta) &&
 		req.meta.SnapshotRows != nil && len(req.meta.SnapshotSegments) == 0 && snapshotDataID(req.meta.prefix()) != "" &&
 		len(req.sortBy) == 0 && req.ties == nil && req.limit == nil {
 		_, fields, _ := e.newScanIter(ctx, req, params)
-		if e.bindArrowHashFilter(ctx, req, fields) != nil {
+		if e.bindArrowHashFilter(filterCtx, req, fields) != nil {
 			view := *req.meta
 			view.SnapshotOverlay = true
 			req.meta = &view
@@ -1081,7 +1085,7 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 			page := int(min(req.ranges.cap, int64(snapshotDeltaPage)))
 			it.delta.pageRows, it.delta.directoryPageRows = page, page
 		}
-		it.hashFilter = e.bindArrowHashFilter(ctx, req, fields)
+		it.hashFilter = e.bindArrowHashFilter(filterCtx, req, fields)
 		if it.hashFilter != nil {
 			if it.delta != nil && len(it.delta.sources) == 1 {
 				limit := arrowFilterWindow
