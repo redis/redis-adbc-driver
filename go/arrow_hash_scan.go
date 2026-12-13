@@ -40,6 +40,7 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
 	managedJoinEarlyProbes                                                                                     atomic.Int64
@@ -128,6 +129,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_left_count_pages":             m.managedLeftCountPages.Load(),
 		"projected_snowflake_key_pages":        m.projectedSnowflakeKeyPages.Load(),
 		"projected_snowflake_key_rows":         m.projectedSnowflakeKeyRows.Load(),
+		"streamed_distinct_keys":               m.streamedDistinctKeys.Load(),
 		"segment_semijoin_keyset_pages":        m.segmentSemiKeysetPages.Load(),
 		"segment_semijoin_keyset_bytes":        m.segmentSemiKeysetBytes.Load(),
 		"segment_semijoin_hash_filtered_rows":  m.segmentSemiHashFilteredRows.Load(),
