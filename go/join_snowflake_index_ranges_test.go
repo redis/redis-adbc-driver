@@ -4,10 +4,35 @@
 package redis
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"testing"
 )
+
+func TestSnowflakeIndexRangesRejectFalliblePredicate(t *testing.T) {
+	t.Setenv("REDIS_ARROW_PARALLEL_SNOWFLAKE_INDEX_RANGES", "1")
+	ctx := context.WithValue(context.Background(), arrowHashScanKey{}, true)
+	ctx = context.WithValue(ctx, arrowReadDefaultsKey{}, true)
+	e := executor{store: &store{client: &directRedisClient{hashFilter: true}}}
+	rows := int64(8192)
+	meta := &tableMeta{SnapshotRows: &rows, Columns: []columnMeta{
+		{Name: "d.amount", Type: typeInt64}, {Name: "d.band", Type: typeInt64},
+	}}
+	band := &Binary{Op: "=", L: &ColumnRef{Name: "d.band"}, R: &Literal{V: intValue(typeInt64, 1)}}
+	if !e.parallelSnowflakeIndexRanges(ctx, meta, band, rows/4, rows) {
+		t.Fatal("eligible numeric predicate was refused")
+	}
+	bad := &Binary{Op: ">", L: &ColumnRef{Name: "d.amount"}, R: &Literal{
+		Unknown: true, V: Value{T: typeString, S: "invalid number"},
+	}}
+	for _, op := range []string{"AND", "OR"} {
+		predicate := &Binary{Op: op, L: bad, R: band}
+		if e.parallelSnowflakeIndexRanges(ctx, meta, predicate, rows/4, rows) {
+			t.Fatalf("indexed %s predicate could bypass a coercion error", op)
+		}
+	}
+}
 
 func TestSQLParallelSnowflakeIndexRanges(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
