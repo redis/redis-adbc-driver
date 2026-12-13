@@ -53,6 +53,7 @@ type arrowSegmentProjection struct {
 	Pages                      []arrowSegmentBounds
 	Scales                     map[string]int32                      `json:",omitempty"`
 	Stats                      map[string]arrowProjectionColumnStats `json:",omitempty"`
+	PairStats                  []arrowProjectionPairStats            `json:",omitempty"`
 	Strings                    map[string]bool                       `json:",omitempty"`
 }
 
