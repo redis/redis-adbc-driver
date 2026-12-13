@@ -29,8 +29,8 @@ package redis
 // when its columns and the aggregates can be pushed down, otherwise the
 // driver), returning its grouping expressions and every aggregate call. If
 // several sets run in the driver, they share one read of the rows (filtered
-// by WHERE), so a ROLLUP the index can't compute reads the table once, not
-// once per level.
+// by WHERE). An exact prefix rollup can combine aggregate states from its
+// deepest level to obtain each subtotal.
 //
 // The groups of all sets are combined (UNION ALL) into an in-memory
 // relation, one row per group, with a column for each grouping expression
@@ -769,6 +769,13 @@ func (e *executor) runGroupingSets(ctx context.Context, plan *selectPlan, params
 			if input, err = e.groupingInput(ctx, gp, wp, params); err != nil {
 				return nil, err
 			}
+			if n == len(gp.sets) && gp.canReducePrefixRollup(input.types(), e.paramTypes) {
+				rows, err := e.reducePrefixRollup(ctx, gp, input, params)
+				if err != nil {
+					return nil, err
+				}
+				return e.runGroupingOutput(ctx, plan, rows, params)
+			}
 		}
 	}
 	var rows []map[string]Value
@@ -792,11 +799,15 @@ func (e *executor) runGroupingSets(ctx context.Context, plan *selectPlan, params
 		}
 		rows = append(rows, groups...)
 	}
+	return e.runGroupingOutput(ctx, plan, rows, params)
+}
+
+func (e *executor) runGroupingOutput(ctx context.Context, plan *selectPlan, rows []map[string]Value, params []Value) ([][]Value, error) {
 	meta := *plan.meta
 	meta.setMem(rows)
 	over := *plan
 	over.meta, over.grouping, over.aggregate = &meta, nil, false
-	over.sel = &SelectStmt{Where: gp.having, Limit: plan.sel.Limit, Offset: plan.sel.Offset}
+	over.sel = &SelectStmt{Where: plan.grouping.having, Limit: plan.sel.Limit, Offset: plan.sel.Offset}
 	return e.runSelect(ctx, &over, params)
 }
 

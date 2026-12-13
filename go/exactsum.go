@@ -70,6 +70,20 @@ func (s *exactSum) reset() {
 // add adds a non-NULL value.
 func (s *exactSum) add(v Value) { s.update(v, false) }
 
+// mergeIntegralDecimal combines integer and decimal partial states without
+// rounding. Their binary exponent is always the negative decimal scale.
+func (s *exactSum) mergeIntegralDecimal(other *exactSum) {
+	if other.scale > s.scale {
+		s.raiseScale(other.scale)
+	}
+	value := &other.sum
+	if other.scale < s.scale {
+		value = s.t.Mul(value, pow10(s.scale-other.scale))
+	}
+	s.sum.Add(&s.sum, value)
+	s.n += other.n
+}
+
 // remove removes a value added before.
 func (s *exactSum) remove(v Value) { s.update(v, true) }
 
