@@ -25,3 +25,20 @@ func TestMergePositiveJoinPartial(t *testing.T) {
 		}
 	}
 }
+
+func TestPositiveProbeBoundEstimateKeepsUnknownRanges(t *testing.T) {
+	outer := &arrowSegmentProjection{Filter: "date", Pages: []arrowSegmentBounds{
+		{IntegerBounds: map[string]arrowSegmentIntegerBounds{"k": {Min: 10, Max: 30}}},
+	}}
+	inner := &arrowSegmentProjection{Filter: "date", Pages: []arrowSegmentBounds{
+		{IntegerBounds: map[string]arrowSegmentIntegerBounds{"k": {5, 8}, "l": {1, 6}, "r": {3, 4}}},
+		{IntegerBounds: map[string]arrowSegmentIntegerBounds{"k": {10, 12}, "l": {20, 29}, "r": {0, 10}}},
+		{IntegerBounds: map[string]arrowSegmentIntegerBounds{"k": {20, 23}, "l": {1, 7}}},
+		{IntegerBounds: map[string]arrowSegmentIntegerBounds{"l": {1, 7}, "r": {1, 7}}},
+	}}
+	witness := semiWitnessPlan{key: "k", filter: &semiWitnessFilter{Left: "l", Right: "r"}}
+	key, comparison, both := positiveProbeBoundEstimate(outer, []int{0}, "k", inner, []int{0, 1, 2, 3}, witness, "lt")
+	if key != 3 || comparison != 3 || both != 2 {
+		t.Fatalf("remaining pages after key/compare/both = %d/%d/%d, want 3/3/2", key, comparison, both)
+	}
+}

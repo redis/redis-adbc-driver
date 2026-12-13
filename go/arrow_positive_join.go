@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -114,8 +115,12 @@ func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPl
 	if err != nil {
 		return nil, true, err
 	}
+	var profile *arrowPositiveProfile
+	if e.diagnostics != nil && !e.diagnostics.metricsOnly {
+		profile = &arrowPositiveProfile{}
+	}
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
-		return e.readNativePositiveExists(ctx, wire, inner, probePages, buildKeys, rows, payload, consume)
+		return e.readNativePositiveExists(ctx, wire, inner, probePages, buildKeys, rows, payload, profile, consume)
 	}
 	groups, used, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if used && err == nil {
@@ -123,12 +128,23 @@ func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPl
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.segmentNativePositiveJoins.Add(1)
 		}
+		if profile != nil {
+			keyPages, comparisonPages, combinedPages := positiveProbeBoundEstimate(
+				outer.SnapshotArrow, buildPages, key.field(), inner.SnapshotArrow, probePages, witness, op)
+			e.diagnostics.setPlan(map[string]any{
+				"kind": "managed_arrow_native_positive_exists", "build_pages": len(buildPages), "build_input_rows": rows,
+				"retained_build_slots": profile.buildSlots, "probe_pages": len(probePages), "probe_input_rows": profile.probeRows,
+				"prepare_ns": profile.prepareNanos, "probe_ns": profile.probeNanos, "group_ns": profile.groupNanos,
+				"probe_pages_after_build_key_bounds": keyPages, "probe_pages_after_comparison_bounds": comparisonPages,
+				"probe_pages_after_combined_bounds": combinedPages,
+			})
+		}
 	}
 	return groups, used, err
 }
 
 func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectionImpl, inner *tableMeta,
-	pages []int, buildKeys []string, buildRows int64, payload []byte,
+	pages []int, buildKeys []string, buildRows int64, payload []byte, profile *arrowPositiveProfile,
 	consume func(arrow.RecordBatch, int) error,
 ) (bool, error) {
 	pin := snapshotOf(ctx).pin
@@ -139,6 +155,10 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 	prepare := []any{arrowPositiveJoinPlanCommand, handle, string(payload), route}
 	for _, key := range buildKeys {
 		prepare = append(prepare, key)
+	}
+	var started time.Time
+	if profile != nil {
+		started = time.Now()
 	}
 	ack, err := e.store.redis(ctx).Do(ctx, prepare...).Slice()
 	if err != nil {
@@ -160,6 +180,11 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 	slots, ok := ack[0].(int64)
 	if !ok || slots < 0 || slots > buildRows || slots > arrowPositiveMatchSlots {
 		return true, errorf(adbc.StatusInvalidData, "invalid positive semijoin slot count")
+	}
+	if profile != nil {
+		profile.prepareNanos = time.Since(started).Nanoseconds()
+		profile.buildSlots = slots
+		started = time.Now()
 	}
 	if slots == 0 {
 		return true, pin.valid(ctx)
@@ -196,6 +221,15 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 				return arrowPositiveJoinError(ctx, arrowPositiveJoinCommand, reply.err)
 			}
 		}
+		if profile != nil {
+			for _, count := range inputRows[:n] {
+				profile.probeRows += int64(count)
+			}
+		}
+	}
+	if profile != nil {
+		profile.probeNanos = time.Since(started).Nanoseconds()
+		started = time.Now()
 	}
 	if err := pin.valid(ctx); err != nil {
 		return true, err
@@ -220,6 +254,9 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 		return arrowPositiveJoinError(ctx, arrowPositiveJoinCommand, replies[0].err)
 	}
 	retained = false
+	if profile != nil {
+		profile.groupNanos = time.Since(started).Nanoseconds()
+	}
 	return true, pin.valid(ctx)
 }
 
