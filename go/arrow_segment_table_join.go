@@ -746,6 +746,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment table join final acknowledgement")
 			}
 		}
+		// Detailed diagnostics are collected only for explicitly requested plan history.
+		twoWayPhases := !multi && e.diagnostics != nil && !e.diagnostics.metricsOnly && e.diagnostics.stages != nil
+		var receiveNanos, consumeNanos, receiveFrames int64
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
@@ -787,7 +790,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				start = end
 			}
 			_, err := wire.requestArrowHashBatch(ctx, requests[:batchSize], func(i int, r io.Reader) error {
+				var phaseStart time.Time
+				if twoWayPhases {
+					phaseStart = time.Now()
+				}
 				batch, err := readArrowComputePage(r)
+				if twoWayPhases {
+					receiveNanos += time.Since(phaseStart).Nanoseconds()
+					receiveFrames++
+				}
 				if err != nil {
 					return err
 				}
@@ -895,7 +906,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 						}
 					}
 				}
-				return consume(batch, limit)
+				if !twoWayPhases {
+					return consume(batch, limit)
+				}
+				phaseStart = time.Now()
+				err = consume(batch, limit)
+				consumeNanos += time.Since(phaseStart).Nanoseconds()
+				return err
 			})
 			if err != nil {
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
@@ -925,6 +942,16 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
 				"partial_groups": partialGroups, "build_ns": buildNanos,
 				"probe_and_merge_ns": time.Since(probeStart).Nanoseconds()})
+		} else if twoWayPhases {
+			// The reader duration includes payload I/O and IPC decoding. Both
+			// callback durations are included in probe_and_merge_ns.
+			e.diagnostics.setPlan(map[string]any{
+				"kind":       "managed_arrow_two_way_join",
+				"prepare_ns": buildNanos, "probe_and_merge_ns": time.Since(probeStart).Nanoseconds(),
+				"ipc_read_decode_ns": receiveNanos, "partial_consume_ns": consumeNanos,
+				"partial_frames": receiveFrames, "partial_groups": partialGroups,
+				"build_pages": len(buildKeys), "probe_pages": len(probePages),
+			})
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)

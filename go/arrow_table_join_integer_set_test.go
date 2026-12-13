@@ -6,9 +6,12 @@ package redis
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
 )
 
 func TestArrowTableJoinIntegerSetBinding(t *testing.T) {
@@ -86,4 +89,42 @@ func TestProjectedDistinctAntiV9(t *testing.T) {
 	}
 	empty := strings.Replace(query, "%Customer%Complaints%", "%never matches%", 1)
 	h.expectRows(empty, "A|Regular|3|4", "B|Regular|9|0")
+
+	conn := h.conn.(adbc.GetSetOptionsWithContext)
+	path := filepath.Join(t.TempDir(), "q16.json")
+	if err := conn.SetOption(h.ctx, OptionStringExecutionDiagnosticsFile, path); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.SetOption(h.ctx, OptionStringExecutionDiagnosticsFile, "")
+	h.expectRows(query, "A|Regular|3|3")
+	if plan, _ := readDiagnostics(t, path)["plan"].(map[string]any); plan["kind"] == "managed_arrow_two_way_join" {
+		t.Fatal("two-way phase diagnostics ran without stage history")
+	}
+	if err := conn.SetOption(h.ctx, OptionIntExecutionDiagnosticsStages, "16"); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.SetOption(h.ctx, OptionIntExecutionDiagnosticsStages, "0")
+	h.expectRows(query, "A|Regular|3|3")
+	stages, _ := readDiagnostics(t, path)["stages"].([]any)
+	for _, stage := range stages {
+		plan, _ := stage.(map[string]any)["plan"].(map[string]any)
+		if plan["kind"] != "managed_arrow_two_way_join" {
+			continue
+		}
+		allowlist := []string{"prepare_ns", "probe_and_merge_ns", "ipc_read_decode_ns", "partial_consume_ns",
+			"partial_frames", "partial_groups", "build_pages", "probe_pages"}
+		if len(plan) != len(allowlist)+1 {
+			t.Fatalf("unexpected two-way phase fields: %v", plan)
+		}
+		for _, field := range allowlist {
+			if n, ok := plan[field].(float64); !ok || n <= 0 {
+				t.Fatalf("missing or invalid %s: %v", field, plan)
+			}
+		}
+		if plan["ipc_read_decode_ns"].(float64)+plan["partial_consume_ns"].(float64) > plan["probe_and_merge_ns"].(float64) {
+			t.Fatalf("callback phases exceed probe duration: %v", plan)
+		}
+		return
+	}
+	t.Fatalf("missing two-way phase diagnostics: %v", stages)
 }
