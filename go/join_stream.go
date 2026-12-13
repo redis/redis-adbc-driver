@@ -53,6 +53,8 @@ type starDimension struct {
 	// root) is filtered by the fact rows' keys in short key demands only
 	// (factKeyDemand), each one pushed union.
 	factKeyed bool
+	// A small prepared date branch supplied a native date bound for this scan.
+	dateSidewaysIndex bool
 }
 type starShape struct {
 	segmentMembership []*Subquery // positive integer membership folded into a projected join key
@@ -80,6 +82,8 @@ type starShape struct {
 	// crossKeys are residual equalities between two inner dimensions, which
 	// reduce each other's prepared rows (reduceSnowflakeCrossKeys).
 	crossKeys []snowflakeCrossKey
+	// Built only for the serial Arrow probe once a fact page is available.
+	columnarCrossProbe *snowflakeCrossProbe
 	// rangeDemands counts necessary integer bounds derived from other sources.
 	rangeDemands int
 	// factPrefetch is the fact's complete Flex candidate read, started while
@@ -727,7 +731,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	// A dimension read sideways (snowflakeSidewaysPlan) is prepared after its
 	// sources, through their values: an exact filter on its own rows, which
 	// also bounds the key demand it then derives for its branch or the fact.
-	ways, order := snowflakeSidewaysPlan(shape)
+	ways, order := snowflakeSidewaysPlan(shape, e.snowflakeDateSideways(ctx, shape, jp))
 	var firstPair [2]int
 	checkPair := false
 	if prepared == nil && !factFirst {
@@ -784,12 +788,25 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			if w.dst != d {
 				continue
 			}
-			filter, ok, err := snowflakeSidewaysFilter(ctx, &shape.dims[w.src], w.srcCol, w.dstCol, e.demandTermLimit())
+			filter, err := w.filter(ctx, &shape.dims[w.src], e.demandTermLimit())
 			if err != nil {
 				return true, err
 			}
-			if !ok {
+			if filter == nil {
 				continue
+			}
+			if w.dateOp != "" {
+				selective, err := e.snowflakeDateDemandSelective(ctx, jp.items[dim.item].view(), filter)
+				if err != nil {
+					return true, err
+				}
+				if !selective {
+					continue
+				}
+				dim.dateSidewaysIndex, dim.constrained = true, true
+				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+					m.snowflakeDateSidewaysDemands.Add(1)
+				}
 			}
 			if dim.branch == nil {
 				shape.filters[dim.item] = append(slices.Clone(shape.filters[dim.item]), filter)
@@ -1151,8 +1168,14 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		}
 	case spill == nil:
 		if arrowReadOptimizationEnabled("REDIS_ARROW_COLUMNAR_PROBE") {
-			var handled bool
+			var handled, boundCross bool
 			handled, err = e.scanArrowJoinColumns(ctx, shape, jp.items[shape.fact], shape.fact, params, true, func(page *colStore) error {
+				if !boundCross {
+					boundCross = true
+					if err := shape.bindSnowflakeCrossProbe(ctx); err != nil {
+						return err
+					}
+				}
 				names := make([]string, len(page.cols))
 				for i := range names {
 					names[i] = page.cols[i].name
