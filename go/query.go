@@ -2510,15 +2510,17 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 		return nil, err
 	}
 	seen := map[string]bool{}
+	keyFor := setKeyEncoder()
 	out := make([][]Value, 0, len(rows))
 	for _, r := range rows {
 		if err := cancelled(ctx); err != nil {
 			return nil, err
 		}
-		key := rowKey(r[n:])
-		if len(plan.distinctOn) == 0 {
-			key = rowKey(r)
+		keyValues := r
+		if len(plan.distinctOn) != 0 {
+			keyValues = r[n:]
 		}
+		key := keyFor(keyValues)
 		if seen[key] {
 			continue
 		}
