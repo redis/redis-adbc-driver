@@ -25,7 +25,7 @@ func TestMergeProjectedSemiWitnessReply(t *testing.T) {
 		append(encode(0, -17, -3, 4), encode(0, 33, 12, 12)...),
 		encode(0, -17, -1, math.MaxInt64),
 	} {
-		if err := mergeSemiWitnessReply(bytes.NewReader(input), []*semiWitnessSet{set}, []int64{-17, 33}); err != nil {
+		if _, err := mergeSemiWitnessReply(bytes.NewReader(input), []*semiWitnessSet{set}, []int64{-17, 33}, true, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -36,7 +36,7 @@ func TestMergeProjectedSemiWitnessReply(t *testing.T) {
 		encode(1, -17, 7, 7), encode(0, -18, 7, 7), encode(0, -17, 8, 7),
 		encode(0, -17, 8), append(encode(0, 33, 7, 7), encode(0, 33, 7, 8)...),
 	} {
-		if err := mergeSemiWitnessReply(bytes.NewReader(invalid), []*semiWitnessSet{set}, []int64{-17, 33}); err == nil {
+		if _, err := mergeSemiWitnessReply(bytes.NewReader(invalid), []*semiWitnessSet{set}, []int64{-17, 33}, true, true); err == nil {
 			t.Fatalf("accepted invalid witness %x", invalid)
 		}
 	}
