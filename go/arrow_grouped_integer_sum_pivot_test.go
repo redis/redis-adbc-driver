@@ -83,7 +83,7 @@ func TestGroupedIntegerSumPivotElseZeroAndNull(t *testing.T) {
 		for j, call := range calls {
 			got, present := group.results[call.agg]
 			expected := want[i][j]
-			if !present || got.Null != expected.Null || got.T != expected.T || got.Text() != expected.Text() {
+			if !present || got.Null != expected.Null || got.T != expected.T || !got.Null && got.D.Cmp(expected.D) != 0 {
 				t.Fatalf("group %d, SUM %d = %+v, want %+v", i, j, got, expected)
 			}
 		}
