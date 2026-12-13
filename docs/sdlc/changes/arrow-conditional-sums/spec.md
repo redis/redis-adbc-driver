@@ -3,7 +3,7 @@
 The direct client discovers `ARROW.SEGMENT.TABLEJOIN.PLAN.V6` through COMMAND
 INFO, in addition to the existing V5 capability. With both present, the
 existing join-expression optimization enabled, and
-`REDIS_ARROW_SEGMENT_JOIN_CONDITIONAL_SUMS` not set to `0`, eligible two-table
+`REDIS_ARROW_SEGMENT_JOIN_CONDITIONAL_SUMS` unset or set to `1`, eligible two-table
 INNER aggregate joins may carry a guarded SUM. Disabling the flag or using
 an older module retains the existing driver evaluation.
 

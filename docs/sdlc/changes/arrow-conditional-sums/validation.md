@@ -11,10 +11,12 @@ Driver base `9f6f1bb0`, macOS ARM64, 2026-12-12.
 - Negative cases cover absent text projection, AVG, MIN, other/missing/NULL
   ELSE, decimal-typed ELSE zero, nonprefix/underscore/NOT LIKE, multiple WHEN
   branches and nested CASE.
-- Full unit-only Go tests across all packages passed (main package 48.768 s),
-  followed by `go vet ./...`. After adding conservative CASE kind/scale
-  admission and explicit ESCAPE/narrow-integer regressions, the focused
-  binding/fallback tests passed again. The full final pass is running.
+- Final production source `22311f0e`: `env -u REDIS_URI -u REDIS_SNAPSHOT_URI
+  go test -count=1 -p 1 ./...` passed across all packages (main package
+  48.694 s), followed by a successful `go vet ./...`. This includes the
+  conservative CASE kind/scale admission and explicit ESCAPE/narrow-integer
+  regressions. External tests skip without their specific environments.
+- `git diff --check` passed.
 - Live integration and benchmark evidence remain pending and are not
   established by these local skips.
 
@@ -28,3 +30,17 @@ An unselected overflowing product must return zero through a confirmed module
 plan; a selected overflowing product must remain an out-of-range SQL error.
 
 See [intent](intent.md), [specification](spec.md) and [plan](plan.md).
+
+## Self-review before live validation
+
+The change discovers a new command rather than sending new fields to an old
+module. Non-table and multiway aggregate binders always pass the new feature
+as disabled, so their protocols retain their previous serialized fields.
+V6 is selected only when a guarded reduction exists. Existing field projection
+checks still require the physical text column and all numeric inputs under
+the pinned generation. CASE branch kind/scale changes are conservatively
+refused; the original THEN numeric operations retain their width checks.
+No storage, ownership, ACL, cancellation, cleanup or transport retry code is
+changed. Unsupported shapes continue through the existing SQL evaluator.
+The remaining material verification is the paired module's live behavior and
+independently validated real-query performance, not established by self-review.
