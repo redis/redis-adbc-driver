@@ -1196,7 +1196,8 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		}
 		return meta, err
 	}
-	if sel == e.arrowJoinAggregateFrom && arrowDerivedJoinSource(plan) {
+	if sel == e.arrowJoinAggregateFrom && (arrowDerivedJoinSource(plan) ||
+		plan.aggregate && plan.meta != nil && e.bindArrowLeftCountSource(ctx, plan) != nil) {
 		sq.plan = plan
 		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
 		if err == nil {
