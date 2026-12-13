@@ -869,6 +869,7 @@ def engine_worker(args):
                                     "typed_aggregate_residuals",
                                     "window_order_reuse_partitions",
                                     "ordered_prefix_input_rows", "ordered_prefix_evaluated_rows", "ordered_prefix_partitions",
+                                    "ordered_prefix_full_join_rows",
                                     "window_radix_sort_partitions",
                                     "window_fixed_width_sort_partitions", "window_peer_layout_skipped_rows",
                                     "segment_prefix_aggregate_pages", "segment_prefix_aggregate_rows",

@@ -13,6 +13,8 @@ import (
 type orderedPrefixWindow struct {
 	source                   *memPositional
 	rows                     [][]Value
+	fullProjection           *fullJoinProjection
+	joined                   *fullJoinOrdinals
 	projection               []orderedPrefixField
 	partition                int
 	order                    int
@@ -49,7 +51,7 @@ func orderedPrefixType(t ColType, measure bool) bool {
 
 func bindOrderedPrefixWindow(inner *selectPlan) (*orderedPrefixWindow, bool) {
 	m, sel := inner.meta, inner.sel
-	if m == nil || m.memPos == nil || m.group != nil || m.sourceKeys != nil || m.lazy != nil ||
+	if m == nil || m.memPos == nil || m.group != nil || m.sourceKeys != nil || m.lazy != nil && m.fullProjection == nil ||
 		m.view != nil || m.join != nil || inner.aggregate || inner.distinct || inner.grouping != nil ||
 		inner.qualify != nil || len(inner.order) != 0 || len(inner.extraNeed) != 0 || len(inner.outerAggs) != 0 ||
 		inner.having != nil || inner.noRows || inner.setop != nil || sel.Where != nil ||
@@ -57,7 +59,7 @@ func bindOrderedPrefixWindow(inner *selectPlan) (*orderedPrefixWindow, bool) {
 		return nil, false
 	}
 	names, rows, ok := m.memPos.positional()
-	if !ok || len(rows) < 1024 {
+	if !ok || m.fullProjection == nil && len(rows) < 1024 {
 		return nil, false
 	}
 	slot := func(expr Expr) (int, ColType, bool) {
@@ -69,7 +71,10 @@ func bindOrderedPrefixWindow(inner *selectPlan) (*orderedPrefixWindow, bool) {
 		col, found := m.column(name)
 		return i, col.Type, found && i >= 0 && !slices.Contains(names[i+1:], name)
 	}
-	layout := &orderedPrefixWindow{source: m.memPos, projection: make([]orderedPrefixField, len(inner.items))}
+	layout := &orderedPrefixWindow{
+		source: m.memPos, fullProjection: m.fullProjection,
+		projection: make([]orderedPrefixField, len(inner.items)),
+	}
 	first := inner.windows[0].fn.Over
 	if len(first.PartitionBy) != 1 || len(first.OrderBy) != 1 {
 		return nil, false
@@ -120,6 +125,20 @@ func bindOrderedPrefixWindow(inner *selectPlan) (*orderedPrefixWindow, bool) {
 	return layout, true
 }
 
+func (p *orderedPrefixWindow) rowCount() int {
+	if p.joined != nil {
+		return len(p.joined.pairs)
+	}
+	return len(p.rows)
+}
+
+func (p *orderedPrefixWindow) value(row, slot int) Value {
+	if p.joined != nil {
+		return p.joined.value(row, slot)
+	}
+	return p.rows[row][slot]
+}
+
 type orderedPrefixKey struct {
 	value int64
 	null  bool
@@ -153,22 +172,27 @@ type orderedPrefixPartition struct {
 func (p *orderedPrefixWindow) partitions(ctx context.Context, outerOrder planOrder) ([]orderedPrefixPartition, []int, error) {
 	ids := make(map[orderedPrefixKey]int)
 	partitions := make([]orderedPrefixPartition, 0)
-	membership := make([]int, len(p.rows))
+	membership := make([]int, p.rowCount())
 	allowNullOrder := p.windowOrder.nullFirst(Value{}) == outerOrder.nullFirst(Value{})
-	for i, row := range p.rows {
+	for i := range membership {
 		if err := fixedJoinCheckpoint(ctx, i); err != nil {
 			return nil, nil, err
 		}
-		if !prefixOrderedValue(row, p.partition, p.partitionType) || !prefixOrderedValue(row, p.order, p.orderType) ||
-			(!allowNullOrder && row[p.order].Null) {
-			return nil, nil, nil
-		}
-		for _, field := range p.projection {
-			if !prefixOrderedValue(row, field.slot, field.kind) {
+		if p.joined == nil {
+			row := p.rows[i]
+			if !prefixOrderedValue(row, p.partition, p.partitionType) || !prefixOrderedValue(row, p.order, p.orderType) {
 				return nil, nil, nil
 			}
+			for _, field := range p.projection {
+				if !prefixOrderedValue(row, field.slot, field.kind) {
+					return nil, nil, nil
+				}
+			}
 		}
-		key := prefixKey(row[p.partition])
+		if !allowNullOrder && p.value(i, p.order).Null {
+			return nil, nil, nil
+		}
+		key := prefixKey(p.value(i, p.partition))
 		id, ok := ids[key]
 		if !ok {
 			id = len(partitions)
@@ -183,7 +207,7 @@ func (p *orderedPrefixWindow) partitions(ctx context.Context, outerOrder planOrd
 		part.lo, part.hi = at, part.hi+at
 		at = part.hi
 	}
-	positions := make([]int, len(p.rows))
+	positions := make([]int, len(membership))
 	next := make([]int, len(partitions))
 	for i, part := range partitions {
 		next[i] = part.lo
@@ -214,11 +238,6 @@ func (e *executor) selectOrderedPrefix(ctx context.Context, plan *selectPlan, pa
 		return nil, false, nil
 	}
 	p := *bound
-	_, rows, held := p.source.positional()
-	if !held {
-		return nil, false, nil
-	}
-	p.rows = rows
 	names := plan.meta.memNames()
 	if len(names) != len(p.projection) {
 		return nil, false, nil
@@ -249,7 +268,20 @@ func (e *executor) selectOrderedPrefix(ctx context.Context, plan *selectPlan, pa
 	if plan.sel.Offset != nil {
 		offset = int(*plan.sel.Offset)
 	}
-	if limit+offset >= len(p.rows)/4 {
+	if p.fullProjection == nil {
+		_, rows, held := p.source.positional()
+		if !held {
+			return nil, false, nil
+		}
+		p.rows = rows
+	} else {
+		joined, err := p.fullProjection.ordinals(ctx)
+		if err != nil || joined == nil {
+			return nil, err != nil, err
+		}
+		p.joined = joined
+	}
+	if limit+offset >= p.rowCount()/4 {
 		return nil, false, nil
 	}
 	partitions, positions, err := p.partitions(ctx, plan.order[1])
@@ -273,7 +305,7 @@ func (e *executor) selectOrderedPrefix(ctx context.Context, plan *selectPlan, pa
 		if len(segment) > 1 {
 			if err := sortSliceUnstable(ctx, segment, func(i, j int) bool {
 				a, b := segment[i], segment[j]
-				x, y := prefixKey(p.rows[a][p.order]), prefixKey(p.rows[b][p.order])
+				x, y := prefixKey(p.value(a, p.order)), prefixKey(p.value(b, p.order))
 				if x == y {
 					return a < b
 				}
@@ -290,9 +322,8 @@ func (e *executor) selectOrderedPrefix(ctx context.Context, plan *selectPlan, pa
 				return nil, true, err
 			}
 			examined++
-			row := p.rows[ordinal]
 			for i, field := range p.projection {
-				v := row[field.slot]
+				v := p.value(ordinal, field.slot)
 				if field.direction != 0 {
 					if !v.Null {
 						if best[i].Null {
@@ -330,7 +361,11 @@ func (e *executor) selectOrderedPrefix(ctx context.Context, plan *selectPlan, pa
 		}
 	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-		metrics.orderedPrefixInputRows.Add(int64(len(p.rows)))
+		metrics.orderedPrefixInputRows.Add(int64(p.rowCount()))
+		if p.joined != nil {
+			metrics.orderedPrefixFullJoinRows.Add(int64(p.rowCount()))
+			metrics.positionalFullJoinRows.Add(int64(p.rowCount()))
+		}
 		metrics.orderedPrefixEvaluatedRows.Add(examined)
 		metrics.orderedPrefixPartitions.Add(visited)
 	}

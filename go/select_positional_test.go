@@ -40,6 +40,9 @@ func TestSQLPositionalGroupWindowFullJoin(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 with verified Redis Software and the Arrow module")
 	}
+	// Exercise the generic positional SELECT and JOIN independently of
+	// the higher-priority ordered prefix window.
+	t.Setenv("REDIS_ORDERED_PREFIX_WINDOW_LIMIT", "0")
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_positional_dates:ds,day,month_seq;public.it_positional_web:ds,item,price;public.it_positional_store:ds,item,price")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	for _, tab := range []string{"it_positional_dates", "it_positional_web", "it_positional_store"} {
