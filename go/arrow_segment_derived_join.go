@@ -12,12 +12,18 @@ type arrowJoinProjectionGroup struct {
 
 func (e *executor) arrowDerivedJoinFrom(ctx context.Context, sel *SelectStmt) *SelectStmt {
 	sub := sel.FromSelect
-	if sub == nil || len(sub.Joins) < 2 || sel.Where != nil || len(sel.GroupBy) == 0 ||
+	if sub == nil || sel.Where != nil || len(sel.GroupBy) == 0 ||
 		sel.Distinct || sel.Qualify != nil || len(sel.GroupingSets) > 0 ||
-		!e.managedSegmentStarAvailable(ctx) ||
-		!e.store.client.(*directRedisClient).segmentJoinProjection ||
-		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") ||
-		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN") {
+		!e.managedSegmentStarAvailable(ctx) {
+		return nil
+	}
+	direct := e.store.client.(*directRedisClient)
+	if len(sub.Joins) == 1 && sub.Joins[0].Kind == "LEFT" && len(sub.GroupBy) == 1 && len(sel.GroupBy) == 1 &&
+		direct.segmentKeyset && direct.segmentGroupCount && arrowReadOptimizationEnabled("REDIS_ARROW_PROJECTED_LEFT_HISTOGRAM") {
+		return sub
+	}
+	if len(sub.Joins) < 2 || !direct.segmentJoinProjection ||
+		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN") {
 		return nil
 	}
 	return sub
@@ -35,6 +41,9 @@ func (e *executor) arrowDerivedJoinAggregate(ctx context.Context, plan *selectPl
 		return nil, false, nil
 	}
 	inner := plan.meta.lazy.sq.plan
+	if inner.aggregate {
+		return e.arrowProjectedLeftHistogram(ctx, plan, inner, aggs)
+	}
 	lower, grouping, inputs, ok := bindArrowDerivedJoin(plan, inner, aggs)
 	if !ok {
 		return e.arrowDerivedConditionalShare(ctx, plan, inner, aggs, params)

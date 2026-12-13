@@ -55,6 +55,7 @@ type arrowHashScanMetrics struct {
 	preaggregatedLeftJoin                                                                                      atomic.Int64
 	orderedPrefixInputRows, orderedPrefixEvaluatedRows, orderedPrefixPartitions                                atomic.Int64
 	managedLeftCountPages                                                                                      atomic.Int64
+	projectedLeftHistogramKeys                                                                                 atomic.Int64
 	projectedSnowflakeKeyPages, projectedSnowflakeKeyRows                                                      atomic.Int64
 	preparedSnowflakeCapSkips, preparedSnowflakeCapHits                                                        atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
@@ -143,6 +144,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_preaggregated_join_rows":      m.managedPreaggregatedJoinRows.Load(),
 		"preaggregated_left_join":              m.preaggregatedLeftJoin.Load(),
 		"managed_left_count_pages":             m.managedLeftCountPages.Load(),
+		"projected_left_histogram_keys":        m.projectedLeftHistogramKeys.Load(),
 		"projected_snowflake_key_pages":        m.projectedSnowflakeKeyPages.Load(),
 		"projected_snowflake_key_rows":         m.projectedSnowflakeKeyRows.Load(),
 		"streamed_distinct_keys":               m.streamedDistinctKeys.Load(),
