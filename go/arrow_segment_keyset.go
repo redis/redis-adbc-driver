@@ -36,6 +36,35 @@ func segmentSemiKeysetWorthwhile(inner int64, probes int) bool {
 		int64(probes) >= 64+(inner+2047)/2048
 }
 
+// On an eligible first probe, the projection can answer all integer keys
+// without encoding SQL key strings or consulting the Search key mirror.
+// A sparse page, prior probes, or an unavailable projection keeps the
+// ordinary keyed-probe cost decision and fallback.
+func (e *executor) tryFirstProjectedSemiKeys(ctx context.Context, sq *Subquery, r *semiResult, rows []map[string]Value) bool {
+	if r.projectedAttempted || len(r.probed) != 0 || !segmentSemiKeysetWorthwhile(r.inner, len(rows)) ||
+		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_KEYSET_REUSE") {
+		return false
+	}
+	if _, ok := e.projectedSemiKeyColumn(ctx, sq); !ok {
+		return false
+	}
+	column := sq.semi.outer[0].name
+	seen := make(map[int64]struct{})
+	for _, row := range rows {
+		v, ok := row[column]
+		if !ok || !v.T.Kind.isInteger() {
+			return false
+		}
+		if !v.Null {
+			seen[v.I] = struct{}{}
+			if segmentSemiKeysetWorthwhile(r.inner, len(seen)) {
+				return e.buildProjectedSemiKeys(ctx, sq, r)
+			}
+		}
+	}
+	return false
+}
+
 func projectedSemiKeyBounds(p *arrowSegmentProjection, pages []int, field string) (int64, int64, bool) {
 	var lo, hi int64
 	for i, index := range pages {

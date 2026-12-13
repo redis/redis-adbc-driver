@@ -4,8 +4,10 @@
 package redis
 
 import (
+	"context"
 	"math"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -33,6 +35,38 @@ func TestProjectedSemiKeyBounds(t *testing.T) {
 	}
 }
 
+func TestCompleteProjectedSemiKeysetPositionalReplies(t *testing.T) {
+	meta := &tableMeta{Columns: []columnMeta{{Name: "k", Type: typeInt64}}}
+	sq := &Subquery{Kind: SubqueryExists, semi: &semiJoin{outer: []outerRef{{name: "k"}}}}
+	for _, mode := range []string{"0", "1"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("REDIS_ARROW_SEGMENT_KEYSET_REUSE", mode)
+			metrics := &arrowHashScanMetrics{}
+			ctx := context.WithValue(context.Background(), arrowHashScanMetricsKey{}, metrics)
+			e := &executor{}
+			e.ensureCache()
+			it := &scanIter{meta: meta, residual: &Unary{Op: "NOT", X: sq}, env: e.newEnv(ctx, meta.types(), nil)}
+			if !it.pageProbes() {
+				t.Fatal("the unbuilt bitmap cannot skip preparation")
+			}
+			e.cache.semi[sq] = &semiResult{built: true, projectedKeys: &segmentSemiKeys{lo: -5, hi: -5, bits: []byte{1}}}
+			fields := snapshotReplyFields([]string{"k"})
+			keys, _, err := it.keepReplies([]string{"match", "absent", "null"}, fields,
+				[][]any{{"1", "-5", nil}, {"2", "9", nil}, {"3", nil, nil}})
+			if err != nil || !slices.Equal(keys, []string{"absent", "null"}) {
+				t.Fatalf("got %v, %v", keys, err)
+			}
+			if got := metrics.segmentSemiPositionalPages.Load(); got != metrics.segmentSemiReusedPages.Load() || (got == 1) != (mode == "1") {
+				t.Fatalf("positional pages %d with setting %s", got, mode)
+			}
+			it.semiProbes = append(it.semiProbes, &Subquery{})
+			if !it.pageProbes() {
+				t.Fatal("an unresolved sibling still needs preparation")
+			}
+		})
+	}
+}
+
 func TestArrowProjectedSemiKeyset(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_KEYSET_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_KEYSET_EXTERNAL_TEST=1 on Redis Software with ARROW.SEGMENT.KEYSET")
@@ -54,4 +88,35 @@ func TestArrowProjectedSemiKeyset(t *testing.T) {
 		t.Fatalf("expected one 101-bit projected membership page: %v", m)
 	}
 	h.expectRows("SELECT COUNT(*) FROM it_arrow_keyset_outer o WHERE EXISTS (SELECT 1 FROM it_arrow_keyset_inner i WHERE i.k = o.k)", "101")
+}
+
+func TestArrowProjectedSemiKeysetReuse(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_KEYSET_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_KEYSET_EXTERNAL_TEST=1 on Redis Software with ARROW.SEGMENT.KEYSET")
+	}
+	t.Setenv("REDIS_ARROW_SEGMENT_KEYSET", "1")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_keyset_reuse_inner:k,v")
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
+	for _, table := range []string{"it_keyset_reuse_outer", "it_keyset_reuse_inner"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec("CREATE TABLE it_keyset_reuse_outer AS SELECT x AS k, x % 11 AS score FROM generate_series(1,32768) s(x) UNION ALL SELECT NULL,0")
+	h.exec("CREATE TABLE it_keyset_reuse_inner AS SELECT (x % 12000)*2 AS k, x AS v FROM generate_series(1,48000) s(x) UNION ALL SELECT NULL,0")
+	const q = `SELECT COUNT(*), SUM(o.k), SUM(o.score) FROM it_keyset_reuse_outer o
+		WHERE o.k > 0 AND NOT EXISTS (SELECT 1 FROM it_keyset_reuse_inner i WHERE i.k = o.k)`
+	var baselinePages, baselineBytes int64
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv("REDIS_ARROW_SEGMENT_KEYSET_REUSE", mode)
+		h.expectRows(q, "20769|392899296|103849")
+		m := projectedJoinMetrics(t, h, q)
+		pages, bytes, reused := m["segment_semijoin_keyset_pages"], m["segment_semijoin_keyset_bytes"], m["segment_semijoin_reused_pages"]
+		if mode == "0" {
+			baselinePages, baselineBytes = pages, bytes
+		}
+		if pages == 0 || pages != baselinePages || bytes == 0 || bytes != baselineBytes || (reused > 0) != (mode == "1") {
+			t.Fatalf("setting %s did not preserve keyset work or select the expected scan: %v", mode, m)
+		}
+		t.Logf("setting %s read %d bitmap pages and %d bytes, reused %d outer pages", mode, pages, bytes, reused)
+	}
 }

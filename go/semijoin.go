@@ -777,6 +777,9 @@ func (e *executor) probeSemiJoin(ctx context.Context, sq *Subquery, rows []map[s
 		r.probeFailed = true
 		return
 	}
+	if e.tryFirstProjectedSemiKeys(ctx, sq, r, rows) {
+		return
+	}
 	_, mirrored, err := e.keyTagMirror(ctx, sj.plan.meta, cm)
 	if err != nil {
 		r.probeFailed = true

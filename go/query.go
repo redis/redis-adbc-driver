@@ -857,6 +857,7 @@ type scanIter struct {
 	semiProbes      []*Subquery
 	scalarSites     []*scalarProbeSite
 	semiProbesReady bool
+	reuseSemiKeyset bool
 	env             *evalEnv
 	cur             *aggCursor
 
@@ -1681,9 +1682,12 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 		for _, site := range it.scalarSites {
 			it.env.exec.probeScalar(it.env.ctx, site, page, it.env)
 		}
-	} else if it.pool != nil && it.transientEligible() {
-		lend = true
-		it.recycle()
+	} else {
+		it.recordSemiKeysetPage(len(fetched), false)
+		if it.pool != nil && it.transientEligible() {
+			lend = true
+			it.recycle()
+		}
 	}
 	for i, raw := range fetched {
 		if raw == nil {
