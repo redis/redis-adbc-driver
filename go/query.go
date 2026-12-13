@@ -1974,6 +1974,9 @@ func (e *executor) runSelect(ctx context.Context, plan *selectPlan, params []Val
 	if plan.aggregate {
 		return e.selectAggregate(ctx, plan, params)
 	}
+	if rows, handled, err := e.selectOrderedPrefix(ctx, plan, params); handled {
+		return rows, err
+	}
 	sc, err := e.prepareScan(ctx, plan, params)
 	if err != nil {
 		return nil, err

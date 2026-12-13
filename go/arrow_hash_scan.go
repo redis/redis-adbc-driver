@@ -45,6 +45,7 @@ type arrowHashScanMetrics struct {
 	managedJoinEarlyProbes                                                                                     atomic.Int64
 	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
 	preaggregatedLeftJoin                                                                                      atomic.Int64
+	orderedPrefixInputRows, orderedPrefixEvaluatedRows, orderedPrefixPartitions                                atomic.Int64
 	managedLeftCountPages                                                                                      atomic.Int64
 	preparedSnowflakeCapSkips, preparedSnowflakeCapHits                                                        atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
@@ -106,6 +107,9 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
+		"ordered_prefix_input_rows":            m.orderedPrefixInputRows.Load(),
+		"ordered_prefix_evaluated_rows":        m.orderedPrefixEvaluatedRows.Load(),
+		"ordered_prefix_partitions":            m.orderedPrefixPartitions.Load(),
 		"managed_weighted_join_rows":           m.managedWeightedJoinRows.Load(),
 		"managed_weighted_projected_join_rows": m.managedWeightedProjectedJoinRows.Load(),
 		"managed_preaggregated_join_rows":      m.managedPreaggregatedJoinRows.Load(),
