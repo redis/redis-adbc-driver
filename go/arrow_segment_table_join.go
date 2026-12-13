@@ -64,6 +64,43 @@ type arrowTableJoinProgram struct {
 	Execution          *arrowTableJoinExecution     `json:"execution,omitempty"`
 }
 
+// Each accepted dictionary decision belongs to one predicate leaf on one
+// page of that leaf's relation. OR leaves cache decisions just like AND leaves.
+// Return the complete build bound and the per-probe-page bound separately.
+func (p arrowTableJoinProgram) textDictionaryBounds(legacyBuildPages int) (build, probePerPage int64) {
+	add := func(filter arrowMultiJoinTextFilter) {
+		if filter.Field < 0 || filter.Field >= len(p.Fields) {
+			return
+		}
+		field := p.Fields[filter.Field]
+		relation := field.Relation
+		if field.Build {
+			relation = 1
+		}
+		if relation == 0 {
+			probePerPage++
+		} else if len(p.Dimensions) == 0 && relation == 1 {
+			build += int64(legacyBuildPages)
+		} else if relation > 0 && relation <= len(p.Dimensions) {
+			build += int64(p.Dimensions[relation-1].Pages)
+		}
+	}
+	for _, filter := range p.TextFilters {
+		add(filter)
+	}
+	for _, group := range p.TextAny {
+		for _, filter := range group {
+			add(filter)
+		}
+	}
+	return build, probePerPage
+}
+
+func arrowTextDictionaryReceipt(raw string, maximum, previous int64) (int64, bool) {
+	count, err := strconv.ParseInt(raw, 10, 64)
+	return count, err == nil && count > 0 && count <= maximum && (previous == 0 || previous == count)
+}
+
 // Bind a bounded two-table equijoin from the original SQL predicates. For a
 // LEFT join only ON equalities can determine matches. Every WHERE condition
 // retains its position after null extension.
@@ -629,6 +666,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var earlyProbes int64
 		var groupMemoHits, typedGroupMemoHits, numericSlotReads int64
 		var buildDictionaries, probeDictionaries int64
+		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(len(buildKeys))
 		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
 		probeStart := time.Now()
 		for start := 0; start < len(probePages); {
@@ -697,16 +735,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 					}
 				}
 				if value, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_text_build_dictionaries"); ok {
-					n, parseErr := strconv.ParseInt(value, 10, 64)
-					if parseErr != nil || n < 1 || n > int64(len(buildKeys)*len(program.TextFilters)) ||
-						buildDictionaries != 0 && n != buildDictionaries {
+					n, valid := arrowTextDictionaryReceipt(value, buildDictionaryLimit, buildDictionaries)
+					if !valid {
 						return errorf(adbc.StatusInvalidData, "invalid Arrow segment join build dictionary receipt")
 					}
 					buildDictionaries = n
 				}
 				if value, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_text_probe_dictionaries"); ok {
-					n, parseErr := strconv.ParseInt(value, 10, 64)
-					if parseErr != nil || n < 1 || n > int64(pageCounts[i]*len(program.TextFilters)) {
+					n, valid := arrowTextDictionaryReceipt(value, int64(pageCounts[i])*probeDictionariesPerPage, 0)
+					if !valid {
 						return errorf(adbc.StatusInvalidData, "invalid Arrow segment join probe dictionary receipt")
 					}
 					probeDictionaries += n
