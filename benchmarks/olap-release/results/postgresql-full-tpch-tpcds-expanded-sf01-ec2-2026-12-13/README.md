@@ -10,12 +10,18 @@ December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 q
 | Canonical, same builds | TPC-DS | 40.417 s | 38.819 s | 35.309 s | 18/99 |
 | Expanded, driver `71a88646` to `ce8f57ca`, module `93dd82ad` | TPC-H | 1.802 s | 1.529 s | 1.176 s | 9/22 |
 | Expanded, driver `71a88646` to `4c023178`, module `93dd82ad` | TPC-DS | 38.244 s | 37.392 s | 35.572 s | 20/99 |
+| Expanded plus projected partsupp availability, driver `71a88646` to `a80b0ade`, module `bd1e273c` | TPC-H | 1.666 s | 1.369 s | 1.143 s | 8/22 |
+| Narrow to wider physical projection, driver `2e1ed548` to `ef928356`, module `bd1e273c` to `b5ba9462` | TPC-DS | 35.406 s | 34.054 s | 35.666 s | 21/99 |
 
 The per-query margin is the larger of 20% and 5 ms above PostgreSQL. The overall comparison also requires both Redis suite totals to equal or beat PostgreSQL. The expanded profile is held constant between its baseline and candidate. The canonical profile is a separate historical comparison.
 
 Every complete run published here validated all queries. Independent canonical phases reproduced every Redis, PostgreSQL, and DuckDB result digest. ClickHouse reproduced 480 of 484 digests across phases and passed each result validator. The expanded TPC-H pair reproduced all 88 digests per engine. Expanded TPC-DS reproduced all 396 digests for Redis, PostgreSQL, and DuckDB, and 392 for ClickHouse. All candidate executions passed validation.
 
 TPC-DS Q4 contributes 21.034 s of the canonical PostgreSQL total and 3.154 s of the Redis total. Across the other 98 queries, the same run totals 14.275 s for PostgreSQL and 35.665 s for Redis. The suite total and per-query margin therefore answer different questions in this study.
+
+The wider projection retained all baseline fields and added the columns listed in [the projection audit](wide-tpcds-validation.json). Two tables use 17 fields. The staging drivers and modules differ by one projection-width constant each. All engine result validations passed on both runs. The runs reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 393 ClickHouse digests. Redis met the TPC-DS suite-total target in this profile. Across the 98 queries excluding Q4, Redis totaled 30.813 s and PostgreSQL totaled 14.545 s. The median Redis-to-PostgreSQL query ratio was 4.287×.
+
+The wider phase reduced Q77 from 950.410 ms to 35.778 ms and Q36 from 518.860 ms to 47.339 ms. Q25 returned the same empty result in 271.082 ms, up from 147.873 ms, with twice the scan rows, pages, wire batches, and IPC bytes. The partsupp-profile TPC-H pair reproduced all 88 result digests per engine and passed all 22 query validators.
 
 ## Targeted controls
 
@@ -25,9 +31,11 @@ Each row uses the same fixture and projection between its Redis control and cand
 | --- | --- | ---: | ---: | ---: |
 | Prune the build chain before probing facts | TPC-H Q5 | 56.090 ms | 40.670 ms | 25.012 ms |
 | Lower a conditional share to a projected native join | TPC-H Q8 | 346.466 ms | 32.465 ms | 36.322 ms |
+| Use native integer selectors and reduce distinct join tuples | TPC-H Q16 | 213.960 ms | 98.765 ms | 47.682 ms |
 | Preserve correlated part filters in the Search candidates | TPC-H Q19 | 46.419 ms | 36.675 ms | 5.515 ms |
 | Activate the native witness on 180 pages | TPC-H Q21 | 139.722 ms | 45.808 ms | 69.095 ms |
 | Reuse rolled-up partials and compute deepest groups inside Arrow | TPC-DS Q67 | 941.411 ms | 398.614 ms | 233.443 ms |
+| Reuse an identical grouped derived input | TPC-DS Q65 | 632.888 ms | 325.553 ms | 74.432 ms |
 | Prune irrelevant years inside the set operation | TPC-DS Q75 | 1,842.000 ms | 1,004.128 ms | 158.883 ms |
 | Merge fixed-width anti-join groups directly | TPC-DS Q78 | 993.947 ms | 613.981 ms | 389.852 ms |
 | Share a pinned empty-input proof | TPC-DS Q88 | 801.125 ms | 28.893 ms | 36.871 ms |

@@ -131,9 +131,10 @@ type execCache struct {
 	inlineFacts  map[*CTE]bool
 	// setOnly marks the WITH queries that every reference reads as a set
 	// (noteInlineFacts): they are materialized without duplicate rows.
-	setOnly       map[*CTE]bool
-	derived       map[*SelectStmt]*tableMeta
-	materializing map[any]bool
+	setOnly        map[*CTE]bool
+	derived        map[*SelectStmt]*tableMeta
+	groupedDerived []groupedDerivedMaterialization
+	materializing  map[any]bool
 	// working is the working table of each recursive CTE being evaluated.
 	working map[*CTE]*tableMeta
 	// extremes are the bounds of uncorrelated ANY / ALL subqueries.
@@ -1244,6 +1245,12 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		}
 		return meta, err
 	}
+	reuseGrouped := e.canReuseGroupedDerived(ctx, key, plan, rename)
+	if reuseGrouped {
+		if meta := e.reusedGroupedDerived(ctx, name, plan); meta != nil {
+			return meta, nil
+		}
+	}
 	var rows [][]Value
 	handled := false
 	if def, ok := key.(*CTE); ok && e.cache.setOnly[def] {
@@ -1275,6 +1282,9 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	meta, err := e.retainedMemTable(ctx, name, cols, rows, rename)
 	if err == nil && e.cteAllowsFacts(key) {
 		e.projectedConstants(ctx, plan, meta)
+	}
+	if err == nil && reuseGrouped && len(e.cache.groupedDerived) < groupedDerivedReuseLimit {
+		e.cache.groupedDerived = append(e.cache.groupedDerived, groupedDerivedMaterialization{snapshotOf(ctx).pin, plan, meta})
 	}
 	return meta, err
 }

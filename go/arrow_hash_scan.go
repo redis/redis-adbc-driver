@@ -42,6 +42,7 @@ type arrowHashScanMetricsKey struct{}
 type arrowHashScanMetrics struct {
 	managedJoinTypedGroupMemoHits, managedJoinNumericSlotReads                                                 atomic.Int64
 	managedJoinRangeCostFilters, managedJoinOrCostFilters, managedJoinSetPairCostPairs                         atomic.Int64
+	projectedDistinctAntiGroups                                                                                atomic.Int64
 	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
@@ -118,6 +119,7 @@ type arrowHashScanMetrics struct {
 	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                        atomic.Int64
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
+	reusedGroupedDerived                                                                                       atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
 	cteDerivedUnionDistinctPushes                                                                              atomic.Int64
 	sharedUnionDistincts                                                                                       atomic.Int64
@@ -147,6 +149,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"projected_left_histogram_keys":        m.projectedLeftHistogramKeys.Load(),
 		"projected_snowflake_key_pages":        m.projectedSnowflakeKeyPages.Load(),
 		"projected_snowflake_key_rows":         m.projectedSnowflakeKeyRows.Load(),
+		"projected_distinct_anti_groups":       m.projectedDistinctAntiGroups.Load(),
 		"streamed_distinct_keys":               m.streamedDistinctKeys.Load(),
 		"segment_semijoin_keyset_pages":        m.segmentSemiKeysetPages.Load(),
 		"segment_semijoin_keyset_bytes":        m.segmentSemiKeysetBytes.Load(),
@@ -277,6 +280,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
+		"reused_grouped_derived":            m.reusedGroupedDerived.Load(),
 		"reused_grouped_having_subtotal":    m.reusedGroupedHavingSubtotal.Load(),
 		"cte_union_pushes":                  m.cteUnionScans.Load(),
 		"cte_derived_union_distinct_pushes": m.cteDerivedUnionDistinctPushes.Load(),
