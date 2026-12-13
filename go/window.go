@@ -711,14 +711,16 @@ func compareKeys(a, b []Value, order []planOrder) int {
 // partitions are contiguous, each sorted by the ORDER BY keys. Positions
 // index perm; rows are the caller's row numbers.
 type windowSet struct {
-	perm       []int // row at each position
-	parts      []int // partition boundaries: partition p is [parts[p], parts[p+1])
-	grp        []int // peer group of each position (numbered across partitions)
-	groupStart []int // first position of each peer group; groupStart[g+1] ends group g
-	okeys      []Value
-	no         int // number of ORDER BY keys
-	order      []planOrder
-	zone       tzZone // the session time zone, for RANGE offsets
+	perm            []int // row at each position
+	parts           []int // partition boundaries: partition p is [parts[p], parts[p+1])
+	grp             []int // peer group of each position (numbered across partitions)
+	groupStart      []int // first position of each peer group; groupStart[g+1] ends group g
+	okeys           []Value
+	no              int // number of ORDER BY keys
+	order           []planOrder
+	zone            tzZone // the session time zone, for RANGE offsets
+	radixSort       bool
+	radixPartitions int
 }
 
 func (ws *windowSet) okey(row int) []Value { return ws.okeys[row*ws.no : (row+1)*ws.no] }
@@ -840,7 +842,17 @@ func (ws *windowSet) orderAndMarkPartition(ctx context.Context, start, end int, 
 		}
 	}
 	if !reused && ws.no > 0 {
-		if err := ws.sortRange(ctx, start, end, 0); err != nil {
+		radix := false
+		if ws.radixSort {
+			var err error
+			radix, err = ws.sortRadixPartition(ctx, start, end)
+			if err != nil {
+				return false, err
+			}
+		}
+		if radix {
+			ws.radixPartitions++
+		} else if err := ws.sortRange(ctx, start, end, 0); err != nil {
 			return false, err
 		}
 	}
@@ -964,6 +976,7 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 	}
 	ws.grp = make([]int, n)
 	reuseOrder := arrowReadOptimizationEnabled("REDIS_WINDOW_ORDER_REUSE")
+	ws.radixSort = arrowReadOptimizationEnabled("REDIS_WINDOW_RADIX_SORT")
 	var metrics *arrowHashScanMetrics
 	if env.ctx != nil {
 		metrics, _ = env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
@@ -976,6 +989,9 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 		if reused && metrics != nil {
 			metrics.windowOrderReusePartitions.Add(1)
 		}
+	}
+	if metrics != nil && ws.radixPartitions > 0 {
+		metrics.windowRadixSortPartitions.Add(int64(ws.radixPartitions))
 	}
 	ws.groupStart = append(ws.groupStart, n)
 
