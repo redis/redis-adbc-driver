@@ -43,6 +43,7 @@ package redis
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -722,6 +723,131 @@ type windowSet struct {
 
 func (ws *windowSet) okey(row int) []Value { return ws.okeys[row*ws.no : (row+1)*ws.no] }
 
+// sortRange retains the input row number as the final tie-breaker. A run
+// whose leading key is constant only needs to compare its remaining keys.
+func (ws *windowSet) sortRange(ctx context.Context, start, end, keysFrom int) error {
+	rows := ws.perm[start:end]
+	return sortSliceUnstable(ctx, rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if c := compareKeys(ws.okey(a)[keysFrom:], ws.okey(b)[keysFrom:], ws.order[keysFrom:]); c != 0 {
+			return c < 0
+		}
+		return cmp.Compare(a, b) < 0
+	})
+}
+
+// Order reuse needs a total order. Restrict the proof to non-NULL keys
+// with compatible, non-failing comparison domains throughout the partition.
+func windowOrderDomains(domains []Kind, keys []Value) bool {
+	for i, value := range keys {
+		if value.Null {
+			continue
+		}
+		kind := value.T.Kind
+		switch {
+		case kind.isInteger():
+			kind = KindInt64
+		case kind == KindDate, kind == KindBool, plainScanText(value.T):
+		default:
+			return false
+		}
+		if domains[i] != KindNull && domains[i] != kind {
+			return false
+		}
+		domains[i] = kind
+	}
+	return true
+}
+
+// If proving order, write the peer layout during the check. A descending
+// pair invalidates the speculative boundaries before the normal sort.
+func (ws *windowSet) markPeers(ctx context.Context, start, end int, proveOrder bool) (bool, error) {
+	before := len(ws.groupStart)
+	var domains [8]Kind
+	for i := start; i < end; i++ {
+		if (i-start)&1023 == 0 {
+			if err := cancelled(ctx); err != nil {
+				return false, err
+			}
+		}
+		if proveOrder && !windowOrderDomains(domains[:ws.no], ws.okey(ws.perm[i])) {
+			ws.groupStart = ws.groupStart[:before]
+			return false, nil
+		}
+		if i == start {
+			ws.groupStart = append(ws.groupStart, i)
+		} else {
+			order := compareKeys(ws.okey(ws.perm[i-1]), ws.okey(ws.perm[i]), ws.order)
+			if proveOrder && order > 0 {
+				ws.groupStart = ws.groupStart[:before]
+				return false, nil
+			}
+			if order != 0 {
+				ws.groupStart = append(ws.groupStart, i)
+			}
+		}
+		ws.grp[i] = len(ws.groupStart) - 1
+	}
+	return true, nil
+}
+
+func (ws *windowSet) orderedPrefixRuns(ctx context.Context, start, end int) (bool, error) {
+	first := func(i, j int) int {
+		return compareKeys(ws.okey(ws.perm[i])[:1], ws.okey(ws.perm[j])[:1], ws.order[:1])
+	}
+	var domains [8]Kind
+	for i := start; i < end; i++ {
+		if (i-start)&1023 == 0 {
+			if err := cancelled(ctx); err != nil {
+				return false, err
+			}
+		}
+		if i > start && first(i-1, i) > 0 || !windowOrderDomains(domains[:ws.no], ws.okey(ws.perm[i])) {
+			return false, nil
+		}
+	}
+	for lo, hi := start, start+1; lo < end; hi++ {
+		if (hi-start)&1023 == 0 {
+			if err := cancelled(ctx); err != nil {
+				return false, err
+			}
+		}
+		if hi < end && first(hi-1, hi) == 0 {
+			continue
+		}
+		if hi-lo > 1 {
+			if err := ws.sortRange(ctx, lo, hi, 1); err != nil {
+				return false, err
+			}
+		}
+		lo = hi
+	}
+	return true, nil
+}
+
+func (ws *windowSet) orderAndMarkPartition(ctx context.Context, start, end int, reuseOrder bool) (bool, error) {
+	reused := false
+	if reuseOrder && ws.no > 0 && ws.no <= 8 && end-start >= 64 {
+		sorted, err := ws.markPeers(ctx, start, end, true)
+		if sorted || err != nil {
+			return sorted, err
+		}
+		if ws.no > 1 {
+			reused, err = ws.orderedPrefixRuns(ctx, start, end)
+			if err != nil {
+				return false, err
+			}
+		}
+	}
+	if !reused && ws.no > 0 {
+		if err := ws.sortRange(ctx, start, end, 0); err != nil {
+			return false, err
+		}
+	}
+	_, err := ws.markPeers(ctx, start, end, false)
+	return reused, err
+}
+
 func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) error {
 	np, no := len(g.spec.PartitionBy), len(g.spec.OrderBy)
 	units := int64(np + no + 8)
@@ -837,27 +963,18 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 		fill[p]++
 	}
 	ws.grp = make([]int, n)
+	reuseOrder := arrowReadOptimizationEnabled("REDIS_WINDOW_ORDER_REUSE")
+	var metrics *arrowHashScanMetrics
+	if env.ctx != nil {
+		metrics, _ = env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	}
 	for p := 0; p < nparts; p++ {
-		if err := cancelled(env.ctx); err != nil {
+		reused, err := ws.orderAndMarkPartition(env.ctx, ws.parts[p], ws.parts[p+1], reuseOrder)
+		if err != nil {
 			return err
 		}
-		ps, pe := ws.parts[p], ws.parts[p+1]
-		if no > 0 {
-			if err := sortSliceUnstable(env.ctx, ws.perm[ps:pe], func(i, j int) bool {
-				a, b := ws.perm[ps+i], ws.perm[ps+j]
-				if c := compareKeys(ws.okey(a), ws.okey(b), ws.order); c != 0 {
-					return c < 0
-				}
-				return cmp.Compare(a, b) < 0
-			}); err != nil {
-				return err
-			}
-		}
-		for i := ps; i < pe; i++ {
-			if i == ps || compareKeys(ws.okey(ws.perm[i-1]), ws.okey(ws.perm[i]), ws.order) != 0 {
-				ws.groupStart = append(ws.groupStart, i)
-			}
-			ws.grp[i] = len(ws.groupStart) - 1
+		if reused && metrics != nil {
+			metrics.windowOrderReusePartitions.Add(1)
 		}
 	}
 	ws.groupStart = append(ws.groupStart, n)
