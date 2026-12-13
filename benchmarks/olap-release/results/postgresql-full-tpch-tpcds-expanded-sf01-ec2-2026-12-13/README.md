@@ -79,6 +79,8 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Merge exact sums and non-NULL counts from native UNION ALL branches | TPC-DS Q14 | 1,801.755 ms | 408.730 ms | 1,088.093 ms |
 | Memoize exact repeated Arrow partial groups | TPC-H Q10 | 77.396 ms | 72.243 ms | 46.209 ms |
 | Count distinct keys directly from projected native batches | TPC-H Q16 | 95.792 ms | 65.264 ms | 47.098 ms |
+| Group months once and pivot two exact sums | TPC-DS Q66 | 477.976 ms | 37.950 ms | 39.924 ms |
+| Project native join operands before one global DISTINCT | TPC-DS Q75 | 990.946 ms | 314.548 ms | 161.763 ms |
 
 Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
 
@@ -89,6 +91,10 @@ The Q4 Search witness variant returned identical results and increased the Redis
 Q23 returned identical full-query results across four feature combinations on the same host. The frequent-items candidate reduced raw Arrow IPC from 69.98 MB to 46.26 MB, with a Redis median of 2.150 s versus a 2.146 s control and 0.329 s for PostgreSQL. The widened singleton reduction accelerated the standalone best-customer component and declined inside the full query. Both candidates remain experimental. The Q83 DATE rewrite lowered all three memberships and preserved all six rows, with 758.676 ms off, 753.032 ms on, and 21.829 ms for PostgreSQL. Its native plan count and scan work were identical across toggles.
 
 The later Q83 V10 study enabled DATE lowering in both toggles and activated three native plans. It returned the same six rows and reduced Arrow IPC from 15,965,880 bytes to 17,136 bytes, with 43 wire batches dropping to nine. The Q47 and Q57 studies each used three native grouped branches with the same 100 rows. The native branches reduced their wire batches from 74 to four and from 13 to four, respectively. [V10 driver PR](https://github.com/redis/redis-adbc-driver/pull/1061), [V10 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/71), [disjoint grouped branches PR](https://github.com/redis/redis-adbc-driver/pull/1060)
+
+Q66 used a narrow projection covering its six source relations in both settings. The wider initial fixture reached the module's Arrow segment memory limit before timing. The narrow fixture kept the same logical source and official Q66 SQL. Both channel pivots activated, the same row passed validation, and wire batches fell from 684 to three. Go allocations fell from 155.181 MB to 17.305 MB. The dedicated tests covered NULL values and fallback on speculative numeric overflow. [Q66 driver PR](https://github.com/redis/redis-adbc-driver/pull/1066)
+
+Q75 used three native operand branches with its existing shared DISTINCT and year filtering enabled in both settings. All 23 output rows matched. Arrow IPC fell from 11.662 MB to 0.284 MB, and wire batches fell from 40 to 15. The dedicated fixture verified the global DISTINCT result and fallback when the qualifying dimension value varies.
 
 The Q23 row above compares two reads per setting after 32-second quiet periods on the same loaded fixture. Four consecutive enabled reads separately took 575.888–586.227 ms and returned the same row. PostgreSQL's reference is from the earlier complete run on that fixture. Both Redis native reductions activated, with IPC down from 69.981 MB to 5.226 MB and wire batches down from 179 to 41. Q48's local disjunctions cut wire batches from 54 to 13 and kept the same single result row. [Q23 driver PR](https://github.com/redis/redis-adbc-driver/pull/1062)
 
