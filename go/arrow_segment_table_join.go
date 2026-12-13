@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -979,6 +981,30 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 }
 
 func arrowTableJoinError(ctx context.Context, command string, err error) (bool, error) {
+	if os.Getenv("REDIS_ARROW_TRACE_NATIVE_JOIN_FALLBACK") == "1" {
+		reason := "other"
+		switch {
+		case errors.Is(err, errArrowFixedBudget):
+			reason = "driver-group-budget"
+		case automaticSegmentDenied(ctx, err):
+			reason = "permission"
+		default:
+			switch err.Error() {
+			case "ERR Arrow segment table join unavailable":
+				reason = "module-unavailable"
+			case "ERR Arrow HASH aggregate value exceeds fixed-point budget":
+				reason = "module-fixed-budget"
+			case "ERR Arrow segment worker queue is full":
+				reason = "module-worker-queue"
+			}
+		}
+		phase := "prepare"
+		if command == arrowTableJoinCommand {
+			phase = "probe"
+		}
+		fmt.Fprintln(os.Stderr, "arrow native join refusal", phase, reason)
+	}
+
 	if errors.Is(err, errArrowFixedBudget) {
 		return true, err
 	}
