@@ -130,6 +130,7 @@ type arrowHashScanMetrics struct {
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
+	positionalFullJoinNullSumRows                                                                              atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -305,6 +306,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_join_pruned_pages":        m.managedStarJoinPrunedPages.Load(),
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
+		"positional_full_join_null_sum_rows":    m.positionalFullJoinNullSumRows.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
 	})
 	return string(b)
