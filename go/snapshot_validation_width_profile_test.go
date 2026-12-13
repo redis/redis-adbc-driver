@@ -127,7 +127,7 @@ func TestSnapshotValidationWidthProfile(t *testing.T) {
 						t.Fatal("another diagnostic is active")
 					}
 					started := time.Now()
-					impl.store.validateSnapshotSegments(work, probes)
+					impl.store.validateSnapshotSegments(work, probes, false)
 					for _, probe := range probes {
 						if probe.proof.err != nil {
 							t.Fatal("native proof failed", probe.proof.err)

@@ -22,7 +22,7 @@ type snapshotSegmentProbe struct {
 // and row directory has {meta}; select that primary explicitly, as searchDo does,
 // rather than let Cluster command-key inference route an FT.INFO elsewhere.
 // This is a read pipeline, not a transaction or a retry of SQL.
-func (s *store) validateSnapshotSegments(ctx context.Context, probes []snapshotSegmentProbe) {
+func (s *store) validateSnapshotSegments(ctx context.Context, probes []snapshotSegmentProbe, separateTables bool) {
 	defer func() {
 		for _, probe := range probes {
 			close(probe.proof.done)
@@ -52,10 +52,20 @@ func (s *store) validateSnapshotSegments(ctx context.Context, probes []snapshotS
 		_ = pipe.Process(ctx, onceCmd{probe.info})
 		probe.count = pipe.ZCard(ctx, snapshotMembers(snapshotDataID(probe.segment.Prefix)))
 	}
+	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+		m.snapshotReadinessPipelines.Add(1)
+		m.snapshotReadinessSources.Add(int64(len(probes)))
+	}
 	_, execErr := pipe.Exec(ctx)
 	if err := ctx.Err(); err != nil {
 		fail(wrapRedis(err, "snapshot validation batch canceled"))
 		return
+	}
+	// When all reported command failures are direct Redis replies, a
+	// later table's refusal cannot invalidate a preceding successful proof.
+	// Unattributed or incomplete batches always keep the transport error.
+	if separateTables && snapshotReadinessNativeErrors(execErr, probes) {
+		execErr = nil
 	}
 	for _, probe := range probes {
 		var err error
@@ -82,4 +92,29 @@ func (s *store) validateSnapshotSegments(ctx context.Context, probes []snapshotS
 		}
 		probe.proof.err = err
 	}
+}
+
+func snapshotReadinessNativeErrors(execErr error, probes []snapshotSegmentProbe) bool {
+	type nativeError interface {
+		error
+		RedisError()
+	}
+	first, ok := execErr.(nativeError)
+	if !ok {
+		return false
+	}
+	seen := false
+	for _, probe := range probes {
+		for _, err := range []error{probe.info.Err(), probe.count.Err()} {
+			if err == nil {
+				continue
+			}
+			native, ok := err.(nativeError)
+			if !ok || !seen && native.Error() != first.Error() {
+				return false
+			}
+			seen = true
+		}
+	}
+	return seen
 }

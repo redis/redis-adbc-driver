@@ -1773,10 +1773,17 @@ func (s *store) validateSnapshotTable(ctx context.Context, meta *tableMeta) erro
 	if meta.Unmanaged {
 		return s.loadUnmanagedIndex(ctx, meta)
 	}
+	return s.validateSnapshotSegmentProofs(ctx, scope, meta.snapshotSegments(), false)
+}
+
+func (s *store) validateSnapshotSegmentProofs(ctx context.Context, scope *snapshotScope, segments []snapshotSegment, separateTables bool) error {
+	if len(segments) == 0 {
+		return nil
+	}
 	cache := snapshotValidationCache(scope)
 	var checks []*snapshotSegmentValidation
 	var pending []snapshotSegmentProbe
-	for _, seg := range meta.snapshotSegments() {
+	for _, seg := range segments {
 		// Private indexes may be unsettled; writer fences and final seal validate
 		// these outputs before publication. Shared inputs still need validation.
 		if snapshotOwns(ctx, seg.Prefix) {
@@ -1793,7 +1800,7 @@ func (s *store) validateSnapshotTable(ctx context.Context, meta *tableMeta) erro
 	// Finish our reservations before waiting for another validator. Concurrent
 	// readers can reserve different sources; waiting first could deadlock them.
 	if len(pending) != 0 {
-		s.validateSnapshotSegments(ctx, pending)
+		s.validateSnapshotSegments(ctx, pending, separateTables)
 	}
 	for _, proof := range checks {
 		select {
