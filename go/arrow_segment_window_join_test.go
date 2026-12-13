@@ -61,9 +61,17 @@ func TestArrowSegmentJoinFeedsRunningWindow(t *testing.T) {
 	t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "0")
 	h.expectRows(sql, want...)
 	t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "1")
-	h.expectRows(sql, want...)
-	if m := projectedJoinMetrics(t, h, sql); m["managed_window_join_plans"] != 1 ||
-		m["managed_window_join_groups"] != 2400 || m["managed_table_join_build_pruned_pages"] != 1 {
-		t.Fatalf("expected module join to supply all 2400 groups to the window: %+v", m)
+	for _, mode := range []struct {
+		gate string
+		rows int64
+	}{{"0", 0}, {"1", 2400}} {
+		t.Setenv("REDIS_COMPACT_FIXED_WINDOW_SUM", mode.gate)
+		h.expectRows(sql, want...)
+		m := projectedJoinMetrics(t, h, sql)
+		if m["managed_window_join_plans"] != 1 || m["managed_window_join_groups"] != 2400 ||
+			m["managed_table_join_build_pruned_pages"] != 1 || m["compact_fixed_window_rows"] != mode.rows {
+			t.Fatalf("gate %s: module groups %d, compact rows %d, pruned pages %d",
+				mode.gate, m["managed_window_join_groups"], m["compact_fixed_window_rows"], m["managed_table_join_build_pruned_pages"])
+		}
 	}
 }

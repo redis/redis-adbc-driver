@@ -622,7 +622,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 			"ARROW.HASHFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT",
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
-			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentCompactKeyWitnessCommand).Slice()
+			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentCompactKeyWitnessCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -636,13 +636,14 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentGroupCount = len(optional) >= 9 && optional[8] != nil
 		direct.segmentKeyset = len(optional) >= 11 && optional[10] != nil
 		direct.segmentKeyWitness = len(optional) >= 14 && optional[13] != nil
-		direct.segmentCompactKeyWitness = len(optional) >= 18 && optional[17] != nil
 		direct.hashFilterAntiBitmap = len(optional) >= 15 && optional[14] != nil
 		direct.segmentJoinExpanded = direct.segmentMultiJoin && direct.segmentJoinExecution && len(optional) >= 10 && optional[9] != nil
 		direct.segmentJoinProjection = direct.segmentJoinExpanded && len(optional) >= 12 && optional[11] != nil
 		direct.segmentJoinExpressions = direct.segmentJoinExecution && len(optional) >= 13 && optional[12] != nil
 		direct.segmentJoinConditionalSums = direct.segmentJoinExpressions && len(optional) >= 16 && optional[15] != nil
 		direct.segmentJoinTextAny = direct.segmentJoinConditionalSums && direct.segmentJoinProjection && len(optional) >= 17 && optional[16] != nil
+		direct.segmentPrefixAggregate = len(optional) >= 18 && optional[17] != nil
+		direct.segmentCompactKeyWitness = len(optional) >= 19 && optional[18] != nil
 	}
 	return nil
 }

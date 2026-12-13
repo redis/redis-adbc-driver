@@ -330,6 +330,10 @@ Build validation libraries with `make build` or preserve its version linker flag
 upstream GetInfo validation rejects a bare build's development version string.
 Finish Arrow fetch and validate results before claiming query success or speedup.
 Preserve cursor cleanup, cancellation, Arrow ownership and worker-token release.
+When merging additions to Arrow COMMAND INFO probes, preserve every command
+and give each capability its own matching reply position. Verify independent
+presence and truncated replies with the name-based hook in
+`go/arrow_module_capabilities_test.go` (`TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent`).
 Go BindStream retains its own reader reference; callers release theirs. The C
 bridge releases its imported reference after binding, including errors. Retain
 before clearing an old binding, including the same reader; refusals must not

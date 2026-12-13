@@ -2,7 +2,8 @@
 
 Use the optional `ARROW.SEGMENT.KEYWITNESS.V2` command discovered on the
 same direct connection. Keep its discovery slot independent of the optional
-text-disjunction join command, including when either capability is absent. Encode the first signed key as ZigZag and subsequent
+text-disjunction join and prefix-aggregation commands, including when any
+capability is absent. Encode the first signed key as ZigZag and subsequent
 ordered keys as positive unsigned deltas. Validate each reply's member,
 absolute request ordinal, ZigZag minimum and unsigned span. Require canonical
 varints, strict member and ordinal order, and a representable maximum.

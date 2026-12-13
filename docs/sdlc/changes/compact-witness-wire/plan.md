@@ -1,7 +1,7 @@
 # Verification plan
 
-- Verify compact witness and text-disjunction join discovery independently,
-  including truncated optional-command replies.
+- Verify compact witness, prefix aggregation and text-disjunction join discovery
+  independently, including truncated optional-command replies.
 - Check canonical varints, fragmented replies, invalid ordinals and members,
   NULL behavior and the extremes of the signed range.
 - Compare older and compact commands on Redis Software with verified active
@@ -32,3 +32,12 @@ Validation after the repair:
 - Dedicated `make -C go redis-up`: blocked because the Docker daemon is
   unavailable. No live Software/QPF verification or integration rerun is
   claimed for this repair; earlier performance evidence remains historical.
+
+## Second main integration — 2026-12-13
+
+Main advanced to `ce9dd46a` with projected prefix aggregation, introducing a
+new conflict in the capability probe and its tests. Preserve main's text join
+and prefix aggregation at zero-based slots 16 and 17; compact witness discovery
+now uses slot 18. Retain both branches' existing regression tests and add all
+eight presence combinations across reply lengths 0 through 19, verifying that
+truncated replies cannot enable a different capability.
