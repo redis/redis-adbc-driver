@@ -1,0 +1,255 @@
+{
+  "suite": "tpch",
+  "server": "18.7 (Debian 18.7-1.pgdg13+5)",
+  "queries": {
+    "5": {
+      "default": {
+        "execution_ms": 29.045,
+        "planning_ms": 2.792,
+        "workers": 1,
+        "nodes": {
+          "Sort": 2,
+          "Aggregate": 2,
+          "Gather Merge": 1,
+          "Hash Join": 3,
+          "Nested Loop": 2,
+          "Bitmap Heap Scan": 2,
+          "Bitmap Index Scan": 2,
+          "Hash": 3,
+          "Seq Scan": 3,
+          "Index Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 5.0,
+            "Actual Loops": 1,
+            "Plan Rows": 25,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 28.877
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 5.0,
+            "Actual Loops": 1,
+            "Plan Rows": 25,
+            "Partial Mode": "Finalize",
+            "Actual Total Time": 28.852
+          },
+          {
+            "Node Type": "Gather Merge",
+            "Actual Rows": 10.0,
+            "Actual Loops": 1,
+            "Plan Rows": 42,
+            "Workers Launched": 1,
+            "Actual Total Time": 28.841
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 5.0,
+            "Actual Loops": 2,
+            "Plan Rows": 25,
+            "Partial Mode": "Partial",
+            "Actual Total Time": 22.977
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 432.5,
+            "Actual Loops": 2,
+            "Plan Rows": 431,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 22.843
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "orders_o_orderdate_idx",
+            "Actual Rows": 22958.0,
+            "Actual Loops": 1,
+            "Plan Rows": 22905,
+            "Actual Total Time": 1.282
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "customer_c_nationkey_idx",
+            "Actual Rows": 602.8,
+            "Actual Loops": 10,
+            "Plan Rows": 600,
+            "Actual Total Time": 0.03
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "lineitem_l_orderkey_idx",
+            "Relation Name": "lineitem",
+            "Actual Rows": 4.03,
+            "Actual Loops": 4707,
+            "Plan Rows": 5,
+            "Actual Total Time": 0.004
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 31.429,
+        "planning_ms": 1.14,
+        "workers": 0,
+        "nodes": {
+          "Sort": 2,
+          "Aggregate": 1,
+          "Hash Join": 3,
+          "Nested Loop": 2,
+          "Bitmap Heap Scan": 2,
+          "Bitmap Index Scan": 2,
+          "Hash": 3,
+          "Seq Scan": 3,
+          "Index Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 5.0,
+            "Actual Loops": 1,
+            "Plan Rows": 25,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 31.377
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 5.0,
+            "Actual Loops": 1,
+            "Plan Rows": 25,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 31.368
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 865.0,
+            "Actual Loops": 1,
+            "Plan Rows": 733,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 31.097
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "orders_o_orderdate_idx",
+            "Actual Rows": 22958.0,
+            "Actual Loops": 1,
+            "Plan Rows": 22905,
+            "Actual Total Time": 0.777
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "customer_c_nationkey_idx",
+            "Actual Rows": 602.8,
+            "Actual Loops": 5,
+            "Plan Rows": 600,
+            "Actual Total Time": 0.022
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "lineitem_l_orderkey_idx",
+            "Relation Name": "lineitem",
+            "Actual Rows": 4.03,
+            "Actual Loops": 4707,
+            "Plan Rows": 5,
+            "Actual Total Time": 0.003
+          }
+        ]
+      }
+    },
+    "22": {
+      "default": {
+        "execution_ms": 9.758,
+        "planning_ms": 0.287,
+        "workers": 0,
+        "nodes": {
+          "Aggregate": 2,
+          "Seq Scan": 2,
+          "Sort": 1,
+          "Nested Loop": 1,
+          "Index Only Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 7.0,
+            "Actual Loops": 1,
+            "Plan Rows": 62,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 9.728
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 1.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 4.19
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 641.0,
+            "Actual Loops": 1,
+            "Plan Rows": 62,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 9.619
+          },
+          {
+            "Node Type": "Index Only Scan",
+            "Index Name": "orders_o_custkey_idx",
+            "Relation Name": "orders",
+            "Actual Rows": 0.65,
+            "Actual Loops": 1856,
+            "Plan Rows": 16,
+            "Actual Total Time": 0.001
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 9.493,
+        "planning_ms": 0.241,
+        "workers": 0,
+        "nodes": {
+          "Aggregate": 2,
+          "Seq Scan": 2,
+          "Sort": 1,
+          "Nested Loop": 1,
+          "Index Only Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 7.0,
+            "Actual Loops": 1,
+            "Plan Rows": 62,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 9.466
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 1.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 4.133
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 641.0,
+            "Actual Loops": 1,
+            "Plan Rows": 62,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 9.355
+          },
+          {
+            "Node Type": "Index Only Scan",
+            "Index Name": "orders_o_custkey_idx",
+            "Relation Name": "orders",
+            "Actual Rows": 0.65,
+            "Actual Loops": 1856,
+            "Plan Rows": 16,
+            "Actual Total Time": 0.001
+          }
+        ]
+      }
+    }
+  }
+}

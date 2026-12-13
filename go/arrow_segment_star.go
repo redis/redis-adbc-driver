@@ -485,9 +485,13 @@ func bindManagedSegmentFixed(plan *selectPlan, wp wherePlan, aggs []*Func, env *
 // Bound only the sorted leading field. Every original SQL comparison,
 // including discount and quantity, still executes against each retained row.
 func managedSegmentFixedBounds(p *arrowSegmentProjection, bound arrowFixedBinding) (lo, hi int64, bounded bool) {
+	return arrowFixedFilterBounds(bound.spec.Filters, func(slot int) bool { return bound.fields[slot] == p.Filter })
+}
+
+func arrowFixedFilterBounds(filters []arrowFixedFilter, matchesField func(int) bool) (lo, hi int64, bounded bool) {
 	lo, hi = math.MinInt64, math.MaxInt64
-	for _, filter := range bound.spec.Filters {
-		if bound.fields[filter.Field] != p.Filter {
+	for _, filter := range filters {
+		if !matchesField(filter.Field) {
 			continue
 		}
 		if filter.Op == "is_not_null" {

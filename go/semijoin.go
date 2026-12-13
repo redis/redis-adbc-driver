@@ -667,9 +667,12 @@ const rowsPerRun = 100
 // outer rows; so a large inner side is built only once the per-row runs have
 // cost about as much, and until then the subquery runs per outer row.
 type semiResult struct {
-	eager bool // build before reading the outer rows (small or in memory)
-	after int  // otherwise, build after this many per-row runs
-	built bool
+	projectedKeys      *segmentSemiKeys
+	projectedErr       error
+	projectedAttempted bool
+	eager              bool // build before reading the outer rows (small or in memory)
+	after              int  // otherwise, build after this many per-row runs
+	built              bool
 	// failed means the body failed to run or returned a key it can't hash;
 	// the subquery then keeps running per outer row.
 	failed bool
@@ -759,7 +762,7 @@ const semiProbePage = 4096
 // other keys are ignored. The outer residual still evaluates the subquery.
 func (e *executor) probeSemiJoin(ctx context.Context, sq *Subquery, rows []map[string]Value, types map[string]ColType) {
 	r := e.semiJoinState(ctx, sq)
-	if r.built || r.failed || r.eager || r.probeFailed || len(rows) == 0 {
+	if r.built || r.failed || r.projectedErr != nil || r.eager || r.probeFailed || len(rows) == 0 {
 		return
 	}
 	sj := sq.semi
@@ -830,6 +833,10 @@ func (e *executor) probeSemiJoin(ctx context.Context, sq *Subquery, rows []map[s
 			firstValues = append(firstValues, v)
 			firstKeys = append(firstKeys, first)
 		}
+	}
+	if !r.projectedAttempted && segmentSemiKeysetWorthwhile(r.inner, len(firstKeys)+len(r.probed)) &&
+		e.buildProjectedSemiKeys(ctx, sq, r) {
+		return
 	}
 	n := len(sj.outer)
 	// IN and residual EXISTS evaluate the group's rows; plain EXISTS only
@@ -1064,6 +1071,12 @@ func (e *executor) semiJoinState(ctx context.Context, sq *Subquery) *semiResult 
 		r.eager = true
 		return r
 	}
+	if _, projected := e.projectedSemiKeyColumn(ctx, sq); projected {
+		r.inner = *plan.meta.SnapshotRows
+		r.eager = r.inner <= semiJoinEagerRows
+		r.after = int(r.inner / rowsPerRun)
+		return r
+	}
 	child := e.isolatedChild()
 	wp, err := child.planWhere(ctx, plan.sel.Where, plan.meta, e.params)
 	if err != nil {
@@ -1234,6 +1247,7 @@ func (e *executor) wholeBuildByCost(ctx context.Context, sq *Subquery, rows []ma
 				return
 			}
 			r.built, r.rows, r.groups, r.rowGroups, r.distinct = true, tmp.rows, tmp.groups, tmp.rowGroups, tmp.distinct
+			r.projectedKeys = tmp.projectedKeys
 			subqueryStats.costBuilds.Add(1)
 			return
 		}
@@ -1252,6 +1266,9 @@ func (e *executor) isolatedChild() *executor {
 // eager siblings over the same table are built from the same scan
 // (buildSharedSemiJoins).
 func (e *executor) buildSemiJoin(ctx context.Context, sq *Subquery, r *semiResult) {
+	if e.buildProjectedSemiKeys(ctx, sq, r) {
+		return
+	}
 	if e.buildSharedSemiJoins(ctx, sq, r) {
 		return
 	}
@@ -1414,9 +1431,26 @@ func (e *executor) evalSemiJoin(env *evalEnv, sq *Subquery) (Value, bool, error)
 	r := e.semiJoinState(env.ctx, sq)
 	// Page probes replace per-row runs; a failed probe resumes the original
 	// per-row and adaptive whole-build strategy.
-	if !r.built && !r.failed && (r.probed == nil || r.probeFailed) &&
+	if !r.built && !r.failed && r.projectedErr == nil && (r.probed == nil || r.probeFailed) &&
 		(r.eager || len(e.cache.memo[sq]) >= r.after || sq.semi.joined && r.runTime >= r.buildCost) {
 		e.buildSemiJoin(env.ctx, sq, r)
+	}
+	if r.projectedErr != nil {
+		return Value{}, true, r.projectedErr
+	}
+	if set := r.projectedKeys; set != nil {
+		ref := sq.semi.outer[0]
+		v, err := env.lookupUp(ref.name, ref.up)
+		if err != nil {
+			return Value{}, false, err
+		}
+		if v.Null {
+			return boolValue(false), true, nil
+		}
+		if !v.T.Kind.isInteger() {
+			return Value{}, false, nil
+		}
+		return boolValue(set.contains(v.I)), true, nil
 	}
 	if !r.built && r.probed == nil {
 		return Value{}, false, nil
@@ -1493,6 +1527,9 @@ func (e *executor) semiJoinTerm(ctx context.Context, sq *Subquery, meta *tableMe
 	r := e.semiJoinState(ctx, sq)
 	if !r.built && !r.failed && r.eager {
 		e.buildSemiJoin(ctx, sq, r)
+	}
+	if r.projectedErr != nil {
+		return "", false, r.projectedErr
 	}
 	if !r.built {
 		return "", false, nil

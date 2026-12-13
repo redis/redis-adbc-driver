@@ -77,6 +77,104 @@ func TestArrowProjectedMultiJoin(t *testing.T) {
 	}
 }
 
+func TestArrowProjectedSixWayJoin(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_TABLE_JOIN_V3_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_TABLE_JOIN_V3_EXTERNAL_TEST=1 on Redis Software with ARROW.SEGMENT.TABLEJOIN.PLAN.V3")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow",
+	}))
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_six_f:orderkey,suppkey,price,discount;"+
+		"public.it_six_o:orderdate,orderkey,custkey;public.it_six_c:custkey,nationkey;"+
+		"public.it_six_s:suppkey,nationkey;public.it_six_n:nationkey,regionkey,name;"+
+		"public.it_six_r:regionkey,name")
+	for _, table := range []string{"it_six_f", "it_six_o", "it_six_c", "it_six_s", "it_six_n", "it_six_r"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec(`CREATE TABLE it_six_f AS SELECT orderkey,suppkey,
+		CAST(price AS DECIMAL(10,2)) AS price,CAST(discount AS DECIMAL(10,2)) AS discount
+		FROM (VALUES (10,10,50,0.10),(11,10,100,0.20),(12,11,30,0.20),
+		(13,10,70,0.10),(10,NULL,100,0),(NULL,10,100,0),(10,10,NULL,0)) v(orderkey,suppkey,price,discount)`)
+	h.exec(`CREATE TABLE it_six_o AS SELECT orderkey,custkey,CAST(day AS DATE) AS orderdate
+		FROM (VALUES (10,1,'1994-01-01'),(11,2,'1994-12-31'),(12,2,'1994-03-01'),(13,1,'1995-01-01'))
+		v(orderkey,custkey,day)`)
+	h.exec(`CREATE TABLE it_six_c AS SELECT * FROM (VALUES (1,7),(2,8)) v(custkey,nationkey)`)
+	h.exec(`CREATE TABLE it_six_s AS SELECT * FROM (VALUES (10,7),(11,8)) v(suppkey,nationkey)`)
+	h.exec(`CREATE TABLE it_six_n AS SELECT * FROM (VALUES (7,1,'East'),(8,2,'West')) v(nationkey,regionkey,name)`)
+	h.exec(`CREATE TABLE it_six_r AS SELECT * FROM (VALUES (1,'ASIA'),(2,'EUROPE')) v(regionkey,name)`)
+	const query = `SELECT n.name,CAST(SUM(f.price * (1 - f.discount)) AS DECIMAL(12,2)) AS revenue
+		FROM it_six_c c,it_six_o o,it_six_f f,it_six_s s,it_six_n n,it_six_r r
+		WHERE c.custkey=o.custkey AND f.orderkey=o.orderkey AND f.suppkey=s.suppkey
+		AND c.nationkey=s.nationkey AND s.nationkey=n.nationkey AND n.regionkey=r.regionkey
+		AND r.name='ASIA' AND o.orderdate>=CAST('1994-01-01' AS DATE)
+		AND o.orderdate<CAST('1995-01-01' AS DATE) GROUP BY n.name ORDER BY revenue DESC`
+	t.Setenv("REDIS_ARROW_SEGMENT_MULTI_JOIN", "0")
+	h.expectRows(query, "East|45.00")
+	t.Setenv("REDIS_ARROW_SEGMENT_MULTI_JOIN", "1")
+	h.expectRows(query, "East|45.00")
+	metrics := projectedJoinMetrics(t, h, query)
+	if metrics["managed_expanded_join_plans"] != 1 || metrics["managed_table_join_build_pages"] != 5 {
+		t.Fatalf("expected one V3 module join using five build pages, got %v", metrics)
+	}
+}
+
+func TestArrowSixWayPlanKeepsCountryMatchAndFactProbe(t *testing.T) {
+	const query = `WITH
+		c(custkey,nationkey) AS (VALUES (1,7)),
+		o(orderkey,custkey,orderdate) AS (VALUES (10,1,DATE '1994-01-01')),
+		f(orderkey,suppkey,price,discount) AS (VALUES (10,10,CAST(50 AS DECIMAL(10,2)),CAST(0.1 AS DECIMAL(10,2)))),
+		s(suppkey,nationkey) AS (VALUES (10,7)),
+		n(nationkey,regionkey,name) AS (VALUES (7,1,'East')),
+		r(regionkey,name) AS (VALUES (1,'ASIA'))
+		SELECT n.name, SUM(f.price * (1 - f.discount)) AS revenue FROM c,o,f,s,n,r
+		WHERE c.custkey=o.custkey AND f.orderkey=o.orderkey AND f.suppkey=s.suppkey
+		AND c.nationkey=s.nationkey AND s.nationkey=n.nationkey AND n.regionkey=r.regionkey
+		AND r.name='ASIA' AND o.orderdate>=CAST('1994-01-01' AS DATE)
+		AND o.orderdate<CAST('1995-01-01' AS DATE) GROUP BY n.name ORDER BY revenue DESC`
+	e, plan := deferredTestPlan(t, query)
+	rowsByTable := map[string]int64{"c": 15_000, "o": 150_000, "f": 600_572, "s": 1_000, "n": 25, "r": 5}
+	for _, item := range plan.meta.join.items {
+		rows := rowsByTable[item.alias]
+		item.base.SnapshotRows = &rows
+		projected := &arrowSegmentProjection{Data: snapshotDataID(item.base.prefix()),
+			Scales: map[string]int32{}, Strings: map[string]bool{}, Stats: map[string]arrowProjectionColumnStats{}}
+		for remaining := rows; remaining > 0; remaining -= arrowManagedSegmentRows {
+			pageRows := int(min(remaining, arrowManagedSegmentRows))
+			projected.Pages = append(projected.Pages, arrowSegmentBounds{Rows: pageRows, IPCBytes: 16 * pageRows})
+		}
+		for _, col := range item.base.Columns {
+			if col.Type.Kind == KindString {
+				projected.Strings[col.field()] = true
+			} else {
+				projected.Scales[col.field()] = int32(col.Type.Scale)
+			}
+			if col.Name == "nationkey" && (item.alias == "c" || item.alias == "s") {
+				projected.Stats[col.field()] = arrowProjectionColumnStats{Distinct: 25, MaxFrequency: int(rows) / 25}
+			}
+		}
+		item.base.SnapshotArrow = projected
+	}
+	env := e.newEnv(context.Background(), plan.meta.types(), nil)
+	_, program, choice, ok := bindArrowMultiJoin(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true)
+	if !ok || len(program.Dimensions) != 5 || plan.meta.join.items[choice.order[0]].alias != "f" {
+		t.Fatalf("expected five build relations and a fact probe, got order %+v and program %+v", choice.order, program)
+	}
+	if len(program.TextFilters) != 1 || len(program.Aggregate.Filters) != 2 {
+		t.Fatalf("expected text region and two order-date bounds, got %+v", program)
+	}
+	for _, dimension := range program.Dimensions {
+		if len(dimension.Keys) == 2 {
+			for _, pair := range dimension.Keys {
+				if program.Fields[pair[0]].Name == "nationkey" && program.Fields[pair[1]].Name == "nationkey" {
+					return
+				}
+			}
+		}
+	}
+	t.Fatal("customer/supplier nation equality was not part of the composite lookup")
+}
+
 func projectedJoinMetrics(t *testing.T, h *sqlHarness, sql string) map[string]int64 {
 	t.Helper()
 	stmt, err := h.conn.NewStatement(h.ctx)

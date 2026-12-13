@@ -18,7 +18,10 @@ import (
 const (
 	arrowTableJoinPlanCommand      = "ARROW.SEGMENT.TABLEJOIN.PLAN"
 	arrowTableJoinExecutionCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V2"
+	arrowTableJoinExpandedCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V3"
 	arrowTableJoinCommand          = "ARROW.SEGMENT.TABLEJOIN"
+	arrowTableJoinMaxRelations     = 5
+	arrowTableJoinV3MaxRelations   = 6
 	arrowTableJoinBuildRows        = 512 * 1024
 	arrowTableJoinBuildPages       = 256
 	arrowTableJoinProbePages       = 4
@@ -226,6 +229,35 @@ func tableJoinProbeFieldPages(ack any, pruning bool, projection *arrowSegmentPro
 	return selected, true, nil
 }
 
+// An INNER build page outside its leading-field range cannot contribute a
+// match. Keep every module predicate on the remaining pages. A LEFT build
+// still needs all pages for match discovery before SQL null-extension.
+func tableJoinBuildPages(program arrowTableJoinProgram, dim int, projection *arrowSegmentProjection, pages []int) []int {
+	multi := len(program.Dimensions) != 0
+	if len(pages) < 2 || multi && program.Dimensions[dim].Left || !multi && program.Left {
+		return pages
+	}
+	lo, hi, bounded := arrowFixedFilterBounds(program.Aggregate.Filters, func(slot int) bool {
+		field := program.Fields[slot]
+		return field.Name == projection.Filter &&
+			(multi && field.Relation == dim+1 || !multi && field.Build)
+	})
+	if !bounded {
+		return pages
+	}
+	first := pages[0]
+	pages = slices.DeleteFunc(pages, func(i int) bool {
+		page := projection.Pages[i]
+		return !page.HasFilter || lo > hi || page.Min > hi || page.Max < lo
+	})
+	// The plan command requires at least one key per build relation. One
+	// disjoint page still lets the ordinary module filter prove emptiness.
+	if len(pages) == 0 {
+		pages = append(pages, first)
+	}
+	return pages
+}
+
 func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
 	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 || len(aggs) == 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
@@ -233,11 +265,16 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 		return nil, false, nil
 	}
 	jp := plan.meta.join
-	if jp == nil || len(jp.items) < 2 || len(jp.items) > 5 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
+	if jp == nil || len(jp.items) < 2 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
 		return nil, false, nil
 	}
-	multi := len(jp.items) > 2
 	direct := e.store.client.(*directRedisClient)
+	relations := len(jp.items)
+	expanded := relations > arrowTableJoinMaxRelations
+	if relations > arrowTableJoinV3MaxRelations || expanded && !direct.segmentJoinExpanded {
+		return nil, false, nil
+	}
+	multi := relations > 2
 	if multi && (!direct.segmentMultiJoin || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN")) {
 		return nil, false, nil
 	}
@@ -288,10 +325,12 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 	if len(probePages) == 0 {
 		return nil, false, nil
 	}
+	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	buildKeys := make([]string, 0)
 	var buildRows, buildIPCBytes int64
+	var buildPrunedPages int64
 	var buildRowsByRelation, buildBytesByRelation []int64
-	for _, i := range choice.order[1:] {
+	for dim, i := range choice.order[1:] {
 		table := jp.items[i].base
 		pages, err := table.SnapshotArrow.allPages(*table.SnapshotRows)
 		if err != nil {
@@ -299,6 +338,14 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 		}
 		if len(pages) == 0 {
 			return nil, false, nil
+		}
+		if prunePages {
+			unpruned := len(pages)
+			pages = tableJoinBuildPages(program, dim, table.SnapshotArrow, pages)
+			buildPrunedPages += int64(unpruned - len(pages))
+			if multi {
+				program.Dimensions[dim].Pages = len(pages)
+			}
 		}
 		var rows, bytes int64
 		for _, page := range pages {
@@ -319,7 +366,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 	probeField := program.Fields[keys[0][0]].Name
 	program.ProbeBounds = !firstLeft && len(keys) == 1 &&
 		(probeField == probeTable.SnapshotArrow.Filter || direct.segmentMultiJoin) &&
-		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
+		prunePages
 	program.SparseProbeKeys = program.ProbeBounds && direct.segmentMultiJoin &&
 		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_SPARSE_PROBE")
 	program.PreaggregateCounts = direct.segmentMultiJoin &&
@@ -332,6 +379,9 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			Memoize:      arrowReadOptimizationEnabled("REDIS_ARROW_JOIN_MEMOIZE"),
 			Parallel:     arrowReadOptimizationEnabled("REDIS_ARROW_PARALLEL_JOIN"),
 		}
+	}
+	if expanded {
+		prepare = arrowTableJoinExpandedCommand
 	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
@@ -491,7 +541,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			e.diagnostics.setPlan(map[string]any{"kind": "managed_arrow_multiway_join", "order": order,
 				"estimated_work": choice.cost, "estimated_rows_by_step": choice.estimatedRows,
 				"probe_pages": len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
-				"build_pages": len(buildKeys), "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
+				"build_pages": len(buildKeys), "build_pruned_pages": buildPrunedPages, "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
 				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
 				"partial_groups": partialGroups, "build_ns": buildNanos,
 				"probe_and_merge_ns": time.Since(probeStart).Nanoseconds()})
@@ -509,7 +559,11 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			if multi {
 				m.managedMultiJoinPlans.Add(1)
 			}
+			if expanded {
+				m.managedExpandedJoinPlans.Add(1)
+			}
 			m.managedTableJoinBuildPages.Add(int64(len(buildKeys)))
+			m.managedTableJoinBuildPrunedPages.Add(buildPrunedPages)
 			m.managedTableJoinProbePages.Add(int64(len(probePages)))
 			m.managedTableJoinPrunedPages.Add(int64(unpruned - len(probePages)))
 		}
