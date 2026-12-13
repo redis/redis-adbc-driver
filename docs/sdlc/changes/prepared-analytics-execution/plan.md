@@ -59,3 +59,17 @@ checks passed. The full sequential unit suite failed newly merged
 a part-brand candidate and exact residual remained. This is under investigation;
 no successful integrated-head validation is claimed. Redis-dependent cases skip
 without an endpoint.
+
+The initial integration also exposed an upstream local-join disjunction
+regression: `unionTerm` accepted a weaker common-brand union before the newly
+marked compound disjunction could produce its full size/container candidates.
+For that existing opt-in marker only, try the bounded compound candidate first
+and retain its exact residual; unsupported shapes keep the existing union
+fallback. The unchanged strong `TestLocalJoinQ19PartDisjunction` failed before
+and passed after this correction. The focused integration set, including native
+partials without dictionary IDs and raw-rollup parity/fallback, passed.
+
+After the local-disjunction integration correction, the full sequential Go unit
+suite passed (root package 48.477 seconds; every subpackage passed), and vet,
+formatting and diff checks passed. This validates the integrated Go tree locally;
+it does not retime or relabel the frozen candidate.
