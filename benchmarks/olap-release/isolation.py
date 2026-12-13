@@ -867,14 +867,19 @@ def engine_worker(args):
                                     "window_radix_sort_partitions",
                                     "window_integer_partition_rows",
                                     "window_running_extrema_rows",
+                                    "fixed_width_full_join_rows",
+                                    "managed_join_group_memo_hits",
                                     "segment_semijoin_keyset_pages", "segment_semijoin_keyset_bytes",
                                     "segment_semijoin_reused_pages", "segment_semijoin_positional_pages",
+                                    "segment_semijoin_hash_filtered_rows",
                                     "managed_weighted_join_rows", "managed_weighted_projected_join_rows",
                                     "managed_derived_join_plans", "managed_v4_join_plans",
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",
                                     "managed_join_column_comparisons", "managed_join_conditional_sums",
                                     "managed_join_predicate_pruned_pages", "managed_window_join_plans", "managed_window_join_groups",
-                                    "segment_semijoin_witness_pages", "segment_semijoin_witness_bytes") + compute_keys
+                                    "segment_semijoin_witness_pages", "segment_semijoin_witness_bytes",
+                                    "segment_semijoin_witness_pages_pruned",
+                                    "segment_semijoin_witness_request_key_bytes") + compute_keys
                 if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
                        for key in performance_keys):
                     raise ValueError("invalid Arrow scan performance metrics")

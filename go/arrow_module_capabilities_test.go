@@ -1,0 +1,100 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	goredis "github.com/redis/go-redis/v9"
+)
+
+// Return COMMAND INFO metadata by requested command name, rather than by its
+// position. This catches independent optional capabilities sharing an index.
+// The hook answers both probes without opening a Redis connection.
+type arrowModuleCapabilityReplies struct {
+	anti, conditional, missingV5 bool
+	optionalLimit                int
+	calls                        int
+}
+
+func (*arrowModuleCapabilityReplies) DialHook(next goredis.DialHook) goredis.DialHook {
+	return next
+}
+func (*arrowModuleCapabilityReplies) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
+func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
+	return func(_ context.Context, command goredis.Cmder) error {
+		args := command.Args()
+		if command.Name() != "command" || len(args) < 3 || !strings.EqualFold(fmt.Sprint(args[1]), "info") {
+			err := fmt.Errorf("unexpected capability probe %v", args)
+			command.SetErr(err)
+			return err
+		}
+		h.calls++
+		optional := !strings.EqualFold(fmt.Sprint(args[2]), "ARROW.HMGET")
+		reply := make([]any, len(args)-2)
+		for i, argument := range args[2:] {
+			name := strings.ToUpper(fmt.Sprint(argument))
+			present := true
+			switch name {
+			case "ARROW.HASHFILTER.ANTIBITMAP":
+				present = h.anti
+			case arrowTableJoinConditionalCommand:
+				present = h.conditional
+			case arrowTableJoinExpressionCommand:
+				present = !h.missingV5
+			}
+			if present {
+				reply[i] = []any{strings.ToLower(name), int64(-1), []any{"readonly"}, int64(0), int64(0), int64(0), []any{}, []any{}, []any{}, []any{}}
+			}
+		}
+		if optional && h.optionalLimit >= 0 {
+			reply = reply[:min(h.optionalLimit, len(reply))]
+		}
+		command.(interface{ SetVal(any) }).SetVal(reply)
+		return nil
+	}
+}
+
+func TestArrowModuleConditionalAndAntiBitmapCapabilitiesAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		anti, conditional         bool
+		limit                     int
+		missingV5                 bool
+		wantAnti, wantConditional bool
+	}{
+		{"anti only", true, false, -1, false, true, false},
+		{"V6 only", false, true, -1, false, false, true},
+		{"both", true, true, -1, false, true, true},
+		{"neither", false, false, -1, false, false, false},
+		{"old empty optional reply", true, true, 0, false, false, false},
+		{"old execution reply", true, true, 8, false, false, false},
+		{"old V5 reply", true, true, 13, false, false, false},
+		{"old witness reply", true, true, 14, false, false, false},
+		{"anti without V6 tail", true, true, 15, false, true, false},
+		{"V6 requires V5", true, true, -1, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{anti: tc.anti, conditional: tc.conditional,
+				optionalLimit: tc.limit, missingV5: tc.missingV5}
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if replies.calls != 2 || !client.hashAggregate {
+				t.Fatalf("base/optional probes not exercised: calls=%d aggregate=%v", replies.calls, client.hashAggregate)
+			}
+			if client.hashFilterAntiBitmap != tc.wantAnti || client.segmentJoinConditionalSums != tc.wantConditional {
+				t.Fatalf("anti=%v V6=%v, want anti=%v V6=%v", client.hashFilterAntiBitmap,
+					client.segmentJoinConditionalSums, tc.wantAnti, tc.wantConditional)
+			}
+		})
+	}
+}

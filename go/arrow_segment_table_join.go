@@ -619,6 +619,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
+		var groupMemoHits int64
 		var buildDictionaries, probeDictionaries int64
 		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
 		probeStart := time.Now()
@@ -702,6 +703,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 					}
 					probeDictionaries += n
 				}
+				if raw, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_group_memo_hits"); ok {
+					if count, err := strconv.ParseInt(raw, 10, 64); err == nil && count > 0 && count <= 1<<22 {
+						groupMemoHits += count
+					}
+				}
 				if execution := program.Execution; execution != nil {
 					for _, receipt := range []struct {
 						key     string
@@ -750,6 +756,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedTableJoinPlans.Add(1)
 			m.managedTableJoinPipelines.Add(pipelines)
 			m.managedJoinMemoHits.Add(memoHits)
+			m.managedJoinGroupMemoHits.Add(groupMemoHits)
 			m.managedJoinIndexPages.Add(indexedPages)
 			m.managedJoinIndexSkipped.Add(indexedRowsSkipped)
 			m.managedJoinParallelBatches.Add(parallelBatches)
