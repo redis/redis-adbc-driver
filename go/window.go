@@ -721,6 +721,9 @@ type windowSet struct {
 	zone                                                 tzZone // the session time zone, for RANGE offsets
 	radixSort                                            bool
 	radixPartitions                                      int
+	fixedWidthSort                                       bool
+	fixedWidthSortPartitions                             int
+	skipPeers                                            bool
 	runningExtrema                                       bool
 	runningExtremaRows                                   int64
 	prefixAggregates, compactPrefixSum, sharedFrames     bool
@@ -770,6 +773,9 @@ func windowOrderDomains(domains []Kind, keys []Value) bool {
 // If proving order, write the peer layout during the check. A descending
 // pair invalidates the speculative boundaries before the normal sort.
 func (ws *windowSet) markPeers(ctx context.Context, start, end int, proveOrder bool) (bool, error) {
+	if ws.skipPeers && !proveOrder {
+		return true, nil
+	}
 	before := len(ws.groupStart)
 	var domains [8]Kind
 	for i := start; i < end; i++ {
@@ -783,18 +789,22 @@ func (ws *windowSet) markPeers(ctx context.Context, start, end int, proveOrder b
 			return false, nil
 		}
 		if i == start {
-			ws.groupStart = append(ws.groupStart, i)
+			if !ws.skipPeers {
+				ws.groupStart = append(ws.groupStart, i)
+			}
 		} else {
 			order := compareKeys(ws.okey(ws.perm[i-1]), ws.okey(ws.perm[i]), ws.order)
 			if proveOrder && order > 0 {
 				ws.groupStart = ws.groupStart[:before]
 				return false, nil
 			}
-			if order != 0 {
+			if order != 0 && !ws.skipPeers {
 				ws.groupStart = append(ws.groupStart, i)
 			}
 		}
-		ws.grp[i] = len(ws.groupStart) - 1
+		if !ws.skipPeers {
+			ws.grp[i] = len(ws.groupStart) - 1
+		}
 	}
 	return true, nil
 }
@@ -858,8 +868,20 @@ func (ws *windowSet) orderAndMarkPartition(ctx context.Context, start, end int, 
 		}
 		if radix {
 			ws.radixPartitions++
-		} else if err := ws.sortRange(ctx, start, end, 0); err != nil {
-			return false, err
+		} else {
+			sorted := false
+			if ws.fixedWidthSort {
+				var err error
+				sorted, err = ws.sortFixedWidthPartition(ctx, start, end)
+				if err != nil {
+					return false, err
+				}
+			}
+			if sorted {
+				ws.fixedWidthSortPartitions++
+			} else if err := ws.sortRange(ctx, start, end, 0); err != nil {
+				return false, err
+			}
 		}
 	}
 	_, err := ws.markPeers(ctx, start, end, false)
@@ -994,7 +1016,11 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 		ws.perm[fill[p]] = i
 		fill[p]++
 	}
-	ws.grp = make([]int, n)
+	ws.skipPeers = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_SKIP_PREFIX_PEERS") && peerFreePrefixWindows(g.calls)
+	if !ws.skipPeers {
+		ws.grp = make([]int, n)
+	}
+	ws.fixedWidthSort = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_FIXED_WIDTH_SORT")
 	reuseOrder := arrowReadOptimizationEnabled("REDIS_WINDOW_ORDER_REUSE")
 	ws.radixSort = arrowReadOptimizationEnabled("REDIS_WINDOW_RADIX_SORT")
 	ws.runningExtrema = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_RUNNING_EXTREMA")
@@ -1013,7 +1039,15 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 	if metrics != nil && ws.radixPartitions > 0 {
 		metrics.windowRadixSortPartitions.Add(int64(ws.radixPartitions))
 	}
-	ws.groupStart = append(ws.groupStart, n)
+	if metrics != nil {
+		metrics.windowFixedWidthSortPartitions.Add(int64(ws.fixedWidthSortPartitions))
+		if ws.skipPeers {
+			metrics.windowPeerLayoutSkippedRows.Add(int64(n))
+		}
+	}
+	if !ws.skipPeers {
+		ws.groupStart = append(ws.groupStart, n)
+	}
 
 	for j, c := range g.calls {
 		vals := make([]Value, n)
