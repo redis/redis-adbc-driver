@@ -123,3 +123,33 @@ func TestArrowModuleTextAnyCapabilityIsIndependent(t *testing.T) {
 		})
 	}
 }
+
+// Native witnesses and text-any share V7, but only text-any requires V6.
+func TestArrowModuleWitnessCapability(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		v7, missingV5 bool
+		limit         int
+		want          bool
+	}{
+		{"V7 without V6", true, false, -1, true},
+		{"missing V7", false, false, -1, false},
+		{"V7 requires V5", true, true, -1, false},
+		{"truncated before V7", true, false, 16, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{textAny: tc.v7, missingV5: tc.missingV5, optionalLimit: tc.limit}
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinWitness != tc.want {
+				t.Fatalf("native witnesses=%v want %v", client.segmentJoinWitness, tc.want)
+			}
+			if client.segmentJoinTextAny {
+				t.Fatal("text-any enabled without V6")
+			}
+		})
+	}
+}

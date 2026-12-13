@@ -642,6 +642,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentJoinExpressions = direct.segmentJoinExecution && len(optional) >= 13 && optional[12] != nil
 		direct.segmentJoinConditionalSums = direct.segmentJoinExpressions && len(optional) >= 16 && optional[15] != nil
 		direct.segmentJoinTextAny = direct.segmentJoinConditionalSums && direct.segmentJoinProjection && len(optional) >= 17 && optional[16] != nil
+		direct.segmentJoinWitness = direct.segmentJoinExpressions && len(optional) >= 17 && optional[16] != nil
 	}
 	return nil
 }
