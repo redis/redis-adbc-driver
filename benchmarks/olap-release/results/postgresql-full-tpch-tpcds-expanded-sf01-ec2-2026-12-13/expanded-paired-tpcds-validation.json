@@ -67,6 +67,9 @@
     "same_loaded_fixture": true,
     "source_duckdb_sha256": "c2057b70ef70b18339514dfd01c99971f7ae08adec19067bd8639aca94808181",
     "source_table_row_counts_match": true,
+    "supplemental_arrow_ipc_fingerprints_match": 13,
+    "supplemental_arrow_ipc_fingerprints_total": 24,
+    "supplemental_canonical_recheck_status": "export failed",
     "validated_executions_per_engine_per_query": 4
   }
 }
