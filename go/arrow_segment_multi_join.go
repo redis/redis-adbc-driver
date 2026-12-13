@@ -42,10 +42,10 @@ type arrowMultiJoinChoice struct {
 func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
-	return bindArrowMultiJoinOptions(plan, wp, aggs, env, supportsTextSets, false)
+	return bindArrowMultiJoinOptions(plan, wp, aggs, env, supportsTextSets, false, false)
 }
 
-func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection bool) (
+func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsComparisons bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
 	var bound arrowFixedBinding
@@ -80,6 +80,7 @@ func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 	var numeric []Expr
 	var textColumns []columnMeta
 	var textFilters []arrowMultiJoinTextFilter
+	var comparisonColumns [][2]columnMeta
 	filters := make([][]Expr, size)
 	type term struct {
 		predicate Expr
@@ -124,6 +125,16 @@ func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 		if leftOn {
 			return bound, program, choice, false
 		}
+		if supportsComparisons && len(ref) == 1 && local && jp.items[ref[0]].kind != "LEFT" {
+			if l, r, op, ok := bindArrowJoinComparison(plan.meta, expr); ok {
+				if len(comparisonColumns) == 16 {
+					return bound, program, choice, false
+				}
+				comparisonColumns = append(comparisonColumns, [2]columnMeta{l, r})
+				program.Comparisons = append(program.Comparisons, arrowJoinComparison{Op: op})
+				continue
+			}
+		}
 		col, predicate, text := bindArrowMultiJoinText(plan.meta, expr, supportsTextSets)
 		if !text && supportsProjection {
 			col, predicate, text = bindArrowMultiJoinLike(plan.meta, expr)
@@ -163,6 +174,10 @@ func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 		textFilters[i].Field = bound.slot(col)
 	}
 	program.TextFilters = textFilters
+	for i, cols := range comparisonColumns {
+		program.Comparisons[i].Left = bound.slot(cols[0])
+		program.Comparisons[i].Right = bound.slot(cols[1])
+	}
 	order := make([]int, size)
 	for i, relation := range choice.order {
 		order[relation] = i

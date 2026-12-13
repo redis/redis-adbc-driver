@@ -2533,7 +2533,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
+	groups, ok, err := e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
+	if !ok && err == nil {
+		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
+	}
 	if !ok && err == nil {
 		groups, ok, err = e.segmentUnionAverage(ctx, plan, wp, aggs, env, params)
 	}
