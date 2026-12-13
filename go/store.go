@@ -312,7 +312,8 @@ type tableMeta struct {
 	memPos         *memPositional
 	planConstants  map[string]Value // query-only immutable facts, never persisted
 
-	orderedPrefix *orderedPrefixWindow // prepared for a derived window with an ordered limit
+	orderedPrefix  *orderedPrefixWindow // prepared for a derived window with an ordered limit
+	fullProjection *fullJoinProjection  // optional positional input to such a window
 	// dups are the names (in lower case) that more than one column of an
 	// in-memory relation has (see nameColumns).
 	dups map[string]bool

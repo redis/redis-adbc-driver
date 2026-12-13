@@ -90,8 +90,9 @@ type executor struct {
 	now                      time.Time // CURRENT_TIMESTAMP etc., fixed per statement
 	// noTemp stops unqualified names from resolving to temporary objects
 	// (inside permanent views).
-	noTemp            bool
-	orderedPrefixFrom *SelectStmt // derived window that may serve a small ordered limit
+	noTemp             bool
+	orderedPrefixFrom  *SelectStmt // derived window that may serve a small ordered limit
+	orderedPrefixInput *SelectStmt // optional projected FULL join supplying that window
 	// returning is the RETURNING list of the INSERT, UPDATE, DELETE or
 	// MERGE being run (see returning.go).
 	returning *returning
