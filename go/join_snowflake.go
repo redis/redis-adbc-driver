@@ -819,30 +819,40 @@ func snowflakeParallelCheck(x Expr) (ok, constant bool) {
 // 1/snowflakeBroadFactShare of its row sequence is scanned in parallel.
 const snowflakeBroadFactShare = 8
 
-// broadSnowflakeFact reports whether the fact's Search filter matches a large
-// share of its rows, by the same index count the join order uses. The count
-// only selects a plan: the parallel scan still evaluates the full predicate.
-func (e *executor) broadSnowflakeFact(ctx context.Context, base, view *tableMeta, query string) (bool, error) {
+// snowflakeCandidateEstimate counts index matches using the same proof as
+// join ordering. The result only chooses how workers read their ranges.
+func (e *executor) snowflakeCandidateEstimate(ctx context.Context, base, view *tableMeta, query string) (matches, rows int64, err error) {
 	last, err := e.store.rowSequence(ctx, base)
 	if err != nil || last <= 0 {
-		return false, nil
+		return 0, 0, cancelled(ctx)
 	}
 	var n int64
 	if base.SnapshotOverlay {
 		if !e.snapshotIndexable(ctx, base) {
-			return false, nil
+			return 0, 0, cancelled(ctx)
 		}
 		n, err = e.store.countSnapshotCandidates(ctx, base, query)
 	} else {
 		n, err = e.store.countMatches(ctx, view.index(), query)
 	}
 	if err != nil {
-		if ce := cancelled(ctx); ce != nil {
-			return false, ce
-		}
-		return false, nil
+		return 0, 0, cancelled(ctx)
 	}
-	return n*snowflakeBroadFactShare >= last, nil
+	return n, last, nil
+}
+
+func parallelSnowflakeMatches(matches, rows int64) bool {
+	return rows > 0 && matches >= 1+(rows-1)/snowflakeBroadFactShare
+}
+
+// A moderately selective RAM filter saves enough HASH reads to justify
+// querying Search in each worker range. Dense and unproven filters retain
+// directory scans, and sparse filters retain the established serial path.
+func (e *executor) parallelSnowflakeIndexRanges(ctx context.Context, meta *tableMeta, matches, rows int64) bool {
+	return arrowReadOptimizationEnabled("REDIS_ARROW_PARALLEL_SNOWFLAKE_INDEX_RANGES") && e.arrowIndexCandidatesAvailable(ctx) &&
+		!e.store.flexEnabled() && e.outer == nil && rows < exactDoubleLimit &&
+		len(meta.SnapshotSegments) == 0 && meta.SnapshotRows != nil &&
+		parallelSnowflakeMatches(matches, rows) && matches <= rows/2
 }
 
 // snowflakeParallelDimensionRows is the smallest single-table branch read in
@@ -938,6 +948,7 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 	scope := snapshotOf(ctx)
 	var cands *snapshotCandidateScan
 	var candBounds [][2]string
+	var indexRanges bool
 	if wp.query != "*" {
 		if predicate == nil {
 			return false, nil
@@ -949,10 +960,11 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 		if cands == nil && !over {
 			// Flex refusing the complete candidates proves a large set;
 			// otherwise ask the same index count the join order uses.
-			broad, err := e.broadSnowflakeFact(ctx, base, view, wp.query)
-			if err != nil || !broad {
+			matches, rows, err := e.snowflakeCandidateEstimate(ctx, base, view, wp.query)
+			if err != nil || !parallelSnowflakeMatches(matches, rows) {
 				return err != nil, err
 			}
+			indexRanges = keepStore != nil && e.parallelSnowflakeIndexRanges(ctx, view, matches, rows)
 		}
 	}
 	var grant, chunks int
@@ -989,12 +1001,14 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 		if chunks = starFactChunkCount(last, grant); chunks == 0 {
 			return false, nil
 		}
-		// Exact directories, as the parallel fact reader: the complete filter
-		// is checked on every row, never only its Search form.
+		// The full predicate is checked on every candidate from either source.
 		copy := *view
 		copy.SnapshotOverlay = true
 		view = &copy
-		wp.query, wp.residual, wp.original = "*", predicate, predicate
+		wp.residual, wp.original = predicate, predicate
+		if !indexRanges {
+			wp.query = "*"
+		}
 	}
 	capacity := ownedFactRowCapacity(len(need))
 	results := make([][]map[string]Value, chunks)
@@ -1044,7 +1058,10 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 				} else {
 					bounds := starFactChunkRange(last, chunks, chunk)
 					bounds.cap = starChunkRows
-					req.ranges = &bounds
+					if indexRanges {
+						bounds.hi = min(bounds.hi, last)
+					}
+					req.ranges, req.joinIndexRange = &bounds, indexRanges
 				}
 				err := local.scanPages(child, req, params, func(rows []map[string]Value) error {
 					if capped.Load() || total.Add(int64(len(rows))) > limit {
