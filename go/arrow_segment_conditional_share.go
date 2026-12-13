@@ -106,7 +106,7 @@ func (e *executor) arrowDerivedConditionalShare(ctx context.Context, outer, inne
 	stmt.Where = andAll(residual)
 	groups, used, err := e.arrowSegmentTableJoinGroups(ctx, &selectPlan{meta: &meta, sel: &stmt},
 		wherePlan{residual: stmt.Where}, []*Func{layout.amount}, params,
-		[]arrowJoinProjectionGroup{layout.year, {output: label.neighbor}}, nil)
+		[]arrowJoinProjectionGroup{layout.year, {output: label.neighbor}}, nil, nil, nil)
 	if !used || err != nil {
 		return nil, used, err
 	}
