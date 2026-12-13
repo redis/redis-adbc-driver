@@ -77,14 +77,14 @@ func TestArrowMultiJoinTextAnyExternal(t *testing.T) {
 	}
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow", OptionStringQueryWorkers: "1"}))
 	t.Setenv("REDIS_ARROW_SEGMENT_MULTI_JOIN", "1")
-	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_any_f:k,v;public.it_any_d:k,a,b;public.it_any_p:k")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_any_f:k,v;public.it_any_d:k,a,b;public.it_any_p:k,pad")
 	for _, table := range []string{"it_any_f", "it_any_d", "it_any_p"} {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
 	h.exec(`CREATE TABLE it_any_f AS SELECT * FROM (VALUES(1,10),(1,NULL),(2,-5),(3,7),(4,100),(NULL,9)) v(k,v)`)
 	h.exec(`CREATE TABLE it_any_d AS SELECT * FROM (VALUES(1,'N',NULL),(1,NULL,'N'),(2,'N','Y'),(3,NULL,'Y'),(4,'Y','Y')) v(k,a,b)`)
-	h.exec(`CREATE TABLE it_any_p AS SELECT * FROM (VALUES(1),(2),(3),(4)) v(k)`)
+	h.exec(`CREATE TABLE it_any_p AS SELECT * FROM (VALUES(1,1),(2,1),(3,1),(4,1)) v(k,pad)`)
 	const query = `SELECT COUNT(*),SUM(f.v) FROM it_any_f f JOIN it_any_d d ON f.k=d.k JOIN it_any_p p ON f.k=p.k WHERE (d.a='N' OR d.b='N')`
 	for _, test := range []struct{ sql, want string }{
 		{query, "5|15"},
