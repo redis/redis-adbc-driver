@@ -3,6 +3,8 @@
 
 package redis
 
+import "strings"
+
 type arrowJoinTextCase struct {
 	Op     string   `json:"op"`
 	Values []string `json:"values"`
@@ -85,4 +87,55 @@ func (b *arrowFixedBinding) joinTextCase(meta *tableMeta, expr *Case) arrowFixed
 	width, scale := numericShape(t)
 	b.spec.Scales = append(b.spec.Scales, &scale)
 	return arrowFixedShape{&arrowFixedExpr{Op: "field", Field: &slot}, t.Kind, width, scale}
+}
+
+// V6 retains CASE's lazy evaluation: the module evaluates this numeric input
+// only when the projected text predicate is true. FALSE and UNKNOWN add the
+// explicit ELSE zero, including when the unselected input would fail or NULL.
+func (b *arrowFixedBinding) joinConditionalSum(meta *tableMeta, expr *Case) (arrowFixedShape, *int) {
+	if !b.conditionalSums || !b.joinExpressions || expr.Operand != nil || len(expr.Whens) != 1 {
+		return arrowFixedShape{}, nil
+	}
+	otherwise, ok := expr.Else.(*Literal)
+	if !ok || otherwise.Unknown || otherwise.V.Null || !otherwise.V.T.Kind.isInteger() || otherwise.V.I != 0 {
+		return arrowFixedShape{}, nil
+	}
+	col, op, pattern, ok := bindArrowSegmentLike(meta, expr.Whens[0].When)
+	if !ok || op != "like" || !strings.HasSuffix(pattern, "%") || strings.Contains(pattern[:len(pattern)-1], "%") {
+		return arrowFixedShape{}, nil
+	}
+	then := expr.Whens[0].Then
+	nested := false
+	walkExpr(then, func(node Expr) {
+		if _, ok := node.(*Case); ok {
+			nested = true
+		}
+	})
+	if nested {
+		return arrowFixedShape{}, nil
+	}
+	shape := b.expression(meta, then, 0)
+	if shape.expr == nil {
+		return arrowFixedShape{}, nil
+	}
+	// The SUM partial is encoded at the numeric branch's exact scale.
+	// Admit CASE only when resolving its ELSE zero preserves that kind and
+	// scale. Wider decimal precision is harmless; numeric node overflow
+	// checks still belong to the original THEN operations.
+	result, err := inferType(expr, meta.types(), nil)
+	if err != nil || result.Kind != shape.kind || result.Scale != shape.scale {
+		return arrowFixedShape{}, nil
+	}
+	precision, _ := numericShape(result)
+	shape.width = max(shape.width, precision)
+	if b.joinCases == nil {
+		b.joinCases = make(map[int]arrowJoinCaseInput)
+	}
+	slot := len(b.fields)
+	b.joinCases[slot] = arrowJoinCaseInput{column: col,
+		spec: arrowJoinTextCase{Op: "like_prefix", Values: []string{strings.TrimSuffix(pattern, "%")}}}
+	b.fields = append(b.fields, "")
+	zero := int32(0)
+	b.spec.Scales = append(b.spec.Scales, &zero)
+	return shape, &slot
 }

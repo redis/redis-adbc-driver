@@ -16,21 +16,22 @@ import (
 )
 
 const (
-	arrowTableJoinPlanCommand       = "ARROW.SEGMENT.TABLEJOIN.PLAN"
-	arrowTableJoinExecutionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V2"
-	arrowTableJoinExpandedCommand   = "ARROW.SEGMENT.TABLEJOIN.PLAN.V3"
-	arrowTableJoinProjectionCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V4"
-	arrowTableJoinExpressionCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V5"
-	arrowTableJoinCommand           = "ARROW.SEGMENT.TABLEJOIN"
-	arrowTableJoinMaxRelations      = 5
-	arrowTableJoinV3MaxRelations    = 6
-	arrowTableJoinBuildRows         = 512 * 1024
-	arrowTableJoinBuildPages        = 256
-	arrowTableJoinProbePages        = 4
-	arrowTableJoinProbePipeline     = 2
-	arrowTableJoinMaxMatches        = 64
-	arrowWindowJoinMaxGroups        = 64 * 1024
-	arrowWindowJoinMaxAccumulators  = 128 * 1024
+	arrowTableJoinPlanCommand        = "ARROW.SEGMENT.TABLEJOIN.PLAN"
+	arrowTableJoinExecutionCommand   = "ARROW.SEGMENT.TABLEJOIN.PLAN.V2"
+	arrowTableJoinExpandedCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V3"
+	arrowTableJoinProjectionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V4"
+	arrowTableJoinExpressionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V5"
+	arrowTableJoinConditionalCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V6"
+	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
+	arrowTableJoinMaxRelations       = 5
+	arrowTableJoinV3MaxRelations     = 6
+	arrowTableJoinBuildRows          = 512 * 1024
+	arrowTableJoinBuildPages         = 256
+	arrowTableJoinProbePages         = 4
+	arrowTableJoinProbePipeline      = 2
+	arrowTableJoinMaxMatches         = 64
+	arrowWindowJoinMaxGroups         = 64 * 1024
+	arrowWindowJoinMaxAccumulators   = 128 * 1024
 )
 
 type arrowTableJoinField struct {
@@ -65,10 +66,10 @@ type arrowTableJoinProgram struct {
 // LEFT join only ON equalities can determine matches. Every WHERE condition
 // retains its position after null extension.
 func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int) (arrowFixedBinding, arrowTableJoinProgram, bool) {
-	return bindArrowTableJoinOptions(plan, wp, aggs, env, build, false)
+	return bindArrowTableJoinOptions(plan, wp, aggs, env, build, false, false)
 }
 
-func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions bool) (arrowFixedBinding, arrowTableJoinProgram, bool) {
+func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions, conditionalSums bool) (arrowFixedBinding, arrowTableJoinProgram, bool) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	jp := plan.meta.join
@@ -156,7 +157,7 @@ func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 		return bound, program, false
 	}
 
-	bound, ok := bindArrowFixedPlanExpressions(plan, wherePlan{residual: andAll(filters)}, aggs, env, true, false, true, false, expressions)
+	bound, ok := bindArrowFixedPlanExpressions(plan, wherePlan{residual: andAll(filters)}, aggs, env, true, false, true, false, expressions, conditionalSums)
 	if !ok {
 		return bound, program, false
 	}
@@ -378,17 +379,17 @@ func tableJoinBuildRows(table *tableMeta, program arrowTableJoinProgram) int64 {
 // size can favor a larger hash table when the other relation has a selective
 // predicate. LEFT joins keep their required direction, and all module limits
 // still apply before a candidate can become the build relation.
-func bindArrowTableJoinBuild(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions, prunePages bool) (arrowFixedBinding, arrowTableJoinProgram, int, bool) {
+func bindArrowTableJoinBuild(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions, conditionalSums, prunePages bool) (arrowFixedBinding, arrowTableJoinProgram, int, bool) {
 	jp := plan.meta.join
 	m := jp.items[build].base
 	if *m.SnapshotRows > arrowTableJoinBuildRows || len(m.SnapshotArrow.Pages) > arrowTableJoinBuildPages {
 		return arrowFixedBinding{}, arrowTableJoinProgram{}, build, false
 	}
-	bound, program, ok := bindArrowTableJoinOptions(plan, wp, aggs, env, build, expressions)
+	bound, program, ok := bindArrowTableJoinOptions(plan, wp, aggs, env, build, expressions, conditionalSums)
 	other := jp.items[1-build].base
 	if ok && prunePages && !program.Left &&
 		*other.SnapshotRows <= arrowTableJoinBuildRows && len(other.SnapshotArrow.Pages) <= arrowTableJoinBuildPages {
-		otherBound, otherProgram, otherOK := bindArrowTableJoinOptions(plan, wp, aggs, env, 1-build, expressions)
+		otherBound, otherProgram, otherOK := bindArrowTableJoinOptions(plan, wp, aggs, env, 1-build, expressions, conditionalSums)
 		if otherOK && tableJoinBuildRows(other, otherProgram) < tableJoinBuildRows(m, program) {
 			bound, program, build = otherBound, otherProgram, 1-build
 		}
@@ -451,7 +452,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, false, nil
 		}
 		expressions := direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS")
-		bound, program, build, ok = bindArrowTableJoinBuild(plan, wp, aggs, env, build, expressions, prunePages)
+		conditionalSums := expressions && direct.segmentJoinConditionalSums && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_CONDITIONAL_SUMS")
+		bound, program, build, ok = bindArrowTableJoinBuild(plan, wp, aggs, env, build, expressions, conditionalSums, prunePages)
 		choice.order = []int{1 - build, build}
 	}
 	if !ok {
@@ -544,6 +546,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	if !multi && (len(program.Comparisons) != 0 || len(bound.joinCases) != 0 || len(program.TextFilters) != 0) {
 		prepare = arrowTableJoinExpressionCommand
+	}
+	if slices.ContainsFunc(program.Aggregate.Reductions, func(r arrowFixedReduction) bool { return r.When != nil }) {
+		prepare = arrowTableJoinConditionalCommand
 	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
@@ -759,7 +764,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if expanded {
 				m.managedExpandedJoinPlans.Add(1)
 			}
-			if prepare == arrowTableJoinExpressionCommand {
+			if prepare == arrowTableJoinExpressionCommand || prepare == arrowTableJoinConditionalCommand {
 				m.managedJoinExpressionPlans.Add(1)
 				m.managedJoinColumnComparisons.Add(int64(len(program.Comparisons)))
 				m.managedJoinConditionalSums.Add(int64(len(bound.joinCases)))

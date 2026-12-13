@@ -43,7 +43,7 @@ func TestArrowJoinExpressionBinding(t *testing.T) {
 		t.Fatal("legacy plan admitted new join expressions")
 	}
 	for _, build := range []int{0, 1} {
-		bound, program, ok := bindArrowTableJoinOptions(p, wp, p.aggregateCalls(), env, build, true)
+		bound, program, ok := bindArrowTableJoinOptions(p, wp, p.aggregateCalls(), env, build, true, false)
 		if !ok || len(program.Comparisons) != 2 || len(program.TextFilters) != 1 || len(bound.joinCases) != 2 {
 			t.Fatalf("failed to bind the query over either join orientation: %+v", program)
 		}
@@ -95,7 +95,7 @@ func TestArrowJoinConditionalRevenueFallback(t *testing.T) {
 			}
 			env := e.newEnv(ctx, plan.meta.types(), nil)
 			for _, build := range []int{0, 1} {
-				_, _, got := bindArrowTableJoinOptions(plan, wp, plan.aggregateCalls(), env, build, true)
+				_, _, got := bindArrowTableJoinOptions(plan, wp, plan.aggregateCalls(), env, build, true, false)
 				if got != tc.want {
 					t.Fatalf("build %d: V5 eligibility %v, want %v", build, got, tc.want)
 				}

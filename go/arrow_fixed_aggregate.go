@@ -41,6 +41,7 @@ type arrowFixedFilter struct {
 type arrowFixedReduction struct {
 	Op    string          `json:"op"`
 	Input *arrowFixedExpr `json:"input,omitempty"`
+	When  *int            `json:"when,omitempty"`
 }
 
 type arrowFixedExpr struct {
@@ -70,6 +71,7 @@ type arrowFixedBinding struct {
 	tableJoin       bool
 	usesCase        bool
 	joinExpressions bool
+	conditionalSums bool
 	joinCases       map[int]arrowJoinCaseInput
 	groupLimit      int
 }
@@ -278,12 +280,12 @@ func bindArrowFixedPlanMode(plan *selectPlan, wp wherePlan, aggs []*Func, env *e
 }
 
 func bindArrowFixedPlanOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups, tableJoin, extendedGrouping bool) (arrowFixedBinding, bool) {
-	return bindArrowFixedPlanExpressions(plan, wp, aggs, env, allowCase, factGroups, tableJoin, extendedGrouping, false)
+	return bindArrowFixedPlanExpressions(plan, wp, aggs, env, allowCase, factGroups, tableJoin, extendedGrouping, false, false)
 }
 
-func bindArrowFixedPlanExpressions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups, tableJoin, extendedGrouping, joinExpressions bool) (arrowFixedBinding, bool) {
+func bindArrowFixedPlanExpressions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups, tableJoin, extendedGrouping, joinExpressions, conditionalSums bool) (arrowFixedBinding, bool) {
 	meta := plan.meta
-	b := arrowFixedBinding{star: meta.join != nil, allowCase: allowCase, tableJoin: tableJoin, joinExpressions: joinExpressions, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
+	b := arrowFixedBinding{star: meta.join != nil, allowCase: allowCase, tableJoin: tableJoin, joinExpressions: joinExpressions, conditionalSums: conditionalSums, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
 	maxGroupColumns := 4
 	if factGroups {
 		b.groupLimit = arrowSegmentFactGroupLimit
@@ -314,6 +316,7 @@ func bindArrowFixedPlanExpressions(plan *selectPlan, wp wherePlan, aggs []*Func,
 	decimal := false
 	for _, f := range aggs {
 		var shape arrowFixedShape
+		var when *int
 		if f.Distinct || f.Filter != nil || len(f.OrderBy) != 0 || f.WithinGroup {
 			return b, false
 		}
@@ -329,7 +332,12 @@ func bindArrowFixedPlanExpressions(plan *selectPlan, wp wherePlan, aggs []*Func,
 			if len(f.Args) != 1 {
 				return b, false
 			}
-			shape = b.expression(meta, f.Args[0], 0)
+			if conditional, ok := f.Args[0].(*Case); ok && f.Name == "SUM" {
+				shape, when = b.joinConditionalSum(meta, conditional)
+			}
+			if when == nil {
+				shape = b.expression(meta, f.Args[0], 0)
+			}
 			if shape.expr == nil {
 				return b, false
 			}
@@ -338,7 +346,7 @@ func bindArrowFixedPlanExpressions(plan *selectPlan, wp wherePlan, aggs []*Func,
 		}
 		decimal = decimal || shape.kind == KindDecimal
 		b.types = append(b.types, shape)
-		b.spec.Reductions = append(b.spec.Reductions, arrowFixedReduction{Op: op, Input: shape.expr})
+		b.spec.Reductions = append(b.spec.Reductions, arrowFixedReduction{Op: op, Input: shape.expr, When: when})
 	}
 	return b, (decimal || b.star || factGroups && len(b.groups) != 0) && len(b.fields)+2 <= arrowHashScanFields
 }
