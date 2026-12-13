@@ -88,6 +88,7 @@ type arrowHashScanMetrics struct {
 	segmentPrefixAggregatePages, segmentPrefixAggregateRows, segmentPrefixAntiAggregatePages                   atomic.Int64
 	segmentPrefixAggregateWaves                                                                                atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
+	reusedJoinDimensionScans, reusedJoinDimensionRows                                                          atomic.Int64
 	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
@@ -223,6 +224,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"snowflake_date_sideways_demands":      m.snowflakeDateSidewaysDemands.Load(),
 		"columnar_join_probe_rows":             m.columnarJoinProbeRows.Load(),
 		"columnar_join_input_rows":             m.columnarJoinRows.Load(),
+		"reused_join_dimension_scans":          m.reusedJoinDimensionScans.Load(),
+		"reused_join_dimension_rows":           m.reusedJoinDimensionRows.Load(),
 		"managed_star_pages":                   m.managedStarPages.Load(),
 		"managed_segment_parallel_batches":     m.managedSegmentParallelBatches.Load(),
 		"cost_reoriented":                      m.costReoriented.Load(),

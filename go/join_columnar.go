@@ -33,11 +33,30 @@ func (e *executor) scanArrowJoinColumns(ctx context.Context, shape *starShape, i
 	if len(items) == 0 {
 		return false, nil
 	}
-	wp, err := e.planWhere(ctx, andAll(shape.filters[index]), view, params)
+	where := andAll(shape.filters[index])
+	wp, err := e.planWhere(ctx, where, view, params)
 	if err != nil || wp.none {
 		return true, err
 	}
 	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	var read *arrowDimensionRead
+	if !probe {
+		read = e.arrowDimensionRead(ctx, item.base, view, where, wp, len(items), params)
+		if read != nil {
+			previous, canCapture := e.cache.arrowDimensions.find(read, page)
+			if previous != nil {
+				err := previous.replay(ctx, keep)
+				if err == nil && metrics != nil {
+					metrics.reusedJoinDimensionScans.Add(1)
+					metrics.reusedJoinDimensionRows.Add(int64(previous.rows))
+				}
+				return true, err
+			}
+			if !canCapture {
+				read = nil
+			}
+		}
+	}
 	flush := func() error {
 		size := page.n
 		if size == 0 {
@@ -52,6 +71,19 @@ func (e *executor) scanArrowJoinColumns(ctx context.Context, shape *starShape, i
 			} else {
 				metrics.columnarJoinRows.Add(int64(size))
 			}
+		}
+		if read != nil {
+			if read.capture(page) {
+				next := &colStore{hint: page.hint, ix: page.ix, cols: make([]storedCol, 0, len(page.cols))}
+				for _, previous := range page.cols {
+					col := newStoredCol(previous.name, previous.t)
+					col.reserve(starOutputPage)
+					next.cols = append(next.cols, col)
+				}
+				page = next
+				return nil
+			}
+			read = nil
 		}
 		page.truncate()
 		return nil
@@ -69,6 +101,9 @@ func (e *executor) scanArrowJoinColumns(ctx context.Context, shape *starShape, i
 	})
 	if handled && err == nil {
 		err = flush()
+		if err == nil && read != nil {
+			e.cache.arrowDimensions.save(read)
+		}
 	}
 	return handled, err
 }
