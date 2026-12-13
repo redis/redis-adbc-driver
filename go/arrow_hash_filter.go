@@ -44,6 +44,7 @@ type arrowFactFilterKey struct{}
 type arrowFactFilter struct {
 	prefix string
 	tests  []arrowHashPredicate
+	anti   bool
 }
 
 func (e *executor) arrowFilterAvailable(ctx context.Context) bool {
@@ -190,10 +191,13 @@ type arrowHashFilterScan struct {
 	plan       string
 	membership bool
 	bitmap     bool
+	antiBitmap bool
 }
 
 func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fields []string) *arrowHashFilterScan {
-	if !e.arrowFilterAvailable(ctx) || !managedRowIDTable(req.meta) || len(fields) == 0 ||
+	fact, _ := ctx.Value(arrowFactFilterKey{}).(arrowFactFilter)
+	regular := e.arrowFilterAvailable(ctx)
+	if !regular && (!fact.anti || fact.prefix != req.meta.prefix()) || !managedRowIDTable(req.meta) || len(fields) == 0 ||
 		req.where.keys != nil || req.visibility != nil || req.late != nil || req.ties != nil || req.limit != nil || len(req.sortBy) != 0 ||
 		req.meta.Live || req.meta.Unmanaged || snapshotOwns(ctx, req.meta.prefix()) {
 		return nil
@@ -203,13 +207,15 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 		return nil
 	}
 	var tests []arrowHashPredicate
-	if fact, ok := ctx.Value(arrowFactFilterKey{}).(arrowFactFilter); ok && fact.prefix == req.meta.prefix() {
+	if fact.prefix == req.meta.prefix() {
 		tests = append(tests, fact.tests...)
 	}
 	membership := len(tests) != 0
-	for _, expr := range conjuncts(arrowWherePredicate(req.where), nil) {
-		if pred, ok := bindArrowHashPredicate(req.meta, expr); ok {
-			tests = append(tests, pred)
+	if regular {
+		for _, expr := range conjuncts(arrowWherePredicate(req.where), nil) {
+			if pred, ok := bindArrowHashPredicate(req.meta, expr); ok {
+				tests = append(tests, pred)
+			}
 		}
 	}
 	if len(tests) == 0 || len(tests) > 16 {
@@ -242,8 +248,9 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 	if err != nil || len(data)+len(packed) > arrowHashScanRequestBytes/4 {
 		return nil
 	}
-	bitmap := slices.ContainsFunc(plan, func(t arrowHashFilter) bool { return t.Op == "member_bitmap" })
-	return &arrowHashFilterScan{conn: conn, fields: physical, packed: packed, plan: string(data), membership: membership, bitmap: bitmap}
+	antiBitmap := slices.ContainsFunc(plan, func(t arrowHashFilter) bool { return t.Op == "anti_member_bitmap" })
+	bitmap := antiBitmap || slices.ContainsFunc(plan, func(t arrowHashFilter) bool { return t.Op == "member_bitmap" })
+	return &arrowHashFilterScan{conn: conn, fields: physical, packed: packed, plan: string(data), membership: membership, bitmap: bitmap, antiBitmap: antiBitmap}
 }
 
 func (s *arrowHashFilterScan) makeRequest(physical []string, positions []int) arrowHashRequest {
@@ -381,6 +388,9 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 			m.ipcBytes.Add(int64(reply.bytes))
 			m.decodeNanos.Add(int64(reply.decode))
 			m.computeHashFilterPages.Add(1)
+			if s.antiBitmap {
+				m.segmentSemiHashFilteredRows.Add(int64(len(positions) - len(selections[i])))
+			}
 			if s.bitmap {
 				m.computeBitmapPages.Add(1)
 			}

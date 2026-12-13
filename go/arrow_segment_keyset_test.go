@@ -120,3 +120,33 @@ func TestArrowProjectedSemiKeysetReuse(t *testing.T) {
 		t.Logf("setting %s read %d bitmap pages and %d bytes, reused %d outer pages", mode, pages, bytes, reused)
 	}
 }
+
+func TestArrowProjectedSemiKeysetHashFilter(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_ANTI_HASHFILTER_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_ANTI_HASHFILTER_EXTERNAL_TEST=1 on Redis Software with ARROW.HASHFILTER.ANTIBITMAP")
+	}
+	t.Setenv("REDIS_ARROW_SEGMENT_KEYSET", "1")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_hash_anti_inner:k,v")
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
+	for _, table := range []string{"it_hash_anti_outer", "it_hash_anti_inner"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec("CREATE TABLE it_hash_anti_outer AS SELECT x AS k, x % 11 AS score FROM generate_series(1,32768) s(x) UNION ALL SELECT NULL,0")
+	h.exec("CREATE TABLE it_hash_anti_inner AS SELECT (x % 12000)*2 AS k, x AS v FROM generate_series(1,48000) s(x) UNION ALL SELECT NULL,0")
+	const query = `SELECT COUNT(*), SUM(o.k), SUM(o.score) FROM it_hash_anti_outer o
+		WHERE NOT EXISTS (SELECT 1 FROM it_hash_anti_inner i WHERE i.k = o.k)`
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv("REDIS_ARROW_SEGMENT_ANTI_HASHFILTER", mode)
+		h.expectRows(query, "20770|392899296|103849")
+		metrics := projectedJoinMetrics(t, h, query)
+		if got := metrics["segment_semijoin_hash_filtered_rows"]; mode == "1" && got != 11999 || mode == "0" && got != 0 {
+			t.Fatalf("unexpected projected anti bitmap receipt with gate %s: %v", mode, metrics)
+		}
+		t.Logf("gate %s sent %d Arrow IPC bytes", mode, metrics["ipc_bytes"])
+	}
+	// A failing predicate to the left must still see a row that the
+	// optional anti bitmap would reject.
+	h.expectError(`SELECT COUNT(*) FROM it_hash_anti_outer o WHERE 1 / (o.k - 2) > 0
+		AND NOT EXISTS (SELECT 1 FROM it_hash_anti_inner i WHERE i.k = o.k)`, "division by zero")
+}
