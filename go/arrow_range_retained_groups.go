@@ -12,6 +12,10 @@ import (
 	"github.com/apache/arrow-adbc/go/adbc"
 )
 
+// Identify the optional COUNT(*) plan while it reuses the table join
+// command and the ordinary fixed-point reply reader.
+type arrowRetainedRangeCountKey struct{}
+
 type arrowRangeRetainedGroups struct {
 	plan                 selectPlan
 	count                *Func
@@ -205,7 +209,8 @@ func (e *executor) readRetainedPromoCounts(ctx context.Context, view *tableMeta,
 func (e *executor) collectGroupedRangeInputs(ctx context.Context, bound *arrowRangeCountBinding, r *arrowRangeRetainedGroups,
 	env *evalEnv, params []Value,
 ) ([]arrowRangeInput, []arrowRangeProbe, bool, error) {
-	groups, used, err := e.arrowSegmentTableJoin(ctx, &r.plan, wherePlan{residual: r.plan.sel.Where}, []*Func{r.count}, params)
+	nativeCtx := context.WithValue(ctx, arrowRetainedRangeCountKey{}, true)
+	groups, used, err := e.arrowSegmentTableJoin(nativeCtx, &r.plan, wherePlan{residual: r.plan.sel.Where}, []*Func{r.count}, params)
 	if err != nil || !used {
 		return nil, nil, used, err
 	}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -459,6 +460,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if !ok {
 		return nil, false, nil
 	}
+	if ctx.Value(arrowRetainedRangeCountKey{}) != nil && len(aggs) == 1 &&
+		aggs[0].Name == "COUNT" && aggs[0].Star {
+		bound.strictCountBatch = true
+	}
 	if len(grouping) > 0 {
 		if !direct.segmentJoinProjection || len(bound.groups) != len(grouping) {
 			return nil, false, nil
@@ -810,6 +815,10 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 		return true, err
 	}
 	if automaticSegmentDenied(ctx, err) {
+		return false, nil
+	}
+	if command == arrowTableJoinProjectionCommand && ctx.Value(arrowRetainedRangeCountKey{}) != nil &&
+		strings.HasPrefix(err.Error(), "ERR unknown command") {
 		return false, nil
 	}
 	switch err.Error() {
