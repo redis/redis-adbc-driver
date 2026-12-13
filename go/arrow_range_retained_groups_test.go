@@ -33,7 +33,7 @@ func TestArrowRetainedGroupCountReplyBudget(t *testing.T) {
 	}
 	read := func(b arrowFixedBinding, limit int) (int64, error) {
 		acc := &accumulator{fn: &Func{Name: "COUNT", Star: true}}
-		err := b.read(batch, limit, func([]Value) []*accumulator { return []*accumulator{acc} })
+		err := b.read(batch, limit, nil, func([]Value) []*accumulator { return []*accumulator{acc} })
 		return acc.count, err
 	}
 	var status adbc.Error
