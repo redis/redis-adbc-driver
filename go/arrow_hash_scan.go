@@ -67,6 +67,7 @@ type arrowHashScanMetrics struct {
 	reusedGroupedJoin                                                                                          atomic.Int64
 	managedWeightedJoinRows, managedWeightedProjectedJoinRows                                                  atomic.Int64
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
+	releasedAbortedJoins                                                                                       atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
 	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                       atomic.Int64
@@ -162,6 +163,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_semijoin_witness_compact_replies":   m.segmentSemiWitnessCompact.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
+		"released_aborted_table_joins":         m.releasedAbortedJoins.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
 		"managed_union_join_reduced_branches":  m.managedUnionJoinBranches.Load(),
 		"managed_join_range_cost_filters":      m.managedJoinRangeCostFilters.Load(),
