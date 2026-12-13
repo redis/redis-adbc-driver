@@ -43,6 +43,7 @@ func TestSQLManagedTypedTextAggregate(t *testing.T) {
 	for _, gate := range []string{"0", "1"} {
 		t.Setenv("REDIS_ARROW_TYPED_TEXT_RESIDUAL", gate)
 		h.expectRows(full, "31|1|90.00")
+		h.expectRows("SELECT COUNT(*) FROM it_text_agg_customer WHERE id > 1.5", "7")
 		for _, query := range []string{avg, full} {
 			stmt, err := h.conn.NewStatement(h.ctx)
 			if err != nil {
