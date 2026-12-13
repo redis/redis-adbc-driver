@@ -77,21 +77,36 @@ func TestWindowRadixMatchesComparisonSort(t *testing.T) {
 }
 
 func TestSQLWindowRadixSort(t *testing.T) {
+	const query = `SELECT SUM(r), SUM(r*i) FROM
+		(SELECT i, ROW_NUMBER() OVER (ORDER BY (i*10009)%65536) AS r
+		 FROM generate_series(0, 65535) AS g(i)) w`
+	testSQLWindowGate(t, query, "REDIS_WINDOW_RADIX_SORT", "window_radix_sort_partitions", 1,
+		func(i int64) int64 { return (i*10009)%65536 + 1 })
+}
+
+func TestSQLWindowIntegerPartitions(t *testing.T) {
+	const query = `SELECT SUM(r), SUM(r*i) FROM
+		(SELECT i, ROW_NUMBER() OVER (PARTITION BY i%1024 ORDER BY i) AS r
+		 FROM generate_series(0, 65535) AS g(i)) w`
+	testSQLWindowGate(t, query, "REDIS_WINDOW_INTEGER_PARTITIONS", "window_integer_partition_rows", 65536,
+		func(i int64) int64 { return i/1024 + 1 })
+}
+
+func testSQLWindowGate(t *testing.T, query, gate, metric string, enabledReceipt int64, rank func(int64) int64) {
+	t.Helper()
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on Redis Software with the Arrow module")
 	}
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
 		OptionStringBackend: "arrow",
 	}))
-	const n int64 = 65536
-	const query = `SELECT SUM(r), SUM(r*i) FROM
-		(SELECT i, ROW_NUMBER() OVER (ORDER BY (i*10009)%65536) AS r
-		 FROM generate_series(0, 65535) AS g(i)) w`
-	var checksum int64
-	for i := range n {
-		checksum += i * ((i*10009)%n + 1)
+	var rankSum, checksum int64
+	for i := int64(0); i < 65536; i++ {
+		r := rank(i)
+		rankSum += r
+		checksum += i * r
 	}
-	want := []string{fmt.Sprint(n * (n + 1) / 2), fmt.Sprint(checksum)}
+	want := []string{fmt.Sprint(rankSum), fmt.Sprint(checksum)}
 
 	stmt, err := h.conn.NewStatement(h.ctx)
 	if err != nil {
@@ -102,7 +117,7 @@ func TestSQLWindowRadixSort(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, mode := range []string{"0", "1"} {
-		t.Setenv("REDIS_WINDOW_RADIX_SORT", mode)
+		t.Setenv(gate, mode)
 		reader, _, err := stmt.ExecuteQuery(h.ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -127,7 +142,11 @@ func TestSQLWindowRadixSort(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &metrics); err != nil {
 			t.Fatal(err)
 		}
-		if fmt.Sprint(metrics["window_radix_sort_partitions"]) != mode {
+		var wantReceipt int64
+		if mode == "1" {
+			wantReceipt = enabledReceipt
+		}
+		if metrics[metric] != wantReceipt {
 			t.Fatalf("mode %s returned unexpected receipt %s", mode, raw)
 		}
 	}

@@ -944,9 +944,23 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 
 	// Partition (NULLs equal, 1 = 1.0) with a counting sort that keeps the
 	// input order, then sort each partition; ties keep the input order.
+	var metrics *arrowHashScanMetrics
+	if env.ctx != nil {
+		metrics, _ = env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	}
 	part := make([]int, n)
 	nparts := 0
-	if np > 0 {
+	if np == 1 && n >= 1024 && arrowReadOptimizationEnabled("REDIS_WINDOW_INTEGER_PARTITIONS") {
+		var err error
+		nparts, err = integerWindowPartitionIDs(env.ctx, pkeys, part)
+		if err != nil {
+			return err
+		}
+		if nparts > 0 && metrics != nil {
+			metrics.windowIntegerPartitionRows.Add(int64(n))
+		}
+	}
+	if nparts == 0 && np > 0 {
 		ids := map[string]int{}
 		for i := 0; i < n; i++ {
 			k := rowKey(pkeys[i*np : (i+1)*np])
@@ -958,7 +972,7 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 			part[i] = id
 		}
 		nparts = len(ids)
-	} else if n > 0 {
+	} else if np == 0 && n > 0 {
 		nparts = 1
 	}
 	ws.parts = make([]int, nparts+1)
@@ -977,10 +991,6 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 	ws.grp = make([]int, n)
 	reuseOrder := arrowReadOptimizationEnabled("REDIS_WINDOW_ORDER_REUSE")
 	ws.radixSort = arrowReadOptimizationEnabled("REDIS_WINDOW_RADIX_SORT")
-	var metrics *arrowHashScanMetrics
-	if env.ctx != nil {
-		metrics, _ = env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
-	}
 	for p := 0; p < nparts; p++ {
 		reused, err := ws.orderAndMarkPartition(env.ctx, ws.parts[p], ws.parts[p+1], reuseOrder)
 		if err != nil {

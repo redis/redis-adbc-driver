@@ -2,8 +2,9 @@
 
 - Compare row order and peer boundaries against comparison sorting for
   signed extremes, descending dates, NULL placement, ties and fallback.
-- Run a SQL checksum with radix sorting enabled and disabled and verify
-  the execution receipt in each mode.
+- Compare partition IDs for mixed integer widths, NULLs, and fallback.
+- Run SQL checksums with each optimization enabled and disabled and verify
+  their respective execution receipts.
 - On a dedicated Redis Software EC2 instance, time the same candidate
   with the gate enabled and disabled. Include already-ordered input as a
   fallback control and record scope for canonical TPC-DS Q51.
