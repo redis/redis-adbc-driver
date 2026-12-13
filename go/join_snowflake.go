@@ -211,6 +211,8 @@ type snowflakeSideways struct {
 	src, dst       int // indexes in starShape.dims
 	dstItem        int
 	srcCol, dstCol string
+	dateOp         string
+	dateShift      int64
 }
 
 // snowflakeSidewaysPlan picks the cross keys whose one dimension has no
@@ -219,7 +221,7 @@ type snowflakeSideways struct {
 // (or the inventory branch holding it) then reads only d1's weeks. Either
 // choice is exact; this one reads the fewer rows. A dimension read sideways
 // is not also a source. order prepares every sideways target last.
-func snowflakeSidewaysPlan(shape *starShape) (ways []snowflakeSideways, order []int) {
+func snowflakeSidewaysPlan(shape *starShape, dateWays []snowflakeSideways) (ways []snowflakeSideways, order []int) {
 	target := map[int]bool{}
 	for _, k := range shape.crossKeys {
 		a, b := shape.dims[k.a], shape.dims[k.b]
@@ -231,6 +233,10 @@ func snowflakeSidewaysPlan(shape *starShape) (ways []snowflakeSideways, order []
 			ways = append(ways, snowflakeSideways{src: k.a, dst: k.b, dstItem: k.bItem, srcCol: k.aCol, dstCol: k.bCol})
 			target[k.b] = true
 		}
+	}
+	for _, w := range dateWays {
+		ways = append(ways, w)
+		target[w.dst] = true
 	}
 	ways = slices.DeleteFunc(ways, func(w snowflakeSideways) bool { return target[w.src] })
 	for d := range shape.dims {
@@ -884,8 +890,9 @@ func (e *executor) scanParallelDimension(ctx context.Context, shape *starShape, 
 	// Search union of at most demandTermLimit keys: read serially, without
 	// the row-sequence read and candidate count of the chunked reader. A
 	// longer demand (factKeysExpr) may not be pushed, so the count decides.
+	// A date-sideways restriction likewise keeps its indexed serial scan.
 	for _, dim := range shape.dims {
-		if dim.item == item && dim.factKeyed {
+		if dim.item == item && (dim.factKeyed || dim.dateSidewaysIndex) {
 			return false, nil
 		}
 	}

@@ -67,6 +67,7 @@ type arrowHashScanMetrics struct {
 	managedTableJoinPipelines                                                                                  atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
+	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
@@ -146,6 +147,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_join_plans":              m.managedStarJoinPlans.Load(),
 		"managed_cohort_pages":                 m.managedCohortPages.Load(),
 		"columnar_typed_join_key_lookups":      m.columnarTypedJoinKeyLookups.Load(),
+		"snowflake_cross_key_build_rows":       m.snowflakeCrossKeyBuildRows.Load(),
+		"snowflake_cross_key_lookups":          m.snowflakeCrossKeyLookups.Load(),
+		"snowflake_date_sideways_demands":      m.snowflakeDateSidewaysDemands.Load(),
 		"columnar_join_probe_rows":             m.columnarJoinProbeRows.Load(),
 		"columnar_join_input_rows":             m.columnarJoinRows.Load(),
 		"managed_star_pages":                   m.managedStarPages.Load(),
