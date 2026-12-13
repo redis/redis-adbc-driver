@@ -65,6 +65,9 @@ func (h *wideUnionHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) go
 // fetch, 5,472 more commands and 5 s in all. With windows of 512 row IDs,
 // partsupp spans 12 here.
 func TestSQLFlexCorrelatedJoinKeepsDemandLimit(t *testing.T) {
+	// Keep the per-key fallback exercised even when joined scalar probes can
+	// answer this query in a batch. Its demand and window bounds still apply.
+	t.Setenv("REDIS_JOINED_SCALAR_PROBE", "0")
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4", OptionStringQueryWorkerBudget: "4"})
 	tables := []string{"it_cfd_part", "it_cfd_supplier", "it_cfd_partsupp", "it_cfd_nation", "it_cfd_region"}
 	h.dropTables(tables...)
@@ -176,5 +179,17 @@ func TestSQLFlexCorrelatedJoinKeepsDemandLimit(t *testing.T) {
 	// skip each correlated run sends a wave of 6 or more (326 in all here).
 	if windows >= work.runs {
 		t.Fatalf("%d row-ID window counts for %d correlated runs", windows, work.runs)
+	}
+
+	// Also exercise the default strategy on the same large supplier demand.
+	// It must preserve the fallback's rows while replacing per-key runs.
+	t.Setenv("REDIS_JOINED_SCALAR_PROBE", "1")
+	beforeProbes := subqueryStats.scalarProbes.Load()
+	batched, _, _, _, batchedWork := run(true)
+	if strings.Join(batched, "\n") != strings.Join(eager, "\n") {
+		t.Fatalf("batched rows differ from the eager join:\n%s\nwant:\n%s", strings.Join(batched, "\n"), strings.Join(eager, "\n"))
+	}
+	if probes := subqueryStats.scalarProbes.Load() - beforeProbes; batchedWork.runs != 0 || probes == 0 {
+		t.Fatalf("batched subquery made %d per-key runs and %d grouped probes, want zero runs and at least one probe", batchedWork.runs, probes)
 	}
 }
