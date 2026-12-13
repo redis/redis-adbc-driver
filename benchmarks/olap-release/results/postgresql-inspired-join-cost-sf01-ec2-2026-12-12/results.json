@@ -1,0 +1,958 @@
+{
+  "workload": "Selected SSB, TPC-H and TPC-DS at SF 0.1",
+  "query_selection": {
+    "ssb": [
+      "2.1",
+      "4.1"
+    ],
+    "tpch": [
+      "3",
+      "6",
+      "13"
+    ],
+    "tpcds": [
+      "24",
+      "42",
+      "64",
+      "72"
+    ]
+  },
+  "method": "Dedicated EC2 hosts; baseline then candidate on the same host per suite; four validated executions including one warm-up, three timed full fetches.",
+  "suites": {
+    "ssb": {
+      "count": 2,
+      "validated_redis_pairs": 2,
+      "before_seconds": 0.047829016999969554,
+      "after_seconds": 0.04706551699996453,
+      "change_percent": -1.5963112936348,
+      "baseline_postgresql_fully_validated": 2,
+      "baseline_postgresql_seconds": 0.06506631999997126,
+      "fixture_manifests": {
+        "queries.sha256": "03d8eb9e0897825cb3d658d49aac1a9c8ed82f38620bfd45b4bcbce105c57f0c",
+        "sources.sha256": "5611ac25bd2713b389ed8ac1bc751d0b2cf1f650fe6222b0adb6fcdbc49e54d4"
+      },
+      "revisions": {
+        "baseline": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "08cf03a52ceda8a56b81ae823699ba053ea9be5e",
+          "arrow_module_sha256": "d68cc77185274a5a5d367773b556805444d6b09a6f1aa865a9af941c168c367a",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "ec4faf80ccc93eb64b1e262dc74b74e420a4d5a6"
+        },
+        "candidate": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "a324f365695ee1be1bfa95463db9bc433f557ef8",
+          "arrow_module_sha256": "3be90aeeb1c39dac26d5e73c3aa99d7f66a9f8bc87377994e576aa39133e7af3",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "8816862d708f553bf9d87a76e58e01d47b62d9c8"
+        }
+      },
+      "harness_file_sha256": {
+        "run.py": "f2fc9a8bedbbb225fe1e9fb5e57581e4a69b7f3414ac8aac8ec1b83ac31f9c3f",
+        "isolation.py": "81933c3114ad1f95ee46eed0cb365c115b6463ecae87bdbe80b13d77fa905493",
+        "supervise.py": "02de915cd987d6d386e01e356a78652885ae105bf6d43d4bf83801874ab5fc19",
+        "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+        "diagnostics.py": "a2c713476196be00d7d342ed02025abc80fecb86643c29213de274d1e77f64e4",
+        "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+      },
+      "queries": {
+        "2.1": {
+          "rows": 280,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.02434279799996375,
+              0.023500583000043207,
+              0.024596091999967484
+            ],
+            "candidate_redis": [
+              0.023523735000026136,
+              0.023835839999946984,
+              0.027484388999937437
+            ],
+            "baseline_postgresql": [
+              0.03085651499998221,
+              0.029949874999999793,
+              0.030070275000014135
+            ],
+            "candidate_postgresql": [
+              0.029963247999944542,
+              0.03022668200003409,
+              0.03008652199991957
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.02434279799996375,
+            "candidate_redis": 0.023835839999946984,
+            "baseline_postgresql": 0.030070275000014135,
+            "candidate_postgresql": 0.03008652199991957
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "4.1": {
+          "rows": 35,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.023594189000050392,
+              0.023289168000019345,
+              0.023486219000005804
+            ],
+            "candidate_redis": [
+              0.02232427199999165,
+              0.025888279000014336,
+              0.023229677000017546
+            ],
+            "baseline_postgresql": [
+              0.03507389900005364,
+              0.03499604499995712,
+              0.03454133999997566
+            ],
+            "candidate_postgresql": [
+              0.03641354399996999,
+              0.03513703099997656,
+              0.03431068400004733
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.023486219000005804,
+            "candidate_redis": 0.023229677000017546,
+            "baseline_postgresql": 0.03499604499995712,
+            "candidate_postgresql": 0.03513703099997656
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        }
+      }
+    },
+    "tpch": {
+      "count": 3,
+      "validated_redis_pairs": 3,
+      "before_seconds": 0.21334582899993393,
+      "after_seconds": 0.21419135799999367,
+      "change_percent": 0.3963185050409379,
+      "baseline_postgresql_fully_validated": 3,
+      "baseline_postgresql_seconds": 0.1494836559999726,
+      "fixture_manifests": {
+        "queries.sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+        "sources.sha256": "4523b5fc8a0c065288b467e890026e0eb2a49348d7debf6f251707131a1bb3d2"
+      },
+      "revisions": {
+        "baseline": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "08cf03a52ceda8a56b81ae823699ba053ea9be5e",
+          "arrow_module_sha256": "d68cc77185274a5a5d367773b556805444d6b09a6f1aa865a9af941c168c367a",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "ec4faf80ccc93eb64b1e262dc74b74e420a4d5a6"
+        },
+        "candidate": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "a324f365695ee1be1bfa95463db9bc433f557ef8",
+          "arrow_module_sha256": "3be90aeeb1c39dac26d5e73c3aa99d7f66a9f8bc87377994e576aa39133e7af3",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "8816862d708f553bf9d87a76e58e01d47b62d9c8"
+        }
+      },
+      "harness_file_sha256": {
+        "run.py": "f2fc9a8bedbbb225fe1e9fb5e57581e4a69b7f3414ac8aac8ec1b83ac31f9c3f",
+        "isolation.py": "81933c3114ad1f95ee46eed0cb365c115b6463ecae87bdbe80b13d77fa905493",
+        "supervise.py": "02de915cd987d6d386e01e356a78652885ae105bf6d43d4bf83801874ab5fc19",
+        "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+        "diagnostics.py": "a2c713476196be00d7d342ed02025abc80fecb86643c29213de274d1e77f64e4",
+        "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+      },
+      "queries": {
+        "3": {
+          "rows": 10,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.05348666999998386,
+              0.052649295999970036,
+              0.0512620040000229
+            ],
+            "candidate_redis": [
+              0.05150663400002031,
+              0.0494710100000475,
+              0.053404988000011144
+            ],
+            "baseline_postgresql": [
+              0.042283430999987104,
+              0.041929161999973985,
+              0.041887875000043095
+            ],
+            "candidate_postgresql": [
+              0.04219007300002886,
+              0.041404022000051555,
+              0.041283244000055674
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.052649295999970036,
+            "candidate_redis": 0.05150663400002031,
+            "baseline_postgresql": 0.041929161999973985,
+            "candidate_postgresql": 0.041404022000051555
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "6": {
+          "rows": 1,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.006972957000016322,
+              0.006710311999995611,
+              0.006623108000042066
+            ],
+            "candidate_redis": [
+              0.006775860999937322,
+              0.006894548999980543,
+              0.006965967000041928
+            ],
+            "baseline_postgresql": [
+              0.021437042999991718,
+              0.021046861999991506,
+              0.02095710000003237
+            ],
+            "candidate_postgresql": [
+              0.025967587999957686,
+              0.02535633900004086,
+              0.0260915929999328
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.006710311999995611,
+            "candidate_redis": 0.006894548999980543,
+            "baseline_postgresql": 0.021046861999991506,
+            "candidate_postgresql": 0.025967587999957686
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "13": {
+          "rows": 37,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.15423092699995777,
+              0.15398622099996828,
+              0.15251709899996513
+            ],
+            "candidate_redis": [
+              0.15637205600000925,
+              0.15579017499999281,
+              0.1530315589999418
+            ],
+            "baseline_postgresql": [
+              0.08629351100000804,
+              0.08729492999998456,
+              0.0865076320000071
+            ],
+            "candidate_postgresql": [
+              0.0873309269999254,
+              0.08441610699992452,
+              0.08484515900011047
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.15398622099996828,
+            "candidate_redis": 0.15579017499999281,
+            "baseline_postgresql": 0.0865076320000071,
+            "candidate_postgresql": 0.08484515900011047
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        }
+      }
+    },
+    "tpcds": {
+      "count": 4,
+      "validated_redis_pairs": 4,
+      "before_seconds": 4.486273290000042,
+      "after_seconds": 4.496095582000066,
+      "change_percent": 0.21894100883059764,
+      "baseline_postgresql_fully_validated": 4,
+      "baseline_postgresql_seconds": 0.2838736420000032,
+      "fixture_manifests": {
+        "queries.sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+        "sources.sha256": "fdbbae290d809935d2e7e8baaf3234620bf0e063b8d3d130feaadc4790848793"
+      },
+      "revisions": {
+        "baseline": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "08cf03a52ceda8a56b81ae823699ba053ea9be5e",
+          "arrow_module_sha256": "d68cc77185274a5a5d367773b556805444d6b09a6f1aa865a9af941c168c367a",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "ec4faf80ccc93eb64b1e262dc74b74e420a4d5a6"
+        },
+        "candidate": {
+          "qpf": {
+            "active": true,
+            "scaling_factor": 4
+          },
+          "redis_backend": "arrow",
+          "version": "8.8.0",
+          "mode": "RAM",
+          "arrow_module_source_commit": "a324f365695ee1be1bfa95463db9bc433f557ef8",
+          "arrow_module_sha256": "3be90aeeb1c39dac26d5e73c3aa99d7f66a9f8bc87377994e576aa39133e7af3",
+          "resp_version": 3,
+          "tls_certificate_verification": true,
+          "search_workers": 6,
+          "sched_policy": "mnp",
+          "conns": 32,
+          "memory_size": 4294967296,
+          "eviction_policy": "noeviction",
+          "active_primary_shards": 1,
+          "driver_source_commit": "8816862d708f553bf9d87a76e58e01d47b62d9c8"
+        }
+      },
+      "harness_file_sha256": {
+        "run.py": "f2fc9a8bedbbb225fe1e9fb5e57581e4a69b7f3414ac8aac8ec1b83ac31f9c3f",
+        "isolation.py": "81933c3114ad1f95ee46eed0cb365c115b6463ecae87bdbe80b13d77fa905493",
+        "supervise.py": "02de915cd987d6d386e01e356a78652885ae105bf6d43d4bf83801874ab5fc19",
+        "comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+        "diagnostics.py": "a2c713476196be00d7d342ed02025abc80fecb86643c29213de274d1e77f64e4",
+        "flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8"
+      },
+      "queries": {
+        "24": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.03265743399998655,
+              0.0323318740000218,
+              0.032807803000025615
+            ],
+            "candidate_redis": [
+              0.03136930499999835,
+              0.03728993400000036,
+              0.03678832100001728
+            ],
+            "baseline_postgresql": [
+              0.002649950999966677,
+              0.0023236179999912565,
+              0.0022709130000180267
+            ],
+            "candidate_postgresql": [
+              0.002873473999898124,
+              0.002486140000087289,
+              0.0025617470000725007
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.03265743399998655,
+            "candidate_redis": 0.03678832100001728,
+            "baseline_postgresql": 0.0023236179999912565,
+            "candidate_postgresql": 0.0025617470000725007
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "42": {
+          "rows": 4,
+          "samples_seconds": {
+            "baseline_redis": [
+              0.009190197000009448,
+              0.008495047999986127,
+              0.008729058000028544
+            ],
+            "candidate_redis": [
+              0.008707745000037903,
+              0.008059721999984504,
+              0.008098173999997016
+            ],
+            "baseline_postgresql": [
+              0.018614754999987326,
+              0.018472700000017994,
+              0.018698079999978745
+            ],
+            "candidate_postgresql": [
+              0.018790928000044005,
+              0.01877359200000228,
+              0.018851942000083
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 0.008729058000028544,
+            "candidate_redis": 0.008098173999997016,
+            "baseline_postgresql": 0.018614754999987326,
+            "candidate_postgresql": 0.018790928000044005
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "64": {
+          "rows": 0,
+          "samples_seconds": {
+            "baseline_redis": [
+              2.5176721040000416,
+              2.507072309000023,
+              2.528210003999959
+            ],
+            "candidate_redis": [
+              2.542439558999945,
+              2.5378458380000666,
+              2.5356554439999854
+            ],
+            "baseline_postgresql": [
+              0.13631374199997026,
+              0.13714827899997317,
+              0.13649695700001985
+            ],
+            "candidate_postgresql": [
+              0.13615628299999116,
+              0.13621229399996082,
+              0.13519700800009105
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 2.5176721040000416,
+            "candidate_redis": 2.5378458380000666,
+            "baseline_postgresql": 0.13649695700001985,
+            "candidate_postgresql": 0.13615628299999116
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        },
+        "72": {
+          "rows": 49,
+          "samples_seconds": {
+            "baseline_redis": [
+              1.9170970979999993,
+              1.9292022330000123,
+              1.9272146939999857
+            ],
+            "candidate_redis": [
+              1.9095884590000196,
+              1.933352345000003,
+              1.9133632489999854
+            ],
+            "baseline_postgresql": [
+              0.1313653649999651,
+              0.12542046400000118,
+              0.12643831200000477
+            ],
+            "candidate_postgresql": [
+              0.13197444599995833,
+              0.1271447149999858,
+              0.12521833099992818
+            ]
+          },
+          "median_seconds": {
+            "baseline_redis": 1.9272146939999857,
+            "candidate_redis": 1.9133632489999854,
+            "baseline_postgresql": 0.12643831200000477,
+            "candidate_postgresql": 0.1271447149999858
+          },
+          "redis_status": {
+            "baseline": "ok",
+            "candidate": "ok"
+          }
+        }
+      }
+    }
+  },
+  "effective_profiles": {
+    "tpch": {
+      "profile": "fastest",
+      "backend": "arrow",
+      "aggregate_pushdown": "exact",
+      "compute": true,
+      "optimization_env_sha256": "740a46d0419587bbbe94e7e7cf87e4c449b54f3b13a5c064480fc4d2d2f8e267",
+      "projection_sha256": "5f2a12302b4ce3ed7248adf9e1d9a6434a5910a971671216149370b813d52e1d"
+    },
+    "tpcds": {
+      "profile": "fastest",
+      "backend": "arrow",
+      "aggregate_pushdown": "exact",
+      "compute": true,
+      "optimization_env_sha256": "67aa8aebcf44bfc96f1b8c6f33d3b9a0f44922dcc9e938552bd52941a9bcd3ce",
+      "projection_sha256": "d1ac394d72a0bf10dac7e1b4f7db3d49d46141a9799f74a871764083b4c36162"
+    },
+    "ssb": {
+      "profile": "fastest",
+      "backend": "arrow",
+      "aggregate_pushdown": "exact",
+      "compute": true,
+      "optimization_env_sha256": "0233106ddf1181bce832eb78b477e886c94c10b2d69926808adc98447b5bd34f",
+      "projection_sha256": "8a8eeae5e2dc739c73201023b523e70bf69000178652af21cc949ef7fc366356"
+    }
+  },
+  "cleanup_receipt": {
+    "verified_terminated_instances": 3,
+    "verified_residual_root_volumes": 1,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_residual_network_interfaces": 0,
+    "elapsed_instance_minutes_upper_bound": 42.2
+  },
+  "direct_arrow_build_cache": {
+    "baseline": {
+      "build_rows": 49152,
+      "probe_rows": 8192,
+      "build_pages": 6,
+      "result_sha256": "0711a41b15b14055d0179448acdedc2d679bf8348e1fbb14e0be2b2c0935f725",
+      "prepare_samples_microseconds": {
+        "repeated_exact_build": [
+          4418.008,
+          4318.324,
+          4226.866,
+          4242.533,
+          4121.151,
+          4122.585,
+          4129.441,
+          4136.716,
+          4088.417,
+          4050.028,
+          3943.392,
+          4096.242,
+          4102.742,
+          4255.5,
+          4215.323,
+          4174.208,
+          4238.344,
+          4229.031,
+          4128.538,
+          4183.167,
+          4205.648,
+          4235.636,
+          4117.006,
+          4156.468,
+          4259.836,
+          4264.976,
+          4308.654,
+          4279.902,
+          4223.678,
+          4241.016,
+          4238.262,
+          4199.956,
+          4145.584,
+          4163.063,
+          4189.989,
+          4271.207
+        ],
+        "alternating_bound_build": [
+          4139.729,
+          4194.904,
+          4186.549,
+          4302.716,
+          4194.825,
+          4191.25,
+          4127.111,
+          4151.546,
+          4147.162,
+          4071.748,
+          4238.841,
+          4219.233,
+          4218.588,
+          4204.56,
+          4173.661,
+          4198.896,
+          4113.074,
+          4214.022,
+          4213.922,
+          4268.571,
+          4302.174,
+          4287.928,
+          4416.435,
+          4331.595,
+          4288.335,
+          4258.072,
+          4295.198,
+          4310.651,
+          4258.779,
+          4191.831,
+          4194.571,
+          4270.088,
+          4199.158,
+          4177.161,
+          4174.816,
+          4235.926
+        ]
+      },
+      "prepare_median_microseconds": {
+        "repeated_exact_build": 4202.802,
+        "alternating_bound_build": 4209.241
+      },
+      "cache_counter_deltas": {
+        "repeated_exact_build": null,
+        "alternating_bound_build": null
+      }
+    },
+    "candidate": {
+      "build_rows": 49152,
+      "probe_rows": 8192,
+      "build_pages": 6,
+      "result_sha256": "0711a41b15b14055d0179448acdedc2d679bf8348e1fbb14e0be2b2c0935f725",
+      "prepare_samples_microseconds": {
+        "repeated_exact_build": [
+          266.551,
+          250.237,
+          273.307,
+          242.774,
+          240.485,
+          259.138,
+          208.946,
+          221.842,
+          217.921,
+          218.621,
+          217.39,
+          238.106,
+          208.093,
+          228.649,
+          238.099,
+          237.031,
+          219.01,
+          262.782,
+          196.393,
+          243.948,
+          242.22,
+          248.663,
+          215.662,
+          279.854,
+          216.567,
+          241.89,
+          248.455,
+          237.096,
+          236.102,
+          254.401,
+          219.251,
+          237.356,
+          283.51,
+          244.269,
+          215.949,
+          238.358
+        ],
+        "alternating_bound_build": [
+          4016.483,
+          3906.222,
+          3922.564,
+          3865.515,
+          3856.059,
+          3890.556,
+          3791.969,
+          3895.665,
+          3916.281,
+          3914.31,
+          3851.411,
+          3899.208,
+          3908.397,
+          3992.346,
+          3863.78,
+          3929.424,
+          3944.806,
+          3925.69,
+          3851.707,
+          3918.972,
+          3874.652,
+          3885.537,
+          3922.693,
+          3870.563,
+          3860.447,
+          3918.794,
+          3880.907,
+          3958.304,
+          3909.245,
+          3882.914,
+          4092.452,
+          4009.84,
+          3948.174,
+          3941.289,
+          3969.035,
+          3927.486
+        ]
+      },
+      "prepare_median_microseconds": {
+        "repeated_exact_build": 238.1025,
+        "alternating_bound_build": 3911.7775
+      },
+      "cache_counter_deltas": {
+        "repeated_exact_build": null,
+        "alternating_bound_build": null
+      }
+    }
+  },
+  "same_binary_early_intersection": {
+    "fact_rows": 65536,
+    "region_source_rows": 16384,
+    "cases": {
+      "disjoint": {
+        "samples": {
+          "off": [
+            {
+              "milliseconds": 223.040404,
+              "rows": 0,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 222.157785,
+              "rows": 0,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 223.423701,
+              "rows": 0,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 224.69828,
+              "rows": 0,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 223.225549,
+              "rows": 0,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 223.111221,
+              "rows": 0,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 224.56576,
+              "rows": 0,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 223.86376,
+              "rows": 0,
+              "empty_fact_key_proofs": 0
+            }
+          ],
+          "on": [
+            {
+              "milliseconds": 121.094176,
+              "rows": 0,
+              "empty_fact_key_proofs": 1
+            },
+            {
+              "milliseconds": 118.249215,
+              "rows": 0,
+              "empty_fact_key_proofs": 1
+            },
+            {
+              "milliseconds": 118.067434,
+              "rows": 0,
+              "empty_fact_key_proofs": 1
+            },
+            {
+              "milliseconds": 115.982181,
+              "rows": 0,
+              "empty_fact_key_proofs": 1
+            },
+            {
+              "milliseconds": 116.542966,
+              "rows": 0,
+              "empty_fact_key_proofs": 1
+            },
+            {
+              "milliseconds": 117.481965,
+              "rows": 0,
+              "empty_fact_key_proofs": 1
+            },
+            {
+              "milliseconds": 119.261816,
+              "rows": 0,
+              "empty_fact_key_proofs": 1
+            },
+            {
+              "milliseconds": 117.984307,
+              "rows": 0,
+              "empty_fact_key_proofs": 1
+            }
+          ]
+        },
+        "median_milliseconds": {
+          "off": 223.324625,
+          "on": 118.0258705
+        }
+      },
+      "overlap": {
+        "samples": {
+          "off": [
+            {
+              "milliseconds": 500.552217,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 502.551933,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 503.566759,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 500.662183,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 508.717848,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 508.995767,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 500.877709,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 503.700946,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            }
+          ],
+          "on": [
+            {
+              "milliseconds": 498.735977,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 507.266649,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 503.430029,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 507.310021,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 504.825442,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 503.393771,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 506.555838,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            },
+            {
+              "milliseconds": 504.744622,
+              "rows": 1,
+              "empty_fact_key_proofs": 0
+            }
+          ]
+        },
+        "median_milliseconds": {
+          "off": 503.059346,
+          "on": 504.785032
+        }
+      }
+    }
+  },
+  "dedicated_go_integration_controls": {
+    "cost-stats": {
+      "suite": "ssb",
+      "test": "TestArrowProjectionPairCostPreservesSQL",
+      "passed": true,
+      "result": "--- PASS: TestArrowProjectionPairCostPreservesSQL (0.12s)",
+      "qpf_verified": true
+    }
+  },
+  "experiment_script_sha256": {
+    "build-cache": "13ae879651c4557ae7ccb6d66767d847eec7636153e30d48b503849634fdeccd",
+    "cost-stats": "11d0c9c3e7d7764187f3f1e093f1e633daa80474f6a12df99436808f015e6566",
+    "early-intersection": "39bf2f40685c562e64f3a210860cb13041384fd36109169b77b7968e6ef13680"
+  }
+}

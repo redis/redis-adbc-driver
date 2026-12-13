@@ -10,3 +10,5 @@
 The planner test changed the synthetic join order from fact → geography → other to fact → other → geography after applying the joint estimate. The same SQL returned `example|10` with pair costing disabled and enabled on Redis Software 8.8 with verified 4× QPF. Its query plans reported zero and one applied pair estimates, respectively.
 
 See the [intent](intent.md) and [specification](spec.md).
+
+[Dedicated EC2 comparison and query-level samples](../../../../benchmarks/olap-release/results/postgresql-inspired-join-cost-sf01-ec2-2026-12-12/README.md)

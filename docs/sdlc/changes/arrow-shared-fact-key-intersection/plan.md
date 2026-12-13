@@ -16,3 +16,5 @@ matches. Both gate settings reported the same division-by-zero error in the
 case with an effectful predicate.
 
 See the [intent](intent.md) and [specification](spec.md).
+
+[Dedicated EC2 comparison and query-level samples](../../../../benchmarks/olap-release/results/postgresql-inspired-join-cost-sf01-ec2-2026-12-12/README.md)
