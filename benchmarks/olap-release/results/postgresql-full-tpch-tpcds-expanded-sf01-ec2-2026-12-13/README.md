@@ -1,0 +1,43 @@
+# TPC-H and TPC-DS on Redis ADBC and PostgreSQL 18.7
+
+December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 queries. Timings use one warmup and three measured full fetches per engine and query. Totals sum query medians. Each phase used dedicated Arm64 EC2, Redis Software with verified active 4× QPF, and Arrow mode over RESP3 with TLS. The other result validators were DuckDB and ClickHouse.
+
+## Full-suite measurements
+
+| Profile and driver build | Suite | Redis baseline | Redis candidate | PostgreSQL candidate | Within margin |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Canonical, merged driver `57760e22` and module `cc894e9b` | TPC-H | 2.815 s | 1.897 s | 1.132 s | 7/22 |
+| Canonical, same builds | TPC-DS | 40.417 s | 38.819 s | 35.309 s | 18/99 |
+| Expanded, driver `71a88646` to `ce8f57ca`, module `93dd82ad` | TPC-H | 1.802 s | 1.529 s | 1.176 s | 9/22 |
+| Expanded, driver `71a88646` to `4c023178`, module `93dd82ad` | TPC-DS | 38.244 s | Pending | Pending | Pending |
+
+The per-query margin is the larger of 20% and 5 ms above PostgreSQL. The overall comparison also requires both Redis suite totals to equal or beat PostgreSQL. The expanded profile is held constant between its baseline and candidate. The canonical profile is a separate historical comparison.
+
+Every complete run published here validated all queries. Independent canonical phases reproduced every Redis, PostgreSQL, and DuckDB result digest. ClickHouse reproduced 480 of 484 digests across phases and passed each result validator. The expanded TPC-H pair reproduced all 88 digests per engine.
+
+TPC-DS Q4 contributes 21.034 s of the canonical PostgreSQL total and 3.154 s of the Redis total. Across the other 98 queries, the same run totals 14.275 s for PostgreSQL and 35.665 s for Redis. The suite total and per-query margin therefore answer different questions in this study.
+
+## Targeted controls
+
+Each row uses the same fixture and projection between its Redis control and candidate. Each run checked full results. Timing rows show separate targeted studies from the full matrix.
+
+| Change | Query | Redis control | Redis candidate | PostgreSQL reference |
+| --- | --- | ---: | ---: | ---: |
+| Prune the build chain before probing facts | TPC-H Q5 | 56.090 ms | 40.670 ms | 25.012 ms |
+| Lower a conditional share to a projected native join | TPC-H Q8 | 346.466 ms | 32.465 ms | 36.322 ms |
+| Activate the native witness on 180 pages | TPC-H Q21 | 139.722 ms | 45.808 ms | 69.095 ms |
+| Reuse rolled-up partials and compute deepest groups inside Arrow | TPC-DS Q67 | 941.411 ms | 398.614 ms | 233.443 ms |
+| Prune irrelevant years inside the set operation | TPC-DS Q75 | 1,842.000 ms | 1,004.128 ms | 158.883 ms |
+| Merge fixed-width anti-join groups directly | TPC-DS Q78 | 993.947 ms | 613.981 ms | 389.852 ms |
+| Share a pinned empty-input proof | TPC-DS Q88 | 801.125 ms | 28.893 ms | 36.871 ms |
+| Build exact joined EXISTS key sets | TPC-DS Q35 | 1,040.327 ms | 537.107 ms | 102.120 ms |
+
+Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
+
+The Q4 Search witness variant returned identical results but increased the Redis median from 105.374 ms to 145.342 ms. The projected Q13 histogram still declined on the full fixture. Both experiments remain outside the full candidate.
+
+## PostgreSQL plan observations
+
+The captured plans narrow inputs before expensive work. TPC-H Q4 uses a bitmap index filter and a semi-join. TPC-DS Q23 uses selective index access, hash joins, memoization, and parallel reads. Q78 uses anti-joins, gather merges, and incremental sort. PostgreSQL 18 also brought asynchronous sequential and bitmap reads and improved hash-join and grouping execution. The captured TPC-DS examples used warm shared buffers, so the measurements do not attribute their gaps to asynchronous I/O. [PostgreSQL 18 release notes](https://www.postgresql.org/docs/18/release-18.html)
+
+Per-query timing summaries and aggregate validation counts accompany this report. The [round-one report](https://github.com/redis/redis-adbc-driver/pull/1028) contains the original benchmark and first set of changes.
