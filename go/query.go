@@ -288,16 +288,6 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 		// col IN (SELECT …) / col IN (a, b, …) / col = a OR col = b:
 		// an index union query. The predicate is re-checked on fetched rows
 		// (it also carries SQL's NULL semantics).
-		// A proven local join disjunction can contain several columns in
-		// each arm. Prefer its full bounded candidate before unionTerm's
-		// weaker common-column union prevents that path from being tried.
-		if local, ok := c.(*Binary); ok && local.localJoinDisjunction {
-			if term, ok := e.disjunctionTerm(c, meta, env); ok {
-				terms = append(terms, term)
-				addResidual(c)
-				continue
-			}
-		}
 		if term, ok, err := e.unionTerm(ctx, c, meta, env); err != nil {
 			return wp, err
 		} else if ok {
