@@ -859,6 +859,7 @@ def engine_worker(args):
                                     "managed_join_memo_hits", "managed_join_index_pages",
                                     "managed_join_index_skipped", "managed_join_parallel_batches",
                                     "managed_left_count_pages", "snowflake_range_demands",
+                                    "streamed_join_empty_fact_keys",
                                     "managed_join_text_build_dictionaries",
                                     "managed_join_text_probe_dictionaries") + compute_keys
                 if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
