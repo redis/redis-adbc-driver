@@ -25,6 +25,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | --- | --- | ---: | ---: | ---: |
 | Prune the build chain before probing facts | TPC-H Q5 | 56.090 ms | 40.670 ms | 25.012 ms |
 | Lower a conditional share to a projected native join | TPC-H Q8 | 346.466 ms | 32.465 ms | 36.322 ms |
+| Preserve correlated part filters in the Search candidates | TPC-H Q19 | 46.419 ms | 36.675 ms | 5.515 ms |
 | Activate the native witness on 180 pages | TPC-H Q21 | 139.722 ms | 45.808 ms | 69.095 ms |
 | Reuse rolled-up partials and compute deepest groups inside Arrow | TPC-DS Q67 | 941.411 ms | 398.614 ms | 233.443 ms |
 | Prune irrelevant years inside the set operation | TPC-DS Q75 | 1,842.000 ms | 1,004.128 ms | 158.883 ms |
@@ -40,5 +41,13 @@ The Q4 Search witness variant returned identical results but increased the Redis
 ## PostgreSQL plan observations
 
 The captured plans narrow inputs before expensive work. TPC-H Q4 uses a bitmap index filter and a semi-join. TPC-DS Q23 uses selective index access, hash joins, memoization, and parallel reads. Q78 uses anti-joins, gather merges, and incremental sort. PostgreSQL 18 also brought asynchronous sequential and bitmap reads and improved hash-join and grouping execution. The captured TPC-DS examples used warm shared buffers, so the measurements do not attribute their gaps to asynchronous I/O. [PostgreSQL 18 release notes](https://www.postgresql.org/docs/18/release-18.html)
+
+## Five priorities for the driver and module
+
+1. **Check the most selective input first.** A pinned empty-dimension proof eliminated most of Q95's work. Keep using measured shape and key statistics to choose the fact probe and lookup order. [PostgreSQL planning examples](https://www.postgresql.org/docs/18/using-explain.html)
+2. **Batch correlated work into exact existence checks.** Build and reuse key sets for correlated EXISTS and anti-joins. Q21 uses one native witness plan across 180 pages, and Q35 builds three key sets before evaluating outer rows.
+3. **Return groups and partial aggregates.** Push supported joins and reductions into Arrow, then send the surviving groups to the driver. The Q67 isolated control shows the benefit and the expanded run shows why successful native admission needs a receipt.
+4. **Reuse aggregate work and push filters inside derived queries.** Merge rollup subtotal states and retain a global DISTINCT when moving necessary predicates into its input branches. Q75's same-host comparison proves the year predicate's effect.
+5. **Use typed keys and compact accumulators.** Use fixed-width membership keys and group states while preserving exact SQL results. Q78 reduced driver allocation from 823 MB to 465 MB with the same five wire batches.
 
 Per-query timing summaries and aggregate validation counts accompany this report. The [round-one report](https://github.com/redis/redis-adbc-driver/pull/1028) contains the original benchmark and first set of changes.
