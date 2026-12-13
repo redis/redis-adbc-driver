@@ -860,6 +860,8 @@ def engine_worker(args):
                                     "managed_join_index_skipped", "managed_join_parallel_batches",
                                     "managed_left_count_pages", "snowflake_range_demands", "snowflake_date_sideways_demands", "snowflake_cross_key_lookups", "snowflake_cross_key_build_rows",
                                     "snowflake_dimension_bounds",
+                                    "segment_range_count_pages", "segment_range_count_rows", "segment_range_count_retained_rows",
+                                    "segment_range_count_reply_bytes", "segment_range_count_inputs", "segment_range_count_probes",
                                     "streamed_join_empty_fact_keys",
                                     "managed_join_text_build_dictionaries",
                                     "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
