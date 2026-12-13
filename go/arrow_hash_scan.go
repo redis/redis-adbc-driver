@@ -53,6 +53,7 @@ type arrowHashScanMetrics struct {
 	segmentSemiReusedPages, segmentSemiPositionalPages                                                         atomic.Int64
 	segmentSemiWitnessPruned, segmentSemiWitnessKeyBytes                                                       atomic.Int64
 	segmentSemiWitnessWaves, segmentSemiWitnessStreamed, segmentSemiWitnessCursorHits                          atomic.Int64
+	segmentSemiWitnessCompact                                                                                  atomic.Int64
 	segmentSemiWitnessPages, segmentSemiWitnessBytes                                                           atomic.Int64
 	reusedGroupedJoin                                                                                          atomic.Int64
 	managedWeightedJoinRows, managedWeightedProjectedJoinRows                                                  atomic.Int64
@@ -134,6 +135,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_semijoin_witness_waves":             m.segmentSemiWitnessWaves.Load(),
 		"segment_semijoin_witness_streamed_replies":  m.segmentSemiWitnessStreamed.Load(),
 		"segment_semijoin_witness_cursor_hits":       m.segmentSemiWitnessCursorHits.Load(),
+		"segment_semijoin_witness_compact_replies":   m.segmentSemiWitnessCompact.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),

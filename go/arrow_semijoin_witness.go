@@ -11,7 +11,10 @@ import (
 	"slices"
 )
 
-const arrowSegmentKeyWitnessCommand = "ARROW.SEGMENT.KEYWITNESS"
+const (
+	arrowSegmentKeyWitnessCommand        = "ARROW.SEGMENT.KEYWITNESS"
+	arrowSegmentCompactKeyWitnessCommand = "ARROW.SEGMENT.KEYWITNESS.V2"
+)
 
 const (
 	arrowSemiWitnessRecordBytes = 25
@@ -98,7 +101,11 @@ func (e *executor) projectedSemiWitnesses(ctx context.Context, probes []*Subquer
 		return nil
 	}
 	direct, ok := e.store.client.(*directRedisClient)
-	if !ok || !direct.segmentKeyWitness {
+	if !ok || !direct.segmentKeyWitness && !direct.segmentCompactKeyWitness {
+		return nil
+	}
+	compact := direct.segmentCompactKeyWitness && arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_KEY_WITNESS")
+	if !compact && !direct.segmentKeyWitness {
 		return nil
 	}
 	var plans []semiWitnessPlan
@@ -127,7 +134,7 @@ func (e *executor) projectedSemiWitnesses(ctx context.Context, probes []*Subquer
 		for _, member := range members {
 			done[member.sq] = false
 		}
-		if !e.readProjectedSemiWitnesses(ctx, members, rows) {
+		if !e.readProjectedSemiWitnesses(ctx, members, rows, compact, direct.segmentKeyWitness) {
 			continue
 		}
 		for _, member := range members {
@@ -200,7 +207,7 @@ func encodeSemiWitnessKeys(keys []int64) string {
 	return string(buf)
 }
 
-func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiWitnessPlan, rows []map[string]Value) bool {
+func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiWitnessPlan, rows []map[string]Value, compact, legacy bool) bool {
 	first := plans[0]
 	sj := first.sq.semi
 	m := sj.plan.meta
@@ -238,96 +245,25 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 		// otherwise be answered from the descriptor alone.
 		selected = selectSemiWitnessPages(p, pages, first.key, keys, false)
 	}
-	fullKeyArg := encodeSemiWitnessKeys(keys)
-	sets := make([]*semiWitnessSet, len(plans))
 	filters := make([]*semiWitnessFilter, len(plans))
 	for i, plan := range plans {
 		filters[i] = plan.filter
-		sets[i] = &semiWitnessSet{requested: requested, ranges: make(map[int64]semiWitnessRange)}
 	}
 	spec, err := json.Marshal(filters)
 	if err != nil {
 		return false
 	}
-	program := string(spec)
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
 		return false
 	}
-	pin := snapshotOf(ctx).pin
-	bytesRead, keyBytesSent := 0, 0
-	waves, streamed, advanced := int64(0), int64(0), int64(0)
-	streamReplies := arrowReadOptimizationEnabled("REDIS_ARROW_WITNESS_STREAM_REPLY")
-	orderedKeys := arrowReadOptimizationEnabled("REDIS_ARROW_WITNESS_ORDERED_VALIDATION")
-	adaptive := arrowReadOptimizationEnabled("REDIS_ARROW_WITNESS_ADAPTIVE_PIPELINE")
-	// The legacy budget uses the full list in every slot. The narrowed
-	// budget can pack more requests without exceeding the same byte cap.
-	pipeline := 4
-	if !adaptive {
-		pipeline = min(pipeline, arrowHashScanRequestBytes/(len(fullKeyArg)+len(program)+8192))
-		if pipeline == 0 {
-			return false
-		}
+	input := semiWitnessRead{wire: wire, prefix: m.prefix(), key: first.key, witness: first.witness,
+		program: string(spec), keys: keys, pages: selected, requested: requested, members: len(plans)}
+	sets, receipt, ok := input.run(ctx, compact)
+	if compact && !ok && legacy && cancelled(ctx) == nil {
+		sets, receipt, ok = input.run(ctx, false)
 	}
-	for start := 0; start < len(selected); {
-		if err := pin.valid(ctx); err != nil {
-			return false
-		}
-		var requestSlots [4]arrowHashRequest
-		var batchKeys [4][]int64
-		count, requestBytes := 0, 0
-		for count < pipeline && start < len(selected) {
-			end := min(start+arrowSegmentKeysetPages, len(selected))
-			batch := selected[start:end]
-			wanted := semiWitnessBatchKeys(keys, batch)
-			keyArg := fullKeyArg
-			if len(wanted) < len(keys) {
-				keyArg = encodeSemiWitnessKeys(wanted)
-			}
-			args := make([]string, 0, 5+len(batch))
-			args = append(args, arrowSegmentKeyWitnessCommand, first.key, first.witness, program, keyArg)
-			for _, page := range batch {
-				args = append(args, arrowSegmentKey(m.prefix(), page.index))
-			}
-			if adaptive {
-				size := semiWitnessRequestBytes(args)
-				if size > arrowHashScanRequestBytes {
-					return false
-				}
-				if requestBytes+size > arrowHashScanRequestBytes {
-					break
-				}
-				requestBytes += size
-			}
-			requestSlots[count] = arrowHashRequest{args: args}
-			batchKeys[count] = wanted
-			count++
-			keyBytesSent += len(keyArg)
-			start = end
-		}
-		requests := requestSlots[:count]
-		waves++
-		replies, err := wire.requestArrowHashBatch(ctx, requests, func(i int, input io.Reader) error {
-			hits, err := mergeSemiWitnessReply(input, sets, batchKeys[i], streamReplies, orderedKeys)
-			if err == nil {
-				advanced += hits
-				if streamReplies {
-					streamed++
-				}
-			}
-			return err
-		})
-		if err != nil || len(replies) != len(requests) {
-			return false
-		}
-		for _, reply := range replies {
-			if reply.err != nil {
-				return false
-			}
-			bytesRead += reply.bytes
-		}
-	}
-	if err := pin.valid(ctx); err != nil {
+	if !ok {
 		return false
 	}
 	for i, plan := range plans {
@@ -336,16 +272,127 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 	if metrics, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 		pruned := int64(len(pages) - len(selected))
 		metrics.segmentSemiWitnessPages.Add(int64(len(selected)))
-		metrics.segmentSemiWitnessBytes.Add(int64(bytesRead))
+		metrics.segmentSemiWitnessBytes.Add(receipt.replyBytes)
 		metrics.segmentSemiWitnessPruned.Add(pruned)
-		metrics.segmentSemiWitnessKeyBytes.Add(int64(keyBytesSent))
-		metrics.segmentSemiWitnessWaves.Add(waves)
-		metrics.segmentSemiWitnessStreamed.Add(streamed)
-		metrics.segmentSemiWitnessCursorHits.Add(advanced)
+		metrics.segmentSemiWitnessKeyBytes.Add(receipt.requestKeyBytes)
+		metrics.segmentSemiWitnessWaves.Add(receipt.waves)
+		metrics.segmentSemiWitnessStreamed.Add(receipt.streamed)
+		metrics.segmentSemiWitnessCursorHits.Add(receipt.cursorHits)
+		metrics.segmentSemiWitnessCompact.Add(receipt.compactReplies)
 		metrics.managedSegmentPages.Add(int64(len(selected)))
 		metrics.managedSegmentSkipped.Add(pruned)
 	}
 	return true
+}
+
+type semiWitnessRead struct {
+	wire                          *connectionImpl
+	prefix, key, witness, program string
+	keys                          []int64
+	pages                         []semiWitnessPage
+	requested                     map[int64]struct{}
+	members                       int
+}
+
+type semiWitnessReceipt struct {
+	replyBytes, requestKeyBytes                 int64
+	waves, streamed, cursorHits, compactReplies int64
+}
+
+func (r semiWitnessRead) run(ctx context.Context, compact bool) ([]*semiWitnessSet, semiWitnessReceipt, bool) {
+	var receipt semiWitnessReceipt
+	command, encode := arrowSegmentKeyWitnessCommand, encodeSemiWitnessKeys
+	if compact {
+		command, encode = arrowSegmentCompactKeyWitnessCommand, encodeCompactSemiWitnessKeys
+	}
+	fullKeyArg := encode(r.keys)
+	sets := make([]*semiWitnessSet, r.members)
+	for i := range sets {
+		sets[i] = &semiWitnessSet{requested: r.requested, ranges: make(map[int64]semiWitnessRange)}
+	}
+	pin := snapshotOf(ctx).pin
+	streamReplies := compact || arrowReadOptimizationEnabled("REDIS_ARROW_WITNESS_STREAM_REPLY")
+	orderedKeys := arrowReadOptimizationEnabled("REDIS_ARROW_WITNESS_ORDERED_VALIDATION")
+	adaptive := arrowReadOptimizationEnabled("REDIS_ARROW_WITNESS_ADAPTIVE_PIPELINE")
+	// The legacy budget uses the full list in every slot. The narrowed
+	// budget can pack more requests without exceeding the same byte cap.
+	pipeline := 4
+	if !adaptive {
+		pipeline = min(pipeline, arrowHashScanRequestBytes/(len(fullKeyArg)+len(r.program)+8192))
+		if pipeline == 0 {
+			return nil, semiWitnessReceipt{}, false
+		}
+	}
+	for start := 0; start < len(r.pages); {
+		if err := pin.valid(ctx); err != nil {
+			return nil, semiWitnessReceipt{}, false
+		}
+		var requestSlots [4]arrowHashRequest
+		var batchKeys [4][]int64
+		count, requestBytes := 0, 0
+		for count < pipeline && start < len(r.pages) {
+			end := min(start+arrowSegmentKeysetPages, len(r.pages))
+			batch := r.pages[start:end]
+			wanted := semiWitnessBatchKeys(r.keys, batch)
+			keyArg := fullKeyArg
+			if len(wanted) < len(r.keys) {
+				keyArg = encode(wanted)
+			}
+			args := make([]string, 0, 5+len(batch))
+			args = append(args, command, r.key, r.witness, r.program, keyArg)
+			for _, page := range batch {
+				args = append(args, arrowSegmentKey(r.prefix, page.index))
+			}
+			if adaptive {
+				size := semiWitnessRequestBytes(args)
+				if size > arrowHashScanRequestBytes {
+					return nil, semiWitnessReceipt{}, false
+				}
+				if requestBytes+size > arrowHashScanRequestBytes {
+					break
+				}
+				requestBytes += size
+			}
+			requestSlots[count] = arrowHashRequest{args: args, discardAfterServerError: compact}
+			batchKeys[count] = wanted
+			count++
+			receipt.requestKeyBytes += int64(len(keyArg))
+			start = end
+		}
+		requests := requestSlots[:count]
+		receipt.waves++
+		replies, err := r.wire.requestArrowHashBatch(ctx, requests, func(i int, input io.Reader) error {
+			if compact {
+				if err := mergeCompactSemiWitnessReply(input, sets, batchKeys[i]); err != nil {
+					return err
+				}
+				receipt.compactReplies++
+				receipt.streamed++
+				return nil
+			}
+			hits, err := mergeSemiWitnessReply(input, sets, batchKeys[i], streamReplies, orderedKeys)
+			if err == nil {
+				receipt.cursorHits += hits
+				if streamReplies {
+					receipt.streamed++
+				}
+			}
+			return err
+		})
+		if err != nil || len(replies) != len(requests) {
+			return nil, semiWitnessReceipt{}, false
+		}
+		for _, reply := range replies {
+			if reply.err != nil {
+				return nil, semiWitnessReceipt{}, false
+			}
+			receipt.replyBytes += int64(reply.bytes)
+		}
+	}
+	if err := pin.valid(ctx); err != nil {
+		return nil, semiWitnessReceipt{}, false
+	}
+	return sets, receipt, true
 }
 
 // RESP array and bulk headers need less than this allowance for a
@@ -440,14 +487,17 @@ func (d *semiWitnessDecoder) records(data []byte, sets []*semiWitnessSet, reques
 				d.next += at + 1
 			}
 		}
-		set := sets[member]
-		if before, ok := set.ranges[key]; ok {
-			lo, hi = min(lo, before.min), max(hi, before.max)
-		}
-		set.ranges[key] = semiWitnessRange{min: lo, max: hi}
+		sets[member].addRange(key, lo, hi)
 		d.member, d.lastKey = member, key
 	}
 	return nil
+}
+
+func (s *semiWitnessSet) addRange(key, lo, hi int64) {
+	if before, ok := s.ranges[key]; ok {
+		lo, hi = min(lo, before.min), max(hi, before.max)
+	}
+	s.ranges[key] = semiWitnessRange{min: lo, max: hi}
 }
 
 func (s *semiWitnessSet) eval(env *evalEnv, sj *semiJoin) (Value, bool, error) {
