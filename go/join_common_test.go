@@ -83,6 +83,7 @@ func bindCommonFixture(expr Expr) {
 }
 
 func TestJoinCommonQ19Plan(t *testing.T) {
+	t.Setenv(localJoinDisjunctionOption, "0")
 	sql, err := os.ReadFile("testdata/olap/tpch-q19.sql")
 	if err != nil {
 		t.Fatal(err)

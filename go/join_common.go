@@ -3,7 +3,6 @@
 package redis
 
 import (
-	"os"
 	"slices"
 	"strings"
 )
@@ -25,7 +24,7 @@ func (jp *joinPlan) pushdownConjuncts(where Expr) []Expr {
 			continue
 		}
 		implied := impliedJoinConjuncts(c)
-		if os.Getenv(localJoinDisjunctionOption) == "1" {
+		if arrowReadOptimizationEnabled(localJoinDisjunctionOption) {
 			implied = append(implied, jp.localJoinDisjunctions(c)...)
 		}
 		for _, common := range implied {
