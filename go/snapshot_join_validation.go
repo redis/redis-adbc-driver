@@ -16,9 +16,10 @@ type snapshotJoinValidationKey struct{}
 // source proofs during that loop, and finish them before a join plan can read
 // rows. The batch belongs to this loop and its exact pinned catalog root.
 type snapshotJoinValidation struct {
-	scope   *snapshotScope
-	sources []snapshotSegment
-	closed  bool
+	scope    *snapshotScope
+	sources  []snapshotSegment
+	metadata map[string]snapshotJoinDescriptor
+	closed   bool
 }
 
 func (e *executor) beginSnapshotJoinValidation(ctx context.Context, items []JoinClause, read []bool) (context.Context, *snapshotJoinValidation) {
@@ -48,6 +49,7 @@ func (e *executor) beginSnapshotJoinValidation(ctx context.Context, items []Join
 		}
 	}
 	batch := &snapshotJoinValidation{scope: scope}
+	batch.prefetchMetadata(ctx, items)
 	return context.WithValue(ctx, snapshotJoinValidationKey{}, batch), batch
 }
 

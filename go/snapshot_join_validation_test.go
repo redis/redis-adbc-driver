@@ -128,21 +128,25 @@ func TestBatchPinnedJoinReadiness(t *testing.T) {
 	const query = `SELECT a.v,b.w FROM it_ready_a a JOIN it_ready_b b ON a.k=b.k
 		JOIN it_ready_c c ON c.k=b.k ORDER BY a.v,b.w`
 	for _, tc := range []struct {
-		toggle    string
-		pipelines int64
-	}{{"0", 3}, {"1", 1}} {
-		t.Setenv("REDIS_ARROW_BATCH_JOIN_READINESS", tc.toggle)
+		readiness, metadata           string
+		readyPipelines, metaPipelines int64
+	}{{"0", "0", 3, 3}, {"1", "0", 1, 3}, {"1", "1", 1, 1}} {
+		t.Setenv("REDIS_ARROW_BATCH_JOIN_READINESS", tc.readiness)
+		t.Setenv(snapshotJoinMetadataOption, tc.metadata)
 		h.expectRows(query, "a|2", "a|3")
 		m := projectedJoinMetrics(t, h, query)
-		if m["snapshot_readiness_pipelines"] != tc.pipelines || m["snapshot_readiness_sources"] != 3 {
-			t.Fatalf("toggle=%s metrics=%v, want %d readiness pipelines and three proven sources", tc.toggle, m, tc.pipelines)
+		if m["snapshot_readiness_pipelines"] != tc.readyPipelines || m["snapshot_readiness_sources"] != 3 ||
+			m["snapshot_metadata_root_reads"] != 1 || m["snapshot_metadata_bucket_pipelines"] != tc.metaPipelines ||
+			m["snapshot_metadata_value_pipelines"] != tc.metaPipelines {
+			t.Fatalf("readiness=%s metadata=%s metrics=%v, want %d readiness and %d pipelines per metadata phase",
+				tc.readiness, tc.metadata, m, tc.readyPipelines, tc.metaPipelines)
 		}
 		for _, invalid := range []struct{ query, want string }{
 			{`SELECT * FROM it_ready_a a JOIN it_ready_b a ON TRUE`, "specified more than once"},
 			{`SELECT * FROM it_ready_a a JOIN it_ready_missing b ON TRUE`, "does not exist"},
 		} {
 			if err := h.queryErr(invalid.query); err == nil || !strings.Contains(err.Error(), invalid.want) {
-				t.Fatalf("toggle=%s got %v, want %q", tc.toggle, err, invalid.want)
+				t.Fatalf("readiness=%s metadata=%s got %v, want %q", tc.readiness, tc.metadata, err, invalid.want)
 			}
 		}
 	}
