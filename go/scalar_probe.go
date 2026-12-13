@@ -5,6 +5,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // Batched correlated scalar aggregates.
@@ -41,7 +42,9 @@ import (
 //
 // A group holds exactly the body's rows for its key. The batch's WHERE is the
 // body's WHERE without the correlated equalities, and a disjunction that every
-// row of each probed value satisfies, so every row with that key is read. The
+// row of each probed value satisfies, so every row with that key is read. For
+// an inner join of stored relations, the disjunction also narrows the relevant
+// input before the join. The
 // equality columns are integers or dates, where grouping and `=` agree, and a
 // key compares by eqKey as the semi-join does. The aggregates are those whose
 // value does not depend on input order (COUNT, MIN, MAX, and SUM or AVG of
@@ -78,8 +81,8 @@ const scalarProbeDomainMax = flexDemandTermsMax
 const scalarProbeGroupsMax = 1 << 20
 
 // planScalarProbe sets sq.scalar when sq (planned and correlated) can run as
-// a scalar probe: a scalar subquery with one aggregate item over one stored
-// table, no GROUP BY, HAVING, ORDER BY, LIMIT, OFFSET, DISTINCT, window or
+// a scalar probe: a scalar subquery with one aggregate item over stored
+// tables, no GROUP BY, HAVING, ORDER BY, LIMIT, OFFSET, DISTINCT, window or
 // volatile function, whose only outer references are the outer sides of
 // top-level `inner = outer` conjuncts of its WHERE, on integer or date
 // columns, at least one of them indexed.
@@ -94,8 +97,22 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 		return
 	}
 	m := plan.meta
-	if m.view != nil || m.lazy != nil || m.isMem || m.join != nil || sel.From == nil || len(sel.Joins) > 0 ||
-		sel.FromSelect != nil || len(sel.FromGroup) > 0 {
+	if m.view != nil || m.lazy != nil || sel.From == nil || sel.FromSelect != nil || len(sel.FromGroup) > 0 {
+		return
+	}
+	if m.join != nil {
+		if !arrowReadOptimizationEnabled("REDIS_JOINED_SCALAR_PROBE") {
+			return
+		}
+		for _, item := range m.join.items {
+			if item.kind != "" && item.kind != "INNER" && item.kind != "CROSS" ||
+				item.nullable || item.natural || len(item.using) != 0 || len(item.scopeRels) != 0 ||
+				item.isolated || item.lateral != nil || item.base.isMem || item.base.view != nil ||
+				item.base.lazy != nil || hasVolatile(item.on) || containsSubquery(item.on) {
+				return
+			}
+		}
+	} else if m.isMem || len(sel.Joins) != 0 {
 		return
 	}
 	item := sel.Items[0].Expr
@@ -128,13 +145,13 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 	if !probe {
 		return
 	}
-	gsel := &SelectStmt{With: sel.With, From: sel.From, FromAlias: sel.FromAlias, Where: andAll(rest)}
+	gsel := &SelectStmt{With: sel.With, From: sel.From, FromAlias: sel.FromAlias, Joins: sel.Joins, Where: andAll(rest)}
 	for _, p := range pairs {
 		gsel.Items = append(gsel.Items, SelectItem{Expr: p.inner})
 		gsel.GroupBy = append(gsel.GroupBy, p.inner)
 	}
 	gsel.Items = append(gsel.Items, sel.Items[0])
-	esel := &SelectStmt{With: sel.With, From: sel.From, FromAlias: sel.FromAlias,
+	esel := &SelectStmt{With: sel.With, From: sel.From, FromAlias: sel.FromAlias, Joins: sel.Joins,
 		Where: &Literal{V: boolValue(false)}, Items: []SelectItem{sel.Items[0]}}
 	// Plan them with no enclosing scopes: they read nothing from the outer row.
 	savedScopes, savedSq := e.scopes, e.pendingSq
@@ -180,6 +197,19 @@ func scalarProbeEquality(c Expr, m *tableMeta) (scalarProbePair, bool) {
 	cm, ok := m.column(in.Name)
 	if !ok || !(cm.Type.Kind.isInteger() || cm.Type.Kind == KindDate) || !sameEqClass(cm.Type, o.OuterType) {
 		return scalarProbePair{}, false
+	}
+	// The joined output has synthetic columns without indexes. Use the
+	// underlying column to decide whether to probe, retaining the qualified
+	// reference for the GROUP BY and the exact predicate.
+	if m.join != nil {
+		for _, item := range m.join.items {
+			if name, match := strings.CutPrefix(in.Name, item.prefix); match {
+				if base, exists := item.base.column(name); exists {
+					cm = base
+					break
+				}
+			}
+		}
 	}
 	return scalarProbePair{inner: in, outer: o.Name, typ: o.OuterType, col: cm, probe: cm.Indexed && simpleName(cm.field())}, true
 }
@@ -563,6 +593,20 @@ func (e *executor) probeScalarValues(ctx context.Context, sq *Subquery, st *scal
 		sel := *plan.sel
 		sel.Where = andAll([]Expr{sel.Where, cond})
 		plan.sel = &sel
+		if source := plan.meta.join; source != nil {
+			// Recompute the input predicates on a private copy. Parallel
+			// batches share their original plan and its immutable metadata.
+			joined := *source
+			joined.items = make([]*joinItem, len(source.items))
+			for i, item := range source.items {
+				clone := *item
+				joined.items[i] = &clone
+			}
+			joined.planPushdown(sel.Where)
+			meta := *plan.meta
+			meta.join = &joined
+			plan.meta = &meta
+		}
 		batches = append(batches, &semiProbeBatch{plan: &plan})
 		chunks = append(chunks, chunk)
 	}
