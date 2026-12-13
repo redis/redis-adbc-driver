@@ -2510,15 +2510,17 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 		return nil, err
 	}
 	seen := map[string]bool{}
+	keyFor := setKeyEncoder()
 	out := make([][]Value, 0, len(rows))
 	for _, r := range rows {
 		if err := cancelled(ctx); err != nil {
 			return nil, err
 		}
-		key := rowKey(r[n:])
-		if len(plan.distinctOn) == 0 {
-			key = rowKey(r)
+		keyValues := r
+		if len(plan.distinctOn) != 0 {
+			keyValues = r[n:]
 		}
+		key := keyFor(keyValues)
 		if seen[key] {
 			continue
 		}
@@ -3149,6 +3151,9 @@ func (e *executor) indexAggregate(ctx context.Context, plan *selectPlan, wp wher
 // them in the driver.
 func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, error) {
 	if groups, handled, err := e.unmanagedCountDistinct(ctx, plan, wp, aggs, params); handled {
+		return groups, err
+	}
+	if groups, handled, err := e.streamJoinedDistinctAnti(ctx, plan, aggs, params); handled {
 		return groups, err
 	}
 	if e.gpu != nil {

@@ -31,7 +31,7 @@ Dedicated Redis Software hosts independently verified active 4x QPF. The
 driver controls used measured driver source
 `2b2eac97b59dd95c135a390175712368b1a0bfc1`, with one compiled Go test binary
 across default and isolated profiles. An initial merge of main changed only
-README content. After measurement, main advanced to `2fe5ecd4`; its further
+README content. After measurement, main advanced through `2fe5ecd4` to `0f1b72cb`; its further
 runtime changes were merged and checked by the full unit suite and vet, but
 were not rerun on EC2. Timings describe only the pinned measured source, not
 the later integrated PR head. Forty-eight ABBAABBA
