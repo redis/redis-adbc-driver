@@ -37,13 +37,13 @@ func TestProjectedLeftCountHistogram(t *testing.T) {
 	h.exec(`INSERT INTO it_left_hist_o VALUES
 		(1,10,'normal'),(1,11,'special pending requests'),(1,NULL,'normal'),
 		(4,NULL,'normal'),(9,12,'normal'),(100,15,'normal'),(NULL,16,'normal')`)
-	const sql = `SELECT c_count, COUNT(*) AS customers FROM (
+	const sql = `SELECT counts.c_count, COUNT(*) AS customers FROM (
 		SELECT c.k, COUNT(o.id)
 		FROM it_left_hist_c c LEFT JOIN it_left_hist_o o
 		  ON c.k=o.k AND o.c NOT LIKE '%special%requests%'
 		GROUP BY c.k
 	) counts(customer_key,c_count)
-	GROUP BY c_count ORDER BY c_count`
+	GROUP BY counts.c_count ORDER BY counts.c_count`
 	for _, mode := range []string{"0", "1"} {
 		t.Setenv("REDIS_ARROW_PROJECTED_LEFT_HISTOGRAM", mode)
 		h.expectRows(sql, "0|2", "1|2")
