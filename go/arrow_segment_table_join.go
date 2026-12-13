@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -690,6 +691,29 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		if err != nil {
 			return true, err
 		}
+		finalSubmitted := !retained
+		finishEmpty := func(ctx context.Context) (int64, error) {
+			args := []any{arrowTableJoinCommand, token, "1", "0", routeKey}
+			for _, key := range buildKeys {
+				args = append(args, key)
+			}
+			return e.store.redis(ctx).Do(ctx, args...).Int64()
+		}
+		if retained && program.ProbeBounds && os.Getenv("REDIS_ARROW_RELEASE_ABORTED_JOIN") == "1" {
+			defer func() {
+				if finalSubmitted {
+					return
+				}
+				// A driver-side cutoff can precede the final request. Release
+				// only this query's verified handle, with no probe pages.
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+				defer cancel()
+				n, err := finishEmpty(cleanup)
+				if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); err == nil && n == 1 && metrics != nil {
+					metrics.releasedAbortedJoins.Add(1)
+				}
+			}()
+		}
 		var predicatePruned int64
 		if prunePages && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_PROBE_PREDICATES") {
 			before := len(probePages)
@@ -698,11 +722,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		e.diagnostics.setPhase("managed_arrow_segment_table_join")
 		if retained && len(probePages) == 0 {
-			args := []any{arrowTableJoinCommand, token, "1", "0", routeKey}
-			for _, key := range buildKeys {
-				args = append(args, key)
-			}
-			n, err := e.store.redis(ctx).Do(ctx, args...).Int64()
+			finalSubmitted = true
+			n, err := finishEmpty(ctx)
 			if err != nil {
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
 			}
@@ -735,6 +756,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				last := "0"
 				if end == len(probePages) {
 					last = "1"
+					finalSubmitted = true
 				}
 				pageCounts[i] = end - start
 				args := make([]string, 0, 4+pageCounts[i]+len(buildKeys))
