@@ -407,7 +407,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 }
 
 func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, windowRows *[][]Value) ([]aggGroup, bool, error) {
-	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 || len(aggs) == 0 ||
+	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentTableJoin {
 		return nil, false, nil
@@ -415,6 +415,16 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	jp := plan.meta.join
 	if jp == nil || len(jp.items) < 2 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
 		return nil, false, nil
+	}
+	keysOnly := len(aggs) == 0
+	if keysOnly {
+		if len(jp.items) != 2 || len(plan.sel.GroupBy) == 0 || len(plan.sel.GroupBy) > 2 || len(grouping) != 0 ||
+			!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_GROUP_KEYS") {
+			return nil, false, nil
+		}
+		// The wire format requires a reduction. COUNT(*) tracks group
+		// presence while the SQL query consumes only the group keys.
+		aggs = []*Func{{Name: "COUNT", Star: true}}
 	}
 	direct := e.store.client.(*directRedisClient)
 	relations := len(jp.items)
@@ -481,6 +491,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			bound.groups[i] = group.output
 		}
+	}
+	fixedGroups := !slices.ContainsFunc(bound.groups, func(col columnMeta) bool {
+		return !col.Type.Kind.isInteger() && col.Type.Kind != KindDate
+	})
+	if keysOnly && !fixedGroups {
+		return nil, false, nil
 	}
 	probeTable := jp.items[choice.order[0]].base
 	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
@@ -576,13 +592,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, false, nil
 	}
 
-	windowInput := len(plan.windows) > 0 && len(bound.groups) > 0
-	if windowInput && !multi && !slices.ContainsFunc(bound.groups, func(col columnMeta) bool {
-		return !col.Type.Kind.isInteger() && col.Type.Kind != KindDate
-	}) {
-		// Window evaluation already needs every group. Retain a larger
-		// bounded set of fixed-width keys so joins can reduce their inputs
-		// before the driver sorts and scans the window partitions.
+	windowInput := !keysOnly && len(plan.windows) > 0 && len(bound.groups) > 0
+	if (windowInput || keysOnly) && !multi && fixedGroups {
+		// The consumer already needs every group. Retain a larger bounded
+		// set of fixed-width keys to reduce the join before materializing it.
 		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
 	}
 	pin := snapshotOf(ctx).pin
@@ -835,6 +848,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 	}
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
+	if keysOnly {
+		for i := range groups {
+			groups[i].results = nil
+		}
+	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); windowInput && used && err == nil && metrics != nil {
 		metrics.managedWindowJoinPlans.Add(1)
 		metrics.managedWindowJoinGroups.Add(int64(len(groups)))
