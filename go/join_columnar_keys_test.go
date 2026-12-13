@@ -73,29 +73,37 @@ func TestSQLColumnarTypedJoinKeys(t *testing.T) {
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
 		OptionStringBackend: "arrow", OptionStringQueryWorkers: "1",
 	}))
-	tables := []string{"it_typed_probe_fact", "it_typed_probe_dim", "it_typed_probe_bridge"}
+	tables := []string{"it_typed_probe_fact", "it_typed_probe_dim", "it_typed_probe_bridge", "it_typed_probe_outer"}
 	h.dropTables(tables...)
 	t.Cleanup(func() { h.dropTables(tables...) })
 	h.exec(`CREATE TABLE it_typed_probe_fact AS
-		SELECT x AS seq,x%4 AS k,x%23 AS qty FROM generate_series(0,1023) g(x)`)
+		SELECT x AS seq,CAST(x%4 AS VARCHAR) AS k,x%4 AS probe_key,x%23 AS qty FROM generate_series(0,1023) g(x)`)
 	h.exec(`CREATE TABLE it_typed_probe_dim AS
-		SELECT x AS dkey,x%4 AS k FROM generate_series(0,19) g(x)`)
+		SELECT x AS dkey,CAST(x%4 AS VARCHAR) AS k FROM generate_series(0,19) g(x)`)
 	h.exec(`CREATE TABLE it_typed_probe_bridge AS
 		SELECT x AS bkey,x+2 AS stock FROM generate_series(0,19) g(x)`)
-	const sql = `SELECT COUNT(*),SUM(f.seq),SUM(b.stock)
+	// The outer key requires actual integer probes without generating a
+	// fact-side membership filter that can take a different scan path.
+	h.exec(`CREATE TABLE it_typed_probe_outer AS
+		SELECT x AS okey FROM generate_series(0,2) g(x)`)
+	const sql = `SELECT COUNT(*),SUM(f.seq),SUM(b.stock),COUNT(o.okey)
 		FROM it_typed_probe_fact f JOIN it_typed_probe_dim d ON f.k=d.k
-		JOIN it_typed_probe_bridge b ON d.dkey=b.bkey WHERE b.stock < f.qty`
-	var count, sumFact, sumStock int64
+		JOIN it_typed_probe_bridge b ON d.dkey=b.bkey
+		LEFT JOIN it_typed_probe_outer o ON f.probe_key=o.okey WHERE b.stock < f.qty`
+	var count, sumFact, sumStock, matchedOuter int64
 	for fact := int64(0); fact < 1024; fact++ {
 		for stock := fact%4 + 2; stock <= 21; stock += 4 {
 			if stock < fact%23 {
 				count++
 				sumFact += fact
 				sumStock += stock
+				if fact%4 < 3 {
+					matchedOuter++
+				}
 			}
 		}
 	}
-	want := fmt.Sprintf("%d|%d|%d", count, sumFact, sumStock)
+	want := fmt.Sprintf("%d|%d|%d|%d", count, sumFact, sumStock, matchedOuter)
 	for _, gate := range []string{"0", "1"} {
 		t.Setenv("REDIS_ARROW_COLUMNAR_TYPED_JOIN_KEYS", gate)
 		h.expectRows(sql, want)
