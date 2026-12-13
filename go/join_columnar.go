@@ -86,6 +86,13 @@ func probeArrowJoinColumns(ctx context.Context, shape *starShape, page *colStore
 	}
 	heads := make([]int32, len(shape.dims))
 	buffer := make([]Value, 0, 4)
+	checks := bindColumnarIntegerChecks(shape, page)
+	var pruned int64
+	if len(checks) != 0 {
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			defer func() { metrics.snowflakePrunedJoinSelections.Add(pruned) }()
+		}
+	}
 	var visit func(int, int) error
 	visit = func(row, d int) error {
 		if stopped() {
@@ -93,6 +100,14 @@ func probeArrowJoinColumns(ctx context.Context, shape *starShape, page *colStore
 		}
 		if err := cancelled(ctx); err != nil {
 			return err
+		}
+		if len(checks) != 0 {
+			for _, check := range checks[d] {
+				if !check.matches(row, selected) {
+					pruned++
+					return nil
+				}
+			}
 		}
 		if d == len(shape.dims) {
 			return emit(page, row)
