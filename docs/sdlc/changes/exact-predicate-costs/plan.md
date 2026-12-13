@@ -78,3 +78,18 @@ controls, independent audit and EC2 deletion verification. The baseline collecto
 was frozen before candidate execution; new optional counter fields absent from
 its workload output are unavailable, rather than zero. Direct Go control
 receipts retain the new counters.
+
+## PR #1025 integration repair (2026-12-13)
+
+Merged main `0f1b72cb9` into PR head `d3f3501c`, resolving the metrics-struct
+conflict by retaining both the predicate-cost/module counters and main's
+streamed-distinct counter. The automatic table-join merge retains main's
+fixed group-key reduction alongside the predicate-cost diagnostics and receipt
+validation. This is an integration repair with no new feature contract.
+
+Validation of the merged tree: `go vet ./...`, formatting and
+`git diff --check` passed. From `go/`,
+`env -u REDIS_URI go test -count=1 -p 1 ./...` passed across all packages
+(root package: 53.737s; Redis-dependent cases skip without an endpoint). No Redis
+integration or EC2 benchmark rerun was performed for this merge; the historical
+measurements above remain tied to their original source.
