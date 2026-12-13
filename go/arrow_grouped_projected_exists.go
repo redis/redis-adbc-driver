@@ -90,7 +90,9 @@ func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *select
 	if err != nil || len(rows) == 0 {
 		return nil, true, err
 	}
-	if !e.readProjectedSemiWitnesses(ctx, []semiWitnessPlan{witness}, rows, compact, direct.segmentKeyWitness) {
+	if !e.readProjectedSemiWitnesses(ctx, []semiWitnessPlan{witness}, len(rows), func(i int, name string) Value {
+		return rows[i][name]
+	}, compact, direct.segmentKeyWitness) {
 		return nil, false, nil
 	}
 
