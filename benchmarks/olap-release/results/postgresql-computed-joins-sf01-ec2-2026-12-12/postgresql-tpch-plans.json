@@ -1,0 +1,682 @@
+{
+  "suite": "tpch",
+  "server": "18.7 (Debian 18.7-1.pgdg13+5)",
+  "queries": {
+    "9": {
+      "default": {
+        "execution_ms": 180.709,
+        "planning_ms": 3.076,
+        "workers": 1,
+        "nodes": {
+          "Aggregate": 1,
+          "Gather Merge": 1,
+          "Sort": 1,
+          "Hash Join": 2,
+          "Nested Loop": 3,
+          "Seq Scan": 3,
+          "Hash": 2,
+          "Index Scan": 3
+        },
+        "operators": [
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 175.0,
+            "Actual Loops": 1,
+            "Plan Rows": 121,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 180.365,
+            "Shared Hit Blocks": 369156,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Gather Merge",
+            "Actual Rows": 32160.0,
+            "Actual Loops": 1,
+            "Plan Rows": 121,
+            "Workers Launched": 1,
+            "Actual Total Time": 165.968,
+            "Shared Hit Blocks": 369156,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 16080.0,
+            "Actual Loops": 2,
+            "Plan Rows": 71,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 154.182,
+            "Shared Hit Blocks": 369156,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash Join",
+            "Join Type": "Inner",
+            "Actual Rows": 16080.0,
+            "Actual Loops": 2,
+            "Plan Rows": 71,
+            "Actual Total Time": 142.5,
+            "Shared Hit Blocks": 369141,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Nested Loop",
+            "Join Type": "Inner",
+            "Actual Rows": 16080.0,
+            "Actual Loops": 2,
+            "Plan Rows": 71,
+            "Actual Total Time": 136.698,
+            "Shared Hit Blocks": 369139,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Nested Loop",
+            "Join Type": "Inner",
+            "Actual Rows": 16080.0,
+            "Actual Loops": 2,
+            "Plan Rows": 71,
+            "Actual Total Time": 85.239,
+            "Shared Hit Blocks": 240498,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Nested Loop",
+            "Join Type": "Inner",
+            "Actual Rows": 16080.0,
+            "Actual Loops": 2,
+            "Plan Rows": 71,
+            "Actual Total Time": 57.793,
+            "Shared Hit Blocks": 144017,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash Join",
+            "Join Type": "Inner",
+            "Actual Rows": 2150.0,
+            "Actual Loops": 2,
+            "Plan Rows": 2374,
+            "Actual Total Time": 13.963,
+            "Shared Hit Blocks": 2644,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "partsupp",
+            "Actual Rows": 40000.0,
+            "Actual Loops": 2,
+            "Plan Rows": 47059,
+            "Actual Total Time": 3.432,
+            "Shared Hit Blocks": 1880,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash",
+            "Actual Rows": 1075.0,
+            "Actual Loops": 2,
+            "Plan Rows": 1010,
+            "Actual Total Time": 2.926,
+            "Shared Hit Blocks": 764,
+            "Shared Read Blocks": 0,
+            "Hash Batches": 1,
+            "Peak Memory Usage": 58
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "part",
+            "Actual Rows": 1075.0,
+            "Actual Loops": 2,
+            "Plan Rows": 1010,
+            "Actual Total Time": 2.75,
+            "Filter": "(p_name ~~ '%green%'::text)",
+            "Rows Removed by Filter": 18925,
+            "Shared Hit Blocks": 764,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "lineitem_l_partkey_idx",
+            "Relation Name": "lineitem",
+            "Actual Rows": 7.48,
+            "Actual Loops": 4300,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.019,
+            "Filter": "(l_suppkey = partsupp.ps_suppkey)",
+            "Rows Removed by Filter": 22,
+            "Shared Hit Blocks": 141373,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "supplier_s_suppkey_idx",
+            "Relation Name": "supplier",
+            "Actual Rows": 1.0,
+            "Actual Loops": 32160,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001,
+            "Shared Hit Blocks": 96481,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "orders_o_orderkey_idx",
+            "Relation Name": "orders",
+            "Actual Rows": 1.0,
+            "Actual Loops": 32160,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.003,
+            "Shared Hit Blocks": 128641,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash",
+            "Actual Rows": 25.0,
+            "Actual Loops": 2,
+            "Plan Rows": 25,
+            "Actual Total Time": 0.027,
+            "Shared Hit Blocks": 2,
+            "Shared Read Blocks": 0,
+            "Hash Batches": 1,
+            "Peak Memory Usage": 10
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "nation",
+            "Actual Rows": 25.0,
+            "Actual Loops": 2,
+            "Plan Rows": 25,
+            "Actual Total Time": 0.017,
+            "Shared Hit Blocks": 2,
+            "Shared Read Blocks": 0
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 278.005,
+        "planning_ms": 1.292,
+        "workers": 0,
+        "nodes": {
+          "Aggregate": 1,
+          "Sort": 1,
+          "Hash Join": 2,
+          "Nested Loop": 3,
+          "Seq Scan": 3,
+          "Hash": 2,
+          "Index Scan": 3
+        },
+        "operators": [
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 175.0,
+            "Actual Loops": 1,
+            "Plan Rows": 121,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 277.67,
+            "Shared Hit Blocks": 368755,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 32160.0,
+            "Actual Loops": 1,
+            "Plan Rows": 121,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 262.819,
+            "Shared Hit Blocks": 368755,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash Join",
+            "Join Type": "Inner",
+            "Actual Rows": 32160.0,
+            "Actual Loops": 1,
+            "Plan Rows": 121,
+            "Actual Total Time": 239.728,
+            "Shared Hit Blocks": 368755,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Nested Loop",
+            "Join Type": "Inner",
+            "Actual Rows": 32160.0,
+            "Actual Loops": 1,
+            "Plan Rows": 121,
+            "Actual Total Time": 228.186,
+            "Shared Hit Blocks": 368754,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Nested Loop",
+            "Join Type": "Inner",
+            "Actual Rows": 32160.0,
+            "Actual Loops": 1,
+            "Plan Rows": 121,
+            "Actual Total Time": 143.229,
+            "Shared Hit Blocks": 240114,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Nested Loop",
+            "Join Type": "Inner",
+            "Actual Rows": 32160.0,
+            "Actual Loops": 1,
+            "Plan Rows": 121,
+            "Actual Total Time": 96.192,
+            "Shared Hit Blocks": 143634,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash Join",
+            "Join Type": "Inner",
+            "Actual Rows": 4300.0,
+            "Actual Loops": 1,
+            "Plan Rows": 4036,
+            "Actual Total Time": 22.302,
+            "Shared Hit Blocks": 2262,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "partsupp",
+            "Actual Rows": 80000.0,
+            "Actual Loops": 1,
+            "Plan Rows": 80000,
+            "Actual Total Time": 5.639,
+            "Shared Hit Blocks": 1880,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash",
+            "Actual Rows": 1075.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1010,
+            "Actual Total Time": 2.71,
+            "Shared Hit Blocks": 382,
+            "Shared Read Blocks": 0,
+            "Hash Batches": 1,
+            "Peak Memory Usage": 58
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "part",
+            "Actual Rows": 1075.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1010,
+            "Actual Total Time": 2.552,
+            "Filter": "(p_name ~~ '%green%'::text)",
+            "Rows Removed by Filter": 18925,
+            "Shared Hit Blocks": 382,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "lineitem_l_partkey_idx",
+            "Relation Name": "lineitem",
+            "Actual Rows": 7.48,
+            "Actual Loops": 4300,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.016,
+            "Filter": "(l_suppkey = partsupp.ps_suppkey)",
+            "Rows Removed by Filter": 22,
+            "Shared Hit Blocks": 141372,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "supplier_s_suppkey_idx",
+            "Relation Name": "supplier",
+            "Actual Rows": 1.0,
+            "Actual Loops": 32160,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001,
+            "Shared Hit Blocks": 96480,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "orders_o_orderkey_idx",
+            "Relation Name": "orders",
+            "Actual Rows": 1.0,
+            "Actual Loops": 32160,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002,
+            "Shared Hit Blocks": 128640,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash",
+            "Actual Rows": 25.0,
+            "Actual Loops": 1,
+            "Plan Rows": 25,
+            "Actual Total Time": 0.021,
+            "Shared Hit Blocks": 1,
+            "Shared Read Blocks": 0,
+            "Hash Batches": 1,
+            "Peak Memory Usage": 10
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "nation",
+            "Actual Rows": 25.0,
+            "Actual Loops": 1,
+            "Plan Rows": 25,
+            "Actual Total Time": 0.014,
+            "Shared Hit Blocks": 1,
+            "Shared Read Blocks": 0
+          }
+        ]
+      }
+    },
+    "10": {
+      "default": {
+        "execution_ms": 57.654,
+        "planning_ms": 0.885,
+        "workers": 2,
+        "nodes": {
+          "Limit": 1,
+          "Sort": 2,
+          "Aggregate": 1,
+          "Gather Merge": 1,
+          "Hash Join": 3,
+          "Seq Scan": 3,
+          "Hash": 3,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 20.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5754,
+            "Sort Method": "top-N heapsort",
+            "Actual Total Time": 57.573,
+            "Shared Hit Blocks": 14617,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 3767.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5754,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 56.525,
+            "Shared Hit Blocks": 14617,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Gather Merge",
+            "Actual Rows": 11439.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5754,
+            "Workers Launched": 2,
+            "Actual Total Time": 50.425,
+            "Shared Hit Blocks": 14617,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 3813.0,
+            "Actual Loops": 3,
+            "Plan Rows": 2398,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 41.825,
+            "Shared Hit Blocks": 14617,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash Join",
+            "Join Type": "Inner",
+            "Actual Rows": 3813.0,
+            "Actual Loops": 3,
+            "Plan Rows": 2398,
+            "Actual Total Time": 38.969,
+            "Shared Hit Blocks": 14571,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash Join",
+            "Join Type": "Inner",
+            "Actual Rows": 3813.0,
+            "Actual Loops": 3,
+            "Plan Rows": 2398,
+            "Actual Total Time": 38.217,
+            "Shared Hit Blocks": 14568,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash Join",
+            "Join Type": "Inner",
+            "Actual Rows": 3813.0,
+            "Actual Loops": 3,
+            "Plan Rows": 2398,
+            "Actual Total Time": 30.683,
+            "Shared Hit Blocks": 13470,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "lineitem",
+            "Actual Rows": 49433.67,
+            "Actual Loops": 3,
+            "Plan Rows": 61859,
+            "Actual Total Time": 23.336,
+            "Filter": "(l_returnflag = 'R'::text)",
+            "Rows Removed by Filter": 150757,
+            "Shared Hit Blocks": 11088,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash",
+            "Actual Rows": 1892.33,
+            "Actual Loops": 3,
+            "Plan Rows": 3420,
+            "Actual Total Time": 1.534,
+            "Shared Hit Blocks": 2382,
+            "Shared Read Blocks": 0,
+            "Hash Batches": 1,
+            "Peak Memory Usage": 384
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "orders_o_orderdate_idx",
+            "Actual Rows": 5677.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5814,
+            "Actual Total Time": 0.364,
+            "Shared Hit Blocks": 7,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash",
+            "Actual Rows": 15000.0,
+            "Actual Loops": 3,
+            "Plan Rows": 15000,
+            "Actual Total Time": 5.954,
+            "Shared Hit Blocks": 1098,
+            "Shared Read Blocks": 0,
+            "Hash Batches": 1,
+            "Peak Memory Usage": 2875
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "customer",
+            "Actual Rows": 15000.0,
+            "Actual Loops": 3,
+            "Plan Rows": 15000,
+            "Actual Total Time": 2.102,
+            "Shared Hit Blocks": 1098,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash",
+            "Actual Rows": 25.0,
+            "Actual Loops": 3,
+            "Plan Rows": 25,
+            "Actual Total Time": 0.028,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "Hash Batches": 1,
+            "Peak Memory Usage": 10
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "nation",
+            "Actual Rows": 25.0,
+            "Actual Loops": 3,
+            "Plan Rows": 25,
+            "Actual Total Time": 0.018,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 113.643,
+        "planning_ms": 0.543,
+        "workers": 0,
+        "nodes": {
+          "Limit": 1,
+          "Sort": 1,
+          "Aggregate": 1,
+          "Nested Loop": 1,
+          "Hash Join": 2,
+          "Seq Scan": 2,
+          "Hash": 2,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1,
+          "Memoize": 1,
+          "Index Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 20.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5754,
+            "Sort Method": "top-N heapsort",
+            "Actual Total Time": 113.561,
+            "Shared Hit Blocks": 13886,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 3767.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5754,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 112.607,
+            "Shared Hit Blocks": 13886,
+            "Shared Read Blocks": 0,
+            "Peak Memory Usage": 2193
+          },
+          {
+            "Node Type": "Nested Loop",
+            "Join Type": "Inner",
+            "Actual Rows": 11439.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5754,
+            "Actual Total Time": 100.315,
+            "Shared Hit Blocks": 13886,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash Join",
+            "Join Type": "Inner",
+            "Actual Rows": 11439.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5754,
+            "Actual Total Time": 94.99,
+            "Shared Hit Blocks": 13836,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash Join",
+            "Join Type": "Inner",
+            "Actual Rows": 11439.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5754,
+            "Actual Total Time": 84.625,
+            "Shared Hit Blocks": 13470,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "lineitem",
+            "Actual Rows": 148301.0,
+            "Actual Loops": 1,
+            "Plan Rows": 148461,
+            "Actual Total Time": 65.336,
+            "Filter": "(l_returnflag = 'R'::text)",
+            "Rows Removed by Filter": 452271,
+            "Shared Hit Blocks": 11088,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash",
+            "Actual Rows": 5677.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5814,
+            "Actual Total Time": 4.152,
+            "Shared Hit Blocks": 2382,
+            "Shared Read Blocks": 0,
+            "Hash Batches": 1,
+            "Peak Memory Usage": 331
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "orders_o_orderdate_idx",
+            "Actual Rows": 5677.0,
+            "Actual Loops": 1,
+            "Plan Rows": 5814,
+            "Actual Total Time": 0.369,
+            "Shared Hit Blocks": 7,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Hash",
+            "Actual Rows": 15000.0,
+            "Actual Loops": 1,
+            "Plan Rows": 15000,
+            "Actual Total Time": 5.738,
+            "Shared Hit Blocks": 366,
+            "Shared Read Blocks": 0,
+            "Hash Batches": 1,
+            "Peak Memory Usage": 2875
+          },
+          {
+            "Node Type": "Seq Scan",
+            "Relation Name": "customer",
+            "Actual Rows": 15000.0,
+            "Actual Loops": 1,
+            "Plan Rows": 15000,
+            "Actual Total Time": 2.049,
+            "Shared Hit Blocks": 366,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Memoize",
+            "Actual Rows": 1.0,
+            "Actual Loops": 11439,
+            "Plan Rows": 1,
+            "Cache Hits": 11414,
+            "Cache Misses": 25,
+            "Actual Total Time": 0.0,
+            "Shared Hit Blocks": 50,
+            "Shared Read Blocks": 0,
+            "Peak Memory Usage": 3
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "nation_n_nationkey_idx",
+            "Relation Name": "nation",
+            "Actual Rows": 1.0,
+            "Actual Loops": 25,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002,
+            "Shared Hit Blocks": 50,
+            "Shared Read Blocks": 0
+          }
+        ]
+      }
+    }
+  }
+}
