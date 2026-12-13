@@ -1006,6 +1006,19 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		return nil, used, err
 	}
+	if capture, _ := ctx.Value(compactItemHavingKey{}).(*compactItemHavingCapture); capture != nil && capture.plan == plan {
+		if len(bound.groups) != 2 || bound.groups[0].Type != capture.keyType ||
+			bound.groups[1].Type != capture.dateType || len(bound.types) != 1 {
+			return nil, false, nil
+		}
+		used, err := read(func(batch arrow.RecordBatch, rows int) error {
+			return capture.read(ctx, bound, batch, rows)
+		})
+		if errors.Is(err, errArrowFixedBudget) {
+			return nil, false, nil
+		}
+		return nil, used, err
+	}
 	var groups []aggGroup
 	var used bool
 	if prepare == arrowTableJoinAntiPlanCommand && len(grouping) == 0 && windowRows != nil &&
