@@ -33,7 +33,7 @@ func TestArrowPreparedExecutionTiming(t *testing.T) {
 	for _, flag := range flags {
 		t.Setenv(flag, "1")
 	}
-	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_pe:t0:text,t1:text,t2:text,t3:text,g,d,k2,k3,n,v")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_pe:k2,t0:text,t1:text,t2:text,t3:text,g,d,k3,n,v")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow", OptionStringQueryWorkers: "1"}))
 	h.exec("DROP TABLE IF EXISTS it_pe")
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_pe") })
