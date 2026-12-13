@@ -17,8 +17,8 @@ Driver base `9f6f1bb0`, macOS ARM64, 2026-12-12.
   conservative CASE kind/scale admission and explicit ESCAPE/narrow-integer
   regressions. External tests skip without their specific environments.
 - `git diff --check` passed.
-- Live integration and benchmark evidence remain pending and are not
-  established by these local skips.
+- Live integration and benchmark evidence were pending at this local stage;
+  completed dedicated evidence is linked below.
 
 The live fixture is `TestArrowJoinConditionalSumResults`, gated by
 `REDIS_ARROW_JOIN_CONDITIONAL_EXTERNAL_TEST=1` and `REDIS_URI`. It requires a
@@ -57,4 +57,27 @@ ADBC InvalidData, SQLSTATE `22003`, with message `integer overflow`. The new
 test had incorrectly required the wording `out of range`. Its assertion now
 checks the structured ADBC status and numeric-range SQLSTATE, for flag OFF
 and ON alike. This test-only correction does not change runtime behavior or
-accept arbitrary errors. Live reruns remain pending after package correction.
+accept arbitrary errors. Live reruns passed after package correction; completed evidence follows.
+
+## Completed dedicated EC2 validation
+
+The [source-pinned report](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/7c8dd71c2d760d924d6f71ca17b99ae929dacec2/docs/performance/results/conditional-parallel-ec2-2026-12-12/REPORT.md) retains 47 successful selected-query/control records and 752 recorded
+full-fetch engine validations across two task-exclusive VMs. Both VMs and their
+attached resources were deleted and verified. The initial missing V6 proxy route
+and its failed Q14 record remain visible, followed by the corrected package.
+
+The original Q14 query improves 257.666→7.913 ms (32.56×) in the same-fixture
+OFF/ON/ON/OFF control on module `0b8b3ba` and driver `2dd165b6`. Every case
+validates all four engines, preserves SQL/data/binary identities and records
+module joins versus HASH fallback. This is SF 0.1, not a complete-suite claim.
+
+Final integrated driver `68ddc5dc` and module `95bbc51f` pass the dedicated
+V6 edge fixture on both final query fixtures and all selected TPCDS/SSB checks.
+Full merged driver unit tests pass across all packages (main 48.966 s), the
+independent ten-case V6/ANTI capability regression passes, and go vet passes.
+The capability test ensures the two optional command replies cannot share
+an index after concurrent main changes. Older/short replies still fall back.
+
+The module's separately measured cost scheduler improves original DS55 latency
+8.05% in its same-fixture control; the report retains all twelve native controls
+and the cold 64-key +9.37% regression. These are separate from the Q14 result.
