@@ -25,6 +25,48 @@ func TestSQLScalarProbeMatchesPerRowRuns(t *testing.T) {
 	})
 }
 
+// TPC-H Q2 looks up the minimum cost for each part across a joined inner
+// relation, then keeps every qualifying supplier tied for that cost.
+func TestSQLScalarProbeJoinedMinimum(t *testing.T) {
+	h := newSQLHarness(t)
+	tables := []string{"it_spj_part", "it_spj_supply", "it_spj_supplier", "it_spj_region"}
+	for _, name := range tables {
+		h.exec("DROP TABLE IF EXISTS " + name)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + name) })
+	}
+	h.exec("CREATE TABLE it_spj_part (pk BIGINT)")
+	h.exec("CREATE TABLE it_spj_supply (pk BIGINT, sk BIGINT, price DECIMAL(10, 2))")
+	h.exec("CREATE TABLE it_spj_supplier (sk BIGINT, rk INTEGER)")
+	h.exec("CREATE TABLE it_spj_region (rk INTEGER, name VARCHAR)")
+	h.exec("INSERT INTO it_spj_part VALUES (1), (2), (3), (4), (NULL)")
+	h.exec("INSERT INTO it_spj_supply VALUES (1, 1, 9.50), (1, 2, 4.25), (1, 3, 4.25), (1, 4, 1.00), (1, 5, NULL), (2, 1, 9.00), (2, 4, 8.00), (3, 4, 1.00), (4, 5, NULL), (NULL, 2, 5.00)")
+	h.exec("INSERT INTO it_spj_supplier VALUES (1, 1), (2, 1), (3, 1), (4, 2), (5, 1)")
+	h.exec("INSERT INTO it_spj_region VALUES (1, 'selected'), (2, 'other')")
+
+	const query = `SELECT p.pk, ps.sk
+		FROM it_spj_part p JOIN it_spj_supply ps ON ps.pk = p.pk
+		WHERE ps.price = (SELECT MIN(s.price)
+			FROM it_spj_supply s, it_spj_supplier d, it_spj_region r
+			WHERE s.pk = p.pk AND s.sk = d.sk AND d.rk = r.rk AND r.name = 'selected')
+		ORDER BY p.pk, ps.sk`
+	t.Setenv("REDIS_JOINED_SCALAR_PROBE", "0")
+	beforeRuns := subqueryStats.runs.Load()
+	want, _ := h.query(query)
+	if len(want) != 3 || subqueryStats.runs.Load()-beforeRuns < 2 {
+		t.Fatalf("per-key oracle returned %q after %d subquery runs", want, subqueryStats.runs.Load()-beforeRuns)
+	}
+
+	t.Setenv("REDIS_JOINED_SCALAR_PROBE", "1")
+	beforeRuns, beforeProbes := subqueryStats.runs.Load(), subqueryStats.scalarProbes.Load()
+	got, _ := h.query(query)
+	if !slices.Equal(got, want) {
+		t.Errorf("joined probe returned %q, want %q", got, want)
+	}
+	if runs, probes := subqueryStats.runs.Load()-beforeRuns, subqueryStats.scalarProbes.Load()-beforeProbes; runs != 0 || probes != 1 {
+		t.Errorf("joined probe made %d runs and %d probes, want zero per-key runs and one grouped probe", runs, probes)
+	}
+}
+
 func testScalarProbe(t *testing.T, h *sqlHarness) {
 	tables := []string{"it_spp", "it_sps", "it_spl", "it_spb"}
 	drop := func() {
