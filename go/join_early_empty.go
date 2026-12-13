@@ -5,8 +5,10 @@ package redis
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"sync"
 )
@@ -50,18 +52,27 @@ func shareEmptyCountJoinProofs(ctx context.Context, items []JoinClause) context.
 // imply zero authoritative matches; positive counts prove nothing.
 func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, error) {
 	scope := snapshotOf(ctx)
+	tracing := os.Getenv("REDIS_ARROW_TRACE_EMPTY_JOIN") == "1" && len(sel.Joins) >= 2
+	trace := func(label string, reasons ...bool) {
+		if tracing {
+			fmt.Fprintln(os.Stderr, "arrow empty join", label, reasons)
+		}
+	}
 	if e.planOnly || e.gpu != nil || e.retained != nil || e.outer != nil || e.dmlSnapshots != nil ||
 		e.store == nil || e.store.flexEnabled() || scope == nil || scope.pin == nil || scope.write || scope.operation || scope.maintenance ||
 		sel.Where == nil || len(sel.Joins) < 2 || !arrowReadOptimizationEnabled("REDIS_ARROW_EARLY_EMPTY_JOIN") {
+		trace("entry rejected", e.planOnly, e.gpu != nil, e.retained != nil, e.outer != nil, scope == nil)
 		return false, nil
 	}
 	shared, _ := ctx.Value(emptyCountProofsKey{}).(*sync.Map)
 	reuse := shared != nil && scalarCountJoin(sel)
 	if !e.earlyEmptyJoinInputs(sel, reuse || containsSubquery(sel.Where)) {
+		trace("inputs rejected", reuse, containsSubquery(sel.Where))
 		return false, nil
 	}
 	where, deferred := earlyEmptyJoinPredicate(sel.Where)
 	if where == nil {
+		trace("predicate rejected")
 		return false, nil
 	}
 	// The proof must not materialize the CTE or cache its schema-only stand-in.
@@ -97,16 +108,19 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 			}
 		}
 		if !e.publishedJoinSource(ctx, it.base) {
+			trace("source rejected", it.base.SnapshotRows == nil, it.base.isMem, it.base.Live, it.base.Unmanaged)
 			return false, nil
 		}
 	}
 	probe.pushScope(rels, "WHERE")
 	if err := probe.bind(ctx, where); err != nil || probe.conditionTypeError(where, "WHERE") != nil {
+		trace("predicate bind rejected")
 		return false, cancelled(ctx)
 	}
 	types := joined.types()
 	where, ok := earlyEmptyFoldPredicate(probe.newEnv(ctx, types, e.params), where)
 	if !ok || !snowflakePurePredicate(where, types) {
+		trace("predicate safety rejected", ok)
 		return false, nil
 	}
 	jp.planPushdown(where)
@@ -142,6 +156,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 			return true, nil
 		}
 		if wp.query == "" || wp.query == "*" || wp.keys != nil || len(view.snapshotSegments()) > 4 {
+			trace("count skipped", wp.query == "", wp.query == "*", wp.keys != nil, len(view.snapshotSegments()) > 4)
 			continue
 		}
 		key := emptyCountProbe{pin: scope.pin, prefix: view.prefix(), query: wp.query}
@@ -157,11 +172,13 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 			return false, cancelled(ctx)
 		}
 		if n == 0 {
+			trace("zero count")
 			if reuse {
 				shared.Store(key, struct{}{})
 			}
 			return true, nil
 		}
+		trace("positive count")
 		probes++
 		if probes == limit {
 			break
