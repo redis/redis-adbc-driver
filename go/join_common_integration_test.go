@@ -22,7 +22,8 @@ func TestSQLJoinCommonQ19(t *testing.T) {
 	h.exec(`INSERT INTO it_common_q19_part VALUES
 		(1,'Brand#12','SM CASE',3),(1,'Brand#12','SM CASE',3),
 		(2,'Brand#23','MED BAG',8),(3,'Brand#34','LG BOX',12),
-		(NULL,'Brand#12','SM CASE',3),(4,NULL,'SM CASE',3)`)
+		(NULL,'Brand#12','SM CASE',3),(4,NULL,'SM CASE',3),
+		(5,'Brand#12','MED BAG',3),(6,'Brand#12','SM CASE',12)`)
 	h.exec(`INSERT INTO it_common_q19_lineitem VALUES
 		(1,5,'AIR','DELIVER IN PERSON',100,0.05),
 		(2,12,'AIR REG','DELIVER IN PERSON',200,0.10),
@@ -32,7 +33,9 @@ func TestSQLJoinCommonQ19(t *testing.T) {
 		(1,50,'AIR','DELIVER IN PERSON',900,0),
 		(1,5,NULL,'DELIVER IN PERSON',900,0),
 		(NULL,5,'AIR','DELIVER IN PERSON',900,0),
-		(4,5,'AIR','DELIVER IN PERSON',900,0)`)
+		(4,5,'AIR','DELIVER IN PERSON',900,0),
+		(5,5,'AIR','DELIVER IN PERSON',900,0),
+		(6,5,'AIR','DELIVER IN PERSON',900,0)`)
 	sql, err := os.ReadFile("testdata/olap/tpch-q19.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -41,5 +44,8 @@ func TestSQLJoinCommonQ19(t *testing.T) {
 	// arithmetic and the aggregate are the unchanged SF1 SQL shape.
 	query := strings.NewReplacer("    lineitem,", "    it_common_q19_lineitem,",
 		"    part\n", "    it_common_q19_part\n").Replace(string(sql))
-	h.expectRows(query, "430.0000")
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv(localJoinDisjunctionOption, mode)
+		h.expectRows(query, "430.0000")
+	}
 }
