@@ -35,3 +35,24 @@ prepared evaluator's precision, scale, NULL, empty, error and budget parity.
 Final measured source pins, results and limitations will be recorded after
 dedicated-host validation. No performance claim is established by implementation
 or local microbenchmarks alone.
+
+## Latest-main integration scope
+
+Measured source remains frozen at
+`f2bd2ec3dac8ece77f3637b3920bc174e93ab256`. After source archives were copied,
+main `849941e3197cb8e7260bf100404b35cf327087a3` was merged separately. That
+main contains substantial independent analytics changes, including native
+prefix-rollup reduction. The integration preserves all optional metrics and
+native witness acknowledgements. Native partials do not carry this change's
+interned IDs, so their finish wrapper explicitly uses legacy keys; raw-row
+rollups pass the actual interner mode. A unit regression exercises native
+partials with uninitialized IDs and distinct parent groups.
+
+The integrated head is not the measured candidate. Original SQL timings and
+same-binary controls remain attributed only to the frozen measured source;
+upstream native paths can bypass the new raw-row rollup mechanisms. A separate
+correctness-only EC2 smoke does not establish performance of the integrated head.
+
+Integrated-tree verification: full sequential Go unit tests and `go vet ./...`
+passed. Formatting and `git diff --check` passed. Redis-dependent cases skip
+without an endpoint; those skips do not validate Redis Software compatibility.

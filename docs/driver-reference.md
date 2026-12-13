@@ -4901,7 +4901,9 @@ to disable it. `rollup_interned_rows`, `rollup_interned_merges` and
 and optional zero-COALESCE inputs; `rollup_prepared_input_rows` counts successful
 prepared input evaluations. Both paths retain original numeric arithmetic,
 NULL behavior, group representatives and error order; retained execution keeps
-its existing evaluator and accounting.
+its existing evaluator and accounting. These optimizations apply to raw-row
+driver rollups. Native deepest-group reductions use their separate path and
+retain legacy finishing keys when dictionary IDs were not initialized.
 
 Optional companion-module metrics `managed_join_bloom_checks`,
 `managed_join_bloom_rejections` and `managed_join_broad_semijoin_rows_pruned`
