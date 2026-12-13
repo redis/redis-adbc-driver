@@ -6,6 +6,8 @@ package redis
 import (
 	"context"
 	"math"
+	"os"
+	"slices"
 	"testing"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -83,5 +85,36 @@ func TestCompactGroupedJoinSumChecksIntegerOverflow(t *testing.T) {
 	got, err := compactGroupedJoinSum(&sum, typeInt64)
 	if err != nil || got.I != math.MaxInt64 {
 		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
+func TestArrowCompactProjectedGroups(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on Redis Software with the Arrow module")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow",
+	}))
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_compact_f:k,d,v;public.it_compact_d:d,flag")
+	for _, table := range []string{"it_compact_f", "it_compact_d"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec(`CREATE TABLE it_compact_f AS SELECT i k,1 d,
+		CASE WHEN i=1 THEN NULL ELSE (i*1.25)::numeric(12,2) END v FROM generate_series(1,2050) g(i)`)
+	h.exec(`CREATE TABLE it_compact_d AS SELECT * FROM (VALUES (1,1),(1,1),(2,0)) vals(d,flag)`)
+	const query = `SELECT f.k,SUM(f.v) FROM it_compact_f f JOIN it_compact_d d ON f.d=d.d
+		WHERE d.flag=1 GROUP BY f.k`
+	t.Setenv("REDIS_ARROW_COMPACT_PROJECTED_GROUPS", "0")
+	want, wantSchema := h.query(query)
+	t.Setenv("REDIS_ARROW_COMPACT_PROJECTED_GROUPS", "1")
+	got, gotSchema := h.query(query)
+	slices.Sort(want)
+	slices.Sort(got)
+	if len(want) != 2050 || !slices.Equal(got, want) || !gotSchema.Equal(wantSchema) {
+		t.Fatalf("received %d compact and %d control rows, equal schema %t", len(got), len(want), gotSchema.Equal(wantSchema))
+	}
+	if m := projectedJoinMetrics(t, h, query); m["managed_compact_projected_group_rows"] != 2050 {
+		t.Fatalf("expected 2050 native groups: %v", m)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -983,15 +984,23 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	var groups []aggGroup
 	var used bool
-	if prepare == arrowTableJoinAntiPlanCommand && len(grouping) == 0 && windowRows != nil &&
-		arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_ANTI_GROUPS") {
+	antiGroups := prepare == arrowTableJoinAntiPlanCommand && arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_ANTI_GROUPS")
+	compactGroups := !multi && !keysOnly && os.Getenv("REDIS_ARROW_COMPACT_PROJECTED_GROUPS") == "1"
+	if (antiGroups || compactGroups) && len(grouping) == 0 && windowRows != nil {
 		if layout, ok := bindCompactGroupedJoin(plan, bound, aggs); ok {
-			// The caller can consume completed rows directly, just as for
-			// the compact fixed-width window path below.
+			if compactGroups {
+				bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
+			}
+			// The caller can consume completed rows directly.
 			*windowRows, used, err = layout.run(ctx, bound, read)
 			if used && err == nil {
 				if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-					metrics.managedCompactAntiGroupPlans.Add(1)
+					if antiGroups {
+						metrics.managedCompactAntiGroupPlans.Add(1)
+					} else {
+						metrics.managedCompactProjectedGroupPlans.Add(1)
+						metrics.managedCompactProjectedGroupRows.Add(int64(len(*windowRows)))
+					}
 				}
 			}
 			return nil, used, err
