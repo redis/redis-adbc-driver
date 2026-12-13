@@ -48,6 +48,7 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 	if wp.none || wp.keys != nil {
 		return false, nil
 	}
+	var indexRanges bool
 	if wp.query != "*" {
 		if predicate == nil {
 			return false, nil
@@ -68,12 +69,14 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 			return e.scanParallelStarCandidates(ctx, shape, view, wp, predicate, need, params, cands, bounds, prefetched, visit)
 		}
 		if !over && shape.snowflake {
-			// A snowflake fact whose filter keeps a large share of its rows
-			// (TPC-H Q3's ship date) reads exact directories in parallel and
-			// checks the complete predicate on each row, as broad facts do.
-			if over, err = e.broadSnowflakeFact(ctx, base, view, wp.query); err != nil {
+			// Decide whether to run in parallel and which bounded source
+			// to use. All candidates still run the complete predicate.
+			matches, rows, err := e.snowflakeCandidateEstimate(ctx, base, view, wp.query)
+			if err != nil {
 				return true, err
 			}
+			over = parallelSnowflakeMatches(matches, rows)
+			indexRanges = !wp.starRange && e.parallelSnowflakeIndexRanges(ctx, view, predicate, matches, rows)
 		}
 		if !over {
 			return false, nil
@@ -89,7 +92,7 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 	if last < 2048 {
 		return false, nil
 	}
-	indexedRange := wp.starRange && wp.query != "*" && last < exactDoubleLimit
+	indexedRange := (wp.starRange || indexRanges) && wp.query != "*" && last < exactDoubleLimit
 	grant, err := e.workerBudget.acquireBounded(ctx, e.queryWorkers, int(min(last/1024, 32)))
 	if err != nil {
 		return true, cancelled(ctx)
@@ -118,7 +121,9 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 	factCapacity := 0
 	chunks := grant
 	chunkRows := starChunkRows
-	if e.arrowFilterAvailable(ctx) {
+	if indexRanges {
+		chunkRows = arrowFilterWindow
+	} else if e.arrowFilterAvailable(ctx) {
 		fact, membership := ctx.Value(arrowFactFilterKey{}).(arrowFactFilter)
 		if membership && fact.prefix == view.prefix() {
 			chunkRows = arrowFilterWindow
@@ -145,7 +150,7 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 		locals[w] = *e
 		locals[w].cache = newExecCache()
 	}
-	marker := map[string]any{"kind": "parallel_streaming_star_join", "workers": grant, "dimension_count": len(shape.dims), "output_page_rows": starOutputPage, "exact_directory_ranges": true, "chunk_count": chunks, "chunk_row_target": chunkRows, "source_cache_per_worker": true}
+	marker := map[string]any{"kind": "parallel_streaming_star_join", "workers": grant, "dimension_count": len(shape.dims), "output_page_rows": starOutputPage, "exact_directory_ranges": !indexedRange, "chunk_count": chunks, "chunk_row_target": chunkRows, "source_cache_per_worker": true}
 	if shape.snowflake {
 		marker["snowflake"], marker["parallel_dimensions"] = true, shape.parallelDimensions
 	}
@@ -163,7 +168,7 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 			bounds.hi = min(bounds.hi, last)
 		}
 		local := &locals[chunk%grant]
-		req := scanRequest{meta: view, where: wp, need: need, ranges: &bounds, rowCapacity: factCapacity, rowPool: pools[chunk%grant]}
+		req := scanRequest{meta: view, where: wp, need: need, ranges: &bounds, joinIndexRange: indexRanges, rowCapacity: factCapacity, rowPool: pools[chunk%grant]}
 		return local.scanPages(workerCtx, req, params, consume)
 	}, visit)
 	// All worker iterators are closed/joined before final lease validation and
