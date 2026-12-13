@@ -40,46 +40,47 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
-	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches             atomic.Int64
-	managedJoinTextBuild, managedJoinTextProbe                                                                  atomic.Int64
-	preaggregatedLeftJoin                                                                                       atomic.Int64
-	managedLeftCountPages                                                                                       atomic.Int64
-	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                              atomic.Int64
-	segmentSemiWitnessPages, segmentSemiWitnessBytes                                                            atomic.Int64
-	reusedGroupedJoin                                                                                           atomic.Int64
-	managedPreaggregatedJoinRows                                                                                atomic.Int64
-	managedMultiJoinPlans, managedMultiJoinAttempts                                                             atomic.Int64
-	managedExpandedJoinPlans                                                                                    atomic.Int64
-	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                        atomic.Int64
-	managedV4JoinPlans, managedDerivedJoinPlans                                                                 atomic.Int64
-	managedWindowJoinPlans, managedWindowJoinGroups                                                             atomic.Int64
-	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages  atomic.Int64
-	managedJoinPredicatePrunedPages                                                                             atomic.Int64
-	managedTableJoinBuildPrunedPages                                                                            atomic.Int64
-	managedTableJoinPipelines                                                                                   atomic.Int64
-	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                           atomic.Int64
-	managedCohortPages, columnarJoinRows, columnarJoinProbeRows                                                 atomic.Int64
-	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                         atomic.Int64
-	managedCTEFusedBuilds, managedCTEFusedHits                                                                  atomic.Int64
-	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                     atomic.Int64
-	managedUnionJoinBranches                                                                                    atomic.Int64
-	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                    atomic.Int64
-	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands                                                atomic.Int64
-	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows, windowRunningExtremaRows atomic.Int64
-	typedAggregateResiduals                                                                                     atomic.Int64
-	earlyEmptyJoins                                                                                             atomic.Int64
-	emptyFactKeyIntersections                                                                                   atomic.Int64
-	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync             atomic.Int64
-	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                        atomic.Int64
-	projectedPages, fullPages, rows, ipcBytes                                                                   atomic.Int64
-	requestNanos, decodeNanos, wireBatches                                                                      atomic.Int64
-	columnarPages, computePages, computeInputs, computeRows                                                     atomic.Int64
-	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                         atomic.Int64
-	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                        atomic.Int64
-	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                       atomic.Int64
-	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                           atomic.Int64
-	managedStarJoinPrunedPages, computeBitmapPages                                                              atomic.Int64
-	cohortSourceNanos, cohortEvalNanos                                                                          atomic.Int64
+	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
+	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
+	preaggregatedLeftJoin                                                                                      atomic.Int64
+	managedLeftCountPages                                                                                      atomic.Int64
+	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
+	segmentSemiWitnessPages, segmentSemiWitnessBytes                                                           atomic.Int64
+	reusedGroupedJoin                                                                                          atomic.Int64
+	managedPreaggregatedJoinRows                                                                               atomic.Int64
+	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
+	managedExpandedJoinPlans                                                                                   atomic.Int64
+	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                       atomic.Int64
+	managedV4JoinPlans, managedDerivedJoinPlans                                                                atomic.Int64
+	managedWindowJoinPlans, managedWindowJoinGroups                                                            atomic.Int64
+	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
+	managedJoinPredicatePrunedPages                                                                            atomic.Int64
+	managedTableJoinBuildPrunedPages                                                                           atomic.Int64
+	managedTableJoinPipelines                                                                                  atomic.Int64
+	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
+	managedCohortPages, columnarJoinRows, columnarJoinProbeRows                                                atomic.Int64
+	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
+	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
+	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
+	managedUnionJoinBranches                                                                                   atomic.Int64
+	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
+	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands                                               atomic.Int64
+	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows                          atomic.Int64
+	windowRunningExtremaRows                                                                                   atomic.Int64
+	typedAggregateResiduals                                                                                    atomic.Int64
+	earlyEmptyJoins                                                                                            atomic.Int64
+	emptyFactKeyIntersections                                                                                  atomic.Int64
+	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
+	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
+	projectedPages, fullPages, rows, ipcBytes                                                                  atomic.Int64
+	requestNanos, decodeNanos, wireBatches                                                                     atomic.Int64
+	columnarPages, computePages, computeInputs, computeRows                                                    atomic.Int64
+	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                        atomic.Int64
+	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
+	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
+	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                          atomic.Int64
+	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
+	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
