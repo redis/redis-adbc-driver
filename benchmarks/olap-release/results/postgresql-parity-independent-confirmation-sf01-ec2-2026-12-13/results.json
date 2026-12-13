@@ -1,0 +1,670 @@
+{
+  "method": "Independent fresh dedicated Arm64 EC2 hosts. Four matched validated executions per engine with one warm-up and three timed full fetches.",
+  "postgresql_server_version": "18.7",
+  "driver_source_commit": "7a2b520f7f656b2e8df0695cd05057ef11b35bcc",
+  "arrow_module_source_commit": "ef2636d211719828a0096206f6c2412bbbc9a2cf",
+  "matched_primary_report_sha256": "d0f80bfaed0159f5266e4586a243c7795be905c2c1ccfa82789c2b680bb7192d",
+  "independent_instances_verified": true,
+  "matched_engine_workload_profiles_verified": true,
+  "queries_at_or_above_postgresql_parity": 9,
+  "validated_queries": 9,
+  "sum_median_seconds": {
+    "duckdb": 0.12208531299995684,
+    "redis": 0.4403638849999538,
+    "postgresql": 0.7519248070000799
+  },
+  "worst_redis_to_postgresql_median_ratio": 0.8886935234439133,
+  "suites": {
+    "ssb": {
+      "effective_profile": {
+        "profile": "fastest",
+        "backend": "arrow",
+        "aggregate_pushdown": "exact",
+        "compute": true,
+        "optimization_env_sha256": "0233106ddf1181bce832eb78b477e886c94c10b2d69926808adc98447b5bd34f",
+        "projection_sha256": "8a8eeae5e2dc739c73201023b523e70bf69000178652af21cc949ef7fc366356"
+      },
+      "manifest_sha256": {
+        "queries.sha256": "03d8eb9e0897825cb3d658d49aac1a9c8ed82f38620bfd45b4bcbce105c57f0c",
+        "primary_source_manifest_sha256": "1cdd527bd41148c3326a0e5404a42acd0a6fdce72aa99141728cae88a85deb79",
+        "confirmation_source_manifest_sha256": "483402e64007ce8d8e4ffe13f98e8cc34dc380f934ad4f16166a5925da451046",
+        "same_duckdb_container_sha256": false,
+        "matching_independent_generator_files": 5,
+        "matched_source_table_row_counts": {
+          "customer": 3000,
+          "date_": 2557,
+          "lineorder": 600597,
+          "part": 20000,
+          "supplier": 200
+        },
+        "duckdb_generator_package_version": "2.0.1"
+      },
+      "matched_prior_exact_result_artifacts": true,
+      "fresh_host_reported_memory_delta_bytes": -4096,
+      "hardware": {
+        "instance_type": "m7g.2xlarge",
+        "architecture": "aarch64",
+        "vcpus": 8,
+        "physical_memory_bytes": 33014837248
+      },
+      "redis": {
+        "distribution": "Redis Software",
+        "version": "8.8.0",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "resp_version": 3,
+        "tls_certificate_verification": true,
+        "same_module_binary_sha256_as_primary": true
+      },
+      "queries": {
+        "2.1": {
+          "rows": 280,
+          "columns": 3,
+          "samples_seconds": {
+            "duckdb": [
+              0.006240566000030867,
+              0.006171938999955273,
+              0.0059139749999985725
+            ],
+            "redis": [
+              0.02925647099999651,
+              0.026823721000027945,
+              0.02607631500001162
+            ],
+            "postgresql": [
+              0.03018331999999191,
+              0.029906522999965546,
+              0.030561326999986704
+            ]
+          },
+          "medians_seconds": {
+            "duckdb": 0.006171938999955273,
+            "redis": 0.026823721000027945,
+            "postgresql": 0.03018331999999191
+          },
+          "validated_executions": {
+            "duckdb": 4,
+            "redis": 4,
+            "postgresql": 4
+          },
+          "result_sha256": {
+            "duckdb": [
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474",
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474",
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474",
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474"
+            ],
+            "redis": [
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474",
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474",
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474",
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474"
+            ],
+            "postgresql": [
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474",
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474",
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474",
+              "f1f0da5edc8c138d7ef58e695045df5d297dce57c9693be81f3d8d160b39c474"
+            ]
+          },
+          "redis_to_postgresql_ratio": 0.8886935234439133
+        },
+        "4.1": {
+          "rows": 35,
+          "columns": 3,
+          "samples_seconds": {
+            "duckdb": [
+              0.007587124999986372,
+              0.00714785299999221,
+              0.007069446999992124
+            ],
+            "redis": [
+              0.028664268999989417,
+              0.029489988999955585,
+              0.02906676699996069
+            ],
+            "postgresql": [
+              0.03482363500000929,
+              0.03510398100002021,
+              0.03472188900002493
+            ]
+          },
+          "medians_seconds": {
+            "duckdb": 0.00714785299999221,
+            "redis": 0.02906676699996069,
+            "postgresql": 0.03482363500000929
+          },
+          "validated_executions": {
+            "duckdb": 4,
+            "redis": 4,
+            "postgresql": 4
+          },
+          "result_sha256": {
+            "duckdb": [
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353",
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353",
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353",
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353"
+            ],
+            "redis": [
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353",
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353",
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353",
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353"
+            ],
+            "postgresql": [
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353",
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353",
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353",
+              "4474caddd4541035da0310da5fc95521ef7d92f437a61601bdceba2fa2b02353"
+            ]
+          },
+          "redis_to_postgresql_ratio": 0.834685035033044
+        }
+      }
+    },
+    "tpch": {
+      "effective_profile": {
+        "profile": "fastest",
+        "backend": "arrow",
+        "aggregate_pushdown": "exact",
+        "compute": true,
+        "optimization_env_sha256": "625a3103e4bcd82b0729112a8623131a1487a8113db0c3d4df960eaaeeaf0b45",
+        "projection_sha256": "58215028dbbb98f7a9b5e86279743985524b055a1a7a332cabcab6015f95a36e"
+      },
+      "manifest_sha256": {
+        "queries.sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+        "primary_source_manifest_sha256": "7c56cbd9f0e7af84ca9ac75984458bf0333f19c5608bfb5fbb18b99155df19cd",
+        "confirmation_source_manifest_sha256": "53fa05a5b6c546c2f33881de01f7ea95703e4158a39deb92ff066f02142dd106",
+        "same_duckdb_container_sha256": false,
+        "matching_independent_generator_files": 0,
+        "matched_source_table_row_counts": {
+          "customer": 15000,
+          "lineitem": 600572,
+          "nation": 25,
+          "orders": 150000,
+          "part": 20000,
+          "partsupp": 80000,
+          "region": 5,
+          "supplier": 1000
+        },
+        "duckdb_generator_package_version": "2.0.1"
+      },
+      "matched_prior_exact_result_artifacts": true,
+      "fresh_host_reported_memory_delta_bytes": -4096,
+      "hardware": {
+        "instance_type": "m7g.2xlarge",
+        "architecture": "aarch64",
+        "vcpus": 8,
+        "physical_memory_bytes": 33014837248
+      },
+      "redis": {
+        "distribution": "Redis Software",
+        "version": "8.8.0",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "resp_version": 3,
+        "tls_certificate_verification": true,
+        "same_module_binary_sha256_as_primary": true
+      },
+      "queries": {
+        "1": {
+          "rows": 4,
+          "columns": 10,
+          "samples_seconds": {
+            "duckdb": [
+              0.00765430700005254,
+              0.0076704049999989365,
+              0.007558232000008047
+            ],
+            "redis": [
+              0.06211790000003248,
+              0.062411247,
+              0.06228826699998535
+            ],
+            "postgresql": [
+              0.12918359499997223,
+              0.13464313999998012,
+              0.13177287700000306
+            ]
+          },
+          "medians_seconds": {
+            "duckdb": 0.00765430700005254,
+            "redis": 0.06228826699998535,
+            "postgresql": 0.13177287700000306
+          },
+          "validated_executions": {
+            "duckdb": 4,
+            "redis": 4,
+            "postgresql": 4
+          },
+          "result_sha256": {
+            "duckdb": [
+              "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48",
+              "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48",
+              "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48",
+              "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48"
+            ],
+            "redis": [
+              "53ca6c6b3b72a3007bb268f5dea47556561dbb2acd3cb6e6b939c000405778eb",
+              "53ca6c6b3b72a3007bb268f5dea47556561dbb2acd3cb6e6b939c000405778eb",
+              "53ca6c6b3b72a3007bb268f5dea47556561dbb2acd3cb6e6b939c000405778eb",
+              "53ca6c6b3b72a3007bb268f5dea47556561dbb2acd3cb6e6b939c000405778eb"
+            ],
+            "postgresql": [
+              "fbe1e01058616a4c06a47823226200205b22b0a63c4e34102ea785405228ab4e",
+              "fbe1e01058616a4c06a47823226200205b22b0a63c4e34102ea785405228ab4e",
+              "fbe1e01058616a4c06a47823226200205b22b0a63c4e34102ea785405228ab4e",
+              "fbe1e01058616a4c06a47823226200205b22b0a63c4e34102ea785405228ab4e"
+            ]
+          },
+          "redis_to_postgresql_ratio": 0.47269414175410246
+        },
+        "9": {
+          "rows": 175,
+          "columns": 3,
+          "samples_seconds": {
+            "duckdb": [
+              0.01798044999998183,
+              0.017510269000013068,
+              0.01716720100000657
+            ],
+            "redis": [
+              0.08893258599999854,
+              0.0872080290000099,
+              0.08856431400005249
+            ],
+            "postgresql": [
+              0.1549242789999994,
+              0.1538400369999522,
+              0.1541591060000087
+            ]
+          },
+          "medians_seconds": {
+            "duckdb": 0.017510269000013068,
+            "redis": 0.08856431400005249,
+            "postgresql": 0.1541591060000087
+          },
+          "validated_executions": {
+            "duckdb": 4,
+            "redis": 4,
+            "postgresql": 4
+          },
+          "result_sha256": {
+            "duckdb": [
+              "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9",
+              "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9",
+              "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9",
+              "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9"
+            ],
+            "redis": [
+              "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+              "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+              "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+              "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25"
+            ],
+            "postgresql": [
+              "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+              "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+              "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+              "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25"
+            ]
+          },
+          "redis_to_postgresql_ratio": 0.5744994006390222
+        },
+        "21": {
+          "rows": 47,
+          "columns": 2,
+          "samples_seconds": {
+            "duckdb": [
+              0.013326826000024994,
+              0.013046545000008791,
+              0.012976589000004424
+            ],
+            "redis": [
+              0.04248852500001021,
+              0.042473592999954235,
+              0.041420172000016464
+            ],
+            "postgresql": [
+              0.07514353100003746,
+              0.07526294600000938,
+              0.07615565100002186
+            ]
+          },
+          "medians_seconds": {
+            "duckdb": 0.013046545000008791,
+            "redis": 0.042473592999954235,
+            "postgresql": 0.07526294600000938
+          },
+          "validated_executions": {
+            "duckdb": 4,
+            "redis": 4,
+            "postgresql": 4
+          },
+          "result_sha256": {
+            "duckdb": [
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db"
+            ],
+            "redis": [
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db"
+            ],
+            "postgresql": [
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+              "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db"
+            ]
+          },
+          "redis_to_postgresql_ratio": 0.5643360412698826
+        },
+        "22": {
+          "rows": 7,
+          "columns": 3,
+          "samples_seconds": {
+            "duckdb": [
+              0.009044155999959003,
+              0.008938989999990099,
+              0.008632376000036857
+            ],
+            "redis": [
+              0.009840929000006327,
+              0.009015530999988641,
+              0.009240160999979707
+            ],
+            "postgresql": [
+              0.0115317380000306,
+              0.011340331999974751,
+              0.011452432999988105
+            ]
+          },
+          "medians_seconds": {
+            "duckdb": 0.008938989999990099,
+            "redis": 0.009240160999979707,
+            "postgresql": 0.011452432999988105
+          },
+          "validated_executions": {
+            "duckdb": 4,
+            "redis": 4,
+            "postgresql": 4
+          },
+          "result_sha256": {
+            "duckdb": [
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7"
+            ],
+            "redis": [
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7"
+            ],
+            "postgresql": [
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+              "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7"
+            ]
+          },
+          "redis_to_postgresql_ratio": 0.8068295182333138
+        }
+      }
+    },
+    "tpcds": {
+      "effective_profile": {
+        "profile": "fastest",
+        "backend": "arrow",
+        "aggregate_pushdown": "exact",
+        "compute": true,
+        "optimization_env_sha256": "53433f840156a3606d01e1671287ab1fc0d017a0d7056db0df04e7734bfa4152",
+        "projection_sha256": "83cb5f81a352e5c3496d4109a9b90f30f8f3c546a4b66228601f6e5de7596acd"
+      },
+      "manifest_sha256": {
+        "queries.sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+        "primary_source_manifest_sha256": "e12eaa69fce15451b919fcf044b52672be06419272d5efe0ac129f1ed2ef955e",
+        "confirmation_source_manifest_sha256": "afb55cd5b17be7906efda4ff066a7e8c94759d954dcacc63c82cdb980308d4b1",
+        "same_duckdb_container_sha256": false,
+        "matching_independent_generator_files": 0,
+        "matched_source_table_row_counts": {
+          "call_center": 1,
+          "catalog_page": 11718,
+          "catalog_returns": 14416,
+          "catalog_sales": 143657,
+          "customer": 10000,
+          "customer_address": 5000,
+          "customer_demographics": 192080,
+          "date_dim": 73049,
+          "household_demographics": 7200,
+          "income_band": 20,
+          "inventory": 234900,
+          "item": 1800,
+          "promotion": 30,
+          "reason": 7,
+          "ship_mode": 20,
+          "store": 1,
+          "store_returns": 28704,
+          "store_sales": 288464,
+          "time_dim": 86400,
+          "warehouse": 1,
+          "web_page": 6,
+          "web_returns": 7061,
+          "web_sales": 71632,
+          "web_site": 3
+        },
+        "duckdb_generator_package_version": "2.0.1"
+      },
+      "matched_prior_exact_result_artifacts": true,
+      "fresh_host_reported_memory_delta_bytes": 4096,
+      "hardware": {
+        "instance_type": "m7g.2xlarge",
+        "architecture": "aarch64",
+        "vcpus": 8,
+        "physical_memory_bytes": 33014841344
+      },
+      "redis": {
+        "distribution": "Redis Software",
+        "version": "8.8.0",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "resp_version": 3,
+        "tls_certificate_verification": true,
+        "same_module_binary_sha256_as_primary": true
+      },
+      "queries": {
+        "42": {
+          "rows": 4,
+          "columns": 4,
+          "samples_seconds": {
+            "duckdb": [
+              0.0039684010000087255,
+              0.003920382999979211,
+              0.0037990409999792973
+            ],
+            "redis": [
+              0.007717615999979444,
+              0.007881579000013517,
+              0.008190180000042346
+            ],
+            "postgresql": [
+              0.020341902000041046,
+              0.020095684000011715,
+              0.01913446099996463
+            ]
+          },
+          "medians_seconds": {
+            "duckdb": 0.003920382999979211,
+            "redis": 0.007881579000013517,
+            "postgresql": 0.020095684000011715
+          },
+          "validated_executions": {
+            "duckdb": 4,
+            "redis": 4,
+            "postgresql": 4
+          },
+          "result_sha256": {
+            "duckdb": [
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3",
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3",
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3",
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3"
+            ],
+            "redis": [
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3",
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3",
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3",
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3"
+            ],
+            "postgresql": [
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3",
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3",
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3",
+              "b192823b5cd7bebc3c6450e9f884249194709049acb970e4af6a88c1a7c65cc3"
+            ]
+          },
+          "redis_to_postgresql_ratio": 0.3922025744437921
+        },
+        "51": {
+          "rows": 100,
+          "columns": 6,
+          "samples_seconds": {
+            "duckdb": [
+              0.03301927999996224,
+              0.031140259999972386,
+              0.030865434000020286
+            ],
+            "redis": [
+              0.09221313000000464,
+              0.09343399299996236,
+              0.09340544700000919
+            ],
+            "postgresql": [
+              0.16765327199999547,
+              0.1625623510000196,
+              0.1622396249999838
+            ]
+          },
+          "medians_seconds": {
+            "duckdb": 0.031140259999972386,
+            "redis": 0.09340544700000919,
+            "postgresql": 0.1625623510000196
+          },
+          "validated_executions": {
+            "duckdb": 4,
+            "redis": 4,
+            "postgresql": 4
+          },
+          "result_sha256": {
+            "duckdb": [
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6",
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6",
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6",
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6"
+            ],
+            "redis": [
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6",
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6",
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6",
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6"
+            ],
+            "postgresql": [
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6",
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6",
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6",
+              "2178c45c5825f34f28c891e63673df462e502cf01b5071376de6ca971f41cdb6"
+            ]
+          },
+          "redis_to_postgresql_ratio": 0.5745822844306547
+        },
+        "72": {
+          "rows": 49,
+          "columns": 6,
+          "samples_seconds": {
+            "duckdb": [
+              0.027363612000044668,
+              0.026524348000009468,
+              0.026554766999993262
+            ],
+            "redis": [
+              0.08314829500000087,
+              0.0806200359999707,
+              0.08009266599998455
+            ],
+            "postgresql": [
+              0.13738531199999215,
+              0.13161245500003815,
+              0.13147244399999636
+            ]
+          },
+          "medians_seconds": {
+            "duckdb": 0.026554766999993262,
+            "redis": 0.0806200359999707,
+            "postgresql": 0.13161245500003815
+          },
+          "validated_executions": {
+            "duckdb": 4,
+            "redis": 4,
+            "postgresql": 4
+          },
+          "result_sha256": {
+            "duckdb": [
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25",
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25",
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25",
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25"
+            ],
+            "redis": [
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25",
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25",
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25",
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25"
+            ],
+            "postgresql": [
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25",
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25",
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25",
+              "bfa1fe8a2d8d7b6b4e1e25f35379bad65d725bfde6eacee1e4725a9d392ace25"
+            ]
+          },
+          "redis_to_postgresql_ratio": 0.6125562812421311
+        }
+      }
+    }
+  },
+  "cleanup_receipt": {
+    "verified_at_utc": "2026-12-13T19:20:04.616006+00:00",
+    "verified_terminated_instances": 3,
+    "verified_residual_root_volumes": 3,
+    "residual_root_volume_states": [
+      "deleting",
+      "deleting",
+      "deleting"
+    ],
+    "verified_residual_network_interfaces": 0,
+    "elapsed_instance_minutes_upper_bound": 25.58
+  },
+  "fixture_reproduction": {
+    "scale_factor": "0.1",
+    "duckdb_version": "2.0.1",
+    "generation_commands": {
+      "tpch": "INSTALL tpch; LOAD tpch; CALL dbgen(sf=0.1)",
+      "tpcds": "INSTALL tpcds; LOAD tpcds; CALL dsdgen(sf=0.1)",
+      "ssb": "Fresh deterministic dbgen table dumps; identical five input file SHA-256s."
+    },
+    "query_generator_harness_sha256": "f2fc9a8bedbbb225fe1e9fb5e57581e4a69b7f3414ac8aac8ec1b83ac31f9c3f",
+    "container_comparison": "Fresh DuckDB container binaries have independent storage hashes. All source table counts, SQL manifests, and every per-engine result hash matched. Full cross-fleet logical table fingerprints were unavailable."
+  }
+}
