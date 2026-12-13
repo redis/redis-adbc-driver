@@ -93,7 +93,15 @@ func (e *executor) bindProjectedSemiWitness(ctx context.Context, sq *Subquery) (
 // Use the outer rows already materialized by the relational join to bound
 // the results. Compatible siblings read the projection once per page batch.
 func (e *executor) projectedSemiWitnesses(ctx context.Context, probes []*Subquery, rows []map[string]Value) map[*Subquery]bool {
-	if len(probes) == 0 || len(rows) < 64 || !managedSegmentReadsAllowed(ctx) ||
+	return e.projectedSemiWitnessValues(ctx, probes, len(rows), func(row int, column string) Value {
+		return rows[row][column]
+	})
+}
+
+func (e *executor) projectedSemiWitnessValues(ctx context.Context, probes []*Subquery, count int,
+	value func(int, string) Value,
+) map[*Subquery]bool {
+	if len(probes) == 0 || count < 64 || !managedSegmentReadsAllowed(ctx) ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_KEY_WITNESS") || e.store == nil || e.store.flexEnabled() {
 		return nil
 	}
@@ -127,7 +135,7 @@ func (e *executor) projectedSemiWitnesses(ctx context.Context, probes []*Subquer
 		for _, member := range members {
 			done[member.sq] = false
 		}
-		if !e.readProjectedSemiWitnesses(ctx, members, rows) {
+		if !e.readProjectedSemiWitnesses(ctx, members, count, value) {
 			continue
 		}
 		for _, member := range members {
@@ -200,17 +208,19 @@ func encodeSemiWitnessKeys(keys []int64) string {
 	return string(buf)
 }
 
-func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiWitnessPlan, rows []map[string]Value) bool {
+func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiWitnessPlan, count int,
+	value func(int, string) Value,
+) bool {
 	first := plans[0]
 	sj := first.sq.semi
 	m := sj.plan.meta
 	p := m.SnapshotArrow
 	requested := make(map[int64]struct{})
-	for i, row := range rows {
+	for i := range count {
 		if i%semiProbePage == 0 && cancelled(ctx) != nil {
 			return false
 		}
-		v := row[sj.outer[0].name]
+		v := value(i, sj.outer[0].name)
 		if v.Null || !v.T.Kind.isInteger() {
 			continue
 		}

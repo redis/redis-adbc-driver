@@ -16,9 +16,9 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
-	anti, conditional, missingV5 bool
-	optionalLimit                int
-	calls                        int
+	anti, conditional, textAny, missingV5 bool
+	optionalLimit                         int
+	calls                                 int
 }
 
 func (*arrowModuleCapabilityReplies) DialHook(next goredis.DialHook) goredis.DialHook {
@@ -46,6 +46,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.anti
 			case arrowTableJoinConditionalCommand:
 				present = h.conditional
+			case arrowTableJoinTextAnyCommand:
+				present = h.textAny
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			}
@@ -94,6 +96,59 @@ func TestArrowModuleConditionalAndAntiBitmapCapabilitiesAreIndependent(t *testin
 			if client.hashFilterAntiBitmap != tc.wantAnti || client.segmentJoinConditionalSums != tc.wantConditional {
 				t.Fatalf("anti=%v V6=%v, want anti=%v V6=%v", client.hashFilterAntiBitmap,
 					client.segmentJoinConditionalSums, tc.wantAnti, tc.wantConditional)
+			}
+		})
+	}
+}
+
+func TestArrowModuleTextAnyCapabilityIsIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		conditional, any bool
+		limit            int
+		want             bool
+	}{
+		{"both", true, true, -1, true}, {"V6 only", true, false, -1, false}, {"V7 needs V6", false, true, -1, false}, {"truncated before V7", true, true, 16, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{conditional: tc.conditional, textAny: tc.any, optionalLimit: tc.limit}
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinTextAny != tc.want {
+				t.Fatalf("V7=%v want %v", client.segmentJoinTextAny, tc.want)
+			}
+		})
+	}
+}
+
+// Native witnesses and text-any share V7, but only text-any requires V6.
+func TestArrowModuleWitnessCapability(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		v7, missingV5 bool
+		limit         int
+		want          bool
+	}{
+		{"V7 without V6", true, false, -1, true},
+		{"missing V7", false, false, -1, false},
+		{"V7 requires V5", true, true, -1, false},
+		{"truncated before V7", true, false, 16, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{textAny: tc.v7, missingV5: tc.missingV5, optionalLimit: tc.limit}
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinWitness != tc.want {
+				t.Fatalf("native witnesses=%v want %v", client.segmentJoinWitness, tc.want)
+			}
+			if client.segmentJoinTextAny {
+				t.Fatal("text-any enabled without V6")
 			}
 		})
 	}

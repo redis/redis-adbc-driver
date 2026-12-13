@@ -23,6 +23,7 @@ const (
 	arrowTableJoinProjectionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V4"
 	arrowTableJoinExpressionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V5"
 	arrowTableJoinConditionalCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V6"
+	arrowTableJoinTextAnyCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V7"
 	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations       = 5
 	arrowTableJoinV3MaxRelations     = 6
@@ -49,19 +50,20 @@ type arrowTableJoinExecution struct {
 }
 
 type arrowTableJoinProgram struct {
-	Fields             []arrowTableJoinField      `json:"fields"`
-	Keys               [][2]int                   `json:"keys,omitempty"`
-	Dimensions         []arrowMultiJoinDimension  `json:"dimensions,omitempty"`
-	TextFilters        []arrowMultiJoinTextFilter `json:"text_filters,omitempty"`
-	Comparisons        []arrowJoinComparison      `json:"comparisons,omitempty"`
-	GroupYears         []int                      `json:"group_years,omitempty"`
-	PreaggregateCounts bool                       `json:"preaggregate_counts,omitempty"`
-	SparseProbeKeys    bool                       `json:"sparse_probe_keys,omitempty"`
-	Left               bool                       `json:"left"`
-	ProbeBounds        bool                       `json:"probe_bounds,omitempty"`
-	Aggregate          arrowFixedPlan             `json:"aggregate"`
-	Execution          *arrowTableJoinExecution   `json:"execution,omitempty"`
-	Witness            *arrowTableJoinWitness     `json:"witness,omitempty"`
+	Fields             []arrowTableJoinField        `json:"fields"`
+	Keys               [][2]int                     `json:"keys,omitempty"`
+	Dimensions         []arrowMultiJoinDimension    `json:"dimensions,omitempty"`
+	TextFilters        []arrowMultiJoinTextFilter   `json:"text_filters,omitempty"`
+	TextAny            [][]arrowMultiJoinTextFilter `json:"text_any,omitempty"`
+	Comparisons        []arrowJoinComparison        `json:"comparisons,omitempty"`
+	GroupYears         []int                        `json:"group_years,omitempty"`
+	PreaggregateCounts bool                         `json:"preaggregate_counts,omitempty"`
+	SparseProbeKeys    bool                         `json:"sparse_probe_keys,omitempty"`
+	Left               bool                         `json:"left"`
+	ProbeBounds        bool                         `json:"probe_bounds,omitempty"`
+	Aggregate          arrowFixedPlan               `json:"aggregate"`
+	Execution          *arrowTableJoinExecution     `json:"execution,omitempty"`
+	Witness            *arrowTableJoinWitness       `json:"witness,omitempty"`
 }
 
 // Bind a bounded two-table equijoin from the original SQL predicates. For a
@@ -400,10 +402,10 @@ func bindArrowTableJoinBuild(plan *selectPlan, wp wherePlan, aggs []*Func, env *
 }
 
 func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, nil)
+	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, nil, nil)
 }
 
-func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, native *arrowNativeWitnessPair) ([]aggGroup, bool, error) {
+func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, compact *arrowWitnessCountGroups, native *arrowNativeWitnessPair) ([]aggGroup, bool, error) {
 	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 || len(aggs) == 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentTableJoin {
@@ -440,7 +442,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinOptions(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+		bound, program, choice, ok = bindArrowMultiJoinOptionsAny(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
 			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"))
 		prepare = arrowMultiJoinPlanCommand
 	} else {
@@ -553,6 +556,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if slices.ContainsFunc(program.Aggregate.Reductions, func(r arrowFixedReduction) bool { return r.When != nil }) {
 		prepare = arrowTableJoinConditionalCommand
 	}
+	if len(program.TextAny) != 0 {
+		prepare = arrowTableJoinTextAnyCommand
+	}
 	var witnessKeys []string
 	if native != nil {
 		if !direct.segmentJoinWitness || !multi || grouping != nil {
@@ -588,8 +594,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		// before the driver sorts and scans the window partitions.
 		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
 	}
+	if compact != nil && !compact.init(bound) {
+		return nil, false, nil
+	}
 	pin := snapshotOf(ctx).pin
-	groups, used, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
@@ -785,6 +794,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				"estimated_work": choice.cost, "estimated_rows_by_step": choice.estimatedRows,
 				"correlated_equality_pairs": choice.equalityPairs,
 				"set_cost_stats_enabled":    arrowReadOptimizationEnabled(arrowSetCostStatsOption),
+				"text_any_groups":           len(program.TextAny),
 				"early_membership_probes":   earlyProbes,
 				"probe_pages":               len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
 				"build_pages": len(buildKeys), "build_pruned_pages": buildPrunedPages, "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
@@ -821,7 +831,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if expanded {
 				m.managedExpandedJoinPlans.Add(1)
 			}
-			if prepare == arrowTableJoinExpressionCommand || prepare == arrowTableJoinConditionalCommand {
+			if prepare == arrowTableJoinTextAnyCommand && len(program.TextAny) != 0 {
+				m.managedJoinTextAnyPlans.Add(1)
+			}
+			if prepare == arrowTableJoinExpressionCommand || prepare == arrowTableJoinConditionalCommand || prepare == arrowTableJoinTextAnyCommand {
 				m.managedJoinExpressionPlans.Add(1)
 				m.managedJoinColumnComparisons.Add(int64(len(program.Comparisons)))
 				m.managedJoinConditionalSums.Add(int64(len(bound.joinCases)))
@@ -836,7 +849,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedJoinPredicatePrunedPages.Add(predicatePruned)
 		}
 		return true, nil
-	})
+	}
+	if compact != nil {
+		used, err := read(compact.read)
+		if errors.Is(err, errArrowFixedBudget) {
+			return nil, false, nil
+		}
+		return nil, used, err
+	}
+	groups, used, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); windowInput && used && err == nil && metrics != nil {
 		metrics.managedWindowJoinPlans.Add(1)
 		metrics.managedWindowJoinGroups.Add(int64(len(groups)))
