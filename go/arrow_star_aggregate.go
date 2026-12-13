@@ -156,6 +156,9 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 	// The prepared shape proves each dimension can be probed independently.
 	// Compound keys and duplicate matches need the segment join protocol.
 	residual := arrowWherePredicate(wp)
+	if allowSegment {
+		residual = e.lowerArrowDateMembership(ctx, plan.meta, residual, params)
+	}
 	types := plan.meta.types()
 	env := e.newEnv(ctx, types, params)
 	allowAdvanced := !segmentOnly && allowSegment && e.advancedSegmentStarAvailable()
