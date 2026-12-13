@@ -53,6 +53,26 @@ func (e *executor) arrowSegmentRangeAggregate(ctx context.Context, plan *selectP
 	}
 
 	env := e.newEnv(ctx, plan.meta.types(), params)
+	if direct.segmentJoinProjection && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_RANGE_RETAINED_GROUPS") {
+		if retained := e.bindArrowRangeRetainedGroups(ctx, plan, bound); retained != nil {
+			inputs, probes, used, err := e.collectGroupedRangeInputs(ctx, bound, retained, env, params)
+			if err != nil {
+				return nil, used, err
+			}
+			if used {
+				groups, handled, err := e.finishRangeCount(ctx, bound, env, inputs, probes, inventory, fields, buckets, warehouse)
+				if handled && err == nil {
+					if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+						metrics.segmentRangeRetainedGroups.Add(int64(len(inputs)))
+					}
+					e.diagnostics.setPhase("managed_arrow_segment_range_retained_groups")
+				}
+				if handled || err != nil {
+					return groups, handled, err
+				}
+			}
+		}
+	}
 	if arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_LEFT_PAIR_COUNT") {
 		if pair := e.bindArrowLeftPairCount(ctx, plan, bound); pair != nil {
 			candidate := *bound
@@ -74,6 +94,13 @@ func (e *executor) executeRangeCount(ctx context.Context, bound *arrowRangeCount
 	if !used || err != nil {
 		return nil, used, err
 	}
+	return e.finishRangeCount(ctx, bound, env, inputs, probes, inventory, fields, buckets, warehouse)
+}
+
+func (e *executor) finishRangeCount(ctx context.Context, bound *arrowRangeCountBinding, env *evalEnv,
+	inputs []arrowRangeInput, probes []arrowRangeProbe, inventory *tableMeta, fields arrowRangeCountPlan,
+	buckets map[int64]int64, warehouse map[int64]Value,
+) ([]aggGroup, bool, error) {
 	if len(probes) == 0 || len(buckets) == 0 || len(warehouse) == 0 {
 		return nil, true, snapshotOf(ctx).pin.valid(ctx)
 	}
