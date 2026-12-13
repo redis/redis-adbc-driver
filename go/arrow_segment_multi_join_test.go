@@ -302,6 +302,7 @@ func TestArrowMultiJoinStringSetAndAdjacentIntegerBounds(t *testing.T) {
 	}{
 		{"Q4.1 disjunction", "(p.brand='MFGR#1' OR 'MFGR#2'=p.brand)", true, true},
 		{"Q4.2 adjacent years", "p.brand IN ('MFGR#1','MFGR#2') AND (d.yr=1998 OR d.yr=1997)", true, true},
+		{"Q23 contiguous years", "p.brand IN ('MFGR#1','MFGR#2') AND d.yr IN (2000,2000+1,2000+2,2000+3)", true, true},
 		{"legacy module", "p.brand IN ('MFGR#1','MFGR#2')", false, false},
 		{"mixed fields", "(p.brand='MFGR#1' OR p.category='MFGR#2')", true, false},
 		{"null constant", "p.brand IN ('MFGR#1',NULL)", true, false},
@@ -346,6 +347,12 @@ func TestArrowMultiJoinStringSetAndAdjacentIntegerBounds(t *testing.T) {
 					program.Aggregate.Filters[1].Op != "le" || program.Aggregate.Filters[1].Value != "1998" {
 					t.Fatalf("unexpected year bounds: %+v", program.Aggregate.Filters)
 				}
+			}
+			if tc.name == "Q23 contiguous years" &&
+				(len(program.Aggregate.Filters) != 2 ||
+					program.Aggregate.Filters[0].Op != "ge" || program.Aggregate.Filters[0].Value != "2000" ||
+					program.Aggregate.Filters[1].Op != "le" || program.Aggregate.Filters[1].Value != "2003") {
+				t.Fatalf("expected the complete contiguous year range: %+v", program.Aggregate.Filters)
 			}
 		})
 	}

@@ -173,7 +173,7 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 				continue
 			}
 		}
-		if lo, hi, ok := arrowAdjacentIntegerBounds(plan.meta, expr); ok {
+		if lo, hi, ok := arrowContiguousIntegerBounds(plan.meta, expr, env); ok {
 			numeric = append(numeric, lo, hi)
 			continue
 		}
@@ -312,41 +312,61 @@ func arrowMultiJoinTextComparison(meta *tableMeta, expr Expr) (columnMeta, strin
 	return col, op, literal.V.S, true
 }
 
-// Two adjacent integral equalities cover exactly the inclusive interval.
-func arrowAdjacentIntegerBounds(meta *tableMeta, expr Expr) (Expr, Expr, bool) {
+// An OR of strict equalities on the same integer column covers exactly
+// an inclusive range when its constant values have no gaps. The same
+// shape is used for SQL IN lists. NULL inputs remain unknown.
+func arrowContiguousIntegerBounds(meta *tableMeta, expr Expr, env *evalEnv) (Expr, Expr, bool) {
 	root, ok := expr.(*Binary)
 	if !ok || root.nested || root.Op != "OR" {
 		return nil, nil, false
 	}
-	refs := [2]*ColumnRef{}
-	values := [2]*Literal{}
-	for i, term := range [2]Expr{root.L, root.R} {
+	var terms [2*arrowMultiJoinTextSetLimit - 1]Expr
+	var values [arrowMultiJoinTextSetLimit]int64
+	var ref *ColumnRef
+	var column columnMeta
+	terms[0] = root
+	termCount, valueCount := 1, 0
+	for i := 0; i < termCount; i++ {
+		term := terms[i]
 		equality, ok := term.(*Binary)
-		if !ok || equality.nested || equality.Op != "=" {
+		if !ok || equality.nested {
 			return nil, nil, false
 		}
-		ref, _, other, ok := comparison(term)
-		if !ok {
+		if equality.Op == "OR" {
+			if termCount+2 > len(terms) {
+				return nil, nil, false
+			}
+			terms[termCount], terms[termCount+1] = equality.L, equality.R
+			termCount += 2
+			continue
+		}
+		found, op, other, ok := comparison(term)
+		if !ok || op != "=" || !isConstantTree(other) || valueCount == len(values) {
 			return nil, nil, false
 		}
-		literal, ok := other.(*Literal)
-		if !ok || literal.V.Null || !literal.V.T.Kind.isInteger() {
+		current, ok := arrowFixedColumn(meta, found)
+		if !ok || !current.Type.Kind.isInteger() || (ref != nil && column != current) {
 			return nil, nil, false
 		}
-		refs[i], values[i] = ref, literal
+		v, err := env.eval(other)
+		if err != nil || v.Null || !v.T.Kind.isInteger() {
+			return nil, nil, false
+		}
+		ref, column = found, current
+		values[valueCount] = v.I
+		valueCount++
 	}
-	col, ok := arrowFixedColumn(meta, refs[0])
-	otherCol, otherOK := arrowFixedColumn(meta, refs[1])
-	if !ok || !otherOK || !col.Type.Kind.isInteger() || col != otherCol {
-		return nil, nil, false
+	sorted := values[:valueCount]
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	for i := 1; i < len(sorted); i++ {
+		if sorted[i-1] != sorted[i]-1 {
+			return nil, nil, false
+		}
 	}
-	if values[0].V.I > values[1].V.I {
-		values[0], values[1] = values[1], values[0]
-	}
-	if values[1].V.I == math.MinInt64 || values[0].V.I != values[1].V.I-1 {
-		return nil, nil, false
-	}
-	return &Binary{Op: ">=", L: refs[0], R: values[0]}, &Binary{Op: "<=", L: refs[0], R: values[1]}, true
+	low := &Literal{V: intValue(typeInt64, sorted[0])}
+	high := &Literal{V: intValue(typeInt64, sorted[len(sorted)-1])}
+	return &Binary{Op: ">=", L: ref, R: low}, &Binary{Op: "<=", L: ref, R: high}, true
 }
 
 func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv, fixedOrder bool) arrowMultiJoinChoice {
