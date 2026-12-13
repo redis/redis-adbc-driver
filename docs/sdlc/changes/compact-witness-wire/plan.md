@@ -53,3 +53,16 @@ whitespace checks passed. The focused capability and compact-wire tests also
 passed. Redis-dependent cases skip without an endpoint. Dedicated
 `make -C go redis-up` remains blocked by the unavailable Docker daemon, so no
 live Software/QPF verification or integration rerun is claimed.
+
+### Concurrent range-count integration
+
+Before GitHub mergeability verification, main advanced again to `3b9c58a7`
+(PR #999). Preserve its range-count capability at slot 18 and move compact
+witness to slot 19. Retain its tests and extend the combined presence matrix
+to all 16 combinations and reply lengths 0 through 20. The full unit suite
+above passed against `8232c968`; final focused checks cover this additional
+capability conflict resolution separately.
+
+After range-count integration, focused capability/compact-wire tests, `go vet
+./...`, the versioned shared-library build and whitespace checks passed.
+The Docker integration limitation above still applies.

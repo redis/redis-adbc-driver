@@ -16,10 +16,10 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
-	anti, conditional, textAny, prefixAggregate, missingV5 bool
-	compact                                                bool
-	optionalLimit                                          int
-	calls                                                  int
+	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
+	compact                                                            bool
+	optionalLimit                                                      int
+	calls                                                              int
 }
 
 func (*arrowModuleCapabilityReplies) DialHook(next goredis.DialHook) goredis.DialHook {
@@ -51,6 +51,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.textAny
 			case arrowSegmentPrefixAggregateCommand:
 				present = h.prefixAggregate
+			case arrowSegmentRangeCountCommand:
+				present = h.rangeCount
 			case arrowSegmentCompactKeyWitnessCommand:
 				present = h.compact
 			case arrowTableJoinExpressionCommand:
@@ -159,6 +161,38 @@ func TestArrowModulePrefixAndTextAnyCapabilitiesAreIndependent(t *testing.T) {
 	}
 }
 
+func TestArrowModuleRangeCountCapabilitiesAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name                                    string
+		textAny, prefix, rangeCount             bool
+		limit                                   int
+		wantTextAny, wantPrefix, wantRangeCount bool
+	}{
+		{"all", true, true, true, -1, true, true, true},
+		{"text any only", true, false, false, -1, true, false, false},
+		{"prefix only", false, true, false, -1, false, true, false},
+		{"range count only", false, false, true, -1, false, false, true},
+		{"neither", false, false, false, -1, false, false, false},
+		{"truncated before text any", true, true, true, 16, false, false, false},
+		{"truncated before prefix", true, true, true, 17, true, false, false},
+		{"truncated before range count", true, true, true, 18, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			client.AddHook(&arrowModuleCapabilityReplies{conditional: true,
+				textAny: tc.textAny, prefixAggregate: tc.prefix, rangeCount: tc.rangeCount, optionalLimit: tc.limit})
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinTextAny != tc.wantTextAny || client.segmentPrefixAggregate != tc.wantPrefix || client.segmentRangeCount != tc.wantRangeCount {
+				t.Fatalf("text any=%v prefix=%v range count=%v, want text any=%v prefix=%v range count=%v",
+					client.segmentJoinTextAny, client.segmentPrefixAggregate, client.segmentRangeCount,
+					tc.wantTextAny, tc.wantPrefix, tc.wantRangeCount)
+			}
+		})
+	}
+}
+
 func TestArrowModuleCompactWitnessAndTextAnyCapabilitiesAreIndependent(t *testing.T) {
 	for _, tc := range []struct {
 		name                     string
@@ -188,10 +222,10 @@ func TestArrowModuleCompactWitnessAndTextAnyCapabilitiesAreIndependent(t *testin
 }
 
 func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T) {
-	for mask := 0; mask < 8; mask++ {
-		for limit := 0; limit <= 19; limit++ {
+	for mask := 0; mask < 16; mask++ {
+		for limit := 0; limit <= 20; limit++ {
 			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
-				replies := &arrowModuleCapabilityReplies{conditional: true, textAny: mask&1 != 0, prefixAggregate: mask&2 != 0, compact: mask&4 != 0, optionalLimit: limit}
+				replies := &arrowModuleCapabilityReplies{conditional: true, textAny: mask&1 != 0, prefixAggregate: mask&2 != 0, rangeCount: mask&4 != 0, compact: mask&8 != 0, optionalLimit: limit}
 				client := newDirectRedisClient(nil, timeouts{})
 				client.AddHook(replies)
 				if err := checkArrowModule(context.Background(), client); err != nil {
@@ -199,9 +233,10 @@ func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T)
 				}
 				wantText := replies.textAny && limit >= 17
 				wantPrefix := replies.prefixAggregate && limit >= 18
-				wantCompact := replies.compact && limit >= 19
-				if client.segmentJoinTextAny != wantText || client.segmentPrefixAggregate != wantPrefix || client.segmentCompactKeyWitness != wantCompact {
-					t.Fatalf("text=%v prefix=%v compact=%v, want text=%v prefix=%v compact=%v", client.segmentJoinTextAny, client.segmentPrefixAggregate, client.segmentCompactKeyWitness, wantText, wantPrefix, wantCompact)
+				wantRange := replies.rangeCount && limit >= 19
+				wantCompact := replies.compact && limit >= 20
+				if client.segmentJoinTextAny != wantText || client.segmentPrefixAggregate != wantPrefix || client.segmentCompactKeyWitness != wantCompact || client.segmentRangeCount != wantRange {
+					t.Fatalf("text=%v prefix=%v compact=%v range=%v, want text=%v prefix=%v compact=%v range=%v", client.segmentJoinTextAny, client.segmentPrefixAggregate, client.segmentCompactKeyWitness, client.segmentRangeCount, wantText, wantPrefix, wantCompact, wantRange)
 				}
 			})
 		}
