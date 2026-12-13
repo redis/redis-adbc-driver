@@ -260,6 +260,16 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 	}
 	var terms []string
 	for _, c := range parts {
+		// A bounded relation-local OR can preserve each arm's ranges and
+		// nested IN lists. Try it before unionTerm, which may select only
+		// a shared equality column and discard the other candidate filters.
+		if b, ok := c.(*Binary); ok && b.localJoinDisjunction {
+			if term, ok := e.disjunctionTerm(c, meta, env); ok {
+				terms = append(terms, term)
+				addResidual(c)
+				continue
+			}
+		}
 		if term := e.arrowNullCandidateTerm(ctx, meta, c); term != "" {
 			terms = append(terms, term)
 			addResidual(c)

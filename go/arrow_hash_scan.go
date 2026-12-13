@@ -42,6 +42,7 @@ type arrowHashScanMetricsKey struct{}
 type arrowHashScanMetrics struct {
 	managedJoinTypedGroupMemoHits, managedJoinNumericSlotReads                                                 atomic.Int64
 	managedJoinRangeCostFilters, managedJoinOrCostFilters, managedJoinSetPairCostPairs                         atomic.Int64
+	projectedDistinctAntiGroups                                                                                atomic.Int64
 	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
@@ -146,6 +147,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_left_count_pages":             m.managedLeftCountPages.Load(),
 		"projected_snowflake_key_pages":        m.projectedSnowflakeKeyPages.Load(),
 		"projected_snowflake_key_rows":         m.projectedSnowflakeKeyRows.Load(),
+		"projected_distinct_anti_groups":       m.projectedDistinctAntiGroups.Load(),
 		"streamed_distinct_keys":               m.streamedDistinctKeys.Load(),
 		"segment_semijoin_keyset_pages":        m.segmentSemiKeysetPages.Load(),
 		"segment_semijoin_keyset_bytes":        m.segmentSemiKeysetBytes.Load(),
