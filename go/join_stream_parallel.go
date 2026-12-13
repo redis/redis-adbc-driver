@@ -121,7 +121,9 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 	factCapacity := 0
 	chunks := grant
 	chunkRows := starChunkRows
-	if e.arrowFilterAvailable(ctx) {
+	if indexRanges {
+		chunkRows = arrowFilterWindow
+	} else if e.arrowFilterAvailable(ctx) {
 		fact, membership := ctx.Value(arrowFactFilterKey{}).(arrowFactFilter)
 		if membership && fact.prefix == view.prefix() {
 			chunkRows = arrowFilterWindow
