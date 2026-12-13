@@ -766,6 +766,9 @@ func (e *executor) probeSemiJoin(ctx context.Context, sq *Subquery, rows []map[s
 	if r.built || r.failed || r.projectedErr != nil || r.eager || r.probeFailed || len(rows) == 0 {
 		return
 	}
+	if len(rows) >= semiProbeKeys && e.buildProjectedJoinedSemiKeys(ctx, sq, r) {
+		return
+	}
 	sj := sq.semi
 	if len(sj.plan.items) == 0 || sj.plan.meta == nil || sj.plan.meta.isMem {
 		r.probeFailed = true
@@ -1270,7 +1273,7 @@ func (e *executor) isolatedChild() *executor {
 // eager siblings over the same table are built from the same scan
 // (buildSharedSemiJoins).
 func (e *executor) buildSemiJoin(ctx context.Context, sq *Subquery, r *semiResult) {
-	if e.buildProjectedSemiKeys(ctx, sq, r) {
+	if e.buildProjectedJoinedSemiKeys(ctx, sq, r) || e.buildProjectedSemiKeys(ctx, sq, r) {
 		return
 	}
 	if e.buildSharedSemiJoins(ctx, sq, r) {

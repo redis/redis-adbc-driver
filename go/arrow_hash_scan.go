@@ -106,6 +106,7 @@ type arrowHashScanMetrics struct {
 	snowflakeDimensionBounds                                                                                   atomic.Int64
 	segmentRangeRetainedGroups                                                                                 atomic.Int64
 	typedAggregateResiduals                                                                                    atomic.Int64
+	projectedJoinedExists                                                                                      atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
@@ -258,6 +259,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"prepared_snowflake_cap_skips":         m.preparedSnowflakeCapSkips.Load(),
 		"prepared_snowflake_cap_hits":          m.preparedSnowflakeCapHits.Load(),
 		"typed_aggregate_residuals":            m.typedAggregateResiduals.Load(),
+		"managed_projected_joined_exists":      m.projectedJoinedExists.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
 		"hmget_pages":                          m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
