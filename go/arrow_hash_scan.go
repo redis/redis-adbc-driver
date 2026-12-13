@@ -60,6 +60,7 @@ type arrowHashScanMetrics struct {
 	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands                                               atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
+	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
 	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
 	projectedPages, fullPages, rows, ipcBytes                                                                  atomic.Int64
@@ -112,6 +113,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_segment_pages":                m.managedSegmentPages.Load(),
 		"managed_segment_skipped":              m.managedSegmentSkipped.Load(),
 		"star_range_index_scans":               m.starRangeIndexScans.Load(),
+		"streamed_join_empty_fact_keys":        m.emptyFactKeyIntersections.Load(),
 		"snowflake_range_demands":              m.snowflakeRangeDemands.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),

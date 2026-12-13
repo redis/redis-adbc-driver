@@ -728,6 +728,16 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	// sources, through their values: an exact filter on its own rows, which
 	// also bounds the key demand it then derives for its branch or the fact.
 	ways, order := snowflakeSidewaysPlan(shape)
+	var firstPair [2]int
+	checkPair := false
+	if prepared == nil && !factFirst {
+		firstPair, checkPair = e.earlyJoinFactPair(ctx, shape, jp, order, ways)
+		if checkPair {
+			order = append(firstPair[:], slices.DeleteFunc(order, func(d int) bool {
+				return d == firstPair[0] || d == firstPair[1]
+			})...)
+		}
+	}
 	sideways := 0
 	// A large fact's demand limits depend only on stored row counts, so the
 	// fact's candidate read may start before the last dimensions are read.
@@ -763,7 +773,8 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	// Every exit waits for a started prefetch; it is never cancelled.
 	defer func() { shape.factPrefetch.wait() }()
 	for pos, d := range order {
-		if prepared == nil && shape.factPrefetch == nil && spill == nil && !factFirst && factPrefetchReady(shape, jp, order, pos) {
+		if (!checkPair || pos >= len(firstPair)) && prepared == nil && shape.factPrefetch == nil &&
+			spill == nil && !factFirst && factPrefetchReady(shape, jp, order, pos) {
 			if shape.factPrefetch = e.startFactPrefetch(ctx, shape, jp, params); shape.factPrefetch != nil {
 				shape.factPrefetch.after = pos
 			}
@@ -945,6 +956,18 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 				return false, nil
 			}
 			return true, err
+		}
+		if checkPair && pos == len(firstPair)-1 && spill == nil &&
+			disjointJoinFactKeys(shape.dims[firstPair[0]].rows, dim.rows) {
+			if err := snapshotOf(ctx).pin.valid(ctx); err != nil {
+				return true, err
+			}
+			if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+				metrics.emptyFactKeyIntersections.Add(1)
+			}
+			marker["empty_fact_key_intersection"], marker["prepared_dimensions"] = true, len(firstPair)
+			e.diagnostics.setPlan(marker)
+			return true, nil
 		}
 	}
 	var spillDimRows []int64
