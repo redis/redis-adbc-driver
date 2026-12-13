@@ -8,9 +8,41 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"sync"
 )
 
 const earlyEmptyJoinProbeLimit = 4
+
+type emptyCountProofsKey struct{}
+
+type emptyCountProbe struct {
+	pin           *snapshotPin
+	prefix, query string
+}
+
+func scalarCountJoin(sel *SelectStmt) bool {
+	if sel == nil || sel.Where == nil || len(sel.Items) != 1 || len(sel.Joins) < 2 ||
+		len(sel.GroupBy) != 0 || sel.GroupingSets != nil || sel.Having != nil || sel.Qualify != nil || sel.SetOp != nil {
+		return false
+	}
+	fn, ok := sel.Items[0].Expr.(*Func)
+	return ok && fn.Name == "COUNT" && fn.Star && !fn.Distinct && fn.Filter == nil
+}
+
+// Independent sibling count subqueries can reuse an empty index proof on
+// the same pinned dimension. Planning visits these FROM items serially.
+func shareEmptyCountJoinProofs(ctx context.Context, items []JoinClause) context.Context {
+	if len(items) < 2 || len(items) > 32 || snapshotOf(ctx) == nil ||
+		!arrowReadOptimizationEnabled("REDIS_ARROW_SHARED_EMPTY_JOIN") {
+		return ctx
+	}
+	for _, item := range items {
+		if item.Lateral || !scalarCountJoin(item.Select) {
+			return ctx
+		}
+	}
+	return context.WithValue(ctx, emptyCountProofsKey{}, &sync.Map{})
+}
 
 // earlyEmptyJoin proves an inner FROM list empty before evaluating a
 // referenced CTE or semijoin. It plans only the input schemas and asks selective
@@ -23,7 +55,9 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 		sel.Where == nil || len(sel.Joins) < 2 || !arrowReadOptimizationEnabled("REDIS_ARROW_EARLY_EMPTY_JOIN") {
 		return false, nil
 	}
-	if !e.earlyEmptyJoinInputs(sel, containsSubquery(sel.Where)) {
+	shared, _ := ctx.Value(emptyCountProofsKey{}).(*sync.Map)
+	reuse := shared != nil && scalarCountJoin(sel)
+	if !e.earlyEmptyJoinInputs(sel, reuse || containsSubquery(sel.Where)) {
 		return false, nil
 	}
 	where, deferred := earlyEmptyJoinPredicate(sel.Where)
@@ -77,7 +111,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 	}
 	jp.planPushdown(where)
 	items, limit := jp.items, earlyEmptyJoinProbeLimit
-	if deferred {
+	if deferred || reuse {
 		// A semijoin may already be cheap. Try the smallest filtered
 		// relation first and bound the optional index reads.
 		items, limit = slices.Clone(items), 1
@@ -96,6 +130,9 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 		if len(it.pushed) == 0 || it.base.isMem {
 			continue
 		}
+		if reuse && (it.base.SnapshotRows == nil || *it.base.SnapshotRows > 4096) {
+			continue
+		}
 		view := it.view()
 		wp, err := e.planWhere(ctx, andAll(it.pushed), view, e.params)
 		if err != nil {
@@ -107,6 +144,12 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 		if wp.query == "" || wp.query == "*" || wp.keys != nil || len(view.snapshotSegments()) > 4 {
 			continue
 		}
+		key := emptyCountProbe{pin: scope.pin, prefix: view.prefix(), query: wp.query}
+		if reuse {
+			if _, found := shared.Load(key); found {
+				return true, nil
+			}
+		}
 		n, err := e.store.countSnapshotCandidates(ctx, view, wp.query)
 		if err != nil {
 			// The normal executor may not need this index. Do not turn an
@@ -114,6 +157,9 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 			return false, cancelled(ctx)
 		}
 		if n == 0 {
+			if reuse {
+				shared.Store(key, struct{}{})
+			}
 			return true, nil
 		}
 		probes++
@@ -247,7 +293,10 @@ func earlyEmptyFoldPredicate(env *evalEnv, expr Expr) (Expr, bool) {
 			return nil, false
 		}
 		x.R, ok = earlyEmptyFoldPredicate(env, x.R)
-		return x, ok
+		if !ok {
+			return nil, false
+		}
+		return earlyEmptyDateComparison(env, x)
 	case *Unary:
 		var ok bool
 		x.X, ok = earlyEmptyFoldPredicate(env, x.X)
@@ -261,4 +310,27 @@ func earlyEmptyFoldPredicate(env *evalEnv, expr Expr) (Expr, bool) {
 	default:
 		return nil, false
 	}
+}
+
+// A bound DATE compared with an untyped string can be a pure predicate
+// once the string has passed the same conversion the normal comparison uses.
+// Change only the proof copy. Invalid constants stay on the normal path.
+func earlyEmptyDateComparison(env *evalEnv, expr *Binary) (Expr, bool) {
+	col, _, value, ok := comparison(expr)
+	literal, isLiteral := value.(*Literal)
+	if !ok || expr.nested || col.whole != nil || env.types[col.Name] != typeDate ||
+		!isLiteral || !literal.Unknown || literal.V.Null || literal.V.T.Kind != KindString {
+		return expr, true
+	}
+	date, err := textOperand(literal.V, typeDate, env.zone())
+	if err != nil {
+		return nil, false
+	}
+	typed := &Literal{V: date}
+	if expr.L == col {
+		expr.R = typed
+	} else {
+		expr.L = typed
+	}
+	return expr, true
 }

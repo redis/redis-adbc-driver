@@ -341,7 +341,8 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 // evaluate: the OR is then a residual, as before. A same-column OR of
 // equalities is unionTerm's.
 func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (string, bool) {
-	if b, ok := c.(*Binary); !ok || b.Op != "OR" || b.nested || b.keyDemand {
+	b, ok := c.(*Binary)
+	if !ok || b.Op != "OR" || b.nested || b.keyDemand {
 		return "", false
 	}
 	disjuncts := orDisjuncts(c, nil)
@@ -351,10 +352,19 @@ func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (strin
 		// unionTerm pushed a TAG key mirror's union (longKeyUnionQuery).
 		return "", false
 	}
+	localUnions := b.localJoinDisjunction && len(disjuncts) <= localJoinDisjunctionBound
 	var parts []string
 	for _, d := range disjuncts {
 		var ands []string
 		for _, x := range conjuncts(d, nil) {
+			if b, binary := x.(*Binary); localUnions && binary && b.Op == "OR" {
+				if _, list := literalDisjunctionColumn(x); list && len(orDisjuncts(x, nil)) <= localJoinDisjunctionBound {
+					if term, ok, err := e.unionTerm(env.ctx, x, meta, env); err == nil && ok && term != noMatchQuery {
+						ands = append(ands, term)
+						continue
+					}
+				}
+			}
 			term, _, ok, err := e.comparisonTerm(x, meta, env)
 			if err != nil || !ok || term == "" || term == "*" || term == noMatchQuery {
 				return "", false
@@ -2591,7 +2601,8 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	if !ok && meta.join != nil {
 		var windowRows [][]Value
 		groups, ok, err = e.arrowStarAggregate(ctx, plan, wp, aggs, params, &windowRows)
-		if err != nil || windowRows != nil {
+		capture := compactCapture(ctx, plan)
+		if err != nil || windowRows != nil || capture != nil && capture.result != nil {
 			return windowRows, err
 		}
 	}
@@ -2640,6 +2651,7 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 
 	kept := groups
 	if plan.having != nil {
+		e.reuseGroupedHavingSubtotal(ctx, plan, groups, params)
 		kept = make([]aggGroup, 0, len(groups))
 		for _, g := range groups {
 			if err := cancelled(ctx); err != nil {

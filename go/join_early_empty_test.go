@@ -48,6 +48,32 @@ func TestEarlyEmptySemijoinProofRequiresConjunction(t *testing.T) {
 	}
 }
 
+func TestEarlyEmptyProofDateLiterals(t *testing.T) {
+	env := &evalEnv{types: map[string]ColType{"day": typeDate}}
+	for _, tc := range []struct {
+		where string
+		safe  bool
+	}{
+		{"day BETWEEN '1999-02-01' AND CAST('1999-04-02' AS DATE)", true},
+		{"'1999-02-01' <= day", true},
+		{"day = 'invalid-date'", false},
+	} {
+		parsed, err := ParseScript("SELECT 1 FROM calendar WHERE " + tc.where)
+		if err != nil {
+			t.Fatal(err)
+		}
+		original := parsed[0].Stmt.(*SelectStmt).Where
+		copy, _ := earlyEmptyJoinPredicate(original)
+		folded, ok := earlyEmptyFoldPredicate(env, copy)
+		if safe := ok && snowflakePurePredicate(folded, env.types); safe != tc.safe {
+			t.Errorf("%s: proof safety %t, want %t", tc.where, safe, tc.safe)
+		}
+		if snowflakePurePredicate(original, env.types) {
+			t.Fatalf("modified the original SQL predicate %s", tc.where)
+		}
+	}
+}
+
 func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on a verified Redis Software fixture")
@@ -83,11 +109,12 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 		t.Fatalf("proof short-circuited a nonempty input: %d", got)
 	}
 
-	h.exec("CREATE TABLE it_early_join_site (site_id BIGINT, name VARCHAR)")
-	h.exec("INSERT INTO it_early_join_site VALUES (1, 'present')")
+	h.exec("CREATE TABLE it_early_join_site (site_id BIGINT, name VARCHAR, seen DATE)")
+	h.exec("INSERT INTO it_early_join_site VALUES (1, 'present', '1999-03-01')")
 	const exists = `SELECT COUNT(*), SUM(f.amount)
 		FROM it_early_join_f f, it_early_join_i i, it_early_join_site s
 		WHERE f.id = i.item_id AND f.id = s.site_id AND s.name = 'wanted'
+		AND s.seen BETWEEN '1999-02-01' AND CAST('1999-04-02' AS DATE)
 		AND EXISTS (SELECT 1 FROM it_early_join_f p WHERE p.id = f.id AND p.amount > 5)`
 	const membership = `WITH c AS (SELECT id FROM it_early_join_f WHERE amount > 5)
 		SELECT COUNT(*), SUM(f.amount)
@@ -100,7 +127,23 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 			t.Fatalf("expected a dimension proof before a subquery, got %d for %s", got, query)
 		}
 	}
+	const siblings = `SELECT * FROM
+		(SELECT COUNT(*) AS a FROM it_early_join_f f, it_early_join_i i, it_early_join_site s
+		 WHERE f.id=i.item_id AND f.id=s.site_id AND s.name='wanted' AND f.amount>5) x,
+		(SELECT COUNT(*) AS b FROM it_early_join_f f, it_early_join_i i, it_early_join_site s
+		 WHERE f.id=i.item_id AND f.id=s.site_id AND s.name='wanted' AND f.amount>10) y`
+	t.Setenv("REDIS_ARROW_SHARED_EMPTY_JOIN", "0")
+	h.expectRows(siblings, "0|0")
+	if n := projectedJoinMetrics(t, h, siblings)["early_empty_joins"]; n != 0 {
+		t.Fatalf("disabled shared count proof got %d", n)
+	}
+	t.Setenv("REDIS_ARROW_SHARED_EMPTY_JOIN", "1")
+	h.expectRows(siblings, "0|0")
+	if n := projectedJoinMetrics(t, h, siblings)["early_empty_joins"]; n != 2 {
+		t.Fatalf("shared count proof reached %d sibling joins, want 2", n)
+	}
 	h.exec("UPDATE it_early_join_site SET name = 'wanted'")
+	h.expectRows(siblings, "4|2")
 	for _, query := range []string{exists, membership} {
 		h.expectRows(query, "4|60")
 		if got := projectedJoinMetrics(t, h, query)["early_empty_joins"]; got != 0 {

@@ -105,3 +105,52 @@ func TestRollupInternedKeysMatchesLegacyAndFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeRollupPartialsDoNotUseUninitializedInternedKeys(t *testing.T) {
+	parsed, err := ParseScript(`SELECT a,b,GROUPING(a,b),SUM(v) FROM
+ (VALUES ('east',1,5),('east',2,0),('west',3,8)) t(a,b,v) GROUP BY ROLLUP(a,b)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	e := &executor{cache: newExecCache()}
+	plan, err := e.planSelect(ctx, parsed[0].Stmt.(*SelectStmt), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gp := plan.grouping
+	wp, err := e.planWhere(ctx, gp.base.sel.Where, gp.base.meta, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := e.groupingInput(ctx, gp, wp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REDIS_ROLLUP_INTERNED_KEYS", "1")
+	want, err := e.reducePrefixRollup(ctx, gp, input, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := e.newEnv(ctx, input.types(), nil)
+	var partials []*rollupGroup
+	for _, row := range input.mem {
+		env.row = row
+		keys := make([]Value, len(gp.slots))
+		for i, slot := range gp.slots {
+			keys[i], err = env.eval(slot.expr)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		group := newRollupGroup(keys, gp.aggs)
+		if err = group.accs[0].addRow(env); err != nil {
+			t.Fatal(err)
+		}
+		partials = append(partials, group) // Native partials have no dictionary IDs.
+	}
+	got, err := finishPrefixRollup(ctx, gp, env, partials)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("native partial groups collapsed: %v", err)
+	}
+}

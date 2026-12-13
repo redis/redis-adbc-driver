@@ -251,10 +251,10 @@ func TestArrowModuleCompactWitnessAndTextAnyCapabilitiesAreIndependent(t *testin
 }
 
 func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T) {
-	for mask := 0; mask < 16; mask++ {
-		for limit := 0; limit <= 20; limit++ {
+	for mask := 0; mask < 32; mask++ {
+		for limit := 0; limit <= 21; limit++ {
 			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
-				replies := &arrowModuleCapabilityReplies{conditional: true, textAny: mask&1 != 0, prefixAggregate: mask&2 != 0, rangeCount: mask&4 != 0, compact: mask&8 != 0, optionalLimit: limit}
+				replies := &arrowModuleCapabilityReplies{conditional: true, textAny: mask&1 != 0, prefixAggregate: mask&2 != 0, rangeCount: mask&4 != 0, compact: mask&8 != 0, joinAnti: mask&16 != 0, optionalLimit: limit}
 				client := newDirectRedisClient(nil, timeouts{})
 				client.AddHook(replies)
 				if err := checkArrowModule(context.Background(), client); err != nil {
@@ -264,6 +264,10 @@ func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T)
 				wantPrefix := replies.prefixAggregate && limit >= 18
 				wantRange := replies.rangeCount && limit >= 19
 				wantCompact := replies.compact && limit >= 20
+				wantAnti := wantText && replies.joinAnti && limit >= 21
+				if client.segmentJoinWitness != wantText || client.segmentJoinAnti != wantAnti {
+					t.Fatalf("witness=%v anti=%v, want witness=%v anti=%v", client.segmentJoinWitness, client.segmentJoinAnti, wantText, wantAnti)
+				}
 				if client.segmentJoinTextAny != wantText || client.segmentPrefixAggregate != wantPrefix || client.segmentCompactKeyWitness != wantCompact || client.segmentRangeCount != wantRange {
 					t.Fatalf("text=%v prefix=%v compact=%v range=%v, want text=%v prefix=%v compact=%v range=%v", client.segmentJoinTextAny, client.segmentPrefixAggregate, client.segmentCompactKeyWitness, client.segmentRangeCount, wantText, wantPrefix, wantCompact, wantRange)
 				}

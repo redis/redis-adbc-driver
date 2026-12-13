@@ -77,6 +77,68 @@ func newRollupGroup(keys []Value, aggs []groupingAgg) *rollupGroup {
 	return g
 }
 
+// Return SUM's exact numeric result for each deepest group. An empty SUM
+// remains NULL. A COALESCE with an exact zero changes only a nonempty
+// all-NULL group's result and is applied when seeding the driver state.
+func projectedRollupSum(a groupingAgg, types map[string]ColType, paramTypes []ColType) (*Func, bool) {
+	fn := a.fn
+	if fn.Name != "SUM" || len(fn.Args) != 1 {
+		return nil, false
+	}
+	coalesce, ok := fn.Args[0].(*Func)
+	if !ok || coalesce.Name != "COALESCE" || len(coalesce.Args) != 2 {
+		return fn, false
+	}
+	zero, ok := coalesce.Args[1].(*Literal)
+	if !ok || zero.Unknown || zero.V.Null || !zero.V.T.Kind.isInteger() || zero.V.I != 0 {
+		return nil, false
+	}
+	from, fromErr := inferType(coalesce.Args[0], types, paramTypes)
+	to, toErr := inferType(coalesce, types, paramTypes)
+	if fromErr != nil || toErr != nil || from != to {
+		return nil, false
+	}
+	copy := *fn
+	copy.Args = []Expr{coalesce.Args[0]}
+	return &copy, true
+}
+
+func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *groupingPlan, wp wherePlan, params []Value) ([]map[string]Value, bool, error) {
+	if len(gp.aggs) != 1 || gp.base.meta.join == nil || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP") {
+		return nil, false, nil
+	}
+	types := gp.base.meta.types()
+	sum, zeroIfNull := projectedRollupSum(gp.aggs[0], types, e.paramTypes)
+	if sum == nil {
+		return nil, false, nil
+	}
+	plan := gp.setPlan(gp.sets[0], nil)
+	plan.items[len(gp.slots)].expr = sum
+	partials, used, err := e.arrowSegmentTableJoin(ctx, plan, wp, []*Func{sum}, params)
+	if !used || err != nil {
+		return nil, used, err
+	}
+	groups := make([]*rollupGroup, 0, len(partials))
+	keys := make([]Value, len(gp.slots))
+	for _, partial := range partials {
+		if err := cancelled(ctx); err != nil {
+			return nil, true, err
+		}
+		for i, slot := range gp.slots {
+			keys[i] = partial.rep[slot.name]
+		}
+		group := newRollupGroup(keys, gp.aggs)
+		value := partial.results[sum]
+		if value.Null && zeroIfNull {
+			value = intValue(typeInt64, 0)
+		}
+		group.accs[0].add(value)
+		groups = append(groups, group)
+	}
+	rows, err := finishPrefixRollup(ctx, gp, e.newEnv(ctx, types, params), groups)
+	return rows, true, err
+}
+
 func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, input *tableMeta, params []Value) ([]map[string]Value, error) {
 	env := e.newEnv(ctx, input.types(), params)
 	refs := make([]*ColumnRef, len(gp.slots))
@@ -162,11 +224,20 @@ func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, inp
 		}
 	}
 
+	return finishPrefixRollupMode(ctx, gp, env, groups, interner != nil)
+}
+
+func finishPrefixRollup(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup) ([]map[string]Value, error) {
+	// Native deepest-group partials do not carry raw-row dictionary IDs.
+	return finishPrefixRollupMode(ctx, gp, env, groups, false)
+}
+
+func finishPrefixRollupMode(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup, interned bool) ([]map[string]Value, error) {
 	var rows []map[string]Value
 	for i, set := range gp.sets {
 		if i > 0 {
 			var err error
-			groups, err = mergeRollupGroupsMode(ctx, groups, len(set), gp.aggs, interner != nil)
+			groups, err = mergeRollupGroupsMode(ctx, groups, len(set), gp.aggs, interned)
 			if err != nil {
 				return nil, err
 			}

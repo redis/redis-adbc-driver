@@ -1,0 +1,35 @@
+{
+  "tpch": {
+    "baseline_median_totals_ms": {
+      "postgresql": 1144.4458149999832,
+      "redis": 1801.5560080000341
+    },
+    "baseline_threshold_met": 8,
+    "benchmark_harness_hashes_match": true,
+    "candidate_at_or_below_postgresql": 8,
+    "candidate_median_totals_ms": {
+      "postgresql": 1175.8772509998607,
+      "redis": 1528.54736799992
+    },
+    "candidate_suite_threshold_met": false,
+    "candidate_threshold_met": 9,
+    "driver_revisions": [
+      "71a88646ec2b171867f52303834a53d61220fe19",
+      "ce8f57ca10cb43b2ed95df45dc43de0504120425"
+    ],
+    "module_binary_hash_matches": true,
+    "module_revisions": [
+      "93dd82ade9988ce5e08bdf7dcc4714b74e6d4756",
+      "93dd82ade9988ce5e08bdf7dcc4714b74e6d4756"
+    ],
+    "queries": 22,
+    "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+    "same_engine_result_hashes_matching": {
+      "clickhouse": 88,
+      "duckdb": 88,
+      "postgresql": 88,
+      "redis": 88
+    },
+    "same_engine_result_hashes_per_engine": 88
+  }
+}

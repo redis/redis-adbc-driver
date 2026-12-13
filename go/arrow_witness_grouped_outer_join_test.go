@@ -6,6 +6,7 @@ package redis
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -62,6 +63,8 @@ func TestArrowWitnessGroupedOuterJoin(t *testing.T) {
 	h.expectRows(query, fmt.Sprintf("NULL|%d", want), fmt.Sprintf("west|%d", want*2))
 	baseline := projectedJoinMetrics(t, h, query)
 	t.Setenv("REDIS_ARROW_GROUP_WITNESS_OUTER", "1")
+	t.Setenv("REDIS_ARROW_COMPACT_WITNESS_COUNTS", "0")
+	t.Setenv("REDIS_ARROW_NATIVE_WITNESS_JOIN", "0")
 	h.expectRows(query, fmt.Sprintf("NULL|%d", want), fmt.Sprintf("west|%d", want*2))
 	candidate := projectedJoinMetrics(t, h, query)
 	if baseline["segment_witness_outer_groups"] != 0 ||
@@ -74,4 +77,35 @@ func TestArrowWitnessGroupedOuterJoin(t *testing.T) {
 	}
 	t.Logf("decoded %d → %d rows, %d counted input rows → %d witness groups", baseline["rows"], candidate["rows"],
 		candidate["segment_witness_outer_rows"], candidate["segment_witness_outer_groups"])
+	t.Setenv("REDIS_ARROW_COMPACT_WITNESS_COUNTS", "1")
+	h.expectRows(query, fmt.Sprintf("NULL|%d", want), fmt.Sprintf("west|%d", want*2))
+	compact := projectedJoinMetrics(t, h, query)
+	if candidate["compact_witness_count_rows"] != 0 ||
+		compact["compact_witness_count_rows"] != candidate["segment_witness_outer_groups"] ||
+		compact["segment_semijoin_witness_pages"] != candidate["segment_semijoin_witness_pages"] ||
+		compact["segment_witness_outer_rows"] != candidate["segment_witness_outer_rows"] {
+		t.Fatalf("compact witness counts did not consume the same projected inputs: before=%v after=%v", candidate, compact)
+	}
+	t.Logf("merged %d witness groups without intermediate row maps", compact["compact_witness_count_rows"])
+
+	t.Setenv("REDIS_ARROW_NATIVE_WITNESS_JOIN", "1")
+	h.expectRows(query, fmt.Sprintf("NULL|%d", want), fmt.Sprintf("west|%d", want*2))
+	if os.Getenv("REDIS_ARROW_NATIVE_WITNESS_JOIN_EXTERNAL_TEST") == "1" {
+		native := projectedJoinMetrics(t, h, query)
+		if native["native_witness_join_plans"] != 1 || native["native_witness_join_pages"] < 1 ||
+			native["native_witness_join_pruned_rows"] < 1 || native["native_witness_join_state_bytes"] < 1 ||
+			native["native_witness_join_partial_groups"] >= candidate["segment_witness_outer_groups"] ||
+			native["segment_semijoin_witness_pages"] != 0 {
+			t.Fatalf("native join did not complete the same witnesses before grouping: before=%v after=%v", candidate, native)
+		}
+		other := strings.Replace(query, "b.l>b.r", "b.l>=b.r", 1)
+		h.expectRows(other, fmt.Sprintf("NULL|%d", want), fmt.Sprintf("west|%d", want*2))
+		if changed := projectedJoinMetrics(t, h, other); changed["native_witness_join_plans"] != 0 ||
+			changed["segment_semijoin_witness_pages"] == 0 {
+			t.Fatalf("a different witness comparison must retain the existing plan: %v", changed)
+		}
+		t.Logf("native merged %d partial groups, pruned %d probes and used %d state bytes",
+			native["native_witness_join_partial_groups"], native["native_witness_join_pruned_rows"],
+			native["native_witness_join_state_bytes"])
+	}
 }

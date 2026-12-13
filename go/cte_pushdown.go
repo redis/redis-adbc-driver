@@ -401,9 +401,10 @@ func isConstantTree(x Expr) bool {
 // groups, one of its plain GROUP BY columns: filtering a group's rows before
 // grouping drops exactly the groups whose grouping value fails it. When
 // sel's FROM is a single derived table, the pushed predicates also go into
-// it the same way. Nothing is pushed through LIMIT/OFFSET, DISTINCT ON,
-// grouping sets, windows, QUALIFY, set operations or volatile functions.
-func pushIntoSelect(sel *SelectStmt, columns []string, preds []Expr) (*SelectStmt, bool) {
+// it the same way. Derived UNION predicates use the type-checking callback.
+// Nothing is pushed through LIMIT/OFFSET, DISTINCT ON, grouping sets,
+// windows, QUALIFY or volatile functions.
+func pushIntoSelect(sel *SelectStmt, columns []string, preds []Expr, pushUnion func(*SelectStmt, []Expr) (*SelectStmt, bool)) (*SelectStmt, bool) {
 	if sel == nil || len(preds) == 0 || sel.SetOp != nil || sel.Values != nil || sel.Limit != nil || sel.Offset != nil ||
 		sel.LimitExpr != nil || sel.OffsetExpr != nil || len(sel.DistinctOn) > 0 || len(sel.GroupingSets) > 0 ||
 		sel.Qualify != nil || len(sel.Windows) > 0 || sel.FromFunc != nil || sel.FromLateral || sel.FromColumns != nil {
@@ -490,7 +491,11 @@ func pushIntoSelect(sel *SelectStmt, columns []string, preds []Expr) (*SelectStm
 				inner = append(inner, q)
 			}
 		}
-		if sub, ok := pushIntoSelect(sel.FromSelect, nil, inner); ok {
+		if len(inner) > 0 && sel.FromSelect.SetOp != nil && pushUnion != nil {
+			if sub, ok := pushUnion(sel.FromSelect, inner); ok {
+				out.FromSelect = sub
+			}
+		} else if sub, ok := pushIntoSelect(sel.FromSelect, nil, inner, pushUnion); ok {
 			out.FromSelect = sub
 		}
 	}
@@ -521,9 +526,21 @@ func (e *executor) pushedCTERelation(ctx context.Context, def *CTE, list int, pr
 		return nil, false, nil
 	}
 	level := min(e.cteLevel[list], len(e.scopes))
-	body, ok := pushIntoSelect(def.Select, def.Columns, preds)
+	var derivedUnionPushed bool
+	var pushUnion func(*SelectStmt, []Expr) (*SelectStmt, bool)
+	if arrowReadOptimizationEnabled("REDIS_ARROW_CTE_DERIVED_UNION_DISTINCT") {
+		pushUnion = func(sel *SelectStmt, preds []Expr) (*SelectStmt, bool) {
+			if sel.SetOp.All {
+				return nil, false
+			}
+			pushed, ok := e.pushIntoCTEUnion(ctx, sel, nil, list, level, preds, true)
+			derivedUnionPushed = derivedUnionPushed || ok
+			return pushed, ok
+		}
+	}
+	body, ok := pushIntoSelect(def.Select, def.Columns, preds, pushUnion)
 	if !ok {
-		body, ok = e.pushIntoCTEUnion(ctx, def, list, level, preds)
+		body, ok = e.pushIntoCTEUnion(ctx, def.Select, def.Columns, list, level, preds, false)
 	}
 	if !ok {
 		return nil, false, nil
@@ -541,9 +558,12 @@ func (e *executor) pushedCTERelation(ctx context.Context, def *CTE, list int, pr
 	if m.lazy != nil {
 		return nil, false, nil
 	}
-	if body.SetOp != nil {
-		if metrics, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+	if metrics, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+		if body.SetOp != nil {
 			metrics.cteUnionScans.Add(1)
+		}
+		if derivedUnionPushed {
+			metrics.cteDerivedUnionDistinctPushes.Add(1)
 		}
 	}
 	return m, true, nil

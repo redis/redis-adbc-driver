@@ -105,21 +105,76 @@ func (e *executor) arrowWitnessGroupedOuterJoin(ctx context.Context, plan *selec
 			return nil, false, nil
 		}
 	}
+	if direct.segmentJoinWitness {
+		if native, ok := e.bindNativeWitnessPair(ctx, predicates); ok {
+			selectCopy := *plan.sel
+			selectCopy.Where = andAll(where)
+			output.sel = &selectCopy
+			groups, used, err := e.arrowSegmentTableJoinGroups(ctx, &output,
+				wherePlan{residual: selectCopy.Where}, aggs, params, nil, nil, nil, native)
+			if used || err != nil {
+				return groups, used, err
+			}
+		}
+	}
 	partial := *plan
 	selectCopy := *plan.sel
 	selectCopy.GroupBy = groups
 	selectCopy.Where = andAll(where)
 	partial.sel = &selectCopy
-	states, used, err := e.arrowSegmentTableJoin(ctx, &partial, wherePlan{residual: selectCopy.Where}, aggs, params)
-	if err != nil || !used || len(states) == 0 {
-		return states, used, err
+	partialWhere := wherePlan{residual: selectCopy.Where}
+	var states []aggGroup
+	var projected map[*Subquery]bool
+	if arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_WITNESS_COUNTS") {
+		var compact arrowWitnessCountGroups
+		_, used, err := e.arrowSegmentTableJoinGroups(ctx, &partial, partialWhere, aggs, params, nil, nil, &compact, nil)
+		if err != nil {
+			return nil, used, err
+		}
+		if used {
+			if len(compact.rows) == 0 {
+				return nil, true, nil
+			}
+			projected = e.projectedSemiWitnessValues(ctx, witnesses, len(compact.rows), compact.value)
+			if err := cancelled(ctx); err != nil {
+				return nil, true, err
+			}
+			all := true
+			for _, sq := range witnesses {
+				all = all && projected[sq]
+			}
+			if all {
+				final, represented, err := compact.finish(ctx, env, andAll(predicates), aggs[0])
+				if err == nil {
+					recordWitnessOuterCounts(ctx, len(compact.rows), represented, true)
+				}
+				return final, true, err
+			}
+			// Preserve the original per-predicate fallback without sending
+			// the already consumed outer join to Redis a second time.
+			states = compact.materialize(aggs[0])
+		} else if compact.positions != nil {
+			// Once an eligible module read declines, let the enclosing
+			// executor choose its normal fallback instead of repeating it.
+			return nil, false, nil
+		}
+	}
+	if states == nil {
+		var used bool
+		var err error
+		states, used, err = e.arrowSegmentTableJoin(ctx, &partial, partialWhere, aggs, params)
+		if err != nil || !used || len(states) == 0 {
+			return states, used, err
+		}
 	}
 
 	rows := make([]map[string]Value, len(states))
 	for i := range states {
 		rows[i] = states[i].rep
 	}
-	projected := e.projectedSemiWitnesses(ctx, witnesses, rows)
+	if projected == nil {
+		projected = e.projectedSemiWitnesses(ctx, witnesses, rows)
+	}
 	for _, sq := range witnesses {
 		if !projected[sq] {
 			e.wholeBuildByCost(ctx, sq, rows, types)
@@ -163,9 +218,16 @@ func (e *executor) arrowWitnessGroupedOuterJoin(ctx context.Context, plan *selec
 		results := final[j].results
 		results[aggs[0]] = intValue(typeInt64, results[aggs[0]].I+multiplicity)
 	}
-	if metrics, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
-		metrics.segmentWitnessOuterGroups.Add(int64(len(states)))
-		metrics.segmentWitnessOuterRows.Add(represented)
-	}
+	recordWitnessOuterCounts(ctx, len(states), represented, false)
 	return final, true, nil
+}
+
+func recordWitnessOuterCounts(ctx context.Context, groups int, represented int64, compact bool) {
+	if metrics, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+		metrics.segmentWitnessOuterGroups.Add(int64(groups))
+		metrics.segmentWitnessOuterRows.Add(represented)
+		if compact {
+			metrics.compactWitnessCountRows.Add(int64(groups))
+		}
+	}
 }

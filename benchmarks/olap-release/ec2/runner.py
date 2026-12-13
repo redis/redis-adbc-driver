@@ -88,12 +88,12 @@ def arrow_worker_config(scan, suite):
             'cs_ext_sales_price,cs_bill_customer_sk,cs_ship_addr_sk,cs_ship_date_sk,cs_order_number,'
             'cs_bill_cdemo_sk,cs_bill_hdemo_sk,cs_promo_sk',
             'public.catalog_returns:cr_order_number,cr_item_sk',
-            'public.date_dim:d_date_sk,d_year,d_moy,d_qoy,d_date,d_month_seq',
+            'public.date_dim:d_date_sk,d_year,d_moy,d_qoy,d_date,d_month_seq,d_week_seq',
             'public.item:i_item_sk,i_category_id,i_category,i_manager_id,i_brand_id,i_brand:text,i_manufact_id,i_item_id:text',
             'public.customer_demographics:cd_demo_sk,cd_gender,cd_marital_status,cd_education_status',
             'public.promotion:p_promo_sk,p_channel_email,p_channel_event',
             'public.time_dim:t_time_sk,t_hour,t_minute',
-            'public.household_demographics:hd_demo_sk,hd_dep_count',
+            'public.household_demographics:hd_demo_sk,hd_dep_count,hd_buy_potential',
             'public.store:s_store_sk,s_store_name',
             'public.inventory:inv_quantity_on_hand,inv_item_sk,inv_date_sk,inv_warehouse_sk',
             'public.web_sales:ws_sold_date_sk,ws_quantity,ws_item_sk,ws_list_price,'

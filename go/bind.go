@@ -1135,9 +1135,18 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	defer delete(e.cache.materializing, key)
 	streamUnion := sel != nil && sel == e.unionAggregateFrom
 	sq := &Subquery{Select: sel, Kind: SubqueryLateral}
+	input, arms := e.orderedPrefixInput, e.compactPrefixArms
+	if sel != nil && sel == input && arrowReadOptimizationEnabled("REDIS_ORDERED_PREFIX_ARM_SUMS") {
+		e.compactPrefixArms = e.bindCompactPrefixArms(sel)
+	}
+	if sel != nil && sel == e.orderedPrefixFrom && arrowReadOptimizationEnabled("REDIS_POSITIONAL_FULL_JOIN") &&
+		arrowReadOptimizationEnabled("REDIS_ORDERED_PREFIX_FULL_JOIN") {
+		e.orderedPrefixInput = sel.FromSelect
+	}
 	restore := e.fromQuery(level, sq)
 	plan, err := e.planSelect(ctx, sel, e.paramTypes)
 	restore()
+	e.orderedPrefixInput, e.compactPrefixArms = input, arms
 	if err != nil {
 		return nil, err
 	}
@@ -1204,6 +1213,17 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		}
 		return meta, err
 	}
+	if sel == e.orderedPrefixInput {
+		if projection, ok := bindFullJoinProjection(plan); ok {
+			sq.plan = plan
+			meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+			if err == nil {
+				meta.lazy = &lazyRelation{sq: sq}
+				meta.fullProjection = projection
+			}
+			return meta, err
+		}
+	}
 	if sel == e.orderedPrefixFrom {
 		if prefix, ok := bindOrderedPrefixWindow(plan); ok {
 			sq.plan = plan
@@ -1232,8 +1252,23 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		}
 	}
 	if !handled {
-		if rows, err = e.runSelect(ctx, plan, e.params); err != nil {
+		runCtx := ctx
+		var capture *compactWindowCapture
+		if def, ok := key.(*CTE); ok && slices.Contains(arms[:], def) {
+			capture = &compactWindowCapture{plan: plan}
+			runCtx = context.WithValue(ctx, compactWindowCaptureKey{}, capture)
+		}
+		if rows, err = e.runSelect(runCtx, plan, e.params); err != nil {
 			return nil, err
+		}
+		if capture != nil && capture.result != nil {
+			sq.plan = plan
+			meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+			if err == nil {
+				meta.lazy = &lazyRelation{sq: sq}
+				meta.compactWindow = capture.result
+			}
+			return meta, err
 		}
 	}
 	meta, err := e.retainedMemTable(ctx, name, cols, rows, rename)
@@ -1573,7 +1608,17 @@ func (e *executor) lazyRows(ctx context.Context, meta *tableMeta, params []Value
 		}
 		env = env.outer
 	}
-	rows, err := e.subqueryRows(ctx, lz.sq, env)
+	var rows [][]Value
+	var err error
+	if w := meta.compactWindow; w != nil {
+		var wide int64
+		rows, wide, err = w.layout.rows(ctx, w.groups)
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); err == nil && metrics != nil {
+			metrics.compactFixedWindowWideSums.Add(wide)
+		}
+	} else {
+		rows, err = e.subqueryRows(ctx, lz.sq, env)
+	}
 	if err != nil {
 		return nil, err
 	}

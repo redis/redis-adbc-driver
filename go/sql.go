@@ -158,6 +158,8 @@ type Binary struct {
 	// ramFactDemand opts this proven selective star demand into the larger RAM budget.
 	ramFactDemand   bool
 	starRangeDemand bool // one exact bound from a prepared inner dimension
+	// A bounded local join predicate can push literal unions inside its arms.
+	localJoinDisjunction bool
 }
 type IsNull struct {
 	X   Expr

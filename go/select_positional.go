@@ -13,6 +13,14 @@ type positionalRelation struct {
 	names    []string
 	rows     [][]Value
 	presence string
+	compact  *compactWindowGroupResult // only an ordered prefix consumer can use this arm
+}
+
+func (p positionalRelation) len() int {
+	if p.compact != nil {
+		return len(p.compact.groups)
+	}
+	return len(p.rows)
 }
 
 // Only ordinary held rows have the same read semantics as their positional
@@ -135,58 +143,17 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 }
 
 // With a pure FULL equijoin we can hold matches as pairs of input indexes and
-// read both sides through one map. Build right chains in reverse to preserve
-// duplicate order. Emit the same left-major matches, unmatched left rows, and
-// unmatched right rows, in that order, as joinRows.
+// read both sides through one map.
 func positionalFullJoin(ctx context.Context, jp *joinPlan) (int, func(int) map[string]Value, error) {
-	if len(jp.items) != 2 || len(jp.merged) != 0 || jp.items[0].kind != "" || jp.items[1].kind != "FULL" {
+	source := bindPositionalFullJoin(jp, false)
+	if source == nil {
 		return 0, nil, nil
 	}
-	left, ok := positionalJoinInput(jp.items[0])
-	if !ok || jp.items[0].on != nil {
-		return 0, nil, nil
-	}
-	right, ok := positionalJoinInput(jp.items[1])
-	// Leave small inputs and very large, unbounded results to the ordinary path.
-	inputRows := len(left.rows) + len(right.rows)
-	if !ok || inputRows < 1024 || inputRows > 262144 {
-		return 0, nil, nil
-	}
-	for _, name := range left.names {
-		if name == right.presence || slices.Contains(right.names, name) {
-			return 0, nil, nil
-		}
-	}
-	if left.presence != "" && (left.presence == right.presence || slices.Contains(right.names, left.presence)) {
-		return 0, nil, nil
-	}
-	terms := conjuncts(jp.items[1].on, nil)
-	if len(terms) < 1 || len(terms) > 2 {
-		return 0, nil, nil
-	}
-	var leftCols, rightCols [2]positionalJoinColumn
-	for i, term := range terms {
-		pair, ok := term.(*Binary)
-		if !ok || pair.Op != "=" || pair.nested {
-			return 0, nil, nil
-		}
-		a, aOK := positionalJoinSlot(jp.items[0], left, pair.L)
-		b, bOK := positionalJoinSlot(jp.items[1], right, pair.R)
-		if !aOK || !bOK {
-			a, aOK = positionalJoinSlot(jp.items[0], left, pair.R)
-			b, bOK = positionalJoinSlot(jp.items[1], right, pair.L)
-		}
-		if !aOK || !bOK || a.kind != b.kind {
-			return 0, nil, nil
-		}
-		leftCols[i], rightCols[i] = a, b
-	}
-	limit := 2 * inputRows
-	pairs, err := positionalFullJoinPairs(ctx, left.rows, right.rows, leftCols[:len(terms)], rightCols[:len(terms)], limit)
+	pairs, err := source.pairs(ctx)
 	if err != nil || pairs == nil {
 		return 0, nil, err
 	}
-	scratch := make(map[string]Value, len(left.names)+len(right.names)+2)
+	scratch := make(map[string]Value, len(source.sides[0].names)+len(source.sides[1].names)+2)
 	fill := func(side positionalRelation, row int) {
 		if row < 0 {
 			for _, name := range side.names {
@@ -202,18 +169,81 @@ func positionalFullJoin(ctx context.Context, jp *joinPlan) (int, func(int) map[s
 	}
 	return len(pairs), func(i int) map[string]Value {
 		pair := pairs[i]
-		fill(left, pair.left)
-		fill(right, pair.right)
+		fill(source.sides[0], pair.left)
+		fill(source.sides[1], pair.right)
 		return scratch
 	}, nil
 }
 
-func positionalJoinInput(item *joinItem) (positionalRelation, bool) {
+type positionalFullJoinSource struct {
+	sides [2]positionalRelation
+	keys  [2][]positionalJoinColumn
+}
+
+func (s *positionalFullJoinSource) pairs(ctx context.Context) ([]positionalJoinPair, error) {
+	left, right := s.sides[0], s.sides[1]
+	return positionalFullJoinPairs(ctx, left, right, s.keys[0], s.keys[1], 2*(left.len()+right.len()))
+}
+
+func bindPositionalFullJoin(jp *joinPlan, compact bool) *positionalFullJoinSource {
+	if len(jp.items) != 2 || len(jp.merged) != 0 || jp.items[0].kind != "" || jp.items[1].kind != "FULL" {
+		return nil
+	}
+	left, ok := positionalJoinInput(jp.items[0], compact)
+	if !ok || jp.items[0].on != nil {
+		return nil
+	}
+	right, ok := positionalJoinInput(jp.items[1], compact)
+	// Leave small inputs and very large, unbounded results to the ordinary path.
+	inputRows := left.len() + right.len()
+	if !ok || inputRows < 1024 || inputRows > 262144 {
+		return nil
+	}
+	for _, name := range left.names {
+		if name == right.presence || slices.Contains(right.names, name) {
+			return nil
+		}
+	}
+	if left.presence != "" && (left.presence == right.presence || slices.Contains(right.names, left.presence)) {
+		return nil
+	}
+	terms := conjuncts(jp.items[1].on, nil)
+	if len(terms) < 1 || len(terms) > 2 {
+		return nil
+	}
+	var leftCols, rightCols [2]positionalJoinColumn
+	for i, term := range terms {
+		pair, ok := term.(*Binary)
+		if !ok || pair.Op != "=" || pair.nested {
+			return nil
+		}
+		a, aOK := positionalJoinSlot(jp.items[0], left, pair.L)
+		b, bOK := positionalJoinSlot(jp.items[1], right, pair.R)
+		if !aOK || !bOK {
+			a, aOK = positionalJoinSlot(jp.items[0], left, pair.R)
+			b, bOK = positionalJoinSlot(jp.items[1], right, pair.L)
+		}
+		if !aOK || !bOK || a.kind != b.kind {
+			return nil
+		}
+		leftCols[i], rightCols[i] = a, b
+	}
+	return &positionalFullJoinSource{
+		sides: [2]positionalRelation{left, right},
+		keys:  [2][]positionalJoinColumn{leftCols[:len(terms)], rightCols[:len(terms)]},
+	}
+}
+
+func positionalJoinInput(item *joinItem, compact bool) (positionalRelation, bool) {
 	if item.lateral != nil || item.natural || item.isolated || item.comma ||
 		len(item.using) != 0 || len(item.scopeRels) != 0 || len(item.extra) != 0 || len(item.pushed) != 0 {
 		return positionalRelation{}, false
 	}
 	side, ok := heldPositionalRelation(item.base)
+	if arm := item.base.compactWindow; compact && arm != nil {
+		side = positionalRelation{names: item.base.memNames(), compact: arm}
+		ok = true
+	}
 	if ok {
 		names := make([]string, len(side.names))
 		for i, name := range side.names {
@@ -236,6 +266,9 @@ func positionalJoinSlot(item *joinItem, side positionalRelation, x Expr) (positi
 	}
 	slot := slices.Index(side.names, ref.Name)
 	if slot < 0 || slices.Contains(side.names[slot+1:], ref.Name) {
+		return positionalJoinColumn{}, false
+	}
+	if side.compact != nil && side.compact.layout.output[slot] == 2 {
 		return positionalJoinColumn{}, false
 	}
 	col, ok := item.base.column(ref.Name[len(item.prefix):])
@@ -264,15 +297,33 @@ func positionalJoinKey(row []Value, cols []positionalJoinColumn) (key [2]int64, 
 	return key, true, true
 }
 
+func (p positionalRelation) joinKey(row int, cols []positionalJoinColumn) ([2]int64, bool, bool) {
+	if p.compact == nil {
+		return positionalJoinKey(p.rows[row], cols)
+	}
+	var key [2]int64
+	group := p.compact.groups[row].key
+	for i, col := range cols {
+		slot := p.compact.layout.output[col.slot]
+		if group.null(slot) {
+			return key, false, true
+		}
+		key[i] = group.values[slot]
+	}
+	return key, true, true
+}
+
 type positionalJoinPair struct{ left, right int }
 
-func positionalFullJoinPairs(ctx context.Context, left, right [][]Value, leftCols, rightCols []positionalJoinColumn, limit int) ([]positionalJoinPair, error) {
-	index := fixedWidthJoinIndex{first: make(map[[2]int64]int), next: make([]int, len(right))}
-	for i := len(right) - 1; i >= 0; i-- {
+// Build right chains in reverse to preserve duplicate order. Emit
+// left-major matches, unmatched left rows and then unmatched right rows.
+func positionalFullJoinPairs(ctx context.Context, left, right positionalRelation, leftCols, rightCols []positionalJoinColumn, limit int) ([]positionalJoinPair, error) {
+	index := fixedWidthJoinIndex{first: make(map[[2]int64]int), next: make([]int, right.len())}
+	for i := right.len() - 1; i >= 0; i-- {
 		if err := fixedJoinCheckpoint(ctx, i); err != nil {
 			return nil, err
 		}
-		key, matchable, supported := positionalJoinKey(right[i], rightCols)
+		key, matchable, supported := right.joinKey(i, rightCols)
 		if !supported {
 			return nil, nil
 		}
@@ -280,13 +331,13 @@ func positionalFullJoinPairs(ctx context.Context, left, right [][]Value, leftCol
 			index.prepend(key, i)
 		}
 	}
-	pairs := make([]positionalJoinPair, 0, len(left)+len(right))
-	matchedRight := make([]bool, len(right))
-	for i, row := range left {
+	pairs := make([]positionalJoinPair, 0, left.len()+right.len())
+	matchedRight := make([]bool, right.len())
+	for i := range left.len() {
 		if err := fixedJoinCheckpoint(ctx, i); err != nil {
 			return nil, err
 		}
-		key, matchable, supported := positionalJoinKey(row, leftCols)
+		key, matchable, supported := left.joinKey(i, leftCols)
 		if !supported {
 			return nil, nil
 		}
