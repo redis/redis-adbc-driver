@@ -26,23 +26,11 @@ type groupedSumPivot struct {
 // Every finer group is retained, including NULL and unrequested labels.
 func bindGroupedSumPivot(plan *selectPlan, aggs []*Func) (groupedSumPivot, bool) {
 	var pivot groupedSumPivot
-	if plan.meta == nil || plan.meta.join == nil || plan.grouping != nil || plan.windowed() ||
-		plan.having != nil || len(plan.outerAggs) != 0 || len(plan.extraNeed) != 0 ||
-		len(plan.sel.GroupBy) == 0 || len(plan.sel.GroupBy) > 3 || len(aggs) < 2 || len(aggs) > 16 {
+	groups, ok := groupedSumPivotFields(plan, aggs, 3, 16)
+	if !ok {
 		return pivot, false
 	}
-	for _, expr := range plan.sel.GroupBy {
-		col, ok := arrowFixedColumn(plan.meta, expr)
-		if !ok {
-			return pivot, false
-		}
-		pivot.groups = append(pivot.groups, col)
-	}
-	for name := range aggregateRepresentativeNeed(plan, aggs) {
-		if !slices.ContainsFunc(pivot.groups, func(c columnMeta) bool { return c.Name == name }) {
-			return pivot, false
-		}
-	}
+	pivot.groups = groups
 
 	types := plan.meta.types()
 	pivot.calls = make(map[string][]*Func)
@@ -87,11 +75,42 @@ func bindGroupedSumPivot(plan *selectPlan, aggs []*Func) (groupedSumPivot, bool)
 	if slices.ContainsFunc(pivot.groups, func(c columnMeta) bool { return c.Name == pivot.column.Name }) {
 		return pivot, false
 	}
+	pivot.plan = groupedSumPivotPlan(plan, discriminator)
+	return pivot, true
+}
+
+func groupedSumPivotFields(plan *selectPlan, aggs []*Func, maxGroups, maxSums int) ([]columnMeta, bool) {
+	if plan.meta == nil || plan.meta.join == nil || plan.grouping != nil || plan.windowed() ||
+		plan.having != nil || len(plan.outerAggs) != 0 || len(plan.extraNeed) != 0 ||
+		len(plan.sel.GroupBy) == 0 || len(plan.sel.GroupBy) > maxGroups || len(aggs) < 2 || len(aggs) > maxSums {
+		return nil, false
+	}
+	groups := make([]columnMeta, 0, len(plan.sel.GroupBy))
+	for _, expr := range plan.sel.GroupBy {
+		col, ok := arrowFixedColumn(plan.meta, expr)
+		if !ok {
+			return nil, false
+		}
+		groups = append(groups, col)
+	}
+	for name := range aggregateRepresentativeNeed(plan, aggs) {
+		if !slices.ContainsFunc(groups, func(c columnMeta) bool { return c.Name == name }) {
+			return nil, false
+		}
+	}
+	return groups, true
+}
+
+func groupedSumPivotPlan(plan *selectPlan, discriminator Expr) *selectPlan {
 	lower, sel := *plan, *plan.sel
 	sel.GroupBy = append(slices.Clone(sel.GroupBy), discriminator)
 	lower.sel, lower.items, lower.order = &sel, nil, nil
-	pivot.plan = &lower
-	return pivot, true
+	return &lower
+}
+
+func speculativePivotRangeError(err error) bool {
+	var sqlErr adbc.Error
+	return sqlState(err) == stateNumericRange || errors.As(err, &sqlErr) && sqlErr.Code == adbc.StatusInvalidArgument
 }
 
 func (e *executor) arrowGroupedSumPivot(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
@@ -103,8 +122,7 @@ func (e *executor) arrowGroupedSumPivot(ctx context.Context, plan *selectPlan, w
 		return nil, false, nil
 	}
 	partials, used, err := e.arrowSegmentTableJoin(ctx, pivot.plan, wp, []*Func{pivot.sum}, params)
-	var sqlErr adbc.Error
-	if sqlState(err) == stateNumericRange || errors.As(err, &sqlErr) && sqlErr.Code == adbc.StatusInvalidArgument {
+	if speculativePivotRangeError(err) {
 		// An unrequested label can have a sum that the original CASE never evaluates.
 		return nil, false, nil
 	}
