@@ -26,6 +26,7 @@ const (
 	arrowTableJoinTextAnyCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V7"
 	arrowTableJoinIntegerSetCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V9"
 	arrowTableJoinDateSetCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V10"
+	arrowTableJoinIntRangeCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V11"
 	arrowTableJoinAntiPlanCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V8"
 	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations       = 5
@@ -549,11 +550,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinDateCapabilities(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+		bound, program, choice, ok = bindArrowMultiJoinExtended(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
 			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
 			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
 			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
-			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled())
+			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(),
+			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil)
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -699,10 +701,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if len(program.DateSets) != 0 {
 		prepare = arrowTableJoinDateSetCommand
 	}
+	if bound.usesIntRanges {
+		prepare = arrowTableJoinIntRangeCommand
+	}
 	var witnessKeys []string
 	if native != nil {
 		if !direct.segmentJoinWitness || !multi || grouping != nil || prepare == arrowTableJoinAntiPlanCommand ||
-			prepare == arrowTableJoinDateSetCommand {
+			prepare == arrowTableJoinDateSetCommand || prepare == arrowTableJoinIntRangeCommand {
 			return nil, false, nil
 		}
 		program.Witness, ok = native.tableJoinProgram(jp.items[choice.order[0]], program, bound, probePages)
@@ -1116,7 +1121,9 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 	if automaticSegmentDenied(ctx, err) {
 		return false, nil
 	}
-	if (command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinDateSetCommand) && strings.HasPrefix(err.Error(), "ERR unknown command") {
+	if (command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinDateSetCommand ||
+		command == arrowTableJoinIntRangeCommand) &&
+		strings.HasPrefix(err.Error(), "ERR unknown command") {
 		return false, nil
 	}
 	if command == arrowTableJoinProjectionCommand && ctx.Value(arrowRetainedRangeCountKey{}) != nil &&
