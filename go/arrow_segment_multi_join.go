@@ -209,7 +209,11 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 	if len(edges) < size-1 || totalTextLeaves > 16 {
 		return bound, program, choice, false
 	}
-	choice = chooseArrowMultiJoin(views, filters, edges, env, outer)
+	var orderConstraint []int
+	if outer {
+		orderConstraint = arrowMultiJoinOuterOrder(jp, edges, anti)
+	}
+	choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint)
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
@@ -304,6 +308,42 @@ func arrowMultiJoinAntiKey(meta *tableMeta, on Expr, key columnMeta) bool {
 		}
 	}
 	return false
+}
+
+func arrowMultiJoinOuterOrder(join *joinPlan, edges []arrowMultiJoinEdge, anti []bool) []int {
+	sqlOrder := make([]int, len(join.items))
+	for i := range sqlOrder {
+		sqlOrder[i] = i
+	}
+	if !anti[1] || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI_ORDER") {
+		return sqlOrder
+	}
+	for i, item := range join.items {
+		if item.kind == "LEFT" && !anti[i] {
+			return sqlOrder
+		}
+	}
+	for _, edge := range edges {
+		if edge.items[0] != 0 && edge.items[1] != 0 {
+			return sqlOrder
+		}
+	}
+	// All membership lookups depend exclusively on the same fact row.
+	// An anti match removes that fact regardless of any independent
+	// inner match or its multiplicity. Keep the fact as probe, preserve
+	// order within each kind, and give inner lookups the first chance
+	// to supply exact page bounds.
+	slices.SortStableFunc(sqlOrder[1:], func(a, b int) int {
+		switch {
+		case anti[a] && !anti[b]:
+			return 1
+		case !anti[a] && anti[b]:
+			return -1
+		default:
+			return 0
+		}
+	})
+	return sqlOrder
 }
 
 func bindArrowMultiJoinLike(meta *tableMeta, expr Expr) (columnMeta, arrowMultiJoinTextFilter, bool) {
@@ -402,7 +442,7 @@ func arrowAdjacentIntegerBounds(meta *tableMeta, expr Expr) (Expr, Expr, bool) {
 	return &Binary{Op: ">=", L: refs[0], R: values[0]}, &Binary{Op: "<=", L: refs[0], R: values[1]}, true
 }
 
-func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv, fixedOrder bool) arrowMultiJoinChoice {
+func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv, fixedOrder []int) arrowMultiJoinChoice {
 	n := len(views)
 	costing := arrowReadOptimizationEnabled("REDIS_ARROW_PLAN_COST")
 	pairCosting := costing && arrowReadOptimizationEnabled(arrowPairCostStatsOption)
@@ -433,7 +473,7 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 			return
 		}
 		for next, view := range views {
-			if seen&(1<<next) != 0 || fixedOrder && next != len(order) {
+			if seen&(1<<next) != 0 || fixedOrder != nil && next != fixedOrder[len(order)] {
 				continue
 			}
 			physical := *view.SnapshotRows
@@ -481,7 +521,7 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 		}
 	}
 	for probe, view := range views {
-		if fixedOrder && probe > 0 {
+		if fixedOrder != nil && probe > 0 {
 			break
 		}
 		physical := *view.SnapshotRows

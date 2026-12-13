@@ -126,33 +126,41 @@ func TestArrowProjectedAntiJoinBeforeInnerJoin(t *testing.T) {
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
 		OptionStringBackend: "arrow",
 	}))
-	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_antijoin_f:k,s,d,v;"+
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_antijoin_f:d,k,s,v;"+
 		"public.it_antijoin_r:k,s,payload;public.it_antijoin_date:d,yr")
 	for _, table := range []string{"it_antijoin_f", "it_antijoin_r", "it_antijoin_date"} {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
 	h.exec(`CREATE TABLE it_antijoin_f AS SELECT * FROM (VALUES
-		(1,7,1,3),(2,8,1,5),(2,NULL,1,8),(NULL,7,1,13),(3,7,2,21),(4,7,1,34)) vals(k,s,d,v)`)
+		(1,7,1,3),(2,8,1,5),(2,NULL,1,8),(NULL,7,1,13),(3,7,2,21),(4,7,1,34)) vals(k,s,d,v)
+		UNION ALL SELECT 9,9,CAST(x AS INTEGER),1 FROM generate_series(10000,19000) s(x)`)
 	h.exec(`CREATE TABLE it_antijoin_r AS SELECT * FROM (VALUES
 		(1,7,NULL),(1,7,NULL),(2,8,9),(4,NULL,8),(NULL,7,7)) vals(k,s,payload)`)
-	h.exec(`CREATE TABLE it_antijoin_date AS SELECT * FROM (VALUES (1,2000)) vals(d,yr)`)
+	h.exec(`CREATE TABLE it_antijoin_date AS SELECT * FROM (VALUES (1,2000),(1,2000)) vals(d,yr)`)
 	const eligible = `SELECT day.yr,COUNT(*),SUM(f.v) FROM it_antijoin_f f
 		LEFT JOIN it_antijoin_r r ON f.k=r.k AND f.s=r.s
 		JOIN it_antijoin_date day ON f.d=day.d
 		WHERE r.k IS NULL GROUP BY day.yr`
 	t.Setenv("REDIS_ARROW_SEGMENT_JOIN_ANTI", "0")
-	h.expectRows(eligible, "2000|3|55")
+	h.expectRows(eligible, "2000|6|110")
 	t.Setenv("REDIS_ARROW_SEGMENT_JOIN_ANTI", "1")
-	h.expectRows(eligible, "2000|3|55")
-	if metrics := projectedJoinMetrics(t, h, eligible); metrics["managed_join_anti_plans"] != 1 {
-		t.Fatalf("expected one projected anti join: %v", metrics)
+	t.Setenv("REDIS_ARROW_SEGMENT_JOIN_ANTI_ORDER", "0")
+	h.expectRows(eligible, "2000|6|110")
+	original := projectedJoinMetrics(t, h, eligible)
+	t.Setenv("REDIS_ARROW_SEGMENT_JOIN_ANTI_ORDER", "1")
+	h.expectRows(eligible, "2000|6|110")
+	if reordered := projectedJoinMetrics(t, h, eligible); reordered["managed_join_anti_plans"] != 1 ||
+		original["managed_join_anti_plans"] != 1 ||
+		reordered["managed_table_join_probe_pages"] >= original["managed_table_join_probe_pages"] ||
+		reordered["managed_table_join_pruned_pages"] == 0 {
+		t.Fatalf("expected reordered projected anti join to skip a fact page: original=%v reordered=%v", original, reordered)
 	}
 	const nonKey = `SELECT day.yr,COUNT(*),SUM(f.v) FROM it_antijoin_f f
 		LEFT JOIN it_antijoin_r r ON f.k=r.k AND f.s=r.s
 		JOIN it_antijoin_date day ON f.d=day.d
 		WHERE r.payload IS NULL GROUP BY day.yr`
-	h.expectRows(nonKey, "2000|5|61")
+	h.expectRows(nonKey, "2000|10|122")
 	if metrics := projectedJoinMetrics(t, h, nonKey); metrics["managed_join_anti_plans"] != 0 {
 		t.Fatalf("a nullable non-key is not proof of an anti join: %v", metrics)
 	}
@@ -164,21 +172,26 @@ func TestBindArrowMultiJoinAntiKey(t *testing.T) {
 		r(k,s,payload) AS (VALUES (1,7,10)),
 		day(d,yr) AS (VALUES (1,2000))
 		SELECT day.yr, COUNT(*), SUM(f.v) FROM f
-		LEFT JOIN r ON f.k=r.k AND f.s=r.s JOIN day ON f.d=day.d
+		LEFT JOIN r ON f.k=r.k AND f.s=r.s JOIN day ON %s
 		WHERE %s GROUP BY day.yr`
 	for _, test := range []struct {
-		name, where          string
-		supports, want, anti bool
+		name, where                      string
+		supports, want, anti, dependency bool
 	}{
-		{"strict joined key", "r.k IS NULL", true, true, true},
-		{"other strict joined key", "r.s IS NULL", true, true, true},
-		{"legacy module", "r.k IS NULL", false, false, false},
-		{"nullable payload", "r.payload IS NULL", true, false, false},
-		{"negative null test", "r.k IS NOT NULL", true, true, false},
-		{"disjunction", "r.k IS NULL OR f.v=3", true, false, false},
+		{"strict joined key", "r.k IS NULL", true, true, true, false},
+		{"other strict joined key", "r.s IS NULL", true, true, true, false},
+		{"dependent inner join", "r.k IS NULL", true, true, true, true},
+		{"legacy module", "r.k IS NULL", false, false, false, false},
+		{"nullable payload", "r.payload IS NULL", true, false, false, false},
+		{"negative null test", "r.k IS NOT NULL", true, true, false, false},
+		{"disjunction", "r.k IS NULL OR f.v=3", true, false, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			e, plan := deferredTestPlan(t, fmt.Sprintf(query, test.where))
+			inner := "f.d=day.d"
+			if test.dependency {
+				inner = "r.k=day.d"
+			}
+			e, plan := deferredTestPlan(t, fmt.Sprintf(query, inner, test.where))
 			for _, item := range plan.meta.join.items {
 				rows := int64(1)
 				item.base.SnapshotRows = &rows
@@ -201,9 +214,18 @@ func TestBindArrowMultiJoinAntiKey(t *testing.T) {
 			if ok && slices.ContainsFunc(program.Dimensions, func(d arrowMultiJoinDimension) bool { return d.Anti }) != test.anti {
 				t.Fatalf("anti dimension mismatch: %+v", program)
 			}
-			if test.anti && (!slices.Equal(choice.order, []int{0, 1, 2}) || len(program.Dimensions) != 2 ||
-				!program.Dimensions[0].Anti || program.Dimensions[1].Anti || len(program.Aggregate.Filters) != 0) {
-				t.Fatalf("expected composite anti join in SQL order followed by inner join: %+v", program)
+			if test.anti {
+				wantOrder := []int{0, 2, 1}
+				antiDimension := 1
+				if test.dependency {
+					wantOrder = []int{0, 1, 2}
+					antiDimension = 0
+				}
+				if !slices.Equal(choice.order, wantOrder) || len(program.Dimensions) != 2 ||
+					!program.Dimensions[antiDimension].Anti || program.Dimensions[1-antiDimension].Anti ||
+					len(program.Aggregate.Filters) != 0 {
+					t.Fatalf("join order = %v, want %v, program: %+v", choice.order, wantOrder, program)
+				}
 			}
 		})
 	}
