@@ -124,13 +124,20 @@ func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, [
 		kinds[i+1], never[i+1] = readsKind(jc.Kind, jc.Comma), e.neverTrue(ctx, jc.On)
 	}
 	read, _ := joinReads(kinds, never, make([]bool, len(items)))
+	ctx, proofs := e.beginSnapshotJoinValidation(ctx, items, read)
 	for i, jc := range items {
 		restore := e.planningOnly(!read[i])
 		err := e.addFromItem(ctx, jp, jc)
 		restore()
 		if err != nil {
+			if proofErr := proofs.finish(ctx); proofErr != nil {
+				return nil, nil, nil, proofErr
+			}
 			return nil, nil, nil, err
 		}
+	}
+	if err := proofs.finish(ctx); err != nil {
+		return nil, nil, nil, err
 	}
 	joined, rels := jp.finish()
 	return joined, rels, jp, nil

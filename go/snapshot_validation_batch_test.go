@@ -23,6 +23,7 @@ type validationBatchReplies struct {
 	segments                            map[string]snapshotSegment
 	mutate                              func(goredis.Cmder) error
 	beforeBatch                         func()
+	afterBatch                          func([]goredis.Cmder) error
 	direct, batches, infos, directories atomic.Int64
 }
 
@@ -66,6 +67,9 @@ func (h *validationBatchReplies) ProcessPipelineHook(_ goredis.ProcessPipelineHo
 			if err := h.reply(cmd); err != nil {
 				return err
 			}
+		}
+		if h.afterBatch != nil {
+			return h.afterBatch(cmds)
 		}
 		return nil
 	}
