@@ -5,9 +5,14 @@ package redis
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
 )
 
 func TestArrowCostUsesFrequencyAndPages(t *testing.T) {
@@ -121,7 +126,7 @@ func TestArrowProjectionEqualityUsesSkewAndBoundsCommonValues(t *testing.T) {
 	}
 	view := &tableMeta{Columns: []columnMeta{column}, SnapshotArrow: buffer.projection}
 	filter := &Binary{Op: "=", L: &ColumnRef{Name: "region"}, R: &Literal{V: stringValue("hot")}}
-	if got := multiJoinSelectivity(view, []Expr{filter}, 100, 100); got != 0.72 {
+	if got, _ := multiJoinSelectivity(view, []Expr{filter}, 100, 100, true); got != 0.72 {
 		t.Errorf("join selectivity for hot = %v, want 0.72", got)
 	}
 }
@@ -191,5 +196,229 @@ func TestArrowMultiJoinKeepsUnfilteredFactAsProbe(t *testing.T) {
 	_, _, choice, ok := bindArrowMultiJoin(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true)
 	if !ok || !slices.Equal(choice.order, []int{1, 0, 2}) {
 		t.Fatalf("expected the fact probe to prune with the date dimension first, got %+v, bound %t", choice, ok)
+	}
+}
+
+func TestArrowProjectionPairStatsEstimateCorrelatedEqualities(t *testing.T) {
+	year := columnMeta{Name: "year", Type: typeDate}
+	category := columnMeta{Name: "category", Type: typeString}
+	buffer := arrowProjectionBuffer{
+		projection: &arrowSegmentProjection{Filter: year.field()},
+		columns: []arrowProjectionColumn{
+			{meta: year},
+			{meta: category, index: 1, stringIDs: map[string]int{}},
+		},
+		pageRows: arrowManagedSegmentRows,
+	}
+	for i := range 100 {
+		date, text := intValue(year.Type, 2000), stringValue("hot")
+		switch {
+		case i >= 80:
+			date, text = nullValue(year.Type), nullValue(category.Type)
+		case i >= 40:
+			date, text = intValue(year.Type, 2001), stringValue("cold")
+		}
+		buffer.capture([][]Value{{date, text}})
+	}
+	if err := buffer.collectCostStats(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(buffer.projection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var projection arrowSegmentProjection
+	if err := json.Unmarshal(raw, &projection); err != nil {
+		t.Fatal(err)
+	}
+	if len(projection.PairStats) != 1 || projectionPairDistinct(&projection, [2]string{"category", "year"}) != 2 {
+		t.Fatalf("projection lost correlated distinct pairs: %+v", projection.PairStats)
+	}
+
+	view := &tableMeta{Columns: []columnMeta{year, category}, SnapshotArrow: &projection}
+	filter := &Binary{Op: "=", L: &ColumnRef{Name: "year"}, R: &Literal{V: intValue(year.Type, 2000)}}
+	for _, tc := range []struct {
+		desc     string
+		category string
+		pages    float64
+		pair     bool
+		want     float64
+		matched  int
+	}{
+		{"joint hit", "hot", 100, true, .4, 1},
+		{"joint miss", "cold", 100, true, 0, 1},
+		{"cost toggle", "hot", 100, false, .4 * .4, 0},
+		{"page bounds account for the date column", "cold", 50, true, .5 * .4, 0},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			other := &Binary{Op: "=", L: &Literal{V: stringValue(tc.category)}, R: &ColumnRef{Name: "category"}}
+			got, pairs := multiJoinSelectivity(view, []Expr{other, filter}, 100, tc.pages, tc.pair)
+			if delta := got - tc.want; delta < -1e-12 || delta > 1e-12 || pairs != tc.matched {
+				t.Fatalf("selectivity = %g (%d pairs), want %g (%d)", got, pairs, tc.want, tc.matched)
+			}
+		})
+	}
+	projection.PairStats = nil
+	if got, pairs := multiJoinSelectivity(view, []Expr{filter}, 100, 100, true); got != .4 || pairs != 0 {
+		t.Fatalf("single-column fallback = %g (%d pairs), want 0.4 (0)", got, pairs)
+	}
+}
+
+func TestArrowProjectionPairStatsAvoidAdditionalSourceValues(t *testing.T) {
+	buffer := arrowProjectionBuffer{
+		projection: &arrowSegmentProjection{},
+		columns: []arrowProjectionColumn{
+			{meta: columnMeta{Name: "a", Type: typeInt64}},
+			{meta: columnMeta{Name: "b", Type: typeString}, index: 1, stringIDs: map[string]int{}},
+		},
+		pageRows: arrowManagedSegmentRows,
+	}
+	const tail = "unpublished"
+	for i := range maxProjectionCommonValues {
+		buffer.capture([][]Value{{intValue(typeInt64, int64(i)), stringValue(strconv.Itoa(i))}})
+	}
+	buffer.capture([][]Value{{intValue(typeInt64, 99), stringValue(tail)}})
+	if err := buffer.collectCostStats(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	projection := buffer.projection
+	pair := projection.PairStats[0]
+	if pair.Distinct != maxProjectionCommonValues+1 || len(pair.Frequencies) != maxProjectionCommonValues {
+		t.Fatalf("unexpected projected pair: %+v", pair)
+	}
+	if _, known := projectionPairEqualityRows(projection, pair, [2]string{"99", tail}, int64(buffer.rows)); known {
+		t.Fatal("pair estimated an equality on a value outside the common lists")
+	}
+	raw, err := json.Marshal(projection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), tail) {
+		t.Fatal("metadata contains a source value outside the common lists")
+	}
+}
+
+func TestArrowProjectionPairStatsAbortAboveTupleCap(t *testing.T) {
+	buffer := arrowProjectionBuffer{
+		projection: &arrowSegmentProjection{},
+		columns: []arrowProjectionColumn{
+			{meta: columnMeta{Name: "a", Type: typeInt64}},
+			{meta: columnMeta{Name: "b", Type: typeInt64}, index: 1},
+		},
+		pageRows: arrowManagedSegmentRows,
+	}
+	for i := range 9 {
+		for j := range 9 {
+			buffer.capture([][]Value{{intValue(typeInt64, int64(i)), intValue(typeInt64, int64(j))}})
+		}
+	}
+	if err := buffer.collectCostStats(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(buffer.projection.PairStats) != 0 || len(buffer.projection.Stats) != 2 {
+		t.Fatalf("above-cap distribution = %+v", buffer.projection)
+	}
+}
+
+func TestArrowMultiJoinOrdersBuildsByCorrelatedSelectivity(t *testing.T) {
+	t.Setenv("REDIS_ARROW_PLAN_COST", "1")
+	e, plan := deferredTestPlan(t, `WITH
+		f(ka,kb,amount) AS (VALUES (1,1,1)),
+		a(id,region,nation) AS (VALUES (1,'west','example')),
+		b(id,flag) AS (VALUES (1,1))
+		SELECT a.nation,SUM(f.amount) FROM f,a,b
+		WHERE f.ka=a.id AND f.kb=b.id AND a.region='west' AND a.nation='example' AND b.flag=1
+		GROUP BY a.nation`)
+	projections := make([]*arrowSegmentProjection, 3)
+	for i, item := range plan.meta.join.items {
+		physical := int64(100)
+		if i == 0 {
+			physical = arrowTableJoinBuildRows + 1
+		}
+		item.base.SnapshotRows = &physical
+		projection := &arrowSegmentProjection{
+			Data: snapshotDataID(item.base.prefix()), Scales: map[string]int32{}, Strings: map[string]bool{},
+		}
+		for _, col := range item.base.Columns {
+			if col.Type.Kind == KindString {
+				projection.Strings[col.field()] = true
+			} else {
+				projection.Scales[col.field()] = 0
+			}
+		}
+		projection.Pages = []arrowSegmentBounds{{Rows: int(physical), IPCBytes: int(physical) * 32}}
+		projections[i], item.base.SnapshotArrow = projection, projection
+	}
+	projections[1].Stats = map[string]arrowProjectionColumnStats{
+		"region": {Distinct: 2, Common: []arrowProjectionFrequency{{Value: "west", Rows: 50}, {Value: "east", Rows: 50}}},
+		"nation": {Distinct: 2, Common: []arrowProjectionFrequency{{Value: "example", Rows: 50}, {Value: "other", Rows: 50}}},
+	}
+	projections[1].PairStats = []arrowProjectionPairStats{{
+		Fields: [2]string{"region", "nation"}, Distinct: 2,
+		Frequencies: []arrowProjectionPairFrequency{
+			{Common: [2]int{0, 0}, Rows: 50},
+			{Common: [2]int{1, 1}, Rows: 50},
+		},
+	}}
+	projections[2].Stats = map[string]arrowProjectionColumnStats{
+		"flag": {Distinct: 2, Common: []arrowProjectionFrequency{{Value: "1", Rows: 30}, {Value: "0", Rows: 70}}},
+	}
+	env := e.newEnv(context.Background(), plan.meta.types(), nil)
+	for _, tc := range []struct {
+		switchValue string
+		wantOrder   []int
+		pairs       int
+	}{
+		{"0", []int{0, 1, 2}, 0},
+		{"1", []int{0, 2, 1}, 1},
+	} {
+		t.Setenv(arrowPairCostStatsOption, tc.switchValue)
+		_, _, choice, ok := bindArrowMultiJoin(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true)
+		if !ok || !slices.Equal(choice.order, tc.wantOrder) || choice.equalityPairs != tc.pairs {
+			t.Fatalf("pair costing %v chose %+v (bound %t), want order %v with %d pairs", tc.switchValue, choice, ok, tc.wantOrder, tc.pairs)
+		}
+	}
+}
+
+func TestArrowProjectionPairCostPreservesSQL(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on a Redis Software fixture with the Arrow module")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow", OptionStringQueryWorkers: "1",
+	}))
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_pair_fact:k,amount;public.it_pair_geo:k,region,nation;public.it_pair_other:k,flag")
+	t.Setenv("REDIS_ARROW_PLAN_COST", "1")
+	for _, table := range []string{"it_pair_fact", "it_pair_geo", "it_pair_other"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec(`CREATE TABLE it_pair_fact AS SELECT * FROM (VALUES (1,10),(2,100),(3,40)) f(k,amount)`)
+	h.exec(`CREATE TABLE it_pair_geo AS SELECT * FROM (VALUES
+		(1,'west','example'),(2,'east','other'),(3,NULL,NULL)) d(k,region,nation)`)
+	h.exec(`CREATE TABLE it_pair_other AS SELECT * FROM (VALUES (1,1),(2,1),(3,0)) d(k,flag)`)
+	const sql = `SELECT g.nation, SUM(f.amount) FROM it_pair_fact f JOIN it_pair_geo g ON g.k=f.k
+		JOIN it_pair_other d ON d.k=f.k WHERE g.region='west' AND g.nation='example' AND d.flag=1 GROUP BY g.nation`
+	for _, tc := range []struct {
+		setting string
+		pairs   float64
+	}{
+		{"0", 0},
+		{"1", 1},
+	} {
+		t.Setenv(arrowPairCostStatsOption, tc.setting)
+		dir := t.TempDir()
+		if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringExecutionDiagnosticsFile, dir); err != nil {
+			t.Fatal(err)
+		}
+		h.expectRows(sql, "example|10")
+		files := diagnosticsFiles(t, dir)
+		if len(files) != 1 {
+			t.Fatalf("want one execution diagnostics file, got %d", len(files))
+		}
+		plan, _ := readDiagnostics(t, files[0])["plan"].(map[string]any)
+		if plan["kind"] != "managed_arrow_multiway_join" || plan["correlated_equality_pairs"] != tc.pairs {
+			t.Fatalf("pair costing %s did not report %.0f applied pair estimates: %v", tc.setting, tc.pairs, plan)
+		}
 	}
 }

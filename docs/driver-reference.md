@@ -4822,15 +4822,23 @@ parallel joins.
 For compatible multiway joins, the V2 program can also filter a projected
 string column by a bounded set of equality values.
 
+The V4 program can filter projected text with bounded `LIKE` and `NOT LIKE`
+patterns that use percent wildcards. Supported joins can group by up to
+eight fields, including exact fixed-point decimals. The planner can fold
+compatible derived projections so the module groups by Gregorian year and
+sums supported fixed-point expressions before returning the groups.
+
 Eligible grouped membership queries can reuse a typed per-key SUM as their
 join input. Set `REDIS_ARROW_REUSE_GROUPED_JOIN=0` to disable this rewrite.
 Eligible COUNT queries can preaggregate duplicate build keys or filtered
 LEFT join counts before probing. Set `REDIS_ARROW_SEGMENT_PREAGGREGATE=0` to
 disable those paths. Set `REDIS_ARROW_COLUMNAR_PROBE=0` to disable the serial
 typed probe for transient join consumers.
-Compatible grouped UNION ALL branches can reduce
-before concatenation. Set `REDIS_ARROW_SEGMENT_TABLE_JOIN=0` or
-`REDIS_ARROW_SEGMENT_UNION_GROUPS=0` to disable these paths individually.
+Compatible grouped UNION ALL branches can reduce before concatenation.
+For an eligible UNION ALL of projected joins, the module computes partial
+COUNT and SUM groups per branch and the driver merges the groups across
+branches. Set `REDIS_ARROW_SEGMENT_TABLE_JOIN=0` or
+`REDIS_ARROW_SEGMENT_UNION_GROUPS=0` to disable those paths.
 Managed snapshot statistics help choose the build side
 and identify selective indexed scans. Newly published projections also record
 frequencies of up to 16 common values for low-cardinality columns, so the

@@ -10,6 +10,7 @@ import (
 
 const arrowMultiJoinPlanCommand = "ARROW.SEGMENT.TABLEJOIN.MULTIPLAN"
 const arrowMultiJoinTextSetLimit = 16
+const arrowPairCostStatsOption = "REDIS_ARROW_PAIR_COST_STATS"
 
 type arrowMultiJoinDimension struct {
 	Keys  [][2]int `json:"keys"`
@@ -34,9 +35,16 @@ type arrowMultiJoinChoice struct {
 	steps         [][][2]columnMeta
 	cost          float64
 	estimatedRows []float64
+	equalityPairs int
 }
 
 func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets bool) (
+	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
+) {
+	return bindArrowMultiJoinOptions(plan, wp, aggs, env, supportsTextSets, false)
+}
+
+func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
 	var bound arrowFixedBinding
@@ -115,7 +123,11 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 		if leftOn {
 			return bound, program, choice, false
 		}
-		if col, predicate, ok := bindArrowMultiJoinText(plan.meta, expr, supportsTextSets); ok {
+		col, predicate, text := bindArrowMultiJoinText(plan.meta, expr, supportsTextSets)
+		if !text && supportsProjection {
+			col, predicate, text = bindArrowMultiJoinLike(plan.meta, expr)
+		}
+		if text {
 			relation, _, related := side(col.Name)
 			if !related || jp.items[relation].kind == "LEFT" {
 				return bound, program, choice, false
@@ -137,7 +149,7 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
-	bound, ok := bindArrowFixedPlanMode(plan, wherePlan{residual: andAll(numeric)}, aggs, env, true, false, true)
+	bound, ok := bindArrowFixedPlanOptions(plan, wherePlan{residual: andAll(numeric)}, aggs, env, true, false, true, supportsProjection)
 	if !ok {
 		return bound, program, choice, false
 	}
@@ -188,6 +200,11 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 	bound.groupLimit = min(32*1024, 512*1024/max(1, len(aggs)))
 	program.Aggregate = bound.spec
 	return bound, program, choice, true
+}
+
+func bindArrowMultiJoinLike(meta *tableMeta, expr Expr) (columnMeta, arrowMultiJoinTextFilter, bool) {
+	col, op, pattern, ok := bindArrowSegmentLike(meta, expr)
+	return col, arrowMultiJoinTextFilter{Op: op, Value: &pattern}, ok
 }
 
 func bindArrowMultiJoinText(meta *tableMeta, expr Expr, supportsTextSets bool) (columnMeta, arrowMultiJoinTextFilter, bool) {
@@ -284,12 +301,30 @@ func arrowAdjacentIntegerBounds(meta *tableMeta, expr Expr) (Expr, Expr, bool) {
 func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv, fixedOrder bool) arrowMultiJoinChoice {
 	n := len(views)
 	costing := arrowReadOptimizationEnabled("REDIS_ARROW_PLAN_COST")
+	pairCosting := costing && arrowReadOptimizationEnabled(arrowPairCostStatsOption)
 	best := arrowMultiJoinChoice{cost: math.Inf(1)}
+	// Every explored join order sees the same relation filters and page
+	// bounds, so compute each selectivity once.
+	selectivities := make([]float64, n)
+	equalityPairs := 0
+	for i := range selectivities {
+		selectivities[i] = -1
+	}
+	selectivityFor := func(i int, physical int64, rowsInPages float64) float64 {
+		if selectivities[i] < 0 {
+			fraction, pairs := multiJoinSelectivity(views[i], filters[i], physical, rowsInPages, pairCosting)
+			selectivities[i] = fraction
+			equalityPairs += pairs
+		}
+		return selectivities[i]
+	}
 	var walk func([]int, [][][2]columnMeta, []float64, uint, float64, float64, int64, int)
 	walk = func(order []int, steps [][][2]columnMeta, estimatedRows []float64, seen uint, rows, work float64, buildRows int64, buildPages int) {
 		if len(order) == n {
 			if work < best.cost {
-				best = arrowMultiJoinChoice{slices.Clone(order), slices.Clone(steps), work, slices.Clone(estimatedRows)}
+				best = arrowMultiJoinChoice{
+					order: slices.Clone(order), steps: slices.Clone(steps), cost: work, estimatedRows: slices.Clone(estimatedRows),
+				}
 			}
 			return
 		}
@@ -317,12 +352,18 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 				continue
 			}
 			cost := estimateArrowRelation(view, physical, filters[next], keys[0][1].Name, env)
+			if pairCosting && cost.projected && len(keys) == 2 {
+				fields := [2]string{keys[0][1].field(), keys[1][1].field()}
+				if distinct := projectionPairDistinct(view.SnapshotArrow, fields); distinct > 0 {
+					cost.distinct = float64(distinct)
+				}
+			}
 			fanout := max(1, cost.rows/max(1, cost.distinct))
 			// Unknown filter distributions may guide ordering, never eligibility.
 			selectivity := 1.0
 			buildWork := cost.rows * 16
 			if costing {
-				selectivity = multiJoinSelectivity(view, filters[next], physical, cost.rows)
+				selectivity = selectivityFor(next, physical, cost.rows)
 				// A build decodes the projected input and retains match
 				// links and hash buckets. Pricing only its input rows makes
 				// a selective probe appear to justify materializing an
@@ -348,17 +389,24 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 		}
 		estimated := cost.rows
 		if costing {
-			estimated = float64(physical) * multiJoinSelectivity(view, filters[probe], physical, cost.rows)
+			estimated = float64(physical) * selectivityFor(probe, physical, cost.rows)
 		}
 		walk([]int{probe}, nil, []float64{estimated}, 1<<probe, estimated, work, 0, 0)
 	}
+	best.equalityPairs = equalityPairs
 	return best
 }
 
-func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPages float64) float64 {
+func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPages float64, pairCosting bool) (float64, int) {
 	total := max(1, float64(rows))
 	selectivity := min(1, rowsInPages/total)
-	seen := make(map[string]bool)
+	type equalityEstimate struct {
+		key      string
+		known    bool
+		fraction float64
+	}
+	var estimates []equalityEstimate
+	fields := make(map[string]int)
 	for _, filter := range filters {
 		equality, ok := filter.(*Binary)
 		if !ok || equality.Op != "=" {
@@ -370,13 +418,14 @@ func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPag
 			col, ok = arrowFixedColumn(view, equality.R)
 			other = equality.L
 		}
-		if !ok || seen[col.field()] || !isConstant(other) {
+		if !ok || !isConstant(other) {
 			continue
 		}
-		seen[col.field()] = true
-		if col.field() == view.SnapshotArrow.Filter && rowsInPages < total {
+		field := col.field()
+		if _, seen := fields[field]; seen || field == view.SnapshotArrow.Filter && rowsInPages < total {
 			continue
 		}
+		fields[field] = len(estimates)
 		fraction := 0.25
 		if stats, present := view.SnapshotArrow.Stats[col.field()]; present && stats.Distinct > 0 {
 			if estimate, known := projectionEqualityRows(col, other, stats, rows); known {
@@ -386,7 +435,31 @@ func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPag
 				fraction = min(1, max(mean, float64(stats.MaxFrequency)/4)/total)
 			}
 		}
-		selectivity *= fraction
+		key, known := projectionEqualityKey(col, other)
+		estimates = append(estimates, equalityEstimate{key: key, known: known, fraction: fraction})
 	}
-	return selectivity
+	usedPairs := 0
+	if pairCosting {
+		// A joint rate replaces two overlapping marginal rates. Skip pairs
+		// when the page bounds are already accounting for the leading field.
+		for _, pair := range view.SnapshotArrow.PairStats {
+			a, aOK := fields[pair.Fields[0]]
+			b, bOK := fields[pair.Fields[1]]
+			if !aOK || !bOK || a == b || !estimates[a].known || !estimates[b].known {
+				continue
+			}
+			keys := [2]string{estimates[a].key, estimates[b].key}
+			if joint, known := projectionPairEqualityRows(view.SnapshotArrow, pair, keys, rows); known {
+				estimates[a].fraction = joint / total
+				estimates[b].fraction = 1
+				delete(fields, pair.Fields[0])
+				delete(fields, pair.Fields[1])
+				usedPairs++
+			}
+		}
+	}
+	for _, estimate := range estimates {
+		selectivity *= estimate.fraction
+	}
+	return selectivity, usedPairs
 }

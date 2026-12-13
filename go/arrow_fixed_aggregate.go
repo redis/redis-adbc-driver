@@ -23,6 +23,7 @@ var errArrowFixedBudget = errors.New("Arrow fixed-point aggregate exceeds its bu
 // bounded partition and spill planner under the same statement snapshot.
 const arrowFixedGroupLimit = 1024
 const arrowSegmentFactGroupLimit = 4096
+const arrowExtendedJoinGroupLimit = 16 * 1024
 
 type arrowFixedPlan struct {
 	Scales     []*int32              `json:"scales"`
@@ -268,19 +269,29 @@ func bindArrowFixedPlan(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 }
 
 func bindArrowFixedPlanMode(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups, tableJoin bool) (arrowFixedBinding, bool) {
+	return bindArrowFixedPlanOptions(plan, wp, aggs, env, allowCase, factGroups, tableJoin, false)
+}
+
+func bindArrowFixedPlanOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups, tableJoin, extendedGrouping bool) (arrowFixedBinding, bool) {
 	meta := plan.meta
 	b := arrowFixedBinding{star: meta.join != nil, allowCase: allowCase, tableJoin: tableJoin, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
+	maxGroupColumns := 4
 	if factGroups {
 		b.groupLimit = arrowSegmentFactGroupLimit
 	}
-	if len(aggs) == 0 || len(aggs) > 32 || len(plan.sel.GroupBy) > 4 || plan.grouping != nil ||
+	if extendedGrouping && tableJoin {
+		maxGroupColumns = 8
+		b.groupLimit = arrowExtendedJoinGroupLimit
+	}
+	if len(aggs) == 0 || len(aggs) > 32 || len(plan.sel.GroupBy) > maxGroupColumns || plan.grouping != nil ||
 		wp.none || wp.keys != nil || !b.filter(arrowWherePredicate(wp), meta, env) {
 		return b, false
 	}
 	repNeed := aggregateRepresentativeNeed(plan, aggs)
 	for _, expr := range plan.sel.GroupBy {
 		col, ok := arrowFixedColumn(meta, expr)
-		if !ok || !col.Type.Kind.isInteger() && col.Type.Kind != KindString && col.Type.Kind != KindDate ||
+		exactDecimal := extendedGrouping && tableJoin && col.Type.Kind == KindDecimal && arrowFixedComparable(col.Type)
+		if !ok || !col.Type.Kind.isInteger() && col.Type.Kind != KindString && col.Type.Kind != KindDate && !exactDecimal ||
 			factGroups && col.Type.Kind == KindString && (col.Type.Fixed || col.Type.Collation != "") {
 			return b, false
 		}

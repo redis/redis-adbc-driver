@@ -12,10 +12,24 @@ import (
 
 const maxExactProjectionDistinct = 1024
 const maxProjectionCommonValues = 16
+const maxProjectionPairRows = 128 * 1024
+const maxProjectionPairAttempts = 8
+const maxProjectionPairValues = 64
 
 type arrowProjectionFrequency struct {
 	Value string
 	Rows  int
+}
+
+type arrowProjectionPairFrequency struct {
+	Common [2]int
+	Rows   int
+}
+
+type arrowProjectionPairStats struct {
+	Fields      [2]string
+	Distinct    int
+	Frequencies []arrowProjectionPairFrequency
 }
 
 const arrowIndexMinSegmentRows = 16 * arrowManagedSegmentRows
@@ -60,10 +74,7 @@ func (p *arrowProjectionBuffer) collectCostStats(ctx context.Context) error {
 		} else if len(keys) != 0 {
 			common := make([]arrowProjectionFrequency, 0, len(keys))
 			for key, count := range keys {
-				value := strconv.FormatInt(key, 10)
-				if column.meta.Type.Kind == KindString {
-					value = column.strings[key]
-				}
+				value := projectionStatsKey(&column, key)
 				common = append(common, arrowProjectionFrequency{Value: value, Rows: count})
 			}
 			slices.SortFunc(common, func(a, b arrowProjectionFrequency) int {
@@ -82,7 +93,87 @@ func (p *arrowProjectionBuffer) collectCostStats(ctx context.Context) error {
 		}
 		p.projection.Stats[column.meta.field()] = stats
 	}
+	return p.collectPairCostStats(ctx)
+}
+
+func projectionStatsKey(column *arrowProjectionColumn, key int64) string {
+	if column.meta.Type.Kind == KindString {
+		return column.strings[key]
+	}
+	return strconv.FormatInt(key, 10)
+}
+
+// Complete sparse distributions can measure correlated equalities and include
+// NULLs in the denominator. Keep the extra read and descriptor sizes bounded.
+func (p *arrowProjectionBuffer) collectPairCostStats(ctx context.Context) error {
+	p.projection.PairStats = nil
+	if p.rows <= 0 || p.rows > maxProjectionPairRows {
+		return nil
+	}
+	columns := make([]*arrowProjectionColumn, 0, len(p.columns))
+	for i := range p.columns {
+		column := &p.columns[i]
+		stats := p.projection.Stats[column.meta.field()]
+		if stats.Distinct > 0 && stats.Distinct <= maxProjectionPairValues &&
+			(stats.Distinct > 1 || stats.Nulls > 0) {
+			columns = append(columns, column)
+		}
+	}
+	attempts := 0
+	for i, first := range columns {
+		for _, second := range columns[i+1:] {
+			if attempts == maxProjectionPairAttempts {
+				return nil
+			}
+			attempts++
+			stats, err := p.projectionPairCostStats(ctx, first, second)
+			if err != nil {
+				return err
+			}
+			if stats.Frequencies != nil {
+				p.projection.PairStats = append(p.projection.PairStats, stats)
+			}
+		}
+	}
 	return nil
+}
+
+func (p *arrowProjectionBuffer) projectionPairCostStats(ctx context.Context, first, second *arrowProjectionColumn) (arrowProjectionPairStats, error) {
+	stats := arrowProjectionPairStats{Fields: [2]string{first.meta.field(), second.meta.field()}}
+	keys := make(map[[2]int64]int)
+	for i, left := range first.values {
+		if i%arrowManagedSegmentRows == 0 {
+			if err := cancelled(ctx); err != nil {
+				return arrowProjectionPairStats{}, err
+			}
+		}
+		right := second.values[i]
+		if !left.valid || !right.valid {
+			continue
+		}
+		key := [2]int64{int64(left.value.LowBits()), int64(right.value.LowBits())}
+		keys[key]++
+		if len(keys) > maxProjectionPairValues {
+			return stats, nil
+		}
+	}
+	// Use indexes into the existing common-value lists so publishing joint
+	// frequencies does not add source values to the shared metadata.
+	stats.Distinct = len(keys)
+	stats.Frequencies = make([]arrowProjectionPairFrequency, 0, len(keys))
+	leftCommon := p.projection.Stats[stats.Fields[0]].Common
+	rightCommon := p.projection.Stats[stats.Fields[1]].Common
+	for pair, count := range keys {
+		li := projectionCommonIndex(leftCommon, projectionStatsKey(first, pair[0]))
+		ri := projectionCommonIndex(rightCommon, projectionStatsKey(second, pair[1]))
+		if li >= 0 && ri >= 0 {
+			stats.Frequencies = append(stats.Frequencies, arrowProjectionPairFrequency{Common: [2]int{li, ri}, Rows: count})
+		}
+	}
+	slices.SortFunc(stats.Frequencies, func(a, b arrowProjectionPairFrequency) int {
+		return slices.Compare(a.Common[:], b.Common[:])
+	})
+	return stats, nil
 }
 
 type arrowRelationCost struct {
@@ -217,20 +308,12 @@ func arrowFixedIndexPreferred(meta *tableMeta, wp wherePlan, bound arrowFixedBin
 // distinct values model skew without attaching a full dictionary to the
 // snapshot. Unsupported literals and older projections retain the prior estimate.
 func projectionEqualityRows(column columnMeta, other Expr, stats arrowProjectionColumnStats, total int64) (float64, bool) {
-	lit, ok := other.(*Literal)
-	if !ok || lit.V.Null || len(stats.Common) == 0 || stats.Distinct < len(stats.Common) ||
+	if len(stats.Common) == 0 || stats.Distinct < len(stats.Common) ||
 		stats.Nulls < 0 || int64(stats.Nulls) > total {
 		return 0, false
 	}
-	var key string
-	switch {
-	case column.Type.Kind == KindString && lit.V.T.Kind == KindString:
-		key = lit.V.S
-	case column.Type.Kind.isInteger() && lit.V.T.Kind.isInteger():
-		key = strconv.FormatInt(lit.V.I, 10)
-	case column.Type.Kind == KindDate && lit.V.T.Kind == KindDate:
-		key = strconv.FormatInt(lit.V.I, 10)
-	default:
+	key, known := projectionEqualityKey(column, other)
+	if !known {
 		return 0, false
 	}
 	remaining := total - int64(stats.Nulls)
@@ -251,4 +334,66 @@ func projectionEqualityRows(column columnMeta, other Expr, stats arrowProjection
 		return float64(remaining) / float64(missing), true
 	}
 	return 0, true
+}
+
+func projectionEqualityKey(column columnMeta, other Expr) (string, bool) {
+	lit, ok := other.(*Literal)
+	if !ok || lit.V.Null {
+		return "", false
+	}
+	switch {
+	case column.Type.Kind == KindString && lit.V.T.Kind == KindString:
+		return lit.V.S, true
+	case column.Type.Kind.isInteger() && lit.V.T.Kind.isInteger():
+		return strconv.FormatInt(lit.V.I, 10), true
+	case column.Type.Kind == KindDate && lit.V.T.Kind == KindDate:
+		return strconv.FormatInt(lit.V.I, 10), true
+	default:
+		return "", false
+	}
+}
+
+func projectionCommonIndex(frequencies []arrowProjectionFrequency, key string) int {
+	return slices.IndexFunc(frequencies, func(f arrowProjectionFrequency) bool { return f.Value == key })
+}
+
+func projectionPairEqualityRows(projection *arrowSegmentProjection, stats arrowProjectionPairStats, keys [2]string, total int64) (float64, bool) {
+	if stats.Frequencies == nil || stats.Distinct < len(stats.Frequencies) || stats.Distinct > maxProjectionPairValues {
+		return 0, false
+	}
+	left, right := projection.Stats[stats.Fields[0]].Common, projection.Stats[stats.Fields[1]].Common
+	li, ri := projectionCommonIndex(left, keys[0]), projectionCommonIndex(right, keys[1])
+	if li < 0 || ri < 0 {
+		return 0, false
+	}
+	indexes := [2]int{li, ri}
+	remaining := total
+	matches := 0
+	for _, frequency := range stats.Frequencies {
+		if frequency.Rows <= 0 || int64(frequency.Rows) > remaining ||
+			frequency.Common[0] < 0 || frequency.Common[0] >= len(left) ||
+			frequency.Common[1] < 0 || frequency.Common[1] >= len(right) {
+			return 0, false
+		}
+		remaining -= int64(frequency.Rows)
+		if frequency.Common == indexes {
+			matches = frequency.Rows
+		}
+	}
+	return float64(matches), true
+}
+
+// Both source orders use the same distinct count, and single-column estimates
+// remain available for projections without a complete pair distribution.
+func projectionPairDistinct(projection *arrowSegmentProjection, fields [2]string) int {
+	reverse := [2]string{fields[1], fields[0]}
+	for _, stats := range projection.PairStats {
+		if stats.Fields == fields || stats.Fields == reverse {
+			if n := stats.Distinct; stats.Frequencies != nil && n >= len(stats.Frequencies) && n <= maxProjectionPairValues {
+				return n
+			}
+			break
+		}
+	}
+	return 0
 }

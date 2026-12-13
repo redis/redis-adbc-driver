@@ -20,4 +20,8 @@ verified that the second reply gets a fresh socket timeout when the socket
 limit is earlier, and that the driver retains an earlier statement deadline
 without setting another socket deadline.
 
+The [dedicated EC2 results](../../../../benchmarks/olap-release/results/postgresql-inspired-pipeline-sf01-ec2-2026-12-12/README.md)
+record all 134 validated Redis query pairs, the same-binary SSB pipeline
+control, and the direct module reduction measurements.
+
 See the [intent](intent.md) and [specification](spec.md).

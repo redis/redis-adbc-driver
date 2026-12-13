@@ -20,29 +20,34 @@ func bindArrowGroupCountLike(meta *tableMeta, filters []Expr) (field, op, patter
 	if len(filters) != 1 {
 		return "", "", "", false
 	}
-	expr, op := filters[0], "like"
+	col, op, pattern, ok := bindArrowSegmentLike(meta, filters[0])
+	return col.field(), op, pattern, ok
+}
+
+func bindArrowSegmentLike(meta *tableMeta, expr Expr) (columnMeta, string, string, bool) {
+	op := "like"
 	if not, negated := expr.(*Unary); negated && not.Op == "NOT" {
 		expr, op = not.X, "not_like"
 	}
 	fn, match := expr.(*Func)
 	if !match || fn.Name != "LIKE" || len(fn.Args) != 2 {
-		return "", "", "", false
+		return columnMeta{}, "", "", false
 	}
 	col, match := arrowFixedColumn(meta, fn.Args[0])
 	if !match || col.Type.Kind != KindString || col.Type.Fixed || col.Type.Collation != "" {
-		return "", "", "", false
+		return columnMeta{}, "", "", false
 	}
 	pat, match := fn.Args[1].(*Literal)
 	if !match || pat.V.Null || pat.V.T.Kind != KindString || len(pat.V.S) > 128 ||
 		strings.ContainsAny(pat.V.S, "_\\") {
-		return "", "", "", false
+		return columnMeta{}, "", "", false
 	}
 	for i := range len(pat.V.S) {
 		if pat.V.S[i] > 127 {
-			return "", "", "", false
+			return columnMeta{}, "", "", false
 		}
 	}
-	return col.field(), op, pat.V.S, true
+	return col, op, pat.V.S, true
 }
 
 func (e *executor) readArrowProjectedLeftCounts(ctx context.Context, meta *tableMeta, key, value columnMeta, filters []Expr) (map[int64]int64, bool, error) {

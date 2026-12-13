@@ -16,17 +16,18 @@ import (
 )
 
 const (
-	arrowTableJoinPlanCommand      = "ARROW.SEGMENT.TABLEJOIN.PLAN"
-	arrowTableJoinExecutionCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V2"
-	arrowTableJoinExpandedCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V3"
-	arrowTableJoinCommand          = "ARROW.SEGMENT.TABLEJOIN"
-	arrowTableJoinMaxRelations     = 5
-	arrowTableJoinV3MaxRelations   = 6
-	arrowTableJoinBuildRows        = 512 * 1024
-	arrowTableJoinBuildPages       = 256
-	arrowTableJoinProbePages       = 4
-	arrowTableJoinProbePipeline    = 2
-	arrowTableJoinMaxMatches       = 64
+	arrowTableJoinPlanCommand       = "ARROW.SEGMENT.TABLEJOIN.PLAN"
+	arrowTableJoinExecutionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V2"
+	arrowTableJoinExpandedCommand   = "ARROW.SEGMENT.TABLEJOIN.PLAN.V3"
+	arrowTableJoinProjectionCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V4"
+	arrowTableJoinCommand           = "ARROW.SEGMENT.TABLEJOIN"
+	arrowTableJoinMaxRelations      = 5
+	arrowTableJoinV3MaxRelations    = 6
+	arrowTableJoinBuildRows         = 512 * 1024
+	arrowTableJoinBuildPages        = 256
+	arrowTableJoinProbePages        = 4
+	arrowTableJoinProbePipeline     = 2
+	arrowTableJoinMaxMatches        = 64
 )
 
 type arrowTableJoinField struct {
@@ -46,6 +47,7 @@ type arrowTableJoinProgram struct {
 	Keys               [][2]int                   `json:"keys,omitempty"`
 	Dimensions         []arrowMultiJoinDimension  `json:"dimensions,omitempty"`
 	TextFilters        []arrowMultiJoinTextFilter `json:"text_filters,omitempty"`
+	GroupYears         []int                      `json:"group_years,omitempty"`
 	PreaggregateCounts bool                       `json:"preaggregate_counts,omitempty"`
 	SparseProbeKeys    bool                       `json:"sparse_probe_keys,omitempty"`
 	Left               bool                       `json:"left"`
@@ -259,6 +261,10 @@ func tableJoinBuildPages(program arrowTableJoinProgram, dim int, projection *arr
 }
 
 func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
+	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil)
+}
+
+func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup) ([]aggGroup, bool, error) {
 	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 || len(aggs) == 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentTableJoin {
@@ -294,7 +300,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 	var ok bool
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoin(plan, wp, aggs, env, direct.segmentJoinExecution)
+		bound, program, choice, ok = bindArrowMultiJoinOptions(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection)
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -316,6 +322,21 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 	}
 	if !ok {
 		return nil, false, nil
+	}
+	if len(grouping) > 0 {
+		if !direct.segmentJoinProjection || len(bound.groups) != len(grouping) {
+			return nil, false, nil
+		}
+		for i, group := range grouping {
+			slot := bound.spec.Groups[i]
+			if group.year {
+				if slices.Index(bound.spec.Groups, slot) != i || slices.Contains(bound.spec.Groups[i+1:], slot) {
+					return nil, false, nil
+				}
+				program.GroupYears = append(program.GroupYears, slot)
+			}
+			bound.groups[i] = group.output
+		}
 	}
 	probeTable := jp.items[choice.order[0]].base
 	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
@@ -382,6 +403,11 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 	}
 	if expanded {
 		prepare = arrowTableJoinExpandedCommand
+	}
+	if len(program.GroupYears) > 0 || len(bound.groups) > 4 ||
+		slices.ContainsFunc(bound.groups, func(c columnMeta) bool { return c.Type.Kind == KindDecimal }) ||
+		slices.ContainsFunc(program.TextFilters, func(f arrowMultiJoinTextFilter) bool { return f.Op == "like" || f.Op == "not_like" }) {
+		prepare = arrowTableJoinProjectionCommand
 	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
@@ -540,7 +566,8 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			}
 			e.diagnostics.setPlan(map[string]any{"kind": "managed_arrow_multiway_join", "order": order,
 				"estimated_work": choice.cost, "estimated_rows_by_step": choice.estimatedRows,
-				"probe_pages": len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
+				"correlated_equality_pairs": choice.equalityPairs,
+				"probe_pages":               len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
 				"build_pages": len(buildKeys), "build_pruned_pages": buildPrunedPages, "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
 				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
 				"partial_groups": partialGroups, "build_ns": buildNanos,
@@ -561,6 +588,9 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 			}
 			if expanded {
 				m.managedExpandedJoinPlans.Add(1)
+			}
+			if prepare == arrowTableJoinProjectionCommand {
+				m.managedV4JoinPlans.Add(1)
 			}
 			m.managedTableJoinBuildPages.Add(int64(len(buildKeys)))
 			m.managedTableJoinBuildPrunedPages.Add(buildPrunedPages)
