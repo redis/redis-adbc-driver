@@ -33,6 +33,19 @@ func TestArrowSegmentJoinFeedsRunningWindow(t *testing.T) {
 			          WHEN item=1 AND date_sk=2 THEN -5
 			          ELSE date_sk END AS DECIMAL(15,2)) AS price
 		FROM GENERATE_SERIES(1,1200) AS s(item) CROSS JOIN GENERATE_SERIES(1,8) AS d(date_sk)`)
+	// Ordinary scalar aggregation needs the same filtered build choice as
+	// the window below. The raw-smaller fact has 1,200 duplicates per key;
+	// the page-pruned date input has one and fits the module join directly.
+	const scalar = `SELECT SUM(s.price) FROM it_windowjoin_sales s,it_windowjoin_dates d
+		WHERE s.date_sk=d.date_sk AND d.month_seq BETWEEN 1200 AND 1211`
+	t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "0")
+	h.expectRows(scalar, "3591.00")
+	t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "1")
+	h.expectRows(scalar, "3591.00")
+	if m := projectedJoinMetrics(t, h, scalar); m["managed_table_join_plans"] != 1 ||
+		m["managed_table_join_build_pruned_pages"] != 1 {
+		t.Fatalf("expected scalar aggregate to use the filtered date build: %+v", m)
+	}
 	const sql = `WITH daily AS (
 		SELECT s.item, d.day,
 			SUM(SUM(s.price)) OVER (PARTITION BY s.item ORDER BY d.day ROWS UNBOUNDED PRECEDING) AS running

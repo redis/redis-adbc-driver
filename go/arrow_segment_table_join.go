@@ -374,6 +374,28 @@ func tableJoinBuildRows(table *tableMeta, program arrowTableJoinProgram) int64 {
 	return rows
 }
 
+// Compare immutable page bounds for both INNER build orientations. Raw table
+// size can favor a larger hash table when the other relation has a selective
+// predicate. LEFT joins keep their required direction, and all module limits
+// still apply before a candidate can become the build relation.
+func bindArrowTableJoinBuild(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions, prunePages bool) (arrowFixedBinding, arrowTableJoinProgram, int, bool) {
+	jp := plan.meta.join
+	m := jp.items[build].base
+	if *m.SnapshotRows > arrowTableJoinBuildRows || len(m.SnapshotArrow.Pages) > arrowTableJoinBuildPages {
+		return arrowFixedBinding{}, arrowTableJoinProgram{}, build, false
+	}
+	bound, program, ok := bindArrowTableJoinOptions(plan, wp, aggs, env, build, expressions)
+	other := jp.items[1-build].base
+	if ok && prunePages && !program.Left &&
+		*other.SnapshotRows <= arrowTableJoinBuildRows && len(other.SnapshotArrow.Pages) <= arrowTableJoinBuildPages {
+		otherBound, otherProgram, otherOK := bindArrowTableJoinOptions(plan, wp, aggs, env, 1-build, expressions)
+		if otherOK && tableJoinBuildRows(other, otherProgram) < tableJoinBuildRows(m, program) {
+			bound, program, build = otherBound, otherProgram, 1-build
+		}
+	}
+	return bound, program, build, ok
+}
+
 func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
 	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil)
 }
@@ -428,20 +450,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		default:
 			return nil, false, nil
 		}
-		m := jp.items[build].base
-		if *m.SnapshotRows > arrowTableJoinBuildRows || len(m.SnapshotArrow.Pages) > arrowTableJoinBuildPages {
-			return nil, false, nil
-		}
 		expressions := direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS")
-		bound, program, ok = bindArrowTableJoinOptions(plan, wp, aggs, env, build, expressions)
-		other := jp.items[1-build].base
-		if ok && prunePages && !program.Left && len(plan.windows) > 0 && len(bound.groups) > 0 &&
-			*other.SnapshotRows <= arrowTableJoinBuildRows && len(other.SnapshotArrow.Pages) <= arrowTableJoinBuildPages {
-			otherBound, otherProgram, otherOK := bindArrowTableJoinOptions(plan, wp, aggs, env, 1-build, expressions)
-			if otherOK && tableJoinBuildRows(other, otherProgram) < tableJoinBuildRows(m, program) {
-				bound, program, build = otherBound, otherProgram, 1-build
-			}
-		}
+		bound, program, build, ok = bindArrowTableJoinBuild(plan, wp, aggs, env, build, expressions, prunePages)
 		choice.order = []int{1 - build, build}
 	}
 	if !ok {

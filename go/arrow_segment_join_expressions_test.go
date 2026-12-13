@@ -55,6 +55,55 @@ func TestArrowJoinExpressionBinding(t *testing.T) {
 	}
 }
 
+// V5 conditional slots are exact equality/inequality indicators, not a
+// general CASE evaluator. Keep Q14's nullable decimal branch in the driver
+// until the module can represent its lazy branch and LIKE semantics exactly.
+func TestArrowJoinConditionalRevenueFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, aggregate   string
+		projectType, want bool
+	}{
+		{"conditional decimal revenue", `100.00*SUM(CASE WHEN p_type LIKE 'PROMO%'
+			THEN l_extendedprice*(1-l_discount) ELSE 0 END)/SUM(l_extendedprice*(1-l_discount))`, true, false},
+		{"supported indicator", `SUM(CASE WHEN p_type='PROMO TYPE' THEN 1 ELSE 0 END)`, true, true},
+		{"unprojected indicator", `SUM(CASE WHEN p_type='PROMO TYPE' THEN 1 ELSE 0 END)`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, plan := deferredTestPlan(t, `WITH
+			lineitem(l_shipdate,l_partkey,l_extendedprice,l_discount) AS
+			(VALUES (DATE '1995-09-10',1,CAST(10 AS DECIMAL(15,2)),CAST(0.1 AS DECIMAL(15,2)))),
+			part(p_partkey,p_name,p_type) AS (VALUES (1,'name','PROMO TYPE'))
+			SELECT `+tc.aggregate+` FROM lineitem,part WHERE l_partkey=p_partkey
+			AND l_shipdate>=DATE '1995-09-01' AND l_shipdate<DATE '1995-10-01'`)
+			for _, item := range plan.meta.join.items {
+				projection := &arrowSegmentProjection{Scales: map[string]int32{}, Strings: map[string]bool{}}
+				for _, col := range item.base.Columns {
+					if col.Type.Kind == KindString {
+						if col.field() != "p_type" || tc.projectType {
+							projection.Strings[col.field()] = true
+						}
+					} else {
+						projection.Scales[col.field()] = int32(col.Type.Scale)
+					}
+				}
+				item.base.SnapshotArrow = projection
+			}
+			ctx := context.Background()
+			wp, err := e.planWhere(ctx, plan.sel.Where, plan.meta, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := e.newEnv(ctx, plan.meta.types(), nil)
+			for _, build := range []int{0, 1} {
+				_, _, got := bindArrowTableJoinOptions(plan, wp, plan.aggregateCalls(), env, build, true)
+				if got != tc.want {
+					t.Fatalf("build %d: V5 eligibility %v, want %v", build, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestArrowJoinPredicatePagesRetainsUnknownBounds(t *testing.T) {
 	zero := int32(0)
 	program := arrowTableJoinProgram{
