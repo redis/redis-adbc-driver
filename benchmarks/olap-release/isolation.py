@@ -874,7 +874,9 @@ def engine_worker(args):
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",
                                     "managed_join_column_comparisons", "managed_join_conditional_sums",
                                     "managed_join_predicate_pruned_pages", "managed_window_join_plans", "managed_window_join_groups",
-                                    "segment_semijoin_witness_pages", "segment_semijoin_witness_bytes") + compute_keys
+                                    "segment_semijoin_witness_pages", "segment_semijoin_witness_bytes",
+                                    "segment_semijoin_witness_pages_pruned",
+                                    "segment_semijoin_witness_request_key_bytes") + compute_keys
                 if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
                        for key in performance_keys):
                     raise ValueError("invalid Arrow scan performance metrics")
