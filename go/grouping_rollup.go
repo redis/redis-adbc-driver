@@ -165,11 +165,7 @@ func mergeRollupGroups(ctx context.Context, children []*rollupGroup, prefix int,
 			parents = append(parents, parent)
 		}
 		for i := range child.accs {
-			dst, src := &parent.accs[i], &child.accs[i]
-			dst.count += src.count
-			if dst.sum != nil {
-				dst.sum.mergeIntegralDecimal(src.sum)
-			}
+			mergeAccumulator(&parent.accs[i], &child.accs[i])
 		}
 	}
 	return parents, nil
