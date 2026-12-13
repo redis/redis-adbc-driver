@@ -284,7 +284,16 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 	}
 	input := semiWitnessRead{wire: wire, prefix: m.prefix(), key: first.key, witness: first.witness,
 		program: string(spec), keys: keys, pages: selected, requested: requested, members: len(plans)}
-	sets, receipt, ok := input.run(ctx, compact)
+	var sets []*semiWitnessSet
+	var receipt semiWitnessReceipt
+	var ok bool
+	pure := len(plans) == 1 && first.key == first.witness && !first.sq.Not && len(sj.resid) == 0
+	if compact && pure {
+		sets, receipt, ok = e.readParallelSemiWitnesses(ctx, input)
+	}
+	if !ok {
+		sets, receipt, ok = input.run(ctx, compact)
+	}
 	if compact && !ok && legacy && cancelled(ctx) == nil {
 		sets, receipt, ok = input.run(ctx, false)
 	}
@@ -304,6 +313,7 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 		metrics.segmentSemiWitnessStreamed.Add(receipt.streamed)
 		metrics.segmentSemiWitnessCursorHits.Add(receipt.cursorHits)
 		metrics.segmentSemiWitnessCompact.Add(receipt.compactReplies)
+		metrics.segmentSemiWitnessLanes.Add(receipt.parallelLanes)
 		metrics.managedSegmentPages.Add(int64(len(selected)))
 		metrics.managedSegmentSkipped.Add(pruned)
 	}
@@ -322,6 +332,7 @@ type semiWitnessRead struct {
 type semiWitnessReceipt struct {
 	replyBytes, requestKeyBytes                 int64
 	waves, streamed, cursorHits, compactReplies int64
+	parallelLanes                               int64
 }
 
 func (r semiWitnessRead) run(ctx context.Context, compact bool) ([]*semiWitnessSet, semiWitnessReceipt, bool) {
