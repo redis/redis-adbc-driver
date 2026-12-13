@@ -135,6 +135,7 @@ func bindCompactJoinedSet(plan *selectPlan) (*selectPlan, *tableMeta, [3]columnM
 		}
 	}
 	fact, date, customer := jp.items[0], jp.items[1], jp.items[2]
+	customerView := customer.view()
 	for i, item := range plan.items {
 		col, ok := arrowFixedColumn(plan.meta, item.expr)
 		group, groupOK := arrowFixedColumn(plan.meta, sel.GroupBy[i])
@@ -149,7 +150,10 @@ func bindCompactJoinedSet(plan *selectPlan) (*selectPlan, *tableMeta, [3]columnM
 			if col.Type.Kind != KindString || col.Type.Collation != "" || !strings.HasPrefix(col.Name, customer.prefix) {
 				return nil, nil, dictionary, false
 			}
-			dictionary[i+1] = col
+			dictionary[i+1], ok = customerView.column(col.Name)
+			if !ok || dictionary[i+1].MissingThrough != 0 {
+				return nil, nil, dictionary, false
+			}
 		}
 	}
 
@@ -174,11 +178,16 @@ func bindCompactJoinedSet(plan *selectPlan) (*selectPlan, *tableMeta, [3]columnM
 		if !lok || !rok || left.Type != right.Type || !left.Type.Kind.isInteger() {
 			return nil, nil, dictionary, false
 		}
+		var customerKey string
 		if strings.HasPrefix(left.Name, fact.prefix) && strings.HasPrefix(right.Name, customer.prefix) {
-			factKey, dictionary[0] = b.L.(*ColumnRef), right
+			factKey, customerKey = b.L.(*ColumnRef), right.Name
 		} else if strings.HasPrefix(right.Name, fact.prefix) && strings.HasPrefix(left.Name, customer.prefix) {
-			factKey, dictionary[0] = b.R.(*ColumnRef), left
+			factKey, customerKey = b.R.(*ColumnRef), left.Name
 		} else {
+			return nil, nil, dictionary, false
+		}
+		dictionary[0], ok = customerView.column(customerKey)
+		if !ok || dictionary[0].MissingThrough != 0 {
 			return nil, nil, dictionary, false
 		}
 		factKeyType = left.Type
@@ -194,7 +203,9 @@ func bindCompactJoinedSet(plan *selectPlan) (*selectPlan, *tableMeta, [3]columnM
 	narrowJoin := &joinPlan{items: []*joinItem{&factCopy, &dateCopy}}
 	narrowMeta := *plan.meta
 	narrowMeta.join = narrowJoin
-	narrowMeta.Columns = append(fact.view().Columns, date.view().Columns...)
+	narrowMeta.Columns = slices.DeleteFunc(slices.Clone(plan.meta.Columns), func(col columnMeta) bool {
+		return strings.HasPrefix(col.Name, customer.prefix)
+	})
 	s := *sel
 	s.Where, s.GroupBy, s.Joins = andAll(where), []Expr{factKey, dateRef}, sel.Joins[:1]
 	s.Items = []SelectItem{{Expr: factKey}, {Expr: dateRef}}
