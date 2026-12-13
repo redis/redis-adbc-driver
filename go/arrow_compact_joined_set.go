@@ -21,8 +21,9 @@ const compactSetDimensionBytes = 4 << 20
 type compactJoinedSetKey struct{}
 
 type compactJoinedSetCache struct {
-	mu   sync.Mutex
-	dict *compactJoinedSetDictionary
+	mu        sync.Mutex
+	dict      *compactJoinedSetDictionary
+	attempted bool
 }
 
 type compactJoinedSetDictionary struct {
@@ -95,10 +96,13 @@ func (e *executor) compactJoinedSet(ctx context.Context, plan *selectPlan, param
 func (c *compactJoinedSetCache) load(ctx context.Context, e *executor, source *tableMeta, cols [3]columnMeta) (*compactJoinedSetDictionary, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.dict == nil {
+	if !c.attempted {
 		dict, err := e.readCompactJoinedSetDimension(ctx, source, cols)
-		c.dict = dict
+		c.dict, c.attempted = dict, err == nil
 		return dict, err
+	}
+	if c.dict == nil {
+		return nil, nil
 	}
 	fields := [3]string{cols[0].field(), cols[1].field(), cols[2].field()}
 	types := [3]ColType{cols[0].Type, cols[1].Type, cols[2].Type}
@@ -302,6 +306,7 @@ func (e *executor) readCompactJoinedSetDimension(ctx context.Context, source *ta
 		if err != nil {
 			if errors.Is(err, errArrowFixedBudget) || automaticSegmentDenied(ctx, err) ||
 				strings.HasPrefix(err.Error(), "ERR unknown command") ||
+				err.Error() == "ERR invalid Arrow segment star plan" ||
 				err.Error() == "ERR Arrow HASH aggregate value exceeds fixed-point budget" ||
 				err.Error() == "ERR Arrow segment worker queue is full" {
 				return nil, nil
