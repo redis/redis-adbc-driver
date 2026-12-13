@@ -985,7 +985,7 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 	// too. Promote only matching requests so legacy scan selection is intact.
 	if !req.meta.SnapshotOverlay && (factFilter.anti || e.arrowFilterAvailable(ctx)) && managedRowIDTable(req.meta) &&
 		req.meta.SnapshotRows != nil && len(req.meta.SnapshotSegments) == 0 && snapshotDataID(req.meta.prefix()) != "" &&
-		len(req.sortBy) == 0 && req.ties == nil && req.limit == nil {
+		(len(req.sortBy) == 0 || factFilter.anti && arrowAntiHashSortSupported(req.sortBy)) && req.ties == nil && req.limit == nil {
 		_, fields, _ := e.newScanIter(ctx, req, params)
 		if e.bindArrowHashFilter(filterCtx, req, fields) != nil {
 			view := *req.meta

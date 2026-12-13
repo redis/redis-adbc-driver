@@ -5,6 +5,14 @@ package redis
 
 import "context"
 
+// Exact snapshot candidates and directories emit ascending row IDs. HASHFILTER
+// removes rows by input position, so it preserves this order across pages.
+func arrowAntiHashSortSupported(order []sortKey) bool {
+	return len(order) == 0 || len(order) == 1 &&
+		order[0].field == rowIDField && !order[0].desc &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_ORDERED_ANTI_HASHFILTER")
+}
+
 // Bind only a top-level NOT EXISTS reached after non-failing predicates.
 // An unstarted or failed optional keyset leaves the regular probe in place.
 func (e *executor) arrowAntiHashFilter(ctx context.Context, req scanRequest) context.Context {
@@ -14,7 +22,7 @@ func (e *executor) arrowAntiHashFilter(ctx context.Context, req scanRequest) con
 		*req.meta.SnapshotRows < 2048 || len(req.meta.SnapshotSegments) != 0 ||
 		len(req.meta.PendingCleanup) != 0 || req.meta.Live || req.meta.Unmanaged ||
 		req.where.none || req.where.keys != nil || req.visibility != nil ||
-		req.late != nil || req.ties != nil || req.limit != nil || len(req.sortBy) != 0 ||
+		req.late != nil || req.ties != nil || req.limit != nil || !arrowAntiHashSortSupported(req.sortBy) ||
 		req.aggregateProjection != nil || req.ranges != nil || req.streamJoin ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_ANTI_HASHFILTER") ||
 		!managedSegmentReadsAllowed(ctx) || !e.arrowHashFilterSupported(ctx) || !managedRowIDTable(req.meta) ||
