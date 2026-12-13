@@ -37,7 +37,7 @@ func (e *executor) arrowDerivedJoinAggregate(ctx context.Context, plan *selectPl
 	inner := plan.meta.lazy.sq.plan
 	lower, grouping, inputs, ok := bindArrowDerivedJoin(plan, inner, aggs)
 	if !ok {
-		return nil, false, nil
+		return e.arrowDerivedConditionalShare(ctx, plan, inner, aggs, params)
 	}
 	groups, used, err := e.arrowSegmentTableJoinGroups(ctx, lower, wherePlan{residual: inner.sel.Where}, inputs, params, grouping, nil, nil, nil)
 	if !used && err == nil && arrowReadOptimizationEnabled("REDIS_ARROW_DISJOINT_JOIN_BRANCHES") {
