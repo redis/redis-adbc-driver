@@ -766,10 +766,20 @@ func (e *executor) runGroupingSets(ctx context.Context, plan *selectPlan, params
 			}
 		}
 		if n > 1 {
+			prefixRollup := n == len(gp.sets) && gp.canReducePrefixRollup(meta.types(), e.paramTypes)
+			if prefixRollup {
+				rows, used, err := e.reduceProjectedPrefixRollup(ctx, gp, wp, params)
+				if err != nil {
+					return nil, err
+				}
+				if used {
+					return e.runGroupingOutput(ctx, plan, rows, params)
+				}
+			}
 			if input, err = e.groupingInput(ctx, gp, wp, params); err != nil {
 				return nil, err
 			}
-			if n == len(gp.sets) && gp.canReducePrefixRollup(input.types(), e.paramTypes) {
+			if prefixRollup {
 				rows, err := e.reducePrefixRollup(ctx, gp, input, params)
 				if err != nil {
 					return nil, err

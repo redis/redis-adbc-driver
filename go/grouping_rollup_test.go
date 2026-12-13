@@ -16,6 +16,7 @@ package redis
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -86,5 +87,62 @@ func TestPrefixRollupMatchesIndependentSets(t *testing.T) {
 				t.Fatalf("planned rollup = %v, want %v", gotRows, wantRows)
 			}
 		})
+	}
+}
+
+func TestProjectedPrefixRollup(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("requires Redis Software with the Arrow segment module")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow",
+	}))
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_projected_rollup_sales:k,line,price,units;public.it_projected_rollup_labels:k,region:text")
+	for _, table := range []string{"it_projected_rollup_sales", "it_projected_rollup_labels"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec(`CREATE TABLE it_projected_rollup_sales AS
+		SELECT k,line,price::NUMERIC(15,2) price,units FROM
+		(VALUES (1,1,2.50,2),(1,2,NULL,3),(2,3,4.00,2)) t(k,line,price,units)`)
+	h.exec(`CREATE TABLE it_projected_rollup_labels AS SELECT k,region FROM
+		(VALUES (1,'east'),(2,'west')) t(k,region)`)
+	const query = `SELECT l.region,s.line,GROUPING(l.region,s.line) mask,
+		SUM(COALESCE(s.price*s.units,0))::BIGINT
+		FROM it_projected_rollup_sales s, it_projected_rollup_labels l
+		WHERE s.k=l.k GROUP BY ROLLUP(l.region,s.line)
+		ORDER BY mask,l.region NULLS LAST,s.line NULLS LAST`
+	want := []string{"east|1|0|5", "east|2|0|0", "west|3|0|8",
+		"east|NULL|1|5", "west|NULL|1|8", "NULL|NULL|3|13"}
+	t.Setenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP", "0")
+	h.expectRows(query, want...)
+	t.Setenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP", "1")
+	h.expectRows(query, want...)
+	if count := projectedJoinMetrics(t, h, query)["managed_table_join_plans"]; count != 1 {
+		t.Fatalf("expected one projected rollup plan, got %d", count)
+	}
+}
+
+func TestProjectedRollupSum(t *testing.T) {
+	types := map[string]ColType{"price": decimalType(7, 2), "units": typeInt64}
+	for _, tc := range []struct {
+		arg  string
+		zero bool
+		fits bool
+	}{
+		{"price * units", false, true},
+		{"COALESCE(price * units, 0)", true, true},
+		{"COALESCE(price * units, 1)", false, false},
+		{"COALESCE(price * units, 0.01)", false, false},
+	} {
+		parsed, err := ParseScript("SELECT SUM(" + tc.arg + ")")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fn := parsed[0].Stmt.(*SelectStmt).Items[0].Expr.(*Func)
+		lowered, zero := projectedRollupSum(groupingAgg{fn: fn}, types, nil)
+		if (lowered != nil) != tc.fits || zero != tc.zero {
+			t.Errorf("%s lowered = %v, zero-on-NULL = %v", tc.arg, lowered, zero)
+		}
 	}
 }
