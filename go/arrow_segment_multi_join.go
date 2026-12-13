@@ -41,6 +41,12 @@ type arrowMultiJoinChoice struct {
 func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
+	return bindArrowMultiJoinOptions(plan, wp, aggs, env, supportsTextSets, false)
+}
+
+func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection bool) (
+	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
+) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
@@ -117,7 +123,11 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 		if leftOn {
 			return bound, program, choice, false
 		}
-		if col, predicate, ok := bindArrowMultiJoinText(plan.meta, expr, supportsTextSets); ok {
+		col, predicate, text := bindArrowMultiJoinText(plan.meta, expr, supportsTextSets)
+		if !text && supportsProjection {
+			col, predicate, text = bindArrowMultiJoinLike(plan.meta, expr)
+		}
+		if text {
 			relation, _, related := side(col.Name)
 			if !related || jp.items[relation].kind == "LEFT" {
 				return bound, program, choice, false
@@ -139,7 +149,7 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
-	bound, ok := bindArrowFixedPlanMode(plan, wherePlan{residual: andAll(numeric)}, aggs, env, true, false, true)
+	bound, ok := bindArrowFixedPlanOptions(plan, wherePlan{residual: andAll(numeric)}, aggs, env, true, false, true, supportsProjection)
 	if !ok {
 		return bound, program, choice, false
 	}
@@ -190,6 +200,11 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 	bound.groupLimit = min(32*1024, 512*1024/max(1, len(aggs)))
 	program.Aggregate = bound.spec
 	return bound, program, choice, true
+}
+
+func bindArrowMultiJoinLike(meta *tableMeta, expr Expr) (columnMeta, arrowMultiJoinTextFilter, bool) {
+	col, op, pattern, ok := bindArrowSegmentLike(meta, expr)
+	return col, arrowMultiJoinTextFilter{Op: op, Value: &pattern}, ok
 }
 
 func bindArrowMultiJoinText(meta *tableMeta, expr Expr, supportsTextSets bool) (columnMeta, arrowMultiJoinTextFilter, bool) {
