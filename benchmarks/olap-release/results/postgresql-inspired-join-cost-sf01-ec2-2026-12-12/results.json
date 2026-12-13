@@ -563,7 +563,8 @@
       "deleting"
     ],
     "verified_residual_network_interfaces": 0,
-    "elapsed_instance_minutes_upper_bound": 42.2
+    "elapsed_instance_minutes_upper_bound": 42.2,
+    "verified_at_utc": "2026-12-13T00:41:28.971512+00:00"
   },
   "direct_arrow_build_cache": {
     "baseline": {

@@ -75,7 +75,7 @@ not expose those counters in the dedicated control.
 
 ## Cleanup
 
-AWS confirmed all three instances terminated and no benchmark network interfaces remained. The last unattached root volume was in the deleting state at export.
+AWS confirmed all three instances terminated and no benchmark network interfaces remained. At the final check at 4:41 p.m. PT, the last unattached root volume was still in the AWS deleting state.
 
 [Driver PR #968](https://github.com/redis/redis-adbc-driver/pull/968) ·
 [Module PR #30](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/30) ·
