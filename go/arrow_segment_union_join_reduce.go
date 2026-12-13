@@ -123,8 +123,8 @@ func (e *executor) segmentUnionJoinBranches(ctx context.Context, plan *selectPla
 	need := aggregateRepresentativeNeed(plan, aggs)
 	keys, keySlots := make([]string, 0, len(plan.sel.GroupBy)), make([]int, 0, len(plan.sel.GroupBy))
 	for _, expr := range plan.sel.GroupBy {
-		col, ok := expr.(*ColumnRef)
-		if !ok || col.Outer != 0 {
+		col, ok := arrowComputeColumn(expr)
+		if !ok {
 			return nil, nil, nil, false
 		}
 		slot, ok := positions[col.Name]
@@ -151,8 +151,8 @@ func (e *executor) segmentUnionJoinBranches(ctx context.Context, plan *selectPla
 		if f.Star || len(f.Args) != 1 || f.Name != "COUNT" && f.Name != "SUM" {
 			return nil, nil, nil, false
 		}
-		col, ok := f.Args[0].(*ColumnRef)
-		if !ok || col.Outer != 0 {
+		col, ok := arrowComputeColumn(f.Args[0])
+		if !ok {
 			return nil, nil, nil, false
 		}
 		slot, ok := positions[col.Name]
@@ -208,11 +208,19 @@ func (e *executor) segmentUnionJoinBranch(ctx context.Context, p *selectPlan, ke
 	constants := make(map[int]Value)
 	env := e.newEnv(ctx, nil, nil)
 	for i, it := range p.items {
-		if col, ok := it.expr.(*ColumnRef); ok {
-			if c, ok := p.meta.column(col.Name); ok && col.Outer == 0 && it.typ == c.Type {
-				continue
+		if col, ok := arrowComputeColumn(it.expr); ok {
+			c, ok := p.meta.column(col.Name)
+			if !ok || it.typ != c.Type || c.Type.Alias != "" {
+				return branch, false
 			}
-			return branch, false
+			// These well-typed storage values undergo an identity conversion
+			// in the original union. Nested and special types may revalidate
+			// their value during coercion even when the SQL type is unchanged.
+			kind := c.Type.Kind
+			if !(kind.isInteger() || kind == KindDate || kind == KindDecimal || kind == KindString || kind == KindBool) {
+				return branch, false
+			}
+			continue
 		}
 		if !unionConstant(it.expr) {
 			return branch, false

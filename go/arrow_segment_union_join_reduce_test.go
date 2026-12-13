@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -27,6 +28,8 @@ func TestArrowSegmentUnionJoinReduceShape(t *testing.T) {
 		ok          bool
 	}{
 		{"Q76 shape", "SELECT channel,col_name,yr,qtr,category,COUNT(*),SUM(price) FROM (" + first + " UNION ALL " + second + " UNION ALL " + first + group, true},
+		{"derived rename wrapper", "SELECT source,col_name,yr,qtr,category,COUNT(*),SUM(amount) FROM (" + first + " UNION ALL " + second + " UNION ALL " + first + ") u(source,col_name,yr,qtr,category,amount) GROUP BY source,col_name,yr,qtr,category", false},
+		{"failing unused projection", "SELECT channel,COUNT(*) FROM (" + first + " UNION ALL " + strings.Replace(second, "s.price", "CAST(s.price / (s.day - s.day) AS DECIMAL(7,2))", 1) + group, false},
 		{"distinct set", "SELECT channel,COUNT(*) FROM (" + first + " UNION " + second + group, false},
 		{"distinct aggregate", "SELECT channel,COUNT(DISTINCT price) FROM (" + first + " UNION ALL " + second + group, false},
 		{"mixed scales", "SELECT channel,SUM(price) FROM (" + first + " UNION ALL SELECT channel,col_name,yr,qtr,category,price::DECIMAL(7,3) FROM (" + second + ") wider(channel,col_name,yr,qtr,category,price)" + group, false},
