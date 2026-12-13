@@ -239,51 +239,70 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-### Arrow Search connection pooling (2026-12-10)
+The OLTP benchmarks compare managed, unmanaged, and live table modes. The OLAP
+benchmarks cover wide scans across those modes and full SQL queries on managed
+tables. All three modes support module-backed HASH scans for eligible SQL reads
+with `adbc.redis.backend=arrow`. The full OLAP Arrow run also exercised compute
+and projections on managed tables.
+[Table ownership and consistency](#how-tables-and-snapshots-work) ·
+[Arrow backend requirements](docs/sdlc/changes/arrow-backed-scans/spec.md#database-backend)
 
-For SQL reads from application HASH indexes, pooling direct RESP3/TLS
-connections reduced median `ARROW.SEARCH` latency by 76% for one row and 36%
-for 100 rows compared with opening a fresh connection for each SELECT.
+### OLTP point reads and inserts
 
-| Rows returned | Samples per path | Existing go-redis p50 / p95 | Arrow Search with fresh TLS p50 / p95 | Arrow Search with pooled TLS p50 / p95 |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 600 | 3.32 / 6.35 ms | 3.14 / 4.57 ms | **0.74 / 1.18 ms** |
-| 100 | 480 | 16.03 / 28.58 ms | 24.07 / 27.48 ms | **15.33 / 16.88 ms** |
+Live mode had the lowest ADBC point-read latency. Unmanaged mode had the
+shortest ADBC insert time. The redis-py column is a direct Redis reference that
+uses HMGET for reads and HSET for inserts.
 
-Each path executed the same ordered, four-column SQL queries and consumed
-the complete Arrow results from the same 24,000 HASH rows and Search index.
-Queries ran one at a time on an Apple M4 host against a local, three-shard
-Redis Software 8.8.0 fixture with TLS, verified 4× QPF, and Arrow module
-release `v0.0.1`. See [Arrow Search setup and limits](docs/arrow-search-select.md)
-and [the benchmark notes in PR #933](https://github.com/redis/redis-adbc-driver/pull/933#connection-pooling-benchmark).
-
-### Analytical suites: main including #906 (2026-12-08)
-
-Reran **SSB, TPC-H and TPC-DS at SF 0.1** from main frozen at run start, `e2080bcf`, including #905 and #906, on three dedicated EC2 m7g.2xlarge hosts using **Redis Software RAM with verified active 4x QPF**. All 134 queries passed full fetched-result validation on four products: **2,144 outputs**. Fresh RAM indexes have live-verified integer-key TAG mirrors. Seconds are sums of per-query native medians including full fetch.
-
-| Suite | Queries | DuckDB | Redis | PostgreSQL | ClickHouse |
-|---|---:|---:|---:|---:|---:|
-| SSB, SF 0.1 | 13 | 0.0695 | 2.0288 | 0.2786 | 0.2430 |
-| TPC-H, SF 0.1 | 22 | 0.2173 | 23.8779 | 1.1842 | 0.6365 |
-| TPC-DS, SF 0.1 | 99 | 1.0836 | 78.2207 | 35.2434 | 4.1451 |
-
-These are informal comparisons. Embedded DuckDB and client/server products have different resource and transport profiles. The measured source predates #908.
-
-See the [complete analytical results, validation and replay scripts](benchmarks/olap-release/results/main906-sf01-ec2-2026-12-08/README.md).
-
-### Client workloads including live mode (2026-12-08 Pacific)
-
-Reran slide 4's representative workloads from main `47040563` on one dedicated **EC2 m7g.2xlarge** using **Redis Software RAM with verified active 4x QPF**, TLS/RESP3, and a Linux client in the server network namespace. All **60 trials validated**, including 12 warmups and 512 exact typed point results. One client/writer, lower is better. Units differ by row.
-
-| Scenario | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
+| Workload | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
 |---|---:|---:|---:|---:|
-| Point read, p50 (ms) | 2.989 | 2.872 | 2.687 | 0.200 |
-| Fetch 100K rows, total (s) | 5.912 | 11.661 | 13.083 | 18.716 |
-| Insert 10K rows, total (s) | 7.656 | 6.107 | 11.608 | 4.775 |
+| Known-key point read, p50 (ms) | 2.989 | 2.872 | 2.687 | 0.200 |
+| Insert 10K rows, median (s) | 7.656 | 6.107 | 11.608 | 4.775 |
 
-Managed mode owns its data and provides statement snapshots. Unmanaged and live modes use application-owned HASHes; **live mode gives the driver ownership of the Search index**. Point reads use a 1K-row, four-column fixture and persistent known-address clients. Fetch/insert use a public deterministic 105-column fixture; bulk totals include fresh worker startup, conversion and connections. Inserts use SQL for ADBC and HSET for redis-py. Server/client caps are 16/4 GiB with four CPUs each and a 4-GiB Redis database. These modes provide different guarantees. The prior November 18 wide fixture and host differ, so this is not a matched before/after speedup comparison.
+The December 8 run used one client on a dedicated Arm64 EC2 m7g.2xlarge with
+driver `47040563`, Redis Software RAM, verified active 4× QPF, and RESP3 over
+TLS. Point reads used persistent connections and fetched complete typed rows.
+Insert timings include worker startup, conversion, and connection setup.
+[Client results and replay scripts](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md) ·
+[Arrow Search connection pooling](https://github.com/redis/redis-adbc-driver/pull/933#connection-pooling-benchmark)
 
-See the [complete client results and replay scripts](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md). [Earlier analytical summaries](benchmarks/olap-release/HISTORY.md) and the [November 18 client study](benchmarks/table-modes/release-v0029-2026-11-18/report.md) preserve historical measurements.
+### OLAP wide scans by table mode
+
+Managed mode fetched 100,000 rows in 5.912 seconds, roughly half the elapsed
+time of either ADBC mode that reads application-owned HASHes.
+
+| Workload | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
+|---|---:|---:|---:|---:|
+| Fetch 100K rows, median (s) | 5.912 | 11.661 | 13.083 | 18.716 |
+
+The scan used the same December 8 driver and host with a 105-column fixture.
+Timing includes worker startup, connection setup, conversion, and full result
+transfer. [Wide-scan results and methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
+
+### OLAP SQL on managed tables
+
+At scale factor 0.1, the latest Arrow profile brought the Redis total across
+134 SSB, TPC-H, and TPC-DS queries down to **43.5543 s**, 55.2% below the
+December 11 Arrow run. PostgreSQL 18.7 totaled **36.5949 s** in the latest run.
+Times are sums of per-query full-fetch medians, in seconds.
+
+| Suite | Queries | Redis native (Dec 8) | Redis Arrow (Dec 11) | Redis Arrow `fastest` (Dec 13) | PostgreSQL 18.7 (Dec 13) |
+|---|---:|---:|---:|---:|---:|
+| SSB | 13 | 2.0288 | 2.0299 | 0.2235 | 0.2841 |
+| TPC-H | 22 | 23.8779 | 23.0677 | 2.7442 | 1.1148 |
+| TPC-DS | 99 | 78.2207 | 72.1395 | 40.5866 | 35.1959 |
+| **Total** | **134** | **104.1274** | **97.2371** | **43.5543** | **36.5949** |
+
+The Redis columns come from separate runs with different revisions and
+settings. December 11 enabled module compute with aggregate pushdown disabled.
+December 13 used driver `63ae0d12` and Arrow module 0.10.0 (`791603b1`) with
+module compute, exact aggregate pushdown, and managed Arrow projections.
+Each suite ran on a dedicated Arm64 EC2 m7g.2xlarge with verified active 4× QPF
+and RESP3 over TLS. All 2,144 executions in the December 13 run passed
+validation against DuckDB, including one warm-up and three timed fetches per
+query and engine. [EC2 benchmark method](benchmarks/olap-release/ec2/README.md) ·
+[Native results](benchmarks/olap-release/results/main906-sf01-ec2-2026-12-08/README.md) ·
+[December 11 Arrow results](benchmarks/olap-release/results/arrow-star-batches-sf01-ec2-2026-12-11/RESULTS.md) ·
+[Benchmark history](benchmarks/olap-release/HISTORY.md)
 
 ## Compatibility and validation
 
