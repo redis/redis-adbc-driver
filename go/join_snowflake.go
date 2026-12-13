@@ -969,6 +969,7 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 	}
 	var grant, chunks int
 	var last int64
+	chunkRows := starChunkRows
 	defer func() {
 		if grant > 0 && e.workerGrant != nil {
 			e.workerGrant.Store(int64(grant))
@@ -998,7 +999,10 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 			return true, cancelled(ctx)
 		}
 		defer e.workerBudget.release(grant)
-		if chunks = starFactChunkCount(last, grant); chunks == 0 {
+		if indexRanges {
+			chunkRows = arrowFilterWindow
+		}
+		if chunks = starFactChunkCountFor(last, grant, chunkRows); chunks == 0 {
 			return false, nil
 		}
 		// The full predicate is checked on every candidate from either source.
@@ -1057,7 +1061,7 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 					req.flexCandidates = cands.split(candBounds[chunk][0], candBounds[chunk][1], nil)
 				} else {
 					bounds := starFactChunkRange(last, chunks, chunk)
-					bounds.cap = starChunkRows
+					bounds.cap = chunkRows
 					if indexRanges {
 						bounds.hi = min(bounds.hi, last)
 					}
