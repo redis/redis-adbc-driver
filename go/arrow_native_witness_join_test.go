@@ -36,3 +36,14 @@ func TestNativeWitnessReceipt(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeWitnessDistinctSlots(t *testing.T) {
+	if !distinctNativeWitnessSlots([4]int{3, 2, 4, 0}) {
+		t.Fatal("declined four distinct slots")
+	}
+	for _, invalid := range [][4]int{{0, 1, 0, 3}, {0, 0, 1, 2}, {4, 1, -1, 3}} {
+		if distinctNativeWitnessSlots(invalid) {
+			t.Fatalf("accepted overlapping or unavailable slots %v", invalid)
+		}
+	}
+}

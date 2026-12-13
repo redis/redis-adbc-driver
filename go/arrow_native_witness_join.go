@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -106,7 +107,10 @@ func (w *arrowNativeWitnessPair) tableJoinProgram(item *joinItem, program arrowT
 		left, right = right, left
 	}
 	lateLeft, lateRight := nativeWitnessProbeSlot(program, bound, left), nativeWitnessProbeSlot(program, bound, right)
-	if order < 0 || supplier < 0 || lateLeft < 0 || lateRight < 0 || lateLeft == lateRight {
+	if !distinctNativeWitnessSlots([4]int{order, supplier, lateLeft, lateRight}) {
+		return nil, false
+	}
+	if slices.ContainsFunc(program.Dimensions, func(dim arrowMultiJoinDimension) bool { return dim.Pages <= 0 }) {
 		return nil, false
 	}
 	for i, dim := range program.Dimensions {
@@ -116,6 +120,11 @@ func (w *arrowNativeWitnessPair) tableJoinProgram(item *joinItem, program arrowT
 		}
 	}
 	return nil, false
+}
+
+func distinctNativeWitnessSlots(slots [4]int) bool {
+	slices.Sort(slots[:])
+	return slots[0] >= 0 && slots[0] != slots[1] && slots[1] != slots[2] && slots[2] != slots[3]
 }
 
 func nativeWitnessProbeSlot(program arrowTableJoinProgram, bound arrowFixedBinding, name string) int {
