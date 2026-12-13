@@ -67,6 +67,7 @@ type arrowHashScanMetrics struct {
 	preparedStarCompositeKeySkips                                                                              atomic.Int64
 	preparedSnowflakeCapSkips, preparedSnowflakeCapHits                                                        atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
+	segmentFilteredMembershipPages, segmentFilteredMembershipKeys                                              atomic.Int64
 	segmentSemiHashFilteredRows                                                                                atomic.Int64
 	segmentSemiReusedPages, segmentSemiPositionalPages                                                         atomic.Int64
 	segmentSemiWitnessPruned, segmentSemiWitnessKeyBytes                                                       atomic.Int64
@@ -162,6 +163,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"projected_distinct_anti_groups":       m.projectedDistinctAntiGroups.Load(),
 		"streamed_distinct_keys":               m.streamedDistinctKeys.Load(),
 		"segment_semijoin_keyset_pages":        m.segmentSemiKeysetPages.Load(),
+		"segment_filtered_membership_pages":    m.segmentFilteredMembershipPages.Load(),
+		"segment_filtered_membership_keys":     m.segmentFilteredMembershipKeys.Load(),
 		"segment_semijoin_keyset_bytes":        m.segmentSemiKeysetBytes.Load(),
 		"segment_semijoin_hash_filtered_rows":  m.segmentSemiHashFilteredRows.Load(),
 		"segment_semijoin_reused_pages":        m.segmentSemiReusedPages.Load(),

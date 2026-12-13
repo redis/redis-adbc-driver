@@ -1552,6 +1552,12 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 		return rows, nil
 	}
 	if !sq.correlated {
+		if rows, handled, err := e.projectedMembershipRows(ctx, sq); handled {
+			if err == nil {
+				e.cache.sub[sq] = rows
+			}
+			return rows, err
+		}
 		if rows, handled, err := e.scalarCohortRows(ctx, sq); handled {
 			if err == nil {
 				e.cache.sub[sq] = rows
