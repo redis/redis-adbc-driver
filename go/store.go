@@ -1182,6 +1182,16 @@ func (s *store) getTable(ctx context.Context, schema, table string) (*tableMeta,
 		return s.foreignTable(ctx, table)
 	}
 	meta, err := s.getTableMetadata(ctx, schema, table)
+	if proofs := snapshotJoinValidationOf(ctx, s); proofs != nil {
+		if err == nil && proofs.add(ctx, meta) {
+			return meta, nil
+		}
+		// Resolve earlier proof errors before a metadata miss can fall back
+		// to a view or an unsupported descriptor can start another read.
+		if proofErr := proofs.finish(ctx); proofErr != nil {
+			return nil, proofErr
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

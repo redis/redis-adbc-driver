@@ -201,7 +201,7 @@ func TestSnapshotPointValidSequenceProfile(t *testing.T) {
 					probes[i] = snapshotSegmentProbe{segment: segments[i], proof: &snapshotSegmentValidation{done: make(chan struct{})}}
 				}
 				beforePools := proofClient.PoolStats()
-				impl.store.validateSnapshotSegments(proofCtx, probes)
+				impl.store.validateSnapshotSegments(proofCtx, probes, false)
 				afterPools := proofClient.PoolStats()
 				sample.ProofPoolDeltas = map[string]pointValidPoolDelta{"main": pointValidPoolDifference(beforePools, afterPools)}
 				if beforePools.PipelineStats != nil && afterPools.PipelineStats != nil {
