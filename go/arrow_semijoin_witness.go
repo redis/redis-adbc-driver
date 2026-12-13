@@ -191,12 +191,14 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 	}
 	pin := snapshotOf(ctx).pin
 	pagesRead, bytesRead := 0, 0
+	// Include space for the physical page keys and RESP framing.
+	pipeline := min(4, arrowHashScanRequestBytes/(len(keyArg)+len(program)+8192))
 	for start := 0; start < len(pages); {
 		if err := pin.valid(ctx); err != nil {
 			return false
 		}
 		var requests []arrowHashRequest
-		for len(requests) < 4 && start < len(pages) {
+		for len(requests) < pipeline && start < len(pages) {
 			end := min(start+arrowSegmentKeysetPages, len(pages))
 			args := []string{arrowSegmentKeyWitnessCommand, first.key, first.witness, program, keyArg}
 			for _, i := range pages[start:end] {
