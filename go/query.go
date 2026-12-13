@@ -3152,6 +3152,9 @@ func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp whe
 	if groups, handled, err := e.unmanagedCountDistinct(ctx, plan, wp, aggs, params); handled {
 		return groups, err
 	}
+	if groups, handled, err := e.streamJoinedDistinctAnti(ctx, plan, aggs, params); handled {
+		return groups, err
+	}
 	if e.gpu != nil {
 		return e.serialDriverAggregate(ctx, plan, wp, aggs, params)
 	}

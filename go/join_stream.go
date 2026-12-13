@@ -410,10 +410,17 @@ func (e *executor) planPreparedStarShape(ctx context.Context, jp *joinPlan, need
 			}
 			x = segmentStarConstant(x, segmentEnv)
 		}
-		if movable && len(idx) == 1 && starPurePredicate(x, types) {
-			s.filters[idx[0]] = append(s.filters[idx[0]], x)
-			columnRefs(x, s.need)
-			continue
+		if movable && len(idx) == 1 {
+			relation := idx[0]
+			pure := starPurePredicate(x, types)
+			if !pure && ctx.Value(streamedDistinctAntiKey{}) != nil {
+				_, _, _, pure = bindArrowSegmentLike(jp.items[relation].view(), x)
+			}
+			if pure {
+				s.filters[relation] = append(s.filters[relation], x)
+				columnRefs(x, s.need)
+				continue
+			}
 		}
 		b, ok := x.(*Binary)
 		if !ok || b.Op != "=" {
