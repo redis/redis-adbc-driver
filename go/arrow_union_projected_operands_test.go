@@ -53,7 +53,7 @@ func TestProjectedUnionOperandsKeepGlobalDistinct(t *testing.T) {
 		h.exec("DROP TABLE IF EXISTS " + name)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + name) })
 	}
-	h.exec(`CREATE TABLE it_uo_fact AS SELECT * FROM (VALUES
+	h.exec(`CREATE TABLE it_uo_fact AS SELECT d,k,ord,q,CAST(amt AS DECIMAL(7,2)) AS amt,lane FROM (VALUES
 		(1,1,10,5,12.00,1),(1,2,11,3,10.00,2),(1,2,12,4,11.00,3),
 		(1,4,13,100,100.00,3)) t(d,k,ord,q,amt,lane)`)
 	// The unreferenced item varies every output field except g, making NULL
@@ -63,7 +63,7 @@ func TestProjectedUnionOperandsKeepGlobalDistinct(t *testing.T) {
 		(2,9,2,NULL,4,'wanted'),(3,8,5,%s,9,'wanted'),(4,8,5,7,9,'excluded')) t(k,b,c,g,m,label)`
 	h.exec(fmt.Sprintf(createItem, "it_uo_item", "NULL"))
 	h.exec(`CREATE TABLE it_uo_date AS SELECT * FROM (VALUES (1,2001),(2,2002)) t(k,y)`)
-	h.exec(`CREATE TABLE it_uo_return AS SELECT * FROM (VALUES
+	h.exec(`CREATE TABLE it_uo_return AS SELECT ord,k,qty,CAST(amt AS DECIMAL(7,2)) AS amt FROM (VALUES
 		(10,1,2,2.00),(10,2,50,50.00),
 		(12,2,NULL,NULL),(12,2,NULL,NULL)) t(ord,k,qty,amt)`)
 	const leaf = `SELECT d.y,i.b,i.c,i.g,i.m,f.q-COALESCE(r.qty,0) qty,f.amt-COALESCE(r.amt,0.0) amt
