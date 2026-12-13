@@ -24,6 +24,7 @@ const (
 	arrowTableJoinExpressionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V5"
 	arrowTableJoinConditionalCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V6"
 	arrowTableJoinTextAnyCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V7"
+	arrowTableJoinIntegerSetCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V9"
 	arrowTableJoinAntiPlanCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V8"
 	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations       = 5
@@ -55,6 +56,7 @@ type arrowTableJoinProgram struct {
 	Keys               [][2]int                     `json:"keys,omitempty"`
 	Dimensions         []arrowMultiJoinDimension    `json:"dimensions,omitempty"`
 	TextFilters        []arrowMultiJoinTextFilter   `json:"text_filters,omitempty"`
+	IntegerSets        []arrowTableJoinIntegerSet   `json:"integer_in,omitempty"`
 	TextAny            [][]arrowMultiJoinTextFilter `json:"text_any,omitempty"`
 	Comparisons        []arrowJoinComparison        `json:"comparisons,omitempty"`
 	GroupYears         []int                        `json:"group_years,omitempty"`
@@ -112,6 +114,10 @@ func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 }
 
 func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions, conditionalSums bool) (arrowFixedBinding, arrowTableJoinProgram, bool) {
+	return bindArrowTableJoinSelectors(plan, wp, aggs, env, build, expressions, conditionalSums, false)
+}
+
+func bindArrowTableJoinSelectors(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions, conditionalSums, integerSets bool) (arrowFixedBinding, arrowTableJoinProgram, bool) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	jp := plan.meta.join
@@ -163,6 +169,7 @@ func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 	expressions = expressions && !program.Left
 	var filters []Expr
 	var textColumns []columnMeta
+	var integerColumns []columnMeta
 	var comparisons [][2]columnMeta
 	if where := arrowWherePredicate(wp); where != nil {
 		for _, expr := range conjuncts(where, nil) {
@@ -183,12 +190,26 @@ func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 					program.Comparisons = append(program.Comparisons, arrowJoinComparison{Op: op})
 					continue
 				}
-				if col, predicate, ok := bindArrowMultiJoinText(plan.meta, expr, true); ok {
+				col, predicate, text := bindArrowMultiJoinText(plan.meta, expr, true)
+				if integerSets && !text {
+					col, predicate, text = bindArrowMultiJoinLike(plan.meta, expr)
+				}
+				if text {
 					if len(textColumns) == 16 {
 						return bound, program, false
 					}
 					textColumns = append(textColumns, col)
 					program.TextFilters = append(program.TextFilters, predicate)
+					continue
+				}
+			}
+			if integerSets && !program.Left {
+				if col, values, ok := bindArrowTableJoinIntegerSet(plan.meta, expr); ok {
+					if len(integerColumns) == arrowTableJoinIntegerSetLimit {
+						return bound, program, false
+					}
+					integerColumns = append(integerColumns, col)
+					program.IntegerSets = append(program.IntegerSets, arrowTableJoinIntegerSet{Values: values})
 					continue
 				}
 			}
@@ -199,7 +220,7 @@ func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 		return bound, program, false
 	}
 
-	bound, ok := bindArrowFixedPlanExpressions(plan, wherePlan{residual: andAll(filters)}, aggs, env, true, false, true, false, expressions, conditionalSums)
+	bound, ok := bindArrowFixedPlanExpressions(plan, wherePlan{residual: andAll(filters)}, aggs, env, true, false, true, integerSets, expressions, conditionalSums)
 	if !ok {
 		return bound, program, false
 	}
@@ -213,6 +234,9 @@ func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 	}
 	for i, col := range textColumns {
 		program.TextFilters[i].Field = bound.slot(col)
+	}
+	for i, col := range integerColumns {
+		program.IntegerSets[i].Field = bound.slot(col)
 	}
 	for _, pair := range keys {
 		program.Keys = append(program.Keys, [2]int{bound.slot(pair[0]), bound.slot(pair[1])})
@@ -424,16 +448,20 @@ func tableJoinBuildRows(table *tableMeta, program arrowTableJoinProgram) int64 {
 // predicate. LEFT joins keep their required direction, and all module limits
 // still apply before a candidate can become the build relation.
 func bindArrowTableJoinBuild(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions, conditionalSums, prunePages bool) (arrowFixedBinding, arrowTableJoinProgram, int, bool) {
+	return bindArrowTableJoinBuildSelectors(plan, wp, aggs, env, build, expressions, conditionalSums, prunePages, false)
+}
+
+func bindArrowTableJoinBuildSelectors(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions, conditionalSums, prunePages, integerSets bool) (arrowFixedBinding, arrowTableJoinProgram, int, bool) {
 	jp := plan.meta.join
 	m := jp.items[build].base
 	if *m.SnapshotRows > arrowTableJoinBuildRows || len(m.SnapshotArrow.Pages) > arrowTableJoinBuildPages {
 		return arrowFixedBinding{}, arrowTableJoinProgram{}, build, false
 	}
-	bound, program, ok := bindArrowTableJoinOptions(plan, wp, aggs, env, build, expressions, conditionalSums)
+	bound, program, ok := bindArrowTableJoinSelectors(plan, wp, aggs, env, build, expressions, conditionalSums, integerSets)
 	other := jp.items[1-build].base
 	if ok && prunePages && !program.Left &&
 		*other.SnapshotRows <= arrowTableJoinBuildRows && len(other.SnapshotArrow.Pages) <= arrowTableJoinBuildPages {
-		otherBound, otherProgram, otherOK := bindArrowTableJoinOptions(plan, wp, aggs, env, 1-build, expressions, conditionalSums)
+		otherBound, otherProgram, otherOK := bindArrowTableJoinSelectors(plan, wp, aggs, env, 1-build, expressions, conditionalSums, integerSets)
 		if otherOK && tableJoinBuildRows(other, otherProgram) < tableJoinBuildRows(m, program) {
 			bound, program, build = otherBound, otherProgram, 1-build
 		}
@@ -510,7 +538,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		expressions := direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS")
 		conditionalSums := expressions && direct.segmentJoinConditionalSums && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_CONDITIONAL_SUMS")
-		bound, program, build, ok = bindArrowTableJoinBuild(plan, wp, aggs, env, build, expressions, conditionalSums, prunePages)
+		projectedDistinct, _ := ctx.Value(projectedDistinctAntiKey{}).(bool)
+		integerSets := projectedDistinct && direct.segmentJoinIntegerSets
+		bound, program, build, ok = bindArrowTableJoinBuildSelectors(plan, wp, aggs, env, build, expressions, conditionalSums, prunePages, integerSets)
+		if integerSets && len(program.IntegerSets) == 0 {
+			return nil, false, nil
+		}
 		choice.order = []int{1 - build, build}
 	}
 	if !ok {
@@ -622,6 +655,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	if slices.ContainsFunc(program.Dimensions, func(dim arrowMultiJoinDimension) bool { return dim.Anti }) {
 		prepare = arrowTableJoinAntiPlanCommand
+	}
+	if len(program.IntegerSets) != 0 {
+		prepare = arrowTableJoinIntegerSetCommand
 	}
 	var witnessKeys []string
 	if native != nil {
@@ -997,6 +1033,9 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 		return true, err
 	}
 	if automaticSegmentDenied(ctx, err) {
+		return false, nil
+	}
+	if command == arrowTableJoinIntegerSetCommand && strings.HasPrefix(err.Error(), "ERR unknown command") {
 		return false, nil
 	}
 	if command == arrowTableJoinProjectionCommand && ctx.Value(arrowRetainedRangeCountKey{}) != nil &&
