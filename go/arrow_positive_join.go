@@ -24,6 +24,8 @@ const (
 	arrowPositiveBuildBytes      = 16 * 1024 * 1024
 	arrowPositiveMatchSlots      = 32 * 1024
 	arrowPositiveProbePages      = 8
+	arrowPositiveProbePipeline   = 4
+	arrowPositiveWidePipeline    = 8
 )
 
 func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPlan, witness semiWitnessPlan,
@@ -166,14 +168,18 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 	}
 	merged := make([]byte, (slots+7)/8)
 	partial := make([]byte, 4+len(merged))
+	pipeline := arrowPositiveProbePipeline
+	if os.Getenv("REDIS_ARROW_POSITIVE_WIDE_PIPELINE") == "1" {
+		pipeline = arrowPositiveWidePipeline
+	}
 	for start := 0; start < len(pages); {
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
-		var requests [4]arrowHashRequest
-		var inputRows [4]int
+		var requests [arrowPositiveWidePipeline]arrowHashRequest
+		var inputRows [arrowPositiveWidePipeline]int
 		n := 0
-		for n < len(requests) && start < len(pages) {
+		for n < pipeline && start < len(pages) {
 			batch := pages[start:min(start+arrowPositiveProbePages, len(pages))]
 			args := []string{arrowPositiveJoinCommand, handle, "probe", strconv.Itoa(len(batch))}
 			for _, page := range batch {
