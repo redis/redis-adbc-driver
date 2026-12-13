@@ -11,10 +11,17 @@ import (
 	"github.com/apache/arrow-adbc/go/adbc"
 )
 
-// Aggregate the right side of a LEFT equijoin by key before examining the
-// left input. Each left row contributes the exact number of non-NULL right
-// values. An unmatched row and a matched all-NULL group both contribute zero.
-func (e *executor) arrowLeftJoinCounts(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, bool, error) {
+type arrowLeftCountSource struct {
+	left, right              *tableMeta
+	leftKey, rightKey, value columnMeta
+	filters                  []Expr
+	countAt                  int
+}
+
+func (e *executor) bindArrowLeftCountSource(ctx context.Context, plan *selectPlan) *arrowLeftCountSource {
+	if plan.meta == nil {
+		return nil
+	}
 	snapshot := snapshotOf(ctx)
 	jp := plan.meta.join
 	if jp == nil || snapshot == nil || snapshot.pin == nil || snapshot.write || snapshot.maintenance || ctx.Value(arrowHashScanKey{}) == nil || e.retained != nil || e.gpu != nil || len(jp.items) != 2 || jp.items[1].kind != "LEFT" ||
@@ -23,20 +30,20 @@ func (e *executor) arrowLeftJoinCounts(ctx context.Context, plan *selectPlan, pa
 		plan.distinct || len(plan.outerAggs) != 0 || len(plan.extraNeed) != 0 ||
 		plan.sel.Limit != nil || plan.sel.Offset != nil ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREAGGREGATE") {
-		return nil, false, nil
+		return nil
 	}
 	left, right := jp.items[0], jp.items[1]
 	for _, item := range jp.items {
 		if item.lateral != nil || item.natural || len(item.using) != 0 || len(item.scopeRels) != 0 || item.isolated ||
 			item == left && len(item.pushed) != 0 || len(item.extra) != 0 || !managedRowIDTable(item.base) ||
 			item.base.SnapshotRows == nil || *item.base.SnapshotRows > 1024*1024 || snapshotOwns(ctx, item.base.prefix()) {
-			return nil, false, nil
+			return nil
 		}
 	}
 	leftView, rightView := left.view(), right.view()
 	groupKey, ok := arrowFixedColumn(leftView, plan.sel.GroupBy[0])
 	if !ok || !groupKey.Type.Kind.isInteger() {
-		return nil, false, nil
+		return nil
 	}
 	var rightKey columnMeta
 	var filters []Expr
@@ -56,7 +63,7 @@ func (e *executor) arrowLeftJoinCounts(ctx context.Context, plan *selectPlan, pa
 		}
 		items, movable := jp.itemsOf(term)
 		if !movable || len(items) != 1 || items[0] != 1 || !safeLeftCountFilter(term, rightView.types()) {
-			return nil, false, nil
+			return nil
 		}
 		filters = append(filters, term)
 	}
@@ -64,34 +71,51 @@ func (e *executor) arrowLeftJoinCounts(ctx context.Context, plan *selectPlan, pa
 	if rightKey.Name == "" || len(aggs) != 1 || slices.ContainsFunc(right.pushed, func(expr Expr) bool {
 		return !slices.Contains(filters, expr)
 	}) {
-		return nil, false, nil
+		return nil
 	}
 	count := aggs[0]
 	if count.Name != "COUNT" || count.Star || count.Distinct || count.Filter != nil ||
 		len(count.OrderBy) != 0 || len(count.Args) != 1 {
-		return nil, false, nil
+		return nil
 	}
 	value, ok := arrowFixedColumn(rightView, count.Args[0])
 	if !ok {
-		return nil, false, nil
+		return nil
 	}
 	groupFirst := exprEqual(plan.items[0].expr, plan.sel.GroupBy[0])
 	if groupFirst && !exprEqual(plan.items[1].expr, count) ||
 		!groupFirst && (!exprEqual(plan.items[0].expr, count) || !exprEqual(plan.items[1].expr, plan.sel.GroupBy[0])) {
+		return nil
+	}
+	countAt := 1
+	if !groupFirst {
+		countAt = 0
+	}
+	return &arrowLeftCountSource{left: leftView, right: rightView, leftKey: groupKey, rightKey: rightKey,
+		value: value, filters: filters, countAt: countAt}
+}
+
+// Aggregate the right side of a LEFT equijoin by key before examining the
+// left input. Each left row contributes the exact number of non-NULL right
+// values. An unmatched row and a matched all-NULL group both contribute zero.
+func (e *executor) arrowLeftJoinCounts(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, bool, error) {
+	source := e.bindArrowLeftCountSource(ctx, plan)
+	if source == nil {
 		return nil, false, nil
 	}
-	counts, projected, err := e.readArrowProjectedLeftCounts(ctx, rightView, rightKey, value, filters)
+	counts, projected, err := e.readArrowProjectedLeftCounts(ctx, source.right, source.rightKey, source.value, source.filters)
 	if err != nil {
 		return nil, true, err
 	}
 	if !projected {
 		counts = make(map[int64]int64)
-		if err := e.scanArrowCountJoinColumns(ctx, rightView, params, andAll(filters), []columnMeta{rightKey, value}, func(row []Value) error {
-			if !row[0].Null && !row[1].Null {
-				counts[row[0].I]++
-			}
-			return nil
-		}); err != nil {
+		if err := e.scanArrowCountJoinColumns(ctx, source.right, params, andAll(source.filters),
+			[]columnMeta{source.rightKey, source.value}, func(row []Value) error {
+				if !row[0].Null && !row[1].Null {
+					counts[row[0].I]++
+				}
+				return nil
+			}); err != nil {
 			return nil, true, err
 		}
 	}
@@ -100,13 +124,10 @@ func (e *executor) arrowLeftJoinCounts(ctx context.Context, plan *selectPlan, pa
 		value int64
 		null  bool
 	}
-	countAt := 1
-	if !groupFirst {
-		countAt = 0
-	}
+	countAt := source.countAt
 	seen := make(map[key]int)
 	var result [][]Value
-	err = e.scanArrowCountJoinColumns(ctx, leftView, params, nil, []columnMeta{groupKey}, func(row []Value) error {
+	err = e.scanArrowCountJoinColumns(ctx, source.left, params, nil, []columnMeta{source.leftKey}, func(row []Value) error {
 		col := row[0]
 		k := key{col.I, col.Null}
 		var n int64

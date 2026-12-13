@@ -120,19 +120,49 @@ func (e *executor) buildProjectedSemiKeys(ctx context.Context, sq *Subquery, r *
 	if !ok {
 		return false
 	}
-	m := sq.semi.plan.meta
+	keyset, pages, err := e.readProjectedIntegerKeyset(ctx, sq.semi.plan.meta, col)
+	if err != nil {
+		r.projectedErr = err
+		return true
+	}
+	if keyset == nil {
+		return false
+	}
+	r.projectedKeys, r.built = keyset, true
+	r.groups, r.probed, r.rowGroups = nil, nil, nil
+	r.rows = 0
+	var distinct []Value
+	for i, value := range keyset.bits {
+		r.rows += bits.OnesCount8(value)
+		for value != 0 && len(distinct) <= maxUnionTerms {
+			n := bits.TrailingZeros8(value)
+			distinct = append(distinct, intValue(col.Type, keyset.lo+int64(8*i+n)))
+			value &= value - 1
+		}
+	}
+	r.distinct = [][]Value{distinct}
+	if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+		m.segmentSemiKeysetPages.Add(int64(pages))
+		m.segmentSemiKeysetBytes.Add(int64(len(keyset.bits) * ((pages + arrowSegmentKeysetPages - 1) / arrowSegmentKeysetPages)))
+	}
+	return true
+}
+
+// readProjectedIntegerKeyset reads a bounded exact membership bitmap over
+// one immutable projected integer column. The caller proves eligibility.
+func (e *executor) readProjectedIntegerKeyset(ctx context.Context, m *tableMeta, col columnMeta) (*segmentSemiKeys, int, error) {
 	p := m.SnapshotArrow
 	pages, err := p.allPages(*m.SnapshotRows)
 	if err != nil {
-		return false
+		return nil, 0, nil
 	}
 	lo, hi, ok := projectedSemiKeyBounds(p, pages, col.field())
 	if !ok {
-		return false
+		return nil, 0, nil
 	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
-		return false
+		return nil, 0, nil
 	}
 	width := uint64(hi) - uint64(lo) + 1
 	keyset := &segmentSemiKeys{lo: lo, hi: hi, bits: make([]byte, (width+7)/8)}
@@ -140,8 +170,7 @@ func (e *executor) buildProjectedSemiKeys(ctx context.Context, sq *Subquery, r *
 	pin := snapshotOf(ctx).pin
 	for start := 0; start < len(pages); {
 		if err := pin.valid(ctx); err != nil {
-			r.projectedErr = err
-			return true
+			return nil, 0, err
 		}
 		var requests []arrowHashRequest
 		for len(requests) < 4 && start < len(pages) {
@@ -166,8 +195,7 @@ func (e *executor) buildProjectedSemiKeys(ctx context.Context, sq *Subquery, r *
 			return nil
 		})
 		if err != nil {
-			r.projectedErr = arrowHashReadError(ctx, arrowSegmentKeysetCommand, err)
-			return true
+			return nil, 0, arrowHashReadError(ctx, arrowSegmentKeysetCommand, err)
 		}
 		refused := false
 		for _, reply := range replies {
@@ -180,33 +208,14 @@ func (e *executor) buildProjectedSemiKeys(ctx context.Context, sq *Subquery, r *
 				refused = true
 				continue
 			}
-			r.projectedErr = arrowHashReadError(ctx, arrowSegmentKeysetCommand, reply.err)
-			return true
+			return nil, 0, arrowHashReadError(ctx, arrowSegmentKeysetCommand, reply.err)
 		}
 		if refused {
-			return false
+			return nil, 0, nil
 		}
 	}
 	if err := pin.valid(ctx); err != nil {
-		r.projectedErr = err
-		return true
+		return nil, 0, err
 	}
-	r.projectedKeys, r.built = keyset, true
-	r.groups, r.probed, r.rowGroups = nil, nil, nil
-	r.rows = 0
-	var distinct []Value
-	for i, value := range keyset.bits {
-		r.rows += bits.OnesCount8(value)
-		for value != 0 && len(distinct) <= maxUnionTerms {
-			n := bits.TrailingZeros8(value)
-			distinct = append(distinct, intValue(col.Type, lo+int64(8*i+n)))
-			value &= value - 1
-		}
-	}
-	r.distinct = [][]Value{distinct}
-	if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
-		m.segmentSemiKeysetPages.Add(int64(len(pages)))
-		m.segmentSemiKeysetBytes.Add(int64(len(keyset.bits) * ((len(pages) + arrowSegmentKeysetPages - 1) / arrowSegmentKeysetPages)))
-	}
-	return true
+	return keyset, len(pages), nil
 }
