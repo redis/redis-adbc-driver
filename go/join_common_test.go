@@ -59,6 +59,17 @@ func TestLocalJoinQ19PartDisjunction(t *testing.T) {
 	if err != nil || strings.Count(wp.query, "@p_size:") != 2 || strings.Count(wp.query, "@p_container:") != 2 || wp.residual == nil {
 		t.Fatalf("part-side disjunction did not reach the Search candidates with a recheck: %+v, %v", wp, err)
 	}
+	// Without an index for every arm term, preserve the safe equality union
+	// and the complete predicate recheck rather than emitting a partial OR.
+	for i := range part.Columns {
+		if part.Columns[i].field() == "p_size" {
+			part.Columns[i].Indexed = false
+		}
+	}
+	wp, err = e.planWhere(context.Background(), predicate, part, nil)
+	if err != nil || wp.query != "@p_brand:{small | large}" || wp.residual != predicate {
+		t.Fatalf("unindexed range lost the safe union or full recheck: %+v, %v", wp, err)
+	}
 	missing := parseTestExpr(t, "(p_brand='b' AND p_size=1) OR l_shipmode='AIR'")
 	bindCommonFixture(missing)
 	if got := jp.localJoinDisjunctions(missing); len(got) != 0 {
