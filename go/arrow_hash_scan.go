@@ -116,6 +116,7 @@ type arrowHashScanMetrics struct {
 	projectedExistsDemandBindings                                                                              atomic.Int64
 	projectedJoinedExists                                                                                      atomic.Int64
 	groupedSumPivots                                                                                           atomic.Int64
+	groupedIntegerSumPivots                                                                                    atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
@@ -287,6 +288,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"projected_exists_demand_bindings":     m.projectedExistsDemandBindings.Load(),
 		"managed_projected_joined_exists":      m.projectedJoinedExists.Load(),
 		"grouped_sum_pivots":                   m.groupedSumPivots.Load(),
+		"grouped_integer_sum_pivots":           m.groupedIntegerSumPivots.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
 		"hmget_pages":                          m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
