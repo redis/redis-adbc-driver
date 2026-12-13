@@ -680,6 +680,10 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 	for _, expr := range cross {
 		e.projectedSnowflakeRanges(ctx, jp, s, expr, outer)
 	}
+	sidewaysSourceFilters := e.projectedSnowflakeDimensionBounds(ctx, jp, s, parent, edges, outer)
+	if sidewaysSourceFilters == nil {
+		sidewaysSourceFilters = s.filters
+	}
 	// branchOf is the fact's child whose subtree holds an item.
 	branchOf := func(i int) int {
 		for parent[i] != s.fact && parent[i] >= 0 {
@@ -721,7 +725,9 @@ func (e *executor) planSnowflakeShape(ctx context.Context, jp *joinPlan, need ma
 		}
 		// cross holds every condition but the tree edges (and filters).
 		dim.unfiltered = starDimensionUnfiltered(jp, s.filters, members, cross)
-		dim.constrained = starDimensionConstrained(jp, s.filters, members, cross)
+		// A bound inferred from an equality narrows physical reads without
+		// making that child a source of new independent sideways constraints.
+		dim.constrained = starDimensionConstrained(jp, sidewaysSourceFilters, members, cross)
 		s.dims = append(s.dims, dim)
 	}
 	// A residual equality between two inner branches (TPC-DS Q72's
