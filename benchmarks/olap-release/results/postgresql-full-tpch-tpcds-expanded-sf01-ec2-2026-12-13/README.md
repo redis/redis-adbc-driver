@@ -12,6 +12,8 @@ December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 q
 | Expanded, driver `71a88646` to `4c023178`, module `93dd82ad` | TPC-DS | 38.244 s | 37.392 s | 35.572 s | 20/99 |
 | Expanded plus projected partsupp availability, driver `71a88646` to `a80b0ade`, module `bd1e273c` | TPC-H | 1.666 s | 1.369 s | 1.143 s | 8/22 |
 | Narrow to wider physical projection, driver `2e1ed548` to `ef928356`, module `bd1e273c` to `b5ba9462` | TPC-DS | 35.406 s | 34.054 s | 35.666 s | 21/99 |
+| Part projection and V9, then add the projected LEFT-join histogram, driver `95a677df` to `170a85c0`, module `3ca431a1` | TPC-H | 1.293 s | 1.179 s | 1.207 s | 9/22 |
+| Wider projection with the DATE proof, driver `ef928356` to `76d90632`, module `b5ba9462` | TPC-DS | 34.054 s | 32.839 s | 35.560 s | 21/99 |
 
 The per-query margin is the larger of 20% and 5 ms above PostgreSQL. The overall comparison also requires both Redis suite totals to equal or beat PostgreSQL. The expanded profile is held constant between its baseline and candidate. The canonical profile is a separate historical comparison.
 
@@ -23,6 +25,10 @@ The wider projection retained all baseline fields and added the columns listed i
 
 The wider phase reduced Q77 from 950.410 ms to 35.778 ms and Q36 from 518.860 ms to 47.339 ms. Q25 returned the same empty result in 271.082 ms, up from 147.873 ms, with twice the scan rows, pages, wire batches, and IPC bytes. The partsupp-profile TPC-H pair reproduced all 88 result digests per engine and passed all 22 query validators.
 
+The last two rows are independent matched suites. Redis beat the sum of PostgreSQL medians in each, and 30 of 121 queries met the per-query margin. The TPC-H pair reproduced all 88 result digests for each of the four engines. The TPC-DS pair reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 392 ClickHouse digests, with all engine results passing validation. Across the 98 DATE-proof queries excluding Q4, Redis totaled 29.610 s and PostgreSQL totaled 14.416 s.
+
+The full TPC-H candidate used projected histograms for Q13 at 30.241 ms versus PostgreSQL at 94.021 ms, and native distinct tuples for Q16 at 99.772 ms versus 47.069 ms. TPC-H Q4 remains the largest gap at 99.668 ms above PostgreSQL. The DATE proof reduced full-suite Q95 from 760.350 ms to 12.342 ms in TPC-DS. Q23 remains the largest TPC-DS gap.
+
 ## Targeted controls
 
 Each row uses the same fixture and projection between its Redis control and candidate. Each run checked full results. Timing rows show separate targeted studies from the full matrix.
@@ -31,6 +37,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | --- | --- | ---: | ---: | ---: |
 | Prune the build chain before probing facts | TPC-H Q5 | 56.090 ms | 40.670 ms | 25.012 ms |
 | Lower a conditional share to a projected native join | TPC-H Q8 | 346.466 ms | 32.465 ms | 36.322 ms |
+| Build the customer count histogram from projected keys | TPC-H Q13 | 158.845 ms | 29.421 ms | 84.048 ms |
 | Use native integer selectors and reduce distinct join tuples | TPC-H Q16 | 213.960 ms | 98.765 ms | 47.682 ms |
 | Preserve correlated part filters in the Search candidates | TPC-H Q19 | 46.419 ms | 36.675 ms | 5.515 ms |
 | Activate the native witness on 180 pages | TPC-H Q21 | 139.722 ms | 45.808 ms | 69.095 ms |
@@ -41,6 +48,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Share a pinned empty-input proof | TPC-DS Q88 | 801.125 ms | 28.893 ms | 36.871 ms |
 | Prove the filtered dimension empty before running subqueries | TPC-DS Q95 | 781.848 ms | 12.483 ms | 2.310 ms |
 | Build exact joined EXISTS key sets | TPC-DS Q35 | 1,040.327 ms | 537.107 ms | 102.120 ms |
+| Apply the proven EXISTS keys before joining customer inputs | TPC-DS Q35 | 529.129 ms | 207.820 ms | 100.863 ms |
 
 Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
 
