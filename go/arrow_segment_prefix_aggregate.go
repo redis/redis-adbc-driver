@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 const arrowSegmentPrefixAggregateCommand = "ARROW.SEGMENT.PREFIXAGG"
@@ -166,27 +167,60 @@ func (e *executor) readSegmentPrefixAggregate(ctx context.Context, m *tableMeta,
 	}
 	states := make([]segmentDateState, len(spec.Prefixes))
 	pin := snapshotOf(ctx).pin
-	for start := 0; start < len(pages); start += 4 {
+	const pageCap = 4
+	const pipelineCap = 4
+	depth := 1
+	if arrowReadOptimizationEnabled("REDIS_ARROW_PREFIX_AGGREGATE_PIPELINE") {
+		depth = pipelineCap
+	}
+	program, mask := string(plan), string(bitmap)
+	var waves int64
+	for start := 0; start < len(pages); {
 		if err := cancelled(ctx); err != nil {
 			return nil, true, err
 		}
-		args := []any{arrowSegmentPrefixAggregateCommand, string(plan), string(bitmap)}
-		scanned := 0
-		for _, page := range pages[start:min(start+4, len(pages))] {
-			args = append(args, arrowSegmentKey(m.prefix(), page))
-			scanned += p.Pages[page].Rows
+		pending := min(depth, (len(pages)-start+pageCap-1)/pageCap)
+		var commands [pipelineCap]*goredis.Cmd
+		var rowCounts [pipelineCap]int
+		var pipeline goredis.Pipeliner
+		if pending > 1 {
+			pipeline = e.store.client.Pipeline()
 		}
-		reply, err := e.store.client.Do(ctx, args...).Slice()
-		if err != nil {
-			if automaticSegmentDenied(ctx, err) || err.Error() == "ERR Arrow segment prefix aggregate unavailable" ||
-				err.Error() == "ERR Arrow segment worker queue is full" || err.Error() == "ERR Arrow HASH aggregate value exceeds fixed-point budget" ||
-				strings.HasPrefix(err.Error(), "ERR unknown command") {
-				return nil, false, nil
+		for i := range pending {
+			args := []any{arrowSegmentPrefixAggregateCommand, program, mask}
+			end := min(start+pageCap, len(pages))
+			for _, page := range pages[start:end] {
+				args = append(args, arrowSegmentKey(m.prefix(), page))
+				rowCounts[i] += p.Pages[page].Rows
 			}
-			return nil, true, arrowHashReadError(ctx, arrowSegmentPrefixAggregateCommand, err)
+			if pipeline == nil {
+				commands[i] = e.store.client.Do(ctx, args...)
+			} else {
+				commands[i] = pipeline.Do(ctx, args...)
+			}
+			start = end
 		}
-		if !mergeSegmentPrefixPartial(states, reply, scanned) {
-			return nil, true, errorf(adbc.StatusInvalidData, "invalid Arrow segment prefix aggregate partial")
+		var pipelineErr error
+		if pipeline != nil {
+			_, pipelineErr = pipeline.Exec(ctx)
+		}
+		waves++
+		for i := range pending {
+			reply, err := commands[i].Slice()
+			if err != nil {
+				if automaticSegmentDenied(ctx, err) || err.Error() == "ERR Arrow segment prefix aggregate unavailable" ||
+					err.Error() == "ERR Arrow segment worker queue is full" || err.Error() == "ERR Arrow HASH aggregate value exceeds fixed-point budget" ||
+					strings.HasPrefix(err.Error(), "ERR unknown command") {
+					return nil, false, nil
+				}
+				return nil, true, arrowHashReadError(ctx, arrowSegmentPrefixAggregateCommand, err)
+			}
+			if !mergeSegmentPrefixPartial(states, reply, rowCounts[i]) {
+				return nil, true, errorf(adbc.StatusInvalidData, "invalid Arrow segment prefix aggregate partial")
+			}
+		}
+		if pipelineErr != nil {
+			return nil, true, arrowHashReadError(ctx, arrowSegmentPrefixAggregateCommand, pipelineErr)
 		}
 	}
 	if err := pin.valid(ctx); err != nil {
@@ -196,6 +230,7 @@ func (e *executor) readSegmentPrefixAggregate(ctx context.Context, m *tableMeta,
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		metrics.segmentPrefixAggregatePages.Add(int64(len(pages)))
 		metrics.segmentPrefixAggregateRows.Add(*m.SnapshotRows)
+		metrics.segmentPrefixAggregateWaves.Add(waves)
 		if spec.AntiBase != nil {
 			metrics.segmentPrefixAntiAggregatePages.Add(int64(len(pages)))
 		}
