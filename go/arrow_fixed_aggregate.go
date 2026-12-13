@@ -74,6 +74,7 @@ type arrowFixedBinding struct {
 	conditionalSums bool
 	joinCases       map[int]arrowJoinCaseInput
 	groupLimit      int
+	groupKeyBytes   int64
 }
 
 func (b *arrowFixedBinding) slot(col columnMeta) int {
@@ -428,6 +429,7 @@ func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBi
 	}
 	groups := map[string]*group{}
 	var order []*group
+	var keyBytes int64
 	get := func(values []Value) *group {
 		key := rowKey(values)
 		if g := groups[key]; g != nil {
@@ -442,6 +444,7 @@ func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBi
 		}
 		groups[key] = g
 		order = append(order, g)
+		keyBytes += int64(len(key))
 		return g
 	}
 	if len(bound.groups) == 0 {
@@ -451,7 +454,8 @@ func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBi
 		if err := bound.read(batch, rows, func(values []Value) []*accumulator { return get(values).accs }); err != nil {
 			return err
 		}
-		if len(groups) > max(arrowFixedGroupLimit, bound.groupLimit) {
+		if len(groups) > max(arrowFixedGroupLimit, bound.groupLimit) ||
+			bound.groupKeyBytes != 0 && keyBytes > bound.groupKeyBytes {
 			return errArrowFixedBudget
 		}
 		return nil

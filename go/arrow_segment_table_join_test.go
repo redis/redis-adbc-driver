@@ -187,8 +187,8 @@ func TestArrowSegmentTableJoinResults(t *testing.T) {
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
 		OptionStringBackend: "arrow",
 	}))
-	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_tablejoin_sales:day,line,price,discount,units;public.it_tablejoin_days:day,line,yr")
-	for _, table := range []string{"it_tablejoin_sales", "it_tablejoin_days"} {
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_tablejoin_sales:day,line,price,discount,units;public.it_tablejoin_days:day,line,yr;public.it_tablejoin_years:yr,label:text")
+	for _, table := range []string{"it_tablejoin_sales", "it_tablejoin_days", "it_tablejoin_years"} {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
@@ -201,6 +201,8 @@ func TestArrowSegmentTableJoinResults(t *testing.T) {
 		SELECT day,line,yr FROM (VALUES
 		(1,7,1993),(1,7,1993),(2,8,1994),(2,NULL,1993),(3,7,1993),(5,7,NULL),(-4,7,1995)
 		) t(day,line,yr)`)
+	h.exec(`CREATE TABLE it_tablejoin_years AS SELECT yr,label FROM
+		(VALUES (1993,'a'),(1993,'a'),(1993,NULL),(1994,'b')) t(yr,label)`)
 	for _, tc := range []struct {
 		name, sql string
 		want      []string
@@ -215,6 +217,11 @@ func TestArrowSegmentTableJoinResults(t *testing.T) {
 		{"group keys", `SELECT s.day,s.line FROM it_tablejoin_sales s,it_tablejoin_days d
 			WHERE s.day=d.day AND d.yr=1993
 			GROUP BY s.day,s.line ORDER BY s.day,s.line NULLS LAST`, []string{"1|7", "2|8", "2|NULL", "3|7"}, 0},
+		{"multiway text keys", `SELECT DISTINCT y.label,s.line
+			FROM it_tablejoin_sales s,it_tablejoin_days d,it_tablejoin_years y
+			WHERE s.day=d.day AND d.yr=y.yr AND d.yr=1993
+			ORDER BY y.label NULLS LAST,s.line NULLS LAST`,
+			[]string{"a|7", "a|8", "a|NULL", "NULL|7", "NULL|8", "NULL|NULL"}, 0},
 		{"left", `SELECT s.line,COUNT(*),SUM(s.price) FROM it_tablejoin_sales s
 			LEFT JOIN it_tablejoin_days d ON s.day=d.day AND s.line=d.line WHERE d.yr IS NULL
 			GROUP BY s.line ORDER BY s.line NULLS LAST`, []string{"7|2|80", "NULL|1|200"}, 0},

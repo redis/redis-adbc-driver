@@ -415,7 +415,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	keysOnly := len(aggs) == 0
 	if keysOnly {
-		if len(jp.items) != 2 || len(plan.sel.GroupBy) == 0 || len(plan.sel.GroupBy) > 2 || len(grouping) != 0 ||
+		if len(jp.items) > 3 || len(plan.sel.GroupBy) == 0 || len(plan.sel.GroupBy) > 3 || len(grouping) != 0 ||
 			!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_GROUP_KEYS") {
 			return nil, false, nil
 		}
@@ -491,8 +491,18 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	fixedGroups := !slices.ContainsFunc(bound.groups, func(col columnMeta) bool {
 		return !col.Type.Kind.isInteger() && col.Type.Kind != KindDate
 	})
-	if keysOnly && !fixedGroups {
-		return nil, false, nil
+	if keysOnly {
+		for _, col := range bound.groups {
+			switch col.Type.Kind {
+			case KindInt16, KindInt32, KindInt64, KindDate, KindString:
+			default:
+				return nil, false, nil
+			}
+		}
+		if !fixedGroups {
+			// Text keys can be much wider than the rest of the group.
+			bound.groupKeyBytes = 8 << 20
+		}
 	}
 	probeTable := jp.items[choice.order[0]].base
 	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
@@ -586,9 +596,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 
 	windowInput := !keysOnly && len(plan.windows) > 0 && len(bound.groups) > 0
-	if (windowInput || keysOnly) && !multi && fixedGroups {
-		// The consumer already needs every group. Retain a larger bounded
-		// set of fixed-width keys to reduce the join before materializing it.
+	if keysOnly || windowInput && !multi && fixedGroups {
+		// The consumer needs every group. Retain bounded keys to reduce
+		// the join before materializing it.
 		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
 	}
 	pin := snapshotOf(ctx).pin
