@@ -90,16 +90,18 @@ func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *select
 	if err != nil || len(rows) == 0 {
 		return nil, true, err
 	}
-	value := func(i int, name string) Value { return rows[i][name] }
-	if !e.readProjectedSemiWitnesses(ctx, []semiWitnessPlan{witness}, len(rows), value, compact, direct.segmentKeyWitness) {
-		return nil, false, nil
+	matches := e.readSearchDateWitnesses(ctx, witness, rows, key.name)
+	if matches == nil {
+		value := func(i int, name string) Value { return rows[i][name] }
+		if !e.readProjectedSemiWitnesses(ctx, []semiWitnessPlan{witness}, len(rows), value, compact, direct.segmentKeyWitness) {
+			return nil, false, nil
+		}
+		state := e.semiJoinState(ctx, exists)
+		matches = state.projectedWitness.ranges
+		// These witnesses are only for the complete group input here.
+		state.projectedWitness = nil
 	}
 
-	state := e.semiJoinState(ctx, exists)
-	witnesses := state.projectedWitness
-	// This reader consumes the fetched witness set directly. It does not
-	// replace ordinary semi-join residual evaluation on later scans.
-	state.projectedWitness = nil
 	e.diagnostics.setPhase("arrow_grouped_projected_exists")
 	positions := make(map[string]int)
 	var out []aggGroup
@@ -111,7 +113,7 @@ func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *select
 		if id.Null {
 			continue
 		}
-		if _, matched := witnesses.ranges[id.I]; !matched {
+		if _, matched := matches[id.I]; !matched {
 			continue
 		}
 		k := rowKey([]Value{row[group.Name]})
