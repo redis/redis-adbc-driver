@@ -4870,6 +4870,21 @@ disable these set estimates; `set_cost_stats_enabled`, `order` and
 Optional `managed_join_early_probes` metrics count execution membership checks
 reported by newer Arrow modules; older modules omit that receipt.
 
+Three further advisory join-cost switches use only complete bounded immutable
+distributions: `REDIS_ARROW_RANGE_COST_STATS` combines same-field integer/date
+bounds, `REDIS_ARROW_OR_COST_STATS` costs a two-column equality OR by union minus
+overlap, and `REDIS_ARROW_SET_PAIR_COST_STATS` costs correlated scalar/IN or
+IN/IN conjunctions. They follow the default-on optimization convention; `0`
+retains the prior estimate. `REDIS_ARROW_PLAN_COST` remains the master, and
+`REDIS_ARROW_PAIR_COST_STATS` also gates both multivariate extensions, while
+`REDIS_ARROW_SET_COST_STATS` additionally gates set pairs. Missing,
+truncated, inconsistent or unsupported statistics/expressions fall back. Separate
+factors are not an exact global cardinality model, and never filter rows or
+relax build/probe limits. Plan diagnostics expose `range_cost_filters`,
+`or_cost_filters` and `set_pair_cost_pairs`. Optional native diagnostics expose
+`managed_join_typed_group_memo_hits` and `managed_join_numeric_slot_reads` when
+supported by the module; old/malformed optional counters do not affect execution.
+
 Modules advertising `ARROW.SEGMENT.TABLEJOIN.PLAN.V7` can evaluate bounded
 cross-column text equality disjunctions inside eligible multiway aggregate
 joins (three to six relations). Each OR group must belong to one INNER

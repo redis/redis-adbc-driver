@@ -33,11 +33,12 @@ type arrowMultiJoinEdge struct {
 }
 
 type arrowMultiJoinChoice struct {
-	order         []int
-	steps         [][][2]columnMeta
-	cost          float64
-	estimatedRows []float64
-	equalityPairs int
+	order                             []int
+	steps                             [][][2]columnMeta
+	cost                              float64
+	estimatedRows                     []float64
+	equalityPairs                     int
+	rangeFilters, orFilters, setPairs int
 }
 
 func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets bool) (
@@ -450,15 +451,18 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 	// Every explored join order sees the same relation filters and page
 	// bounds, so compute each selectivity once.
 	selectivities := make([]float64, n)
-	equalityPairs := 0
+	equalityPairs, rangeFilters, orFilters, setPairs := 0, 0, 0, 0
 	for i := range selectivities {
 		selectivities[i] = -1
 	}
 	selectivityFor := func(i int, physical int64, rowsInPages float64) float64 {
 		if selectivities[i] < 0 {
-			fraction, pairs := multiJoinSelectivity(views[i], filters[i], physical, rowsInPages, pairCosting)
+			fraction, pairs, extra := multiJoinSelectivityDetailed(views[i], filters[i], physical, rowsInPages, pairCosting)
 			selectivities[i] = fraction
 			equalityPairs += pairs
+			rangeFilters += extra.ranges
+			orFilters += extra.ors
+			setPairs += extra.sets
 		}
 		return selectivities[i]
 	}
@@ -538,12 +542,20 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 		walk([]int{probe}, nil, []float64{estimated}, 1<<probe, estimated, work, 0, 0)
 	}
 	best.equalityPairs = equalityPairs
+	best.rangeFilters, best.orFilters, best.setPairs = rangeFilters, orFilters, setPairs
 	return best
 }
 
 func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPages float64, pairCosting bool) (float64, int) {
+	fraction, pairs, _ := multiJoinSelectivityDetailed(view, filters, rows, rowsInPages, pairCosting)
+	return fraction, pairs
+}
+
+func multiJoinSelectivityDetailed(view *tableMeta, filters []Expr, rows int64, rowsInPages float64, pairCosting bool) (float64, int, projectionCostFactors) {
 	total := max(1, float64(rows))
 	selectivity := min(1, rowsInPages/total)
+	extra := projectionPredicateCostFactors(view, filters, rows, rowsInPages, pairCosting)
+	selectivity *= extra.fraction
 	type equalityEstimate struct {
 		key      string
 		known    bool
@@ -551,7 +563,10 @@ func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPag
 	}
 	var estimates []equalityEstimate
 	fields := make(map[string]int)
-	for _, filter := range filters {
+	for index, filter := range filters {
+		if extra.filters[index] {
+			continue
+		}
 		if arrowReadOptimizationEnabled(arrowSetCostStatsOption) {
 			if col, fraction, known := projectionSetSelectivity(view, filter, rows); known {
 				field := col.field()
@@ -617,7 +632,7 @@ func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPag
 	for _, estimate := range estimates {
 		selectivity *= estimate.fraction
 	}
-	return selectivity, usedPairs
+	return selectivity, usedPairs, extra
 }
 
 // Text OR remains bounded and local to one relation. NULL literals and other
