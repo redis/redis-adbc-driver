@@ -1874,9 +1874,12 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	// Flex alone reads only these keys' inner rows when that costs less
 	// (semijoin_flex_keyed.go, TPC-H Q21). Otherwise, one with more distinct
 	// keys than probing pays for is built once instead (#662).
+	projected := e.projectedSemiWitnesses(ctx, probes, source)
 	e.flexKeyedSemiJoins(ctx, probes, source, env.types)
 	for _, sq := range probes {
-		e.wholeBuildByCost(ctx, sq, source, env.types)
+		if !projected[sq] {
+			e.wholeBuildByCost(ctx, sq, source, env.types)
+		}
 	}
 	var keys []string
 	var rows []map[string]Value
@@ -1887,7 +1890,9 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		if (len(probes) > 0 || len(sites) > 0) && i%semiProbePage == 0 {
 			page := source[i:min(i+semiProbePage, len(source))]
 			for _, sq := range probes {
-				e.probeSemiJoin(ctx, sq, page, env.types)
+				if !projected[sq] {
+					e.probeSemiJoin(ctx, sq, page, env.types)
+				}
 			}
 			for _, site := range sites {
 				e.probeScalar(ctx, site, page, env)

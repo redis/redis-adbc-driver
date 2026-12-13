@@ -4828,6 +4828,18 @@ eight fields, including exact fixed-point decimals. The planner can fold
 compatible derived projections so the module groups by Gregorian year and
 sums supported fixed-point expressions before returning the groups.
 
+For compatible two-table inner joins, V5 compares projected integer or date
+columns within each input and computes dictionary-backed conditional sums.
+SQL NULL conditions take the CASE ELSE branch. To disable this pushdown,
+set `REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS=0`. Probe page pruning also uses
+constant predicates against known page bounds. Set
+`REDIS_ARROW_SEGMENT_JOIN_PROBE_PREDICATES=0` to disable that pruning.
+
+For eligible correlated EXISTS and NOT EXISTS predicates, the module can
+compute the minimum and maximum witness values for the keys used by the
+outer rows in one batched projection scan. Compatible sibling subqueries share
+the scan. Set `REDIS_ARROW_SEGMENT_KEY_WITNESS=0` for comparison.
+
 Eligible grouped membership queries can reuse a typed per-key SUM as their
 join input. Set `REDIS_ARROW_REUSE_GROUPED_JOIN=0` to disable this rewrite.
 Eligible COUNT queries can preaggregate duplicate build keys or filtered
@@ -4839,6 +4851,12 @@ For an eligible UNION ALL of projected joins, the module computes partial
 COUNT and SUM groups per branch and the driver merges the groups across
 branches. Set `REDIS_ARROW_SEGMENT_TABLE_JOIN=0` or
 `REDIS_ARROW_SEGMENT_UNION_GROUPS=0` to disable those paths.
+
+The module can supply groups to windows over projected joins. Eligible
+two-table joins with integer or date group keys merge up to 65,536 groups
+and 131,072 aggregate states before the driver evaluates the windows.
+For inner joins feeding grouped windows, the driver can choose the build
+side using page bounds for applicable integer and date predicates.
 Managed snapshot statistics help choose the build side
 and identify selective indexed scans. Newly published projections also record
 frequencies of up to 16 common values for low-cardinality columns, so the
