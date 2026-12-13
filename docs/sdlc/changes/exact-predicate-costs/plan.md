@@ -81,7 +81,7 @@ receipts retain the new counters.
 
 ## PR #1025 integration repair (2026-12-13)
 
-Merged main `0f1b72cb9` into PR head `a24f5be3`, resolving the metrics-struct
+Merged main `0f1b72cb9` into PR head `d3f3501c`, resolving the metrics-struct
 conflict by retaining both the predicate-cost/module counters and main's
 streamed-distinct counter. The automatic table-join merge retains main's
 fixed group-key reduction alongside the predicate-cost diagnostics and receipt
