@@ -870,6 +870,7 @@ def engine_worker(args):
                                     "window_radix_sort_partitions",
                                     "window_fixed_width_sort_partitions", "window_peer_layout_skipped_rows",
                                     "window_integer_partition_rows",
+                                    "compact_fixed_window_batches", "compact_fixed_window_rows", "compact_fixed_window_wide_sums",
                                     "window_running_extrema_rows",
                                     "window_prefix_aggregate_rows", "window_compact_sum_rows", "window_shared_frame_rows",
                                     "positional_full_join_rows", "positional_select_rows",

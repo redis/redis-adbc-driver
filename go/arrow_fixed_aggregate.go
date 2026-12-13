@@ -481,11 +481,17 @@ func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBi
 	return result, true, nil
 }
 
-func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, accumulators func([]Value) []*accumulator) error {
+type arrowFixedPartialColumns struct {
+	keys   []*array.Binary
+	counts []*array.Int64
+	values []*array.Decimal128
+}
+
+func (b arrowFixedBinding) partialColumns(batch arrow.RecordBatch, rows int) (arrowFixedPartialColumns, error) {
 	invalid := errorf(adbc.StatusInvalidData, "invalid Arrow fixed-point partial aggregates")
 	if batch.NumCols() != int64(len(b.groups)+2*len(b.types)) ||
 		batch.NumRows() > int64(rows) || len(b.groups) == 0 && batch.NumRows() != 1 {
-		return invalid
+		return arrowFixedPartialColumns{}, invalid
 	}
 	keys := make([]*array.Binary, len(b.groups))
 	counts, values := make([]*array.Int64, len(b.types)), make([]*array.Decimal128, len(b.types))
@@ -493,7 +499,7 @@ func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, accumulators 
 		var ok bool
 		keys[i], ok = batch.Column(i).(*array.Binary)
 		if !ok || batch.Schema().Field(i).Name != "group_"+strconv.Itoa(i) {
-			return invalid
+			return arrowFixedPartialColumns{}, invalid
 		}
 	}
 	for i := range b.types {
@@ -504,9 +510,19 @@ func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, accumulators 
 		if !okCount || !okValue || batch.Schema().Field(j).Name != "count_"+strconv.Itoa(i) ||
 			batch.Schema().Field(j+1).Name != "value_"+strconv.Itoa(i) ||
 			!arrow.TypeEqual(values[i].DataType(), &arrow.Decimal128Type{Precision: 38}) {
-			return invalid
+			return arrowFixedPartialColumns{}, invalid
 		}
 	}
+	return arrowFixedPartialColumns{keys: keys, counts: counts, values: values}, nil
+}
+
+func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, accumulators func([]Value) []*accumulator) error {
+	columns, err := b.partialColumns(batch, rows)
+	if err != nil {
+		return err
+	}
+	keys, counts, values := columns.keys, columns.counts, columns.values
+	invalid := errorf(adbc.StatusInvalidData, "invalid Arrow fixed-point partial aggregates")
 	groupValues := make([]Value, len(keys))
 	for row := 0; row < int(batch.NumRows()); row++ {
 		for i, key := range keys {

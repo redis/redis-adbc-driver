@@ -400,10 +400,10 @@ func bindArrowTableJoinBuild(plan *selectPlan, wp wherePlan, aggs []*Func, env *
 }
 
 func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil)
+	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, nil)
 }
 
-func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup) ([]aggGroup, bool, error) {
+func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, windowRows *[][]Value) ([]aggGroup, bool, error) {
 	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 || len(aggs) == 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentTableJoin {
@@ -579,7 +579,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
 	}
 	pin := snapshotOf(ctx).pin
-	groups, used, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
@@ -808,7 +808,23 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedJoinPredicatePrunedPages.Add(predicatePruned)
 		}
 		return true, nil
-	})
+	}
+	var groups []aggGroup
+	var used bool
+	if windowInput && !multi && len(grouping) == 0 && windowRows != nil &&
+		arrowReadOptimizationEnabled("REDIS_COMPACT_FIXED_WINDOW_SUM") {
+		if layout, ok := bindCompactFixedWindow(plan, bound, aggs); ok {
+			*windowRows, used, err = layout.run(ctx, bound, read)
+			if used && err == nil {
+				if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+					metrics.managedWindowJoinPlans.Add(1)
+					metrics.managedWindowJoinGroups.Add(int64(len(*windowRows)))
+				}
+			}
+			return nil, used, err
+		}
+	}
+	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); windowInput && used && err == nil && metrics != nil {
 		metrics.managedWindowJoinPlans.Add(1)
 		metrics.managedWindowJoinGroups.Add(int64(len(groups)))

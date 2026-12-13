@@ -126,8 +126,8 @@ func bindArrowStarLookup(binding *arrowFixedBinding, names *tableMeta, jp *joinP
 	return lookup, fanout, true
 }
 
-func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	if groups, used, err := e.arrowSegmentTableJoin(ctx, plan, wp, aggs, params); used || err != nil {
+func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, windowRows *[][]Value) ([]aggGroup, bool, error) {
+	if groups, used, err := e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, windowRows); used || err != nil {
 		return groups, used, err
 	}
 	return e.arrowPreparedStarAggregate(ctx, plan, wp, aggs, params, false)
