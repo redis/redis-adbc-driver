@@ -848,7 +848,7 @@ def engine_worker(args):
                                     "cohort_source_ns", "cohort_eval_ns", "managed_segment_pages",
                                     "managed_star_plans", "managed_star_join_plans", "managed_star_pages", "managed_cte_set_branches",
                                     "managed_cte_avg_branches", "managed_cte_fused_hits",
-                                    "star_range_index_scans", "star_range_demands", "shard_cursor_pages",
+                                    "star_range_index_scans", "parallel_snowflake_candidate_chunks", "star_range_demands", "shard_cursor_pages",
                                     "shard_candidate_windows", "managed_cohort_pages", "columnar_join_input_rows",
                                     "managed_star_join_pruned_pages", "compute_bitmap_pages",
                                     "managed_segment_parallel_batches", "cost_reoriented", "cost_index_preferred",
