@@ -40,6 +40,9 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
+	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
+	managedJoinBloomChecks, managedJoinBloomRejections, managedJoinBroadSemijoinRowsPruned                     atomic.Int64
 	managedJoinTypedGroupMemoHits, managedJoinNumericSlotReads                                                 atomic.Int64
 	managedJoinRangeCostFilters, managedJoinOrCostFilters, managedJoinSetPairCostPairs                         atomic.Int64
 	projectedDistinctAntiGroups                                                                                atomic.Int64
@@ -170,6 +173,16 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_semijoin_witness_streamed_replies":  m.segmentSemiWitnessStreamed.Load(),
 		"segment_semijoin_witness_cursor_hits":       m.segmentSemiWitnessCursorHits.Load(),
 		"segment_semijoin_witness_compact_replies":   m.segmentSemiWitnessCompact.Load(),
+
+		"prepared_aggregate_tuples":               m.preparedAggregateTuples.Load(),
+		"reused_aggregate_group_keys":             m.reusedAggregateGroupKeys.Load(),
+		"rollup_interned_rows":                    m.rollupInternedRows.Load(),
+		"rollup_interned_merges":                  m.rollupInternedMerges.Load(),
+		"rollup_key_fallbacks":                    m.rollupKeyFallbacks.Load(),
+		"rollup_prepared_input_rows":              m.rollupPreparedInputRows.Load(),
+		"managed_join_bloom_checks":               m.managedJoinBloomChecks.Load(),
+		"managed_join_bloom_rejections":           m.managedJoinBloomRejections.Load(),
+		"managed_join_broad_semijoin_rows_pruned": m.managedJoinBroadSemijoinRowsPruned.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
