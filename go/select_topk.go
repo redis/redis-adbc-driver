@@ -28,50 +28,68 @@ func (e *executor) selectTopK(ctx context.Context, plan *selectPlan, sc selectSc
 	if !selectTopKShape(plan, sc, k) {
 		return nil, false, nil
 	}
+	if rows, handled, err := e.selectPositional(ctx, plan, sc, params); handled {
+		return rows, true, err
+	}
+	rows, err := e.selectTopKRows(ctx, plan, params, k, func(visit func(map[string]Value) error) error {
+		return e.scanPages(ctx, sc.req, params, func(rows []map[string]Value) error {
+			for _, row := range rows {
+				if err := visit(row); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	})
+	return rows, true, err
+}
+
+// selectTopKRows consumes a row at a time and retains only owned keys and
+// values. visit's producer may reuse its row map.
+func (e *executor) selectTopKRows(ctx context.Context, plan *selectPlan, params []Value, k int,
+	read func(visit func(map[string]Value) error) error) ([][]Value, error) {
 	env := e.newEnv(ctx, plan.meta.types(), params)
 	e.diagnostics.setPhase("select_topk")
 	top := aggregateTopK{order: plan.order}
 	ordinal := 0
 	keys := make([]Value, len(plan.order))
-	err := e.scanPages(ctx, sc.req, params, func(rows []map[string]Value) error {
-		for _, vals := range rows {
-			if err := cancelled(ctx); err != nil {
-				return err
-			}
-			env.row = vals
-			row := aggregateOutput{ordinal: ordinal, keys: keys}
-			ordinal++
-			for i, o := range plan.order {
-				v, err := env.eval(o.expr)
-				if err != nil {
-					return invalidArg(err)
-				}
-				keys[i] = v
-			}
-			if len(top.rows) == k && !top.better(row, top.rows[0]) {
-				continue
-			}
-			var err error
-			row.vals, err = evalItems(env, plan.items)
-			if err != nil {
-				return err
-			}
-			retainTopKKeys(&top, row, k)
+	err := read(func(vals map[string]Value) error {
+		if err := cancelled(ctx); err != nil {
+			return err
 		}
+		env.row = vals
+		row := aggregateOutput{ordinal: ordinal, keys: keys}
+		ordinal++
+		for i, o := range plan.order {
+			v, err := env.eval(o.expr)
+			if err != nil {
+				return invalidArg(err)
+			}
+			keys[i] = v
+		}
+		if len(top.rows) == k && !top.better(row, top.rows[0]) {
+			return nil
+		}
+		var err error
+		row.vals, err = evalItems(env, plan.items)
+		if err != nil {
+			return err
+		}
+		retainTopKKeys(&top, row, k)
 		return nil
 	})
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	if err := sortSliceUnstable(ctx, top.rows, func(i, j int) bool { return top.better(top.rows[i], top.rows[j]) }); err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	kept := applyLimit(top.rows, plan.sel.Offset, plan.sel.Limit)
 	out := make([][]Value, len(kept))
 	for i, r := range kept {
 		out[i] = r.vals
 	}
-	return out, true, nil
+	return out, nil
 }
 
 // selectTopKShape admits projections whose rows can be evaluated independently.

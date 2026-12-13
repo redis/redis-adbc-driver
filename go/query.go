@@ -747,6 +747,7 @@ type scanRequest struct {
 	visibility         []snapshotIndexQuery // immutable per-segment visibility for ordered merge
 	authoritative      bool                 // private exact integer tuple source: fetch every needed HASH field
 	ranges             *rowIDRangeScan      // optional bounded numeric range source
+	joinIndexRange     bool                 // parallel snowflake worker retains Search narrowing
 	hashScan           bool                 // lowered aggregate cap requires HASH pagination
 	meta               *tableMeta
 	where              wherePlan
@@ -1035,19 +1036,22 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 				!snapshotOwns(ctx, req.meta.prefix()) && req.meta.SnapshotRows != nil {
 				page = wideFetchChunk
 			}
-			if bounds := req.ranges; req.where.starRange && bounds != nil {
+			if bounds := req.ranges; (req.where.starRange || req.joinIndexRange) && bounds != nil {
 				// Discover candidates for a bounded chunk in larger index
 				// pages. The HASH compute path still slices those IDs.
 				page = max(page, int(min(int64(arrowFilterWindow), bounds.hi-bounds.lo+1)))
 			}
 			it.candidates = newSnapshotCandidateScan(ctx, e.store, req.meta, req.where.query, fields, page)
-			if req.where.starRange {
-				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+			if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+				if req.where.starRange {
 					m.starRangeIndexScans.Add(1)
 				}
-				if bounds := req.ranges; bounds != nil {
-					it.candidates.restrictRange(bounds.lo, bounds.hi)
+				if req.joinIndexRange {
+					m.parallelSnowflakeCandidateChunks.Add(1)
 				}
+			}
+			if bounds := req.ranges; bounds != nil && (req.where.starRange || req.joinIndexRange) {
+				it.candidates.restrictRange(bounds.lo, bounds.hi)
 			}
 		} else if req.flexCandidates != nil {
 			it.candidates = req.flexCandidates.split("", "~", fields)
@@ -1970,6 +1974,9 @@ func (e *executor) runSelect(ctx context.Context, plan *selectPlan, params []Val
 	if plan.aggregate {
 		return e.selectAggregate(ctx, plan, params)
 	}
+	if rows, handled, err := e.selectOrderedPrefix(ctx, plan, params); handled {
+		return rows, err
+	}
 	sc, err := e.prepareScan(ctx, plan, params)
 	if err != nil {
 		return nil, err
@@ -2307,6 +2314,9 @@ func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selec
 	if rows, handled, err := e.selectStreamedJoin(ctx, plan, sc, params); handled {
 		return rows, err
 	}
+	if rows, handled, err := e.selectPositional(ctx, plan, sc, params); handled {
+		return rows, err
+	}
 	_, rows, err := e.scan(ctx, sc.req, params)
 	if err != nil {
 		return nil, err
@@ -2388,26 +2398,33 @@ func visitRows(rows [][]Value, err error) func(func([]Value) error) error {
 // select list over rows. keys, if set, are the rows' ORDER BY keys, already
 // evaluated in order (sortSpillSelect evaluates them while buffering).
 func (e *executor) selectRows(ctx context.Context, plan *selectPlan, sc selectScan, rows []map[string]Value, keys [][]Value, params []Value) ([][]Value, error) {
+	return e.selectRowSource(ctx, plan, sc, len(rows), func(i int) map[string]Value { return rows[i] }, keys, params)
+}
+
+// selectRowSource is the shared SELECT finishing pass. read is an indexed row
+// source and may reuse its row map while the evaluator consumes each value.
+func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc selectScan, n int,
+	read func(int) map[string]Value, keys [][]Value, params []Value) ([][]Value, error) {
 	meta, sel, indexSort, pushLimit := plan.meta, plan.sel, sc.indexSort, sc.pushLimit
 	var err error
 	env := e.newEnv(ctx, meta.types(), params)
-	if err := retainedAllocate(ctx, int64(len(rows)), int64(len(plan.order))*512+64); err != nil {
+	if err := retainedAllocate(ctx, int64(n), int64(len(plan.order))*512+64); err != nil {
 		return nil, err
 	}
 	// idx lists the rows to return, in order.
-	idx := make([]int, len(rows))
+	idx := make([]int, n)
 	for i := range idx {
 		idx[i] = i
 	}
-	setRow := func(i int) { env.row, env.winRow = rows[i], i }
+	setRow := func(i int) { env.row, env.winRow = read(i), i }
 	if plan.windowed() {
-		if idx, err = e.applyWindows(env, plan, len(rows), setRow); err != nil {
+		if idx, err = e.applyWindows(env, plan, n, setRow); err != nil {
 			return nil, err
 		}
 	}
 	if !indexSort && len(plan.order) > 0 {
 		if keys == nil {
-			keys = make([][]Value, len(rows))
+			keys = make([][]Value, n)
 			for _, i := range idx {
 				if err := cancelled(ctx); err != nil {
 					return nil, err
@@ -2529,7 +2546,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
+	groups, ok, err := e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
+	if !ok && err == nil {
+		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
+	}
 	if !ok && err == nil {
 		groups, ok, err = e.segmentUnionAverage(ctx, plan, wp, aggs, env, params)
 	}
