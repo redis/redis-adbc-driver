@@ -130,7 +130,7 @@ precedence correction, so the branch-specific duplicate was removed; `query.go`
 matches that main snapshot. The earlier correctness-only EC2 smoke belongs to
 `6e3f58f4`, and cannot validate or time these later upstream runtime additions.
 
-Final integrated production source `20dc95d9aa65c15452fa0bfdf42f93e7156d42d6`
+The preceding integrated production source `20dc95d9aa65c15452fa0bfdf42f93e7156d42d6`
 passed the full sequential Go unit suite (root package 48.699 seconds, every
 subpackage passed), vet, formatting and diff checks. The preceding EC2 smoke
 passed 112 default four-engine validations across H3/H9/H16/H19 and DS3/DS67/DS78,
@@ -145,3 +145,16 @@ to 228.842 ms. These are combined candidate phase comparisons, not isolated
 attribution to this driver's three mechanisms. They do not establish an overall
 suite improvement. The exact original SQL, per-query slowdowns, module cold-build
 regressions and opt-in broad-pruning release decision remain in the full report.
+
+The user's subsequent explicit `git pull` instruction integrated main
+`e3c12e31f21d37a938cd07a5b67bc66ee9165721`, preserving both driver-reference
+updates, at runtime source `b922298d51db59b788d4b2dad641cc1104612be9`. The full
+sequential Go unit suite passed (root package 48.744 seconds and all subpackages),
+and vet, formatting and diff checks passed. This latest local validation is
+separate from the older EC2 performance and correctness-smoke source pins.
+
+[Immutable audited EC2 report and raw evidence](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/88f1556033a5df18ae9e10407156f30ee2f4f6ff/docs/performance/results/prepared-analytics-ec2-2026-12-13/README.md)
+retain every original query, counter, timing sample, source/binary identity,
+failed setup attempt, independent audit, 14 tamper rejections and verified EC2
+cleanup. Final documentation-only commits do not change the locally tested
+`b922298d` production source.

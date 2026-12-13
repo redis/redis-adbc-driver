@@ -4918,6 +4918,9 @@ of repeated physical work. Old modules may omit these diagnostics. In the
 companion module, `arrow.segment-join-bloom-filter` defaults to yes and
 `arrow.segment-join-broad-semijoin` is opt-in (default no). Existing exact dense
 or sparse membership paths take precedence over Bloom filters.
+The [audited EC2 results](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/88f1556033a5df18ae9e10407156f30ee2f4f6ff/docs/performance/results/prepared-analytics-ec2-2026-12-13/README.md)
+separate targeted controls from essentially unchanged full-suite totals; prepared
+tuples activated only in the synthetic control under the tested TPC profile.
 
 Modules advertising `ARROW.SEGMENT.TABLEJOIN.PLAN.V7` can evaluate bounded
 cross-column text equality disjunctions inside eligible multiway aggregate
