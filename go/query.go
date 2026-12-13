@@ -265,6 +265,16 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 			addResidual(c)
 			continue
 		}
+		if b, ok := c.(*Binary); ok && b.localJoinDisjunction {
+			// The ordinary union may find a condition on just one column.
+			// Try the complete bounded arms first, keeping the broader union
+			// available if an arm cannot be expressed in the index.
+			if term, ok := e.disjunctionTerm(c, meta, env); ok {
+				terms = append(terms, term)
+				addResidual(c)
+				continue
+			}
+		}
 		// col IN (SELECT …) / col IN (a, b, …) / col = a OR col = b:
 		// an index union query. The predicate is re-checked on fetched rows
 		// (it also carries SQL's NULL semantics).
