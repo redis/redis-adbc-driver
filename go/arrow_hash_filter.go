@@ -216,7 +216,7 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 		if _, found := req.meta.column(demand.column); found {
 			tests = append(tests, demand.predicate)
 			if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
-				m.projectedJoinedExistsInputBindings.Add(1)
+				m.projectedExistsDemandBindings.Add(1)
 			}
 		}
 	}
