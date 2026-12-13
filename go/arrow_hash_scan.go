@@ -100,6 +100,7 @@ type arrowHashScanMetrics struct {
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
 	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                          atomic.Int64
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
+	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 }
@@ -112,6 +113,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"ordered_prefix_input_rows":            m.orderedPrefixInputRows.Load(),
 		"ordered_prefix_evaluated_rows":        m.orderedPrefixEvaluatedRows.Load(),
 		"ordered_prefix_partitions":            m.orderedPrefixPartitions.Load(),
+		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
+		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
+		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),
 		"managed_weighted_join_rows":           m.managedWeightedJoinRows.Load(),
 		"managed_weighted_projected_join_rows": m.managedWeightedProjectedJoinRows.Load(),
 		"managed_preaggregated_join_rows":      m.managedPreaggregatedJoinRows.Load(),

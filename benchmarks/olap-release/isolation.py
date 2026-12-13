@@ -874,6 +874,7 @@ def engine_worker(args):
                                     "segment_prefix_aggregate_pages", "segment_prefix_aggregate_rows",
                                     "segment_prefix_anti_aggregate_pages",
                                     "window_integer_partition_rows",
+                                    "compact_fixed_window_batches", "compact_fixed_window_rows", "compact_fixed_window_wide_sums",
                                     "window_running_extrema_rows",
                                     "window_prefix_aggregate_rows", "window_compact_sum_rows", "window_shared_frame_rows",
                                     "positional_full_join_rows", "positional_select_rows",
