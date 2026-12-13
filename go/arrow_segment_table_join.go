@@ -571,6 +571,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	fixedGroups := !slices.ContainsFunc(bound.groups, func(col columnMeta) bool {
 		return !col.Type.Kind.isInteger() && col.Type.Kind != KindDate
 	})
+	expandedSingleton := ctx.Value(expandedSingletonGroupsKey{}) != nil && direct.segmentJoinProjection &&
+		fixedGroups && len(bound.groups) == 1 && len(aggs) <= 2
+	if expandedSingleton {
+		// A later HAVING filter may keep only a few groups. Admit bounded
+		// native partials for the complete grouped input before that filter.
+		bound.groupLimit = max(bound.groupLimit, arrowExtendedJoinGroupLimit)
+	}
 	if keysOnly && !fixedGroups {
 		return nil, false, nil
 	}
@@ -639,7 +646,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if expanded {
 		prepare = arrowTableJoinExpandedCommand
 	}
-	if len(program.GroupYears) > 0 || len(bound.groups) > 4 ||
+	if expandedSingleton || len(program.GroupYears) > 0 || len(bound.groups) > 4 ||
 		slices.ContainsFunc(bound.groups, func(c columnMeta) bool { return c.Type.Kind == KindDecimal }) ||
 		slices.ContainsFunc(program.TextFilters, func(f arrowMultiJoinTextFilter) bool { return f.Op == "like" || f.Op == "not_like" }) {
 		prepare = arrowTableJoinProjectionCommand
