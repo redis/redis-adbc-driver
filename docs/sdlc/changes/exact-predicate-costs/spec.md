@@ -1,6 +1,6 @@
 # Contract
 
-Date: 2026-12-13. Baseline: driver `63ae0d12`. Status: implementation.
+Date: 2026-12-13. Baseline: driver `63ae0d12`. Status: validated.
 [Intent](intent.md) · [Plan](plan.md)
 
 1. `REDIS_ARROW_RANGE_COST_STATS`: combine same-field literal integer/date
@@ -33,3 +33,8 @@ can discard rows or relax physical build/probe/work bounds.
 Scalar-equality-only and no-statistics paths return before map allocation or
 new environment checks. Optional typed module memo/slot-read counters tolerate
 old absence and malformed values and never decide query behavior.
+
+Cached text-dictionary receipts count both scalar text filters and V7 OR-group
+leaves. Build receipt bounds sum the actual pages for each leaf's relation;
+probe bounds count only fact leaves in the current page batch. Positive receipt
+counts must stay within these bounds, and repeated build counts must agree.
