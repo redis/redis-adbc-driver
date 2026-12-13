@@ -84,9 +84,10 @@ type executor struct {
 	ctePush map[*TableName]*ctePushdown
 	// unionAggregateFrom is the derived UNION ALL that the SELECT being planned
 	// aggregates over as its only FROM item (streamedUnion).
-	unionAggregateFrom     *SelectStmt
-	arrowJoinAggregateFrom *SelectStmt
-	now                    time.Time // CURRENT_TIMESTAMP etc., fixed per statement
+	unionAggregateFrom       *SelectStmt
+	arrowJoinAggregateFrom   *SelectStmt
+	arrowPrefixAggregateFrom *SelectStmt
+	now                      time.Time // CURRENT_TIMESTAMP etc., fixed per statement
 	// noTemp stops unqualified names from resolving to temporary objects
 	// (inside permanent views).
 	noTemp bool
@@ -1168,7 +1169,10 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		}
 		savedArrowJoin := e.arrowJoinAggregateFrom
 		e.arrowJoinAggregateFrom = e.arrowDerivedJoinFrom(ctx, sel)
+		savedPrefix := e.arrowPrefixAggregateFrom
+		e.arrowPrefixAggregateFrom = e.segmentPrefixAggregateFrom(ctx, sel)
 		rel, err := e.fromRelation(e.recursiveConsumerContext(ctx, sel), sel)
+		e.arrowPrefixAggregateFrom = savedPrefix
 		e.arrowJoinAggregateFrom = savedArrowJoin
 		e.unionAggregateFrom = savedUnion
 		if err != nil {

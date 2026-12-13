@@ -1111,11 +1111,12 @@ func errAmbiguousColumn(name string) error {
 // whose FROM or WITH list it is in, where sq is evaluated: 0 for a derived
 // table. scopes are the scopes around that level, as it was planned.
 type lazyRelation struct {
-	sq                  *Subquery
-	up                  int
-	scopes              []*scope
-	begin               func()
-	arrowJoinProjection bool
+	sq                   *Subquery
+	up                   int
+	scopes               []*scope
+	begin                func()
+	arrowJoinProjection  bool
+	arrowPrefixAggregate bool
 }
 
 // materialize plans the query of a derived table or WITH query, as level's
@@ -1184,6 +1185,14 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 				names[i] = c.Name
 			}
 			meta.view = &lazyView{plan: plan, names: names, streamOnly: true}
+		}
+		return meta, err
+	}
+	if sel == e.arrowPrefixAggregateFrom && isSimpleView(plan) && e.segmentPrefixSource(ctx, plan.meta) {
+		sq.plan = plan
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			meta.lazy = &lazyRelation{sq: sq, arrowPrefixAggregate: true}
 		}
 		return meta, err
 	}

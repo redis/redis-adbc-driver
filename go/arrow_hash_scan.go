@@ -65,6 +65,7 @@ type arrowHashScanMetrics struct {
 	managedTableJoinBuildPrunedPages                                                                           atomic.Int64
 	managedTableJoinPipelines                                                                                  atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
+	segmentPrefixAggregatePages, segmentPrefixAggregateRows, segmentPrefixAntiAggregatePages                   atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
@@ -141,6 +142,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_plans":                   m.managedStarPlans.Load(),
 		"managed_star_join_plans":              m.managedStarJoinPlans.Load(),
 		"managed_cohort_pages":                 m.managedCohortPages.Load(),
+		"segment_prefix_aggregate_pages":       m.segmentPrefixAggregatePages.Load(),
+		"segment_prefix_anti_aggregate_pages":  m.segmentPrefixAntiAggregatePages.Load(),
+		"segment_prefix_aggregate_rows":        m.segmentPrefixAggregateRows.Load(),
 		"columnar_typed_join_key_lookups":      m.columnarTypedJoinKeyLookups.Load(),
 		"columnar_join_probe_rows":             m.columnarJoinProbeRows.Load(),
 		"columnar_join_input_rows":             m.columnarJoinRows.Load(),
