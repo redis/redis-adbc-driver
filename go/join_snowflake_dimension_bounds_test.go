@@ -60,4 +60,23 @@ func TestSnowflakeDimensionBoundsExactJoin(t *testing.T) {
 			}
 		}
 	}
+	// The inferred inclusive lower bound cannot relax a user predicate.
+	var strictCount, strictShip, strictBuy int64
+	for i := int64(0); i < 32768; i++ {
+		if i%1000 != 0 {
+			strictCount++
+			strictShip += 500 + i%1000
+			strictBuy += 8192 + i%512
+		}
+	}
+	const left = `SELECT COUNT(*),COUNT(ship.k),SUM(f.buy)
+		FROM it_bounds_fact f LEFT JOIN it_bounds_date ship ON f.ship=ship.k
+		JOIN it_bounds_date buy ON f.buy=buy.k`
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv("REDIS_ARROW_SNOWFLAKE_DIMENSION_BOUNDS", mode)
+		h.expectRows(query+" WHERE ship.k>500", fmt.Sprintf("%d|%d|%d", strictCount, strictShip, strictBuy))
+		h.expectRows(left, fmt.Sprintf("32769|32768|%d", buy+8192))
+		h.expectError(query+" WHERE 1/(f.id-1)>0", "division by zero")
+	}
+
 }

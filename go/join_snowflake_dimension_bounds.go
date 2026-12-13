@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"maps"
 	"slices"
 )
 
@@ -14,11 +15,23 @@ import (
 // input. Keep every original join comparison and row multiplicity.
 func (e *executor) projectedSnowflakeDimensionBounds(
 	ctx context.Context, jp *joinPlan, shape *starShape, parent []int, edges []snowflakeEdge, outer map[int]bool,
-) {
+) map[int][]Expr {
 	if !arrowReadOptimizationEnabled("REDIS_ARROW_SNOWFLAKE_DIMENSION_BOUNDS") ||
 		!e.arrowIndexCandidatesAvailable(ctx) || !managedSegmentReadsAllowed(ctx) {
-		return
+		return nil
 	}
+	// Narrowing a child can steer join order or prove a branch empty before
+	// another input is read. Keep the existing plan if any pushed input
+	// expression can fail in that input's original evaluation order.
+	for item, filters := range shape.filters {
+		types := jp.items[item].view().types()
+		if slices.ContainsFunc(filters, func(expr Expr) bool {
+			return !snowflakePurePredicate(expr, types)
+		}) {
+			return nil
+		}
+	}
+	var prior map[int][]Expr
 	for _, edge := range edges {
 		src, dst, source, target := edge.a, edge.b, edge.aCol, edge.bCol
 		if parent[src] == dst {
@@ -31,10 +44,7 @@ func (e *executor) projectedSnowflakeDimensionBounds(
 		f, sourceOK := from.column(source)
 		t, targetOK := to.column(target)
 		if !sourceOK || !targetOK || !t.Indexed || !t.Type.Kind.isInteger() ||
-			!e.scalarCohortSource(ctx, from) || *from.SnapshotRows <= 0 || !e.scalarCohortSource(ctx, to) ||
-			slices.ContainsFunc(shape.filters[dst], func(expr Expr) bool {
-				return !snowflakePurePredicate(expr, to.types())
-			}) {
+			!e.scalarCohortSource(ctx, from) || *from.SnapshotRows <= 0 || !e.scalarCohortSource(ctx, to) {
 			continue
 		}
 		low, lowOK := projectedSnowflakeRange(from, f, false)
@@ -53,12 +63,16 @@ func (e *executor) projectedSnowflakeDimensionBounds(
 			if existingSnowflakeDimensionBound(shape.filters[dst], target, bound.demand.op, bound.value) {
 				continue
 			}
+			if prior == nil {
+				prior = maps.Clone(shape.filters)
+			}
 			filter := bound.demand.predicate(bound.value)
 			shape.filters[dst] = append(shape.filters[dst], filter)
 			columnRefs(filter, shape.need)
 			shape.dimensionBounds++
 		}
 	}
+	return prior
 }
 
 func existingSnowflakeDimensionBound(filters []Expr, target, wantOp string, want int64) bool {
