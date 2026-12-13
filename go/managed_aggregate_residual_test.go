@@ -60,7 +60,7 @@ func TestManagedAggregateResidualFallback(t *testing.T) {
 	for _, predicate := range []Expr{
 		&Func{Name: "RANDOM"},
 		&Binary{Op: "=", L: &Binary{Op: "/", L: &Literal{V: intValue(typeInt64, 1)}, R: &Literal{V: intValue(typeInt64, 0)}}, R: &Literal{V: intValue(typeInt64, 1)}},
-		&Binary{Op: "=", L: &ColumnRef{Name: "label"}, R: &Literal{V: stringValue("a")}},
+		&Binary{Op: "=", L: &ColumnRef{Name: "label"}, R: &Literal{V: intValue(typeInt64, 1)}},
 	} {
 		it, items := projectionFixture()
 		it.env = &evalEnv{ctx: context.Background(), types: it.meta.types()}

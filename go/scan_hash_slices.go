@@ -5,12 +5,17 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 )
+
+// The managed aggregate decoded this authoritative row and checked its
+// residual. A rejected row contributes neither an input nor a match receipt.
+var errHashResidualRejected = errors.New("row rejected by bound aggregate residual")
 
 // Snapshot discovery has already selected the newest physical version. Unlike
 // live unmanaged HASH reads, a vanished winning row is corruption, not omission.
@@ -50,6 +55,9 @@ func (it *scanIter) consumeSnapshotHashValues(ctx context.Context, logical []str
 			continue
 		}
 		if err := it.projection.consumeHash(row[:len(row)-1]); err != nil {
+			if err == errHashResidualRejected {
+				continue
+			}
 			return nil, nil, err
 		}
 		kept = append(kept, logical[i])
@@ -123,6 +131,9 @@ func (it *scanIter) consumeHashValues(keys []string, values [][]any) ([]string, 
 			return nil, nil, err
 		}
 		if err := it.projection.consumeHash(row); err != nil {
+			if err == errHashResidualRejected {
+				continue
+			}
 			return nil, nil, err
 		}
 		kept = append(kept, keys[i])
@@ -165,6 +176,9 @@ func (it *scanIter) nextArrowHashValues(ctx context.Context, conn *connectionImp
 			}
 			input.index = row
 			if err := it.projection.consumeArrowHash(input); err != nil {
+				if err == errHashResidualRejected {
+					continue
+				}
 				return err
 			}
 			kept = append(kept, key)
