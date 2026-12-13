@@ -233,6 +233,11 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 	}
 	slices.Sort(keys)
 	selected := selectSemiWitnessPages(p, pages, first.key, keys, arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_KEY_WITNESS_PRUNING"))
+	if len(selected) == 0 {
+		// Keep the existing command/ACL path when the entire request would
+		// otherwise be answered from the descriptor alone.
+		selected = selectSemiWitnessPages(p, pages, first.key, keys, false)
+	}
 	fullKeyArg := encodeSemiWitnessKeys(keys)
 	sets := make([]*semiWitnessSet, len(plans))
 	filters := make([]*semiWitnessFilter, len(plans))
@@ -245,14 +250,11 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 		return false
 	}
 	program := string(spec)
-	pin := snapshotOf(ctx).pin
-	var wire *connectionImpl
-	if len(selected) > 0 {
-		wire = e.store.arrowHashConnection(ctx, nil)
-		if wire == nil {
-			return false
-		}
+	wire := e.store.arrowHashConnection(ctx, nil)
+	if wire == nil {
+		return false
 	}
+	pin := snapshotOf(ctx).pin
 	bytesRead, keyBytesSent := 0, 0
 	for start := 0; start < len(selected); {
 		if err := pin.valid(ctx); err != nil {
