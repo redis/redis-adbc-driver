@@ -622,7 +622,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 			"ARROW.HASHFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT",
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
-			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand).Slice()
+			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -645,6 +645,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentPrefixAggregate = len(optional) >= 18 && optional[17] != nil
 		direct.segmentRangeCount = len(optional) >= 19 && optional[18] != nil
 		direct.segmentCompactKeyWitness = len(optional) >= 20 && optional[19] != nil
+		direct.segmentJoinAnti = direct.segmentJoinTextAny && len(optional) >= 21 && optional[20] != nil
 	}
 	return nil
 }

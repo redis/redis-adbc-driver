@@ -74,6 +74,12 @@ func TestArrowSegmentTableJoinProbeBounds(t *testing.T) {
 		{"inclusive endpoints", []any{int64(-2), int64(4)}, true, []int{1, 2, 3}, true, false},
 		{"key gaps", []any{int64(-1), int64(2)}, true, nil, true, false},
 		{"sparse interior gap", []any{int64(-2), int64(4), []any{int64(-2), int64(4)}}, true, []int{1, 3}, true, false},
+		{"sparse pruned endpoints", []any{int64(-2), int64(8), []any{int64(3), int64(4)}}, true, []int{2, 3}, true, false},
+		{"sparse pruned empty plan", []any{int64(-2), int64(8), []any{}}, true, nil, true, false},
+		{"sparse below bounds", []any{int64(-2), int64(8), []any{int64(-3), int64(3)}}, true, nil, false, true},
+		{"sparse above bounds", []any{int64(-2), int64(8), []any{int64(3), int64(9)}}, true, nil, false, true},
+		{"sparse duplicate", []any{int64(-2), int64(8), []any{int64(3), int64(3)}}, true, nil, false, true},
+		{"sparse unsorted", []any{int64(-2), int64(8), []any{int64(4), int64(3)}}, true, nil, false, true},
 		{"maximum signed key", []any{int64(math.MaxInt64), int64(math.MaxInt64)}, true, []int{4}, true, false},
 		{"empty build", []any{}, true, nil, false, false},
 		{"legacy acknowledgement", int64(1), false, all, true, false},
@@ -212,6 +218,9 @@ func TestArrowSegmentTableJoinResults(t *testing.T) {
 			WHERE s.day=d.day AND d.yr=1999`, []string{"0|NULL"}, 1},
 		{"disjoint keys", `SELECT COUNT(*),SUM(s.price) FROM it_tablejoin_sales s,it_tablejoin_days d
 			WHERE s.day=d.day AND d.yr=1995`, []string{"0|NULL"}, 1},
+		{"group keys", `SELECT s.day,s.line FROM it_tablejoin_sales s,it_tablejoin_days d
+			WHERE s.day=d.day AND d.yr=1993
+			GROUP BY s.day,s.line ORDER BY s.day,s.line NULLS LAST`, []string{"1|7", "2|8", "2|NULL", "3|7"}, 0},
 		{"left", `SELECT s.line,COUNT(*),SUM(s.price) FROM it_tablejoin_sales s
 			LEFT JOIN it_tablejoin_days d ON s.day=d.day AND s.line=d.line WHERE d.yr IS NULL
 			GROUP BY s.line ORDER BY s.line NULLS LAST`, []string{"7|2|80", "NULL|1|200"}, 0},

@@ -16,6 +16,7 @@ const arrowSetCostStatsOption = "REDIS_ARROW_SET_COST_STATS"
 type arrowMultiJoinDimension struct {
 	Keys  [][2]int `json:"keys"`
 	Left  bool     `json:"left"`
+	Anti  bool     `json:"anti,omitempty"`
 	Pages int      `json:"pages"`
 }
 
@@ -54,6 +55,12 @@ func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
+	return bindArrowMultiJoinCapabilities(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, false)
+}
+
+func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti bool) (
+	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
+) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
@@ -66,9 +73,6 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 		case "LEFT":
 			outer = true
 		case "", "INNER", "CROSS":
-			if outer {
-				return bound, program, choice, false
-			}
 		default:
 			return bound, program, choice, false
 		}
@@ -89,6 +93,7 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 	var comparisonColumns [][2]columnMeta
 	var anyColumns [][]columnMeta
 	var anyFilters [][]arrowMultiJoinTextFilter
+	anti := make([]bool, size)
 	filters := make([][]Expr, size)
 	type term struct {
 		predicate Expr
@@ -110,6 +115,16 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 	for _, condition := range terms {
 		expr := condition.predicate
 		leftOn := condition.onItem >= 0 && jp.items[condition.onItem].kind == "LEFT"
+		if supportsAnti && condition.onItem < 0 {
+			if nullTest, ok := expr.(*IsNull); ok && !nullTest.Not && !nullTest.field {
+				col, found := arrowFixedColumn(plan.meta, nullTest.X)
+				if relation, _, ok := side(col.Name); found && ok && jp.items[relation].kind == "LEFT" &&
+					arrowMultiJoinAntiKey(plan.meta, jp.items[relation].on, col) {
+					anti[relation] = true
+					continue
+				}
+			}
+		}
 		ref, local := jp.itemsOf(expr)
 		if len(ref) == 1 && local {
 			filters[ref[0]] = append(filters[ref[0]], expr)
@@ -179,6 +194,14 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 		}
 		numeric = append(numeric, expr)
 	}
+	nullable := false
+	for i, item := range jp.items {
+		if item.kind == "LEFT" {
+			nullable = nullable || !anti[i]
+		} else if nullable {
+			return bound, program, choice, false
+		}
+	}
 	totalTextLeaves := len(textColumns)
 	for _, group := range anyColumns {
 		totalTextLeaves += len(group)
@@ -186,7 +209,11 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 	if len(edges) < size-1 || totalTextLeaves > 16 {
 		return bound, program, choice, false
 	}
-	choice = chooseArrowMultiJoin(views, filters, edges, env, outer)
+	var orderConstraint []int
+	if outer {
+		orderConstraint = arrowMultiJoinOuterOrder(jp, edges, anti)
+	}
+	choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint)
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
@@ -220,7 +247,7 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 			continue
 		}
 		dim := arrowMultiJoinDimension{Pages: len(jp.items[relation].base.SnapshotArrow.Pages),
-			Left: jp.items[relation].kind == "LEFT"}
+			Left: jp.items[relation].kind == "LEFT", Anti: anti[relation]}
 		for _, key := range choice.steps[i-1] {
 			dim.Keys = append(dim.Keys, [2]int{bound.slot(key[0]), bound.slot(key[1])})
 		}
@@ -248,9 +275,75 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 	}
 	// The merged groups can span many small module replies. Bound retained
 	// groups and accumulator slots independently of page and wire budgets.
-	bound.groupLimit = min(32*1024, 512*1024/max(1, len(aggs)))
+	maxGroups := 32 * 1024
+	if slices.Contains(anti, true) && !slices.ContainsFunc(bound.groups, func(column columnMeta) bool {
+		return !column.Type.Kind.isInteger() && column.Type.Kind != KindDate
+	}) {
+		// Exact anti joins commonly retain one group per surviving fact
+		// key. Give fixed-width groups more room without increasing the
+		// accumulator budget or admitting unbounded text keys.
+		maxGroups *= 2
+	}
+	bound.groupLimit = min(maxGroups, 512*1024/max(1, len(aggs)))
 	program.Aggregate = bound.spec
 	return bound, program, choice, true
+}
+
+// A match on a strict equality has a non-NULL right key. Testing that
+// same key for NULL after the LEFT JOIN therefore selects unmatched rows.
+// The main binder still checks every ON term and fixes the outer join order.
+func arrowMultiJoinAntiKey(meta *tableMeta, on Expr, key columnMeta) bool {
+	if !key.Type.Kind.isInteger() {
+		return false
+	}
+	for _, term := range conjuncts(on, nil) {
+		equality, ok := term.(*Binary)
+		if !ok || equality.nested || equality.Op != "=" {
+			continue
+		}
+		left, lok := arrowFixedColumn(meta, equality.L)
+		right, rok := arrowFixedColumn(meta, equality.R)
+		if lok && rok && left.Type == right.Type && (left.Name == key.Name || right.Name == key.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+func arrowMultiJoinOuterOrder(join *joinPlan, edges []arrowMultiJoinEdge, anti []bool) []int {
+	sqlOrder := make([]int, len(join.items))
+	for i := range sqlOrder {
+		sqlOrder[i] = i
+	}
+	if !anti[1] || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI_ORDER") {
+		return sqlOrder
+	}
+	for i, item := range join.items {
+		if item.kind == "LEFT" && !anti[i] {
+			return sqlOrder
+		}
+	}
+	for _, edge := range edges {
+		if edge.items[0] != 0 && edge.items[1] != 0 {
+			return sqlOrder
+		}
+	}
+	// All membership lookups depend exclusively on the same fact row.
+	// An anti match removes that fact regardless of any independent
+	// inner match or its multiplicity. Keep the fact as probe, preserve
+	// order within each kind, and give inner lookups the first chance
+	// to supply exact page bounds.
+	slices.SortStableFunc(sqlOrder[1:], func(a, b int) int {
+		switch {
+		case anti[a] && !anti[b]:
+			return 1
+		case !anti[a] && anti[b]:
+			return -1
+		default:
+			return 0
+		}
+	})
+	return sqlOrder
 }
 
 func bindArrowMultiJoinLike(meta *tableMeta, expr Expr) (columnMeta, arrowMultiJoinTextFilter, bool) {
@@ -369,7 +462,7 @@ func arrowContiguousIntegerBounds(meta *tableMeta, expr Expr, env *evalEnv) (Exp
 	return &Binary{Op: ">=", L: ref, R: low}, &Binary{Op: "<=", L: ref, R: high}, true
 }
 
-func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv, fixedOrder bool) arrowMultiJoinChoice {
+func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv, fixedOrder []int) arrowMultiJoinChoice {
 	n := len(views)
 	costing := arrowReadOptimizationEnabled("REDIS_ARROW_PLAN_COST")
 	pairCosting := costing && arrowReadOptimizationEnabled(arrowPairCostStatsOption)
@@ -400,7 +493,7 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 			return
 		}
 		for next, view := range views {
-			if seen&(1<<next) != 0 || fixedOrder && next != len(order) {
+			if seen&(1<<next) != 0 || fixedOrder != nil && next != fixedOrder[len(order)] {
 				continue
 			}
 			physical := *view.SnapshotRows
@@ -448,7 +541,7 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 		}
 	}
 	for probe, view := range views {
-		if fixedOrder && probe > 0 {
+		if fixedOrder != nil && probe > 0 {
 			break
 		}
 		physical := *view.SnapshotRows
