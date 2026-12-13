@@ -581,6 +581,19 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	if !ok {
 		return false, nil
 	}
+	if prepared != nil && shape.snowflake && arrowReadOptimizationEnabled("REDIS_ARROW_PREPARED_SNOWFLAKE_CAP_PROOF") {
+		rows, err := e.preparedSnowflakeOversizedLeaf(ctx, jp, shape)
+		if err != nil {
+			return false, err
+		}
+		if rows > arrowFilterKeys {
+			if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+				m.preparedSnowflakeCapSkips.Add(1)
+			}
+			e.diagnostics.setPlan(map[string]any{"kind": "prepared_snowflake_cap_skip", "dimension_rows": rows, "dimension_cap": arrowFilterKeys})
+			return false, nil
+		}
+	}
 	shape.sink = sink
 	kind := "streaming_star_join"
 	if shape.snowflake {
@@ -951,6 +964,11 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		}
 		if err != nil {
 			if err == errStarDimensionCap {
+				if prepared != nil && shape.snowflake {
+					if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+						m.preparedSnowflakeCapHits.Add(1)
+					}
+				}
 				e.diagnostics.setPhase("serial_aggregate")
 				e.diagnostics.setPlan(map[string]any{"kind": "eager_join_fallback", "reason": "filtered_dimension_cap", "snowflake": shape.snowflake})
 				return false, nil

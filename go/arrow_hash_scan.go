@@ -46,6 +46,7 @@ type arrowHashScanMetrics struct {
 	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
 	preaggregatedLeftJoin                                                                                      atomic.Int64
 	managedLeftCountPages                                                                                      atomic.Int64
+	preparedSnowflakeCapSkips, preparedSnowflakeCapHits                                                        atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
 	segmentSemiHashFilteredRows                                                                                atomic.Int64
 	segmentSemiReusedPages, segmentSemiPositionalPages                                                         atomic.Int64
@@ -172,6 +173,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"fixed_width_materialized_join_rows":   m.fixedWidthMaterializedJoinRows.Load(),
 		"dense_join_build_rows":                m.denseJoinBuildRows.Load(),
 		"disjoint_join_inputs":                 m.disjointJoinInputs.Load(),
+		"prepared_snowflake_cap_skips":         m.preparedSnowflakeCapSkips.Load(),
+		"prepared_snowflake_cap_hits":          m.preparedSnowflakeCapHits.Load(),
 		"typed_aggregate_residuals":            m.typedAggregateResiduals.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
