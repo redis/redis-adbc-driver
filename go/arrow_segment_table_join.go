@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -60,6 +61,7 @@ type arrowTableJoinProgram struct {
 	ProbeBounds        bool                       `json:"probe_bounds,omitempty"`
 	Aggregate          arrowFixedPlan             `json:"aggregate"`
 	Execution          *arrowTableJoinExecution   `json:"execution,omitempty"`
+	Witness            *arrowTableJoinWitness     `json:"witness,omitempty"`
 }
 
 // Bind a bounded two-table equijoin from the original SQL predicates. For a
@@ -398,10 +400,10 @@ func bindArrowTableJoinBuild(plan *selectPlan, wp wherePlan, aggs []*Func, env *
 }
 
 func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil)
+	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, nil)
 }
 
-func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup) ([]aggGroup, bool, error) {
+func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, native *arrowNativeWitnessPair) ([]aggGroup, bool, error) {
 	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 || len(aggs) == 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentTableJoin {
@@ -551,6 +553,20 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if slices.ContainsFunc(program.Aggregate.Reductions, func(r arrowFixedReduction) bool { return r.When != nil }) {
 		prepare = arrowTableJoinConditionalCommand
 	}
+	var witnessKeys []string
+	if native != nil {
+		if !direct.segmentJoinWitness || !multi || grouping != nil {
+			return nil, false, nil
+		}
+		program.Witness, ok = native.tableJoinProgram(jp.items[choice.order[0]], program, bound, probePages)
+		if !ok {
+			return nil, false, nil
+		}
+		prepare = arrowTableJoinWitnessCommand
+		for _, page := range probePages {
+			witnessKeys = append(witnessKeys, arrowSegmentKey(probeTable.prefix(), page))
+		}
+	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
 		return nil, false, nil
@@ -586,10 +602,17 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); multi && metrics != nil {
 			metrics.managedMultiJoinAttempts.Add(1)
 		}
+		for _, key := range witnessKeys {
+			args = append(args, key)
+		}
 		buildStart := time.Now()
 		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
 		buildNanos := time.Since(buildStart).Nanoseconds()
 		if err != nil {
+			if native != nil && (strings.HasPrefix(err.Error(), "ERR unknown command") ||
+				strings.HasPrefix(err.Error(), "NOPERM ")) {
+				return false, nil
+			}
 			return arrowTableJoinError(ctx, prepare, err)
 		}
 		unpruned := len(probePages)
@@ -623,6 +646,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var earlyProbes int64
 		var groupMemoHits int64
 		var buildDictionaries, probeDictionaries int64
+		var witnessReceipt arrowNativeWitnessReceipt
 		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
 		probeStart := time.Now()
 		for start := 0; start < len(probePages); {
@@ -661,6 +685,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 					return err
 				}
 				defer batch.Release()
+				if native != nil {
+					if err := witnessReceipt.read(batch.Schema(), len(witnessKeys), *probeTable.SnapshotRows, int64(rowCounts[i])); err != nil {
+						return err
+					}
+				}
 				partialGroups += batch.NumRows()
 				limit := rowCounts[i] * arrowTableJoinMaxMatches
 				if multi || program.PreaggregateCounts {
@@ -765,6 +794,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
+			if native != nil {
+				m.nativeWitnessJoinPlans.Add(1)
+				m.nativeWitnessJoinPages.Add(int64(len(witnessKeys)))
+				m.nativeWitnessJoinPartialGroups.Add(partialGroups)
+				m.nativeWitnessJoinPrunedRows.Add(witnessReceipt.pruned)
+				m.nativeWitnessJoinStateBytes.Add(witnessReceipt.stateBytes)
+				m.nativeWitnessJoinBuildNanos.Add(witnessReceipt.buildNanos)
+				m.nativeWitnessJoinDenseCells.Add(witnessReceipt.denseCells)
+			}
 			m.managedTableJoinPipelines.Add(pipelines)
 			m.managedJoinMemoHits.Add(memoHits)
 			m.managedJoinGroupMemoHits.Add(groupMemoHits)

@@ -59,6 +59,9 @@ type arrowHashScanMetrics struct {
 	managedExpandedJoinPlans                                                                                   atomic.Int64
 	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                       atomic.Int64
 	segmentWitnessOuterGroups, segmentWitnessOuterRows                                                         atomic.Int64
+	nativeWitnessJoinPlans, nativeWitnessJoinPages, nativeWitnessJoinPartialGroups                             atomic.Int64
+	nativeWitnessJoinPrunedRows, nativeWitnessJoinStateBytes                                                   atomic.Int64
+	nativeWitnessJoinBuildNanos, nativeWitnessJoinDenseCells                                                   atomic.Int64
 	managedV4JoinPlans, managedDerivedJoinPlans                                                                atomic.Int64
 	managedWindowJoinPlans, managedWindowJoinGroups                                                            atomic.Int64
 	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
@@ -127,6 +130,13 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_expression_plans":        m.managedJoinExpressionPlans.Load(),
 		"managed_join_column_comparisons":      m.managedJoinColumnComparisons.Load(),
 		"segment_witness_outer_groups":         m.segmentWitnessOuterGroups.Load(),
+		"native_witness_join_plans":            m.nativeWitnessJoinPlans.Load(),
+		"native_witness_join_pages":            m.nativeWitnessJoinPages.Load(),
+		"native_witness_join_partial_groups":   m.nativeWitnessJoinPartialGroups.Load(),
+		"native_witness_join_pruned_rows":      m.nativeWitnessJoinPrunedRows.Load(),
+		"native_witness_join_state_bytes":      m.nativeWitnessJoinStateBytes.Load(),
+		"native_witness_join_build_ns":         m.nativeWitnessJoinBuildNanos.Load(),
+		"native_witness_join_dense_cells":      m.nativeWitnessJoinDenseCells.Load(),
 		"segment_witness_outer_rows":           m.segmentWitnessOuterRows.Load(),
 		"managed_join_conditional_sums":        m.managedJoinConditionalSums.Load(),
 		"managed_v4_join_plans":                m.managedV4JoinPlans.Load(),

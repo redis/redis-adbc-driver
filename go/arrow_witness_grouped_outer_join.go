@@ -105,6 +105,18 @@ func (e *executor) arrowWitnessGroupedOuterJoin(ctx context.Context, plan *selec
 			return nil, false, nil
 		}
 	}
+	if direct.segmentJoinWitness {
+		if native, ok := e.bindNativeWitnessPair(ctx, predicates); ok {
+			selectCopy := *plan.sel
+			selectCopy.Where = andAll(where)
+			output.sel = &selectCopy
+			groups, used, err := e.arrowSegmentTableJoinGroups(ctx, &output,
+				wherePlan{residual: selectCopy.Where}, aggs, params, nil, native)
+			if used || err != nil {
+				return groups, used, err
+			}
+		}
+	}
 	partial := *plan
 	selectCopy := *plan.sel
 	selectCopy.GroupBy = groups
