@@ -120,7 +120,12 @@ func probeArrowJoinColumns(ctx context.Context, shape *starShape, page *colStore
 	heads := make([]int32, len(shape.dims))
 	buffer := make([]Value, 0, 4)
 	checks := bindColumnarIntegerChecks(shape, page)
-	var pruned, typedLookups int64
+	cross := shape.columnarCrossProbe
+	if cross != nil && !columnarRawIntegerKey(keys[cross.target].columns[0]) {
+		cross = nil
+	}
+	var crossNarrowed bool
+	var pruned, typedLookups, crossLookups int64
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		defer func() {
 			if pruned != 0 {
@@ -128,6 +133,9 @@ func probeArrowJoinColumns(ctx context.Context, shape *starShape, page *colStore
 			}
 			if typedLookups != 0 {
 				metrics.columnarTypedJoinKeyLookups.Add(typedLookups)
+			}
+			if crossLookups != 0 {
+				metrics.snowflakeCrossKeyLookups.Add(crossLookups)
 			}
 		}()
 	}
@@ -155,7 +163,11 @@ func probeArrowJoinColumns(ctx context.Context, shape *starShape, page *colStore
 			selected[d] = outerMiss
 			return visit(row, d+1)
 		}
-		for next := heads[d]; next >= 0 && !stopped(); next = dim.rows.next[next] {
+		chain := dim.rows.next
+		if crossNarrowed && d == cross.target {
+			chain = cross.next
+		}
+		for next := heads[d]; next >= 0 && !stopped(); next = chain[next] {
 			selected[d] = next
 			if err := visit(row, d+1); err != nil {
 				return err
@@ -198,6 +210,22 @@ probe:
 			}
 			if heads[d] < 0 && !dim.outer {
 				continue probe
+			}
+		}
+		crossNarrowed = false
+		if cross != nil && shape.dims[cross.target].rows.next[heads[cross.target]] >= 0 {
+			source := heads[cross.source]
+			if shape.dims[cross.source].rows.next[source] < 0 {
+				crossLookups++
+				if rowBit(cross.sourceKey.absent, int(source)) || rowBit(cross.sourceKey.null, int(source)) {
+					continue probe
+				}
+				key := keys[cross.target].columns[0].ints[row]
+				chain, ok := cross.chains[[2]int64{key, cross.sourceKey.ints[source]}]
+				if !ok {
+					continue probe
+				}
+				heads[cross.target], crossNarrowed = chain.head, true
 			}
 		}
 		if err := visit(row, 0); err != nil {

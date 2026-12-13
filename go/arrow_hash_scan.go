@@ -43,6 +43,7 @@ type arrowHashScanMetrics struct {
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
 	managedJoinEarlyProbes                                                                                     atomic.Int64
+	managedJoinTextAnyPlans                                                                                    atomic.Int64
 	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
 	preaggregatedLeftJoin                                                                                      atomic.Int64
 	managedLeftCountPages                                                                                      atomic.Int64
@@ -67,16 +68,19 @@ type arrowHashScanMetrics struct {
 	managedTableJoinPipelines                                                                                  atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
+	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
 	managedUnionJoinBranches                                                                                   atomic.Int64
 	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands, snowflakePrunedJoinSelections                atomic.Int64
+	parallelSnowflakeCandidateChunks                                                                           atomic.Int64
 	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows                          atomic.Int64
 	fixedWidthMaterializedJoinRows, denseJoinBuildRows, disjointJoinInputs                                     atomic.Int64
 	fixedWidthFullJoinRows                                                                                     atomic.Int64
 	windowPrefixAggregateRows, windowCompactSumRows, windowSharedFrameRows                                     atomic.Int64
+	windowFixedWidthSortPartitions, windowPeerLayoutSkippedRows                                                atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
 	typedAggregateResiduals                                                                                    atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
@@ -136,6 +140,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_memo_hits":               m.managedJoinMemoHits.Load(),
 		"managed_join_group_memo_hits":         m.managedJoinGroupMemoHits.Load(),
 		"managed_join_early_probes":            m.managedJoinEarlyProbes.Load(),
+		"managed_join_text_any_plans":          m.managedJoinTextAnyPlans.Load(),
 		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
 		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),
 		"managed_join_parallel_batches":        m.managedJoinParallelBatches.Load(),
@@ -145,6 +150,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_join_plans":              m.managedStarJoinPlans.Load(),
 		"managed_cohort_pages":                 m.managedCohortPages.Load(),
 		"columnar_typed_join_key_lookups":      m.columnarTypedJoinKeyLookups.Load(),
+		"snowflake_cross_key_build_rows":       m.snowflakeCrossKeyBuildRows.Load(),
+		"snowflake_cross_key_lookups":          m.snowflakeCrossKeyLookups.Load(),
+		"snowflake_date_sideways_demands":      m.snowflakeDateSidewaysDemands.Load(),
 		"columnar_join_probe_rows":             m.columnarJoinProbeRows.Load(),
 		"columnar_join_input_rows":             m.columnarJoinRows.Load(),
 		"managed_star_pages":                   m.managedStarPages.Load(),
@@ -160,6 +168,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_segment_fact_reductions":      m.managedSegmentFactReductions.Load(),
 		"managed_segment_pages":                m.managedSegmentPages.Load(),
 		"managed_segment_skipped":              m.managedSegmentSkipped.Load(),
+		"parallel_snowflake_candidate_chunks":  m.parallelSnowflakeCandidateChunks.Load(),
 		"star_range_index_scans":               m.starRangeIndexScans.Load(),
 		"streamed_join_empty_fact_keys":        m.emptyFactKeyIntersections.Load(),
 		"snowflake_range_demands":              m.snowflakeRangeDemands.Load(),
@@ -171,6 +180,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"window_prefix_aggregate_rows":         m.windowPrefixAggregateRows.Load(),
 		"window_compact_sum_rows":              m.windowCompactSumRows.Load(),
 		"window_shared_frame_rows":             m.windowSharedFrameRows.Load(),
+		"window_fixed_width_sort_partitions":   m.windowFixedWidthSortPartitions.Load(),
+		"window_peer_layout_skipped_rows":      m.windowPeerLayoutSkippedRows.Load(),
 		"fixed_width_full_join_rows":           m.fixedWidthFullJoinRows.Load(),
 		"fixed_width_materialized_join_rows":   m.fixedWidthMaterializedJoinRows.Load(),
 		"dense_join_build_rows":                m.denseJoinBuildRows.Load(),

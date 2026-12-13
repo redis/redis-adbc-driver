@@ -747,6 +747,7 @@ type scanRequest struct {
 	visibility         []snapshotIndexQuery // immutable per-segment visibility for ordered merge
 	authoritative      bool                 // private exact integer tuple source: fetch every needed HASH field
 	ranges             *rowIDRangeScan      // optional bounded numeric range source
+	joinIndexRange     bool                 // parallel snowflake worker retains Search narrowing
 	hashScan           bool                 // lowered aggregate cap requires HASH pagination
 	meta               *tableMeta
 	where              wherePlan
@@ -1035,19 +1036,22 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 				!snapshotOwns(ctx, req.meta.prefix()) && req.meta.SnapshotRows != nil {
 				page = wideFetchChunk
 			}
-			if bounds := req.ranges; req.where.starRange && bounds != nil {
+			if bounds := req.ranges; (req.where.starRange || req.joinIndexRange) && bounds != nil {
 				// Discover candidates for a bounded chunk in larger index
 				// pages. The HASH compute path still slices those IDs.
 				page = max(page, int(min(int64(arrowFilterWindow), bounds.hi-bounds.lo+1)))
 			}
 			it.candidates = newSnapshotCandidateScan(ctx, e.store, req.meta, req.where.query, fields, page)
-			if req.where.starRange {
-				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+			if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+				if req.where.starRange {
 					m.starRangeIndexScans.Add(1)
 				}
-				if bounds := req.ranges; bounds != nil {
-					it.candidates.restrictRange(bounds.lo, bounds.hi)
+				if req.joinIndexRange {
+					m.parallelSnowflakeCandidateChunks.Add(1)
 				}
+			}
+			if bounds := req.ranges; bounds != nil && (req.where.starRange || req.joinIndexRange) {
+				it.candidates.restrictRange(bounds.lo, bounds.hi)
 			}
 		} else if req.flexCandidates != nil {
 			it.candidates = req.flexCandidates.split("", "~", fields)
