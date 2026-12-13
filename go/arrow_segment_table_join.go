@@ -213,6 +213,12 @@ func bindArrowTableJoinSelectors(plan *selectPlan, wp wherePlan, aggs []*Func, e
 					continue
 				}
 			}
+			if !program.Left {
+				if lo, hi, ok := arrowContiguousIntegerBounds(plan.meta, expr, env); ok {
+					filters = append(filters, lo, hi)
+					continue
+				}
+			}
 			filters = append(filters, expr)
 		}
 	}
