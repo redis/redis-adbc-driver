@@ -23,6 +23,7 @@ const (
 	arrowTableJoinExpressionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V5"
 	arrowTableJoinConditionalCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V6"
 	arrowTableJoinTextAnyCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V7"
+	arrowTableJoinAntiPlanCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V8"
 	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations       = 5
 	arrowTableJoinV3MaxRelations     = 6
@@ -249,9 +250,9 @@ func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 	return bound, program, true
 }
 
-// The prepared plan returns the extrema of the keys that survived all
-// build-side WHERE filters. Only the ordered probe key has authoritative
-// bounds for every page, including an explicit NULL-only page marker.
+// The prepared plan returns bounds after build-side WHERE filters. Its
+// optional exact keys may be narrower after build-to-build semi-join
+// pruning. The ordered probe key also has a NULL-only page marker.
 func tableJoinProbePages(ack any, pruning bool, projection *arrowSegmentProjection, pages []int) (selected []int, retained bool, err error) {
 	return tableJoinProbeFieldPages(ack, pruning, projection, projection.Filter, pages)
 }
@@ -282,18 +283,20 @@ func tableJoinProbeFieldPages(ack any, pruning bool, projection *arrowSegmentPro
 	var exact []int64
 	if len(bounds) == 3 {
 		values, ok := bounds[2].([]any)
-		if !ok || len(values) == 0 || len(values) > 1024 {
+		if !ok || len(values) > 1024 {
 			return nil, false, invalid
+		}
+		if len(values) == 0 {
+			// Unlike an empty top-level reply, this acknowledgement
+			// has a retained plan that needs its final request.
+			return nil, true, nil
 		}
 		for _, value := range values {
 			key, ok := value.(int64)
-			if !ok || (len(exact) != 0 && key <= exact[len(exact)-1]) {
+			if !ok || key < lo || key > hi || (len(exact) != 0 && key <= exact[len(exact)-1]) {
 				return nil, false, invalid
 			}
 			exact = append(exact, key)
-		}
-		if exact[0] != lo || exact[len(exact)-1] != hi {
-			return nil, false, invalid
 		}
 	}
 	selected = slices.DeleteFunc(pages, func(i int) bool {
@@ -477,9 +480,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinOptionsAny(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+		bound, program, choice, ok = bindArrowMultiJoinCapabilities(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
 			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
-			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"))
+			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
+			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"))
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -593,6 +597,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	if len(program.TextAny) != 0 {
 		prepare = arrowTableJoinTextAnyCommand
+	}
+	if slices.ContainsFunc(program.Dimensions, func(dim arrowMultiJoinDimension) bool { return dim.Anti }) {
+		prepare = arrowTableJoinAntiPlanCommand
 	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
@@ -850,6 +857,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			if prepare == arrowTableJoinTextAnyCommand {
 				m.managedJoinTextAnyPlans.Add(1)
+			}
+			if prepare == arrowTableJoinAntiPlanCommand {
+				m.managedJoinAntiPlans.Add(1)
 			}
 			if prepare == arrowTableJoinExpressionCommand || prepare == arrowTableJoinConditionalCommand || prepare == arrowTableJoinTextAnyCommand {
 				m.managedJoinExpressionPlans.Add(1)
