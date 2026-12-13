@@ -137,7 +137,13 @@ func newScanProjectionWithManagedPredicate(it *scanIter, items []planItem, manag
 		if it.subBudget != nil || it.gpu != nil || it.env == nil || it.env.exec != nil && it.env.exec.retained != nil {
 			return nil
 		}
-		p.predicate = bindScanPredicate(it.residual, it.meta.types(), it.env.params, it.env.zone())
+		types := it.meta.types()
+		if managedPredicate && !unmanaged && arrowReadOptimizationEnabled("REDIS_ARROW_TYPED_TEXT_RESIDUAL") {
+			p.predicate = bindManagedAggregatePredicate(it.residual, types, it.env.params, it.env.zone())
+		}
+		if p.predicate == nil {
+			p.predicate = bindScanPredicate(it.residual, types, it.env.params, it.env.zone())
+		}
 		if p.predicate == nil {
 			return nil
 		}
@@ -149,9 +155,9 @@ func newScanProjectionWithManagedPredicate(it *scanIter, items []planItem, manag
 			p.columns[at].predicate = i
 		}
 	}
-	// Positional consumers do not evaluate a bound residual. Keep filtered
-	// inputs on keep(), which decodes then checks the predicate before reduce.
-	if it.hashFetch && p.predicate != nil {
+	// Only the managed scalar aggregate consumer evaluates the extended
+	// predicate on positional HASH replies.
+	if it.hashFetch && p.predicate != nil && !p.predicate.extended {
 		return nil
 	}
 	if it.hashFetch && !p.bindHash(it.fetch) {
@@ -331,6 +337,9 @@ func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Val
 		}
 		if err != nil {
 			return errorf(adbc.StatusInternal, "column %q: %v", c.column.Name, err)
+		}
+		if c.predicate >= 0 && p.predicate != nil {
+			p.predicate.values[c.predicate] = v
 		}
 		for _, output := range c.outputs {
 			row[output] = v

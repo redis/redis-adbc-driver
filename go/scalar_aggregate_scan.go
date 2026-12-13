@@ -113,7 +113,7 @@ func (e *executor) scanAggregateProjection(ctx context.Context, req scanRequest,
 	if e.diagnostics != nil && !e.diagnostics.metricsOnly {
 		e.diagnostics.setPlan(map[string]any{"kind": "typed_aggregate_inputs", "live_unmanaged": unmanaged, "input_slots": len(items), "bound_residual": p.predicate != nil, "managed_positional_inputs": it.cur != nil && it.cur.inputs != nil})
 	}
-	if len(it.fetch) > 0 && p.predicate == nil && p.hashFields == nil && p.bindHash(it.fetch) {
+	if len(it.fetch) > 0 && (p.predicate == nil || p.predicate.extended) && p.hashFields == nil && p.bindHash(it.fetch) {
 		p.hashExclusive = true
 	}
 	scratch := make([]Value, len(items))
@@ -153,6 +153,15 @@ func (e *executor) scanAggregateProjection(ctx context.Context, req scanRequest,
 			if err := p.decodeHashProjection(input, scratch); err != nil {
 				return err
 			}
+			if p.predicate != nil {
+				matched, err := p.predicate.matches()
+				if err != nil {
+					return invalidArg(err)
+				}
+				if !matched {
+					return errHashResidualRejected
+				}
+			}
 			return consume()
 		}
 		p.consumeHash = func(raw []any) error {
@@ -175,6 +184,11 @@ func (e *executor) scanAggregateProjection(ctx context.Context, req scanRequest,
 			e.telemetry.fetch.Add(int64(time.Since(started) - reduction))
 		}
 		if errors.Is(err, io.EOF) {
+			if p.predicate != nil && p.predicate.extended {
+				if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+					metrics.typedAggregateResiduals.Add(1)
+				}
+			}
 			return true, nil
 		}
 		if err != nil {
