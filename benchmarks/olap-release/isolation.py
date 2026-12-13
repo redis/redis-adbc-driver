@@ -867,6 +867,7 @@ def engine_worker(args):
                                     "window_radix_sort_partitions",
                                     "window_integer_partition_rows",
                                     "window_running_extrema_rows",
+                                    "window_prefix_aggregate_rows", "window_compact_sum_rows", "window_shared_frame_rows",
                                     "fixed_width_full_join_rows", "fixed_width_materialized_join_rows",
                                     "dense_join_build_rows", "disjoint_join_inputs",
                                     "managed_join_group_memo_hits",
