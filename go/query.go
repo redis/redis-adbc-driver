@@ -2521,6 +2521,9 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		groups, ok, err = e.segmentUnionGroupedAggregate(ctx, plan, wp, aggs, params)
 	}
 	if !ok && err == nil {
+		groups, ok, err = e.segmentUnionJoinReduce(ctx, plan, wp, aggs, params)
+	}
+	if !ok && err == nil {
 		groups, ok, err = e.managedArrowAggregate(ctx, plan, wp, aggs, params)
 	}
 	if err != nil {
