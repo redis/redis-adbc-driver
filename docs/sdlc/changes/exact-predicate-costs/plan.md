@@ -30,8 +30,11 @@ paths, and tight build/probe receipt rejection are covered by unit tests.
 Dedicated Redis Software hosts independently verified active 4x QPF. The
 driver controls used measured driver source
 `2b2eac97b59dd95c135a390175712368b1a0bfc1`, with one compiled Go test binary
-across default and isolated profiles. A subsequent merge of main changed only
-README content; measured runtime source remains pinned. Forty-eight ABBAABBA
+across default and isolated profiles. An initial merge of main changed only
+README content. After measurement, main advanced to `2fe5ecd4`; its further
+runtime changes were merged and checked by the full unit suite and vet, but
+were not rerun on EC2. Timings describe only the pinned measured source, not
+the later integrated PR head. Forty-eight ABBAABBA
 records passed fully fetched COUNT/SUM oracles, actual join-order changes and
 target applied-factor counters. Each record has one warmup and seven timed
 queries; separate untimed queries retain plan and metrics receipts.
