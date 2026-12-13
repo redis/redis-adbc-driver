@@ -621,7 +621,8 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		optional, err := client.Do(ctx, "COMMAND", "INFO",
 			"ARROW.HASHFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT",
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
-			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand, arrowTableJoinExpressionCommand).Slice()
+			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
+			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -634,6 +635,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentJoinExecution = direct.segmentTableJoin && len(optional) >= 8 && optional[7] != nil
 		direct.segmentGroupCount = len(optional) >= 9 && optional[8] != nil
 		direct.segmentKeyset = len(optional) >= 11 && optional[10] != nil
+		direct.segmentKeyWitness = len(optional) >= 14 && optional[13] != nil
 		direct.segmentJoinExpanded = direct.segmentMultiJoin && direct.segmentJoinExecution && len(optional) >= 10 && optional[9] != nil
 		direct.segmentJoinProjection = direct.segmentJoinExpanded && len(optional) >= 12 && optional[11] != nil
 		direct.segmentJoinExpressions = direct.segmentJoinExecution && len(optional) >= 13 && optional[12] != nil

@@ -667,6 +667,7 @@ const rowsPerRun = 100
 // outer rows; so a large inner side is built only once the per-row runs have
 // cost about as much, and until then the subquery runs per outer row.
 type semiResult struct {
+	projectedWitness   *semiWitnessSet
 	projectedKeys      *segmentSemiKeys
 	projectedErr       error
 	projectedAttempted bool
@@ -1429,6 +1430,11 @@ var errSemiUnhashable = errors.New("semi-join key outside its class")
 // cheaper, the body failed, or an outer value is not of its key's class.
 func (e *executor) evalSemiJoin(env *evalEnv, sq *Subquery) (Value, bool, error) {
 	r := e.semiJoinState(env.ctx, sq)
+	if r.projectedWitness != nil {
+		if v, ok, err := r.projectedWitness.eval(env, sq.semi); ok || err != nil {
+			return v, ok, err
+		}
+	}
 	// Page probes replace per-row runs; a failed probe resumes the original
 	// per-row and adaptive whole-build strategy.
 	if !r.built && !r.failed && r.projectedErr == nil && (r.probed == nil || r.probeFailed) &&
