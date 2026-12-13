@@ -24,8 +24,8 @@ func TestDisjointJoinFactKeys(t *testing.T) {
 }
 
 func TestSQLStreamJoinDisjointFactKeys(t *testing.T) {
-	if os.Getenv("REDIS_URI") == "" || os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
-		t.Skip("set REDIS_URI and REDIS_ARROW_EXTERNAL_TEST=1 on Redis Software with the Arrow module")
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" || os.Getenv("REDIS_URI") == "" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 with REDIS_URI for an Arrow module fixture")
 	}
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
 		OptionStringBackend: "arrow", OptionStringQueryWorkers: "1",
