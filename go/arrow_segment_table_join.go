@@ -709,7 +709,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
-		var earlyProbes int64
+		var earlyProbes, sparseMembershipSkips int64
 		var groupMemoHits, typedGroupMemoHits, numericSlotReads int64
 		var buildDictionaries, probeDictionaries int64
 		var witnessReceipt arrowNativeWitnessReceipt
@@ -814,6 +814,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				}{
 					{"redis.arrow.join_typed_group_memo_hits", &typedGroupMemoHits, 1 << 22},
 					{"redis.arrow.join_numeric_slot_reads", &numericSlotReads, 1 << 30},
+					{"redis.arrow.join_sparse_membership_skips", &sparseMembershipSkips, 1 << 30},
 				} {
 					if raw, ok := batch.Schema().Metadata().GetValue(counter.name); ok {
 						if count, err := strconv.ParseInt(raw, 10, 64); err == nil && count >= 0 && count <= counter.maximum {
@@ -868,6 +869,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				"set_cost_stats_enabled":  arrowReadOptimizationEnabled(arrowSetCostStatsOption),
 				"text_any_groups":         len(program.TextAny),
 				"early_membership_probes": earlyProbes,
+				"sparse_membership_skips": sparseMembershipSkips,
 				"typed_group_memo_hits":   typedGroupMemoHits, "numeric_slot_reads": numericSlotReads,
 				"probe_pages": len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
 				"build_pages": len(buildKeys), "build_pruned_pages": buildPrunedPages, "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
@@ -892,6 +894,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedJoinTypedGroupMemoHits.Add(typedGroupMemoHits)
 			m.managedJoinNumericSlotReads.Add(numericSlotReads)
 			m.managedJoinEarlyProbes.Add(earlyProbes)
+			m.managedJoinSparseMembershipSkips.Add(sparseMembershipSkips)
 			m.managedJoinIndexPages.Add(indexedPages)
 			m.managedJoinIndexSkipped.Add(indexedRowsSkipped)
 			m.managedJoinParallelBatches.Add(parallelBatches)

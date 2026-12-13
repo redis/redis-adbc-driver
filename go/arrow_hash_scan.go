@@ -46,6 +46,7 @@ type arrowHashScanMetrics struct {
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
 	managedJoinEarlyProbes                                                                                     atomic.Int64
+	managedJoinSparseMembershipSkips                                                                           atomic.Int64
 	managedJoinTextAnyPlans                                                                                    atomic.Int64
 	managedSingletonCrossPlans                                                                                 atomic.Int64
 	managedJoinAntiPlans                                                                                       atomic.Int64
@@ -185,6 +186,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_numeric_slot_reads":      m.managedJoinNumericSlotReads.Load(),
 		"managed_join_group_memo_hits":         m.managedJoinGroupMemoHits.Load(),
 		"managed_join_early_probes":            m.managedJoinEarlyProbes.Load(),
+		"managed_join_sparse_membership_skips": m.managedJoinSparseMembershipSkips.Load(),
 		"managed_join_text_any_plans":          m.managedJoinTextAnyPlans.Load(),
 		"managed_singleton_cross_plans":        m.managedSingletonCrossPlans.Load(),
 		"managed_join_anti_plans":              m.managedJoinAntiPlans.Load(),
