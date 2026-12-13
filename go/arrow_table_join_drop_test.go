@@ -55,9 +55,10 @@ func TestArrowTableJoinDropAcknowledgedPlan(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a Software proxy client")
 	}
-	metaStore := snapshotTestStore(t, raw)
-	fact := snapshotTableTest(t, metaStore, h.ctx, "it_drop_join_fact")
-	dim := snapshotTableTest(t, metaStore, h.ctx, "it_drop_join_dim")
+	metaStore, inspectCtx, pin := h.inspectionSnapshot(raw)
+	defer pin.release()
+	fact := snapshotTableTest(t, metaStore, inspectCtx, "it_drop_join_fact")
+	dim := snapshotTableTest(t, metaStore, inspectCtx, "it_drop_join_dim")
 	if fact.SnapshotArrow == nil || dim.SnapshotArrow == nil {
 		t.Fatal("native fixture projections were not published")
 	}
