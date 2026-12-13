@@ -68,6 +68,8 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Run disjoint years as native grouped branches | TPC-DS Q47 | 628.763 ms | 310.619 ms | 132.741 ms |
 | Run disjoint years as native grouped branches | TPC-DS Q57 | 440.268 ms | 249.092 ms | 84.367 ms |
 | Apply bounded DATE membership in native multiway joins | TPC-DS Q83 | 776.726 ms | 39.251 ms | 22.946 ms |
+| Reduce frequent-item and customer inputs inside Arrow | TPC-DS Q23 | 2,170.012 ms | 578.765 ms | 347.057 ms |
+| Apply necessary relation-local disjunctions before the join | TPC-DS Q48 | 434.546 ms | 331.569 ms | 48.258 ms |
 
 Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
 
@@ -79,9 +81,13 @@ Q23 returned identical full-query results across four feature combinations on th
 
 The later Q83 V10 study enabled DATE lowering in both toggles and activated three native plans. It returned the same six rows and reduced Arrow IPC from 15,965,880 bytes to 17,136 bytes, with 43 wire batches dropping to nine. The Q47 and Q57 studies each used three native grouped branches with the same 100 rows. The native branches reduced their wire batches from 74 to four and from 13 to four, respectively. [V10 driver PR](https://github.com/redis/redis-adbc-driver/pull/1061), [V10 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/71), [disjoint grouped branches PR](https://github.com/redis/redis-adbc-driver/pull/1060)
 
+The Q23 row above compares two reads per setting after 32-second quiet periods on the same loaded fixture. Four consecutive enabled reads separately took 575.888–586.227 ms and returned the same row. PostgreSQL's reference is from the earlier complete run on that fixture. Both Redis native reductions activated, with IPC down from 69.981 MB to 5.226 MB and wire batches down from 179 to 41. Q48's local disjunctions cut wire batches from 54 to 13 and kept the same single result row. [Q23 driver PR](https://github.com/redis/redis-adbc-driver/pull/1062)
+
 ## PostgreSQL plan observations
 
 The captured plans narrow inputs before expensive work. TPC-H Q4 uses a bitmap index filter and a semi-join. TPC-DS Q23 uses selective index access, hash joins, memoization, and parallel reads. Q78 uses anti-joins, gather merges, and incremental sort. PostgreSQL 18 also brought asynchronous sequential and bitmap reads and improved hash-join and grouping execution. The captured TPC-DS examples used warm shared buffers, so the measurements do not attribute their gaps to asynchronous I/O. [PostgreSQL 18 release notes](https://www.postgresql.org/docs/18/release-18.html)
+
+PostgreSQL 13 introduced incremental sort, which sorts within groups when input already has the leading sort keys. It also let large hash aggregates spill to disk. PostgreSQL 14 added caches for repeated inner-side nested-loop lookups and gave parallel sequential scans larger groups of blocks. PostgreSQL 16 extended incremental sort to more `DISTINCT` plans, enabled presorted input for ordered and distinct aggregates, and added parallel execution for more outer hash joins. These mechanisms address work visible in the measured plans, including repeated lookups, sort work, and joins over large inputs. [Release 13](https://www.postgresql.org/docs/13/release-13.html), [release 14](https://www.postgresql.org/docs/14/release-14.html), [release 16](https://www.postgresql.org/docs/16/release-16.html)
 
 ## Five priorities for the driver and module
 
