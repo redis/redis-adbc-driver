@@ -81,7 +81,8 @@ type starShape struct {
 	// reduce each other's prepared rows (reduceSnowflakeCrossKeys).
 	crossKeys []snowflakeCrossKey
 	// rangeDemands counts necessary integer bounds derived from other sources.
-	rangeDemands int
+	rangeDemands    int
+	dimensionBounds int
 	// factPrefetch is the fact's complete Flex candidate read, started while
 	// the last dimensions are prepared (startFactPrefetch), or nil.
 	factPrefetch *factPrefetch
@@ -582,6 +583,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		return false, nil
 	}
 	shape.sink = sink
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		metrics.snowflakeDimensionBounds.Add(int64(shape.dimensionBounds))
+	}
 	kind := "streaming_star_join"
 	if shape.snowflake {
 		kind = "streaming_snowflake_join"
