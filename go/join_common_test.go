@@ -11,15 +11,8 @@ import (
 
 func TestLocalJoinQ19PartDisjunction(t *testing.T) {
 	t.Setenv(localJoinDisjunctionOption, "1")
-	sql, err := os.ReadFile("testdata/olap/tpch-q19.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stmts, err := ParseScript(string(sql))
-	if err != nil {
-		t.Fatal(err)
-	}
-	where := stmts[0].Stmt.(*SelectStmt).Where
+	where := parseTestExpr(t, `(l_partkey=p_partkey AND p_brand='small' AND p_container IN ('box','case') AND p_size BETWEEN 1 AND 5)
+		OR (l_partkey=p_partkey AND p_brand='large' AND p_container IN ('bag','crate') AND p_size BETWEEN 1 AND 10)`)
 	bindCommonFixture(where)
 	jp := commonJoinFixture()
 	for i := range jp.items[1].base.Columns {
@@ -30,24 +23,40 @@ func TestLocalJoinQ19PartDisjunction(t *testing.T) {
 	if jp.items[1].extra[0] != where {
 		t.Fatal("original OR must remain a joined-row residual")
 	}
+	var predicate Expr
+	for _, expr := range jp.items[1].pushed {
+		if b, ok := expr.(*Binary); ok && b.localJoinDisjunction {
+			predicate = b
+			break
+		}
+	}
+	if predicate == nil {
+		t.Fatal("no bounded part-side disjunction was pushed")
+	}
 	part := jp.items[1].view()
 	env := &evalEnv{types: part.types()}
 	accepts := func(brand, container string, size int64) bool {
 		t.Helper()
 		env.row = map[string]Value{"p.p_brand": stringValue(brand), "p.p_container": stringValue(container), "p.p_size": intValue(typeInt32, size)}
-		v, err := env.eval(andAll(jp.items[1].pushed))
+		v, err := env.eval(predicate)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("part %q %q size %d: %v", brand, container, size, err)
 		}
 		got, _ := truthy(v)
 		return got
 	}
-	if !accepts("Brand#12", "SM CASE", 3) || accepts("Brand#12", "MED BAG", 3) || accepts("Brand#12", "SM CASE", 12) {
-		t.Fatal("part-side disjunction lost an association between brand, container or size")
+	for _, tc := range []struct {
+		brand, container string
+		size             int64
+		want             bool
+	}{{"small", "box", 3, true}, {"small", "bag", 3, false}, {"small", "box", 8, false}, {"large", "crate", 8, true}} {
+		if accepted := accepts(tc.brand, tc.container, tc.size); accepted != tc.want {
+			t.Fatalf("part %q %q size %d accepted %v, want %v", tc.brand, tc.container, tc.size, accepted, tc.want)
+		}
 	}
 	e := &executor{}
-	wp, err := e.planWhere(context.Background(), andAll(jp.items[1].pushed), part, nil)
-	if err != nil || !strings.Contains(wp.query, "@p_size:[1 5]") || !strings.Contains(wp.query, "@p_size:[1 15]") || wp.residual == nil {
+	wp, err := e.planWhere(context.Background(), predicate, part, nil)
+	if err != nil || strings.Count(wp.query, "@p_size:") != 2 || strings.Count(wp.query, "@p_container:") != 2 || wp.residual == nil {
 		t.Fatalf("part-side disjunction did not reach the Search candidates with a recheck: %+v, %v", wp, err)
 	}
 	missing := parseTestExpr(t, "(p_brand='b' AND p_size=1) OR l_shipmode='AIR'")

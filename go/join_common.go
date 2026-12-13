@@ -77,7 +77,7 @@ func (jp *joinPlan) localJoinDisjunctions(expr Expr) []Expr {
 		if compound[i] && !slices.Contains(parts, nil) {
 			predicate := parts[0]
 			for _, arm := range parts[1:] {
-				predicate = &Binary{Op: "OR", L: predicate, R: arm}
+				predicate = &Binary{Op: "OR", L: predicate, R: arm, localJoinDisjunction: true}
 			}
 			result = append(result, predicate)
 		}

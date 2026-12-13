@@ -37,7 +37,6 @@ import (
 	"maps"
 	"math"
 	"math/big"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -342,7 +341,8 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 // evaluate: the OR is then a residual, as before. A same-column OR of
 // equalities is unionTerm's.
 func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (string, bool) {
-	if b, ok := c.(*Binary); !ok || b.Op != "OR" || b.nested || b.keyDemand {
+	b, ok := c.(*Binary)
+	if !ok || b.Op != "OR" || b.nested || b.keyDemand {
 		return "", false
 	}
 	disjuncts := orDisjuncts(c, nil)
@@ -352,7 +352,7 @@ func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (strin
 		// unionTerm pushed a TAG key mirror's union (longKeyUnionQuery).
 		return "", false
 	}
-	localUnions := len(disjuncts) <= localJoinDisjunctionBound && os.Getenv(localJoinDisjunctionOption) == "1"
+	localUnions := b.localJoinDisjunction && len(disjuncts) <= localJoinDisjunctionBound
 	var parts []string
 	for _, d := range disjuncts {
 		var ands []string
