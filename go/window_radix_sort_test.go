@@ -92,6 +92,20 @@ func TestSQLWindowIntegerPartitions(t *testing.T) {
 		func(i int64) int64 { return i/1024 + 1 })
 }
 
+func TestSQLWindowRunningExtrema(t *testing.T) {
+	const query = `SELECT SUM(m), SUM(m*i) FROM
+		(SELECT i, MAX((i*73)%257) OVER
+		 (PARTITION BY i%128 ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS m
+		 FROM generate_series(0, 65535) AS g(i)) w`
+	var running [128]int64
+	testSQLWindowGate(t, query, "REDIS_WINDOW_RUNNING_EXTREMA", "window_running_extrema_rows", 65536,
+		func(i int64) int64 {
+			p := i % 128
+			running[p] = max(running[p], (i*73)%257)
+			return running[p]
+		})
+}
+
 func testSQLWindowGate(t *testing.T, query, gate, metric string, enabledReceipt int64, rank func(int64) int64) {
 	t.Helper()
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {

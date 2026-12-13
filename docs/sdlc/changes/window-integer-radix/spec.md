@@ -18,4 +18,10 @@ retain their first occurrence order, with all NULLs forming one group.
 Set `REDIS_WINDOW_INTEGER_PARTITIONS=0` to use the original key encoding.
 `window_integer_partition_rows` records rows assigned by the integer map.
 
+Running MIN and MAX may skip materializing frame bounds and a deque for
+an explicit prefix ROWS frame with no exclusions and an exact integer,
+DATE, or decimal argument. Preserve the latest tie and NULL behavior.
+Set `REDIS_WINDOW_RUNNING_EXTREMA=0` for the frame evaluator.
+`window_running_extrema_rows` counts result rows computed for eligible calls.
+
 [Intent](intent.md) · [Verification plan](plan.md)

@@ -711,16 +711,18 @@ func compareKeys(a, b []Value, order []planOrder) int {
 // partitions are contiguous, each sorted by the ORDER BY keys. Positions
 // index perm; rows are the caller's row numbers.
 type windowSet struct {
-	perm            []int // row at each position
-	parts           []int // partition boundaries: partition p is [parts[p], parts[p+1])
-	grp             []int // peer group of each position (numbered across partitions)
-	groupStart      []int // first position of each peer group; groupStart[g+1] ends group g
-	okeys           []Value
-	no              int // number of ORDER BY keys
-	order           []planOrder
-	zone            tzZone // the session time zone, for RANGE offsets
-	radixSort       bool
-	radixPartitions int
+	perm               []int // row at each position
+	parts              []int // partition boundaries: partition p is [parts[p], parts[p+1])
+	grp                []int // peer group of each position (numbered across partitions)
+	groupStart         []int // first position of each peer group; groupStart[g+1] ends group g
+	okeys              []Value
+	no                 int // number of ORDER BY keys
+	order              []planOrder
+	zone               tzZone // the session time zone, for RANGE offsets
+	radixSort          bool
+	radixPartitions    int
+	runningExtrema     bool
+	runningExtremaRows int64
 }
 
 func (ws *windowSet) okey(row int) []Value { return ws.okeys[row*ws.no : (row+1)*ws.no] }
@@ -991,6 +993,7 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 	ws.grp = make([]int, n)
 	reuseOrder := arrowReadOptimizationEnabled("REDIS_WINDOW_ORDER_REUSE")
 	ws.radixSort = arrowReadOptimizationEnabled("REDIS_WINDOW_RADIX_SORT")
+	ws.runningExtrema = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_RUNNING_EXTREMA")
 	for p := 0; p < nparts; p++ {
 		reused, err := ws.orderAndMarkPartition(env.ctx, ws.parts[p], ws.parts[p+1], reuseOrder)
 		if err != nil {
@@ -1011,6 +1014,9 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 			return err
 		}
 		env.win[c.fn] = vals
+	}
+	if metrics != nil && ws.runningExtremaRows > 0 {
+		metrics.windowRunningExtremaRows.Add(ws.runningExtremaRows)
 	}
 	return nil
 }
@@ -1055,6 +1061,19 @@ func (ws *windowSet) compute(env *evalEnv, c windowCall, args [][]Value, keep []
 		return ws.ntile(args[0], vals)
 	case "LAG", "LEAD":
 		return ws.lagLead(c, args, vals)
+	}
+
+	fr := c.fn.Over.Frame
+	if ws.runningExtrema && (f.Name == "MIN" || f.Name == "MAX") &&
+		fr != nil && fr.Unit == FrameRows && fr.Exclude == ExcludeNoOthers &&
+		fr.Start.Kind == BoundUnboundedPreceding && fr.End.Kind == BoundCurrentRow {
+		used, err := ws.runningWindowExtremum(env.ctx, f.Name, c.typ, args[0], vals)
+		if used {
+			ws.runningExtremaRows += int64(len(vals))
+		}
+		if used || err != nil {
+			return err
+		}
 	}
 
 	lo, hi, err := ws.frame(env, c.fn)
