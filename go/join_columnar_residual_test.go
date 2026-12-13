@@ -73,6 +73,15 @@ func TestSQLColumnarSnowflakeEarlyIntegerResidual(t *testing.T) {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on Redis Software with the Arrow module")
 	}
 	t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "0")
+	t.Setenv("REDIS_ARROW_SEGMENT_STAR_JOIN", "0")
+	t.Setenv("REDIS_ARROW_SEGMENT_MULTI_JOIN", "0")
+	t.Setenv("REDIS_ARROW_SNOWFLAKE_RANGE_FILTER", "0")
+	t.Setenv("REDIS_ARROW_COLUMNAR_PROBE", "1")
+	// Keep the fixture below the parallel probe threshold. Text join keys
+	// leave the fact scan free of generated integer key demands.
+	oldMinimum := snowflakeMinFactRows
+	snowflakeMinFactRows = 1
+	t.Cleanup(func() { snowflakeMinFactRows = oldMinimum })
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
 		OptionStringBackend: "arrow", OptionStringQueryWorkers: "1",
 	}))
@@ -80,16 +89,16 @@ func TestSQLColumnarSnowflakeEarlyIntegerResidual(t *testing.T) {
 	h.dropTables(tables...)
 	t.Cleanup(func() { h.dropTables(tables...) })
 	h.exec(`CREATE TABLE it_early_snowflake_f AS
-		SELECT x AS seq,x%4 AS k,x%23 AS qty FROM generate_series(0,65535) g(x)`)
+		SELECT x AS seq,CAST(x%4 AS VARCHAR) AS k,x%23 AS qty FROM generate_series(0,1023) g(x)`)
 	h.exec(`CREATE TABLE it_early_snowflake_d AS
-		SELECT x AS dkey,x%4 AS k FROM generate_series(0,19) g(x)`)
+		SELECT x AS dkey,CAST(x%4 AS VARCHAR) AS k FROM generate_series(0,19) g(x)`)
 	h.exec(`CREATE TABLE it_early_snowflake_b AS
 		SELECT x AS bkey,x+2 AS stock FROM generate_series(0,19) g(x)`)
 	const sql = `SELECT COUNT(*),SUM(f.seq),SUM(b.stock)
 		FROM it_early_snowflake_f f JOIN it_early_snowflake_d d ON f.k=d.k
 		JOIN it_early_snowflake_b b ON d.dkey=b.bkey WHERE b.stock < f.qty`
 	var count, sumFact, sumStock int64
-	for fact := int64(0); fact < 65536; fact++ {
+	for fact := int64(0); fact < 1024; fact++ {
 		for stock := fact%4 + 2; stock <= 21; stock += 4 {
 			if stock < fact%23 {
 				count++
@@ -105,7 +114,8 @@ func TestSQLColumnarSnowflakeEarlyIntegerResidual(t *testing.T) {
 		metrics := projectedJoinMetrics(t, h, sql)
 		pruned := metrics["snowflake_pruned_join_selections"]
 		if metrics["columnar_join_probe_rows"] == 0 || (pruned > 0) != (gate == "1") {
-			t.Fatalf("gate %s recorded unexpected metrics: %v", gate, metrics)
+			t.Fatalf("gate %s recorded %d columnar rows and %d pruned selections", gate, metrics["columnar_join_probe_rows"], pruned)
 		}
+		t.Logf("gate %s probed %d fact rows and pruned %d selections", gate, metrics["columnar_join_probe_rows"], pruned)
 	}
 }
