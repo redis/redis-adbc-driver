@@ -33,11 +33,12 @@ type arrowMultiJoinEdge struct {
 }
 
 type arrowMultiJoinChoice struct {
-	order         []int
-	steps         [][][2]columnMeta
-	cost          float64
-	estimatedRows []float64
-	equalityPairs int
+	order                             []int
+	steps                             [][][2]columnMeta
+	cost                              float64
+	estimatedRows                     []float64
+	equalityPairs                     int
+	rangeFilters, orFilters, setPairs int
 }
 
 func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets bool) (
@@ -188,7 +189,7 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 				continue
 			}
 		}
-		if lo, hi, ok := arrowAdjacentIntegerBounds(plan.meta, expr); ok {
+		if lo, hi, ok := arrowContiguousIntegerBounds(plan.meta, expr, env); ok {
 			numeric = append(numeric, lo, hi)
 			continue
 		}
@@ -405,41 +406,61 @@ func arrowMultiJoinTextComparison(meta *tableMeta, expr Expr) (columnMeta, strin
 	return col, op, literal.V.S, true
 }
 
-// Two adjacent integral equalities cover exactly the inclusive interval.
-func arrowAdjacentIntegerBounds(meta *tableMeta, expr Expr) (Expr, Expr, bool) {
+// An OR of strict equalities on the same integer column covers exactly
+// an inclusive range when its constant values have no gaps. The same
+// shape is used for SQL IN lists. NULL inputs remain unknown.
+func arrowContiguousIntegerBounds(meta *tableMeta, expr Expr, env *evalEnv) (Expr, Expr, bool) {
 	root, ok := expr.(*Binary)
 	if !ok || root.nested || root.Op != "OR" {
 		return nil, nil, false
 	}
-	refs := [2]*ColumnRef{}
-	values := [2]*Literal{}
-	for i, term := range [2]Expr{root.L, root.R} {
+	var terms [2*arrowMultiJoinTextSetLimit - 1]Expr
+	var values [arrowMultiJoinTextSetLimit]int64
+	var ref *ColumnRef
+	var column columnMeta
+	terms[0] = root
+	termCount, valueCount := 1, 0
+	for i := 0; i < termCount; i++ {
+		term := terms[i]
 		equality, ok := term.(*Binary)
-		if !ok || equality.nested || equality.Op != "=" {
+		if !ok || equality.nested {
 			return nil, nil, false
 		}
-		ref, _, other, ok := comparison(term)
-		if !ok {
+		if equality.Op == "OR" {
+			if termCount+2 > len(terms) {
+				return nil, nil, false
+			}
+			terms[termCount], terms[termCount+1] = equality.L, equality.R
+			termCount += 2
+			continue
+		}
+		found, op, other, ok := comparison(term)
+		if !ok || op != "=" || !isConstantTree(other) || valueCount == len(values) {
 			return nil, nil, false
 		}
-		literal, ok := other.(*Literal)
-		if !ok || literal.V.Null || !literal.V.T.Kind.isInteger() {
+		current, ok := arrowFixedColumn(meta, found)
+		if !ok || !current.Type.Kind.isInteger() || (ref != nil && column != current) {
 			return nil, nil, false
 		}
-		refs[i], values[i] = ref, literal
+		v, err := env.eval(other)
+		if err != nil || v.Null || !v.T.Kind.isInteger() {
+			return nil, nil, false
+		}
+		ref, column = found, current
+		values[valueCount] = v.I
+		valueCount++
 	}
-	col, ok := arrowFixedColumn(meta, refs[0])
-	otherCol, otherOK := arrowFixedColumn(meta, refs[1])
-	if !ok || !otherOK || !col.Type.Kind.isInteger() || col != otherCol {
-		return nil, nil, false
+	sorted := values[:valueCount]
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	for i := 1; i < len(sorted); i++ {
+		if sorted[i-1] != sorted[i]-1 {
+			return nil, nil, false
+		}
 	}
-	if values[0].V.I > values[1].V.I {
-		values[0], values[1] = values[1], values[0]
-	}
-	if values[1].V.I == math.MinInt64 || values[0].V.I != values[1].V.I-1 {
-		return nil, nil, false
-	}
-	return &Binary{Op: ">=", L: refs[0], R: values[0]}, &Binary{Op: "<=", L: refs[0], R: values[1]}, true
+	low := &Literal{V: intValue(typeInt64, sorted[0])}
+	high := &Literal{V: intValue(typeInt64, sorted[len(sorted)-1])}
+	return &Binary{Op: ">=", L: ref, R: low}, &Binary{Op: "<=", L: ref, R: high}, true
 }
 
 func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv, fixedOrder []int) arrowMultiJoinChoice {
@@ -450,15 +471,18 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 	// Every explored join order sees the same relation filters and page
 	// bounds, so compute each selectivity once.
 	selectivities := make([]float64, n)
-	equalityPairs := 0
+	equalityPairs, rangeFilters, orFilters, setPairs := 0, 0, 0, 0
 	for i := range selectivities {
 		selectivities[i] = -1
 	}
 	selectivityFor := func(i int, physical int64, rowsInPages float64) float64 {
 		if selectivities[i] < 0 {
-			fraction, pairs := multiJoinSelectivity(views[i], filters[i], physical, rowsInPages, pairCosting)
+			fraction, pairs, extra := multiJoinSelectivityDetailed(views[i], filters[i], physical, rowsInPages, pairCosting)
 			selectivities[i] = fraction
 			equalityPairs += pairs
+			rangeFilters += extra.ranges
+			orFilters += extra.ors
+			setPairs += extra.sets
 		}
 		return selectivities[i]
 	}
@@ -538,12 +562,20 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 		walk([]int{probe}, nil, []float64{estimated}, 1<<probe, estimated, work, 0, 0)
 	}
 	best.equalityPairs = equalityPairs
+	best.rangeFilters, best.orFilters, best.setPairs = rangeFilters, orFilters, setPairs
 	return best
 }
 
 func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPages float64, pairCosting bool) (float64, int) {
+	fraction, pairs, _ := multiJoinSelectivityDetailed(view, filters, rows, rowsInPages, pairCosting)
+	return fraction, pairs
+}
+
+func multiJoinSelectivityDetailed(view *tableMeta, filters []Expr, rows int64, rowsInPages float64, pairCosting bool) (float64, int, projectionCostFactors) {
 	total := max(1, float64(rows))
 	selectivity := min(1, rowsInPages/total)
+	extra := projectionPredicateCostFactors(view, filters, rows, rowsInPages, pairCosting)
+	selectivity *= extra.fraction
 	type equalityEstimate struct {
 		key      string
 		known    bool
@@ -551,7 +583,10 @@ func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPag
 	}
 	var estimates []equalityEstimate
 	fields := make(map[string]int)
-	for _, filter := range filters {
+	for index, filter := range filters {
+		if extra.filters[index] {
+			continue
+		}
 		if arrowReadOptimizationEnabled(arrowSetCostStatsOption) {
 			if col, fraction, known := projectionSetSelectivity(view, filter, rows); known {
 				field := col.field()
@@ -617,7 +652,7 @@ func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPag
 	for _, estimate := range estimates {
 		selectivity *= estimate.fraction
 	}
-	return selectivity, usedPairs
+	return selectivity, usedPairs, extra
 }
 
 // Text OR remains bounded and local to one relation. NULL literals and other

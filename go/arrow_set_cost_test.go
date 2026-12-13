@@ -89,6 +89,7 @@ func TestArrowSetCostChangesJoinOrder(t *testing.T) {
 }
 
 func TestArrowSetCostDoesNotBecomeScalarPairEquality(t *testing.T) {
+	t.Setenv(arrowSetPairCostStatsOption, "0")
 	t.Setenv(arrowSetCostStatsOption, "1")
 	view := &tableMeta{Columns: []columnMeta{{Name: "city", Type: typeString}, {Name: "flag", Type: typeInt64}}, SnapshotArrow: &arrowSegmentProjection{Stats: map[string]arrowProjectionColumnStats{
 		"city": {Distinct: 3, Common: []arrowProjectionFrequency{{Value: "hot", Rows: 80}, {Value: "rare", Rows: 10}, {Value: "cold", Rows: 10}}},

@@ -1,0 +1,60 @@
+{
+  "tpcds": {
+    "queries": 4,
+    "candidate_wins": 0,
+    "candidate_within_ratio": 0,
+    "candidate_median_ratio": 10.609787273903788,
+    "ratio_threshold": 1.1,
+    "totals_ms": {
+      "baseline_redis_ms": 8433.488984000065,
+      "baseline_postgresql_ms": 1096.3118049999707,
+      "candidate_redis_ms": 7850.2610429999895,
+      "candidate_postgresql_ms": 1066.133364000052
+    },
+    "result_digests_matched": {
+      "redis": 16,
+      "postgresql": 16,
+      "duckdb": 16,
+      "clickhouse": 12
+    },
+    "harness_hash_differences": [],
+    "per_query": {
+      "23": {
+        "rows": 1,
+        "baseline_redis_ms": 2820.2164150000044,
+        "baseline_postgresql_ms": 322.7650009999934,
+        "candidate_redis_ms": 2879.6489169999973,
+        "candidate_postgresql_ms": 333.3611200000064,
+        "redis_candidate_vs_baseline": 1.0210737380592094,
+        "redis_vs_postgresql": 8.638226668424746
+      },
+      "67": {
+        "rows": 100,
+        "baseline_redis_ms": 2004.339099000049,
+        "baseline_postgresql_ms": 228.69703599997138,
+        "candidate_redis_ms": 2013.5220320000258,
+        "candidate_postgresql_ms": 158.3004189999997,
+        "redis_candidate_vs_baseline": 1.004581526651133,
+        "redis_vs_postgresql": 12.719625410467357
+      },
+      "75": {
+        "rows": 23,
+        "baseline_redis_ms": 1927.14070400001,
+        "baseline_postgresql_ms": 151.29485500000328,
+        "candidate_redis_ms": 1970.6778649999706,
+        "candidate_postgresql_ms": 156.63487599999826,
+        "redis_candidate_vs_baseline": 1.0225915839510804,
+        "redis_vs_postgresql": 12.581347879382829
+      },
+      "78": {
+        "rows": 100,
+        "baseline_redis_ms": 1681.792766000001,
+        "baseline_postgresql_ms": 393.55491300000267,
+        "candidate_redis_ms": 986.4122289999955,
+        "candidate_postgresql_ms": 417.83694900004775,
+        "redis_candidate_vs_baseline": 0.586524243023171,
+        "redis_vs_postgresql": 2.3607587394093352
+      }
+    }
+  }
+}

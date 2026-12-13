@@ -40,11 +40,14 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	managedJoinTypedGroupMemoHits, managedJoinNumericSlotReads                                                 atomic.Int64
+	managedJoinRangeCostFilters, managedJoinOrCostFilters, managedJoinSetPairCostPairs                         atomic.Int64
 	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
 	managedJoinEarlyProbes                                                                                     atomic.Int64
 	managedJoinTextAnyPlans                                                                                    atomic.Int64
+	managedSingletonCrossPlans                                                                                 atomic.Int64
 	managedJoinAntiPlans                                                                                       atomic.Int64
 	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
 	preaggregatedLeftJoin                                                                                      atomic.Int64
@@ -154,6 +157,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
 		"managed_union_join_reduced_branches":  m.managedUnionJoinBranches.Load(),
+		"managed_join_range_cost_filters":      m.managedJoinRangeCostFilters.Load(),
+		"managed_join_or_cost_filters":         m.managedJoinOrCostFilters.Load(),
+		"managed_join_set_pair_cost_pairs":     m.managedJoinSetPairCostPairs.Load(),
 		"managed_multi_join_plans":             m.managedMultiJoinPlans.Load(),
 		"managed_expanded_join_plans":          m.managedExpandedJoinPlans.Load(),
 		"managed_join_predicate_pruned_pages":  m.managedJoinPredicatePrunedPages.Load(),
@@ -175,9 +181,12 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_window_join_plans":            m.managedWindowJoinPlans.Load(),
 		"managed_window_join_groups":           m.managedWindowJoinGroups.Load(),
 		"managed_join_memo_hits":               m.managedJoinMemoHits.Load(),
+		"managed_join_typed_group_memo_hits":   m.managedJoinTypedGroupMemoHits.Load(),
+		"managed_join_numeric_slot_reads":      m.managedJoinNumericSlotReads.Load(),
 		"managed_join_group_memo_hits":         m.managedJoinGroupMemoHits.Load(),
 		"managed_join_early_probes":            m.managedJoinEarlyProbes.Load(),
 		"managed_join_text_any_plans":          m.managedJoinTextAnyPlans.Load(),
+		"managed_singleton_cross_plans":        m.managedSingletonCrossPlans.Load(),
 		"managed_join_anti_plans":              m.managedJoinAntiPlans.Load(),
 		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
 		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),

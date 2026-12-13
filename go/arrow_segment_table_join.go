@@ -67,6 +67,43 @@ type arrowTableJoinProgram struct {
 	Witness            *arrowTableJoinWitness       `json:"witness,omitempty"`
 }
 
+// Each accepted dictionary decision belongs to one predicate leaf on one
+// page of that leaf's relation. OR leaves cache decisions just like AND leaves.
+// Return the complete build bound and the per-probe-page bound separately.
+func (p arrowTableJoinProgram) textDictionaryBounds(legacyBuildPages int) (build, probePerPage int64) {
+	add := func(filter arrowMultiJoinTextFilter) {
+		if filter.Field < 0 || filter.Field >= len(p.Fields) {
+			return
+		}
+		field := p.Fields[filter.Field]
+		relation := field.Relation
+		if field.Build {
+			relation = 1
+		}
+		if relation == 0 {
+			probePerPage++
+		} else if len(p.Dimensions) == 0 && relation == 1 {
+			build += int64(legacyBuildPages)
+		} else if relation > 0 && relation <= len(p.Dimensions) {
+			build += int64(p.Dimensions[relation-1].Pages)
+		}
+	}
+	for _, filter := range p.TextFilters {
+		add(filter)
+	}
+	for _, group := range p.TextAny {
+		for _, filter := range group {
+			add(filter)
+		}
+	}
+	return build, probePerPage
+}
+
+func arrowTextDictionaryReceipt(raw string, maximum, previous int64) (int64, bool) {
+	count, err := strconv.ParseInt(raw, 10, 64)
+	return count, err == nil && count > 0 && count <= maximum && (previous == 0 || previous == count)
+}
+
 // Bind a bounded two-table equijoin from the original SQL predicates. For a
 // LEFT join only ON equalities can determine matches. Every WHERE condition
 // retains its position after null extension.
@@ -673,9 +710,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
 		var earlyProbes int64
-		var groupMemoHits int64
+		var groupMemoHits, typedGroupMemoHits, numericSlotReads int64
 		var buildDictionaries, probeDictionaries int64
 		var witnessReceipt arrowNativeWitnessReceipt
+		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(len(buildKeys))
 		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
 		probeStart := time.Now()
 		for start := 0; start < len(probePages); {
@@ -749,16 +787,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 					}
 				}
 				if value, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_text_build_dictionaries"); ok {
-					n, parseErr := strconv.ParseInt(value, 10, 64)
-					if parseErr != nil || n < 1 || n > int64(len(buildKeys)*len(program.TextFilters)) ||
-						buildDictionaries != 0 && n != buildDictionaries {
+					n, valid := arrowTextDictionaryReceipt(value, buildDictionaryLimit, buildDictionaries)
+					if !valid {
 						return errorf(adbc.StatusInvalidData, "invalid Arrow segment join build dictionary receipt")
 					}
 					buildDictionaries = n
 				}
 				if value, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_text_probe_dictionaries"); ok {
-					n, parseErr := strconv.ParseInt(value, 10, 64)
-					if parseErr != nil || n < 1 || n > int64(pageCounts[i]*len(program.TextFilters)) {
+					n, valid := arrowTextDictionaryReceipt(value, int64(pageCounts[i])*probeDictionariesPerPage, 0)
+					if !valid {
 						return errorf(adbc.StatusInvalidData, "invalid Arrow segment join probe dictionary receipt")
 					}
 					probeDictionaries += n
@@ -768,6 +805,20 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				if raw, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_early_probes"); ok {
 					if count, err := strconv.ParseInt(raw, 10, 64); err == nil && count >= 0 && count <= 1<<30 {
 						earlyProbes += count
+					}
+				}
+				for _, counter := range []struct {
+					name    string
+					target  *int64
+					maximum int64
+				}{
+					{"redis.arrow.join_typed_group_memo_hits", &typedGroupMemoHits, 1 << 22},
+					{"redis.arrow.join_numeric_slot_reads", &numericSlotReads, 1 << 30},
+				} {
+					if raw, ok := batch.Schema().Metadata().GetValue(counter.name); ok {
+						if count, err := strconv.ParseInt(raw, 10, 64); err == nil && count >= 0 && count <= counter.maximum {
+							*counter.target += count
+						}
 					}
 				}
 				if raw, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_group_memo_hits"); ok {
@@ -813,10 +864,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			e.diagnostics.setPlan(map[string]any{"kind": "managed_arrow_multiway_join", "order": order,
 				"estimated_work": choice.cost, "estimated_rows_by_step": choice.estimatedRows,
 				"correlated_equality_pairs": choice.equalityPairs,
-				"set_cost_stats_enabled":    arrowReadOptimizationEnabled(arrowSetCostStatsOption),
-				"text_any_groups":           len(program.TextAny),
-				"early_membership_probes":   earlyProbes,
-				"probe_pages":               len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
+				"range_cost_filters":        choice.rangeFilters, "or_cost_filters": choice.orFilters, "set_pair_cost_pairs": choice.setPairs,
+				"set_cost_stats_enabled":  arrowReadOptimizationEnabled(arrowSetCostStatsOption),
+				"text_any_groups":         len(program.TextAny),
+				"early_membership_probes": earlyProbes,
+				"typed_group_memo_hits":   typedGroupMemoHits, "numeric_slot_reads": numericSlotReads,
+				"probe_pages": len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
 				"build_pages": len(buildKeys), "build_pruned_pages": buildPrunedPages, "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
 				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
 				"partial_groups": partialGroups, "build_ns": buildNanos,
@@ -836,6 +889,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedTableJoinPipelines.Add(pipelines)
 			m.managedJoinMemoHits.Add(memoHits)
 			m.managedJoinGroupMemoHits.Add(groupMemoHits)
+			m.managedJoinTypedGroupMemoHits.Add(typedGroupMemoHits)
+			m.managedJoinNumericSlotReads.Add(numericSlotReads)
 			m.managedJoinEarlyProbes.Add(earlyProbes)
 			m.managedJoinIndexPages.Add(indexedPages)
 			m.managedJoinIndexSkipped.Add(indexedRowsSkipped)
@@ -847,6 +902,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedWeightedProjectedJoinRows.Add(weightedProjectedRows)
 			if multi {
 				m.managedMultiJoinPlans.Add(1)
+				m.managedJoinRangeCostFilters.Add(int64(choice.rangeFilters))
+				m.managedJoinOrCostFilters.Add(int64(choice.orFilters))
+				m.managedJoinSetPairCostPairs.Add(int64(choice.setPairs))
 			}
 			if expanded {
 				m.managedExpandedJoinPlans.Add(1)
