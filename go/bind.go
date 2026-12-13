@@ -1135,9 +1135,15 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	defer delete(e.cache.materializing, key)
 	streamUnion := sel != nil && sel == e.unionAggregateFrom
 	sq := &Subquery{Select: sel, Kind: SubqueryLateral}
+	input := e.orderedPrefixInput
+	if sel != nil && sel == e.orderedPrefixFrom && arrowReadOptimizationEnabled("REDIS_POSITIONAL_FULL_JOIN") &&
+		arrowReadOptimizationEnabled("REDIS_ORDERED_PREFIX_FULL_JOIN") {
+		e.orderedPrefixInput = sel.FromSelect
+	}
 	restore := e.fromQuery(level, sq)
 	plan, err := e.planSelect(ctx, sel, e.paramTypes)
 	restore()
+	e.orderedPrefixInput = input
 	if err != nil {
 		return nil, err
 	}
@@ -1203,6 +1209,17 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 			meta.lazy = &lazyRelation{sq: sq, arrowJoinProjection: true}
 		}
 		return meta, err
+	}
+	if sel == e.orderedPrefixInput {
+		if projection, ok := bindFullJoinProjection(plan); ok {
+			sq.plan = plan
+			meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+			if err == nil {
+				meta.lazy = &lazyRelation{sq: sq}
+				meta.fullProjection = projection
+			}
+			return meta, err
+		}
 	}
 	if sel == e.orderedPrefixFrom {
 		if prefix, ok := bindOrderedPrefixWindow(plan); ok {
