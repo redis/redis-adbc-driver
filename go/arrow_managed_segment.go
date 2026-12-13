@@ -26,7 +26,7 @@ import (
 
 const arrowManagedSegmentRows = 8192
 const arrowManagedSegmentPages = 256
-const arrowManagedSegmentColumns = 16
+const arrowManagedSegmentColumns = 24
 const arrowManagedSegmentBytes = 1 << 20
 const arrowSegmentStringBytes = 64
 const arrowSegmentStringValues = 1024
