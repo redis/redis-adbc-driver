@@ -49,8 +49,10 @@ type arrowHashScanMetrics struct {
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
+	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                       atomic.Int64
 	managedV4JoinPlans, managedDerivedJoinPlans                                                                atomic.Int64
 	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
+	managedJoinPredicatePrunedPages                                                                            atomic.Int64
 	managedTableJoinBuildPrunedPages                                                                           atomic.Int64
 	managedTableJoinPipelines                                                                                  atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
@@ -91,6 +93,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_union_join_reduced_branches":  m.managedUnionJoinBranches.Load(),
 		"managed_multi_join_plans":             m.managedMultiJoinPlans.Load(),
 		"managed_expanded_join_plans":          m.managedExpandedJoinPlans.Load(),
+		"managed_join_predicate_pruned_pages":  m.managedJoinPredicatePrunedPages.Load(),
+		"managed_join_expression_plans":        m.managedJoinExpressionPlans.Load(),
+		"managed_join_column_comparisons":      m.managedJoinColumnComparisons.Load(),
+		"managed_join_conditional_sums":        m.managedJoinConditionalSums.Load(),
 		"managed_v4_join_plans":                m.managedV4JoinPlans.Load(),
 		"managed_derived_join_plans":           m.managedDerivedJoinPlans.Load(),
 		"managed_join_memo_hits":               m.managedJoinMemoHits.Load(),

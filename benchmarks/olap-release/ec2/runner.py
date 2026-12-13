@@ -70,8 +70,8 @@ def arrow_worker_config(scan, suite):
         ),
         'tpch': (
             'public.lineitem:l_shipdate,l_orderkey,l_partkey,l_suppkey,l_extendedprice,'
-            'l_discount,l_quantity,l_tax,l_commitdate,l_receiptdate,l_returnflag,l_linestatus;'
-            'public.orders:o_orderdate,o_orderkey,o_custkey,o_shippriority,o_totalprice,o_comment:text;'
+            'l_discount,l_quantity,l_tax,l_commitdate,l_receiptdate,l_returnflag,l_linestatus,l_shipmode:text;'
+            'public.orders:o_orderdate,o_orderkey,o_custkey,o_shippriority,o_totalprice,o_comment:text,o_orderpriority:text;'
             'public.customer:c_custkey,c_nationkey,c_mktsegment,c_name:text,c_acctbal,'
             'c_address:text,c_phone:text,c_comment:text;'
             'public.supplier:s_suppkey,s_nationkey;'
@@ -86,11 +86,11 @@ def arrow_worker_config(scan, suite):
             'public.catalog_sales:cs_sold_date_sk,cs_quantity,cs_item_sk,cs_list_price,'
             'cs_ext_sales_price,cs_bill_customer_sk,cs_ship_addr_sk,cs_ship_date_sk,cs_order_number,'
             'cs_bill_cdemo_sk,cs_bill_hdemo_sk,cs_promo_sk',
-            'public.date_dim:d_date_sk,d_year,d_moy,d_qoy',
+            'public.date_dim:d_date_sk,d_year,d_moy,d_qoy,d_date,d_month_seq',
             'public.item:i_item_sk,i_category_id,i_category,i_manager_id',
             'public.inventory:inv_quantity_on_hand,inv_item_sk,inv_date_sk,inv_warehouse_sk',
             'public.web_sales:ws_sold_date_sk,ws_quantity,ws_item_sk,ws_list_price,'
-            'ws_ext_sales_price,ws_bill_customer_sk,ws_ship_customer_sk,ws_ship_date_sk,ws_order_number',
+            'ws_ext_sales_price,ws_sales_price,ws_bill_customer_sk,ws_ship_customer_sk,ws_ship_date_sk,ws_order_number',
         )),
     }
     env['REDIS_ARROW_SEGMENT_PROJECTION'] = projections[suite]
