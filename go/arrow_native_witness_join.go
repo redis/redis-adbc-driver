@@ -15,7 +15,7 @@ import (
 
 const (
 	arrowTableJoinWitnessCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V7"
-	arrowNativeWitnessMaxPages   = 128
+	arrowNativeWitnessMaxPages   = 256
 	arrowNativeWitnessMaxRows    = 640 * 1024
 )
 
