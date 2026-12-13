@@ -159,21 +159,27 @@ func directDeadline(ctx context.Context, limit time.Duration) time.Time {
 }
 
 func (w *arrowSearchWire) sendDirect(ctx context.Context, requests [][]string) error {
+	_, err := w.sendDirectWithReadDeadline(ctx, requests)
+	return err
+}
+
+func (w *arrowSearchWire) sendDirectWithReadDeadline(ctx context.Context, requests [][]string) (time.Time, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	if err := w.SetWriteDeadline(directDeadline(ctx, w.timeouts.write)); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	for _, args := range requests {
 		if err := writeRESPCommand(w.writer, args, w.frame[:]); err != nil {
-			return err
+			return time.Time{}, err
 		}
 	}
 	if err := w.writer.Flush(); err != nil {
-		return err
+		return time.Time{}, err
 	}
-	return w.SetReadDeadline(directDeadline(ctx, w.timeouts.read))
+	readDeadline := directDeadline(ctx, w.timeouts.read)
+	return readDeadline, w.SetReadDeadline(readDeadline)
 }
 
 func (w *arrowSearchWire) readDirect(keepRaw bool) (any, []byte, error) {

@@ -1,0 +1,223 @@
+{
+  "suite": "ssb",
+  "server": "18.7 (Debian 18.7-1.pgdg13+5)",
+  "queries": {
+    "2.2": {
+      "default": {
+        "execution_ms": 19.244,
+        "planning_ms": 1.061,
+        "workers": 0,
+        "nodes": {
+          "Aggregate": 1,
+          "Sort": 1,
+          "Nested Loop": 3,
+          "Seq Scan": 1,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1,
+          "Memoize": 1,
+          "Index Scan": 2
+        },
+        "operators": [
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 56.0,
+            "Actual Loops": 1,
+            "Plan Rows": 385,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 19.146
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 1112.0,
+            "Actual Loops": 1,
+            "Plan Rows": 412,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 18.993
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "lineorder_lo_partkey_idx",
+            "Actual Rows": 29.64,
+            "Actual Loops": 154,
+            "Plan Rows": 30,
+            "Actual Total Time": 0.003
+          },
+          {
+            "Node Type": "Memoize",
+            "Actual Rows": 0.24,
+            "Actual Loops": 4564,
+            "Plan Rows": 1,
+            "Cache Hits": 4364,
+            "Cache Misses": 200,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "supplier_s_suppkey_idx",
+            "Relation Name": "supplier",
+            "Actual Rows": 0.24,
+            "Actual Loops": 200,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date__d_datekey_idx",
+            "Relation Name": "date_",
+            "Actual Rows": 1.0,
+            "Actual Loops": 1112,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 16.125,
+        "planning_ms": 0.403,
+        "workers": 0,
+        "nodes": {
+          "Aggregate": 1,
+          "Sort": 1,
+          "Nested Loop": 3,
+          "Seq Scan": 1,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1,
+          "Memoize": 1,
+          "Index Scan": 2
+        },
+        "operators": [
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 56.0,
+            "Actual Loops": 1,
+            "Plan Rows": 385,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 16.074
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 1112.0,
+            "Actual Loops": 1,
+            "Plan Rows": 412,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 15.922
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "lineorder_lo_partkey_idx",
+            "Actual Rows": 29.64,
+            "Actual Loops": 154,
+            "Plan Rows": 30,
+            "Actual Total Time": 0.003
+          },
+          {
+            "Node Type": "Memoize",
+            "Actual Rows": 0.24,
+            "Actual Loops": 4564,
+            "Plan Rows": 1,
+            "Cache Hits": 4364,
+            "Cache Misses": 200,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "supplier_s_suppkey_idx",
+            "Relation Name": "supplier",
+            "Actual Rows": 0.24,
+            "Actual Loops": 200,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date__d_datekey_idx",
+            "Relation Name": "date_",
+            "Actual Rows": 1.0,
+            "Actual Loops": 1112,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001
+          }
+        ]
+      }
+    },
+    "4.1": {
+      "default": {
+        "execution_ms": 53.501,
+        "planning_ms": 0.836,
+        "workers": 2,
+        "nodes": {
+          "Aggregate": 2,
+          "Gather Merge": 1,
+          "Sort": 1,
+          "Hash Join": 4,
+          "Seq Scan": 5,
+          "Hash": 4
+        },
+        "operators": [
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 35.0,
+            "Actual Loops": 1,
+            "Plan Rows": 175,
+            "Partial Mode": "Finalize",
+            "Actual Total Time": 53.375
+          },
+          {
+            "Node Type": "Gather Merge",
+            "Actual Rows": 105.0,
+            "Actual Loops": 1,
+            "Plan Rows": 420,
+            "Workers Launched": 2,
+            "Actual Total Time": 53.351
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 35.0,
+            "Actual Loops": 3,
+            "Plan Rows": 175,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 46.67
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 35.0,
+            "Actual Loops": 3,
+            "Plan Rows": 175,
+            "Partial Mode": "Partial",
+            "Actual Total Time": 46.616
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 123.157,
+        "planning_ms": 0.541,
+        "workers": 0,
+        "nodes": {
+          "Sort": 1,
+          "Aggregate": 1,
+          "Hash Join": 4,
+          "Seq Scan": 5,
+          "Hash": 4
+        },
+        "operators": [
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 35.0,
+            "Actual Loops": 1,
+            "Plan Rows": 175,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 123.089
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 35.0,
+            "Actual Loops": 1,
+            "Plan Rows": 175,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 123.049
+          }
+        ]
+      }
+    }
+  }
+}

@@ -261,15 +261,44 @@ func TestSQLNativeWithoutArrowModule(t *testing.T) {
 	}
 }
 
+type arrowHashDeadlineRecorder struct {
+	net.Conn
+	readDeadlines []time.Time
+}
+
+func (c *arrowHashDeadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	c.readDeadlines = append(c.readDeadlines, deadline)
+	return c.Conn.SetReadDeadline(deadline)
+}
+
 func TestArrowHashPipelineDrainsErrorAndReusesSocket(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	for _, tc := range []struct {
+		name        string
+		discard     bool
+		readTimeout time.Duration
+		readUpdates int
+	}{
+		{"keep independent replies", false, time.Second, 1},
+		{"discard later replies with fresh read timeout", true, time.Second, 2},
+		{"keep earlier statement deadline", true, time.Minute, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testArrowHashPipelineDrainsError(t, tc.discard, tc.readTimeout, tc.readUpdates)
+		})
+	}
+}
+
+func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError bool, readTimeout time.Duration, readUpdates int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	client, server := net.Pipe()
 	defer server.Close()
 	defer client.Close()
-	wire := &arrowSearchWire{Conn: client, reader: bufio.NewReader(client), writer: bufio.NewWriter(client)}
+	recorded := &arrowHashDeadlineRecorder{Conn: client}
+	wire := &arrowSearchWire{Conn: recorded, reader: bufio.NewReader(recorded), writer: bufio.NewWriter(recorded)}
 	wire.watch(ctx)
-	conn := &connectionImpl{store: &store{}}
+	conn := &connectionImpl{store: &store{}, timeouts: timeouts{read: readTimeout}}
 	t.Cleanup(conn.arrowSearchPool.close)
 	if _, err := conn.arrowSearchPool.acquire(ctx); err != nil {
 		t.Fatal(err)
@@ -317,20 +346,38 @@ func TestArrowHashPipelineDrainsErrorAndReusesSocket(t *testing.T) {
 		return err
 	}
 	replies, err := conn.requestArrowHashBatch(ctx, []arrowHashRequest{
-		{args: []string{"ARROW.HGETALL", "wrong-type"}},
-		{args: []string{"ARROW.HGETALL", "correct-type"}},
+		{args: []string{"ARROW.HGETALL", "wrong-type"}, discardAfterServerError: discardAfterServerError},
+		{args: []string{"ARROW.HGETALL", "correct-type"}, renewReadDeadline: discardAfterServerError},
 	}, decode)
-	if err != nil {
-		t.Fatal(err)
+	wantPayloads := []string{"ok"}
+	if discardAfterServerError {
+		wantPayloads = nil
+		if err != arrowSearchServerError("WRONGTYPE invalid HASH") || len(replies) != 0 {
+			t.Fatalf("pipeline replied %+v, %v, want first native error", replies, err)
+		}
+	} else if err != nil || len(replies) != 2 || replies[0].err == nil || replies[1].err != nil {
+		t.Fatalf("pipeline replied %+v, %v", replies, err)
 	}
-	if len(replies) != 2 || replies[0].err == nil || replies[1].err != nil || !reflect.DeepEqual(payloads, []string{"ok"}) {
-		t.Fatalf("pipeline replies = %+v", replies)
+	if !reflect.DeepEqual(payloads, wantPayloads) {
+		t.Fatalf("decoded payloads = %q, want %q", payloads, wantPayloads)
 	}
 	if count := metrics.wireBatches.Load(); count != 1 {
 		t.Fatalf("sent %d Redis batches, want one", count)
 	}
+	if len(recorded.readDeadlines) != readUpdates {
+		t.Fatalf("read deadlines = %v, want %d updates", recorded.readDeadlines, readUpdates)
+	}
+	statementDeadline, _ := ctx.Deadline()
+	if readUpdates == 2 {
+		first, second := recorded.readDeadlines[0], recorded.readDeadlines[1]
+		if !second.After(first) || second.After(statementDeadline) {
+			t.Fatalf("invalid renewed socket deadline, got %v then %v (statement deadline %v)", first, second, statementDeadline)
+		}
+	} else if readTimeout > 5*time.Second && !recorded.readDeadlines[0].Equal(statementDeadline) {
+		t.Fatalf("read deadline = %v, want statement deadline %v", recorded.readDeadlines[0], statementDeadline)
+	}
 	replies, err = conn.requestArrowHashBatch(ctx, []arrowHashRequest{{args: []string{"ARROW.HGETALL", "next-match"}}}, decode)
-	if err != nil || len(replies) != 1 || !reflect.DeepEqual(payloads, []string{"ok", "next"}) {
+	if err != nil || len(replies) != 1 || !reflect.DeepEqual(payloads, append(wantPayloads, "next")) {
 		t.Fatalf("reused socket reply = %+v, %v", replies, err)
 	}
 	if err := <-done; err != nil {
