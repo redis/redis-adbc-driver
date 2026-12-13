@@ -1,0 +1,76 @@
+{
+  "tpcds": {
+    "baseline": {
+      "median_query_ratio": 4.272477141423082,
+      "median_totals_ms": {
+        "postgresql": 35559.747476999975,
+        "redis": 32839.1705490003
+      },
+      "query_threshold_met": 21
+    },
+    "benchmark_harness_hashes_match": true,
+    "candidate": {
+      "median_query_ratio": 4.044842232355623,
+      "median_totals_ms": {
+        "postgresql": 35559.128603999285,
+        "redis": 32353.760467000426
+      },
+      "query_threshold_met": 21
+    },
+    "candidate_advertised_segment_put_v2": true,
+    "candidate_opt_ins": {
+      "REDIS_ARROW_CTE_DERIVED_UNION_DISTINCT": [
+        null,
+        "1"
+      ],
+      "REDIS_ARROW_PREFLIGHT_COMPOSITE_STAR_KEYS": [
+        null,
+        "1"
+      ],
+      "REDIS_ARROW_PROJECTED_EXISTS_INPUT_DEMAND": [
+        null,
+        "1"
+      ],
+      "REDIS_ARROW_REUSE_GROUPED_DERIVED": [
+        null,
+        "1"
+      ],
+      "REDIS_ARROW_SHARED_UNION_DISTINCT": [
+        null,
+        "1"
+      ]
+    },
+    "candidate_without_q4": {
+      "median_query_ratio": 4.079419146826963,
+      "median_totals_ms": {
+        "postgresql": 14501.52486999923,
+        "redis": 29108.331396000438
+      },
+      "query_threshold_met": 20
+    },
+    "driver_revisions": [
+      "76d90632e90617049ed4463358d46adfd63143a6",
+      "5c0738b2f799f2d761b447a481a383bef8fde71f"
+    ],
+    "generated_duckdb_file_sha256": [
+      "b8fa9e2641c7ebe0cd046a6559f9f8d3c667ccd78d1afb54c3afde820da296db",
+      "ea293a9fd752c213fb35a790941b28bbd1746f2aaa6ba8037cb8bd6670185aec"
+    ],
+    "module_revisions": [
+      "b5ba94624fb1a3ece42e8c2882b5d1f5b9ce2397",
+      "723ebc15b91a28202553c9c032579b95f2fcd3fa"
+    ],
+    "physical_projection_sha256": "455d9078f8f609fcad644cbb83ddcaaac517b0014aacdc13aee7c658e546d76f",
+    "queries": 99,
+    "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+    "same_engine_result_hashes_matching": {
+      "clickhouse": 393,
+      "duckdb": 396,
+      "postgresql": 396,
+      "redis": 396
+    },
+    "same_engine_result_hashes_per_engine": 396,
+    "source_table_row_counts_match": true,
+    "validated_executions_per_engine_per_query": 4
+  }
+}
