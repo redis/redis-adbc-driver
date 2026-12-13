@@ -2641,6 +2641,7 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 
 	kept := groups
 	if plan.having != nil {
+		e.reuseGroupedHavingSubtotal(ctx, plan, groups, params)
 		kept = make([]aggGroup, 0, len(groups))
 		for _, g := range groups {
 			if err := cancelled(ctx); err != nil {
