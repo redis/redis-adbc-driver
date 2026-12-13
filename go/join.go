@@ -1202,8 +1202,16 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 	rightSide := func(p equiPair) Expr { return p.right }
 
 	// Bucket the right rows by key.
+	var fixed *fixedWidthFullIndex
+	if kind == "FULL" && arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_FULL_JOIN") {
+		var err error
+		fixed, err = buildFixedWidthFullIndex(env, left, right, pairs)
+		if err != nil {
+			return nil, err
+		}
+	}
 	buckets := map[string][]int{}
-	if len(pairs) > 0 {
+	if fixed == nil && len(pairs) > 0 {
 		for j, r := range right {
 			if err := cancelled(env.ctx); err != nil {
 				return nil, err
@@ -1243,8 +1251,13 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			return nil, err
 		}
 		var candidates []int
+		first := 0
 		switch {
 		case never:
+		case fixed != nil:
+			if key, matchable, _ := fixedJoinTuple(l, fixed.left); matchable {
+				first = fixed.first[key]
+			}
 		case len(pairs) > 0:
 			k, ok, err := keyOf(l, leftSide)
 			if err != nil {
@@ -1263,7 +1276,14 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			}
 		}
 		matched := false
-		for _, j := range candidates {
+		for first != 0 || len(candidates) > 0 {
+			var j int
+			if first != 0 {
+				j = first - 1
+				first = fixed.next[j]
+			} else {
+				j, candidates = candidates[0], candidates[1:]
+			}
 			// Every pair, as one left row can meet many right ones.
 			if err := cancelled(env.ctx); err != nil {
 				return nil, err
@@ -1291,6 +1311,11 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			if !matchedRight[j] {
 				out = append(out, r)
 			}
+		}
+	}
+	if fixed != nil && env.ctx != nil {
+		if metrics, _ := env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.fixedWidthFullJoinRows.Add(int64(len(left) + len(right)))
 		}
 	}
 	return out, nil
