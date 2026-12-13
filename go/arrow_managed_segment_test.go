@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -83,6 +84,57 @@ func TestWideArrowProjectionDictionariesStayWithinPageBudget(t *testing.T) {
 	if text.Len() != len(rows) || text.Value(values.GetValueIndex(len(rows)-1)) != rows[len(rows)-1][1].S {
 		t.Fatal("wide projection did not retain all unique values")
 	}
+}
+
+func TestVersionedArrowProjectionWidths(t *testing.T) {
+	meta := &tableMeta{Schema: "public", Name: "wide_numeric"}
+	var fields []string
+	for i := range arrowManagedSegmentWideColumns + 1 {
+		name := fmt.Sprintf("field_%d", i)
+		fields = append(fields, name)
+		meta.Columns = append(meta.Columns, columnMeta{Name: name, Type: typeInt64})
+	}
+	for _, tc := range []struct {
+		wide  bool
+		width int
+		pass  bool
+	}{
+		{false, 16, true},
+		{false, 17, false},
+		{true, 16, true},
+		{true, 17, true},
+		{true, 24, true},
+		{true, 25, false},
+	} {
+		t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.wide_numeric:"+strings.Join(fields[:tc.width], ","))
+		s := &store{client: &directRedisClient{segmentReduce: true, segmentProjectionWide: tc.wide}}
+		buffer, err := s.newArrowProjection(meta)
+		if tc.pass {
+			if err != nil || buffer == nil || buffer.schema().NumFields() != tc.width {
+				t.Fatalf("wide=%t width=%d: invalid projection or error %v", tc.wide, tc.width, err)
+			}
+		} else if err == nil {
+			t.Fatalf("wide=%t width=%d: expected width refusal", tc.wide, tc.width)
+		}
+	}
+}
+
+func TestVersionedArrowProjectionIntegration(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_WIDE_PROJECTION_EXTERNAL_TEST") != "1" {
+		t.Skip("requires Redis Software with ARROW.SEGMENT.PUT.V2")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
+	var fields, expressions []string
+	for i := range arrowManagedSegmentWideColumns {
+		name := fmt.Sprintf("c%d", i)
+		fields = append(fields, name)
+		expressions = append(expressions, fmt.Sprintf("n+%d::BIGINT AS %s", i, name))
+	}
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_wide_v2:"+strings.Join(fields, ","))
+	h.exec("DROP TABLE IF EXISTS it_wide_v2")
+	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_wide_v2") })
+	h.exec("CREATE TABLE it_wide_v2 AS SELECT " + strings.Join(expressions, ",") + " FROM generate_series(1,3) t(n)")
+	h.expectRows("SELECT SUM(c23) FROM it_wide_v2 WHERE c0 BETWEEN 1 AND 3", "75")
 }
 
 func TestArrowProjectionIngestCarriesWideTypedRows(t *testing.T) {

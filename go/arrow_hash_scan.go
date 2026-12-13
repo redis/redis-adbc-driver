@@ -59,7 +59,9 @@ type arrowHashScanMetrics struct {
 	preaggregatedLeftJoin                                                                                      atomic.Int64
 	orderedPrefixInputRows, orderedPrefixEvaluatedRows, orderedPrefixPartitions                                atomic.Int64
 	managedLeftCountPages                                                                                      atomic.Int64
+	projectedLeftHistogramKeys                                                                                 atomic.Int64
 	projectedSnowflakeKeyPages, projectedSnowflakeKeyRows                                                      atomic.Int64
+	preparedStarCompositeKeySkips                                                                              atomic.Int64
 	preparedSnowflakeCapSkips, preparedSnowflakeCapHits                                                        atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
 	segmentSemiHashFilteredRows                                                                                atomic.Int64
@@ -93,6 +95,7 @@ type arrowHashScanMetrics struct {
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
+	compactJoinedSetArms                                                                                       atomic.Int64
 	managedUnionJoinBranches                                                                                   atomic.Int64
 	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands, snowflakePrunedJoinSelections                atomic.Int64
@@ -110,6 +113,7 @@ type arrowHashScanMetrics struct {
 	snowflakeDimensionBounds                                                                                   atomic.Int64
 	segmentRangeRetainedGroups                                                                                 atomic.Int64
 	typedAggregateResiduals                                                                                    atomic.Int64
+	projectedExistsDemandBindings                                                                              atomic.Int64
 	projectedJoinedExists                                                                                      atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
@@ -148,6 +152,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_preaggregated_join_rows":      m.managedPreaggregatedJoinRows.Load(),
 		"preaggregated_left_join":              m.preaggregatedLeftJoin.Load(),
 		"managed_left_count_pages":             m.managedLeftCountPages.Load(),
+		"projected_left_histogram_keys":        m.projectedLeftHistogramKeys.Load(),
 		"projected_snowflake_key_pages":        m.projectedSnowflakeKeyPages.Load(),
 		"projected_snowflake_key_rows":         m.projectedSnowflakeKeyRows.Load(),
 		"projected_distinct_anti_groups":       m.projectedDistinctAntiGroups.Load(),
@@ -237,6 +242,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"cost_index_preferred":                 m.costIndexPreferred.Load(),
 		"managed_star_returned_groups":         m.managedStarReturnedGroups.Load(),
 		"managed_cte_set_branches":             m.managedCTESetBranches.Load(),
+		"compact_joined_set_arms":              m.compactJoinedSetArms.Load(),
 		"managed_cte_avg_branches":             m.managedCTEAvgBranches.Load(),
 		"managed_cte_grouped_branches":         m.managedCTEGroupedBranches.Load(),
 		"managed_cte_fused_builds":             m.managedCTEFusedBuilds.Load(),
@@ -273,9 +279,11 @@ func (m *arrowHashScanMetrics) json() string {
 		"fixed_width_materialized_join_rows":   m.fixedWidthMaterializedJoinRows.Load(),
 		"dense_join_build_rows":                m.denseJoinBuildRows.Load(),
 		"disjoint_join_inputs":                 m.disjointJoinInputs.Load(),
+		"prepared_star_composite_skips":        m.preparedStarCompositeKeySkips.Load(),
 		"prepared_snowflake_cap_skips":         m.preparedSnowflakeCapSkips.Load(),
 		"prepared_snowflake_cap_hits":          m.preparedSnowflakeCapHits.Load(),
 		"typed_aggregate_residuals":            m.typedAggregateResiduals.Load(),
+		"projected_exists_demand_bindings":     m.projectedExistsDemandBindings.Load(),
 		"managed_projected_joined_exists":      m.projectedJoinedExists.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),

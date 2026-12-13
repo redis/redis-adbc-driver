@@ -4,9 +4,33 @@
 package redis
 
 import (
+	"maps"
 	"os"
 	"testing"
 )
+
+func TestJoinedExistsDemandBooleanSets(t *testing.T) {
+	left := joinedExistsDemand{"c.key", map[int64]struct{}{1: {}, 2: {}}}
+	right := joinedExistsDemand{"c.key", map[int64]struct{}{2: {}, 3: {}}}
+	other := joinedExistsDemand{"d.key", map[int64]struct{}{5: {}}}
+	for _, tc := range []struct {
+		op    string
+		right joinedExistsDemand
+		want  joinedExistsDemand
+	}{
+		{"AND", right, joinedExistsDemand{"c.key", map[int64]struct{}{2: {}}}},
+		{"OR", right, joinedExistsDemand{"c.key", map[int64]struct{}{1: {}, 2: {}, 3: {}}}},
+		{"AND", other, other},
+		{"OR", other, joinedExistsDemand{}},
+		{"AND", joinedExistsDemand{}, left},
+		{"OR", joinedExistsDemand{}, joinedExistsDemand{}},
+	} {
+		got := combineJoinedExistsDemands(tc.op, left, tc.right)
+		if got.column != tc.want.column || !maps.Equal(got.keys, tc.want.keys) {
+			t.Fatalf("%s %v: demand = %v, want %v", tc.op, tc.right, got, tc.want)
+		}
+	}
+}
 
 func TestProjectedJoinedExistsKeys(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {

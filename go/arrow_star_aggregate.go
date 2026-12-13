@@ -12,6 +12,7 @@ import (
 )
 
 const arrowSegmentJoinFanout = 64
+const arrowStarMaxKeyColumns = 2
 
 type arrowStarLookup struct {
 	Key       int                 `json:"key"`
@@ -31,7 +32,7 @@ func bindArrowStarLookup(binding *arrowFixedBinding, names *tableMeta, jp *joinP
 	var lookup arrowStarLookup
 	nkeys := len(dim.factCols)
 	if dim.rows == nil || !dim.outer && dim.rows.keys() == 0 || dim.rows.live > arrowFilterKeys ||
-		nkeys == 0 || nkeys > 2 || !expanded && (dim.outer || nkeys != 1) ||
+		nkeys == 0 || nkeys > arrowStarMaxKeyColumns || !expanded && (dim.outer || nkeys != 1) ||
 		nkeys == 1 && dim.rows.keys() != len(dim.rows.ints) ||
 		nkeys == 2 && dim.rows.keys() != len(dim.rows.pairs) {
 		return lookup, 0, false

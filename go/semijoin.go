@@ -669,6 +669,7 @@ const rowsPerRun = 100
 type semiResult struct {
 	projectedWitness   *semiWitnessSet
 	projectedKeys      *segmentSemiKeys
+	joinedKeys         map[int64]struct{}
 	projectedErr       error
 	projectedAttempted bool
 	eager              bool // build before reading the outer rows (small or in memory)

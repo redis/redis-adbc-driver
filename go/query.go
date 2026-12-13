@@ -1882,6 +1882,7 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		source = rows
 	}
 	if req.meta.join != nil {
+		ctx = e.withProjectedJoinedExistsDemand(ctx, req.meta, req.where.residual)
 		need := maps.Clone(req.need)
 		if need == nil {
 			need = map[string]bool{}
@@ -2575,6 +2576,11 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		return nil, err
 	}
 	aggs := plan.aggregateCalls()
+	if len(aggs) == 0 {
+		if rows, used, err := e.compactJoinedSet(ctx, plan, params); used || err != nil {
+			return rows, err
+		}
+	}
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 

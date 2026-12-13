@@ -12,12 +12,18 @@ type arrowJoinProjectionGroup struct {
 
 func (e *executor) arrowDerivedJoinFrom(ctx context.Context, sel *SelectStmt) *SelectStmt {
 	sub := sel.FromSelect
-	if sub == nil || len(sub.Joins) < 2 || sel.Where != nil || len(sel.GroupBy) == 0 ||
+	if sub == nil || sel.Where != nil || len(sel.GroupBy) == 0 ||
 		sel.Distinct || sel.Qualify != nil || len(sel.GroupingSets) > 0 ||
-		!e.managedSegmentStarAvailable(ctx) ||
-		!e.store.client.(*directRedisClient).segmentJoinProjection ||
-		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") ||
-		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN") {
+		!e.managedSegmentStarAvailable(ctx) {
+		return nil
+	}
+	direct := e.store.client.(*directRedisClient)
+	if arrowLeftHistogramFromShape(sel) &&
+		direct.segmentKeyset && direct.segmentGroupCount && arrowReadOptimizationEnabled("REDIS_ARROW_PROJECTED_LEFT_HISTOGRAM") {
+		return sub
+	}
+	if len(sub.Joins) < 2 || !direct.segmentJoinProjection ||
+		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN") {
 		return nil
 	}
 	return sub
@@ -31,10 +37,19 @@ func arrowDerivedJoinSource(inner *selectPlan) bool {
 }
 
 func (e *executor) arrowDerivedJoinAggregate(ctx context.Context, plan *selectPlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	if plan.meta == nil || plan.meta.lazy == nil || !plan.meta.lazy.arrowJoinProjection {
+	if plan.meta == nil {
+		return nil, false, nil
+	}
+	if jp := plan.meta.join; plan.sel.FromColumns != nil && arrowLeftHistogramFromShape(plan.sel) && jp != nil && len(jp.items) == 1 {
+		return e.arrowAliasedLeftHistogram(ctx, plan, jp.items[0], aggs, params)
+	}
+	if plan.meta.lazy == nil || !plan.meta.lazy.arrowJoinProjection {
 		return nil, false, nil
 	}
 	inner := plan.meta.lazy.sq.plan
+	if inner.aggregate {
+		return e.arrowProjectedLeftHistogram(ctx, plan, inner, aggs)
+	}
 	lower, grouping, inputs, ok := bindArrowDerivedJoin(plan, inner, aggs)
 	if !ok {
 		return e.arrowDerivedConditionalShare(ctx, plan, inner, aggs, params)
