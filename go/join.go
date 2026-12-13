@@ -1202,10 +1202,11 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 	rightSide := func(p equiPair) Expr { return p.right }
 
 	// Bucket the right rows by key.
-	var fixed *fixedWidthFullIndex
-	if kind == "FULL" && arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_FULL_JOIN") {
+	var fixed *fixedWidthJoinIndex
+	if kind == "FULL" && arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_FULL_JOIN") ||
+		(kind == "INNER" || kind == "LEFT") && arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_MATERIALIZED_JOIN") {
 		var err error
-		fixed, err = buildFixedWidthFullIndex(env, left, right, pairs)
+		fixed, err = buildFixedWidthJoinIndex(env, left, right, pairs)
 		if err != nil {
 			return nil, err
 		}
@@ -1225,7 +1226,10 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			}
 		}
 	}
-	matchedRight := make([]bool, len(right))
+	var matchedRight []bool
+	if fixed == nil || !fixed.disjoint {
+		matchedRight = make([]bool, len(right))
+	}
 	var out []map[string]Value
 	passes := func(row map[string]Value) (bool, error) {
 		env.row = row
@@ -1253,10 +1257,10 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 		var candidates []int
 		first := 0
 		switch {
-		case never:
+		case never || fixed != nil && fixed.disjoint:
 		case fixed != nil:
 			if key, matchable, _ := fixedJoinTuple(l, fixed.left); matchable {
-				first = fixed.first[key]
+				first = fixed.head(key)
 			}
 		case len(pairs) > 0:
 			k, ok, err := keyOf(l, leftSide)
@@ -1308,14 +1312,24 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 	}
 	if kind == "RIGHT" || kind == "FULL" {
 		for j, r := range right {
-			if !matchedRight[j] {
+			if fixed != nil && fixed.disjoint || !matchedRight[j] {
 				out = append(out, r)
 			}
 		}
 	}
 	if fixed != nil && env.ctx != nil {
 		if metrics, _ := env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-			metrics.fixedWidthFullJoinRows.Add(int64(len(left) + len(right)))
+			if kind == "FULL" {
+				metrics.fixedWidthFullJoinRows.Add(int64(len(left) + len(right)))
+			} else {
+				metrics.fixedWidthMaterializedJoinRows.Add(int64(len(left) + len(right)))
+			}
+			if fixed.dense != nil {
+				metrics.denseJoinBuildRows.Add(int64(len(right)))
+			}
+			if fixed.disjoint {
+				metrics.disjointJoinInputs.Add(1)
+			}
 		}
 	}
 	return out, nil
