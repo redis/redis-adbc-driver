@@ -1158,7 +1158,12 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 	if len(sel.Joins) > 0 || sel.FromGroup != nil || sel.FromFunc != nil || sel.FromLateral || sel.FromColumns != nil {
 		// Table functions, LATERAL items and column aliases are handled by
 		// the join executor, even for a single FROM item.
+		savedArrowJoin := e.arrowJoinAggregateFrom
+		if sel.FromColumns != nil && arrowLeftHistogramFromShape(sel) {
+			e.arrowJoinAggregateFrom = e.arrowDerivedJoinFrom(ctx, sel)
+		}
 		joined, jrels, plan2, err := e.planJoin(ctx, sel)
+		e.arrowJoinAggregateFrom = savedArrowJoin
 		if err != nil {
 			return nil, err
 		}

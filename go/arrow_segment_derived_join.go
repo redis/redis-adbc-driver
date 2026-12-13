@@ -18,7 +18,7 @@ func (e *executor) arrowDerivedJoinFrom(ctx context.Context, sel *SelectStmt) *S
 		return nil
 	}
 	direct := e.store.client.(*directRedisClient)
-	if len(sub.Joins) == 1 && sub.Joins[0].Kind == "LEFT" && len(sub.GroupBy) == 1 && len(sel.GroupBy) == 1 &&
+	if arrowLeftHistogramFromShape(sel) &&
 		direct.segmentKeyset && direct.segmentGroupCount && arrowReadOptimizationEnabled("REDIS_ARROW_PROJECTED_LEFT_HISTOGRAM") {
 		return sub
 	}
@@ -37,7 +37,13 @@ func arrowDerivedJoinSource(inner *selectPlan) bool {
 }
 
 func (e *executor) arrowDerivedJoinAggregate(ctx context.Context, plan *selectPlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	if plan.meta == nil || plan.meta.lazy == nil || !plan.meta.lazy.arrowJoinProjection {
+	if plan.meta == nil {
+		return nil, false, nil
+	}
+	if jp := plan.meta.join; plan.sel.FromColumns != nil && arrowLeftHistogramFromShape(plan.sel) && jp != nil && len(jp.items) == 1 {
+		return e.arrowAliasedLeftHistogram(ctx, plan, jp.items[0], aggs, params)
+	}
+	if plan.meta.lazy == nil || !plan.meta.lazy.arrowJoinProjection {
 		return nil, false, nil
 	}
 	inner := plan.meta.lazy.sq.plan

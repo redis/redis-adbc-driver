@@ -8,6 +8,38 @@ import (
 	"math/bits"
 )
 
+func arrowLeftHistogramFromShape(sel *SelectStmt) bool {
+	inner := sel.FromSelect
+	return inner != nil && !sel.FromLateral && len(sel.Joins) == 0 && len(sel.GroupBy) == 1 &&
+		len(inner.Joins) == 1 && inner.Joins[0].Kind == "LEFT" && len(inner.GroupBy) == 1
+}
+
+// An explicit FROM column alias list keeps the deferred subquery inside a
+// singleton join item. The joined metadata already owns its qualified output
+// names. If the histogram declines, materialize the renamed input just as
+// the ordinary singleton join would have done during binding.
+func (e *executor) arrowAliasedLeftHistogram(ctx context.Context, outer *selectPlan, item *joinItem,
+	aggs []*Func, params []Value,
+) ([]aggGroup, bool, error) {
+	input := item.base.lazy
+	if input == nil || !input.arrowJoinProjection || !input.sq.plan.aggregate {
+		return nil, false, nil
+	}
+	groups, used, err := e.arrowProjectedLeftHistogram(ctx, outer, input.sq.plan, aggs)
+	if used || err != nil {
+		return groups, used, err
+	}
+	rows, err := e.lazyRows(ctx, item.base, params)
+	if err != nil {
+		return nil, true, err
+	}
+	base := *item.base
+	base.lazy = nil
+	base.setMem(rows)
+	item.base = &base
+	return nil, false, nil
+}
+
 // An outer COUNT(*) histogram need not materialize each grouped LEFT join
 // row. Exact projected keys cover the preserved table only if the keyset's
 // cardinality equals the pinned row count. That proves there are no
