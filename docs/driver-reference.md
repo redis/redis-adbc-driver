@@ -4828,6 +4828,18 @@ eight fields, including exact fixed-point decimals. The planner can fold
 compatible derived projections so the module groups by Gregorian year and
 sums supported fixed-point expressions before returning the groups.
 
+For compatible two-table inner joins, V5 compares projected integer or date
+columns within each input and computes dictionary-backed conditional sums.
+SQL NULL conditions take the CASE ELSE branch. To disable this pushdown,
+set `REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS=0`. Probe page pruning also uses
+constant predicates against known page bounds. Set
+`REDIS_ARROW_SEGMENT_JOIN_PROBE_PREDICATES=0` to disable that pruning.
+
+For eligible correlated EXISTS and NOT EXISTS predicates, the module can
+compute the minimum and maximum witness values for the keys used by the
+outer rows in one batched projection scan. Compatible sibling subqueries share
+the scan. Set `REDIS_ARROW_SEGMENT_KEY_WITNESS=0` for comparison.
+
 Eligible grouped membership queries can reuse a typed per-key SUM as their
 join input. Set `REDIS_ARROW_REUSE_GROUPED_JOIN=0` to disable this rewrite.
 Eligible COUNT queries can preaggregate duplicate build keys or filtered
