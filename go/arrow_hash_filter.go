@@ -212,6 +212,14 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 	if fact.prefix == req.meta.prefix() {
 		tests = append(tests, fact.tests...)
 	}
+	if demand, ok := ctx.Value(joinedExistsDemandKey{}).(joinedExistsScanFilter); ok && demand.prefix == req.meta.prefix() {
+		if _, found := req.meta.column(demand.column); found {
+			tests = append(tests, demand.predicate)
+			if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+				m.projectedExistsDemandBindings.Add(1)
+			}
+		}
+	}
 	membership := len(tests) != 0
 	if regular {
 		for _, expr := range conjuncts(arrowWherePredicate(req.where), nil) {
