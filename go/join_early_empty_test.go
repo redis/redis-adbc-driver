@@ -100,7 +100,23 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 			t.Fatalf("expected a dimension proof before a subquery, got %d for %s", got, query)
 		}
 	}
+	const siblings = `SELECT * FROM
+		(SELECT COUNT(*) AS a FROM it_early_join_f f, it_early_join_i i, it_early_join_site s
+		 WHERE f.id=i.item_id AND f.id=s.site_id AND s.name='wanted' AND f.amount>5) x,
+		(SELECT COUNT(*) AS b FROM it_early_join_f f, it_early_join_i i, it_early_join_site s
+		 WHERE f.id=i.item_id AND f.id=s.site_id AND s.name='wanted' AND f.amount>10) y`
+	t.Setenv("REDIS_ARROW_SHARED_EMPTY_JOIN", "0")
+	h.expectRows(siblings, "0|0")
+	if n := projectedJoinMetrics(t, h, siblings)["early_empty_joins"]; n != 0 {
+		t.Fatalf("disabled shared count proof got %d", n)
+	}
+	t.Setenv("REDIS_ARROW_SHARED_EMPTY_JOIN", "1")
+	h.expectRows(siblings, "0|0")
+	if n := projectedJoinMetrics(t, h, siblings)["early_empty_joins"]; n != 2 {
+		t.Fatalf("shared count proof reached %d sibling joins, want 2", n)
+	}
 	h.exec("UPDATE it_early_join_site SET name = 'wanted'")
+	h.expectRows(siblings, "4|2")
 	for _, query := range []string{exists, membership} {
 		h.expectRows(query, "4|60")
 		if got := projectedJoinMetrics(t, h, query)["early_empty_joins"]; got != 0 {
