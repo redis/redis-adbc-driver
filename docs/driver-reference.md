@@ -4869,6 +4869,18 @@ disable these set estimates; `set_cost_stats_enabled`, `order` and
 `estimated_rows_by_step` in execution diagnostics show the selected plan.
 Optional `managed_join_early_probes` metrics count execution membership checks
 reported by newer Arrow modules; older modules omit that receipt.
+
+Modules advertising `ARROW.SEGMENT.TABLEJOIN.PLAN.V7` can evaluate bounded
+cross-column text equality disjunctions inside eligible multiway aggregate
+joins (three to six relations). Each OR group must belong to one INNER
+relation; multiple groups combine with AND, with at most 16 total text leaves
+and 128 bytes per literal. NULL source values do not make a leaf true, while
+another true leaf still admits the row. Existing same-column IN uses its
+established path. Set `REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY=0` to retain ordinary
+execution; older module capabilities, unsafe shapes and missing explicit
+projection columns also retain fallback. `managed_join_text_any_plans` and
+`text_any_groups` in execution diagnostics identify the V7 path. This does not
+automatically publish columns missing from an existing projection.
 Eligible Arrow `IS NULL` predicates can use an existing verified missing-value
 index for fields in `REDIS_ARROW_NULL_INDEX_FIELDS`.
 Set `REDIS_ARROW_NULL_CANDIDATES=0` to disable these candidate reads.
