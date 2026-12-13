@@ -947,6 +947,20 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	var groups []aggGroup
 	var used bool
+	if prepare == arrowTableJoinAntiPlanCommand && len(grouping) == 0 && windowRows != nil &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_ANTI_GROUPS") {
+		if layout, ok := bindCompactGroupedJoin(plan, bound, aggs); ok {
+			// The caller can consume completed rows directly, just as for
+			// the compact fixed-width window path below.
+			*windowRows, used, err = layout.run(ctx, bound, read)
+			if used && err == nil {
+				if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+					metrics.managedCompactAntiGroupPlans.Add(1)
+				}
+			}
+			return nil, used, err
+		}
+	}
 	if windowInput && !multi && len(grouping) == 0 && windowRows != nil &&
 		arrowReadOptimizationEnabled("REDIS_COMPACT_FIXED_WINDOW_SUM") {
 		if layout, ok := bindCompactFixedWindow(plan, bound, aggs); ok {
