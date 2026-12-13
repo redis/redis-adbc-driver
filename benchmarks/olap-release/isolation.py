@@ -866,6 +866,7 @@ def engine_worker(args):
                                     "window_order_reuse_partitions",
                                     "ordered_prefix_input_rows", "ordered_prefix_evaluated_rows", "ordered_prefix_partitions",
                                     "ordered_prefix_full_join_rows",
+                                    "ordered_prefix_arm_sum_rows",
                                     "window_radix_sort_partitions",
                                     "window_integer_partition_rows",
                                     "compact_fixed_window_batches", "compact_fixed_window_rows", "compact_fixed_window_wide_sums",

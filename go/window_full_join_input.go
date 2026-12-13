@@ -33,7 +33,7 @@ func bindFullJoinProjection(plan *selectPlan) (*fullJoinProjection, bool) {
 		plan.setop != nil || plan.noRows || len(plan.order) != 0 || len(plan.outerAggs) != 0 || len(plan.extraNeed) != 0 {
 		return nil, false
 	}
-	source := bindPositionalFullJoin(jp)
+	source := bindPositionalFullJoin(jp, true)
 	if source == nil {
 		return nil, false
 	}
@@ -94,7 +94,8 @@ func (p *fullJoinProjection) sameKey(left, right fullProjectionColumn) bool {
 }
 
 type fullJoinOrdinals struct {
-	rows   [2][][]Value
+	sides  [2]positionalRelation
+	arms   [2]*compactArmReader
 	fields []fullProjectionField
 	pairs  []positionalJoinPair
 }
@@ -108,19 +109,41 @@ func (j *fullJoinOrdinals) value(pair, slot int) Value {
 	return v
 }
 
+func fullProjectionRow(pair positionalJoinPair, side int) int {
+	if side == 0 {
+		return pair.left
+	}
+	return pair.right
+}
+
 func (j *fullJoinOrdinals) column(pair positionalJoinPair, col fullProjectionColumn) Value {
-	row := pair.left
-	if col.side == 1 {
-		row = pair.right
+	row := fullProjectionRow(pair, col.side)
+	if row < 0 {
+		return nullValue(col.typ)
 	}
-	if row >= 0 {
-		return j.rows[col.side][row][col.slot]
+	input := j.sides[col.side]
+	if input.compact != nil {
+		return input.compact.keyAt(row, col.slot)
 	}
-	return nullValue(col.typ)
+	return input.rows[row][col.slot]
+}
+
+// Only SELECT fields can read a measure. Partition and sort keys use value.
+func (j *fullJoinOrdinals) projectedValue(ctx context.Context, pair, slot int) (Value, error) {
+	col := j.fields[slot].first
+	arm := j.arms[col.side]
+	if arm != nil && arm.source.layout.output[col.slot] == 2 {
+		row := fullProjectionRow(j.pairs[pair], col.side)
+		if row < 0 {
+			return nullValue(col.typ), nil
+		}
+		return arm.sum(ctx, row)
+	}
+	return j.value(pair, slot), nil
 }
 
 func (p *fullJoinProjection) ordinals(ctx context.Context) (*fullJoinOrdinals, error) {
-	j := &fullJoinOrdinals{fields: p.fields}
+	j := &fullJoinOrdinals{fields: p.fields, sides: p.source.sides}
 	// Validate the projected physical columns before exposing any output.
 	// Padding is typed by the bound layout, while the shared pair builder
 	// checks the comparison keys and NULL matching.
@@ -132,8 +155,15 @@ func (p *fullJoinProjection) ordinals(ctx context.Context) (*fullJoinOrdinals, e
 			columns[col.side] = append(columns[col.side], col)
 		}
 	}
-	for side, input := range p.source.sides {
-		j.rows[side] = input.rows
+	for side, input := range j.sides {
+		if input.compact != nil {
+			reader, err := newCompactArmReader(ctx, input.compact)
+			if err != nil {
+				return nil, err
+			}
+			j.arms[side] = reader
+			continue
+		}
 		for i, row := range input.rows {
 			if err := fixedJoinCheckpoint(ctx, i); err != nil {
 				return nil, err

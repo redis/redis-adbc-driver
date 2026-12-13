@@ -145,8 +145,28 @@ type compactFixedWindowGroup struct {
 	sum compactFixedCoefficient
 }
 
+type compactWindowGroupResult struct {
+	layout compactFixedWindow
+	groups []compactFixedWindowGroup
+}
+
+type compactWindowCaptureKey struct{}
+
+type compactWindowCapture struct {
+	plan   *selectPlan
+	result *compactWindowGroupResult
+}
+
+func compactCapture(ctx context.Context, plan *selectPlan) *compactWindowCapture {
+	c, _ := ctx.Value(compactWindowCaptureKey{}).(*compactWindowCapture)
+	if c != nil && c.plan == plan {
+		return c
+	}
+	return nil
+}
+
 func (c compactFixedWindow) run(ctx context.Context, bound arrowFixedBinding,
-	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([][]Value, bool, error) {
+	read func(func(arrow.RecordBatch, int) error) (bool, error), capture *compactWindowCapture) ([][]Value, bool, error) {
 	index := make(map[compactFixedWindowKey]int)
 	groups := make([]compactFixedWindowGroup, 0)
 	invalid := errorf(adbc.StatusInvalidData, "invalid Arrow fixed-point partial aggregates")
@@ -209,13 +229,19 @@ func (c compactFixedWindow) run(ctx context.Context, bound arrowFixedBinding,
 	if err != nil || !handled {
 		return nil, handled, err
 	}
-	rows, wide, err := c.rows(ctx, groups)
-	if err != nil {
-		return nil, true, err
+	var rows [][]Value
+	var wide int64
+	if capture != nil {
+		capture.result = &compactWindowGroupResult{layout: c, groups: groups}
+	} else {
+		rows, wide, err = c.rows(ctx, groups)
+		if err != nil {
+			return nil, true, err
+		}
 	}
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.compactFixedWindowBatches.Add(batches)
-		m.compactFixedWindowRows.Add(int64(len(rows)))
+		m.compactFixedWindowRows.Add(int64(len(groups)))
 		m.compactFixedWindowWideSums.Add(wide)
 	}
 	return rows, true, nil
@@ -226,13 +252,19 @@ type compactWindowPartitionKey struct {
 	null  bool
 }
 
-func (c compactFixedWindow) rows(ctx context.Context, groups []compactFixedWindowGroup) ([][]Value, int64, error) {
+type compactWindowPartitions struct {
+	membership []int
+	starts     []int
+	positions  []int
+}
+
+func (c compactFixedWindow) partitions(ctx context.Context, groups []compactFixedWindowGroup) (compactWindowPartitions, error) {
 	ids := make(map[compactWindowPartitionKey]int)
 	membership := make([]int, len(groups))
 	starts := []int{0}
 	for i, group := range groups {
 		if err := fixedJoinCheckpoint(ctx, i); err != nil {
-			return nil, 0, err
+			return compactWindowPartitions{}, err
 		}
 		k := compactWindowPartitionKey{group.key.values[c.partition], group.key.null(c.partition)}
 		id, found := ids[k]
@@ -251,11 +283,15 @@ func (c compactFixedWindow) rows(ctx context.Context, groups []compactFixedWindo
 	positions := make([]int, len(groups))
 	for i, id := range membership {
 		if err := fixedJoinCheckpoint(ctx, i); err != nil {
-			return nil, 0, err
+			return compactWindowPartitions{}, err
 		}
 		positions[next[id]] = i
 		next[id]++
 	}
+	return compactWindowPartitions{membership: membership, starts: starts, positions: positions}, nil
+}
+
+func (c compactFixedWindow) sortPartition(ctx context.Context, positions []int, groups []compactFixedWindowGroup) error {
 	less := func(a, b compactFixedWindowKey) bool {
 		an, bn := a.null(c.order), b.null(c.order)
 		if an != bn {
@@ -267,24 +303,30 @@ func (c compactFixedWindow) rows(ctx context.Context, groups []compactFixedWindo
 		return a.values[c.order] < b.values[c.order]
 	}
 
+	for i := 1; i < len(positions); i++ {
+		if less(groups[positions[i]].key, groups[positions[i-1]].key) {
+			return sortSliceUnstable(ctx, positions, func(i, j int) bool {
+				return less(groups[positions[i]].key, groups[positions[j]].key)
+			})
+		}
+	}
+	return nil
+}
+
+func (c compactFixedWindow) rows(ctx context.Context, groups []compactFixedWindowGroup) ([][]Value, int64, error) {
+	partitions, err := c.partitions(ctx, groups)
+	if err != nil {
+		return nil, 0, err
+	}
+	starts := partitions.starts
+
 	out := make([][]Value, len(groups))
 	values := make([]Value, len(groups)*len(c.output))
 	var wide int64
 	for part := 0; part+1 < len(starts); part++ {
-		positions := positions[starts[part]:starts[part+1]]
-		ordered := true
-		for i := 1; i < len(positions); i++ {
-			if less(groups[positions[i]].key, groups[positions[i-1]].key) {
-				ordered = false
-				break
-			}
-		}
-		if !ordered {
-			if err := sortSliceUnstable(ctx, positions, func(i, j int) bool {
-				return less(groups[positions[i]].key, groups[positions[j]].key)
-			}); err != nil {
-				return nil, 0, err
-			}
+		positions := partitions.positions[starts[part]:starts[part+1]]
+		if err := c.sortPartition(ctx, positions, groups); err != nil {
+			return nil, 0, err
 		}
 		var running compactFixedCoefficient
 		for i, row := range positions {
