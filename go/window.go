@@ -711,18 +711,22 @@ func compareKeys(a, b []Value, order []planOrder) int {
 // partitions are contiguous, each sorted by the ORDER BY keys. Positions
 // index perm; rows are the caller's row numbers.
 type windowSet struct {
-	perm               []int // row at each position
-	parts              []int // partition boundaries: partition p is [parts[p], parts[p+1])
-	grp                []int // peer group of each position (numbered across partitions)
-	groupStart         []int // first position of each peer group; groupStart[g+1] ends group g
-	okeys              []Value
-	no                 int // number of ORDER BY keys
-	order              []planOrder
-	zone               tzZone // the session time zone, for RANGE offsets
-	radixSort          bool
-	radixPartitions    int
-	runningExtrema     bool
-	runningExtremaRows int64
+	perm                                                 []int // row at each position
+	parts                                                []int // partition boundaries: partition p is [parts[p], parts[p+1])
+	grp                                                  []int // peer group of each position (numbered across partitions)
+	groupStart                                           []int // first position of each peer group; groupStart[g+1] ends group g
+	okeys                                                []Value
+	no                                                   int // number of ORDER BY keys
+	order                                                []planOrder
+	zone                                                 tzZone // the session time zone, for RANGE offsets
+	radixSort                                            bool
+	radixPartitions                                      int
+	runningExtrema                                       bool
+	runningExtremaRows                                   int64
+	prefixAggregates, compactPrefixSum, sharedFrames     bool
+	prefixAggregateRows, compactSumRows, sharedFrameRows int64
+	frameKey                                             windowFrameKeys
+	frameLo, frameHi                                     []int
 }
 
 func (ws *windowSet) okey(row int) []Value { return ws.okeys[row*ws.no : (row+1)*ws.no] }
@@ -994,6 +998,9 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 	reuseOrder := arrowReadOptimizationEnabled("REDIS_WINDOW_ORDER_REUSE")
 	ws.radixSort = arrowReadOptimizationEnabled("REDIS_WINDOW_RADIX_SORT")
 	ws.runningExtrema = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_RUNNING_EXTREMA")
+	ws.prefixAggregates = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_PREFIX_AGGREGATES")
+	ws.compactPrefixSum = ws.prefixAggregates && arrowReadOptimizationEnabled("REDIS_WINDOW_COMPACT_PREFIX_SUM")
+	ws.sharedFrames = len(g.calls) > 1 && n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_SHARED_FRAME")
 	for p := 0; p < nparts; p++ {
 		reused, err := ws.orderAndMarkPartition(env.ctx, ws.parts[p], ws.parts[p+1], reuseOrder)
 		if err != nil {
@@ -1015,8 +1022,11 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 		}
 		env.win[c.fn] = vals
 	}
-	if metrics != nil && ws.runningExtremaRows > 0 {
+	if metrics != nil {
 		metrics.windowRunningExtremaRows.Add(ws.runningExtremaRows)
+		metrics.windowPrefixAggregateRows.Add(ws.prefixAggregateRows)
+		metrics.windowCompactSumRows.Add(ws.compactSumRows)
+		metrics.windowSharedFrameRows.Add(ws.sharedFrameRows)
 	}
 	return nil
 }
@@ -1064,9 +1074,15 @@ func (ws *windowSet) compute(env *evalEnv, c windowCall, args [][]Value, keep []
 	}
 
 	fr := c.fn.Over.Frame
-	if ws.runningExtrema && (f.Name == "MIN" || f.Name == "MAX") &&
-		fr != nil && fr.Unit == FrameRows && fr.Exclude == ExcludeNoOthers &&
-		fr.Start.Kind == BoundUnboundedPreceding && fr.End.Kind == BoundCurrentRow {
+	prefix := isPrefixRowsFrame(fr)
+	if ws.prefixAggregates && prefix && (f.Name == "SUM" || f.Name == "AVG" || f.Name == "COUNT") {
+		if err := ws.prefixWindowAggregate(env, c, args, keep, vals); err != nil {
+			return err
+		}
+		ws.prefixAggregateRows += int64(len(vals))
+		return nil
+	}
+	if ws.runningExtrema && prefix && (f.Name == "MIN" || f.Name == "MAX") {
 		used, err := ws.runningWindowExtremum(env.ctx, f.Name, c.typ, args[0], vals)
 		if used {
 			ws.runningExtremaRows += int64(len(vals))
@@ -1389,6 +1405,12 @@ func (ws *windowSet) frame(env *evalEnv, w *WindowFunc) ([]int, []int, error) {
 	if fr == nil {
 		fr = &WindowFrame{Unit: FrameRange, Start: FrameBound{Kind: BoundUnboundedPreceding}, End: FrameBound{Kind: BoundCurrentRow}}
 	}
+	share := ws.sharedFrames && fr.Start.Offset == nil && fr.End.Offset == nil
+	key := windowFrameKeys{fr.Unit, fr.Start.Kind, fr.End.Kind}
+	if share && ws.frameLo != nil && ws.frameKey == key {
+		ws.sharedFrameRows += int64(len(ws.perm))
+		return ws.frameLo, ws.frameHi, nil
+	}
 	startOff, err := ws.frameOffset(env, fr, fr.Start, "starting")
 	if err != nil {
 		return nil, nil, err
@@ -1405,6 +1427,10 @@ func (ws *windowSet) frame(env *evalEnv, w *WindowFunc) ([]int, []int, error) {
 			lo[i] = ws.bound(fr.Unit, fr.Start, startOff, i, ps, pe, true)
 			hi[i] = max(ws.bound(fr.Unit, fr.End, endOff, i, ps, pe, false), lo[i])
 		}
+	}
+	if share {
+		ws.frameKey = key
+		ws.frameLo, ws.frameHi = lo, hi
 	}
 	return lo, hi, nil
 }
