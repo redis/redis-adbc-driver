@@ -116,6 +116,7 @@ type arrowHashScanMetrics struct {
 	projectedExistsDemandBindings                                                                              atomic.Int64
 	projectedJoinedExists                                                                                      atomic.Int64
 	disjointGroupBranches                                                                                      atomic.Int64
+	parallelDisjointGroupLanes, parallelDisjointGroupPlans, parallelDisjointGroupRetries                       atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
@@ -182,6 +183,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_bloom_checks":               m.managedJoinBloomChecks.Load(),
 		"managed_join_bloom_rejections":           m.managedJoinBloomRejections.Load(),
 		"managed_join_broad_semijoin_rows_pruned": m.managedJoinBroadSemijoinRowsPruned.Load(),
+
+		"managed_parallel_disjoint_group_lanes":   m.parallelDisjointGroupLanes.Load(),
+		"managed_parallel_disjoint_group_plans":   m.parallelDisjointGroupPlans.Load(),
+		"managed_parallel_disjoint_group_retries": m.parallelDisjointGroupRetries.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),

@@ -83,15 +83,27 @@ func (e *executor) arrowDisjointGroupBranches(ctx context.Context, plan *selectP
 		return nil, false, nil
 	}
 	var groups []aggGroup
-	for _, branch := range branches {
-		partial, used, err := e.arrowSegmentTableJoin(ctx, plan, branch, aggs, params)
-		if err != nil || !used {
+	var used bool
+	if e.canParallelArrowDisjointGroups(ctx, plan, branches, aggs, params) {
+		var err error
+		groups, used, err = e.parallelArrowDisjointGroups(ctx, branches, func(local *executor, branch wherePlan) ([]aggGroup, bool, error) {
+			return local.arrowSegmentTableJoin(ctx, plan, branch, aggs, params)
+		})
+		if err != nil {
 			return nil, used, err
 		}
-		if len(groups)+len(partial) > arrowExtendedJoinGroupLimit {
-			return nil, false, nil
+	}
+	if !used {
+		for _, branch := range branches {
+			partial, used, err := e.arrowSegmentTableJoin(ctx, plan, branch, aggs, params)
+			if err != nil || !used {
+				return nil, used, err
+			}
+			if len(groups)+len(partial) > arrowExtendedJoinGroupLimit {
+				return nil, false, nil
+			}
+			groups = append(groups, partial...)
 		}
-		groups = append(groups, partial...)
 	}
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.disjointGroupBranches.Add(int64(len(branches)))
