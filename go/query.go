@@ -2584,7 +2584,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
+	groups, ok, err := e.positionalFullJoinNullSums(ctx, plan, aggs)
+	if !ok && err == nil {
+		groups, ok, err = e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
+	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params)
 	}
