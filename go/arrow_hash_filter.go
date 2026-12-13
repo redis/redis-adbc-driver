@@ -197,8 +197,10 @@ type arrowHashFilterScan struct {
 func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fields []string) *arrowHashFilterScan {
 	fact, _ := ctx.Value(arrowFactFilterKey{}).(arrowFactFilter)
 	regular := e.arrowFilterAvailable(ctx)
-	if !regular && (!fact.anti || fact.prefix != req.meta.prefix()) || !managedRowIDTable(req.meta) || len(fields) == 0 ||
-		req.where.keys != nil || req.visibility != nil || req.late != nil || req.ties != nil || req.limit != nil || len(req.sortBy) != 0 ||
+	anti := fact.anti && fact.prefix == req.meta.prefix()
+	if !regular && !anti || !managedRowIDTable(req.meta) || len(fields) == 0 ||
+		req.where.keys != nil || req.visibility != nil || req.late != nil || req.ties != nil || req.limit != nil ||
+		(len(req.sortBy) != 0 && (!anti || !arrowAntiHashSortSupported(req.sortBy))) ||
 		req.meta.Live || req.meta.Unmanaged || snapshotOwns(ctx, req.meta.prefix()) {
 		return nil
 	}
