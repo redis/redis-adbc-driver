@@ -4890,6 +4890,38 @@ relax build/probe limits. Plan diagnostics expose `range_cost_filters`,
 `managed_join_typed_group_memo_hits` and `managed_join_numeric_slot_reads` when
 supported by the module; old/malformed optional counters do not affect execution.
 
+Partitioned aggregate tuples prepare fixed source positions once. Set
+`REDIS_AGGREGATE_PREPARED_TUPLES=0` to retain per-row setup; diagnostics expose
+`prepared_tuple_layout`, `prepared_aggregate_tuples` and
+`reused_aggregate_group_keys`. Direct group-column reads retain the existing
+row evaluator during retained execution.
+
+Eligible prefix rollups can use exact interned IDs for up to eight integer,
+boolean, date, text or binary group columns. Each column dictionary holds at
+most 65,536 entries; unsupported types or a capacity/type fallback retain exact
+legacy keys and existing accumulated states. Set `REDIS_ROLLUP_INTERNED_KEYS=0`
+to disable it. `rollup_interned_rows`, `rollup_interned_merges` and
+`rollup_key_fallbacks` describe activation. A separate
+`REDIS_ROLLUP_PREPARED_INPUTS=0` switch disables prepared pure column products
+and optional zero-COALESCE inputs; `rollup_prepared_input_rows` counts successful
+prepared input evaluations. Both paths retain original numeric arithmetic,
+NULL behavior, group representatives and error order; retained execution keeps
+its existing evaluator and accounting. These optimizations apply to raw-row
+driver rollups. Native deepest-group reductions use their separate path and
+retain legacy finishing keys when dictionary IDs were not initialized.
+
+Optional companion-module metrics `managed_join_bloom_checks`,
+`managed_join_bloom_rejections` and `managed_join_broad_semijoin_rows_pruned`
+report membership work and exact build pruning. The build-pruning count describes
+logical rows once per prepared handle, including cache hits; it is not a count
+of repeated physical work. Old modules may omit these diagnostics. In the
+companion module, `arrow.segment-join-bloom-filter` defaults to yes and
+`arrow.segment-join-broad-semijoin` is opt-in (default no). Existing exact dense
+or sparse membership paths take precedence over Bloom filters.
+The [audited EC2 results](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/88f1556033a5df18ae9e10407156f30ee2f4f6ff/docs/performance/results/prepared-analytics-ec2-2026-12-13/README.md)
+separate targeted controls from essentially unchanged full-suite totals; prepared
+tuples activated only in the synthetic control under the tested TPC profile.
+
 Modules advertising `ARROW.SEGMENT.TABLEJOIN.PLAN.V7` can evaluate bounded
 cross-column text equality disjunctions inside eligible multiway aggregate
 joins (three to six relations). Each OR group must belong to one INNER

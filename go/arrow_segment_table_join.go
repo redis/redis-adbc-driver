@@ -750,7 +750,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
 		var earlyProbes, sparseMembershipSkips int64
-		var groupMemoHits, typedGroupMemoHits, numericSlotReads int64
+		var groupMemoHits, typedGroupMemoHits, numericSlotReads, bloomChecks, bloomRejections, broadSemijoinRowsPruned int64
 		var buildDictionaries, probeDictionaries int64
 		var witnessReceipt arrowNativeWitnessReceipt
 		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(len(buildKeys))
@@ -854,6 +854,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				}{
 					{"redis.arrow.join_typed_group_memo_hits", &typedGroupMemoHits, 1 << 22},
 					{"redis.arrow.join_numeric_slot_reads", &numericSlotReads, 1 << 30},
+					{"redis.arrow.join_bloom_checks", &bloomChecks, 1 << 30},
+					{"redis.arrow.join_bloom_rejections", &bloomRejections, 1 << 30},
 					{"redis.arrow.join_sparse_membership_skips", &sparseMembershipSkips, 1 << 30},
 				} {
 					if raw, ok := batch.Schema().Metadata().GetValue(counter.name); ok {
@@ -861,6 +863,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 							*counter.target += count
 						}
 					}
+				}
+				// This optional count describes the prepared build and is repeated
+				// on each partial reply. Count it once per handle, not per probe.
+				if raw, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_broad_semijoin_rows_pruned"); ok {
+					broadSemijoinRowsPruned = arrowOptionalBuildCount(raw, broadSemijoinRowsPruned, 1<<30)
 				}
 				if raw, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_group_memo_hits"); ok {
 					if count, err := strconv.ParseInt(raw, 10, 64); err == nil && count > 0 && count <= 1<<22 {
@@ -911,7 +918,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				"early_membership_probes": earlyProbes,
 				"sparse_membership_skips": sparseMembershipSkips,
 				"typed_group_memo_hits":   typedGroupMemoHits, "numeric_slot_reads": numericSlotReads,
-				"probe_pages": len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
+				"bloom_checks": bloomChecks, "bloom_rejections": bloomRejections,
+				"broad_semijoin_rows_pruned": broadSemijoinRowsPruned,
+				"probe_pages":                len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
 				"build_pages": len(buildKeys), "build_pruned_pages": buildPrunedPages, "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
 				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
 				"partial_groups": partialGroups, "build_ns": buildNanos,
@@ -933,6 +942,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedJoinGroupMemoHits.Add(groupMemoHits)
 			m.managedJoinTypedGroupMemoHits.Add(typedGroupMemoHits)
 			m.managedJoinNumericSlotReads.Add(numericSlotReads)
+			m.managedJoinBloomChecks.Add(bloomChecks)
+			m.managedJoinBloomRejections.Add(bloomRejections)
+			m.managedJoinBroadSemijoinRowsPruned.Add(broadSemijoinRowsPruned)
 			m.managedJoinEarlyProbes.Add(earlyProbes)
 			m.managedJoinSparseMembershipSkips.Add(sparseMembershipSkips)
 			m.managedJoinIndexPages.Add(indexedPages)
@@ -1047,4 +1059,14 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 		return false, nil
 	}
 	return true, arrowHashReadError(ctx, command, err)
+}
+
+// Repeated optional build diagnostics describe logical rows in a prepared
+// handle, including cache hits. They do not measure repeated physical work.
+func arrowOptionalBuildCount(raw string, previous, maximum int64) int64 {
+	count, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || count < 0 || count > maximum {
+		return previous
+	}
+	return max(previous, count)
 }
