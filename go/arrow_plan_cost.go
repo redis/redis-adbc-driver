@@ -397,3 +397,67 @@ func projectionPairDistinct(projection *arrowSegmentProjection, fields [2]string
 	}
 	return 0
 }
+
+// SQL literal IN lists are represented as OR trees. Sum distinct alternatives
+// only when the bounded immutable distribution contains their exact frequencies.
+// Unrecorded tail values and unsupported expressions keep the old estimate.
+func projectionSetSelectivity(view *tableMeta, expr Expr, rows int64) (columnMeta, float64, bool) {
+	root, ok := expr.(*Binary)
+	if !ok || root.Op != "OR" || root.nested || rows <= 0 || view.SnapshotArrow == nil {
+		return columnMeta{}, 0, false
+	}
+	pending := []Expr{expr}
+	var column columnMeta
+	keys := make(map[string]bool)
+	var selected float64
+	leaves := 0
+	for len(pending) > 0 {
+		term := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if binary, ok := term.(*Binary); ok && binary.Op == "OR" && !binary.nested {
+			if len(pending)+leaves+2 > arrowMultiJoinTextSetLimit {
+				return columnMeta{}, 0, false
+			}
+			pending = append(pending, binary.L, binary.R)
+			continue
+		}
+		leaves++
+		equality, ok := term.(*Binary)
+		if !ok || equality.Op != "=" || equality.nested {
+			return columnMeta{}, 0, false
+		}
+		col, ok := arrowFixedColumn(view, equality.L)
+		other := equality.R
+		if !ok {
+			col, ok = arrowFixedColumn(view, equality.R)
+			other = equality.L
+		}
+		literal, literalOK := other.(*Literal)
+		if !ok || !literalOK || leaves > 1 && column != col {
+			return columnMeta{}, 0, false
+		}
+		column = col
+		// A NULL alternative cannot make a WHERE predicate true.
+		if literal.V.Null {
+			continue
+		}
+		key, known := projectionEqualityKey(col, other)
+		stats, present := view.SnapshotArrow.Stats[col.field()]
+		if !known || !present || stats.Distinct <= 0 {
+			return columnMeta{}, 0, false
+		}
+		if keys[key] {
+			continue
+		}
+		keys[key] = true
+		if projectionCommonIndex(stats.Common, key) < 0 && stats.Distinct > len(stats.Common) {
+			return columnMeta{}, 0, false
+		}
+		estimate, known := projectionEqualityRows(col, other, stats, rows)
+		if !known {
+			return columnMeta{}, 0, false
+		}
+		selected += estimate
+	}
+	return column, min(1, selected/float64(rows)), true
+}

@@ -619,6 +619,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
+		var earlyProbes int64
 		var groupMemoHits int64
 		var buildDictionaries, probeDictionaries int64
 		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
@@ -703,6 +704,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 					}
 					probeDictionaries += n
 				}
+				// Optional diagnostic from modules that reorder independent INNER
+				// memberships. Older modules omit it; malformed values never alter execution.
+				if raw, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_early_probes"); ok {
+					if count, err := strconv.ParseInt(raw, 10, 64); err == nil && count >= 0 && count <= 1<<30 {
+						earlyProbes += count
+					}
+				}
 				if raw, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_group_memo_hits"); ok {
 					if count, err := strconv.ParseInt(raw, 10, 64); err == nil && count > 0 && count <= 1<<22 {
 						groupMemoHits += count
@@ -746,6 +754,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			e.diagnostics.setPlan(map[string]any{"kind": "managed_arrow_multiway_join", "order": order,
 				"estimated_work": choice.cost, "estimated_rows_by_step": choice.estimatedRows,
 				"correlated_equality_pairs": choice.equalityPairs,
+				"set_cost_stats_enabled":    arrowReadOptimizationEnabled(arrowSetCostStatsOption),
+				"early_membership_probes":   earlyProbes,
 				"probe_pages":               len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
 				"build_pages": len(buildKeys), "build_pruned_pages": buildPrunedPages, "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
 				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
@@ -757,6 +767,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedTableJoinPipelines.Add(pipelines)
 			m.managedJoinMemoHits.Add(memoHits)
 			m.managedJoinGroupMemoHits.Add(groupMemoHits)
+			m.managedJoinEarlyProbes.Add(earlyProbes)
 			m.managedJoinIndexPages.Add(indexedPages)
 			m.managedJoinIndexSkipped.Add(indexedRowsSkipped)
 			m.managedJoinParallelBatches.Add(parallelBatches)
