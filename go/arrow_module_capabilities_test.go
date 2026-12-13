@@ -16,9 +16,9 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
-	anti, conditional, textAny, rangeCount, missingV5 bool
-	optionalLimit                                     int
-	calls                                             int
+	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
+	optionalLimit                                                      int
+	calls                                                              int
 }
 
 func (*arrowModuleCapabilityReplies) DialHook(next goredis.DialHook) goredis.DialHook {
@@ -48,6 +48,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.conditional
 			case arrowTableJoinTextAnyCommand:
 				present = h.textAny
+			case arrowSegmentPrefixAggregateCommand:
+				present = h.prefixAggregate
 			case arrowSegmentRangeCountCommand:
 				present = h.rangeCount
 			case arrowTableJoinExpressionCommand:
@@ -126,30 +128,63 @@ func TestArrowModuleTextAnyCapabilityIsIndependent(t *testing.T) {
 	}
 }
 
-func TestArrowModuleRangeCountAndTextAnyCapabilitiesAreIndependent(t *testing.T) {
+func TestArrowModulePrefixAndTextAnyCapabilitiesAreIndependent(t *testing.T) {
 	for _, tc := range []struct {
-		name                        string
-		textAny, rangeCount         bool
-		limit                       int
-		wantTextAny, wantRangeCount bool
+		name                    string
+		textAny, prefix         bool
+		limit                   int
+		wantTextAny, wantPrefix bool
 	}{
 		{"both", true, true, -1, true, true},
+		{"prefix only", false, true, -1, false, true},
 		{"text any only", true, false, -1, true, false},
-		{"range count only", false, true, -1, false, true},
 		{"neither", false, false, -1, false, false},
 		{"truncated before text any", true, true, 16, false, false},
-		{"truncated before range count", true, true, 17, true, false},
+		{"truncated before prefix", true, true, 17, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{conditional: true, textAny: tc.textAny,
+				prefixAggregate: tc.prefix, optionalLimit: tc.limit}
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinTextAny != tc.wantTextAny || client.segmentPrefixAggregate != tc.wantPrefix {
+				t.Fatalf("text any=%v prefix=%v, want text any=%v prefix=%v",
+					client.segmentJoinTextAny, client.segmentPrefixAggregate, tc.wantTextAny, tc.wantPrefix)
+			}
+		})
+	}
+}
+
+func TestArrowModuleRangeCountCapabilitiesAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name                                    string
+		textAny, prefix, rangeCount             bool
+		limit                                   int
+		wantTextAny, wantPrefix, wantRangeCount bool
+	}{
+		{"all", true, true, true, -1, true, true, true},
+		{"text any only", true, false, false, -1, true, false, false},
+		{"prefix only", false, true, false, -1, false, true, false},
+		{"range count only", false, false, true, -1, false, false, true},
+		{"neither", false, false, false, -1, false, false, false},
+		{"truncated before text any", true, true, true, 16, false, false, false},
+		{"truncated before prefix", true, true, true, 17, true, false, false},
+		{"truncated before range count", true, true, true, 18, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newDirectRedisClient(nil, timeouts{})
 			client.AddHook(&arrowModuleCapabilityReplies{conditional: true,
-				textAny: tc.textAny, rangeCount: tc.rangeCount, optionalLimit: tc.limit})
+				textAny: tc.textAny, prefixAggregate: tc.prefix, rangeCount: tc.rangeCount, optionalLimit: tc.limit})
 			if err := checkArrowModule(context.Background(), client); err != nil {
 				t.Fatal(err)
 			}
-			if client.segmentJoinTextAny != tc.wantTextAny || client.segmentRangeCount != tc.wantRangeCount {
-				t.Fatalf("text any=%v range count=%v, want text any=%v range count=%v",
-					client.segmentJoinTextAny, client.segmentRangeCount, tc.wantTextAny, tc.wantRangeCount)
+			if client.segmentJoinTextAny != tc.wantTextAny || client.segmentPrefixAggregate != tc.wantPrefix || client.segmentRangeCount != tc.wantRangeCount {
+				t.Fatalf("text any=%v prefix=%v range count=%v, want text any=%v prefix=%v range count=%v",
+					client.segmentJoinTextAny, client.segmentPrefixAggregate, client.segmentRangeCount,
+					tc.wantTextAny, tc.wantPrefix, tc.wantRangeCount)
 			}
 		})
 	}

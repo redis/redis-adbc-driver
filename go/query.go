@@ -2563,6 +2563,12 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		groups, ok, err = e.arrowSegmentRangeAggregate(ctx, plan, wp, aggs, params)
 	}
 	if !ok && err == nil {
+		groups, ok, err = e.managedSegmentPrefixMean(ctx, plan, aggs, env)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.managedSegmentPrefixAnti(ctx, plan, aggs, env)
+	}
+	if !ok && err == nil {
 		groups, ok, err = e.managedArrowAggregate(ctx, plan, wp, aggs, params)
 	}
 	if err != nil {
@@ -2578,9 +2584,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		}
 	}
 	if !ok && meta.join != nil {
-		groups, ok, err = e.arrowStarAggregate(ctx, plan, wp, aggs, params)
-		if err != nil {
-			return nil, err
+		var windowRows [][]Value
+		groups, ok, err = e.arrowStarAggregate(ctx, plan, wp, aggs, params, &windowRows)
+		if err != nil || windowRows != nil {
+			return windowRows, err
 		}
 	}
 

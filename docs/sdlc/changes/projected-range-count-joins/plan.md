@@ -10,11 +10,11 @@
 
 ## PR #999 merge repair (2026-12-13)
 
-Merged `main` through `e2dbcf0d` into [PR #999](https://github.com/redis/redis-adbc-driver/pull/999).
+Merged `main` through `ce9dd46a` into [PR #999](https://github.com/redis/redis-adbc-driver/pull/999).
 Retained both branches' benchmark counters and optional Arrow commands. Text-any
-keeps optional reply index 16; range-count uses index 17. The command-name-based
-capability regression covers both commands together, each alone, neither, and
-replies truncated before either command.
+keeps optional reply index 16, prefix aggregate uses index 17, and range-count
+uses index 18. The command-name-based capability regression covers all three
+commands together, each alone, none, and replies truncated before each command.
 
 Also retained the concurrent terminal left-pair count update from PR #1005 and
 the dimension-bounds metrics added to `main` by PR #997.
