@@ -3,7 +3,9 @@
 1. Merge main `7218f1e0` into PR head `9ca26365`, preserving both paths at
    each conflict and adapting all witness helper callers. Main subsequently
    advanced to `0f1b72cb`; its typed set keys and scalar probe changes merge
-   cleanly, with unit, vet, library and focused SQL checks rerun afterward.
+   cleanly. A further main update to `57760e22` adds singleton joins and
+   dictionary receipt bounds; preserve both the dictionary bounds and witness
+   receipt in their shared read loop. Recheck the final combined revision.
 2. Extend the name-based capability matrix to cover V7 witnesses and V8
    anti-joins alongside all existing independent flags and truncated replies.
 3. Run unit tests, vet, formatting checks and focused SQL window/full-join
