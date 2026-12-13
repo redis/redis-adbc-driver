@@ -27,6 +27,7 @@ type directRedisClient struct {
 	fixed                                                                                                                                                                  *arrowSearchWire // non-nil only on a WATCH callback
 	segmentReduce, segmentGroup, segmentStar, segmentFused, segmentJoin, segmentCohort, segmentTableJoin, segmentMultiJoin, segmentGroupedMembership, segmentJoinExecution bool
 	segmentJoinExpanded                                                                                                                                                    bool
+	segmentJoinAnti                                                                                                                                                        bool
 	segmentJoinProjection, segmentJoinExpressions, segmentJoinConditionalSums, segmentJoinTextAny                                                                          bool
 	segmentGroupCount                                                                                                                                                      bool
 	segmentKeyset, segmentKeyWitness, segmentPrefixAggregate, segmentRangeCount, segmentCompactKeyWitness                                                                  bool

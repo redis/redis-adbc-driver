@@ -17,7 +17,7 @@ import (
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
-	compact                                                            bool
+	compact, joinAnti                                                  bool
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -55,6 +55,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.rangeCount
 			case arrowSegmentCompactKeyWitnessCommand:
 				present = h.compact
+			case arrowTableJoinAntiPlanCommand:
+				present = h.joinAnti
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			}
@@ -67,6 +69,33 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 		}
 		command.(interface{ SetVal(any) }).SetVal(reply)
 		return nil
+	}
+}
+
+func TestArrowModuleAntiJoinPlanRequiresAdvertisedVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		version7  bool
+		version8  bool
+		replySize int
+		want      bool
+	}{
+		{"both versions", true, true, 21, true},
+		{"only version 7", true, false, 21, false},
+		{"truncated list", true, true, 20, false},
+		{"version 8 without version 7", false, true, 21, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			client.AddHook(&arrowModuleCapabilityReplies{conditional: true, textAny: tc.version7,
+				joinAnti: tc.version8, optionalLimit: tc.replySize})
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinAnti != tc.want {
+				t.Fatalf("anti-join capability = %v, want %v", client.segmentJoinAnti, tc.want)
+			}
+		})
 	}
 }
 
