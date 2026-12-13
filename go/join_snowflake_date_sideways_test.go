@@ -70,12 +70,12 @@ func TestSQLSnowflakeDateSidewaysBound(t *testing.T) {
 	}
 	want := fmt.Sprintf("%d|%d|%d", count, sales, ships)
 	var baseline int64
-	for _, gate := range []string{"0", "1"} {
+	for _, gate := range []string{"", "0", "1"} {
 		t.Setenv("REDIS_ARROW_SNOWFLAKE_DATE_SIDEWAYS", gate)
 		h.expectRows(sql, want)
 		metrics := projectedJoinMetrics(t, h, sql)
 		bounds, rows := metrics["snowflake_date_sideways_demands"], metrics["rows"]
-		if gate == "0" {
+		if gate != "1" {
 			baseline = rows
 			if bounds != 0 {
 				t.Fatalf("disabled date demand recorded %d bounds", bounds)
@@ -83,6 +83,6 @@ func TestSQLSnowflakeDateSidewaysBound(t *testing.T) {
 		} else if bounds != 1 || baseline-rows < 3007 {
 			t.Fatalf("indexed date bound decoded %d of %d baseline rows with %d bounds; metrics %v", rows, baseline, bounds, metrics)
 		}
-		t.Logf("gate %s decoded %d rows and recorded %d date demands", gate, rows, bounds)
+		t.Logf("gate %q decoded %d rows and recorded %d date demands", gate, rows, bounds)
 	}
 }

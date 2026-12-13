@@ -3,7 +3,10 @@
 
 package redis
 
-import "context"
+import (
+	"context"
+	"os"
+)
 
 // A guarded cross-date inequality can narrow an unfiltered date branch
 // after a constrained date branch has supplied the necessary extremum.
@@ -11,7 +14,7 @@ import "context"
 // still has to satisfy its own inequality.
 func (e *executor) snowflakeDateSideways(ctx context.Context, shape *starShape, jp *joinPlan) []snowflakeSideways {
 	if !shape.snowflake || len(shape.dateGuards) == 0 ||
-		!arrowReadOptimizationEnabled("REDIS_ARROW_SNOWFLAKE_DATE_SIDEWAYS") || !e.arrowIndexCandidatesAvailable(ctx) {
+		os.Getenv("REDIS_ARROW_SNOWFLAKE_DATE_SIDEWAYS") != "1" || !e.arrowIndexCandidatesAvailable(ctx) {
 		return nil
 	}
 	type dateColumn struct {
