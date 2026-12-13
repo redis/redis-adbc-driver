@@ -55,7 +55,7 @@ func TestFixedWidthFullJoinMatchesLegacy(t *testing.T) {
 		t.Fatalf("fixed-width receipt = %d, want %d", got, rows*2)
 	}
 	right[3]["right.d"] = stringValue("1990-01-01")
-	if index, err := buildFixedWidthFullIndex(env, left, right, keys); err != nil || index != nil {
+	if index, err := buildFixedWidthJoinIndex(env, left, right, keys); err != nil || index != nil {
 		t.Fatalf("unexpected index for heterogeneous input, error %v", err)
 	}
 }
