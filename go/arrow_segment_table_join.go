@@ -282,7 +282,7 @@ func tableJoinProbeFieldPages(ack any, pruning bool, projection *arrowSegmentPro
 	return selected, true, nil
 }
 
-// An INNER build page outside its leading-field range cannot contribute a
+// An INNER build page outside a verified field range cannot contribute a
 // match. Keep every module predicate on the remaining pages. A LEFT build
 // still needs all pages for match discovery before SQL null-extension.
 func tableJoinBuildPages(program arrowTableJoinProgram, dim int, projection *arrowSegmentProjection, pages []int) []int {
@@ -295,13 +295,15 @@ func tableJoinBuildPages(program arrowTableJoinProgram, dim int, projection *arr
 		return field.Name == projection.Filter &&
 			(multi && field.Relation == dim+1 || !multi && field.Build)
 	})
-	if !bounded {
-		return pages
-	}
 	first := pages[0]
-	pages = slices.DeleteFunc(pages, func(i int) bool {
-		page := projection.Pages[i]
-		return !page.HasFilter || lo > hi || page.Min > hi || page.Max < lo
+	if bounded {
+		pages = slices.DeleteFunc(pages, func(i int) bool {
+			page := projection.Pages[i]
+			return !page.HasFilter || lo > hi || page.Min > hi || page.Max < lo
+		})
+	}
+	pages = tableJoinRelationPredicatePages(program, projection, pages, func(field arrowTableJoinField) bool {
+		return field.Name != projection.Filter && (multi && field.Relation == dim+1 || !multi && field.Build)
 	})
 	// The plan command requires at least one key per build relation. One
 	// disjoint page still lets the ordinary module filter prove emptiness.
@@ -315,13 +317,21 @@ func tableJoinBuildPages(program arrowTableJoinProgram, dim int, projection *arr
 // overlaps the build keys. Secondary page bounds may be missing, so use only
 // positively known metadata for those fields.
 func tableJoinPredicatePages(program arrowTableJoinProgram, projection *arrowSegmentProjection, pages []int) []int {
+	return tableJoinRelationPredicatePages(program, projection, pages, func(field arrowTableJoinField) bool {
+		return !field.Build && field.Relation == 0
+	})
+}
+
+func tableJoinRelationPredicatePages(program arrowTableJoinProgram, projection *arrowSegmentProjection, pages []int,
+	onRelation func(arrowTableJoinField) bool,
+) []int {
 	type fieldRange struct {
 		name   string
 		lo, hi int64
 	}
 	var ranges []fieldRange
 	for slot, field := range program.Fields {
-		if field.Build || field.Relation != 0 || field.TextCase != nil || program.Aggregate.Scales[slot] == nil ||
+		if !onRelation(field) || field.TextCase != nil || slot >= len(program.Aggregate.Scales) || program.Aggregate.Scales[slot] == nil ||
 			*program.Aggregate.Scales[slot] != 0 {
 			continue
 		}
@@ -349,6 +359,19 @@ func tableJoinPredicatePages(program arrowTableJoinProgram, projection *arrowSeg
 		}
 		return false
 	})
+}
+
+func tableJoinBuildRows(table *tableMeta, program arrowTableJoinProgram) int64 {
+	projection := table.SnapshotArrow
+	pages, err := projection.allPages(*table.SnapshotRows)
+	if err != nil {
+		return *table.SnapshotRows
+	}
+	var rows int64
+	for _, i := range tableJoinBuildPages(program, 0, projection, pages) {
+		rows += int64(projection.Pages[i].Rows)
+	}
+	return rows
 }
 
 func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
@@ -389,6 +412,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
 	var ok bool
+	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
 		bound, program, choice, ok = bindArrowMultiJoinOptions(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection)
@@ -408,8 +432,16 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		if *m.SnapshotRows > arrowTableJoinBuildRows || len(m.SnapshotArrow.Pages) > arrowTableJoinBuildPages {
 			return nil, false, nil
 		}
-		bound, program, ok = bindArrowTableJoinOptions(plan, wp, aggs, env, build, direct.segmentJoinExpressions &&
-			arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"))
+		expressions := direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS")
+		bound, program, ok = bindArrowTableJoinOptions(plan, wp, aggs, env, build, expressions)
+		other := jp.items[1-build].base
+		if ok && prunePages && !program.Left && len(plan.windows) > 0 && len(bound.groups) > 0 &&
+			*other.SnapshotRows <= arrowTableJoinBuildRows && len(other.SnapshotArrow.Pages) <= arrowTableJoinBuildPages {
+			otherBound, otherProgram, otherOK := bindArrowTableJoinOptions(plan, wp, aggs, env, 1-build, expressions)
+			if otherOK && tableJoinBuildRows(other, otherProgram) < tableJoinBuildRows(m, program) {
+				bound, program, build = otherBound, otherProgram, 1-build
+			}
+		}
 		choice.order = []int{1 - build, build}
 	}
 	if !ok {
@@ -438,7 +470,6 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if len(probePages) == 0 {
 		return nil, false, nil
 	}
-	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	buildKeys := make([]string, 0)
 	var buildRows, buildIPCBytes int64
 	var buildPrunedPages int64

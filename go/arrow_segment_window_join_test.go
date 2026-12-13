@@ -20,16 +20,19 @@ func TestArrowSegmentJoinFeedsRunningWindow(t *testing.T) {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
+	// The date input has more rows than the fact input. Its month filter
+	// excludes a whole page, making it the smaller build. Building on the
+	// fact would exceed the module's per-key match limit.
 	h.exec(`CREATE TABLE it_windowjoin_dates AS
-		SELECT * FROM (VALUES
-			(1,DATE '2001-01-01',1200),(2,DATE '2001-01-02',1200),(3,DATE '2002-01-01',1212)
-		) d(date_sk,day,month_seq)`)
+		SELECT date_sk, DATE '2001-01-01' + CAST(date_sk-1 AS INTEGER) AS day,
+			CASE WHEN date_sk<=2 THEN 1200 ELSE 1212 END AS month_seq
+		FROM GENERATE_SERIES(1,12000) AS d(date_sk)`)
 	h.exec(`CREATE TABLE it_windowjoin_sales AS
 		SELECT date_sk, item,
 			CAST(CASE WHEN item=1200 AND date_sk=2 THEN NULL
 			          WHEN item=1 AND date_sk=2 THEN -5
 			          ELSE date_sk END AS DECIMAL(15,2)) AS price
-		FROM GENERATE_SERIES(1,1200) AS s(item) CROSS JOIN GENERATE_SERIES(1,3) AS d(date_sk)`)
+		FROM GENERATE_SERIES(1,1200) AS s(item) CROSS JOIN GENERATE_SERIES(1,8) AS d(date_sk)`)
 	const sql = `WITH daily AS (
 		SELECT s.item, d.day,
 			SUM(SUM(s.price)) OVER (PARTITION BY s.item ORDER BY d.day ROWS UNBOUNDED PRECEDING) AS running
@@ -46,7 +49,8 @@ func TestArrowSegmentJoinFeedsRunningWindow(t *testing.T) {
 	h.expectRows(sql, want...)
 	t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "1")
 	h.expectRows(sql, want...)
-	if m := projectedJoinMetrics(t, h, sql); m["managed_window_join_plans"] != 1 || m["managed_window_join_groups"] != 2400 {
+	if m := projectedJoinMetrics(t, h, sql); m["managed_window_join_plans"] != 1 ||
+		m["managed_window_join_groups"] != 2400 || m["managed_table_join_build_pruned_pages"] != 1 {
 		t.Fatalf("expected module join to supply all 2400 groups to the window: %+v", m)
 	}
 }

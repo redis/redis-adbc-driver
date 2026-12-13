@@ -4843,6 +4843,8 @@ branches. Set `REDIS_ARROW_SEGMENT_TABLE_JOIN=0` or
 The module can supply groups to windows over projected joins. Eligible
 two-table joins with integer or date group keys merge up to 65,536 groups
 and 131,072 aggregate states before the driver evaluates the windows.
+For inner joins feeding grouped windows, the driver can choose the build
+side using page bounds for applicable integer and date predicates.
 Managed snapshot statistics help choose the build side
 and identify selective indexed scans. Newly published projections also record
 frequencies of up to 16 common values for low-cardinality columns, so the
