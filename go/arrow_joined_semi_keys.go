@@ -3,7 +3,10 @@
 
 package redis
 
-import "context"
+import (
+	"context"
+	"os"
+)
 
 // An EXISTS with one integer correlation key only needs to know which keys
 // survived the join. The native table join can return one row per key.
@@ -33,14 +36,22 @@ func (e *executor) buildProjectedJoinedSemiKeys(ctx context.Context, sq *Subquer
 		// reports any error in its own evaluation order.
 		return false
 	}
+	var keys map[int64]struct{}
+	if os.Getenv(projectedExistsDemandOption) == "1" {
+		keys = make(map[int64]struct{}, len(groups))
+	}
 	builder := newSemiBuilder(e, sq, result)
 	for _, group := range groups {
 		value, ok := group.rep[key.Name]
 		if !ok || builder.add([]Value{value}) != nil {
 			return false
 		}
+		if keys != nil && !value.Null {
+			keys[value.I] = struct{}{}
+		}
 	}
 	builder.finish()
+	result.joinedKeys = keys
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.projectedJoinedExists.Add(1)
 	}

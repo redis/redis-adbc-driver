@@ -1852,6 +1852,7 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		source = rows
 	}
 	if req.meta.join != nil {
+		ctx = e.withProjectedJoinedExistsDemand(ctx, req.meta, req.where.residual)
 		need := maps.Clone(req.need)
 		if need == nil {
 			need = map[string]bool{}
