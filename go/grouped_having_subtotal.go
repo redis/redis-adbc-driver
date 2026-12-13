@@ -135,10 +135,13 @@ func groupedHavingPredicate(x Expr) bool {
 }
 
 func (e *executor) sameGroupedHavingInput(ctx context.Context, a, b *selectPlan) bool {
+	return groupedHavingPredicate(a.sel.Where) && e.sameGroupedJoinInput(ctx, a, b)
+}
+
+func (e *executor) sameGroupedJoinInput(ctx context.Context, a, b *selectPlan) bool {
 	x, y := a.meta.join, b.meta.join
 	if x == nil || y == nil || len(x.items) != len(y.items) || len(x.merged) != 0 || len(y.merged) != 0 ||
-		!groupedHavingPredicate(a.sel.Where) || !exprEqual(a.sel.Where, b.sel.Where) ||
-		!maps.Equal(a.meta.types(), b.meta.types()) {
+		!exprEqual(a.sel.Where, b.sel.Where) || !maps.Equal(a.meta.types(), b.meta.types()) {
 		return false
 	}
 	for i, l := range x.items {
