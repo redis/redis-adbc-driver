@@ -848,11 +848,14 @@ func parallelSnowflakeMatches(matches, rows int64) bool {
 // A moderately selective RAM filter saves enough HASH reads to justify
 // querying Search in each worker range. Dense and unproven filters retain
 // directory scans, and sparse filters retain the established serial path.
-func (e *executor) parallelSnowflakeIndexRanges(ctx context.Context, meta *tableMeta, matches, rows int64) bool {
+// Reusing the pure-predicate proof prevents Search from skipping a row
+// whose SQL predicate evaluation would raise an error.
+func (e *executor) parallelSnowflakeIndexRanges(ctx context.Context, meta *tableMeta, predicate Expr, matches, rows int64) bool {
 	return arrowReadOptimizationEnabled("REDIS_ARROW_PARALLEL_SNOWFLAKE_INDEX_RANGES") && e.arrowIndexCandidatesAvailable(ctx) &&
 		!e.store.flexEnabled() && e.outer == nil && rows < exactDoubleLimit &&
 		len(meta.SnapshotSegments) == 0 && meta.SnapshotRows != nil &&
-		parallelSnowflakeMatches(matches, rows) && matches <= rows/2
+		parallelSnowflakeMatches(matches, rows) && matches <= rows/2 &&
+		snowflakePurePredicate(predicate, meta.types())
 }
 
 // snowflakeParallelDimensionRows is the smallest single-table branch read in
@@ -964,7 +967,7 @@ func (e *executor) parallelTableRead(ctx context.Context, base, view *tableMeta,
 			if err != nil || !parallelSnowflakeMatches(matches, rows) {
 				return err != nil, err
 			}
-			indexRanges = keepStore != nil && e.parallelSnowflakeIndexRanges(ctx, view, matches, rows)
+			indexRanges = keepStore != nil && e.parallelSnowflakeIndexRanges(ctx, view, predicate, matches, rows)
 		}
 	}
 	var grant, chunks int

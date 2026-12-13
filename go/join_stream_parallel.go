@@ -76,7 +76,7 @@ func (e *executor) scanParallelStarFacts(ctx context.Context, shape *starShape, 
 				return true, err
 			}
 			over = parallelSnowflakeMatches(matches, rows)
-			indexRanges = !wp.starRange && e.parallelSnowflakeIndexRanges(ctx, view, matches, rows)
+			indexRanges = !wp.starRange && e.parallelSnowflakeIndexRanges(ctx, view, predicate, matches, rows)
 		}
 		if !over {
 			return false, nil
