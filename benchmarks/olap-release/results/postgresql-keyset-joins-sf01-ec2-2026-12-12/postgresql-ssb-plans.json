@@ -1,0 +1,226 @@
+{
+  "suite": "ssb",
+  "server": "18.7 (Debian 18.7-1.pgdg13+5)",
+  "queries": {
+    "2.3": {
+      "default": {
+        "execution_ms": 3.214,
+        "planning_ms": 1.137,
+        "workers": 0,
+        "nodes": {
+          "Aggregate": 1,
+          "Sort": 1,
+          "Nested Loop": 2,
+          "Hash Join": 1,
+          "Seq Scan": 2,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1,
+          "Hash": 1,
+          "Index Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 7.0,
+            "Actual Loops": 1,
+            "Plan Rows": 7,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 3.104
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 54.0,
+            "Actual Loops": 1,
+            "Plan Rows": 134,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 3.09
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "lineorder_lo_partkey_idx",
+            "Actual Rows": 31.0,
+            "Actual Loops": 9,
+            "Plan Rows": 30,
+            "Actual Total Time": 0.008
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date__d_datekey_idx",
+            "Relation Name": "date_",
+            "Actual Rows": 1.0,
+            "Actual Loops": 54,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.003
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 2.264,
+        "planning_ms": 0.328,
+        "workers": 0,
+        "nodes": {
+          "Aggregate": 1,
+          "Sort": 1,
+          "Nested Loop": 2,
+          "Hash Join": 1,
+          "Seq Scan": 2,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1,
+          "Hash": 1,
+          "Index Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 7.0,
+            "Actual Loops": 1,
+            "Plan Rows": 7,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 2.206
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 54.0,
+            "Actual Loops": 1,
+            "Plan Rows": 134,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 2.193
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "lineorder_lo_partkey_idx",
+            "Actual Rows": 31.0,
+            "Actual Loops": 9,
+            "Plan Rows": 30,
+            "Actual Total Time": 0.004
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date__d_datekey_idx",
+            "Relation Name": "date_",
+            "Actual Rows": 1.0,
+            "Actual Loops": 54,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002
+          }
+        ]
+      }
+    },
+    "3.3": {
+      "default": {
+        "execution_ms": 4.185,
+        "planning_ms": 0.561,
+        "workers": 0,
+        "nodes": {
+          "Incremental Sort": 1,
+          "Aggregate": 1,
+          "Sort": 1,
+          "Nested Loop": 3,
+          "Seq Scan": 2,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1,
+          "Index Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Incremental Sort",
+            "Actual Rows": 11.0,
+            "Actual Loops": 1,
+            "Plan Rows": 2,
+            "Actual Total Time": 4.146
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 11.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 4.125
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 16.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 4.112
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "lineorder_lo_custkey_idx",
+            "Actual Rows": 215.57,
+            "Actual Loops": 21,
+            "Plan Rows": 300,
+            "Actual Total Time": 0.009
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date__d_datekey_idx",
+            "Relation Name": "date_",
+            "Actual Rows": 0.94,
+            "Actual Loops": 17,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.003
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 2.776,
+        "planning_ms": 0.355,
+        "workers": 0,
+        "nodes": {
+          "Incremental Sort": 1,
+          "Aggregate": 1,
+          "Sort": 1,
+          "Nested Loop": 3,
+          "Seq Scan": 2,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1,
+          "Index Scan": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Incremental Sort",
+            "Actual Rows": 11.0,
+            "Actual Loops": 1,
+            "Plan Rows": 2,
+            "Actual Total Time": 2.739
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 11.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 2.715
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 16.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 2.704
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "lineorder_lo_custkey_idx",
+            "Actual Rows": 215.57,
+            "Actual Loops": 21,
+            "Plan Rows": 300,
+            "Actual Total Time": 0.007
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date__d_datekey_idx",
+            "Relation Name": "date_",
+            "Actual Rows": 0.94,
+            "Actual Loops": 17,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002
+          }
+        ]
+      }
+    }
+  }
+}
