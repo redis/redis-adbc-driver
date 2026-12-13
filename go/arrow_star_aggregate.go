@@ -130,6 +130,9 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 	if groups, used, err := e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, windowRows); used || err != nil {
 		return groups, used, err
 	}
+	if groups, used, err := e.arrowSingletonCrossGroupedJoin(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, used, err
+	}
 	return e.arrowPreparedStarAggregate(ctx, plan, wp, aggs, params, false)
 }
 
