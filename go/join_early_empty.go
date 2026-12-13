@@ -3,23 +3,31 @@
 package redis
 
 import (
+	"cmp"
 	"context"
 	"maps"
+	"math"
 	"slices"
 )
 
 const earlyEmptyJoinProbeLimit = 4
 
-// earlyEmptyJoin proves an inner FROM list empty before a referenced CTE is
-// evaluated. It plans only the input schemas and asks up to four selective
+// earlyEmptyJoin proves an inner FROM list empty before evaluating a
+// referenced CTE or semijoin. It plans only the input schemas and asks selective
 // physical indexes for an upper bound. Zero candidates in a pinned generation
 // imply zero authoritative matches; positive counts prove nothing.
 func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, error) {
 	scope := snapshotOf(ctx)
 	if e.planOnly || e.gpu != nil || e.retained != nil || e.outer != nil || e.dmlSnapshots != nil ||
 		e.store == nil || e.store.flexEnabled() || scope == nil || scope.pin == nil || scope.write || scope.operation || scope.maintenance ||
-		sel.Where == nil || len(sel.Joins) < 2 || !arrowReadOptimizationEnabled("REDIS_ARROW_EARLY_EMPTY_JOIN") ||
-		!e.earlyEmptyJoinInputs(sel) {
+		sel.Where == nil || len(sel.Joins) < 2 || !arrowReadOptimizationEnabled("REDIS_ARROW_EARLY_EMPTY_JOIN") {
+		return false, nil
+	}
+	if !e.earlyEmptyJoinInputs(sel, containsSubquery(sel.Where)) {
+		return false, nil
+	}
+	where, deferred := earlyEmptyJoinPredicate(sel.Where)
+	if where == nil {
 		return false, nil
 	}
 	// The proof must not materialize the CTE or cache its schema-only stand-in.
@@ -37,13 +45,6 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 		}
 	}
 	probe.pendingSq = nil
-	where, ok := pushableCopy(sel.Where, func(c *ColumnRef) (Expr, bool) {
-		copy := *c
-		return &copy, c.Outer == 0
-	})
-	if !ok {
-		return false, nil
-	}
 	joined, rels, jp, err := probe.planJoin(ctx, sel)
 	if err != nil {
 		return false, cancelled(ctx)
@@ -70,13 +71,28 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 		return false, cancelled(ctx)
 	}
 	types := joined.types()
-	where, ok = earlyEmptyFoldPredicate(probe.newEnv(ctx, types, e.params), where)
+	where, ok := earlyEmptyFoldPredicate(probe.newEnv(ctx, types, e.params), where)
 	if !ok || !snowflakePurePredicate(where, types) {
 		return false, nil
 	}
 	jp.planPushdown(where)
+	items, limit := jp.items, earlyEmptyJoinProbeLimit
+	if deferred {
+		// A semijoin may already be cheap. Try the smallest filtered
+		// relation first and bound the optional index reads.
+		items, limit = slices.Clone(items), 1
+		rows := func(it *joinItem) int64 {
+			if it.base.SnapshotRows != nil {
+				return *it.base.SnapshotRows
+			}
+			return math.MaxInt64
+		}
+		slices.SortStableFunc(items, func(a, b *joinItem) int {
+			return cmp.Compare(rows(a), rows(b))
+		})
+	}
 	probes := 0
-	for _, it := range jp.items {
+	for _, it := range items {
 		if len(it.pushed) == 0 || it.base.isMem {
 			continue
 		}
@@ -101,18 +117,48 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 			return true, nil
 		}
 		probes++
-		if probes == earlyEmptyJoinProbeLimit {
+		if probes == limit {
 			break
 		}
 	}
 	return false, nil
 }
 
-// Only a flat inner join qualifies, with at least one SELECT CTE and one
-// physical table. Reject every visible CTE with a modifying or recursive
-// body. Subqueries, table functions and join ON expressions keep their
+// A local conjunct proves the whole AND false when its relation is empty.
+// A pure top-level EXISTS or IN can wait until after the probe. Keep it in
+// the original statement so normal binding still validates it.
+func earlyEmptyJoinPredicate(where Expr) (Expr, bool) {
+	var proof []Expr
+	var deferred bool
+	for _, term := range conjuncts(where, nil) {
+		copied, ok := pushableCopy(term, func(c *ColumnRef) (Expr, bool) {
+			copy := *c
+			return &copy, c.Outer == 0
+		})
+		if ok {
+			proof = append(proof, copied)
+			continue
+		}
+		if negated, ok := term.(*Unary); ok && negated.Op == "NOT" {
+			term = negated.X
+		}
+		sub, ok := term.(*Subquery)
+		if !ok || !earlyEmptyCTEBody(sub.Select) {
+			return nil, false
+		}
+		_, column := sub.X.(*ColumnRef)
+		if sub.Kind != SubqueryExists && !(sub.Kind == SubqueryIn && column) {
+			return nil, false
+		}
+		deferred = true
+	}
+	return andAll(proof), deferred
+}
+
+// A flat inner join with a physical source and a SELECT CTE or predicate
+// subquery qualifies. Table functions and join ON expressions keep their
 // normal planning and evaluation order.
-func (e *executor) earlyEmptyJoinInputs(sel *SelectStmt) bool {
+func (e *executor) earlyEmptyJoinInputs(sel *SelectStmt, predicateSubquery bool) bool {
 	for _, defs := range e.ctes {
 		for _, c := range defs {
 			if c.Statement != nil || c.Recursive || !earlyEmptyCTEBody(c.Select) {
@@ -141,7 +187,7 @@ func (e *executor) earlyEmptyJoinInputs(sel *SelectStmt) bool {
 		}
 		input(j.Table)
 	}
-	return hasCTE && hasTable
+	return hasTable && (hasCTE || predicateSubquery)
 }
 
 // A CTE participating in the schema-only planning pass cannot execute
