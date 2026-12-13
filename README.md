@@ -282,15 +282,16 @@ transfer. [Wide-scan results and methodology](benchmarks/table-modes/slide4-live
 
 At scale factor 0.1, the latest Arrow profile brought the Redis total across
 134 SSB, TPC-H, and TPC-DS queries down to **43.5543 s**, 55.2% below the
-December 11 Arrow run. PostgreSQL 18.7 totaled **36.5949 s** in the latest run.
+December 11 Arrow run's 97.2371 s. PostgreSQL 18.7 totaled **36.5949 s** in the
+latest run.
 Times are sums of per-query full-fetch medians, in seconds.
 
-| Suite | Queries | Redis native (Dec 8) | Redis Arrow (Dec 11) | Redis Arrow `fastest` (Dec 13) | PostgreSQL 18.7 (Dec 13) |
-|---|---:|---:|---:|---:|---:|
-| SSB | 13 | 2.0288 | 2.0299 | 0.2235 | 0.2841 |
-| TPC-H | 22 | 23.8779 | 23.0677 | 2.7442 | 1.1148 |
-| TPC-DS | 99 | 78.2207 | 72.1395 | 40.5866 | 35.1959 |
-| **Total** | **134** | **104.1274** | **97.2371** | **43.5543** | **36.5949** |
+| Suite | Queries | Redis native (Dec 8) | Redis Arrow `fastest` (Dec 13) | PostgreSQL 18.7 (Dec 13) |
+|---|---:|---:|---:|---:|
+| SSB | 13 | 2.0288 | 0.2235 | 0.2841 |
+| TPC-H | 22 | 23.8779 | 2.7442 | 1.1148 |
+| TPC-DS | 99 | 78.2207 | 40.5866 | 35.1959 |
+| **Total** | **134** | **104.1274** | **43.5543** | **36.5949** |
 
 The Redis columns come from separate runs with different revisions and
 settings. December 11 enabled module compute with aggregate pushdown disabled.
