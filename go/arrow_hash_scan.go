@@ -40,12 +40,15 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
-	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
-	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
-	preaggregatedLeftJoin                                                                                      atomic.Int64
-	managedLeftCountPages                                                                                      atomic.Int64
-	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
-	segmentSemiWitnessPages, segmentSemiWitnessBytes                                                           atomic.Int64
+	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches atomic.Int64
+	managedJoinTextBuild, managedJoinTextProbe                                                      atomic.Int64
+	preaggregatedLeftJoin                                                                           atomic.Int64
+	managedLeftCountPages                                                                           atomic.Int64
+	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                  atomic.Int64
+	segmentSemiWitnessPages, segmentSemiWitnessBytes                                                atomic.Int64
+
+	segmentSemiWitnessPruned, segmentSemiWitnessKeyBytes atomic.Int64
+
 	reusedGroupedJoin                                                                                          atomic.Int64
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
@@ -85,13 +88,17 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
-		"managed_preaggregated_join_rows":      m.managedPreaggregatedJoinRows.Load(),
-		"preaggregated_left_join":              m.preaggregatedLeftJoin.Load(),
-		"managed_left_count_pages":             m.managedLeftCountPages.Load(),
-		"segment_semijoin_keyset_pages":        m.segmentSemiKeysetPages.Load(),
-		"segment_semijoin_keyset_bytes":        m.segmentSemiKeysetBytes.Load(),
-		"segment_semijoin_witness_pages":       m.segmentSemiWitnessPages.Load(),
-		"segment_semijoin_witness_bytes":       m.segmentSemiWitnessBytes.Load(),
+		"managed_preaggregated_join_rows": m.managedPreaggregatedJoinRows.Load(),
+		"preaggregated_left_join":         m.preaggregatedLeftJoin.Load(),
+		"managed_left_count_pages":        m.managedLeftCountPages.Load(),
+		"segment_semijoin_keyset_pages":   m.segmentSemiKeysetPages.Load(),
+		"segment_semijoin_keyset_bytes":   m.segmentSemiKeysetBytes.Load(),
+		"segment_semijoin_witness_pages":  m.segmentSemiWitnessPages.Load(),
+		"segment_semijoin_witness_bytes":  m.segmentSemiWitnessBytes.Load(),
+
+		"segment_semijoin_witness_pages_pruned":      m.segmentSemiWitnessPruned.Load(),
+		"segment_semijoin_witness_request_key_bytes": m.segmentSemiWitnessKeyBytes.Load(),
+
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
 		"managed_union_join_reduced_branches":  m.managedUnionJoinBranches.Load(),
