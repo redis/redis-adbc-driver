@@ -35,6 +35,20 @@ func TestBindCompactJoinedSet(t *testing.T) {
 		fields[1].field() != "surname" || fields[2].field() != "given" {
 		t.Fatalf("incorrect compact join binding: %v, fields %v", ok, fields)
 	}
+	for i, scales := range []map[string]int32{
+		{"cust": 0, "day": 0},
+		{"dk": 0, "sold": 0, "month": 0},
+	} {
+		item := lower.meta.join.items[i]
+		base := *item.base
+		base.SnapshotArrow = &arrowSegmentProjection{Scales: scales}
+		item.base = &base
+	}
+	_, wire, bound := bindArrowTableJoin(lower, wherePlan{residual: lower.sel.Where}, []*Func{{Name: "COUNT", Star: true}},
+		&evalEnv{ctx: context.Background()}, 1)
+	if !bound || len(wire.Keys) != 1 || len(wire.Aggregate.Groups) != 2 || len(wire.Aggregate.Filters) != 2 {
+		t.Fatalf("compact native tuple binding failed: %v, program %+v", bound, wire)
+	}
 	if _, _, ok := bind(query + " AND c.given = 'F'"); ok {
 		t.Fatal("removed a customer relation with its own filter")
 	}
