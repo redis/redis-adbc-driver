@@ -2311,6 +2311,9 @@ func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selec
 	if rows, handled, err := e.selectStreamedJoin(ctx, plan, sc, params); handled {
 		return rows, err
 	}
+	if rows, handled, err := e.selectPositional(ctx, plan, sc, params); handled {
+		return rows, err
+	}
 	_, rows, err := e.scan(ctx, sc.req, params)
 	if err != nil {
 		return nil, err
@@ -2392,26 +2395,33 @@ func visitRows(rows [][]Value, err error) func(func([]Value) error) error {
 // select list over rows. keys, if set, are the rows' ORDER BY keys, already
 // evaluated in order (sortSpillSelect evaluates them while buffering).
 func (e *executor) selectRows(ctx context.Context, plan *selectPlan, sc selectScan, rows []map[string]Value, keys [][]Value, params []Value) ([][]Value, error) {
+	return e.selectRowSource(ctx, plan, sc, len(rows), func(i int) map[string]Value { return rows[i] }, keys, params)
+}
+
+// selectRowSource is the shared SELECT finishing pass. read is an indexed row
+// source and may reuse its row map while the evaluator consumes each value.
+func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc selectScan, n int,
+	read func(int) map[string]Value, keys [][]Value, params []Value) ([][]Value, error) {
 	meta, sel, indexSort, pushLimit := plan.meta, plan.sel, sc.indexSort, sc.pushLimit
 	var err error
 	env := e.newEnv(ctx, meta.types(), params)
-	if err := retainedAllocate(ctx, int64(len(rows)), int64(len(plan.order))*512+64); err != nil {
+	if err := retainedAllocate(ctx, int64(n), int64(len(plan.order))*512+64); err != nil {
 		return nil, err
 	}
 	// idx lists the rows to return, in order.
-	idx := make([]int, len(rows))
+	idx := make([]int, n)
 	for i := range idx {
 		idx[i] = i
 	}
-	setRow := func(i int) { env.row, env.winRow = rows[i], i }
+	setRow := func(i int) { env.row, env.winRow = read(i), i }
 	if plan.windowed() {
-		if idx, err = e.applyWindows(env, plan, len(rows), setRow); err != nil {
+		if idx, err = e.applyWindows(env, plan, n, setRow); err != nil {
 			return nil, err
 		}
 	}
 	if !indexSort && len(plan.order) > 0 {
 		if keys == nil {
-			keys = make([][]Value, len(rows))
+			keys = make([][]Value, n)
 			for _, i := range idx {
 				if err := cancelled(ctx); err != nil {
 					return nil, err

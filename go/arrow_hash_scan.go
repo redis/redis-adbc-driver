@@ -78,6 +78,7 @@ type arrowHashScanMetrics struct {
 	parallelSnowflakeCandidateChunks                                                                           atomic.Int64
 	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows                          atomic.Int64
 	fixedWidthMaterializedJoinRows, denseJoinBuildRows, disjointJoinInputs                                     atomic.Int64
+	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 	fixedWidthFullJoinRows                                                                                     atomic.Int64
 	windowPrefixAggregateRows, windowCompactSumRows, windowSharedFrameRows                                     atomic.Int64
 	windowFixedWidthSortPartitions, windowPeerLayoutSkippedRows                                                atomic.Int64
@@ -184,6 +185,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"window_shared_frame_rows":             m.windowSharedFrameRows.Load(),
 		"window_fixed_width_sort_partitions":   m.windowFixedWidthSortPartitions.Load(),
 		"window_peer_layout_skipped_rows":      m.windowPeerLayoutSkippedRows.Load(),
+		"positional_full_join_rows":            m.positionalFullJoinRows.Load(),
+		"positional_select_rows":               m.positionalSelectRows.Load(),
 		"fixed_width_full_join_rows":           m.fixedWidthFullJoinRows.Load(),
 		"fixed_width_materialized_join_rows":   m.fixedWidthMaterializedJoinRows.Load(),
 		"dense_join_build_rows":                m.denseJoinBuildRows.Load(),
