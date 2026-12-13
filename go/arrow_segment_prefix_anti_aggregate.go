@@ -102,7 +102,17 @@ func (e *executor) managedSegmentPrefixAnti(ctx context.Context, outer *selectPl
 	if mean == nil || anti == nil || !prefixAggregateGroupExpr(groupExpr, prefix, inner.meta.types()) {
 		return nil, false, nil
 	}
-	if _, ok := e.segmentPrefixMeanPlan(ctx, mean.plan, mean.plan.aggregateCalls()); !ok {
+	meanPlan := mean.plan
+	meanCalls := meanPlan.aggregateCalls()
+	// An empty prefix filter can short-circuit the scalar. Eager evaluation
+	// is safe only when the scalar projects the direct, non-failing AVG.
+	if len(meanCalls) != 1 || len(meanPlan.items) != 1 || !exprEqual(meanPlan.items[0].expr, meanCalls[0]) ||
+		meanPlan.having != nil || meanPlan.qualify != nil || meanPlan.distinct || meanPlan.setop != nil ||
+		meanPlan.windowed() || len(meanPlan.order) != 0 || meanPlan.sel.Limit != nil ||
+		meanPlan.sel.Offset != nil || meanPlan.sel.LimitExpr != nil || meanPlan.sel.OffsetExpr != nil {
+		return nil, false, nil
+	}
+	if _, ok := e.segmentPrefixMeanPlan(ctx, meanPlan, meanCalls); !ok {
 		return nil, false, nil
 	}
 	if _, ok := e.projectedSemiKeyColumn(ctx, anti); !ok {

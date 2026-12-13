@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"math/big"
 	"slices"
+	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 )
@@ -178,7 +179,8 @@ func (e *executor) readSegmentPrefixAggregate(ctx context.Context, m *tableMeta,
 		reply, err := e.store.client.Do(ctx, args...).Slice()
 		if err != nil {
 			if automaticSegmentDenied(ctx, err) || err.Error() == "ERR Arrow segment prefix aggregate unavailable" ||
-				err.Error() == "ERR Arrow segment worker queue is full" || err.Error() == "ERR Arrow HASH aggregate value exceeds fixed-point budget" {
+				err.Error() == "ERR Arrow segment worker queue is full" || err.Error() == "ERR Arrow HASH aggregate value exceeds fixed-point budget" ||
+				strings.HasPrefix(err.Error(), "ERR unknown command") {
 				return nil, false, nil
 			}
 			return nil, true, arrowHashReadError(ctx, arrowSegmentPrefixAggregateCommand, err)
