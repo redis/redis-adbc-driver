@@ -27,6 +27,8 @@ import (
 const arrowManagedSegmentRows = 8192
 const arrowManagedSegmentPages = 256
 const arrowManagedSegmentColumns = 16
+const arrowManagedSegmentWideColumns = 24
+const arrowSegmentPutWideCommand = "ARROW.SEGMENT.PUT.V2"
 const arrowManagedSegmentBytes = 1 << 20
 const arrowSegmentStringBytes = 64
 const arrowSegmentStringValues = 1024
@@ -79,6 +81,9 @@ func arrowSegmentKey(prefix string, page int) string {
 
 const snapshotPutArrowSegmentLua = snapshotRowLayoutLua + `
 local workspace,token,data,page,payload=ARGV[1],ARGV[2],ARGV[3],ARGV[4],ARGV[5]
+local command = 'ARROW.SEGMENT.PUT'
+if ARGV[6] == 'wide' then command = '` + arrowSegmentPutWideCommand + `'
+elseif ARGV[6] and ARGV[6] ~= 'narrow' then return redis.error_reply('invalid Arrow snapshot segment width') end
 if KEYS[1]~='` + snapshotCatalogKey + `' or KEYS[2]~='` + snapshotMetadataGraph + `' or
  KEYS[3]~='` + snapshotPrefix + `arrow-segments:'..data or
  not page or not string.match(page,'^%d+$') or #page>3 or tonumber(page)>=256 or
@@ -97,11 +102,11 @@ end
 if redis.call('ZCARD',KEYS[3])~=tonumber(page) or redis.call('EXISTS',KEYS[4])~=0 then
  return redis.error_reply('Arrow snapshot segment already registered')
 end
-if not redis.acl_check_cmd('ARROW.SEGMENT.PUT',KEYS[4],payload) then
- return redis.error_reply('NOPERM Arrow snapshot segment requires ARROW.SEGMENT.PUT')
+if not redis.acl_check_cmd(command,KEYS[4],payload) then
+ return redis.error_reply('NOPERM Arrow snapshot segment requires '..command)
 end
 redis.call('ZADD',KEYS[3],tonumber(page),page)
-return redis.call('ARROW.SEGMENT.PUT',KEYS[4],payload)
+return redis.call(command,KEYS[4],payload)
 `
 
 var snapshotPutArrowSegment = newRedisFunction(snapshotPutArrowSegmentLua)
@@ -209,8 +214,12 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 		return nil, errorf(adbc.StatusNotImplemented, "managed Arrow projection requires the direct Arrow segment module")
 	}
 	names := strings.Split(fields, ",")
-	if len(names) < 2 || len(names) > arrowManagedSegmentColumns {
-		return nil, errorf(adbc.StatusInvalidArgument, "managed Arrow projection requires 2 to %d columns", arrowManagedSegmentColumns)
+	columnLimit := arrowManagedSegmentColumns
+	if direct.segmentProjectionWide {
+		columnLimit = arrowManagedSegmentWideColumns
+	}
+	if len(names) < 2 || len(names) > columnLimit {
+		return nil, errorf(adbc.StatusInvalidArgument, "managed Arrow projection requires 2 to %d columns", columnLimit)
 	}
 	p := &arrowSegmentProjection{Data: snapshotDataID(meta.prefix()), Scales: make(map[string]int32, len(names))}
 	buffer := &arrowProjectionBuffer{prefix: meta.prefix(), projection: p, columns: make([]arrowProjectionColumn, 0, len(names))}
@@ -411,6 +420,10 @@ func (s *store) sealArrowProjection(ctx context.Context, meta *tableMeta, buffer
 	projection := buffer.projection
 	schema := buffer.schema()
 	scope := snapshotOf(ctx)
+	width := "narrow"
+	if len(buffer.columns) > arrowManagedSegmentColumns {
+		width = "wide"
+	}
 	for start := 0; start < len(order); start += buffer.pageRows {
 		if err := cancelled(ctx); err != nil {
 			return err
@@ -425,7 +438,7 @@ func (s *store) sealArrowProjection(ctx context.Context, meta *tableMeta, buffer
 			return errorf(adbc.StatusInvalidData, "Arrow projection page exceeds the byte limit")
 		}
 		args := append(snapshotPutArrowSegment.Args(4), snapshotCatalogKey, snapshotMetadataGraph, arrowSegmentRegistry(projection.Data),
-			arrowSegmentKey(meta.prefix(), index), scope.id, scope.pin.token, projection.Data, index, payload)
+			arrowSegmentKey(meta.prefix(), index), scope.id, scope.pin.token, projection.Data, index, payload, width)
 		n, err := once(ctx, s.redis(ctx), args...).Int()
 		if err != nil {
 			return wrapRedis(err, "sealing native Arrow segment")

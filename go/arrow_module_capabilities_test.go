@@ -18,6 +18,7 @@ import (
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
 	compact, joinAnti                                                  bool
+	wideProjections                                                    bool
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -59,6 +60,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinAnti
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
+			case arrowSegmentPutWideCommand:
+				present = h.wideProjections
 			}
 			if present {
 				reply[i] = []any{strings.ToLower(name), int64(-1), []any{"readonly"}, int64(0), int64(0), int64(0), []any{}, []any{}, []any{}, []any{}}
@@ -69,6 +72,20 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 		}
 		command.(interface{ SetVal(any) }).SetVal(reply)
 		return nil
+	}
+}
+
+func TestArrowModuleWideProjectionRequiresAdvertisedWriter(t *testing.T) {
+	for _, wide := range []bool{false, true} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{wideProjections: wide, optionalLimit: -1})
+		if err := checkArrowModule(context.Background(), client); err != nil {
+			t.Fatal(err)
+		}
+		if !client.segmentReduce || client.segmentProjectionWide != wide {
+			t.Fatalf("legacy projection=%t wide projection=%t, want legacy=true wide=%t",
+				client.segmentReduce, client.segmentProjectionWide, wide)
+		}
 	}
 }
 
