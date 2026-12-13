@@ -2563,6 +2563,9 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 // ---- aggregates ----
 
 func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
+	if rows, used, err := e.arrowCompactItemHaving(ctx, plan, params); used || err != nil {
+		return rows, err
+	}
 	if rows, used, err := e.arrowLeftJoinCounts(ctx, plan, params); used || err != nil {
 		return rows, err
 	}
