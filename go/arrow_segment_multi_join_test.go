@@ -164,6 +164,17 @@ func TestArrowProjectedAntiJoinBeforeInnerJoin(t *testing.T) {
 	if metrics := projectedJoinMetrics(t, h, nonKey); metrics["managed_join_anti_plans"] != 0 {
 		t.Fatalf("a nullable non-key is not proof of an anti join: %v", metrics)
 	}
+	const compact = `SELECT day.yr,SUM(f.v) FROM it_antijoin_f f
+		LEFT JOIN it_antijoin_r r ON f.k=r.k AND f.s=r.s
+		JOIN it_antijoin_date day ON f.d=day.d
+		WHERE r.k IS NULL GROUP BY day.yr`
+	t.Setenv("REDIS_ARROW_COMPACT_ANTI_GROUPS", "0")
+	h.expectRows(compact, "2000|110")
+	t.Setenv("REDIS_ARROW_COMPACT_ANTI_GROUPS", "1")
+	h.expectRows(compact, "2000|110")
+	if metrics := projectedJoinMetrics(t, h, compact); metrics["managed_compact_anti_group_plans"] != 1 {
+		t.Fatalf("expected a completed compact anti group: %v", metrics)
+	}
 }
 
 func TestBindArrowMultiJoinAntiKey(t *testing.T) {
