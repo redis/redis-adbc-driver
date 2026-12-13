@@ -301,6 +301,8 @@ type tableMeta struct {
 	// deleted if the table turns out to have been dropped (discardWritten).
 	wrote rowLog
 
+	compactWindow *compactWindowGroupResult // completed grouped inputs, expanded on demand
+
 	// In-memory relations (CTEs, derived tables) hold their rows here and
 	// have no index or HASHes. Read them with memRows and memLen, and set
 	// them with setMem: a derived table's or WITH query's rows are held by
@@ -312,7 +314,8 @@ type tableMeta struct {
 	memPos         *memPositional
 	planConstants  map[string]Value // query-only immutable facts, never persisted
 
-	orderedPrefix *orderedPrefixWindow // prepared for a derived window with an ordered limit
+	orderedPrefix  *orderedPrefixWindow // prepared for a derived window with an ordered limit
+	fullProjection *fullJoinProjection  // optional positional input to such a window
 	// dups are the names (in lower case) that more than one column of an
 	// in-memory relation has (see nameColumns).
 	dups map[string]bool

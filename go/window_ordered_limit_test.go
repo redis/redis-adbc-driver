@@ -78,22 +78,39 @@ func TestSQLOrderedPrefixWindowLimit(t *testing.T) {
 		"4|2001-01-02|5.00|1.00", "4|2001-01-03|6.00|3.00",
 	}
 	for _, mode := range []struct {
-		gate                        string
-		input, examined, partitions int64
-	}{{"0", 0, 0, 0}, {"1", 4800, 15, 4}} {
-		t.Setenv("REDIS_ORDERED_PREFIX_WINDOW_LIMIT", mode.gate)
+		prefix, view, armSums                       string
+		input, examined, partitions, joined, summed int64
+	}{
+		{"0", "1", "1", 0, 0, 0, 0, 0},
+		{"1", "0", "1", 4800, 15, 4, 0, 0},
+		{"1", "1", "0", 4800, 15, 4, 4800, 0},
+		{"1", "1", "1", 4800, 15, 4, 4800, 20},
+	} {
+		t.Setenv("REDIS_ORDERED_PREFIX_WINDOW_LIMIT", mode.prefix)
+		t.Setenv("REDIS_ORDERED_PREFIX_FULL_JOIN", mode.view)
+		t.Setenv("REDIS_ORDERED_PREFIX_ARM_SUMS", mode.armSums)
 		h.expectRows(sql, want...)
 		m := projectedJoinMetrics(t, h, sql)
 		if m["ordered_prefix_input_rows"] != mode.input || m["ordered_prefix_evaluated_rows"] != mode.examined ||
-			m["ordered_prefix_partitions"] != mode.partitions || m["managed_window_join_groups"] != 6000 {
-			t.Fatalf("gate %s: input=%d evaluated=%d partitions=%d pre-window groups=%d",
-				mode.gate, m["ordered_prefix_input_rows"], m["ordered_prefix_evaluated_rows"],
-				m["ordered_prefix_partitions"], m["managed_window_join_groups"])
+			m["ordered_prefix_partitions"] != mode.partitions || m["managed_window_join_groups"] != 6000 ||
+			m["ordered_prefix_full_join_rows"] != mode.joined || m["ordered_prefix_arm_sum_rows"] != mode.summed {
+			t.Fatalf("gates %s/%s/%s: input=%d evaluated=%d partitions=%d pre-window groups=%d join view=%d arm sums=%d",
+				mode.prefix, mode.view, mode.armSums, m["ordered_prefix_input_rows"], m["ordered_prefix_evaluated_rows"],
+				m["ordered_prefix_partitions"], m["managed_window_join_groups"], m["ordered_prefix_full_join_rows"], m["ordered_prefix_arm_sum_rows"])
 		}
 	}
 	// An expression that may fail on rows past the limit keeps the full
 	// residual pass. This term fails on the last partition only.
 	failing := strings.Replace(sql, "WHERE web_best > store_best",
 		"WHERE web_best > store_best AND 1 / (item-1200) = 0", 1)
+	projectionError := strings.Replace(sql, "w.sales AS web_sales",
+		"w.sales + 1 / (w.item-1200) AS web_sales", 1)
+	h.expectError(projectionError, "division by zero")
+	residualError := strings.Replace(sql, "ON w.item=s.item AND w.day=s.day",
+		"ON w.item=s.item AND w.day=s.day AND 1 / (w.item-1200) = 0", 1)
+	h.expectError(residualError, "division by zero")
+	armError := strings.Replace(sql, "SUM(SUM(w.price))",
+		"SUM(SUM(w.price + 1 / (w.item-1200)))", 1)
+	h.expectError(armError, "division by zero")
 	h.expectError(failing, "division by zero")
 }

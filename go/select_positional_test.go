@@ -18,20 +18,20 @@ func TestPositionalFullJoinPairs(t *testing.T) {
 	right := [][]Value{{v(7), date(0)}, {v(4), date(1)}, {v(4), date(2)}, {v(4), date(1)}, {null, date(1)}}
 	cols := []positionalJoinColumn{{0, KindInt64}, {1, KindDate}}
 	want := []positionalJoinPair{{0, 1}, {0, 3}, {1, -1}, {2, 1}, {2, 3}, {3, -1}, {-1, 0}, {-1, 2}, {-1, 4}}
-	got, err := positionalFullJoinPairs(context.Background(), left, right, cols, cols, 20)
+	got, err := positionalFullJoinPairs(context.Background(), positionalRelation{rows: left}, positionalRelation{rows: right}, cols, cols, 20)
 	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("full pairs = %v, %v; want %v", got, err, want)
 	}
-	if got, err := positionalFullJoinPairs(context.Background(), left, right, cols, cols, 4); err != nil || got != nil {
+	if got, err := positionalFullJoinPairs(context.Background(), positionalRelation{rows: left}, positionalRelation{rows: right}, cols, cols, 4); err != nil || got != nil {
 		t.Fatalf("full pairs admitting excessive fanout = %v, %v", got, err)
 	}
 	right[0][0] = stringValue("7")
-	if got, err := positionalFullJoinPairs(context.Background(), left, right, cols, cols, 20); err != nil || got != nil {
+	if got, err := positionalFullJoinPairs(context.Background(), positionalRelation{rows: left}, positionalRelation{rows: right}, cols, cols, 20); err != nil || got != nil {
 		t.Fatalf("full pairs admitting mixed keys = %v, %v", got, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := positionalFullJoinPairs(ctx, left, right, cols, cols, 20); err == nil {
+	if _, err := positionalFullJoinPairs(ctx, positionalRelation{rows: left}, positionalRelation{rows: right}, cols, cols, 20); err == nil {
 		t.Fatal("cancelled full join succeeded")
 	}
 }
@@ -40,6 +40,9 @@ func TestSQLPositionalGroupWindowFullJoin(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 with verified Redis Software and the Arrow module")
 	}
+	// Exercise the generic positional SELECT and JOIN independently of
+	// the higher-priority ordered prefix window.
+	t.Setenv("REDIS_ORDERED_PREFIX_WINDOW_LIMIT", "0")
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_positional_dates:ds,day,month_seq;public.it_positional_web:ds,item,price;public.it_positional_store:ds,item,price")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	for _, tab := range []string{"it_positional_dates", "it_positional_web", "it_positional_store"} {
