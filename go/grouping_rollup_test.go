@@ -122,3 +122,27 @@ func TestProjectedPrefixRollup(t *testing.T) {
 		t.Fatalf("expected one projected rollup plan, got %d", count)
 	}
 }
+
+func TestProjectedRollupSum(t *testing.T) {
+	types := map[string]ColType{"price": decimalType(7, 2), "units": typeInt64}
+	for _, tc := range []struct {
+		arg  string
+		zero bool
+		fits bool
+	}{
+		{"price * units", false, true},
+		{"COALESCE(price * units, 0)", true, true},
+		{"COALESCE(price * units, 1)", false, false},
+		{"COALESCE(price * units, 0.01)", false, false},
+	} {
+		parsed, err := ParseScript("SELECT SUM(" + tc.arg + ")")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fn := parsed[0].Stmt.(*SelectStmt).Items[0].Expr.(*Func)
+		lowered, zero := projectedRollupSum(groupingAgg{fn: fn}, types, nil)
+		if (lowered != nil) != tc.fits || zero != tc.zero {
+			t.Errorf("%s lowered = %v, zero-on-NULL = %v", tc.arg, lowered, zero)
+		}
+	}
+}
