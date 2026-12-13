@@ -62,6 +62,7 @@ func TestArrowWitnessGroupedOuterJoin(t *testing.T) {
 	h.expectRows(query, fmt.Sprintf("NULL|%d", want), fmt.Sprintf("west|%d", want*2))
 	baseline := projectedJoinMetrics(t, h, query)
 	t.Setenv("REDIS_ARROW_GROUP_WITNESS_OUTER", "1")
+	t.Setenv("REDIS_ARROW_COMPACT_WITNESS_COUNTS", "0")
 	h.expectRows(query, fmt.Sprintf("NULL|%d", want), fmt.Sprintf("west|%d", want*2))
 	candidate := projectedJoinMetrics(t, h, query)
 	if baseline["segment_witness_outer_groups"] != 0 ||
@@ -74,4 +75,14 @@ func TestArrowWitnessGroupedOuterJoin(t *testing.T) {
 	}
 	t.Logf("decoded %d → %d rows, %d counted input rows → %d witness groups", baseline["rows"], candidate["rows"],
 		candidate["segment_witness_outer_rows"], candidate["segment_witness_outer_groups"])
+	t.Setenv("REDIS_ARROW_COMPACT_WITNESS_COUNTS", "1")
+	h.expectRows(query, fmt.Sprintf("NULL|%d", want), fmt.Sprintf("west|%d", want*2))
+	compact := projectedJoinMetrics(t, h, query)
+	if candidate["compact_witness_count_rows"] != 0 ||
+		compact["compact_witness_count_rows"] != candidate["segment_witness_outer_groups"] ||
+		compact["segment_semijoin_witness_pages"] != candidate["segment_semijoin_witness_pages"] ||
+		compact["segment_witness_outer_rows"] != candidate["segment_witness_outer_rows"] {
+		t.Fatalf("compact witness counts did not consume the same projected inputs: before=%v after=%v", candidate, compact)
+	}
+	t.Logf("merged %d witness groups without intermediate row maps", compact["compact_witness_count_rows"])
 }

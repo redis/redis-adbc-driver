@@ -400,10 +400,10 @@ func bindArrowTableJoinBuild(plan *selectPlan, wp wherePlan, aggs []*Func, env *
 }
 
 func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, nil)
+	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, nil, nil)
 }
 
-func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, windowRows *[][]Value) ([]aggGroup, bool, error) {
+func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, windowRows *[][]Value, compact *arrowWitnessCountGroups) ([]aggGroup, bool, error) {
 	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentTableJoin {
@@ -590,6 +590,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		// The consumer already needs every group. Retain a larger bounded
 		// set of fixed-width keys to reduce the join before materializing it.
 		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
+	}
+	if compact != nil && !compact.init(bound) {
+		return nil, false, nil
 	}
 	pin := snapshotOf(ctx).pin
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
@@ -821,6 +824,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedJoinPredicatePrunedPages.Add(predicatePruned)
 		}
 		return true, nil
+	}
+	if compact != nil {
+		used, err := read(compact.read)
+		if errors.Is(err, errArrowFixedBudget) {
+			return nil, false, nil
+		}
+		return nil, used, err
 	}
 	var groups []aggGroup
 	var used bool

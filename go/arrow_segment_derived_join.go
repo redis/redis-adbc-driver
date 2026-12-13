@@ -39,12 +39,12 @@ func (e *executor) arrowDerivedJoinAggregate(ctx context.Context, plan *selectPl
 	if !ok {
 		return nil, false, nil
 	}
-	groups, used, err := e.arrowSegmentTableJoinGroups(ctx, lower, wherePlan{residual: inner.sel.Where}, inputs, params, grouping, nil)
+	groups, used, err := e.arrowSegmentTableJoinGroups(ctx, lower, wherePlan{residual: inner.sel.Where}, inputs, params, grouping, nil, nil)
 	if !used && err == nil && arrowReadOptimizationEnabled("REDIS_ARROW_DISJOINT_JOIN_BRANCHES") {
 		if branches, ok := disjointDerivedJoinBranches(lower); ok {
 			for _, where := range branches {
 				var branch []aggGroup
-				branch, used, err = e.arrowSegmentTableJoinGroups(ctx, lower, wherePlan{residual: where}, inputs, params, grouping, nil)
+				branch, used, err = e.arrowSegmentTableJoinGroups(ctx, lower, wherePlan{residual: where}, inputs, params, grouping, nil, nil)
 				if !used || err != nil {
 					return nil, used, err
 				}
