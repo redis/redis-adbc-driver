@@ -41,3 +41,15 @@ and prefix aggregation at zero-based slots 16 and 17; compact witness discovery
 now uses slot 18. Retain both branches' existing regression tests and add all
 eight presence combinations across reply lengths 0 through 19, verifying that
 truncated replies cannot enable a different capability.
+
+Also integrated main at `8232c968` before final verification, retaining its
+projected snowflake key counts and the compact witness metrics. This update
+merged without further conflicts. Added repository guidance to check command
+positions and capability independence when combining probe additions.
+
+Final validation: `cd go && env -u REDIS_URI go test -count=1 -p 1 ./...`,
+`cd go && env -u REDIS_URI go vet ./...`, `make -C go build` and diff
+whitespace checks passed. The focused capability and compact-wire tests also
+passed. Redis-dependent cases skip without an endpoint. Dedicated
+`make -C go redis-up` remains blocked by the unavailable Docker daemon, so no
+live Software/QPF verification or integration rerun is claimed.
