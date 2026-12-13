@@ -4862,6 +4862,13 @@ and identify selective indexed scans. Newly published projections also record
 frequencies of up to 16 common values for low-cardinality columns, so the
 planner can distinguish common equality predicates from rare ones.
 Set `REDIS_ARROW_PLAN_COST=0` to use the existing rule-based choices.
+Multiway joins also estimate bounded same-column literal `IN`/`OR` sets from
+recorded exact frequencies, counting duplicate alternatives once. Missing tail
+frequencies retain the earlier estimate. Set `REDIS_ARROW_SET_COST_STATS=0` to
+disable these set estimates; `set_cost_stats_enabled`, `order` and
+`estimated_rows_by_step` in execution diagnostics show the selected plan.
+Optional `managed_join_early_probes` metrics count execution membership checks
+reported by newer Arrow modules; older modules omit that receipt.
 Eligible Arrow `IS NULL` predicates can use an existing verified missing-value
 index for fields in `REDIS_ARROW_NULL_INDEX_FIELDS`.
 Set `REDIS_ARROW_NULL_CANDIDATES=0` to disable these candidate reads.
