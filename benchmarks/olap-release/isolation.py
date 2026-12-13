@@ -861,7 +861,9 @@ def engine_worker(args):
                                     "managed_left_count_pages", "snowflake_range_demands",
                                     "streamed_join_empty_fact_keys",
                                     "managed_join_text_build_dictionaries",
-                                    "managed_join_text_probe_dictionaries") + compute_keys
+                                    "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
+                                    "managed_table_join_build_pruned_pages", "early_empty_joins",
+                                    "segment_semijoin_keyset_pages", "segment_semijoin_keyset_bytes") + compute_keys
                 if any(key in proof and (type(proof[key]) is not int or proof[key] < 0)
                        for key in performance_keys):
                     raise ValueError("invalid Arrow scan performance metrics")

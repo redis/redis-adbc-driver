@@ -4773,6 +4773,15 @@ equijoin with COUNT(column) and a LIKE or NOT LIKE filter. Supported patterns
 use ASCII literal characters and the percent wildcard. The driver merges
 partial counts and preserves unmatched left rows with zero counts.
 Set `REDIS_ARROW_SEGMENT_GROUP_COUNT=0` to disable this module path.
+An unfiltered correlated `EXISTS` or `NOT EXISTS` with a single integer
+equality can use `ARROW.SEGMENT.KEYSET` on a pinned projected table.
+When enough outer keys would require index probes, the driver builds an
+exact bitmap from bounded module batches and uses it for the rest of the
+statement. Set `REDIS_ARROW_SEGMENT_KEYSET=0` to disable bitmap builds.
+A flat inner join with a read-only CTE can check selective managed indexes
+before evaluating the CTE. A zero candidate count proves the join has no
+input rows, while an aggregate such as COUNT(*) still produces its result.
+Set `REDIS_ARROW_EARLY_EMPTY_JOIN=0` to disable this check.
 Compatible scalar fixed-point expressions and comparisons can be reduced
 directly on a published fact projection, including eligible grouped reductions.
 Large reductions can split projected pages across two module workers and merge
@@ -4789,15 +4798,17 @@ Compatible date-scoped reductions can share a segment scan when a deferred
 average is pending in the same statement. Set `REDIS_ARROW_SEGMENT_CTE_FUSION=0`
 to use separate scans. Set `REDIS_ARROW_STAR_RANGE_DEMAND=0` to disable
 automatic exact date-key range pruning for eligible Arrow star joins.
-Eligible equijoins can build and probe bounded hash tables for up to five
-projected relations on one shard. The driver costs connected inner join
+Eligible equijoins can build and probe bounded hash tables for up to six
+projected relations on one shard. Six-relation plans require
+`ARROW.SEGMENT.TABLEJOIN.PLAN.V3`. The driver costs connected inner join
 orders with projected row counts, widths, distinct counts and skew. Supported
 LEFT joins keep their SQL order and preserve composite keys and NULL extension.
 The module intersects exact fact-facing inner join memberships before
-decoding probe measures. Sorted build keys can also prune probe pages with
-verified single-column date or integer bounds.
+decoding probe measures. Sorted build keys can prune probe pages with
+verified single-column date or integer bounds. Bound filters on the leading
+field can also prune INNER build pages.
 Set `REDIS_ARROW_SEGMENT_MULTI_JOIN=0` to disable the multiway path,
-`REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING=0` to disable probe-page pruning, or
+`REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING=0` to disable join page pruning, or
 `REDIS_ARROW_SEGMENT_SPARSE_PROBE=0` to keep only min/max pruning.
 
 The Arrow module can look up exact row positions for sparse integer-key joins,

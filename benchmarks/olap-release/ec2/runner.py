@@ -72,7 +72,10 @@ def arrow_worker_config(scan, suite):
             'public.lineitem:l_shipdate,l_orderkey,l_partkey,l_suppkey,l_extendedprice,'
             'l_discount,l_quantity,l_tax,l_commitdate,l_receiptdate,l_returnflag,l_linestatus;'
             'public.orders:o_orderdate,o_orderkey,o_custkey,o_shippriority,o_totalprice,o_comment:text;'
-            'public.customer:c_custkey,c_nationkey,c_mktsegment'
+            'public.customer:c_custkey,c_nationkey,c_mktsegment;'
+            'public.supplier:s_suppkey,s_nationkey;'
+            'public.nation:n_nationkey,n_regionkey,n_name;'
+            'public.region:r_regionkey,r_name'
         ),
         'tpcds': ';'.join((
             'public.store_sales:ss_sold_date_sk,ss_quantity,ss_item_sk,ss_list_price,'
