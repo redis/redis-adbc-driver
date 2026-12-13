@@ -85,6 +85,7 @@ type arrowHashScanMetrics struct {
 	windowPrefixAggregateRows, windowCompactSumRows, windowSharedFrameRows                                     atomic.Int64
 	windowFixedWidthSortPartitions, windowPeerLayoutSkippedRows                                                atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
+	snowflakeDimensionBounds                                                                                   atomic.Int64
 	typedAggregateResiduals                                                                                    atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
@@ -98,6 +99,7 @@ type arrowHashScanMetrics struct {
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
 	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                          atomic.Int64
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
+	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 }
@@ -107,6 +109,9 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
+		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
+		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
+		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),
 		"ordered_prefix_input_rows":            m.orderedPrefixInputRows.Load(),
 		"ordered_prefix_evaluated_rows":        m.orderedPrefixEvaluatedRows.Load(),
 		"ordered_prefix_partitions":            m.orderedPrefixPartitions.Load(),
@@ -181,6 +186,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"star_range_index_scans":               m.starRangeIndexScans.Load(),
 		"streamed_join_empty_fact_keys":        m.emptyFactKeyIntersections.Load(),
 		"snowflake_range_demands":              m.snowflakeRangeDemands.Load(),
+		"snowflake_dimension_bounds":           m.snowflakeDimensionBounds.Load(),
 		"snowflake_pruned_join_selections":     m.snowflakePrunedJoinSelections.Load(),
 		"window_order_reuse_partitions":        m.windowOrderReusePartitions.Load(),
 		"window_radix_sort_partitions":         m.windowRadixSortPartitions.Load(),
