@@ -45,12 +45,16 @@ type arrowHashScanMetrics struct {
 	preaggregatedLeftJoin                                                                                      atomic.Int64
 	managedLeftCountPages                                                                                      atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
+	segmentSemiWitnessPages, segmentSemiWitnessBytes                                                           atomic.Int64
 	reusedGroupedJoin                                                                                          atomic.Int64
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
+	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                       atomic.Int64
 	managedV4JoinPlans, managedDerivedJoinPlans                                                                atomic.Int64
+	managedWindowJoinPlans, managedWindowJoinGroups                                                            atomic.Int64
 	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
+	managedJoinPredicatePrunedPages                                                                            atomic.Int64
 	managedTableJoinBuildPrunedPages                                                                           atomic.Int64
 	managedTableJoinPipelines                                                                                  atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
@@ -88,13 +92,21 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_left_count_pages":             m.managedLeftCountPages.Load(),
 		"segment_semijoin_keyset_pages":        m.segmentSemiKeysetPages.Load(),
 		"segment_semijoin_keyset_bytes":        m.segmentSemiKeysetBytes.Load(),
+		"segment_semijoin_witness_pages":       m.segmentSemiWitnessPages.Load(),
+		"segment_semijoin_witness_bytes":       m.segmentSemiWitnessBytes.Load(),
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
 		"managed_union_join_reduced_branches":  m.managedUnionJoinBranches.Load(),
 		"managed_multi_join_plans":             m.managedMultiJoinPlans.Load(),
 		"managed_expanded_join_plans":          m.managedExpandedJoinPlans.Load(),
+		"managed_join_predicate_pruned_pages":  m.managedJoinPredicatePrunedPages.Load(),
+		"managed_join_expression_plans":        m.managedJoinExpressionPlans.Load(),
+		"managed_join_column_comparisons":      m.managedJoinColumnComparisons.Load(),
+		"managed_join_conditional_sums":        m.managedJoinConditionalSums.Load(),
 		"managed_v4_join_plans":                m.managedV4JoinPlans.Load(),
 		"managed_derived_join_plans":           m.managedDerivedJoinPlans.Load(),
+		"managed_window_join_plans":            m.managedWindowJoinPlans.Load(),
+		"managed_window_join_groups":           m.managedWindowJoinGroups.Load(),
 		"managed_join_memo_hits":               m.managedJoinMemoHits.Load(),
 		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
 		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),

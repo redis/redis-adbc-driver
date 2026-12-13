@@ -20,6 +20,7 @@ const (
 	arrowTableJoinExecutionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V2"
 	arrowTableJoinExpandedCommand   = "ARROW.SEGMENT.TABLEJOIN.PLAN.V3"
 	arrowTableJoinProjectionCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V4"
+	arrowTableJoinExpressionCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V5"
 	arrowTableJoinCommand           = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations      = 5
 	arrowTableJoinV3MaxRelations    = 6
@@ -28,12 +29,15 @@ const (
 	arrowTableJoinProbePages        = 4
 	arrowTableJoinProbePipeline     = 2
 	arrowTableJoinMaxMatches        = 64
+	arrowWindowJoinMaxGroups        = 64 * 1024
+	arrowWindowJoinMaxAccumulators  = 128 * 1024
 )
 
 type arrowTableJoinField struct {
-	Build    bool   `json:"build,omitempty"`
-	Relation int    `json:"relation,omitempty"`
-	Name     string `json:"name"`
+	Build    bool               `json:"build,omitempty"`
+	Relation int                `json:"relation,omitempty"`
+	Name     string             `json:"name"`
+	TextCase *arrowJoinTextCase `json:"text_case,omitempty"`
 }
 
 type arrowTableJoinExecution struct {
@@ -47,6 +51,7 @@ type arrowTableJoinProgram struct {
 	Keys               [][2]int                   `json:"keys,omitempty"`
 	Dimensions         []arrowMultiJoinDimension  `json:"dimensions,omitempty"`
 	TextFilters        []arrowMultiJoinTextFilter `json:"text_filters,omitempty"`
+	Comparisons        []arrowJoinComparison      `json:"comparisons,omitempty"`
 	GroupYears         []int                      `json:"group_years,omitempty"`
 	PreaggregateCounts bool                       `json:"preaggregate_counts,omitempty"`
 	SparseProbeKeys    bool                       `json:"sparse_probe_keys,omitempty"`
@@ -60,6 +65,10 @@ type arrowTableJoinProgram struct {
 // LEFT join only ON equalities can determine matches. Every WHERE condition
 // retains its position after null extension.
 func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int) (arrowFixedBinding, arrowTableJoinProgram, bool) {
+	return bindArrowTableJoinOptions(plan, wp, aggs, env, build, false)
+}
+
+func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, build int, expressions bool) (arrowFixedBinding, arrowTableJoinProgram, bool) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	jp := plan.meta.join
@@ -106,7 +115,12 @@ func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 			}
 		}
 	}
+	// Evaluating build-side WHERE predicates before null extension is
+	// eligible only for inner joins.
+	expressions = expressions && !program.Left
 	var filters []Expr
+	var textColumns []columnMeta
+	var comparisons [][2]columnMeta
 	if where := arrowWherePredicate(wp); where != nil {
 		for _, expr := range conjuncts(where, nil) {
 			if pair, ok := key(expr); ok && !program.Left {
@@ -115,6 +129,26 @@ func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 				}
 				continue
 			}
+			if expressions {
+				if l, r, op, ok := bindArrowJoinComparison(plan.meta, expr); ok {
+					ls, _, lok := side(l.Name)
+					rs, _, rok := side(r.Name)
+					if !lok || !rok || ls != rs || len(comparisons) == 16 {
+						return bound, program, false
+					}
+					comparisons = append(comparisons, [2]columnMeta{l, r})
+					program.Comparisons = append(program.Comparisons, arrowJoinComparison{Op: op})
+					continue
+				}
+				if col, predicate, ok := bindArrowMultiJoinText(plan.meta, expr, true); ok {
+					if len(textColumns) == 16 {
+						return bound, program, false
+					}
+					textColumns = append(textColumns, col)
+					program.TextFilters = append(program.TextFilters, predicate)
+					continue
+				}
+			}
 			filters = append(filters, expr)
 		}
 	}
@@ -122,7 +156,7 @@ func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 		return bound, program, false
 	}
 
-	bound, ok := bindArrowFixedPlanMode(plan, wherePlan{residual: andAll(filters)}, aggs, env, true, false, true)
+	bound, ok := bindArrowFixedPlanExpressions(plan, wherePlan{residual: andAll(filters)}, aggs, env, true, false, true, false, expressions)
 	if !ok {
 		return bound, program, false
 	}
@@ -131,6 +165,12 @@ func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 			return bound, program, false
 		}
 	}
+	for i, pair := range comparisons {
+		program.Comparisons[i].Left, program.Comparisons[i].Right = bound.slot(pair[0]), bound.slot(pair[1])
+	}
+	for i, col := range textColumns {
+		program.TextFilters[i].Field = bound.slot(col)
+	}
 	for _, pair := range keys {
 		program.Keys = append(program.Keys, [2]int{bound.slot(pair[0]), bound.slot(pair[1])})
 	}
@@ -138,12 +178,23 @@ func bindArrowTableJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 		return bound, program, false
 	}
 	for i, name := range bound.fields {
+		input, conditional := bound.joinCases[i]
+		if conditional {
+			name = input.column.Name
+		}
 		relation, col, found := side(name)
 		if !found || col.MissingThrough != 0 || col.Type.Alias != "" || col.Encoding != "" {
 			return bound, program, false
 		}
 		p := views[relation].SnapshotArrow
 		field := col.field()
+		if conditional {
+			if !p.Strings[field] {
+				return bound, program, false
+			}
+			program.Fields = append(program.Fields, arrowTableJoinField{Build: relation == build, Name: field, TextCase: &input.spec})
+			continue
+		}
 		if scale := bound.spec.Scales[i]; scale != nil {
 			got, present := p.columnScale(field)
 			if !present || got != *scale {
@@ -231,7 +282,7 @@ func tableJoinProbeFieldPages(ack any, pruning bool, projection *arrowSegmentPro
 	return selected, true, nil
 }
 
-// An INNER build page outside its leading-field range cannot contribute a
+// An INNER build page outside a verified field range cannot contribute a
 // match. Keep every module predicate on the remaining pages. A LEFT build
 // still needs all pages for match discovery before SQL null-extension.
 func tableJoinBuildPages(program arrowTableJoinProgram, dim int, projection *arrowSegmentProjection, pages []int) []int {
@@ -244,13 +295,15 @@ func tableJoinBuildPages(program arrowTableJoinProgram, dim int, projection *arr
 		return field.Name == projection.Filter &&
 			(multi && field.Relation == dim+1 || !multi && field.Build)
 	})
-	if !bounded {
-		return pages
-	}
 	first := pages[0]
-	pages = slices.DeleteFunc(pages, func(i int) bool {
-		page := projection.Pages[i]
-		return !page.HasFilter || lo > hi || page.Min > hi || page.Max < lo
+	if bounded {
+		pages = slices.DeleteFunc(pages, func(i int) bool {
+			page := projection.Pages[i]
+			return !page.HasFilter || lo > hi || page.Min > hi || page.Max < lo
+		})
+	}
+	pages = tableJoinRelationPredicatePages(program, projection, pages, func(field arrowTableJoinField) bool {
+		return field.Name != projection.Filter && (multi && field.Relation == dim+1 || !multi && field.Build)
 	})
 	// The plan command requires at least one key per build relation. One
 	// disjoint page still lets the ordinary module filter prove emptiness.
@@ -258,6 +311,67 @@ func tableJoinBuildPages(program arrowTableJoinProgram, dim int, projection *arr
 		pages = append(pages, first)
 	}
 	return pages
+}
+
+// Probe predicates can independently rule out a page even when its join key
+// overlaps the build keys. Secondary page bounds may be missing, so use only
+// positively known metadata for those fields.
+func tableJoinPredicatePages(program arrowTableJoinProgram, projection *arrowSegmentProjection, pages []int) []int {
+	return tableJoinRelationPredicatePages(program, projection, pages, func(field arrowTableJoinField) bool {
+		return !field.Build && field.Relation == 0
+	})
+}
+
+func tableJoinRelationPredicatePages(program arrowTableJoinProgram, projection *arrowSegmentProjection, pages []int,
+	onRelation func(arrowTableJoinField) bool,
+) []int {
+	type fieldRange struct {
+		name   string
+		lo, hi int64
+	}
+	var ranges []fieldRange
+	for slot, field := range program.Fields {
+		if !onRelation(field) || field.TextCase != nil || slot >= len(program.Aggregate.Scales) || program.Aggregate.Scales[slot] == nil ||
+			*program.Aggregate.Scales[slot] != 0 {
+			continue
+		}
+		lo, hi, ok := arrowFixedFilterBounds(program.Aggregate.Filters, func(i int) bool { return i == slot })
+		if ok {
+			ranges = append(ranges, fieldRange{field.Name, lo, hi})
+		}
+	}
+	if len(ranges) == 0 {
+		return pages
+	}
+	return slices.DeleteFunc(pages, func(i int) bool {
+		page := projection.Pages[i]
+		for _, predicate := range ranges {
+			bounds, known := page.IntegerBounds[predicate.name]
+			if predicate.name == projection.Filter {
+				if !page.HasFilter {
+					return true
+				}
+				bounds, known = arrowSegmentIntegerBounds{Min: page.Min, Max: page.Max}, true
+			}
+			if predicate.lo > predicate.hi || known && (bounds.Max < predicate.lo || bounds.Min > predicate.hi) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func tableJoinBuildRows(table *tableMeta, program arrowTableJoinProgram) int64 {
+	projection := table.SnapshotArrow
+	pages, err := projection.allPages(*table.SnapshotRows)
+	if err != nil {
+		return *table.SnapshotRows
+	}
+	var rows int64
+	for _, i := range tableJoinBuildPages(program, 0, projection, pages) {
+		rows += int64(projection.Pages[i].Rows)
+	}
+	return rows
 }
 
 func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
@@ -298,6 +412,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
 	var ok bool
+	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
 		bound, program, choice, ok = bindArrowMultiJoinOptions(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection)
@@ -317,7 +432,16 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		if *m.SnapshotRows > arrowTableJoinBuildRows || len(m.SnapshotArrow.Pages) > arrowTableJoinBuildPages {
 			return nil, false, nil
 		}
-		bound, program, ok = bindArrowTableJoin(plan, wp, aggs, env, build)
+		expressions := direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS")
+		bound, program, ok = bindArrowTableJoinOptions(plan, wp, aggs, env, build, expressions)
+		other := jp.items[1-build].base
+		if ok && prunePages && !program.Left && len(plan.windows) > 0 && len(bound.groups) > 0 &&
+			*other.SnapshotRows <= arrowTableJoinBuildRows && len(other.SnapshotArrow.Pages) <= arrowTableJoinBuildPages {
+			otherBound, otherProgram, otherOK := bindArrowTableJoinOptions(plan, wp, aggs, env, 1-build, expressions)
+			if otherOK && tableJoinBuildRows(other, otherProgram) < tableJoinBuildRows(m, program) {
+				bound, program, build = otherBound, otherProgram, 1-build
+			}
+		}
 		choice.order = []int{1 - build, build}
 	}
 	if !ok {
@@ -346,7 +470,6 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if len(probePages) == 0 {
 		return nil, false, nil
 	}
-	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	buildKeys := make([]string, 0)
 	var buildRows, buildIPCBytes int64
 	var buildPrunedPages int64
@@ -409,6 +532,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		slices.ContainsFunc(program.TextFilters, func(f arrowMultiJoinTextFilter) bool { return f.Op == "like" || f.Op == "not_like" }) {
 		prepare = arrowTableJoinProjectionCommand
 	}
+	if !multi && (len(program.Comparisons) != 0 || len(bound.joinCases) != 0 || len(program.TextFilters) != 0) {
+		prepare = arrowTableJoinExpressionCommand
+	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
 		return nil, false, nil
@@ -421,8 +547,17 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, false, nil
 	}
 
+	windowInput := len(plan.windows) > 0 && len(bound.groups) > 0
+	if windowInput && !multi && !slices.ContainsFunc(bound.groups, func(col columnMeta) bool {
+		return !col.Type.Kind.isInteger() && col.Type.Kind != KindDate
+	}) {
+		// Window evaluation already needs every group. Retain a larger
+		// bounded set of fixed-width keys so joins can reduce their inputs
+		// before the driver sorts and scans the window partitions.
+		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
+	}
 	pin := snapshotOf(ctx).pin
-	return e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+	groups, used, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
@@ -445,6 +580,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		probePages, retained, err := tableJoinProbeFieldPages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probeField, probePages)
 		if err != nil {
 			return true, err
+		}
+		var predicatePruned int64
+		if prunePages && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_PROBE_PREDICATES") {
+			before := len(probePages)
+			probePages = tableJoinPredicatePages(program, probeTable.SnapshotArrow, probePages)
+			predicatePruned = int64(before - len(probePages))
 		}
 		e.diagnostics.setPhase("managed_arrow_segment_table_join")
 		if retained && len(probePages) == 0 {
@@ -589,6 +730,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if expanded {
 				m.managedExpandedJoinPlans.Add(1)
 			}
+			if prepare == arrowTableJoinExpressionCommand {
+				m.managedJoinExpressionPlans.Add(1)
+				m.managedJoinColumnComparisons.Add(int64(len(program.Comparisons)))
+				m.managedJoinConditionalSums.Add(int64(len(bound.joinCases)))
+			}
 			if prepare == arrowTableJoinProjectionCommand {
 				m.managedV4JoinPlans.Add(1)
 			}
@@ -596,9 +742,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedTableJoinBuildPrunedPages.Add(buildPrunedPages)
 			m.managedTableJoinProbePages.Add(int64(len(probePages)))
 			m.managedTableJoinPrunedPages.Add(int64(unpruned - len(probePages)))
+			m.managedJoinPredicatePrunedPages.Add(predicatePruned)
 		}
 		return true, nil
 	})
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); windowInput && used && err == nil && metrics != nil {
+		metrics.managedWindowJoinPlans.Add(1)
+		metrics.managedWindowJoinGroups.Add(int64(len(groups)))
+	}
+	return groups, used, err
 }
 
 func arrowTableJoinError(ctx context.Context, command string, err error) (bool, error) {

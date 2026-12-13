@@ -61,15 +61,17 @@ type arrowFixedShape struct {
 }
 
 type arrowFixedBinding struct {
-	fields     []string
-	groups     []columnMeta
-	types      []arrowFixedShape
-	spec       arrowFixedPlan
-	star       bool
-	allowCase  bool
-	tableJoin  bool
-	usesCase   bool
-	groupLimit int
+	fields          []string
+	groups          []columnMeta
+	types           []arrowFixedShape
+	spec            arrowFixedPlan
+	star            bool
+	allowCase       bool
+	tableJoin       bool
+	usesCase        bool
+	joinExpressions bool
+	joinCases       map[int]arrowJoinCaseInput
+	groupLimit      int
 }
 
 func (b *arrowFixedBinding) slot(col columnMeta) int {
@@ -116,6 +118,9 @@ func (b *arrowFixedBinding) expression(meta *tableMeta, expr Expr, depth int) ar
 			return arrowFixedShape{&arrowFixedExpr{Op: "literal", Value: n.String(), Scale: &scale}, x.V.T.Kind, decimalDigits(n), scale}
 		}
 	case *Case:
+		if conditional := b.joinTextCase(meta, x); conditional.expr != nil {
+			return conditional
+		}
 		if !b.allowCase || x.Operand != nil || len(x.Whens) != 1 {
 			break
 		}
@@ -273,8 +278,12 @@ func bindArrowFixedPlanMode(plan *selectPlan, wp wherePlan, aggs []*Func, env *e
 }
 
 func bindArrowFixedPlanOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups, tableJoin, extendedGrouping bool) (arrowFixedBinding, bool) {
+	return bindArrowFixedPlanExpressions(plan, wp, aggs, env, allowCase, factGroups, tableJoin, extendedGrouping, false)
+}
+
+func bindArrowFixedPlanExpressions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups, tableJoin, extendedGrouping, joinExpressions bool) (arrowFixedBinding, bool) {
 	meta := plan.meta
-	b := arrowFixedBinding{star: meta.join != nil, allowCase: allowCase, tableJoin: tableJoin, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
+	b := arrowFixedBinding{star: meta.join != nil, allowCase: allowCase, tableJoin: tableJoin, joinExpressions: joinExpressions, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
 	maxGroupColumns := 4
 	if factGroups {
 		b.groupLimit = arrowSegmentFactGroupLimit
