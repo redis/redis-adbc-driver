@@ -10,7 +10,9 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestArrowRangeCountsMerge(t *testing.T) {
@@ -56,15 +58,17 @@ func TestSQLProjectedRangeCount(t *testing.T) {
 	minimum := snowflakeMinFactRows
 	snowflakeMinFactRows = 8192
 	t.Cleanup(func() { snowflakeMinFactRows = minimum })
-	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_rng_stock:qty,sku,day,warehouse;public.it_rng_date:k,week,day,yr")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_rng_stock:qty,sku,day,warehouse;public.it_rng_date:k,week,day,yr;public.it_rng_returns:id,sku;public.it_rng_unsafe_returns:id,sku")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
 		OptionStringBackend: "arrow", OptionStringQueryWorkers: "1",
 	}))
-	tables := []string{"it_rng_sales", "it_rng_stock", "it_rng_date", "it_rng_wh", "it_rng_item", "it_rng_promo", "it_rng_returns"}
+	tables := []string{"it_rng_sales", "it_rng_stock", "it_rng_date", "it_rng_wh", "it_rng_item", "it_rng_promo", "it_rng_returns", "it_rng_unsafe_returns"}
 	h.dropTables(tables...)
 	t.Cleanup(func() { h.dropTables(tables...) })
 	h.exec(`CREATE TABLE it_rng_sales (id BIGINT, sku BIGINT, sold BIGINT, ship BIGINT, qty BIGINT, promo BIGINT)`)
-	h.exec(`INSERT INTO it_rng_sales SELECT i,i%32,14+i%28,14+i%28+i%12,i%9,
+	h.exec(`INSERT INTO it_rng_sales SELECT CASE WHEN i=78 THEN CAST('-9223372036854775808' AS BIGINT)
+		WHEN i=91 THEN 9223372036854775807 WHEN i=104 THEN NULL ELSE i END,
+		i%32,14+i%28,14+i%28+i%12,i%9,
 		CASE WHEN i%5=0 THEN NULL ELSE 1 END FROM generate_series(0,8191) g(i)`)
 	h.exec(`CREATE TABLE it_rng_stock (qty BIGINT, sku BIGINT, day BIGINT, warehouse BIGINT)`)
 	h.exec(`INSERT INTO it_rng_stock SELECT (i*7+i/32)%12,i%32,14+(i/32)%28,(i/32)%3
@@ -80,9 +84,17 @@ func TestSQLProjectedRangeCount(t *testing.T) {
 	h.exec(`CREATE TABLE it_rng_promo (k BIGINT)`)
 	h.exec(`INSERT INTO it_rng_promo VALUES (1)`)
 	h.exec(`CREATE TABLE it_rng_returns (id BIGINT, sku BIGINT)`)
-	h.exec(`INSERT INTO it_rng_returns
-		SELECT i,i%32 FROM generate_series(0,1023) g(i) WHERE i%13=0
-		UNION ALL SELECT i,i%32 FROM generate_series(0,1023) g(i) WHERE i%13=0`)
+	// Keep a large nonmatching leaf and exactly two copies of each
+	// matching pair, including the signed extrema and NULL rows.
+	returns := `SELECT CASE WHEN i=78 THEN CAST('-9223372036854775808' AS BIGINT)
+		WHEN i=91 THEN 9223372036854775807 WHEN i=104 THEN NULL ELSE i END,i%32
+		FROM generate_series(0,1023) g(i) WHERE i%13=0`
+	noise := ` SELECT i, i%32 FROM generate_series(10000,24415) g(i) UNION ALL SELECT 78,NULL
+		UNION ALL SELECT 9223372036854775807,30`
+	leafRows := returns + " UNION ALL " + returns + " UNION ALL " + noise
+	h.exec(`INSERT INTO it_rng_returns ` + leafRows)
+	h.exec(`CREATE TABLE it_rng_unsafe_returns (id BIGINT, sku BIGINT)`)
+	h.exec(`INSERT INTO it_rng_unsafe_returns ` + leafRows + " UNION ALL SELECT 78,9223372036854775807")
 	const query = `SELECT i.label,w.label,s.week,
 		SUM(CASE WHEN p.k IS NULL THEN 1 ELSE 0 END) no_promo,
 		SUM(CASE WHEN p.k IS NOT NULL THEN 1 ELSE 0 END) promo, COUNT(*) total
@@ -113,7 +125,7 @@ func TestSQLProjectedRangeCount(t *testing.T) {
 		}
 		week := (14 + i%28) / 7
 		dup := 1
-		if i < 1024 && i%13 == 0 {
+		if i < 1024 && i%13 == 0 && i != 104 {
 			dup = 2
 		}
 		for _, v := range stockRows {
@@ -155,6 +167,7 @@ func TestSQLProjectedRangeCount(t *testing.T) {
 	var before, intended int64
 	for _, mode := range []string{"0", "1"} {
 		t.Setenv("REDIS_ARROW_SEGMENT_RANGE_COUNT", mode)
+		t.Setenv("REDIS_ARROW_SEGMENT_LEFT_PAIR_COUNT", "0")
 		h.expectRows(query, want...)
 		m := projectedJoinMetrics(t, h, query)
 		rows := m["segment_range_count_rows"]
@@ -171,4 +184,46 @@ func TestSQLProjectedRangeCount(t *testing.T) {
 		}
 	}
 	t.Logf("range-count join decoded %d -> %d rows", before, intended)
+
+	t.Setenv("REDIS_ARROW_SEGMENT_LEFT_PAIR_COUNT", "1")
+	h.expectRows(query, want...)
+	pair := projectedJoinMetrics(t, h, query)
+	if pair["segment_left_pair_count_probes"] == 0 || pair["rows"] >= intended {
+		t.Fatalf("projected LEFT join did not replace decoded rows: %v", pair)
+	}
+	t.Logf("LEFT pair count decoded %d -> %d rows with %d probes", intended, pair["rows"], pair["segment_left_pair_count_probes"])
+
+	for _, unsafe := range []string{
+		strings.Replace(query, "it_rng_returns", "it_rng_unsafe_returns", 1),
+		strings.Replace(query, "WHEN p.k IS NULL", "WHEN r.id IS NULL", 1),
+		strings.Replace(query, "r.sku=f.sku", "r.sku=f.sku AND r.id < 512", 1),
+	} {
+		t.Setenv("REDIS_ARROW_SEGMENT_LEFT_PAIR_COUNT", "0")
+		reference, _ := h.query(unsafe)
+		t.Setenv("REDIS_ARROW_SEGMENT_LEFT_PAIR_COUNT", "1")
+		h.expectRows(unsafe, reference...)
+		m := projectedJoinMetrics(t, h, unsafe)
+		if m["segment_left_pair_count_probes"] != 0 || m["segment_range_count_rows"] == 0 {
+			t.Fatalf("unsafe LEFT join did not fall back to the original range path: %v", m)
+		}
+	}
+
+	if os.Getenv("REDIS_ARROW_LEFT_PAIR_COUNT_TIMING") == "1" {
+		var timings [2][]time.Duration
+		for i := range 8 {
+			for _, n := range []int{i % 2, 1 - i%2} {
+				t.Setenv("REDIS_ARROW_SEGMENT_LEFT_PAIR_COUNT", []string{"0", "1"}[n])
+				start := time.Now()
+				h.expectRows(query, want...)
+				timings[n] = append(timings[n], time.Since(start))
+			}
+		}
+		for _, samples := range timings {
+			slices.Sort(samples)
+		}
+		median := func(samples []time.Duration) time.Duration {
+			return (samples[len(samples)/2-1] + samples[len(samples)/2]) / 2
+		}
+		t.Logf("paired exact SQL latency %v -> %v, samples %v -> %v", median(timings[0]), median(timings[1]), timings[0], timings[1])
+	}
 }
