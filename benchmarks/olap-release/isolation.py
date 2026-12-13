@@ -889,6 +889,7 @@ def engine_worker(args):
                                     "dense_join_build_rows", "disjoint_join_inputs",
                                     "managed_join_group_memo_hits", "managed_join_early_probes", "managed_join_text_any_plans",
                                     "managed_join_sparse_membership_skips",
+                                    "compact_item_having_plans", "compact_item_having_pairs",
                                     "managed_singleton_cross_plans",
                                     "managed_join_anti_plans",
                                     "managed_compact_anti_group_plans",
