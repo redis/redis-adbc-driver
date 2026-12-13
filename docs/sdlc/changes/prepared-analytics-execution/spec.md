@@ -1,6 +1,6 @@
 # Contract
 
-Date: 2026-12-13. Baseline: `57760e22`. Status: implementation.
+Date: 2026-12-13. Baseline: `57760e22`. Status: validated.
 [Intent](intent.md) · [Plan](plan.md)
 
 `REDIS_AGGREGATE_PREPARED_TUPLES` follows the default-on optimization convention.

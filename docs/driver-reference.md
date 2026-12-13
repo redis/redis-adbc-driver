@@ -4909,7 +4909,10 @@ Optional companion-module metrics `managed_join_bloom_checks`,
 `managed_join_bloom_rejections` and `managed_join_broad_semijoin_rows_pruned`
 report membership work and exact build pruning. The build-pruning count describes
 logical rows once per prepared handle, including cache hits; it is not a count
-of repeated physical work. Old modules may omit these diagnostics.
+of repeated physical work. Old modules may omit these diagnostics. In the
+companion module, `arrow.segment-join-bloom-filter` defaults to yes and
+`arrow.segment-join-broad-semijoin` is opt-in (default no). Existing exact dense
+or sparse membership paths take precedence over Bloom filters.
 
 Modules advertising `ARROW.SEGMENT.TABLEJOIN.PLAN.V7` can evaluate bounded
 cross-column text equality disjunctions inside eligible multiway aggregate
