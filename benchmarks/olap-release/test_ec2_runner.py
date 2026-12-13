@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 import tarfile
 
-from ec2.runner import arrow_worker_config, collect, provision, upload_bundle, validate_config, verify_owned
+from ec2.runner import arrow_worker_config, bundle, collect, provision, upload_bundle, validate_config, verify_owned
 from ec2.repeat import launch
 from ec2.profile_report import collect_script
 
@@ -45,6 +45,29 @@ class EC2RunnerTests(unittest.TestCase):
         self.assertNotIn('optimization_env', arrow_worker_config({'compute': True}, 'tpcds'))
         with self.assertRaises(ValueError):
             arrow_worker_config({'profile': 'fastest', 'compute': False}, 'tpcds')
+
+    def test_bundle_includes_packaging_tests_when_the_module_provides_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = Path(tmp)
+            (module / 'src').mkdir()
+            (module / 'tools').mkdir()
+            for name in ('Cargo.toml', 'Cargo.lock', 'Dockerfile', '.dockerignore',
+                         'Makefile', 'tools/package_module.py'):
+                (module / name).touch()
+            config = {'arrow_scan': {'module_source': str(module)}}
+            test_path = 'tools/test_package_module.py'
+            for provides_test in (False, True):
+                with self.subTest(provides_test=provides_test):
+                    if provides_test:
+                        (module / test_path).write_bytes(b'packaging test source')
+                    payload = io.BytesIO(base64.b64decode(bundle(config)))
+                    with tarfile.open(fileobj=payload, mode='r:gz') as archive:
+                        archived_test = 'arrow-module/' + test_path
+                        self.assertIn('arrow-module/tools/package_module.py', archive.getnames())
+                        self.assertEqual(archived_test in archive.getnames(), provides_test)
+                        if provides_test:
+                            self.assertEqual(archive.extractfile(archived_test).read(),
+                                             b'packaging test source')
 
     def test_large_bootstrap_upload_is_bounded_and_rejects_corruption(self):
         buffer = io.BytesIO()
