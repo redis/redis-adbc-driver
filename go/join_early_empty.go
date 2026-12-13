@@ -293,7 +293,10 @@ func earlyEmptyFoldPredicate(env *evalEnv, expr Expr) (Expr, bool) {
 			return nil, false
 		}
 		x.R, ok = earlyEmptyFoldPredicate(env, x.R)
-		return x, ok
+		if !ok {
+			return nil, false
+		}
+		return earlyEmptyDateComparison(env, x)
 	case *Unary:
 		var ok bool
 		x.X, ok = earlyEmptyFoldPredicate(env, x.X)
@@ -307,4 +310,27 @@ func earlyEmptyFoldPredicate(env *evalEnv, expr Expr) (Expr, bool) {
 	default:
 		return nil, false
 	}
+}
+
+// A bound DATE compared with an untyped string can be a pure predicate
+// once the string has passed the same conversion the normal comparison uses.
+// Change only the proof copy. Invalid constants stay on the normal path.
+func earlyEmptyDateComparison(env *evalEnv, expr *Binary) (Expr, bool) {
+	col, _, value, ok := comparison(expr)
+	literal, isLiteral := value.(*Literal)
+	if !ok || expr.nested || col.whole != nil || env.types[col.Name] != typeDate ||
+		!isLiteral || !literal.Unknown || literal.V.Null || literal.V.T.Kind != KindString {
+		return expr, true
+	}
+	date, err := textOperand(literal.V, typeDate, env.zone())
+	if err != nil {
+		return nil, false
+	}
+	typed := &Literal{V: date}
+	if expr.L == col {
+		expr.R = typed
+	} else {
+		expr.L = typed
+	}
+	return expr, true
 }
