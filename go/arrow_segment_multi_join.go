@@ -48,6 +48,12 @@ func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalE
 func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
+	return bindArrowMultiJoinOptionsAny(plan, wp, aggs, env, supportsTextSets, supportsProjection, false)
+}
+
+func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny bool) (
+	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
+) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
@@ -80,6 +86,8 @@ func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 	var numeric []Expr
 	var textColumns []columnMeta
 	var textFilters []arrowMultiJoinTextFilter
+	var anyColumns [][]columnMeta
+	var anyFilters [][]arrowMultiJoinTextFilter
 	filters := make([][]Expr, size)
 	type term struct {
 		predicate Expr
@@ -137,13 +145,34 @@ func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 			textFilters = append(textFilters, predicate)
 			continue
 		}
+		if supportsTextAny {
+			if columns, predicates, ok := bindArrowMultiJoinTextAny(plan.meta, expr); ok {
+				relation, _, related := side(columns[0].Name)
+				if !related || jp.items[relation].kind == "LEFT" {
+					return bound, program, choice, false
+				}
+				for _, column := range columns[1:] {
+					other, _, found := side(column.Name)
+					if !found || other != relation {
+						return bound, program, choice, false
+					}
+				}
+				anyColumns = append(anyColumns, columns)
+				anyFilters = append(anyFilters, predicates)
+				continue
+			}
+		}
 		if lo, hi, ok := arrowAdjacentIntegerBounds(plan.meta, expr); ok {
 			numeric = append(numeric, lo, hi)
 			continue
 		}
 		numeric = append(numeric, expr)
 	}
-	if len(edges) < size-1 || len(textColumns) > 16 {
+	totalTextLeaves := len(textColumns)
+	for _, group := range anyColumns {
+		totalTextLeaves += len(group)
+	}
+	if len(edges) < size-1 || totalTextLeaves > 16 {
 		return bound, program, choice, false
 	}
 	choice = chooseArrowMultiJoin(views, filters, edges, env, outer)
@@ -163,6 +192,12 @@ func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 		textFilters[i].Field = bound.slot(col)
 	}
 	program.TextFilters = textFilters
+	for group, columns := range anyColumns {
+		for leaf, column := range columns {
+			anyFilters[group][leaf].Field = bound.slot(column)
+		}
+	}
+	program.TextAny = anyFilters
 	order := make([]int, size)
 	for i, relation := range choice.order {
 		order[relation] = i
@@ -475,4 +510,36 @@ func multiJoinSelectivity(view *tableMeta, filters []Expr, rows int64, rowsInPag
 		selectivity *= estimate.fraction
 	}
 	return selectivity, usedPairs
+}
+
+// Text OR remains bounded and local to one relation. NULL literals and other
+// predicates retain fallback; NULL source values are handled by the module's
+// WHERE truth rule (a leaf is accepted only when it is true).
+func bindArrowMultiJoinTextAny(meta *tableMeta, expr Expr) ([]columnMeta, []arrowMultiJoinTextFilter, bool) {
+	root, ok := expr.(*Binary)
+	if !ok || root.Op != "OR" || root.nested {
+		return nil, nil, false
+	}
+	pending := []Expr{expr}
+	var columns []columnMeta
+	var predicates []arrowMultiJoinTextFilter
+	for len(pending) > 0 {
+		term := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if binary, ok := term.(*Binary); ok && binary.Op == "OR" && !binary.nested {
+			if len(pending)+len(columns)+2 > arrowMultiJoinTextSetLimit {
+				return nil, nil, false
+			}
+			pending = append(pending, binary.R, binary.L)
+			continue
+		}
+		column, op, value, ok := arrowMultiJoinTextComparison(meta, term)
+		if !ok || op != "eq" {
+			return nil, nil, false
+		}
+		columns = append(columns, column)
+		valueCopy := value
+		predicates = append(predicates, arrowMultiJoinTextFilter{Op: op, Value: &valueCopy})
+	}
+	return columns, predicates, len(columns) >= 2
 }

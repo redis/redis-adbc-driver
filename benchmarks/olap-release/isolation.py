@@ -869,7 +869,7 @@ def engine_worker(args):
                                     "window_running_extrema_rows",
                                     "fixed_width_full_join_rows", "fixed_width_materialized_join_rows",
                                     "dense_join_build_rows", "disjoint_join_inputs",
-                                    "managed_join_group_memo_hits",
+                                    "managed_join_group_memo_hits", "managed_join_early_probes", "managed_join_text_any_plans",
                                     "segment_semijoin_keyset_pages", "segment_semijoin_keyset_bytes",
                                     "segment_semijoin_reused_pages", "segment_semijoin_positional_pages",
                                     "segment_semijoin_hash_filtered_rows",

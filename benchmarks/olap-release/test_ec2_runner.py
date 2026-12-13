@@ -38,6 +38,8 @@ class EC2RunnerTests(unittest.TestCase):
         self.assertEqual(differences, {'REDIS_ARROW_SHARD_CURSOR', 'REDIS_ARROW_FILTER_PLAN_HANDLES'})
         self.assertTrue(all(full_env[key] == '1' and fast_env[key] == '0' for key in differences))
         self.assertIn('public.store_sales:', full_env['REDIS_ARROW_SEGMENT_PROJECTION'])
+        for required in ('ss_cdemo_sk', 'ss_promo_sk', 'ss_coupon_amt', 'ss_sold_time_sk', 'ss_hdemo_sk', 'i_item_id:text', 'public.customer_demographics:cd_demo_sk', 'public.promotion:p_promo_sk', 'public.time_dim:t_time_sk,t_hour,t_minute', 'public.household_demographics:hd_demo_sk,hd_dep_count', 'public.store:s_store_sk,s_store_name'):
+            self.assertIn(required, full_env['REDIS_ARROW_SEGMENT_PROJECTION'])
         self.assertIn('ss_store_sk', full_env['REDIS_ARROW_NULL_INDEX_FIELDS'])
         for suite, table in (('ssb', 'lineorder'), ('tpch', 'lineitem')):
             env = arrow_worker_config({'profile': 'all-features'}, suite)['optimization_env']
