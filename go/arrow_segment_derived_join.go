@@ -39,7 +39,7 @@ func (e *executor) arrowDerivedJoinAggregate(ctx context.Context, plan *selectPl
 	if !ok {
 		return nil, false, nil
 	}
-	groups, used, err := e.arrowSegmentTableJoinGroups(ctx, lower, wherePlan{residual: inner.sel.Where}, inputs, params, grouping, nil, nil)
+	groups, used, err := e.arrowSegmentTableJoinGroups(ctx, lower, wherePlan{residual: inner.sel.Where}, inputs, params, grouping, nil, nil, nil)
 	if err != nil || !used {
 		return nil, used, err
 	}

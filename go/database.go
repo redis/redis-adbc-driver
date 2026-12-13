@@ -645,6 +645,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentPrefixAggregate = len(optional) >= 18 && optional[17] != nil
 		direct.segmentRangeCount = len(optional) >= 19 && optional[18] != nil
 		direct.segmentCompactKeyWitness = len(optional) >= 20 && optional[19] != nil
+		direct.segmentJoinWitness = direct.segmentJoinExpressions && len(optional) >= 17 && optional[16] != nil
 	}
 	return nil
 }

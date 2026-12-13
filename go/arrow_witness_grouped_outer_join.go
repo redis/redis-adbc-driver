@@ -105,6 +105,18 @@ func (e *executor) arrowWitnessGroupedOuterJoin(ctx context.Context, plan *selec
 			return nil, false, nil
 		}
 	}
+	if direct.segmentJoinWitness {
+		if native, ok := e.bindNativeWitnessPair(ctx, predicates); ok {
+			selectCopy := *plan.sel
+			selectCopy.Where = andAll(where)
+			output.sel = &selectCopy
+			groups, used, err := e.arrowSegmentTableJoinGroups(ctx, &output,
+				wherePlan{residual: selectCopy.Where}, aggs, params, nil, nil, nil, native)
+			if used || err != nil {
+				return groups, used, err
+			}
+		}
+	}
 	partial := *plan
 	selectCopy := *plan.sel
 	selectCopy.GroupBy = groups
@@ -115,7 +127,7 @@ func (e *executor) arrowWitnessGroupedOuterJoin(ctx context.Context, plan *selec
 	var projected map[*Subquery]bool
 	if arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_WITNESS_COUNTS") {
 		var compact arrowWitnessCountGroups
-		_, used, err := e.arrowSegmentTableJoinGroups(ctx, &partial, partialWhere, aggs, params, nil, nil, &compact)
+		_, used, err := e.arrowSegmentTableJoinGroups(ctx, &partial, partialWhere, aggs, params, nil, nil, &compact, nil)
 		if err != nil {
 			return nil, used, err
 		}
