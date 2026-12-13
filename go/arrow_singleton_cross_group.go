@@ -17,15 +17,21 @@ func (e *executor) arrowSingletonCrossGroupedJoin(ctx context.Context, plan *sel
 	}
 	lower, calls, constants, ok := bindArrowSingletonCrossGroup(plan, wp, aggs)
 	if !ok {
+		if plan.meta.join != nil && len(plan.meta.join.items) == 3 && len(plan.sel.GroupBy) == 1 && plan.having != nil {
+			traceArrowJoin(ctx, "singleton", "binding", "declined")
+		}
 		return nil, false, nil
 	}
+	traceArrowJoin(ctx, "singleton", "binding", "accepted")
 	if os.Getenv("REDIS_ARROW_EXPANDED_SINGLETON_GROUPS") == "1" {
 		ctx = context.WithValue(ctx, expandedSingletonGroupsKey{}, true)
 	}
 	groups, used, err := e.arrowSegmentTableJoin(ctx, lower, wp, calls, params)
 	if err != nil || !used {
+		traceArrowJoin(ctx, "singleton", "result", "unavailable")
 		return nil, used, err
 	}
+	traceArrowJoin(ctx, "singleton", "result", "accepted")
 	for _, group := range groups {
 		for call, value := range constants {
 			group.results[call] = value

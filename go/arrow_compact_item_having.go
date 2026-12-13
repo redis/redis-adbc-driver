@@ -59,22 +59,28 @@ func (e *executor) arrowCompactItemHaving(ctx context.Context, plan *selectPlan,
 		return nil, true, err
 	}
 	if lower == nil {
+		traceArrowJoin(ctx, "compact-having", "binding", "declined")
 		return nil, false, nil
 	}
+	traceArrowJoin(ctx, "compact-having", "binding", "accepted")
 	w, err := e.planWhere(ctx, lower.sel.Where, lower.meta, params)
 	if err != nil || w.none {
+		traceArrowJoin(ctx, "compact-having", "where", "empty-or-error")
 		return nil, w.none, err
 	}
 	_, used, err := e.arrowSegmentTableJoinGroups(context.WithValue(ctx, compactItemHavingKey{}, capture),
 		lower, w, []*Func{{Name: "COUNT", Star: true}}, params, nil, nil, nil, nil)
 	if err != nil || !used {
+		traceArrowJoin(ctx, "compact-having", "result", "unavailable")
 		return nil, used, err
 	}
 	rows, err := capture.rows(ctx)
 	if errors.Is(err, errArrowFixedBudget) {
+		traceArrowJoin(ctx, "compact-having", "result", "output-budget")
 		return nil, false, nil
 	}
 	if err == nil {
+		traceArrowJoin(ctx, "compact-having", "result", "accepted")
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.compactItemHavingPlans.Add(1)
 			m.compactItemHavingPairs.Add(int64(len(capture.counts)))

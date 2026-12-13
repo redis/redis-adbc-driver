@@ -727,6 +727,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			args = append(args, key)
 		}
 		buildStart := time.Now()
+		traceArrowJoin(ctx, "", "prepare", "attempted")
 		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
 		buildNanos := time.Since(buildStart).Nanoseconds()
 		if err != nil {
@@ -761,6 +762,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				n, err := finishEmpty(cleanup)
 				if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); err == nil && n == 1 && metrics != nil {
 					metrics.releasedAbortedJoins.Add(1)
+					traceArrowJoin(ctx, "", "finish", "aborted-handle-released")
 				}
 			}()
 		}
@@ -933,6 +935,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
+		traceArrowJoin(ctx, "", "probe", "complete")
 		if multi {
 			order := make([]string, len(choice.order))
 			for i, item := range choice.order {
@@ -1077,8 +1080,33 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	return groups, used, err
 }
 
+const arrowNativeJoinTrace = "REDIS_ARROW_TRACE_NATIVE_JOIN_FALLBACK"
+
+type arrowJoinTraceCTEKey struct{}
+
+func traceArrowJoin(ctx context.Context, subject, phase, outcome string) {
+	if os.Getenv(arrowNativeJoinTrace) != "1" {
+		return
+	}
+	if subject == "" {
+		switch {
+		case ctx.Value(expandedSingletonGroupsKey{}) != nil:
+			subject = "singleton"
+		case ctx.Value(compactItemHavingKey{}) != nil:
+			subject = "compact-having"
+		default:
+			subject = "ordinary"
+		}
+	}
+	source, _ := ctx.Value(arrowJoinTraceCTEKey{}).(string)
+	if source == "" {
+		source = "direct"
+	}
+	fmt.Fprintln(os.Stderr, "arrow native join", source, subject, phase, outcome)
+}
+
 func arrowTableJoinError(ctx context.Context, command string, err error) (bool, error) {
-	if os.Getenv("REDIS_ARROW_TRACE_NATIVE_JOIN_FALLBACK") == "1" {
+	if os.Getenv(arrowNativeJoinTrace) == "1" {
 		reason := "other"
 		switch {
 		case errors.Is(err, errArrowFixedBudget):
@@ -1099,7 +1127,7 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 		if command == arrowTableJoinCommand {
 			phase = "probe"
 		}
-		fmt.Fprintln(os.Stderr, "arrow native join refusal", phase, reason)
+		traceArrowJoin(ctx, "", phase, reason)
 	}
 
 	if errors.Is(err, errArrowFixedBudget) {

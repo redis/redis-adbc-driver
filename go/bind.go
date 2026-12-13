@@ -42,6 +42,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1260,10 +1261,20 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	}
 	if !handled {
 		runCtx := ctx
+		if def, ok := key.(*CTE); ok && os.Getenv(arrowNativeJoinTrace) == "1" {
+			source := "shared-cte"
+			if e.cteAllowsFacts(def) {
+				source = "single-cte"
+			}
+			if e.cache.setOnly[def] {
+				source += "-set-read"
+			}
+			runCtx = context.WithValue(runCtx, arrowJoinTraceCTEKey{}, source)
+		}
 		var capture *compactWindowCapture
 		if def, ok := key.(*CTE); ok && slices.Contains(arms[:], def) {
 			capture = &compactWindowCapture{plan: plan}
-			runCtx = context.WithValue(ctx, compactWindowCaptureKey{}, capture)
+			runCtx = context.WithValue(runCtx, compactWindowCaptureKey{}, capture)
 		}
 		if rows, err = e.runSelect(runCtx, plan, e.params); err != nil {
 			return nil, err
