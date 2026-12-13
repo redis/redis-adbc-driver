@@ -15,6 +15,7 @@ December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 q
 | Part projection and V9, then add the projected LEFT-join histogram, driver `95a677df` to `170a85c0`, module `3ca431a1` | TPC-H | 1.293 s | 1.179 s | 1.207 s | 9/22 |
 | Wider projection with the DATE proof, driver `ef928356` to `76d90632`, module `b5ba9462` | TPC-DS | 34.054 s | 32.839 s | 35.560 s | 21/99 |
 | Production wide projection using PUT.V2, driver `76d90632` to `5c0738b2`, module `b5ba9462` to `723ebc15` | TPC-DS | 32.839 s | 32.354 s | 35.559 s | 21/99 |
+| Native positive semijoin, driver `170a85c0` to `038d0168`, module `3ca431a1` to `17c416d1` | TPC-H | 1.179 s | 1.056 s | 1.146 s | 10/22 |
 
 The per-query margin is the larger of 20% and 5 ms above PostgreSQL. The overall comparison also requires both Redis suite totals to equal or beat PostgreSQL. The expanded profile is held constant between its baseline and candidate. The canonical profile is a separate historical comparison.
 
@@ -26,13 +27,15 @@ The wider projection retained all baseline fields and added the columns listed i
 
 The wider phase reduced Q77 from 950.410 ms to 35.778 ms and Q36 from 518.860 ms to 47.339 ms. Q25 returned the same empty result in 271.082 ms, up from 147.873 ms, with twice the scan rows, pages, wire batches, and IPC bytes. The partsupp-profile TPC-H pair reproduced all 88 result digests per engine and passed all 22 query validators.
 
-The latest full run for each suite beat the PostgreSQL total. Across those runs, 30 of 121 queries met the per-query margin. The TPC-H histogram pair reproduced all 88 result digests for each of the four engines. The wider DATE-proof pair reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 392 ClickHouse digests, with all engine results passing validation. Across the 98 DATE-proof queries excluding Q4, Redis totaled 29.610 s and PostgreSQL totaled 14.416 s.
+The latest full run for each suite beat the PostgreSQL total. Across those runs, 31 of 121 queries met the per-query margin. The TPC-H histogram pair reproduced all 88 result digests for each of the four engines. The wider DATE-proof pair reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 392 ClickHouse digests, with all engine results passing validation. Across the 98 DATE-proof queries excluding Q4, Redis totaled 29.610 s and PostgreSQL totaled 14.416 s.
 
 In the production PUT.V2 run, Redis advertised the versioned write command and loaded the same physical projection as the DATE-proof control. The full run preserved all 396 Redis, PostgreSQL, and DuckDB result digests and 393 of 396 ClickHouse digests. All 99 queries passed all four validators. The independently generated DuckDB database files had different byte hashes, with the same source table row counts, SQL manifest, and harness hashes. The projection hash and exact counts are in the [validation record](put-v2-tpcds-validation.json), with the [timing CSV](put-v2-tpcds-timings.csv).
 
 The production candidate combined the Q25 preflight, Q35 input demand, Q65 grouped-input reuse, and both Q75 set optimizations. Q25 improved from 270.302 ms to 147.625 ms, Q35 from 522.595 ms to 211.915 ms, and Q65 from 642.838 ms to 339.654 ms. Across the 98 queries excluding Q4, Redis totaled 29.108 s and PostgreSQL totaled 14.502 s. The median query ratio was 4.045×. [Driver PUT.V2 PR](https://github.com/redis/redis-adbc-driver/pull/1048), [module PUT.V2 PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/65)
 
-The full TPC-H candidate used projected histograms for Q13 at 30.241 ms versus PostgreSQL at 94.021 ms, and native distinct tuples for Q16 at 99.772 ms versus 47.069 ms. TPC-H Q4 remains the largest gap at 99.668 ms above PostgreSQL. The DATE proof reduced full-suite Q95 from 760.350 ms to 12.342 ms in TPC-DS. Q23 remains the largest TPC-DS gap.
+The TPC-H histogram candidate used projected histograms for Q13 at 30.241 ms versus PostgreSQL at 94.021 ms, and native distinct tuples for Q16 at 99.772 ms versus 47.069 ms. In the subsequent full TPC-H run, Q4 used a native positive semijoin and fell from 118.204 ms to 57.147 ms, versus 16.625 ms for PostgreSQL. That run reproduced all 88 result digests per engine. Its largest absolute gaps were Q16 at 49.152 ms above PostgreSQL, Q19 at 45.694 ms, and Q4 at 40.522 ms. Q19 reduced compute rows and raw IPC while absolute time rose across the two full driver revisions. [Validation record](native-positive-tpch-validation.json), [timing CSV](native-positive-tpch-timings.csv), [driver semijoin PR](https://github.com/redis/redis-adbc-driver/pull/1059), [module semijoin PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/66)
+
+The DATE proof reduced full-suite Q95 from 760.350 ms to 12.342 ms in TPC-DS. Q23 remains the largest TPC-DS gap in the production run.
 
 ## Targeted controls
 
@@ -59,6 +62,9 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Reduce joined set arms to distinct native key pairs | TPC-DS Q38 | 940.806 ms | 72.983 ms | 149.341 ms |
 | Reduce joined set arms to distinct native key pairs | TPC-DS Q87 | 948.006 ms | 77.978 ms | 151.107 ms |
 | Group once by weekday and pivot the conditional sums | TPC-DS Q43 | 630.089 ms | 18.159 ms | 33.931 ms |
+| Run disjoint years as native grouped branches | TPC-DS Q47 | 628.763 ms | 310.619 ms | 132.741 ms |
+| Run disjoint years as native grouped branches | TPC-DS Q57 | 440.268 ms | 249.092 ms | 84.367 ms |
+| Apply bounded DATE membership in native multiway joins | TPC-DS Q83 | 776.726 ms | 39.251 ms | 22.946 ms |
 
 Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
 
@@ -67,6 +73,8 @@ Q25's composite-key preflight cut compute pages from 12 to six and wire batches 
 The Q4 Search witness variant returned identical results and increased the Redis median from 105.374 ms to 145.342 ms. The original projected Q13 histogram declined on the earlier expanded full fixture. The later Q13 candidate in the full-suite table uses a corrected derived-input binding. Q67 used the native projected path in its isolated control. The expanded full candidate attempted that path and fell back, taking 958 ms on Q67.
 
 Q23 returned identical full-query results across four feature combinations on the same host. The frequent-items candidate reduced raw Arrow IPC from 69.98 MB to 46.26 MB, with a Redis median of 2.150 s versus a 2.146 s control and 0.329 s for PostgreSQL. The widened singleton reduction accelerated the standalone best-customer component and declined inside the full query. Both candidates remain experimental. The Q83 DATE rewrite lowered all three memberships and preserved all six rows, with 758.676 ms off, 753.032 ms on, and 21.829 ms for PostgreSQL. Its native plan count and scan work were identical across toggles.
+
+The later Q83 V10 study enabled DATE lowering in both toggles and activated three native plans. It returned the same six rows and reduced Arrow IPC from 15,965,880 bytes to 17,136 bytes, with 43 wire batches dropping to nine. The Q47 and Q57 studies each used three native grouped branches with the same 100 rows. The native branches reduced their wire batches from 74 to four and from 13 to four, respectively. [V10 driver PR](https://github.com/redis/redis-adbc-driver/pull/1061), [V10 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/71), [disjoint grouped branches PR](https://github.com/redis/redis-adbc-driver/pull/1060)
 
 ## PostgreSQL plan observations
 
