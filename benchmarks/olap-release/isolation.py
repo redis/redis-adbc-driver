@@ -864,6 +864,7 @@ def engine_worker(args):
                                     "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
                                     "managed_table_join_build_pruned_pages", "early_empty_joins", "typed_aggregate_residuals",
                                     "window_order_reuse_partitions",
+                                    "ordered_prefix_input_rows", "ordered_prefix_evaluated_rows", "ordered_prefix_partitions",
                                     "window_radix_sort_partitions",
                                     "window_integer_partition_rows",
                                     "window_running_extrema_rows",
