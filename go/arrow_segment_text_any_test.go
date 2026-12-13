@@ -53,7 +53,7 @@ func TestArrowMultiJoinTextAnyBoundaries(t *testing.T) {
 				item.base.SnapshotArrow = p
 			}
 			env := e.newEnv(context.Background(), plan.meta.types(), nil)
-			_, program, _, ok := bindArrowMultiJoinOptionsAny(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true, true, tc.enabled)
+			_, program, _, ok := bindArrowMultiJoinOptionsAny(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true, true, tc.enabled, false)
 			if ok != tc.want || len(program.TextAny) != tc.anyGroups {
 				t.Fatalf("bound=%v any=%+v want %v/%d", ok, program.TextAny, tc.want, tc.anyGroups)
 			}
@@ -137,7 +137,7 @@ func TestOriginalTPCDS7TextAnyBinding(t *testing.T) {
 	}
 	env := e.newEnv(context.Background(), plan.meta.types(), nil)
 	for _, enabled := range []bool{false, true} {
-		_, program, _, ok := bindArrowMultiJoinOptionsAny(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true, true, enabled)
+		_, program, _, ok := bindArrowMultiJoinOptionsAny(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true, true, enabled, false)
 		if ok != enabled {
 			t.Fatalf("V7 capability=%v bound=%v program=%+v", enabled, ok, program)
 		}
@@ -152,8 +152,50 @@ func TestOriginalTPCDS7TextAnyBinding(t *testing.T) {
 			delete(item.base.SnapshotArrow.Scales, "ss_coupon_amt")
 		}
 	}
-	if _, _, _, ok := bindArrowMultiJoinOptionsAny(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true, true, true); ok {
+	if _, _, _, ok := bindArrowMultiJoinOptionsAny(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true, true, true, false); ok {
 		t.Fatal("V7 cannot bypass a missing required projected aggregate input")
 	}
 
+}
+
+func TestArrowMultiJoinTextAnyWithComparison(t *testing.T) {
+	e, plan := deferredTestPlan(t, `WITH f(k,v) AS (VALUES(1,10)),d(k,a,b) AS (VALUES(1,'x','y')),p(k) AS (VALUES(1))
+		SELECT d.k,COUNT(*) FROM f JOIN d ON f.k=d.k JOIN p ON f.k=p.k
+		WHERE (d.a='x' OR d.b='y') AND f.v>f.k GROUP BY d.k`)
+	for i, item := range plan.meta.join.items {
+		rows := int64(100)
+		if i == 0 {
+			rows = 600000
+		}
+		item.base.SnapshotRows = &rows
+		projection := &arrowSegmentProjection{Data: snapshotDataID(item.base.prefix()), Scales: map[string]int32{}, Strings: map[string]bool{}, Pages: []arrowSegmentBounds{{Rows: int(rows), IPCBytes: int(rows) * 32}}}
+		for _, col := range item.base.Columns {
+			if col.Type.Kind == KindString {
+				projection.Strings[col.field()] = true
+			} else {
+				projection.Scales[col.field()] = int32(col.Type.Scale)
+			}
+		}
+		item.base.SnapshotArrow = projection
+	}
+	env := e.newEnv(context.Background(), plan.meta.types(), nil)
+	for _, textAny := range []bool{false, true} {
+		for _, comparisons := range []bool{false, true} {
+			_, program, _, ok := bindArrowMultiJoinOptionsAny(plan, wherePlan{residual: plan.sel.Where}, plan.aggregateCalls(), env, true, true, textAny, comparisons)
+			if ok != (textAny && comparisons) {
+				t.Fatalf("textAny=%v comparisons=%v bound=%v", textAny, comparisons, ok)
+			}
+			if !ok {
+				continue
+			}
+			if len(program.TextAny) != 1 || len(program.TextAny[0]) != 2 || len(program.Comparisons) != 1 {
+				t.Fatalf("lost combined predicates: %+v", program)
+			}
+			comparison := program.Comparisons[0]
+			left, right := program.Fields[comparison.Left], program.Fields[comparison.Right]
+			if left.Name != "v" || right.Name != "k" || left.Relation != right.Relation {
+				t.Fatalf("wrong comparison fields: %+v %+v", left, right)
+			}
+		}
+	}
 }
