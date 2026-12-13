@@ -11,7 +11,9 @@
   on a dedicated EC2 fixture and record actual results separately.
 
 The old grouped-window-only condition fails the new scalar and grouped planner
-cases. Local unit checks pass; live database tests require the dedicated
+cases. Focused and full unit-only Go checks plus `go vet ./...` pass; live database tests require the dedicated
 Software fixture and are not established by unit-only integration skips.
 
 See [intent](intent.md) and [specification](spec.md).
+
+Detailed commands and limitations are in [validation](validation.md).

@@ -13,8 +13,11 @@ Local validation on macOS ARM64, 2026-12-12, from driver base `3ee7a1eb`.
   this establishes planner behavior, not live Redis compatibility.
 - `go vet ./...` passed.
 - `git diff --check` passed.
-- The full unit-only suite is running. Dedicated Redis Software/EC2 integration
-  and benchmark evidence will be recorded separately after completion.
+- `env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -count=1 -p 1 ./...`
+  passed for all packages; the main package completed in 52.293 s. The same
+  external-environment skip limitations apply.
+- Dedicated Redis Software/EC2 integration and benchmark evidence will be
+  recorded separately after completion.
 
 Self-review found no new storage, ownership, ACL, protocol or lifecycle changes.
 The helper preserves the existing raw row/page build limits, binding fallback,
