@@ -1,0 +1,323 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"context"
+	"math"
+	"slices"
+)
+
+type positionalRelation struct {
+	names    []string
+	rows     [][]Value
+	presence string
+}
+
+// Only ordinary held rows have the same read semantics as their positional
+// slots. Views, live readers, external source keys and correlated readers
+// still run their established scan.
+func heldPositionalRelation(m *tableMeta) (positionalRelation, bool) {
+	if m.memPos == nil || m.group != nil || m.sourceKeys != nil ||
+		m.lazy != nil || m.view != nil || m.join != nil {
+		return positionalRelation{}, false
+	}
+	names, rows, ok := m.memPos.positional()
+	return positionalRelation{names: names, rows: rows}, ok
+}
+
+func positionalSelectExpr(x Expr) bool {
+	if window, ok := x.(*WindowFunc); ok {
+		for _, child := range window.children() {
+			if !rowLocalExpr(child) {
+				return false
+			}
+		}
+		return true
+	}
+	return rowLocalExpr(x)
+}
+
+func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc selectScan, params []Value) ([][]Value, bool, error) {
+	req := sc.req
+	if !req.meta.isMem || req.where.none || req.late != nil || e.gpuRequested || e.retained != nil ||
+		ctx.Value(retainedAllocationKey{}) != nil || plan.hasSetReturning() ||
+		!rowLocalExpr(req.where.residual) || !positionalSelectExpr(plan.qualify) {
+		return nil, false, nil
+	}
+	for _, item := range plan.items {
+		if !positionalSelectExpr(item.expr) {
+			return nil, false, nil
+		}
+	}
+	for _, order := range plan.order {
+		if !positionalSelectExpr(order.expr) {
+			return nil, false, nil
+		}
+	}
+	for _, call := range plan.windows {
+		if !positionalSelectExpr(call.fn) {
+			return nil, false, nil
+		}
+	}
+	var count int
+	var read func(int) map[string]Value
+	var joined bool
+	if held, ok := heldPositionalRelation(req.meta); ok {
+		count = len(held.rows)
+		if count < 128 || !arrowReadOptimizationEnabled("REDIS_POSITIONAL_SELECT") {
+			return nil, false, nil
+		}
+		scratch := make(map[string]Value, len(held.names))
+		read = func(i int) map[string]Value {
+			scratchMemRow(scratch, held.names, held.rows[i])
+			return scratch
+		}
+	} else if req.meta.group == nil && req.meta.sourceKeys == nil && req.meta.lazy == nil && req.meta.view == nil &&
+		req.meta.join != nil && arrowReadOptimizationEnabled("REDIS_POSITIONAL_FULL_JOIN") {
+		var err error
+		count, read, err = positionalFullJoin(ctx, req.meta.join)
+		if err != nil {
+			return nil, true, err
+		}
+		if read == nil {
+			return nil, false, nil
+		}
+		joined = true
+	} else {
+		return nil, false, nil
+	}
+
+	// scanMem evaluates every source predicate before window functions,
+	// ordering or SELECT expressions. Keep that order and only hold indexes.
+	if residual := req.where.residual; residual != nil {
+		env := e.newEnv(ctx, plan.meta.types(), params)
+		kept := make([]int, 0, count)
+		for i := range count {
+			if err := cancelled(ctx); err != nil {
+				return nil, true, err
+			}
+			env.row = read(i)
+			v, err := env.eval(residual)
+			if err != nil {
+				return nil, true, invalidArg(err)
+			}
+			if pass, valid := truthy(v); valid && pass {
+				kept = append(kept, i)
+			}
+		}
+		source := read
+		read = func(i int) map[string]Value { return source(kept[i]) }
+		count = len(kept)
+	}
+
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		if joined {
+			metrics.positionalFullJoinRows.Add(int64(count))
+		} else {
+			metrics.positionalSelectRows.Add(int64(count))
+		}
+	}
+	if k := aggregateTopLimit(plan, math.MaxInt); selectTopKShape(plan, sc, k) {
+		rows, err := e.selectTopKRows(ctx, plan, params, k, func(visit func(map[string]Value) error) error {
+			for i := range count {
+				if err := visit(read(i)); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		return rows, true, err
+	}
+	rows, err := e.selectRowSource(ctx, plan, sc, count, read, nil, params)
+	return rows, true, err
+}
+
+// With a pure FULL equijoin we can hold matches as pairs of input indexes and
+// read both sides through one map. Build right chains in reverse to preserve
+// duplicate order. Emit the same left-major matches, unmatched left rows, and
+// unmatched right rows, in that order, as joinRows.
+func positionalFullJoin(ctx context.Context, jp *joinPlan) (int, func(int) map[string]Value, error) {
+	if len(jp.items) != 2 || len(jp.merged) != 0 || jp.items[0].kind != "" || jp.items[1].kind != "FULL" {
+		return 0, nil, nil
+	}
+	left, ok := positionalJoinInput(jp.items[0])
+	if !ok || jp.items[0].on != nil {
+		return 0, nil, nil
+	}
+	right, ok := positionalJoinInput(jp.items[1])
+	// Leave small inputs and very large, unbounded results to the ordinary path.
+	inputRows := len(left.rows) + len(right.rows)
+	if !ok || inputRows < 1024 || inputRows > 262144 {
+		return 0, nil, nil
+	}
+	for _, name := range left.names {
+		if name == right.presence || slices.Contains(right.names, name) {
+			return 0, nil, nil
+		}
+	}
+	if left.presence != "" && (left.presence == right.presence || slices.Contains(right.names, left.presence)) {
+		return 0, nil, nil
+	}
+	terms := conjuncts(jp.items[1].on, nil)
+	if len(terms) < 1 || len(terms) > 2 {
+		return 0, nil, nil
+	}
+	var leftCols, rightCols [2]positionalJoinColumn
+	for i, term := range terms {
+		pair, ok := term.(*Binary)
+		if !ok || pair.Op != "=" || pair.nested {
+			return 0, nil, nil
+		}
+		a, aOK := positionalJoinSlot(jp.items[0], left, pair.L)
+		b, bOK := positionalJoinSlot(jp.items[1], right, pair.R)
+		if !aOK || !bOK {
+			a, aOK = positionalJoinSlot(jp.items[0], left, pair.R)
+			b, bOK = positionalJoinSlot(jp.items[1], right, pair.L)
+		}
+		if !aOK || !bOK || a.kind != b.kind {
+			return 0, nil, nil
+		}
+		leftCols[i], rightCols[i] = a, b
+	}
+	limit := 2 * inputRows
+	pairs, err := positionalFullJoinPairs(ctx, left.rows, right.rows, leftCols[:len(terms)], rightCols[:len(terms)], limit)
+	if err != nil || pairs == nil {
+		return 0, nil, err
+	}
+	scratch := make(map[string]Value, len(left.names)+len(right.names)+2)
+	fill := func(side positionalRelation, row int) {
+		if row < 0 {
+			for _, name := range side.names {
+				delete(scratch, name)
+			}
+			delete(scratch, side.presence)
+			return
+		}
+		scratchMemRow(scratch, side.names, side.rows[row])
+		if side.presence != "" {
+			scratch[side.presence] = boolValue(true)
+		}
+	}
+	return len(pairs), func(i int) map[string]Value {
+		pair := pairs[i]
+		fill(left, pair.left)
+		fill(right, pair.right)
+		return scratch
+	}, nil
+}
+
+func positionalJoinInput(item *joinItem) (positionalRelation, bool) {
+	if item.lateral != nil || item.natural || item.isolated || item.comma ||
+		len(item.using) != 0 || len(item.scopeRels) != 0 || len(item.extra) != 0 || len(item.pushed) != 0 {
+		return positionalRelation{}, false
+	}
+	side, ok := heldPositionalRelation(item.base)
+	if ok {
+		names := make([]string, len(side.names))
+		for i, name := range side.names {
+			names[i] = item.prefix + name
+		}
+		side.names, side.presence = names, item.tag
+	}
+	return side, ok
+}
+
+type positionalJoinColumn struct {
+	slot int
+	kind Kind
+}
+
+func positionalJoinSlot(item *joinItem, side positionalRelation, x Expr) (positionalJoinColumn, bool) {
+	ref, ok := x.(*ColumnRef)
+	if !ok || ref.Outer != 0 || ref.whole != nil || ref.outerAgg != nil || ref.item != "" {
+		return positionalJoinColumn{}, false
+	}
+	slot := slices.Index(side.names, ref.Name)
+	if slot < 0 || slices.Contains(side.names[slot+1:], ref.Name) {
+		return positionalJoinColumn{}, false
+	}
+	col, ok := item.base.column(ref.Name[len(item.prefix):])
+	if !ok || col.Type.Alias != "" {
+		return positionalJoinColumn{}, false
+	}
+	kind := col.Type.Kind
+	if kind.isInteger() {
+		kind = KindInt64
+	}
+	return positionalJoinColumn{slot, kind}, kind == KindInt64 || kind == KindDate
+}
+
+func positionalJoinKey(row []Value, cols []positionalJoinColumn) (key [2]int64, matchable, supported bool) {
+	for i, col := range cols {
+		if col.slot >= len(row) || row[col.slot].Null {
+			return key, false, true
+		}
+		v := &row[col.slot]
+		if v.T.Alias != "" || (col.kind == KindInt64 && !v.T.Kind.isInteger()) ||
+			(col.kind == KindDate && (v.T.Kind != KindDate || v.I < math.MinInt32 || v.I > math.MaxInt32)) {
+			return key, false, false
+		}
+		key[i] = v.I
+	}
+	return key, true, true
+}
+
+type positionalJoinPair struct{ left, right int }
+
+func positionalFullJoinPairs(ctx context.Context, left, right [][]Value, leftCols, rightCols []positionalJoinColumn, limit int) ([]positionalJoinPair, error) {
+	index := fixedWidthJoinIndex{first: make(map[[2]int64]int), next: make([]int, len(right))}
+	for i := len(right) - 1; i >= 0; i-- {
+		if err := fixedJoinCheckpoint(ctx, i); err != nil {
+			return nil, err
+		}
+		key, matchable, supported := positionalJoinKey(right[i], rightCols)
+		if !supported {
+			return nil, nil
+		}
+		if matchable {
+			index.prepend(key, i)
+		}
+	}
+	pairs := make([]positionalJoinPair, 0, len(left)+len(right))
+	matchedRight := make([]bool, len(right))
+	for i, row := range left {
+		if err := fixedJoinCheckpoint(ctx, i); err != nil {
+			return nil, err
+		}
+		key, matchable, supported := positionalJoinKey(row, leftCols)
+		if !supported {
+			return nil, nil
+		}
+		head := 0
+		if matchable {
+			head = index.head(key)
+		}
+		if head == 0 {
+			pairs = append(pairs, positionalJoinPair{i, -1})
+		}
+		for j := head; j != 0; j = index.next[j-1] {
+			if len(pairs) >= limit {
+				return nil, nil
+			}
+			if err := fixedJoinCheckpoint(ctx, len(pairs)); err != nil {
+				return nil, err
+			}
+			pairs = append(pairs, positionalJoinPair{i, j - 1})
+			matchedRight[j-1] = true
+		}
+	}
+	for j, matched := range matchedRight {
+		if err := fixedJoinCheckpoint(ctx, j); err != nil {
+			return nil, err
+		}
+		if !matched {
+			pairs = append(pairs, positionalJoinPair{-1, j})
+		}
+	}
+	if len(pairs) > limit {
+		return nil, nil
+	}
+	return pairs, nil
+}
