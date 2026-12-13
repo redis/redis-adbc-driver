@@ -29,6 +29,8 @@ const (
 	arrowTableJoinProbePages        = 4
 	arrowTableJoinProbePipeline     = 2
 	arrowTableJoinMaxMatches        = 64
+	arrowWindowJoinMaxGroups        = 64 * 1024
+	arrowWindowJoinMaxAccumulators  = 128 * 1024
 )
 
 type arrowTableJoinField struct {
@@ -514,8 +516,17 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, false, nil
 	}
 
+	windowInput := len(plan.windows) > 0 && len(bound.groups) > 0
+	if windowInput && !multi && !slices.ContainsFunc(bound.groups, func(col columnMeta) bool {
+		return !col.Type.Kind.isInteger() && col.Type.Kind != KindDate
+	}) {
+		// Window evaluation already needs every group. Retain a larger
+		// bounded set of fixed-width keys so joins can reduce their inputs
+		// before the driver sorts and scans the window partitions.
+		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
+	}
 	pin := snapshotOf(ctx).pin
-	return e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+	groups, used, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
@@ -704,6 +715,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		return true, nil
 	})
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); windowInput && used && err == nil && metrics != nil {
+		metrics.managedWindowJoinPlans.Add(1)
+		metrics.managedWindowJoinGroups.Add(int64(len(groups)))
+	}
+	return groups, used, err
 }
 
 func arrowTableJoinError(ctx context.Context, command string, err error) (bool, error) {

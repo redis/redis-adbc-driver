@@ -4839,6 +4839,10 @@ For an eligible UNION ALL of projected joins, the module computes partial
 COUNT and SUM groups per branch and the driver merges the groups across
 branches. Set `REDIS_ARROW_SEGMENT_TABLE_JOIN=0` or
 `REDIS_ARROW_SEGMENT_UNION_GROUPS=0` to disable those paths.
+
+The module can supply groups to windows over projected joins. Eligible
+two-table joins with integer or date group keys merge up to 65,536 groups
+and 131,072 aggregate states before the driver evaluates the windows.
 Managed snapshot statistics help choose the build side
 and identify selective indexed scans. Newly published projections also record
 frequencies of up to 16 common values for low-cardinality columns, so the

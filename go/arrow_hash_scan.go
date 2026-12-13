@@ -51,6 +51,7 @@ type arrowHashScanMetrics struct {
 	managedExpandedJoinPlans                                                                                   atomic.Int64
 	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                       atomic.Int64
 	managedV4JoinPlans, managedDerivedJoinPlans                                                                atomic.Int64
+	managedWindowJoinPlans, managedWindowJoinGroups                                                            atomic.Int64
 	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
 	managedJoinPredicatePrunedPages                                                                            atomic.Int64
 	managedTableJoinBuildPrunedPages                                                                           atomic.Int64
@@ -99,6 +100,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_conditional_sums":        m.managedJoinConditionalSums.Load(),
 		"managed_v4_join_plans":                m.managedV4JoinPlans.Load(),
 		"managed_derived_join_plans":           m.managedDerivedJoinPlans.Load(),
+		"managed_window_join_plans":            m.managedWindowJoinPlans.Load(),
+		"managed_window_join_groups":           m.managedWindowJoinGroups.Load(),
 		"managed_join_memo_hits":               m.managedJoinMemoHits.Load(),
 		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
 		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),
