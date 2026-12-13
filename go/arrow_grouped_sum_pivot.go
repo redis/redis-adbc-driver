@@ -104,7 +104,7 @@ func (e *executor) arrowGroupedSumPivot(ctx context.Context, plan *selectPlan, w
 	}
 	partials, used, err := e.arrowSegmentTableJoin(ctx, pivot.plan, wp, []*Func{pivot.sum}, params)
 	var sqlErr adbc.Error
-	if errors.As(err, &sqlErr) && sqlErr.Code == adbc.StatusInvalidArgument {
+	if sqlState(err) == stateNumericRange || errors.As(err, &sqlErr) && sqlErr.Code == adbc.StatusInvalidArgument {
 		// An unrequested label can have a sum that the original CASE never evaluates.
 		return nil, false, nil
 	}
