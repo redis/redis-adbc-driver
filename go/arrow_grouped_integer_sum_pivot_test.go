@@ -122,3 +122,39 @@ func TestArrowGroupedIntegerSumPivot(t *testing.T) {
 		t.Fatalf("expected one grouped integer SUM pivot: %v", m)
 	}
 }
+
+func TestArrowGroupedIntegerSumPivotRangeFallback(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on Redis Software with the Arrow module")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
+	t.Setenv("REDIS_ARROW_GROUPED_INTEGER_SUM_PIVOT", "1")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_ipivot_rf:k,d,sales,net,q;public.it_ipivot_rd:d,m;public.it_ipivot_rs:k,store")
+	for _, table := range []string{"it_ipivot_rf", "it_ipivot_rd", "it_ipivot_rs"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec(`CREATE TABLE it_ipivot_rf AS SELECT * FROM (VALUES
+		(1,1,1::decimal(34,0),2::decimal(34,0),2),
+		(1,2,9999999999999999999999999999999999::decimal(34,0),3::decimal(34,0),1000000)) vals(k,d,sales,net,q)`)
+	h.exec(`CREATE TABLE it_ipivot_rd AS SELECT * FROM (VALUES (1,1),(2,2)) vals(d,m)`)
+	h.exec(`CREATE TABLE it_ipivot_rs AS SELECT * FROM (VALUES (1,'A'::text)) vals(k,store)`)
+	const query = `SELECT s.store,
+		SUM(CASE WHEN d.m=1 THEN f.sales*f.q ELSE 0 END),
+		SUM(CASE WHEN d.m=1 THEN f.net*f.q ELSE 0 END)
+		FROM it_ipivot_rf f JOIN it_ipivot_rd d ON f.d=d.d JOIN it_ipivot_rs s ON f.k=s.k
+		%s GROUP BY s.store`
+	// Prove the same native shape succeeds when the large unrequested branch
+	// is excluded. The full query must fall back instead of leaking its
+	// speculative arithmetic failure into the original ELSE zero.
+	for _, tc := range []struct {
+		where  string
+		pivots int64
+	}{{"WHERE d.m=1", 1}, {"", 0}} {
+		statement := fmt.Sprintf(query, tc.where)
+		h.expectRows(statement, "A|2|4")
+		if m := projectedJoinMetrics(t, h, statement); m["grouped_integer_sum_pivots"] != tc.pivots {
+			t.Fatalf("where=%q pivot count = %v, want %d", tc.where, m, tc.pivots)
+		}
+	}
+}
