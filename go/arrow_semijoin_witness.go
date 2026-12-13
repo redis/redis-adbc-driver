@@ -256,13 +256,16 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 	}
 	pin := snapshotOf(ctx).pin
 	bytesRead, keyBytesSent := 0, 0
+	// The full key list bounds every narrowed command. Reserve room for
+	// the program, page keys, and RESP framing in each pipeline slot.
+	pipeline := min(4, arrowHashScanRequestBytes/(len(fullKeyArg)+len(program)+8192))
 	for start := 0; start < len(selected); {
 		if err := pin.valid(ctx); err != nil {
 			return false
 		}
 		var requests []arrowHashRequest
 		var batchKeys [][]int64
-		for len(requests) < 4 && start < len(selected) {
+		for len(requests) < pipeline && start < len(selected) {
 			end := min(start+arrowSegmentKeysetPages, len(selected))
 			batch := selected[start:end]
 			wanted := semiWitnessBatchKeys(keys, batch)
