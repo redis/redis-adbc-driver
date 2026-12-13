@@ -29,3 +29,14 @@ Validation after resolution:
 - Python AST parsing, preservation of both conflicting metrics sets, Go
   formatting, and `git diff --check` passed. No live Redis tests or benchmarks
   were rerun for this merge-only repair.
+
+`main` advanced during the repair. Follow-up merges through `ce9dd46a8`
+also retain the dimension-bound and projected-prefix metrics. GitHub reported
+the resulting PR mergeable at `d50318a7`. The final Go and Python checks below
+were repeated after these merges; an intermediate Go run overlapped a merge
+and failed on an inconsistent compiler input, so it was discarded and rerun.
+
+Final revision: the full unit-only Go command and `go vet ./...` both passed.
+The analytical harness again passed all 200 tests with 3 skips. Python syntax,
+metric preservation and whitespace checks passed. Live integration tests and
+benchmarks were not rerun.
