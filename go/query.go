@@ -857,6 +857,7 @@ type scanIter struct {
 	semiProbes      []*Subquery
 	scalarSites     []*scalarProbeSite
 	semiProbesReady bool
+	reuseSemiKeyset bool
 	env             *evalEnv
 	cur             *aggCursor
 

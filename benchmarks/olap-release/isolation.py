@@ -865,6 +865,7 @@ def engine_worker(args):
                                     "managed_table_join_build_pruned_pages", "early_empty_joins", "typed_aggregate_residuals",
                                     "window_order_reuse_partitions",
                                     "segment_semijoin_keyset_pages", "segment_semijoin_keyset_bytes",
+                                    "segment_semijoin_positional_pages",
                                     "managed_derived_join_plans", "managed_v4_join_plans",
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",
                                     "managed_join_column_comparisons", "managed_join_conditional_sums",
