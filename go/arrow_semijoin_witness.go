@@ -42,20 +42,28 @@ type semiWitnessPlan struct {
 	filter       *semiWitnessFilter
 }
 
-func (e *executor) bindProjectedSemiWitness(ctx context.Context, sq *Subquery) (semiWitnessPlan, bool) {
+func (e *executor) bindProjectedSemiWitness(ctx context.Context, sq *Subquery, membership bool) (semiWitnessPlan, bool) {
 	sj := sq.semi
-	if sq.Kind != SubqueryExists || sj.joined || len(sj.outer) != 1 || len(sj.resid) != 1 ||
-		!sj.types[0].Kind.isInteger() || !sj.resid[0].typ.Kind.isInteger() {
+	if sq.Kind != SubqueryExists || sj.joined || len(sj.outer) != 1 || !sj.types[0].Kind.isInteger() {
 		return semiWitnessPlan{}, false
 	}
-	switch sj.resid[0].op {
-	case "<>", "<", "<=", ">", ">=":
-	default:
-		return semiWitnessPlan{}, false
+	if membership {
+		if len(sj.resid) != 0 || sj.plan.sel.Where == nil {
+			return semiWitnessPlan{}, false
+		}
+	} else {
+		if len(sj.resid) != 1 || !sj.resid[0].typ.Kind.isInteger() {
+			return semiWitnessPlan{}, false
+		}
+		switch sj.resid[0].op {
+		case "<>", "<", "<=", ">", ">=":
+		default:
+			return semiWitnessPlan{}, false
+		}
 	}
 	plan, meta := sj.plan, sj.plan.meta
 	if meta == nil || !e.sharedSemiBody(ctx, plan) || !e.scalarCohortSource(ctx, meta) || meta.SnapshotOverlay ||
-		len(meta.SnapshotSegments) != 0 || *meta.SnapshotRows > arrowSemiWitnessMaxRows || len(plan.items) != 2 {
+		len(meta.SnapshotSegments) != 0 || *meta.SnapshotRows > arrowSemiWitnessMaxRows || len(plan.items) != len(sj.resid)+1 {
 		return semiWitnessPlan{}, false
 	}
 	p := meta.SnapshotArrow
@@ -71,9 +79,16 @@ func (e *executor) bindProjectedSemiWitness(ctx context.Context, sq *Subquery) (
 		return col, exists && scale == 0
 	}
 	k, keyOK := slot(plan.items[0].expr)
-	v, witnessOK := slot(plan.items[1].expr)
-	if !keyOK || !witnessOK || !k.Type.Kind.isInteger() || !v.Type.Kind.isInteger() {
+	if !keyOK || !k.Type.Kind.isInteger() {
 		return semiWitnessPlan{}, false
+	}
+	v := k
+	if !membership {
+		var ok bool
+		v, ok = slot(plan.items[1].expr)
+		if !ok || !v.Type.Kind.isInteger() {
+			return semiWitnessPlan{}, false
+		}
 	}
 	result := semiWitnessPlan{sq: sq, key: k.field(), witness: v.field()}
 	if plan.sel.Where == nil {
@@ -118,7 +133,7 @@ func (e *executor) projectedSemiWitnessValues(ctx context.Context, probes []*Sub
 	}
 	var plans []semiWitnessPlan
 	for _, sq := range probes {
-		if plan, ok := e.bindProjectedSemiWitness(ctx, sq); ok {
+		if plan, ok := e.bindProjectedSemiWitness(ctx, sq, false); ok {
 			plans = append(plans, plan)
 		}
 	}

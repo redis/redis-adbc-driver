@@ -58,7 +58,7 @@ func (e *executor) arrowWitnessGroupedOuterJoin(ctx context.Context, plan *selec
 		if sq.semi == nil || len(witnesses) == arrowSemiWitnessMaxMembers {
 			return nil, false, nil
 		}
-		if _, ok := e.bindProjectedSemiWitness(ctx, sq); !ok {
+		if _, ok := e.bindProjectedSemiWitness(ctx, sq, false); !ok {
 			return nil, false, nil
 		}
 		for _, ref := range [...]outerRef{sq.semi.outer[0], sq.semi.resid[0].outer} {

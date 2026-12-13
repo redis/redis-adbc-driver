@@ -24,6 +24,7 @@ const (
 	arrowTableJoinExpressionCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V5"
 	arrowTableJoinConditionalCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V6"
 	arrowTableJoinTextAnyCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V7"
+	arrowTableJoinAntiPlanCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V8"
 	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations       = 5
 	arrowTableJoinV3MaxRelations     = 6
@@ -214,9 +215,9 @@ func bindArrowTableJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env
 	return bound, program, true
 }
 
-// The prepared plan returns the extrema of the keys that survived all
-// build-side WHERE filters. Only the ordered probe key has authoritative
-// bounds for every page, including an explicit NULL-only page marker.
+// The prepared plan returns bounds after build-side WHERE filters. Its
+// optional exact keys may be narrower after build-to-build semi-join
+// pruning. The ordered probe key also has a NULL-only page marker.
 func tableJoinProbePages(ack any, pruning bool, projection *arrowSegmentProjection, pages []int) (selected []int, retained bool, err error) {
 	return tableJoinProbeFieldPages(ack, pruning, projection, projection.Filter, pages)
 }
@@ -247,18 +248,20 @@ func tableJoinProbeFieldPages(ack any, pruning bool, projection *arrowSegmentPro
 	var exact []int64
 	if len(bounds) == 3 {
 		values, ok := bounds[2].([]any)
-		if !ok || len(values) == 0 || len(values) > 1024 {
+		if !ok || len(values) > 1024 {
 			return nil, false, invalid
+		}
+		if len(values) == 0 {
+			// Unlike an empty top-level reply, this acknowledgement
+			// has a retained plan that needs its final request.
+			return nil, true, nil
 		}
 		for _, value := range values {
 			key, ok := value.(int64)
-			if !ok || (len(exact) != 0 && key <= exact[len(exact)-1]) {
+			if !ok || key < lo || key > hi || (len(exact) != 0 && key <= exact[len(exact)-1]) {
 				return nil, false, invalid
 			}
 			exact = append(exact, key)
-		}
-		if exact[0] != lo || exact[len(exact)-1] != hi {
-			return nil, false, invalid
 		}
 	}
 	selected = slices.DeleteFunc(pages, func(i int) bool {
@@ -406,7 +409,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 }
 
 func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, windowRows *[][]Value, compact *arrowWitnessCountGroups, native *arrowNativeWitnessPair) ([]aggGroup, bool, error) {
-	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 || len(aggs) == 0 ||
+	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentTableJoin {
 		return nil, false, nil
@@ -414,6 +417,16 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	jp := plan.meta.join
 	if jp == nil || len(jp.items) < 2 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
 		return nil, false, nil
+	}
+	keysOnly := len(aggs) == 0
+	if keysOnly {
+		if len(jp.items) != 2 || len(plan.sel.GroupBy) == 0 || len(plan.sel.GroupBy) > 2 || len(grouping) != 0 ||
+			!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_GROUP_KEYS") {
+			return nil, false, nil
+		}
+		// The wire format requires a reduction. COUNT(*) tracks group
+		// presence while the SQL query consumes only the group keys.
+		aggs = []*Func{{Name: "COUNT", Star: true}}
 	}
 	direct := e.store.client.(*directRedisClient)
 	relations := len(jp.items)
@@ -442,9 +455,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinOptionsAny(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+		bound, program, choice, ok = bindArrowMultiJoinCapabilities(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
 			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
-			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"))
+			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
+			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"))
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -479,6 +493,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			bound.groups[i] = group.output
 		}
+	}
+	fixedGroups := !slices.ContainsFunc(bound.groups, func(col columnMeta) bool {
+		return !col.Type.Kind.isInteger() && col.Type.Kind != KindDate
+	})
+	if keysOnly && !fixedGroups {
+		return nil, false, nil
 	}
 	probeTable := jp.items[choice.order[0]].base
 	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
@@ -559,9 +579,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if len(program.TextAny) != 0 {
 		prepare = arrowTableJoinTextAnyCommand
 	}
+	if slices.ContainsFunc(program.Dimensions, func(dim arrowMultiJoinDimension) bool { return dim.Anti }) {
+		prepare = arrowTableJoinAntiPlanCommand
+	}
 	var witnessKeys []string
 	if native != nil {
-		if !direct.segmentJoinWitness || !multi || grouping != nil {
+		if !direct.segmentJoinWitness || !multi || grouping != nil || prepare == arrowTableJoinAntiPlanCommand {
 			return nil, false, nil
 		}
 		program.Witness, ok = native.tableJoinProgram(jp.items[choice.order[0]], program, bound, probePages)
@@ -585,13 +608,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, false, nil
 	}
 
-	windowInput := len(plan.windows) > 0 && len(bound.groups) > 0
-	if windowInput && !multi && !slices.ContainsFunc(bound.groups, func(col columnMeta) bool {
-		return !col.Type.Kind.isInteger() && col.Type.Kind != KindDate
-	}) {
-		// Window evaluation already needs every group. Retain a larger
-		// bounded set of fixed-width keys so joins can reduce their inputs
-		// before the driver sorts and scans the window partitions.
+	windowInput := !keysOnly && len(plan.windows) > 0 && len(bound.groups) > 0
+	if (windowInput || keysOnly) && !multi && fixedGroups {
+		// The consumer already needs every group. Retain a larger bounded
+		// set of fixed-width keys to reduce the join before materializing it.
 		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
 	}
 	if compact != nil && !compact.init(bound) {
@@ -834,6 +854,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if len(program.TextAny) > 0 {
 				m.managedJoinTextAnyPlans.Add(1)
 			}
+			if prepare == arrowTableJoinAntiPlanCommand {
+				m.managedJoinAntiPlans.Add(1)
+			}
 			if prepare == arrowTableJoinExpressionCommand || prepare == arrowTableJoinConditionalCommand || prepare == arrowTableJoinTextAnyCommand {
 				m.managedJoinExpressionPlans.Add(1)
 				m.managedJoinColumnComparisons.Add(int64(len(program.Comparisons)))
@@ -878,6 +901,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 	}
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
+	if keysOnly {
+		for i := range groups {
+			groups[i].results = nil
+		}
+	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); windowInput && used && err == nil && metrics != nil {
 		metrics.managedWindowJoinPlans.Add(1)
 		metrics.managedWindowJoinGroups.Add(int64(len(groups)))

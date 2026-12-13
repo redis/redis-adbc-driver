@@ -49,7 +49,7 @@ func (e *executor) bindNativeWitnessPair(ctx context.Context, terms []Expr) (*ar
 		if !ok || sq.Not || sq.semi == nil {
 			return nil, false
 		}
-		witness, ok := e.bindProjectedSemiWitness(ctx, sq)
+		witness, ok := e.bindProjectedSemiWitness(ctx, sq, false)
 		if !ok || sq.semi.resid[0].op != "<>" {
 			return nil, false
 		}

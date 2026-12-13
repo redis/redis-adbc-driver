@@ -2548,6 +2548,9 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 
 	groups, ok, err := e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
 	if !ok && err == nil {
+		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params)
+	}
+	if !ok && err == nil {
 		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
 	}
 	if !ok && err == nil {
@@ -3147,6 +3150,9 @@ func (e *executor) indexAggregate(ctx context.Context, plan *selectPlan, wp wher
 // them in the driver.
 func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, error) {
 	if groups, handled, err := e.unmanagedCountDistinct(ctx, plan, wp, aggs, params); handled {
+		return groups, err
+	}
+	if groups, handled, err := e.streamJoinedDistinctAnti(ctx, plan, aggs, params); handled {
 		return groups, err
 	}
 	if e.gpu != nil {

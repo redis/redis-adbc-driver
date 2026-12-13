@@ -26,6 +26,28 @@ func TestEarlyEmptyRejectsVolatileCTE(t *testing.T) {
 	}
 }
 
+func TestEarlyEmptySemijoinProofRequiresConjunction(t *testing.T) {
+	for _, tc := range []struct {
+		where string
+		proof bool
+	}{
+		{"site = 'empty' AND NOT EXISTS (SELECT 1 FROM x)", true},
+		{"site = 'empty' AND k IN (SELECT id FROM x)", true},
+		{"site = 'empty' OR EXISTS (SELECT 1 FROM x)", false},
+		{"site = 'empty' AND EXISTS (SELECT nextval('s') FROM x)", false},
+		{"site = 'empty' AND v = (SELECT id FROM x)", false},
+	} {
+		parsed, err := ParseScript("SELECT 1 FROM t WHERE " + tc.where)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proof, deferred := earlyEmptyJoinPredicate(parsed[0].Stmt.(*SelectStmt).Where)
+		if (proof != nil && deferred) != tc.proof {
+			t.Errorf("%s yielded proof %v, deferred %t", tc.where, proof, deferred)
+		}
+	}
+}
+
 func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on a verified Redis Software fixture")
@@ -33,7 +55,7 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
 		OptionStringBackend: "arrow", OptionStringQueryWorkers: "1",
 	}))
-	for _, name := range []string{"it_early_join_f", "it_early_join_i"} {
+	for _, name := range []string{"it_early_join_f", "it_early_join_i", "it_early_join_site"} {
 		h.exec("DROP TABLE IF EXISTS " + name)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + name) })
 	}
@@ -59,5 +81,30 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 	h.expectRows(filtered, "2")
 	if got := projectedJoinMetrics(t, h, filtered)["early_empty_joins"]; got != 0 {
 		t.Fatalf("proof short-circuited a nonempty input: %d", got)
+	}
+
+	h.exec("CREATE TABLE it_early_join_site (site_id BIGINT, name VARCHAR)")
+	h.exec("INSERT INTO it_early_join_site VALUES (1, 'present')")
+	const exists = `SELECT COUNT(*), SUM(f.amount)
+		FROM it_early_join_f f, it_early_join_i i, it_early_join_site s
+		WHERE f.id = i.item_id AND f.id = s.site_id AND s.name = 'wanted'
+		AND EXISTS (SELECT 1 FROM it_early_join_f p WHERE p.id = f.id AND p.amount > 5)`
+	const membership = `WITH c AS (SELECT id FROM it_early_join_f WHERE amount > 5)
+		SELECT COUNT(*), SUM(f.amount)
+		FROM it_early_join_f f, it_early_join_i i, it_early_join_site s
+		WHERE f.id = i.item_id AND f.id = s.site_id AND s.name = 'wanted'
+		AND f.id IN (SELECT id FROM c)`
+	for _, query := range []string{exists, membership} {
+		h.expectRows(query, "0|NULL")
+		if got := projectedJoinMetrics(t, h, query)["early_empty_joins"]; got != 1 {
+			t.Fatalf("expected a dimension proof before a subquery, got %d for %s", got, query)
+		}
+	}
+	h.exec("UPDATE it_early_join_site SET name = 'wanted'")
+	for _, query := range []string{exists, membership} {
+		h.expectRows(query, "4|60")
+		if got := projectedJoinMetrics(t, h, query)["early_empty_joins"]; got != 0 {
+			t.Fatalf("proof short-circuited a nonempty semijoin input: %d for %s", got, query)
+		}
 	}
 }

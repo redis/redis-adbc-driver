@@ -40,6 +40,18 @@ func (e *executor) arrowDerivedJoinAggregate(ctx context.Context, plan *selectPl
 		return nil, false, nil
 	}
 	groups, used, err := e.arrowSegmentTableJoinGroups(ctx, lower, wherePlan{residual: inner.sel.Where}, inputs, params, grouping, nil, nil, nil)
+	if !used && err == nil && arrowReadOptimizationEnabled("REDIS_ARROW_DISJOINT_JOIN_BRANCHES") {
+		if branches, ok := disjointDerivedJoinBranches(lower); ok {
+			for _, where := range branches {
+				var branch []aggGroup
+				branch, used, err = e.arrowSegmentTableJoinGroups(ctx, lower, wherePlan{residual: where}, inputs, params, grouping, nil, nil, nil)
+				if !used || err != nil {
+					return nil, used, err
+				}
+				groups = append(groups, branch...)
+			}
+		}
+	}
 	if err != nil || !used {
 		return nil, used, err
 	}
@@ -54,6 +66,65 @@ func (e *executor) arrowDerivedJoinAggregate(ctx context.Context, plan *selectPl
 		metrics.managedDerivedJoinPlans.Add(1)
 	}
 	return groups, true, nil
+}
+
+// Split an OR of two exact text conjunctions only when a grouped source
+// column takes different values in the branches. The branches then cannot
+// share a group, so each module result is already the final aggregate for
+// its keys. For example, opposite country pairs in a shipping query can
+// narrow each of the joined country aliases independently.
+func disjointDerivedJoinBranches(plan *selectPlan) ([2]Expr, bool) {
+	var result [2]Expr
+	var alternatives *Binary
+	var common []Expr
+	for _, term := range conjuncts(plan.sel.Where, nil) {
+		if b, ok := term.(*Binary); ok && b.Op == "OR" && !b.nested {
+			if alternatives != nil {
+				return result, false
+			}
+			alternatives = b
+		} else {
+			common = append(common, term)
+		}
+	}
+	if alternatives == nil {
+		return result, false
+	}
+	terms := [2]Expr{alternatives.L, alternatives.R}
+	values := [2]map[string]string{}
+	for i, branch := range terms {
+		values[i] = make(map[string]string)
+		for _, term := range conjuncts(branch, nil) {
+			col, op, value, ok := arrowMultiJoinTextComparison(plan.meta, term)
+			if _, duplicate := values[i][col.Name]; !ok || op != "eq" || duplicate {
+				return result, false
+			}
+			values[i][col.Name] = value
+		}
+		if len(values[i]) < 2 {
+			return result, false
+		}
+	}
+	for _, group := range plan.sel.GroupBy {
+		col, ok := arrowFixedColumn(plan.meta, group)
+		if !ok {
+			continue
+		}
+		l, left := values[0][col.Name]
+		r, right := values[1][col.Name]
+		if left && right && l != r {
+			for i, branch := range terms {
+				result[i] = andAll(common)
+				if result[i] == nil {
+					result[i] = branch
+				} else {
+					result[i] = &Binary{Op: "AND", L: result[i], R: branch}
+				}
+			}
+			return result, true
+		}
+	}
+	return result, false
 }
 
 // Lower the module's reduction inputs only. The caller still evaluates the
