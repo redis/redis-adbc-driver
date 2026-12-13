@@ -53,6 +53,9 @@ same-binary controls remain attributed only to the frozen measured source;
 upstream native paths can bypass the new raw-row rollup mechanisms. A separate
 correctness-only EC2 smoke does not establish performance of the integrated head.
 
-Integrated-tree verification: full sequential Go unit tests and `go vet ./...`
-passed. Formatting and `git diff --check` passed. Redis-dependent cases skip
-without an endpoint; those skips do not validate Redis Software compatibility.
+Initial integrated-tree verification: `go vet ./...`, formatting and diff
+checks passed. The full sequential unit suite failed newly merged
+`TestLocalJoinQ19PartDisjunction`: its expected Search terms were absent while
+a part-brand candidate and exact residual remained. This is under investigation;
+no successful integrated-head validation is claimed. Redis-dependent cases skip
+without an endpoint.
