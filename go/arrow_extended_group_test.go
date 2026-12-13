@@ -44,7 +44,7 @@ func TestArrowExtendedJoinDecimalAndWideGroups(t *testing.T) {
 	}
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION",
 		"public.it_v4_group_customer:k,n,name:text,balance,address:text,phone:text,note:text;"+
-			"public.it_v4_group_orders:k,c;public.it_v4_group_fact:o,price,flag;public.it_v4_group_nation:n,label")
+			"public.it_v4_group_orders:k,c;public.it_v4_group_fact:o,price,flag:text;public.it_v4_group_nation:n,label:text")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	for _, name := range []string{"customer", "orders", "fact", "nation"} {
 		table := "it_v4_group_" + name
@@ -56,7 +56,7 @@ func TestArrowExtendedJoinDecimalAndWideGroups(t *testing.T) {
  (2,1,'Ben',CAST(0.05 AS DECIMAL(15,2)),'East','222',NULL)
  ) c(k,n,name,balance,address,phone,note)`)
 	h.exec("CREATE TABLE it_v4_group_orders AS SELECT * FROM (VALUES (11,1),(12,2)) o(k,c)")
-	h.exec(`CREATE TABLE it_v4_group_fact AS SELECT * FROM (VALUES
+	h.exec(`CREATE TABLE it_v4_group_fact AS SELECT o, CAST(price AS DECIMAL(15,2)) AS price, flag FROM (VALUES
  (11,CAST(58.20 AS DECIMAL(15,2)),'R'),(11,41.80,'R'),(12,10.00,'R'),(12,7.00,'N')
  ) f(o,price,flag)`)
 	h.exec("CREATE TABLE it_v4_group_nation AS SELECT * FROM (VALUES (1,'Canada')) n(n,label)")
@@ -69,7 +69,7 @@ func TestArrowExtendedJoinDecimalAndWideGroups(t *testing.T) {
 	h.expectRows(query, want...)
 	t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "1")
 	h.expectRows(query, want...)
-	if m := projectedJoinMetrics(t, h, query); m["managed_table_join_plans"] != 1 {
+	if m := projectedJoinMetrics(t, h, query); m["managed_v4_join_plans"] != 1 {
 		t.Fatalf("expected one projected table join for exact decimal and wide groups: %v", m)
 	}
 }
