@@ -47,18 +47,21 @@ func TestProjectedUnionOperandsKeepGlobalDistinct(t *testing.T) {
 	}
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_uo_fact:d,k,ord,q,amt,lane;public.it_uo_item:k,b,c,g,m,label;"+
-		"public.it_uo_date:k,y;public.it_uo_return:ord,k,qty,amt")
+		"public.it_uo_nonconstant:k,b,c,g,m,label;public.it_uo_date:k,y;public.it_uo_return:ord,k,qty,amt")
 	t.Setenv("REDIS_ARROW_SHARED_UNION_DISTINCT", "1")
-	for _, name := range []string{"it_uo_fact", "it_uo_item", "it_uo_date", "it_uo_return"} {
+	for _, name := range []string{"it_uo_fact", "it_uo_item", "it_uo_nonconstant", "it_uo_date", "it_uo_return"} {
 		h.exec("DROP TABLE IF EXISTS " + name)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + name) })
 	}
 	h.exec(`CREATE TABLE it_uo_fact AS SELECT * FROM (VALUES
 		(1,1,10,5,12.00,1),(1,2,11,3,10.00,2),(1,2,12,4,11.00,3),
 		(1,4,13,100,100.00,3)) t(d,k,ord,q,amt,lane)`)
-	h.exec(`CREATE TABLE it_uo_item AS SELECT * FROM (VALUES
+	// The unreferenced item varies every output field except g, making NULL
+	// the only constant across rows matching the original label filter.
+	const createItem = `CREATE TABLE %s AS SELECT * FROM (VALUES
 		(1,9,2,CAST(NULL AS INTEGER),4,'wanted'),(2,9,2,NULL,4,'wanted'),
-		(2,9,2,NULL,4,'wanted'),(4,8,5,7,9,'excluded')) t(k,b,c,g,m,label)`)
+		(2,9,2,NULL,4,'wanted'),(3,8,5,%s,9,'wanted'),(4,8,5,7,9,'excluded')) t(k,b,c,g,m,label)`
+	h.exec(fmt.Sprintf(createItem, "it_uo_item", "NULL"))
 	h.exec(`CREATE TABLE it_uo_date AS SELECT * FROM (VALUES (1,2001),(2,2002)) t(k,y)`)
 	h.exec(`CREATE TABLE it_uo_return AS SELECT * FROM (VALUES
 		(10,1,2,2.00),(10,2,50,50.00),
@@ -79,11 +82,20 @@ func TestProjectedUnionOperandsKeepGlobalDistinct(t *testing.T) {
 		}
 	}
 
-	// The extra admissible item changes every possible constant. No fact
-	// references it, so the original global set is unchanged by the insert.
-	h.exec(`INSERT INTO it_uo_item VALUES (3,8,5,7,9,'wanted')`)
-	h.expectRows(query, "2001|9|2|NULL|4|2|7|21.00")
-	if m := projectedJoinMetrics(t, h, query); m["projected_union_operand_arms"] != 0 {
-		t.Fatalf("nonconstant eligible item rows were ignored: %v", m)
+	// Give the unreferenced matching item a non-NULL g in a fresh
+	// immutable projection so the only change is the failed constant proof.
+	h.exec(fmt.Sprintf(createItem, "it_uo_nonconstant", "7"))
+	func() {
+		store, ctx, pin := h.inspectionSnapshot(h.rawClient())
+		defer pin.release()
+		item := snapshotTableTest(t, store, ctx, "it_uo_nonconstant")
+		if item.SnapshotArrow == nil || item.SnapshotOverlay || len(item.SnapshotSegments) != 0 {
+			t.Fatal("nonconstant items require an immutable projection")
+		}
+	}()
+	nonconstant := strings.ReplaceAll(query, "it_uo_item", "it_uo_nonconstant")
+	h.expectRows(nonconstant, "2001|9|2|NULL|4|2|7|21.00")
+	if m := projectedJoinMetrics(t, h, nonconstant); m["projected_union_operand_arms"] != 0 || m["shared_union_distincts"] != 1 {
+		t.Fatalf("nonconstant eligible item rows must use the shared DISTINCT fallback: %v", m)
 	}
 }
