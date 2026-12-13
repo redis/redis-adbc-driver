@@ -1027,6 +1027,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, used, err
 		}
 	}
+	if capture, _ := ctx.Value(projectedRollupAverageKey{}).(*projectedRollupAverage); capture != nil && capture.plan == plan {
+		capture.groups, used, err = mergeArrowFixedGroupStates(bound, aggs, read)
+		return nil, used, err
+	}
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if keysOnly {
 		for i := range groups {
