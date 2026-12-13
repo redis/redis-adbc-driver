@@ -16,9 +16,9 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
-	anti, conditional, textAny, missingV5 bool
-	optionalLimit                         int
-	calls                                 int
+	anti, conditional, textAny, prefixAggregate, missingV5 bool
+	optionalLimit                                          int
+	calls                                                  int
 }
 
 func (*arrowModuleCapabilityReplies) DialHook(next goredis.DialHook) goredis.DialHook {
@@ -48,6 +48,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.conditional
 			case arrowTableJoinTextAnyCommand:
 				present = h.textAny
+			case arrowSegmentPrefixAggregateCommand:
+				present = h.prefixAggregate
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			}
@@ -119,6 +121,36 @@ func TestArrowModuleTextAnyCapabilityIsIndependent(t *testing.T) {
 			}
 			if client.segmentJoinTextAny != tc.want {
 				t.Fatalf("V7=%v want %v", client.segmentJoinTextAny, tc.want)
+			}
+		})
+	}
+}
+
+func TestArrowModulePrefixAndTextAnyCapabilitiesAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		textAny, prefix         bool
+		limit                   int
+		wantTextAny, wantPrefix bool
+	}{
+		{"both", true, true, -1, true, true},
+		{"prefix only", false, true, -1, false, true},
+		{"text any only", true, false, -1, true, false},
+		{"neither", false, false, -1, false, false},
+		{"truncated before text any", true, true, 16, false, false},
+		{"truncated before prefix", true, true, 17, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{conditional: true, textAny: tc.textAny,
+				prefixAggregate: tc.prefix, optionalLimit: tc.limit}
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinTextAny != tc.wantTextAny || client.segmentPrefixAggregate != tc.wantPrefix {
+				t.Fatalf("text any=%v prefix=%v, want text any=%v prefix=%v",
+					client.segmentJoinTextAny, client.segmentPrefixAggregate, tc.wantTextAny, tc.wantPrefix)
 			}
 		})
 	}
