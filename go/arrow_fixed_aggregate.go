@@ -74,6 +74,8 @@ type arrowFixedBinding struct {
 	conditionalSums bool
 	joinCases       map[int]arrowJoinCaseInput
 	groupLimit      int
+
+	strictCountBatch bool
 }
 
 func (b *arrowFixedBinding) slot(col columnMeta) int {
@@ -508,6 +510,7 @@ func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, accumulators 
 		}
 	}
 	groupValues := make([]Value, len(keys))
+	remaining := int64(rows)
 	for row := 0; row < int(batch.NumRows()); row++ {
 		for i, key := range keys {
 			t := b.groups[i].Type
@@ -526,6 +529,12 @@ func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, accumulators 
 			n := counts[i].Value(row)
 			if counts[i].IsNull(row) || n < 0 || n > int64(rows) || values[i].IsNull(row) != (n == 0 || acc.fn.Name == "COUNT") {
 				return invalid
+			}
+			if b.strictCountBatch && acc.fn.Name == "COUNT" && acc.fn.Star {
+				if n > remaining {
+					return invalid
+				}
+				remaining -= n
 			}
 			if acc.fn.Name == "COUNT" || n == 0 {
 				acc.count += n
