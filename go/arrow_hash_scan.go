@@ -117,6 +117,7 @@ type arrowHashScanMetrics struct {
 	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                        atomic.Int64
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
+	loweredDateMemberships                                                                                     atomic.Int64
 	reusedGroupedDerived                                                                                       atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
 	cteDerivedUnionDistinctPushes                                                                              atomic.Int64
@@ -276,6 +277,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
+		"lowered_date_memberships":          m.loweredDateMemberships.Load(),
 		"reused_grouped_derived":            m.reusedGroupedDerived.Load(),
 		"reused_grouped_having_subtotal":    m.reusedGroupedHavingSubtotal.Load(),
 		"cte_union_pushes":                  m.cteUnionScans.Load(),
