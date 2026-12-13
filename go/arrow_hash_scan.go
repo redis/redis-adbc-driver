@@ -66,13 +66,13 @@ type arrowHashScanMetrics struct {
 	managedTableJoinPipelines                                                                                  atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
+	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
 	managedUnionJoinBranches                                                                                   atomic.Int64
 	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands, snowflakePrunedJoinSelections                atomic.Int64
-	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
 	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows                          atomic.Int64
 	fixedWidthMaterializedJoinRows, denseJoinBuildRows, disjointJoinInputs                                     atomic.Int64
 	fixedWidthFullJoinRows                                                                                     atomic.Int64
@@ -143,6 +143,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_join_plans":              m.managedStarJoinPlans.Load(),
 		"managed_cohort_pages":                 m.managedCohortPages.Load(),
 		"columnar_typed_join_key_lookups":      m.columnarTypedJoinKeyLookups.Load(),
+		"snowflake_cross_key_build_rows":       m.snowflakeCrossKeyBuildRows.Load(),
+		"snowflake_cross_key_lookups":          m.snowflakeCrossKeyLookups.Load(),
+		"snowflake_date_sideways_demands":      m.snowflakeDateSidewaysDemands.Load(),
 		"columnar_join_probe_rows":             m.columnarJoinProbeRows.Load(),
 		"columnar_join_input_rows":             m.columnarJoinRows.Load(),
 		"managed_star_pages":                   m.managedStarPages.Load(),
@@ -160,9 +163,6 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_segment_skipped":              m.managedSegmentSkipped.Load(),
 		"star_range_index_scans":               m.starRangeIndexScans.Load(),
 		"streamed_join_empty_fact_keys":        m.emptyFactKeyIntersections.Load(),
-		"snowflake_cross_key_build_rows":       m.snowflakeCrossKeyBuildRows.Load(),
-		"snowflake_cross_key_lookups":          m.snowflakeCrossKeyLookups.Load(),
-		"snowflake_date_sideways_demands":      m.snowflakeDateSidewaysDemands.Load(),
 		"snowflake_range_demands":              m.snowflakeRangeDemands.Load(),
 		"snowflake_pruned_join_selections":     m.snowflakePrunedJoinSelections.Load(),
 		"window_order_reuse_partitions":        m.windowOrderReusePartitions.Load(),

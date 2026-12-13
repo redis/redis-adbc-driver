@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 )
@@ -44,6 +45,7 @@ func crossProbeFixture(probeRows int) (*starShape, *colStore) {
 }
 
 func TestSnowflakeCrossKeyProbe(t *testing.T) {
+	t.Setenv("REDIS_ARROW_SNOWFLAKE_EARLY_INTEGER_RESIDUAL", "1")
 	// Derive the full stream independently so a reordered duplicate, missing
 	// row or falsely narrowed multi-match source is observable.
 	var want [][3]int32
@@ -85,6 +87,56 @@ func TestSnowflakeCrossKeyProbe(t *testing.T) {
 		if gate == "0" && lookups != 0 || gate == "1" && lookups != 3 {
 			t.Fatalf("gate %s recorded %d compound lookups", gate, lookups)
 		}
+	}
+}
+
+func TestSQLSnowflakeCrossKeyProbe(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on verified Redis Software with the Arrow module")
+	}
+	t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN", "0")
+	t.Setenv("REDIS_ARROW_SEGMENT_STAR_JOIN", "0")
+	t.Setenv("REDIS_ARROW_SEGMENT_MULTI_JOIN", "0")
+	t.Setenv("REDIS_ARROW_STAR_RANGE_DEMAND", "0")
+	oldFact := snowflakeMinFactRows
+	snowflakeMinFactRows = 1
+	t.Cleanup(func() { snowflakeMinFactRows = oldFact })
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow", OptionStringQueryWorkers: "1",
+	}))
+	tables := []string{"it_sfc_sales", "it_sfc_sold", "it_sfc_inv", "it_sfc_stock_date", "it_sfc_zone"}
+	h.dropTables(tables...)
+	t.Cleanup(func() { h.dropTables(tables...) })
+	h.exec(`CREATE TABLE it_sfc_sales AS SELECT i AS id, i%1400 AS item,
+		CAST(i%256 AS VARCHAR) AS sold, CAST('a' AS VARCHAR) AS zone FROM generate_series(0,1535) g(i)`)
+	h.exec(`CREATE TABLE it_sfc_sold AS SELECT CAST(i AS VARCHAR) AS id, i%8 AS week,
+		CASE WHEN i<8 THEN 1 ELSE 0 END AS yr FROM generate_series(0,255) g(i)`)
+	h.exec(`CREATE TABLE it_sfc_inv AS SELECT i%1400 AS item, i/1400 AS stock_day, i%11 AS qty FROM generate_series(0,2799) g(i)`)
+	h.exec(`CREATE TABLE it_sfc_stock_date AS SELECT i AS id, i AS week FROM generate_series(0,1) g(i)`)
+	h.exec(`CREATE TABLE it_sfc_zone AS SELECT CAST('a' AS VARCHAR) AS zone`)
+	const sql = `SELECT COUNT(*),SUM(f.id),SUM(i.qty) FROM it_sfc_sales f
+		JOIN it_sfc_inv i ON f.item=i.item JOIN it_sfc_sold s ON f.sold=s.id
+		JOIN it_sfc_stock_date b ON i.stock_day=b.id JOIN it_sfc_zone z ON f.zone=z.zone
+		WHERE s.yr=1 AND s.week=b.week`
+	var count, fact, stock int64
+	for i := int64(0); i < 1536; i++ {
+		day := i % 256
+		if day < 2 {
+			count++
+			fact += i
+			stock += (i%1400 + 1400*day) % 11
+		}
+	}
+	want := fmt.Sprintf("%d|%d|%d", count, fact, stock)
+	for _, gate := range []string{"0", "1"} {
+		t.Setenv("REDIS_ARROW_SNOWFLAKE_CROSS_KEY_PROBE", gate)
+		h.expectRows(sql, want)
+		metrics := projectedJoinMetrics(t, h, sql)
+		lookups, built := metrics["snowflake_cross_key_lookups"], metrics["snowflake_cross_key_build_rows"]
+		if gate == "0" && (lookups != 0 || built != 0) || gate == "1" && (lookups != 12 || built != 2800) {
+			t.Fatalf("gate %s recorded %d cross probes across %d build rows; diagnostics %v", gate, lookups, built, metrics)
+		}
+		t.Logf("gate %s recorded %d cross probes across %d build rows", gate, lookups, built)
 	}
 }
 
