@@ -45,9 +45,10 @@ type arrowHashScanMetrics struct {
 	preaggregatedLeftJoin                                                                                      atomic.Int64
 	managedLeftCountPages                                                                                      atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
-	segmentSemiPositionalPages                                                                                 atomic.Int64
+	segmentSemiReusedPages, segmentSemiPositionalPages                                                         atomic.Int64
 	segmentSemiWitnessPages, segmentSemiWitnessBytes                                                           atomic.Int64
 	reusedGroupedJoin                                                                                          atomic.Int64
+	managedWeightedJoinRows, managedWeightedProjectedJoinRows                                                  atomic.Int64
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
@@ -89,11 +90,14 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
+		"managed_weighted_join_rows":           m.managedWeightedJoinRows.Load(),
+		"managed_weighted_projected_join_rows": m.managedWeightedProjectedJoinRows.Load(),
 		"managed_preaggregated_join_rows":      m.managedPreaggregatedJoinRows.Load(),
 		"preaggregated_left_join":              m.preaggregatedLeftJoin.Load(),
 		"managed_left_count_pages":             m.managedLeftCountPages.Load(),
 		"segment_semijoin_keyset_pages":        m.segmentSemiKeysetPages.Load(),
 		"segment_semijoin_keyset_bytes":        m.segmentSemiKeysetBytes.Load(),
+		"segment_semijoin_reused_pages":        m.segmentSemiReusedPages.Load(),
 		"segment_semijoin_positional_pages":    m.segmentSemiPositionalPages.Load(),
 		"segment_semijoin_witness_pages":       m.segmentSemiWitnessPages.Load(),
 		"segment_semijoin_witness_bytes":       m.segmentSemiWitnessBytes.Load(),

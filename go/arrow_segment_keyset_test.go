@@ -56,7 +56,7 @@ func TestCompleteProjectedSemiKeysetPositionalReplies(t *testing.T) {
 			if err != nil || !slices.Equal(keys, []string{"absent", "null"}) {
 				t.Fatalf("got %v, %v", keys, err)
 			}
-			if got := metrics.segmentSemiPositionalPages.Load(); (got == 1) != (mode == "1") {
+			if got := metrics.segmentSemiPositionalPages.Load(); got != metrics.segmentSemiReusedPages.Load() || (got == 1) != (mode == "1") {
 				t.Fatalf("positional pages %d with setting %s", got, mode)
 			}
 			it.semiProbes = append(it.semiProbes, &Subquery{})
@@ -90,7 +90,7 @@ func TestArrowProjectedSemiKeyset(t *testing.T) {
 	h.expectRows("SELECT COUNT(*) FROM it_arrow_keyset_outer o WHERE EXISTS (SELECT 1 FROM it_arrow_keyset_inner i WHERE i.k = o.k)", "101")
 }
 
-func TestArrowProjectedSemiKeysetPositional(t *testing.T) {
+func TestArrowProjectedSemiKeysetReuse(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_KEYSET_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_KEYSET_EXTERNAL_TEST=1 on Redis Software with ARROW.SEGMENT.KEYSET")
 	}
@@ -110,12 +110,13 @@ func TestArrowProjectedSemiKeysetPositional(t *testing.T) {
 		t.Setenv("REDIS_ARROW_SEGMENT_KEYSET_REUSE", mode)
 		h.expectRows(q, "20769|392899296|103849")
 		m := projectedJoinMetrics(t, h, q)
-		pages, bytes, positional := m["segment_semijoin_keyset_pages"], m["segment_semijoin_keyset_bytes"], m["segment_semijoin_positional_pages"]
+		pages, bytes, reused := m["segment_semijoin_keyset_pages"], m["segment_semijoin_keyset_bytes"], m["segment_semijoin_reused_pages"]
 		if mode == "0" {
 			baselinePages, baselineBytes = pages, bytes
 		}
-		if pages == 0 || pages != baselinePages || bytes == 0 || bytes != baselineBytes || (positional > 0) != (mode == "1") {
-			t.Fatalf("setting %s did not preserve keyset work or select the expected decoder: %v", mode, m)
+		if pages == 0 || pages != baselinePages || bytes == 0 || bytes != baselineBytes || (reused > 0) != (mode == "1") {
+			t.Fatalf("setting %s did not preserve keyset work or select the expected scan: %v", mode, m)
 		}
+		t.Logf("setting %s read %d bitmap pages and %d bytes, reused %d outer pages", mode, pages, bytes, reused)
 	}
 }

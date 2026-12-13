@@ -11,7 +11,8 @@
   original full-page preparation. Projection eligibility, snapshot pin
   checks and module refusal handling continue through the existing path.
 - Set `REDIS_ARROW_SEGMENT_KEYSET_REUSE=0` for the previous strategy.
-  Read `segment_semijoin_positional_pages` to count pages that use the
-  positional decoder with complete projected semi-join membership.
+  Read `segment_semijoin_reused_pages` for pages that skip batch preparation
+  with complete projected membership, and `segment_semijoin_positional_pages`
+  for the subset that also uses the positional decoder.
 
 [Intent](intent.md) · [Verification plan](plan.md)

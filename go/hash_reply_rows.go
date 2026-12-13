@@ -229,6 +229,18 @@ func (it *scanIter) hasCompleteSemiKeysets() bool {
 	return true
 }
 
+func (it *scanIter) recordSemiKeysetPage(rows int, positional bool) {
+	if rows == 0 || !it.hasCompleteSemiKeysets() {
+		return
+	}
+	if m, _ := it.env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+		m.segmentSemiReusedPages.Add(1)
+		if positional {
+			m.segmentSemiPositionalPages.Add(1)
+		}
+	}
+}
+
 // rowMap is the map the next decoded row is written into: the row map the
 // residual last rejected, which nothing else holds, a transient scan's row
 // its caller is done with (recycle), or a new one. Reusing it overwrites its
@@ -266,11 +278,7 @@ func (it *scanIter) keepReplies(keys, fields []string, values [][]any) ([]string
 		}
 		return it.keep(keys, rows)
 	}
-	if len(values) != 0 && it.hasCompleteSemiKeysets() {
-		if m, _ := it.env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
-			m.segmentSemiPositionalPages.Add(1)
-		}
-	}
+	it.recordSemiKeysetPage(len(values), true)
 	if it.diagnostics != nil {
 		it.diagnostics.processed.Add(int64(len(values)))
 	}

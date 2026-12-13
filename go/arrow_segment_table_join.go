@@ -602,6 +602,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 		}
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
+		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
 		var buildDictionaries, probeDictionaries int64
 		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
@@ -654,6 +655,22 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 						return errorf(adbc.StatusInvalidData, "invalid Arrow segment preaggregation receipt")
 					}
 					collapsed = rows
+				}
+				// The module may repeat build metadata for each probe batch.
+				// Track each optional diagnostic once per prepared join.
+				for _, receipt := range []struct {
+					key   string
+					count *int64
+				}{
+					{"redis.arrow.weighted_build_rows", &weightedRows},
+					{"redis.arrow.weighted_projected_build_rows", &weightedProjectedRows},
+				} {
+					if value, ok := batch.Schema().Metadata().GetValue(receipt.key); ok {
+						n, err := strconv.ParseInt(value, 10, 64)
+						if err == nil && n > 0 && n <= arrowTableJoinBuildRows {
+							*receipt.count = max(*receipt.count, n)
+						}
+					}
 				}
 				if value, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_text_build_dictionaries"); ok {
 					n, parseErr := strconv.ParseInt(value, 10, 64)
@@ -724,6 +741,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedJoinTextBuild.Add(buildDictionaries)
 			m.managedJoinTextProbe.Add(probeDictionaries)
 			m.managedPreaggregatedJoinRows.Add(collapsed)
+			m.managedWeightedJoinRows.Add(weightedRows)
+			m.managedWeightedProjectedJoinRows.Add(weightedProjectedRows)
 			if multi {
 				m.managedMultiJoinPlans.Add(1)
 			}
