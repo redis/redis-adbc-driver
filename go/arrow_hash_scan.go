@@ -78,7 +78,7 @@ type arrowHashScanMetrics struct {
 	windowPrefixAggregateRows, windowCompactSumRows, windowSharedFrameRows                                     atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
 	segmentRangeCountPages, segmentRangeCountRows, segmentRangeCountRetainedRows, segmentRangeCountReplyBytes  atomic.Int64
-	segmentRangeCountProbes, segmentRangeCountInputs                                                           atomic.Int64
+	segmentRangeCountProbes, segmentRangeCountInputs, segmentLeftPairCountProbes                               atomic.Int64
 	typedAggregateResiduals                                                                                    atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
@@ -162,6 +162,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"star_range_index_scans":               m.starRangeIndexScans.Load(),
 		"streamed_join_empty_fact_keys":        m.emptyFactKeyIntersections.Load(),
 		"snowflake_range_demands":              m.snowflakeRangeDemands.Load(),
+		"segment_left_pair_count_probes":       m.segmentLeftPairCountProbes.Load(),
 		"segment_range_count_pages":            m.segmentRangeCountPages.Load(),
 		"segment_range_count_inputs":           m.segmentRangeCountInputs.Load(),
 		"segment_range_count_probes":           m.segmentRangeCountProbes.Load(),

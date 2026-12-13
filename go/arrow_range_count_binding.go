@@ -13,6 +13,7 @@ import (
 // replaced by exact counts keyed by the warehouse key. Date and warehouse
 // key uniqueness still needs a statement-local proof from the exact rows.
 type arrowRangeCountBinding struct {
+	leftPair                                                              *arrowLeftPairCount
 	inventory, date, warehouse                                            *joinItem
 	inventoryItem, inventoryBucket, inventoryQuantity, inventoryWarehouse string
 	retainedItem, retainedThreshold, retainedBucket                       string
