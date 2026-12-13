@@ -863,6 +863,7 @@ def engine_worker(args):
                                     "segment_range_count_pages", "segment_range_count_rows", "segment_range_count_retained_rows",
                                     "segment_range_count_reply_bytes", "segment_range_count_inputs", "segment_range_count_probes",
                                     "projected_snowflake_key_pages", "projected_snowflake_key_rows",
+                                    "segment_left_pair_count_probes",
                                     "streamed_join_empty_fact_keys",
                                     "managed_join_text_build_dictionaries",
                                     "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",

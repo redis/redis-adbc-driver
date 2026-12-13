@@ -17,6 +17,9 @@ var errArrowRangeInputLimit = errors.New("Arrow range count input exceeds work l
 
 type arrowRangeInput struct {
 	probe      arrowRangeProbe
+	pairProbe  arrowRangeProbe
+	hasPair    bool
+	copies     int64
 	keys       []Value
 	increments []int64
 }
@@ -50,6 +53,23 @@ func (e *executor) arrowSegmentRangeAggregate(ctx context.Context, plan *selectP
 	}
 
 	env := e.newEnv(ctx, plan.meta.types(), params)
+	if arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_LEFT_PAIR_COUNT") {
+		if pair := e.bindArrowLeftPairCount(ctx, plan, bound); pair != nil {
+			candidate := *bound
+			pruned := *bound.join
+			pruned.items = pruned.items[:len(pruned.items)-1]
+			candidate.join, candidate.leftPair = &pruned, pair
+			if groups, used, err := e.executeRangeCount(ctx, &candidate, env, params, inventory, fields, buckets, warehouse); used || err != nil {
+				return groups, used, err
+			}
+		}
+	}
+	return e.executeRangeCount(ctx, bound, env, params, inventory, fields, buckets, warehouse)
+}
+
+func (e *executor) executeRangeCount(ctx context.Context, bound *arrowRangeCountBinding, env *evalEnv, params []Value,
+	inventory *tableMeta, fields arrowRangeCountPlan, buckets map[int64]int64, warehouse map[int64]Value,
+) ([]aggGroup, bool, error) {
 	inputs, probes, used, err := e.collectRangeCountInputs(ctx, bound, env, params)
 	if !used || err != nil {
 		return nil, used, err
@@ -61,6 +81,11 @@ func (e *executor) arrowSegmentRangeAggregate(ctx context.Context, plan *selectP
 	if !handled || err != nil {
 		return nil, handled, err
 	}
+	if bound.leftPair != nil {
+		if usable, err := e.readArrowLeftPairCounts(ctx, bound.leftPair, inputs); !usable || err != nil {
+			return nil, usable, err
+		}
+	}
 	groups, err := e.reduceRangeCounts(ctx, bound, env, inputs, probes, matches, warehouse)
 	if errors.Is(err, errArrowRangeInputLimit) {
 		return nil, false, nil
@@ -69,6 +94,9 @@ func (e *executor) arrowSegmentRangeAggregate(ctx context.Context, plan *selectP
 		return nil, true, err
 	}
 	e.diagnostics.setPhase("managed_arrow_segment_range_count")
+	if bound.leftPair != nil {
+		e.diagnostics.setPhase("managed_arrow_segment_left_pair_count")
+	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		metrics.segmentRangeCountProbes.Add(int64(len(probes)))
 		metrics.segmentRangeCountInputs.Add(int64(len(inputs)))
@@ -205,6 +233,11 @@ func (e *executor) collectRangeCountInputs(ctx context.Context, bound *arrowRang
 	env *evalEnv, params []Value,
 ) ([]arrowRangeInput, []arrowRangeProbe, bool, error) {
 	need := map[string]bool{bound.retainedItem: true, bound.retainedBucket: true, bound.retainedThreshold: true}
+	if bound.leftPair != nil {
+		for _, name := range bound.leftPair.inputs {
+			need[name] = true
+		}
+	}
 	for _, ref := range bound.groupRefs {
 		if !strings.HasPrefix(ref.Name, bound.warehouse.prefix) {
 			need[ref.Name] = true
@@ -236,7 +269,14 @@ func (e *executor) collectRangeCountInputs(ctx context.Context, bound *arrowRang
 			if len(distinct) > arrowRangeProbeLimit {
 				return errArrowRangeInputLimit
 			}
-			input := arrowRangeInput{probe: p, keys: make([]Value, len(bound.groupRefs)), increments: make([]int64, len(bound.aggregates))}
+			input := arrowRangeInput{probe: p, copies: 1, keys: make([]Value, len(bound.groupRefs)), increments: make([]int64, len(bound.aggregates))}
+			if bound.leftPair != nil {
+				pair, nonNull, valid := bound.leftPair.collect(row)
+				if !valid {
+					return errArrowRangeInputLimit
+				}
+				input.pairProbe, input.hasPair = pair, nonNull
+			}
 			for i, ref := range bound.groupRefs {
 				value, exists := row[ref.Name]
 				if !exists {
@@ -324,14 +364,18 @@ func (e *executor) reduceRangeCounts(ctx context.Context, bound *arrowRangeCount
 				groups[key] = group
 				ordered = append(ordered, group)
 			}
+			if match.count > math.MaxInt64/input.copies {
+				return nil, errArrowRangeInputLimit
+			}
+			copies := match.count * input.copies
 			for i, inc := range input.increments {
 				if inc == 0 {
 					continue
 				}
-				if group.totals[i] > math.MaxInt64-match.count {
+				if group.totals[i] > math.MaxInt64-copies {
 					return nil, errArrowRangeInputLimit
 				}
-				group.totals[i] += match.count
+				group.totals[i] += copies
 			}
 		}
 	}

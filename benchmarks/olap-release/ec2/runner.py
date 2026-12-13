@@ -86,6 +86,7 @@ def arrow_worker_config(scan, suite):
             'public.catalog_sales:cs_sold_date_sk,cs_quantity,cs_item_sk,cs_list_price,'
             'cs_ext_sales_price,cs_bill_customer_sk,cs_ship_addr_sk,cs_ship_date_sk,cs_order_number,'
             'cs_bill_cdemo_sk,cs_bill_hdemo_sk,cs_promo_sk',
+            'public.catalog_returns:cr_order_number,cr_item_sk',
             'public.date_dim:d_date_sk,d_year,d_moy,d_qoy,d_date,d_month_seq',
             'public.item:i_item_sk,i_category_id,i_category,i_manager_id,i_brand_id,i_brand:text,i_manufact_id',
             'public.inventory:inv_quantity_on_hand,inv_item_sk,inv_date_sk,inv_warehouse_sk',
