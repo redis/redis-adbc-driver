@@ -51,9 +51,18 @@ func bindArrowSegmentLike(meta *tableMeta, expr Expr) (columnMeta, string, strin
 }
 
 func (e *executor) readArrowProjectedLeftCounts(ctx context.Context, meta *tableMeta, key, value columnMeta, filters []Expr) (map[int64]int64, bool, error) {
+	field, op, pattern, supported := bindArrowGroupCountLike(meta, filters)
+	if !supported || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_GROUP_COUNT") {
+		return nil, false, nil
+	}
+	return e.readArrowProjectedGroupCounts(ctx, meta, key, value, field, op, pattern, true)
+}
+
+func (e *executor) readArrowProjectedGroupCounts(ctx context.Context, meta *tableMeta, key, value columnMeta,
+	field, op, pattern string, leftJoin bool,
+) (map[int64]int64, bool, error) {
 	direct, ok := e.store.client.(*directRedisClient)
-	if !ok || !direct.segmentGroupCount || !managedSegmentReadsAllowed(ctx) ||
-		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_GROUP_COUNT") {
+	if !ok || !direct.segmentGroupCount || !managedSegmentReadsAllowed(ctx) {
 		return nil, false, nil
 	}
 	projection := meta.SnapshotArrow
@@ -61,10 +70,9 @@ func (e *executor) readArrowProjectedLeftCounts(ctx context.Context, meta *table
 		projection.Data != snapshotDataID(meta.prefix()) {
 		return nil, false, nil
 	}
-	field, op, pattern, supported := bindArrowGroupCountLike(meta, filters)
 	keyScale, hasKey := projection.columnScale(key.field())
 	_, hasValue := projection.columnScale(value.field())
-	if !supported || !projection.Strings[field] || !hasKey || keyScale != 0 ||
+	if !projection.Strings[field] || !hasKey || keyScale != 0 ||
 		(!hasValue && !projection.Strings[value.field()]) {
 		return nil, false, nil
 	}
@@ -107,7 +115,8 @@ func (e *executor) readArrowProjectedLeftCounts(ctx context.Context, meta *table
 		for _, reply := range replies {
 			if reply.err != nil {
 				message := reply.err.Error()
-				if message == "ERR Arrow segment group count unavailable" || message == "ERR Arrow segment worker queue is full" || automaticSegmentDenied(ctx, reply.err) {
+				if message == "ERR Arrow segment group count unavailable" || message == "ERR Arrow segment worker queue is full" ||
+					automaticSegmentDenied(ctx, reply.err) || !leftJoin && strings.HasPrefix(message, "ERR unknown command") {
 					refused = true
 					continue
 				}
@@ -126,7 +135,11 @@ func (e *executor) readArrowProjectedLeftCounts(ctx context.Context, meta *table
 		return nil, true, err
 	}
 	if metrics != nil {
-		metrics.managedLeftCountPages.Add(int64(len(pages)))
+		if leftJoin {
+			metrics.managedLeftCountPages.Add(int64(len(pages)))
+		} else {
+			metrics.projectedSnowflakeKeyPages.Add(int64(len(pages)))
+		}
 		metrics.managedSegmentPages.Add(int64(len(pages)))
 	}
 	return counts, true, nil

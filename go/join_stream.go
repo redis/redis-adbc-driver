@@ -965,8 +965,11 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 					return nil
 				})
 			}
+			projected, projectErr := e.scanProjectedSnowflakeKeyCounts(ctx, shape, jp.items[dim.item], dim, keepStore)
 			var parallel bool
-			if parallel, err = e.scanParallelDimension(ctx, shape, jp, dim.item, params, keepStore); !parallel {
+			if projected || projectErr != nil {
+				err = projectErr
+			} else if parallel, err = e.scanParallelDimension(ctx, shape, jp, dim.item, params, keepStore); !parallel {
 				var columnar bool
 				columnar, err = e.scanArrowJoinDimension(ctx, shape, jp.items[dim.item], dim.item, params, keepStore)
 				if !columnar && err == nil {
