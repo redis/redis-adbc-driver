@@ -21,3 +21,7 @@ The selected experiment has 27 workload records plus four same-fixture control r
 The verified Software live V7 edge integration passes with `a1cb3f90`: flag-off and flag-on full fetches both return `5|15` for one OR group and `3|5` for two AND-combined OR groups, preserving NULLs, duplicates and negative measures. The first live setup failed before queries because its synthetic auxiliary projection had one column; the separate test-only follow-up adds an unused second column without changing production runtime or SQL workload measurements. The Q96 zero scalar is verified. Final audit checks all 496 recorded full-fetch engine validations, SQL hashes, complete-scope Git source proofs and tamper rejection. Both task-exclusive EC2 instances, their root volumes and network interfaces were deleted and deletion was verified; no task resources remain.
 
 [Intent](intent.md) · [Specification](spec.md) · [Plan](plan.md). [Immutable EC2 report and raw evidence](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/75fd9e96696b4e0156f8450b7887be9a1ffa16e3/docs/performance/results/disjunction-coverage-ec2-2026-12-13/REPORT.md).
+
+## Latest main integration
+
+After measurement, main `0c50ed28` (typed columnar joins and prefix windows) was merged. The combined head passes the full local sequential Go unit suite, vet and nine current profile/harness tests. These local integration checks are not a new EC2 measurement; the reported figures remain pinned to runtime `9396cf54`, with live-edge harness `a1cb3f90`.
