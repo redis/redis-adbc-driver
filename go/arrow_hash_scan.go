@@ -45,6 +45,7 @@ type arrowHashScanMetrics struct {
 	projectedDistinctAntiGroups                                                                                atomic.Int64
 	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
+	managedJoinDropAttempts, managedJoinDropReleased, managedJoinDropAbsent, managedJoinDropErrors             atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
 	managedJoinEarlyProbes                                                                                     atomic.Int64
 	managedJoinSparseMembershipSkips                                                                           atomic.Int64
@@ -166,6 +167,11 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_semijoin_witness_streamed_replies":  m.segmentSemiWitnessStreamed.Load(),
 		"segment_semijoin_witness_cursor_hits":       m.segmentSemiWitnessCursorHits.Load(),
 		"segment_semijoin_witness_compact_replies":   m.segmentSemiWitnessCompact.Load(),
+
+		"managed_join_drop_attempts": m.managedJoinDropAttempts.Load(),
+		"managed_join_drop_released": m.managedJoinDropReleased.Load(),
+		"managed_join_drop_absent":   m.managedJoinDropAbsent.Load(),
+		"managed_join_drop_errors":   m.managedJoinDropErrors.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"released_aborted_table_joins":         m.releasedAbortedJoins.Load(),
