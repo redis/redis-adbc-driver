@@ -82,6 +82,7 @@ type arrowHashScanMetrics struct {
 	nativeWitnessJoinPrunedRows, nativeWitnessJoinStateBytes                                                   atomic.Int64
 	nativeWitnessJoinBuildNanos, nativeWitnessJoinDenseCells                                                   atomic.Int64
 	managedV4JoinPlans, managedDerivedJoinPlans                                                                atomic.Int64
+	managedV10JoinPlans, managedJoinDateSets                                                                   atomic.Int64
 	managedWindowJoinPlans, managedWindowJoinGroups                                                            atomic.Int64
 	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
 	managedJoinPredicatePrunedPages                                                                            atomic.Int64
@@ -206,6 +207,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_witness_outer_rows":           m.segmentWitnessOuterRows.Load(),
 		"managed_join_conditional_sums":        m.managedJoinConditionalSums.Load(),
 		"managed_v4_join_plans":                m.managedV4JoinPlans.Load(),
+		"managed_v10_join_plans":               m.managedV10JoinPlans.Load(),
+		"managed_join_date_sets":               m.managedJoinDateSets.Load(),
 		"managed_derived_join_plans":           m.managedDerivedJoinPlans.Load(),
 		"managed_window_join_plans":            m.managedWindowJoinPlans.Load(),
 		"managed_window_join_groups":           m.managedWindowJoinGroups.Load(),
