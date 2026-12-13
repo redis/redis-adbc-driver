@@ -44,3 +44,17 @@ No storage, ownership, ACL, cancellation, cleanup or transport retry code is
 changed. Unsupported shapes continue through the existing SQL evaluator.
 The remaining material verification is the paired module's live behavior and
 independently validated real-query performance, not established by self-review.
+
+## First live fixture findings
+
+The first Software pass exposed a module package-routing omission for V6;
+the native library advertised the command while the Software proxy rejected
+it. That package metadata is corrected in the paired module change. The raw
+failed pass remains evidence and is not a performance result.
+
+The same pass correctly reported selected BIGINT multiplication overflow as
+ADBC InvalidData, SQLSTATE `22003`, with message `integer overflow`. The new
+test had incorrectly required the wording `out of range`. Its assertion now
+checks the structured ADBC status and numeric-range SQLSTATE, for flag OFF
+and ON alike. This test-only correction does not change runtime behavior or
+accept arbitrary errors. Live reruns remain pending after package correction.

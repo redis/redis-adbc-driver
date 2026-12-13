@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
 )
 
 const arrowConditionalRevenue = `100.00*SUM(CASE WHEN p_type LIKE 'PROMO%'
@@ -149,7 +151,10 @@ func TestArrowJoinConditionalSumResults(t *testing.T) {
 				t.Fatalf("unselected overflow forced module fallback: %+v", metrics)
 			}
 		}
-		h.expectError(`SELECT SUM(CASE WHEN d.type LIKE 'STANDARD%' THEN f.big*f.big ELSE 0 END)
- FROM join_conditional_f f,join_conditional_d d WHERE f.k=d.k`, "out of range")
+		err := h.queryErr(`SELECT SUM(CASE WHEN d.type LIKE 'STANDARD%' THEN f.big*f.big ELSE 0 END)
+ FROM join_conditional_f f,join_conditional_d d WHERE f.k=d.k`)
+		if !isStatus(err, adbc.StatusInvalidData) || sqlState(err) != stateNumericRange {
+			t.Fatalf("selected overflow: got %v (%s), want InvalidData SQLSTATE %s", err, sqlState(err), stateNumericRange)
+		}
 	}
 }
