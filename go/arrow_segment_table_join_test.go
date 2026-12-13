@@ -123,6 +123,63 @@ func TestArrowSegmentTableJoinBuildBounds(t *testing.T) {
 	}
 }
 
+func TestArrowSegmentTableJoinChoosesFilteredBuild(t *testing.T) {
+	for _, tc := range []struct {
+		name, query string
+		pruning     bool
+		build       int
+	}{
+		{"scalar", `SELECT SUM(f.price) FROM f JOIN d ON f.k=d.k WHERE d.yr=1993`, true, 1},
+		{"grouped", `SELECT f.k,SUM(f.price) FROM f JOIN d ON f.k=d.k WHERE d.yr=1993 GROUP BY f.k`, true, 1},
+		{"disabled", `SELECT SUM(f.price) FROM f JOIN d ON f.k=d.k WHERE d.yr=1993`, false, 0},
+		{"unfiltered", `SELECT SUM(f.price) FROM f JOIN d ON f.k=d.k`, true, 0},
+		{"left", `SELECT SUM(f.price) FROM f LEFT JOIN d ON f.k=d.k`, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, plan := deferredTestPlan(t, `WITH f(k,price) AS (VALUES (1,10)),
+				d(k,yr) AS (VALUES (1,1993)) `+tc.query)
+			for i, item := range plan.meta.join.items {
+				p := &arrowSegmentProjection{Scales: map[string]int32{}}
+				for _, col := range item.base.Columns {
+					p.Scales[col.field()] = 0
+				}
+				var rows int64
+				if i == 0 {
+					rows = 300
+					p.Filter = "k"
+					p.Pages = []arrowSegmentBounds{{Rows: 300, HasFilter: true, Min: 1, Max: 3}}
+				} else {
+					rows = 1000
+					p.Filter = "yr"
+					p.Pages = []arrowSegmentBounds{
+						{Rows: 100, HasFilter: true, Min: 1993, Max: 1993},
+						{Rows: 900, HasFilter: true, Min: 1994, Max: 1994},
+					}
+				}
+				item.base.SnapshotRows, item.base.SnapshotArrow = &rows, p
+			}
+			ctx := context.Background()
+			wp, err := e.planWhere(ctx, plan.sel.Where, plan.meta, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			initial := 0
+			if plan.meta.join.items[1].kind == "LEFT" {
+				initial = 1
+			}
+			_, program, build, ok := bindArrowTableJoinBuild(plan, wp, plan.aggregateCalls(),
+				e.newEnv(ctx, plan.meta.types(), nil), initial, false, tc.pruning)
+			if !ok || build != tc.build {
+				t.Fatalf("build %d, admitted %v, want build %d", build, ok, tc.build)
+			}
+			key := program.Keys[0]
+			if program.Fields[key[0]].Build || !program.Fields[key[1]].Build {
+				t.Fatalf("build switch lost key orientation: %+v", program.Fields)
+			}
+		})
+	}
+}
+
 func TestArrowSegmentTableJoinResults(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 with REDIS_URI for an Arrow segment module database")
