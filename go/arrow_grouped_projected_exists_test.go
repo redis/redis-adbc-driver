@@ -14,6 +14,7 @@ func TestArrowGroupedProjectedExists(t *testing.T) {
 		t.Skip("set REDIS_ARROW_KEY_WITNESS_EXTERNAL_TEST=1 on Redis Software with ARROW.SEGMENT.KEYWITNESS")
 	}
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_group_exists_line:k,l,r")
+	t.Setenv("REDIS_ARROW_PRUNE_RESOLVED_WITNESS", "0")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	for _, table := range []string{"it_group_exists_order", "it_group_exists_line"} {
 		h.exec("DROP TABLE IF EXISTS " + table)
@@ -65,4 +66,6 @@ func TestArrowGroupedProjectedExists(t *testing.T) {
 	}
 	t.Logf("decoded %d to %d HASH rows with %d witness pages",
 		baseline["rows"], candidate["rows"], candidate["segment_semijoin_witness_pages"])
+	t.Setenv("REDIS_ARROW_PRUNE_RESOLVED_WITNESS", "1")
+	h.expectRows(query, fmt.Sprintf("NULL|%d", null), fmt.Sprintf("regular|%d", regular))
 }

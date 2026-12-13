@@ -40,6 +40,32 @@ func TestMergeProjectedSemiWitnessReply(t *testing.T) {
 			t.Fatalf("accepted invalid witness %x", invalid)
 		}
 	}
+	self := []*semiWitnessSet{{ranges: make(map[int64]semiWitnessRange), self: true}}
+	for _, streamed := range []bool{false, true} {
+		if _, err := mergeSemiWitnessReply(bytes.NewReader(encode(0, 33, 33, 33)), self, []int64{33}, streamed, true); err != nil {
+			t.Fatalf("rejected positive self witness: %v", err)
+		}
+		if _, err := mergeSemiWitnessReply(bytes.NewReader(encode(0, 33, 33, 34)), self, []int64{33}, streamed, true); err == nil {
+			t.Fatal("accepted a different witness for a self key")
+		}
+	}
+}
+
+func TestUnresolvedSemiWitnessPages(t *testing.T) {
+	original := []int64{math.MinInt64, -10, 1, 5, 11, math.MaxInt64}
+	remaining := []int64{-10, 11, math.MaxInt64}
+	pages := []semiWitnessPage{{0, 0, 3}, {1, 2, 4}, {2, 3, 6}, {3, 5, 6}}
+	got := unresolvedSemiWitnessPages(nil, pages, original, remaining)
+	want := []semiWitnessPage{{0, 0, 1}, {2, 1, 3}, {3, 2, 3}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("unresolved pages %v, want %v", got, want)
+	}
+	if keys := semiWitnessBatchKeys(remaining, got[1:]); !slices.Equal(keys, remaining[1:]) {
+		t.Fatalf("unresolved ordered key union %v", keys)
+	}
+	if empty := unresolvedSemiWitnessPages(nil, pages, original, nil); len(empty) != 0 {
+		t.Fatalf("resolved keys left some pages: %v", empty)
+	}
 }
 
 func TestArrowProjectedSemiWitness(t *testing.T) {

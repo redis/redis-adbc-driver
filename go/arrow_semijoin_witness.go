@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"os"
 	"slices"
 )
 
@@ -28,6 +29,7 @@ type semiWitnessRange struct{ min, max int64 }
 type semiWitnessSet struct {
 	requested map[int64]struct{}
 	ranges    map[int64]semiWitnessRange
+	self      bool
 }
 
 type semiWitnessFilter struct {
@@ -40,6 +42,7 @@ type semiWitnessPlan struct {
 	sq           *Subquery
 	key, witness string
 	filter       *semiWitnessFilter
+	membership   bool
 }
 
 func (e *executor) bindProjectedSemiWitness(ctx context.Context, sq *Subquery, membership bool) (semiWitnessPlan, bool) {
@@ -90,7 +93,7 @@ func (e *executor) bindProjectedSemiWitness(ctx context.Context, sq *Subquery, m
 			return semiWitnessPlan{}, false
 		}
 	}
-	result := semiWitnessPlan{sq: sq, key: k.field(), witness: v.field()}
+	result := semiWitnessPlan{sq: sq, key: k.field(), witness: v.field(), membership: membership && !sq.Not}
 	if plan.sel.Where == nil {
 		return result, true
 	}
@@ -283,7 +286,9 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 		return false
 	}
 	input := semiWitnessRead{wire: wire, prefix: m.prefix(), key: first.key, witness: first.witness,
-		program: string(spec), keys: keys, pages: selected, requested: requested, members: len(plans)}
+		program: string(spec), keys: keys, pages: selected, requested: requested, members: len(plans),
+		pruneResolved: len(plans) == 1 && first.membership && first.key == first.witness &&
+			os.Getenv("REDIS_ARROW_PRUNE_RESOLVED_WITNESS") == "1"}
 	sets, receipt, ok := input.run(ctx, compact)
 	if compact && !ok && legacy && cancelled(ctx) == nil {
 		sets, receipt, ok = input.run(ctx, false)
@@ -295,8 +300,8 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 		e.semiJoinState(ctx, plan.sq).projectedWitness = sets[i]
 	}
 	if metrics, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
-		pruned := int64(len(pages) - len(selected))
-		metrics.segmentSemiWitnessPages.Add(int64(len(selected)))
+		pruned := int64(len(pages)) - receipt.pages
+		metrics.segmentSemiWitnessPages.Add(receipt.pages)
 		metrics.segmentSemiWitnessBytes.Add(receipt.replyBytes)
 		metrics.segmentSemiWitnessPruned.Add(pruned)
 		metrics.segmentSemiWitnessKeyBytes.Add(receipt.requestKeyBytes)
@@ -304,7 +309,7 @@ func (e *executor) readProjectedSemiWitnesses(ctx context.Context, plans []semiW
 		metrics.segmentSemiWitnessStreamed.Add(receipt.streamed)
 		metrics.segmentSemiWitnessCursorHits.Add(receipt.cursorHits)
 		metrics.segmentSemiWitnessCompact.Add(receipt.compactReplies)
-		metrics.managedSegmentPages.Add(int64(len(selected)))
+		metrics.managedSegmentPages.Add(receipt.pages)
 		metrics.managedSegmentSkipped.Add(pruned)
 	}
 	return true
@@ -317,11 +322,29 @@ type semiWitnessRead struct {
 	pages                         []semiWitnessPage
 	requested                     map[int64]struct{}
 	members                       int
+	pruneResolved                 bool
 }
 
 type semiWitnessReceipt struct {
 	replyBytes, requestKeyBytes                 int64
 	waves, streamed, cursorHits, compactReplies int64
+	pages                                       int64
+}
+
+// Translate original page ranges to the sorted unresolved keys. The upper
+// endpoint is inclusive, including when it is the largest signed key.
+func unresolvedSemiWitnessPages(out []semiWitnessPage, pages []semiWitnessPage, original, remaining []int64) []semiWitnessPage {
+	for _, page := range pages {
+		first, _ := slices.BinarySearch(remaining, original[page.first])
+		end, inclusive := slices.BinarySearch(remaining, original[page.end-1])
+		if inclusive {
+			end++
+		}
+		if first < end {
+			out = append(out, semiWitnessPage{index: page.index, first: first, end: end})
+		}
+	}
+	return out
 }
 
 func (r semiWitnessRead) run(ctx context.Context, compact bool) ([]*semiWitnessSet, semiWitnessReceipt, bool) {
@@ -333,8 +356,9 @@ func (r semiWitnessRead) run(ctx context.Context, compact bool) ([]*semiWitnessS
 	fullKeyArg := encode(r.keys)
 	sets := make([]*semiWitnessSet, r.members)
 	for i := range sets {
-		sets[i] = &semiWitnessSet{requested: r.requested, ranges: make(map[int64]semiWitnessRange)}
+		sets[i] = &semiWitnessSet{requested: r.requested, ranges: make(map[int64]semiWitnessRange), self: r.pruneResolved}
 	}
+	remaining := r.keys
 	pin := snapshotOf(ctx).pin
 	streamReplies := compact || arrowReadOptimizationEnabled("REDIS_ARROW_WITNESS_STREAM_REPLY")
 	orderedKeys := arrowReadOptimizationEnabled("REDIS_ARROW_WITNESS_ORDERED_VALIDATION")
@@ -358,7 +382,15 @@ func (r semiWitnessRead) run(ctx context.Context, compact bool) ([]*semiWitnessS
 		for count < pipeline && start < len(r.pages) {
 			end := min(start+arrowSegmentKeysetPages, len(r.pages))
 			batch := r.pages[start:end]
-			wanted := semiWitnessBatchKeys(r.keys, batch)
+			if len(remaining) < len(r.keys) {
+				var scratch [arrowSegmentKeysetPages]semiWitnessPage
+				batch = unresolvedSemiWitnessPages(scratch[:0], batch, r.keys, remaining)
+				if len(batch) == 0 {
+					start = end
+					continue
+				}
+			}
+			wanted := semiWitnessBatchKeys(remaining, batch)
 			keyArg := fullKeyArg
 			if len(wanted) < len(r.keys) {
 				keyArg = encode(wanted)
@@ -382,7 +414,11 @@ func (r semiWitnessRead) run(ctx context.Context, compact bool) ([]*semiWitnessS
 			batchKeys[count] = wanted
 			count++
 			receipt.requestKeyBytes += int64(len(keyArg))
+			receipt.pages += int64(len(batch))
 			start = end
+		}
+		if count == 0 {
+			break
 		}
 		requests := requestSlots[:count]
 		receipt.waves++
@@ -412,6 +448,18 @@ func (r semiWitnessRead) run(ctx context.Context, compact bool) ([]*semiWitnessS
 				return nil, semiWitnessReceipt{}, false
 			}
 			receipt.replyBytes += int64(reply.bytes)
+		}
+		if r.pruneResolved && start < len(r.pages) && len(sets[0].ranges) > len(r.keys)-len(remaining) {
+			if len(remaining) == len(r.keys) {
+				remaining = slices.Clone(r.keys)
+			}
+			remaining = slices.DeleteFunc(remaining, func(key int64) bool {
+				_, proved := sets[0].ranges[key]
+				return proved
+			})
+			if len(remaining) == 0 {
+				break
+			}
 		}
 	}
 	if err := pin.valid(ctx); err != nil {
@@ -512,17 +560,23 @@ func (d *semiWitnessDecoder) records(data []byte, sets []*semiWitnessSet, reques
 				d.next += at + 1
 			}
 		}
-		sets[member].addRange(key, lo, hi)
+		if !sets[member].addRange(key, lo, hi) {
+			return errArrowSearchRESP
+		}
 		d.member, d.lastKey = member, key
 	}
 	return nil
 }
 
-func (s *semiWitnessSet) addRange(key, lo, hi int64) {
+func (s *semiWitnessSet) addRange(key, lo, hi int64) bool {
+	if s.self && (lo != key || hi != key) {
+		return false
+	}
 	if before, ok := s.ranges[key]; ok {
 		lo, hi = min(lo, before.min), max(hi, before.max)
 	}
 	s.ranges[key] = semiWitnessRange{min: lo, max: hi}
+	return true
 }
 
 func (s *semiWitnessSet) eval(env *evalEnv, sj *semiJoin) (Value, bool, error) {

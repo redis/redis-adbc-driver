@@ -74,7 +74,9 @@ func mergeCompactSemiWitnessReply(input io.Reader, sets []*semiWitnessSet, keys 
 			return errArrowSearchRESP
 		}
 		hi := int64(uint64(lo) + span)
-		sets[member].addRange(keys[ordinal], lo, hi)
+		if !sets[member].addRange(keys[ordinal], lo, hi) {
+			return errArrowSearchRESP
+		}
 		_, _ = reader.Discard(afterLow + spanBytes) // Peek already buffered the record.
 		lastMember, lastOrdinal = member, ordinal
 	}

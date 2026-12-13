@@ -73,4 +73,11 @@ func TestMergeCompactSemiWitnessReply(t *testing.T) {
 			t.Fatalf("accepted invalid witness %x", invalid)
 		}
 	}
+	self := []*semiWitnessSet{{ranges: make(map[int64]semiWitnessRange), self: true}}
+	if err := mergeCompactSemiWitnessReply(bytes.NewReader(record(0, 1, -17, 0)), self, requested); err != nil {
+		t.Fatalf("rejected an exact self witness: %v", err)
+	}
+	if err := mergeCompactSemiWitnessReply(bytes.NewReader(record(0, 1, -17, 1)), self, requested); err == nil {
+		t.Fatal("accepted a different witness for a self key")
+	}
 }
