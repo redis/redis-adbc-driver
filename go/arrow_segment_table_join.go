@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -1027,6 +1028,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, used, err
 		}
 	}
+	bound.memoPartialGroups = multi && os.Getenv("REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO") == "1"
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if keysOnly {
 		for i := range groups {
