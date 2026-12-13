@@ -74,7 +74,6 @@ type arrowHashScanMetrics struct {
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands, snowflakePrunedJoinSelections                atomic.Int64
 	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows                          atomic.Int64
 	fixedWidthMaterializedJoinRows, denseJoinBuildRows, disjointJoinInputs                                     atomic.Int64
-	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 	fixedWidthFullJoinRows                                                                                     atomic.Int64
 	windowPrefixAggregateRows, windowCompactSumRows, windowSharedFrameRows                                     atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
@@ -92,6 +91,7 @@ type arrowHashScanMetrics struct {
 	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                          atomic.Int64
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
+	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -169,8 +169,6 @@ func (m *arrowHashScanMetrics) json() string {
 		"window_prefix_aggregate_rows":         m.windowPrefixAggregateRows.Load(),
 		"window_compact_sum_rows":              m.windowCompactSumRows.Load(),
 		"window_shared_frame_rows":             m.windowSharedFrameRows.Load(),
-		"positional_full_join_rows":            m.positionalFullJoinRows.Load(),
-		"positional_select_rows":               m.positionalSelectRows.Load(),
 		"fixed_width_full_join_rows":           m.fixedWidthFullJoinRows.Load(),
 		"fixed_width_materialized_join_rows":   m.fixedWidthMaterializedJoinRows.Load(),
 		"dense_join_build_rows":                m.denseJoinBuildRows.Load(),
@@ -206,6 +204,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_table_join_build_pruned_pages": m.managedTableJoinBuildPrunedPages.Load(),
 		"managed_star_join_pruned_pages":        m.managedStarJoinPrunedPages.Load(),
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
+		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
+		"positional_select_rows":                m.positionalSelectRows.Load(),
 	})
 	return string(b)
 }
