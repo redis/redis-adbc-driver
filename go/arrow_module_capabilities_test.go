@@ -17,7 +17,7 @@ import (
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
-	compact, joinAnti                                                  bool
+	compact, joinAnti, joinDrop                                        bool
 	wideProjections                                                    bool
 	optionalLimit                                                      int
 	calls                                                              int
@@ -58,6 +58,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.compact
 			case arrowTableJoinAntiPlanCommand:
 				present = h.joinAnti
+			case arrowTableJoinDropCommand:
+				present = h.joinDrop
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentPutWideCommand:
@@ -289,6 +291,24 @@ func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T)
 					t.Fatalf("text=%v prefix=%v compact=%v range=%v, want text=%v prefix=%v compact=%v range=%v", client.segmentJoinTextAny, client.segmentPrefixAggregate, client.segmentCompactKeyWitness, client.segmentRangeCount, wantText, wantPrefix, wantCompact, wantRange)
 				}
 			})
+		}
+	}
+}
+
+func TestArrowModuleTableJoinDropRequiresAdvertisement(t *testing.T) {
+	for _, tc := range []struct {
+		advertised bool
+		limit      int
+		want       bool
+	}{{true, 23, true}, {false, 23, false}, {true, 22, false}} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{joinDrop: tc.advertised, optionalLimit: tc.limit})
+		if err := checkArrowModule(context.Background(), client); err != nil {
+			t.Fatal(err)
+		}
+		if got := client.segmentJoinDrop; got != tc.want || !client.segmentTableJoin {
+			t.Fatalf("DROP capability %v, want %v, ordinary join capability %v",
+				got, tc.want, client.segmentTableJoin)
 		}
 	}
 }

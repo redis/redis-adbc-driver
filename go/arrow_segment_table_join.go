@@ -721,11 +721,20 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			return arrowTableJoinError(ctx, prepare, err)
 		}
+		terminalConfirmed := false
+		if direct.segmentJoinDrop && arrowTableJoinDropEnabled() {
+			defer func() {
+				if !terminalConfirmed {
+					wire.releaseAbandonedArrowTableJoin(ctx, token, routeKey, buildKeys)
+				}
+			}()
+		}
 		unpruned := len(probePages)
 		probePages, retained, err := tableJoinProbeFieldPages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probeField, probePages)
 		if err != nil {
 			return true, err
 		}
+		terminalConfirmed = !retained
 		var predicatePruned int64
 		if prunePages && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_PROBE_PREDICATES") {
 			before := len(probePages)
@@ -745,6 +754,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if n != 1 {
 				return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment table join final acknowledgement")
 			}
+			terminalConfirmed = true
 		}
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var weightedRows, weightedProjectedRows int64
@@ -901,6 +911,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
 			}
 		}
+		// The final probe is sent alone and consumes the handle. A write
+		// attempt or an unvalidated reply is insufficient to confirm it.
+		terminalConfirmed = true
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
