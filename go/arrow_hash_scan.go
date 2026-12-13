@@ -66,7 +66,7 @@ type arrowHashScanMetrics struct {
 	managedTableJoinBuildPrunedPages                                                                           atomic.Int64
 	managedTableJoinPipelines                                                                                  atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
-	managedCohortPages, columnarJoinRows, columnarJoinProbeRows                                                atomic.Int64
+	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
@@ -76,6 +76,7 @@ type arrowHashScanMetrics struct {
 	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows                          atomic.Int64
 	fixedWidthMaterializedJoinRows, denseJoinBuildRows, disjointJoinInputs                                     atomic.Int64
 	fixedWidthFullJoinRows                                                                                     atomic.Int64
+	windowPrefixAggregateRows, windowCompactSumRows, windowSharedFrameRows                                     atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
 	typedAggregateResiduals                                                                                    atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
@@ -142,6 +143,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_plans":                   m.managedStarPlans.Load(),
 		"managed_star_join_plans":              m.managedStarJoinPlans.Load(),
 		"managed_cohort_pages":                 m.managedCohortPages.Load(),
+		"columnar_typed_join_key_lookups":      m.columnarTypedJoinKeyLookups.Load(),
 		"columnar_join_probe_rows":             m.columnarJoinProbeRows.Load(),
 		"columnar_join_input_rows":             m.columnarJoinRows.Load(),
 		"managed_star_pages":                   m.managedStarPages.Load(),
@@ -165,6 +167,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"window_radix_sort_partitions":         m.windowRadixSortPartitions.Load(),
 		"window_integer_partition_rows":        m.windowIntegerPartitionRows.Load(),
 		"window_running_extrema_rows":          m.windowRunningExtremaRows.Load(),
+		"window_prefix_aggregate_rows":         m.windowPrefixAggregateRows.Load(),
+		"window_compact_sum_rows":              m.windowCompactSumRows.Load(),
+		"window_shared_frame_rows":             m.windowSharedFrameRows.Load(),
 		"fixed_width_full_join_rows":           m.fixedWidthFullJoinRows.Load(),
 		"fixed_width_materialized_join_rows":   m.fixedWidthMaterializedJoinRows.Load(),
 		"dense_join_build_rows":                m.denseJoinBuildRows.Load(),

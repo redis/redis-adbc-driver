@@ -239,6 +239,9 @@ def bundle(config=None):
             for name in ('Cargo.toml', 'Cargo.lock', 'Dockerfile', '.dockerignore', 'Makefile',
                          'src', 'tools/package_module.py'):
                 archive.add(module / name, arcname='arrow-module/' + name)
+            package_test = 'tools/test_package_module.py'
+            if (module / package_test).is_file():
+                archive.add(module / package_test, arcname='arrow-module/' + package_test)
     return base64.b64encode(buffer.getvalue()).decode()
 
 
