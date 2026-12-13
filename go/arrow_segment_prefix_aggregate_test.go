@@ -47,11 +47,11 @@ func TestSQLSegmentPrefixMeanAndAntiAggregate(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_SEGMENT_PREFIX_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_SEGMENT_PREFIX_EXTERNAL_TEST=1 on Redis Software with PREFIXAGG")
 	}
-	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_prefix_agg_cust:k,amount,phone:text;public.it_prefix_agg_order:k,i")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_prefix_agg_cust:k,amount,phone:text;public.it_prefix_agg_order:k,i;public.it_prefix_agg_error:k,amount,phone:text")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
 		OptionStringBackend: "arrow",
 	}))
-	for _, table := range []string{"it_prefix_agg_cust", "it_prefix_agg_order"} {
+	for _, table := range []string{"it_prefix_agg_cust", "it_prefix_agg_order", "it_prefix_agg_error"} {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
@@ -147,4 +147,37 @@ func TestSQLSegmentPrefixMeanAndAntiAggregate(t *testing.T) {
 			t.Fatalf("mode %s expected independent mean and anti receipts, got %d and %d", mode.name, mean, anti)
 		}
 	}
+	// If no outer phone prefix passes, the original query does not evaluate
+	// an erroring scalar. NOINDEX keeps this comparison in row evaluation.
+	h.exec("CREATE TABLE it_prefix_agg_error (k BIGINT, amount DECIMAL(12,2) NOINDEX, phone VARCHAR(16))")
+	h.exec("INSERT INTO it_prefix_agg_error SELECT i,10,'13-x' FROM generate_series(1,8192) g(i)")
+	const unreachableScalar = `SELECT code, COUNT(*), SUM(amount) FROM
+		(SELECT SUBSTRING(phone FROM 1 FOR 2) AS code, amount FROM it_prefix_agg_error
+		 WHERE SUBSTRING(phone FROM 1 FOR 2) IN ('ZZ')
+		 AND amount > (SELECT AVG(amount)/0 FROM it_prefix_agg_error
+		   WHERE amount>0.00 AND SUBSTRING(phone FROM 1 FOR 2) IN ('13'))
+		 AND NOT EXISTS (SELECT 1 FROM it_prefix_agg_order o WHERE o.k=it_prefix_agg_error.k)) v
+		GROUP BY code ORDER BY code`
+	if err := stmt.SetSqlQuery(h.ctx, unreachableScalar); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv("REDIS_ARROW_SEGMENT_PREFIX_ANTI_AGGREGATE", mode)
+		reader, _, err := stmt.ExecuteQuery(h.ctx)
+		if err != nil {
+			t.Fatalf("mode %s evaluated the unreachable scalar: %v", mode, err)
+		}
+		for reader.Next() {
+			if reader.RecordBatch().NumRows() != 0 {
+				reader.Release()
+				t.Fatalf("mode %s kept a row that failed the prefix filter", mode)
+			}
+		}
+		err = reader.Err()
+		reader.Release()
+		if err != nil {
+			t.Fatalf("mode %s evaluated the unreachable scalar: %v", mode, err)
+		}
+	}
+
 }
