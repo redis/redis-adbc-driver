@@ -17,6 +17,7 @@ import (
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
+	compact                                                            bool
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -52,6 +53,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.prefixAggregate
 			case arrowSegmentRangeCountCommand:
 				present = h.rangeCount
+			case arrowSegmentCompactKeyWitnessCommand:
+				present = h.compact
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			}
@@ -187,5 +190,55 @@ func TestArrowModuleRangeCountCapabilitiesAreIndependent(t *testing.T) {
 					tc.wantTextAny, tc.wantPrefix, tc.wantRangeCount)
 			}
 		})
+	}
+}
+
+func TestArrowModuleCompactWitnessAndTextAnyCapabilitiesAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		compact, textAny         bool
+		limit                    int
+		wantCompact, wantTextAny bool
+	}{
+		{"compact only", true, false, -1, true, false},
+		{"text any only", false, true, -1, false, true},
+		{"both", true, true, -1, true, true},
+		{"neither", false, false, -1, false, false},
+		{"truncated before both", true, true, 16, false, false},
+		{"truncated before compact", true, true, 17, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{conditional: true, compact: tc.compact, textAny: tc.textAny, optionalLimit: tc.limit}
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentCompactKeyWitness != tc.wantCompact || client.segmentJoinTextAny != tc.wantTextAny {
+				t.Fatalf("compact=%v textAny=%v, want compact=%v textAny=%v", client.segmentCompactKeyWitness, client.segmentJoinTextAny, tc.wantCompact, tc.wantTextAny)
+			}
+		})
+	}
+}
+
+func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T) {
+	for mask := 0; mask < 16; mask++ {
+		for limit := 0; limit <= 20; limit++ {
+			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
+				replies := &arrowModuleCapabilityReplies{conditional: true, textAny: mask&1 != 0, prefixAggregate: mask&2 != 0, rangeCount: mask&4 != 0, compact: mask&8 != 0, optionalLimit: limit}
+				client := newDirectRedisClient(nil, timeouts{})
+				client.AddHook(replies)
+				if err := checkArrowModule(context.Background(), client); err != nil {
+					t.Fatal(err)
+				}
+				wantText := replies.textAny && limit >= 17
+				wantPrefix := replies.prefixAggregate && limit >= 18
+				wantRange := replies.rangeCount && limit >= 19
+				wantCompact := replies.compact && limit >= 20
+				if client.segmentJoinTextAny != wantText || client.segmentPrefixAggregate != wantPrefix || client.segmentCompactKeyWitness != wantCompact || client.segmentRangeCount != wantRange {
+					t.Fatalf("text=%v prefix=%v compact=%v range=%v, want text=%v prefix=%v compact=%v range=%v", client.segmentJoinTextAny, client.segmentPrefixAggregate, client.segmentCompactKeyWitness, client.segmentRangeCount, wantText, wantPrefix, wantCompact, wantRange)
+				}
+			})
+		}
 	}
 }
