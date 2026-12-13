@@ -73,25 +73,63 @@ func (e *executor) scanArrowJoinColumns(ctx context.Context, shape *starShape, i
 	return handled, err
 }
 
+// Only kinds whose canonicalJoinKey uses the raw integer can bypass Value
+// reconstruction. Temporal columns also use colInts but have distinct keys.
+func columnarRawIntegerKey(col *storedCol) bool {
+	return col != nil && col.kind == colInts && (col.t.Kind.isInteger() || col.t.Kind == KindBool)
+}
+
+func columnarRawJoinKey(columns []*storedCol, count int8, row int) (starKey, bool) {
+	first := columns[0]
+	if rowBit(first.null, row) || rowBit(first.absent, row) {
+		return starKey{}, false
+	}
+	key := starKey{ints: count, a: first.ints[row]}
+	if count == 2 {
+		second := columns[1]
+		if rowBit(second.null, row) || rowBit(second.absent, row) {
+			return starKey{}, false
+		}
+		key.b = second.ints[row]
+	}
+	return key, true
+}
+
 // Probe compact selection vectors and materialize a transient row only after
 // all joins matched. The evaluator receives the same scratch row as other
 // serial and parallel star consumers.
 func probeArrowJoinColumns(ctx context.Context, shape *starShape, page *colStore, selected []int32,
 	emit func(*colStore, int) error, stopped func() bool) error {
-	columns := make([][]*storedCol, len(shape.dims))
+	type keyColumns struct {
+		columns []*storedCol
+		rawInts int8
+	}
+	keys := make([]keyColumns, len(shape.dims))
+	typed := arrowReadOptimizationEnabled("REDIS_ARROW_COLUMNAR_TYPED_JOIN_KEYS")
 	for i, dim := range shape.dims {
+		columns := make([]*storedCol, 0, len(dim.factCols))
 		for _, name := range dim.factCols {
-			columns[i] = append(columns[i], page.column(name))
+			columns = append(columns, page.column(name))
+		}
+		keys[i].columns = columns
+		if typed && (len(columns) == 1 || len(columns) == 2) &&
+			columnarRawIntegerKey(columns[0]) && (len(columns) == 1 || columnarRawIntegerKey(columns[1])) {
+			keys[i].rawInts = int8(len(columns))
 		}
 	}
 	heads := make([]int32, len(shape.dims))
 	buffer := make([]Value, 0, 4)
 	checks := bindColumnarIntegerChecks(shape, page)
-	var pruned int64
-	if len(checks) != 0 {
-		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-			defer func() { metrics.snowflakePrunedJoinSelections.Add(pruned) }()
-		}
+	var pruned, typedLookups int64
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		defer func() {
+			if pruned != 0 {
+				metrics.snowflakePrunedJoinSelections.Add(pruned)
+			}
+			if typedLookups != 0 {
+				metrics.columnarTypedJoinKeyLookups.Add(typedLookups)
+			}
+		}()
 	}
 	var visit func(int, int) error
 	visit = func(row, d int) error {
@@ -132,20 +170,30 @@ probe:
 		}
 		for d, dim := range shape.dims {
 			heads[d] = -1
-			buffer = buffer[:0]
-			for _, col := range columns[d] {
-				if col == nil {
-					break
-				}
-				value, present := col.value(row)
-				if !present || value.Null {
-					break
-				}
-				buffer = append(buffer, value)
-			}
-			if dim.rows != nil && len(buffer) == len(columns[d]) {
-				if key, ok := starKeyOfValues(buffer); ok {
-					heads[d] = dim.rows.find(key)
+			key := keys[d]
+			if dim.rows != nil {
+				if key.rawInts != 0 {
+					if packed, ok := columnarRawJoinKey(key.columns, key.rawInts, row); ok {
+						heads[d] = dim.rows.find(packed)
+						typedLookups++
+					}
+				} else {
+					buffer = buffer[:0]
+					for _, col := range key.columns {
+						if col == nil {
+							break
+						}
+						value, present := col.value(row)
+						if !present || value.Null {
+							break
+						}
+						buffer = append(buffer, value)
+					}
+					if len(buffer) == len(key.columns) {
+						if packed, ok := starKeyOfValues(buffer); ok {
+							heads[d] = dim.rows.find(packed)
+						}
+					}
 				}
 			}
 			if heads[d] < 0 && !dim.outer {
