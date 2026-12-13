@@ -42,16 +42,16 @@ type arrowMultiJoinChoice struct {
 func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
-	return bindArrowMultiJoinOptions(plan, wp, aggs, env, supportsTextSets, false)
+	return bindArrowMultiJoinOptions(plan, wp, aggs, env, supportsTextSets, false, false)
 }
 
-func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection bool) (
+func bindArrowMultiJoinOptions(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsComparisons bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
-	return bindArrowMultiJoinOptionsAny(plan, wp, aggs, env, supportsTextSets, supportsProjection, false)
+	return bindArrowMultiJoinOptionsAny(plan, wp, aggs, env, supportsTextSets, supportsProjection, false, supportsComparisons)
 }
 
-func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny bool) (
+func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
 	var bound arrowFixedBinding
@@ -86,6 +86,7 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 	var numeric []Expr
 	var textColumns []columnMeta
 	var textFilters []arrowMultiJoinTextFilter
+	var comparisonColumns [][2]columnMeta
 	var anyColumns [][]columnMeta
 	var anyFilters [][]arrowMultiJoinTextFilter
 	filters := make([][]Expr, size)
@@ -131,6 +132,16 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 		}
 		if leftOn {
 			return bound, program, choice, false
+		}
+		if supportsComparisons && len(ref) == 1 && local && jp.items[ref[0]].kind != "LEFT" {
+			if l, r, op, ok := bindArrowJoinComparison(plan.meta, expr); ok {
+				if len(comparisonColumns) == 16 {
+					return bound, program, choice, false
+				}
+				comparisonColumns = append(comparisonColumns, [2]columnMeta{l, r})
+				program.Comparisons = append(program.Comparisons, arrowJoinComparison{Op: op})
+				continue
+			}
 		}
 		col, predicate, text := bindArrowMultiJoinText(plan.meta, expr, supportsTextSets)
 		if !text && supportsProjection {
@@ -192,6 +203,10 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 		textFilters[i].Field = bound.slot(col)
 	}
 	program.TextFilters = textFilters
+	for i, cols := range comparisonColumns {
+		program.Comparisons[i].Left = bound.slot(cols[0])
+		program.Comparisons[i].Right = bound.slot(cols[1])
+	}
 	for group, columns := range anyColumns {
 		for leaf, column := range columns {
 			anyFilters[group][leaf].Field = bound.slot(column)
