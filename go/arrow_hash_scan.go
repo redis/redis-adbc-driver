@@ -168,6 +168,8 @@ type arrowHashScanMetrics struct {
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
+	positionalDecimalRatioPlans, positionalDecimalRatioAccepted                                                atomic.Int64
+	positionalDecimalRatioRejected, positionalDecimalRatioFallbacks                                            atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 }
 
@@ -429,6 +431,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_join_pruned_pages":        m.managedStarJoinPrunedPages.Load(),
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
+		"positional_decimal_ratio_plans":        m.positionalDecimalRatioPlans.Load(),
+		"positional_decimal_ratio_accepted":     m.positionalDecimalRatioAccepted.Load(),
+		"positional_decimal_ratio_rejected":     m.positionalDecimalRatioRejected.Load(),
+		"positional_decimal_ratio_fallbacks":    m.positionalDecimalRatioFallbacks.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
 
 		"window_partition_decimal_average_rows":    m.windowPartitionDecimalAverageRows.Load(),
