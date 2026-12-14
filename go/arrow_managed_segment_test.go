@@ -111,12 +111,24 @@ func TestArrowProjectionTextByteOptions(t *testing.T) {
 				t.Fatalf("projection for %s failed: %v", tc.field, err)
 			}
 			boundary := strings.Repeat("é", tc.width/2)
-			key := intValue(typeInt64, 1)
-			buf.capture([][]Value{{key, stringValue(boundary)}, {key, nullValue(typeString)}})
+			idx, ok := meta.resolve(tc.name)
+			if !ok {
+				t.Fatalf("unknown source column %s", tc.name)
+			}
+			input := func(text Value) []Value {
+				row := make([]Value, len(meta.Columns))
+				for i, col := range meta.Columns {
+					row[i] = nullValue(col.Type)
+				}
+				row[0] = intValue(typeInt64, 1)
+				row[idx] = text
+				return row
+			}
+			buf.capture([][]Value{input(stringValue(boundary)), input(nullValue(typeString))})
 			if buf.rows != 2 || len(buf.columns[1].strings) != 1 || buf.columns[1].strings[0] != boundary || buf.columns[1].values[1].valid {
 				t.Fatal("projection lost a boundary value or changed NULL")
 			}
-			buf.capture([][]Value{{key, stringValue(boundary + "x")}})
+			buf.capture([][]Value{input(stringValue(boundary + "x"))})
 			if buf.rows >= 0 || buf.columns != nil {
 				t.Fatal("overlong value produced a partial projection")
 			}
