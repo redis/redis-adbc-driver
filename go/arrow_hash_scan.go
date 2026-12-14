@@ -129,6 +129,7 @@ type arrowHashScanMetrics struct {
 	joinedScalarAverageRows, joinedScalarAverageKeys                                                           atomic.Int64
 	joinedScalarMinimumRows, joinedScalarMinimumKeys                                                           atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
+	joinSearchCandidatePhases                                                                                  joinSearchCandidatePhases
 	smallJoinCompleteReads, smallJoinCompleteHits                                                              atomic.Int64
 	materializedMaxJoinKeys                                                                                    atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
@@ -163,7 +164,7 @@ func (m *arrowHashScanMetrics) json() string {
 	if m == nil {
 		return "{}"
 	}
-	b, _ := json.Marshal(map[string]int64{
+	out := map[string]int64{
 		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
 		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
 		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),
@@ -402,7 +403,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
-	})
+	}
+	m.joinSearchCandidatePhases.export(out)
+	b, _ := json.Marshal(out)
 	return string(b)
 }
 

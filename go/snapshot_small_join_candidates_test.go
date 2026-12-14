@@ -52,6 +52,7 @@ func (h *smallJoinSearchReplies) ProcessPipelineHook(_ goredis.ProcessPipelineHo
 }
 
 func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
+	t.Setenv(joinSearchCandidatePhaseOption, "1")
 	actualCandidateQuery := "@flag:[1 1] (@key:[7 7] | @key:[9 9])"
 	for _, tc := range []struct {
 		name      string
@@ -89,6 +90,7 @@ func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
 				sources: []snapshotCandidateSource{{segment: snapshotSegment{Prefix: "fact:", Index: "idx", Rows: 3}}},
 			}
 			d.preferCompleteSmallJoin()
+			d.completeJoinLookup = tc.name != "sorted exact"
 			logical, keys, err := d.nextKeys(ctx)
 			if !reflect.DeepEqual(keys, tc.keys) {
 				t.Fatalf("physical=%v want=%v err=%v", keys, tc.keys, err)
@@ -123,6 +125,20 @@ func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
 			}
 			if len(hook.checks) != wantChecks {
 				t.Fatalf("directory checks=%v want=%d", hook.checks, wantChecks)
+			}
+			phases := &metrics.joinSearchCandidatePhases
+			active, inactive := &phases.first, &phases.lookup
+			if d.completeJoinLookup {
+				active, inactive = inactive, active
+			}
+			wantRows := int64(0)
+			if tc.hit == 1 {
+				wantRows = int64(len(tc.keys))
+			}
+			if active.calls.Load() != 1 || active.rows.Load() != wantRows ||
+				active.pairs.Load() != int64(len(tc.keys)) || active.directoryCalls.Load() != int64(wantChecks) ||
+				inactive.calls.Load() != 0 {
+				t.Fatalf("wrong per-role Search, row, key or directory receipt for %s", tc.name)
 			}
 		})
 	}
