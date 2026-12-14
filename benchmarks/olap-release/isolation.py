@@ -915,6 +915,8 @@ def engine_worker(args):
                                     "positional_decimal_topk_retained_rows",
                                     "positional_decimal_ratio_plans", "positional_decimal_ratio_accepted",
                                     "positional_decimal_ratio_rejected", "positional_decimal_ratio_fallbacks",
+                                    "positional_left_join_plans", "positional_left_join_input_rows",
+                                    "positional_left_join_rows", "positional_left_join_retained_rows",
                                     "fixed_width_full_join_rows", "fixed_width_materialized_join_rows",
                                     "fixed_width_triple_materialized_join_plans",
                                     "dense_join_build_rows", "disjoint_join_inputs",

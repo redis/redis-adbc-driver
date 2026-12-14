@@ -180,6 +180,8 @@ type arrowHashScanMetrics struct {
 	positionalDecimalRatioRejected, positionalDecimalRatioFallbacks                                            atomic.Int64
 	positionalDecimalTopKPlans, positionalDecimalTopKInputRows, positionalDecimalTopKRetainedRows              atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
+
+	positionalLeftJoinPlans, positionalLeftJoinInputRows, positionalLeftJoinRows, positionalLeftJoinRetainedRows atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -478,6 +480,11 @@ func (m *arrowHashScanMetrics) json() string {
 		"positional_decimal_topk_input_rows":    m.positionalDecimalTopKInputRows.Load(),
 		"positional_decimal_topk_retained_rows": m.positionalDecimalTopKRetainedRows.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
+
+		"positional_left_join_plans":         m.positionalLeftJoinPlans.Load(),
+		"positional_left_join_input_rows":    m.positionalLeftJoinInputRows.Load(),
+		"positional_left_join_rows":          m.positionalLeftJoinRows.Load(),
+		"positional_left_join_retained_rows": m.positionalLeftJoinRetainedRows.Load(),
 
 		"fixed_width_triple_materialized_join_plans": m.fixedWidthTripleMaterializedJoinPlans.Load(),
 
