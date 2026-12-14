@@ -74,6 +74,10 @@ func (e *executor) lowerArrowDateMembership(ctx context.Context, meta *tableMeta
 	if os.Getenv("REDIS_ARROW_BOUNDED_DATE_MEMBERSHIP") != "1" || !containsSubquery(where) {
 		return where
 	}
+	var memoScope arrowDateMembershipMemoScope
+	if len(params) == 0 && len(e.params) == 0 && os.Getenv("REDIS_ARROW_BOUNDED_DATE_MEMBERSHIP_MEMO") == "1" {
+		memoScope = e.arrowDateMembershipMemoScope(ctx)
+	}
 	terms := conjuncts(where, nil)
 	changed := false
 	for i, term := range terms {
@@ -87,7 +91,15 @@ func (e *executor) lowerArrowDateMembership(ctx context.Context, meta *tableMeta
 		}
 		e.ensureCache()
 		rows, found := e.cache.sub[sq]
-		if !found {
+		var memoHit, materialized bool
+		var proof []arrowDateMembershipProofTerm
+		if !found && memoScope.pin != nil && arrowDateMembershipProof(sq, &proof) {
+			rows = e.findArrowDateMembership(ctx, memoScope, proof)
+			memoHit = rows != nil
+		} else {
+			proof = nil
+		}
+		if !found && !memoHit {
 			err := e.isolatedChild().visitSelectRows(ctx, sq.plan, params, func(row []Value) error {
 				if len(rows) == arrowDateMembershipRows {
 					return errArrowDateMembershipLimit
@@ -99,6 +111,7 @@ func (e *executor) lowerArrowDateMembership(ctx context.Context, meta *tableMeta
 				continue
 			}
 			e.cache.sub[sq] = rows
+			materialized = true
 		}
 		if len(rows) == 0 || len(rows) > arrowDateMembershipRows {
 			continue
@@ -118,8 +131,16 @@ func (e *executor) lowerArrowDateMembership(ctx context.Context, meta *tableMeta
 		}
 		if filter != nil {
 			terms[i], changed = filter, true
+			if materialized && len(proof) != 0 &&
+				len(e.cache.dateMemberships) < arrowDateMembershipMemoEntries {
+				e.cache.dateMemberships = append(e.cache.dateMemberships,
+					arrowDateMembershipMemoEntry{scope: memoScope, proof: proof, rows: rows})
+			}
 			if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 				m.loweredDateMemberships.Add(1)
+				if memoHit {
+					m.sharedBoundedDateMembershipHits.Add(1)
+				}
 			}
 		}
 	}

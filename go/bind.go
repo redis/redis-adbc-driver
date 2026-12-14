@@ -161,6 +161,8 @@ type execCache struct {
 	// paramHints are the parameter types found while describing a
 	// statement's parameters (params.go); nil otherwise.
 	paramHints map[int]ColType
+
+	dateMemberships []arrowDateMembershipMemoEntry
 }
 
 func newExecCache() *execCache {

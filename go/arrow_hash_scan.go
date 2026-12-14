@@ -155,7 +155,7 @@ type arrowHashScanMetrics struct {
 	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                        atomic.Int64
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
-	loweredDateMemberships                                                                                     atomic.Int64
+	loweredDateMemberships, sharedBoundedDateMembershipHits                                                    atomic.Int64
 	reusedGroupedDerived                                                                                       atomic.Int64
 	compactSharedDecimalPlans, compactSharedDecimalGroups                                                      atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
@@ -392,7 +392,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_pages": m.computePages.Load(), "compute_input_rows": m.computeInputs.Load(), "compute_rows": m.computeRows.Load(),
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
-		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
+		"shared_bounded_date_membership_hits": m.sharedBoundedDateMembershipHits.Load(), "scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
 		"lowered_date_memberships":          m.loweredDateMemberships.Load(),
 		"reused_grouped_derived":            m.reusedGroupedDerived.Load(),
 		"compact_shared_decimal_plans":      m.compactSharedDecimalPlans.Load(),
