@@ -157,6 +157,8 @@ type arrowHashScanMetrics struct {
 	compactSharedDecimalPlans, compactSharedDecimalGroups                                                      atomic.Int64
 	nativeTypedSumMergePlans, nativeTypedSumMergeGroups                                                        atomic.Int64
 	nativeTypedSumReductionsShared                                                                             atomic.Int64
+	nativeGroupedDecimalAnchorLookups, nativeGroupedDecimalAnchorSpillBuckets                                  atomic.Int64
+	nativeGroupedDecimalAnchorFallbacks                                                                        atomic.Int64
 	nativeGroupedDecimalSumPlans, nativeGroupedDecimalSumPartials, nativeGroupedDecimalSumGroups               atomic.Int64
 	nativeGroupReceiveNanos, nativeGroupMergeNanos                                                             atomic.Int64
 	nativeGroupSubtotalNanos, nativeGroupHavingNanos, nativeGroupOutputNanos                                   atomic.Int64
@@ -406,13 +408,18 @@ func (m *arrowHashScanMetrics) json() string {
 		"native_group_subtotal_ns":            m.nativeGroupSubtotalNanos.Load(),
 		"native_group_having_ns":              m.nativeGroupHavingNanos.Load(),
 		"native_group_output_ns":              m.nativeGroupOutputNanos.Load(),
-		"reused_grouped_having_subtotal":      m.reusedGroupedHavingSubtotal.Load(),
-		"cte_union_pushes":                    m.cteUnionScans.Load(),
-		"cte_derived_union_distinct_pushes":   m.cteDerivedUnionDistinctPushes.Load(),
-		"shared_union_distincts":              m.sharedUnionDistincts.Load(),
-		"projected_union_operand_arms":        m.projectedUnionOperandArms.Load(),
-		"projected_union_operand_tuples":      m.projectedUnionOperandTuples.Load(),
-		"compute_directory_ns":                m.computeDirectoryNanos.Load(), "compute_merge_ns": m.computeMergeNanos.Load(),
+
+		"native_grouped_decimal_anchor_lookups":       m.nativeGroupedDecimalAnchorLookups.Load(),
+		"native_grouped_decimal_anchor_spill_buckets": m.nativeGroupedDecimalAnchorSpillBuckets.Load(),
+		"native_grouped_decimal_anchor_fallbacks":     m.nativeGroupedDecimalAnchorFallbacks.Load(),
+
+		"reused_grouped_having_subtotal":    m.reusedGroupedHavingSubtotal.Load(),
+		"cte_union_pushes":                  m.cteUnionScans.Load(),
+		"cte_derived_union_distinct_pushes": m.cteDerivedUnionDistinctPushes.Load(),
+		"shared_union_distincts":            m.sharedUnionDistincts.Load(),
+		"projected_union_operand_arms":      m.projectedUnionOperandArms.Load(),
+		"projected_union_operand_tuples":    m.projectedUnionOperandTuples.Load(),
+		"compute_directory_ns":              m.computeDirectoryNanos.Load(), "compute_merge_ns": m.computeMergeNanos.Load(),
 		"compute_bulk_pages": m.computeBulkPages.Load(), "compute_directory_scans": m.computeDirectoryScans.Load(),
 		"cohort_source_ns": m.cohortSourceNanos.Load(), "cohort_eval_ns": m.cohortEvalNanos.Load(),
 		"compute_hashfilter_pages": m.computeHashFilterPages.Load(),
