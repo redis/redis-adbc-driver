@@ -173,6 +173,11 @@ type arrowHashScanMetrics struct {
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 	positionalDecimalTopKPlans, positionalDecimalTopKInputRows, positionalDecimalTopKRetainedRows              atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
+
+	starMemberDimensions, starMemberDimensionNanos, starMemberDimensionInventory                        atomic.Int64
+	starMemberDimensionDecoded, starMemberDimensionRetained, starMemberDimensionKeys                    atomic.Int64
+	starMemberDimensionRequestNanos, starMemberDimensionDecodeNanos, starMemberDimensionBatches         atomic.Int64
+	starMemberNativeAttempts, starMemberNativeUsed, starMemberNativeNanos, starMemberNativeRequestNanos atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -446,6 +451,20 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"window_partition_decimal_average_rows":    m.windowPartitionDecimalAverageRows.Load(),
 		"window_partition_decimal_average_results": m.windowPartitionDecimalAverageResults.Load(),
+
+		"star_member_dimensions":           m.starMemberDimensions.Load(),
+		"star_member_dimension_ns":         m.starMemberDimensionNanos.Load(),
+		"star_member_dimension_inventory":  m.starMemberDimensionInventory.Load(),
+		"star_member_dimension_decoded":    m.starMemberDimensionDecoded.Load(),
+		"star_member_dimension_retained":   m.starMemberDimensionRetained.Load(),
+		"star_member_dimension_keys":       m.starMemberDimensionKeys.Load(),
+		"star_member_dimension_request_ns": m.starMemberDimensionRequestNanos.Load(),
+		"star_member_dimension_decode_ns":  m.starMemberDimensionDecodeNanos.Load(),
+		"star_member_dimension_batches":    m.starMemberDimensionBatches.Load(),
+		"star_member_native_attempts":      m.starMemberNativeAttempts.Load(),
+		"star_member_native_used":          m.starMemberNativeUsed.Load(),
+		"star_member_native_ns":            m.starMemberNativeNanos.Load(),
+		"star_member_native_request_ns":    m.starMemberNativeRequestNanos.Load(),
 	})
 	return string(b)
 }

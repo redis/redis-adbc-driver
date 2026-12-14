@@ -282,7 +282,17 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 				return false, err
 			}
 			if allowSegment {
-				if result, used, err := e.managedSegmentStar(ctx, fact, binding, lookups, comparisons, aggs, types, env, fanout); used || err != nil {
+				var phase starMemberPhase
+				if len(shape.segmentMembership) != 0 {
+					if m := starMemberPhaseMetrics(ctx); m != nil {
+						phase = startStarMemberPhase(m)
+					}
+				}
+				result, used, err := e.managedSegmentStar(ctx, fact, binding, lookups, comparisons, aggs, types, env, fanout)
+				if phase.metrics != nil {
+					phase.finishNative(used && err == nil)
+				}
+				if used || err != nil {
 					groups = result
 					return used, err
 				}
