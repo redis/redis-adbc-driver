@@ -2564,6 +2564,7 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 // ---- aggregates ----
 
 func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
+	recordGroupedMembershipAdmission(groupedMembershipAdmissionFor(ctx, plan), groupedMembershipAggregateEntry)
 	if rows, used, err := e.arrowLeftJoinCounts(ctx, plan, params); used || err != nil {
 		return rows, err
 	}

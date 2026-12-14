@@ -6,12 +6,64 @@ package redis
 import (
 	"context"
 	"os"
+	"sync/atomic"
 )
+
+// The admission observer records only fixed stage bits for the canonical
+// store, catalog and web fact arms. It never reports keys, SQL or values.
+const (
+	groupedMembershipAggregateEntry = 1 << iota
+	groupedMembershipDriverEntry
+	groupedMembershipAggregateShape
+	groupedMembershipOperandMatch
+	groupedMembershipRHSTypeMismatch
+	groupedMembershipBound
+	groupedMembershipPinnedRHS
+	groupedMembershipReadRHS
+	groupedMembershipNativeEligible
+	groupedMembershipNativeJoinOrder
+	groupedMembershipNativeAggregateBound
+	groupedMembershipNativeFieldTypeMismatch
+	groupedMembershipNativeFieldMissing
+	groupedMembershipNativeScaleMismatch
+	groupedMembershipNativeFieldsBound
+	groupedMembershipNativePayload
+	groupedMembershipNativePrewire
+)
+
+type groupedMembershipAdmissionKey struct{}
+
+func groupedMembershipAdmissionFor(ctx context.Context, plan *selectPlan) *atomic.Int64 {
+	if os.Getenv("REDIS_ARROW_GROUPED_MEMBERSHIP_ADMISSION_TRACE") != "1" ||
+		plan == nil || plan.meta == nil || plan.meta.join == nil || len(plan.meta.join.items) != 4 {
+		return nil
+	}
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	if metrics == nil || plan.meta.join.items[0].base == nil {
+		return nil
+	}
+	switch plan.meta.join.items[0].base.Name {
+	case "store_sales":
+		return &metrics.groupedMembershipAdmissionStore
+	case "catalog_sales":
+		return &metrics.groupedMembershipAdmissionCatalog
+	case "web_sales":
+		return &metrics.groupedMembershipAdmissionWeb
+	default:
+		return nil
+	}
+}
+
+func recordGroupedMembershipAdmission(trace *atomic.Int64, stage int64) {
+	if trace != nil {
+		trace.Or(stage)
+	}
+}
 
 // A positive uncorrelated IN on the only grouping key has one truth value
 // per group. For a direct exact SUM, filter raw native groups before any
 // checked result conversion.
-func bindArrowGroupedMembership(plan *selectPlan, wp wherePlan, aggs []*Func) (wherePlan, *Subquery, bool) {
+func bindArrowGroupedMembership(plan *selectPlan, wp wherePlan, aggs []*Func, trace *atomic.Int64) (wherePlan, *Subquery, bool) {
 	if plan == nil || plan.meta == nil || plan.meta.join == nil || plan.grouping != nil || plan.windowed() ||
 		len(plan.sel.GroupBy) != 1 || len(aggs) != 1 || wp.none || wp.keys != nil {
 		return wherePlan{}, nil, false
@@ -34,6 +86,7 @@ func bindArrowGroupedMembership(plan *selectPlan, wp wherePlan, aggs []*Func) (w
 			return wherePlan{}, nil, false
 		}
 	}
+	recordGroupedMembershipAdmission(trace, groupedMembershipAggregateShape)
 	var membership *Subquery
 	var remaining []Expr
 	for _, term := range conjuncts(arrowWherePredicate(wp), nil) {
@@ -48,8 +101,18 @@ func bindArrowGroupedMembership(plan *selectPlan, wp wherePlan, aggs []*Func) (w
 		}
 		remaining = append(remaining, term)
 	}
-	if membership == nil || membership.plan == nil || len(membership.plan.items) != 1 ||
-		membership.plan.items[0].typ != group.Type || !isSimpleView(membership.plan) {
+	if membership == nil {
+		return wherePlan{}, nil, false
+	}
+	recordGroupedMembershipAdmission(trace, groupedMembershipOperandMatch)
+	if membership.plan == nil || len(membership.plan.items) != 1 {
+		return wherePlan{}, nil, false
+	}
+	if membership.plan.items[0].typ != group.Type {
+		recordGroupedMembershipAdmission(trace, groupedMembershipRHSTypeMismatch)
+		return wherePlan{}, nil, false
+	}
+	if !isSimpleView(membership.plan) {
 		return wherePlan{}, nil, false
 	}
 	rhs := membership.plan
@@ -64,10 +127,17 @@ func (e *executor) arrowGroupedMembership(ctx context.Context, plan *selectPlan,
 	if os.Getenv("REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP") != "1" {
 		return nil, false, nil
 	}
-	private, membership, ok := bindArrowGroupedMembership(plan, wp, aggs)
-	if !ok || !e.publishedJoinSource(ctx, membership.plan.meta) || *membership.plan.meta.SnapshotRows > 4096 {
+	trace := groupedMembershipAdmissionFor(ctx, plan)
+	recordGroupedMembershipAdmission(trace, groupedMembershipDriverEntry)
+	private, membership, ok := bindArrowGroupedMembership(plan, wp, aggs, trace)
+	if !ok {
 		return nil, false, nil
 	}
+	recordGroupedMembershipAdmission(trace, groupedMembershipBound)
+	if !e.publishedJoinSource(ctx, membership.plan.meta) || *membership.plan.meta.SnapshotRows > 4096 {
+		return nil, false, nil
+	}
+	recordGroupedMembershipAdmission(trace, groupedMembershipPinnedRHS)
 	sum := aggs[0]
 	typ, err := inferType(sum, plan.meta.types(), nil)
 	if err != nil {
@@ -85,6 +155,10 @@ func (e *executor) arrowGroupedMembership(ctx context.Context, plan *selectPlan,
 	shape, sel := *plan, *plan.sel
 	sel.Where = private.residual
 	shape.sel = &sel
+	recordGroupedMembershipAdmission(trace, groupedMembershipReadRHS)
+	if trace != nil {
+		ctx = context.WithValue(ctx, groupedMembershipAdmissionKey{}, trace)
+	}
 	partials, used, err := e.readProjectedRollupStates(ctx, &shape, private, sum, params)
 	if !used || err != nil {
 		return nil, used, err

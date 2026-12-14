@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -511,6 +512,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, false, nil
 		}
 	}
+	trace, _ := ctx.Value(groupedMembershipAdmissionKey{}).(*atomic.Int64)
+	recordGroupedMembershipAdmission(trace, groupedMembershipNativeEligible)
 	types := plan.meta.types()
 	env := e.newEnv(ctx, types, params)
 	var bound arrowFixedBinding
@@ -685,6 +688,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, false, nil
 	}
 
+	recordGroupedMembershipAdmission(trace, groupedMembershipNativePayload)
 	windowInput := !keysOnly && len(plan.windows) > 0 && len(bound.groups) > 0
 	if (windowInput || keysOnly) && !multi && fixedGroups {
 		// The consumer already needs every group. Retain a larger bounded
@@ -699,6 +703,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
+		recordGroupedMembershipAdmission(trace, groupedMembershipNativePrewire)
 		token := snapshotID()
 		routeKey := arrowSegmentKey(probeTable.prefix(), probePages[0])
 		args := []any{prepare, token, string(payload), routeKey}
