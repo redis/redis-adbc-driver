@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"os"
 	"strings"
 )
 
@@ -264,15 +265,24 @@ func (e *executor) segmentUnionGroupedAggregate(ctx context.Context, plan *selec
 	}
 	sums := map[int64]*accumulator{}
 	var lower, upper Value
+	var typedBranches, typedGroups int64
+	typed := os.Getenv(segmentUnionTypedSumOption) == "1"
 	for _, leaf := range shape.leaves {
-		groups, used, err := e.managedArrowAggregate(ctx, leaf.plan, branchWhere, []*Func{leaf.sum}, params)
+		branchCtx := ctx
+		var capture *segmentUnionTypedSum
+		if typed {
+			capture = newSegmentUnionTypedSum(leaf)
+			if capture != nil {
+				branchCtx = context.WithValue(ctx, segmentUnionTypedSumKey{}, capture)
+			}
+		}
+		groups, used, err := e.managedArrowAggregate(branchCtx, leaf.plan, branchWhere, []*Func{leaf.sum}, params)
 		if err != nil || !used {
 			return nil, used, err
 		}
-		for _, group := range groups {
-			key := group.rep[leaf.key.Name]
+		add := func(key, value Value) {
 			if key.Null {
-				continue
+				return
 			}
 			if len(sums) == 0 || key.I < lower.I {
 				lower = key
@@ -285,13 +295,33 @@ func (e *executor) segmentUnionGroupedAggregate(ctx context.Context, plan *selec
 				a = newAccumulator(leaf.sum)
 				sums[key.I] = a
 			}
-			a.add(group.results[leaf.sum])
+			a.add(value)
+		}
+		if capture != nil && capture.complete {
+			keyType := leaf.plan.meta.types()[leaf.key.Name]
+			typedBranches++
+			typedGroups += int64(len(capture.groups))
+			for i := range capture.groups {
+				if err := cancelled(ctx); err != nil {
+					return nil, true, err
+				}
+				group := &capture.groups[i]
+				if !group.null {
+					add(intValue(keyType, group.key), group.sum.value(capture.result))
+				}
+			}
+		} else {
+			for _, group := range groups {
+				add(group.rep[leaf.key.Name], group.results[leaf.sum])
+			}
 		}
 	}
 	results, err := e.reduceSegmentUnionGroups(ctx, shape, aggs, sums, lower, upper, params)
 	if err == nil {
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedCTEGroupedBranches.Add(int64(len(shape.leaves)))
+			m.managedCTETypedSumBranches.Add(typedBranches)
+			m.managedCTETypedSumGroups.Add(typedGroups)
 		}
 	}
 	return results, true, err
