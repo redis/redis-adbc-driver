@@ -286,8 +286,9 @@ func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, inp
 }
 
 func finishPrefixRollup(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup) ([]map[string]Value, error) {
-	// Native deepest-group partials do not carry raw-row dictionary IDs.
-	return finishPrefixRollupMode(ctx, gp, env, groups, false)
+	interned := os.Getenv("REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS") == "1" &&
+		(env.exec == nil || env.exec.retained == nil) && internNativeRollupGroups(ctx, gp, groups)
+	return finishPrefixRollupMode(ctx, gp, env, groups, interned)
 }
 
 func finishPrefixRollupMode(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup, interned bool) ([]map[string]Value, error) {
