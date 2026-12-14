@@ -1,0 +1,114 @@
+{
+  "all_four_engines_validated": true,
+  "canonical_source_tables": 24,
+  "columns": 3,
+  "corrected_observer_attempt": {
+    "fresh_all_four_validated": true,
+    "fresh_canonical_tables": 24,
+    "fresh_official_medians_seconds": {
+      "clickhouse": 0.039443457000061244,
+      "duckdb": 0.008318178000081389,
+      "postgresql": 0.016148108999914257,
+      "redis": 0.05351585400001113
+    },
+    "go_and_authenticated_provenance": {
+      "go": {
+        "exit_code": 0,
+        "proved": true,
+        "selected_count": 3,
+        "tests": {
+          "TestCTEPhaseExclusiveNanos": true,
+          "TestCTEPhaseObserverExport": true,
+          "TestCTEPhaseObserverKeepsPinnedNestedOrdinals": true
+        }
+      },
+      "tls_resp3_verified": true
+    },
+    "module_and_driver_revision": {
+      "driver_source_commit": "b4bd196c4368098ca877065c8ec2ef4744bffe49",
+      "module_binary_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+      "module_source_commit": "b47ae495d67e2fcefa195da839bb6812784262ba"
+    },
+    "original_artifact_sha256": {
+      "cleanup-receipt.json": "35014569d1db9fb4f02509c5d2eb7a2b7ae0692dc0d9817d730655119d46af09",
+      "q54-cte-phase-original-transport.json": "6c9a2f985787fac0b053ec6fa37f8718f6a2e04be2b04d9f79c31a4dd9485d8f",
+      "stage.json": "705195df609a093072065c9a47818975f275232dd5fd916935ee9950103a8642",
+      "verified-tpcds.json": "54c1706dadb841de01da5988a6dc651950fb649f2f1c6b0a13d314016752f850"
+    },
+    "provider_snapshot": {
+      "elapsed_instance_minutes_upper_bound": 10.83,
+      "residual_root_volume_states": [
+        "deleting"
+      ],
+      "verified_at_utc": "2026-12-14T10:49:01.436700+00:00",
+      "verified_residual_network_interfaces": 0,
+      "verified_residual_root_volumes": 1,
+      "verified_terminated_instances": 1
+    },
+    "safe_observer_failure": {
+      "exit_code": 1,
+      "marker": null,
+      "stderr_bytes": 673,
+      "stdout_bytes": 0
+    }
+  },
+  "effective_profile": {
+    "aggregate_pushdown": "exact",
+    "backend": "arrow",
+    "compute": true,
+    "module_revision": "b47ae495d67e2fcefa195da839bb6812784262ba",
+    "optimization_env_sha256": "6af18eccdd4a5de9eea93fe0bdc3a731ff076a06009365bc3a91f5a2de3860f2",
+    "profile": "fastest",
+    "projection_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461"
+  },
+  "official_medians_seconds": {
+    "clickhouse": 0.04058696900005998,
+    "duckdb": 0.008764148000068417,
+    "postgresql": 0.01752681699997538,
+    "redis": 0.055608392999943135
+  },
+  "original_sha256": {
+    "cleanup-receipt.json": "b5fc70267397b8199a08fc6fe37b0127d7572294e9f050efca5bfc1adaaf2c95",
+    "q54-original-observer-transport-safe-failure.json": "e2c7040a5ecdfa586e516baac1d590765a3649d6dba096b49d907382dd669a58",
+    "stage.json": "22caf1710b2fb891bd580b06cdebef07709f533eac777b750ddca7f7d3aa8f6e",
+    "verified-tpcds.json": "031936e25031ad597ffd88ab7165a81f71d58febc81873d432d08bb7174ce387"
+  },
+  "postgresql_version": "18.7",
+  "provider_snapshot": {
+    "elapsed_instance_minutes_upper_bound": 11.1,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T09:50:08.789298+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "query": "54",
+  "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+  "revision": {
+    "driver_source_commit": "b4bd196c4368098ca877065c8ec2ef4744bffe49",
+    "module_binary_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+    "module_source_commit": "b47ae495d67e2fcefa195da839bb6812784262ba"
+  },
+  "rows": 0,
+  "runtime": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "scope": "TPC-DS SF 0.1 Q54 on a dedicated Arm64 fixture",
+  "source_manifest_sha256": "02f4c7cc1921ddb28ef521ba6c4a3676a0edf92a3511260a399ff963986fcfdd",
+  "untimed_observer": {
+    "child_exit_nonzero": true,
+    "evidence_limit": "The child stderr and independent literal PostgreSQL phase result were absent from the export. No nested CTE phase timing is qualified.",
+    "failure_location": "Remote callback checked the child return code.",
+    "qualified": false,
+    "stdout_bytes": 0
+  }
+}

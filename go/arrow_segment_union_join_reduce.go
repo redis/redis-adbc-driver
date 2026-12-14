@@ -32,6 +32,17 @@ func (e *executor) segmentUnionJoinReduce(ctx context.Context, plan *selectPlan,
 	if !ok {
 		return nil, false, nil
 	}
+	out, used, err := e.mergeNativeUnionJoinBranches(ctx, plan, aggs, params, branches, keys, types)
+	if used && err == nil {
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.managedUnionJoinBranches.Add(int64(len(branches)))
+		}
+	}
+	return out, used, err
+}
+
+func (e *executor) mergeNativeUnionJoinBranches(ctx context.Context, plan *selectPlan, aggs []*Func, params []Value,
+	branches []segmentUnionJoinBranch, keys []string, types []ColType) ([]aggGroup, bool, error) {
 	type group struct {
 		rep  map[string]Value
 		accs []*accumulator
@@ -103,9 +114,6 @@ func (e *executor) segmentUnionJoinReduce(ctx context.Context, plan *selectPlan,
 			results[f] = v
 		}
 		out = append(out, aggGroup{rep: g.rep, results: results})
-	}
-	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-		metrics.managedUnionJoinBranches.Add(int64(len(branches)))
 	}
 	return out, true, nil
 }

@@ -546,7 +546,7 @@ func (b arrowFixedBinding) partialColumns(batch arrow.RecordBatch, rows int) (ar
 	return arrowFixedPartialColumns{keys: keys, counts: counts, values: values}, nil
 }
 
-func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, memo *arrowFixedPartialGroupMemo, accumulators func([]Value) []*accumulator) error {
+func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, memo *arrowFixedPartialGroupMemo[[]*accumulator], accumulators func([]Value) []*accumulator) error {
 	columns, err := b.partialColumns(batch, rows)
 	if err != nil {
 		return err
@@ -558,19 +558,11 @@ func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, memo *arrowFi
 	for row := 0; row < int(batch.NumRows()); row++ {
 		var accs []*accumulator
 		if memo != nil {
-			accs = memo.lookup(keys, row)
+			accs, _ = memo.lookup(keys, row)
 		}
 		if accs == nil {
-			for i, key := range keys {
-				t := b.groups[i].Type
-				groupValues[i] = nullValue(t)
-				if !key.IsNull(row) {
-					v, err := decodeStored(string(key.Value(row)), t)
-					if err != nil {
-						return invalid
-					}
-					groupValues[i] = v
-				}
+			if !b.decodePartialGroup(keys, row, groupValues) {
+				return invalid
 			}
 			accs = accumulators(groupValues)
 			if memo != nil {
@@ -612,4 +604,21 @@ func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, memo *arrowFi
 		}
 	}
 	return nil
+}
+
+// Decode groups with the same SQL types on both native merge paths. A memo
+// hit can skip this only after verifying the complete typed tuple's bytes.
+func (b arrowFixedBinding) decodePartialGroup(keys []*array.Binary, row int, out []Value) bool {
+	for i, key := range keys {
+		t := b.groups[i].Type
+		out[i] = nullValue(t)
+		if !key.IsNull(row) {
+			value, err := decodeStored(string(key.Value(row)), t)
+			if err != nil {
+				return false
+			}
+			out[i] = value
+		}
+	}
+	return true
 }

@@ -128,6 +128,12 @@ func bindArrowStarLookup(binding *arrowFixedBinding, names *tableMeta, jp *joinP
 }
 
 func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, windowRows *[][]Value) ([]aggGroup, bool, error) {
+	if groups, used, err := e.arrowJoinedUnionAggregate(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, used, err
+	}
+	if groups, used, err := e.arrowJoinedUnionFourSums(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, used, err
+	}
 	if groups, used, err := e.arrowCheckedThirdJoinAggregate(ctx, plan, wp, aggs, params); used || err != nil {
 		return groups, used, err
 	}

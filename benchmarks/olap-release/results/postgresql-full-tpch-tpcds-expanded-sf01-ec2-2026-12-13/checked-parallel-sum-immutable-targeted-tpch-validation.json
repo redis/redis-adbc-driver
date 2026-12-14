@@ -1,0 +1,229 @@
+{
+  "configuration_readback": {
+    "exposed_checked_parallel_option": false,
+    "official_timings_before_immutable_pair": 0
+  },
+  "different_module_only_default_bool": true,
+  "focused_go_tests": {
+    "TestArrowHashPipelineDrainsErrorAndReusesSocket": true,
+    "TestArrowSegmentTableJoinProbeBatchBoundaries": true,
+    "TestArrowSegmentTableJoinProbePipeline": true,
+    "TestArrowSegmentTableJoinWideProbeRefusal": true
+  },
+  "identical_ordered_projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "method": "sequential rebuilt fixtures on one worker, 12 timed samples per mode per query",
+  "modules": {
+    "off": "dedc734506a089ba3fafe4032bb5378d8b4aacc0",
+    "on": "6167fce815ec9cdbd81b98f606f492fbeddbded4"
+  },
+  "no_runtime_config_changes": true,
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 29.04,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T07:02:09.662231+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "paired_mode_order": [
+    "off",
+    "on"
+  ],
+  "promotion_candidate": false,
+  "q12_exploratory": true,
+  "queries": {
+    "10": {
+      "off": {
+        "allocated_bytes_in_untimed_replay": 11840968.0,
+        "exact_safe_work": {
+          "managed_table_join_probe_pages": [
+            180
+          ],
+          "managed_table_join_probe_requests": [
+            45
+          ],
+          "managed_table_join_wide_pipelines": [
+            5
+          ],
+          "wire_batches": [
+            7
+          ]
+        },
+        "normalized_literal_result_sha256": "74ea2fb99af7920a46556c497a7a783e7b33f27faeae0a1e474b2ab932e51a9d",
+        "parallel_batches": [
+          0
+        ],
+        "postgresql_median_ms": 43.91076100000646,
+        "redis_median_ms": 46.24821049998218,
+        "rows": 20
+      },
+      "on": {
+        "allocated_bytes_in_untimed_replay": 11881172.0,
+        "exact_safe_work": {
+          "managed_table_join_probe_pages": [
+            180
+          ],
+          "managed_table_join_probe_requests": [
+            45
+          ],
+          "managed_table_join_wide_pipelines": [
+            5
+          ],
+          "wire_batches": [
+            7
+          ]
+        },
+        "normalized_literal_result_sha256": "74ea2fb99af7920a46556c497a7a783e7b33f27faeae0a1e474b2ab932e51a9d",
+        "parallel_batches": [
+          44
+        ],
+        "postgresql_median_ms": 45.38163200004419,
+        "redis_median_ms": 45.89378449998094,
+        "rows": 20
+      }
+    },
+    "12": {
+      "off": {
+        "allocated_bytes_in_untimed_replay": 995616.0,
+        "exact_safe_work": {
+          "managed_table_join_probe_pages": [
+            30
+          ],
+          "managed_table_join_probe_requests": [
+            8
+          ],
+          "managed_table_join_wide_pipelines": [
+            0
+          ],
+          "wire_batches": [
+            4
+          ]
+        },
+        "normalized_literal_result_sha256": "f729eabb23a477530245fae5f1e39c285d848effc22da28ef21cca4873ae831b",
+        "parallel_batches": [
+          0
+        ],
+        "postgresql_median_ms": 25.23513500000263,
+        "redis_median_ms": 35.66157950001525,
+        "rows": 2
+      },
+      "on": {
+        "allocated_bytes_in_untimed_replay": 1003436.0,
+        "exact_safe_work": {
+          "managed_table_join_probe_pages": [
+            30
+          ],
+          "managed_table_join_probe_requests": [
+            8
+          ],
+          "managed_table_join_wide_pipelines": [
+            0
+          ],
+          "wire_batches": [
+            4
+          ]
+        },
+        "normalized_literal_result_sha256": "f729eabb23a477530245fae5f1e39c285d848effc22da28ef21cca4873ae831b",
+        "parallel_batches": [
+          7
+        ],
+        "postgresql_median_ms": 26.00908499994148,
+        "redis_median_ms": 37.55992399999286,
+        "rows": 2
+      }
+    },
+    "5": {
+      "off": {
+        "allocated_bytes_in_untimed_replay": 2006280.0,
+        "exact_safe_work": {
+          "managed_table_join_probe_pages": [
+            180
+          ],
+          "managed_table_join_probe_requests": [
+            45
+          ],
+          "managed_table_join_wide_pipelines": [
+            5
+          ],
+          "wire_batches": [
+            7
+          ]
+        },
+        "normalized_literal_result_sha256": "cc49626f999745fccd5483621e74fdbce096cc276a4584cd37d96a0d687d46da",
+        "parallel_batches": [
+          0
+        ],
+        "postgresql_median_ms": 25.275163000060274,
+        "redis_median_ms": 32.088449500008664,
+        "rows": 5
+      },
+      "on": {
+        "allocated_bytes_in_untimed_replay": 2060408.0,
+        "exact_safe_work": {
+          "managed_table_join_probe_pages": [
+            180
+          ],
+          "managed_table_join_probe_requests": [
+            45
+          ],
+          "managed_table_join_wide_pipelines": [
+            5
+          ],
+          "wire_batches": [
+            7
+          ]
+        },
+        "normalized_literal_result_sha256": "cc49626f999745fccd5483621e74fdbce096cc276a4584cd37d96a0d687d46da",
+        "parallel_batches": [
+          27
+        ],
+        "postgresql_median_ms": 25.197643000183234,
+        "redis_median_ms": 35.6536545000381,
+        "rows": 5
+      }
+    }
+  },
+  "real_module_preflights": {
+    "off": {
+      "exact_module_revision": "dedc734506a089ba3fafe4032bb5378d8b4aacc0",
+      "package_exit": 0,
+      "passed": true,
+      "platform": "linux/arm64",
+      "rust_exit": 0,
+      "rust_filters": [
+        "ordered_sum_partials_check_signed_prefixes_and_preserve_groups",
+        "checked_sum_worker_failure_replays_canonical_pages"
+      ],
+      "rust_selected_passed": [
+        1,
+        1
+      ],
+      "source_files": 39,
+      "source_tree_sha256": "1369a24cf9f3339a9940664f39b3a9a6f0960bf1fb4c426a8e5aff8775ea61e2"
+    },
+    "on": {
+      "exact_module_revision": "6167fce815ec9cdbd81b98f606f492fbeddbded4",
+      "package_exit": 0,
+      "passed": true,
+      "platform": "linux/arm64",
+      "rust_exit": 0,
+      "rust_filters": [
+        "ordered_sum_partials_check_signed_prefixes_and_preserve_groups",
+        "checked_sum_worker_failure_replays_canonical_pages"
+      ],
+      "rust_selected_passed": [
+        1,
+        1
+      ],
+      "source_files": 39,
+      "source_tree_sha256": "56dae0750d1448a33b5ce79d4b70a7f8fc7c7e184c86ca09a0f7849fd8055e77"
+    },
+    "on_binary_sha256": "2b349fb57ea2cab1b366ed59455c206705f407455425eb295d79a61432daef02"
+  },
+  "same_binary_driver": "fe81608990c048d535bc306b2c21e868c9711804",
+  "same_duckdb_source_byte_sha256": "27f45b5c4b956d8603b03565213cb6b071f098b4a396a21c5f78537f09670c8d",
+  "same_logical_canonical_tables": 8,
+  "same_owned_arm64_hardware": true,
+  "same_resident_fixture": false,
+  "scoped_sql_all_four_each_mode": true
+}

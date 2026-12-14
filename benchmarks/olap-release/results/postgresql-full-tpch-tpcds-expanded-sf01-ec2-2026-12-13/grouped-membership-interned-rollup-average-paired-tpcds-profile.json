@@ -1,0 +1,431 @@
+{
+  "hash_input": {
+    "encoding": "UTF-8",
+    "hash": "SHA-256",
+    "optimizer_projection_key": "REDIS_ARROW_SEGMENT_PROJECTION",
+    "optimizer_serialization": "Python json.dumps with sort_keys=True, default separators and escaping",
+    "projection_serialization": "semicolon-separated table:comma-separated-columns in recorded order"
+  },
+  "keyed_hashes": {
+    "candidate": {
+      "logical_source_receipt_sha256": "cbcfbc7c363b3f7cfd72ce3914e0ba42abb56625fe4af26a3bca0d38e7d9404c",
+      "official_query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+      "optimization_env_sha256": "c1ee72a8b2df7f7373f06ceff1233edc9fc6b864b3962c60d08feb4b91dc7a5a",
+      "projection_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+      "source_manifest_sha256": "fc8f5c9166f99f3fcbf216e8e920ac46fd2fd4eae3d269fdbc24067c086826f1"
+    },
+    "control": {
+      "logical_source_receipt_sha256": "cbcfbc7c363b3f7cfd72ce3914e0ba42abb56625fe4af26a3bca0d38e7d9404c",
+      "official_query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+      "optimization_env_sha256": "14bfd3234ac82bb1b3bc34c4f94f06e912eecf16401be722a29bcb45a801c052",
+      "projection_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+      "source_manifest_sha256": "fc8f5c9166f99f3fcbf216e8e920ac46fd2fd4eae3d269fdbc24067c086826f1"
+    }
+  },
+  "optimizer_case_toggles": {
+    "REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP": {
+      "candidate": "1",
+      "control": "0"
+    },
+    "REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS": {
+      "candidate": "1",
+      "control": "0"
+    },
+    "REDIS_WINDOW_PARTITION_DECIMAL_AVERAGE": {
+      "candidate": "1",
+      "control": "0"
+    }
+  },
+  "ordered_projection": [
+    {
+      "columns": [
+        "ss_sold_date_sk",
+        "ss_quantity",
+        "ss_item_sk",
+        "ss_ext_discount_amt",
+        "ss_net_paid",
+        "ss_ext_sales_price",
+        "ss_sales_price",
+        "ss_customer_sk",
+        "ss_store_sk",
+        "ss_cdemo_sk",
+        "ss_promo_sk",
+        "ss_coupon_amt",
+        "ss_net_profit",
+        "ss_sold_time_sk",
+        "ss_hdemo_sk",
+        "ss_ticket_number",
+        "ss_wholesale_cost",
+        "ss_list_price",
+        "ss_addr_sk",
+        "ss_ext_wholesale_cost",
+        "ss_ext_list_price",
+        "ss_ext_tax"
+      ],
+      "table": "public.store_sales"
+    },
+    {
+      "columns": [
+        "cs_sold_date_sk",
+        "cs_quantity",
+        "cs_item_sk",
+        "cs_list_price",
+        "cs_ext_sales_price",
+        "cs_bill_customer_sk",
+        "cs_ship_addr_sk",
+        "cs_ship_customer_sk",
+        "cs_ship_date_sk",
+        "cs_order_number",
+        "cs_bill_cdemo_sk",
+        "cs_bill_hdemo_sk",
+        "cs_promo_sk",
+        "cs_wholesale_cost",
+        "cs_sales_price",
+        "cs_call_center_sk",
+        "cs_net_profit",
+        "cs_sold_time_sk",
+        "cs_warehouse_sk",
+        "cs_ship_mode_sk",
+        "cs_net_paid_inc_tax",
+        "cs_catalog_page_sk",
+        "cs_coupon_amt"
+      ],
+      "table": "public.catalog_sales"
+    },
+    {
+      "columns": [
+        "cr_order_number",
+        "cr_item_sk",
+        "cr_returned_date_sk",
+        "cr_call_center_sk",
+        "cr_return_amount",
+        "cr_net_loss",
+        "cr_return_quantity"
+      ],
+      "table": "public.catalog_returns"
+    },
+    {
+      "columns": [
+        "sr_ticket_number",
+        "sr_item_sk",
+        "sr_returned_date_sk",
+        "sr_store_sk",
+        "sr_return_amt",
+        "sr_net_loss",
+        "sr_return_quantity",
+        "sr_cdemo_sk",
+        "sr_customer_sk"
+      ],
+      "table": "public.store_returns"
+    },
+    {
+      "columns": [
+        "wr_order_number",
+        "wr_item_sk",
+        "wr_returned_date_sk",
+        "wr_web_page_sk",
+        "wr_return_amt",
+        "wr_net_loss",
+        "wr_return_quantity",
+        "wr_returning_customer_sk",
+        "wr_returning_addr_sk"
+      ],
+      "table": "public.web_returns"
+    },
+    {
+      "columns": [
+        "d_date_sk",
+        "d_year",
+        "d_moy",
+        "d_qoy",
+        "d_date",
+        "d_month_seq",
+        "d_week_seq",
+        "d_day_name:text",
+        "d_dow",
+        "d_dom"
+      ],
+      "table": "public.date_dim"
+    },
+    {
+      "columns": [
+        "i_item_sk",
+        "i_category_id",
+        "i_category:text",
+        "i_manager_id",
+        "i_brand_id",
+        "i_brand:text",
+        "i_manufact_id",
+        "i_item_id:text",
+        "i_class:text",
+        "i_product_name:text",
+        "i_class_id",
+        "i_current_price"
+      ],
+      "table": "public.item"
+    },
+    {
+      "columns": [
+        "cd_demo_sk",
+        "cd_gender",
+        "cd_marital_status",
+        "cd_education_status",
+        "cd_dep_count"
+      ],
+      "table": "public.customer_demographics"
+    },
+    {
+      "columns": [
+        "c_customer_sk",
+        "c_first_name:text",
+        "c_last_name:text",
+        "c_current_addr_sk",
+        "c_current_hdemo_sk",
+        "c_current_cdemo_sk",
+        "c_customer_id:text",
+        "c_birth_month",
+        "c_birth_year",
+        "c_preferred_cust_flag:text"
+      ],
+      "table": "public.customer"
+    },
+    {
+      "columns": [
+        "ca_address_sk",
+        "ca_county:text",
+        "ca_city",
+        "ca_country",
+        "ca_state",
+        "ca_zip:text"
+      ],
+      "table": "public.customer_address"
+    },
+    {
+      "columns": [
+        "p_promo_sk",
+        "p_channel_email",
+        "p_channel_event",
+        "p_channel_tv"
+      ],
+      "table": "public.promotion"
+    },
+    {
+      "columns": [
+        "t_time",
+        "t_time_sk",
+        "t_hour",
+        "t_minute",
+        "t_meal_time"
+      ],
+      "table": "public.time_dim"
+    },
+    {
+      "columns": [
+        "w_warehouse_sk",
+        "w_warehouse_name",
+        "w_warehouse_sq_ft",
+        "w_city",
+        "w_county",
+        "w_state",
+        "w_country"
+      ],
+      "table": "public.warehouse"
+    },
+    {
+      "columns": [
+        "sm_ship_mode_sk",
+        "sm_carrier",
+        "sm_type"
+      ],
+      "table": "public.ship_mode"
+    },
+    {
+      "columns": [
+        "cp_catalog_page_sk",
+        "cp_catalog_page_id:text"
+      ],
+      "table": "public.catalog_page"
+    },
+    {
+      "columns": [
+        "web_site_sk",
+        "web_site_id",
+        "web_name:text"
+      ],
+      "table": "public.web_site"
+    },
+    {
+      "columns": [
+        "hd_demo_sk",
+        "hd_dep_count",
+        "hd_buy_potential",
+        "hd_income_band_sk",
+        "hd_vehicle_count"
+      ],
+      "table": "public.household_demographics"
+    },
+    {
+      "columns": [
+        "ib_lower_bound",
+        "ib_upper_bound",
+        "ib_income_band_sk"
+      ],
+      "table": "public.income_band"
+    },
+    {
+      "columns": [
+        "s_store_sk",
+        "s_store_name:text",
+        "s_store_id:text",
+        "s_gmt_offset",
+        "s_company_name:text",
+        "s_city",
+        "s_number_employees",
+        "s_state",
+        "s_county",
+        "s_company_id",
+        "s_street_number",
+        "s_street_name",
+        "s_street_type",
+        "s_suite_number",
+        "s_zip"
+      ],
+      "table": "public.store"
+    },
+    {
+      "columns": [
+        "cc_call_center_sk",
+        "cc_name:text"
+      ],
+      "table": "public.call_center"
+    },
+    {
+      "columns": [
+        "wp_web_page_sk",
+        "wp_creation_date_sk"
+      ],
+      "table": "public.web_page"
+    },
+    {
+      "columns": [
+        "inv_quantity_on_hand",
+        "inv_item_sk",
+        "inv_date_sk",
+        "inv_warehouse_sk"
+      ],
+      "table": "public.inventory"
+    },
+    {
+      "columns": [
+        "ws_sold_date_sk",
+        "ws_quantity",
+        "ws_item_sk",
+        "ws_list_price",
+        "ws_ext_sales_price",
+        "ws_sales_price",
+        "ws_bill_customer_sk",
+        "ws_ship_customer_sk",
+        "ws_ship_date_sk",
+        "ws_order_number",
+        "ws_wholesale_cost",
+        "ws_web_page_sk",
+        "ws_net_profit",
+        "ws_sold_time_sk",
+        "ws_warehouse_sk",
+        "ws_ship_mode_sk",
+        "ws_net_paid",
+        "ws_web_site_sk",
+        "ws_promo_sk",
+        "ws_bill_addr_sk"
+      ],
+      "table": "public.web_sales"
+    }
+  ],
+  "pins": {
+    "driver": "b1d9a9b26763ac115ca48058e092a6f0e010e9c9",
+    "module": "3c75d3c008e4a78bfcaedb38b4114a79cc83afa0",
+    "module_binary_sha256": "2711eab1de8de9012abc84ffeff22b4313a7209b7debe6d20c427bd159dd6cd6"
+  },
+  "runner": {
+    "aggregate_pushdown": "exact",
+    "arrow_compute": true,
+    "backend": "arrow",
+    "diagnostics_in_timed_runs": false,
+    "profile": "fastest",
+    "repeats": 3,
+    "scale_factor": "0.1",
+    "warmups": 1
+  },
+  "schema": 1,
+  "shared_optimizer_settings": {
+    "REDIS_ARROW_BOUNDED_DATE_MEMBERSHIP": "1",
+    "REDIS_ARROW_BOUNDED_WINDOW_RANK": "1",
+    "REDIS_ARROW_CANDIDATE_KEY_COUNT_JOIN": "1",
+    "REDIS_ARROW_CANDIDATE_KEY_COUNT_PIPELINE": "0",
+    "REDIS_ARROW_CHECKED_THIRD_JOIN_KEY": "1",
+    "REDIS_ARROW_COMPACT_FULL_JOIN_SETS": "1",
+    "REDIS_ARROW_COMPACT_FULL_JOIN_SMALLER_PROBE": "1",
+    "REDIS_ARROW_COMPACT_ITEM_HAVING": "1",
+    "REDIS_ARROW_COMPACT_JOINED_SET": "1",
+    "REDIS_ARROW_COMPACT_SHARED_DECIMAL_GROUPS": "1",
+    "REDIS_ARROW_COMPACT_TEXT_JOIN_COUNTS": "1",
+    "REDIS_ARROW_CTE_DERIVED_UNION_DISTINCT": "1",
+    "REDIS_ARROW_DERIVED_DECIMAL_COHORT": "1",
+    "REDIS_ARROW_DISJOINT_GROUP_BRANCHES": "1",
+    "REDIS_ARROW_EXPANDED_SINGLETON_GROUPS": "1",
+    "REDIS_ARROW_FILTER_PLAN_HANDLES": "0",
+    "REDIS_ARROW_GROUPED_INTEGER_SUM_PIVOT": "1",
+    "REDIS_ARROW_GROUPED_SUM_PIVOT": "1",
+    "REDIS_ARROW_IDENTICAL_RANK_MEMBERSHIP": "1",
+    "REDIS_ARROW_INTEGER_RANGE_GROUPS": "1",
+    "REDIS_ARROW_JOINED_UNION_SUM": "1",
+    "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_ARMS": "1",
+    "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_PRUNING": "1",
+    "REDIS_ARROW_LOCAL_INTEGER_OR": "1",
+    "REDIS_ARROW_LOCAL_JOIN_DISJUNCTION": "1",
+    "REDIS_ARROW_MANAGED_SEGMENTS": "1",
+    "REDIS_ARROW_MIXED_WHERE_ARMS": "1",
+    "REDIS_ARROW_MIXED_WHERE_PREFIX_ARMS": "1",
+    "REDIS_ARROW_MIXED_WHERE_PREFIX_MEMBERSHIP": "1",
+    "REDIS_ARROW_NATIVE_DATE_MEMBERSHIP": "1",
+    "REDIS_ARROW_NATIVE_UNION_AVERAGE": "1",
+    "REDIS_ARROW_NULL_CANDIDATES": "1",
+    "REDIS_ARROW_NULL_INDEX_FIELDS": "ss_store_sk,ws_ship_customer_sk,cs_ship_addr_sk",
+    "REDIS_ARROW_OUTER_FACT_FIXED_SUMS": "1",
+    "REDIS_ARROW_OUTER_LEAF_DEMAND": "1",
+    "REDIS_ARROW_PLAN_COST": "1",
+    "REDIS_ARROW_PREFIX_ROLLUP_EXCLUDE_NULL_KEY": "1",
+    "REDIS_ARROW_PREFIX_ROLLUP_FACT_PROBE": "1",
+    "REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM": "1",
+    "REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM": "1",
+    "REDIS_ARROW_PREFLIGHT_COMPOSITE_STAR_KEYS": "1",
+    "REDIS_ARROW_PROJECTED_EXISTS_INPUT_DEMAND": "1",
+    "REDIS_ARROW_PROJECTED_UNION_OPERANDS": "1",
+    "REDIS_ARROW_RELEASE_ABORTED_JOIN": "0",
+    "REDIS_ARROW_RELEASE_FAILED_TABLE_JOIN": "1",
+    "REDIS_ARROW_REUSE_GROUPED_DERIVED": "1",
+    "REDIS_ARROW_SEGMENT_COHORT": "1",
+    "REDIS_ARROW_SEGMENT_CTE": "1",
+    "REDIS_ARROW_SEGMENT_CTE_FUSION": "1",
+    "REDIS_ARROW_SEGMENT_FIXED_AGGREGATE": "1",
+    "REDIS_ARROW_SEGMENT_JOIN_INTEGER_DEMAND": "1",
+    "REDIS_ARROW_SEGMENT_PREFIX_KEYS": "1",
+    "REDIS_ARROW_SEGMENT_PREFIX_ROLLUP": "1",
+    "REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG": "1",
+    "REDIS_ARROW_SEGMENT_SPARSE_PROBE": "1",
+    "REDIS_ARROW_SEGMENT_STAR_JOIN": "1",
+    "REDIS_ARROW_SEGMENT_TABLE_JOIN": "1",
+    "REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING": "1",
+    "REDIS_ARROW_SEGMENT_UNION_GROUPS": "1",
+    "REDIS_ARROW_SHARD_CURSOR": "0",
+    "REDIS_ARROW_SHARED_UNION_DISTINCT": "1",
+    "REDIS_ARROW_STAR_RANGE_DEMAND": "1",
+    "REDIS_ARROW_WEIGHTED_AVERAGE_ROLLUP": "1",
+    "REDIS_ARROW_WEIGHTED_ROLLUP_RANGE_PIPELINE": "0",
+    "REDIS_POSITIONAL_DECIMAL_TOPK": "1",
+    "REDIS_POSITIONAL_FULL_JOIN_NULL_SUMS": "0",
+    "REDIS_ROLLUP_INTERNED_KEYS": "1",
+    "REDIS_SHARED_CTE_RANK_NEIGHBORS": "1"
+  },
+  "suite": "tpcds"
+}

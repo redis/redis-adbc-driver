@@ -1,0 +1,291 @@
+{
+  "collector_sha256": "d9208180fff17fa5c43df26c8cc10890b5a4ab12cdbd0d5fdee3f22b2b536af7",
+  "driver": "7fd9098bd40d71f4e95a74ff498d970b8d8a5386",
+  "effective_observer_guard_only_sha256": "3023aa65d571c9a1da94ace79b79f8feb88fe7fbe6302c7ea4dd42eb55065c4c",
+  "module": "83f501f11d81e3f3fdf0600ec83b8cf6a8bb1aa0",
+  "ordinary_gate_off": {
+    "clickhouse": {
+      "full_fetch_seconds": [
+        0.02307708199998615,
+        0.022904520999986744,
+        0.022587093999959507
+      ],
+      "median_seconds": 0.022904520999986744,
+      "validated_executions": 4
+    },
+    "duckdb": {
+      "full_fetch_seconds": [
+        0.009399214999916694,
+        0.011259130999974332,
+        0.009334311000088746
+      ],
+      "median_seconds": 0.009399214999916694,
+      "validated_executions": 4
+    },
+    "postgresql": {
+      "full_fetch_seconds": [
+        0.01753169699998125,
+        0.01702417800004241,
+        0.017079405000004044
+      ],
+      "median_seconds": 0.017079405000004044,
+      "validated_executions": 4
+    },
+    "redis": {
+      "full_fetch_seconds": [
+        0.024181040000030407,
+        0.02409121599998798,
+        0.023891997999953674
+      ],
+      "median_seconds": 0.02409121599998798,
+      "validated_executions": 4
+    }
+  },
+  "original_observer_script_sha256": "2607cdb8f5318153ada637c0883cd0cddedec6f2a93bd59526f02091221fe8d1",
+  "original_sha256": {
+    "canonical-h-source.json": "d93f7f1569832b2385cecdd80f987e67154e823bf45d2c0be3cb4197d9bcb639",
+    "cleanup-receipt.json": "f7704d0a9c933a2b1d93b47118dd981df77e743347c640135cb6c27faf8d5384",
+    "h-q11-root-wire-official-package-and-auth.json": "cdbf20b0853dea2629e46b414d17426c5f6cb84fcdc65a6f1768ca4bd7717311",
+    "q11-independent-root-wire-receipt.json": "4609d1bdd2a030da3a4c76f67e2771303f61e3597c9749a3f58ad81a8a095b2e",
+    "sealed-official/tpch/queries.jsonl": "841c2388774ad1b4df9968b05a50e3c4a2ce985683ade95452808efc100a65ea",
+    "stage.json": "70274afbeee338b74b7b98ecb9b4889bc894db25467c5ba71fdeff85f2a6fb0a"
+  },
+  "owned_cleanup_at_termination": {
+    "elapsed_instance_minutes_upper_bound": 11.01,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T14:16:38.450029+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "preflight": {
+    "canonical_tables": 8,
+    "driver_binary_sha256": "ee950a6b63b8a3936c01afe4826882bcdf06863d7813813f850f537db2816dc7",
+    "exact_original_h_result_digests": true,
+    "h-q11-root-wire-go3.json": {
+      "exit_code": 0,
+      "proved": true,
+      "tests": {
+        "TestSnapshotJoinMetadataPhaseReceipt": true,
+        "TestSnapshotRootWireFreshReusedAndCancelled": true,
+        "TestSnapshotRootWireMissingVersusZero": true
+      }
+    },
+    "official_all_four_queries": [
+      "11"
+    ],
+    "original_physical_source_sha256": "9b0928ed767cfd210cb93c4970316fd33cbeeee5e20475462221719e0eebe185",
+    "unified-h-auth-capability-slots.json": {
+      "authenticated_tls_resp3": true,
+      "optional_count": 36,
+      "positions": {
+        "11": "ARROW.SEGMENT.TABLEJOIN.PLAN.V4",
+        "30": "ARROW.SEGMENT.TABLEJOIN.PLAN.V15",
+        "31": "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+        "32": "ARROW.SEGMENT.TABLEJOIN.POSITIVEPLAN.V1",
+        "33": "ARROW.SEGMENT.TABLEJOIN.POSITIVE.V1",
+        "35": "ARROW.SEGMENT.TABLEJOIN.POSITIVEPLAN.V2"
+      }
+    },
+    "unified-h-module-map.json": {
+      "compiled_matches_active_mappings": 4,
+      "module_binary_sha256": "e712d768594452fb2d3009c9bf819892c40b7e294ed8e8e85a429929ff806c18",
+      "module_revision": "83f501f11d81e3f3fdf0600ec83b8cf6a8bb1aa0",
+      "source_tree_sha256": "8f32a3cc280ba691a7197b6afb6f57f7dd97ca3a99a0047a4183caca52a1f716"
+    },
+    "unified-h-rust-package.json": {
+      "actual_toolchain": true,
+      "exit_code": 0,
+      "package_exists": true,
+      "passed_counts": [
+        3,
+        3,
+        1
+      ],
+      "proved": true,
+      "rust_filters": [
+        "v16_build_bitmap",
+        "indexed_dense",
+        "large_build_reservation"
+      ]
+    }
+  },
+  "profile_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "scope": "Dedicated Arm64 TPC-H SF 0.1 Q11 with two untimed cursors on the same ADBC connection",
+  "two_untimed_observations": {
+    "driver_binary_sha256": "ee950a6b63b8a3936c01afe4826882bcdf06863d7813813f850f537db2816dc7",
+    "qualified": true,
+    "query": "11",
+    "same_literal_postgresql": true,
+    "timed_samples": 0,
+    "untimed_repeats": [
+      {
+        "exact_result_sha256": "ddbb8b8d52d46e7b5373d9449d2675ba37f113552136aec0c00df09d469e8eba",
+        "observer": [
+          {
+            "bucket": {
+              "commands": 12,
+              "complete": true,
+              "ns": 148750
+            },
+            "ordinary": {
+              "bucket_batches": 0,
+              "bucket_hget": 0,
+              "direct_get": 0,
+              "ordinary_missing": 0,
+              "pipelined_get": 0,
+              "prefetched": 3,
+              "prefetched_missing": 0,
+              "root_reads": 0,
+              "root_reuses": 0,
+              "value_batches": 0
+            },
+            "prefetch_status": "replies_prepared",
+            "readiness_ok": true,
+            "root": {
+              "commands": 1,
+              "complete": true,
+              "direct": {
+                "acquire_ns": 915,
+                "connection": 3,
+                "dial_ns": 3484252,
+                "exchange_ns": 150222
+              },
+              "ns": 3647938
+            },
+            "root_reused": false,
+            "sources": 3,
+            "stage": 1,
+            "value": {
+              "commands": 9,
+              "complete": true,
+              "ns": 210691
+            }
+          },
+          {
+            "bucket": null,
+            "ordinary": {
+              "bucket_batches": 0,
+              "bucket_hget": 0,
+              "direct_get": 3,
+              "ordinary_missing": 0,
+              "pipelined_get": 0,
+              "prefetched": 0,
+              "prefetched_missing": 0,
+              "root_reads": 0,
+              "root_reuses": 3,
+              "value_batches": 0
+            },
+            "prefetch_status": "warm_or_overlapping_slot",
+            "readiness_ok": true,
+            "root": null,
+            "root_reused": true,
+            "sources": 3,
+            "stage": 2,
+            "value": null
+          }
+        ],
+        "original_route": {
+          "managed_multi_join_plans": 1,
+          "managed_table_join_build_pages": 2,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "wire_batches": 2
+        },
+        "repeat": 1,
+        "rows": 2541
+      },
+      {
+        "exact_result_sha256": "ddbb8b8d52d46e7b5373d9449d2675ba37f113552136aec0c00df09d469e8eba",
+        "observer": [
+          {
+            "bucket": {
+              "commands": 12,
+              "complete": true,
+              "ns": 155500
+            },
+            "ordinary": {
+              "bucket_batches": 0,
+              "bucket_hget": 0,
+              "direct_get": 0,
+              "ordinary_missing": 0,
+              "pipelined_get": 0,
+              "prefetched": 3,
+              "prefetched_missing": 0,
+              "root_reads": 0,
+              "root_reuses": 0,
+              "value_batches": 0
+            },
+            "prefetch_status": "replies_prepared",
+            "readiness_ok": true,
+            "root": {
+              "commands": 1,
+              "complete": true,
+              "direct": {
+                "acquire_ns": 802,
+                "connection": 2,
+                "dial_ns": null,
+                "exchange_ns": 226436
+              },
+              "ns": 236637
+            },
+            "root_reused": false,
+            "sources": 3,
+            "stage": 1,
+            "value": {
+              "commands": 9,
+              "complete": true,
+              "ns": 182552
+            }
+          },
+          {
+            "bucket": null,
+            "ordinary": {
+              "bucket_batches": 0,
+              "bucket_hget": 0,
+              "direct_get": 3,
+              "ordinary_missing": 0,
+              "pipelined_get": 0,
+              "prefetched": 0,
+              "prefetched_missing": 0,
+              "root_reads": 0,
+              "root_reuses": 3,
+              "value_batches": 0
+            },
+            "prefetch_status": "warm_or_overlapping_slot",
+            "readiness_ok": true,
+            "root": null,
+            "root_reused": true,
+            "sources": 3,
+            "stage": 2,
+            "value": null
+          }
+        ],
+        "original_route": {
+          "managed_multi_join_plans": 1,
+          "managed_table_join_build_pages": 2,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "wire_batches": 2
+        },
+        "repeat": 2,
+        "rows": 2541
+      }
+    ]
+  }
+}

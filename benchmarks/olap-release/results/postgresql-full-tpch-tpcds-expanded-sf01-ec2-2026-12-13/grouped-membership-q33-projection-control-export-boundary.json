@@ -1,0 +1,125 @@
+{
+  "control_medians_seconds": {
+    "clickhouse": 0.04424597399997765,
+    "duckdb": 0.009410120999973515,
+    "postgresql": 0.03832722500010277,
+    "redis": 0.25093736899998476
+  },
+  "control_projection_sha256": "f90b9f87c25453553ed2288285b82fd999c351be31f18989d5faae28042f2d16",
+  "control_rows": 100,
+  "control_validated_executions_per_engine": 4,
+  "controller_boundary": {
+    "allow_replay_or_allocate": false,
+    "candidate_not_started": true,
+    "control_exact_four_engines_seen": true,
+    "exact_missing_export_relative_path": "phase-entry-quiet.json",
+    "future_corrected_exporter_sha256": "24e41803b0cb9c05962859d9e3f5d52198f7c8d0d7767696acbb1260719a3780",
+    "independent_remote_phase_capture_unavailable": true,
+    "original_control_query_sha256": "0e42e684763582273c8cb60a803f3760198b765807b94f62933ac72ce7a6bac5",
+    "original_exporter_did_not_copy_pre_timer_wait": true,
+    "original_exporter_sha256": "f33141ae929f515ecbbeef03c363ce8c4acfcfbdd2dd534c4c90dc3b840be54a",
+    "safe_class": "FileNotFoundError"
+  },
+  "driver_revision": "3e804fcda2b0b53774ee055ddaebcc9e61ad9706",
+  "intended_candidate_projection_sha256": "d1369bdc670a0aac3d2f2caaf058ef478379f32c24e345ebde2af4515340fd87",
+  "module_revision": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+  "original_sha256": {
+    "cleanup-receipt.json": "a66f7c76a755051de0b33dd5e6ec3e2e051dbaf149dfca3780919e4d9d9aafa9",
+    "phase-control/tpcds/queries.jsonl": "0e42e684763582273c8cb60a803f3760198b765807b94f62933ac72ce7a6bac5",
+    "q33-exporter-boundary-readonly-proof.json": "3c169a7f2444d3fae6f17949f1c5ffee46a0252e4807d254c35e31ae151c8d01",
+    "stage.json": "8cec347c6025e534351214d1d9e1f75a8ab86b8fd315a94b5899f1384239c9b0"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 10.2,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T11:35:02.346636+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "scope": "TPC-DS SF 0.1 Q33 control only on dedicated Arm64 EC2",
+  "separate_ready_worker_candidate_prepare_boundary": {
+    "control_medians_seconds": {
+      "clickhouse": 0.04113216700000066,
+      "duckdb": 0.008968998000000283,
+      "postgresql": 0.037881843999912235,
+      "redis": 0.24946334300000217
+    },
+    "control_rows": 100,
+    "original_sha256": {
+      "candidate-started.json": "42c2c3e681fa4b73413672d49bffb85bf06a7ab4dfbae2a306c3cf9e21d1e3c6",
+      "cleanup-receipt.json": "070b763c7f71fb42aca5fdcd5335577bf89168034be2a6a5274da308bec92e86",
+      "phase-control/tpcds/queries.jsonl": "ff32695c86d005c98b7cd2d4048bf0dd519598391571ce208b28cdcf5e87b8f7",
+      "q33-candidate-provider-failure-readonly.json": "4e0f91a725d8954b64f4eb7c96196f57d6341ca88cb7bd9f56e80c7087cc52b0"
+    },
+    "owned_cleanup": {
+      "elapsed_instance_minutes_upper_bound": 14.9,
+      "residual_root_volume_states": [],
+      "verified_at_utc": "2026-12-14T12:18:41.894458+00:00",
+      "verified_residual_network_interfaces": 0,
+      "verified_residual_root_volumes": 0,
+      "verified_terminated_instances": 1
+    },
+    "provider_boundary": {
+      "candidate_official_records": 0,
+      "candidate_official_run_status": {
+        "ActiveState": "inactive",
+        "Result": "success"
+      },
+      "candidate_package_or_publication_complete_receipt": false,
+      "candidate_prepare_status": {
+        "ActiveState": "failed",
+        "Result": "exit-code"
+      },
+      "primary_prepare_log_unavailable_from_retained_invocations": true
+    },
+    "validated_executions_per_engine": 4,
+    "verified_candidate_seed": {
+      "driver_sha256": "4db156ea22cd5ac79d0516a3b64020fc16f33b40e23360c016781b073211f9bb",
+      "exact_driver_copied": true,
+      "exact_source_copied": true,
+      "first_cell_archived": true,
+      "same_owner": true,
+      "separate_runtime": true,
+      "source_sha256": "78ee8b5045cd0a4eec1336a588cb48b7c8a47d127a684544c2dbe206ca7a6a60"
+    }
+  },
+  "separate_retry_startup_boundary": {
+    "original_sha256": {
+      "cleanup-receipt.json": "e5da690ce9bcdcbbb1e02160dcaab366c1f665debc98935b306c13be4fa799c4",
+      "q33-first-control-status-readonly.json": "5033403d1f9cb577a0f7e3a15520e61d28822d5572a8f488cfa2fbcf1d941e51"
+    },
+    "owned_cleanup": {
+      "elapsed_instance_minutes_upper_bound": 1.73,
+      "residual_root_volume_states": [],
+      "verified_at_utc": "2026-12-14T11:46:00.151787+00:00",
+      "verified_residual_network_interfaces": 0,
+      "verified_residual_root_volumes": 0,
+      "verified_terminated_instances": 1
+    },
+    "status": {
+      "after_dispatch_ssm_invocations": [
+        {
+          "is_last_logged_launch": false,
+          "plugin_output_bytes": 0,
+          "plugin_status": "Failed",
+          "requested_utc": "2026-12-14T03:43:38.334000-08:00",
+          "status": "Failed",
+          "status_detail": "Undeliverable"
+        }
+      ],
+      "forward_benchmark_attempt_proof_unavailable_without_successful_query_status": true,
+      "last_completed_local_command_was_prepare_dispatch": true,
+      "no_candidate_start_receipt": true,
+      "no_completed_result_archived": true,
+      "original_safe_exception": {
+        "safe_exception_type": "TimeoutError"
+      },
+      "prepare_dispatch_stdout_bytes": 0,
+      "read_only_verified_at": "2026-12-14T11:46:22.063713+00:00"
+    }
+  }
+}
