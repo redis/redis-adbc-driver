@@ -312,22 +312,25 @@ Arrow. Every scan was checked against the same typed fixture.
 ### OLAP SQL on managed tables
 
 At scale factor 0.1, each suite total sums the per-query medians of three timed
-full Arrow fetches following one warmup. Redis used the managed Arrow backend
-with its default query options. PostgreSQL used its ADBC driver with JIT
-disabled and up to four parallel workers per gather.
+full Arrow fetches following one warmup. Redis used the `fastest` profile,
+including projections published during managed load, exact aggregate
+pushdown, and module compute. TPC-H and TPC-DS used the saved suite-specific
+tuning settings with the driver and module revisions below. PostgreSQL used
+its ADBC driver with JIT disabled and up to four parallel workers per gather.
 
-| Suite | Validated queries | Redis Arrow ADBC, direct shard | PostgreSQL ADBC, direct |
+| Suite | Validated queries | Redis Arrow ADBC `fastest`, direct shard | PostgreSQL ADBC, direct |
 |---|---:|---:|---:|
-| SSB | 13 | 2.257 s | 0.278 s |
-| TPC-H | 22 | 16.543 s | 1.129 s |
-| TPC-DS | 99 | 53.153 s | 35.168 s |
+| SSB | 13 | 0.169 s | 0.287 s |
+| TPC-H | 22 | 0.762 s | 1.169 s |
+| TPC-DS | 99 | 18.348 s | 35.212 s |
 
-All 134 queries matched PostgreSQL across the warmup and measured repeats.
-Shard counters confirmed Arrow module calls in every suite. These runs used
+All 134 queries matched PostgreSQL across the warmup and timed repeats.
+Shard counters confirmed managed projection publication and native Arrow
+segment commands for every suite. These runs used
 [driver `f043fa09`](https://github.com/redis/redis-adbc-driver/commit/f043fa095c1ed67348b21122acc7023667157bc6)
 and [Arrow module `d109dfbe`](https://github.com/Redislabs-Solution-Architects/apachearrow-module/commit/d109dfbea6a12ff922a21add87cf27754fa74e1a).
-The earlier EC2 SQL suites used TLS and different execution settings.
-[Historical SQL suite results and validation](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-sql-on-managed-tables)
+[Previous direct EC2 results with default Arrow settings](https://github.com/redis/redis-adbc-driver/blob/94e63e66a6ce1b43843db3e3badc2eb35bc75818/README.md#olap-sql-on-managed-tables) ·
+[Historical tuned EC2 results over TLS](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-sql-on-managed-tables)
 
 ## Compatibility and validation
 
