@@ -3238,6 +3238,9 @@ func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp whe
 	if e.gpu != nil {
 		return e.serialDriverAggregate(ctx, plan, wp, aggs, params)
 	}
+	if groups, used, err := e.arrowGroupedMembership(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, err
+	}
 	if groups, handled, err := e.snapshotMetadataCount(ctx, plan, wp, aggs); handled {
 		return groups, err
 	}

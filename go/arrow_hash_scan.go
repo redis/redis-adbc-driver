@@ -109,6 +109,7 @@ type arrowHashScanMetrics struct {
 	segmentPrefixAggregateWaves                                                                                atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
 	managedDecimalCohortScans, managedDecimalCohortPages, managedDecimalCohortLanes                            atomic.Int64
+	managedGroupedMembershipPlans, managedGroupedMembershipGroupsRead, managedGroupedMembershipGroupsKept      atomic.Int64
 	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
@@ -302,6 +303,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_decimal_cohort_scans":         m.managedDecimalCohortScans.Load(),
 		"managed_decimal_cohort_pages":         m.managedDecimalCohortPages.Load(),
 		"managed_decimal_cohort_lanes":         m.managedDecimalCohortLanes.Load(),
+		"managed_grouped_membership_plans":     m.managedGroupedMembershipPlans.Load(),
+		"managed_grouped_membership_read":      m.managedGroupedMembershipGroupsRead.Load(),
+		"managed_grouped_membership_kept":      m.managedGroupedMembershipGroupsKept.Load(),
 		"segment_prefix_aggregate_pages":       m.segmentPrefixAggregatePages.Load(),
 		"segment_prefix_aggregate_waves":       m.segmentPrefixAggregateWaves.Load(),
 		"segment_prefix_anti_aggregate_pages":  m.segmentPrefixAntiAggregatePages.Load(),
