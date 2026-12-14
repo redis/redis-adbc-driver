@@ -721,20 +721,19 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			return arrowTableJoinError(ctx, prepare, err)
 		}
-		terminalConfirmed := false
-		if direct.segmentJoinDrop && arrowTableJoinDropEnabled() {
+		unpruned := len(probePages)
+		probePages, retained, err := tableJoinProbeFieldPages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probeField, probePages)
+		if err != nil {
+			return true, err
+		}
+		terminalConfirmed := !retained
+		if retained && direct.segmentJoinDrop && arrowTableJoinDropEnabled() {
 			defer func() {
 				if !terminalConfirmed {
 					wire.releaseAbandonedArrowTableJoin(ctx, token, routeKey, buildKeys)
 				}
 			}()
 		}
-		unpruned := len(probePages)
-		probePages, retained, err := tableJoinProbeFieldPages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probeField, probePages)
-		if err != nil {
-			return true, err
-		}
-		terminalConfirmed = !retained
 		var predicatePruned int64
 		if prunePages && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_PROBE_PREDICATES") {
 			before := len(probePages)
