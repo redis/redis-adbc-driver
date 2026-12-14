@@ -1,0 +1,49 @@
+{
+  "tpch": {
+    "baseline": {
+      "median_query_ratio": 1.2519826384248396,
+      "median_totals_ms": {
+        "postgresql": 1179.040329999964,
+        "redis": 1089.9411070001293
+      },
+      "query_threshold_met": 10
+    },
+    "benchmark_harness_hashes_match": true,
+    "both_driver_source_commit": "afb914cc15686c8b3d4b7c6ea7328012c8612ebb",
+    "both_module_binary_sha256": "cd9ff1c1b5fe72f4bc8ea6995762ec162ecf665c7363ca4ed6229a43726f268b",
+    "both_module_source_commit": "17c416d1f133e6e7db14955a08a7ccf2b39f448d",
+    "candidate": {
+      "median_query_ratio": 1.2948891979725334,
+      "median_totals_ms": {
+        "postgresql": 1203.7398920001579,
+        "redis": 1053.6546140000382
+      },
+      "query_threshold_met": 10
+    },
+    "logical_source_fingerprint_method": "paired Arrow IPC digests",
+    "logical_source_fingerprints_matching": 8,
+    "paired_gates": {
+      "REDIS_ARROW_COMPACT_PROJECTED_DISTINCT_ANTI": [
+        "0",
+        "1"
+      ],
+      "REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO": [
+        "0",
+        "1"
+      ]
+    },
+    "physical_projection_sha256": "6986f2deebc59329ced4bc11540785ebbed1c0393b9f730f3a04fa562def7b1d",
+    "queries": 22,
+    "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+    "same_engine_result_hashes_matching": {
+      "clickhouse": 88,
+      "duckdb": 88,
+      "postgresql": 88,
+      "redis": 88
+    },
+    "same_engine_result_hashes_per_engine": 88,
+    "same_loaded_fixture": true,
+    "source_duckdb_sha256": "ceaa74cd75050fdd26db39a0020ff90b5b77c69485cde275db296aa82e5839a2",
+    "validated_executions_per_engine_per_query": 4
+  }
+}

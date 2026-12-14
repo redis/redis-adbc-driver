@@ -300,13 +300,13 @@ func TestArrowModuleTableJoinDropRequiresAdvertisement(t *testing.T) {
 		advertised bool
 		limit      int
 		want       bool
-	}{{true, 23, true}, {false, 23, false}, {true, 22, false}} {
+	}{{true, 25, true}, {false, 25, false}, {true, 24, false}} {
 		client := newDirectRedisClient(nil, timeouts{})
 		client.AddHook(&arrowModuleCapabilityReplies{joinDrop: tc.advertised, optionalLimit: tc.limit})
 		if err := checkArrowModule(context.Background(), client); err != nil {
 			t.Fatal(err)
 		}
-		if got := client.segmentJoinDrop; got != tc.want || !client.segmentTableJoin {
+		if got := client.segmentJoinDrop; got != tc.want || !client.segmentTableJoin || !client.segmentPositiveJoin {
 			t.Fatalf("DROP capability %v, want %v, ordinary join capability %v",
 				got, tc.want, client.segmentTableJoin)
 		}

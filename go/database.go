@@ -623,7 +623,8 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 			"ARROW.HASHFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT",
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
-			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand, arrowTableJoinDropCommand).Slice()
+			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
+			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinDropCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -649,7 +650,8 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentJoinWitness = direct.segmentJoinExpressions && len(optional) >= 17 && optional[16] != nil
 		direct.segmentJoinAnti = direct.segmentJoinTextAny && len(optional) >= 21 && optional[20] != nil
 		direct.segmentJoinIntegerSets = direct.segmentJoinProjection && len(optional) >= 22 && optional[21] != nil
-		direct.segmentJoinDrop = direct.segmentTableJoin && len(optional) >= 23 && optional[22] != nil
+		direct.segmentPositiveJoin = len(optional) >= 24 && optional[22] != nil && optional[23] != nil
+		direct.segmentJoinDrop = direct.segmentTableJoin && len(optional) >= 25 && optional[24] != nil
 	}
 	return nil
 }
