@@ -1046,6 +1046,9 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 				dimensionMetrics.joinedExistsDimensionLookupNanos.Add(time.Since(lookupStarted).Nanoseconds())
 			}
 			scanStart = startJoinedExistsDimensionScan(dimensionMetrics)
+			if first && wp.query == "*" && wp.residual == nil && wp.keys == nil {
+				readCtx = context.WithValue(readCtx, joinedExistsAddressDiscoveryKey{}, &dimensionMetrics.joinedExistsAddressDiscovery)
+			}
 		}
 		keys, right, err := e.scanJoinItem(readCtx, it, scanRequest{meta: view, where: wp, need: itemNeed}, params)
 		if err != nil {

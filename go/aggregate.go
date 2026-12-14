@@ -279,7 +279,7 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 				c.inputPage.owner = c
 			}
 		} else {
-			c.first, c.cursor, warning, err = parseManagedRawCursor(raw, c.listLengths)
+			c.first, c.cursor, warning, err = c.parseRawFrame(ctx, raw)
 		}
 		if err == nil && c.snapshot && warning {
 			err = errorf(adbc.StatusIO, "snapshot aggregation returned a partial-result warning")

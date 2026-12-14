@@ -10,6 +10,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -154,8 +155,21 @@ func (d *snapshotDeltaScan) head(ctx context.Context, i int) (string, error) {
 		var err error
 		if src.from != "" {
 			ids, err = d.seekPage(ctx, src, page)
-		} else if ids, err = d.store.redis(ctx).ZRange(ctx, snapshotMembers(snapshotDataID(src.segment.Prefix)), src.offset, src.offset+int64(page)-1).Result(); err != nil {
-			err = wrapRedis(err, "failed to read snapshot row directory")
+		} else {
+			phase := addressDiscoveryPhases(ctx)
+			var start time.Time
+			if phase != nil {
+				start = time.Now()
+			}
+			ids, err = d.store.redis(ctx).ZRange(ctx, snapshotMembers(snapshotDataID(src.segment.Prefix)), src.offset, src.offset+int64(page)-1).Result()
+			if phase != nil {
+				phase.directoryNanos.Add(time.Since(start).Nanoseconds())
+				phase.directoryCalls.Add(1)
+				phase.directoryRows.Add(int64(len(ids)))
+			}
+			if err != nil {
+				err = wrapRedis(err, "failed to read snapshot row directory")
+			}
 		}
 		if err != nil {
 			return "", err

@@ -13,6 +13,19 @@ import (
 type joinedExistsPhaseKey struct{}
 type joinedExistsNativePhaseKey struct{}
 type joinedExistsDimensionPhaseKey struct{}
+type joinedExistsAddressDiscoveryKey struct{}
+
+type joinedExistsAddressDiscovery struct {
+	aggregateCalls, aggregateNanos                atomic.Int64
+	cursorCalls, cursorNanos                      atomic.Int64
+	parseCalls, parseNanos, parseRows             atomic.Int64
+	directoryCalls, directoryNanos, directoryRows atomic.Int64
+}
+
+func addressDiscoveryPhases(ctx context.Context) *joinedExistsAddressDiscovery {
+	p, _ := ctx.Value(joinedExistsAddressDiscoveryKey{}).(*joinedExistsAddressDiscovery)
+	return p
+}
 
 type joinedExistsDimensionReadPhase struct {
 	nanos, rows, requestNanos, decodeNanos, ipcBytes, wireBatches atomic.Int64

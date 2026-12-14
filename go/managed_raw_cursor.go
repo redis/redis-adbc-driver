@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -33,6 +34,19 @@ func (r *aggRequest) managedRawReply() bool {
 // semantic error rescans local framing to recover the cursor for bounded cleanup.
 func parseManagedRawCursor(raw []byte, lists map[string]string) ([]aggRow, int64, bool, error) {
 	return parseManagedRawCursorWith(raw, func(r *managedRESP) ([]aggRow, bool, error) { return readManagedResults(r, lists) })
+}
+
+func (c *aggCursor) parseRawFrame(ctx context.Context, raw []byte) ([]aggRow, int64, bool, error) {
+	phase := addressDiscoveryPhases(ctx)
+	if phase == nil {
+		return parseManagedRawCursor(raw, c.listLengths)
+	}
+	start := time.Now()
+	rows, cursor, warning, err := parseManagedRawCursor(raw, c.listLengths)
+	phase.parseNanos.Add(time.Since(start).Nanoseconds())
+	phase.parseCalls.Add(1)
+	phase.parseRows.Add(int64(len(rows)))
+	return rows, cursor, warning, err
 }
 
 func parseManagedRawCursorWith[T any](raw []byte, read func(*managedRESP) ([]T, bool, error)) (rows []T, cursor int64, warning bool, err error) {
@@ -338,7 +352,7 @@ func (c *aggCursor) nextManagedRaw(ctx context.Context) ([]aggRow, error) {
 		}
 		return nil, wrapRedis(err, "FT.CURSOR READ failed")
 	}
-	rows, cursor, warning, err := parseManagedRawCursor(raw, c.listLengths)
+	rows, cursor, warning, err := c.parseRawFrame(ctx, raw)
 	if err == nil || cursor != 0 {
 		c.cursor = cursor
 	}
@@ -548,7 +562,22 @@ func (c *aggCursor) readRawFrame(ctx context.Context, args ...any) ([]byte, erro
 	}
 	c.rawFrame.Reset()
 	cmd := managedRawFrameCmd{goredis.NewRawWriteToCmd(ctx, c.rawFrame, args...), c.rawFrame}
+	phase := addressDiscoveryPhases(ctx)
+	var start time.Time
+	if phase != nil {
+		start = time.Now()
+	}
 	_ = c.node.c.Process(ctx, cmd)
+	if phase != nil && len(args) > 0 {
+		switch args[0] {
+		case "FT.AGGREGATE":
+			phase.aggregateNanos.Add(time.Since(start).Nanoseconds())
+			phase.aggregateCalls.Add(1)
+		case "FT.CURSOR":
+			phase.cursorNanos.Add(time.Since(start).Nanoseconds())
+			phase.cursorCalls.Add(1)
+		}
+	}
 	if _, err := cmd.Result(); err != nil {
 		return nil, err
 	}
