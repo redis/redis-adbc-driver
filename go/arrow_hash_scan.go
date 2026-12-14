@@ -46,10 +46,12 @@ type arrowHashScanMetrics struct {
 	managedJoinTypedGroupMemoHits, managedJoinNumericSlotReads                                                 atomic.Int64
 	managedJoinRangeCostFilters, managedJoinOrCostFilters, managedJoinSetPairCostPairs                         atomic.Int64
 	projectedDistinctAntiGroups                                                                                atomic.Int64
+	compactProjectedDistinctAntiPlans                                                                          atomic.Int64
 	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
 	managedJoinDropAttempts, managedJoinDropReleased, managedJoinDropAbsent, managedJoinDropErrors             atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
+	managedFixedPartialGroupMemoHits                                                                           atomic.Int64
 	managedJoinEarlyProbes                                                                                     atomic.Int64
 	managedJoinSparseMembershipSkips                                                                           atomic.Int64
 	managedJoinTextAnyPlans                                                                                    atomic.Int64
@@ -98,6 +100,7 @@ type arrowHashScanMetrics struct {
 	segmentPrefixAggregatePages, segmentPrefixAggregateRows, segmentPrefixAntiAggregatePages                   atomic.Int64
 	segmentPrefixAggregateWaves                                                                                atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
+	managedDecimalCohortScans, managedDecimalCohortPages, managedDecimalCohortLanes                            atomic.Int64
 	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
@@ -127,6 +130,7 @@ type arrowHashScanMetrics struct {
 	disjointGroupBranches                                                                                      atomic.Int64
 	groupedSumPivots                                                                                           atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
+	materializedMaxJoinKeys                                                                                    atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
@@ -179,6 +183,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_semijoin_witness_pages":       m.segmentSemiWitnessPages.Load(),
 		"segment_semijoin_witness_bytes":       m.segmentSemiWitnessBytes.Load(),
 		"segment_native_positive_join_plans":   m.segmentNativePositiveJoins.Load(),
+
+		"compact_projected_distinct_anti_plans": m.compactProjectedDistinctAntiPlans.Load(),
 
 		"segment_semijoin_witness_pages_pruned":      m.segmentSemiWitnessPruned.Load(),
 		"segment_semijoin_witness_request_key_bytes": m.segmentSemiWitnessKeyBytes.Load(),
@@ -237,6 +243,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_memo_hits":               m.managedJoinMemoHits.Load(),
 		"managed_join_typed_group_memo_hits":   m.managedJoinTypedGroupMemoHits.Load(),
 		"managed_join_numeric_slot_reads":      m.managedJoinNumericSlotReads.Load(),
+		"fixed_partial_group_memo_hits":        m.managedFixedPartialGroupMemoHits.Load(),
 		"managed_join_group_memo_hits":         m.managedJoinGroupMemoHits.Load(),
 		"managed_join_early_probes":            m.managedJoinEarlyProbes.Load(),
 		"managed_join_sparse_membership_skips": m.managedJoinSparseMembershipSkips.Load(),
@@ -254,6 +261,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_plans":                   m.managedStarPlans.Load(),
 		"managed_star_join_plans":              m.managedStarJoinPlans.Load(),
 		"managed_cohort_pages":                 m.managedCohortPages.Load(),
+		"managed_decimal_cohort_scans":         m.managedDecimalCohortScans.Load(),
+		"managed_decimal_cohort_pages":         m.managedDecimalCohortPages.Load(),
+		"managed_decimal_cohort_lanes":         m.managedDecimalCohortLanes.Load(),
 		"segment_prefix_aggregate_pages":       m.segmentPrefixAggregatePages.Load(),
 		"segment_prefix_aggregate_waves":       m.segmentPrefixAggregateWaves.Load(),
 		"segment_prefix_anti_aggregate_pages":  m.segmentPrefixAntiAggregatePages.Load(),
@@ -319,6 +329,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_disjoint_group_branches":      m.disjointGroupBranches.Load(),
 		"grouped_sum_pivots":                   m.groupedSumPivots.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
+		"materialized_max_join_keys":           m.materializedMaxJoinKeys.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
 		"hmget_pages":                          m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
 		"shard_candidate_windows": m.shardCandidateWindows.Load(), "shard_candidate_bytes": m.shardCandidateBytes.Load(),

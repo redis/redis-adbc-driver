@@ -47,3 +47,7 @@ no live-server compatibility result is claimed. An intermediate focused run
 encountered merge markers while the next main merge was being resolved; the
 final complete run supersedes that interrupted-tree result. GitHub reported
 MERGEABLE after push. No human approval or merge was performed.
+
+Final capability-tail synchronization includes main `172daeda2`: decimal cohort
+retains position 26, DATE uses position 27. The name-based matrix also checks
+decimal cohort independently (64 combinations, reply lengths 21–28).

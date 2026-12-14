@@ -117,6 +117,7 @@ func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, [
 		Alias: sel.FromAlias, Columns: sel.FromColumns, Group: sel.FromGroup}
 	items := append([]JoinClause{first}, sel.Joins...)
 	ctx = shareEmptyCountJoinProofs(ctx, items)
+	ctx = e.decimalCohortContext(ctx, items)
 	// Items that can't change the result, given the ON conditions that are
 	// never true, are only planned (see joinReads).
 	kinds := make([]string, len(items))
@@ -910,6 +911,10 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 	steps, err := e.joinOrder(ctx, jp, wps)
 	if err != nil {
 		return nil, err
+	}
+
+	if rows, handled, err := e.tryMaterializedMaxJoin(ctx, jp, steps, views, wps, allNeed, env, params); handled {
+		return rows, err
 	}
 
 	// The rows of an isolated FROM-list item (see joinItem.isolated) are

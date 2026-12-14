@@ -26,6 +26,7 @@ type directRedisClient struct {
 	hooks                                                                                                                                                                  []goredis.Hook
 	fixed                                                                                                                                                                  *arrowSearchWire // non-nil only on a WATCH callback
 	segmentReduce, segmentGroup, segmentStar, segmentFused, segmentJoin, segmentCohort, segmentTableJoin, segmentMultiJoin, segmentGroupedMembership, segmentJoinExecution bool
+	segmentDecimalCohort                                                                                                                                                   bool
 	segmentJoinExpanded                                                                                                                                                    bool
 	segmentJoinProjection, segmentJoinExpressions, segmentJoinConditionalSums, segmentJoinTextAny, segmentJoinWitness                                                      bool
 	segmentJoinAnti, segmentJoinIntegerSets, segmentJoinIntRanges, segmentJoinDrop, segmentJoinDateSets                                                                    bool
