@@ -1162,7 +1162,8 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		if sel.FromColumns != nil && arrowLeftHistogramFromShape(sel) {
 			e.arrowJoinAggregateFrom = e.arrowDerivedJoinFrom(ctx, sel)
 		}
-		joined, jrels, plan2, err := e.planJoin(ctx, sel)
+		joinCtx := e.markCompactFullJoinArms(ctx, sel)
+		joined, jrels, plan2, err := e.planJoin(joinCtx, sel)
 		e.arrowJoinAggregateFrom = savedArrowJoin
 		if err != nil {
 			return nil, err

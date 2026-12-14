@@ -993,6 +993,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		return nil, used, err
 	}
+	if capture := compactFullJoinCaptureFor(ctx, plan); capture != nil && keysOnly {
+		used, err := capture.read(ctx, bound, read)
+		return nil, used, err
+	}
 	var groups []aggGroup
 	var used bool
 	if prepare == arrowTableJoinAntiPlanCommand && len(grouping) == 0 && windowRows != nil &&
