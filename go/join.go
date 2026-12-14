@@ -117,6 +117,9 @@ func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, [
 	first := JoinClause{Table: sel.From, Select: sel.FromSelect, Func: sel.FromFunc, Lateral: sel.FromLateral,
 		Alias: sel.FromAlias, Columns: sel.FromColumns, Group: sel.FromGroup}
 	items := append([]JoinClause{first}, sel.Joins...)
+	if target := e.arrowJoinedUnionTarget(ctx, sel); target != nil {
+		ctx = context.WithValue(ctx, arrowJoinedUnionSourceKey{}, target)
+	}
 	ctx = shareEmptyCountJoinProofs(ctx, items)
 	ctx = e.decimalCohortContext(ctx, items)
 	// Items that can't change the result, given the ON conditions that are

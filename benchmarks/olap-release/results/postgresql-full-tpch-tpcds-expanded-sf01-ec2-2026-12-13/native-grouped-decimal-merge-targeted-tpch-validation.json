@@ -1,0 +1,197 @@
+{
+  "canonical_tables": 8,
+  "driver": "1dd9d6f0edc6a3f1ea61b162873df1990b33a3af",
+  "go_verification": {
+    "compile_passed": true,
+    "differential_test_panicked_formatting_typed_null": true,
+    "eligibility_passed": true,
+    "tests_started": 2,
+    "two_later_selectors_not_run": true
+  },
+  "module": "086b1d6f",
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 9.95,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T04:51:50.209659+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "queries": {
+    "10": {
+      "arms": {
+        "0": {
+          "median_ms": 70.07084250000162,
+          "official_timed_ms": [
+            69.83199199999035,
+            70.28890700001966,
+            71.99979199998552,
+            71.83923099995582,
+            71.60172599998305,
+            69.85277799998357,
+            69.36951500000532,
+            68.9133499999457,
+            68.35973300002252,
+            75.141565000024,
+            69.43303999997852,
+            70.59158099997376
+          ],
+          "one_untimed_phase_ns": {
+            "native_group_merge_ns": 25306752,
+            "native_group_receive_ns": 2554550,
+            "request_ns": 34553877
+          },
+          "timed_work_per_execution": {
+            "fixed_partial_group_memo_hits": 3298,
+            "ipc_bytes": 0,
+            "managed_table_join_build_pages": 15,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "native_grouped_decimal_sum_groups": 0,
+            "native_grouped_decimal_sum_partials": 0,
+            "native_grouped_decimal_sum_plans": 0,
+            "wire_batches": 12
+          },
+          "untimed_allocated_bytes": [
+            19068872,
+            19089000
+          ]
+        },
+        "1": {
+          "median_ms": 63.82128350000471,
+          "official_timed_ms": [
+            64.4480660000113,
+            64.24594300000308,
+            62.8266960000019,
+            64.50488000001542,
+            63.330049000001054,
+            64.07036399997423,
+            65.09487499999977,
+            64.09225699997023,
+            62.898437000001195,
+            63.34195599998793,
+            62.978455999996186,
+            63.57220300003519
+          ],
+          "one_untimed_phase_ns": {
+            "native_group_merge_ns": 18802710,
+            "native_group_receive_ns": 2825791,
+            "request_ns": 32794832
+          },
+          "timed_work_per_execution": {
+            "fixed_partial_group_memo_hits": 3298,
+            "ipc_bytes": 0,
+            "managed_table_join_build_pages": 15,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "native_grouped_decimal_sum_groups": 3767,
+            "native_grouped_decimal_sum_partials": 7065,
+            "native_grouped_decimal_sum_plans": 1,
+            "wire_batches": 12
+          },
+          "untimed_allocated_bytes": [
+            16175312,
+            16183880
+          ]
+        }
+      },
+      "independent_exact_postgresql": true,
+      "normalized_result_sha256": "74ea2fb99af7920a46556c497a7a783e7b33f27faeae0a1e474b2ab932e51a9d",
+      "official_exact_all_four": true,
+      "postgresql_official_median_ms": 49.28332400004365,
+      "query_sha256": "0b48b00cffa3776b32e67e9041191dea25095e2a952ee5251990b9c8585031ed",
+      "rows": 20,
+      "sole_gate": "REDIS_ARROW_NATIVE_GROUPED_DECIMAL_SUM",
+      "timed_samples": 24
+    },
+    "5": {
+      "arms": {
+        "0": {
+          "median_ms": 34.113172000019176,
+          "official_timed_ms": [
+            35.97413299996788,
+            34.06404600002588,
+            33.34258099999943,
+            34.70222300001069,
+            34.92528900000025,
+            34.195570999997926,
+            33.69259700002658,
+            34.035993999964376,
+            34.174500999995416,
+            33.38087199995243,
+            33.86719399998128,
+            34.16229800001247
+          ],
+          "one_untimed_phase_ns": {
+            "native_group_merge_ns": 177492,
+            "native_group_receive_ns": 740463,
+            "request_ns": 28217925
+          },
+          "timed_work_per_execution": {
+            "fixed_partial_group_memo_hits": 0,
+            "ipc_bytes": 0,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "native_grouped_decimal_sum_groups": 0,
+            "native_grouped_decimal_sum_partials": 0,
+            "native_grouped_decimal_sum_plans": 0,
+            "wire_batches": 12
+          },
+          "untimed_allocated_bytes": [
+            2015296,
+            2010656
+          ]
+        },
+        "1": {
+          "median_ms": 33.4997939999937,
+          "official_timed_ms": [
+            33.94201500003646,
+            33.476874000029966,
+            36.6241289999607,
+            34.91815000000997,
+            33.4763959999691,
+            33.36517500002856,
+            33.394727000029434,
+            33.3891979999521,
+            34.128521000013734,
+            33.488346000012825,
+            33.51124199997457,
+            37.976602000014736
+          ],
+          "one_untimed_phase_ns": {
+            "native_group_merge_ns": 149692,
+            "native_group_receive_ns": 657432,
+            "request_ns": 28034960
+          },
+          "timed_work_per_execution": {
+            "fixed_partial_group_memo_hits": 0,
+            "ipc_bytes": 0,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "native_grouped_decimal_sum_groups": 0,
+            "native_grouped_decimal_sum_partials": 0,
+            "native_grouped_decimal_sum_plans": 0,
+            "wire_batches": 12
+          },
+          "untimed_allocated_bytes": [
+            2014376,
+            2032016
+          ]
+        }
+      },
+      "independent_exact_postgresql": true,
+      "normalized_result_sha256": "e5c3ebbdd4a753f23f0d044faaa9b6e880110087d74306304e065f566136fbcc",
+      "official_exact_all_four": true,
+      "postgresql_official_median_ms": 25.419005999992805,
+      "query_sha256": "495def7debb02ab1def31da07fbc88b4796813b754832ce15d54a35dcb104577",
+      "rows": 5,
+      "sole_gate": "REDIS_ARROW_NATIVE_GROUPED_DECIMAL_SUM",
+      "timed_samples": 24
+    }
+  }
+}

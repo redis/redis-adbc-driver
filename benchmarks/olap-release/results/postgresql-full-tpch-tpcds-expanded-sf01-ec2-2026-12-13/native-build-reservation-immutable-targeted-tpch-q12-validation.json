@@ -1,0 +1,557 @@
+{
+  "collector_sha256": "8c81e9cff19b5e4e2705f89451995851b65d87e245142a28211880ace8935d92",
+  "focused_driver_go_tests": {
+    "TestArrowModulePrepareReceipt": true,
+    "TestArrowTwoWayJoinPhaseMetrics": true
+  },
+  "matched_modes": {
+    "off": {
+      "measured": {
+        "cases": [
+          {
+            "seconds": [
+              0.035704163999980665,
+              0.032572458999993614,
+              0.03444543000000522,
+              0.0322491830000331,
+              0.032756954999968,
+              0.03256355900003882
+            ],
+            "work": [
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              }
+            ]
+          },
+          {
+            "seconds": [
+              0.032978265999986434,
+              0.03321876100000054,
+              0.03301824300001499,
+              0.033507380000003195,
+              0.03308989399999973,
+              0.03336628400001018
+            ],
+            "work": [
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              }
+            ]
+          }
+        ],
+        "exact_postgresql": true,
+        "mode": "off",
+        "phase": "measure",
+        "postgresql_sql_sha256": "43cbb8a12d54163bf03481a4b18a48dfbb7348c0e2b96baecd99a0e297626efe",
+        "query": "12",
+        "result_sha256": "d31d09c1428f2e97f365020b3c67250c5522328d33fe48f2e95fb4c8a06042cc",
+        "rows": 2,
+        "sql_order_equal": true,
+        "sql_sha256": "3814c9f4b7a476ee894c477d43cedb299603b1ed0f5315790d52839c8da355bf",
+        "timed_samples": 12
+      },
+      "untimed": {
+        "exact_postgresql": true,
+        "mode": "off",
+        "observer_metrics": {
+          "managed_join_parallel_batches": 0,
+          "managed_table_join_build_pages": 67,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "native_two_way_build_rows": 150000,
+          "native_two_way_module_prepare_bind_ns": 2472939,
+          "native_two_way_module_prepare_cache_hit": 0,
+          "native_two_way_module_prepare_finalize_ns": 1269154,
+          "native_two_way_module_prepare_insert_ns": 17935079,
+          "native_two_way_module_prepare_open_ns": 68431,
+          "native_two_way_module_prepare_queue_ns": 23568,
+          "native_two_way_module_prepare_receipts": 1,
+          "native_two_way_module_prepare_worker_ns": 21695735,
+          "native_two_way_module_reserved_build_rows": 0,
+          "native_two_way_partial_groups": 16,
+          "native_two_way_phase_plans": 1,
+          "native_two_way_prepare_ns": 22341961,
+          "native_two_way_probe_ns": 8872353,
+          "native_two_way_probe_rows": 100440,
+          "wire_batches": 4
+        },
+        "phase": "observe",
+        "postgresql_sql_sha256": "43cbb8a12d54163bf03481a4b18a48dfbb7348c0e2b96baecd99a0e297626efe",
+        "query": "12",
+        "result_sha256": "d31d09c1428f2e97f365020b3c67250c5522328d33fe48f2e95fb4c8a06042cc",
+        "rows": 2,
+        "sql_order_equal": true,
+        "sql_sha256": "3814c9f4b7a476ee894c477d43cedb299603b1ed0f5315790d52839c8da355bf",
+        "timed_samples": 0
+      },
+      "verified_module_and_rust": {
+        "commands": [
+          "arrow.segment.tablejoin.plan.v13",
+          "arrow.segment.tablejoin.plan.v4"
+        ],
+        "driver_phase_observer_before_timing": false,
+        "module": {
+          "compiled_matches_active_mappings": 4,
+          "module_binary_sha256": "3513b4cd6a77dffe6f68305c3c0e6dbac4d590a6da34e946775b78f727bcbc67",
+          "module_revision": "ea7942d0751687dd331511224098ae65ac29ae1a",
+          "profile_default_on": true,
+          "reserve_default_on": false,
+          "source_tree_sha256": "37de343a2ea09a3e5516acb6e61981db61eecbbcfa1e9b40806d028ef7252934"
+        },
+        "rust_package": {
+          "exact_module_revision": "ea7942d0751687dd331511224098ae65ac29ae1a",
+          "package_exit": 0,
+          "passed": true,
+          "platform": "linux/arm64",
+          "rust_exit": 0,
+          "rust_filters": [
+            "prepare_profile",
+            "large_build_reservation"
+          ],
+          "rust_selected_passed": [
+            1,
+            1
+          ],
+          "source_files": 39,
+          "source_tree_sha256": "37de343a2ea09a3e5516acb6e61981db61eecbbcfa1e9b40806d028ef7252934"
+        },
+        "tls_resp3_verified": true
+      }
+    },
+    "on": {
+      "measured": {
+        "cases": [
+          {
+            "seconds": [
+              0.027846805999956814,
+              0.027300501000013355,
+              0.02742286900002,
+              0.027348108999944998,
+              0.027863014999979896,
+              0.02871198100001493
+            ],
+            "work": [
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              }
+            ]
+          },
+          {
+            "seconds": [
+              0.027944047000005412,
+              0.028673920999949587,
+              0.028401561999999103,
+              0.028139985000052548,
+              0.02765050200002861,
+              0.027709406999974817
+            ],
+            "work": [
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              },
+              {
+                "managed_join_parallel_batches": 0,
+                "managed_table_join_build_pages": 67,
+                "managed_table_join_plans": 1,
+                "managed_table_join_probe_pages": 30,
+                "managed_table_join_probe_requests": 8,
+                "native_two_way_module_prepare_receipts": 0,
+                "native_two_way_module_reserved_build_rows": 0,
+                "wire_batches": 4
+              }
+            ]
+          }
+        ],
+        "exact_postgresql": true,
+        "mode": "on",
+        "phase": "measure",
+        "postgresql_sql_sha256": "43cbb8a12d54163bf03481a4b18a48dfbb7348c0e2b96baecd99a0e297626efe",
+        "query": "12",
+        "result_sha256": "d31d09c1428f2e97f365020b3c67250c5522328d33fe48f2e95fb4c8a06042cc",
+        "rows": 2,
+        "sql_order_equal": true,
+        "sql_sha256": "3814c9f4b7a476ee894c477d43cedb299603b1ed0f5315790d52839c8da355bf",
+        "timed_samples": 12
+      },
+      "untimed": {
+        "exact_postgresql": true,
+        "mode": "on",
+        "observer_metrics": {
+          "managed_join_parallel_batches": 0,
+          "managed_table_join_build_pages": 67,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "native_two_way_build_rows": 150000,
+          "native_two_way_module_prepare_bind_ns": 2490520,
+          "native_two_way_module_prepare_cache_hit": 0,
+          "native_two_way_module_prepare_finalize_ns": 1224243,
+          "native_two_way_module_prepare_insert_ns": 12957642,
+          "native_two_way_module_prepare_open_ns": 65580,
+          "native_two_way_module_prepare_queue_ns": 25747,
+          "native_two_way_module_prepare_receipts": 1,
+          "native_two_way_module_prepare_worker_ns": 16841252,
+          "native_two_way_module_reserved_build_rows": 150000,
+          "native_two_way_partial_groups": 16,
+          "native_two_way_phase_plans": 1,
+          "native_two_way_prepare_ns": 17437618,
+          "native_two_way_probe_ns": 8960927,
+          "native_two_way_probe_rows": 100440,
+          "wire_batches": 4
+        },
+        "phase": "observe",
+        "postgresql_sql_sha256": "43cbb8a12d54163bf03481a4b18a48dfbb7348c0e2b96baecd99a0e297626efe",
+        "query": "12",
+        "result_sha256": "d31d09c1428f2e97f365020b3c67250c5522328d33fe48f2e95fb4c8a06042cc",
+        "rows": 2,
+        "sql_order_equal": true,
+        "sql_sha256": "3814c9f4b7a476ee894c477d43cedb299603b1ed0f5315790d52839c8da355bf",
+        "timed_samples": 0
+      },
+      "verified_module_and_rust": {
+        "commands": [
+          "arrow.segment.tablejoin.plan.v13",
+          "arrow.segment.tablejoin.plan.v4"
+        ],
+        "driver_phase_observer_before_timing": false,
+        "module": {
+          "compiled_matches_active_mappings": 4,
+          "module_binary_sha256": "68edec2dab8c68b41e9d0022f3441d3868a15726d0c5182c7b8fd67c897762c5",
+          "module_revision": "4fab1d12b2e52d7fafd649a4d521d29f62466ce3",
+          "profile_default_on": true,
+          "reserve_default_on": true,
+          "source_tree_sha256": "3ca729da381e39c1fb510b1295442d47b1b21c8d3a64f9145baf65b55d1a31be"
+        },
+        "rust_package": {
+          "exact_module_revision": "4fab1d12b2e52d7fafd649a4d521d29f62466ce3",
+          "package_exit": 0,
+          "passed": true,
+          "platform": "linux/arm64",
+          "rust_exit": 0,
+          "rust_filters": [
+            "prepare_profile",
+            "large_build_reservation"
+          ],
+          "rust_selected_passed": [
+            1,
+            1
+          ],
+          "source_files": 39,
+          "source_tree_sha256": "3ca729da381e39c1fb510b1295442d47b1b21c8d3a64f9145baf65b55d1a31be"
+        },
+        "tls_resp3_verified": true
+      }
+    }
+  },
+  "module_review_pr": 83,
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 16.14,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T07:20:59.238982+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "paired_comparison": {
+    "all_four_same_contract": true,
+    "both_module_profiling_defaults_enabled": true,
+    "canonical_tables": 8,
+    "driver": "686b348dcd90a862bd1b1a3f981e8ff939a8264e",
+    "driver_phase_observer_off_when_measured": true,
+    "identical_duckdb_source_sha256": "a25ee4ab8cd7341f8030f42daaf76b67a55e5e7171fee9e4202f491f459d2fd5",
+    "mode_order": [
+      "off",
+      "on"
+    ],
+    "no_runtime_config_changes": true,
+    "official_output_rows": 2,
+    "phases": {
+      "off": {
+        "module": "ea7942d0751687dd331511224098ae65ac29ae1a",
+        "postgresql_median_ms": 25.78631099999029,
+        "redis_median_ms": 33.05406850000736,
+        "row_digest": "d31d09c1428f2e97f365020b3c67250c5522328d33fe48f2e95fb4c8a06042cc",
+        "samples": 12,
+        "untimed_observer_only": {
+          "managed_join_parallel_batches": 0,
+          "managed_table_join_build_pages": 67,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "native_two_way_build_rows": 150000,
+          "native_two_way_module_prepare_bind_ns": 2472939,
+          "native_two_way_module_prepare_cache_hit": 0,
+          "native_two_way_module_prepare_finalize_ns": 1269154,
+          "native_two_way_module_prepare_insert_ns": 17935079,
+          "native_two_way_module_prepare_open_ns": 68431,
+          "native_two_way_module_prepare_queue_ns": 23568,
+          "native_two_way_module_prepare_receipts": 1,
+          "native_two_way_module_prepare_worker_ns": 21695735,
+          "native_two_way_module_reserved_build_rows": 0,
+          "native_two_way_partial_groups": 16,
+          "native_two_way_phase_plans": 1,
+          "native_two_way_prepare_ns": 22341961,
+          "native_two_way_probe_ns": 8872353,
+          "native_two_way_probe_rows": 100440,
+          "wire_batches": 4
+        }
+      },
+      "on": {
+        "module": "4fab1d12b2e52d7fafd649a4d521d29f62466ce3",
+        "postgresql_median_ms": 25.029440000025716,
+        "redis_median_ms": 27.854910499968355,
+        "row_digest": "d31d09c1428f2e97f365020b3c67250c5522328d33fe48f2e95fb4c8a06042cc",
+        "samples": 12,
+        "untimed_observer_only": {
+          "managed_join_parallel_batches": 0,
+          "managed_table_join_build_pages": 67,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "native_two_way_build_rows": 150000,
+          "native_two_way_module_prepare_bind_ns": 2490520,
+          "native_two_way_module_prepare_cache_hit": 0,
+          "native_two_way_module_prepare_finalize_ns": 1224243,
+          "native_two_way_module_prepare_insert_ns": 12957642,
+          "native_two_way_module_prepare_open_ns": 65580,
+          "native_two_way_module_prepare_queue_ns": 25747,
+          "native_two_way_module_prepare_receipts": 1,
+          "native_two_way_module_prepare_worker_ns": 16841252,
+          "native_two_way_module_reserved_build_rows": 150000,
+          "native_two_way_partial_groups": 16,
+          "native_two_way_phase_plans": 1,
+          "native_two_way_prepare_ns": 17437618,
+          "native_two_way_probe_ns": 8960927,
+          "native_two_way_probe_rows": 100440,
+          "wire_batches": 4
+        }
+      }
+    },
+    "same_fixture_reloaded": true,
+    "same_hardware": true,
+    "same_resident_fixture": false,
+    "sole_immutable_difference": "build reservation default"
+  },
+  "profile_sha256_prefix": "3a91e557"
+}

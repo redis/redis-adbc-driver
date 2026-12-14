@@ -109,18 +109,36 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 	// ordering or SELECT expressions. Keep that order and only hold indexes.
 	if residual := req.where.residual; residual != nil {
 		env := e.newEnv(ctx, plan.meta.types(), params)
+		var ratio *positionalDecimalRatio
+		if !joined {
+			ratio = bindPositionalDecimalRatio(plan, req.meta, residual)
+		}
 		kept := make([]int, 0, count)
 		for i := range count {
 			if err := cancelled(ctx); err != nil {
 				return nil, true, err
 			}
 			env.row = read(i)
-			v, err := env.eval(residual)
+			var v Value
+			var err error
+			if ratio != nil {
+				v, err = ratio.eval(env)
+			} else {
+				v, err = env.eval(residual)
+			}
 			if err != nil {
 				return nil, true, invalidArg(err)
 			}
 			if pass, valid := truthy(v); valid && pass {
 				kept = append(kept, i)
+			}
+		}
+		if ratio != nil {
+			if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+				m.positionalDecimalRatioPlans.Add(1)
+				m.positionalDecimalRatioAccepted.Add(ratio.accepted)
+				m.positionalDecimalRatioRejected.Add(ratio.rejected)
+				m.positionalDecimalRatioFallbacks.Add(ratio.fallback)
 			}
 		}
 		source := read
@@ -141,7 +159,10 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 			metrics.positionalSelectRows.Add(int64(count))
 		}
 	}
-	if k := aggregateTopLimit(plan, math.MaxInt); selectTopKShape(plan, sc, k) {
+	k := aggregateTopLimit(plan, math.MaxInt)
+	decimalTopK := !joined && os.Getenv(positionalDecimalTopKOption) == "1" &&
+		positionalDecimalTopK(plan, sc, count, k)
+	if decimalTopK || selectTopKShape(plan, sc, k) {
 		rows, err := e.selectTopKRows(ctx, plan, params, k, func(visit func(map[string]Value) error) error {
 			for i := range count {
 				if err := visit(read(i)); err != nil {
@@ -150,10 +171,61 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 			}
 			return nil
 		})
+		if decimalTopK && err == nil {
+			if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+				metrics.positionalDecimalTopKPlans.Add(1)
+				metrics.positionalDecimalTopKInputRows.Add(int64(count))
+				metrics.positionalDecimalTopKRetainedRows.Add(int64(len(rows)))
+			}
+		}
 		return rows, true, err
 	}
 	rows, err := e.selectRowSource(ctx, plan, sc, count, read, nil, params)
 	return rows, true, err
+}
+
+const positionalDecimalTopKOption = "REDIS_POSITIONAL_DECIMAL_TOPK"
+
+// Called after the complete WHERE pass on held rows. Projected columns
+// cannot fail when read early by the heap. ORDER expressions still run for
+// every qualifying row, in input order, before testing the heap bound.
+func positionalDecimalTopK(plan *selectPlan, sc selectScan, count, k int) bool {
+	if k < 1 || k > 512 || k >= count || sc.indexSort || sc.pushLimit ||
+		plan.sel.Offset != nil || plan.sel.OffsetExpr != nil || plan.sel.LimitExpr != nil ||
+		plan.aggregate || plan.windowed() || plan.qualify != nil || plan.grouping != nil ||
+		len(plan.order) == 0 || len(plan.items) == 0 || len(plan.extraNeed) != 0 ||
+		len(plan.outerAggs) != 0 || plan.hasCorrelated() {
+		return false
+	}
+	column := func(expr Expr) (columnMeta, bool) {
+		ref, ok := arrowComputeColumn(expr)
+		if !ok {
+			return columnMeta{}, false
+		}
+		return sc.req.meta.column(ref.Name)
+	}
+	lead, ok := plan.order[0].expr.(*Binary)
+	if !ok || lead.nested || lead.Op != "-" {
+		return false
+	}
+	for _, operand := range []Expr{lead.L, lead.R} {
+		col, ok := column(operand)
+		if !ok || col.Type.Kind != KindDecimal || col.Type.Alias != "" {
+			return false
+		}
+	}
+	for _, order := range plan.order[1:] {
+		if _, ok := column(order.expr); !ok {
+			return false
+		}
+	}
+	for _, item := range plan.items {
+		col, ok := column(item.expr)
+		if !ok || item.typ != col.Type {
+			return false
+		}
+	}
+	return true
 }
 
 // With a pure FULL equijoin we can hold matches as pairs of input indexes and
