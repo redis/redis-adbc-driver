@@ -804,7 +804,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	pin := snapshotOf(ctx).pin
 	phaseMetrics := nativeGroupPhaseMetrics(ctx)
+	profileIndex := multi && program.Execution != nil && program.Execution.IndexedProbe &&
+		os.Getenv(nativeJoinIndexProfileOption) == "1"
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+		var indexProfile *nativeIndexProfile
+		if profileIndex {
+			indexProfile = new(nativeIndexProfile)
+		}
 		if err := pin.valid(ctx); err != nil {
 			return true, err
 		}
@@ -1000,6 +1006,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 						}
 					}
 				}
+				if indexProfile != nil {
+					indexProfile.add(batch.Schema().Metadata(), pageCounts[i], rowCounts[i])
+				}
 				if phaseMetrics == nil {
 					return consume(batch, limit)
 				}
@@ -1043,6 +1052,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
+			if indexProfile != nil {
+				m.nativeIndexProfile.record(indexProfile, buildNanos, time.Since(probeStart).Nanoseconds())
+			}
 			if native != nil {
 				m.nativeWitnessJoinPlans.Add(1)
 				m.nativeWitnessJoinPages.Add(int64(len(witnessKeys)))
