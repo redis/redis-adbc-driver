@@ -42,7 +42,7 @@ type arrowHashScanMetricsKey struct{}
 type arrowHashScanMetrics struct {
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
-	rollupNativeInternedGroups                                                                                 atomic.Int64
+	rollupNativeInternedGroups, positionalNativeRollupRows                                                     atomic.Int64
 	managedJoinBloomChecks, managedJoinBloomRejections, managedJoinBroadSemijoinRowsPruned                     atomic.Int64
 	managedJoinTypedGroupMemoHits, managedJoinNumericSlotReads                                                 atomic.Int64
 	managedJoinRangeCostFilters, managedJoinOrCostFilters, managedJoinSetPairCostPairs                         atomic.Int64
@@ -240,6 +240,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"prepared_aggregate_tuples":               m.preparedAggregateTuples.Load(),
 		"reused_aggregate_group_keys":             m.reusedAggregateGroupKeys.Load(),
 		"rollup_interned_rows":                    m.rollupInternedRows.Load(),
+		"positional_native_rollup_rows":           m.positionalNativeRollupRows.Load(),
 		"rollup_native_interned_groups":           m.rollupNativeInternedGroups.Load(),
 		"rollup_interned_merges":                  m.rollupInternedMerges.Load(),
 		"rollup_key_fallbacks":                    m.rollupKeyFallbacks.Load(),

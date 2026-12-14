@@ -909,7 +909,7 @@ def engine_worker(args):
                                     "window_running_extrema_rows",
                                     "window_prefix_aggregate_rows", "window_compact_sum_rows", "window_shared_frame_rows",
                                     "window_partition_decimal_average_rows", "window_partition_decimal_average_results",
-                                    "rollup_native_interned_groups", "rollup_interned_merges",
+                                    "rollup_native_interned_groups", "rollup_interned_merges", "positional_native_rollup_rows",
                                     "positional_full_join_rows", "positional_select_rows",
                                     "positional_decimal_topk_plans", "positional_decimal_topk_input_rows",
                                     "positional_decimal_topk_retained_rows",
