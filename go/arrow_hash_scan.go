@@ -128,6 +128,8 @@ type arrowHashScanMetrics struct {
 	projectedJoinedExists                                                                                      atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	joinedScalarAverageRows, joinedScalarAverageKeys                                                           atomic.Int64
+	joinedMapObservations, joinedMapCopies, joinedMapRowsKept                                                  atomic.Int64
+	joinedMapScanBytes, joinedMapResidualBytes                                                                 atomic.Int64
 	joinedScalarMinimumRows, joinedScalarMinimumKeys                                                           atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	snapshotCandidateWindowReads, smallJoinCompleteReads, smallJoinCompleteHits                                atomic.Int64
@@ -334,6 +336,11 @@ func (m *arrowHashScanMetrics) json() string {
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"joined_scalar_average_rows":           m.joinedScalarAverageRows.Load(),
 		"joined_scalar_average_keys":           m.joinedScalarAverageKeys.Load(),
+		"joined_map_observations":              m.joinedMapObservations.Load(),
+		"joined_map_copies":                    m.joinedMapCopies.Load(),
+		"joined_map_rows_kept":                 m.joinedMapRowsKept.Load(),
+		"joined_map_scan_process_alloc_bytes":  m.joinedMapScanBytes.Load(),
+		"joined_map_keep_process_alloc_bytes":  m.joinedMapResidualBytes.Load(),
 		"joined_scalar_minimum_rows":           m.joinedScalarMinimumRows.Load(),
 		"joined_scalar_minimum_keys":           m.joinedScalarMinimumKeys.Load(),
 		"materialized_max_join_keys":           m.materializedMaxJoinKeys.Load(),

@@ -1860,6 +1860,7 @@ func loadsExactly(c columnMeta) bool {
 // scanMem filters an in-memory relation.
 func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value) ([]string, []map[string]Value, error) {
 	source := req.meta.memRows()
+	var mapObserver *joinedMapObserver
 	if req.meta.group != nil {
 		rows, err := e.groupedRows(ctx, req.meta.group, params)
 		if err != nil {
@@ -1904,7 +1905,14 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		// A large snowflake streams its fact instead of materializing every
 		// intermediate join (TPC-H Q7/Q8/Q9 derived tables). The residual
 		// below is re-checked on its rows as on runJoin's.
-		joined, streamed, err := e.snowflakeJoinRows(ctx, req.meta.join, need, params)
+		scanCtx := ctx
+		if req.where.residual != nil && req.meta.sourceKeys == nil && len(req.meta.join.items) == 2 {
+			mapObserver = newJoinedMapObserver(ctx, req.meta.join)
+			if mapObserver != nil {
+				scanCtx = context.WithValue(ctx, joinedMapObserverKey{}, mapObserver)
+			}
+		}
+		joined, streamed, err := e.snowflakeJoinRows(scanCtx, req.meta.join, need, params)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1925,6 +1933,7 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	probes := semiProbeSubqueries(req.where.residual)
 	sites := scalarProbeSites(req.where.residual)
 	reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env)
+	reusedAverage := reused != nil
 	if reused == nil {
 		reused = e.reuseJoinedScalarMinimum(ctx, req.meta.join, req.where.residual, source, env)
 	}
@@ -1944,6 +1953,12 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	}
 	var keys []string
 	var rows []map[string]Value
+	if mapObserver != nil && reusedAverage && len(probes) == 0 && len(sites) == 0 &&
+		mapObserver.maps > 0 && mapObserver.maps == len(source) && mapObserver.maps <= reuseJoinedScalarAverageRows {
+		mapObserver.allocations()
+	} else {
+		mapObserver = nil
+	}
 	for i, r := range source {
 		if err := cancelled(ctx); err != nil {
 			return nil, nil, err
@@ -1970,6 +1985,9 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 				keys = append(keys, req.meta.sourceKeys[i])
 			}
 		}
+	}
+	if mapObserver != nil {
+		mapObserver.report(len(rows))
 	}
 	return keys, rows, nil
 }

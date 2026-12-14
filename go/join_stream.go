@@ -1121,6 +1121,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		}
 	}
 	var pending error
+	var mapObserver *joinedMapObserver
 	out := make([]map[string]Value, 0, starOutputPage)
 	// A sink sees the rows visit's pages would hold, one at a time. Its
 	// first error (sinkErr) takes effect where visit's would: at the end of
@@ -1204,6 +1205,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 				}
 				continue
 			}
+			if mapObserver != nil && mapObserver.maps <= reuseJoinedScalarAverageRows {
+				mapObserver.maps++
+			}
 			if err := probe(d+1, mergeDimRow(row, dim.rows, int(r)), true); err != nil {
 				return err
 			}
@@ -1253,6 +1257,13 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 				break
 			}
 		}
+		if completeFactDemand != nil && sink == nil && len(shape.dims) == 1 && !shape.dims[0].outer {
+			ob, _ := ctx.Value(joinedMapObserverKey{}).(*joinedMapObserver)
+			if ob != nil && ob.join == jp {
+				mapObserver = ob
+				ob.allocations()
+			}
+		}
 		err = scanItem(shape.fact, func(rows []map[string]Value) error {
 			for _, r := range rows {
 				if err := probe(0, r, false); err != nil {
@@ -1272,6 +1283,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	flush()
 	if err := cancelled(ctx); err != nil {
 		return true, err
+	}
+	if mapObserver != nil && pending == nil {
+		mapObserver.scanBytes = mapObserver.allocations()
 	}
 	return true, pending
 }
