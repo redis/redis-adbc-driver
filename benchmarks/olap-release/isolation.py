@@ -879,6 +879,7 @@ def engine_worker(args):
                                     "managed_local_integer_or_plans", "managed_local_integer_or_groups",
                                     "managed_mixed_where_plans", "managed_mixed_where_groups", "managed_mixed_where_leaves",
                                     "managed_mixed_where_prefix_plans",
+                                    "managed_mixed_where_membership_plans",
                                     "managed_identical_rank_memberships", "managed_nonnull_prefix_rollups",
                                     "managed_nonnull_prefix_rollup_excluded_groups",
                                     "managed_third_key_join_plans", "managed_third_key_join_tuples", "managed_third_key_join_matched_rows",
