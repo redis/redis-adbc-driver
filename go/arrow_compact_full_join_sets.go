@@ -18,6 +18,7 @@ import (
 const compactFullJoinSetsOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SETS"
 const compactFullJoinSmallerProbeOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SMALLER_PROBE"
 const compactFullJoinObserverOption = "REDIS_ARROW_COMPACT_FULL_JOIN_OBSERVER"
+const compactFullJoinBlocksOption = "REDIS_ARROW_COMPACT_FULL_JOIN_BLOCKS"
 
 type compactFullJoinArmMetrics struct {
 	batches, firstRows, maxRows, rawRows, uniqueRows   atomic.Int64
@@ -125,23 +126,61 @@ func compactFullJoinCaptureFor(ctx context.Context, plan *selectPlan) *compactFu
 }
 
 type compactFullJoinSet struct {
-	types [2]ColType
-	keys  map[compactFixedWindowKey]struct{}
-	order []compactFixedWindowKey
+	types  [2]ColType
+	keys   map[compactFixedWindowKey]struct{}
+	order  []compactFixedWindowKey
+	blocks [][]compactFixedWindowKey
+}
+
+func (s *compactFullJoinSet) len() int {
+	if s.blocks != nil {
+		return len(s.keys)
+	}
+	return len(s.order)
+}
+
+func (s *compactFullJoinSet) orderedBlocks(flat *[1][]compactFixedWindowKey) [][]compactFixedWindowKey {
+	if s.blocks != nil {
+		return s.blocks
+	}
+	flat[0] = s.order
+	return flat[:]
+}
+
+// Fill any unused capacity from the prior reply before allocating a new
+// block. When no space is left, room is bounded by the remaining rows in
+// this validated reply and the unchanged retained group budget.
+func (s *compactFullJoinSet) appendBlock(key compactFixedWindowKey, room int) int {
+	if n := len(s.blocks); n != 0 {
+		last := s.blocks[n-1]
+		if len(last) < cap(last) {
+			s.blocks[n-1] = append(last, key)
+			return 0
+		}
+	}
+	block := make([]compactFixedWindowKey, 1, room)
+	block[0] = key
+	s.blocks = append(s.blocks, block)
+	return room
 }
 
 func (s *compactFullJoinSet) rows() [][]Value {
-	out := make([][]Value, len(s.order))
-	values := make([]Value, 2*len(s.order))
-	for i, key := range s.order {
-		row := values[2*i : 2*i+2 : 2*i+2]
-		for j, t := range s.types {
-			row[j] = intValue(t, key.values[j])
-			if key.null(j) {
-				row[j] = nullValue(t)
+	out := make([][]Value, s.len())
+	values := make([]Value, 2*len(out))
+	var flat [1][]compactFixedWindowKey
+	i := 0
+	for _, block := range s.orderedBlocks(&flat) {
+		for _, key := range block {
+			row := values[2*i : 2*i+2 : 2*i+2]
+			for j, t := range s.types {
+				row[j] = intValue(t, key.values[j])
+				if key.null(j) {
+					row[j] = nullValue(t)
+				}
 			}
+			out[i] = row
+			i++
 		}
-		out[i] = row
 	}
 	return out
 }
@@ -160,7 +199,8 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 	}
 	capped := false
 	observed := c.observer != nil
-	var batches, firstRows, maxRows, rawRows, firstCapacity, growths int
+	useBlocks := os.Getenv(compactFullJoinBlocksOption) == "1"
+	var batches, firstRows, maxRows, rawRows, firstCapacity, growths, blockCapacity int
 	var callbackTime time.Duration
 	handled, err := read(func(batch arrow.RecordBatch, rows int) error {
 		if observed {
@@ -183,9 +223,11 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 		if set.keys == nil && batchRows > 0 {
 			hint := min(batchRows, limit)
 			set.keys = make(map[compactFixedWindowKey]struct{}, hint)
-			set.order = make([]compactFixedWindowKey, 0, hint)
-			if observed {
-				firstCapacity = cap(set.order)
+			if !useBlocks {
+				set.order = make([]compactFixedWindowKey, 0, hint)
+				if observed {
+					firstCapacity = cap(set.order)
+				}
 			}
 		}
 		counts, values := part.counts[0], part.values[0]
@@ -219,10 +261,18 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 			}
 			set.keys[key] = struct{}{}
 			if len(set.keys) != before {
-				if observed && len(set.order) == cap(set.order) {
-					growths++
+				if useBlocks {
+					allocated := set.appendBlock(key, min(batchRows-row, limit-before))
+					blockCapacity += allocated
+					if observed && firstCapacity == 0 {
+						firstCapacity = allocated
+					}
+				} else {
+					if observed && len(set.order) == cap(set.order) {
+						growths++
+					}
+					set.order = append(set.order, key)
 				}
-				set.order = append(set.order, key)
 			}
 		}
 		return nil
@@ -242,14 +292,18 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 		arm.firstRows.Store(int64(firstRows))
 		arm.maxRows.Store(int64(maxRows))
 		arm.rawRows.Store(int64(rawRows))
-		arm.uniqueRows.Store(int64(len(set.order)))
+		arm.uniqueRows.Store(int64(set.len()))
 		arm.firstCapacity.Store(int64(firstCapacity))
-		arm.finalCapacity.Store(int64(cap(set.order)))
+		arm.finalCapacity.Store(int64(cap(set.order) + blockCapacity))
 		arm.growths.Store(int64(growths))
 		arm.nanoseconds.Store(callbackTime.Nanoseconds())
 	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-		metrics.compactFullJoinSetRows.Add(int64(len(set.order)))
+		metrics.compactFullJoinSetRows.Add(int64(set.len()))
+		if len(set.blocks) != 0 {
+			metrics.compactFullJoinOrderBlocks.Add(int64(len(set.blocks)))
+			metrics.compactFullJoinOrderSlots.Add(int64(blockCapacity))
+		}
 	}
 	return true, nil
 }
@@ -327,7 +381,7 @@ func (e *executor) compactFullJoinNullSums(ctx context.Context, plan *selectPlan
 		return nil, true, err
 	}
 	values := make(map[*Func]Value, len(aggs))
-	nonempty := len(sets[0].order)+len(sets[1].order) != 0
+	nonempty := sets[0].len()+sets[1].len() != 0
 	for i, agg := range aggs {
 		value := nullValue(typeInt64)
 		if nonempty {
@@ -350,7 +404,7 @@ func compactFullJoinCounts(ctx context.Context, sets [2]*compactFullJoinSet, slo
 		return counts, err
 	}
 	probe := 0
-	if os.Getenv(compactFullJoinSmallerProbeOption) == "1" && len(sets[1].order) < len(sets[0].order) {
+	if os.Getenv(compactFullJoinSmallerProbeOption) == "1" && sets[1].len() < sets[0].len() {
 		probe = 1
 	}
 	lookup := sets[1-probe].keys
@@ -361,25 +415,30 @@ func compactFullJoinCounts(ctx context.Context, sets [2]*compactFullJoinSet, slo
 	var probes int64
 	for side, set := range sets {
 		doProbe := side == probe
-		for i, key := range set.order {
-			if err := fixedJoinCheckpoint(ctx, i); err != nil {
-				return counts, err
+		var flat [1][]compactFixedWindowKey
+		start := 0
+		for _, block := range set.orderedBlocks(&flat) {
+			for i, key := range block {
+				if err := fixedJoinCheckpoint(ctx, start+i); err != nil {
+					return counts, err
+				}
+				if key.null(slots[side][0]) {
+					counts[3]++
+					continue
+				}
+				nonNullCustomers[side]++
+				if !doProbe || key.nulls != 0 {
+					continue
+				}
+				if swap {
+					key.values[0], key.values[1] = key.values[1], key.values[0]
+				}
+				probes++
+				if _, found := lookup[key]; found {
+					counts[0]++
+				}
 			}
-			if key.null(slots[side][0]) {
-				counts[3]++
-				continue
-			}
-			nonNullCustomers[side]++
-			if !doProbe || key.nulls != 0 {
-				continue
-			}
-			if swap {
-				key.values[0], key.values[1] = key.values[1], key.values[0]
-			}
-			probes++
-			if _, found := lookup[key]; found {
-				counts[0]++
-			}
+			start += len(block)
 		}
 	}
 	counts[1] = nonNullCustomers[1] - counts[0]

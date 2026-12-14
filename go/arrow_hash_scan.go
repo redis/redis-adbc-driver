@@ -117,6 +117,7 @@ type arrowHashScanMetrics struct {
 	nativeUnionAverageBranches                                                                                 atomic.Int64
 	compactJoinedSetArms                                                                                       atomic.Int64
 	compactFullJoinSetRows, compactFullJoinSetHits                                                             atomic.Int64
+	compactFullJoinOrderBlocks, compactFullJoinOrderSlots                                                      atomic.Int64
 	compactFullJoinArms                                                                                        [2]compactFullJoinArmMetrics
 	compactFullJoinIntersectionNanos                                                                           atomic.Int64
 	compactFullJoinHashProbes                                                                                  atomic.Int64
@@ -171,7 +172,7 @@ func (m *arrowHashScanMetrics) json() string {
 	if m == nil {
 		return "{}"
 	}
-	b, _ := json.Marshal(map[string]int64{
+	counters := map[string]int64{
 		"compact_full_join_intersection_ns":      m.compactFullJoinIntersectionNanos.Load(),
 		"compact_full_join_left_batches":         m.compactFullJoinArms[0].batches.Load(),
 		"compact_full_join_left_first_rows":      m.compactFullJoinArms[0].firstRows.Load(),
@@ -436,7 +437,12 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_prefix_key_reply_bytes": m.segmentPrefixKeyReplyBytes.Load(),
 		"positional_full_join_rows":      m.positionalFullJoinRows.Load(),
 		"positional_select_rows":         m.positionalSelectRows.Load(),
-	})
+	}
+	if blocks := m.compactFullJoinOrderBlocks.Load(); blocks != 0 {
+		counters["compact_full_join_order_blocks"] = blocks
+		counters["compact_full_join_order_slots"] = m.compactFullJoinOrderSlots.Load()
+	}
+	b, _ := json.Marshal(counters)
 	return string(b)
 }
 
