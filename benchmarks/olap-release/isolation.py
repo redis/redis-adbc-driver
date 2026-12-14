@@ -905,6 +905,7 @@ def engine_worker(args):
                                     "segment_witness_outer_groups", "segment_witness_outer_rows",
                                     "compact_witness_count_rows",
                                     "native_witness_join_plans", "native_witness_join_pages", "native_witness_join_partial_groups",
+                                    "segment_native_positive_bitmap_bytes",
                                     "native_witness_join_pruned_rows", "native_witness_join_state_bytes",
                                     "native_witness_join_build_ns", "native_witness_join_dense_cells",
                                     "segment_semijoin_witness_pages_pruned",

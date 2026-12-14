@@ -71,6 +71,7 @@ type arrowHashScanMetrics struct {
 	segmentSemiWitnessCompact                                                                                  atomic.Int64
 	segmentSemiWitnessPages, segmentSemiWitnessBytes                                                           atomic.Int64
 	segmentNativePositiveJoins                                                                                 atomic.Int64
+	segmentNativePositiveBitmapBytes                                                                           atomic.Int64
 	reusedGroupedJoin                                                                                          atomic.Int64
 	managedWeightedJoinRows, managedWeightedProjectedJoinRows                                                  atomic.Int64
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
@@ -166,6 +167,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_semijoin_witness_pages":       m.segmentSemiWitnessPages.Load(),
 		"segment_semijoin_witness_bytes":       m.segmentSemiWitnessBytes.Load(),
 		"segment_native_positive_join_plans":   m.segmentNativePositiveJoins.Load(),
+		"segment_native_positive_bitmap_bytes": m.segmentNativePositiveBitmapBytes.Load(),
 
 		"segment_semijoin_witness_pages_pruned":      m.segmentSemiWitnessPruned.Load(),
 		"segment_semijoin_witness_request_key_bytes": m.segmentSemiWitnessKeyBytes.Load(),
