@@ -141,6 +141,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Reuse the completed join for a correlated average | TPC-H Q17 | 31.300 ms | 23.689 ms | 13.285 ms |
 | Send both advisory Search samples in one pipeline | TPC-H Q19 | 11.768 ms | 11.732 ms | 5.582 ms |
 | Defer sequence reads until complete Search candidates need fallback | TPC-H Q19 | 12.097 ms | 11.870 ms | 5.877 ms |
+| Share typed native SUM state across SELECT and HAVING | TPC-H Q11 | 47.702 ms | 42.600 ms | 16.324 ms |
 | Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
 | Try a typed slot for direct AVG and COUNT DISTINCT | TPC-DS Q28 | 327.788 ms | 328.407 ms | 132.917 ms |
 | Scan one retained Arrow projection for six exact decimal reductions | TPC-DS Q28 | 320.599 ms | 13.169 ms | 129.518 ms |
@@ -217,6 +218,8 @@ The bounded-rank Q67 experiment kept the native join and its three wire batches 
 The Q17 candidate reused 555 joined rows over 18 keys to compute the correlated average. It preserved the exact SQL result, reduced wire batches from three to two, and reduced decoded rows from 573 to 18. Two focused Go tests passed. In a separate Q19 pair, both settings already used capped estimates and complete candidate reads. Pipelining the two advisory samples preserved the same result and work, with a near-zero timing difference. The pipeline stayed out of the cumulative build. [Targeted validation record](joined-average-and-advisory-pipeline-targeted-tpch-validation.json), [Q17 driver PR](https://github.com/redis/redis-adbc-driver/pull/1091)
 
 A separate Q19 pair held pipelined advisory Search enabled and deferred two sequence reads until fallback. Neither enabled sample needed fallback. The pair retained 67 exact Arrow compute rows, 14,288 IPC bytes and two wire batches. All four validators and eight source tables matched, and eight focused Go tests passed. The 0.227 ms median difference left both settings outside the margin. The next full TPC-H candidate keeps sequence deferral disabled. [Targeted validation record](sequence-deferral-targeted-tpch-validation.json)
+
+The first Q11 typed-SUM candidate preserved the exact result but never activated, and its focused live activation assertion failed. The corrected pair shared the identical SELECT and HAVING SUM state across 3,716 groups. Redis fell from 47.702 to 42.600 ms versus 16.324 ms on PostgreSQL, with two wire batches in both settings. The timed result matched all four validators for all 2,541 rows. All eight canonical sources matched and four focused Go checks passed. In the separate instrumented reads, the median partial merge fell from 9.226 to 0.840 ms while output and sorting took 11.727 ms in the enabled setting. [Targeted validation record](shared-typed-sum-targeted-tpch-validation.json), [Q11 driver PR](https://github.com/redis/redis-adbc-driver/pull/1096)
 
 ## PostgreSQL plan observations
 
