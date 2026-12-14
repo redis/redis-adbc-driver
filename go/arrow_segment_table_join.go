@@ -829,6 +829,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		bound.groupLimit = min(bound.groupLimit, arrowThirdJoinTupleLimit)
 		bound.strictCountBatch = true
 	}
+	if target, _ := ctx.Value(arrowJoinedUnionArmLimitKey{}).(*selectPlan); target == plan {
+		bound.groupLimit = min(bound.groupLimit, arrowFixedGroupLimit)
+	}
 	if compact != nil && !compact.init(bound) {
 		return nil, false, nil
 	}
