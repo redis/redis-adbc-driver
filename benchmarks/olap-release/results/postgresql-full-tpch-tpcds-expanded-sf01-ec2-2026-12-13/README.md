@@ -174,6 +174,8 @@ The joined EXISTS COUNT extension kept Q35 as a negative control with the base b
 
 The portable COUNT extension repeated exact 24-fetch pairs on the module main port. Q10 went from 114.685 to 106.405 ms against PostgreSQL at 8.064 ms. Q69 went from 126.296 to 112.577 ms against 24.366 ms. The same 505-key Q35 route remained active in both settings. The four validators, all 24 canonical inputs, eight Go tests and four Arm64 Rust checks passed. [Targeted validation record](native-build-bitmap-counts-portable-targeted-tpcds-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1132)
 
+A separate Arm64 diagnostic measured the three exact native EXISTS witnesses in Q10, Q35 and Q69. Each witness issued four advisory Search count requests before its exact grouped read. The 12 counts took 73.910, 74.304 and 74.150 ms across the three queries in untimed observer reads. The ordinary WHERE phase issued zero counts for these witnesses. The exact bitmap sizes and ordered results matched the ordinary four-engine reads. All 24 canonical input checks, nine Go tests, three Arm64 Rust checks and Software packaging passed. The instance terminated with zero residual volumes or network interfaces. [Diagnostic record](native-exists-leaf-count-targeted-tpcds-diagnostic.json)
+
 ## Targeted controls
 
 Each row uses the same fixture and projection between its Redis control and candidate. Each run checked full results. Timing rows show separate targeted studies from the full matrix.
@@ -554,6 +556,8 @@ With optimized division in both settings, bounded memoization of repeated rounde
 Q41, Q24 and Q91 each returned the same exact empty result on a dedicated Arm64 fixture. Independent PostgreSQL reads for Q41 found 39 outer rows across 23 manufacturers, one qualifying inner manufacturer and zero overlap. The untimed Q41 trace observed 24 Arrow exchanges and 75 Redis commands. Q24 used zero Arrow exchanges and 79 Redis commands, while Q91 used six Arrow exchanges and 162 Redis commands. These are diagnostic work counts. All three ordinary queries passed four validators, and the actual source file and all 24 canonical inputs matched across the reads. [Targeted diagnostic record](empty-join-and-scalar-targeted-tpcds-diagnostic.json)
 
 ## PostgreSQL plan observations
+
+A local TPC-DS Q23 model decoded and merged all 149,377 canonical item/date pairs. A faster exact integer parser and a compact key with a spill path reduced the median from 16.395 to 10.321 ms. The model excludes Arrow callbacks, batch arrival order and wire time. This experiment was held at the modeling stage. [Local model record](pair-capture-local-tpcds-q23-analysis.json)
 
 The captured plans narrow inputs before expensive work. TPC-H Q4 uses a bitmap index filter and a semi-join. TPC-DS Q23 uses selective index access, hash joins, memoization, and parallel reads. Q78 uses anti-joins, gather merges, and incremental sort. PostgreSQL 18 also brought asynchronous sequential and bitmap reads and improved hash-join and grouping execution. The captured TPC-DS examples used warm shared buffers, so the measurements do not attribute their gaps to asynchronous I/O. [PostgreSQL 18 release notes](https://www.postgresql.org/docs/18/release-18.html)
 
