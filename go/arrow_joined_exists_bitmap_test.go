@@ -131,18 +131,18 @@ func TestJoinedExistsBuildBitmapBoundShape(t *testing.T) {
 	plan := &selectPlan{meta: meta, sel: &SelectStmt{Where: where, GroupBy: groupBy}}
 	aggs := []*Func{{Name: "COUNT", Star: true}, {Name: "MIN", Args: []Expr{ref("d.deps")}},
 		{Name: "MAX", Args: []Expr{ref("d.employed")}}, {Name: "AVG", Args: []Expr{ref("d.college")}}}
-	candidate, _, ok := bindJoinedExistsBuildBitmap(plan, aggs)
+	candidate, _, ok := bindJoinedExistsBuildBitmap(plan, aggs, false)
 	if !ok || candidate.order != [3]int{2, 0, 1} || candidate.key.Name != "c.key" || candidate.field != "key" ||
 		containsSubquery(candidate.native.sel.Where) || !containsSubquery(plan.sel.Where) {
 		t.Fatal("failed to build a private exact order with original fallback intact")
 	}
 	delete(demo.base.SnapshotArrow.Scales, "college")
-	if _, _, ok := bindJoinedExistsBuildBitmap(plan, aggs); ok {
+	if _, _, ok := bindJoinedExistsBuildBitmap(plan, aggs, false); ok {
 		t.Fatal("accepted a missing projected measure")
 	}
 	demo.base.SnapshotArrow.Scales["college"] = 0
 	web.semi.outer[0].name = "c.address"
-	if _, _, ok := bindJoinedExistsBuildBitmap(plan, aggs); ok {
+	if _, _, ok := bindJoinedExistsBuildBitmap(plan, aggs, false); ok {
 		t.Fatal("accepted a leaf with a different correlation key")
 	}
 }
@@ -202,5 +202,124 @@ func TestJoinedExistsBuildBitmapConsumesBoundDependency(t *testing.T) {
 		if plan.sel.Where != where || !plan.extraNeed[key] || plan.extraNeed["a.state"] != tc.unrelatedNeed {
 			t.Fatal("modified original SQL plan or dependencies")
 		}
+	}
+}
+
+func TestJoinedExistsBuildBitmapCountShapes(t *testing.T) {
+	const sources = `
+		WITH c(k,a,d) AS (VALUES (1,1,1)),
+		     a(k,state) AS (VALUES (1,'AA')),
+		     d(k,gender,status,education,credit,purchase,deps,employed,college) AS (VALUES (1,'F','M','college','low',1,1,1,1)),
+		     s(ck,dt) AS (VALUES (1,1)), w(ck,dt) AS (VALUES (1,1)),
+		     x(ck,dt) AS (VALUES (1,1)), date_dim(k) AS (VALUES (1))
+		SELECT d.gender, COUNT(*) FROM c, a, d
+		WHERE c.a = a.k AND c.d = d.k
+		  AND EXISTS (SELECT * FROM s, date_dim dt WHERE s.ck = c.k AND s.dt = dt.k)
+		  AND `
+	const web = "EXISTS (SELECT * FROM w, date_dim dt WHERE w.ck = c.k AND w.dt = dt.k)"
+	const catalog = "EXISTS (SELECT * FROM x, date_dim dt WHERE x.ck = c.k AND x.dt = dt.k)"
+	const groups = " GROUP BY d.gender, d.status, d.education, d.credit, d.purchase"
+	const dependents = ", d.deps, d.employed, d.college"
+	const fiveValues = " IN ('AA','BB','CC','DD','EE')"
+	const threeValues = " IN ('AA','BB','CC')"
+	for _, tc := range []struct {
+		name, tail    string
+		exclude, want bool
+	}{
+		{"matching alternatives", "(" + web + " OR " + catalog + ") AND a.state" + fiveValues + groups + dependents, false, true},
+		{"exclude alternatives", "(NOT " + web + " AND NOT " + catalog + ") AND a.state" + threeValues + groups, true, true},
+		{"exclude disjunction", "(NOT " + web + " OR NOT " + catalog + ") AND a.state" + threeValues + groups, true, false},
+		{"only one negation", "(NOT " + web + " AND " + catalog + ") AND a.state" + threeValues + groups, true, false},
+		{"different owner", "(" + web + " OR " + catalog + ") AND d.status" + fiveValues + groups + dependents, false, false},
+		{"null list value", "(" + web + " OR " + catalog + ") AND a.state IN ('AA','BB','CC','DD',NULL)" + groups + dependents, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, plan := deferredTestPlan(t, sources+tc.tail)
+			where := plan.sel.Where
+			if !plan.extraNeed["c.k"] {
+				t.Fatal("ordinary binder did not retain the correlation key")
+			}
+			// Feed typed projection metadata to the private shape binder only.
+			// Its production caller still requires real published tables and leases.
+			for _, item := range plan.meta.join.items {
+				item.base.SnapshotArrow = &arrowSegmentProjection{Scales: map[string]int32{}, Strings: map[string]bool{}}
+				rows := int64(32)
+				item.base.SnapshotRows = &rows
+				for _, col := range item.base.Columns {
+					if col.Type.Kind == KindString {
+						item.base.SnapshotArrow.Strings[col.field()] = true
+					} else {
+						item.base.SnapshotArrow.Scales[col.field()] = 0
+					}
+				}
+			}
+			aggs := plan.aggregateCalls()
+			if _, _, ok := bindJoinedExistsBuildBitmap(plan, aggs, false); ok {
+				t.Fatal("COUNT shape passed while its gate was off")
+			}
+			candidate, _, ok := bindJoinedExistsBuildBitmap(plan, aggs, true)
+			if ok != tc.want {
+				t.Fatalf("COUNT shape admitted=%t, want %t", ok, tc.want)
+			}
+			if ok {
+				bound, program, choice, used := bindArrowMultiJoinOrdered(candidate.native,
+					wherePlan{residual: candidate.native.sel.Where}, aggs, &evalEnv{},
+					true, true, false, false, false, false, false, false, false, false, candidate.order[:])
+				candidate.bitmap = arrowBuildBitmap{Base: 1, Bits: []byte{1}}
+				if candidate.excludeAlternatives != tc.exclude || candidate.order != [3]int{2, 0, 1} ||
+					!used || len(bound.groups) != len(plan.sel.GroupBy) || len(program.TextFilters) != 1 ||
+					program.TextFilters[0].Op != "in" ||
+					program.Fields[program.TextFilters[0].Field].Relation != 2 ||
+					!applyJoinedExistsBuildBitmap(&bound, &program, candidate, choice) {
+					t.Fatal("native COUNT binding lost the exact address filter or selected a wrong build")
+				}
+				if _, _, ok := bindJoinedExistsBuildBitmap(plan, []*Func{{Name: "AVG", Args: []Expr{plan.sel.GroupBy[4]}}}, true); ok {
+					t.Fatal("accepted an additional non-COUNT reduction")
+				}
+			}
+			if plan.sel.Where != where || !containsSubquery(plan.sel.Where) || !plan.extraNeed["c.k"] {
+				t.Fatal("changed ordinary WHERE or bound correlation")
+			}
+		})
+	}
+}
+
+func TestJoinedExistsBuildBitmapWitnessSets(t *testing.T) {
+	sets := [3]map[int64]struct{}{
+		{1: {}, 2: {}, 3: {}, 4: {}},
+		{2: {}, 3: {}, 5: {}},
+		{2: {}, 4: {}, 6: {}},
+	}
+	if keys := selectJoinedExistsBitmapKeys(sets, false); !reflect.DeepEqual(keys, map[int64]struct{}{2: {}, 3: {}, 4: {}}) {
+		t.Fatalf("incorrect positive combination: %v", keys)
+	}
+	if keys := selectJoinedExistsBitmapKeys(sets, true); !reflect.DeepEqual(keys, map[int64]struct{}{1: {}}) {
+		t.Fatalf("incorrect negative combination: %v", keys)
+	}
+	sets[0] = map[int64]struct{}{}
+	if _, ok := buildArrowBitmap(selectJoinedExistsBitmapKeys(sets, true)); ok {
+		t.Fatal("empty positive witness admitted a negative-only plan")
+	}
+
+	pin, stale := &snapshotPin{}, &snapshotPin{}
+	scope := &snapshotScope{pin: pin}
+	state := &semiResult{built: true, joinedKeys: map[int64]struct{}{}, joinedKeysScope: scope, joinedKeysPin: pin}
+	if exactJoinedExistsBitmapSet(state, scope, pin) == nil ||
+		exactJoinedExistsBitmapSet(state, &snapshotScope{pin: pin}, pin) != nil ||
+		exactJoinedExistsBitmapSet(state, scope, stale) != nil {
+		t.Fatal("expected a complete same-statement witness, even when empty")
+	}
+	state.built = false
+	if exactJoinedExistsBitmapSet(state, scope, pin) != nil {
+		t.Fatal("accepted unfinished witness")
+	}
+	state.built, state.failed = true, true
+	if exactJoinedExistsBitmapSet(state, scope, pin) != nil {
+		t.Fatal("accepted failed witness")
+	}
+	state.failed = false
+	state.joinedKeys = nil
+	if exactJoinedExistsBitmapSet(state, scope, pin) != nil {
+		t.Fatal("accepted unavailable witness")
 	}
 }
