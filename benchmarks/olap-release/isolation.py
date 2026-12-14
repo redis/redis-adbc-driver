@@ -891,6 +891,8 @@ def engine_worker(args):
                                     "ordered_prefix_arm_sum_rows",
                                     "window_radix_sort_partitions",
                                     "segment_prefix_aggregate_pages", "segment_prefix_aggregate_waves", "segment_prefix_aggregate_rows",
+                                    "segment_prefix_key_plans", "segment_prefix_key_pages", "segment_prefix_key_rows",
+                                    "segment_prefix_key_matches", "segment_prefix_key_reply_bytes",
                                     "segment_prefix_anti_aggregate_pages",
                                     "window_fixed_width_sort_partitions", "window_peer_layout_skipped_rows",
                                     "window_integer_partition_rows",

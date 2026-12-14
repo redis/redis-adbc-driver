@@ -20,6 +20,7 @@ type arrowModuleCapabilityReplies struct {
 	compact, joinAnti, joinDateSets                                    bool
 	joinIntRanges, joinDrop, joinLocalIntegerOR, joinMixedWhere        bool
 	wideProjections                                                    bool
+	prefixKeys                                                         bool
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -53,6 +54,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.textAny
 			case arrowSegmentPrefixAggregateCommand:
 				present = h.prefixAggregate
+			case arrowSegmentPrefixKeysCommand:
+				present = h.prefixKeys
 			case arrowSegmentRangeCountCommand:
 				present = h.rangeCount
 			case arrowSegmentCompactKeyWitnessCommand:
@@ -362,6 +365,31 @@ func TestArrowModuleMixedWhereCapability(t *testing.T) {
 		if !client.segmentJoinIntRanges || !client.segmentJoinDrop || !client.segmentJoinLocalIntegerOR ||
 			client.segmentJoinMixedWhere != (size == 27) {
 			t.Fatalf("mixed WHERE changed preceding capability positions for %d entries", size)
+		}
+	}
+}
+
+func TestArrowModulePrefixKeysCapabilityIsIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		keys, aggregate, mixed bool
+		replyLimit             int
+	}{
+		{true, false, false, 29},
+		{false, true, true, 29},
+		{true, true, true, 28},
+		{true, true, true, 18},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			prefixKeys: tc.keys, prefixAggregate: tc.aggregate, joinMixedWhere: tc.mixed, optionalLimit: tc.replyLimit,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if client.segmentPrefixKeys != (tc.keys && tc.replyLimit >= 29) ||
+			client.segmentPrefixAggregate != tc.aggregate || client.segmentDecimalCohort != (tc.replyLimit >= 28) ||
+			client.segmentJoinMixedWhere != (tc.mixed && tc.replyLimit >= 27) {
+			t.Fatalf("wrong PREFIXKEYS/PREFIXAGG/V13 negotiation for %+v", tc)
 		}
 	}
 }
