@@ -149,6 +149,8 @@ Independent join-order reads showed that Q10, Q35 and Q69 each chose addresses b
 
 A separate exact Q35 read split the address-first branch. The address scan took 43.574 ms for 5,000 rows, including 7.194 ms of Arrow requests and 1.389 ms of decoding. The customer scan took 23.664 ms and returned 505 rows. Customer lookup construction took 1.961 ms and the local hash join took 1.991 ms. The nested clocks keep request and decode time within their respective scan spans. Both engines returned the same 100 ordered results, and all four validators, all 24 canonical inputs and four Go checks passed. [Targeted diagnostic record](address-scan-and-lookup-join-phases-targeted-tpcds-q35-diagnostic.json)
 
+A follow-up Q35 read attributed discovery of the 5,000 address keys. One `FT.AGGREGATE` open took 16.004 ms, one `FT.CURSOR READ` took 3.713 ms, and parsing both replies took 2.956 ms. The exact directory reader recorded zero calls. Those stages were part of the 43.090 ms address scan. Its Arrow requests took another 7.510 ms across three exchanges. The customer scan returned 505 rows in 22.641 ms. All 100 ordered rows, four validators, 24 canonical inputs and nine Go checks passed. [Targeted diagnostic record](address-key-discovery-targeted-tpcds-q35-diagnostic.json)
+
 ## Targeted controls
 
 Each row uses the same fixture and projection between its Redis control and candidate. Each run checked full results. Timing rows show separate targeted studies from the full matrix.
