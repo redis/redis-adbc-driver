@@ -57,7 +57,8 @@ func bindArrowMixedWhereMembership(meta *tableMeta, term Expr, env *evalEnv) *ar
 		len(rhs.outerAggs) != 0 || len(rhs.distinctOn) != 0 {
 		return nil
 	}
-	base := meta.join.items[owners[0]].base
+	owner := meta.join.items[owners[0]]
+	base := owner.base
 	source := rhs.meta
 	if !env.exec.publishedJoinSource(env.ctx, base) || !env.exec.publishedJoinSource(env.ctx, source) ||
 		base.SnapshotOverlay || source.SnapshotOverlay || len(base.SnapshotSegments)+len(source.SnapshotSegments) != 0 ||
@@ -68,10 +69,27 @@ func bindArrowMixedWhereMembership(meta *tableMeta, term Expr, env *evalEnv) *ar
 	}
 	inner, ok := arrowFixedColumn(source, rhs.items[0].expr)
 	if !ok || inner.Type != outer.Type || rhs.items[0].typ != outer.Type || inner.Encoding != "" ||
-		inner.field() != outer.field() || !boundedMixedWhereMembershipKeys(source, rhs.sel.Where) {
+		!sameMixedWhereMembershipField(owner, outer, inner) || !boundedMixedWhereMembershipKeys(source, rhs.sel.Where) {
 		return nil
 	}
 	return &arrowMixedWhereMembership{scope: scope, query: sq, column: outer}
+}
+
+// The join output names a logical slot (such as i.id). Resolve it through
+// its proven owner to compare the physical field with the pinned RHS.
+func sameMixedWhereMembershipField(owner *joinItem, outer, inner columnMeta) bool {
+	col, ok := owner.view().column(outer.Name)
+	if !ok || col.Type != outer.Type || col.Type != inner.Type || !plainScanText(col.Type) ||
+		col.Encoding != "" || col.MissingThrough != 0 || col.field() != inner.field() {
+		return false
+	}
+	projection := owner.base.SnapshotArrow
+	if projection == nil || projection.Data == "" || projection.Data != snapshotDataID(owner.base.prefix()) ||
+		!projection.Strings[col.field()] {
+		return false
+	}
+	_, numeric := projection.columnScale(col.field())
+	return !numeric
 }
 
 // Require a positive disjunction of at most ten exact integer literal
