@@ -67,6 +67,7 @@ type arrowHashScanMetrics struct {
 	projectedLeftHistogramKeys                                                                                 atomic.Int64
 	projectedSnowflakeKeyPages, projectedSnowflakeKeyRows                                                      atomic.Int64
 	preparedStarCompositeKeySkips                                                                              atomic.Int64
+	outerLeafDemands, outerLeafFactRows, outerLeafCandidateRows                                                atomic.Int64
 	preparedSnowflakeCapSkips, preparedSnowflakeCapHits                                                        atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
 	segmentFilteredMembershipPages, segmentFilteredMembershipKeys                                              atomic.Int64
@@ -361,6 +362,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"disjoint_join_inputs":                 m.disjointJoinInputs.Load(),
 		"prepared_star_composite_skips":        m.preparedStarCompositeKeySkips.Load(),
 		"prepared_snowflake_cap_skips":         m.preparedSnowflakeCapSkips.Load(),
+		"outer_leaf_demands":                   m.outerLeafDemands.Load(),
+		"outer_leaf_fact_rows":                 m.outerLeafFactRows.Load(),
+		"outer_leaf_candidate_rows":            m.outerLeafCandidateRows.Load(),
 		"prepared_snowflake_cap_hits":          m.preparedSnowflakeCapHits.Load(),
 		"typed_aggregate_residuals":            m.typedAggregateResiduals.Load(),
 		"projected_exists_demand_bindings":     m.projectedExistsDemandBindings.Load(),
