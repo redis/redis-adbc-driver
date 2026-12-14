@@ -19,6 +19,7 @@ type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
 	compact, joinAnti                                                  bool
 	wideProjections                                                    bool
+	positivePlan, positiveJoin, groupKeys                              bool
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -60,6 +61,12 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinAnti
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
+			case arrowPositiveJoinPlanCommand:
+				present = h.positivePlan
+			case arrowPositiveJoinCommand:
+				present = h.positiveJoin
+			case arrowSegmentGroupKeysCommand:
+				present = h.groupKeys
 			case arrowSegmentPutWideCommand:
 				present = h.wideProjections
 			}
@@ -287,6 +294,30 @@ func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T)
 				}
 				if client.segmentJoinTextAny != wantText || client.segmentPrefixAggregate != wantPrefix || client.segmentCompactKeyWitness != wantCompact || client.segmentRangeCount != wantRange {
 					t.Fatalf("text=%v prefix=%v compact=%v range=%v, want text=%v prefix=%v compact=%v range=%v", client.segmentJoinTextAny, client.segmentPrefixAggregate, client.segmentCompactKeyWitness, client.segmentRangeCount, wantText, wantPrefix, wantCompact, wantRange)
+				}
+			})
+		}
+	}
+}
+
+// Probe by name so a merge cannot silently alias GROUPKEYS with either
+// positive-semijoin command. Every shortened reply must remain safe.
+func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testing.T) {
+	for mask := 0; mask < 8; mask++ {
+		for limit := 0; limit <= 25; limit++ {
+			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
+				replies := &arrowModuleCapabilityReplies{positivePlan: mask&1 != 0,
+					positiveJoin: mask&2 != 0, groupKeys: mask&4 != 0, optionalLimit: limit}
+				client := newDirectRedisClient(nil, timeouts{})
+				client.AddHook(replies)
+				if err := checkArrowModule(context.Background(), client); err != nil {
+					t.Fatal(err)
+				}
+				wantPositive := replies.positivePlan && replies.positiveJoin && limit >= 24
+				wantKeys := replies.groupKeys && limit >= 25
+				if replies.calls != 2 || client.segmentPositiveJoin != wantPositive || client.segmentGroupKeys != wantKeys {
+					t.Fatalf("calls=%d positive=%v group keys=%v, want calls=2 positive=%v group keys=%v",
+						replies.calls, client.segmentPositiveJoin, client.segmentGroupKeys, wantPositive, wantKeys)
 				}
 			})
 		}
