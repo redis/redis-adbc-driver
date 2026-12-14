@@ -1,0 +1,41 @@
+{
+  "after_original_q4_completion": true,
+  "checkout_status": 0,
+  "cleanup": {
+    "elapsed_instance_minutes_upper_bound": 15.87,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T08:52:52.725210+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "compile_status": 0,
+  "compiled_test_sha256": "c70f5f03490c92a252548541872403eccc7d3259aa34c8ad659e5209e6558733",
+  "effective_review_source_matches": true,
+  "fetch_status": 0,
+  "git_init": 0,
+  "module_binary_sha256": "11dcf8fdc2564c2979494bbfd816e6f98fd5e34a23577c05fb6ef34297a9c54d",
+  "module_revision": "799cc294565c8fe33ab4ba5ed9e4516a679b6b2b",
+  "passed": {
+    "TestArrowReusesJoinedScalarAverage": true,
+    "TestSmallJoinCompleteCandidateGuards": true,
+    "TestSmallJoinCompleteCandidateReplies": true,
+    "TestSmallStreamFactKeyDemand": true
+  },
+  "post_names_absent": true,
+  "pre_names_absent": true,
+  "previous_measured_full_driver": "8658c927c4c4f0dcb9c0f3675a7d854e27b9f861",
+  "qualified": true,
+  "review_driver": "0130fb8890d7a740b1db403d3e3c8dbb439d997b",
+  "review_speed_comparison": false,
+  "same_verified_tls": true,
+  "selected": {
+    "TestArrowReusesJoinedScalarAverage": true,
+    "TestSmallJoinCompleteCandidateGuards": true,
+    "TestSmallJoinCompleteCandidateReplies": true,
+    "TestSmallStreamFactKeyDemand": true
+  },
+  "test_status": 0
+}

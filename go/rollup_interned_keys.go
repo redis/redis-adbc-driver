@@ -3,6 +3,8 @@
 
 package redis
 
+import "context"
+
 type rollupInternKey [8]uint32
 type rollupInternCell struct {
 	text   string
@@ -66,4 +68,35 @@ func (p *rollupKeyInterner) key(values []Value) (rollupInternKey, bool) {
 func (k rollupInternKey) prefix(length int) rollupInternKey {
 	clear(k[length:])
 	return k
+}
+
+// Native leaf groups contain exact SQL keys but no local dictionary IDs.
+// Assign IDs using the same interner as raw rows before merging any prefix.
+// If any key is unsupported, the ordinary finisher ignores all assigned IDs.
+func internNativeRollupGroups(ctx context.Context, gp *groupingPlan, groups []*rollupGroup) bool {
+	if len(groups) == 0 || len(groups) > 64*1024 {
+		return false
+	}
+	types := make([]ColType, len(gp.slots))
+	for i, slot := range gp.slots {
+		types[i] = slot.typ
+	}
+	interner := newRollupKeyInterner(types)
+	if interner == nil {
+		return false
+	}
+	for _, group := range groups {
+		if cancelled(ctx) != nil {
+			return false
+		}
+		key, ok := interner.key(group.keys)
+		if !ok {
+			return false
+		}
+		group.interned = key
+	}
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		metrics.rollupNativeInternedGroups.Add(int64(len(groups)))
+	}
+	return true
 }

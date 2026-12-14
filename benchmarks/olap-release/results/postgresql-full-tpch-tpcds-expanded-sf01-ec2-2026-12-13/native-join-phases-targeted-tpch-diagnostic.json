@@ -1,0 +1,178 @@
+{
+  "canonical_source_tables": 8,
+  "collector_sha256": "84eb624fe86f98036cfe5d6d2fdf8498f03388bfd030ab1d84ae17e7746a4e40",
+  "driver": "bb5a42a0a24149fb85d565969c5d91382393daa8",
+  "exporter_count_recovery": {
+    "exporter_after_sha256": "884c0f9cba2c9e31a68776791dd26ba3650376f6535fb674c6046d6648032ca5",
+    "exporter_before_sha256": "79779cabae3892f0bfbb0e97f2dbf964b2c5b4c70d4b3ffa9767ecf623eeae07",
+    "four_engines_four_repeats": true,
+    "no_replay": true,
+    "official_records_sha256": "47c917d7da38143c2c4e1f2443fcec8f7c91fb42d7191164adb0d1fef4096e3a",
+    "original_expected_count": 3,
+    "timed_records_unchanged": true,
+    "verified_exact_queries": [
+      "12",
+      "17",
+      "19",
+      "4"
+    ],
+    "verified_expected_count": 4
+  },
+  "module": "086b1d6fe3ed4d0f98e850206a426ae820f6604b",
+  "observers": {
+    "12": {
+      "receipt": {
+        "baseline_four_engine_validation": true,
+        "diagnostic_only": true,
+        "exact_postgresql": true,
+        "normalized_result_sha256": "f729eabb23a477530245fae5f1e39c285d848effc22da28ef21cca4873ae831b",
+        "numeric_metrics": {
+          "compute_rows": 0,
+          "ipc_bytes": 0,
+          "native_two_way_ack_ns": 20677,
+          "native_two_way_build_rows": 150000,
+          "native_two_way_partial_groups": 16,
+          "native_two_way_phase_plans": 1,
+          "native_two_way_plan_ns": 339256,
+          "native_two_way_post_lease_ns": 214128,
+          "native_two_way_pre_lease_ns": 229937,
+          "native_two_way_prepare_ns": 26043401,
+          "native_two_way_probe_ns": 9503058,
+          "native_two_way_probe_rows": 100440,
+          "rows": 0,
+          "wire_batches": 4
+        },
+        "observer_flag": "REDIS_ARROW_TWO_WAY_JOIN_PHASES",
+        "query": "12",
+        "query_sha256": "3814c9f4b7a476ee894c477d43cedb299603b1ed0f5315790d52839c8da355bf",
+        "rows": 2
+      },
+      "status": "measured_untimed"
+    },
+    "17": {
+      "official_four_engine_validation": true,
+      "postgresql_result_type": "binary64",
+      "redis_result_type": "decimal",
+      "status": "separate_representation_check_stopped"
+    },
+    "19": {
+      "official_four_engine_validation": true,
+      "status": "skipped_after_q17_companion_check"
+    },
+    "4": {
+      "receipt": {
+        "baseline_four_engine_validation": true,
+        "diagnostic_only": true,
+        "exact_postgresql": true,
+        "normalized_result_sha256": "c4dbf6c590ef26ea417bc368f28fec49b38551f3be181d36522540defe293496",
+        "numeric_metrics": {
+          "compute_rows": 0,
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_bitmap_bytes": 74968,
+          "segment_native_positive_group_body_ns": 69651,
+          "segment_native_positive_group_request_ns": 825028,
+          "segment_native_positive_pin_valid_calls": 9,
+          "segment_native_positive_pin_valid_ns": 1845032,
+          "segment_native_positive_prepare_ns": 1135535,
+          "segment_native_positive_probe_body_ns": 53130,
+          "segment_native_positive_probe_commands": 23,
+          "segment_native_positive_probe_pages": 180,
+          "segment_native_positive_probe_request_ns": 9434384,
+          "segment_native_positive_probe_waves": 6,
+          "wire_batches": 7
+        },
+        "observer_flag": "REDIS_ARROW_POSITIVE_JOIN_PHASE_OBSERVER",
+        "query": "4",
+        "query_sha256": "2a2be89752fc917bc71e1a59168ead9d00d40c40ea0bbe646206e414b372f888",
+        "rows": 5
+      },
+      "status": "measured_untimed"
+    }
+  },
+  "official_workload": {
+    "12": {
+      "median_seconds": {
+        "clickhouse": 0.035368703000017376,
+        "duckdb": 0.006857770999999957,
+        "postgresql": 0.024549210000031962,
+        "redis": 0.03430056499996681
+      },
+      "rows": 2
+    },
+    "17": {
+      "median_seconds": {
+        "clickhouse": 0.023253465000038887,
+        "duckdb": 0.007079860999965604,
+        "postgresql": 0.01280657400002383,
+        "redis": 0.021501370000009956
+      },
+      "rows": 1
+    },
+    "19": {
+      "median_seconds": {
+        "clickhouse": 0.03318198500005565,
+        "duckdb": 0.00692312099999981,
+        "postgresql": 0.0057264870000608425,
+        "redis": 0.01116643299997122
+      },
+      "rows": 1
+    },
+    "4": {
+      "median_seconds": {
+        "clickhouse": 0.019083442999999534,
+        "duckdb": 0.005768751000005068,
+        "postgresql": 0.017024849999984326,
+        "redis": 0.04373013199995057
+      },
+      "rows": 5
+    }
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 13.28,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T06:23:50.364768+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "profile_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "successful_installed_exporter_checks": {
+    "driver": "bb5a42a0a24149fb85d565969c5d91382393daa8",
+    "git_collector_sha256": "84eb624fe86f98036cfe5d6d2fdf8498f03388bfd030ab1d84ae17e7746a4e40",
+    "local_archive_verified_collector_sha256": "84eb624fe86f98036cfe5d6d2fdf8498f03388bfd030ab1d84ae17e7746a4e40",
+    "module": "086b1d6fe3ed4d0f98e850206a426ae820f6604b",
+    "original_collector_sha256": "b1e4f411ca6c68d1574252ddb2b604a3f07e84478806937d5283289a460e1f0f",
+    "prior_zero_query_no_server": true,
+    "same_owned_worker": true,
+    "started_utc": "2026-12-14T06:13:47.982648+00:00",
+    "unchanged_module_and_settings": true,
+    "verified_remote_archive_collector_sha256": "84eb624fe86f98036cfe5d6d2fdf8498f03388bfd030ab1d84ae17e7746a4e40"
+  },
+  "targeted_go_tests": {
+    "TestArrowGroupedProjectedExists": true,
+    "TestArrowReusesJoinedScalarAverage": true,
+    "TestArrowTwoWayJoinPhaseMetrics": true,
+    "TestJoinSearchCandidateAdvisoryPhases": true,
+    "TestJoinedScalarAveragePhaseMetrics": true,
+    "TestMergePositiveJoinPartial": true,
+    "TestNativePositiveJoinPhaseObserver": true,
+    "TestSmallJoinCompleteCandidateReplies": true
+  },
+  "verified_official_artifacts": {
+    "matches_pre_export_owned_source": true,
+    "record_bytes_sha256": "47c917d7da38143c2c4e1f2443fcec8f7c91fb42d7191164adb0d1fef4096e3a",
+    "verified_artifact_hashes_by_engine": {
+      "clickhouse": 16,
+      "duckdb": 16,
+      "postgresql": 16,
+      "redis": 16
+    },
+    "verified_official_query_ids": [
+      "4",
+      "12",
+      "17",
+      "19"
+    ]
+  }
+}

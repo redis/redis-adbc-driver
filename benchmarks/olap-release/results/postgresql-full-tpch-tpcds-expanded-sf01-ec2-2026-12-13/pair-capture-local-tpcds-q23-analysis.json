@@ -1,0 +1,45 @@
+{
+  "input_sha256": {
+    "q23-pairs.csv": "f821b8a0a8b268a20a6a6e1460b8aaa42d032f7d10ae2d3164ca04982ffdbf75",
+    "q97-pairs.csv": "40bf7dc9c9ff9dc8f3963581ffcf8d3de5ef79667848245e27e11b81cd76f153"
+  },
+  "limitations": [
+    "No Arrow decode, native batch arrival order or network",
+    "No end-to-end timing or production candidate"
+  ],
+  "local_controls_and_medians": {
+    "controls": "signed, NULL day/item, same-day duplicates, parse float fallback, absent label, invalid data, checked count and compact caps",
+    "go_version": "go1.26.2",
+    "q23": {
+      "logical_input": 149377,
+      "median_ms": {
+        "atoi": 13.379458,
+        "baseline": 16.394667,
+        "combined": 10.32075,
+        "decode_only_atoi": 2.487208,
+        "decode_only_baseline": 5.209875,
+        "packed": 13.246916,
+        "typed_packed_merge_only": 8.545959,
+        "typed_struct_merge_only": 11.590375
+      },
+      "merged": 149377
+    },
+    "q97": {
+      "logical_input": 83416,
+      "median_ms": {
+        "atoi": 6.578125,
+        "baseline": 8.482958,
+        "combined": 5.419459,
+        "packed": 6.905917,
+        "typed_negative_model": 5.624833
+      },
+      "merged": 82519
+    }
+  },
+  "original_sha256": {
+    "capture-results.json": "229ddbcae927edce17350a5c5f4411004648d8c37db15a8edcd3acf83f62f5ca",
+    "capture.go": "3d9de1b1128179a5fc50e1e5490dd2f62ac274da58d296afd80dddb871876619",
+    "inputs.json": "81d8050dbd01f5531de0ee6fdd8211649012379568535ef6a12cdfe32935c6b0"
+  },
+  "scope": "Local extracted item/date pair parser and merge model using canonical TPC-DS SF 0.1 rows"
+}

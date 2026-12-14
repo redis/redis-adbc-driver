@@ -1,0 +1,1291 @@
+{
+  "all_four_engines_validated": true,
+  "fixture": {
+    "canonical_recheck_status": "not_needed",
+    "identical_driver_library": true,
+    "identical_module_library": true,
+    "initial_arrow_ipc_noncanonical_tables": [],
+    "logical_method": "paired canonical sorted CSV values and schema hashes",
+    "logical_source_tables_matching": 8,
+    "only_toggled_gate_names": [
+      "REDIS_ARROW_NATIVE_GROUPED_DECIMAL_ANCHOR",
+      "REDIS_ARROW_NATIVE_GROUPED_DECIMAL_SUM"
+    ],
+    "physical_source_digest_matching": true,
+    "query_manifests_match": true,
+    "same_loaded_fixture": true
+  },
+  "focused_go_tests": {
+    "TestArrowFilteredMembershipNulls": true,
+    "TestArrowGroupedProjectedExists": true,
+    "TestArrowHashPipelineDrainsErrorAndReusesSocket": true,
+    "TestArrowMaterializedMaxJoin": true,
+    "TestArrowMixedWhereArmsLive": true,
+    "TestArrowModuleAppendsV12AndV13AfterPositiveAndGroupKeys": true,
+    "TestArrowProjectedGroupedHavingSubtotal": true,
+    "TestArrowReusesJoinedScalarAverage": true,
+    "TestArrowReusesJoinedScalarMinimum": true,
+    "TestArrowSegmentTableJoinProbeBatchBoundaries": true,
+    "TestArrowSegmentTableJoinProbePipeline": true,
+    "TestBindArrowMixedWhereArms": true,
+    "TestBoundedJoinSearchCost": true,
+    "TestBoundedJoinSearchCostGuards": true,
+    "TestBoundedJoinSearchCostSoftware": true,
+    "TestCompactDistinctAntiFinish": true,
+    "TestCompactProjectedDistinctAntiRawBudgetIncludesBlockedTuples": true,
+    "TestCompactProjectedDistinctAntiWaves": true,
+    "TestCompareDecimalCoefficients": true,
+    "TestFixedPartialGroupMemoBudgetsAndPartialValidation": true,
+    "TestFixedPartialGroupMemoPreservesSumOverflow": true,
+    "TestFixedPartialGroupMemoPreservesTypedMerge": true,
+    "TestJoinOrderDiagnosticsActualQ8CountsAndSelection": true,
+    "TestJoinOrderDiagnosticsOptInBeforeAssembly": true,
+    "TestJoinedScalarAverageRowBudget": true,
+    "TestJoinedScalarMinimumBudget": true,
+    "TestJoinedScalarMinimumPresenceShape": true,
+    "TestMaterializedMaxJoinBinding": true,
+    "TestMergePositiveJoinPartial": true,
+    "TestNativeGroupedDecimalAnchorExactKeys": true,
+    "TestNativeGroupedDecimalAnchorRefusesDuplicateGroupNames": true,
+    "TestNativeGroupedDecimalAnchorSpillFallback": true,
+    "TestNativeGroupedDecimalSumBudgetAndInvalidPartials": true,
+    "TestNativeGroupedDecimalSumEligibility": true,
+    "TestNativeGroupedDecimalSumMatchesOrdinaryPartials": true,
+    "TestNativeTypedSumFinishPreservesTiesNullsAndWideSort": true,
+    "TestNativeTypedSumFinishThresholdFloorsSignedCoefficients": true,
+    "TestNativeTypedSumMergeKeepsNullableGroupsAndWideCoefficients": true,
+    "TestNativeTypedSumMergeRefusesInvalidReplyOrBudget": true,
+    "TestNativeTypedSumSharesRepeatedHavingAggregate": true,
+    "TestProjectedDistinctAntiV9": true,
+    "TestSmallJoinCompleteCandidateGuards": true,
+    "TestSmallJoinCompleteCandidateReplies": true
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 12.14,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T05:17:53.420523+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "q10_scope_route_reference": "native-decimal-anchor-targeted-tpch-validation.json",
+  "q10_timed_route_verified": false,
+  "q16_finish_conserved": true,
+  "query_count": 22,
+  "result_digests_matched": {
+    "clickhouse": 88,
+    "duckdb": 88,
+    "postgresql": 88,
+    "redis": 88
+  },
+  "strict_per_query": {
+    "baseline": {
+      "largest_redis_win": {
+        "absolute_gap_ms": -200.5660339999622,
+        "beyond_tolerance_ms": -250.20202319996088,
+        "postgresql_ms": 248.17994599999338,
+        "query": 18,
+        "redis_ms": 47.61391200003118,
+        "strictly_within": true,
+        "tolerance_ms": 49.635989199998676
+      },
+      "median_ratio": 0.8450320209094344,
+      "postgresql_sum_ms": 1132.3409249999372,
+      "query_count": 22,
+      "redis_sum_ms": 822.8908180003032,
+      "top_positive_gaps": [
+        {
+          "absolute_gap_ms": 26.693060000013702,
+          "beyond_tolerance_ms": 21.693060000013702,
+          "postgresql_ms": 16.646200000025146,
+          "query": 4,
+          "redis_ms": 43.33926000003885,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 19.1006610000386,
+          "beyond_tolerance_ms": 10.26684340004067,
+          "postgresql_ms": 44.16908799998964,
+          "query": 10,
+          "redis_ms": 63.26974900002824,
+          "strictly_within": false,
+          "tolerance_ms": 8.833817599997928
+        },
+        {
+          "absolute_gap_ms": 10.39803399999073,
+          "beyond_tolerance_ms": 5.39803399999073,
+          "postgresql_ms": 24.886116000004677,
+          "query": 12,
+          "redis_ms": 35.28414999999541,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 8.944967000047654,
+          "beyond_tolerance_ms": 3.9449670000476544,
+          "postgresql_ms": 12.776209999969979,
+          "query": 17,
+          "redis_ms": 21.721177000017633,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 7.52847399996881,
+          "beyond_tolerance_ms": 2.52847399996881,
+          "postgresql_ms": 15.975671000035163,
+          "query": 11,
+          "redis_ms": 23.504145000003973,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 7.192707000001519,
+          "beyond_tolerance_ms": 2.192707000001519,
+          "postgresql_ms": 23.876563999976952,
+          "query": 5,
+          "redis_ms": 31.06927099997847,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 5.789222000032623,
+          "beyond_tolerance_ms": 0.7892220000326233,
+          "postgresql_ms": 5.391993999978695,
+          "query": 19,
+          "redis_ms": 11.181216000011318,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 5.602960000032908,
+          "beyond_tolerance_ms": -2.3330225999643517,
+          "postgresql_ms": 39.6799129999863,
+          "query": 20,
+          "redis_ms": 45.28287300001921,
+          "strictly_within": true,
+          "tolerance_ms": 7.93598259999726
+        },
+        {
+          "absolute_gap_ms": 2.451168999982656,
+          "beyond_tolerance_ms": -2.548831000017344,
+          "postgresql_ms": 24.239031000035993,
+          "query": 2,
+          "redis_ms": 26.69020000001865,
+          "strictly_within": true,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": -0.5259060000071258,
+          "beyond_tolerance_ms": -9.714852400009022,
+          "postgresql_ms": 45.94473200000948,
+          "query": 16,
+          "redis_ms": 45.418826000002355,
+          "strictly_within": true,
+          "tolerance_ms": 9.188946400001896
+        },
+        {
+          "absolute_gap_ms": -2.140523999969446,
+          "beyond_tolerance_ms": -7.140523999969446,
+          "postgresql_ms": 9.931593999965571,
+          "query": 22,
+          "redis_ms": 7.791069999996125,
+          "strictly_within": true,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": -2.6817989999585734,
+          "beyond_tolerance_ms": -7.681798999958573,
+          "postgresql_ms": 18.303446000004442,
+          "query": 15,
+          "redis_ms": 15.621647000045868,
+          "strictly_within": true,
+          "tolerance_ms": 5
+        }
+      ],
+      "within": 15,
+      "within_query_ids": [
+        1,
+        2,
+        3,
+        6,
+        7,
+        8,
+        9,
+        13,
+        14,
+        15,
+        16,
+        18,
+        20,
+        21,
+        22
+      ]
+    },
+    "candidate": {
+      "largest_redis_win": {
+        "absolute_gap_ms": -202.30075699998906,
+        "beyond_tolerance_ms": -251.95932639999228,
+        "postgresql_ms": 248.29284700001608,
+        "query": 18,
+        "redis_ms": 45.99209000002702,
+        "strictly_within": true,
+        "tolerance_ms": 49.658569400003216
+      },
+      "median_ratio": 0.8420767202145537,
+      "postgresql_sum_ms": 1133.5440829998902,
+      "query_count": 22,
+      "redis_sum_ms": 818.0129490001491,
+      "top_positive_gaps": [
+        {
+          "absolute_gap_ms": 27.432177000036972,
+          "beyond_tolerance_ms": 22.432177000036972,
+          "postgresql_ms": 16.772731000003205,
+          "query": 4,
+          "redis_ms": 44.20490800004018,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 10.616754000011497,
+          "beyond_tolerance_ms": 1.8429928000159634,
+          "postgresql_ms": 43.86880599997767,
+          "query": 10,
+          "redis_ms": 54.485559999989164,
+          "strictly_within": false,
+          "tolerance_ms": 8.773761199995533
+        },
+        {
+          "absolute_gap_ms": 10.602781000102368,
+          "beyond_tolerance_ms": 5.602781000102368,
+          "postgresql_ms": 24.84586399998534,
+          "query": 12,
+          "redis_ms": 35.44864500008771,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 9.167532999981631,
+          "beyond_tolerance_ms": 4.167532999981631,
+          "postgresql_ms": 24.403831000029186,
+          "query": 5,
+          "redis_ms": 33.57136400001082,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 8.758579000073041,
+          "beyond_tolerance_ms": 3.7585790000730412,
+          "postgresql_ms": 12.889818999951785,
+          "query": 17,
+          "redis_ms": 21.648398000024827,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 7.130211999992753,
+          "beyond_tolerance_ms": 2.1302119999927527,
+          "postgresql_ms": 16.46931999999879,
+          "query": 11,
+          "redis_ms": 23.59953199999154,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 5.97794000009344,
+          "beyond_tolerance_ms": 0.9779400000934402,
+          "postgresql_ms": 5.312251999953332,
+          "query": 19,
+          "redis_ms": 11.290192000046773,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 4.7867450000467215,
+          "beyond_tolerance_ms": -3.0857315999355706,
+          "postgresql_ms": 39.36238299991146,
+          "query": 20,
+          "redis_ms": 44.14912799995818,
+          "strictly_within": true,
+          "tolerance_ms": 7.872476599982292
+        },
+        {
+          "absolute_gap_ms": 3.40334800000619,
+          "beyond_tolerance_ms": -1.59665199999381,
+          "postgresql_ms": 23.93165799998087,
+          "query": 2,
+          "redis_ms": 27.33500599998706,
+          "strictly_within": true,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 0.04639899998437613,
+          "beyond_tolerance_ms": -9.161246600024242,
+          "postgresql_ms": 46.03822800004309,
+          "query": 16,
+          "redis_ms": 46.08462700002747,
+          "strictly_within": true,
+          "tolerance_ms": 9.207645600008618
+        },
+        {
+          "absolute_gap_ms": -2.1861640000224725,
+          "beyond_tolerance_ms": -7.1861640000224725,
+          "postgresql_ms": 9.918514999981198,
+          "query": 22,
+          "redis_ms": 7.732350999958726,
+          "strictly_within": true,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": -2.7251419999174686,
+          "beyond_tolerance_ms": -7.725141999917469,
+          "postgresql_ms": 18.480934999956844,
+          "query": 15,
+          "redis_ms": 15.755793000039375,
+          "strictly_within": true,
+          "tolerance_ms": 5
+        }
+      ],
+      "within": 15,
+      "within_query_ids": [
+        1,
+        2,
+        3,
+        6,
+        7,
+        8,
+        9,
+        13,
+        14,
+        15,
+        16,
+        18,
+        20,
+        21,
+        22
+      ]
+    }
+  },
+  "timed_harness_fields_not_exported": {
+    "candidate": {
+      "10": [
+        "fixed_partial_group_memo_hits",
+        "native_group_merge_ns",
+        "native_group_output_ns",
+        "native_group_receive_ns",
+        "native_grouped_decimal_anchor_fallbacks",
+        "native_grouped_decimal_anchor_lookups",
+        "native_grouped_decimal_anchor_spill_buckets",
+        "native_grouped_decimal_sum_groups",
+        "native_grouped_decimal_sum_partials",
+        "native_grouped_decimal_sum_plans"
+      ]
+    },
+    "control": {
+      "10": [
+        "fixed_partial_group_memo_hits",
+        "native_group_merge_ns",
+        "native_group_output_ns",
+        "native_group_receive_ns",
+        "native_grouped_decimal_anchor_fallbacks",
+        "native_grouped_decimal_anchor_lookups",
+        "native_grouped_decimal_anchor_spill_buckets",
+        "native_grouped_decimal_sum_groups",
+        "native_grouped_decimal_sum_partials",
+        "native_grouped_decimal_sum_plans"
+      ]
+    }
+  },
+  "timed_route_proof": {
+    "candidate": {
+      "10": [
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_build_pages": 15,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_build_pages": 15,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_build_pages": 15,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_build_pages": 15,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        }
+      ],
+      "11": [
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        }
+      ],
+      "12": [
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 1,
+          "managed_table_join_pipelines": 2,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "wire_batches": 4
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 1,
+          "managed_table_join_pipelines": 2,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "wire_batches": 4
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 1,
+          "managed_table_join_pipelines": 2,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "wire_batches": 4
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 1,
+          "managed_table_join_pipelines": 2,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "wire_batches": 4
+        }
+      ],
+      "15": [
+        {
+          "ipc_bytes": 1736,
+          "materialized_max_join_keys": 1,
+          "rows": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 1736,
+          "materialized_max_join_keys": 1,
+          "rows": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 1736,
+          "materialized_max_join_keys": 1,
+          "rows": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 1736,
+          "materialized_max_join_keys": 1,
+          "rows": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 3
+        }
+      ],
+      "16": [
+        {
+          "compact_distinct_anti_finish_plans": 1,
+          "compact_distinct_anti_finish_rows": 2762,
+          "compact_distinct_anti_output_ns": 0,
+          "compact_projected_distinct_anti_plans": 1,
+          "ipc_bytes": 392,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "projected_distinct_anti_groups": 11641,
+          "rows": 0,
+          "segment_filtered_membership_keys": 1,
+          "segment_filtered_membership_pages": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "streamed_distinct_keys": 11632,
+          "wire_batches": 3
+        },
+        {
+          "compact_distinct_anti_finish_plans": 1,
+          "compact_distinct_anti_finish_rows": 2762,
+          "compact_distinct_anti_output_ns": 0,
+          "compact_projected_distinct_anti_plans": 1,
+          "ipc_bytes": 392,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "projected_distinct_anti_groups": 11641,
+          "rows": 0,
+          "segment_filtered_membership_keys": 1,
+          "segment_filtered_membership_pages": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "streamed_distinct_keys": 11632,
+          "wire_batches": 3
+        },
+        {
+          "compact_distinct_anti_finish_plans": 1,
+          "compact_distinct_anti_finish_rows": 2762,
+          "compact_distinct_anti_output_ns": 0,
+          "compact_projected_distinct_anti_plans": 1,
+          "ipc_bytes": 392,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "projected_distinct_anti_groups": 11641,
+          "rows": 0,
+          "segment_filtered_membership_keys": 1,
+          "segment_filtered_membership_pages": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "streamed_distinct_keys": 11632,
+          "wire_batches": 3
+        },
+        {
+          "compact_distinct_anti_finish_plans": 1,
+          "compact_distinct_anti_finish_rows": 2762,
+          "compact_distinct_anti_output_ns": 0,
+          "compact_projected_distinct_anti_plans": 1,
+          "ipc_bytes": 392,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "projected_distinct_anti_groups": 11641,
+          "rows": 0,
+          "segment_filtered_membership_keys": 1,
+          "segment_filtered_membership_pages": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "streamed_distinct_keys": 11632,
+          "wire_batches": 3
+        }
+      ],
+      "17": [
+        {
+          "compute_rows": 555,
+          "ipc_bytes": 88464,
+          "joined_scalar_average_keys": 18,
+          "joined_scalar_average_rows": 555,
+          "rows": 18,
+          "wire_batches": 2
+        },
+        {
+          "compute_rows": 555,
+          "ipc_bytes": 88464,
+          "joined_scalar_average_keys": 18,
+          "joined_scalar_average_rows": 555,
+          "rows": 18,
+          "wire_batches": 2
+        },
+        {
+          "compute_rows": 555,
+          "ipc_bytes": 88464,
+          "joined_scalar_average_keys": 18,
+          "joined_scalar_average_rows": 555,
+          "rows": 18,
+          "wire_batches": 2
+        },
+        {
+          "compute_rows": 555,
+          "ipc_bytes": 88464,
+          "joined_scalar_average_keys": 18,
+          "joined_scalar_average_rows": 555,
+          "rows": 18,
+          "wire_batches": 2
+        }
+      ],
+      "19": [
+        {
+          "bounded_join_search_cost_counts_skipped": 2,
+          "bounded_join_search_cost_probes": 2,
+          "compute_rows": 67,
+          "compute_semijoin_pages": 1,
+          "ipc_bytes": 14288,
+          "small_join_complete_candidate_hits": 2,
+          "small_join_complete_candidate_reads": 2,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "bounded_join_search_cost_counts_skipped": 2,
+          "bounded_join_search_cost_probes": 2,
+          "compute_rows": 67,
+          "compute_semijoin_pages": 1,
+          "ipc_bytes": 14288,
+          "small_join_complete_candidate_hits": 2,
+          "small_join_complete_candidate_reads": 2,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "bounded_join_search_cost_counts_skipped": 2,
+          "bounded_join_search_cost_probes": 2,
+          "compute_rows": 67,
+          "compute_semijoin_pages": 1,
+          "ipc_bytes": 14288,
+          "small_join_complete_candidate_hits": 2,
+          "small_join_complete_candidate_reads": 2,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "bounded_join_search_cost_counts_skipped": 2,
+          "bounded_join_search_cost_probes": 2,
+          "compute_rows": 67,
+          "compute_semijoin_pages": 1,
+          "ipc_bytes": 14288,
+          "small_join_complete_candidate_hits": 2,
+          "small_join_complete_candidate_reads": 2,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        }
+      ],
+      "2": [
+        {
+          "compute_rows": 463,
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "compute_rows": 463,
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "compute_rows": 463,
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "compute_rows": 463,
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        }
+      ],
+      "4": [
+        {
+          "ipc_bytes": 0,
+          "segment_native_positive_bitmap_bytes": 74968,
+          "segment_native_positive_join_plans": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "segment_native_positive_bitmap_bytes": 74968,
+          "segment_native_positive_join_plans": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "segment_native_positive_bitmap_bytes": 74968,
+          "segment_native_positive_join_plans": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "segment_native_positive_bitmap_bytes": 74968,
+          "segment_native_positive_join_plans": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 7
+        }
+      ],
+      "5": [
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        }
+      ],
+      "7": [
+        {
+          "ipc_bytes": 0,
+          "managed_mixed_where_groups": 1,
+          "managed_mixed_where_leaves": 4,
+          "managed_mixed_where_plans": 1,
+          "managed_table_join_build_pages": 80,
+          "managed_table_join_probe_pages": 56,
+          "managed_v4_join_plans": 0,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_mixed_where_groups": 1,
+          "managed_mixed_where_leaves": 4,
+          "managed_mixed_where_plans": 1,
+          "managed_table_join_build_pages": 80,
+          "managed_table_join_probe_pages": 56,
+          "managed_v4_join_plans": 0,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_mixed_where_groups": 1,
+          "managed_mixed_where_leaves": 4,
+          "managed_mixed_where_plans": 1,
+          "managed_table_join_build_pages": 80,
+          "managed_table_join_probe_pages": 56,
+          "managed_v4_join_plans": 0,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_mixed_where_groups": 1,
+          "managed_mixed_where_leaves": 4,
+          "managed_mixed_where_plans": 1,
+          "managed_table_join_build_pages": 80,
+          "managed_table_join_probe_pages": 56,
+          "managed_v4_join_plans": 0,
+          "wire_batches": 5
+        }
+      ],
+      "buffered_terminal_acknowledgements": 88
+    },
+    "control": {
+      "10": [
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_build_pages": 15,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_build_pages": 15,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_build_pages": 15,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_build_pages": 15,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        }
+      ],
+      "11": [
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        }
+      ],
+      "12": [
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 1,
+          "managed_table_join_pipelines": 2,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "wire_batches": 4
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 1,
+          "managed_table_join_pipelines": 2,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "wire_batches": 4
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 1,
+          "managed_table_join_pipelines": 2,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "wire_batches": 4
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 1,
+          "managed_table_join_pipelines": 2,
+          "managed_table_join_probe_pages": 30,
+          "managed_table_join_probe_requests": 8,
+          "wire_batches": 4
+        }
+      ],
+      "15": [
+        {
+          "ipc_bytes": 1736,
+          "materialized_max_join_keys": 1,
+          "rows": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 1736,
+          "materialized_max_join_keys": 1,
+          "rows": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 1736,
+          "materialized_max_join_keys": 1,
+          "rows": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 1736,
+          "materialized_max_join_keys": 1,
+          "rows": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 3
+        }
+      ],
+      "16": [
+        {
+          "compact_distinct_anti_finish_plans": 1,
+          "compact_distinct_anti_finish_rows": 2762,
+          "compact_distinct_anti_output_ns": 0,
+          "compact_projected_distinct_anti_plans": 1,
+          "ipc_bytes": 392,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "projected_distinct_anti_groups": 11641,
+          "rows": 0,
+          "segment_filtered_membership_keys": 1,
+          "segment_filtered_membership_pages": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "streamed_distinct_keys": 11632,
+          "wire_batches": 3
+        },
+        {
+          "compact_distinct_anti_finish_plans": 1,
+          "compact_distinct_anti_finish_rows": 2762,
+          "compact_distinct_anti_output_ns": 0,
+          "compact_projected_distinct_anti_plans": 1,
+          "ipc_bytes": 392,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "projected_distinct_anti_groups": 11641,
+          "rows": 0,
+          "segment_filtered_membership_keys": 1,
+          "segment_filtered_membership_pages": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "streamed_distinct_keys": 11632,
+          "wire_batches": 3
+        },
+        {
+          "compact_distinct_anti_finish_plans": 1,
+          "compact_distinct_anti_finish_rows": 2762,
+          "compact_distinct_anti_output_ns": 0,
+          "compact_projected_distinct_anti_plans": 1,
+          "ipc_bytes": 392,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "projected_distinct_anti_groups": 11641,
+          "rows": 0,
+          "segment_filtered_membership_keys": 1,
+          "segment_filtered_membership_pages": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "streamed_distinct_keys": 11632,
+          "wire_batches": 3
+        },
+        {
+          "compact_distinct_anti_finish_plans": 1,
+          "compact_distinct_anti_finish_rows": 2762,
+          "compact_distinct_anti_output_ns": 0,
+          "compact_projected_distinct_anti_plans": 1,
+          "ipc_bytes": 392,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "projected_distinct_anti_groups": 11641,
+          "rows": 0,
+          "segment_filtered_membership_keys": 1,
+          "segment_filtered_membership_pages": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "streamed_distinct_keys": 11632,
+          "wire_batches": 3
+        }
+      ],
+      "17": [
+        {
+          "compute_rows": 555,
+          "ipc_bytes": 88464,
+          "joined_scalar_average_keys": 18,
+          "joined_scalar_average_rows": 555,
+          "rows": 18,
+          "wire_batches": 2
+        },
+        {
+          "compute_rows": 555,
+          "ipc_bytes": 88464,
+          "joined_scalar_average_keys": 18,
+          "joined_scalar_average_rows": 555,
+          "rows": 18,
+          "wire_batches": 2
+        },
+        {
+          "compute_rows": 555,
+          "ipc_bytes": 88464,
+          "joined_scalar_average_keys": 18,
+          "joined_scalar_average_rows": 555,
+          "rows": 18,
+          "wire_batches": 2
+        },
+        {
+          "compute_rows": 555,
+          "ipc_bytes": 88464,
+          "joined_scalar_average_keys": 18,
+          "joined_scalar_average_rows": 555,
+          "rows": 18,
+          "wire_batches": 2
+        }
+      ],
+      "19": [
+        {
+          "bounded_join_search_cost_counts_skipped": 2,
+          "bounded_join_search_cost_probes": 2,
+          "compute_rows": 67,
+          "compute_semijoin_pages": 1,
+          "ipc_bytes": 14288,
+          "small_join_complete_candidate_hits": 2,
+          "small_join_complete_candidate_reads": 2,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "bounded_join_search_cost_counts_skipped": 2,
+          "bounded_join_search_cost_probes": 2,
+          "compute_rows": 67,
+          "compute_semijoin_pages": 1,
+          "ipc_bytes": 14288,
+          "small_join_complete_candidate_hits": 2,
+          "small_join_complete_candidate_reads": 2,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "bounded_join_search_cost_counts_skipped": 2,
+          "bounded_join_search_cost_probes": 2,
+          "compute_rows": 67,
+          "compute_semijoin_pages": 1,
+          "ipc_bytes": 14288,
+          "small_join_complete_candidate_hits": 2,
+          "small_join_complete_candidate_reads": 2,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        },
+        {
+          "bounded_join_search_cost_counts_skipped": 2,
+          "bounded_join_search_cost_probes": 2,
+          "compute_rows": 67,
+          "compute_semijoin_pages": 1,
+          "ipc_bytes": 14288,
+          "small_join_complete_candidate_hits": 2,
+          "small_join_complete_candidate_reads": 2,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 2
+        }
+      ],
+      "2": [
+        {
+          "compute_rows": 463,
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "compute_rows": 463,
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "compute_rows": 463,
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "compute_rows": 463,
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        }
+      ],
+      "4": [
+        {
+          "ipc_bytes": 0,
+          "segment_native_positive_bitmap_bytes": 74968,
+          "segment_native_positive_join_plans": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "segment_native_positive_bitmap_bytes": 74968,
+          "segment_native_positive_join_plans": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "segment_native_positive_bitmap_bytes": 74968,
+          "segment_native_positive_join_plans": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "segment_native_positive_bitmap_bytes": 74968,
+          "segment_native_positive_join_plans": 1,
+          "snapshot_buffered_read_finishes": 1,
+          "wire_batches": 7
+        }
+      ],
+      "5": [
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_table_join_deep_pipelines": 11,
+          "managed_table_join_pipelines": 11,
+          "managed_table_join_probe_pages": 180,
+          "managed_table_join_probe_requests": 45,
+          "wire_batches": 12
+        }
+      ],
+      "7": [
+        {
+          "ipc_bytes": 0,
+          "managed_mixed_where_groups": 1,
+          "managed_mixed_where_leaves": 4,
+          "managed_mixed_where_plans": 1,
+          "managed_table_join_build_pages": 80,
+          "managed_table_join_probe_pages": 56,
+          "managed_v4_join_plans": 0,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_mixed_where_groups": 1,
+          "managed_mixed_where_leaves": 4,
+          "managed_mixed_where_plans": 1,
+          "managed_table_join_build_pages": 80,
+          "managed_table_join_probe_pages": 56,
+          "managed_v4_join_plans": 0,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_mixed_where_groups": 1,
+          "managed_mixed_where_leaves": 4,
+          "managed_mixed_where_plans": 1,
+          "managed_table_join_build_pages": 80,
+          "managed_table_join_probe_pages": 56,
+          "managed_v4_join_plans": 0,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_mixed_where_groups": 1,
+          "managed_mixed_where_leaves": 4,
+          "managed_mixed_where_plans": 1,
+          "managed_table_join_build_pages": 80,
+          "managed_table_join_probe_pages": 56,
+          "managed_v4_join_plans": 0,
+          "wire_batches": 5
+        }
+      ],
+      "buffered_terminal_acknowledgements": 88
+    }
+  },
+  "totals_ms": {
+    "baseline_postgresql_ms": 1132.3409249999372,
+    "baseline_redis_ms": 822.8908180003032,
+    "candidate_postgresql_ms": 1133.5440829998902,
+    "candidate_redis_ms": 818.0129490001491
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "baseline_four_engine_validation": true,
+  "canonical_source_tables": 8,
+  "cleanup": {
+    "elapsed_instance_minutes_upper_bound": 9.95,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T07:59:25.496809+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "collector_sha256": "84eb624fe86f98036cfe5d6d2fdf8498f03388bfd030ab1d84ae17e7746a4e40",
+  "cursor_execute_ns": 52834600,
+  "cursor_fetch_ns": 246279,
+  "diagnostic_only": true,
+  "environment": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "exact_ordered_postgresql": true,
+  "full_cursor_ns": 53080879,
+  "go": {
+    "compile_status": 0,
+    "focused": {
+      "buffered_finish_gate": "1",
+      "exit_code": 0,
+      "proved": true,
+      "safe_assertions": [],
+      "selection_count": 6,
+      "tests": {
+        "TestArrowGroupedProjectedExists": true,
+        "TestMergePositiveJoinPartial": true,
+        "TestNativePositiveAdvisoryCountScope": true,
+        "TestNativePositiveJoinPhaseObserver": true,
+        "TestQ4CombinedObserversExportSameStatement": true,
+        "TestQueryStartupObserverFields": true
+      }
+    },
+    "startup_fixture": {
+      "buffered_finish_gate": "0",
+      "exit_code": 0,
+      "proved": true,
+      "safe_assertions": [],
+      "selection_count": 1,
+      "tests": {
+        "TestQueryStartupObserverLive": true
+      }
+    }
+  },
+  "nested_clocks": {
+    "cursor_execute_ns": "startup parse, snapshot acquisition, plan, execution, terminal validation, release and reader",
+    "full_cursor_ns": "cursor_execute_ns and cursor_fetch_ns",
+    "segment_native_positive_plan_where_ns": "segment_native_positive_sizing_count_ns",
+    "startup_execute_ns": "planWhere, positive prepare, explicit pin checks, probe and final group",
+    "startup_snapshot_acquire_ns": "startup_initial_proof_ns"
+  },
+  "numeric_metrics": {
+    "compute_rows": 0,
+    "ipc_bytes": 0,
+    "rows": 0,
+    "segment_native_positive_bitmap_bytes": 74968,
+    "segment_native_positive_group_body_ns": 74616,
+    "segment_native_positive_group_request_ns": 807914,
+    "segment_native_positive_pin_valid_calls": 9,
+    "segment_native_positive_pin_valid_ns": 1594618,
+    "segment_native_positive_plan_where_ns": 30233283,
+    "segment_native_positive_prepare_ns": 1180007,
+    "segment_native_positive_probe_body_ns": 49260,
+    "segment_native_positive_probe_commands": 23,
+    "segment_native_positive_probe_pages": 180,
+    "segment_native_positive_probe_request_ns": 8912688,
+    "segment_native_positive_probe_waves": 6,
+    "segment_native_positive_sizing_count_calls": 1,
+    "segment_native_positive_sizing_count_ns": 30186825,
+    "startup_execute_ns": 43246974,
+    "startup_initial_proof_ns": 251947,
+    "startup_parse_cache_hit": 1,
+    "startup_parse_ns": 262,
+    "startup_plan_ns": 8477274,
+    "startup_reader_ns": 35575,
+    "startup_snapshot_acquire_ns": 579070,
+    "startup_snapshot_release_ns": 742,
+    "startup_terminal_valid_ns": 0,
+    "wire_batches": 7
+  },
+  "observer_completed": true,
+  "observer_flags": [
+    "REDIS_ARROW_QUERY_STARTUP_OBSERVER",
+    "REDIS_ARROW_POSITIVE_JOIN_PHASE_OBSERVER"
+  ],
+  "observer_script_sha256": "aab3fb496464c2f0a4f4da789770307e06cfde7e6699165e427855446754ca6c",
+  "official_flags_off": true,
+  "official_reference": {
+    "median_seconds": {
+      "clickhouse": 0.019754194999961783,
+      "duckdb": 0.005931027000031008,
+      "postgresql": 0.017868105999980344,
+      "redis": 0.045648887000027116
+    },
+    "rows": 5
+  },
+  "postgresql_query_sha256": "323db71097a86ec5f32ed882659b297331fc770c2e356ff9d452b29bc8c747a3",
+  "postgresql_version": "18.7",
+  "projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "query": "4",
+  "query_manifest_sha256": "27a2d1aa529694f20db706cdbf32255082484f11d6f824a7511b99aa7083a49a",
+  "query_sha256": "2a2be89752fc917bc71e1a59168ead9d00d40c40ea0bbe646206e414b372f888",
+  "revision": {
+    "driver_source_commit": "12a1d24dcc5acb86a1e74de831b98c67be6013cd",
+    "module_binary_sha256": "502931fa2680da378f7ec2f16bc2436aa0eedfb0e76b7579cf64b0720e2d7469",
+    "module_source_commit": "086b1d6fe3ed4d0f98e850206a426ae820f6604b"
+  },
+  "rows": 5,
+  "scale_factor": "0.1",
+  "source_attribution": "selectAggregate planWhere calls unionTerm, semiJoinTerm and semiJoinState. The timed call is the whole-inner advisory index count before native positive-join prepare.",
+  "source_manifest_sha256": "ce012efd9f630922fabe31dc21dd44297a1086547af23d53140cc648de57a964"
+}

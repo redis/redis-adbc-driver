@@ -1,0 +1,428 @@
+{
+  "canonical_source_tables": 24,
+  "cleanup": {
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "focused_go_tests": {
+    "TestArrowConjunctivePageInventory": true,
+    "TestArrowLocalIntegerConjunctiveArmsWindow": true,
+    "TestBindArrowLocalIntegerConjunctiveArms": true
+  },
+  "four_engine_validation": true,
+  "projection_sha256": "01352fe94e38250a6abb4c1c3a76aafee67b8121cb240bec669cbe710ed282d3",
+  "queries": {
+    "47": {
+      "cases": [
+        {
+          "flag": "0",
+          "pruning_flag": "0",
+          "query_sha256": "52a53fd26b6e8a4e0ef6bdc3f87799338f8c161af0b4cc31e23d68ca6072a9f3",
+          "result_sha256": "0c38457366ae5fe08790454488c999eaaf1b66274cc3c0bfd4e9a39d77b12619",
+          "rows": 100,
+          "timed_seconds": [
+            0.30548070399999006,
+            0.31224415500003033,
+            0.28970948500000304
+          ],
+          "untimed_allocated_bytes": 202404992,
+          "work": [
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 18,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 3,
+              "wire_batches": 5
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 18,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 3,
+              "wire_batches": 5
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 18,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 3,
+              "wire_batches": 5
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 18,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 3,
+              "wire_batches": 5
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "pruning_flag": "1",
+          "query_sha256": "52a53fd26b6e8a4e0ef6bdc3f87799338f8c161af0b4cc31e23d68ca6072a9f3",
+          "result_sha256": "0c38457366ae5fe08790454488c999eaaf1b66274cc3c0bfd4e9a39d77b12619",
+          "rows": 100,
+          "timed_seconds": [
+            0.29589873899999475,
+            0.2903353730000049,
+            0.2807433099999912
+          ],
+          "untimed_allocated_bytes": 201926072,
+          "work": [
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 16,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 1,
+              "wire_batches": 3
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 16,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 1,
+              "wire_batches": 3
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 16,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 1,
+              "wire_batches": 3
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 16,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 1,
+              "wire_batches": 3
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "pruning_flag": "1",
+          "query_sha256": "52a53fd26b6e8a4e0ef6bdc3f87799338f8c161af0b4cc31e23d68ca6072a9f3",
+          "result_sha256": "0c38457366ae5fe08790454488c999eaaf1b66274cc3c0bfd4e9a39d77b12619",
+          "rows": 100,
+          "timed_seconds": [
+            0.2971114380000017,
+            0.2972110080000334,
+            0.3035480589999793
+          ],
+          "untimed_allocated_bytes": 201928472,
+          "work": [
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 16,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 1,
+              "wire_batches": 3
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 16,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 1,
+              "wire_batches": 3
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 16,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 1,
+              "wire_batches": 3
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 16,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 1,
+              "wire_batches": 3
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "pruning_flag": "0",
+          "query_sha256": "52a53fd26b6e8a4e0ef6bdc3f87799338f8c161af0b4cc31e23d68ca6072a9f3",
+          "result_sha256": "0c38457366ae5fe08790454488c999eaaf1b66274cc3c0bfd4e9a39d77b12619",
+          "rows": 100,
+          "timed_seconds": [
+            0.2968746230000079,
+            0.3014316460000259,
+            0.3035963739999943
+          ],
+          "untimed_allocated_bytes": 202402744,
+          "work": [
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 18,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 3,
+              "wire_batches": 5
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 18,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 3,
+              "wire_batches": 5
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 18,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 3,
+              "wire_batches": 5
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 18,
+              "managed_window_join_groups": 5420,
+              "managed_window_join_plans": 3,
+              "wire_batches": 5
+            }
+          ]
+        }
+      ],
+      "gates": [
+        "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_ARMS",
+        "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_PRUNING"
+      ],
+      "postgresql_full_fetch_median_ms": 134.51603199996498,
+      "redis_full_fetch_median_ms": {
+        "0": 302.5140100000101,
+        "1": 296.50508849999824
+      }
+    },
+    "57": {
+      "cases": [
+        {
+          "flag": "0",
+          "pruning_flag": "0",
+          "query_sha256": "3b72788cb9bd70911e7e4d1ab9bb2f5c47ce5b7f3bcaa1b004e200419de6c20e",
+          "result_sha256": "6787beebd24b85da3d3852f2d06a2bf355ba8ce5055aaf9d753317b8512aae68",
+          "rows": 100,
+          "timed_seconds": [
+            0.24742981999997937,
+            0.25162860099999307,
+            0.2508056670000087
+          ],
+          "untimed_allocated_bytes": 160818400,
+          "work": [
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 11,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 3,
+              "wire_batches": 4
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 11,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 3,
+              "wire_batches": 4
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 11,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 3,
+              "wire_batches": 4
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 11,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 3,
+              "wire_batches": 4
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "pruning_flag": "1",
+          "query_sha256": "3b72788cb9bd70911e7e4d1ab9bb2f5c47ce5b7f3bcaa1b004e200419de6c20e",
+          "result_sha256": "6787beebd24b85da3d3852f2d06a2bf355ba8ce5055aaf9d753317b8512aae68",
+          "rows": 100,
+          "timed_seconds": [
+            0.23961710200001107,
+            0.24610169200002474,
+            0.24696940500001574
+          ],
+          "untimed_allocated_bytes": 160524384,
+          "work": [
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 9,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 1,
+              "wire_batches": 2
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 9,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 1,
+              "wire_batches": 2
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 9,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 1,
+              "wire_batches": 2
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 9,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 1,
+              "wire_batches": 2
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "pruning_flag": "1",
+          "query_sha256": "3b72788cb9bd70911e7e4d1ab9bb2f5c47ce5b7f3bcaa1b004e200419de6c20e",
+          "result_sha256": "6787beebd24b85da3d3852f2d06a2bf355ba8ce5055aaf9d753317b8512aae68",
+          "rows": 100,
+          "timed_seconds": [
+            0.2409097050000355,
+            0.23534956800000373,
+            0.24465230499998825
+          ],
+          "untimed_allocated_bytes": 160539664,
+          "work": [
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 9,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 1,
+              "wire_batches": 2
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 9,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 1,
+              "wire_batches": 2
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 9,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 1,
+              "wire_batches": 2
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 1,
+              "managed_table_join_build_pages": 4,
+              "managed_table_join_probe_pages": 9,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 1,
+              "wire_batches": 2
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "pruning_flag": "0",
+          "query_sha256": "3b72788cb9bd70911e7e4d1ab9bb2f5c47ce5b7f3bcaa1b004e200419de6c20e",
+          "result_sha256": "6787beebd24b85da3d3852f2d06a2bf355ba8ce5055aaf9d753317b8512aae68",
+          "rows": 100,
+          "timed_seconds": [
+            0.24464738799997576,
+            0.24812450299998545,
+            0.24360110399999257
+          ],
+          "untimed_allocated_bytes": 160820368,
+          "work": [
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 11,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 3,
+              "wire_batches": 4
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 11,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 3,
+              "wire_batches": 4
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 11,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 3,
+              "wire_batches": 4
+            },
+            {
+              "managed_conjunctive_page_pruned_plans": 0,
+              "managed_table_join_build_pages": 12,
+              "managed_table_join_probe_pages": 11,
+              "managed_window_join_groups": 4974,
+              "managed_window_join_plans": 3,
+              "wire_batches": 4
+            }
+          ]
+        }
+      ],
+      "gates": [
+        "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_ARMS",
+        "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_PRUNING"
+      ],
+      "postgresql_full_fetch_median_ms": 85.20948099999259,
+      "redis_full_fetch_median_ms": {
+        "0": 247.7771614999824,
+        "1": 242.78100500001187
+      }
+    }
+  },
+  "revision": {
+    "driver_source_commit": "946af899bb45b01a8d586251d7af08006584653d",
+    "module_binary_sha256": "54805e722f9f3f61eadd779a9a9e859364fb7fe106a05df581eab87e08682e86",
+    "module_source_commit": "751891724886b11dad788717fd7e646c780d377d"
+  },
+  "suite": "tpcds"
+}

@@ -1,0 +1,366 @@
+{
+  "arm64_rust_and_package_tests": {
+    "compiler_errors": [],
+    "exit_code": 0,
+    "failure_categories": [],
+    "package_tests_exit_code": 0,
+    "status": "passed",
+    "tests": [
+      "prefix_aggregate"
+    ]
+  },
+  "canonical_source_tables": 24,
+  "cases": [
+    {
+      "flag": "0",
+      "query_sha256": "657f0e625b26009d6ec73d9d09ac32687209af63a3e9f78d2de777833216b5b9",
+      "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+      "rows": 0,
+      "timed_seconds": [
+        0.05124558300002491,
+        0.05231309800001327,
+        0.053221452999991925
+      ],
+      "untimed_allocated_bytes": 14182368,
+      "work": [
+        {
+          "ipc_bytes": 648544,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 5000,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 22
+        },
+        {
+          "ipc_bytes": 648544,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 5000,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 22
+        },
+        {
+          "ipc_bytes": 648544,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 5000,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 22
+        },
+        {
+          "ipc_bytes": 648544,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 5000,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 22
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "657f0e625b26009d6ec73d9d09ac32687209af63a3e9f78d2de777833216b5b9",
+      "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+      "rows": 0,
+      "timed_seconds": [
+        0.0173659809999549,
+        0.01644772100002001,
+        0.01661503200000425
+      ],
+      "untimed_allocated_bytes": 4029432,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "657f0e625b26009d6ec73d9d09ac32687209af63a3e9f78d2de777833216b5b9",
+      "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+      "rows": 0,
+      "timed_seconds": [
+        0.01620237599996699,
+        0.016837506000001667,
+        0.01709716599998501
+      ],
+      "untimed_allocated_bytes": 4025992,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        }
+      ]
+    },
+    {
+      "flag": "0",
+      "query_sha256": "657f0e625b26009d6ec73d9d09ac32687209af63a3e9f78d2de777833216b5b9",
+      "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+      "rows": 0,
+      "timed_seconds": [
+        0.05404123400001026,
+        0.05303872600001114,
+        0.054449612000041725
+      ],
+      "untimed_allocated_bytes": 14170776,
+      "work": [
+        {
+          "ipc_bytes": 648544,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 5000,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 22
+        },
+        {
+          "ipc_bytes": 648544,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 5000,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 22
+        },
+        {
+          "ipc_bytes": 648544,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 5000,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 22
+        },
+        {
+          "ipc_bytes": 648544,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 5000,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 22
+        }
+      ]
+    }
+  ],
+  "cleanup": {
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "first_supplemental_attempt": {
+    "0": {
+      "completed": false,
+      "exit_code": 2
+    },
+    "1": {
+      "completed": false,
+      "exit_code": 2
+    },
+    "pg": {
+      "completed": false,
+      "exit_code": 2
+    }
+  },
+  "focused_go_tests": {
+    "TestArrowModulePrefixKeysCapabilityIsIndependent": true,
+    "TestArrowSegmentPrefixKeysIntersect": true,
+    "TestArrowSegmentPrefixKeysValidatesReply": true,
+    "TestBindArrowSegmentPrefixKeys": true,
+    "TestCompactTextJoinCountPartials": true,
+    "TestCompactTextJoinCountsHaving": true
+  },
+  "four_engine_validation": true,
+  "gate": "REDIS_ARROW_SEGMENT_PREFIX_KEYS",
+  "independent_exact_left_operand": {
+    "0": {
+      "dedup": {
+        "distinct_rows": 8,
+        "distinct_sha256": "bdd91003e4ff0455f2efff5a33b913ba05094c78cad7d91485972df205bc1238",
+        "result_rows": 8
+      },
+      "exact_left_operand_sha256": "fda304cc2d3f3f4e5da5dd0a9efe3ca58338ffe8a82780f57146ff6758d9f923",
+      "mode": "0",
+      "official_query_sha256": "657f0e625b26009d6ec73d9d09ac32687209af63a3e9f78d2de777833216b5b9",
+      "prefix_metrics": {
+        "segment_prefix_key_matches": 0,
+        "segment_prefix_key_pages": 0,
+        "segment_prefix_key_plans": 0,
+        "segment_prefix_key_reply_bytes": 0,
+        "segment_prefix_key_rows": 0
+      }
+    },
+    "1": {
+      "dedup": {
+        "distinct_rows": 8,
+        "distinct_sha256": "bdd91003e4ff0455f2efff5a33b913ba05094c78cad7d91485972df205bc1238",
+        "result_rows": 8
+      },
+      "exact_left_operand_sha256": "fda304cc2d3f3f4e5da5dd0a9efe3ca58338ffe8a82780f57146ff6758d9f923",
+      "mode": "1",
+      "official_query_sha256": "657f0e625b26009d6ec73d9d09ac32687209af63a3e9f78d2de777833216b5b9",
+      "prefix_metrics": {
+        "segment_prefix_key_matches": 8,
+        "segment_prefix_key_pages": 2,
+        "segment_prefix_key_plans": 1,
+        "segment_prefix_key_reply_bytes": 54,
+        "segment_prefix_key_rows": 5000
+      }
+    },
+    "exact_deduplicated_match": true,
+    "native_zero_to_one": true,
+    "pg": {
+      "dedup": {
+        "distinct_rows": 8,
+        "distinct_sha256": "bdd91003e4ff0455f2efff5a33b913ba05094c78cad7d91485972df205bc1238",
+        "result_rows": 8
+      },
+      "exact_left_operand_sha256": "fda304cc2d3f3f4e5da5dd0a9efe3ca58338ffe8a82780f57146ff6758d9f923",
+      "mode": "pg",
+      "official_query_sha256": "657f0e625b26009d6ec73d9d09ac32687209af63a3e9f78d2de777833216b5b9",
+      "raw": {
+        "distinct_rows": 8,
+        "distinct_sha256": "bdd91003e4ff0455f2efff5a33b913ba05094c78cad7d91485972df205bc1238",
+        "result_rows": 29
+      }
+    }
+  },
+  "live_capabilities": {
+    "arrow.segment.prefixkeys": true,
+    "arrow.segment.put.v2": true,
+    "arrow.segment.tablejoin.drop.v1": true
+  },
+  "postgresql_full_fetch_median_ms": 6.729003999964789,
+  "projection_sha256": "14412d97009f8cf51f59f39aed3c2f738629c123d9923bef81e3105fbad32ac0",
+  "query": 8,
+  "redis_full_fetch_median_ms": {
+    "0": 53.13008950000153,
+    "1": 16.726269000002958
+  },
+  "revision": {
+    "driver_source_commit": "219ee7ae96b5ba603a501c3bd12eaa9848550263",
+    "module_binary_sha256": "c928239560a7aa7b0f4e316f33f96a7fa910d1d62e6ef69495e1face378eebf8",
+    "module_source_commit": "3e8939714325480339b24c0056304db6a27032d7"
+  },
+  "suite": "tpcds"
+}
