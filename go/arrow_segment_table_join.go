@@ -1137,6 +1137,21 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		capture.groups, used, err = mergeArrowFixedGroupStates(bound, aggs, read)
 		return nil, used, err
 	}
+	if len(grouping) == 0 && windowRows != nil {
+		if layout, ok := bindCompactSharedDecimalGroups(ctx, plan, bound, program, aggs); ok {
+			// The prepared handle, reply validation, fallback and DROP
+			// cleanup all stay in the normal native read.
+			bound.groupLimit = compactSharedDecimalGroupLimit
+			*windowRows, used, err = layout.run(ctx, bound, read)
+			if used && err == nil {
+				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+					m.compactSharedDecimalPlans.Add(1)
+					m.compactSharedDecimalGroups.Add(int64(len(*windowRows)))
+				}
+			}
+			return nil, used, err
+		}
+	}
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if keysOnly {
 		for i := range groups {

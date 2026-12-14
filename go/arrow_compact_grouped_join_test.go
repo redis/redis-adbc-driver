@@ -7,6 +7,7 @@ import (
 	"context"
 	"math"
 	"testing"
+	"unsafe"
 
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
@@ -83,5 +84,15 @@ func TestCompactGroupedJoinSumChecksIntegerOverflow(t *testing.T) {
 	got, err := compactGroupedJoinSum(&sum, typeInt64)
 	if err != nil || got.I != math.MaxInt64 {
 		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
+func TestCompactSharedDecimalGroupPayloadBudget(t *testing.T) {
+	// Fixed payload only. Map bucket overhead and the exact decimal
+	// coefficient's backing words are accounted for in execution allocation.
+	perGroup := unsafe.Sizeof(compactGroupedJoinState{}) + unsafe.Sizeof(compactGroupedJoinKey{}) +
+		unsafe.Sizeof(int(0)) + unsafe.Sizeof([]Value(nil)) + 3*unsafe.Sizeof(Value{})
+	if compactSharedDecimalGroupLimit*perGroup > 2*1024*1024 {
+		t.Fatalf("compact shared decimal group payload grew to %d bytes", compactSharedDecimalGroupLimit*perGroup)
 	}
 }
