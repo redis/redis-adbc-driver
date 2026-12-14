@@ -32,6 +32,7 @@ type directRedisClient struct {
 	segmentJoinDateSets, segmentJoinIntRanges, segmentJoinAnti, segmentJoinIntegerSets, segmentJoinDrop, segmentJoinLocalIntegerOR, segmentJoinMixedWhere                  bool
 	segmentPositiveJoin                                                                                                                                                    bool
 	segmentGroupCount, segmentGroupKeys                                                                                                                                    bool
+	segmentPrefixKeys                                                                                                                                                      bool
 	segmentKeyset, segmentKeyWitness, segmentPrefixAggregate, segmentRangeCount, segmentCompactKeyWitness                                                                  bool
 	hashAggregate, hashAggregateBulk, hashFilter, hashFilterBitmap                                                                                                         bool // discovered before the endpoint is handed to the store
 	hashFilterAntiBitmap                                                                                                                                                   bool

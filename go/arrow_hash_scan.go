@@ -105,6 +105,8 @@ type arrowHashScanMetrics struct {
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
 	segmentPrefixAggregatePages, segmentPrefixAggregateRows, segmentPrefixAntiAggregatePages                   atomic.Int64
 	segmentPrefixAggregateWaves                                                                                atomic.Int64
+	segmentPrefixKeyPlans, segmentPrefixKeyPages, segmentPrefixKeyRows                                         atomic.Int64
+	segmentPrefixKeyMatches, segmentPrefixKeyReplyBytes                                                        atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
 	managedDecimalCohortScans, managedDecimalCohortPages, managedDecimalCohortLanes                            atomic.Int64
 	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
@@ -403,8 +405,14 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_table_join_build_pruned_pages": m.managedTableJoinBuildPrunedPages.Load(),
 		"managed_star_join_pruned_pages":        m.managedStarJoinPrunedPages.Load(),
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
-		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
-		"positional_select_rows":                m.positionalSelectRows.Load(),
+
+		"segment_prefix_key_plans":       m.segmentPrefixKeyPlans.Load(),
+		"segment_prefix_key_pages":       m.segmentPrefixKeyPages.Load(),
+		"segment_prefix_key_rows":        m.segmentPrefixKeyRows.Load(),
+		"segment_prefix_key_matches":     m.segmentPrefixKeyMatches.Load(),
+		"segment_prefix_key_reply_bytes": m.segmentPrefixKeyReplyBytes.Load(),
+		"positional_full_join_rows":      m.positionalFullJoinRows.Load(),
+		"positional_select_rows":         m.positionalSelectRows.Load(),
 	})
 	return string(b)
 }
