@@ -26,7 +26,7 @@ type smallJoinSearchReplies struct {
 func (h *smallJoinSearchReplies) ProcessHook(_ goredis.ProcessHook) goredis.ProcessHook {
 	return func(_ context.Context, cmd goredis.Cmder) error {
 		h.calls = append(h.calls, cmd.Args())
-		result := cmd.(*goredis.Cmd)
+		result := cmd.(onceCmd)
 		if len(h.calls) == 1 {
 			result.SetVal(h.reply)
 			result.SetErr(h.err)
