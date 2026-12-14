@@ -898,6 +898,7 @@ def engine_worker(args):
                                     "window_prefix_aggregate_rows", "window_compact_sum_rows", "window_shared_frame_rows",
                                     "positional_full_join_rows", "positional_select_rows",
                                     "fixed_width_full_join_rows", "fixed_width_materialized_join_rows",
+                                    "fixed_width_triple_materialized_join_plans",
                                     "dense_join_build_rows", "disjoint_join_inputs",
                                     "managed_join_group_memo_hits", "managed_join_early_probes", "managed_join_text_any_plans",
                                     "managed_join_sparse_membership_skips",
