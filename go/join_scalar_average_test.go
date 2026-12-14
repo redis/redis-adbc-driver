@@ -67,6 +67,38 @@ func TestArrowReusesJoinedScalarAverage(t *testing.T) {
 		t.Fatalf("expected one complete average proof for the three matched keys: %v", m)
 	}
 
+	t.Run("bind scalar derivatives only if used", func(t *testing.T) {
+		const joined = `SELECT SUM(f.amount),COUNT(*)
+			FROM it_join_avg_fact f,it_join_avg_part p
+			WHERE f.k=p.k AND p.kind='yes'
+			AND f.quantity < (SELECT 0.2*AVG(quantity) FROM it_join_avg_fact WHERE k=p.k)`
+		const probed = `SELECT p.label FROM it_join_avg_part p
+			WHERE p.k < (SELECT AVG(quantity)*0.2 FROM it_join_avg_fact WHERE k=p.k)
+			ORDER BY p.label`
+
+		t.Setenv(scalarProbeDeferredOption, "0")
+		h.expectRows(joined, "40.00|4")
+		h.expectRows(probed, "a", "b", "c")
+		if m := projectedJoinMetrics(t, h, joined); m["scalar_probe_derivatives_deferred"] != 0 {
+			t.Fatalf("disabled control deferred the derivatives: %v", m)
+		}
+
+		t.Setenv(scalarProbeDeferredOption, "1")
+		h.expectRows(joined, "40.00|4")
+		h.expectRows(probed, "a", "b", "c")
+		if m := projectedJoinMetrics(t, h, joined); m["joined_scalar_average_rows"] != 12 ||
+			m["scalar_probe_derivatives_deferred"] != 1 || m["scalar_probe_derivatives_bound_on_use"] != 0 {
+			t.Fatalf("joined average must fill the memo without opening derivative sources: %v", m)
+		}
+		if m := projectedJoinMetrics(t, h, probed); m["scalar_probe_derivatives_deferred"] != 1 ||
+			m["scalar_probe_derivatives_bound_on_use"] != 1 {
+			t.Fatalf("ordinary probe did not bind its derivatives: %v", m)
+		}
+		if m := projectedJoinMetrics(t, h, q); m["scalar_probe_derivatives_deferred"] != 0 {
+			t.Fatalf("aliased subquery changed its ordinary binding: %v", m)
+		}
+	})
+
 	for _, query := range []string{
 		q + " AND f.id<>103",
 		"SELECT SUM(f.amount),COUNT(*) FROM it_join_avg_fact f,it_join_avg_part p WHERE f.k=p.k AND p.kind='yes' AND f.quantity < (SELECT 0.2*AVG(i.quantity) FROM it_join_avg_other i WHERE i.k=p.k)",
