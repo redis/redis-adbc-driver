@@ -45,6 +45,47 @@ func nativeTypedSumTestBatch(rows []nativeTypedSumTestRow) arrow.RecordBatch {
 	return builder.NewRecordBatch()
 }
 
+func TestNativeTypedSumSharesRepeatedHavingAggregate(t *testing.T) {
+	t.Setenv("REDIS_ARROW_NATIVE_TYPED_SUM_MERGE", "1")
+	_, plan := deferredTestPlan(t, `WITH sales(k, cost, qty) AS
+		(VALUES (1, CAST(2 AS DECIMAL(15,2)), CAST(3 AS BIGINT)))
+		SELECT k, SUM(cost*qty) FROM sales
+		GROUP BY k HAVING SUM(cost*qty) > 0`)
+	aggs := plan.aggregateCalls()
+	if len(aggs) != 2 || aggs[0] == aggs[1] {
+		t.Fatalf("expected two distinct SUM nodes, got %v", aggs)
+	}
+	typ, err := inferType(aggs[0], plan.meta.types(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := arrowFixedBinding{
+		groups: []columnMeta{{Name: "k", Type: typeInt64}},
+		types:  []arrowFixedShape{{kind: KindDecimal, scale: typ.Scale}, {kind: KindDecimal, scale: typ.Scale}},
+		spec:   arrowFixedPlan{Reductions: []arrowFixedReduction{{Op: "sum"}, {Op: "sum"}}},
+	}
+	if result, ok := nativeTypedSumType(bound, aggs, plan.meta.types()); !ok || result != typ {
+		t.Fatalf("repeated exact SUM declined: %v", result)
+	}
+	different := *aggs[1]
+	different.Args = []Expr{&ColumnRef{Name: "cost"}}
+	if _, ok := nativeTypedSumType(bound, []*Func{aggs[0], &different}, plan.meta.types()); ok {
+		t.Fatal("different SUM operands were merged")
+	}
+	stage := bound
+	stage.types = stage.types[:1]
+	key := "12"
+	batch := nativeTypedSumTestBatch([]nativeTypedSumTestRow{{&key, 1, big.NewInt(600)}})
+	defer batch.Release()
+	out, used, err := mergeNativeTypedSum(t.Context(), stage, aggs, typ, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+		return true, consume(batch, 1)
+	})
+	if err != nil || !used || len(out) != 1 || len(out[0].results) != 2 ||
+		out[0].results[aggs[0]].Text() != "6.00" || out[0].results[aggs[1]].Text() != "6.00" {
+		t.Fatalf("shared partial did not satisfy both SQL nodes: %v %t %v", out, used, err)
+	}
+}
+
 func TestNativeTypedSumMergeKeepsNullableGroupsAndWideCoefficients(t *testing.T) {
 	typ := decimalType(38, 2)
 	agg := &Func{Name: "SUM", Args: []Expr{&ColumnRef{Name: "amount"}}}
@@ -73,7 +114,7 @@ func TestNativeTypedSumMergeKeepsNullableGroupsAndWideCoefficients(t *testing.T)
 		}
 		return true, nil
 	}
-	groups, used, err := mergeNativeTypedSum(t.Context(), bound, agg, typ, read)
+	groups, used, err := mergeNativeTypedSum(t.Context(), bound, []*Func{agg}, typ, read)
 	if err != nil || !used || len(groups) != 3 {
 		t.Fatalf("groups=%v used=%t err=%v", groups, used, err)
 	}
@@ -113,7 +154,7 @@ func TestNativeTypedSumMergeRefusesInvalidReplyOrBudget(t *testing.T) {
 			read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 				return true, consume(tt.page, int(tt.page.NumRows()))
 			}
-			groups, used, err := mergeNativeTypedSum(t.Context(), bound, agg, typ, read)
+			groups, used, err := mergeNativeTypedSum(t.Context(), bound, []*Func{agg}, typ, read)
 			if len(groups) != 0 || used != tt.wantError || (err != nil) != tt.wantError {
 				t.Fatalf("partial groups=%d used=%t err=%v", len(groups), used, err)
 			}
@@ -121,7 +162,7 @@ func TestNativeTypedSumMergeRefusesInvalidReplyOrBudget(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err := mergeNativeTypedSum(ctx, bound, agg, typ, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+	_, _, err := mergeNativeTypedSum(ctx, bound, []*Func{agg}, typ, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		return true, consume(invalid, 1)
 	})
 	if err == nil {

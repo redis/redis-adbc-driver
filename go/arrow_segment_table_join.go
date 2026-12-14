@@ -587,6 +587,20 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if keysOnly && !fixedGroups {
 		return nil, false, nil
 	}
+	rollup, _ := ctx.Value(projectedRollupAverageKey{}).(*projectedRollupAverage)
+	var typedSumResult ColType
+	var typedSum bool
+	if multi && !keysOnly && len(grouping) == 0 && plan.grouping == nil && plan.having != nil &&
+		!plan.windowed() && native == nil && compact == nil && rollup == nil {
+		typedSumResult, typedSum = nativeTypedSumType(bound, aggs, types)
+		if typedSum {
+			// SELECT and HAVING can own distinct AST nodes for the same SUM.
+			// Reduce the shared fixed-point input once on the native wire.
+			bound.types = bound.types[:1]
+			bound.spec.Reductions = bound.spec.Reductions[:1]
+			program.Aggregate = bound.spec
+		}
+	}
 	probeTable := jp.items[choice.order[0]].base
 	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
 	if err != nil {
@@ -1072,21 +1086,20 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, used, err
 		}
 	}
-	if capture, _ := ctx.Value(projectedRollupAverageKey{}).(*projectedRollupAverage); capture != nil && capture.plan == plan {
-		capture.groups, used, err = mergeArrowFixedGroupStates(bound, aggs, read)
+	if rollup != nil && rollup.plan == plan {
+		rollup.groups, used, err = mergeArrowFixedGroupStates(bound, aggs, read)
 		return nil, used, err
 	}
-	if multi && !keysOnly && len(grouping) == 0 && plan.grouping == nil {
-		if result, eligible := nativeTypedSumType(bound, aggs, types); eligible {
-			groups, used, err = mergeNativeTypedSum(ctx, bound, aggs[0], result, read)
-			if used && err == nil {
-				if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
-					m.nativeTypedSumMergePlans.Add(1)
-					m.nativeTypedSumMergeGroups.Add(int64(len(groups)))
-				}
+	if typedSum {
+		groups, used, err = mergeNativeTypedSum(ctx, bound, aggs, typedSumResult, read)
+		if used && err == nil {
+			if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+				m.nativeTypedSumMergePlans.Add(1)
+				m.nativeTypedSumMergeGroups.Add(int64(len(groups)))
+				m.nativeTypedSumReductionsShared.Add(int64(len(aggs) - 1))
 			}
-			return groups, used, err
 		}
+		return groups, used, err
 	}
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if keysOnly {

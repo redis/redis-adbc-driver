@@ -97,6 +97,7 @@ func TestArrowProjectedGroupedHavingSubtotal(t *testing.T) {
 			m := projectedJoinMetrics(t, h, sql)
 			if (m["reused_grouped_having_subtotal"] == 1) != (mode == "1") ||
 				(m["native_typed_sum_merge_plans"] > 0) != (typed == "1") ||
+				(m["native_typed_sum_reductions_shared"] == 1) != (typed == "1") ||
 				m["native_group_merge_ns"] <= 0 || m["native_group_having_ns"] <= 0 || m["native_group_output_ns"] <= 0 {
 				t.Fatalf("unexpected subtotal/merge with reuse=%s typed=%s: %v", mode, typed, m)
 			}

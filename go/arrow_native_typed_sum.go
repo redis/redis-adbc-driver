@@ -24,10 +24,16 @@ type nativeTypedSumGroup struct {
 
 func nativeTypedSumType(bound arrowFixedBinding, aggs []*Func, types map[string]ColType) (ColType, bool) {
 	if len(bound.groups) != 1 || !bound.groups[0].Type.Kind.isInteger() ||
-		len(aggs) != 1 || len(bound.types) != 1 || bound.types[0].kind != KindDecimal ||
-		len(bound.spec.Reductions) != 1 || bound.spec.Reductions[0].Op != "sum" ||
+		len(aggs) == 0 || len(aggs) > 4 || len(bound.types) != len(aggs) || len(bound.spec.Reductions) != len(aggs) ||
 		os.Getenv("REDIS_ARROW_NATIVE_TYPED_SUM_MERGE") != "1" {
 		return ColType{}, false
+	}
+	for i, agg := range aggs {
+		if _, plain := groupedHavingSum(agg); !plain || !exprEqual(agg.Args[0], aggs[0].Args[0]) ||
+			bound.types[i].kind != KindDecimal || bound.types[i].scale != bound.types[0].scale ||
+			bound.spec.Reductions[i].Op != "sum" || bound.spec.Reductions[i].When != nil {
+			return ColType{}, false
+		}
 	}
 	result, err := inferType(aggs[0], types, nil)
 	return result, err == nil && result.Kind == KindDecimal && result.Scale == bound.types[0].scale
@@ -36,7 +42,7 @@ func nativeTypedSumType(bound arrowFixedBinding, aggs []*Func, types map[string]
 // The native reply contains exact coefficients at the result scale. Keep
 // nullable integer keys and those coefficients until the ordinary executor
 // takes over for subtotal reuse, HAVING, ordering and output.
-func mergeNativeTypedSum(ctx context.Context, bound arrowFixedBinding, agg *Func, result ColType,
+func mergeNativeTypedSum(ctx context.Context, bound arrowFixedBinding, aggs []*Func, result ColType,
 	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
 	keyColumn := bound.groups[0]
 	index := make(map[nativeTypedSumKey]int)
@@ -96,10 +102,12 @@ func mergeNativeTypedSum(ctx context.Context, bound arrowFixedBinding, agg *Func
 		if !group.key.null {
 			key = intValue(keyColumn.Type, group.key.key)
 		}
-		out[i] = aggGroup{
-			rep:     map[string]Value{keyColumn.Name: key},
-			results: map[*Func]Value{agg: group.sum.value(result)},
+		value := group.sum.value(result)
+		results := make(map[*Func]Value, len(aggs))
+		for _, agg := range aggs {
+			results[agg] = value
 		}
+		out[i] = aggGroup{rep: map[string]Value{keyColumn.Name: key}, results: results}
 	}
 	return out, true, nil
 }
