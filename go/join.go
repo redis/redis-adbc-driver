@@ -921,6 +921,10 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 		return nil, err
 	}
 
+	if rows, handled, err := e.tryMaterializedMaxJoin(ctx, jp, steps, views, wps, allNeed, env, params); handled {
+		return rows, err
+	}
+
 	// The rows of an isolated FROM-list item (see joinItem.isolated) are
 	// joined on their own, starting from its first item, and then to outer,
 	// the rows of the items before it (which the steps keep in written
