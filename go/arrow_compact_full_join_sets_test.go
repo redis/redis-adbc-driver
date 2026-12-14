@@ -1,0 +1,201 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/apache/arrow-go/v18/arrow/decimal128"
+	"github.com/apache/arrow-go/v18/arrow/memory"
+)
+
+type compactFullJoinTestPartial struct {
+	fields [2]string
+	count  int64
+	value  bool
+}
+
+func compactFullJoinBatch(rows ...compactFullJoinTestPartial) arrow.RecordBatch {
+	builder := array.NewRecordBuilder(memory.DefaultAllocator, arrow.NewSchema([]arrow.Field{
+		{Name: "group_0", Type: arrow.BinaryTypes.Binary, Nullable: true},
+		{Name: "group_1", Type: arrow.BinaryTypes.Binary, Nullable: true},
+		{Name: "count_0", Type: arrow.PrimitiveTypes.Int64},
+		{Name: "value_0", Type: &arrow.Decimal128Type{Precision: 38}, Nullable: true},
+	}, nil))
+	defer builder.Release()
+	for _, row := range rows {
+		for i, value := range row.fields {
+			b := builder.Field(i).(*array.BinaryBuilder)
+			if value == "" {
+				b.AppendNull()
+			} else {
+				b.Append([]byte(value))
+			}
+		}
+		builder.Field(2).(*array.Int64Builder).Append(row.count)
+		value := builder.Field(3).(*array.Decimal128Builder)
+		if row.value {
+			value.Append(decimal128.FromI64(1))
+		} else {
+			value.AppendNull()
+		}
+	}
+	return builder.NewRecordBatch()
+}
+
+func TestCompactFullJoinSetPartials(t *testing.T) {
+	types := [2]ColType{typeInt32, typeInt64}
+	bound := arrowFixedBinding{groups: []columnMeta{{Type: types[0]}, {Type: types[1]}},
+		types: []arrowFixedShape{{kind: KindInt64}}, groupLimit: arrowWindowJoinMaxGroups}
+	pair := compactFullJoinTestPartial{fields: [2]string{"-2147483648", "9223372036854775807"}, count: 2}
+	nullItem := compactFullJoinTestPartial{fields: [2]string{"2", ""}, count: 1}
+	nullCustomer := compactFullJoinTestPartial{fields: [2]string{"", "4"}, count: 1}
+	capRows := make([]compactFullJoinTestPartial, arrowWindowJoinMaxGroups+1)
+	for i := range capRows {
+		capRows[i] = compactFullJoinTestPartial{fields: [2]string{strconv.Itoa(i), "1"}, count: 1}
+	}
+	for _, tc := range []struct {
+		name    string
+		batches [][]compactFullJoinTestPartial
+		reply   error
+		want    int
+		invalid bool
+	}{
+		{"duplicates across batches", [][]compactFullJoinTestPartial{{pair, nullItem}, {pair, nullCustomer}}, nil, 3, false},
+		{"exactly empty", [][]compactFullJoinTestPartial{{}}, nil, 0, false},
+		{"silent cap decline after complete replies", [][]compactFullJoinTestPartial{capRows, {pair}}, nil, -1, false},
+		{"invalid key width", [][]compactFullJoinTestPartial{{{fields: [2]string{"2147483648", "1"}, count: 1}}}, nil, -1, true},
+		{"fractional key", [][]compactFullJoinTestPartial{{{fields: [2]string{"2.1", "1"}, count: 1}}}, nil, -1, true},
+		{"zero count", [][]compactFullJoinTestPartial{{{fields: [2]string{"2", "1"}}}}, nil, -1, true},
+		{"unexpected coefficient", [][]compactFullJoinTestPartial{{{fields: [2]string{"2", "1"}, count: 1, value: true}}}, nil, -1, true},
+		{"lost after partial", [][]compactFullJoinTestPartial{{pair}}, io.ErrUnexpectedEOF, -1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			capture := &compactFullJoinCapture{types: types}
+			calls := 0
+			used, err := capture.read(context.Background(), bound, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+				for _, rows := range tc.batches {
+					calls++
+					batch := compactFullJoinBatch(rows...)
+					err := consume(batch, 2*len(rows))
+					batch.Release()
+					if err != nil {
+						return true, err
+					}
+				}
+				return true, tc.reply
+			})
+			switch {
+			case tc.invalid:
+				if !used || !isStatus(err, adbc.StatusInvalidData) || capture.result != nil {
+					t.Fatalf("invalid proof: used=%t result=%v err=%v", used, capture.result, err)
+				}
+			case tc.reply != nil:
+				if !used || !errors.Is(err, tc.reply) || capture.result != nil {
+					t.Fatalf("lost proof: used=%t result=%v err=%v", used, capture.result, err)
+				}
+			case tc.want < 0:
+				if used || err != nil || capture.result != nil || calls != len(tc.batches) {
+					t.Fatalf("cap handling: used=%t result=%v err=%v calls=%d", used, capture.result, err, calls)
+				}
+			default:
+				if !used || err != nil || capture.result == nil || len(capture.result.keys) != tc.want || len(capture.result.order) != tc.want {
+					t.Fatalf("complete proof: used=%t result=%v err=%v", used, capture.result, err)
+				}
+			}
+			if tc.want == 3 {
+				p := &memPositional{n: tc.want, names: []string{"customer", "item"}, pairs: capture.result}
+				_, rows, ok := p.positional()
+				if !ok || p.pairs != nil || len(rows) != 3 || rows[0][0].I != -2147483648 || rows[0][0].T != typeInt32 ||
+					rows[0][1].I != 9223372036854775807 || !rows[1][1].Null || !rows[2][0].Null {
+					t.Fatalf("typed fallback rows=%v", rows)
+				}
+			}
+		})
+	}
+}
+
+func TestCompactFullJoinSetNullMasks(t *testing.T) {
+	both := compactFixedWindowKey{values: [2]int64{1, 5}}
+	nullItem := compactFixedWindowKey{values: [2]int64{2}, nulls: 2}
+	nullCustomer := compactFixedWindowKey{values: [2]int64{0, 4}, nulls: 1}
+	bothNull := compactFixedWindowKey{nulls: 3}
+	leftOnly := compactFixedWindowKey{values: [2]int64{7, 4}}
+	rightOnly := compactFixedWindowKey{values: [2]int64{6, 9}}
+	left := &compactFullJoinSet{order: []compactFixedWindowKey{both, nullItem, nullCustomer, bothNull, leftOnly}}
+	right := &compactFullJoinSet{keys: map[compactFixedWindowKey]struct{}{}}
+	for _, key := range []compactFixedWindowKey{both, nullItem, nullCustomer, bothNull, rightOnly} {
+		swapped := compactFixedWindowKey{values: [2]int64{key.values[1], key.values[0]}, nulls: (key.nulls >> 1) | ((key.nulls & 1) << 1)}
+		right.keys[swapped] = struct{}{}
+		right.order = append(right.order, swapped)
+	}
+	slots := [2][2]int{{0, 1}, {1, 0}}
+	sets := [2]*compactFullJoinSet{left, right}
+	counts, err := compactFullJoinCounts(context.Background(), sets, slots)
+	if err != nil || counts != [4]int64{1, 2, 2, 4} {
+		t.Fatalf("null masks=%v err=%v", counts, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := compactFullJoinCounts(ctx, sets, slots); !isStatus(err, adbc.StatusCancelled) {
+		t.Fatalf("cancelled join returned %v", err)
+	}
+}
+
+func TestArrowCompactFullJoinSetsSoftware(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on a Redis Software fixture with the Arrow module")
+	}
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_full_set_s:d,c,i;public.it_full_set_w:d,c,i;public.it_full_set_date:k,seq")
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
+	for _, name := range []string{"it_full_set_s", "it_full_set_w", "it_full_set_date"} {
+		h.exec("DROP TABLE IF EXISTS " + name)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + name) })
+	}
+	h.exec("CREATE TABLE it_full_set_date AS SELECT * FROM (VALUES (1,1200),(2,1201),(3,1300)) AS d(k,seq)")
+	h.exec(`CREATE TABLE it_full_set_s AS SELECT * FROM (VALUES
+		(1,1,1),(2,1,1),(1,2,NULL),(1,NULL,4),(1,NULL,NULL),(1,5,5),(3,10,10)) AS f(d,c,i)`)
+	h.exec(`CREATE TABLE it_full_set_w AS SELECT * FROM (VALUES
+		(1,1,1),(2,1,1),(1,2,NULL),(1,NULL,4),(1,NULL,NULL),(1,9,9),(3,10,10)) AS f(d,c,i)`)
+	const template = `WITH s(customer,item) AS (
+		SELECT f.c,f.i FROM it_full_set_s f,it_full_set_date d WHERE f.d=d.k AND %s GROUP BY f.c,f.i
+	), w(customer,item) AS (
+		SELECT f.c,f.i FROM it_full_set_w f,it_full_set_date d WHERE f.d=d.k AND %s GROUP BY f.c,f.i
+	) SELECT
+		SUM(CASE WHEN x.customer IS NOT NULL AND y.customer IS NULL THEN 1 ELSE 0 END),
+		SUM(CASE WHEN x.customer IS NULL AND y.customer IS NOT NULL THEN 1 ELSE 0 END),
+		SUM(CASE WHEN x.customer IS NOT NULL AND y.customer IS NOT NULL THEN 1 ELSE 0 END),
+		SUM(CASE WHEN x.customer IS NULL AND y.customer IS NULL THEN 1 ELSE 0 END)
+	FROM s x FULL JOIN w y ON x.customer=y.customer AND x.item %s y.item LIMIT 100`
+	query := func(filter, op string) string {
+		return fmt.Sprintf(template, filter, filter, op)
+	}
+	valid := query("d.seq BETWEEN 1200 AND 1201", "=")
+	t.Setenv(compactFullJoinSetsOption, "0")
+	h.expectRows(valid, "2|2|1|4")
+	if m := projectedJoinMetrics(t, h, valid); m["compact_full_join_set_hits"] != 0 {
+		t.Fatalf("disabled route matched: %v", m)
+	}
+	t.Setenv(compactFullJoinSetsOption, "1")
+	h.expectRows(valid, "2|2|1|4")
+	if m := projectedJoinMetrics(t, h, valid); m["compact_full_join_set_hits"] != 1 || m["compact_full_join_set_rows"] != 10 || m["managed_table_join_plans"] != 2 {
+		t.Fatalf("expected two native inputs and one set-count result: %v", m)
+	}
+	fallback := query("d.seq BETWEEN 1200 AND 1201", "IS NOT DISTINCT FROM")
+	h.expectRows(fallback, "1|1|2|4")
+	if m := projectedJoinMetrics(t, h, fallback); m["compact_full_join_set_hits"] != 0 || m["compact_full_join_set_rows"] != 10 || m["managed_table_join_plans"] != 2 {
+		t.Fatalf("expected ordinary join from the two captured inputs: %v", m)
+	}
+	h.expectRows(query("d.seq=9999", "="), "NULL|NULL|NULL|NULL")
+	h.expectRows(query("d.seq=1300", "="), "0|0|1|0")
+}
