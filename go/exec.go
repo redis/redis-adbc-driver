@@ -1095,6 +1095,13 @@ func (p *selectPlan) columns() []resultColumn {
 }
 
 func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes []ColType) (*selectPlan, error) {
+	return e.planSelectFrom(ctx, sel, paramTypes, nil)
+}
+
+// planSelectFrom accepts an already bound source for a scalar probe derivative
+// in the same managed statement snapshot. The rest of the query still binds
+// normally.
+func (e *executor) planSelectFrom(ctx context.Context, sel *SelectStmt, paramTypes []ColType, from *relation) (*selectPlan, error) {
 	if e.retained != nil {
 		if err := e.retained.vet(sel, 0); err != nil {
 			return nil, err
@@ -1169,6 +1176,8 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		}
 		plan.meta, rels, jp = joined, jrels, plan2
 		types = joined.types()
+	} else if from != nil {
+		plan.meta, rels, types = from.meta, []relation{*from}, from.meta.types()
 	} else {
 		savedUnion := e.unionAggregateFrom
 		e.unionAggregateFrom = nil

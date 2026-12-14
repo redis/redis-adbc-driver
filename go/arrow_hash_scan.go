@@ -129,6 +129,7 @@ type arrowHashScanMetrics struct {
 	projectedJoinedExists                                                                                      atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	joinedScalarAverageRows, joinedScalarAverageKeys                                                           atomic.Int64
+	scalarProbeBoundSources                                                                                    atomic.Int64
 	joinedScalarMinimumRows, joinedScalarMinimumKeys                                                           atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	snapshotCandidateWindowReads, smallJoinCompleteReads, smallJoinCompleteHits                                atomic.Int64
@@ -339,6 +340,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"joined_scalar_average_rows":           m.joinedScalarAverageRows.Load(),
 		"joined_scalar_average_keys":           m.joinedScalarAverageKeys.Load(),
+		"scalar_probe_bound_sources":           m.scalarProbeBoundSources.Load(),
 		"joined_scalar_minimum_rows":           m.joinedScalarMinimumRows.Load(),
 		"joined_scalar_minimum_keys":           m.joinedScalarMinimumKeys.Load(),
 		"materialized_max_join_keys":           m.materializedMaxJoinKeys.Load(),

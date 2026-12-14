@@ -5,6 +5,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -145,6 +146,7 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 	if !probe {
 		return
 	}
+	from := e.scalarProbeBoundSource(ctx, sq, pairs, rest)
 	gsel := &SelectStmt{With: sel.With, From: sel.From, FromAlias: sel.FromAlias, Joins: sel.Joins, Where: andAll(rest)}
 	for _, p := range pairs {
 		gsel.Items = append(gsel.Items, SelectItem{Expr: p.inner})
@@ -156,10 +158,10 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 	// Plan them with no enclosing scopes: they read nothing from the outer row.
 	savedScopes, savedSq := e.scopes, e.pendingSq
 	e.scopes, e.pendingSq = nil, nil
-	grouped, err := e.planSelect(ctx, gsel, e.paramTypes)
+	grouped, err := e.planSelectFrom(ctx, gsel, e.paramTypes, from)
 	var empty *selectPlan
 	if err == nil {
-		empty, err = e.planSelect(ctx, esel, e.paramTypes)
+		empty, err = e.planSelectFrom(ctx, esel, e.paramTypes, from)
 	}
 	e.scopes, e.pendingSq = savedScopes, savedSq
 	if err != nil || len(grouped.items) != len(pairs)+1 || len(empty.items) != 1 ||
@@ -172,6 +174,36 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 		}
 	}
 	sq.scalar = &scalarProbe{grouped: grouped, empty: empty, pairs: pairs}
+	if from != nil {
+		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+			m.scalarProbeBoundSources.Add(1)
+		}
+	}
+}
+
+const scalarProbeBoundSourceOption = "REDIS_SCALAR_PROBE_BOUND_SOURCE"
+
+// Both derivatives use the physical relation resolved and checked for the
+// original subquery under this statement's read pin.
+func (e *executor) scalarProbeBoundSource(ctx context.Context, sq *Subquery, pairs []scalarProbePair, rest []Expr) *relation {
+	if os.Getenv(scalarProbeBoundSourceOption) != "1" || e.planOnly || e.outer != nil ||
+		e.dmlSnapshots != nil || e.liveSources != nil || e.arrowSearchTable != nil || len(pairs) != 1 || len(rest) != 0 {
+		return nil
+	}
+	scope := snapshotOf(ctx)
+	if scope == nil || scope.partition || e.store == nil || e.store.restrictedReader ||
+		e.store.flexEnabled() || snapshotJoinValidationOf(ctx, e.store) != nil {
+		return nil
+	}
+	sel, m := sq.Select, sq.plan.meta
+	if len(sel.With) != 0 || sel.FromAlias != "" || sel.FromColumns != nil || sel.FromLateral ||
+		sel.From.Catalog != "" || m.Name != sel.From.Name ||
+		(sel.From.Schema != "" && sel.From.Schema != m.Schema) || m.SnapshotOverlay ||
+		len(m.SnapshotSegments) != 0 || m.Adopted || m.Foreign || m.AppIndex || m.RekeyTo != "" ||
+		containsSubquery(sel.Items[0].Expr) || !e.publishedJoinSource(ctx, m) {
+		return nil
+	}
+	return &relation{meta: m, name: m.Name, schema: m.Schema}
 }
 
 // scalarProbeEquality reports whether c is `inner = outer` (either way

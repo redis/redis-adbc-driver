@@ -67,6 +67,37 @@ func TestArrowReusesJoinedScalarAverage(t *testing.T) {
 		t.Fatalf("expected one complete average proof for the three matched keys: %v", m)
 	}
 
+	t.Run("bound scalar probe source", func(t *testing.T) {
+		const simple = `SELECT SUM(f.amount),COUNT(*)
+			FROM it_join_avg_fact f,it_join_avg_part p
+			WHERE f.k=p.k AND p.kind='yes'
+			AND f.quantity < (SELECT 0.2*AVG(quantity) FROM it_join_avg_fact WHERE k=p.k)`
+		const fallback = `SELECT p.label,(SELECT COUNT(quantity) FROM it_join_avg_fact WHERE k=p.k)
+			FROM it_join_avg_part p ORDER BY p.label`
+
+		t.Setenv(scalarProbeBoundSourceOption, "0")
+		wantFallback, _ := h.query(fallback)
+		h.expectRows(simple, "40.00|4")
+		if m := projectedJoinMetrics(t, h, simple); m["scalar_probe_bound_sources"] != 0 {
+			t.Fatalf("disabled gate reused the source: %v", m)
+		}
+
+		t.Setenv(scalarProbeBoundSourceOption, "1")
+		h.expectRows(simple, "40.00|4")
+		if m := projectedJoinMetrics(t, h, simple); m["scalar_probe_bound_sources"] != 1 || m["joined_scalar_average_rows"] != 12 {
+			t.Fatalf("expected a reused source and the original joined average: %v", m)
+		}
+		if m := projectedJoinMetrics(t, h, q); m["scalar_probe_bound_sources"] != 0 {
+			t.Fatalf("an aliased relation must bind through the original path: %v", m)
+		}
+
+		t.Setenv(reuseJoinedScalarAverageOption, "0")
+		gotFallback, _ := h.query(fallback)
+		if !reflect.DeepEqual(gotFallback, wantFallback) {
+			t.Fatalf("scalar probe, including unmatched and NULL keys, changed: %v versus %v", gotFallback, wantFallback)
+		}
+	})
+
 	for _, query := range []string{
 		q + " AND f.id<>103",
 		"SELECT SUM(f.amount),COUNT(*) FROM it_join_avg_fact f,it_join_avg_part p WHERE f.k=p.k AND p.kind='yes' AND f.quantity < (SELECT 0.2*AVG(i.quantity) FROM it_join_avg_other i WHERE i.k=p.k)",
