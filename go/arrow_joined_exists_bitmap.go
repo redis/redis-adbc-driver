@@ -12,6 +12,7 @@ import (
 
 const (
 	joinedExistsBuildBitmapOption    = "REDIS_ARROW_JOINED_EXISTS_BUILD_BITMAP"
+	joinedExistsBitmapCountsOption   = "REDIS_ARROW_JOINED_EXISTS_BUILD_BITMAP_COUNTS"
 	arrowTableJoinBuildBitmapCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V16"
 	arrowTableJoinBuildBitmapBytes   = 2048
 )
@@ -25,12 +26,13 @@ type arrowBuildBitmap struct {
 type joinedExistsBuildBitmapKey struct{}
 
 type joinedExistsBuildBitmap struct {
-	native *selectPlan
-	order  [3]int
-	key    columnMeta
-	field  string
-	bitmap arrowBuildBitmap
-	keys   int
+	native              *selectPlan
+	order               [3]int
+	key                 columnMeta
+	field               string
+	bitmap              arrowBuildBitmap
+	keys                int
+	excludeAlternatives bool
 }
 
 func joinedExistsBuildBitmapFor(ctx context.Context, plan *selectPlan) *joinedExistsBuildBitmap {
@@ -110,6 +112,57 @@ func joinedExistsBitmapTerms(where Expr) ([3]*Subquery, []Expr, bool) {
 		leaves[0] != leaves[1] && leaves[0] != leaves[2] && leaves[1] != leaves[2]
 }
 
+// For the COUNT-only shapes, keep the exact address IN predicate in the
+// native plan. The five-group shape has two explicit NOT EXISTS conjuncts.
+func joinedExistsBitmapCountTerms(plan *selectPlan, excludeAlternatives bool) ([3]*Subquery, []Expr, Expr, columnMeta, bool) {
+	var leaves [3]*Subquery
+	var remaining []Expr
+	var addressFilter Expr
+	var addressColumn columnMeta
+	alternatives := 0
+	for _, term := range conjuncts(plan.sel.Where, nil) {
+		if col, filter, ok := bindArrowMultiJoinText(plan.meta, term, true); ok && filter.Op == "in" {
+			wantLiterals := 5
+			if excludeAlternatives {
+				wantLiterals = 3
+			}
+			if addressFilter != nil || len(filter.Values) != wantLiterals {
+				return leaves, nil, nil, columnMeta{}, false
+			}
+			addressFilter, addressColumn = term, col
+			continue
+		}
+		if excludeAlternatives {
+			if sq, ok := projectedBitmapExists(term); ok {
+				if leaves[0] != nil {
+					return leaves, nil, nil, columnMeta{}, false
+				}
+				leaves[0] = sq
+				continue
+			}
+			if negated, ok := term.(*Unary); ok && negated.Op == "NOT" {
+				sq, exact := projectedBitmapExists(negated.X)
+				if !exact || alternatives == 2 {
+					return leaves, nil, nil, columnMeta{}, false
+				}
+				alternatives++
+				leaves[alternatives] = sq
+				continue
+			}
+		}
+		remaining = append(remaining, term)
+	}
+	if addressFilter == nil {
+		return leaves, nil, nil, columnMeta{}, false
+	}
+	if !excludeAlternatives {
+		leaves, edges, ok := joinedExistsBitmapTerms(andAll(remaining))
+		return leaves, edges, addressFilter, addressColumn, ok
+	}
+	return leaves, remaining, addressFilter, addressColumn, alternatives == 2 && len(remaining) == 2 &&
+		leaves[0] != nil && leaves[0] != leaves[1] && leaves[0] != leaves[2] && leaves[1] != leaves[2]
+}
+
 func joinedExistsBitmapOwner(views [3]*tableMeta, name string) (int, columnMeta, bool) {
 	index := -1
 	var result columnMeta
@@ -135,11 +188,23 @@ func joinedExistsBitmapProjection(view *tableMeta, col columnMeta) bool {
 	return plainScanText(col.Type) && view.SnapshotArrow.Strings[col.field()]
 }
 
-func bindJoinedExistsBuildBitmap(plan *selectPlan, aggs []*Func) (*joinedExistsBuildBitmap, [3]*Subquery, bool) {
+func bindJoinedExistsBuildBitmap(plan *selectPlan, aggs []*Func, countShapes bool) (*joinedExistsBuildBitmap, [3]*Subquery, bool) {
 	joins := plan.meta.join
-	leaves, terms, ok := joinedExistsBitmapTerms(plan.sel.Where)
+	groupCount := len(plan.sel.GroupBy)
+	countOnly := countShapes && (groupCount == 5 || groupCount == 8)
+	excludeAlternatives := countOnly && groupCount == 5
+	var leaves [3]*Subquery
+	var terms []Expr
+	var addressFilter Expr
+	var addressColumn columnMeta
+	var ok bool
+	if countOnly {
+		leaves, terms, addressFilter, addressColumn, ok = joinedExistsBitmapCountTerms(plan, excludeAlternatives)
+	} else {
+		leaves, terms, ok = joinedExistsBitmapTerms(plan.sel.Where)
+	}
 	if !ok || len(joins.items) != 3 || len(joins.merged) != 0 || len(joins.unseen) != 0 ||
-		len(plan.sel.GroupBy) != 6 || plan.grouping != nil || plan.having != nil || plan.windowed() ||
+		(groupCount != 6 && !countOnly) || plan.grouping != nil || plan.having != nil || plan.windowed() ||
 		len(plan.outerAggs) != 0 || plan.distinct || len(aggs) == 0 {
 		return nil, leaves, false
 	}
@@ -195,7 +260,7 @@ func bindJoinedExistsBuildBitmap(plan *selectPlan, aggs []*Func) (*joinedExistsB
 	probe := -1
 	var textGroups [3]int
 	measure := make(map[string]bool, 3)
-	groups := make(map[string]bool, 6)
+	groups := make(map[string]bool, groupCount)
 	for _, expr := range plan.sel.GroupBy {
 		col, ok := arrowFixedColumn(plan.meta, expr)
 		if !ok || groups[col.Name] {
@@ -215,11 +280,19 @@ func bindJoinedExistsBuildBitmap(plan *selectPlan, aggs []*Func) (*joinedExistsB
 			return nil, leaves, false
 		}
 	}
-	if probe < 0 || len(measure) != 3 || textGroups[probe] != 2 {
+	if probe < 0 {
 		return nil, leaves, false
 	}
 	address := 3 - customer - probe
-	if textGroups[address] != 1 {
+	if countOnly {
+		owner, physical, found := joinedExistsBitmapOwner(views, addressColumn.Name)
+		if !found || owner != address || addressColumn.Type != physical.Type ||
+			!joinedExistsBitmapProjection(views[address], physical) || textGroups[probe] != 4 ||
+			textGroups[address] != 0 || len(measure) != groupCount-4 {
+			return nil, leaves, false
+		}
+		terms = append(terms, addressFilter)
+	} else if len(measure) != 3 || textGroups[probe] != 2 || textGroups[address] != 1 {
 		return nil, leaves, false
 	}
 	for _, fn := range aggs {
@@ -232,7 +305,7 @@ func bindJoinedExistsBuildBitmap(plan *selectPlan, aggs []*Func) (*joinedExistsB
 				return nil, leaves, false
 			}
 		case "MIN", "MAX", "AVG":
-			if fn.Star || len(fn.Args) != 1 {
+			if countOnly || fn.Star || len(fn.Args) != 1 {
 				return nil, leaves, false
 			}
 			col, ok := arrowFixedColumn(plan.meta, fn.Args[0])
@@ -249,7 +322,7 @@ func bindJoinedExistsBuildBitmap(plan *selectPlan, aggs []*Func) (*joinedExistsB
 		return nil, leaves, false
 	}
 	return &joinedExistsBuildBitmap{native: native, order: [3]int{probe, customer, address},
-		key: key, field: physical.field()}, leaves, true
+		key: key, field: physical.field(), excludeAlternatives: excludeAlternatives}, leaves, true
 }
 
 // The original binder retains the customer key for the three correlated
@@ -308,7 +381,7 @@ func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selec
 			return nil, false, nil
 		}
 	}
-	candidate, leaves, ok := bindJoinedExistsBuildBitmap(plan, aggs)
+	candidate, leaves, ok := bindJoinedExistsBuildBitmap(plan, aggs, os.Getenv(joinedExistsBitmapCountsOption) == "1")
 	if !ok {
 		return nil, false, nil
 	}
@@ -322,20 +395,12 @@ func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selec
 		if err := cancelled(ctx); err != nil {
 			return nil, true, err
 		}
-		if !state.built || state.failed || state.projectedErr != nil || state.joinedKeys == nil ||
-			state.joinedKeysScope != scope || state.joinedKeysPin != pin {
+		sets[i] = exactJoinedExistsBitmapSet(state, scope, pin)
+		if sets[i] == nil {
 			return nil, false, nil
 		}
-		sets[i] = state.joinedKeys
 	}
-	keys := make(map[int64]struct{})
-	for key := range sets[0] {
-		_, web := sets[1][key]
-		_, catalog := sets[2][key]
-		if web || catalog {
-			keys[key] = struct{}{}
-		}
-	}
+	keys := selectJoinedExistsBitmapKeys(sets, candidate.excludeAlternatives)
 	if err := cancelled(ctx); err != nil {
 		return nil, true, err
 	}
@@ -360,6 +425,27 @@ func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selec
 		}
 	}
 	return groups, used, err
+}
+
+func exactJoinedExistsBitmapSet(state *semiResult, scope *snapshotScope, pin *snapshotPin) map[int64]struct{} {
+	if !state.built || state.failed || state.projectedErr != nil ||
+		state.joinedKeysScope != scope || state.joinedKeysPin != pin {
+		return nil
+	}
+	return state.joinedKeys
+}
+
+func selectJoinedExistsBitmapKeys(sets [3]map[int64]struct{}, excludeAlternatives bool) map[int64]struct{} {
+	keys := make(map[int64]struct{})
+	for key := range sets[0] {
+		_, second := sets[1][key]
+		_, third := sets[2][key]
+		hasAlternative := second || third
+		if hasAlternative != excludeAlternatives {
+			keys[key] = struct{}{}
+		}
+	}
+	return keys
 }
 
 func applyJoinedExistsBuildBitmap(bound *arrowFixedBinding, program *arrowTableJoinProgram,
