@@ -2,6 +2,56 @@
   "all_four_engines_validated": true,
   "canonical_source_tables": 24,
   "columns": 3,
+  "corrected_observer_attempt": {
+    "fresh_all_four_validated": true,
+    "fresh_canonical_tables": 24,
+    "fresh_official_medians_seconds": {
+      "clickhouse": 0.039443457000061244,
+      "duckdb": 0.008318178000081389,
+      "postgresql": 0.016148108999914257,
+      "redis": 0.05351585400001113
+    },
+    "go_and_authenticated_provenance": {
+      "go": {
+        "exit_code": 0,
+        "proved": true,
+        "selected_count": 3,
+        "tests": {
+          "TestCTEPhaseExclusiveNanos": true,
+          "TestCTEPhaseObserverExport": true,
+          "TestCTEPhaseObserverKeepsPinnedNestedOrdinals": true
+        }
+      },
+      "tls_resp3_verified": true
+    },
+    "module_and_driver_revision": {
+      "driver_source_commit": "b4bd196c4368098ca877065c8ec2ef4744bffe49",
+      "module_binary_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+      "module_source_commit": "b47ae495d67e2fcefa195da839bb6812784262ba"
+    },
+    "original_artifact_sha256": {
+      "cleanup-receipt.json": "35014569d1db9fb4f02509c5d2eb7a2b7ae0692dc0d9817d730655119d46af09",
+      "q54-cte-phase-original-transport.json": "6c9a2f985787fac0b053ec6fa37f8718f6a2e04be2b04d9f79c31a4dd9485d8f",
+      "stage.json": "705195df609a093072065c9a47818975f275232dd5fd916935ee9950103a8642",
+      "verified-tpcds.json": "54c1706dadb841de01da5988a6dc651950fb649f2f1c6b0a13d314016752f850"
+    },
+    "provider_snapshot": {
+      "elapsed_instance_minutes_upper_bound": 10.83,
+      "residual_root_volume_states": [
+        "deleting"
+      ],
+      "verified_at_utc": "2026-12-14T10:49:01.436700+00:00",
+      "verified_residual_network_interfaces": 0,
+      "verified_residual_root_volumes": 1,
+      "verified_terminated_instances": 1
+    },
+    "safe_observer_failure": {
+      "exit_code": 1,
+      "marker": null,
+      "stderr_bytes": 673,
+      "stdout_bytes": 0
+    }
+  },
   "effective_profile": {
     "aggregate_pushdown": "exact",
     "backend": "arrow",
