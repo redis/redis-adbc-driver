@@ -62,9 +62,9 @@ func TestJoinOrderDiagnosticsOptInBeforeAssembly(t *testing.T) {
 	e := &executor{}
 	// Invalid source arguments are intentional: opt-out must return before any
 	// metadata, scope, source proof or plan allocation can be attempted.
-	e.recordJoinOrderDiagnostics(nil, nil, nil, nil, nil)
+	e.recordJoinOrderDiagnostics(nil, nil, nil, nil, nil, false)
 	e.diagnostics = &executionDiagnostics{metricsOnly: true}
-	e.recordJoinOrderDiagnostics(nil, nil, nil, nil, nil)
+	e.recordJoinOrderDiagnostics(nil, nil, nil, nil, nil, false)
 	if e.diagnostics.plan.Load() != nil {
 		t.Fatal("metrics-only request assembled an execution plan")
 	}
