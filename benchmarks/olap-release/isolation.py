@@ -845,6 +845,7 @@ def engine_worker(args):
                                     "scalar_cohort_scans", "scalar_cohort_members", "cte_union_pushes",
                                     "cte_derived_union_distinct_pushes",
                                     "shared_union_distincts",
+                                    "projected_union_operand_arms", "projected_union_operand_tuples",
                                     "compute_directory_ns", "compute_merge_ns", "compute_bulk_pages",
                                     "compute_directory_scans", "compute_hashfilter_pages", "compute_semijoin_pages",
                                     "cohort_source_ns", "cohort_eval_ns", "managed_segment_pages",
