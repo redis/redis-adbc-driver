@@ -1888,7 +1888,16 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		}
 		source = rows
 	}
+	var averagePhase *arrowHashScanMetrics
+	var collectNanos int64
 	if req.meta.join != nil {
+		var started time.Time
+		if req.where.residual != nil {
+			averagePhase = joinedScalarAveragePhaseMetrics(ctx)
+			if averagePhase != nil {
+				started = time.Now()
+			}
+		}
 		ctx = e.withProjectedJoinedExistsDemand(ctx, req.meta, req.where.residual)
 		need := maps.Clone(req.need)
 		if need == nil {
@@ -1910,6 +1919,9 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 			}
 		}
 		source = joined
+		if averagePhase != nil {
+			collectNanos = time.Since(started).Nanoseconds()
+		}
 	}
 	if req.where.residual == nil {
 		return req.meta.sourceKeys, source, nil
@@ -1920,9 +1932,18 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	// join's rows are filtered here (TPC-H Q21).
 	probes := semiProbeSubqueries(req.where.residual)
 	sites := scalarProbeSites(req.where.residual)
+	var started time.Time
+	var memoNanos int64
+	if averagePhase != nil {
+		started = time.Now()
+	}
 	reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env)
 	if reused == nil {
+		averagePhase = nil
 		reused = e.reuseJoinedScalarMinimum(ctx, req.meta.join, req.where.residual, source, env)
+	}
+	if averagePhase != nil {
+		memoNanos = time.Since(started).Nanoseconds()
 	}
 	if reused != nil && len(sites) == 1 && sites[0].sq == reused {
 		sites = nil
@@ -1940,6 +1961,9 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	}
 	var keys []string
 	var rows []map[string]Value
+	if averagePhase != nil {
+		started = time.Now()
+	}
 	for i, r := range source {
 		if err := cancelled(ctx); err != nil {
 			return nil, nil, err
@@ -1966,6 +1990,14 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 				keys = append(keys, req.meta.sourceKeys[i])
 			}
 		}
+	}
+	if averagePhase != nil {
+		averagePhase.joinedScalarAverageCollectNanos.Add(collectNanos)
+		averagePhase.joinedScalarAverageMemoNanos.Add(memoNanos)
+		averagePhase.joinedScalarAverageResidualNanos.Add(time.Since(started).Nanoseconds())
+		averagePhase.joinedScalarAverageResidualRows.Add(int64(len(source)))
+		averagePhase.joinedScalarAverageResidualPassed.Add(int64(len(rows)))
+		averagePhase.joinedScalarAveragePhaseScans.Add(1)
 	}
 	return keys, rows, nil
 }

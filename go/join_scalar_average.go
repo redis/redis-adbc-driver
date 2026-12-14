@@ -13,6 +13,15 @@ const reuseJoinedScalarAverageOption = "REDIS_ARROW_REUSE_JOINED_SCALAR_AVERAGE"
 const reuseJoinedScalarAverageRows = 8192
 const reuseJoinedScalarAverageKeys = 128
 
+// This spans only optional planning and the existing completed join.
+func joinedScalarAveragePhaseMetrics(ctx context.Context) *arrowHashScanMetrics {
+	if os.Getenv("REDIS_ARROW_JOINED_SCALAR_AVERAGE_PHASES") != "1" {
+		return nil
+	}
+	m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	return m
+}
+
 type joinedScalarAverage struct {
 	sq       *Subquery
 	avg      *Func
