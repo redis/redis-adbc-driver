@@ -16,8 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
-	groupKeys                                                                            bool
-	prefixKeys                                                                           bool
+	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
 	wideProjections                                                                      bool
@@ -67,6 +66,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.decimalCohort
 			case arrowTableJoinMixedWhereCommand:
 				present = h.mixedWhere
+			case arrowTableJoinMixedWherePrefixCommand:
+				present = h.joinMixedWherePrefix
 			case arrowTableJoinIntegerORCommand:
 				present = h.localIntegerOR
 			case arrowTableJoinDropCommand:
@@ -528,5 +529,39 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 				}
 			})
 		}
+	}
+}
+
+func TestArrowModuleMixedWherePrefixCapability(t *testing.T) {
+	t.Setenv(arrowMixedWherePrefixOption, "1")
+	for _, tc := range []struct {
+		keys, prefix      bool
+		missingProjection bool
+		limit             int
+	}{
+		{true, true, false, 33},
+		{true, false, false, 33},
+		{false, true, false, 33},
+		{true, true, false, 32},
+		{true, true, false, 31},
+		{true, true, true, 33},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			mixedWhere: true, localIntegerOR: true, decimalCohort: true, groupKeys: true,
+			prefixKeys: tc.keys, joinMixedWherePrefix: tc.prefix, missingProjection: tc.missingProjection, optionalLimit: tc.limit,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if client.segmentJoinMixedWhere != !tc.missingProjection || client.segmentJoinLocalIntegerOR != !tc.missingProjection ||
+			!client.segmentGroupKeys || !client.segmentDecimalCohort || client.segmentPrefixKeys != (tc.keys && tc.limit >= 32) ||
+			client.mixedWherePrefixEnabled() != (tc.prefix && !tc.missingProjection && tc.limit >= 33) {
+			t.Fatalf("wrong mixed prefix capability or preceding offsets for %+v", tc)
+		}
+	}
+	t.Setenv(arrowMixedWherePrefixOption, "0")
+	if (&directRedisClient{segmentJoinMixedWherePrefix: true}).mixedWherePrefixEnabled() {
+		t.Fatal("mixed prefix capability must not enable the opt-in route alone")
 	}
 }

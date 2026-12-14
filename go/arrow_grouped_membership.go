@@ -85,7 +85,7 @@ func (e *executor) arrowGroupedMembership(ctx context.Context, plan *selectPlan,
 	shape, sel := *plan, *plan.sel
 	sel.Where = private.residual
 	shape.sel = &sel
-	partials, used, err := e.readProjectedRollupStates(ctx, &shape, private, sum, params)
+	partials, used, err := e.readProjectedRollupStates(ctx, &shape, private, sum, params, false)
 	if !used || err != nil {
 		return nil, used, err
 	}
