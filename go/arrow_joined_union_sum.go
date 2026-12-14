@@ -24,14 +24,20 @@ type arrowJoinedUnionBranch struct {
 }
 
 func (e *executor) arrowJoinedUnionTarget(ctx context.Context, sel *SelectStmt) *SelectStmt {
-	if e.planOnly || e.outer != nil || len(e.params) != 0 || len(e.paramTypes) != 0 ||
-		os.Getenv("REDIS_ARROW_JOINED_UNION_SUM") != "1" || ctx.Value(arrowJoinedUnionSourceKey{}) != nil ||
-		!e.managedSegmentStarAvailable(ctx) {
+	singleSum := os.Getenv("REDIS_ARROW_JOINED_UNION_SUM") == "1"
+	fourSums := os.Getenv(joinedUnionFourSumOption) == "1"
+	if !singleSum && !fourSums || e.planOnly || e.outer != nil || len(e.params) != 0 || len(e.paramTypes) != 0 ||
+		ctx.Value(arrowJoinedUnionSourceKey{}) != nil || !e.managedSegmentStarAvailable(ctx) ||
+		!e.store.client.(*directRedisClient).segmentJoinExecution {
 		return nil
 	}
-	target := joinedUnionSumTarget(sel)
-	if target != nil && e.store.client.(*directRedisClient).segmentJoinExecution {
-		return target
+	if singleSum {
+		if target := joinedUnionSumTarget(sel); target != nil {
+			return target
+		}
+	}
+	if fourSums && !e.store.restrictedReader && e.rbac == nil {
+		return joinedUnionFourSumTarget(sel)
 	}
 	return nil
 }
@@ -154,6 +160,10 @@ func joinedUnionPureInner(item *joinItem) bool {
 }
 
 func (e *executor) canDeferJoinedUnionSum(ctx context.Context, plan *selectPlan) bool {
+	if len(plan.items) == joinedUnionFourSumSlots && os.Getenv(joinedUnionFourSumOption) == "1" {
+		_, ok := e.joinedUnionFourSumLeaves(ctx, plan)
+		return ok
+	}
 	leaves, ok := joinedUnionSumLeaves(plan, e.newEnv(ctx, nil, nil))
 	if !ok {
 		return false
