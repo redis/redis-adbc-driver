@@ -176,7 +176,15 @@ func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, 
 	if disjointRangeOwner != 0 {
 		trace.noteFilteredTailCount(tailTraceRangeOR)
 	}
-	if !guardedEdges || disjointRangeOwner == 0 || jp.items[0].base.SnapshotArrow.Filter != factEdges[disjointRangeOwner].field() {
+	if !guardedEdges || disjointRangeOwner == 0 {
+		return nil
+	}
+	// Join-plan columns name SQL values. Resolve the physical field on
+	// the source before checking the projection's ordered probe key.
+	probeKey := factEdges[disjointRangeOwner]
+	physical, ok := fact.column(probeKey.Name)
+	if !ok || physical.Type != probeKey.Type || physical.Encoding != "" ||
+		fact.SnapshotArrow.Filter != physical.field() {
 		return nil
 	}
 	trace.noteFilteredTailCount(tailTraceEdgesAndOrder)
