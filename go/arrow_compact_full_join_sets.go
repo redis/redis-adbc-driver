@@ -19,6 +19,7 @@ const compactFullJoinSetsOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SETS"
 const compactFullJoinSmallerProbeOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SMALLER_PROBE"
 const compactFullJoinObserverOption = "REDIS_ARROW_COMPACT_FULL_JOIN_OBSERVER"
 const compactFullJoinBlocksOption = "REDIS_ARROW_COMPACT_FULL_JOIN_BLOCKS"
+const compactFullJoinKeyAtoiOption = "REDIS_ARROW_COMPACT_FULL_JOIN_KEY_ATOI"
 
 type compactFullJoinArmMetrics struct {
 	batches, firstRows, maxRows, rawRows, uniqueRows   atomic.Int64
@@ -185,6 +186,15 @@ func (s *compactFullJoinSet) rows() [][]Value {
 	return out
 }
 
+func parseCompactFullJoinInteger(raw []byte, useAtoi bool) (int64, error) {
+	// Atoi has a short decimal path and supports the full signed range on 64-bit hosts.
+	if strconv.IntSize == 64 && useAtoi {
+		n, err := strconv.Atoi(string(raw))
+		return int64(n), err
+	}
+	return strconv.ParseInt(string(raw), 10, 64)
+}
+
 func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBinding, read func(func(arrow.RecordBatch, int) error) (bool, error)) (bool, error) {
 	if len(bound.groups) != len(c.types) || len(bound.types) != 1 ||
 		bound.groups[0].Type != c.types[0] || bound.groups[1].Type != c.types[1] {
@@ -200,6 +210,7 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 	capped := false
 	observed := c.observer != nil
 	useBlocks := os.Getenv(compactFullJoinBlocksOption) == "1"
+	useAtoi := os.Getenv(compactFullJoinKeyAtoiOption) == "1"
 	var batches, firstRows, maxRows, rawRows, firstCapacity, growths, blockCapacity int
 	var callbackTime time.Duration
 	handled, err := read(func(batch arrow.RecordBatch, rows int) error {
@@ -244,7 +255,7 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 					key.nulls |= 1 << i
 					continue
 				}
-				n, err := strconv.ParseInt(string(field.Value(row)), 10, 64)
+				n, err := parseCompactFullJoinInteger(field.Value(row), useAtoi)
 				if err != nil || n < lows[i] || n > highs[i] {
 					return invalid
 				}
