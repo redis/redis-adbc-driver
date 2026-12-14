@@ -41,7 +41,24 @@ func TestJoinedUnionSumLeafAdmission(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			query := strings.Replace(joinedUnionSumInput, tc.old, tc.replacement, 1)
-			e, p := deferredTestPlan(t, fixtures+query)
+			parsed, err := ParseScript(fixtures + query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sel := parsed[0].Stmt.(*SelectStmt)
+			e := &executor{cache: newExecCache()}
+			// The fixtures stand in for already-bound stored tables in
+			// the containing scope. The derived UNION owns no WITH.
+			pop, err := e.pushCTEs(sel.With)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pop()
+			sel.With = nil
+			p, err := e.planSelect(t.Context(), sel, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			parts, ok := joinedUnionSumLeaves(p, e.newEnv(t.Context(), nil, nil))
 			if ok != tc.want || ok && len(parts) != 3 {
 				t.Fatalf("pure UNION leaf admission=%v leaves=%d want=%v", ok, len(parts), tc.want)
@@ -97,7 +114,8 @@ func TestArrowJoinedUnionSumLive(t *testing.T) {
 		h.expectRows(joinedUnionSumQuery, want...)
 		m := projectedJoinMetrics(t, h, joinedUnionSumQuery)
 		if mode == "1" && m["managed_joined_union_arms"] != 3 || mode == "0" && m["managed_joined_union_arms"] != 0 {
-			t.Fatalf("mode %s: unexpected native UNION receipt %v", mode, m)
+			t.Fatalf("mode %s: native UNION arms=%d admission=%#x native attempts=%d",
+				mode, m["managed_joined_union_arms"], m["managed_joined_union_admission"], m["managed_multi_join_attempts"])
 		}
 		for _, query := range []string{fallback, coerce} {
 			h.expectRows(query, want...)

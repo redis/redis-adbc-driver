@@ -15,6 +15,29 @@ const arrowJoinedUnionRows = 512 * 1024
 const arrowJoinedUnionPages = 128
 const arrowJoinedUnionBytes = 96 << 20
 
+// Admission receipts carry no SQL, values, physical names, or transport text.
+const (
+	joinedUnionTargetSeen = 1 << iota
+	joinedUnionTargetCapability
+	joinedUnionBindReached
+	joinedUnionLeavesBound
+	joinedUnionSourcesBound
+	joinedUnionAggregateReached
+	joinedUnionLazyInputBound
+	joinedUnionSumBound
+	joinedUnionGroupKeysBound
+	joinedUnionPredicatesBound
+	joinedUnionBranchesBound
+	joinedUnionNativeArmReturned
+	joinedUnionPartialsMerged
+)
+
+func recordJoinedUnionAdmission(ctx context.Context, step int64) {
+	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+		m.managedJoinedUnionAdmission.Or(step)
+	}
+}
+
 type arrowJoinedUnionSourceKey struct{}
 type arrowJoinedUnionArmLimitKey struct{}
 
@@ -24,13 +47,19 @@ type arrowJoinedUnionBranch struct {
 }
 
 func (e *executor) arrowJoinedUnionTarget(ctx context.Context, sel *SelectStmt) *SelectStmt {
-	if e.planOnly || e.outer != nil || len(e.params) != 0 || len(e.paramTypes) != 0 ||
-		os.Getenv("REDIS_ARROW_JOINED_UNION_SUM") != "1" || ctx.Value(arrowJoinedUnionSourceKey{}) != nil ||
-		!e.managedSegmentStarAvailable(ctx) {
+	if os.Getenv("REDIS_ARROW_JOINED_UNION_SUM") != "1" || ctx.Value(arrowJoinedUnionSourceKey{}) != nil {
 		return nil
 	}
 	target := joinedUnionSumTarget(sel)
-	if target != nil && e.store.client.(*directRedisClient).segmentJoinExecution {
+	if target == nil {
+		return nil
+	}
+	recordJoinedUnionAdmission(ctx, joinedUnionTargetSeen)
+	if e.planOnly || e.outer != nil || len(e.params) != 0 || len(e.paramTypes) != 0 || !e.managedSegmentStarAvailable(ctx) {
+		return nil
+	}
+	if e.store.client.(*directRedisClient).segmentJoinExecution {
+		recordJoinedUnionAdmission(ctx, joinedUnionTargetCapability)
 		return target
 	}
 	return nil
@@ -154,10 +183,12 @@ func joinedUnionPureInner(item *joinItem) bool {
 }
 
 func (e *executor) canDeferJoinedUnionSum(ctx context.Context, plan *selectPlan) bool {
+	recordJoinedUnionAdmission(ctx, joinedUnionBindReached)
 	leaves, ok := joinedUnionSumLeaves(plan, e.newEnv(ctx, nil, nil))
 	if !ok {
 		return false
 	}
+	recordJoinedUnionAdmission(ctx, joinedUnionLeavesBound)
 	var measure ColType
 	for _, item := range plan.items {
 		if item.typ.Kind == KindDecimal {
@@ -169,6 +200,7 @@ func (e *executor) canDeferJoinedUnionSum(ctx context.Context, plan *selectPlan)
 			return false
 		}
 	}
+	recordJoinedUnionAdmission(ctx, joinedUnionSourcesBound)
 	return true
 }
 
@@ -209,10 +241,12 @@ func (e *executor) arrowJoinedUnionAggregate(ctx context.Context, plan *selectPl
 		len(params) != 0 || plan.meta == nil || plan.meta.join == nil || len(aggs) != 1 {
 		return nil, false, nil
 	}
+	recordJoinedUnionAdmission(ctx, joinedUnionAggregateReached)
 	branches, groups, typ, ok := e.bindJoinedUnionSum(ctx, plan, wp, aggs[0])
 	if !ok {
 		return nil, false, nil
 	}
+	recordJoinedUnionAdmission(ctx, joinedUnionBranchesBound)
 	sums := make(map[string]*accumulator)
 	var out []aggGroup
 	var accumulators []*accumulator
@@ -223,6 +257,7 @@ func (e *executor) arrowJoinedUnionAggregate(ctx context.Context, plan *selectPl
 		if err != nil || !used {
 			return nil, false, cancelled(ctx)
 		}
+		recordJoinedUnionAdmission(ctx, joinedUnionNativeArmReturned)
 		for i, group := range partial {
 			if err := fixedJoinCheckpoint(ctx, i); err != nil {
 				return nil, true, err
@@ -263,6 +298,7 @@ func (e *executor) arrowJoinedUnionAggregate(ctx context.Context, plan *selectPl
 		}
 		group.results[aggs[0]] = value
 	}
+	recordJoinedUnionAdmission(ctx, joinedUnionPartialsMerged)
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.managedJoinedUnionArms.Add(int64(len(branches)))
 	}
@@ -295,6 +331,7 @@ func (e *executor) bindJoinedUnionSum(ctx context.Context, plan *selectPlan, wp 
 	if unionAt < 0 {
 		return nil, nil, ColType{}, false
 	}
+	recordJoinedUnionAdmission(ctx, joinedUnionLazyInputBound)
 	union := jp.items[unionAt]
 	root := union.base.lazy.sq.plan
 	name, sumOK := exactJoinSum(sum)
@@ -310,6 +347,7 @@ func (e *executor) bindJoinedUnionSum(ctx context.Context, plan *selectPlan, wp 
 	if !found || root.items[measure].typ.Kind != KindDecimal || root.items[measure].typ.Scale != typ.Scale {
 		return nil, nil, ColType{}, false
 	}
+	recordJoinedUnionAdmission(ctx, joinedUnionSumBound)
 	need := aggregateRepresentativeNeed(plan, []*Func{sum})
 	groups := make([]columnMeta, 0, len(plan.sel.GroupBy))
 	for _, ref := range plan.sel.GroupBy {
@@ -322,9 +360,14 @@ func (e *executor) bindJoinedUnionSum(ctx context.Context, plan *selectPlan, wp 
 		groups = append(groups, col)
 		delete(need, col.Name)
 	}
-	if len(need) != 0 || !boundJoinedUnionPredicates(plan, wp, unionAt, e.newEnv(ctx, plan.meta.types(), nil)) {
+	if len(need) != 0 {
 		return nil, nil, ColType{}, false
 	}
+	recordJoinedUnionAdmission(ctx, joinedUnionGroupKeysBound)
+	if !boundJoinedUnionPredicates(plan, wp, unionAt, e.newEnv(ctx, plan.meta.types(), nil)) {
+		return nil, nil, ColType{}, false
+	}
+	recordJoinedUnionAdmission(ctx, joinedUnionPredicatesBound)
 	leaves, ok := joinedUnionSumLeaves(root, e.newEnv(ctx, nil, nil))
 	if !ok {
 		return nil, nil, ColType{}, false
