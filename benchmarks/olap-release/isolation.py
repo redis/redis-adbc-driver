@@ -877,6 +877,7 @@ def engine_worker(args):
                                     "typed_aggregate_residuals",
                                     "bounded_join_search_cost_probes", "bounded_join_search_cost_counts_skipped", "bounded_join_search_cost_pipelines",
                                     "small_join_complete_candidate_reads", "small_join_complete_candidate_hits", "materialized_max_join_keys",
+                                    "small_join_candidate_sequence_avoided", "small_join_candidate_sequence_fallback",
                                     "window_order_reuse_partitions",
                                     "ordered_prefix_input_rows", "ordered_prefix_evaluated_rows", "ordered_prefix_partitions",
                                     "ordered_prefix_full_join_rows",

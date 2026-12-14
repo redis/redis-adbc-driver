@@ -84,7 +84,7 @@ func TestSnapshotCandidateBoundedWindows(t *testing.T) {
 		if len(meta.snapshotSegments()) < 2 {
 			t.Fatalf("fixture has %d segments, want newer-segment visibility", len(meta.snapshotSegments()))
 		}
-		d := newSnapshotCandidateScan(ctx, st, meta, "@g:[1 1]", []string{"k"}, 4)
+		d := newSnapshotCandidateScan(ctx, st, meta, "@g:[1 1]", []string{"k"}, 4, false)
 		if d.bound < 600 {
 			t.Fatalf("row-ID window bound %d does not cover the table", d.bound)
 		}
@@ -151,7 +151,7 @@ func TestSnapshotCandidateBoundedWindows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := newSnapshotCandidateScan(ctx, st, meta, "@k:[333 333]", []string{"k"}, 4)
+		d := newSnapshotCandidateScan(ctx, st, meta, "@k:[333 333]", []string{"k"}, 4, false)
 		var got []string
 		for {
 			_, rows, err := d.next(ctx)
@@ -231,7 +231,7 @@ func TestSnapshotCandidateBoundedWindows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := newSnapshotCandidateScan(ctx, st, meta, query, []string{"k"}, 4)
+		d := newSnapshotCandidateScan(ctx, st, meta, query, []string{"k"}, 4, false)
 		var got []string
 		for {
 			_, rows, err := d.next(ctx)

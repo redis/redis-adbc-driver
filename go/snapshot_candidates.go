@@ -66,6 +66,7 @@ const snapshotUnionCandidateBytes = snapshotFlexCandidateBytes
 
 const smallJoinCompleteLookupKeys = 128
 const smallJoinCompleteCandidateRows = 1024
+const smallJoinDeferredSequenceOption = "REDIS_ARROW_DEFER_SMALL_JOIN_SEQUENCE"
 
 func smallJoinCompleteCandidatesEnabled() bool {
 	return os.Getenv("REDIS_ARROW_SMALL_JOIN_COMPLETE_CANDIDATES") == "1"
@@ -119,6 +120,7 @@ type snapshotCandidateScan struct {
 	// (see snapshotUnionCompleteTerms); cap is the Search result cap.
 	completeUnion     bool
 	completeJoinLimit int64
+	deferJoinBound    bool
 	cap               int64
 	// bound is an upper bound of the sources' row IDs (the table's row
 	// sequence, read once). Windows end there; 0 keeps open-ended pages.
@@ -151,26 +153,41 @@ func (e *executor) snapshotSearchable(ctx context.Context, m *tableMeta) bool {
 	n, err := e.store.redis(ctx).Get(ctx, seqKey(m.Schema, m.Name)).Int64()
 	return err == nil && n >= 0 && n < exactDoubleLimit
 }
-func newSnapshotCandidateScan(ctx context.Context, s *store, m *tableMeta, query string, fields []string, pageRows int) *snapshotCandidateScan {
+func newSnapshotCandidateScan(ctx context.Context, s *store, m *tableMeta, query string, fields []string, pageRows int, preferCompleteJoin bool) *snapshotCandidateScan {
 	cap := s.paginationCaps(ctx, snapshotSourceIndex(ctx, m))[0]
 	d := &snapshotCandidateScan{store: s, meta: m, query: query, fields: fields, page: int(min(int64(pageRows), cap)), cap: cap}
 	d.completeUnion = d.page > 0 && unionAlternatives(query) >= snapshotUnionCompleteTerms
+	for _, seg := range m.snapshotSegments() {
+		d.sources = append(d.sources, snapshotCandidateSource{segment: seg, done: snapshotOwns(ctx, seg.Prefix)})
+	}
+	if preferCompleteJoin {
+		d.preferCompleteSmallJoin()
+		if d.completeJoinLimit > 0 && os.Getenv(smallJoinDeferredSequenceOption) == "1" {
+			// Indexed admission already issued the required sequence GET.
+			// This duplicate GET only sizes sorted fallback windows.
+			d.deferJoinBound = true
+			return d
+		}
+	}
+	d.readInitialBound(ctx)
+	return d
+}
+
+func (d *snapshotCandidateScan) readInitialBound(ctx context.Context) {
 	// The pinned published segments' row IDs were allocated before this read,
 	// so the current sequence bounds them. Any read failure keeps the original
 	// open-ended pages; a stale bound only costs the final tail page.
-	if d.page > 0 {
-		if last, err := s.rowSequence(ctx, m); err == nil && last > 0 && last < exactDoubleLimit {
-			d.bound = last
-		}
+	if d.page <= 0 {
+		return
 	}
-	for _, seg := range m.snapshotSegments() {
-		src := snapshotCandidateSource{segment: seg, done: snapshotOwns(ctx, seg.Prefix)}
-		if d.bound > 0 {
-			src.width = int64(d.page) * snapshotCandidateWindowPages
-		}
-		d.sources = append(d.sources, src)
+	last, err := d.store.rowSequence(ctx, d.meta)
+	if err != nil || last <= 0 || last >= exactDoubleLimit {
+		return
 	}
-	return d
+	d.bound = last
+	for i := range d.sources {
+		d.sources[i].width = int64(d.page) * snapshotCandidateWindowPages
+	}
 }
 
 // candidateQuery is the keyset page query after src.after: a bounded row-ID
@@ -283,6 +300,7 @@ func (d *snapshotCandidateScan) restrictRange(lo, hi int64) {
 	d.bound, d.rangeStop = hi, hi
 	d.completeUnion = false
 	d.completeJoinLimit = 0
+	d.deferJoinBound = false
 	for i := range d.sources {
 		d.sources[i].after = lo - 1
 		d.sources[i].width = hi - lo + 1
@@ -293,8 +311,23 @@ func (d *snapshotCandidateScan) head(ctx context.Context, i int) (string, error)
 	src := &d.sources[i]
 	if d.completeUnion && !src.tried && !src.done && src.at == len(src.ids) {
 		src.tried = true
-		if _, err := d.readCompleteUnion(ctx, src); err != nil {
+		complete, err := d.readCompleteUnion(ctx, src)
+		if err != nil {
 			return "", err
+		}
+		if d.deferJoinBound {
+			d.deferJoinBound = false
+			m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+			if complete {
+				if m != nil {
+					m.smallJoinSequenceAvoided.Add(1)
+				}
+			} else {
+				d.readInitialBound(ctx)
+				if m != nil {
+					m.smallJoinSequenceFallback.Add(1)
+				}
+			}
 		}
 	}
 	// An exhausted window that matched nothing reads the next one, so an empty

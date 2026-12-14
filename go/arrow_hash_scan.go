@@ -126,6 +126,7 @@ type arrowHashScanMetrics struct {
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	boundedJoinSearchCostPipelines                                                                             atomic.Int64
 	smallJoinCompleteReads, smallJoinCompleteHits                                                              atomic.Int64
+	smallJoinSequenceAvoided, smallJoinSequenceFallback                                                        atomic.Int64
 	materializedMaxJoinKeys                                                                                    atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
@@ -316,8 +317,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"bounded_join_search_cost_counts_skipped": m.boundedJoinSearchCostCountsSkipped.Load(),
 		"bounded_join_search_cost_pipelines":      m.boundedJoinSearchCostPipelines.Load(),
 
-		"small_join_complete_candidate_reads": m.smallJoinCompleteReads.Load(),
-		"small_join_complete_candidate_hits":  m.smallJoinCompleteHits.Load(),
+		"small_join_complete_candidate_reads":    m.smallJoinCompleteReads.Load(),
+		"small_join_complete_candidate_hits":     m.smallJoinCompleteHits.Load(),
+		"small_join_candidate_sequence_avoided":  m.smallJoinSequenceAvoided.Load(),
+		"small_join_candidate_sequence_fallback": m.smallJoinSequenceFallback.Load(),
 
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
