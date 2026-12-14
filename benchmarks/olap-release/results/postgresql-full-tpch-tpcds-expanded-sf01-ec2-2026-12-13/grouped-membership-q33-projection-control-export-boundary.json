@@ -1,0 +1,44 @@
+{
+  "control_medians_seconds": {
+    "clickhouse": 0.04424597399997765,
+    "duckdb": 0.009410120999973515,
+    "postgresql": 0.03832722500010277,
+    "redis": 0.25093736899998476
+  },
+  "control_projection_sha256": "f90b9f87c25453553ed2288285b82fd999c351be31f18989d5faae28042f2d16",
+  "control_rows": 100,
+  "control_validated_executions_per_engine": 4,
+  "controller_boundary": {
+    "allow_replay_or_allocate": false,
+    "candidate_not_started": true,
+    "control_exact_four_engines_seen": true,
+    "exact_missing_export_relative_path": "phase-entry-quiet.json",
+    "future_corrected_exporter_sha256": "24e41803b0cb9c05962859d9e3f5d52198f7c8d0d7767696acbb1260719a3780",
+    "independent_remote_phase_capture_unavailable": true,
+    "original_control_query_sha256": "0e42e684763582273c8cb60a803f3760198b765807b94f62933ac72ce7a6bac5",
+    "original_exporter_did_not_copy_pre_timer_wait": true,
+    "original_exporter_sha256": "f33141ae929f515ecbbeef03c363ce8c4acfcfbdd2dd534c4c90dc3b840be54a",
+    "safe_class": "FileNotFoundError"
+  },
+  "driver_revision": "3e804fcda2b0b53774ee055ddaebcc9e61ad9706",
+  "intended_candidate_projection_sha256": "d1369bdc670a0aac3d2f2caaf058ef478379f32c24e345ebde2af4515340fd87",
+  "module_revision": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+  "original_sha256": {
+    "cleanup-receipt.json": "a66f7c76a755051de0b33dd5e6ec3e2e051dbaf149dfca3780919e4d9d9aafa9",
+    "phase-control/tpcds/queries.jsonl": "0e42e684763582273c8cb60a803f3760198b765807b94f62933ac72ce7a6bac5",
+    "q33-exporter-boundary-readonly-proof.json": "3c169a7f2444d3fae6f17949f1c5ffee46a0252e4807d254c35e31ae151c8d01",
+    "stage.json": "8cec347c6025e534351214d1d9e1f75a8ab86b8fd315a94b5899f1384239c9b0"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 10.2,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T11:35:02.346636+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "scope": "TPC-DS SF 0.1 Q33 control only on dedicated Arm64 EC2"
+}
