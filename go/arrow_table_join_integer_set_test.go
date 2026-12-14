@@ -125,4 +125,26 @@ func TestProjectedDistinctAntiV9(t *testing.T) {
 	}
 	empty := strings.Replace(query, "%Customer%Complaints%", "%never matches%", 1)
 	h.expectRows(empty, "A|Regular|3|4", "B|Regular|9|0")
+
+	terminal := strings.Replace(empty, "COUNT(DISTINCT ps.sk)", "COUNT(DISTINCT ps.sk) AS supplier_cnt", 1)
+	terminal = strings.Replace(terminal, "ORDER BY 1,2,3", "ORDER BY supplier_cnt ASC,p.brand DESC NULLS LAST,p.kind,p.sz", 1)
+	t.Setenv(compactDistinctAntiFinishOption, "0")
+	t.Setenv("REDIS_ARROW_NATIVE_GROUP_PHASE_TIMING", "1")
+	h.expectRows(terminal, "B|Regular|9|0", "A|Regular|3|4")
+	ordinary := projectedJoinMetrics(t, h, terminal)
+	t.Setenv(compactDistinctAntiFinishOption, "1")
+	h.expectRows(terminal, "B|Regular|9|0", "A|Regular|3|4")
+	finished := projectedJoinMetrics(t, h, terminal)
+	if ordinary["compact_distinct_anti_finish_plans"] != 0 ||
+		finished["compact_distinct_anti_finish_plans"] != 1 || finished["compact_distinct_anti_finish_rows"] != 2 ||
+		ordinary["compact_distinct_anti_output_ns"] == 0 || finished["compact_distinct_anti_output_ns"] == 0 ||
+		ordinary["projected_distinct_anti_groups"] != finished["projected_distinct_anti_groups"] ||
+		ordinary["streamed_distinct_keys"] != finished["streamed_distinct_keys"] {
+		t.Fatalf("unexpected compact finish receipts: ordinary=%v terminal=%v", ordinary, finished)
+	}
+	limited := terminal + " LIMIT 1"
+	h.expectRows(limited, "B|Regular|9|0")
+	if m := projectedJoinMetrics(t, h, limited); m["compact_distinct_anti_finish_plans"] != 0 {
+		t.Fatalf("limited query bypassed its ordinary finish: %v", m)
+	}
 }
