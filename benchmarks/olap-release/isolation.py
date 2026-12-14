@@ -881,6 +881,7 @@ def engine_worker(args):
                                     "managed_local_integer_or_plans", "managed_local_integer_or_groups",
                                     "shared_cte_rank_neighbor_plans", "shared_cte_rank_neighbor_input_rows",
                                     "shared_cte_rank_neighbor_output_rows",
+                                    "managed_conjunctive_page_pruned_plans",
                                     "managed_mixed_where_plans", "managed_mixed_where_groups", "managed_mixed_where_leaves",
                                     "managed_identical_rank_memberships",
                                     "managed_nonnull_prefix_rollups", "managed_nonnull_prefix_rollup_excluded_groups",
