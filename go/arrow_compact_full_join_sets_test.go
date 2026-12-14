@@ -82,9 +82,10 @@ func TestCompactFullJoinSetPartials(t *testing.T) {
 		{"unexpected coefficient", [][]compactFullJoinTestPartial{{{fields: [2]string{"2", "1"}, count: 1, value: true}}}, nil, -1, true},
 		{"lost after partial", [][]compactFullJoinTestPartial{{pair}}, io.ErrUnexpectedEOF, -1, false},
 	} {
-		for _, mode := range []string{"0", "1"} {
-			t.Run(tc.name+"/blocks="+mode, func(t *testing.T) {
-				t.Setenv(compactFullJoinBlocksOption, mode)
+		for _, mode := range []struct{ blocks, atoi string }{{"0", "0"}, {"1", "0"}, {"1", "1"}} {
+			t.Run(tc.name+"/blocks="+mode.blocks+"/atoi="+mode.atoi, func(t *testing.T) {
+				t.Setenv(compactFullJoinBlocksOption, mode.blocks)
+				t.Setenv(compactFullJoinKeyAtoiOption, mode.atoi)
 				capture := &compactFullJoinCapture{types: types}
 				calls := 0
 				used, err := capture.read(context.Background(), bound, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
@@ -126,6 +127,53 @@ func TestCompactFullJoinSetPartials(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestCompactFullJoinKeyAtoiMatchesParseInt(t *testing.T) {
+	for _, text := range []string{
+		"0", "-0", "+0", "001234", "-000001", "32767", "-32768", "32768", "-32769",
+		"2147483647", "-2147483648", "2147483648", "-2147483649", "999999999999999999",
+		"9223372036854775807", "-9223372036854775808", "9223372036854775808", "-9223372036854775809",
+		"0000000000000000000001", "-0000000000000000000001", "", "+", "-", "--3", "3_0", "٣",
+		" 3", "3 ", "3.0", "3e0", "0x10", "3\x00", "99999999999999999999999999999999999",
+	} {
+		want, wantErr := strconv.ParseInt(text, 10, 64)
+		got, gotErr := parseCompactFullJoinInteger([]byte(text), true)
+		if got != want || (gotErr == nil) != (wantErr == nil) || errors.Is(gotErr, strconv.ErrSyntax) != errors.Is(wantErr, strconv.ErrSyntax) ||
+			errors.Is(gotErr, strconv.ErrRange) != errors.Is(wantErr, strconv.ErrRange) {
+			t.Errorf("%q: got (%d, %v), want (%d, %v)", text, got, gotErr, want, wantErr)
+		}
+	}
+}
+
+func TestCompactFullJoinKeyAtoiPreservesSmallintWidth(t *testing.T) {
+	t.Setenv(compactFullJoinKeyAtoiOption, "1")
+	types := [2]ColType{typeInt16, typeInt64}
+	bound := arrowFixedBinding{groups: []columnMeta{{Type: types[0]}, {Type: types[1]}},
+		types: []arrowFixedShape{{kind: KindInt64}}}
+	for _, key := range []string{"-32768", "32767", "-32769", "32768"} {
+		batch := compactFullJoinBatch(compactFullJoinTestPartial{fields: [2]string{key, "-9223372036854775808"}, count: 1})
+		capture := &compactFullJoinCapture{types: types}
+		used, err := capture.read(t.Context(), bound, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+			return true, consume(batch, 1)
+		})
+		batch.Release()
+		switch key {
+		case "-32768", "32767":
+			if !used || err != nil || capture.result == nil || capture.result.len() != 1 {
+				t.Fatalf("%s: valid smallint key rejected: used=%t result=%v err=%v", key, used, capture.result, err)
+			}
+			want, _ := strconv.ParseInt(key, 10, 64)
+			row := capture.result.rows()[0]
+			if row[0].T != typeInt16 || row[0].I != want || row[1].T != typeInt64 || row[1].I != -9223372036854775808 {
+				t.Fatalf("%s: typed values changed: %v", key, row)
+			}
+		default:
+			if !used || !isStatus(err, adbc.StatusInvalidData) || capture.result != nil {
+				t.Fatalf("%s: invalid smallint key accepted: used=%t result=%v err=%v", key, used, capture.result, err)
+			}
 		}
 	}
 }
