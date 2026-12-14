@@ -1253,6 +1253,15 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 				break
 			}
 		}
+		// Leave shape.sink nil and install the capture only after the normal
+		// parallel and columnar readers declined. The serial fact request,
+		// predicate and authoritative decoding below stay exactly the same.
+		if completeFactDemand != nil && sink == nil {
+			if held, _ := ctx.Value(joinedScalarRowsKey{}).(*joinedScalarRows); held != nil && held.join == jp {
+				held.started = true
+				sink = held.capture
+			}
+		}
 		err = scanItem(shape.fact, func(rows []map[string]Value) error {
 			for _, r := range rows {
 				if err := probe(0, r, false); err != nil {

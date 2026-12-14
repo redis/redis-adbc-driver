@@ -1860,6 +1860,7 @@ func loadsExactly(c columnMeta) bool {
 // scanMem filters an in-memory relation.
 func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value) ([]string, []map[string]Value, error) {
 	source := req.meta.memRows()
+	var held *joinedScalarRows
 	if req.meta.group != nil {
 		rows, err := e.groupedRows(ctx, req.meta.group, params)
 		if err != nil {
@@ -1904,7 +1905,14 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		// A large snowflake streams its fact instead of materializing every
 		// intermediate join (TPC-H Q7/Q8/Q9 derived tables). The residual
 		// below is re-checked on its rows as on runJoin's.
-		joined, streamed, err := e.snowflakeJoinRows(ctx, req.meta.join, need, params)
+		scanCtx := ctx
+		if len(params) == 0 {
+			held = e.newJoinedScalarRows(ctx, req)
+			if held != nil {
+				scanCtx = context.WithValue(ctx, joinedScalarRowsKey{}, held)
+			}
+		}
+		joined, streamed, err := e.snowflakeJoinRows(scanCtx, req.meta.join, need, params)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1924,7 +1932,25 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	// join's rows are filtered here (TPC-H Q21).
 	probes := semiProbeSubqueries(req.where.residual)
 	sites := scalarProbeSites(req.where.residual)
-	reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env)
+	var reused *Subquery
+	avgTried := false
+	if held != nil && held.started && (held.promoted || held.store.n != 0) {
+		if !held.promoted && held.store.n != 0 && len(probes) == 0 && len(sites) == 1 && sites[0].sq == held.avg.sq {
+			avgTried = true
+			reused = e.memoizeJoinedScalarAverage(ctx, held.avg, held.store.n, held.valueAt, env)
+			if reused != nil {
+				rows, err := held.filter(env, req.where.residual)
+				return nil, rows, err
+			}
+		}
+		source = held.materialize()
+		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+			m.compactJoinedScalarPromotions.Add(1)
+		}
+	}
+	if !avgTried {
+		reused = e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env)
+	}
 	if reused == nil {
 		reused = e.reuseJoinedScalarMinimum(ctx, req.meta.join, req.where.residual, source, env)
 	}

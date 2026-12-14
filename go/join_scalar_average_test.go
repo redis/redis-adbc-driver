@@ -85,8 +85,12 @@ func TestArrowReusesJoinedScalarAverage(t *testing.T) {
 		withSnowflake(t, 8)
 		t.Setenv("REDIS_ARROW_COLUMNAR_PROBE", "0")
 		want := []string{"101|a", "101|b", "102|a", "102|b"}
-		for _, mode := range []string{"0", "1"} {
-			t.Setenv(completeStreamFactCandidateOption, mode)
+		var completeBaseline map[string]int64
+		for _, mode := range []struct {
+			complete, compact string
+		}{{"0", "0"}, {"0", "1"}, {"1", "0"}, {"1", "1"}} {
+			t.Setenv(completeStreamFactCandidateOption, mode.complete)
+			t.Setenv(compactJoinedScalarRowsOption, mode.compact)
 			stmt, err := h.conn.NewStatement(h.ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -116,7 +120,7 @@ func TestArrowReusesJoinedScalarAverage(t *testing.T) {
 			err = reader.Err()
 			reader.Release()
 			if err != nil || !reflect.DeepEqual(rows, want) {
-				t.Fatalf("mode %s returned %v, err=%v, want %v", mode, rows, err, want)
+				t.Fatalf("mode %+v returned %v, err=%v, want %v", mode, rows, err, want)
 			}
 			raw, err := stmt.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringArrowScanMetrics)
 			if err != nil {
@@ -127,13 +131,31 @@ func TestArrowReusesJoinedScalarAverage(t *testing.T) {
 				t.Fatal(err)
 			}
 			var complete int64
-			if mode == "1" {
+			if mode.complete == "1" {
 				complete = 1
 			}
 			if metrics["small_join_complete_candidate_reads"] != complete ||
 				metrics["small_join_complete_candidate_hits"] != complete ||
 				metrics["joined_scalar_average_rows"] != 12 || metrics["compute_semijoin_pages"] != 1 {
-				t.Fatalf("mode %s did not use the expected exact HASH filter and candidate path: %v", mode, metrics)
+				t.Fatalf("mode %+v did not use the expected exact HASH filter and candidate path: %v", mode, metrics)
+			}
+			var plans, captured, kept int64
+			if mode.complete == "1" && mode.compact == "1" {
+				plans, captured, kept = 1, 12, 4
+			}
+			if metrics["compact_joined_scalar_plans"] != plans || metrics["compact_joined_scalar_rows"] != captured ||
+				metrics["compact_joined_scalar_kept"] != kept || metrics["compact_joined_scalar_promotions"] != 0 {
+				t.Fatalf("mode %+v did not use the expected compact materialization: %v", mode, metrics)
+			}
+			if mode.complete == "1" && mode.compact == "0" {
+				completeBaseline = metrics
+			}
+			if mode.complete == "1" && mode.compact == "1" {
+				for _, key := range []string{"wire_batches", "compute_semijoin_pages", "compute_rows", "ipc_bytes"} {
+					if metrics[key] != completeBaseline[key] {
+						t.Fatalf("compact materialization changed %s: %d vs %d", key, metrics[key], completeBaseline[key])
+					}
+				}
 			}
 		}
 	})

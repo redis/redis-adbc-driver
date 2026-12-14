@@ -156,7 +156,17 @@ func (e *executor) reuseJoinedScalarAverage(ctx context.Context, jp *joinPlan, r
 		return nil
 	}
 	b := e.bindJoinedScalarAverage(ctx, jp, residual, env.types)
-	if b == nil || len(e.cache.memo[b.sq]) != 0 {
+	if b == nil {
+		return nil
+	}
+	return e.memoizeJoinedScalarAverage(ctx, b, len(rows), func(i int, name string) (Value, bool) {
+		v, ok := rows[i][name]
+		return v, ok
+	}, env)
+}
+
+func (e *executor) memoizeJoinedScalarAverage(ctx context.Context, b *joinedScalarAverage, n int, lookup func(int, string) (Value, bool), env *evalEnv) *Subquery {
+	if n == 0 || n > reuseJoinedScalarAverageRows || len(e.cache.memo[b.sq]) != 0 {
 		return nil
 	}
 	type group struct {
@@ -164,12 +174,12 @@ func (e *executor) reuseJoinedScalarAverage(ctx context.Context, jp *joinPlan, r
 		avg *accumulator
 	}
 	groups := make(map[int64]group)
-	for _, row := range rows {
+	for i := range n {
 		if cancelled(ctx) != nil {
 			return nil
 		}
-		key, keyOK := row[b.key]
-		qty, qtyOK := row[b.quantity]
+		key, keyOK := lookup(i, b.key)
+		qty, qtyOK := lookup(i, b.quantity)
 		if !keyOK || key.Null || key.T != b.keyType || !qtyOK || qty.T != b.input ||
 			!qty.Null && qty.T.Kind == KindDecimal && qty.D == nil {
 			return nil
@@ -179,7 +189,12 @@ func (e *executor) reuseJoinedScalarAverage(ctx context.Context, jp *joinPlan, r
 			if len(groups) == reuseJoinedScalarAverageKeys {
 				return nil
 			}
-			memoKey, err := subqueryMemoKey(b.sq, func(ref outerRef) (Value, error) { return rowValue(row, env.types, ref.name) })
+			memoKey, err := subqueryMemoKey(b.sq, func(ref outerRef) (Value, error) {
+				if v, ok := lookup(i, ref.name); ok {
+					return v, nil
+				}
+				return rowValue(nil, env.types, ref.name)
+			})
 			if err != nil {
 				return nil
 			}
@@ -208,7 +223,7 @@ func (e *executor) reuseJoinedScalarAverage(ctx context.Context, jp *joinPlan, r
 	}
 	e.cache.memo[b.sq] = memo
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
-		m.joinedScalarAverageRows.Add(int64(len(rows)))
+		m.joinedScalarAverageRows.Add(int64(n))
 		m.joinedScalarAverageKeys.Add(int64(len(groups)))
 	}
 	return b.sq
