@@ -169,6 +169,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Reuse the completed join for a correlated average | TPC-H Q17 | 31.300 ms | 23.689 ms | 13.285 ms |
 | Send both advisory Search samples in one pipeline | TPC-H Q19 | 11.768 ms | 11.732 ms | 5.582 ms |
 | Defer sequence reads until complete Search candidates need fallback | TPC-H Q19 | 12.097 ms | 11.870 ms | 5.877 ms |
+| Index grouped decimal SUMs by an exact integer anchor | TPC-H Q10 | 60.943 ms | 55.594 ms | 48.607 ms |
 | Merge grouped native decimal SUMs directly | TPC-H Q10 | 70.071 ms | 63.821 ms | 49.283 ms |
 | Finish projected distinct counts directly from compact groups | TPC-H Q16 | 57.900 ms | 46.708 ms | 47.677 ms |
 | Share typed native SUM state across SELECT and HAVING | TPC-H Q11 | 47.702 ms | 42.600 ms | 16.324 ms |
@@ -188,6 +189,8 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Intern exact keys before merging native rollup prefixes | TPC-DS Q67 | 296.955 ms | 277.313 ms | 161.745 ms |
 | Cover Q68 grouping with the existing native integer OR | TPC-DS Q68 | 226.846 ms | 34.230 ms | 32.674 ms |
 | Prune projected UNION input by date before joining the item dimension | TPC-DS Q75 | 318.289 ms | 309.559 ms | 156.165 ms |
+| Retain a bounded ordered result after positional rank matching | TPC-DS Q47 | 166.391 ms | 147.844 ms | 132.041 ms |
+| Retain a bounded ordered result after positional rank matching | TPC-DS Q57 | 132.297 ms | 113.123 ms | 84.321 ms |
 | Share native probe inventory with the positional rank path enabled | TPC-DS Q47 | 173.356 ms | 167.108 ms | 133.118 ms |
 | Share native probe inventory with the positional rank path enabled | TPC-DS Q57 | 141.652 ms | 130.491 ms | 84.199 ms |
 | Apply exact ZIP-prefix membership inside a native mixed join | TPC-DS Q15 | 160.551 ms | 10.516 ms | 15.403 ms |
@@ -250,6 +253,8 @@ The next Q47/Q57 pair proved the combined plan could reuse the prior disjoint br
 A later Q47/Q57 pair held the sparse window plan and native page inventory fixed. The driver projected shared CTE rows by ordinal and preserved repeated matches and scan order. It used 5,420 input rows and produced 4,519 matches for Q47, and used 4,974 inputs and produced 4,078 matches for Q57. Allocations fell from about 202 MB to 105.5 MB and from 160.5 MB to 80.9 MB. All four validators matched both 100-row results, all 24 canonical sources matched and three focused Go tests passed. Q47 met the margin in this targeted pair. Q57 remained 19.025 ms beyond it. [Targeted validation record](shared-cte-rank-neighbors-targeted-tpcds-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1105)
 
 The later Q47/Q57 pair held the positional path enabled and varied only the conjunctive predicate and its exact page inventory. Both queries kept the original window group counts. Build pages fell from twelve to four. Q47 probe pages fell from 21 to 19 and Q57 from eleven to nine, with two fewer wire batches for each. Both exact 100-row results matched against four validators and a separate PostgreSQL comparison. All 24 canonical inputs matched and six focused Go checks passed. Both Redis medians stayed outside the margin. [Targeted validation record](positional-with-conjunctive-inventory-targeted-tpcds-validation.json)
+
+A separate bounded-order pair held both positional rank matching and the sparse grouped read on. For each query the driver evaluated every original qualifying sort key, retaining 100 rows from 4,102 for Q47 and 3,733 for Q57. Both ordered results matched PostgreSQL and passed the four validators. All 24 canonical inputs matched and three focused Go tests passed. Q47 met the margin in this pair. Q57 improved to 113.123 ms against 84.321 ms. [Targeted validation record](bounded-positional-order-targeted-tpcds-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1113)
 
 A separate TPC-H Q16 control kept both catalog settings enabled and toggled only the filtered key read. Redis took 67.611 ms before and 60.867 ms after. All 2,762 rows matched, with wire batches falling from six to three and raw Arrow IPC falling from 192,544 to 392 bytes. Dedicated Go and Rust tests verified nullable keys and duplicates. [Q16 filtered membership driver PR](https://github.com/redis/redis-adbc-driver/pull/1072), [Q16 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/74)
 
@@ -344,6 +349,8 @@ The scoped grouped-membership optimization activated in two of Q33’s three arm
 An untimed replay matched Q33 and Q56 exactly against PostgreSQL. The existing prepared Star path handled Q33’s web arm and all three Q56 arms before the membership checks. The experiment kept that execution order. [Admission evidence](grouped-membership-star-routing-diagnostic.json)
 
 The Q10 typed decimal merge handled 7,065 partials across 3,767 groups. The query moved from 70.071 to 63.821 ms against PostgreSQL at 49.283 ms. The native probe inventory and 3,298 memo hits were identical. Separate exact reads measured native partial merge at 25.307 and 18.803 ms. Q5 retained the ordinary merge and served as the negative control. Both queries passed all four validators and an independent PostgreSQL comparison. The Go package compiled and its eligibility test passed. Its next test panicked when formatting a matched typed NULL decimal, before the other two selectors ran. [Targeted validation record](native-grouped-decimal-merge-targeted-tpch-validation.json)
+
+The independent Q10 anchor pair held the typed decimal merge enabled in both settings. All 20 rows matched all four validators and a direct PostgreSQL comparison, and all eight canonical inputs matched. Each enabled read used 3,767 anchor lookups with zero spills. Q10 reached the margin. Separate instrumented reads measured partial merge at 18.117 and 13.328 ms. Q5 kept its ordinary path. All six matched Go selectors passed, including the corrected typed NULL comparison. The runner’s seventh name did not select a test; the next full controller lists the three actual memo regressions. [Targeted validation record](native-decimal-anchor-targeted-tpch-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1114)
 
 The deeper TPC-H probe pipeline kept all 45 probe commands and 180 pages for Q5 and Q10, while pipeline waves fell from 22 to 11 and total wire batches from 23 to 12. Q12 kept all eight commands and 30 pages, with one fewer wave and wire batch. The three queries matched all four engines and eight canonical inputs, and three focused Go tests passed. An initial setup selected the wrong suite and was retired before any timing. The measured pair used the correct dedicated TPC-H fixture. [Targeted validation record](deeper-native-probe-pipeline-targeted-tpch-validation.json), [probe pipeline driver PR](https://github.com/redis/redis-adbc-driver/pull/1099)
 
