@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -762,9 +763,17 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	// replacing unknown-outcome errors or downgrading a successful publication.
 	defer func() { resultErr = executionCloseError(ctx, resultErr) }()
 	ctx = s.statementTimeoutContext(ctx)
+	observeStartup := stream && s.stream.off && s.params == nil && s.conn.directArrowBackend() &&
+		s.conn.store.snapshots && os.Getenv(queryStartupObserverOption) == "1"
+	parseCacheHit := s.parsed != nil
+	parseStart := queryStartupClock(observeStartup)
 	parsed, err := s.parse()
 	if err != nil {
 		return execResult{}, err
+	}
+	var parseTime time.Duration
+	if observeStartup {
+		parseTime = time.Since(parseStart)
 	}
 	var selectStatement bool
 	if len(parsed) == 1 {
@@ -775,6 +784,14 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	}
 	if s.scanWithArrow || (selectStatement && s.conn.directArrowBackend() && !s.conn.store.hasSharedReadView()) {
 		s.scanMetrics = &arrowHashScanMetrics{}
+		if observeStartup && selectStatement && parsed[0].NumParams == 0 && len(statementWith(parsed[0].Stmt)) == 0 &&
+			!s.conn.store.hasSharedReadView() && !s.conn.store.restrictedReader && snapshotOf(ctx) == nil {
+			s.scanMetrics.startup = &queryStartupMetrics{}
+			s.scanMetrics.startup.parse.Store(parseTime.Nanoseconds())
+			if parseCacheHit {
+				s.scanMetrics.startup.parseCacheHit.Store(1)
+			}
+		}
 		ctx = context.WithValue(ctx, arrowHashScanKey{}, s.conn)
 		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, s.scanMetrics)
 		if s.arrowCompute || s.conn.directArrowBackend() && !s.arrowComputeSet {
@@ -998,11 +1015,19 @@ func (s *statementImpl) executeQuery(ctx context.Context) (array.RecordReader, i
 		rdr, err := recordsReader(s.conn.Alloc, nil, nil)
 		return rdr, res.affected, err
 	}
+	var startup *queryStartupMetrics
+	if s.scanMetrics != nil {
+		startup = s.scanMetrics.startup
+	}
+	started := queryStartupClock(startup != nil)
 	rdr, err := recordsReader(s.conn.Alloc, res.cols, res.rows)
 	if err != nil {
 		return nil, -1, invalidArg(err)
 	}
 	rdr, err = s.resultLayouts.wrap(ctx, s.conn.Alloc, rdr)
+	if startup != nil && err == nil {
+		startup.reader.Store(time.Since(started).Nanoseconds())
+	}
 	return rdr, int64(len(res.rows)), err
 }
 

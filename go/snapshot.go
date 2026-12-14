@@ -779,7 +779,13 @@ func (s *store) acquireSnapshotMode(ctx context.Context, reap bool, writing ...b
 	p.root = root
 	go p.heartbeat()
 	sctx := context.WithValue(ctx, snapshotContextKey{}, &snapshotScope{id: root, pin: p, store: s})
-	if err := s.validateSnapshotRead(sctx); err != nil {
+	startup := queryStartupMetricsOf(ctx)
+	started := queryStartupClock(startup != nil)
+	err = s.validateSnapshotRead(sctx)
+	if startup != nil {
+		startup.initialProof.Store(time.Since(started).Nanoseconds())
+	}
+	if err != nil {
 		p.release()
 		return ctx, nil, err
 	}
@@ -2032,6 +2038,8 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 	var pin *snapshotPin
 	var targetMeta *tableMeta
 	var err error
+	startup := queryStartupMetricsOf(ctx)
+	acquireStarted := queryStartupClock(startup != nil)
 	if write {
 		var resolve func(context.Context) (*tableMeta, error)
 		if target != nil {
@@ -2045,13 +2053,20 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 	} else {
 		sctx, pin, err = e.store.acquireSnapshot(ctx)
 	}
+	if startup != nil {
+		startup.acquire.Store(time.Since(acquireStarted).Nanoseconds())
+	}
 	if err != nil {
 		cancel()
 		return execResult{}, err
 	}
 	defer func() {
 		if pin != nil {
+			started := queryStartupClock(startup != nil)
 			pin.release()
+			if startup != nil {
+				startup.release.Store(time.Since(started).Nanoseconds())
+			}
 			cancel()
 		}
 	}()
@@ -2122,7 +2137,11 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 	} else if used, finishErr := pin.tryFinishBufferedRead(sctx, ps.Stmt, res, write); used {
 		err = finishErr
 	} else {
+		started := queryStartupClock(startup != nil)
 		err = pin.valid(sctx)
+		if startup != nil {
+			startup.terminalValid.Store(time.Since(started).Nanoseconds())
+		}
 	}
 	if err != nil {
 		if res.stream != nil {
