@@ -906,6 +906,7 @@ def engine_worker(args):
                                     "managed_singleton_cross_plans",
                                     "managed_join_anti_plans",
                                     "managed_compact_anti_group_plans",
+                                    "managed_compact_text_join_count_plans", "managed_compact_text_join_count_groups",
                                     "segment_semijoin_keyset_pages", "segment_semijoin_keyset_bytes",
                                     "segment_semijoin_reused_pages", "segment_semijoin_positional_pages",
                                     "segment_semijoin_hash_filtered_rows",

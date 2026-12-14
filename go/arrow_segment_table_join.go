@@ -621,6 +621,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if keysOnly && !fixedGroups {
 		return nil, false, nil
 	}
+	compactTextCount := !multi && grouping == nil && compact == nil && native == nil &&
+		ctx.Value(projectedRollupStatesKey{}) == nil && os.Getenv(compactTextJoinCountsOption) == "1" &&
+		bindCompactTextJoinCount(plan, bound, program, aggs)
+	if compactTextCount {
+		// Separate SELECT and HAVING calls both read the same COUNT(*).
+		// Return one partial value per group and populate both SQL calls.
+		bound.types = bound.types[:1]
+		program.Aggregate.Reductions = program.Aggregate.Reductions[:1]
+	}
 	probeTable := jp.items[choice.order[0]].base
 	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
 	if err != nil {
@@ -1105,6 +1114,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	var groups []aggGroup
 	var used bool
+	if compactTextCount {
+		groups, used, err = mergeCompactTextJoinCounts(ctx, bound, aggs, read)
+		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); used && err == nil && m != nil {
+			m.managedCompactTextJoinCountPlans.Add(1)
+			m.managedCompactTextJoinCountGroups.Add(int64(len(groups)))
+		}
+		return groups, used, err
+	}
 	if prepare == arrowTableJoinAntiPlanCommand && len(grouping) == 0 && windowRows != nil &&
 		arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_ANTI_GROUPS") {
 		if layout, ok := bindCompactGroupedJoin(plan, bound, aggs); ok {
