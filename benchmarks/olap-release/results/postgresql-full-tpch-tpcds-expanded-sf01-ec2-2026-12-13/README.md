@@ -102,6 +102,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Reduce the selective customer joins before counting 26 matching dimension keys | TPC-DS Q84 | 425.542 ms | 15.290 ms | 4.824 ms |
 | Factor repeated integer predicates before native grouped CTE reads | TPC-DS Q31 | 655.871 ms | 39.904 ms | 354.159 ms |
 | Intersect two exact integer key sets for full join counts | TPC-DS Q97 | 443.494 ms | 72.744 ms | 57.284 ms |
+| Skip absent keys in the native positive semijoin using a bounded exact bitmap | TPC-H Q4 | 58.532 ms | 44.574 ms | 16.600 ms |
 
 Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
 
@@ -130,6 +131,10 @@ Q31 used two native grouped joins after the exact year and quarter predicates we
 Q97 retained both native grouped joins and counted the intersection of 83,416 typed input keys without expanding joined rows. The result and three wire batches matched between settings. Driver allocations fell from 273.504 MB to 24.549 MB. Dedicated Go tests covered NULLs in both key positions, exact empty results, and fallback. [Q97 driver PR](https://github.com/redis/redis-adbc-driver/pull/1074)
 
 A separate TPC-H Q16 control kept both catalog settings enabled and toggled only the filtered key read. Redis took 67.611 ms before and 60.867 ms after. All 2,762 rows matched, with wire batches falling from six to three and raw Arrow IPC falling from 192,544 to 392 bytes. Dedicated Go and Rust tests verified nullable keys and duplicates. [Q16 filtered membership driver PR](https://github.com/redis/redis-adbc-driver/pull/1072), [Q16 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/74)
+
+The exact Q4 bitmap used the same loaded TPC-H fixture and the V1 execution protocol in both settings. The V2 prepare admitted a 74,968-byte bitmap. All five rows matched, both settings used seven wire batches, and dedicated Go and Rust tests passed. [Q4 bitmap driver PR](https://github.com/redis/redis-adbc-driver/pull/1075), [Q4 bitmap module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/75)
+
+An untimed Q19 diagnostic on that loaded fixture matched PostgreSQL's exact decimal result. One Search count used to order joins took 34.074 ms during the 51.966 ms observation. The second count took 0.759 ms and Arrow requests took 0.666 ms. Twelve candidate-window exchanges took 0.336 to 1.654 ms each. The statement fetched 67 Arrow compute rows and 14,288 bytes of projected IPC.
 
 The Q23 row above compares two reads per setting after 32-second quiet periods on the same loaded fixture. Four consecutive enabled reads separately took 575.888–586.227 ms and returned the same row. PostgreSQL's reference is from the earlier complete run on that fixture. Both Redis native reductions activated, with IPC down from 69.981 MB to 5.226 MB and wire batches down from 179 to 41. Q48's local disjunctions cut wire batches from 54 to 13 and kept the same single result row. [Q23 driver PR](https://github.com/redis/redis-adbc-driver/pull/1062)
 
