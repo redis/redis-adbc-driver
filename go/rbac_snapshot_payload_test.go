@@ -153,6 +153,50 @@ func checkSnapshotRestrictedPeers(t *testing.T, first, second *sqlHarness, admin
 	}
 }
 
+// Software applies ACL updates asynchronously to each authenticated reader.
+// Retry only a permission refusal, validate the complete successful fetch, and
+// keep transport failures and wrong results decisive.
+func waitRBACRows(t *testing.T, reader *sqlHarness, sql, want string) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		st, err := reader.conn.NewStatement(reader.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = st.SetSqlQuery(reader.ctx, sql)
+		var got []string
+		if err == nil {
+			rr, _, queryErr := st.ExecuteQuery(reader.ctx)
+			err = queryErr
+			if err == nil {
+				for rr.Next() {
+					batch := rr.RecordBatch()
+					for row := 0; row < int(batch.NumRows()); row++ {
+						got = append(got, batch.Column(0).ValueStr(row))
+					}
+				}
+				err = rr.Err()
+				rr.Release()
+			}
+		}
+		closeErr := st.Close(reader.ctx)
+		if closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err == nil {
+			if strings.Join(got, "\n") != want {
+				t.Fatalf("%s: got %q, want %q", sql, got, want)
+			}
+			return
+		}
+		if !strings.Contains(err.Error(), "NOPERM") || time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func checkSnapshotSharedRole(t *testing.T, first, second *sqlHarness) {
 	t.Helper()
 	f, s := *first, *second
@@ -170,8 +214,8 @@ func checkSnapshotSharedRole(t *testing.T, first, second *sqlHarness) {
 	if !a.restrictedReader || !b.restrictedReader || a.readerNamespace != b.readerNamespace {
 		t.Fatal("shared role did not resolve to one backend authorization domain")
 	}
-	first.expectRows("SELECT id FROM it_rbac_renamed", "84")
-	second.expectRows("SELECT id FROM it_rbac_renamed", "84")
+	waitRBACRows(t, first, "SELECT id FROM it_rbac_renamed", "84")
+	waitRBACRows(t, second, "SELECT id FROM it_rbac_renamed", "84")
 	second.expectError("SELECT id FROM it_rbac_denied", "NOPERM")
 	modelDenied(t, b.client.HSet(second.ctx, snapshotCatalogKey, "root", snapshotID()).Err())
 	// Raw rights are shared inside the role, just as its row-read ACL is. This
