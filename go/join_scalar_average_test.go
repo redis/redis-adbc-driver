@@ -1,0 +1,78 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"context"
+	"os"
+	"reflect"
+	"testing"
+)
+
+func TestJoinedScalarAverageRowBudget(t *testing.T) {
+	t.Setenv(reuseJoinedScalarAverageOption, "1")
+	e := &executor{cache: newExecCache()}
+	ctx := context.Background()
+	rows := make([]map[string]Value, reuseJoinedScalarAverageRows+1)
+	if sq := e.reuseJoinedScalarAverage(ctx, &joinPlan{}, nil, rows, nil); sq != nil || len(e.cache.memo) != 0 {
+		t.Fatal("an oversized joined input must fall back without publishing a memo")
+	}
+}
+
+func TestArrowReusesJoinedScalarAverage(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" || os.Getenv("REDIS_URI") == "" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 and REDIS_URI for a disposable Redis Software fixture")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow",
+	}))
+	for _, table := range []string{"it_join_avg_fact", "it_join_avg_other", "it_join_avg_part"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec(`CREATE TABLE it_join_avg_part AS SELECT * FROM (VALUES
+		(1,'yes','a'),(1,'yes','b'),(1,'no','c'),(2,'yes','d'),(3,'yes','e'),(4,'yes','no fact'),
+		(NULL,'yes','null key')) parts(k,kind,label)`)
+	// Part 1's exact AVG is 10. Both different fact IDs contribute twice
+	// because two selected dimension rows match. Part 2's AVG is NULL.
+	// Part 3's AVG is just above 5 before rounding to scale 16, but becomes
+	// exactly 5 before multiplication. Its quantity 1 must fail the strict
+	// cutoff. Exact cross multiplication without AVG rounding would pass it.
+	h.exec(`CREATE TABLE it_join_avg_fact AS
+		SELECT id,k,CAST(quantity AS DECIMAL(20,16)) quantity,CAST(amount AS DECIMAL(9,2)) amount
+		FROM (VALUES (101,1,1,10),(102,1,1,10),(103,1,28,100),(104,1,NULL,200),
+		(201,2,NULL,50),(301,3,1,90),(302,3,1,90),(303,3,13.0000000000000001,90),
+		(501,5,1,300),(601,NULL,1,400)) facts(id,k,quantity,amount)`)
+	h.exec("CREATE TABLE it_join_avg_other AS SELECT * FROM it_join_avg_fact")
+	const from = ` FROM it_join_avg_fact f,it_join_avg_part p
+		WHERE f.k=p.k AND p.kind='yes'
+		AND f.quantity < (SELECT 0.2 * AVG(i.quantity) FROM it_join_avg_fact i WHERE i.k=p.k)`
+	q := "SELECT SUM(f.amount),COUNT(*)" + from
+	t.Setenv(reuseJoinedScalarAverageOption, "0")
+	h.expectRows(q, "40.00|4")
+	baseline, _ := h.query("SELECT f.id,p.label" + from + " ORDER BY f.id,p.label")
+	t.Setenv(reuseJoinedScalarAverageOption, "1")
+	h.expectRows(q, "40.00|4")
+	optimized, _ := h.query("SELECT f.id,p.label" + from + " ORDER BY f.id,p.label")
+	if want := []string{"101|a", "101|b", "102|a", "102|b"}; !reflect.DeepEqual(optimized, want) || !reflect.DeepEqual(optimized, baseline) {
+		t.Fatalf("fact identity or duplicate dimension multiplicity changed: %v versus %v", optimized, baseline)
+	}
+	if m := projectedJoinMetrics(t, h, q); m["joined_scalar_average_rows"] != 12 || m["joined_scalar_average_keys"] != 3 {
+		t.Fatalf("expected one complete average proof for the three matched keys: %v", m)
+	}
+
+	for _, query := range []string{
+		q + " AND f.id<>103",
+		"SELECT SUM(f.amount),COUNT(*) FROM it_join_avg_fact f,it_join_avg_part p WHERE f.k=p.k AND p.kind='yes' AND f.quantity < (SELECT 0.2*AVG(i.quantity) FROM it_join_avg_other i WHERE i.k=p.k)",
+		"SELECT SUM(f.amount),COUNT(*) FROM it_join_avg_fact f,it_join_avg_part p WHERE f.k=p.k AND p.kind='yes' AND f.quantity < (SELECT 0.2*AVG(i.quantity) FROM it_join_avg_fact i WHERE i.k=p.k AND i.id<>103)",
+	} {
+		t.Setenv(reuseJoinedScalarAverageOption, "0")
+		want, _ := h.query(query)
+		t.Setenv(reuseJoinedScalarAverageOption, "1")
+		got, _ := h.query(query)
+		if m := projectedJoinMetrics(t, h, query); m["joined_scalar_average_rows"] != 0 || !reflect.DeepEqual(got, want) {
+			t.Fatalf("a different fact population must use the normal scalar evaluation: %v versus %v metrics %v", got, want, m)
+		}
+	}
+}

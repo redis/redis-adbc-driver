@@ -124,6 +124,7 @@ type arrowHashScanMetrics struct {
 	projectedExistsDemandBindings                                                                              atomic.Int64
 	projectedJoinedExists                                                                                      atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
+	joinedScalarAverageRows, joinedScalarAverageKeys                                                           atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	smallJoinCompleteReads, smallJoinCompleteHits                                                              atomic.Int64
 	materializedMaxJoinKeys                                                                                    atomic.Int64
@@ -311,6 +312,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"projected_exists_demand_bindings":     m.projectedExistsDemandBindings.Load(),
 		"managed_projected_joined_exists":      m.projectedJoinedExists.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
+		"joined_scalar_average_rows":           m.joinedScalarAverageRows.Load(),
+		"joined_scalar_average_keys":           m.joinedScalarAverageKeys.Load(),
 		"materialized_max_join_keys":           m.materializedMaxJoinKeys.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
 		"hmget_pages":                          m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
