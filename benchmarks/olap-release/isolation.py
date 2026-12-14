@@ -856,6 +856,7 @@ def engine_worker(args):
                                     "shard_candidate_windows", "managed_cohort_pages", "columnar_join_input_rows",
                                     "snapshot_candidate_window_reads", "small_join_complete_candidate_reads",
                                     "small_join_complete_candidate_hits",
+                                    "scalar_probe_derivatives_deferred", "scalar_probe_derivatives_bound_on_use",
                                     "managed_star_join_pruned_pages", "compute_bitmap_pages", "segment_range_retained_groups",
                                     "managed_segment_parallel_batches", "cost_reoriented", "cost_index_preferred",
                                     "managed_cte_grouped_branches", "managed_table_join_plans", "managed_table_join_pipelines",

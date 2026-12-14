@@ -60,6 +60,9 @@ type scalarProbe struct {
 	// an outer key no inner row matches.
 	empty *selectPlan
 	pairs []scalarProbePair
+
+	// Optional derivative inputs for the same managed snapshot.
+	deferred *scalarProbeDeferred
 }
 
 // scalarProbePair is one correlated equality `inner = outer` of the body.
@@ -145,6 +148,13 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 	if !probe {
 		return
 	}
+	if deferred := e.deferScalarAverageProbe(ctx, sq, pairs, rest); deferred != nil {
+		sq.scalar = &scalarProbe{pairs: pairs, deferred: deferred}
+		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+			m.scalarProbeDerivativesDeferred.Add(1)
+		}
+		return
+	}
 	gsel := &SelectStmt{With: sel.With, From: sel.From, FromAlias: sel.FromAlias, Joins: sel.Joins, Where: andAll(rest)}
 	for _, p := range pairs {
 		gsel.Items = append(gsel.Items, SelectItem{Expr: p.inner})
@@ -153,6 +163,15 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 	gsel.Items = append(gsel.Items, sel.Items[0])
 	esel := &SelectStmt{With: sel.With, From: sel.From, FromAlias: sel.FromAlias, Joins: sel.Joins,
 		Where: &Literal{V: boolValue(false)}, Items: []SelectItem{sel.Items[0]}}
+	grouped, empty := e.bindScalarProbeDerivatives(ctx, gsel, esel, pairs, plan.items[0].typ)
+	if grouped != nil {
+		sq.scalar = &scalarProbe{grouped: grouped, empty: empty, pairs: pairs}
+	}
+}
+
+func (e *executor) bindScalarProbeDerivatives(ctx context.Context, gsel, esel *SelectStmt,
+	pairs []scalarProbePair, result ColType,
+) (*selectPlan, *selectPlan) {
 	// Plan them with no enclosing scopes: they read nothing from the outer row.
 	savedScopes, savedSq := e.scopes, e.pendingSq
 	e.scopes, e.pendingSq = nil, nil
@@ -163,15 +182,15 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 	}
 	e.scopes, e.pendingSq = savedScopes, savedSq
 	if err != nil || len(grouped.items) != len(pairs)+1 || len(empty.items) != 1 ||
-		grouped.items[len(pairs)].typ != plan.items[0].typ || empty.items[0].typ != plan.items[0].typ {
-		return
+		grouped.items[len(pairs)].typ != result || empty.items[0].typ != result {
+		return nil, nil
 	}
 	for i, p := range pairs {
 		if !sameEqClass(grouped.items[i].typ, p.typ) {
-			return
+			return nil, nil
 		}
 	}
-	sq.scalar = &scalarProbe{grouped: grouped, empty: empty, pairs: pairs}
+	return grouped, empty
 }
 
 // scalarProbeEquality reports whether c is `inner = outer` (either way
@@ -341,9 +360,10 @@ type scalarProbeState struct {
 	probed map[string]bool
 	groups map[string]Value
 	// empty is the body's rows over no input, once run.
-	empty      [][]Value
-	emptyReady bool
-	domainDone bool
+	empty                  [][]Value
+	emptyReady             bool
+	domainDone             bool
+	groupedPlan, emptyPlan *selectPlan
 }
 
 func (e *executor) scalarProbeState(sq *Subquery) *scalarProbeState {
@@ -353,7 +373,8 @@ func (e *executor) scalarProbeState(sq *Subquery) *scalarProbeState {
 	}
 	st := e.cache.scalarProbes[sq]
 	if st == nil {
-		st = &scalarProbeState{at: -1, probed: map[string]bool{}, groups: map[string]Value{}}
+		st = &scalarProbeState{at: -1, probed: map[string]bool{}, groups: map[string]Value{},
+			groupedPlan: sq.scalar.grouped, emptyPlan: sq.scalar.empty}
 		e.cache.scalarProbes[sq] = st
 	}
 	return st
@@ -427,6 +448,10 @@ func (e *executor) probeScalar(ctx context.Context, site *scalarProbeSite, rows 
 	if len(pending) == 0 {
 		return
 	}
+	if st.groupedPlan == nil && !e.bindDeferredScalarProbe(ctx, sq, st) {
+		st.failed = true
+		return
+	}
 	if st.at < 0 {
 		st.at = e.chooseScalarProbe(ctx, site, st, pending, env)
 		if st.failed || st.at < 0 {
@@ -462,7 +487,7 @@ func (e *executor) probeScalar(ctx context.Context, site *scalarProbeSite, rows 
 		}
 	}
 	if needEmpty && !st.emptyReady {
-		rows, err := e.isolatedChild().runSelect(ctx, sp.empty, e.params)
+		rows, err := e.isolatedChild().runSelect(ctx, st.emptyPlan, e.params)
 		if err != nil || len(rows) != 1 || len(rows[0]) != 1 {
 			st.failed = true
 			return
@@ -561,7 +586,7 @@ func (e *executor) chooseScalarProbe(ctx context.Context, site *scalarProbeSite,
 func (e *executor) probeScalarValues(ctx context.Context, sq *Subquery, st *scalarProbeState, values []Value) bool {
 	sp := sq.scalar
 	pr := sp.pairs[st.at]
-	probeExpr := sp.grouped.items[st.at].expr
+	probeExpr := st.groupedPlan.items[st.at].expr
 	var batches []*semiProbeBatch
 	var chunks [][]Value
 	for start := 0; start < len(values); start += semiProbeKeys {
@@ -589,7 +614,7 @@ func (e *executor) probeScalarValues(ctx context.Context, sq *Subquery, st *scal
 				cond = &Binary{Op: "OR", L: cond, R: eq}
 			}
 		}
-		plan := *sp.grouped
+		plan := *st.groupedPlan
 		sel := *plan.sel
 		sel.Where = andAll([]Expr{sel.Where, cond})
 		plan.sel = &sel

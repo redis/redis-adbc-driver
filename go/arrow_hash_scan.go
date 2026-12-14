@@ -140,6 +140,7 @@ type arrowHashScanMetrics struct {
 	groupedSumPivots                                                                                           atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	joinedScalarAverageRows, joinedScalarAverageKeys                                                           atomic.Int64
+	scalarProbeDerivativesDeferred, scalarProbeDerivativesBoundOnUse                                           atomic.Int64
 	boundedRankInputs, boundedRankRows                                                                         atomic.Int64
 	materializedMaxJoinKeys                                                                                    atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
@@ -433,6 +434,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
+
+		"scalar_probe_derivatives_deferred":     m.scalarProbeDerivativesDeferred.Load(),
+		"scalar_probe_derivatives_bound_on_use": m.scalarProbeDerivativesBoundOnUse.Load(),
 	})
 	return string(b)
 }
