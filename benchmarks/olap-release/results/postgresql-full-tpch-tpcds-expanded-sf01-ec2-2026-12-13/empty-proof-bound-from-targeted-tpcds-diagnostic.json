@@ -1,6 +1,6 @@
 {
+  "authority_review": "The ordinary post-proof binder reads fresh Redis descriptors. Reusing proof bindings skips those requests and their ordered permission and reply checks. The measured experimental route cannot replace the ordinary binder under that contract.",
   "canonical_tables": 24,
-  "dedicated_live_recheck_pending": true,
   "driver": "80d5d5cecd2de40cd77e6f730d710b7f058362d3",
   "failing_live_assertion": "The correlated EXISTS result matched, but the fixture failed its exact positive physical FROM reuse assertion. The original assertion did not include the two counter values.",
   "focused_go_results": {
@@ -20,6 +20,7 @@
     "verified_terminated_instances": 1
   },
   "profile_sha256": "cb5d08851092251b7110960a13525cf92f797a507c86e37e8dbfe7588856f0c8",
+  "promotion_status": "Held after native permission review",
   "queries": {
     "37": {
       "baseline_four_engine_validation": true,
