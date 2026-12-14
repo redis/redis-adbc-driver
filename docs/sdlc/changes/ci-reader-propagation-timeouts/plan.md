@@ -1,6 +1,6 @@
 # Plan and evidence
 
-Date: 2026-12-14. Source: `0aa53d534c`. Author: Codex. Status: validating.
+Date: 2026-12-14. Source: `0aa53d534c`. Author: Codex. Status: locally validated; GitHub checks pending.
 See [intent](intent.md) and [spec](spec.md).
 
 1. Inspect current failures and preserve their run links in the intent.
@@ -29,7 +29,14 @@ client bypassed the driver's documented five-minute socket default.
 - `software-setup.sh --exec go test -count=1 -p 1 -run
   '^TestSQLRBACSelect$' -v .`: passed (25.029s), including shared-role reads,
   denied-table/control mutations, transport-failure and grant/revoke checks.
-- Wide aggregate Cluster API race test: running.
+- `software-setup.sh --exec` with `SOFTWARE_OSS_CLUSTER=1`, forwarding the
+  verified URI only as `REDIS_SNAPSHOT_URI`, then `go test -race -count=1
+  -p 1 -timeout=15m -run '^TestUnmanagedWideFullAggregateProjection$' -v .`:
+  passed (37.545s), all four query subtests. Complete fetched outputs matched
+  the complete-image oracle and the public Arrow execution; worker grants
+  were bounded and released.
+- Draft [PR #1141](https://github.com/redis/redis-adbc-driver/pull/1141)
+  carries GitHub checks; their final status remains separate from local evidence.
 
 Both live fixtures use Redis Software 8.8 with three primary shards. The owned
 setup verified active scaling factor 4, six Search workers, mnp routing and 32
