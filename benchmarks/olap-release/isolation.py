@@ -927,6 +927,7 @@ def engine_worker(args):
                                     "segment_witness_outer_groups", "segment_witness_outer_rows",
                                     "compact_witness_count_rows",
                                     "native_witness_join_plans", "native_witness_join_pages", "native_witness_join_partial_groups",
+                                    "segment_native_positive_join_plans",
                                     "segment_native_positive_bitmap_bytes",
                                     "segment_native_positive_sizing_samples", "segment_native_positive_sizing_rows",
                                     "segment_native_positive_sizing_plans",
