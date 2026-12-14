@@ -1,0 +1,1545 @@
+{
+  "cleanup": {
+    "elapsed_instance_minutes_upper_bound": 18.28,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T07:44:54.170466+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "collector_sha256": "14a944e59b7b7e905dc9976535e211085238645c9f8659f9d78f6745e6026492",
+  "common_module_profile_disabled": true,
+  "cross_mode_result_artifact_matches": {
+    "clickhouse": {
+      "differences": [],
+      "equal": 88,
+      "total": 88
+    },
+    "duckdb": {
+      "differences": [],
+      "equal": 88,
+      "total": 88
+    },
+    "postgresql": {
+      "differences": [],
+      "equal": 88,
+      "total": 88
+    },
+    "redis": {
+      "differences": [],
+      "equal": 88,
+      "total": 88
+    }
+  },
+  "driver": "fe81608990c048d535bc306b2c21e868c9711804",
+  "driver_phase_observer_off_during_both_modes": true,
+  "exact_common_canonical_tables": 8,
+  "go_report_recovery": {
+    "exact_same_stdout_gzip_decoded": true,
+    "go_stdout_receipt_sha256": "d30aadade60b3939313b00007fa09f335b8dda92532fd82b5158d61e456271d0",
+    "local_report_missing_import_only": true,
+    "named_passed": 47,
+    "named_selected": 47,
+    "no_ec2_changes": true,
+    "no_runtime_replay": true,
+    "original_ssm_go_command_already_completed": true,
+    "provider_command_success": true
+  },
+  "go_tests": {
+    "TestArrowFilteredMembershipNulls": true,
+    "TestArrowGroupedProjectedExists": true,
+    "TestArrowHashPipelineDrainsErrorAndReusesSocket": true,
+    "TestArrowMaterializedMaxJoin": true,
+    "TestArrowMixedWhereArmsLive": true,
+    "TestArrowModuleAppendsV12AndV13AfterPositiveAndGroupKeys": true,
+    "TestArrowNativeGroupedDecimalTopK": true,
+    "TestArrowProjectedGroupedHavingSubtotal": true,
+    "TestArrowReusesJoinedScalarAverage": true,
+    "TestArrowReusesJoinedScalarMinimum": true,
+    "TestArrowSegmentTableJoinProbeBatchBoundaries": true,
+    "TestArrowSegmentTableJoinProbePipeline": true,
+    "TestArrowSegmentTableJoinWideProbeRefusal": true,
+    "TestBindArrowMixedWhereArms": true,
+    "TestBoundedJoinSearchCost": true,
+    "TestBoundedJoinSearchCostGuards": true,
+    "TestBoundedJoinSearchCostSoftware": true,
+    "TestCompactDistinctAntiFinish": true,
+    "TestCompactProjectedDistinctAntiRawBudgetIncludesBlockedTuples": true,
+    "TestCompactProjectedDistinctAntiWaves": true,
+    "TestCompareDecimalCoefficients": true,
+    "TestFixedPartialGroupMemoBudgetsAndPartialValidation": true,
+    "TestFixedPartialGroupMemoPreservesSumOverflow": true,
+    "TestFixedPartialGroupMemoPreservesTypedMerge": true,
+    "TestJoinOrderDiagnosticsActualQ8CountsAndSelection": true,
+    "TestJoinOrderDiagnosticsOptInBeforeAssembly": true,
+    "TestJoinedScalarAverageRowBudget": true,
+    "TestJoinedScalarMinimumBudget": true,
+    "TestJoinedScalarMinimumPresenceShape": true,
+    "TestMaterializedMaxJoinBinding": true,
+    "TestMergePositiveJoinPartial": true,
+    "TestNativeGroupedDecimalAnchorExactKeys": true,
+    "TestNativeGroupedDecimalAnchorRefusesDuplicateGroupNames": true,
+    "TestNativeGroupedDecimalAnchorSpillFallback": true,
+    "TestNativeGroupedDecimalSumBudgetAndInvalidPartials": true,
+    "TestNativeGroupedDecimalSumEligibility": true,
+    "TestNativeGroupedDecimalSumMatchesOrdinaryPartials": true,
+    "TestNativeGroupedDecimalTopKExactOrder": true,
+    "TestNativeGroupedDecimalTopKRefusesUnsupportedOrder": true,
+    "TestNativeTypedSumFinishPreservesTiesNullsAndWideSort": true,
+    "TestNativeTypedSumFinishThresholdFloorsSignedCoefficients": true,
+    "TestNativeTypedSumMergeKeepsNullableGroupsAndWideCoefficients": true,
+    "TestNativeTypedSumMergeRefusesInvalidReplyOrBudget": true,
+    "TestNativeTypedSumSharesRepeatedHavingAggregate": true,
+    "TestProjectedDistinctAntiV9": true,
+    "TestSmallJoinCompleteCandidateGuards": true,
+    "TestSmallJoinCompleteCandidateReplies": true
+  },
+  "immutable_module_off_then_on": true,
+  "module_mapped_package_and_rust": {
+    "off": {
+      "commands": [
+        "arrow.segment.tablejoin.plan.v13",
+        "arrow.segment.tablejoin.plan.v4"
+      ],
+      "driver_phase_observer_before_timing": false,
+      "module": {
+        "compiled_matches_active_mappings": 4,
+        "module_binary_sha256": "5aff87922fcf4ea56917f0d8920ffcdd4e994f0ed102f81317d06b0e3d5ca16e",
+        "module_revision": "922145762e7b6e00c8861ad123f96a9df0242981",
+        "profile_default_on": false,
+        "reserve_default_on": false,
+        "source_tree_sha256": "a1b3e4dc1b7d39d5e1e8586c8780c6ceddac8b5bb4c719a7a2a6d62ca6909bc9"
+      },
+      "rust_package": {
+        "exact_module_revision": "922145762e7b6e00c8861ad123f96a9df0242981",
+        "package_exit": 0,
+        "passed": true,
+        "platform": "linux/arm64",
+        "rust_exit": 0,
+        "rust_filters": [
+          "large_build_reservation"
+        ],
+        "rust_selected_passed": [
+          1
+        ],
+        "source_files": 39,
+        "source_tree_sha256": "a1b3e4dc1b7d39d5e1e8586c8780c6ceddac8b5bb4c719a7a2a6d62ca6909bc9"
+      },
+      "tls_resp3_verified": true
+    },
+    "on": {
+      "commands": [
+        "arrow.segment.tablejoin.plan.v13",
+        "arrow.segment.tablejoin.plan.v4"
+      ],
+      "driver_phase_observer_before_timing": false,
+      "module": {
+        "compiled_matches_active_mappings": 4,
+        "module_binary_sha256": "11dcf8fdc2564c2979494bbfd816e6f98fd5e34a23577c05fb6ef34297a9c54d",
+        "module_revision": "799cc294565c8fe33ab4ba5ed9e4516a679b6b2b",
+        "profile_default_on": false,
+        "reserve_default_on": true,
+        "source_tree_sha256": "7a5ead7a7e182cc2a5efa6f5b553eb73cfb8caa66f594721836c45ee9c609509"
+      },
+      "rust_package": {
+        "exact_module_revision": "799cc294565c8fe33ab4ba5ed9e4516a679b6b2b",
+        "package_exit": 0,
+        "passed": true,
+        "platform": "linux/arm64",
+        "rust_exit": 0,
+        "rust_filters": [
+          "large_build_reservation"
+        ],
+        "rust_selected_passed": [
+          1
+        ],
+        "source_files": 39,
+        "source_tree_sha256": "7a5ead7a7e182cc2a5efa6f5b553eb73cfb8caa66f594721836c45ee9c609509"
+      },
+      "tls_resp3_verified": true
+    }
+  },
+  "native_route_proof": {
+    "modes": {
+      "off": {
+        "10": [
+          {
+            "fixed_partial_group_memo_hits": 3298,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "native_grouped_decimal_anchor_fallbacks": 0,
+            "native_grouped_decimal_anchor_lookups": 3767,
+            "native_grouped_decimal_anchor_spill_buckets": 0,
+            "native_grouped_decimal_sum_groups": 3767,
+            "native_grouped_decimal_sum_partials": 7065,
+            "native_grouped_decimal_sum_plans": 1,
+            "native_grouped_decimal_topk_inputs": 3767,
+            "native_grouped_decimal_topk_plans": 1,
+            "native_grouped_decimal_topk_rows": 20,
+            "wire_batches": 7
+          },
+          {
+            "fixed_partial_group_memo_hits": 3298,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "native_grouped_decimal_anchor_fallbacks": 0,
+            "native_grouped_decimal_anchor_lookups": 3767,
+            "native_grouped_decimal_anchor_spill_buckets": 0,
+            "native_grouped_decimal_sum_groups": 3767,
+            "native_grouped_decimal_sum_partials": 7065,
+            "native_grouped_decimal_sum_plans": 1,
+            "native_grouped_decimal_topk_inputs": 3767,
+            "native_grouped_decimal_topk_plans": 1,
+            "native_grouped_decimal_topk_rows": 20,
+            "wire_batches": 7
+          },
+          {
+            "fixed_partial_group_memo_hits": 3298,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "native_grouped_decimal_anchor_fallbacks": 0,
+            "native_grouped_decimal_anchor_lookups": 3767,
+            "native_grouped_decimal_anchor_spill_buckets": 0,
+            "native_grouped_decimal_sum_groups": 3767,
+            "native_grouped_decimal_sum_partials": 7065,
+            "native_grouped_decimal_sum_plans": 1,
+            "native_grouped_decimal_topk_inputs": 3767,
+            "native_grouped_decimal_topk_plans": 1,
+            "native_grouped_decimal_topk_rows": 20,
+            "wire_batches": 7
+          },
+          {
+            "fixed_partial_group_memo_hits": 3298,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "native_grouped_decimal_anchor_fallbacks": 0,
+            "native_grouped_decimal_anchor_lookups": 3767,
+            "native_grouped_decimal_anchor_spill_buckets": 0,
+            "native_grouped_decimal_sum_groups": 3767,
+            "native_grouped_decimal_sum_partials": 7065,
+            "native_grouped_decimal_sum_plans": 1,
+            "native_grouped_decimal_topk_inputs": 3767,
+            "native_grouped_decimal_topk_plans": 1,
+            "native_grouped_decimal_topk_rows": 20,
+            "wire_batches": 7
+          }
+        ],
+        "12": [
+          {
+            "managed_table_join_probe_pages": 30,
+            "managed_table_join_probe_requests": 8,
+            "managed_table_join_wide_pipelines": 0,
+            "wire_batches": 4
+          },
+          {
+            "managed_table_join_probe_pages": 30,
+            "managed_table_join_probe_requests": 8,
+            "managed_table_join_wide_pipelines": 0,
+            "wire_batches": 4
+          },
+          {
+            "managed_table_join_probe_pages": 30,
+            "managed_table_join_probe_requests": 8,
+            "managed_table_join_wide_pipelines": 0,
+            "wire_batches": 4
+          },
+          {
+            "managed_table_join_probe_pages": 30,
+            "managed_table_join_probe_requests": 8,
+            "managed_table_join_wide_pipelines": 0,
+            "wire_batches": 4
+          }
+        ],
+        "16": [
+          {
+            "compact_distinct_anti_finish_plans": 1,
+            "compact_distinct_anti_finish_rows": 2762,
+            "compact_distinct_anti_output_ns": 0,
+            "compact_projected_distinct_anti_plans": 1,
+            "ipc_bytes": 392,
+            "managed_table_join_plans": 1,
+            "managed_table_join_probe_pages": 10,
+            "managed_table_join_probe_requests": 3,
+            "projected_distinct_anti_groups": 11641,
+            "rows": 0,
+            "snapshot_buffered_read_finishes": 1,
+            "wire_batches": 3
+          },
+          {
+            "compact_distinct_anti_finish_plans": 1,
+            "compact_distinct_anti_finish_rows": 2762,
+            "compact_distinct_anti_output_ns": 0,
+            "compact_projected_distinct_anti_plans": 1,
+            "ipc_bytes": 392,
+            "managed_table_join_plans": 1,
+            "managed_table_join_probe_pages": 10,
+            "managed_table_join_probe_requests": 3,
+            "projected_distinct_anti_groups": 11641,
+            "rows": 0,
+            "snapshot_buffered_read_finishes": 1,
+            "wire_batches": 3
+          },
+          {
+            "compact_distinct_anti_finish_plans": 1,
+            "compact_distinct_anti_finish_rows": 2762,
+            "compact_distinct_anti_output_ns": 0,
+            "compact_projected_distinct_anti_plans": 1,
+            "ipc_bytes": 392,
+            "managed_table_join_plans": 1,
+            "managed_table_join_probe_pages": 10,
+            "managed_table_join_probe_requests": 3,
+            "projected_distinct_anti_groups": 11641,
+            "rows": 0,
+            "snapshot_buffered_read_finishes": 1,
+            "wire_batches": 3
+          },
+          {
+            "compact_distinct_anti_finish_plans": 1,
+            "compact_distinct_anti_finish_rows": 2762,
+            "compact_distinct_anti_output_ns": 0,
+            "compact_projected_distinct_anti_plans": 1,
+            "ipc_bytes": 392,
+            "managed_table_join_plans": 1,
+            "managed_table_join_probe_pages": 10,
+            "managed_table_join_probe_requests": 3,
+            "projected_distinct_anti_groups": 11641,
+            "rows": 0,
+            "snapshot_buffered_read_finishes": 1,
+            "wire_batches": 3
+          }
+        ],
+        "5": [
+          {
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "wire_batches": 7
+          },
+          {
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "wire_batches": 7
+          },
+          {
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "wire_batches": 7
+          },
+          {
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "wire_batches": 7
+          }
+        ]
+      },
+      "on": {
+        "10": [
+          {
+            "fixed_partial_group_memo_hits": 3298,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "native_grouped_decimal_anchor_fallbacks": 0,
+            "native_grouped_decimal_anchor_lookups": 3767,
+            "native_grouped_decimal_anchor_spill_buckets": 0,
+            "native_grouped_decimal_sum_groups": 3767,
+            "native_grouped_decimal_sum_partials": 7065,
+            "native_grouped_decimal_sum_plans": 1,
+            "native_grouped_decimal_topk_inputs": 3767,
+            "native_grouped_decimal_topk_plans": 1,
+            "native_grouped_decimal_topk_rows": 20,
+            "wire_batches": 7
+          },
+          {
+            "fixed_partial_group_memo_hits": 3298,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "native_grouped_decimal_anchor_fallbacks": 0,
+            "native_grouped_decimal_anchor_lookups": 3767,
+            "native_grouped_decimal_anchor_spill_buckets": 0,
+            "native_grouped_decimal_sum_groups": 3767,
+            "native_grouped_decimal_sum_partials": 7065,
+            "native_grouped_decimal_sum_plans": 1,
+            "native_grouped_decimal_topk_inputs": 3767,
+            "native_grouped_decimal_topk_plans": 1,
+            "native_grouped_decimal_topk_rows": 20,
+            "wire_batches": 7
+          },
+          {
+            "fixed_partial_group_memo_hits": 3298,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "native_grouped_decimal_anchor_fallbacks": 0,
+            "native_grouped_decimal_anchor_lookups": 3767,
+            "native_grouped_decimal_anchor_spill_buckets": 0,
+            "native_grouped_decimal_sum_groups": 3767,
+            "native_grouped_decimal_sum_partials": 7065,
+            "native_grouped_decimal_sum_plans": 1,
+            "native_grouped_decimal_topk_inputs": 3767,
+            "native_grouped_decimal_topk_plans": 1,
+            "native_grouped_decimal_topk_rows": 20,
+            "wire_batches": 7
+          },
+          {
+            "fixed_partial_group_memo_hits": 3298,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "native_grouped_decimal_anchor_fallbacks": 0,
+            "native_grouped_decimal_anchor_lookups": 3767,
+            "native_grouped_decimal_anchor_spill_buckets": 0,
+            "native_grouped_decimal_sum_groups": 3767,
+            "native_grouped_decimal_sum_partials": 7065,
+            "native_grouped_decimal_sum_plans": 1,
+            "native_grouped_decimal_topk_inputs": 3767,
+            "native_grouped_decimal_topk_plans": 1,
+            "native_grouped_decimal_topk_rows": 20,
+            "wire_batches": 7
+          }
+        ],
+        "12": [
+          {
+            "managed_table_join_probe_pages": 30,
+            "managed_table_join_probe_requests": 8,
+            "managed_table_join_wide_pipelines": 0,
+            "wire_batches": 4
+          },
+          {
+            "managed_table_join_probe_pages": 30,
+            "managed_table_join_probe_requests": 8,
+            "managed_table_join_wide_pipelines": 0,
+            "wire_batches": 4
+          },
+          {
+            "managed_table_join_probe_pages": 30,
+            "managed_table_join_probe_requests": 8,
+            "managed_table_join_wide_pipelines": 0,
+            "wire_batches": 4
+          },
+          {
+            "managed_table_join_probe_pages": 30,
+            "managed_table_join_probe_requests": 8,
+            "managed_table_join_wide_pipelines": 0,
+            "wire_batches": 4
+          }
+        ],
+        "16": [
+          {
+            "compact_distinct_anti_finish_plans": 1,
+            "compact_distinct_anti_finish_rows": 2762,
+            "compact_distinct_anti_output_ns": 0,
+            "compact_projected_distinct_anti_plans": 1,
+            "ipc_bytes": 392,
+            "managed_table_join_plans": 1,
+            "managed_table_join_probe_pages": 10,
+            "managed_table_join_probe_requests": 3,
+            "projected_distinct_anti_groups": 11641,
+            "rows": 0,
+            "snapshot_buffered_read_finishes": 1,
+            "wire_batches": 3
+          },
+          {
+            "compact_distinct_anti_finish_plans": 1,
+            "compact_distinct_anti_finish_rows": 2762,
+            "compact_distinct_anti_output_ns": 0,
+            "compact_projected_distinct_anti_plans": 1,
+            "ipc_bytes": 392,
+            "managed_table_join_plans": 1,
+            "managed_table_join_probe_pages": 10,
+            "managed_table_join_probe_requests": 3,
+            "projected_distinct_anti_groups": 11641,
+            "rows": 0,
+            "snapshot_buffered_read_finishes": 1,
+            "wire_batches": 3
+          },
+          {
+            "compact_distinct_anti_finish_plans": 1,
+            "compact_distinct_anti_finish_rows": 2762,
+            "compact_distinct_anti_output_ns": 0,
+            "compact_projected_distinct_anti_plans": 1,
+            "ipc_bytes": 392,
+            "managed_table_join_plans": 1,
+            "managed_table_join_probe_pages": 10,
+            "managed_table_join_probe_requests": 3,
+            "projected_distinct_anti_groups": 11641,
+            "rows": 0,
+            "snapshot_buffered_read_finishes": 1,
+            "wire_batches": 3
+          },
+          {
+            "compact_distinct_anti_finish_plans": 1,
+            "compact_distinct_anti_finish_rows": 2762,
+            "compact_distinct_anti_output_ns": 0,
+            "compact_projected_distinct_anti_plans": 1,
+            "ipc_bytes": 392,
+            "managed_table_join_plans": 1,
+            "managed_table_join_probe_pages": 10,
+            "managed_table_join_probe_requests": 3,
+            "projected_distinct_anti_groups": 11641,
+            "rows": 0,
+            "snapshot_buffered_read_finishes": 1,
+            "wire_batches": 3
+          }
+        ],
+        "5": [
+          {
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "wire_batches": 7
+          },
+          {
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "wire_batches": 7
+          },
+          {
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "wire_batches": 7
+          },
+          {
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "managed_table_join_wide_pipelines": 5,
+            "wire_batches": 7
+          }
+        ]
+      }
+    },
+    "q16_stable_all_eight": true,
+    "q5_q10_q12_native_routes_confirmed_all_eight": true
+  },
+  "no_runtime_module_config_change": true,
+  "official_tpch_queries_per_mode": 22,
+  "optimizer_settings_sha256": "e3295f2d4dd6ff674754d6c6933347be727a70b80f4efc697da3720af2b146b8",
+  "ordered_projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "per_query_medians_ms": {
+    "1": {
+      "off": {
+        "clickhouse": 38.683830999957536,
+        "duckdb": 7.247873000039817,
+        "postgresql": 136.69021200001907,
+        "redis": 112.75912899998275
+      },
+      "on": {
+        "clickhouse": 38.66405499991288,
+        "duckdb": 7.293203000017456,
+        "postgresql": 132.7989210000169,
+        "redis": 111.52632599998924
+      }
+    },
+    "10": {
+      "off": {
+        "clickhouse": 28.714572000012595,
+        "duckdb": 10.189145999959237,
+        "postgresql": 43.8446769999814,
+        "redis": 41.4669219999837
+      },
+      "on": {
+        "clickhouse": 28.09638599990194,
+        "duckdb": 11.632113000018762,
+        "postgresql": 45.73590100005731,
+        "redis": 42.40947400001005
+      }
+    },
+    "11": {
+      "off": {
+        "clickhouse": 20.350778999954855,
+        "duckdb": 8.889655000018593,
+        "postgresql": 14.725219000013112,
+        "redis": 23.319732999993903
+      },
+      "on": {
+        "clickhouse": 20.549714000026142,
+        "duckdb": 8.935268000072938,
+        "postgresql": 15.037756999959129,
+        "redis": 23.41865600010351
+      }
+    },
+    "12": {
+      "off": {
+        "clickhouse": 23.218563999989783,
+        "duckdb": 6.2324620000140385,
+        "postgresql": 24.96683499998653,
+        "redis": 34.02256300000772
+      },
+      "on": {
+        "clickhouse": 23.22593099995629,
+        "duckdb": 6.423975999950926,
+        "postgresql": 29.81345799992141,
+        "redis": 26.322435999986737
+      }
+    },
+    "13": {
+      "off": {
+        "clickhouse": 23.563808999995217,
+        "duckdb": 22.24125399999366,
+        "postgresql": 81.94943600000215,
+        "redis": 28.66287300003023
+      },
+      "on": {
+        "clickhouse": 22.5059560000318,
+        "duckdb": 22.246802999916326,
+        "postgresql": 81.97368200001165,
+        "redis": 28.724339000063992
+      }
+    },
+    "14": {
+      "off": {
+        "clickhouse": 16.602792000014688,
+        "duckdb": 4.877827000029811,
+        "postgresql": 13.042986000016299,
+        "redis": 6.4972090000310345
+      },
+      "on": {
+        "clickhouse": 16.49550199999794,
+        "duckdb": 5.0277010000172595,
+        "postgresql": 12.527691000059349,
+        "redis": 6.662557000026936
+      }
+    },
+    "15": {
+      "off": {
+        "clickhouse": 28.969700999994075,
+        "duckdb": 4.4829469999854155,
+        "postgresql": 18.823206999968534,
+        "redis": 15.984638000020368
+      },
+      "on": {
+        "clickhouse": 27.562197999941418,
+        "duckdb": 4.658602000063183,
+        "postgresql": 17.486495999946783,
+        "redis": 15.03383399995073
+      }
+    },
+    "16": {
+      "off": {
+        "clickhouse": 16.076426999916293,
+        "duckdb": 8.699479999961568,
+        "postgresql": 45.81555999993725,
+        "redis": 45.84614499998452
+      },
+      "on": {
+        "clickhouse": 16.726398000059817,
+        "duckdb": 9.257877999971242,
+        "postgresql": 45.83387699995001,
+        "redis": 45.28578000008565
+      }
+    },
+    "17": {
+      "off": {
+        "clickhouse": 21.509463999905165,
+        "duckdb": 7.383212999911848,
+        "postgresql": 12.952110000014727,
+        "redis": 21.547935000057805
+      },
+      "on": {
+        "clickhouse": 21.582179999995788,
+        "duckdb": 6.817359000024226,
+        "postgresql": 12.551260999998703,
+        "redis": 22.055148000049485
+      }
+    },
+    "18": {
+      "off": {
+        "clickhouse": 34.4587900000306,
+        "duckdb": 10.410507999949914,
+        "postgresql": 248.40826900003776,
+        "redis": 47.3135459999412
+      },
+      "on": {
+        "clickhouse": 30.220376999977816,
+        "duckdb": 10.467726000001676,
+        "postgresql": 243.23298499996326,
+        "redis": 47.538517000020875
+      }
+    },
+    "19": {
+      "off": {
+        "clickhouse": 32.29380200002652,
+        "duckdb": 6.658738999931302,
+        "postgresql": 5.427754000038476,
+        "redis": 10.85718599995289
+      },
+      "on": {
+        "clickhouse": 35.07393100005629,
+        "duckdb": 6.578257000001031,
+        "postgresql": 4.837571000052776,
+        "redis": 10.738963999983753
+      }
+    },
+    "2": {
+      "off": {
+        "clickhouse": 28.896619000022383,
+        "duckdb": 6.670583000015995,
+        "postgresql": 24.060697000038545,
+        "redis": 25.292138999986946
+      },
+      "on": {
+        "clickhouse": 27.857156999971266,
+        "duckdb": 6.635823999999957,
+        "postgresql": 22.73888199999874,
+        "redis": 26.02192599999853
+      }
+    },
+    "20": {
+      "off": {
+        "clickhouse": 27.63641199999256,
+        "duckdb": 8.379513000022598,
+        "postgresql": 39.2183329998943,
+        "redis": 44.572834999939914
+      },
+      "on": {
+        "clickhouse": 27.197886999942966,
+        "duckdb": 8.370344000013574,
+        "postgresql": 37.44369000003189,
+        "redis": 43.9958709999928
+      }
+    },
+    "21": {
+      "off": {
+        "clickhouse": 50.48070899999857,
+        "duckdb": 12.202709000007417,
+        "postgresql": 63.60951600004228,
+        "redis": 45.65342000000783
+      },
+      "on": {
+        "clickhouse": 53.64109100003134,
+        "duckdb": 12.537134000012884,
+        "postgresql": 64.51805500000773,
+        "redis": 47.82923599998412
+      }
+    },
+    "22": {
+      "off": {
+        "clickhouse": 14.57148400004371,
+        "duckdb": 8.841883999934907,
+        "postgresql": 9.92530100006661,
+        "redis": 7.797241000048416
+      },
+      "on": {
+        "clickhouse": 16.42038499994669,
+        "duckdb": 8.811957000034454,
+        "postgresql": 9.573063999937403,
+        "redis": 8.53267299999061
+      }
+    },
+    "3": {
+      "off": {
+        "clickhouse": 24.38338100000692,
+        "duckdb": 8.248515000047973,
+        "postgresql": 41.257384000005004,
+        "redis": 29.426602000000912
+      },
+      "on": {
+        "clickhouse": 24.61695499994221,
+        "duckdb": 9.793520000016542,
+        "postgresql": 41.113337000069805,
+        "redis": 29.81296799998745
+      }
+    },
+    "4": {
+      "off": {
+        "clickhouse": 19.889621000004354,
+        "duckdb": 5.246295999995709,
+        "postgresql": 16.718045000004622,
+        "redis": 43.003112999997484
+      },
+      "on": {
+        "clickhouse": 18.682991999980914,
+        "duckdb": 5.187623999972857,
+        "postgresql": 15.761635999979262,
+        "redis": 43.46485300004588
+      }
+    },
+    "5": {
+      "off": {
+        "clickhouse": 29.386414999976296,
+        "duckdb": 11.579611000001933,
+        "postgresql": 24.114253999982793,
+        "redis": 30.442879999952766
+      },
+      "on": {
+        "clickhouse": 28.021254999998746,
+        "duckdb": 11.96905299991613,
+        "postgresql": 23.00911999998334,
+        "redis": 30.74248300004001
+      }
+    },
+    "6": {
+      "off": {
+        "clickhouse": 15.14642099999719,
+        "duckdb": 2.494847999969352,
+        "postgresql": 20.76717599999256,
+        "redis": 7.8636520000259225
+      },
+      "on": {
+        "clickhouse": 15.574549999996634,
+        "duckdb": 2.3781090000056793,
+        "postgresql": 21.134877999998025,
+        "redis": 7.987621999973271
+      }
+    },
+    "7": {
+      "off": {
+        "clickhouse": 37.68831299998965,
+        "duckdb": 8.61039400001573,
+        "postgresql": 49.12050799998724,
+        "redis": 41.77860900000496
+      },
+      "on": {
+        "clickhouse": 38.39027800006534,
+        "duckdb": 8.877632999997331,
+        "postgresql": 54.55803899997136,
+        "redis": 43.016848999968715
+      }
+    },
+    "8": {
+      "off": {
+        "clickhouse": 31.374112000037258,
+        "duckdb": 8.964046000016879,
+        "postgresql": 33.77244700004667,
+        "redis": 26.062863999982255
+      },
+      "on": {
+        "clickhouse": 33.54353700001411,
+        "duckdb": 9.263063000048533,
+        "postgresql": 34.18565300000864,
+        "redis": 28.27117200001794
+      }
+    },
+    "9": {
+      "off": {
+        "clickhouse": 39.57942400001002,
+        "duckdb": 17.07138900002292,
+        "postgresql": 146.24910800000634,
+        "redis": 90.28779599998416
+      },
+      "on": {
+        "clickhouse": 35.423216000026514,
+        "duckdb": 17.667101000029106,
+        "postgresql": 147.42277799996373,
+        "redis": 93.91845100003593
+      }
+    }
+  },
+  "phases": {
+    "off": {
+      "module": "922145762e7b6e00c8861ad123f96a9df0242981",
+      "module_binary_sha256": "5aff87922fcf4ea56917f0d8920ffcdd4e994f0ed102f81317d06b0e3d5ca16e",
+      "postgresql_median_sum_seconds": 1.1154590340000823,
+      "redis_median_sum_seconds": 0.7804590299999177
+    },
+    "on": {
+      "module": "799cc294565c8fe33ab4ba5ed9e4516a679b6b2b",
+      "module_binary_sha256": "11dcf8fdc2564c2979494bbfd816e6f98fd5e34a23577c05fb6ef34297a9c54d",
+      "postgresql_median_sum_seconds": 1.1132887319998872,
+      "redis_median_sum_seconds": 0.7833101350003062
+    }
+  },
+  "postgresql_version": "18.7",
+  "profiling_activation_counter_available": false,
+  "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+  "result_inventory": {
+    "1": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48",
+          "1": "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48",
+          "2": "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48",
+          "3": "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48"
+        },
+        "duckdb": {
+          "0": "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48",
+          "1": "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48",
+          "2": "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48",
+          "3": "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48"
+        },
+        "postgresql": {
+          "0": "fbe1e01058616a4c06a47823226200205b22b0a63c4e34102ea785405228ab4e",
+          "1": "fbe1e01058616a4c06a47823226200205b22b0a63c4e34102ea785405228ab4e",
+          "2": "fbe1e01058616a4c06a47823226200205b22b0a63c4e34102ea785405228ab4e",
+          "3": "fbe1e01058616a4c06a47823226200205b22b0a63c4e34102ea785405228ab4e"
+        },
+        "redis": {
+          "0": "53ca6c6b3b72a3007bb268f5dea47556561dbb2acd3cb6e6b939c000405778eb",
+          "1": "53ca6c6b3b72a3007bb268f5dea47556561dbb2acd3cb6e6b939c000405778eb",
+          "2": "53ca6c6b3b72a3007bb268f5dea47556561dbb2acd3cb6e6b939c000405778eb",
+          "3": "53ca6c6b3b72a3007bb268f5dea47556561dbb2acd3cb6e6b939c000405778eb"
+        }
+      },
+      "rows": 4
+    },
+    "10": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "1": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "2": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "3": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e"
+        },
+        "duckdb": {
+          "0": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "1": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "2": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "3": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e"
+        },
+        "postgresql": {
+          "0": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "1": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "2": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "3": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e"
+        },
+        "redis": {
+          "0": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "1": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "2": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e",
+          "3": "1b53211062e35324e51d1597c11816c7bea11c6b662284e53f14c61e3e430b2e"
+        }
+      },
+      "rows": 20
+    },
+    "11": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "1": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "2": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "3": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb"
+        },
+        "duckdb": {
+          "0": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "1": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "2": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "3": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb"
+        },
+        "postgresql": {
+          "0": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "1": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "2": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "3": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb"
+        },
+        "redis": {
+          "0": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "1": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "2": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb",
+          "3": "c356f0b9e41f648fbba48484a635e6095f145e2c8717d6558226b604965b45eb"
+        }
+      },
+      "rows": 2541
+    },
+    "12": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "1": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "2": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "3": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935"
+        },
+        "duckdb": {
+          "0": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "1": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "2": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "3": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935"
+        },
+        "postgresql": {
+          "0": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "1": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "2": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "3": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935"
+        },
+        "redis": {
+          "0": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "1": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "2": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935",
+          "3": "7ca12943947dd79a7fc1fdf46f847032aae1f9c3e0104e3b3f35c95758107935"
+        }
+      },
+      "rows": 2
+    },
+    "13": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "1": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "2": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "3": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503"
+        },
+        "duckdb": {
+          "0": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "1": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "2": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "3": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503"
+        },
+        "postgresql": {
+          "0": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "1": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "2": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "3": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503"
+        },
+        "redis": {
+          "0": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "1": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "2": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503",
+          "3": "0f1f1ebcc4ac320f1c66fa60ef14f375192ed4eac65ce5d987c987f40e681503"
+        }
+      },
+      "rows": 37
+    },
+    "14": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4",
+          "1": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4",
+          "2": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4",
+          "3": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4"
+        },
+        "duckdb": {
+          "0": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4",
+          "1": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4",
+          "2": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4",
+          "3": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4"
+        },
+        "postgresql": {
+          "0": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4",
+          "1": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4",
+          "2": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4",
+          "3": "81a1f6b577c753c8162a76e95b995e790ab31f1ac05051cbb7358879ed54b5e4"
+        },
+        "redis": {
+          "0": "1f93ddaea30f74948a07bffd3a4a2187624f6a1c2412cfd448785ebaadf0ccd4",
+          "1": "1f93ddaea30f74948a07bffd3a4a2187624f6a1c2412cfd448785ebaadf0ccd4",
+          "2": "1f93ddaea30f74948a07bffd3a4a2187624f6a1c2412cfd448785ebaadf0ccd4",
+          "3": "1f93ddaea30f74948a07bffd3a4a2187624f6a1c2412cfd448785ebaadf0ccd4"
+        }
+      },
+      "rows": 1
+    },
+    "15": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "1": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "2": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "3": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6"
+        },
+        "duckdb": {
+          "0": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "1": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "2": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "3": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6"
+        },
+        "postgresql": {
+          "0": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "1": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "2": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "3": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6"
+        },
+        "redis": {
+          "0": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "1": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "2": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6",
+          "3": "899fb1f92455020e486366c24cdc9b281fb55b185371c3b24e7f63991ede53e6"
+        }
+      },
+      "rows": 1
+    },
+    "16": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "1": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "2": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "3": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5"
+        },
+        "duckdb": {
+          "0": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "1": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "2": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "3": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5"
+        },
+        "postgresql": {
+          "0": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "1": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "2": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "3": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5"
+        },
+        "redis": {
+          "0": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "1": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "2": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5",
+          "3": "3eb11f1b19efd09d9df50475375d179f878a34cff29631bc3f83cedbc36689c5"
+        }
+      },
+      "rows": 2762
+    },
+    "17": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901",
+          "1": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901",
+          "2": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901",
+          "3": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901"
+        },
+        "duckdb": {
+          "0": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901",
+          "1": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901",
+          "2": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901",
+          "3": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901"
+        },
+        "postgresql": {
+          "0": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901",
+          "1": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901",
+          "2": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901",
+          "3": "1fd51eb1523c929c8412461a2e2529efebcf0f09715b4b60e6b6917345f5d901"
+        },
+        "redis": {
+          "0": "40fe85fa66c23fea7fca905585ae1342cb0278fd180e2327af88831969ea7665",
+          "1": "40fe85fa66c23fea7fca905585ae1342cb0278fd180e2327af88831969ea7665",
+          "2": "40fe85fa66c23fea7fca905585ae1342cb0278fd180e2327af88831969ea7665",
+          "3": "40fe85fa66c23fea7fca905585ae1342cb0278fd180e2327af88831969ea7665"
+        }
+      },
+      "rows": 1
+    },
+    "18": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "1": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "2": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "3": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5"
+        },
+        "duckdb": {
+          "0": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "1": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "2": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "3": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5"
+        },
+        "postgresql": {
+          "0": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "1": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "2": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "3": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5"
+        },
+        "redis": {
+          "0": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "1": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "2": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5",
+          "3": "a52e5ec28311023c0393b1ec9e51736ba18a0e00158c1aee716497c48dbf2aa5"
+        }
+      },
+      "rows": 5
+    },
+    "19": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "1": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "2": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "3": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197"
+        },
+        "duckdb": {
+          "0": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "1": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "2": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "3": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197"
+        },
+        "postgresql": {
+          "0": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "1": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "2": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "3": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197"
+        },
+        "redis": {
+          "0": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "1": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "2": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197",
+          "3": "87bb52ed5aa9e00a5c8613a16d60001de457623214a42350b809dc47c621e197"
+        }
+      },
+      "rows": 1
+    },
+    "2": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "1": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "2": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "3": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f"
+        },
+        "duckdb": {
+          "0": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "1": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "2": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "3": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f"
+        },
+        "postgresql": {
+          "0": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "1": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "2": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "3": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f"
+        },
+        "redis": {
+          "0": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "1": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "2": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f",
+          "3": "64049e974dd28ad3d06f712b4e087263fd3d8d74cb76edd99d7f7852ffefb84f"
+        }
+      },
+      "rows": 44
+    },
+    "20": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "1": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "2": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "3": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c"
+        },
+        "duckdb": {
+          "0": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "1": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "2": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "3": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c"
+        },
+        "postgresql": {
+          "0": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "1": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "2": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "3": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c"
+        },
+        "redis": {
+          "0": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "1": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "2": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c",
+          "3": "9909a9e3e0ce6038cb9fcacd7f9c1da48531111397ca2d8b26669ea29d6e9f6c"
+        }
+      },
+      "rows": 9
+    },
+    "21": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "1": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "2": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "3": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db"
+        },
+        "duckdb": {
+          "0": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "1": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "2": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "3": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db"
+        },
+        "postgresql": {
+          "0": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "1": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "2": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "3": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db"
+        },
+        "redis": {
+          "0": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "1": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "2": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db",
+          "3": "f467e6c76e6dea3cfc299becd45e736323ee54d58bee531fcee9ba0732b494db"
+        }
+      },
+      "rows": 47
+    },
+    "22": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "1": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "2": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "3": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7"
+        },
+        "duckdb": {
+          "0": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "1": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "2": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "3": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7"
+        },
+        "postgresql": {
+          "0": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "1": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "2": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "3": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7"
+        },
+        "redis": {
+          "0": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "1": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "2": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7",
+          "3": "0ae8a33d729a5ee36adb7927e2e8c779a23c50b9703b85bbaf6fc669e5d452a7"
+        }
+      },
+      "rows": 7
+    },
+    "3": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "1": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "2": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "3": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574"
+        },
+        "duckdb": {
+          "0": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "1": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "2": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "3": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574"
+        },
+        "postgresql": {
+          "0": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "1": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "2": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "3": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574"
+        },
+        "redis": {
+          "0": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "1": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "2": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574",
+          "3": "43422891430ab70881559ae854d43978ac3015400ee0de732171bf6b2f24e574"
+        }
+      },
+      "rows": 10
+    },
+    "4": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "1": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "2": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "3": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac"
+        },
+        "duckdb": {
+          "0": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "1": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "2": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "3": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac"
+        },
+        "postgresql": {
+          "0": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "1": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "2": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "3": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac"
+        },
+        "redis": {
+          "0": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "1": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "2": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac",
+          "3": "ebf8f8bd544cd8a72ae27329927c05c7710d4b4122c2dd41f144f9503c6904ac"
+        }
+      },
+      "rows": 5
+    },
+    "5": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "1": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "2": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "3": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a"
+        },
+        "duckdb": {
+          "0": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "1": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "2": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "3": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a"
+        },
+        "postgresql": {
+          "0": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "1": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "2": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "3": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a"
+        },
+        "redis": {
+          "0": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "1": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "2": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a",
+          "3": "670f96780639d7b433426983d56aeaa2f7faee804f8893a9be930b3cc46a132a"
+        }
+      },
+      "rows": 5
+    },
+    "6": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "1": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "2": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "3": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2"
+        },
+        "duckdb": {
+          "0": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "1": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "2": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "3": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2"
+        },
+        "postgresql": {
+          "0": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "1": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "2": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "3": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2"
+        },
+        "redis": {
+          "0": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "1": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "2": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2",
+          "3": "a7c3c4d18c49f7984c24d47de69755e9b9142c1a642b87e86966064dff6dc2c2"
+        }
+      },
+      "rows": 1
+    },
+    "7": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "f49414de3cadf1a1ce3803dca9db7c2a381d9371e6ffb98afa77a5c1f737128c",
+          "1": "f49414de3cadf1a1ce3803dca9db7c2a381d9371e6ffb98afa77a5c1f737128c",
+          "2": "f49414de3cadf1a1ce3803dca9db7c2a381d9371e6ffb98afa77a5c1f737128c",
+          "3": "f49414de3cadf1a1ce3803dca9db7c2a381d9371e6ffb98afa77a5c1f737128c"
+        },
+        "duckdb": {
+          "0": "f49414de3cadf1a1ce3803dca9db7c2a381d9371e6ffb98afa77a5c1f737128c",
+          "1": "f49414de3cadf1a1ce3803dca9db7c2a381d9371e6ffb98afa77a5c1f737128c",
+          "2": "f49414de3cadf1a1ce3803dca9db7c2a381d9371e6ffb98afa77a5c1f737128c",
+          "3": "f49414de3cadf1a1ce3803dca9db7c2a381d9371e6ffb98afa77a5c1f737128c"
+        },
+        "postgresql": {
+          "0": "c5fcd81f7e9f2040029e957c77d8dba61b25c02a49bd02fdcf9e0d641e363373",
+          "1": "c5fcd81f7e9f2040029e957c77d8dba61b25c02a49bd02fdcf9e0d641e363373",
+          "2": "c5fcd81f7e9f2040029e957c77d8dba61b25c02a49bd02fdcf9e0d641e363373",
+          "3": "c5fcd81f7e9f2040029e957c77d8dba61b25c02a49bd02fdcf9e0d641e363373"
+        },
+        "redis": {
+          "0": "c5fcd81f7e9f2040029e957c77d8dba61b25c02a49bd02fdcf9e0d641e363373",
+          "1": "c5fcd81f7e9f2040029e957c77d8dba61b25c02a49bd02fdcf9e0d641e363373",
+          "2": "c5fcd81f7e9f2040029e957c77d8dba61b25c02a49bd02fdcf9e0d641e363373",
+          "3": "c5fcd81f7e9f2040029e957c77d8dba61b25c02a49bd02fdcf9e0d641e363373"
+        }
+      },
+      "rows": 4
+    },
+    "8": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "42f89d3c36911e679de1ee73daa3331aedb175b16b2b8d7b338f379b009223fb",
+          "1": "42f89d3c36911e679de1ee73daa3331aedb175b16b2b8d7b338f379b009223fb",
+          "2": "42f89d3c36911e679de1ee73daa3331aedb175b16b2b8d7b338f379b009223fb",
+          "3": "42f89d3c36911e679de1ee73daa3331aedb175b16b2b8d7b338f379b009223fb"
+        },
+        "duckdb": {
+          "0": "42f89d3c36911e679de1ee73daa3331aedb175b16b2b8d7b338f379b009223fb",
+          "1": "42f89d3c36911e679de1ee73daa3331aedb175b16b2b8d7b338f379b009223fb",
+          "2": "42f89d3c36911e679de1ee73daa3331aedb175b16b2b8d7b338f379b009223fb",
+          "3": "42f89d3c36911e679de1ee73daa3331aedb175b16b2b8d7b338f379b009223fb"
+        },
+        "postgresql": {
+          "0": "fc419e7676cf9ac33ecb42cee0194ba3f847d37c68256a339189549305baee8d",
+          "1": "fc419e7676cf9ac33ecb42cee0194ba3f847d37c68256a339189549305baee8d",
+          "2": "fc419e7676cf9ac33ecb42cee0194ba3f847d37c68256a339189549305baee8d",
+          "3": "fc419e7676cf9ac33ecb42cee0194ba3f847d37c68256a339189549305baee8d"
+        },
+        "redis": {
+          "0": "b15be2f5cab78573872a8dc9e334e1d924eb624d5b0d28736e4bc149b34ed359",
+          "1": "b15be2f5cab78573872a8dc9e334e1d924eb624d5b0d28736e4bc149b34ed359",
+          "2": "b15be2f5cab78573872a8dc9e334e1d924eb624d5b0d28736e4bc149b34ed359",
+          "3": "b15be2f5cab78573872a8dc9e334e1d924eb624d5b0d28736e4bc149b34ed359"
+        }
+      },
+      "rows": 2
+    },
+    "9": {
+      "identical_across_modes_by_engine_and_sample": {
+        "clickhouse": {
+          "0": "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9",
+          "1": "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9",
+          "2": "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9",
+          "3": "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9"
+        },
+        "duckdb": {
+          "0": "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9",
+          "1": "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9",
+          "2": "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9",
+          "3": "845b176698d4922ac825d52e126e5b16cfe47f1d229dd0ea35b504ba78103be9"
+        },
+        "postgresql": {
+          "0": "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+          "1": "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+          "2": "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+          "3": "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25"
+        },
+        "redis": {
+          "0": "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+          "1": "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+          "2": "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25",
+          "3": "1ca9384bebbbfe1d947440058bca447a0cb5570e36b405a6fddd40cf6060aa25"
+        }
+      },
+      "rows": 175
+    }
+  },
+  "same_owner_same_hardware": true,
+  "same_resident_fixture": false,
+  "scale_factor": "0.1",
+  "scope": "unprofiled build reservation",
+  "separate_loaded_fixtures": true,
+  "source_fixture_bytes_sha256": "af8c91f0e0e9f03fbb26994ddf987e64d30e79f9cb0afe565a70b059c8dd28d7",
+  "validated_results_per_engine_per_mode": 88,
+  "within_strict": {
+    "off": [
+      "1",
+      "2",
+      "3",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "13",
+      "14",
+      "15",
+      "16",
+      "18",
+      "20",
+      "21",
+      "22"
+    ],
+    "on": [
+      "1",
+      "2",
+      "3",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "18",
+      "20",
+      "21",
+      "22"
+    ]
+  },
+  "within_strict_added": [
+    "12"
+  ],
+  "within_strict_lost": []
+}
