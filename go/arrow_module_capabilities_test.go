@@ -19,6 +19,7 @@ type arrowModuleCapabilityReplies struct {
 	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
+	typedGroups, missingJoinExecution                                                    bool
 	wideProjections                                                                      bool
 	intRanges, positivePlan, positiveExecute, missingProjection                          bool
 	optionalLimit                                                                        int
@@ -72,6 +73,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.localIntegerOR
 			case arrowTableJoinDropCommand:
 				present = h.joinDrop
+			case arrowTableJoinExecutionCommand:
+				present = !h.missingJoinExecution
+			case arrowTableJoinTypedGroupsCommand:
+				present = h.typedGroups
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentGroupKeysCommand:
@@ -563,5 +568,30 @@ func TestArrowModuleMixedWherePrefixCapability(t *testing.T) {
 	t.Setenv(arrowMixedWherePrefixOption, "0")
 	if (&directRedisClient{segmentJoinMixedWherePrefix: true}).mixedWherePrefixEnabled() {
 		t.Fatal("mixed prefix capability must not enable the opt-in route alone")
+	}
+}
+
+func TestArrowModuleTypedGroupCapabilityAppended(t *testing.T) {
+	for mask := 0; mask < 16; mask++ {
+		for limit := 0; limit <= 34; limit++ {
+			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
+				replies := &arrowModuleCapabilityReplies{
+					optionalLimit: limit, typedGroups: mask&1 != 0, prefixKeys: mask&2 != 0,
+					joinMixedWherePrefix: mask&4 != 0, missingJoinExecution: mask&8 != 0, mixedWhere: true,
+				}
+				client := newDirectRedisClient(nil, timeouts{})
+				client.AddHook(replies)
+				if err := checkArrowModule(t.Context(), client); err != nil {
+					t.Fatal(err)
+				}
+				wantV2 := limit >= 8 && !replies.missingJoinExecution
+				if client.segmentJoinMixedWhere != (limit >= 31 && wantV2) ||
+					client.segmentPrefixKeys != (limit >= 32 && replies.prefixKeys) ||
+					client.segmentJoinMixedWherePrefix != (limit >= 33 && wantV2 && replies.joinMixedWherePrefix) ||
+					client.segmentJoinTypedGroups != (limit >= 34 && wantV2 && replies.typedGroups) {
+					t.Fatalf("wrong independent mixed WHERE, prefix or V15 capability for %+v", replies)
+				}
+			})
+		}
 	}
 }
