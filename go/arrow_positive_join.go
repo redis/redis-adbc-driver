@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -120,14 +121,19 @@ func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPl
 	if direct.segmentPositiveJoinBitmap && os.Getenv("REDIS_ARROW_POSITIVE_SPARSE_PROBE") == "1" {
 		prepareCommand = arrowPositiveJoinBitmapPlanCommand
 	}
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	phase := observeNativePositiveJoin(metrics)
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
-		return e.readNativePositiveExists(ctx, wire, inner, probePages, buildKeys, rows, payload, prepareCommand, consume)
+		return e.readNativePositiveExists(ctx, wire, inner, probePages, buildKeys, rows, payload, prepareCommand, consume, phase)
 	}
 	groups, used, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if used && err == nil {
 		e.diagnostics.setPhase("managed_arrow_native_positive_exists")
-		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
-			m.segmentNativePositiveJoins.Add(1)
+		if metrics != nil {
+			metrics.segmentNativePositiveJoins.Add(1)
+			if phase != nil {
+				metrics.segmentNativePositivePhase.CompareAndSwap(nil, phase)
+			}
 		}
 	}
 	return groups, used, err
@@ -135,10 +141,10 @@ func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPl
 
 func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectionImpl, inner *tableMeta,
 	pages []int, buildKeys []string, buildRows int64, payload []byte, prepareCommand string,
-	consume func(arrow.RecordBatch, int) error,
+	consume func(arrow.RecordBatch, int) error, phase *nativePositiveJoinPhase,
 ) (bool, error) {
 	pin := snapshotOf(ctx).pin
-	if err := pin.valid(ctx); err != nil {
+	if err := phase.valid(ctx, pin); err != nil {
 		return true, err
 	}
 	handle, route := snapshotID(), arrowSegmentKey(inner.prefix(), pages[0])
@@ -146,7 +152,11 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 	for _, key := range buildKeys {
 		prepare = append(prepare, key)
 	}
+	prepareStart := phase.start()
 	ack, err := e.store.redis(ctx).Do(ctx, prepare...).Slice()
+	if phase != nil {
+		phase.prepare = time.Since(prepareStart)
+	}
 	if err != nil {
 		return arrowPositiveJoinError(ctx, prepareCommand, err)
 	}
@@ -180,14 +190,15 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 		}
 	}
 	if slots == 0 {
-		return true, pin.valid(ctx)
+		return true, phase.valid(ctx, pin)
 	}
 	merged := make([]byte, (slots+7)/8)
 	partial := make([]byte, 4+len(merged))
 	for start := 0; start < len(pages); {
-		if err := pin.valid(ctx); err != nil {
+		if err := phase.valid(ctx, pin); err != nil {
 			return true, err
 		}
+		firstPage := start
 		var requests [4]arrowHashRequest
 		var inputRows [4]int
 		n := 0
@@ -203,6 +214,7 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 			n++
 			start += len(batch)
 		}
+		probeStart := phase.start()
 		replies, err := wire.requestArrowHashBatch(ctx, requests[:n], func(i int, r io.Reader) error {
 			return mergePositiveJoinPartial(r, merged, partial, int(slots), inputRows[i])
 		})
@@ -214,12 +226,16 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 				return arrowPositiveJoinError(ctx, arrowPositiveJoinCommand, reply.err)
 			}
 		}
+		if phase != nil {
+			phase.recordProbe(time.Since(probeStart), start-firstPage, replies)
+		}
 	}
-	if err := pin.valid(ctx); err != nil {
+	if err := phase.valid(ctx, pin); err != nil {
 		return true, err
 	}
 	group := []string{arrowPositiveJoinCommand, handle, "group", string(merged), route}
 	group = append(group, buildKeys...)
+	groupStart := phase.start()
 	replies, err := wire.requestArrowHashBatch(ctx, []arrowHashRequest{{args: group}}, func(_ int, r io.Reader) error {
 		batch, err := readArrowComputePage(r)
 		if err != nil {
@@ -237,8 +253,12 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 	if replies[0].err != nil {
 		return arrowPositiveJoinError(ctx, arrowPositiveJoinCommand, replies[0].err)
 	}
+	if phase != nil {
+		phase.groupBody = replies[0].decode
+		phase.groupRequest = time.Since(groupStart) - phase.groupBody
+	}
 	retained = false
-	if err := pin.valid(ctx); err != nil {
+	if err := phase.valid(ctx, pin); err != nil {
 		return true, err
 	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil && bitmapBytes != 0 {
