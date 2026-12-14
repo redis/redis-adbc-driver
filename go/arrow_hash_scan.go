@@ -74,6 +74,7 @@ type arrowHashScanMetrics struct {
 	managedWeightedJoinRows, managedWeightedProjectedJoinRows                                                  atomic.Int64
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
+	managedJoinedUnionFirstArmAdmission, managedJoinedUnionFirstArmFailure                                     atomic.Int64
 	managedJoinedUnionAdmission                                                                                atomic.Int64
 	managedJoinedUnionArms, managedExpandedJoinPlans                                                           atomic.Int64
 	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                       atomic.Int64
@@ -185,6 +186,9 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"managed_joined_union_arms":      m.managedJoinedUnionArms.Load(),
 		"managed_joined_union_admission": m.managedJoinedUnionAdmission.Load(),
+
+		"managed_joined_union_first_arm_admission": m.managedJoinedUnionFirstArmAdmission.Load(),
+		"managed_joined_union_first_arm_failure":   m.managedJoinedUnionFirstArmFailure.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),

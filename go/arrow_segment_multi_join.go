@@ -218,6 +218,8 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
+	trace := joinedUnionNativeTraceOf(env.ctx)
+	trace.reached(joinedUnionNativeOrder)
 	bound, ok := bindArrowFixedPlanOptions(plan, wherePlan{residual: andAll(numeric)}, aggs, env, true, false, true, supportsProjection)
 	if !ok {
 		return bound, program, choice, false
@@ -227,6 +229,7 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 			return bound, program, choice, false
 		}
 	}
+	trace.reached(joinedUnionNativeAggregate)
 	for i, col := range textColumns {
 		textFilters[i].Field = bound.slot(col)
 	}
@@ -260,6 +263,9 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 	for i, name := range bound.fields {
 		relation, col, found := side(name)
 		if !found || col.MissingThrough != 0 || col.Type.Alias != "" || col.Encoding != "" {
+			if trace != nil {
+				trace.failure = joinedUnionNativeFieldMetadata
+			}
 			return bound, program, choice, false
 		}
 		p := views[relation].SnapshotArrow
@@ -267,13 +273,23 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 		if scale := bound.spec.Scales[i]; scale != nil {
 			got, present := p.columnScale(field)
 			if !present || got != *scale {
+				if trace != nil {
+					trace.failure = joinedUnionNativeFieldMissing
+					if present {
+						trace.failure = joinedUnionNativeScaleMismatch
+					}
+				}
 				return bound, program, choice, false
 			}
 		} else if !p.Strings[field] {
+			if trace != nil {
+				trace.failure = joinedUnionNativeFieldMissing
+			}
 			return bound, program, choice, false
 		}
 		program.Fields = append(program.Fields, arrowTableJoinField{Name: field, Relation: order[relation]})
 	}
+	trace.reached(joinedUnionNativeProjection)
 	// The merged groups can span many small module replies. Bound retained
 	// groups and accumulator slots independently of page and wire budgets.
 	maxGroups := 32 * 1024

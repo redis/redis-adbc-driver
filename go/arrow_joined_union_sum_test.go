@@ -4,9 +4,13 @@
 package redis
 
 import (
+	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
 )
 
 const joinedUnionSumInput = `SELECT f.price AS price,f.sold,f.item,f.time
@@ -82,10 +86,47 @@ func TestJoinedUnionSumTarget(t *testing.T) {
 	}
 }
 
+func TestJoinedUnionNativeTrace(t *testing.T) {
+	for _, tt := range []struct {
+		err  error
+		want int64
+	}{
+		{nil, 0},
+		{errArrowFixedBudget, joinedUnionNativeBudget},
+		{errors.New("ERR Arrow HASH aggregate value exceeds fixed-point budget"), joinedUnionNativeBudget},
+		{errors.New("ERR Arrow segment table join unavailable"), joinedUnionNativeUnavailable},
+		{errors.New("ERR Arrow segment worker queue is full"), joinedUnionNativeQueueFull},
+		{errors.New("NOPERM protected"), joinedUnionNativeDenied},
+		{errors.New("ERR unknown command"), joinedUnionNativeUnsupported},
+		{errorf(adbc.StatusInvalidData, "malformed native reply"), joinedUnionNativeInvalidData},
+		{context.Canceled, joinedUnionNativeCanceled},
+		{errors.New("unexpected"), joinedUnionNativeOther},
+	} {
+		trace := new(joinedUnionNativeTrace)
+		trace.reached(joinedUnionNativeEntered)
+		trace.reached(joinedUnionNativePrepareSent)
+		trace.failed(tt.err)
+		trace.failed(nil)
+		if trace.milestones != joinedUnionNativeEntered|joinedUnionNativePrepareSent || trace.failure != tt.want {
+			t.Fatalf("err %v: unexpected bounded trace %#v", tt.err, trace)
+		}
+		if tt.err != nil {
+			trace.failed(context.Canceled)
+			if trace.failure != tt.want {
+				t.Fatalf("err %v: first failure was overwritten", tt.err)
+			}
+		}
+	}
+	var absent *joinedUnionNativeTrace
+	absent.reached(joinedUnionNativeEntered)
+	absent.failed(context.Canceled)
+}
+
 func TestArrowJoinedUnionSumLive(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_JOINED_UNION_SUM_EXTERNAL_TEST") != "1" {
 		t.Skip("requires Redis Software with native multiway joins")
 	}
+	t.Setenv(joinedUnionNativeTraceOption, "1")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_joinsum_w:sold,item,time,price;public.it_joinsum_c:sold,item,time,price;"+
 		"public.it_joinsum_s:sold,item,time,price;public.it_joinsum_d:yr,k,mon;public.it_joinsum_i:k,manager,brand_id,brand;"+
@@ -117,9 +158,17 @@ func TestArrowJoinedUnionSumLive(t *testing.T) {
 			t.Fatalf("mode %s: native UNION arms=%d admission=%#x native attempts=%d",
 				mode, m["managed_joined_union_arms"], m["managed_joined_union_admission"], m["managed_multi_join_attempts"])
 		}
+		firstArm := m["managed_joined_union_first_arm_admission"]
+		const requiredMilestones = joinedUnionNativeEntered | joinedUnionNativePrepareSent |
+			joinedUnionNativePrepareAccepted | joinedUnionNativeProbeCompleted | joinedUnionNativeArmCompleted
+		if mode == "1" && firstArm&requiredMilestones != requiredMilestones ||
+			mode == "0" && firstArm != 0 || m["managed_joined_union_first_arm_failure"] != 0 {
+			t.Fatalf("mode %s: first native arm trace=%#x failure=%d", mode, firstArm, m["managed_joined_union_first_arm_failure"])
+		}
 		for _, query := range []string{fallback, coerce} {
 			h.expectRows(query, want...)
-			if m := projectedJoinMetrics(t, h, query); m["managed_joined_union_arms"] != 0 {
+			if m := projectedJoinMetrics(t, h, query); m["managed_joined_union_arms"] != 0 ||
+				m["managed_joined_union_first_arm_admission"] != 0 || m["managed_joined_union_first_arm_failure"] != 0 {
 				t.Fatalf("fallback must use the ordinary lazy UNION: %v", m)
 			}
 		}

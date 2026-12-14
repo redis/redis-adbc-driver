@@ -5,9 +5,13 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strconv"
+	"strings"
+
+	"github.com/apache/arrow-adbc/go/adbc"
 )
 
 const arrowJoinedUnionArms = 3
@@ -35,6 +39,97 @@ const (
 func recordJoinedUnionAdmission(ctx context.Context, step int64) {
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.managedJoinedUnionAdmission.Or(step)
+	}
+}
+
+// The separate first-arm observer leaves the original thirteen-bit receipt intact.
+const joinedUnionNativeTraceOption = "REDIS_ARROW_JOINED_UNION_NATIVE_TRACE"
+
+const (
+	joinedUnionNativeEntered = 1 << iota
+	joinedUnionNativeSources
+	joinedUnionNativeOrder
+	joinedUnionNativeAggregate
+	joinedUnionNativeProjection
+	joinedUnionNativeBound
+	joinedUnionNativePayload
+	joinedUnionNativePrepareSent
+	joinedUnionNativePrepareAccepted
+	joinedUnionNativeProbeSent
+	joinedUnionNativeProbeCompleted
+	joinedUnionNativeArmCompleted
+)
+
+const (
+	joinedUnionNativeBudget = 1 + iota
+	joinedUnionNativeUnavailable
+	joinedUnionNativeQueueFull
+	joinedUnionNativeDenied
+	joinedUnionNativeUnsupported
+	joinedUnionNativeInvalidData
+	joinedUnionNativeCanceled
+	joinedUnionNativeOther
+	joinedUnionNativeFieldMetadata
+	joinedUnionNativeFieldMissing
+	joinedUnionNativeScaleMismatch
+)
+
+type joinedUnionNativeTraceKey struct{}
+
+type joinedUnionNativeTrace struct {
+	milestones int64
+	failure    int64
+}
+
+func joinedUnionNativeTraceOf(ctx context.Context) *joinedUnionNativeTrace {
+	if ctx == nil {
+		return nil
+	}
+	trace, _ := ctx.Value(joinedUnionNativeTraceKey{}).(*joinedUnionNativeTrace)
+	return trace
+}
+
+func (t *joinedUnionNativeTrace) reached(stage int64) {
+	if t != nil {
+		t.milestones |= stage
+	}
+}
+
+func (t *joinedUnionNativeTrace) failed(err error) {
+	if t == nil || t.failure != 0 || err == nil {
+		return
+	}
+	message := strings.TrimPrefix(err.Error(), "ERR ")
+	switch {
+	case errors.Is(err, errArrowFixedBudget), message == "Arrow HASH aggregate value exceeds fixed-point budget":
+		t.failure = joinedUnionNativeBudget
+	case message == "Arrow segment table join unavailable":
+		t.failure = joinedUnionNativeUnavailable
+	case message == "Arrow segment worker queue is full":
+		t.failure = joinedUnionNativeQueueFull
+	case strings.HasPrefix(err.Error(), "NOPERM "):
+		t.failure = joinedUnionNativeDenied
+	case strings.HasPrefix(err.Error(), "ERR unknown command"):
+		t.failure = joinedUnionNativeUnsupported
+	case message == "invalid Arrow segment table join":
+		t.failure = joinedUnionNativeInvalidData
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		t.failure = joinedUnionNativeCanceled
+	default:
+		var status adbc.Error
+		if errors.As(err, &status) {
+			switch status.Code {
+			case adbc.StatusInvalidData:
+				t.failure = joinedUnionNativeInvalidData
+			case adbc.StatusCancelled, adbc.StatusTimeout:
+				t.failure = joinedUnionNativeCanceled
+			case adbc.StatusUnauthorized, adbc.StatusUnauthenticated:
+				t.failure = joinedUnionNativeDenied
+			}
+		}
+		if t.failure == 0 {
+			t.failure = joinedUnionNativeOther
+		}
 	}
 }
 
@@ -251,9 +346,24 @@ func (e *executor) arrowJoinedUnionAggregate(ctx context.Context, plan *selectPl
 	var out []aggGroup
 	var accumulators []*accumulator
 	keys := make([]Value, len(groups))
-	for _, arm := range branches {
+	for i, arm := range branches {
 		armCtx := context.WithValue(ctx, arrowJoinedUnionArmLimitKey{}, arm.plan)
+		var trace *joinedUnionNativeTrace
+		if i == 0 && os.Getenv(joinedUnionNativeTraceOption) == "1" {
+			trace = &joinedUnionNativeTrace{}
+			armCtx = context.WithValue(armCtx, joinedUnionNativeTraceKey{}, trace)
+		}
 		partial, used, err := e.arrowSegmentTableJoin(armCtx, arm.plan, wherePlan{residual: arm.plan.sel.Where}, []*Func{arm.sum}, nil)
+		if trace != nil {
+			trace.failed(err)
+			if used && err == nil {
+				trace.reached(joinedUnionNativeArmCompleted)
+			}
+			if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+				m.managedJoinedUnionFirstArmAdmission.Store(trace.milestones)
+				m.managedJoinedUnionFirstArmFailure.Store(trace.failure)
+			}
+		}
 		if err != nil || !used {
 			return nil, false, cancelled(ctx)
 		}
