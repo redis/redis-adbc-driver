@@ -140,6 +140,7 @@ type arrowHashScanMetrics struct {
 	orderedPrefixArmSumRows                                                                                    atomic.Int64
 	windowPrefixAggregateRows, windowCompactSumRows, windowSharedFrameRows                                     atomic.Int64
 	windowFixedWidthSortPartitions, windowPeerLayoutSkippedRows                                                atomic.Int64
+	windowPartitionDecimalAverageRows, windowPartitionDecimalAverageResults                                    atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
 	segmentRangeCountPages, segmentRangeCountRows, segmentRangeCountRetainedRows, segmentRangeCountReplyBytes  atomic.Int64
 	segmentRangeCountProbes, segmentRangeCountInputs, segmentLeftPairCountProbes                               atomic.Int64
@@ -418,6 +419,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"shard_candidate_search_sync": m.shardCandidateSearchSync.Load(), "shard_candidate_search_async": m.shardCandidateSearchAsync.Load(),
 		"shard_cursor_pages": m.shardCursorPages.Load(), "shard_cursor_rows": m.shardCursorRows.Load(),
 		"shard_cursor_search_pages": m.shardCursorSearchPages.Load(), "shard_cursor_aggregate_pages": m.shardCursorAggregatePages.Load(),
+
+		"window_partition_decimal_average_rows":    m.windowPartitionDecimalAverageRows.Load(),
+		"window_partition_decimal_average_results": m.windowPartitionDecimalAverageResults.Load(),
 
 		"bounded_join_search_cost_probes":         m.boundedJoinSearchCostProbes.Load(),
 		"bounded_join_search_cost_counts_skipped": m.boundedJoinSearchCostCountsSkipped.Load(),
