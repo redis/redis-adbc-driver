@@ -81,8 +81,18 @@
   "driver": "c5e34a7f87d832fbe836c2bbbcb33f5f9e701277",
   "driver_review": "f7a8044fa9d5c5f4c57715668f7251ba03dfd6f0",
   "exact_independent_postgresql": true,
+  "focused_go_existing_compatible_dedicated_fixture": {
+    "driver": "c5e34a7f87d832fbe836c2bbbcb33f5f9e701277",
+    "live_fixture_module": "3e8939714325480339b24c0056304db6a27032d7",
+    "proved": true,
+    "qpf4_verified": true,
+    "tests": {
+      "TestBindProjectedRepeatedRollupSum": true,
+      "TestRepeatedRollupFactProbeChoice": true,
+      "TestRepeatedRollupFactProbeLive": true
+    }
+  },
   "focused_go_not_invoked_by_original_controller": true,
-  "focused_go_rerun_pending": true,
   "module": "41c43fe8597ebf39b0414797445ac76ed9b0f84e",
   "normalized_result_sha256": "8d7dd76c9a01c2a93a27ce006832dad06a42651cb3172d2dc8b2f4beba429524",
   "official_exact_all_four": true,
