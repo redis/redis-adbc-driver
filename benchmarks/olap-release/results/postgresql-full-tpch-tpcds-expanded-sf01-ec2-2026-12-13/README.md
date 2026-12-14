@@ -229,6 +229,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Pipeline up to eight native probes per exchange | TPC-H Q5 | 32.979 ms | 32.233 ms | 25.017 ms |
 | Pipeline up to eight native probes per exchange | TPC-H Q10 | 50.218 ms | 44.767 ms | 47.213 ms |
 | Pipeline up to eight native probes per exchange | TPC-H Q12 | 34.753 ms | 34.955 ms | 25.554 ms |
+| Use same-scale exact Decimal coefficients in Arrow output | TPC-H Q11 | 25.096 ms | 24.508 ms | 17.902 ms |
 | Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
 | Try a typed slot for direct AVG and COUNT DISTINCT | TPC-DS Q28 | 327.788 ms | 328.407 ms | 132.917 ms |
 | Scan one retained Arrow projection for six exact decimal reductions | TPC-DS Q28 | 320.599 ms | 13.169 ms | 129.518 ms |
@@ -411,6 +412,8 @@ The deeper TPC-H probe pipeline kept all 45 probe commands and 180 pages for Q5 
 The wider TPC-H pair kept the four-command path and native top-K enabled in both settings. Q5 and Q10 each read 180 pages with 45 probe commands, and exchanges fell from 12 to seven. Q10 fell from 50.218 to 44.767 ms against PostgreSQL at 47.213 ms. Q5 improved to 32.233 ms against 25.017 ms and remained outside the margin. Q12 kept four exchanges and took 34.955 ms against 25.554 ms. All three results matched all four validators and independent PostgreSQL comparisons, including the SQL ordering checks. All eight canonical inputs and four focused Go tests passed. [Targeted validation record](wide-native-probe-pipeline-targeted-tpch-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1121)
 
 Separate untimed TPC-H phase reads matched Q4 and Q12 against PostgreSQL. Q4’s bitmap was 74,968 bytes. Its 23 probe commands read 180 pages in six waves, with 9.434 ms in probe requests and 1.845 ms across nine pin checks. Q12 spent 26.043 ms in native prepare and 9.503 ms probing, with 150,000 build rows, 100,440 probe rows, 16 partial groups and four exchanges. The official Q4, Q12, Q17 and Q19 results passed all four validators and all eight canonical inputs matched. Eight focused Go checks passed. The separate Q17 replay stopped at a Decimal-versus-binary64 comparison, and the companion loop skipped the Q19 replay. A preflight bundle correction and an exporter query-count correction preserved the original official records. [Targeted diagnostic record](native-join-phases-targeted-tpch-diagnostic.json)
+
+The Q11 output-conversion pair varied the exact Arrow Decimal switch while keeping typed native SUM and finish enabled. Redis went from 25.096 to 24.508 ms against PostgreSQL at 17.902 ms, leaving 1.606 ms outside the margin. Median allocation moved from 2.810 MB to 2.756 MB, and both settings kept the same native work and two exchanges. All 2,541 values and SQL-valid ordering matched, with all four validators, eight canonical inputs and four focused Go tests passing. The collector recorded the switch and native work. Separate runtime activation for output conversion was unavailable. [Targeted validation record](exact-arrow-decimal-result-targeted-tpch-q11-validation.json)
 
 ## PostgreSQL plan observations
 
