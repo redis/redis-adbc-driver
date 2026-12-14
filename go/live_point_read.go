@@ -116,17 +116,17 @@ func (e *executor) executeLivePointSelect(ctx context.Context, ps ParsedStmt, pa
 // HASH in one shard command. Ineligible routes use the ordinary identity checks.
 func (s *store) tryGuardedLivePoint(ctx context.Context, meta *tableMeta, keys []string) ([]aggRow, bool, error) {
 	conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl)
-	if conn == nil || !meta.Live || len(keys) != 1 || meta.livePointRegistration == "" ||
+	if conn == nil || !meta.Live || len(keys) != 1 || meta.liveRegistrationImage == "" ||
 		conn.arrowGuardedHashUnavailable.Load() {
 		return nil, false, nil
 	}
 	key := keys[0]
 	var reply *goredis.Cmd
-	if point, _ := ctx.Value(livePointReadKey{}).(*livePointRead); point != nil && key == point.key && point.registration == meta.livePointRegistration {
+	if point, _ := ctx.Value(livePointReadKey{}).(*livePointRead); point != nil && key == point.key && point.registration == meta.liveRegistrationImage {
 		reply = point.reply
 	}
 	if reply == nil {
-		reply = queueGuardedLiveHash(ctx, s.redis(ctx), liveRefOf(meta).registry(), key, meta.Name, meta.livePointRegistration)
+		reply = queueGuardedLiveHash(ctx, s.redis(ctx), liveRefOf(meta).registry(), key, meta.Name, meta.liveRegistrationImage)
 	}
 	if reply == nil {
 		return nil, false, nil

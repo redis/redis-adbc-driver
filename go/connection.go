@@ -31,6 +31,7 @@ import (
 
 type connectionImpl struct {
 	arrowGuardedHashUnavailable atomic.Bool
+	packedHashWritesUnavailable atomic.Bool
 	readSnapshotRetention       time.Duration
 	usage                       *usageTelemetry
 	rbac                        *rbacManager

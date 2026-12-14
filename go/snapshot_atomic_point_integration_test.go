@@ -56,8 +56,16 @@ func TestAtomicSnapshotPointObservesCurrentManagedAndUnmanagedRows(t *testing.T)
 		t.Fatal(err)
 	}
 	h.expectRows(unmanaged, "11")
-	if m := conn.aggregateMetrics.Load(); m == nil || m.atomicPointReads.Load() != 1 {
-		t.Fatal("warm unmanaged read did not use the atomic statement pin")
+	m := conn.aggregateMetrics.Load()
+	if m == nil {
+		t.Fatal("missing unmanaged point-read metrics")
+	}
+	// A Software proxy can route the application row and catalog to
+	// different shards. The warm read must still observe the new row after
+	// the atomic command receives a definite cross-slot refusal.
+	routed := conn.store.atomicUnmanagedRoutingUnavailable.Load()
+	if got := m.atomicPointReads.Load(); got != 1 && !(got == 0 && routed) {
+		t.Fatalf("unexpected unmanaged point-read path: %d atomic reads (routing unavailable: %v)", got, routed)
 	}
 	if err := raw.HDel(h.ctx, key, "v").Err(); err != nil {
 		t.Fatal(err)

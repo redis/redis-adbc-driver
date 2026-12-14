@@ -725,6 +725,10 @@ func (*rowReadHook) record(ctx context.Context, cmd goredis.Cmder) {
 	// These fixed-key reads prove immutable metadata presence/reference counts;
 	// they contain no table row values. Do not exempt other HMGET keys.
 	args := cmd.Args()
+	if name == "fcall" && len(args) > 1 && args[1] == snapshotAtomicPointDigest {
+		// The atomic point command can read one row after proving its statement pin.
+		name = "hmget"
+	}
 	if name == "fcall_ro" && len(args) > 3 && fmt.Sprint(args[1]) == hashBatchRead.Name() {
 		// Count submitted physical rows, preserving the existing no-read and
 		// candidate-bound assertions when HMGET runs inside the batch function.

@@ -46,6 +46,13 @@ func (s *store) writeSourceKeyRows(ctx context.Context, meta *tableMeta, rows []
 	}
 	ki, _ := meta.resolve(keyField)
 	var written int64
+	if replacement, _ := ctx.Value(unmanagedReplaceKey{}).(*unmanagedReplaceProgress); replacement == nil {
+		n, err := s.writePackedSourceRows(ctx, meta, rows, false)
+		if err != nil || n == int64(len(rows)) {
+			return n, err
+		}
+		written, rows = n, rows[n:]
+	}
 	for start := 0; start < len(rows); {
 		if meta.Live {
 			if err := cancelled(ctx); err != nil {
