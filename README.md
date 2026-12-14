@@ -277,6 +277,37 @@ host in separate runs. [Redis workload and reproduction steps](benchmarks/table-
 
 ### OLTP inserts
 
+The December 14 local run compared SQL `INSERT`, Arrow-bound ADBC append, and
+direct `ARROW.INGEST HASH` for live and unmanaged tables. The guarded driver
+batch brought live SQL visibility from **145.057 s to 3.860 s**. It checks the
+live registration and inserts up to 128 rows in one shard command. The Arrow
+module change reuses HASH field names within each request and reduced direct
+write acknowledgement time by about 4–5% in this run.
+
+| Table mode and write path | Main write (s) | Main SQL visibility (s) | Candidate write (s) | Candidate SQL visibility (s) |
+|---|---:|---:|---:|---:|
+| Live SQL INSERT | 144.302 | 145.057 | 3.177 | 3.860 |
+| Live Arrow-bound ADBC append | 3.485 | 4.123 | — | — |
+| Live direct Arrow module | 1.184 | 1.840 | 1.133 | 1.884 |
+| Unmanaged SQL INSERT | 2.922 | 2.975 | — | — |
+| Unmanaged Arrow-bound ADBC append | 2.450 | 2.504 | — | — |
+| Unmanaged direct Arrow module | 1.139 | 1.193 | 1.082 | 1.142 |
+
+Each value is the median of three trials. One writer used persistent
+connections and inserted 10,000 new rows in ten 1,000-row batches, using the
+105-column December 8 fixture plus its ordinal field. Write time includes
+client conversion and write acknowledgement. SQL visibility includes Search
+index readiness and a successful SQL count of all 10,000 rows. Every trial
+verified the full typed SQL result and native HASH contents.
+
+The local Arm64 run used Redis Software 8.8.0 on one RAM shard with TLS and
+verified active 4× QPF. The baseline used driver main `6f30deed` and Arrow
+module main `266169d`. Candidate measurements cover guarded live SQL and direct
+module ingestion. Direct module ingestion writes application HASHes outside
+the ADBC write path. [Fixture and original benchmark methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
+
+#### December 8 EC2 insert results
+
 | Workload | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
 |---|---:|---:|---:|---:|
 | Insert 10K rows, median total (s) | 7.656 | 6.107 | 11.608 | 4.775 |

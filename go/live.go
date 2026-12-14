@@ -470,14 +470,19 @@ func (s *store) liveNames(ctx context.Context, ref liveRef) ([]string, error) {
 }
 
 func (s *store) checkLiveIdentity(ctx context.Context, m *tableMeta) error {
-	_, r, err := s.readLiveRecord(ctx, liveRefOf(m), m.Name)
+	_, err := s.liveIdentity(ctx, m)
+	return err
+}
+
+func (s *store) liveIdentity(ctx context.Context, m *tableMeta) (string, error) {
+	raw, r, err := s.readLiveRecord(ctx, liveRefOf(m), m.Name)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if r.State != "ready" || r.Meta.prefix() != m.prefix() || r.Meta.index() != m.index() || r.Meta.LiveVersion != m.LiveVersion {
-		return errorf(adbc.StatusInvalidState, "live registration changed during execution")
+		return "", errorf(adbc.StatusInvalidState, "live registration changed during execution")
 	}
-	return nil
+	return raw, nil
 }
 
 // Search aggregate LOAD @__key can return NULL for binary document keys. Keep

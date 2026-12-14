@@ -163,7 +163,7 @@ func runAtomicPointFunction(ctx context.Context, client goredis.UniversalClient,
 	}
 	values, err := command.Slice()
 	if err != nil {
-		if atomicPointRoutingRefusal(err) {
+		if redisCrossSlotRefusal(err) {
 			if directory == "" {
 				pin.store.atomicUnmanagedRoutingUnavailable.Store(true)
 			}
