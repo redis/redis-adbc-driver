@@ -85,6 +85,7 @@ type arrowHashScanMetrics struct {
 	managedThirdKeyJoinPlans, managedThirdKeyJoinTuples, managedThirdKeyJoinMatchedRows                        atomic.Int64
 	managedIntegerRangeGroupPlans                                                                              atomic.Int64
 	managedOuterFactFixedSums                                                                                  atomic.Int64
+	weightedAverageRollupPlans, weightedAverageRollupKeys, weightedAverageRollupGroups                         atomic.Int64
 	managedCandidateKeyCountJoins, managedCandidateKeyCountKeys                                                atomic.Int64
 	managedIdenticalRankMemberships                                                                            atomic.Int64
 	managedNonNullPrefixRollups, managedNonNullPrefixRollupExcludedGroups                                      atomic.Int64
@@ -241,6 +242,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_expanded_join_plans":          m.managedExpandedJoinPlans.Load(),
 		"managed_integer_range_group_plans":    m.managedIntegerRangeGroupPlans.Load(),
 		"managed_outer_fact_fixed_sums":        m.managedOuterFactFixedSums.Load(),
+		"weighted_average_rollup_plans":        m.weightedAverageRollupPlans.Load(),
+		"weighted_average_rollup_keys":         m.weightedAverageRollupKeys.Load(),
+		"weighted_average_rollup_groups":       m.weightedAverageRollupGroups.Load(),
 		"managed_candidate_key_count_joins":    m.managedCandidateKeyCountJoins.Load(),
 		"managed_candidate_key_count_keys":     m.managedCandidateKeyCountKeys.Load(),
 		"managed_join_predicate_pruned_pages":  m.managedJoinPredicatePrunedPages.Load(),
