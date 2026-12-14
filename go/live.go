@@ -416,7 +416,9 @@ func (s *store) liveTable(ctx context.Context, ref liveRef, name string) (*table
 	}
 	if point != nil {
 		s.livePointHint.Store(&livePointIndexHint{ref, name, r.Meta.index(), r.Meta.prefix(), raw})
-		r.Meta.livePointRegistration = raw
+	}
+	if _, packed := ctx.Value(packedHashWritesKey{}).(*connectionImpl); point != nil || packed {
+		r.Meta.liveRegistrationImage = raw
 	}
 	r.Meta.readAt = time.Now()
 	hydrateCatalogOIDs(r.Meta)

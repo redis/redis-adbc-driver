@@ -94,7 +94,8 @@ const (
 	// Redis, or Redis Cloud / Redis Software through their proxy); "true"
 	// forces the cluster client; "false" forces the single-endpoint client.
 	OptionStringCluster = "adbc.redis.cluster"
-	// OptionStringBackend selects native or direct RESP3 with Arrow scans.
+	// OptionStringBackend selects native or direct RESP3 with Arrow scans and
+	// optional packed source HASH inserts on eligible RAM databases.
 	OptionStringBackend = "adbc.redis.backend"
 
 	// OptionStringTLSCAFile (database) selects a PEM trust bundle for rediss.

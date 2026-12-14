@@ -277,25 +277,33 @@ host in separate runs. [Redis workload and reproduction steps](benchmarks/table-
 
 ### OLTP inserts
 
-The December 14 local run used
+The December 14 local run compared packed writes against
 [driver main `be2b8fdf`](https://github.com/redis/redis-adbc-driver/commit/be2b8fdfbbf9b6ab45cafd67312831bdcd99c5d7)
-and [Arrow module main `ea8b346d`](https://github.com/Redislabs-Solution-Architects/apachearrow-module/commit/ea8b346d20407f3d5cb58b4bfc1a8464ed745937).
-PostgreSQL 18.7 had the shortest time to SQL visibility in this run. Arrow-bound
-ADBC append took 0.128 s on PostgreSQL and 2.469 s on Redis unmanaged.
-The fastest Redis path was direct Arrow module ingestion into unmanaged HASHes
-at 1.152 s.
+on the same fixture. Both used `adbc.redis.backend=arrow`. The packed path
+uses a module built on [Arrow module main `ea8b346d`](https://github.com/Redislabs-Solution-Architects/apachearrow-module/commit/ea8b346d20407f3d5cb58b4bfc1a8464ed745937).
+It sends field names once per batch and checks live registration before creating
+rows. Live Arrow-bound ADBC write time fell 36.5%, from 3.634 s to 2.308 s.
+Unmanaged Arrow-bound ADBC write time fell 15.6%, from 2.451 s to 2.070 s.
 
-| Database and write path | Write acknowledged (s) | SQL visibility (s) |
+| Redis write path | Main write (s) | Main SQL visibility (s) | Packed write (s) | Packed SQL visibility (s) |
+|---|---:|---:|---:|---:|
+| Live SQL INSERT | 3.209 | 3.879 | 2.660 | 3.338 |
+| Live Arrow-bound ADBC append | 3.634 | 4.296 | 2.308 | 2.982 |
+| Unmanaged SQL INSERT | 3.024 | 3.078 | 2.642 | 2.696 |
+| Unmanaged Arrow-bound ADBC append | 2.451 | 2.509 | 2.070 | 2.122 |
+
+| Direct Redis and PostgreSQL controls | Write acknowledged (s) | SQL visibility (s) |
 |---|---:|---:|
-| Redis live, SQL INSERT | 3.148 | 3.818 |
-| Redis live, Arrow-bound ADBC append | 3.537 | 4.212 |
-| Redis live, direct Arrow module | 1.138 | 1.785 |
-| Redis unmanaged, SQL INSERT | 2.939 | 2.990 |
-| Redis unmanaged, Arrow-bound ADBC append | 2.412 | 2.469 |
-| Redis unmanaged, direct Arrow module | 1.099 | 1.152 |
-| PostgreSQL, SQL INSERT | 0.930 | 0.931 |
-| PostgreSQL, psycopg COPY FROM STDIN | 0.312 | 0.314 |
-| PostgreSQL, Arrow-bound ADBC append | 0.126 | 0.128 |
+| Redis live, direct Arrow module | 1.135 | 1.807 |
+| Redis unmanaged, direct Arrow module | 1.090 | 1.141 |
+| PostgreSQL, SQL INSERT | 0.961 | 0.962 |
+| PostgreSQL, psycopg COPY FROM STDIN | 0.331 | 0.332 |
+| PostgreSQL, Arrow-bound ADBC append | 0.127 | 0.128 |
+
+PostgreSQL COPY acknowledged writes in 0.331 s. Packed Arrow-bound ADBC took
+about 7.0× that time for Redis live tables and 6.3× for Redis unmanaged tables.
+Direct module ingestion used `ARROW.INGEST HASH` to write application HASHes
+outside the ADBC write path.
 
 Each timing is the median of three trials after one warmup. One writer inserted
 10,000 new rows in ten 1,000-row batches over persistent TLS connections on
@@ -303,20 +311,20 @@ the same Arm64 host. The input was the 105-column December 8 fixture plus its
 ordinal field. Write time includes client conversion, submission, and
 acknowledgement. SQL visibility also includes a successful count of all rows
 and, for Redis, Search index readiness. Every trial verified all typed values
-outside the timed intervals. Direct module ingestion uses `ARROW.INGEST HASH`
-to write application HASHes outside the ADBC write path.
+outside the timed intervals.
 [Fixture and original benchmark methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
 
 Redis Software 8.8.0 ran on one RAM shard with persistence disabled, verified
-active 4× QPF, and Search indexes on the registered HASHes. PostgreSQL used a
-logged table with a primary key on the destination key and an index on the
+active 4× QPF, and Search indexes on the registered HASHes. PostgreSQL 18.7 used
+a logged table with a primary key on the destination key and an index on the
 ordinal field. The PostgreSQL clients were psycopg 3.3.10 and ADBC 1.13.0.
 The server used `fsync=on`, `synchronous_commit=on`, and `full_page_writes=on`.
 A separate PostgreSQL connection verified visibility after the writes committed.
 
 #### PostgreSQL unlogged control
 
-The unlogged table used the same indexes, data, clients, and batches.
+An earlier December 14 run used an unlogged table with the same indexes, data,
+clients, and batch sizes.
 
 | PostgreSQL write path | Write acknowledged (s) | SQL visibility (s) |
 |---|---:|---:|

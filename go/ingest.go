@@ -46,7 +46,7 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 	if transport != nil {
 		defer transport.finish()
 	}
-	ctx, cancel := statementOperationContext(s.statementTimeoutContext(ctx), s.conn.sess)
+	ctx, cancel := statementOperationContext(s.conn.packedHashWritesContext(s.statementTimeoutContext(ctx)), s.conn.sess)
 	defer cancel()
 	if s.params == nil {
 		return -1, errorf(adbc.StatusInvalidState, "bulk ingest requires data to be bound")

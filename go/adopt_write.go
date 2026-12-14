@@ -99,10 +99,27 @@ func (s *store) prepareKeyRows(ctx context.Context, meta *tableMeta, rows [][]Va
 	}
 	// Preflight the complete batch; the script also checks atomically at write
 	// time, since application writers do not coordinate with this driver.
+	conn, _ := ctx.Value(packedHashWritesKey{}).(*connectionImpl)
 	for start := 0; start < len(rows); start += pipelineChunk {
+		batch := rows[start:min(start+pipelineChunk, len(rows))]
+		if conn != nil && !conn.packedHashWritesUnavailable.Load() && !s.flexEnabled() && len(batch) > 1 {
+			keys := make([]string, len(batch))
+			for i, row := range batch {
+				keys[i] = row[ki].S
+			}
+			n, err := s.client.Exists(ctx, keys...).Result()
+			if err == nil && n == 0 {
+				continue
+			}
+			// A positive count or a multi-key routing/ACL refusal needs the
+			// per-key preflight to preserve its collision and error ordering.
+			if err := cancelled(ctx); err != nil {
+				return err
+			}
+		}
 		pipe := s.client.Pipeline()
 		var cmds []*goredis.IntCmd
-		for _, row := range rows[start:min(start+pipelineChunk, len(rows))] {
+		for _, row := range batch {
 			cmds = append(cmds, pipe.Exists(ctx, row[ki].S))
 		}
 		if _, err := pipe.Exec(ctx); err != nil {
@@ -150,16 +167,22 @@ func (s *store) writeKeyRows(ctx context.Context, meta *tableMeta, rows [][]Valu
 	}
 	var written int64
 	if meta.Live {
-		n, err := s.writeLiveInsertBatches(ctx, meta, rows, ki)
+		n, err := s.writePackedSourceRows(ctx, meta, rows, true)
 		if err != nil || n == int64(len(rows)) {
 			return n, err
 		}
-		if n != 0 {
+		written, rows = n, rows[n:]
+		n, err = s.writeLiveInsertBatches(ctx, meta, rows, ki)
+		written += n
+		if err != nil || n == int64(len(rows)) {
+			return written, err
+		}
+		if written != 0 {
 			if err := s.checkLiveIdentity(ctx, meta); err != nil {
-				return n, err
+				return written, err
 			}
 		}
-		written, rows = n, rows[n:]
+		rows = rows[n:]
 	}
 	for _, row := range rows {
 		if err := s.checkWritten(ctx, meta); err != nil {

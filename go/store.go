@@ -224,7 +224,7 @@ type tableMeta struct {
 	// LiveVersion changes with Arrow replacement, including identical schemas.
 	// Unlike columns, it survives query projection/aliasing unchanged.
 	LiveVersion           string `json:"live_version,omitempty"`
-	livePointRegistration string // native registration reply, retained only for one direct point statement
+	liveRegistrationImage string // native registration reply for one guarded statement
 	// LiveSchemaID identifies a named live schema's registry. Stored records
 	// keep an empty Schema; readers restore the current logical schema name.
 	// Empty for redis_live, whose records keep their original schema field.
