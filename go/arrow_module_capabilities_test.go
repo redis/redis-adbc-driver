@@ -18,6 +18,7 @@ import (
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
 	compact, joinAnti, joinDateSets                                    bool
+	missingPositivePlan, missingPositiveExecution                      bool
 	wideProjections                                                    bool
 	optionalLimit                                                      int
 	calls                                                              int
@@ -58,6 +59,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.compact
 			case arrowTableJoinAntiPlanCommand:
 				present = h.joinAnti
+			case arrowPositiveJoinPlanCommand:
+				present = !h.missingPositivePlan
+			case arrowPositiveJoinCommand:
+				present = !h.missingPositiveExecution
 			case arrowTableJoinDateSetCommand:
 				present = h.joinDateSets
 			case arrowTableJoinExpressionCommand:
@@ -300,7 +305,7 @@ func TestArrowModuleV10DateSetCapability(t *testing.T) {
 		present bool
 		limit   int
 		want    bool
-	}{{true, 23, true}, {false, 23, false}, {true, 22, false}} {
+	}{{true, 25, true}, {false, 25, false}, {true, 24, false}} {
 		client := newDirectRedisClient(nil, timeouts{})
 		client.AddHook(&arrowModuleCapabilityReplies{joinDateSets: tc.present, optionalLimit: tc.limit})
 		if err := checkArrowModule(context.Background(), client); err != nil {
@@ -309,6 +314,26 @@ func TestArrowModuleV10DateSetCapability(t *testing.T) {
 		if !client.segmentJoinIntegerSets || client.segmentJoinDateSets != tc.want {
 			t.Fatalf("V9=%v V10=%v, want V9=true V10=%v",
 				client.segmentJoinIntegerSets, client.segmentJoinDateSets, tc.want)
+		}
+	}
+}
+
+func TestArrowModulePositiveJoinAndDateSetsAreIndependent(t *testing.T) {
+	for mask := 0; mask < 8; mask++ {
+		for limit := 21; limit <= 25; limit++ {
+			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
+				replies := &arrowModuleCapabilityReplies{missingPositivePlan: mask&1 == 0, missingPositiveExecution: mask&2 == 0, joinDateSets: mask&4 != 0, optionalLimit: limit}
+				client := newDirectRedisClient(nil, timeouts{})
+				client.AddHook(replies)
+				if err := checkArrowModule(context.Background(), client); err != nil {
+					t.Fatal(err)
+				}
+				wantPositive := !replies.missingPositivePlan && !replies.missingPositiveExecution && limit >= 24
+				wantDates := replies.joinDateSets && limit >= 25
+				if client.segmentPositiveJoin != wantPositive || client.segmentJoinDateSets != wantDates || client.segmentJoinIntegerSets != (limit >= 22) {
+					t.Fatalf("positive=%v dates=%v integers=%v, want positive=%v dates=%v integers=%v", client.segmentPositiveJoin, client.segmentJoinDateSets, client.segmentJoinIntegerSets, wantPositive, wantDates, limit >= 22)
+				}
+			})
 		}
 	}
 }

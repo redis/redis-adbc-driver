@@ -215,6 +215,12 @@ func bindArrowTableJoinSelectors(plan *selectPlan, wp wherePlan, aggs []*Func, e
 					continue
 				}
 			}
+			if !program.Left {
+				if lo, hi, ok := arrowContiguousIntegerBounds(plan.meta, expr, env); ok {
+					filters = append(filters, lo, hi)
+					continue
+				}
+			}
 			filters = append(filters, expr)
 		}
 	}
@@ -595,6 +601,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	fixedGroups := !slices.ContainsFunc(bound.groups, func(col columnMeta) bool {
 		return !col.Type.Kind.isInteger() && col.Type.Kind != KindDate
 	})
+	expandedSingleton := ctx.Value(expandedSingletonGroupsKey{}) != nil && direct.segmentJoinProjection &&
+		fixedGroups && len(bound.groups) == 1 && len(aggs) <= 2
+	if expandedSingleton {
+		// A later HAVING filter may keep only a few groups. Admit bounded
+		// native partials for the complete grouped input before that filter.
+		bound.groupLimit = max(bound.groupLimit, arrowExtendedJoinGroupLimit)
+	}
 	if keysOnly && !fixedGroups {
 		return nil, false, nil
 	}
@@ -663,7 +676,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if expanded {
 		prepare = arrowTableJoinExpandedCommand
 	}
-	if len(program.GroupYears) > 0 || len(bound.groups) > 4 ||
+	if expandedSingleton || len(program.GroupYears) > 0 || len(bound.groups) > 4 ||
 		slices.ContainsFunc(bound.groups, func(c columnMeta) bool { return c.Type.Kind == KindDecimal }) ||
 		slices.ContainsFunc(program.TextFilters, func(f arrowMultiJoinTextFilter) bool { return f.Op == "like" || f.Op == "not_like" }) {
 		prepare = arrowTableJoinProjectionCommand
@@ -1020,6 +1033,19 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	if compact != nil {
 		used, err := read(compact.read)
+		if errors.Is(err, errArrowFixedBudget) {
+			return nil, false, nil
+		}
+		return nil, used, err
+	}
+	if capture, _ := ctx.Value(compactItemHavingKey{}).(*compactItemHavingCapture); capture != nil && capture.plan == plan {
+		if len(bound.groups) != 2 || bound.groups[0].Type != capture.keyType ||
+			bound.groups[1].Type != capture.dateType || len(bound.types) != 1 {
+			return nil, false, nil
+		}
+		used, err := read(func(batch arrow.RecordBatch, rows int) error {
+			return capture.read(ctx, bound, batch, rows)
+		})
 		if errors.Is(err, errArrowFixedBudget) {
 			return nil, false, nil
 		}
