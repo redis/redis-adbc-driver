@@ -41,6 +41,7 @@ type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
 	joinedExistsSizing                                                                                         atomic.Pointer[joinedExistsSizingObserver]
+	joinedExistsNativeBeforeSizing                                                                             atomic.Int64
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
 	rollupNativeInternedGroups, positionalNativeRollupRows                                                     atomic.Int64
@@ -484,6 +485,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"window_partition_decimal_average_results": m.windowPartitionDecimalAverageResults.Load(),
 
 		"managed_table_join_build_bitmap_plans": m.managedTableJoinBuildBitmapPlans.Load(),
+		"joined_exists_native_before_sizing":    m.joinedExistsNativeBeforeSizing.Load(),
 		"managed_table_join_build_bitmap_keys":  m.managedTableJoinBuildBitmapKeys.Load(),
 		"managed_table_join_build_bitmap_bytes": m.managedTableJoinBuildBitmapBytes.Load(),
 	}
