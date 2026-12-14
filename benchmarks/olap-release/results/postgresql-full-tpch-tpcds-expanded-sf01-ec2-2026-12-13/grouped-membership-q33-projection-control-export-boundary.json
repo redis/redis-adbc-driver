@@ -40,5 +40,40 @@
     "verified_terminated_instances": 1
   },
   "postgresql_version": "18.7",
-  "scope": "TPC-DS SF 0.1 Q33 control only on dedicated Arm64 EC2"
+  "scope": "TPC-DS SF 0.1 Q33 control only on dedicated Arm64 EC2",
+  "separate_retry_startup_boundary": {
+    "original_sha256": {
+      "cleanup-receipt.json": "e5da690ce9bcdcbbb1e02160dcaab366c1f665debc98935b306c13be4fa799c4",
+      "q33-first-control-status-readonly.json": "5033403d1f9cb577a0f7e3a15520e61d28822d5572a8f488cfa2fbcf1d941e51"
+    },
+    "owned_cleanup": {
+      "elapsed_instance_minutes_upper_bound": 1.73,
+      "residual_root_volume_states": [],
+      "verified_at_utc": "2026-12-14T11:46:00.151787+00:00",
+      "verified_residual_network_interfaces": 0,
+      "verified_residual_root_volumes": 0,
+      "verified_terminated_instances": 1
+    },
+    "status": {
+      "after_dispatch_ssm_invocations": [
+        {
+          "is_last_logged_launch": false,
+          "plugin_output_bytes": 0,
+          "plugin_status": "Failed",
+          "requested_utc": "2026-12-14T03:43:38.334000-08:00",
+          "status": "Failed",
+          "status_detail": "Undeliverable"
+        }
+      ],
+      "forward_benchmark_attempt_proof_unavailable_without_successful_query_status": true,
+      "last_completed_local_command_was_prepare_dispatch": true,
+      "no_candidate_start_receipt": true,
+      "no_completed_result_archived": true,
+      "original_safe_exception": {
+        "safe_exception_type": "TimeoutError"
+      },
+      "prepare_dispatch_stdout_bytes": 0,
+      "read_only_verified_at": "2026-12-14T11:46:22.063713+00:00"
+    }
+  }
 }
