@@ -20,6 +20,38 @@ import (
 	"slices"
 )
 
+// These bits are emitted only for the untimed repeated-prefix admission observer.
+const (
+	repeatedPrefixGroupingEntry = 1 << iota
+	repeatedPrefixOrdinaryEligible
+	repeatedPrefixProjectedEligible
+	repeatedPrefixCountEligible
+	repeatedPrefixProof
+	repeatedPrefixNativeEntry
+	repeatedPrefixNativeSources
+	repeatedPrefixNativeBound
+	repeatedPrefixNativeCapture
+	repeatedPrefixTypedGroups
+	repeatedPrefixNumericRefusal
+	repeatedPrefixFinalRows
+)
+
+type repeatedPrefixAdmissionKey struct{}
+
+func repeatedPrefixAdmission(ctx context.Context) *arrowHashScanMetrics {
+	if os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_ADMISSION_TRACE") != "1" {
+		return nil
+	}
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	return metrics
+}
+
+func recordRepeatedPrefixAdmission(metrics *arrowHashScanMetrics, stage int64) {
+	if metrics != nil {
+		metrics.repeatedPrefixAdmission.Or(stage)
+	}
+}
+
 func (gp *groupingPlan) canReducePrefixRollup(types map[string]ColType, paramTypes []ColType) bool {
 	if len(gp.slots) < 2 || len(gp.sets) != len(gp.slots)+1 || len(gp.aggs) == 0 {
 		return false
@@ -108,15 +140,23 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 	if gp.base.meta.join == nil || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP") {
 		return nil, false, nil
 	}
+	trace := repeatedPrefixAdmission(ctx)
+	recordRepeatedPrefixAdmission(trace, repeatedPrefixProjectedEligible)
 	if os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_EXCLUDE_NULL_KEY") == "1" {
 		if rows, used, err := e.reduceProjectedPrefixRollupNonNull(ctx, gp, wp, params); used || err != nil {
 			return rows, used, err
 		}
 	}
 	if len(gp.aggs) != 1 {
-		if len(gp.aggs) > 1 && len(gp.aggs) <= 4 && os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM") == "1" &&
-			canShareProjectedRollupSum(gp, wp) {
-			return e.reduceProjectedPrefixRollupSharedSum(ctx, gp, wp, -1, params)
+		if len(gp.aggs) > 1 && len(gp.aggs) <= 4 && os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM") == "1" {
+			recordRepeatedPrefixAdmission(trace, repeatedPrefixCountEligible)
+			if canShareProjectedRollupSum(gp, wp) {
+				recordRepeatedPrefixAdmission(trace, repeatedPrefixProof)
+				if trace != nil {
+					ctx = context.WithValue(ctx, repeatedPrefixAdmissionKey{}, trace)
+				}
+				return e.reduceProjectedPrefixRollupSharedSum(ctx, gp, wp, -1, params)
+			}
 		}
 		return nil, false, nil
 	}

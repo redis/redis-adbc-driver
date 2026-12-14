@@ -93,18 +93,23 @@ func (e *executor) reduceProjectedPrefixRollupSharedSum(ctx context.Context, gp 
 	if !used || err != nil {
 		return nil, used, err
 	}
+	trace, _ := ctx.Value(repeatedPrefixAdmissionKey{}).(*arrowHashScanMetrics)
+	recordRepeatedPrefixAdmission(trace, repeatedPrefixNativeCapture)
 	groups, excluded, ok, err := projectedSharedRollupGroups(ctx, &shared, partials, exclusion)
 	if err != nil || !ok {
 		return nil, ok, err
 	}
+	recordRepeatedPrefixAdmission(trace, repeatedPrefixTypedGroups)
 	rows, err := finishPrefixRollup(ctx, &shared, e.newEnv(ctx, gp.base.meta.types(), params), groups)
 	if sqlState(err) == stateNumericRange {
+		recordRepeatedPrefixAdmission(trace, repeatedPrefixNumericRefusal)
 		// The ordinary path owns a surviving checked overflow.
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, true, err
 	}
+	recordRepeatedPrefixAdmission(trace, repeatedPrefixFinalRows)
 	if len(gp.aggs) > 1 {
 		for _, row := range rows {
 			value := row[shared.aggs[0].name]

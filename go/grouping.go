@@ -750,6 +750,8 @@ func (gp *groupingPlan) setPlan(set []int, input *tableMeta) *selectPlan {
 // (HAVING, windows, QUALIFY, ORDER BY, LIMIT) over it.
 func (e *executor) runGroupingSets(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
 	gp := plan.grouping
+	trace := repeatedPrefixAdmission(ctx)
+	recordRepeatedPrefixAdmission(trace, repeatedPrefixGroupingEntry)
 	// The sets the index can't compute read the same rows: if there are
 	// several, the rows are read once and each of those sets groups them.
 	var input *tableMeta
@@ -768,6 +770,7 @@ func (e *executor) runGroupingSets(ctx context.Context, plan *selectPlan, params
 		if n > 1 {
 			prefixRollup := n == len(gp.sets) && gp.canReducePrefixRollup(meta.types(), e.paramTypes)
 			if prefixRollup {
+				recordRepeatedPrefixAdmission(trace, repeatedPrefixOrdinaryEligible)
 				rows, used, err := e.reduceProjectedPrefixRollup(ctx, gp, wp, params)
 				if err != nil {
 					return nil, err

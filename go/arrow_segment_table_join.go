@@ -510,6 +510,8 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 }
 
 func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, windowRows *[][]Value, compact *arrowWitnessCountGroups, native *arrowNativeWitnessPair) ([]aggGroup, bool, error) {
+	trace, _ := ctx.Value(repeatedPrefixAdmissionKey{}).(*arrowHashScanMetrics)
+	recordRepeatedPrefixAdmission(trace, repeatedPrefixNativeEntry)
 	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentTableJoin {
@@ -547,6 +549,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, false, nil
 		}
 	}
+	recordRepeatedPrefixAdmission(trace, repeatedPrefixNativeSources)
 	types := plan.meta.types()
 	env := e.newEnv(ctx, types, params)
 	var bound arrowFixedBinding
@@ -589,6 +592,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if !ok {
 		return nil, false, nil
 	}
+	recordRepeatedPrefixAdmission(trace, repeatedPrefixNativeBound)
 	if ctx.Value(arrowRetainedRangeCountKey{}) != nil && len(aggs) == 1 &&
 		aggs[0].Name == "COUNT" && aggs[0].Star {
 		bound.strictCountBatch = true
