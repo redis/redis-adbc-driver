@@ -876,7 +876,7 @@ def engine_worker(args):
                                     "streamed_join_empty_fact_keys",
                                     "managed_join_text_build_dictionaries",
                                     "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
-                                    "managed_joined_union_arms",
+                                    "managed_joined_union_arms", "managed_joined_union_four_sum_arms",
                                     "managed_local_integer_or_plans", "managed_local_integer_or_groups",
                                     "managed_mixed_where_plans", "managed_mixed_where_groups", "managed_mixed_where_leaves",
                                     "managed_identical_rank_memberships", "managed_nonnull_prefix_rollups",
