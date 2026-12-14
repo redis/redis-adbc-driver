@@ -45,6 +45,16 @@ func nativeTypedSumTestBatch(rows []nativeTypedSumTestRow) arrow.RecordBatch {
 	return builder.NewRecordBatch()
 }
 
+func mergeNativeTypedSumForTest(ctx context.Context, bound arrowFixedBinding, aggs []*Func, result ColType,
+	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
+	groups, used, err := readNativeTypedSum(ctx, bound, read)
+	if err != nil || !used {
+		return nil, used, err
+	}
+	out, err := finishNativeTypedSumGroups(ctx, bound.groups[0], aggs, result, groups)
+	return out, true, err
+}
+
 func TestNativeTypedSumSharesRepeatedHavingAggregate(t *testing.T) {
 	t.Setenv("REDIS_ARROW_NATIVE_TYPED_SUM_MERGE", "1")
 	_, plan := deferredTestPlan(t, `WITH sales(k, cost, qty) AS
@@ -77,7 +87,7 @@ func TestNativeTypedSumSharesRepeatedHavingAggregate(t *testing.T) {
 	key := "12"
 	batch := nativeTypedSumTestBatch([]nativeTypedSumTestRow{{&key, 1, big.NewInt(600)}})
 	defer batch.Release()
-	out, used, err := mergeNativeTypedSum(t.Context(), stage, aggs, typ, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+	out, used, err := mergeNativeTypedSumForTest(t.Context(), stage, aggs, typ, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		return true, consume(batch, 1)
 	})
 	if err != nil || !used || len(out) != 1 || len(out[0].results) != 2 ||
@@ -114,7 +124,7 @@ func TestNativeTypedSumMergeKeepsNullableGroupsAndWideCoefficients(t *testing.T)
 		}
 		return true, nil
 	}
-	groups, used, err := mergeNativeTypedSum(t.Context(), bound, []*Func{agg}, typ, read)
+	groups, used, err := mergeNativeTypedSumForTest(t.Context(), bound, []*Func{agg}, typ, read)
 	if err != nil || !used || len(groups) != 3 {
 		t.Fatalf("groups=%v used=%t err=%v", groups, used, err)
 	}
@@ -154,7 +164,7 @@ func TestNativeTypedSumMergeRefusesInvalidReplyOrBudget(t *testing.T) {
 			read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 				return true, consume(tt.page, int(tt.page.NumRows()))
 			}
-			groups, used, err := mergeNativeTypedSum(t.Context(), bound, []*Func{agg}, typ, read)
+			groups, used, err := mergeNativeTypedSumForTest(t.Context(), bound, []*Func{agg}, typ, read)
 			if len(groups) != 0 || used != tt.wantError || (err != nil) != tt.wantError {
 				t.Fatalf("partial groups=%d used=%t err=%v", len(groups), used, err)
 			}
@@ -162,10 +172,67 @@ func TestNativeTypedSumMergeRefusesInvalidReplyOrBudget(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err := mergeNativeTypedSum(ctx, bound, []*Func{agg}, typ, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+	_, _, err := mergeNativeTypedSumForTest(ctx, bound, []*Func{agg}, typ, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		return true, consume(invalid, 1)
 	})
 	if err == nil {
 		t.Fatal("cancelled merge did not return an error")
+	}
+}
+
+func TestNativeTypedSumFinishThresholdFloorsSignedCoefficients(t *testing.T) {
+	for _, tc := range []struct {
+		threshold string
+		want      string
+	}{
+		{"-1.235", "-124"}, {"-1.230", "-123"}, {"-0.0001", "-1"},
+		{"1.235", "123"}, {"1", "100"}, {"0", "0"},
+	} {
+		got, ok := nativeSumFloor(decimalLiteral(t, tc.threshold), 2)
+		if !ok || got.String() != tc.want {
+			t.Fatalf("threshold %s: floor = %v, want %s", tc.threshold, got, tc.want)
+		}
+	}
+}
+
+func TestNativeTypedSumFinishPreservesTiesNullsAndWideSort(t *testing.T) {
+	e := &executor{}
+	e.ensureCache()
+	sq := &Subquery{}
+	typ := decimalType(38, 2)
+	finish := nativeTypedSumFinish{
+		subtotal: groupedHavingSubtotal{subquery: sq, result: typ},
+		keyType:  typeInt64, sumType: typ, keySlot: 0,
+	}
+	e.cache.sub[sq] = [][]Value{{decimalLiteral(t, "-1.235")}}
+	amount := func(key, raw int64) nativeTypedSumGroup {
+		group := nativeTypedSumGroup{key: nativeTypedSumKey{key: key}}
+		group.sum.add(decimal128.FromI64(raw))
+		return group
+	}
+	nullable := amount(0, 2)
+	nullable.key.null = true
+	wide := new(big.Int).Lsh(big.NewInt(1), 128)
+	groups := []nativeTypedSumGroup{
+		amount(7, 0), amount(2, 0), amount(1, -124), amount(3, -123), nullable,
+		{key: nativeTypedSumKey{key: 90}, sum: compactFixedCoefficient{wide: wide, present: true}},
+		{key: nativeTypedSumKey{key: 6}},
+	}
+	rows, used, err := finish.rows(t.Context(), e, groups, nil)
+	if err != nil || !used || len(rows) != 5 {
+		t.Fatalf("rows=%v used=%t err=%v", rows, used, err)
+	}
+	if rows[0][0].I != 90 || rows[0][1].D.Cmp(wide) != 0 || !rows[1][0].Null ||
+		rows[2][0].I != 7 || rows[3][0].I != 2 || rows[4][1].Text() != "-1.23" {
+		t.Fatalf("wide ordering, NULL, ties, or negative threshold changed: %v", rows)
+	}
+	e.cache.sub[sq] = [][]Value{{nullValue(typ)}}
+	rows, used, err = finish.rows(t.Context(), e, groups, nil)
+	if err != nil || !used || rows == nil || len(rows) != 0 {
+		t.Fatalf("NULL threshold must reject every group: rows=%v used=%t err=%v", rows, used, err)
+	}
+	e.cache.sub[sq] = [][]Value{{stringValue("unexpected threshold")}}
+	if _, used, err := finish.rows(t.Context(), e, groups, nil); used || err != nil {
+		t.Fatal("unsupported threshold did not leave ordinary finishing available")
 	}
 }
