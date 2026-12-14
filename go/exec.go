@@ -1338,7 +1338,12 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		}
 		restore := e.planningOnly(noInput)
 		sc.aggClause = "WHERE"
-		err := e.bind(ctx, sel.Where)
+		bindCtx := ctx
+		rank := e.arrowRankMembershipProof(ctx, plan)
+		if rank != nil {
+			bindCtx = context.WithValue(ctx, arrowRankMembershipContextKey{}, rank)
+		}
+		err := e.bind(bindCtx, sel.Where)
 		sc.aggClause = ""
 		restore()
 		if err == nil {
@@ -1346,6 +1351,12 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		}
 		if err != nil {
 			return nil, err
+		}
+		if rank != nil && rank.deferred {
+			sel.Where = rank.replacement()
+			if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+				metrics.managedIdenticalRankMemberships.Add(1)
+			}
 		}
 		linkSemiSiblings(sel.Where)
 	}

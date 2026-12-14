@@ -1172,6 +1172,18 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		}
 		return meta, err
 	}
+	if rank, _ := ctx.Value(arrowRankMembershipContextKey{}).(*arrowRankMembership); rank != nil &&
+		key == rank.ranked && sel == rank.ranked && rank.proves(ctx, e, plan) {
+		// The exact IN consumer will discard this input after binding. A
+		// real lazy relation retains normal behavior if something reads it
+		// during planning and cannot be cached as an empty materialization.
+		if meta, err := e.retainedMemTable(ctx, name, cols, nil, rename); err == nil {
+			sq.plan = plan
+			meta.lazy = &lazyRelation{sq: sq, scopes: slices.Clone(e.scopes)}
+			rank.deferred = true
+			return meta, nil
+		}
+	}
 	// Only a single consumer may constrain this deferred relation. Shared
 	// WITH definitions retain their once-only, complete materialization.
 	if e.cteAllowsFacts(key) && containsDeferredUnion(plan) && e.deferredUnionSafe(ctx, plan) {
