@@ -19,6 +19,7 @@ type arrowModuleCapabilityReplies struct {
 	groupKeys                                                                            bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
+	typedGroups, missingJoinExecution                                                    bool
 	wideProjections                                                                      bool
 	intRanges, positivePlan, positiveExecute, missingProjection                          bool
 	optionalLimit                                                                        int
@@ -70,6 +71,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.localIntegerOR
 			case arrowTableJoinDropCommand:
 				present = h.joinDrop
+			case arrowTableJoinExecutionCommand:
+				present = !h.missingJoinExecution
+			case arrowTableJoinTypedGroupsCommand:
+				present = h.typedGroups
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentGroupKeysCommand:
@@ -499,6 +504,30 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 						replies.calls, client.segmentPositiveJoin, client.segmentGroupKeys, client.segmentJoinDrop, client.segmentJoinIntRanges, client.segmentDecimalCohort, client.segmentJoinDateSets, wantPositive, wantKeys, wantDrop, wantRange, wantDecimal, wantDates)
 				}
 			})
+		}
+	}
+}
+
+func TestArrowModuleTypedGroupCapabilityAppended(t *testing.T) {
+	for _, tc := range []struct {
+		limit             int
+		typed, noV2, want bool
+	}{
+		{30, true, false, false},
+		{31, true, false, false},
+		{32, true, false, true},
+		{32, false, false, false},
+		{32, true, true, false},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			optionalLimit: tc.limit, typedGroups: tc.typed, missingJoinExecution: tc.noV2, mixedWhere: true,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if client.segmentJoinMixedWhere != (tc.limit >= 31 && !tc.noV2) || client.segmentJoinTypedGroups != tc.want {
+			t.Fatalf("wrong independent mixed WHERE or V15 slot for %+v", tc)
 		}
 	}
 }
