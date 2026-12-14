@@ -907,6 +907,8 @@ def engine_worker(args):
                                     "managed_derived_join_plans", "managed_v4_join_plans",
                                     "native_grouped_decimal_sum_plans", "native_grouped_decimal_sum_partials",
                                     "native_grouped_decimal_sum_groups", "fixed_partial_group_memo_hits",
+                                    "native_grouped_decimal_anchor_lookups", "native_grouped_decimal_anchor_spill_buckets",
+                                    "native_grouped_decimal_anchor_fallbacks",
                                     "native_typed_sum_merge_plans", "native_typed_sum_merge_groups", "native_typed_sum_reductions_shared",
                                     "native_typed_sum_finish_plans", "native_typed_sum_finish_rows",
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",

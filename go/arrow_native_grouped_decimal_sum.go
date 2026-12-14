@@ -28,17 +28,18 @@ func nativeGroupedDecimalSumType(bound arrowFixedBinding, aggs []*Func, types ma
 	return result, err == nil && result.Kind == KindDecimal && result.Precision > 0 && result.Scale == part.scale
 }
 
+type nativeGroupedDecimalSumGroup struct {
+	rep map[string]Value
+	sum compactFixedCoefficient
+}
+
 // Keep a single exact coefficient per group. The merge retains the ordinary
 // typed SQL key and first representative; the memo only indexes complete,
 // previously validated partial tuples. Result rows follow the existing route.
 func mergeNativeGroupedDecimalSum(ctx context.Context, bound arrowFixedBinding, agg *Func, result ColType,
 	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
-	type group struct {
-		rep map[string]Value
-		sum compactFixedCoefficient
-	}
-	index := make(map[string]int)
-	var groups []group
+	index := newNativeGroupedDecimalGroupIndex(bound)
+	var groups []nativeGroupedDecimalSumGroup
 	memo := newArrowFixedPartialGroupMemo[int](bound)
 	groupValues := make([]Value, len(bound.groups))
 	limit := max(arrowFixedGroupLimit, bound.groupLimit)
@@ -61,16 +62,16 @@ func mergeNativeGroupedDecimalSum(ctx context.Context, bound arrowFixedBinding, 
 				if !bound.decodePartialGroup(columns.keys, row, groupValues) {
 					return invalid
 				}
-				key := rowKey(groupValues)
-				id, found = index[key]
+				var key nativeGroupedDecimalGroupKey
+				key, id, found = index.find(groupValues, groups)
 				if !found && len(groups) < limit {
 					id, found = len(groups), true
 					rep := make(map[string]Value, len(groupValues))
 					for i, col := range bound.groups {
 						rep[col.Name] = groupValues[i]
 					}
-					index[key] = id
-					groups = append(groups, group{rep: rep})
+					index.add(key, id)
+					groups = append(groups, nativeGroupedDecimalSumGroup{rep: rep})
 				}
 				if found && memo != nil {
 					memo.remember(columns.keys, row, id)
@@ -112,6 +113,11 @@ func mergeNativeGroupedDecimalSum(ctx context.Context, bound arrowFixedBinding, 
 		metrics.nativeGroupedDecimalSumPlans.Add(1)
 		metrics.nativeGroupedDecimalSumPartials.Add(partialRows)
 		metrics.nativeGroupedDecimalSumGroups.Add(int64(len(groups)))
+		metrics.nativeGroupedDecimalAnchorLookups.Add(index.anchorLookups)
+		metrics.nativeGroupedDecimalAnchorSpillBuckets.Add(index.spillBuckets)
+		if index.rowKeyFallback {
+			metrics.nativeGroupedDecimalAnchorFallbacks.Add(1)
+		}
 		if memo != nil {
 			metrics.managedFixedPartialGroupMemoHits.Add(memo.hits)
 		}
