@@ -1,0 +1,766 @@
+{
+  "canonical_source_tables": 24,
+  "effective_profile": {
+    "aggregate_pushdown": "exact",
+    "backend": "arrow",
+    "compute": true,
+    "module_revision": "b47ae495d67e2fcefa195da839bb6812784262ba",
+    "optimization_env_sha256": "6c75eaf6685f0cd3f5fb128acca0dc178f79847fc58074b65523b8d8ec74f9a7",
+    "profile": "fastest",
+    "projection_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461"
+  },
+  "go_checks": {
+    "exit_code": 0,
+    "passed": {
+      "TestArrowSegmentUnionGroupedBinding": true,
+      "TestArrowSegmentUnionGroupedResults": true,
+      "TestSegmentUnionTypedSumExactBranch": true,
+      "TestSegmentUnionTypedSumNoPartialPublication": true
+    },
+    "proved": true,
+    "selected_count": 4,
+    "source_lines": []
+  },
+  "module_capability": {
+    "authenticated_tls": true,
+    "module_source": {
+      "revision": "b47ae495d67e2fcefa195da839bb6812784262ba",
+      "source_sha256": "2c3789d954cbd572c1b9458ba1b52f97eadf4c282270d19be83ce4d9114b20a5",
+      "verified_files": 41
+    },
+    "registered": "ARROW.SEGMENT.TABLEJOIN.PLAN.V15",
+    "resp": 3
+  },
+  "official_reference_medians_seconds": {
+    "clickhouse": 0.042795153000042774,
+    "duckdb": 0.014167467999982364,
+    "postgresql": 0.1225040159999935,
+    "redis": 0.15632777300004363
+  },
+  "original_sha256": {
+    "cleanup-receipt.json": "c27aff8015a69bbf1da603e4bfc0f8f601a9fdf5f3cf365f87a31c8a468a2be2",
+    "ec2-main/tpcds/queries.jsonl": "2d5392d060556819076453be85f530fdda7bb7326104655c7497c1f4b8c9b10e",
+    "stage.json": "ccbf10d7a171f3d2eb1b4f8f471796ed34944dc440475d88081c0c0191b00e3b",
+    "typed-branch-merge-q2-scope.json": "bde12081996377fc1d629521d1a6d3fa46d41c53fd6dcc09acf92528d8ba997f",
+    "typed-sum-original-transport.json": "f32a31fdf375c313019b226b7814cf970cb657481988d697db08bf931ae9d99c",
+    "verified-tpcds.json": "111e24e40bcae5e48d3535e9c0f224e2e979474b0843d396fca6fe8c29eb5b0a"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.23,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T11:51:48.234253+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "revision": {
+    "driver_source_commit": "f58fbfd6be022ccbed5127d5dd3178c488e2b3c7",
+    "module_binary_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+    "module_source_commit": "b47ae495d67e2fcefa195da839bb6812784262ba"
+  },
+  "runtime": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "same_loaded_comparison": {
+    "actual_typed_groups": 3490,
+    "cells": [
+      {
+        "gate": "0",
+        "samples": [
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.16019935899998927,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.15638000600006308,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1554558340000085,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          }
+        ],
+        "warmup": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 0,
+          "managed_cte_typed_sum_groups": 0,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      },
+      {
+        "gate": "1",
+        "samples": [
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.15011039399996662,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.15004094099992926,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1504283619999569,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          }
+        ],
+        "warmup": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 2,
+          "managed_cte_typed_sum_groups": 3490,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      },
+      {
+        "gate": "1",
+        "samples": [
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.14806577499996365,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.15059025200002907,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1483894530000498,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          }
+        ],
+        "warmup": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 2,
+          "managed_cte_typed_sum_groups": 3490,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      },
+      {
+        "gate": "0",
+        "samples": [
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1580803859999378,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.15752899899996464,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.15867914000000383,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          }
+        ],
+        "warmup": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 0,
+          "managed_cte_typed_sum_groups": 0,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      },
+      {
+        "gate": "1",
+        "samples": [
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.14984841000000415,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.15048666200004845,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.145840733,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          }
+        ],
+        "warmup": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 2,
+          "managed_cte_typed_sum_groups": 3490,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      },
+      {
+        "gate": "0",
+        "samples": [
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1568283970000266,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1546465310000258,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.15742819199999758,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          }
+        ],
+        "warmup": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 0,
+          "managed_cte_typed_sum_groups": 0,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      },
+      {
+        "gate": "0",
+        "samples": [
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.156905638000012,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.15521460399997977,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1561223470000641,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 0,
+              "managed_cte_typed_sum_groups": 0,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          }
+        ],
+        "warmup": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 0,
+          "managed_cte_typed_sum_groups": 0,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      },
+      {
+        "gate": "1",
+        "samples": [
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1494425329999558,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1500989620000155,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          },
+          {
+            "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+            "elapsed": 0.1478019129999666,
+            "qualified": true,
+            "raw": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_cte_typed_sum_branches": 2,
+              "managed_cte_typed_sum_groups": 3490,
+              "managed_table_join_plans": 0,
+              "rounded_decimal_projection_entries": 370,
+              "rounded_decimal_projection_hits": 17172,
+              "rounded_decimal_projection_plans": 1,
+              "rounded_decimal_projection_stops": 0,
+              "rows": 0,
+              "wire_batches": 17
+            }
+          }
+        ],
+        "warmup": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 2,
+          "managed_cte_typed_sum_groups": 3490,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      }
+    ],
+    "exact_digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+    "exact_postgresql": true,
+    "independent_reference": {
+      "actual_runtime_precision_cannot_be_read_from_this_pg_witness": true,
+      "eligible_signed_int64_operand_pairs": 17542,
+      "operand_scale_pairs": [
+        [
+          2,
+          2
+        ]
+      ],
+      "ordered_operand_columns": 14,
+      "rows": 2513,
+      "source_coefficient_scale_keys": 370,
+      "type": "PostgreSQL NUMERIC"
+    },
+    "only_timed_gate": "REDIS_ARROW_SEGMENT_UNION_TYPED_SUM",
+    "postgresql_split_group_total_matches": true,
+    "postgresql_typed_branch_source": {
+      "groups_by_branch": [
+        1655,
+        1835
+      ],
+      "pg_types": [
+        "numeric",
+        "numeric"
+      ]
+    },
+    "previous_3490_hypothesis_matches": true,
+    "qualification": [
+      {
+        "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+        "gate": "0",
+        "qualified": true,
+        "raw": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 0,
+          "managed_cte_typed_sum_groups": 0,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      },
+      {
+        "digest": "42ec590145a50766f1b392f5dc13b2f93237fbaddd3b9f171bdaebe55d1a0f54",
+        "gate": "1",
+        "qualified": true,
+        "raw": {
+          "compute_rows": 2568,
+          "ipc_bytes": 377312,
+          "managed_cte_grouped_branches": 2,
+          "managed_cte_typed_sum_branches": 2,
+          "managed_cte_typed_sum_groups": 3490,
+          "managed_table_join_plans": 0,
+          "rounded_decimal_projection_entries": 370,
+          "rounded_decimal_projection_hits": 17172,
+          "rounded_decimal_projection_plans": 1,
+          "rounded_decimal_projection_stops": 0,
+          "rows": 0,
+          "wire_batches": 17
+        }
+      }
+    ],
+    "query": "2",
+    "rows": 2513,
+    "timed_total": 24
+  },
+  "same_loaded_full_fetch_medians_seconds": {
+    "0": 0.1568670175000193,
+    "1": 0.1499446754999667
+  },
+  "scope": "TPC-DS SF 0.1 Q2 typed Decimal branch merge with rounded memo fixed on a dedicated Arm64 EC2 instance"
+}

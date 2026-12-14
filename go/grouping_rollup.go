@@ -114,6 +114,10 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 		}
 	}
 	if len(gp.aggs) != 1 {
+		if len(gp.aggs) > 1 && len(gp.aggs) <= 4 && os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM") == "1" &&
+			canShareProjectedRollupSum(gp, wp) {
+			return e.reduceProjectedPrefixRollupSharedSum(ctx, gp, wp, -1, params)
+		}
 		return e.reduceWeightedAverageRollup(ctx, gp, wp, params)
 	}
 	if gp.aggs[0].fn.Name == "AVG" && os.Getenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG") == "1" {
@@ -157,12 +161,13 @@ type projectedRollupStates struct {
 	plan       *selectPlan
 	groups     []*arrowFixedGroupState
 	groupLimit int
+	factProbe  bool
 }
 
 func (e *executor) readProjectedRollupStates(ctx context.Context, plan *selectPlan, wp wherePlan,
-	agg *Func, params []Value,
+	agg *Func, params []Value, factProbe bool,
 ) ([]*arrowFixedGroupState, bool, error) {
-	capture := projectedRollupStates{plan: plan}
+	capture := projectedRollupStates{plan: plan, factProbe: factProbe}
 	_, used, err := e.arrowSegmentTableJoin(context.WithValue(ctx, projectedRollupStatesKey{}, &capture),
 		plan, wp, []*Func{agg}, params)
 	return capture.groups, used, err
@@ -173,7 +178,7 @@ func (e *executor) reduceProjectedPrefixRollupAverage(ctx context.Context, gp *g
 	// The ordinary native AVG result is already rounded. Merge the exact
 	// coefficient and its non-NULL count at every prefix before rounding.
 	plan := gp.setPlan(gp.sets[0], nil)
-	partials, used, err := e.readProjectedRollupStates(ctx, plan, wp, gp.aggs[0].fn, params)
+	partials, used, err := e.readProjectedRollupStates(ctx, plan, wp, gp.aggs[0].fn, params, false)
 	if !used || err != nil {
 		return nil, used, err
 	}
@@ -281,8 +286,9 @@ func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, inp
 }
 
 func finishPrefixRollup(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup) ([]map[string]Value, error) {
-	// Native deepest-group partials do not carry raw-row dictionary IDs.
-	return finishPrefixRollupMode(ctx, gp, env, groups, false)
+	interned := os.Getenv("REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS") == "1" &&
+		(env.exec == nil || env.exec.retained == nil) && internNativeRollupGroups(ctx, gp, groups)
+	return finishPrefixRollupMode(ctx, gp, env, groups, interned)
 }
 
 func finishPrefixRollupMode(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup, interned bool) ([]map[string]Value, error) {

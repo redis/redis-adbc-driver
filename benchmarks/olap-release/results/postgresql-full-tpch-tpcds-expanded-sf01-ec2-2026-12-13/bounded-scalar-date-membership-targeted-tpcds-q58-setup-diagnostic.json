@@ -1,0 +1,115 @@
+{
+  "collector_sha256": "84ac751696ab5e3281dea2463bbdf9104558647ab302068894237c0b29aa3baf",
+  "driver": "23969984f7cc793a11f005b0ea9b8a797c79ed5a",
+  "gate_on_query_starts": 0,
+  "module": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+  "only_optimization_gate": "REDIS_ARROW_BOUNDED_SCALAR_DATE_MEMBERSHIP",
+  "ordinary_gate_off": {
+    "clickhouse": {
+      "full_fetch_seconds": [
+        0.05273569500002395,
+        0.044369932999984485,
+        0.04831206500000462
+      ],
+      "median_seconds": 0.04831206500000462,
+      "validated_executions": 4
+    },
+    "duckdb": {
+      "full_fetch_seconds": [
+        0.009849413999972967,
+        0.009576386000048842,
+        0.009629031000031318
+      ],
+      "median_seconds": 0.009629031000031318,
+      "validated_executions": 4
+    },
+    "postgresql": {
+      "full_fetch_seconds": [
+        0.027105247000008603,
+        0.02649655699997311,
+        0.026430139000012787
+      ],
+      "median_seconds": 0.02649655699997311,
+      "validated_executions": 4
+    },
+    "redis": {
+      "full_fetch_seconds": [
+        0.09616390299993327,
+        0.09397124899999199,
+        0.09586127600005057
+      ],
+      "median_seconds": 0.09586127600005057,
+      "validated_executions": 4
+    }
+  },
+  "original_sha256": {
+    "cleanup-receipt.json": "5a06a5d0c3739bcb5d58dffe1a7ba06495b066e4802b393c790b3e7b782e2622",
+    "q58-candidate-failure-audit.json": "11755009c99d7d86be211f3d0c2b9d3f274a14279586e7d5e21b1ca3db01db3b",
+    "q58-candidate-output-resume-failure-audit.json": "6e60aea78e5ef3fa16bc00dbb55c9b40191da0ffdc060f3753fbb0564b645316",
+    "q58-exact-original-checksum-gate.json": "87eef23b29faf4212fa9beb7c1ddae9bd2d21357f18a89f31f2c68d1d8878214",
+    "restricted-role-failure-path-release-safe.json": "0a5ae48e8ad7df501c8cfb115feaf57f4937c01fc810066298f9fabc02b21947",
+    "restricted-role-ready-safe.json": "f46d419d1d0464d88b1410b0d8fd1402dfb05ede36cf75300e759a08d916a5a9",
+    "sealed-mode-0/tpcds/queries.jsonl": "fd18349d8602469e60f96485fc110776152ca7b87a1235cfe7e024858c771787",
+    "stage.json": "d02d392ead5ce5c7989a26f4aee53864f5d77e36f34d8aeeb0d955a42b6325a1"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 20.7,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T14:18:43.338625+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "projection_sha256": "e962de877fa34d74df38f21077923085d9e2ca5fc38d6ab75caaaad611b4426b",
+  "restricted_fixture": {
+    "date_descriptor_get_denied": true,
+    "item_descriptor_get_allowed": true,
+    "unchanged_published_catalog": true
+  },
+  "role_cleanup": {
+    "cleared_restricted_private_fixture": true,
+    "original_go_helper_used": true,
+    "owned_synthetic_role_cleanup_passed": true,
+    "scope_started": false,
+    "termination_without_success_claim": true
+  },
+  "scope": "Incomplete Q58 Arm64 TPC-DS SF 0.1 scope. Gate-off measurements only.",
+  "scoped_timed_samples": 0,
+  "setup_failures": [
+    {
+      "cause": "checksum manifest line feed escaped twice",
+      "query_started": false,
+      "step": "initial prepare"
+    },
+    {
+      "cause": "client could not create output directory",
+      "observed": {
+        "candidate_checkpoint_count": 0,
+        "candidate_observed_gate_marker": false,
+        "candidate_query_rows": 0,
+        "candidate_query_start_log_records": 0,
+        "candidate_quiet_marker": false,
+        "candidate_result_artifact_count": 0,
+        "route_oracles_begun": false,
+        "scope_result_files": 0
+      },
+      "query_started": false,
+      "step": "candidate setup"
+    },
+    {
+      "cause": "candidate environment differed from the existing connection profile",
+      "observed": {
+        "candidate_checkpoint_count": 0,
+        "candidate_observed_gate_marker": false,
+        "candidate_query_rows": 0,
+        "candidate_query_start_log_records": 0,
+        "candidate_quiet_marker": false,
+        "candidate_result_artifact_count": 0,
+        "route_oracles_begun": false,
+        "scope_result_files": 0
+      },
+      "query_started": false,
+      "step": "candidate setup after output recovery"
+    }
+  ]
+}
