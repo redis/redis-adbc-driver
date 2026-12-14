@@ -21,6 +21,7 @@ type arrowModuleCapabilityReplies struct {
 	joinIntRanges, joinDrop, joinLocalIntegerOR, joinMixedWhere        bool
 	wideProjections                                                    bool
 	prefixKeys                                                         bool
+	joinMixedWherePrefix                                               bool
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -72,6 +73,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinLocalIntegerOR
 			case arrowTableJoinMixedWhereCommand:
 				present = h.joinMixedWhere
+			case arrowTableJoinMixedWherePrefixCommand:
+				present = h.joinMixedWherePrefix
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentPutWideCommand:
@@ -391,5 +394,29 @@ func TestArrowModulePrefixKeysCapabilityIsIndependent(t *testing.T) {
 			client.segmentJoinMixedWhere != (tc.mixed && tc.replyLimit >= 27) {
 			t.Fatalf("wrong PREFIXKEYS/PREFIXAGG/V13 negotiation for %+v", tc)
 		}
+	}
+}
+
+func TestArrowModuleMixedWherePrefixCapability(t *testing.T) {
+	t.Setenv(arrowMixedWherePrefixOption, "1")
+	for _, tc := range []struct {
+		prefix bool
+		limit  int
+	}{{true, 30}, {false, 30}, {true, 29}} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			joinMixedWhere: true, prefixKeys: true, joinMixedWherePrefix: tc.prefix, optionalLimit: tc.limit,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if !client.segmentJoinMixedWhere || !client.segmentPrefixKeys || !client.segmentDecimalCohort ||
+			client.mixedWherePrefixEnabled() != (tc.prefix && tc.limit == 30) {
+			t.Fatalf("wrong mixed prefix capability or preceding offsets for %+v", tc)
+		}
+	}
+	t.Setenv(arrowMixedWherePrefixOption, "0")
+	if (&directRedisClient{segmentJoinMixedWherePrefix: true}).mixedWherePrefixEnabled() {
+		t.Fatal("mixed prefix capability must not enable the opt-in route alone")
 	}
 }
