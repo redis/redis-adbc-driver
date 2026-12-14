@@ -896,6 +896,7 @@ def engine_worker(args):
                                     "compact_fixed_window_batches", "compact_fixed_window_rows", "compact_fixed_window_wide_sums",
                                     "window_running_extrema_rows",
                                     "window_prefix_aggregate_rows", "window_compact_sum_rows", "window_shared_frame_rows",
+                                    "rollup_native_interned_groups", "rollup_interned_merges", "positional_native_rollup_rows",
                                     "positional_full_join_rows", "positional_select_rows",
                                     "fixed_width_full_join_rows", "fixed_width_materialized_join_rows",
                                     "dense_join_build_rows", "disjoint_join_inputs",

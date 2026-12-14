@@ -104,7 +104,8 @@ func projectedRollupSum(a groupingAgg, types map[string]ColType, paramTypes []Co
 	return &copy, true
 }
 
-func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *groupingPlan, wp wherePlan, params []Value) ([]map[string]Value, bool, error) {
+func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *groupingPlan, wp wherePlan, params []Value,
+	positional *positionalPrefixRollup) ([]map[string]Value, bool, error) {
 	if gp.base.meta.join == nil || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP") {
 		return nil, false, nil
 	}
@@ -147,7 +148,15 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 		group.accs[0].add(value)
 		groups = append(groups, group)
 	}
-	rows, err := finishPrefixRollup(ctx, gp, e.newEnv(ctx, types, params), groups)
+	env := e.newEnv(ctx, types, params)
+	interned := nativePrefixRollupInterned(ctx, gp, env, groups)
+	if positional != nil {
+		err := positional.finish(ctx, gp, env, groups, interned, positionalPrefixRollupMaxRows)
+		if err != errPositionalPrefixRollupBudget {
+			return nil, true, err
+		}
+	}
+	rows, err := finishPrefixRollupMode(ctx, gp, env, groups, interned)
 	return rows, true, err
 }
 
@@ -281,40 +290,57 @@ func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, inp
 }
 
 func finishPrefixRollup(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup) ([]map[string]Value, error) {
-	interned := os.Getenv("REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS") == "1" &&
+	return finishPrefixRollupMode(ctx, gp, env, groups, nativePrefixRollupInterned(ctx, gp, env, groups))
+}
+
+func nativePrefixRollupInterned(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup) bool {
+	return os.Getenv("REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS") == "1" &&
 		(env.exec == nil || env.exec.retained == nil) && internNativeRollupGroups(ctx, gp, groups)
-	return finishPrefixRollupMode(ctx, gp, env, groups, interned)
 }
 
 func finishPrefixRollupMode(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup, interned bool) ([]map[string]Value, error) {
 	var rows []map[string]Value
-	for i, set := range gp.sets {
-		if i > 0 {
-			var err error
-			groups, err = mergeRollupGroupsMode(ctx, groups, len(set), gp.aggs, interned)
-			if err != nil {
-				return nil, err
-			}
-		}
+	err := visitPrefixRollupLevels(ctx, gp, groups, interned, func(set []int, groups []*rollupGroup) error {
 		level := make([][]Value, 0, len(groups))
 		for _, g := range groups {
 			if err := cancelled(ctx); err != nil {
-				return nil, err
+				return err
 			}
 			values := make([]Value, len(set)+len(gp.aggs))
 			copy(values, g.keys)
 			for j, a := range gp.aggs {
 				v, err := g.accs[j].result(env, a.typ)
 				if err != nil {
-					return nil, invalidArg(err)
+					return invalidArg(err)
 				}
 				values[len(set)+j] = v
 			}
 			level = append(level, values)
 		}
 		rows = append(rows, gp.combine(set, level)...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return rows, nil
+}
+
+func visitPrefixRollupLevels(ctx context.Context, gp *groupingPlan, groups []*rollupGroup, interned bool,
+	visit func([]int, []*rollupGroup) error) error {
+	for i, set := range gp.sets {
+		if i > 0 {
+			var err error
+			groups, err = mergeRollupGroupsMode(ctx, groups, len(set), gp.aggs, interned)
+			if err != nil {
+				return err
+			}
+		}
+		if err := visit(set, groups); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func mergeRollupGroups(ctx context.Context, children []*rollupGroup, prefix int, aggs []groupingAgg) ([]*rollupGroup, error) {
