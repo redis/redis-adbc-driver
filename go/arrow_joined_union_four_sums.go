@@ -10,6 +10,23 @@ import (
 
 const joinedUnionFourSumOption = "REDIS_ARROW_JOINED_UNION_FOUR_SUMS"
 const joinedUnionFourSumSlots = 6
+const joinedUnionFourSumWideDimensionOption = "REDIS_ARROW_JOINED_UNION_WIDE_GROUP_DIMENSION"
+const joinedUnionFourSumWideDimensionRows = 16 * 1024
+
+// A dimension row count bounds build work. Real groups still have the
+// ordinary partial and final group limits, applied after date selection.
+func joinedUnionFourSumGroupRows(rows *int64, allowWide bool) (wide, ok bool) {
+	if rows == nil || *rows <= 0 {
+		return false, false
+	}
+	if *rows <= arrowFixedGroupLimit {
+		return false, true
+	}
+	if allowWide && *rows <= joinedUnionFourSumWideDimensionRows {
+		return true, true
+	}
+	return false, false
+}
 
 func joinedUnionFourSumTarget(sel *SelectStmt) *SelectStmt {
 	if sel.FromSelect == nil || sel.FromAlias == "" || sel.From != nil || sel.FromFunc != nil ||
@@ -101,25 +118,30 @@ func (e *executor) arrowJoinedUnionFourSums(ctx context.Context, plan *selectPla
 		os.Getenv(joinedUnionFourSumOption) != "1" {
 		return nil, false, nil
 	}
-	branches, key, types, ok := e.bindJoinedUnionFourSums(ctx, plan, wp, aggs)
+	branches, key, types, wide, ok := e.bindJoinedUnionFourSums(ctx, plan, wp, aggs)
 	if !ok {
 		return nil, false, nil
 	}
 	out, used, err := e.mergeNativeUnionJoinBranches(ctx, plan, aggs, params, branches, []string{key}, types)
 	if err != nil || !used {
-		// The original lazy relation can still execute under its original SQL
-		// scope after a speculative native refusal.
+		// The ordinary guarded UNION view can still accept join demand after
+		// a speculative native refusal.
 		return nil, false, cancelled(ctx)
 	}
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.managedJoinedUnionFourSumArms.Add(int64(len(branches)))
+		if wide {
+			m.managedJoinedUnionWideGroupArms.Add(int64(len(branches)))
+		}
 	}
 	return out, true, nil
 }
 
 func (e *executor) bindJoinedUnionFourSums(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func,
-) ([]segmentUnionJoinBranch, string, []ColType, bool) {
-	refuse := func() ([]segmentUnionJoinBranch, string, []ColType, bool) { return nil, "", nil, false }
+) ([]segmentUnionJoinBranch, string, []ColType, bool, bool) {
+	refuse := func() ([]segmentUnionJoinBranch, string, []ColType, bool, bool) {
+		return nil, "", nil, false, false
+	}
 	jp := plan.meta.join
 	if len(jp.items) != 3 || len(jp.merged) != 0 || len(jp.unseen) != 0 || plan.grouping != nil ||
 		plan.windowed() || plan.distinct || plan.having != nil || len(plan.extraNeed) != 0 || len(plan.outerAggs) != 0 ||
@@ -132,11 +154,11 @@ func (e *executor) bindJoinedUnionFourSums(ctx context.Context, plan *selectPlan
 			return refuse()
 		}
 	}
-	union := jp.items[0].base.lazy
-	if union == nil || !union.arrowJoinedUnion {
+	union := jp.items[0].base.view
+	if union == nil || !union.unionDemand || !union.arrowJoinedUnionFourSums {
 		return refuse()
 	}
-	root := union.sq.plan
+	root := union.plan
 	leaves, ok := e.joinedUnionFourSumLeaves(ctx, root)
 	if !ok {
 		return refuse()
@@ -171,8 +193,8 @@ func (e *executor) bindJoinedUnionFourSums(ctx context.Context, plan *selectPlan
 	}
 	dimension := jp.items[owners[0]]
 	physicalGroup, projected := dimension.view().column(group.Name)
-	if !projected || dimension.base.SnapshotRows == nil || *dimension.base.SnapshotRows > arrowFixedGroupLimit ||
-		dimension.base.SnapshotArrow == nil || !dimension.base.SnapshotArrow.Strings[physicalGroup.field()] {
+	wide, bounded := joinedUnionFourSumGroupRows(dimension.base.SnapshotRows, os.Getenv(joinedUnionFourSumWideDimensionOption) == "1")
+	if !projected || !bounded || dimension.base.SnapshotArrow == nil || !dimension.base.SnapshotArrow.Strings[physicalGroup.field()] {
 		return refuse()
 	}
 	where := arrowWherePredicate(wp)
@@ -215,7 +237,7 @@ func (e *executor) bindJoinedUnionFourSums(ctx context.Context, plan *selectPlan
 		}
 		branches = append(branches, branch)
 	}
-	return branches, group.Name, types, true
+	return branches, group.Name, types, wide, true
 }
 
 func boundJoinedUnionFourSumPredicates(plan *selectPlan, where Expr, slots map[string]int, dateOwner int, env *evalEnv) bool {

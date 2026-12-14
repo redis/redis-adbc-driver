@@ -160,10 +160,6 @@ func joinedUnionPureInner(item *joinItem) bool {
 }
 
 func (e *executor) canDeferJoinedUnionSum(ctx context.Context, plan *selectPlan) bool {
-	if len(plan.items) == joinedUnionFourSumSlots && os.Getenv(joinedUnionFourSumOption) == "1" {
-		_, ok := e.joinedUnionFourSumLeaves(ctx, plan)
-		return ok
-	}
 	leaves, ok := joinedUnionSumLeaves(plan, e.newEnv(ctx, nil, nil))
 	if !ok {
 		return false

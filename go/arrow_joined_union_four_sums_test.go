@@ -24,6 +24,28 @@ const fourSumStoreCTE = `WITH channel AS (
 	GROUP BY s.site
 ) SELECT site,sales,profit,returns_,loss FROM channel ORDER BY site`
 
+func TestJoinedUnionFourSumWideDimensionBounds(t *testing.T) {
+	for _, tc := range []struct {
+		rows                   int64
+		gate, wantWide, wantOK bool
+	}{
+		{0, true, false, false},
+		{1024, false, false, true},
+		{11718, false, false, false},
+		{11718, true, true, true},
+		{16384, true, true, true},
+		{16385, true, false, false},
+	} {
+		wide, ok := joinedUnionFourSumGroupRows(&tc.rows, tc.gate)
+		if wide != tc.wantWide || ok != tc.wantOK {
+			t.Fatalf("rows %d, gate %t: wide %t, admitted %t", tc.rows, tc.gate, wide, ok)
+		}
+	}
+	if wide, ok := joinedUnionFourSumGroupRows(nil, true); wide || ok {
+		t.Fatal("admitted a dimension with no pinned row bound")
+	}
+}
+
 func TestJoinedUnionFourSumTargetsOnlyFirstUnion(t *testing.T) {
 	for _, tc := range []struct {
 		old, replacement string
@@ -53,9 +75,10 @@ func TestArrowJoinedUnionFourSumsLive(t *testing.T) {
 		t.Skip("requires Redis Software with native multiway joins")
 	}
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_four_sum_sales:d,k,amount,net;"+
-		"public.it_four_sum_returns:d,k,amount,net;public.it_four_sum_date:k,day;public.it_four_sum_store:k,site:text")
+		"public.it_four_sum_returns:d,k,amount,net;public.it_four_sum_date:k,day;"+
+		"public.it_four_sum_store:k,site:text;public.it_four_sum_wide:k,site:text")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
-	tables := []string{"it_four_sum_sales", "it_four_sum_returns", "it_four_sum_date", "it_four_sum_store"}
+	tables := []string{"it_four_sum_sales", "it_four_sum_returns", "it_four_sum_date", "it_four_sum_store", "it_four_sum_wide"}
 	h.dropTables(tables...)
 	t.Cleanup(func() { h.dropTables(tables...) })
 	h.exec(`CREATE TABLE it_four_sum_sales AS SELECT k,d,CAST(amount AS DECIMAL(7,2)) AS amount,
@@ -80,6 +103,30 @@ func TestArrowJoinedUnionFourSumsLive(t *testing.T) {
 			t.Fatalf("mode %s: expected two native UNION arms only when enabled: %v", mode, m)
 		}
 	}
+	// A complete physical projection allows native consideration, but the
+	// group-dimension budget still declines when the wide option is off.
+	// Both off cases must retain the same ordinary deferred UNION read.
+	h.exec(`CREATE TABLE it_four_sum_wide AS
+		SELECT k,site FROM it_four_sum_store UNION ALL
+		SELECT CAST(n AS INTEGER),'unused' FROM generate_series(50,1090) AS g(n)`)
+	wideQuery := strings.ReplaceAll(fourSumStoreCTE, "it_four_sum_store", "it_four_sum_wide")
+	t.Setenv(joinedUnionFourSumWideDimensionOption, "0")
+	t.Setenv(joinedUnionFourSumOption, "0")
+	fallback := projectedJoinMetrics(t, h, wideQuery)
+	t.Setenv(joinedUnionFourSumOption, "1")
+	h.expectRows(wideQuery, want...)
+	declined := projectedJoinMetrics(t, h, wideQuery)
+	for _, name := range []string{metric, "managed_multi_join_attempts", "rows", "ipc_bytes", "wire_batches"} {
+		if declined[name] != fallback[name] {
+			t.Fatalf("declined native UNION changed ordinary %s: off %v, declined %v", name, fallback, declined)
+		}
+	}
+	t.Setenv(joinedUnionFourSumWideDimensionOption, "1")
+	h.expectRows(wideQuery, want...)
+	if m := projectedJoinMetrics(t, h, wideQuery); m[metric] != 2 || m["managed_joined_union_wide_group_arms"] != 2 {
+		t.Fatalf("wide group dimension did not activate: %v", m)
+	}
+
 	nonZero := strings.Replace(fourSumStoreCTE, "CAST(0 AS DECIMAL(7,2)) AS returns_", "CAST(1 AS DECIMAL(7,2)) AS returns_", 1)
 	mixed := strings.Replace(fourSumStoreCTE, "amount AS sales", "CAST(amount AS DECIMAL(8,2)) AS sales", 1)
 	h.expectRows(nonZero, "A|40.00|-16.00|16.00|-12.00", "B|0.00|0.00|NULL|NULL", "C|NULL|NULL|1.00|0.00")

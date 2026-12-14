@@ -418,6 +418,8 @@ type lazyView struct {
 	// streamOnly marks a derived UNION ALL that one aggregate reads: its
 	// branches stream as written, with no predicate pushed (streamedUnion).
 	streamOnly bool
+	// arrowJoinedUnionFourSums offers the guarded view to the native aggregate.
+	arrowJoinedUnionFourSums bool
 }
 
 // viewRelation plans a view referenced in FROM.
