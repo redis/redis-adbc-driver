@@ -128,6 +128,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Evaluate a positive local integer disjunction on native join inputs | TPC-DS Q79 | 280.745 ms | 41.521 ms | 37.043 ms |
 | Match cross-table predicate alternatives inside one native join | TPC-DS Q13 | 326.084 ms | 25.594 ms | 40.018 ms |
 | Match cross-table predicate alternatives inside one native join | TPC-DS Q48 | 433.608 ms | 22.584 ms | 46.437 ms |
+| Match opposite-country alternatives inside one native join | TPC-H Q7 | 81.584 ms | 50.339 ms | 66.423 ms |
 | Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
 | Try a typed slot for direct AVG and COUNT DISTINCT | TPC-DS Q28 | 327.788 ms | 328.407 ms | 132.917 ms |
 | Scan one retained Arrow projection for six exact decimal reductions | TPC-DS Q28 | 320.599 ms | 13.169 ms | 129.518 ms |
@@ -178,6 +179,8 @@ Q46 and Q79 used one V12 grouped plan each, with two local integer OR groups for
 Q28 returned the same row across all four validators and all 24 canonical source checks matched. The typed slot stayed inactive in both settings. Both used six batches and processed 19,890 candidate rows, with 3.075 MB of Arrow IPC. The experimental route remains outside the cumulative build.
 
 V13 tested Q13 and Q48 on the same six-table projection with all 24 canonical source tables checked. Each query used one native plan with two groups of predicate alternatives and returned the same single row across four validators. Wire batches fell from 52 to two for Q13 and from 54 to two for Q48. Both candidates fetched zero raw Arrow IPC. An initial build failed at an existing positive-semijoin call. The corrected build used the same dedicated host and generated all recorded timing samples. Focused Go and Arm64 Rust tests passed. [Targeted validation record](mixed-where-arms-targeted-tpcds-validation.json), [V13 driver PR](https://github.com/redis/redis-adbc-driver/pull/1082), [V13 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/78)
+
+A dedicated TPC-H Q7 pair held the eight-table projection and the existing disjoint join path constant. Enabling V13 combined the two country alternatives into one native plan and returned the same four rows across all four validators. Build and probe pages each fell by half and wire batches fell from 16 to eight. Four focused Go tests passed. [Targeted validation record](mixed-where-arms-targeted-tpch-validation.json)
 
 The Q70 control and candidate each used the same rank path and returned three rows. The candidate recorded zero native non-NULL rollup activations, and both settings fetched 8,127,440 Arrow IPC bytes. This experiment stayed out of the cumulative build.
 
