@@ -14,10 +14,11 @@ performance claim is part of this repair.
 
 ## Integration and validation — 2026-12-13
 
-Main advanced during the repair. Integrated through `9b2f434a`, retaining the
+Main advanced during the repair. Integrated through `3d79c4b9`, retaining the
 projected UNION implementation and counters, and all native join release
 counters in both Go metrics and the benchmark harness. Resolved the subsequent
-benchmark metrics-list conflict by retaining both additions.
+benchmark metrics-list conflict by retaining both additions. Retained the later
+compact full join capture in a separate dispatch branch as well.
 
 - Focused `make -C go test-software` selection for
   `TestCompactProjectedDistinctAnti`, `TestProjectedDistinctAntiV9`, and
@@ -35,3 +36,9 @@ benchmark metrics-list conflict by retaining both additions.
 Review: checked both preserved dispatch branches and their plan/type guards,
 and verified that both metrics lists retain unrelated additions. No approval
 or new performance validation is claimed.
+
+Final combined-tree verification through main `3d79c4b9`:
+`cd go && env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -count=1 -p 1 ./...`
+passed across all packages (root package 54.187s); Redis-dependent tests skip
+without a URI. `go vet ./...` passed on that tree. The focused Software results
+above precede the last main merge; no additional native V9 evidence is claimed.
