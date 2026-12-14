@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 )
@@ -61,7 +62,7 @@ func (e *executor) reduceWeightedAverageRollup(ctx context.Context, gp *grouping
 	if len(keys) > weightedRollupKeys {
 		return nil, false, nil
 	}
-	counts, used, err := e.readWeightedRollupCounts(ctx, bound, keys)
+	counts, work, rangeNanos, used, err := e.readWeightedRollupCounts(ctx, bound, keys)
 	if err != nil || !used {
 		return nil, used, err
 	}
@@ -81,6 +82,10 @@ func (e *executor) reduceWeightedAverageRollup(ctx context.Context, gp *grouping
 			m.weightedAverageRollupPlans.Add(1)
 			m.weightedAverageRollupKeys.Add(int64(len(keys)))
 			m.weightedAverageRollupGroups.Add(int64(len(groups)))
+			m.weightedRollupRangeCommands.Add(work.commands)
+			m.weightedRollupRangeExchanges.Add(work.exchanges)
+			m.weightedRollupRangeNanos.Add(rangeNanos)
+			work.report(m)
 		}
 	}
 	return rows, true, err
@@ -269,36 +274,39 @@ func weightedRollupCastFits(meta *tableMeta, input columnMeta, target ColType) b
 	return true
 }
 
-func (e *executor) readWeightedRollupCounts(ctx context.Context, bound *weightedRollupPlan, keys []int64) (map[int64]int64, bool, error) {
+func (e *executor) readWeightedRollupCounts(ctx context.Context, bound *weightedRollupPlan, keys []int64) (map[int64]int64, arrowRangeCountWork, int64, bool, error) {
 	if len(keys) == 0 {
-		return nil, true, nil
+		return nil, arrowRangeCountWork{}, 0, true, nil
 	}
 	probes := make([]arrowRangeProbe, len(keys))
 	for i, k := range keys {
 		probes[i] = arrowRangeProbe{key: k, bucket: k, threshold: k + 1}
 	}
 	field := bound.field
-	matches, used, err := e.readArrowRangeCounts(ctx, bound.tail,
-		arrowRangeCountPlan{Key: field, Bucket: field, Quantity: field, Group: field}, probes, nil)
+	start := time.Now()
+	matches, work, used, err := e.readArrowRangeCountWork(ctx, bound.tail,
+		arrowRangeCountPlan{Key: field, Bucket: field, Quantity: field, Group: field}, probes, nil,
+		os.Getenv("REDIS_ARROW_WEIGHTED_ROLLUP_RANGE_PIPELINE") == "1")
+	elapsed := time.Since(start).Nanoseconds()
 	// RANGECOUNT needs its own command grant. Refuse this optional
 	// lowering when that grant is absent and let the original SQL run.
 	var status adbc.Error
 	if errors.As(err, &status) && status.Code == adbc.StatusUnauthorized {
-		return nil, false, nil
+		return nil, arrowRangeCountWork{}, 0, false, nil
 	}
 	if err != nil || !used {
-		return nil, used, err
+		return nil, arrowRangeCountWork{}, 0, used, err
 	}
 	counts := make(map[int64]int64, len(matches))
 	remaining := *bound.tail.SnapshotRows
 	for match, n := range matches {
 		if match.probe < 0 || match.probe >= len(keys) || match.group != keys[match.probe] || n <= 0 || n > remaining {
-			return nil, false, nil
+			return nil, arrowRangeCountWork{}, 0, false, nil
 		}
 		remaining -= n
 		counts[match.group] = n
 	}
-	return counts, true, nil
+	return counts, work, elapsed, true, nil
 }
 
 func weightedRollupStates(ctx context.Context, gp *groupingPlan, key string, partials []*arrowFixedGroupState,

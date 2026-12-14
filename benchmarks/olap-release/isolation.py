@@ -872,6 +872,7 @@ def engine_worker(args):
                                     "snowflake_range_demands", "snowflake_date_sideways_demands", "snowflake_cross_key_lookups", "snowflake_cross_key_build_rows",
                                     "segment_range_count_pages", "segment_range_count_rows", "segment_range_count_retained_rows",
                                     "segment_range_count_reply_bytes", "segment_range_count_inputs", "segment_range_count_probes",
+                                    "weighted_rollup_range_commands", "weighted_rollup_range_exchanges", "weighted_rollup_range_ns",
                                     "segment_left_pair_count_probes",
                                     "snowflake_dimension_bounds",
                                     "streamed_join_empty_fact_keys",

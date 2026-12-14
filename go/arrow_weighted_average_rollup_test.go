@@ -95,6 +95,37 @@ func TestWeightedRollupStatesPreserveExactAverageAndNulls(t *testing.T) {
 	}
 }
 
+func TestWeightedRollupRangePlanPreservesWaveKeysAndReplyBounds(t *testing.T) {
+	rows := int64(9)
+	meta := &tableMeta{SnapshotRows: &rows, SnapshotArrow: &arrowSegmentProjection{Filter: "k"}}
+	for i := int64(0); i < rows; i++ {
+		meta.SnapshotArrow.Pages = append(meta.SnapshotArrow.Pages,
+			arrowSegmentBounds{Rows: 1, HasFilter: true, Min: i * 10, Max: i*10 + 9})
+	}
+	p := []arrowRangeProbe{{key: 1, bucket: 1, threshold: 2}, {key: 85, bucket: 85, threshold: 86}}
+	read, used, err := prepareArrowRangeCount(meta,
+		arrowRangeCountPlan{Key: "k", Bucket: "k", Quantity: "k", Group: "k"}, p, nil)
+	if err != nil || !used {
+		t.Fatalf("prepare: used=%t err=%v", used, err)
+	}
+	first, middle, last := read.request(0), read.request(4), read.request(8)
+	if first.scanned != 1 || last.scanned != 1 || len(first.args) != 5 || len(last.args) != 5 ||
+		middle.args != nil || !slices.Equal(first.indices, []int{0}) || !slices.Equal(last.indices, []int{1}) {
+		t.Fatalf("unexpected waves: first=%+v middle=%+v last=%+v", first, middle, last)
+	}
+	var work arrowRangeCountWork
+	out := make(map[arrowRangeMatch]int64)
+	if used, err := work.merge(t.Context(), out, first, []any{int64(1), int64(0), ""}, nil); err != nil || !used {
+		t.Fatalf("valid first reply: used=%t err=%v", used, err)
+	}
+	if used, err := work.merge(t.Context(), out, last, []any{int64(2), int64(0), ""}, nil); err == nil || !used {
+		t.Fatalf("invalid last reply: used=%t err=%v", used, err)
+	}
+	if work.commands != 1 || work.pages != 1 {
+		t.Fatalf("invalid receipt altered prior work: %+v", work)
+	}
+}
+
 func TestArrowWeightedAverageRollupLive(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_WEIGHTED_AVERAGE_ROLLUP_EXTERNAL_TEST") != "1" {
 		t.Skip("requires Redis Software with V12 projected joins and RANGECOUNT")
@@ -116,8 +147,11 @@ func TestArrowWeightedAverageRollupLive(t *testing.T) {
 	h.exec("CREATE TABLE it_wroll_addr(k BIGINT,country VARCHAR,state VARCHAR,county VARCHAR)")
 	h.exec("CREATE TABLE it_wroll_date(k BIGINT,y BIGINT)")
 	h.exec("CREATE TABLE it_wroll_item(k BIGINT,label VARCHAR)")
-	h.exec("INSERT INTO it_wroll_cd VALUES (1,'F','Unknown'),(2,'M','X'),(2,'M','Y'),(3,'M','X'),(NULL,'M','X')")
-	h.exec("INSERT INTO it_wroll_customer VALUES (10,2,1,1),(11,3,1,6),(12,99,1,1),(13,NULL,1,6),(14,2,2,1)")
+	// The first and last keys live in different four-page requests.
+	h.exec(`INSERT INTO it_wroll_cd
+		SELECT * FROM (VALUES (1,'F','Unknown'),(2,'M','X'),(2,'M','Y'),(40003,'M','X'),(NULL,'M','X')) v(k,g,edu)
+		UNION ALL SELECT k,'M','unused' FROM generate_series(100,40000) g(k)`)
+	h.exec("INSERT INTO it_wroll_customer VALUES (10,2,1,1),(11,40003,1,6),(12,99,1,1),(13,NULL,1,6),(14,2,2,1)")
 	h.exec("INSERT INTO it_wroll_addr VALUES (1,'US','NY','Albany'),(2,'US','NY',NULL)")
 	h.exec("INSERT INTO it_wroll_date VALUES (1,1998),(2,1999)")
 	h.exec("INSERT INTO it_wroll_item VALUES (1,'widget'),(2,'nullavg')")
@@ -139,14 +173,21 @@ func TestArrowWeightedAverageRollupLive(t *testing.T) {
 		t.Fatalf("unexpected baseline rollup: %v", want)
 	}
 	t.Setenv("REDIS_ARROW_WEIGHTED_AVERAGE_ROLLUP", "1")
-	got, _ := h.query(sql)
-	if !slices.Equal(got, want) {
-		t.Fatalf("weighted rollup = %v, want %v", got, want)
-	}
-	m := projectedJoinMetrics(t, h, sql)
-	if m["weighted_average_rollup_plans"] != 1 || m["weighted_average_rollup_keys"] != 3 ||
-		m["weighted_average_rollup_groups"] != 2 || m["segment_range_count_pages"] != 1 {
-		t.Fatalf("expected native weighted rollup and one CD2 page: %v", m)
+	for _, mode := range []struct {
+		flag      string
+		exchanges int64
+	}{{"0", 2}, {"1", 1}} {
+		t.Setenv("REDIS_ARROW_WEIGHTED_ROLLUP_RANGE_PIPELINE", mode.flag)
+		got, _ := h.query(sql)
+		if !slices.Equal(got, want) {
+			t.Fatalf("weighted rollup = %v, want %v", got, want)
+		}
+		m := projectedJoinMetrics(t, h, sql)
+		if m["weighted_average_rollup_plans"] != 1 || m["weighted_average_rollup_keys"] != 3 ||
+			m["weighted_average_rollup_groups"] != 2 || m["segment_range_count_pages"] != 2 ||
+			m["weighted_rollup_range_commands"] != 2 || m["weighted_rollup_range_exchanges"] != mode.exchanges {
+			t.Fatalf("pipeline=%s: unexpected exact range work: %v", mode.flag, m)
+		}
 	}
 
 	// This surviving source integer cannot fit the original cast. Both paths
