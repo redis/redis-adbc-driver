@@ -129,6 +129,8 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Match cross-table predicate alternatives inside one native join | TPC-DS Q13 | 326.084 ms | 25.594 ms | 40.018 ms |
 | Match cross-table predicate alternatives inside one native join | TPC-DS Q48 | 433.608 ms | 22.584 ms | 46.437 ms |
 | Match opposite-country alternatives inside one native join | TPC-H Q7 | 81.584 ms | 50.339 ms | 66.423 ms |
+| Reuse the completed join for a correlated average | TPC-H Q17 | 31.300 ms | 23.689 ms | 13.285 ms |
+| Send both advisory Search samples in one pipeline | TPC-H Q19 | 11.768 ms | 11.732 ms | 5.582 ms |
 | Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
 | Try a typed slot for direct AVG and COUNT DISTINCT | TPC-DS Q28 | 327.788 ms | 328.407 ms | 132.917 ms |
 | Scan one retained Arrow projection for six exact decimal reductions | TPC-DS Q28 | 320.599 ms | 13.169 ms | 129.518 ms |
@@ -195,6 +197,8 @@ Q70 later shared the repeated direct SUM in the rollup output and ranking order,
 Q50 reduced two-key matches inside Arrow, then verified the third key before evaluating delay buckets. It kept 187 of 263 candidates, reducing wire batches from 157 to six and Arrow IPC from 9,912,984 bytes to 3,336. The one output row matched four validators, with all 24 source tables checked and three focused Go tests passed. [Targeted validation record](third-key-and-bounded-rank-targeted-tpcds-validation.json), [Q50 driver PR](https://github.com/redis/redis-adbc-driver/pull/1089)
 
 The bounded-rank Q67 experiment kept the native join and its three wire batches fixed. The Redis window retained 1,073 of 27,157 rows, including tied ranks at the cutoff, before the original final ordering and limit. All 100 output rows matched and three focused Go tests passed. Q67 remained about 1.42 ms outside the margin. [Targeted validation record](third-key-and-bounded-rank-targeted-tpcds-validation.json), [Q67 driver PR](https://github.com/redis/redis-adbc-driver/pull/1088)
+
+The Q17 candidate reused 555 joined rows over 18 keys to compute the correlated average. It preserved the exact SQL result, reduced wire batches from three to two, and reduced decoded rows from 573 to 18. Two focused Go tests passed. In a separate Q19 pair, both settings already used capped estimates and complete candidate reads. Pipelining the two advisory samples preserved the same result and work, with a near-zero timing difference. The pipeline stayed out of the cumulative build. [Targeted validation record](joined-average-and-advisory-pipeline-targeted-tpch-validation.json), [Q17 driver PR](https://github.com/redis/redis-adbc-driver/pull/1091)
 
 ## PostgreSQL plan observations
 
