@@ -279,28 +279,41 @@ database proxy, and PostgreSQL clients connected directly to the server.
 
 #### Direct Redis shard and PostgreSQL
 
-A separate December 14 run measured the same warm three-field lookup from
-one Python client container on the same Arm64 Docker bridge as both servers.
-Redis Software 8.8.0 ran on one RAM shard with verified active 4× QPF.
-PostgreSQL 18.7 used a primary-key index scan. The clients were redis-py 8.2.1
-with hiredis 3.5.0 and psycopg 3.3.10. Each case pooled 6,912 reads across
-12 interleaved trials. The client decoded the two integers and string and
-verified the returned values for every read.
+A separate December 14 run measured warm three-field lookups over plain TCP
+from one Python client container on the same Arm64 Docker bridge as both
+servers. Redis Software 8.8.0 ran on one RAM shard with verified active 4× QPF.
+PostgreSQL 18.7 used a primary-key index scan. Each case pooled 6,912 reads
+across 12 interleaved trials. The client fetched two integers and a string
+and verified the returned values for every read.
 
-| Request path | p50 (µs) | p95 (µs) |
+| Direct request path | p50 (µs) | p95 (µs) |
 |---|---:|---:|
-| Redis `HMGET`, direct primary shard, plain TCP | 22.1 | 30.5 |
-| PostgreSQL prepared, direct, plain TCP | 26.0 | 41.2 |
-| PostgreSQL unprepared, direct, plain TCP | 31.8 | 46.0 |
-| Redis `HMGET`, Software database proxy, TLS | 40.6 | 65.5 |
-| PostgreSQL prepared, direct, TLS | 29.4 | 42.7 |
-| PostgreSQL unprepared, direct, TLS | 35.5 | 50.6 |
+| Redis Arrow ADBC, live | 124.0 | 302.5 |
+| Redis Arrow ADBC, managed | 167.6 | 309.7 |
+| Redis Arrow ADBC, unmanaged | 192.3 | 312.3 |
+| Redis `HMGET` (redis-py 8.2.1 + hiredis 3.5.0) | 22.3 | 36.1 |
+| PostgreSQL prepared (psycopg 3.3.10) | 27.8 | 45.8 |
+| PostgreSQL unprepared (psycopg 3.3.10) | 32.0 | 53.6 |
 
-In the matched plain-TCP comparison, direct Redis had 15% lower p50 and 26%
-lower p95 than direct PostgreSQL with a prepared statement. The Redis shard
-listener in this fixture used plain TCP. The Redis proxy timings include both
-the proxy path and TLS. The two tables use different client network paths
-because the earlier run used clients on the Docker host.
+The Arrow ADBC timings include SQL execution and a complete typed fetch.
+Driver receipts and shard counters confirmed that live reads used guarded
+Arrow HASH reads with the registration and Search index checks. Managed and
+unmanaged reads used an experimental driver and module build that returned
+Arrow IPC within the atomic snapshot read, with the snapshot and Search index
+checks in place.
+
+A separate run on the same Docker bridge measured the Redis Software proxy
+over TLS and direct PostgreSQL over TLS. Each case pooled 6,912 reads across
+12 interleaved trials.
+
+| TLS request path | p50 (µs) | p95 (µs) |
+|---|---:|---:|
+| Redis `HMGET`, Software database proxy | 40.6 | 65.5 |
+| PostgreSQL prepared, direct | 29.4 | 42.7 |
+| PostgreSQL unprepared, direct | 35.5 | 50.6 |
+
+The Redis proxy timings include both the proxy path and TLS. The Docker
+bridge runs and the earlier host-client run cover different network paths.
 
 ### OLTP inserts
 
