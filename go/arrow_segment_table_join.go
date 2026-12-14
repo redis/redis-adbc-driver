@@ -26,6 +26,7 @@ const (
 	arrowTableJoinConditionalCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V6"
 	arrowTableJoinTextAnyCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V7"
 	arrowTableJoinIntegerSetCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V9"
+	arrowTableJoinIntRangeCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V11"
 	arrowTableJoinAntiPlanCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V8"
 	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations       = 5
@@ -527,10 +528,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinCapabilities(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+		bound, program, choice, ok = bindArrowMultiJoinRanges(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
 			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
 			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
-			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"))
+			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
+			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil)
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -672,6 +674,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	if len(program.IntegerSets) != 0 {
 		prepare = arrowTableJoinIntegerSetCommand
+	}
+	if bound.usesIntRanges {
+		prepare = arrowTableJoinIntRangeCommand
 	}
 	var witnessKeys []string
 	if native != nil {
@@ -1095,7 +1100,8 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 	if automaticSegmentDenied(ctx, err) {
 		return false, nil
 	}
-	if command == arrowTableJoinIntegerSetCommand && strings.HasPrefix(err.Error(), "ERR unknown command") {
+	if (command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinIntRangeCommand) &&
+		strings.HasPrefix(err.Error(), "ERR unknown command") {
 		return false, nil
 	}
 	if command == arrowTableJoinProjectionCommand && ctx.Value(arrowRetainedRangeCountKey{}) != nil &&

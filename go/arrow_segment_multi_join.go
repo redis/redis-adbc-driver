@@ -62,6 +62,12 @@ func bindArrowMultiJoinOptionsAny(plan *selectPlan, wp wherePlan, aggs []*Func, 
 func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
+	return bindArrowMultiJoinRanges(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, false)
+}
+
+func bindArrowMultiJoinRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, intRanges bool) (
+	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
+) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
@@ -226,7 +232,8 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
-	bound, ok := bindArrowFixedPlanOptions(plan, wherePlan{residual: andAll(numeric)}, aggs, env, true, false, true, supportsProjection)
+	bound, ok := bindArrowFixedPlanRanges(plan, wherePlan{residual: andAll(numeric)}, aggs, env,
+		true, false, true, supportsProjection, false, false, intRanges)
 	if !ok {
 		return bound, program, choice, false
 	}

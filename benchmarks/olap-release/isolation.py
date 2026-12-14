@@ -902,6 +902,7 @@ def engine_worker(args):
                                     "segment_semijoin_hash_filtered_rows",
                                     "managed_weighted_join_rows", "managed_weighted_projected_join_rows",
                                     "managed_derived_join_plans", "managed_v4_join_plans",
+                                    "managed_integer_range_group_plans",
                                     "managed_outer_fact_fixed_sums",
                                     "managed_candidate_key_count_joins", "managed_candidate_key_count_keys",
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",

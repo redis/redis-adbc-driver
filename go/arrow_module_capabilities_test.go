@@ -19,6 +19,7 @@ type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
 	compact, joinAnti, joinDrop                                        bool
 	wideProjections                                                    bool
+	intRanges, positivePlan, positiveExecute, missingProjection        bool
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -62,6 +63,14 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinDrop
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
+			case arrowTableJoinIntRangeCommand:
+				present = h.intRanges
+			case arrowPositiveJoinPlanCommand:
+				present = h.positivePlan
+			case arrowPositiveJoinCommand:
+				present = h.positiveExecute
+			case arrowTableJoinProjectionCommand:
+				present = !h.missingProjection
 			case arrowSegmentPutWideCommand:
 				present = h.wideProjections
 			}
@@ -295,14 +304,47 @@ func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T)
 	}
 }
 
+func TestArrowModuleIntegerRangeAndPositiveJoinCapabilitiesAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name                                     string
+		ranges, plan, execute, missingProjection bool
+		limit                                    int
+		wantRange, wantPositive                  bool
+	}{
+		{"both", true, true, true, false, -1, true, true},
+		{"range only", true, false, false, false, -1, true, false},
+		{"positive only", false, true, true, false, -1, false, true},
+		{"neither", false, false, false, false, -1, false, false},
+		{"positive plan only", false, true, false, false, -1, false, false},
+		{"positive execution only", false, false, true, false, -1, false, false},
+		{"range requires projection", true, true, true, true, -1, false, true},
+		{"truncated before positive plan", true, true, true, false, 22, false, false},
+		{"truncated before positive execution", true, true, true, false, 23, false, false},
+		{"truncated before range", true, true, true, false, 24, false, true},
+		{"complete tail", true, true, true, false, 25, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			client.AddHook(&arrowModuleCapabilityReplies{intRanges: tc.ranges, positivePlan: tc.plan,
+				positiveExecute: tc.execute, missingProjection: tc.missingProjection, optionalLimit: tc.limit})
+			if err := checkArrowModule(t.Context(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinIntRanges != tc.wantRange || client.segmentPositiveJoin != tc.wantPositive {
+				t.Fatalf("range=%v positive=%v, want range=%v positive=%v", client.segmentJoinIntRanges, client.segmentPositiveJoin, tc.wantRange, tc.wantPositive)
+			}
+		})
+	}
+}
+
 func TestArrowModuleTableJoinDropRequiresAdvertisement(t *testing.T) {
 	for _, tc := range []struct {
 		advertised bool
 		limit      int
 		want       bool
-	}{{true, 25, true}, {false, 25, false}, {true, 24, false}} {
+	}{{true, 26, true}, {false, 26, false}, {true, 25, false}} {
 		client := newDirectRedisClient(nil, timeouts{})
-		client.AddHook(&arrowModuleCapabilityReplies{joinDrop: tc.advertised, optionalLimit: tc.limit})
+		client.AddHook(&arrowModuleCapabilityReplies{joinDrop: tc.advertised, positivePlan: true, positiveExecute: true, optionalLimit: tc.limit})
 		if err := checkArrowModule(context.Background(), client); err != nil {
 			t.Fatal(err)
 		}
