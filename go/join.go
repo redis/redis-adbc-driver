@@ -41,6 +41,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -1216,8 +1217,23 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			return nil, err
 		}
 	}
+	var triple *fixedWidthTripleJoinIndex
+	if fixed == nil && len(pairs) == 3 && (kind == "INNER" || kind == "LEFT") &&
+		arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_MATERIALIZED_JOIN") && os.Getenv(fixedWidthTripleJoinOption) == "1" {
+		var err error
+		triple, err = buildFixedWidthTripleJoinIndex(env, left, right, pairs)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var links []int
+	if fixed != nil {
+		links = fixed.next
+	} else if triple != nil {
+		links = triple.next
+	}
 	buckets := map[string][]int{}
-	if fixed == nil && len(pairs) > 0 {
+	if fixed == nil && triple == nil && len(pairs) > 0 {
 		for j, r := range right {
 			if err := cancelled(env.ctx); err != nil {
 				return nil, err
@@ -1267,6 +1283,10 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			if key, matchable, _ := fixedJoinTuple(l, fixed.left); matchable {
 				first = fixed.head(key)
 			}
+		case triple != nil:
+			if key, matchable, _ := fixedJoinTriple(l, triple.left); matchable {
+				first = triple.first[key]
+			}
 		case len(pairs) > 0:
 			k, ok, err := keyOf(l, leftSide)
 			if err != nil {
@@ -1289,7 +1309,7 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			var j int
 			if first != 0 {
 				j = first - 1
-				first = fixed.next[j]
+				first = links[j]
 			} else {
 				j, candidates = candidates[0], candidates[1:]
 			}
@@ -1320,6 +1340,12 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			if fixed != nil && fixed.disjoint || !matchedRight[j] {
 				out = append(out, r)
 			}
+		}
+	}
+	if triple != nil && env.ctx != nil {
+		if metrics, _ := env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.fixedWidthTripleMaterializedJoinPlans.Add(1)
+			metrics.fixedWidthMaterializedJoinRows.Add(int64(len(left) + len(right)))
 		}
 	}
 	if fixed != nil && env.ctx != nil {
