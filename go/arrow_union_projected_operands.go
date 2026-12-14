@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"os"
 	"slices"
 )
 
@@ -17,15 +18,18 @@ type projectedUnionOperands struct {
 	candidates []columnMeta
 	output     []columnMeta
 	operands   []columnMeta
+	orderKey   columnMeta
 }
 
 type projectedUnionConstant struct {
-	pin     *snapshotPin
-	source  *tableMeta
-	filter  Expr
-	columns []columnMeta
-	column  columnMeta
-	value   Value
+	pin         *snapshotPin
+	source      *tableMeta
+	filter      Expr
+	columns     []columnMeta
+	column      columnMeta
+	value       Value
+	orderKey    columnMeta
+	orderUnique bool
 }
 
 // The V4 join can return the operands of a net value as groups. Proving
@@ -117,17 +121,28 @@ func (e *executor) projectedUnionConstant(ctx context.Context, bound projectedUn
 			return projectedUnionConstant{}, nil
 		}
 	}
+	if scale, ok := source.SnapshotArrow.columnScale(bound.orderKey.field()); !ok || scale != 0 {
+		bound.orderKey = columnMeta{}
+	}
 	pin := snapshotOf(ctx).pin
 	if previous.source != nil && previous.pin == pin && sameSemiTable(previous.source, source) &&
-		exprEqual(previous.filter, bound.filter) && slices.Equal(previous.columns, bound.candidates) {
+		exprEqual(previous.filter, bound.filter) && slices.Equal(previous.columns, bound.candidates) &&
+		previous.orderKey == bound.orderKey {
 		return *previous, nil
 	}
-	proof := projectedUnionConstant{pin: pin, source: source, filter: bound.filter, columns: bound.candidates}
+	proof := projectedUnionConstant{pin: pin, source: source, filter: bound.filter, columns: bound.candidates,
+		orderKey: bound.orderKey, orderUnique: bound.orderKey.Name != ""}
 	items := []planItem{{expr: &ColumnRef{Name: anchor.Name}}}
 	need := map[string]bool{anchor.Name: true}
 	for _, col := range bound.candidates {
 		need[col.Name] = true
 		items = append(items, planItem{expr: &ColumnRef{Name: col.Name}})
+	}
+	var orderKeys map[int64]struct{}
+	if proof.orderUnique {
+		orderKeys = make(map[int64]struct{})
+		need[bound.orderKey.Name] = true
+		items = append(items, planItem{expr: &ColumnRef{Name: bound.orderKey.Name}})
 	}
 	// Read all rows of the pinned dimension. Evaluate the original filter
 	// exactly instead of using a potentially lossy search predicate as proof.
@@ -147,6 +162,9 @@ func (e *executor) projectedUnionConstant(ctx context.Context, bound projectedUn
 		pass, err := starResidualPasses(env, bound.filter, row)
 		if !pass || err != nil {
 			return err
+		}
+		if proof.orderUnique {
+			proof.orderUnique = rememberProjectedUnionUniqueKey(orderKeys, values[len(items)-1], bound.orderKey.Type)
 		}
 		for i, col := range bound.candidates {
 			v := values[i+1]
@@ -189,6 +207,9 @@ func (e *executor) projectedUnionOperandRows(ctx context.Context, leaf *selectPl
 	if !ok {
 		return nil, false, nil
 	}
+	if os.Getenv(projectedUnionDateFirstOption) == "1" && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING") {
+		bound.orderKey, _ = bindProjectedUnionDateFirst(leaf, bound)
+	}
 	proof, err := e.projectedUnionConstant(ctx, bound, previous)
 	if err != nil || proof.column.Name == "" {
 		return nil, false, cancelled(ctx)
@@ -206,6 +227,9 @@ func (e *executor) projectedUnionOperandRows(ctx context.Context, leaf *selectPl
 		return nil, false, nil
 	}
 	projection := &selectPlan{meta: leaf.meta, sel: &SelectStmt{GroupBy: groups}}
+	if proof.orderUnique {
+		ctx = context.WithValue(ctx, projectedUnionDateFirstPlanKey{}, projection)
+	}
 	raw, used, err := e.arrowSegmentTableJoin(ctx, projection, wherePlan{residual: leaf.sel.Where},
 		[]*Func{{Name: "COUNT", Star: true}}, params)
 	if err != nil || !used {

@@ -41,15 +41,62 @@ func TestBindProjectedUnionOperands(t *testing.T) {
 	}
 }
 
+func TestBindProjectedUnionDateFirst(t *testing.T) {
+	const sql = `WITH f(d,k,ord,q,amt) AS (VALUES (1,1,10,5,12.00)),
+			i(k,b,c,g,m,label) AS (VALUES (1,9,2,3,4,'wanted')),
+			d(k,y) AS (VALUES (1,2001)),
+			r(ord,k,qty,amt) AS (VALUES (10,1,2,2.00))
+		SELECT d.y,i.b,i.c,i.g,i.m,f.q-COALESCE(r.qty,0),f.amt-COALESCE(r.amt,0.0)
+		FROM f JOIN i ON f.k=i.k JOIN d ON f.d=d.k
+		LEFT JOIN r ON f.ord=r.ord AND f.k=r.k WHERE i.label='wanted' AND d.y IN (2001,2002)`
+	for _, tc := range []struct {
+		name, query, leading string
+		want                 bool
+	}{
+		{"independent before composite LEFT", sql, "d", true},
+		{"wrong physical lead", sql, "k", false},
+		{"intermediate dependency", strings.Replace(sql, "f.d=d.k", "i.k=d.k", 1), "d", false},
+		{"extra INNER ON", strings.Replace(sql, "f.d=d.k", "f.d=d.k AND d.y>2000", 1), "d", false},
+		{"extra LEFT ON", strings.Replace(sql, "f.k=r.k", "f.k=r.k AND r.qty>0", 1), "d", false},
+		{"missing date filter", strings.Replace(sql, " AND d.y IN (2001,2002)", "", 1), "d", false},
+		{"too wide date filter", strings.Replace(sql, "d.y IN (2001,2002)", "(d.y>=2000 AND d.y<=2010)", 1), "d", false},
+		{"already date first", strings.Replace(sql, "JOIN i ON f.k=i.k JOIN d ON f.d=d.k",
+			"JOIN d ON f.d=d.k JOIN i ON f.k=i.k", 1), "d", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, p := deferredTestPlan(t, tc.query)
+			bound, ok := bindProjectedUnionOperands(p)
+			if !ok {
+				t.Fatal("control must still bind the ordinarily projected operands")
+			}
+			p.meta.join.items[0].base.SnapshotArrow = &arrowSegmentProjection{Filter: tc.leading}
+			key, got := bindProjectedUnionDateFirst(p, bound)
+			if got != tc.want || got && key.field() != "k" {
+				t.Fatalf("reordering proof = %v with key %v, want %v", got, key.Name, tc.want)
+			}
+		})
+	}
+	seen := map[int64]struct{}{}
+	for _, key := range []Value{nullValue(typeInt64), nullValue(typeInt64), intValue(typeInt64, -1), intValue(typeInt64, 0)} {
+		if !rememberProjectedUnionUniqueKey(seen, key, typeInt64) {
+			t.Fatal("NULL keys and distinct non-NULL keys must preserve uniqueness")
+		}
+	}
+	if rememberProjectedUnionUniqueKey(seen, intValue(typeInt64, -1), typeInt64) {
+		t.Fatal("duplicate matching item keys must retain native SQL order")
+	}
+}
+
 func TestProjectedUnionOperandsKeepGlobalDistinct(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_TABLE_JOIN_V4_EXTERNAL_TEST") != "1" {
 		t.Skip("requires Redis Software with native projected V4 joins")
 	}
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_uo_fact:d,k,ord,q,amt,lane;public.it_uo_item:k,b,c,g,m,label;"+
-		"public.it_uo_nonconstant:k,b,c,g,m,label;public.it_uo_date:k,y;public.it_uo_return:ord,k,qty,amt")
+		"public.it_uo_nonconstant:k,b,c,g,m,label;public.it_uo_unique:k,b,c,g,m,label;public.it_uo_date:k,y;public.it_uo_return:ord,k,qty,amt")
 	t.Setenv("REDIS_ARROW_SHARED_UNION_DISTINCT", "1")
-	for _, name := range []string{"it_uo_fact", "it_uo_item", "it_uo_nonconstant", "it_uo_date", "it_uo_return"} {
+	t.Setenv(projectedUnionDateFirstOption, "0")
+	for _, name := range []string{"it_uo_fact", "it_uo_item", "it_uo_nonconstant", "it_uo_unique", "it_uo_date", "it_uo_return"} {
 		h.exec("DROP TABLE IF EXISTS " + name)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + name) })
 	}
@@ -97,5 +144,17 @@ func TestProjectedUnionOperandsKeepGlobalDistinct(t *testing.T) {
 	h.expectRows(nonconstant, "2001|9|2|NULL|4|2|7|21.00")
 	if m := projectedJoinMetrics(t, h, nonconstant); m["projected_union_operand_arms"] != 0 || m["shared_union_distincts"] != 1 {
 		t.Fatalf("nonconstant eligible item rows must use the shared DISTINCT fallback: %v", m)
+	}
+
+	h.exec(`CREATE TABLE it_uo_unique AS SELECT DISTINCT k,b,c,g,m,label FROM it_uo_item`)
+	unique := strings.ReplaceAll(query, "it_uo_item", "it_uo_unique")
+	t.Setenv(projectedUnionDateFirstOption, "1")
+	h.expectRows(query, "2001|9|2|NULL|4|2|7|21.00")
+	if m := projectedJoinMetrics(t, h, query); m["projected_union_date_first_arms"] != 0 || m["projected_union_operand_arms"] != 3 {
+		t.Fatalf("duplicate item keys must retain exactly the ordinary native route: %v", m)
+	}
+	h.expectRows(unique, "2001|9|2|NULL|4|2|7|21.00")
+	if m := projectedJoinMetrics(t, h, unique); m["projected_union_date_first_arms"] != 3 || m["shared_union_distincts"] != 1 {
+		t.Fatalf("expected three date-first arms sharing the exact global DISTINCT: %v", m)
 	}
 }

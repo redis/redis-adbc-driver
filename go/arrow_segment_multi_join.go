@@ -291,8 +291,14 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 	var orderConstraint []int
 	if outer {
 		orderConstraint = arrowMultiJoinOuterOrder(jp, edges, anti)
+		if reordered, _ := env.ctx.Value(projectedUnionDateFirstPlanKey{}).(*selectPlan); reordered == plan &&
+			len(orderConstraint) == 4 && !slices.Contains(anti, true) {
+			choice = chooseArrowMultiJoin(views, filters, edges, env, []int{0, 2, 1, 3})
+		}
 	}
-	choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint)
+	if len(choice.order) == 0 {
+		choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint)
+	}
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}

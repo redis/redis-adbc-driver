@@ -1013,6 +1013,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
+			if reordered, _ := ctx.Value(projectedUnionDateFirstPlanKey{}).(*selectPlan); reordered == plan &&
+				len(choice.order) == 4 && choice.order[1] == 2 {
+				m.projectedUnionDateFirstArms.Add(1)
+			}
 			if len(program.DateSets) != 0 {
 				m.managedV10JoinPlans.Add(1)
 				m.managedJoinDateSets.Add(int64(len(program.DateSets)))
