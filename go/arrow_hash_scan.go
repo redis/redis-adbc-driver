@@ -48,6 +48,7 @@ type arrowHashScanMetrics struct {
 	projectedDistinctAntiGroups                                                                                atomic.Int64
 	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
+	managedJoinDropAttempts, managedJoinDropReleased, managedJoinDropAbsent, managedJoinDropErrors             atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
 	managedJoinEarlyProbes                                                                                     atomic.Int64
 	managedJoinSparseMembershipSkips                                                                           atomic.Int64
@@ -77,6 +78,8 @@ type arrowHashScanMetrics struct {
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
+	managedIntegerRangeGroupPlans                                                                              atomic.Int64
+	managedOuterFactFixedSums                                                                                  atomic.Int64
 	managedCandidateKeyCountJoins, managedCandidateKeyCountKeys                                                atomic.Int64
 	managedIdenticalRankMemberships                                                                            atomic.Int64
 	managedNonNullPrefixRollups, managedNonNullPrefixRollupExcludedGroups                                      atomic.Int64
@@ -102,6 +105,7 @@ type arrowHashScanMetrics struct {
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
 	nativeUnionAverageBranches                                                                                 atomic.Int64
 	compactJoinedSetArms                                                                                       atomic.Int64
+	compactFullJoinSetRows, compactFullJoinSetHits                                                             atomic.Int64
 	managedUnionJoinBranches                                                                                   atomic.Int64
 	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands, snowflakePrunedJoinSelections                atomic.Int64
@@ -197,6 +201,10 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"managed_nonnull_prefix_rollups":                m.managedNonNullPrefixRollups.Load(),
 		"managed_nonnull_prefix_rollup_excluded_groups": m.managedNonNullPrefixRollupExcludedGroups.Load(),
+		"managed_join_drop_attempts":                    m.managedJoinDropAttempts.Load(),
+		"managed_join_drop_released":                    m.managedJoinDropReleased.Load(),
+		"managed_join_drop_absent":                      m.managedJoinDropAbsent.Load(),
+		"managed_join_drop_errors":                      m.managedJoinDropErrors.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
@@ -206,6 +214,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_set_pair_cost_pairs":     m.managedJoinSetPairCostPairs.Load(),
 		"managed_multi_join_plans":             m.managedMultiJoinPlans.Load(),
 		"managed_expanded_join_plans":          m.managedExpandedJoinPlans.Load(),
+		"managed_integer_range_group_plans":    m.managedIntegerRangeGroupPlans.Load(),
+		"managed_outer_fact_fixed_sums":        m.managedOuterFactFixedSums.Load(),
 		"managed_candidate_key_count_joins":    m.managedCandidateKeyCountJoins.Load(),
 		"managed_candidate_key_count_keys":     m.managedCandidateKeyCountKeys.Load(),
 		"managed_join_predicate_pruned_pages":  m.managedJoinPredicatePrunedPages.Load(),
@@ -263,6 +273,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_returned_groups":         m.managedStarReturnedGroups.Load(),
 		"managed_cte_set_branches":             m.managedCTESetBranches.Load(),
 		"compact_joined_set_arms":              m.compactJoinedSetArms.Load(),
+		"compact_full_join_set_rows":           m.compactFullJoinSetRows.Load(),
+		"compact_full_join_set_hits":           m.compactFullJoinSetHits.Load(),
 		"managed_cte_avg_branches":             m.managedCTEAvgBranches.Load(),
 		"native_union_average_branches":        m.nativeUnionAverageBranches.Load(),
 		"managed_cte_grouped_branches":         m.managedCTEGroupedBranches.Load(),
