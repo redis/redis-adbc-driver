@@ -14,6 +14,32 @@ import (
 
 const compactGroupedJoinWidth = 4
 
+// Only reusable plain derived results get this independent compact budget.
+// It adds at most 2,048 typed group states, a bounded typed-key directory,
+// and three final SQL values per group.
+const compactSharedDecimalGroupLimit = 2048
+
+func bindCompactSharedDecimalGroups(ctx context.Context, plan *selectPlan, bound arrowFixedBinding, program arrowTableJoinProgram, aggs []*Func) (compactGroupedJoinLayout, bool) {
+	consumer, _ := ctx.Value(compactSharedDecimalGroupsKey{}).(*selectPlan)
+	if consumer != plan || program.Left || len(program.Dimensions) != 0 || len(program.Keys) != 1 ||
+		len(bound.groups) != 2 || len(aggs) != 1 || len(plan.items) != 3 || len(bound.types) != 1 ||
+		bound.types[0].kind != KindDecimal || len(program.Aggregate.Groups) != 2 || len(program.Aggregate.Reductions) != 1 {
+		return compactGroupedJoinLayout{}, false
+	}
+	reduce := program.Aggregate.Reductions[0]
+	if reduce.Op != "sum" || reduce.When != nil || reduce.Input == nil || reduce.Input.Op != "field" || reduce.Input.Field == nil {
+		return compactGroupedJoinLayout{}, false
+	}
+	probeField := func(slot int) bool {
+		return slot >= 0 && slot < len(program.Fields) && !program.Fields[slot].Build && program.Fields[slot].Relation == 0
+	}
+	if program.Aggregate.Groups[0] == program.Aggregate.Groups[1] || !probeField(program.Aggregate.Groups[0]) ||
+		!probeField(program.Aggregate.Groups[1]) || !probeField(*reduce.Input.Field) {
+		return compactGroupedJoinLayout{}, false
+	}
+	return bindCompactGroupedJoin(plan, bound, aggs)
+}
+
 type compactGroupedJoinKey struct {
 	values [compactGroupedJoinWidth]int64
 	nulls  uint8

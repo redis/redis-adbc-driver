@@ -1279,6 +1279,9 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	}
 	if !handled {
 		runCtx := ctx
+		if reuseGrouped {
+			runCtx = compactSharedDecimalGroupsContext(runCtx, plan)
+		}
 		pairs := captureCompactFullJoinArm(ctx, key, plan)
 		if pairs != nil {
 			runCtx = context.WithValue(runCtx, compactFullJoinCaptureKey{}, pairs)
