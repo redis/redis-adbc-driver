@@ -126,6 +126,7 @@ type arrowHashScanMetrics struct {
 	disjointGroupBranches                                                                                      atomic.Int64
 	groupedSumPivots                                                                                           atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
+	materializedMaxJoinKeys                                                                                    atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
@@ -315,6 +316,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_disjoint_group_branches":      m.disjointGroupBranches.Load(),
 		"grouped_sum_pivots":                   m.groupedSumPivots.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
+		"materialized_max_join_keys":           m.materializedMaxJoinKeys.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
 		"hmget_pages":                          m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
 		"shard_candidate_windows": m.shardCandidateWindows.Load(), "shard_candidate_bytes": m.shardCandidateBytes.Load(),
