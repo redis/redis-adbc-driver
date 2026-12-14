@@ -18,12 +18,14 @@ import (
 )
 
 const (
-	arrowPositiveJoinPlanCommand = "ARROW.SEGMENT.TABLEJOIN.POSITIVEPLAN.V1"
-	arrowPositiveJoinCommand     = "ARROW.SEGMENT.TABLEJOIN.POSITIVE.V1"
-	arrowPositiveBuildRows       = 64 * 1024
-	arrowPositiveBuildBytes      = 16 * 1024 * 1024
-	arrowPositiveMatchSlots      = 32 * 1024
-	arrowPositiveProbePages      = 8
+	arrowPositiveJoinPlanCommand       = "ARROW.SEGMENT.TABLEJOIN.POSITIVEPLAN.V1"
+	arrowPositiveJoinBitmapPlanCommand = "ARROW.SEGMENT.TABLEJOIN.POSITIVEPLAN.V2"
+	arrowPositiveJoinCommand           = "ARROW.SEGMENT.TABLEJOIN.POSITIVE.V1"
+	arrowPositiveBuildRows             = 64 * 1024
+	arrowPositiveBuildBytes            = 16 * 1024 * 1024
+	arrowPositiveMatchSlots            = 32 * 1024
+	arrowPositiveProbePages            = 8
+	arrowPositiveBitmapMaxBytes        = 128 * 1024
 )
 
 func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPlan, witness semiWitnessPlan,
@@ -114,8 +116,12 @@ func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPl
 	if err != nil {
 		return nil, true, err
 	}
+	prepareCommand := arrowPositiveJoinPlanCommand
+	if direct.segmentPositiveJoinBitmap && os.Getenv("REDIS_ARROW_POSITIVE_SPARSE_PROBE") == "1" {
+		prepareCommand = arrowPositiveJoinBitmapPlanCommand
+	}
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
-		return e.readNativePositiveExists(ctx, wire, inner, probePages, buildKeys, rows, payload, consume)
+		return e.readNativePositiveExists(ctx, wire, inner, probePages, buildKeys, rows, payload, prepareCommand, consume)
 	}
 	groups, used, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if used && err == nil {
@@ -128,7 +134,7 @@ func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPl
 }
 
 func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectionImpl, inner *tableMeta,
-	pages []int, buildKeys []string, buildRows int64, payload []byte,
+	pages []int, buildKeys []string, buildRows int64, payload []byte, prepareCommand string,
 	consume func(arrow.RecordBatch, int) error,
 ) (bool, error) {
 	pin := snapshotOf(ctx).pin
@@ -136,13 +142,13 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 		return true, err
 	}
 	handle, route := snapshotID(), arrowSegmentKey(inner.prefix(), pages[0])
-	prepare := []any{arrowPositiveJoinPlanCommand, handle, string(payload), route}
+	prepare := []any{prepareCommand, handle, string(payload), route}
 	for _, key := range buildKeys {
 		prepare = append(prepare, key)
 	}
 	ack, err := e.store.redis(ctx).Do(ctx, prepare...).Slice()
 	if err != nil {
-		return arrowPositiveJoinError(ctx, arrowPositiveJoinPlanCommand, err)
+		return arrowPositiveJoinError(ctx, prepareCommand, err)
 	}
 	retained := true
 	defer func() {
@@ -154,12 +160,9 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 			_ = e.store.redis(ctx).Do(ctx, drop...).Err()
 		}
 	}()
-	if len(ack) != 1 {
-		return true, errorf(adbc.StatusInvalidData, "invalid positive semijoin plan receipt")
-	}
-	slots, ok := ack[0].(int64)
-	if !ok || slots < 0 || slots > buildRows || slots > arrowPositiveMatchSlots {
-		return true, errorf(adbc.StatusInvalidData, "invalid positive semijoin slot count")
+	slots, bitmapBytes, err := parsePositiveJoinReceipt(ack, prepareCommand, buildRows)
+	if err != nil {
+		return true, err
 	}
 	if slots == 0 {
 		return true, pin.valid(ctx)
@@ -220,7 +223,36 @@ func (e *executor) readNativePositiveExists(ctx context.Context, wire *connectio
 		return arrowPositiveJoinError(ctx, arrowPositiveJoinCommand, replies[0].err)
 	}
 	retained = false
-	return true, pin.valid(ctx)
+	if err := pin.valid(ctx); err != nil {
+		return true, err
+	}
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil && bitmapBytes != 0 {
+		metrics.segmentNativePositiveBitmapBytes.Add(bitmapBytes)
+	}
+	return true, nil
+}
+
+func parsePositiveJoinReceipt(ack []any, prepareCommand string, buildRows int64) (int64, int64, error) {
+	expectedFields := 1
+	if prepareCommand == arrowPositiveJoinBitmapPlanCommand {
+		expectedFields = 2
+	}
+	if len(ack) != expectedFields {
+		return 0, 0, errorf(adbc.StatusInvalidData, "invalid positive semijoin plan receipt")
+	}
+	slots, ok := ack[0].(int64)
+	if !ok || slots < 0 || slots > buildRows || slots > arrowPositiveMatchSlots {
+		return 0, 0, errorf(adbc.StatusInvalidData, "invalid positive semijoin slot count")
+	}
+	var bitmapBytes int64
+	if expectedFields == 2 {
+		bitmapBytes, ok = ack[1].(int64)
+		if !ok || bitmapBytes < 0 || bitmapBytes > arrowPositiveBitmapMaxBytes || bitmapBytes%8 != 0 ||
+			slots == 0 && bitmapBytes != 0 {
+			return 0, 0, errorf(adbc.StatusInvalidData, "invalid positive semijoin bitmap allocation")
+		}
+	}
+	return slots, bitmapBytes, nil
 }
 
 func mergePositiveJoinPartial(r io.Reader, merged, partial []byte, slots, rows int) error {

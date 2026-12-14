@@ -25,3 +25,37 @@ func TestMergePositiveJoinPartial(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePositiveJoinReceipt(t *testing.T) {
+	v1 := arrowPositiveJoinPlanCommand
+	v2 := arrowPositiveJoinBitmapPlanCommand
+	one, zero := int64(1), int64(0)
+
+	for _, tc := range []struct {
+		name         string
+		command      string
+		receipt      []any
+		slots, bytes int64
+		invalid      bool
+	}{
+		{"legacy slots", v1, []any{one}, one, 0, false},
+		{"legacy rejects V2 fields", v1, []any{one, zero}, 0, 0, true},
+		{"bitmap truncated", v2, []any{one}, 0, 0, true},
+		{"bitmap bytes nil", v2, []any{one, nil}, 0, 0, true},
+		{"bitmap empty", v2, []any{zero, zero}, 0, 0, false},
+		{"bitmap empty with storage", v2, []any{zero, int64(8)}, 0, 0, true},
+		{"bitmap positive slots without storage", v2, []any{one, zero}, one, 0, false},
+		{"bitmap byte cap", v2, []any{one, int64(arrowPositiveBitmapMaxBytes)}, one, arrowPositiveBitmapMaxBytes, false},
+		{"bitmap exceeds cap", v2, []any{one, int64(arrowPositiveBitmapMaxBytes + 8)}, 0, 0, true},
+		{"bitmap negative bytes", v2, []any{one, int64(-8)}, 0, 0, true},
+		{"bitmap partial word", v2, []any{one, int64(7)}, 0, 0, true},
+		{"bitmap exceeds build rows", v2, []any{int64(2), zero}, 0, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			slots, bytes, err := parsePositiveJoinReceipt(tc.receipt, tc.command, 1)
+			if slots != tc.slots || bytes != tc.bytes || (err != nil) != tc.invalid {
+				t.Fatalf("slots=%d bytes=%d err=%v, want slots=%d bytes=%d invalid=%v", slots, bytes, err, tc.slots, tc.bytes, tc.invalid)
+			}
+		})
+	}
+}
