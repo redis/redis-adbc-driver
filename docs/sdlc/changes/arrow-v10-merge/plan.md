@@ -4,4 +4,11 @@
 2. Append DATE after the positive commands and update its reply guard.
 3. Extend name-based capability regression coverage, format Go files, and run focused tests, unit-only tests and vet.
 
-See [intent](intent.md) and [spec](spec.md). Validation results will be recorded after completion. Redis and external Arrow tests require a verified Redis Software fixture with 4x QPF; no live-server or benchmark result is claimed by this merge repair.
+See [intent](intent.md) and [spec](spec.md). Validation (2026-12-13):
+
+- `env -u REDIS_URI go test -count=1 -p 1 ./...`: passed across all packages on the initial merge with main `d3bac6d3`; Redis-dependent tests skipped as expected.
+- Main then advanced to `e2c5447b` (native AVG rollup); merged cleanly. Focused capability, DATE binder, projected-rollup and positive-partial tests passed on the combined tree: `env -u REDIS_URI go test -count=1 -p 1 -run 'TestArrowModule|TestArrowMultiwayDateSetBinding|TestProjectedRollup|TestMergePositiveJoinPartial' .`.
+- `go vet ./...`, `gofmt` on changed Go files, and `git diff --check`: passed.
+- Local review: retained positive join positions 22/23 and appended DATE at 24; all eight command-presence combinations and reply lengths 21–25 covered. No human approval recorded.
+
+ Redis and external Arrow tests require a verified Redis Software fixture with 4x QPF; no live-server or benchmark result is claimed by this merge repair.
