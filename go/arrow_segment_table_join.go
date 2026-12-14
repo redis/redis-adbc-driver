@@ -44,6 +44,8 @@ const (
 	arrowWindowJoinMaxAccumulators   = 128 * 1024
 )
 
+const arrowTableJoinMixedWherePrefixCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V14"
+
 const arrowTableJoinProbePipelineOption = "REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE"
 const arrowTableJoinProbeDeepPipelineOption = "REDIS_ARROW_SEGMENT_TABLE_JOIN_DEEP_PIPELINE"
 
@@ -100,6 +102,7 @@ func nextArrowTableJoinProbeBatch(table *tableMeta, remaining []int, buildKeys [
 }
 
 type arrowTableJoinProgram struct {
+	mixedWherePrefix   bool
 	Fields             []arrowTableJoinField        `json:"fields"`
 	Keys               [][2]int                     `json:"keys,omitempty"`
 	Dimensions         []arrowMultiJoinDimension    `json:"dimensions,omitempty"`
@@ -606,7 +609,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
 			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1",
 			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
-			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled())
+			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(), direct.mixedWherePrefixEnabled())
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -790,7 +793,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if len(program.IntegerAny) != 0 {
 		prepare = arrowTableJoinIntegerORCommand
 	}
-	if len(program.WhereArms) != 0 {
+	if program.mixedWherePrefix {
+		prepare = arrowTableJoinMixedWherePrefixCommand
+	} else if len(program.WhereArms) != 0 {
 		prepare = arrowTableJoinMixedWhereCommand
 	}
 	var witnessKeys []string
@@ -828,6 +833,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if target, _ := ctx.Value(arrowThirdJoinPlanKey{}).(*selectPlan); target == plan {
 		bound.groupLimit = min(bound.groupLimit, arrowThirdJoinTupleLimit)
 		bound.strictCountBatch = true
+	}
+	if target, _ := ctx.Value(arrowJoinedUnionArmLimitKey{}).(*selectPlan); target == plan {
+		bound.groupLimit = min(bound.groupLimit, arrowFixedGroupLimit)
 	}
 	if compact != nil && !compact.init(bound) {
 		return nil, false, nil
@@ -1089,6 +1097,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
+			if choice.rollupFactProbe {
+				m.managedRepeatedPrefixFactProbePlans.Add(1)
+			}
 			if prepare == arrowTableJoinDateSetCommand {
 				m.managedV10JoinPlans.Add(1)
 				m.managedJoinDateSets.Add(int64(len(program.DateSets)))
@@ -1130,6 +1141,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			if expanded {
 				m.managedExpandedJoinPlans.Add(1)
+			}
+			if prepare == arrowTableJoinMixedWherePrefixCommand {
+				m.managedMixedWherePrefixPlans.Add(1)
 			}
 			if len(program.WhereArms) > 0 {
 				m.managedMixedWherePlans.Add(1)
@@ -1244,15 +1258,34 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, used, err
 	}
 	if typedSum {
-		groups, used, err = mergeNativeTypedSum(ctx, bound, aggs, typedSumResult, read)
-		if used && err == nil {
-			if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
-				m.nativeTypedSumMergePlans.Add(1)
-				m.nativeTypedSumMergeGroups.Add(int64(len(groups)))
-				m.nativeTypedSumReductionsShared.Add(int64(len(aggs) - 1))
+		states, used, err := readNativeTypedSum(ctx, bound, read)
+		if err != nil || !used {
+			return nil, used, err
+		}
+		m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+		if m != nil {
+			m.nativeTypedSumMergePlans.Add(1)
+			m.nativeTypedSumMergeGroups.Add(int64(len(states)))
+			m.nativeTypedSumReductionsShared.Add(int64(len(aggs) - 1))
+		}
+		if windowRows != nil {
+			if finish, eligible := e.bindNativeTypedSumFinish(ctx, plan, bound.groups[0], typedSumResult, aggs); eligible {
+				rows, finished, err := finish.rows(ctx, e, states, params)
+				if err != nil {
+					return nil, true, err
+				}
+				if finished {
+					*windowRows = rows
+					if m != nil {
+						m.nativeTypedSumFinishPlans.Add(1)
+						m.nativeTypedSumFinishRows.Add(int64(len(rows)))
+					}
+					return nil, true, nil
+				}
 			}
 		}
-		return groups, used, err
+		groups, err := finishNativeTypedSumGroups(ctx, bound.groups[0], aggs, typedSumResult, states)
+		return groups, true, err
 	}
 	if len(grouping) == 0 && windowRows != nil {
 		if layout, ok := bindCompactSharedDecimalGroups(ctx, plan, bound, program, aggs); ok {
@@ -1304,11 +1337,11 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 	if automaticSegmentDenied(ctx, err) {
 		return false, nil
 	}
-	if (command == arrowTableJoinDateSetCommand || command == arrowTableJoinIntRangeCommand || command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
+	if (command == arrowTableJoinDateSetCommand || command == arrowTableJoinIntRangeCommand || command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand || command == arrowTableJoinMixedWherePrefixCommand) &&
 		strings.HasPrefix(err.Error(), "ERR unknown command") {
 		return false, nil
 	}
-	if (command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
+	if (command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand || command == arrowTableJoinMixedWherePrefixCommand) &&
 		err.Error() == "ERR invalid Arrow segment table join" {
 		return false, nil
 	}

@@ -1,0 +1,444 @@
+{
+  "canonical_source_tables": 24,
+  "cleanup": {
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "focused_go_tests": {
+    "TestArrowGroupedMembershipLive": true
+  },
+  "four_engine_validation": true,
+  "projection_sha256": "91239ca71e0a9b833fa9a3dd6f469f263e0ce116eecce31595a6a9c4ceaccd84",
+  "queries": {
+    "33": {
+      "cases": [
+        {
+          "flag": "0",
+          "query_sha256": "947bbb2cd3db4fb94ea833e16c3330df368ade50a32cd74c62cf2915605f1150",
+          "result_sha256": "f7bf5a900ac8f3686f65179acfbf67007001bf7dc2728a7eabbaec6d6288e6d0",
+          "rows": 100,
+          "timed_seconds": [
+            0.24677163299998028,
+            0.23968544199999542,
+            0.24016958599997906
+          ],
+          "untimed_allocated_bytes": 90355032,
+          "work": [
+            {
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            {
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            {
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            {
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 15266,
+              "wire_batches": 21
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "query_sha256": "947bbb2cd3db4fb94ea833e16c3330df368ade50a32cd74c62cf2915605f1150",
+          "result_sha256": "f7bf5a900ac8f3686f65179acfbf67007001bf7dc2728a7eabbaec6d6288e6d0",
+          "rows": 100,
+          "timed_seconds": [
+            0.13490215699999908,
+            0.1379312569999911,
+            0.13909038200000623
+          ],
+          "untimed_allocated_bytes": 51183320,
+          "work": [
+            {
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_table_join_plans": 2,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_table_join_plans": 2,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_table_join_plans": 2,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_table_join_plans": 2,
+              "rows": 10318,
+              "wire_batches": 15
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "query_sha256": "947bbb2cd3db4fb94ea833e16c3330df368ade50a32cd74c62cf2915605f1150",
+          "result_sha256": "f7bf5a900ac8f3686f65179acfbf67007001bf7dc2728a7eabbaec6d6288e6d0",
+          "rows": 100,
+          "timed_seconds": [
+            0.13550463500001797,
+            0.13322617699998318,
+            0.13338548000001538
+          ],
+          "untimed_allocated_bytes": 51254984,
+          "work": [
+            {
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_table_join_plans": 2,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_table_join_plans": 2,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_table_join_plans": 2,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_table_join_plans": 2,
+              "rows": 10318,
+              "wire_batches": 15
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "query_sha256": "947bbb2cd3db4fb94ea833e16c3330df368ade50a32cd74c62cf2915605f1150",
+          "result_sha256": "f7bf5a900ac8f3686f65179acfbf67007001bf7dc2728a7eabbaec6d6288e6d0",
+          "rows": 100,
+          "timed_seconds": [
+            0.24025931099998843,
+            0.24746360200003892,
+            0.24696953600005145
+          ],
+          "untimed_allocated_bytes": 90192024,
+          "work": [
+            {
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            {
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            {
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            {
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 15266,
+              "wire_batches": 21
+            }
+          ]
+        }
+      ],
+      "gate": "REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP",
+      "postgresql_full_fetch_median_ms": 39.99899200005075,
+      "redis_full_fetch_median_ms": {
+        "0": 243.51547199998436,
+        "1": 135.20339600000852
+      }
+    },
+    "56": {
+      "cases": [
+        {
+          "flag": "0",
+          "query_sha256": "c6a35d5f97cf87c2c059b17f0ec982614105ec19c2fc0a04c9326384f5fe4b0b",
+          "result_sha256": "904dc2360562624dccc9861ba4411a15eec898d6cc09a663225349b5898bd90f",
+          "rows": 37,
+          "timed_seconds": [
+            0.1058375679999699,
+            0.10434271499997294,
+            0.10406523099999276
+          ],
+          "untimed_allocated_bytes": 36449512,
+          "work": [
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "query_sha256": "c6a35d5f97cf87c2c059b17f0ec982614105ec19c2fc0a04c9326384f5fe4b0b",
+          "result_sha256": "904dc2360562624dccc9861ba4411a15eec898d6cc09a663225349b5898bd90f",
+          "rows": 37,
+          "timed_seconds": [
+            0.10424951400000282,
+            0.10463270299999294,
+            0.10346698099999685
+          ],
+          "untimed_allocated_bytes": 36559904,
+          "work": [
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "query_sha256": "c6a35d5f97cf87c2c059b17f0ec982614105ec19c2fc0a04c9326384f5fe4b0b",
+          "result_sha256": "904dc2360562624dccc9861ba4411a15eec898d6cc09a663225349b5898bd90f",
+          "rows": 37,
+          "timed_seconds": [
+            0.1047693879999656,
+            0.1045128439999985,
+            0.10335552800000869
+          ],
+          "untimed_allocated_bytes": 36650664,
+          "work": [
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "query_sha256": "c6a35d5f97cf87c2c059b17f0ec982614105ec19c2fc0a04c9326384f5fe4b0b",
+          "result_sha256": "904dc2360562624dccc9861ba4411a15eec898d6cc09a663225349b5898bd90f",
+          "rows": 37,
+          "timed_seconds": [
+            0.10075771700002178,
+            0.1045068850000348,
+            0.1058491040000149
+          ],
+          "untimed_allocated_bytes": 36531312,
+          "work": [
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            },
+            {
+              "ipc_bytes": 807432,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_table_join_plans": 0,
+              "rows": 5946,
+              "wire_batches": 15
+            }
+          ]
+        }
+      ],
+      "gate": "REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP",
+      "postgresql_full_fetch_median_ms": 32.25888800000121,
+      "redis_full_fetch_median_ms": {
+        "0": 104.42480000000387,
+        "1": 104.38117900000066
+      }
+    }
+  },
+  "revision": {
+    "driver_source_commit": "146ba42bb80d23087b04ccc69b42acd69d303286",
+    "module_binary_sha256": "a421329479ecfcd2c95ec20d69864c3c08495685fe80069bd1449dd32ff83d6f",
+    "module_source_commit": "647dd7b57abe6d0f99c04ae5e5b505cfb12cdd0a"
+  },
+  "suite": "tpcds"
+}

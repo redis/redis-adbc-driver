@@ -1,0 +1,110 @@
+{
+  "arms": {
+    "0": {
+      "median_ms": 119.10719299999073,
+      "official_timed_ms": [
+        120.81747500002393,
+        115.32678499997928,
+        119.08457399999861,
+        120.97245800003975,
+        119.12981199998285,
+        117.92607600000338,
+        119.49907600001097,
+        118.31150699998716,
+        119.58813799998325,
+        120.03957499996432,
+        118.79721299999346,
+        118.20834200000263
+      ],
+      "untimed_allocated_bytes": [
+        52383016,
+        52379056
+      ],
+      "work_per_execution": {
+        "ipc_bytes": 524504,
+        "managed_mixed_where_groups": 0,
+        "managed_mixed_where_leaves": 0,
+        "managed_mixed_where_membership_plans": 0,
+        "managed_mixed_where_prefix_plans": 0,
+        "managed_multi_join_attempts": 0,
+        "managed_multi_join_plans": 0,
+        "managed_table_join_build_pages": 0,
+        "managed_table_join_probe_pages": 0,
+        "rows": 854,
+        "wire_batches": 6
+      }
+    },
+    "1": {
+      "median_ms": 14.178148500036514,
+      "official_timed_ms": [
+        14.359594999973524,
+        13.888151999992715,
+        13.839541999971061,
+        14.252132000024176,
+        14.219364000041423,
+        14.006422999955248,
+        14.500395999959892,
+        15.16559000003781,
+        13.907614999993712,
+        13.904861000014535,
+        14.136933000031604,
+        14.481452000040917
+      ],
+      "untimed_allocated_bytes": [
+        3178384,
+        3172480
+      ],
+      "work_per_execution": {
+        "ipc_bytes": 2504,
+        "managed_mixed_where_groups": 1,
+        "managed_mixed_where_leaves": 3,
+        "managed_mixed_where_membership_plans": 1,
+        "managed_mixed_where_prefix_plans": 1,
+        "managed_multi_join_attempts": 1,
+        "managed_multi_join_plans": 1,
+        "managed_table_join_build_pages": 11,
+        "managed_table_join_probe_pages": 2,
+        "rows": 10,
+        "wire_batches": 2
+      }
+    }
+  },
+  "canonical_tables": 24,
+  "driver": "31f0b890215984123a89e6227ad45391d594a81a",
+  "driver_review": "8c897aa46784c3945989682bc3d85f063f884502",
+  "exact_independent_postgresql": true,
+  "focused_go": {
+    "TestArrowMixedWherePrefixMembershipLive": true,
+    "TestBoundedMixedWhereMembershipKeys": true,
+    "TestMixedWhereMembershipArms": true,
+    "TestMixedWhereMembershipResolvesOwnedPhysicalField": true,
+    "TestMixedWhereMembershipScope": true
+  },
+  "independent_rhs_cardinality": {
+    "distinct_texts": 9,
+    "matching_surrogate_versions": 20,
+    "nonnull": 10,
+    "source_rows": 10,
+    "text_equal_width": 1,
+    "text_in_width": 8
+  },
+  "module": "3c75d3c008e4a78bfcaedb38b4114a79cc83afa0",
+  "normalized_result_sha256": "3d60abea7dba70c55165d3a044a8a3829cbe6db6967f251c5a2fd4cde5ac1abe",
+  "official_exact_all_four": true,
+  "official_timing_samples": 24,
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.17,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T04:54:31.010777+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_official_median_ms": 22.46786199998496,
+  "profile_sha256": "cb5d08851092251b7110960a13525cf92f797a507c86e37e8dbfe7588856f0c8",
+  "query_sha256": "907c83f62e210e564bd9c60bff4c8e9af5e7dcfb4ca6fccd946b22a55b0320f9",
+  "rows": 24,
+  "sole_gate": "REDIS_ARROW_MIXED_WHERE_PREFIX_MEMBERSHIP"
+}

@@ -1,0 +1,228 @@
+{
+  "collector_sha256": "d9208180fff17fa5c43df26c8cc10890b5a4ab12cdbd0d5fdee3f22b2b536af7",
+  "driver": "2b770f71847c8f90eee9ee2ae9052ddb2886c2f2",
+  "independent_observations": {
+    "11": {
+      "driver_binary_sha256": "14345db0ecf9b4998aa42b0ede1ae5acbf935d94e2ee83ffeb4315b231f00ca4",
+      "exact_result_sha256": "ddbb8b8d52d46e7b5373d9449d2675ba37f113552136aec0c00df09d469e8eba",
+      "observer": [
+        {
+          "bucket": {
+            "commands": 12,
+            "complete": true,
+            "ns": 145595
+          },
+          "ordinary": {
+            "bucket_batches": 0,
+            "bucket_hget": 0,
+            "direct_get": 0,
+            "ordinary_missing": 0,
+            "pipelined_get": 0,
+            "prefetched": 3,
+            "prefetched_missing": 0,
+            "root_reads": 0,
+            "root_reuses": 0,
+            "value_batches": 0
+          },
+          "prefetch_status": "replies_prepared",
+          "readiness_ok": true,
+          "root": {
+            "commands": 1,
+            "complete": true,
+            "ns": 3528292
+          },
+          "root_reused": false,
+          "sources": 3,
+          "stage": 1,
+          "value": {
+            "commands": 9,
+            "complete": true,
+            "ns": 177974
+          }
+        },
+        {
+          "bucket": null,
+          "ordinary": {
+            "bucket_batches": 0,
+            "bucket_hget": 0,
+            "direct_get": 3,
+            "ordinary_missing": 0,
+            "pipelined_get": 0,
+            "prefetched": 0,
+            "prefetched_missing": 0,
+            "root_reads": 0,
+            "root_reuses": 3,
+            "value_batches": 0
+          },
+          "prefetch_status": "warm_or_overlapping_slot",
+          "readiness_ok": true,
+          "root": null,
+          "root_reused": true,
+          "sources": 3,
+          "stage": 2,
+          "value": null
+        }
+      ],
+      "original_route": {
+        "managed_multi_join_plans": 1,
+        "managed_table_join_build_pages": 2,
+        "managed_table_join_plans": 1,
+        "managed_table_join_probe_pages": 10,
+        "managed_table_join_probe_requests": 3,
+        "native_typed_sum_finish_plans": 1,
+        "native_typed_sum_finish_rows": 2541,
+        "native_typed_sum_merge_groups": 3716,
+        "native_typed_sum_merge_plans": 1,
+        "native_typed_sum_reductions_shared": 1,
+        "wire_batches": 2
+      },
+      "qualified": true,
+      "query": "11",
+      "rows": 2541,
+      "same_literal_postgresql": true,
+      "timed_samples": 0
+    },
+    "12": {
+      "driver_binary_sha256": "14345db0ecf9b4998aa42b0ede1ae5acbf935d94e2ee83ffeb4315b231f00ca4",
+      "exact_result_sha256": "dd06e5e91df853d15047981b0fd1061ae63115b74ba3cf9971f905aa90788be9",
+      "observer": {
+        "driver_phase_work": {
+          "native_two_way_ack_ns": 16942,
+          "native_two_way_build_rows": 150000,
+          "native_two_way_partial_groups": 16,
+          "native_two_way_phase_plans": 1,
+          "native_two_way_plan_ns": 298110,
+          "native_two_way_post_lease_ns": 201099,
+          "native_two_way_pre_lease_ns": 224133,
+          "native_two_way_prepare_ns": 20298778,
+          "native_two_way_probe_ns": 8770827,
+          "native_two_way_probe_rows": 100440
+        },
+        "module_prepare_receipt_present": false,
+        "module_reported": {
+          "native_two_way_module_reserved_build_rows": 150000
+        },
+        "module_worker_clocks_available": false
+      },
+      "original_route": {
+        "managed_join_column_comparisons": 2,
+        "managed_join_conditional_sums": 2,
+        "managed_join_expression_plans": 1,
+        "managed_table_join_build_pages": 67,
+        "managed_table_join_deep_pipelines": 1,
+        "managed_table_join_plans": 1,
+        "managed_table_join_probe_pages": 30,
+        "managed_table_join_probe_requests": 8,
+        "managed_table_join_wide_pipelines": 0,
+        "wire_batches": 4
+      },
+      "qualified": true,
+      "query": "12",
+      "rows": 2,
+      "same_literal_postgresql": true,
+      "timed_samples": 0
+    }
+  },
+  "module": "83f501f11d81e3f3fdf0600ec83b8cf6a8bb1aa0",
+  "official": {
+    "11": {
+      "median_seconds": {
+        "clickhouse": 0.02168918699999267,
+        "duckdb": 0.009906495999985054,
+        "postgresql": 0.015873604000034902,
+        "redis": 0.023899290000031215
+      },
+      "outside_threshold_seconds": 0.0030256859999963125,
+      "rows": 2541,
+      "validated_executions_each_engine": 4
+    },
+    "12": {
+      "median_seconds": {
+        "clickhouse": 0.028359609999938584,
+        "duckdb": 0.00638045300001977,
+        "postgresql": 0.025045449999993252,
+        "redis": 0.03168311100000665
+      },
+      "outside_threshold_seconds": 0.001628571000014744,
+      "rows": 2,
+      "validated_executions_each_engine": 4
+    }
+  },
+  "original_sha256": {
+    "canonical-h-source.json": "d93f7f1569832b2385cecdd80f987e67154e823bf45d2c0be3cb4197d9bcb639",
+    "cleanup-receipt.json": "c2e2f842529dfae81d6e64c497729566b94db0c8fc26666337161a24821925ad",
+    "h-q11-q12-official-package-and-auth.json": "60e06a13e2834766aade5969ac17d816fe51971d38d534f2539bda6e88115289",
+    "q11-independent-observer-receipt.json": "f55d4058e7501900d628e04365ff3741468cc5f79cf47463c2321bfd20106930",
+    "q12-independent-observer-receipt.json": "c3f88af399c4144fa8fea6ad09eb5261696698255dae6a655e7dc5c493a93cf3",
+    "sealed-official/tpch/queries.jsonl": "594a5dd7ce1a8dd8a7aa721441bb1d69d388a1434405034392d7c59f01bad241",
+    "stage.json": "40776812bc0b75a85dccc062be665eff541f622cd0bd4f43a85b93d922161054",
+    "watcher-timeout-preserved-continuation.json": "e400e22d0413258c964a1e275df415d3656facb238ed69bede27488bdac432b4"
+  },
+  "owned_cleanup_at_termination": {
+    "elapsed_instance_minutes_upper_bound": 11.11,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T13:55:08.104128+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "preflight": {
+    "canonical_tables": 8,
+    "driver_binary_sha256": "14345db0ecf9b4998aa42b0ede1ae5acbf935d94e2ee83ffeb4315b231f00ca4",
+    "exact_original_h_result_digests": true,
+    "h-q11-q12-go3.json": {
+      "exit_code": 0,
+      "proved": true,
+      "tests": {
+        "TestArrowModulePrepareReceipt": true,
+        "TestArrowTwoWayJoinPhaseMetrics": true,
+        "TestSnapshotJoinMetadataPhaseReceipt": true
+      }
+    },
+    "official_all_four_queries": [
+      "11",
+      "12"
+    ],
+    "original_physical_source_sha256": "d972e5227d0e15115d5b7af76163b3fe5d161a7cec02207e8bc7c6316550623e",
+    "unified-h-auth-capability-slots.json": {
+      "authenticated_tls_resp3": true,
+      "optional_count": 36,
+      "positions": {
+        "11": "ARROW.SEGMENT.TABLEJOIN.PLAN.V4",
+        "30": "ARROW.SEGMENT.TABLEJOIN.PLAN.V15",
+        "31": "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+        "32": "ARROW.SEGMENT.TABLEJOIN.POSITIVEPLAN.V1",
+        "33": "ARROW.SEGMENT.TABLEJOIN.POSITIVE.V1",
+        "35": "ARROW.SEGMENT.TABLEJOIN.POSITIVEPLAN.V2"
+      }
+    },
+    "unified-h-module-map.json": {
+      "compiled_matches_active_mappings": 4,
+      "module_binary_sha256": "e712d768594452fb2d3009c9bf819892c40b7e294ed8e8e85a429929ff806c18",
+      "module_revision": "83f501f11d81e3f3fdf0600ec83b8cf6a8bb1aa0",
+      "source_tree_sha256": "8f32a3cc280ba691a7197b6afb6f57f7dd97ca3a99a0047a4183caca52a1f716"
+    },
+    "unified-h-rust-package.json": {
+      "actual_toolchain": true,
+      "exit_code": 0,
+      "package_exists": true,
+      "passed_counts": [
+        3,
+        3,
+        1
+      ],
+      "proved": true,
+      "rust_filters": [
+        "v16_build_bitmap",
+        "indexed_dense",
+        "large_build_reservation"
+      ]
+    }
+  },
+  "profile_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "scope": "Dedicated Arm64 TPC-H SF 0.1 Q11 and Q12 with separate untimed observations after default-off validation",
+  "watcher_recovered_original_read_only_poll": true
+}
