@@ -884,6 +884,7 @@ def engine_worker(args):
                                     "managed_table_join_build_pruned_pages", "early_empty_joins", "prepared_snowflake_cap_skips", "prepared_snowflake_cap_hits",
                                     "typed_aggregate_residuals",
                                     "managed_decimal_cohort_scans", "managed_decimal_cohort_pages", "managed_decimal_cohort_lanes",
+                                    "managed_grouped_membership_plans", "managed_grouped_membership_read", "managed_grouped_membership_kept",
                                     "window_order_reuse_partitions",
                                     "ordered_prefix_input_rows", "ordered_prefix_evaluated_rows", "ordered_prefix_partitions",
                                     "ordered_prefix_full_join_rows",
