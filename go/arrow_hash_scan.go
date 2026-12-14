@@ -147,6 +147,9 @@ type arrowHashScanMetrics struct {
 	nativeGroupedDecimalAnchorLookups, nativeGroupedDecimalAnchorSpillBuckets                                  atomic.Int64
 	nativeGroupedDecimalAnchorFallbacks                                                                        atomic.Int64
 	nativeGroupedDecimalSumPlans, nativeGroupedDecimalSumPartials, nativeGroupedDecimalSumGroups               atomic.Int64
+	nativeTwoWayPhases, nativeTwoWayPlanNanos, nativeTwoWayPreLeaseNanos                                       atomic.Int64
+	nativeTwoWayPrepareNanos, nativeTwoWayAckNanos, nativeTwoWayProbeNanos, nativeTwoWayPostLeaseNanos         atomic.Int64
+	nativeTwoWayBuildRows, nativeTwoWayProbeRows, nativeTwoWayPartialGroups                                    atomic.Int64
 	nativeGroupReceiveNanos, nativeGroupMergeNanos                                                             atomic.Int64
 	nativeGroupSubtotalNanos, nativeGroupHavingNanos, nativeGroupOutputNanos                                   atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
@@ -364,6 +367,16 @@ func (m *arrowHashScanMetrics) json() string {
 		"native_typed_sum_finish_rows":        m.nativeTypedSumFinishRows.Load(),
 		"native_typed_sum_reductions_shared":  m.nativeTypedSumReductionsShared.Load(),
 		"native_typed_sum_merge_groups":       m.nativeTypedSumMergeGroups.Load(),
+		"native_two_way_phase_plans":          m.nativeTwoWayPhases.Load(),
+		"native_two_way_plan_ns":              m.nativeTwoWayPlanNanos.Load(),
+		"native_two_way_pre_lease_ns":         m.nativeTwoWayPreLeaseNanos.Load(),
+		"native_two_way_prepare_ns":           m.nativeTwoWayPrepareNanos.Load(),
+		"native_two_way_ack_ns":               m.nativeTwoWayAckNanos.Load(),
+		"native_two_way_probe_ns":             m.nativeTwoWayProbeNanos.Load(),
+		"native_two_way_post_lease_ns":        m.nativeTwoWayPostLeaseNanos.Load(),
+		"native_two_way_build_rows":           m.nativeTwoWayBuildRows.Load(),
+		"native_two_way_probe_rows":           m.nativeTwoWayProbeRows.Load(),
+		"native_two_way_partial_groups":       m.nativeTwoWayPartialGroups.Load(),
 		"native_group_receive_ns":             m.nativeGroupReceiveNanos.Load(),
 		"native_grouped_decimal_sum_plans":    m.nativeGroupedDecimalSumPlans.Load(),
 		"native_grouped_decimal_sum_partials": m.nativeGroupedDecimalSumPartials.Load(),

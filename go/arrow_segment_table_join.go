@@ -522,6 +522,16 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 	return e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, nil, nil, nil)
 }
 
+// Used only by separate untimed replays. Two-way joins do not emit the
+// multiway diagnostic plan, even though their prepare is already measured.
+func arrowTwoWayJoinPhaseMetrics(ctx context.Context, multi bool) *arrowHashScanMetrics {
+	if multi || os.Getenv("REDIS_ARROW_TWO_WAY_JOIN_PHASES") != "1" {
+		return nil
+	}
+	m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	return m
+}
+
 func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, windowRows *[][]Value, compact *arrowWitnessCountGroups, native *arrowNativeWitnessPair) ([]aggGroup, bool, error) {
 	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
@@ -549,6 +559,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, false, nil
 	}
 	multi := relations > 2
+	twoWayPhase := arrowTwoWayJoinPhaseMetrics(ctx, multi)
+	var planStarted time.Time
+	if twoWayPhase != nil {
+		planStarted = time.Now()
+	}
 	if multi && (!direct.segmentMultiJoin || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN")) {
 		return nil, false, nil
 	}
@@ -766,9 +781,22 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	pin := snapshotOf(ctx).pin
 	phaseMetrics := nativeGroupPhaseMetrics(ctx)
+	var planNanos int64
+	if twoWayPhase != nil {
+		planNanos = time.Since(planStarted).Nanoseconds()
+		phaseMetrics = twoWayPhase
+	}
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+		var started time.Time
+		var preLeaseNanos, ackNanos int64
+		if twoWayPhase != nil {
+			started = time.Now()
+		}
 		if err := pin.valid(ctx); err != nil {
 			return true, err
+		}
+		if twoWayPhase != nil {
+			preLeaseNanos = time.Since(started).Nanoseconds()
 		}
 		token := snapshotID()
 		routeKey := arrowSegmentKey(probeTable.prefix(), probePages[0])
@@ -791,6 +819,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				return false, nil
 			}
 			return arrowTableJoinError(ctx, prepare, err)
+		}
+		if twoWayPhase != nil {
+			started = time.Now()
 		}
 		unpruned := len(probePages)
 		probePages, retained, err := tableJoinProbeFieldPages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probeField, probePages)
@@ -834,6 +865,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 		}
 		probeStart := time.Now()
+		if twoWayPhase != nil {
+			ackNanos = probeStart.Sub(started).Nanoseconds()
+		}
 		var receiveNanos, mergeNanos int64
 		for start := 0; start < len(probePages); {
 			batch := nextArrowTableJoinProbeBatch(probeTable, probePages[start:], buildKeys, token, probeDepth)
@@ -978,8 +1012,25 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
 			}
 		}
+		var probeNanos int64
+		if twoWayPhase != nil {
+			started = time.Now()
+			probeNanos = started.Sub(probeStart).Nanoseconds()
+		}
 		if err := pin.valid(ctx); err != nil {
 			return true, err
+		}
+		if twoWayPhase != nil {
+			twoWayPhase.nativeTwoWayPlanNanos.Add(planNanos)
+			twoWayPhase.nativeTwoWayPreLeaseNanos.Add(preLeaseNanos)
+			twoWayPhase.nativeTwoWayPrepareNanos.Add(buildNanos)
+			twoWayPhase.nativeTwoWayAckNanos.Add(ackNanos)
+			twoWayPhase.nativeTwoWayProbeNanos.Add(probeNanos)
+			twoWayPhase.nativeTwoWayPostLeaseNanos.Add(time.Since(started).Nanoseconds())
+			twoWayPhase.nativeTwoWayBuildRows.Add(buildRows)
+			twoWayPhase.nativeTwoWayProbeRows.Add(actualProbeRows)
+			twoWayPhase.nativeTwoWayPartialGroups.Add(partialGroups)
+			twoWayPhase.nativeTwoWayPhases.Add(1)
 		}
 		if multi {
 			order := make([]string, len(choice.order))

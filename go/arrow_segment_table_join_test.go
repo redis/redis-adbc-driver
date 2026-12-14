@@ -399,3 +399,17 @@ func TestArrowSegmentTableJoinProbePipeline(t *testing.T) {
 		})
 	}
 }
+
+func TestArrowTwoWayJoinPhaseMetrics(t *testing.T) {
+	m := &arrowHashScanMetrics{}
+	ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, m)
+	t.Setenv("REDIS_ARROW_TWO_WAY_JOIN_PHASES", "0")
+	if arrowTwoWayJoinPhaseMetrics(ctx, false) != nil {
+		t.Fatal("disabled observer was attached")
+	}
+	t.Setenv("REDIS_ARROW_TWO_WAY_JOIN_PHASES", "1")
+	if arrowTwoWayJoinPhaseMetrics(ctx, true) != nil || arrowTwoWayJoinPhaseMetrics(t.Context(), false) != nil ||
+		arrowTwoWayJoinPhaseMetrics(ctx, false) != m {
+		t.Fatal("observer attached outside an eligible two-way measurement")
+	}
+}
