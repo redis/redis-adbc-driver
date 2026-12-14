@@ -96,6 +96,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Reuse rolled-up partials and compute deepest groups inside Arrow | TPC-DS Q67 | 941.411 ms | 398.614 ms | 233.443 ms |
 | Reuse an identical grouped derived input | TPC-DS Q65 | 632.888 ms | 325.553 ms | 74.432 ms |
 | Use compact decimal state for a shared grouped input | TPC-DS Q65 | 326.735 ms | 32.164 ms | 74.331 ms |
+| Preserve duplicate multiplicity with weighted average state | TPC-DS Q18 | 231.319 ms | 39.736 ms | 27.474 ms |
 | Prune irrelevant years inside the set operation | TPC-DS Q75 | 1,842.000 ms | 1,004.128 ms | 158.883 ms |
 | Merge fixed-width anti-join groups directly | TPC-DS Q78 | 993.947 ms | 613.981 ms | 389.852 ms |
 | Share a pinned empty-input proof | TPC-DS Q88 | 801.125 ms | 28.893 ms | 36.871 ms |
@@ -173,6 +174,8 @@ Q97 retained both native grouped joins and counted the intersection of 83,416 ty
 Q97's smaller-set experiment kept 83,416 typed keys, two native plans, and five wire batches in both settings. Hash lookups fell from 54,317 to 28,367. Both settings were within the per-query margin on that fixture. The result matched all four validators and all 24 canonical tables checked. Four focused Go tests passed. [Targeted validation record](smaller-set-probe-targeted-tpcds-validation.json), [Q97 driver PR](https://github.com/redis/redis-adbc-driver/pull/1092)
 
 The scoped Q65 pair reused the grouped input in both settings. Compact decimal state carried 1,605 groups and avoided the driver group-budget fallback. Wire batches fell from 78 to four, and projected IPC fell from 8,660,800 to 1,224 bytes. The empty result matched all four validators and all 24 canonical tables matched. Four focused Go tests passed. [Targeted validation record](compact-decimal-shared-group-targeted-tpcds-validation.json), [Q65 driver PR](https://github.com/redis/redis-adbc-driver/pull/1093)
+
+In a scoped Q18 pair, weighted averages kept the exact multiplicity of matching demographic rows across 24 keys and 201 groups. Arrow returned 480 bytes from 12 exact range-count pages before native grouped reduction. Raw IPC fell from 2,728,960 bytes to zero, and raw wire batches fell from 13 to one. All four validators matched the 100-row result, all 24 canonical sources matched, and four focused Go checks passed. Q18 remained 6.77 ms beyond the per-query margin. [Targeted validation record](weighted-average-rollup-targeted-tpcds-validation.json), [Q18 driver PR](https://github.com/redis/redis-adbc-driver/pull/1095)
 
 A separate TPC-H Q16 control kept both catalog settings enabled and toggled only the filtered key read. Redis took 67.611 ms before and 60.867 ms after. All 2,762 rows matched, with wire batches falling from six to three and raw Arrow IPC falling from 192,544 to 392 bytes. Dedicated Go and Rust tests verified nullable keys and duplicates. [Q16 filtered membership driver PR](https://github.com/redis/redis-adbc-driver/pull/1072), [Q16 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/74)
 
