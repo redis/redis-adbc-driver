@@ -52,6 +52,9 @@ func (e *executor) buildProjectedJoinedSemiKeys(ctx context.Context, sq *Subquer
 	}
 	builder.finish()
 	result.joinedKeys = keys
+	if scope := snapshotOf(ctx); keys != nil && scope != nil {
+		result.joinedKeysScope, result.joinedKeysPin = scope, scope.pin
+	}
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.projectedJoinedExists.Add(1)
 	}

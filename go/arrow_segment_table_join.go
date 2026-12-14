@@ -83,6 +83,7 @@ type arrowTableJoinProgram struct {
 	IntegerAny       [][]arrowLocalIntegerPredicate `json:"integer_any,omitempty"`
 	WhereArms        [][][]arrowMixedWhereAtom      `json:"where_arms,omitempty"`
 	GroupKeyEncoding string                         `json:"group_key_encoding,omitempty"`
+	IntegerBitmap    *arrowBuildBitmap              `json:"integer_bitmap,omitempty"`
 }
 
 // Each accepted dictionary decision belongs to one predicate leaf on one
@@ -563,6 +564,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	var inventory arrowConjunctivePageInventory
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
+	bitmap := joinedExistsBuildBitmapFor(ctx, plan)
 	if multi {
 		bind := func(where wherePlan, order []int) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
 			return bindArrowMultiJoinOrdered(plan, where, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
@@ -574,7 +576,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
 				direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1", direct.mixedWherePrefixEnabled(), order)
 		}
-		bound, program, choice, ok = bind(wp, nil)
+		var fixedOrder []int
+		if bitmap != nil {
+			fixedOrder = bitmap.order[:]
+		}
+		bound, program, choice, ok = bind(wp, fixedOrder)
 		if ok && program.conjunctiveArms > 0 && native == nil && compact == nil && grouping == nil &&
 			os.Getenv(arrowConjunctivePagePruningOption) == "1" && os.Getenv("REDIS_ARROW_DISJOINT_GROUP_BRANCHES") == "1" {
 			if !prunePages || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_SPARSE_PROBE") {
@@ -773,6 +779,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			witnessKeys = append(witnessKeys, arrowSegmentKey(probeTable.prefix(), page))
 		}
 	}
+	if bitmap != nil {
+		if !direct.segmentJoinBuildBitmap || prepare != arrowTableJoinProjectionCommand ||
+			native != nil || compact != nil || grouping != nil || keysOnly ||
+			!applyJoinedExistsBuildBitmap(&bound, &program, bitmap, choice) {
+			return nil, false, nil
+		}
+		prepare = arrowTableJoinBuildBitmapCommand
+	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
 		return nil, false, nil
@@ -853,6 +867,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		buildNanos := time.Since(buildStart).Nanoseconds()
 		if err != nil {
+			// These definitive pre-prepare refusals cannot retain a V16 handle.
+			// An uncertain reply, malformed ACK or unexpected execution error
+			// uses the ordinary native error handling below.
+			if command == arrowTableJoinBuildBitmapCommand && isDirectServerError(err) &&
+				(strings.HasPrefix(err.Error(), "ERR unknown command ") || err.Error() == "ERR invalid Arrow segment table join") {
+				return false, nil
+			}
 			if native != nil && (strings.HasPrefix(err.Error(), "ERR unknown command") ||
 				strings.HasPrefix(err.Error(), "NOPERM ") || err.Error() == "ERR invalid Arrow segment table join") {
 				return false, nil
