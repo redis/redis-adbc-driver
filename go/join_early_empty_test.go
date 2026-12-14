@@ -105,12 +105,6 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 	if metrics["early_empty_joins"] != 1 || metrics["early_empty_reused_from"] != 0 {
 		t.Fatal("a schema-only CTE stand-in must stay private")
 	}
-	h.exec("INSERT INTO it_early_join_i VALUES (1, 'purple', 70)")
-	h.expectRows(filtered, "2")
-	if got := projectedJoinMetrics(t, h, filtered)["early_empty_joins"]; got != 0 {
-		t.Fatalf("proof short-circuited a nonempty input: %d", got)
-	}
-
 	h.exec("CREATE TABLE it_early_join_site (site_id BIGINT, name VARCHAR, seen DATE)")
 	h.exec("INSERT INTO it_early_join_site VALUES (1, 'present', '1999-03-01')")
 	const exists = `SELECT COUNT(*), SUM(f.amount)
@@ -127,7 +121,8 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 		h.expectRows(query, "0|NULL")
 		metrics := projectedJoinMetrics(t, h, query)
 		if metrics["early_empty_joins"] != 1 || metrics["early_empty_reused_from"] != 1 {
-			t.Fatalf("expected one dimension proof reusing the physical FROM for %s", query)
+			t.Fatalf("expected one dimension proof reusing the physical FROM, got %d proofs and %d reused bindings for %s",
+				metrics["early_empty_joins"], metrics["early_empty_reused_from"], query)
 		}
 	}
 	const siblings = `SELECT * FROM
@@ -146,6 +141,14 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 	if metrics["early_empty_joins"] != 2 || metrics["early_empty_reused_from"] != 2 {
 		t.Fatal("expected two sibling counts to reuse their physical FROM")
 	}
+	// Add a matching item only after checking reuse on the initial published
+	// sources. An appended source may use an overlay and decline binding reuse.
+	h.exec("INSERT INTO it_early_join_i VALUES (1, 'purple', 70)")
+	h.expectRows(filtered, "2")
+	if got := projectedJoinMetrics(t, h, filtered)["early_empty_joins"]; got != 0 {
+		t.Fatalf("proof short-circuited a nonempty input: %d", got)
+	}
+
 	h.exec("UPDATE it_early_join_site SET name = 'wanted'")
 	h.expectRows(siblings, "4|2")
 	for _, query := range []string{exists, membership} {
