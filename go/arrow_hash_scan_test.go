@@ -273,24 +273,26 @@ func (c *arrowHashDeadlineRecorder) SetReadDeadline(deadline time.Time) error {
 
 func TestArrowHashPipelineDrainsErrorAndReusesSocket(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		discard     bool
-		deep        bool
-		readTimeout time.Duration
-		readUpdates int
+		name              string
+		discard           bool
+		count, firstError int
+		readTimeout       time.Duration
+		readUpdates       int
 	}{
-		{"keep independent replies", false, false, time.Second, 1},
-		{"discard later replies with fresh read timeout", true, false, time.Second, 2},
-		{"keep earlier statement deadline", true, false, time.Minute, 1},
-		{"four replies retain the first complete error", true, true, time.Second, 4},
+		{"keep independent replies", false, 2, 0, time.Second, 1},
+		{"discard later replies with fresh read timeout", true, 2, 0, time.Second, 2},
+		{"keep earlier statement deadline", true, 2, 0, time.Minute, 1},
+		{"four replies retain the first complete error", true, 4, 0, time.Second, 4},
+		{"eight replies drain after first of multiple native errors", true, 8, 2, time.Second, 8},
+		{"eight replies honor the same statement deadline", true, 8, 2, time.Minute, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			testArrowHashPipelineDrainsError(t, tc.discard, tc.deep, tc.readTimeout, tc.readUpdates)
+			testArrowHashPipelineDrainsError(t, tc.discard, tc.count, tc.firstError, tc.readTimeout, tc.readUpdates)
 		})
 	}
 }
 
-func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError, deep bool, readTimeout time.Duration, readUpdates int) {
+func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError bool, count, firstError int, readTimeout time.Duration, readUpdates int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -307,16 +309,26 @@ func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError, dee
 	}
 	conn.arrowSearchPool.release(wire, true)
 
-	requests := []arrowHashRequest{
-		{args: []string{"ARROW.HGETALL", "wrong-type"}, discardAfterServerError: discardAfterServerError},
-		{args: []string{"ARROW.HGETALL", "correct-type"}, renewReadDeadline: discardAfterServerError},
-	}
-	frames := "-WRONGTYPE invalid HASH\r\n$2\r\nok\r\n"
-	if deep {
-		requests = append(requests,
-			arrowHashRequest{args: []string{"ARROW.HGETALL", "late-error"}, discardAfterServerError: true, renewReadDeadline: true},
-			arrowHashRequest{args: []string{"ARROW.HGETALL", "last-type"}, discardAfterServerError: true, renewReadDeadline: true})
-		frames += "-ERR later native error\r\n$4\r\nlast\r\n"
+	requests := make([]arrowHashRequest, count)
+	var frames strings.Builder
+	var wantPayloads []string
+	for i := range requests {
+		requests[i] = arrowHashRequest{
+			args: []string{"ARROW.HGETALL", strconv.Itoa(i)}, discardAfterServerError: discardAfterServerError,
+			renewReadDeadline: discardAfterServerError && i > 0,
+		}
+		switch i {
+		case firstError:
+			frames.WriteString("-WRONGTYPE invalid HASH\r\n")
+		case firstError + 2:
+			frames.WriteString("-ERR later native error\r\n")
+		default:
+			value := strconv.Itoa(i)
+			fmt.Fprintf(&frames, "$%d\r\n%s\r\n", len(value), value)
+			if !discardAfterServerError || i < firstError {
+				wantPayloads = append(wantPayloads, value)
+			}
+		}
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -339,7 +351,7 @@ func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError, dee
 					return err
 				}
 			}
-			if _, err := io.WriteString(server, frames); err != nil {
+			if _, err := io.WriteString(server, frames.String()); err != nil {
 				return err
 			}
 			if err := verify("ARROW.HGETALL", "next-match"); err != nil {
@@ -358,9 +370,7 @@ func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError, dee
 		return err
 	}
 	replies, err := conn.requestArrowHashBatch(ctx, requests, decode)
-	wantPayloads := []string{"ok"}
 	if discardAfterServerError {
-		wantPayloads = nil
 		if err != arrowSearchServerError("WRONGTYPE invalid HASH") || len(replies) != 0 {
 			t.Fatalf("pipeline replied %+v, %v, want first native error", replies, err)
 		}
