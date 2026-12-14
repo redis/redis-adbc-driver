@@ -278,6 +278,10 @@ func TestArrowSegmentTableJoinProbeBatchBoundaries(t *testing.T) {
 		{"partial final after four", 17, 4, []int{4, 1}},
 		{"depth two tail after four", 25, 4, []int{4, 2, 1}},
 		{"canonical full fact", 180, 4, []int{4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1}},
+		{"terminal at eight commands", 32, 8, []int{4, 2, 1, 1}},
+		{"wide then partial terminal", 33, 8, []int{8, 1}},
+		{"small pruned fact", 30, 8, []int{4, 2, 1, 1}},
+		{"canonical wide fact", 180, 8, []int{8, 8, 8, 8, 8, 4, 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			table := &tableMeta{KeyPrefix: "probe:", SnapshotArrow: &arrowSegmentProjection{
@@ -325,6 +329,69 @@ func TestArrowSegmentTableJoinProbeBatchBoundaries(t *testing.T) {
 				t.Fatalf("probe exchanges %v, terminal count %d, want %v and one", exchanges, terminal, tc.exchanges)
 			}
 		})
+	}
+}
+
+func TestArrowSegmentTableJoinWideProbeRefusal(t *testing.T) {
+	const size = 33
+	pages := make([]int, size)
+	table := &tableMeta{KeyPrefix: "probe:", SnapshotArrow: &arrowSegmentProjection{
+		Pages: make([]arrowSegmentBounds, size),
+	}}
+	for _, tc := range []struct {
+		name        string
+		bytes, rows int
+		changed     arrowSegmentBounds
+		want        int
+	}{
+		{"at byte and row caps", arrowTableJoinWideProbeBytes / 32, arrowTableJoinWideProbeRows / 32,
+			arrowSegmentBounds{IPCBytes: arrowTableJoinWideProbeBytes / 32, Rows: arrowTableJoinWideProbeRows / 32}, 8},
+		{"over byte cap", arrowTableJoinWideProbeBytes / 32, 7,
+			arrowSegmentBounds{IPCBytes: arrowTableJoinWideProbeBytes/32 + 1, Rows: 7}, 4},
+		{"over row cap", 128, arrowTableJoinWideProbeRows / 32,
+			arrowSegmentBounds{IPCBytes: 128, Rows: arrowTableJoinWideProbeRows/32 + 1}, 4},
+		{"legacy missing bytes", 128, 7, arrowSegmentBounds{Rows: 7}, 4},
+		{"implausibly large page", 128, 7, arrowSegmentBounds{IPCBytes: arrowManagedSegmentBytes + 1, Rows: 7}, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for i := range pages {
+				pages[i] = size - 1 - i
+				table.SnapshotArrow.Pages[i] = arrowSegmentBounds{Rows: tc.rows, IPCBytes: tc.bytes}
+			}
+			table.SnapshotArrow.Pages[pages[31]] = tc.changed
+			// The remaining terminal page is not part of the wide budget.
+			table.SnapshotArrow.Pages[pages[32]].IPCBytes = 0
+			batch := nextArrowTableJoinProbeBatch(table, pages, []string{"build:key"}, "handle", 8)
+			if batch.size != tc.want || batch.consumed != tc.want*arrowTableJoinProbePages {
+				t.Fatalf("wave=%d pages=%d, want %d full commands", batch.size, batch.consumed, tc.want)
+			}
+			for _, req := range batch.requests[:batch.size] {
+				if req.args[0] != arrowTableJoinCommand || req.args[2] != "0" || req.args[3] != "4" {
+					t.Fatalf("altered a nonterminal command: %v", req.args)
+				}
+			}
+		})
+	}
+}
+
+func TestArrowSegmentTableJoinWideProbeGate(t *testing.T) {
+	for _, tc := range []struct {
+		pipeline, deep, wide string
+		witness              bool
+		want                 int
+	}{
+		{"0", "1", "1", false, 1},
+		{"1", "0", "1", false, 2},
+		{"1", "1", "1", true, 2},
+		{"1", "1", "0", false, 4},
+		{"1", "1", "1", false, 8},
+	} {
+		t.Setenv(arrowTableJoinProbePipelineOption, tc.pipeline)
+		t.Setenv(arrowTableJoinProbeDeepPipelineOption, tc.deep)
+		t.Setenv(arrowTableJoinProbeWidePipelineOption, tc.wide)
+		if got := arrowTableJoinProbeDepth(tc.witness); got != tc.want {
+			t.Fatalf("probe depth=%d with %+v", got, tc)
+		}
 	}
 }
 
