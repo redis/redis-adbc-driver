@@ -877,6 +877,7 @@ def engine_worker(args):
                                     "managed_join_text_build_dictionaries",
                                     "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
                                     "managed_local_integer_or_plans", "managed_local_integer_or_groups",
+                                    "filtered_tail_count_plans", "filtered_tail_count_partials", "filtered_tail_count_groups",
                                     "managed_mixed_where_plans", "managed_mixed_where_groups", "managed_mixed_where_leaves",
                                     "managed_identical_rank_memberships", "managed_nonnull_prefix_rollups",
                                     "managed_nonnull_prefix_rollup_excluded_groups",
