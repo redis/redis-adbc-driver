@@ -41,6 +41,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -2686,8 +2687,23 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	}
 
 	kept := groups
+	var phase *arrowHashScanMetrics
+	var started time.Time
+	if meta.join != nil && plan.having != nil {
+		phase = nativeGroupPhaseMetrics(ctx)
+		if phase != nil && phase.nativeGroupMergeNanos.Load() == 0 {
+			phase = nil
+		}
+	}
 	if plan.having != nil {
+		if phase != nil {
+			started = time.Now()
+		}
 		e.reuseGroupedHavingSubtotal(ctx, plan, groups, params)
+		if phase != nil {
+			phase.nativeGroupSubtotalNanos.Add(time.Since(started).Nanoseconds())
+			started = time.Now()
+		}
 		kept = make([]aggGroup, 0, len(groups))
 		for _, g := range groups {
 			if err := cancelled(ctx); err != nil {
@@ -2701,6 +2717,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 			if b, ok := truthy(keep); ok && b {
 				kept = append(kept, g)
 			}
+		}
+		if phase != nil {
+			phase.nativeGroupHavingNanos.Add(time.Since(started).Nanoseconds())
+			started = time.Now()
 		}
 	}
 	// Window functions see one row per group, after HAVING.
@@ -2769,6 +2789,9 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	rows := make([][]Value, len(out))
 	for i, r := range out {
 		rows[i] = r.vals
+	}
+	if phase != nil {
+		phase.nativeGroupOutputNanos.Add(time.Since(started).Nanoseconds())
 	}
 	return rows, nil
 }
