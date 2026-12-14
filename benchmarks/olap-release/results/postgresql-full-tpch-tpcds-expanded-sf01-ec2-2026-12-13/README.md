@@ -114,6 +114,8 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Merge three native window branches into one local predicate | TPC-DS Q57 | 247.551 ms | 247.138 ms | 85.129 ms |
 | Preserve disjoint page pruning in the combined window plan | TPC-DS Q47 | 302.514 ms | 296.505 ms | 134.516 ms |
 | Preserve disjoint page pruning in the combined window plan | TPC-DS Q57 | 247.777 ms | 242.781 ms | 85.209 ms |
+| Reuse shared window rows by ordinal across three CTE aliases | TPC-DS Q47 | 291.925 ms | 146.033 ms | 132.247 ms |
+| Reuse shared window rows by ordinal across three CTE aliases | TPC-DS Q57 | 234.366 ms | 120.252 ms | 84.356 ms |
 | Prune irrelevant years inside the set operation | TPC-DS Q75 | 1,842.000 ms | 1,004.128 ms | 158.883 ms |
 | Merge fixed-width anti-join groups directly | TPC-DS Q78 | 993.947 ms | 613.981 ms | 389.852 ms |
 | Share a pinned empty-input proof | TPC-DS Q88 | 801.125 ms | 28.893 ms | 36.871 ms |
@@ -163,6 +165,9 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Use compact native grouped text COUNT states | TPC-DS Q8 | 167.435 ms | 51.737 ms | 7.102 ms |
 | Read literal-prefix presence from pinned Arrow pages | TPC-DS Q8 | 53.130 ms | 16.726 ms | 6.729 ms |
 | Test key demand for the nullable returns input | TPC-DS Q40 | 145.139 ms | 143.492 ms | 7.767 ms |
+| Admit exact DATE casts for nullable-leaf demand | TPC-DS Q40 | 147.111 ms | 147.822 ms | 7.756 ms |
+| Apply positive membership to native grouped results | TPC-DS Q33 | 243.515 ms | 135.203 ms | 39.999 ms |
+| Test positive membership on grouped item results | TPC-DS Q56 | 104.425 ms | 104.381 ms | 32.259 ms |
 | Pipeline four native probes per exchange | TPC-H Q5 | 33.857 ms | 32.338 ms | 23.934 ms |
 | Pipeline four native probes per exchange | TPC-H Q10 | 67.455 ms | 64.178 ms | 46.072 ms |
 | Pipeline four native probes per exchange | TPC-H Q12 | 34.744 ms | 34.553 ms | 24.875 ms |
@@ -210,6 +215,8 @@ The next Q18 pair held weighted averages enabled. Pipelining six identical range
 A local conjunctive-predicate experiment replaced three disjoint window branches with one native plan for Q47 and Q57. It preserved 5,420 and 4,974 window groups, respectively. Q47 probe pages grew from 18 to 66, and Q57 from 11 to 34. Both pairs reproduced their exact 100-row results against the four validators, with matching values and schemas for all 24 inputs. The binder check passed. The focused live check stopped during setup because its synthetic source declared one projection field and the loader requires at least two. With nearly identical medians and more page work, this route stays disabled in the full-suite build. [Targeted validation record](integer-conjunctive-window-arms-targeted-tpcds-validation.json)
 
 The next Q47/Q57 pair proved the combined plan could reuse the prior disjoint branches' page inventory. One sparse plan read four build pages for each query, down from twelve. Q47 probe pages fell from 18 to 16, Q57 from 11 to nine, and each saved two wire batches. Both 100-row results matched all four validators, 24 canonical inputs matched and three focused Go tests passed, including the corrected live fixture. Full-fetch gains were about 2%, and allocation remained about 202 MB for Q47 and 161 MB for Q57. The combined version remains outside the cumulative build. [Targeted validation record](conjunctive-page-inventory-targeted-tpcds-validation.json)
+
+A later Q47/Q57 pair held the sparse window plan and native page inventory fixed. The driver projected shared CTE rows by ordinal and preserved repeated matches and scan order. It used 5,420 input rows and produced 4,519 matches for Q47, and used 4,974 inputs and produced 4,078 matches for Q57. Allocations fell from about 202 MB to 105.5 MB and from 160.5 MB to 80.9 MB. All four validators matched both 100-row results, all 24 canonical sources matched and three focused Go tests passed. Q47 met the margin in this targeted pair. Q57 remained 19.025 ms beyond it. [Targeted validation record](shared-cte-rank-neighbors-targeted-tpcds-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1105)
 
 A separate TPC-H Q16 control kept both catalog settings enabled and toggled only the filtered key read. Redis took 67.611 ms before and 60.867 ms after. All 2,762 rows matched, with wire batches falling from six to three and raw Arrow IPC falling from 192,544 to 392 bytes. Dedicated Go and Rust tests verified nullable keys and duplicates. [Q16 filtered membership driver PR](https://github.com/redis/redis-adbc-driver/pull/1072), [Q16 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/74)
 
@@ -263,7 +270,11 @@ The next Q8 pair held compact text COUNT enabled and read the other INTERSECT op
 
 The Q40 nullable-leaf candidate preserved all 44 rows but kept the ordinary read. Both conditions recorded 140 native compute rows, 14,566 decoded rows, 12 wire batches and 2,118,376 IPC bytes. The focused composite-probe check passed. The source only accepts a narrow set of predicates on the already-pushed dimensions, and the official date filter contains an explicit DATE cast. The cumulative build keeps this optimization disabled. [Targeted validation record](outer-leaf-demand-targeted-tpcds-validation.json)
 
+The Q40 follow-up validated the explicit DATE literals through the ordinary evaluator and counted exactly 140 candidates under the pinned Search query. The positional reader still refused to buffer those rows. The 88-key item filter remained an exact residual and exceeded its 32-node bound. Both settings reproduced the exact 44 rows against all four validators. Twenty-four canonical sources matched and two focused checks passed. [Targeted validation record](outer-leaf-date-proof-targeted-tpcds-validation.json)
+
 A five-query metadata study used one loaded TPC-DS fixture and independent gate pairs. Q37 and Q82 batched readiness and metadata while holding early-empty batching off, bringing Redis from 11.353 to 9.784 ms and from 11.094 to 9.667 ms. Q90, Q94 and Q95 held readiness and metadata on and varied only early-empty batching. Their gains ranged from 0.377 to 1.197 ms. All five results matched all four validators, and all 24 canonical sources matched. Six of seven focused checks passed, including the live early-empty check. A synthetic unit expected an empty raw value alongside a native NOPERM error. Its fixture supplied a raw value with the error. The cumulative build keeps early-empty metadata batching disabled. [Targeted validation record](independent-metadata-targeted-tpcds-validation.json)
+
+The scoped grouped-membership optimization activated in two of Q33’s three arms. It read 727 native groups and kept 223, cut wire batches from 21 to 15 and reduced decoded rows from 15,266 to 10,318. Q56 used its ordinary route in both settings. All four validators matched Q33’s 100 rows and Q56’s 37 rows, all 24 canonical sources matched and the focused live Go check passed. [Targeted validation record](native-grouped-membership-targeted-tpcds-validation.json), [Q33 driver PR](https://github.com/redis/redis-adbc-driver/pull/1104)
 
 The deeper TPC-H probe pipeline kept all 45 probe commands and 180 pages for Q5 and Q10, while pipeline waves fell from 22 to 11 and total wire batches from 23 to 12. Q12 kept all eight commands and 30 pages, with one fewer wave and wire batch. The three queries matched all four engines and eight canonical inputs, and three focused Go tests passed. An initial setup selected the wrong suite and was retired before any timing. The measured pair used the correct dedicated TPC-H fixture. [Targeted validation record](deeper-native-probe-pipeline-targeted-tpch-validation.json), [probe pipeline driver PR](https://github.com/redis/redis-adbc-driver/pull/1099)
 
