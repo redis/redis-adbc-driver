@@ -178,13 +178,17 @@ type arrowHashScanMetrics struct {
 	starMemberDimensionDecoded, starMemberDimensionRetained, starMemberDimensionKeys                    atomic.Int64
 	starMemberDimensionRequestNanos, starMemberDimensionDecodeNanos, starMemberDimensionBatches         atomic.Int64
 	starMemberNativeAttempts, starMemberNativeUsed, starMemberNativeNanos, starMemberNativeRequestNanos atomic.Int64
+	joinedExistsPhaseArms                                                                               [3]joinedExistsArmPhase
+	joinedExistsAggregateCalls, joinedExistsAggregateNanos                                              atomic.Int64
+	joinedExistsOuterJoinNanos, joinedExistsResidualNanos                                               atomic.Int64
+	joinedExistsOuterRows, joinedExistsRetainedRows                                                     atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
 	if m == nil {
 		return "{}"
 	}
-	b, _ := json.Marshal(map[string]int64{
+	counters := map[string]int64{
 		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
 		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
 		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),
@@ -465,7 +469,29 @@ func (m *arrowHashScanMetrics) json() string {
 		"star_member_native_used":          m.starMemberNativeUsed.Load(),
 		"star_member_native_ns":            m.starMemberNativeNanos.Load(),
 		"star_member_native_request_ns":    m.starMemberNativeRequestNanos.Load(),
-	})
+
+		"joined_exists_aggregate_calls": m.joinedExistsAggregateCalls.Load(),
+		"joined_exists_aggregate_ns":    m.joinedExistsAggregateNanos.Load(),
+		"joined_exists_outer_join_ns":   m.joinedExistsOuterJoinNanos.Load(),
+		"joined_exists_residual_ns":     m.joinedExistsResidualNanos.Load(),
+		"joined_exists_outer_rows":      m.joinedExistsOuterRows.Load(),
+		"joined_exists_retained_rows":   m.joinedExistsRetainedRows.Load(),
+	}
+	for i, prefix := range []string{"joined_exists_arm1_", "joined_exists_arm2_", "joined_exists_arm3_"} {
+		arm := &m.joinedExistsPhaseArms[i]
+		if attempts := arm.attempts.Load(); attempts != 0 {
+			counters[prefix+"attempts"] = attempts
+			counters[prefix+"used"] = arm.completed.Load()
+			counters[prefix+"ns"] = arm.nanos.Load()
+			counters[prefix+"keys"] = arm.groups.Load()
+			counters[prefix+"prepare_ns"] = arm.prepareNanos.Load()
+			counters[prefix+"probe_ns"] = arm.probeNanos.Load()
+			counters[prefix+"build_pages"] = arm.buildPages.Load()
+			counters[prefix+"probe_pages"] = arm.probePages.Load()
+			counters[prefix+"second_source_builds"] = arm.secondSourceBuilds.Load()
+		}
+	}
+	b, _ := json.Marshal(counters)
 	return string(b)
 }
 

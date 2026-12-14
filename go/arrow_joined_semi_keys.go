@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"os"
+	"time"
 )
 
 // An EXISTS with one integer correlation key only needs to know which keys
@@ -30,6 +31,15 @@ func (e *executor) buildProjectedJoinedSemiKeys(ctx context.Context, sq *Subquer
 	grouped, sel := *plan, *plan.sel
 	sel.GroupBy = []Expr{plan.items[0].expr}
 	grouped.sel = &sel
+	arm := joinedExistsPhaseArm(ctx, sq)
+	if arm != nil {
+		ctx = context.WithValue(ctx, joinedExistsNativePhaseKey{}, arm)
+		started := time.Now()
+		defer func() {
+			arm.attempts.Add(1)
+			arm.nanos.Add(time.Since(started).Nanoseconds())
+		}()
+	}
 	groups, used, err := e.arrowSegmentTableJoin(ctx, &grouped, wherePlan{residual: sel.Where}, nil, e.params)
 	if !used || err != nil {
 		// The ordinary residual decides whether the EXISTS is needed and
@@ -51,6 +61,10 @@ func (e *executor) buildProjectedJoinedSemiKeys(ctx context.Context, sq *Subquer
 		}
 	}
 	builder.finish()
+	if arm != nil {
+		arm.completed.Add(1)
+		arm.groups.Add(int64(len(groups)))
+	}
 	result.joinedKeys = keys
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.projectedJoinedExists.Add(1)

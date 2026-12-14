@@ -821,6 +821,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		buildStart := time.Now()
 		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
 		buildNanos := time.Since(buildStart).Nanoseconds()
+		arm, _ := ctx.Value(joinedExistsNativePhaseKey{}).(*joinedExistsArmPhase)
+		if arm != nil {
+			arm.prepareNanos.Add(buildNanos)
+			arm.buildPages.Add(int64(len(buildKeys)))
+			if len(choice.order) == 2 && choice.order[1] == 1 {
+				arm.secondSourceBuilds.Add(1)
+			}
+		}
 		if err != nil {
 			if native != nil && (strings.HasPrefix(err.Error(), "ERR unknown command") ||
 				strings.HasPrefix(err.Error(), "NOPERM ") || err.Error() == "ERR invalid Arrow segment table join") {
@@ -887,6 +895,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
 		probeStart := time.Now()
 		var probeReplyBytes, probeDecodeNS, probeWaves, probeCommands int64
+		if arm != nil {
+			arm.probePages.Add(int64(len(probePages)))
+			defer func() { arm.probeNanos.Add(time.Since(probeStart).Nanoseconds()) }()
+		}
 		for start := 0; start < len(probePages); {
 			batchSize := 1
 			// The final probe consumes the prepared handle. Wait for every
