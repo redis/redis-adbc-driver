@@ -35,3 +35,7 @@ It retains its own reply at index 25 after V11 at index 24. Its name-based test
 was retained and updated for the combined probe tail. Focused capability,
 integer-range and join cleanup tests plus vet were rerun after this merge;
 the full package run above applies to the preceding `e09a419a` merge.
+
+Final main merge through `3d79c4b9` retains outer-fact fixed-sum metrics beside
+integer-range metrics. Focused Arrow capability, range, compact full-join and
+outer-fact tests plus vet were rerun; benchmark Python syntax also passed.
