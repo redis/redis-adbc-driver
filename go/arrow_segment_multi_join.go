@@ -199,6 +199,14 @@ func bindArrowMultiJoinRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env 
 			numeric = append(numeric, lo, hi)
 			continue
 		}
+		if condition.onItem < 0 && local && len(ref) == 1 && jp.items[ref[0]].kind != "LEFT" {
+			if common, lo, hi, ok := arrowMultiJoinFactoredIntegerBounds(plan.meta, expr, env); ok {
+				relation := ref[0]
+				filters[relation] = append(filters[relation][:len(filters[relation])-1], common, lo, hi)
+				numeric = append(numeric, common, lo, hi)
+				continue
+			}
+		}
 		numeric = append(numeric, expr)
 	}
 	nullable := false

@@ -25,6 +25,7 @@ Historical PR benchmark evidence remains historical.
 - `cd go && go vet ./...`: passed.
 - `git diff --check`: passed; changed Go files formatted with gofmt.
 
-Main advanced during validation. The merge records the tested main revision in
-[intent](intent.md); later main commits are not part of this local validation.
+Main advanced during validation. A second merge through `e09a419a` retained
+both integer-range and candidate-key-count metrics in Go and the benchmark harness.
+Unit-only packages and vet were rerun on that combined tree.
 No live native benchmark or Software compatibility claim is made.
