@@ -35,7 +35,7 @@ func (e *executor) arrowFilteredTailCount(ctx context.Context, plan *selectPlan,
 		return nil, false, nil
 	}
 	direct := e.store.client.(*directRedisClient)
-	if !direct.segmentJoinLocalIntegerOR || os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") != "1" {
+	if !direct.segmentJoinLocalIntegerOR || !arrowProfileOptimization(ctx, "REDIS_ARROW_LOCAL_INTEGER_OR") {
 		return nil, false, nil
 	}
 	bound := e.bindFilteredTailCount(ctx, plan, plan.sel.Where, aggs)

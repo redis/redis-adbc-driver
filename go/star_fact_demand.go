@@ -4,14 +4,13 @@ package redis
 
 import (
 	"context"
-	"os"
 	"sort"
 )
 
 const completeStreamFactCandidateOption = "REDIS_ARROW_COMPLETE_STREAM_FACT_CANDIDATES"
 
 func (e *executor) completeStreamFactCandidates(ctx context.Context, shape *starShape, item *joinItem, fact *tableMeta, demand Expr) bool {
-	if os.Getenv(completeStreamFactCandidateOption) != "1" || !e.publishedJoinSource(ctx, item.base) ||
+	if !arrowProfileOptimization(ctx, completeStreamFactCandidateOption) || !e.publishedJoinSource(ctx, item.base) ||
 		e.store.restrictedReader || !e.arrowFilterAvailable(ctx) || item.base.SnapshotOverlay ||
 		len(item.base.SnapshotSegments) != 0 {
 		return false

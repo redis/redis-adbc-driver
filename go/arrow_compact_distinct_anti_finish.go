@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"time"
 )
 
@@ -33,7 +32,7 @@ func (e *executor) bindCompactDistinctAntiFinish(ctx context.Context, plan *sele
 		count.Filter != nil || len(count.OrderBy) != 0 || count.WithinGroup {
 		return nil
 	}
-	enabled := os.Getenv(compactDistinctAntiFinishOption) == "1"
+	enabled := arrowProfileOptimization(ctx, compactDistinctAntiFinishOption)
 	metrics := nativeGroupPhaseMetrics(ctx)
 	if !enabled && metrics == nil {
 		return nil

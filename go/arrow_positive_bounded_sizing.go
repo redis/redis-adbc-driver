@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"strconv"
 	"strings"
 )
@@ -15,7 +14,7 @@ const nativePositiveBoundedSizingOption = "REDIS_ARROW_NATIVE_POSITIVE_BOUNDED_S
 func (e *executor) canTryBoundedPositiveSizing(ctx context.Context, plan *selectPlan, params []Value) bool {
 	return len(params) == 0 && plan.meta.join == nil && len(plan.sel.GroupBy) == 1 && e.outer == nil &&
 		plan.having == nil && !plan.windowed() &&
-		os.Getenv(nativePositiveBoundedSizingOption) == "1" && os.Getenv("REDIS_ARROW_NATIVE_POSITIVE_EXISTS") == "1" &&
+		arrowProfileOptimization(ctx, nativePositiveBoundedSizingOption) && arrowProfileOptimization(ctx, "REDIS_ARROW_NATIVE_POSITIVE_EXISTS") &&
 		e.store != nil && !e.store.restrictedReader && managedSegmentReadsAllowed(ctx)
 }
 

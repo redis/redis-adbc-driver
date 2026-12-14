@@ -150,7 +150,7 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 		}
 	}
 	nativeWhere := wp
-	if arrowNativeDateMembershipEnabled() {
+	if arrowNativeDateMembershipEnabled(ctx) {
 		nativeWhere = lowered
 	}
 	if groups, used, err := e.arrowSegmentTableJoinGroups(ctx, plan, nativeWhere, aggs, params, nil, windowRows, nil, nil); used || err != nil {

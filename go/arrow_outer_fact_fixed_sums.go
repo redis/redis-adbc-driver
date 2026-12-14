@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"math/big"
-	"os"
 	"strings"
 )
 
@@ -19,7 +18,7 @@ type arrowOuterFactSums struct {
 }
 
 func (e *executor) arrowOuterFactFixedSums(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	if os.Getenv("REDIS_ARROW_OUTER_FACT_FIXED_SUMS") != "1" ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_OUTER_FACT_FIXED_SUMS") ||
 		wp.none || wp.keys != nil || len(params) != 0 || e.outer != nil || !e.managedSegmentStarAvailable(ctx) {
 		return nil, false, nil
 	}

@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"errors"
-	"os"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -27,8 +26,8 @@ type compactDistinctAntiCapture struct {
 	finish  *compactDistinctAntiFinish
 }
 
-func bindCompactDistinctAnti(plan *selectPlan, columns []columnMeta, key columnMeta, blocked map[int64]bool, count *Func) *compactDistinctAntiCapture {
-	if plan == nil || os.Getenv("REDIS_ARROW_COMPACT_PROJECTED_DISTINCT_ANTI") != "1" ||
+func bindCompactDistinctAnti(ctx context.Context, plan *selectPlan, columns []columnMeta, key columnMeta, blocked map[int64]bool, count *Func) *compactDistinctAntiCapture {
+	if plan == nil || !arrowProfileOptimization(ctx, "REDIS_ARROW_COMPACT_PROJECTED_DISTINCT_ANTI") ||
 		len(columns) == 0 || len(columns) > compactDistinctAntiWidth {
 		return nil
 	}

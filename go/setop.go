@@ -26,7 +26,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"strconv"
 	"strings"
 
@@ -197,7 +196,7 @@ var setOpDistinctBranches = true
 func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
 	sp := plan.setop
 	if !sp.all && (sp.op == "INTERSECT" || sp.op == "EXCEPT") &&
-		ctx.Value(compactJoinedSetKey{}) == nil && os.Getenv("REDIS_ARROW_COMPACT_JOINED_SET") == "1" {
+		ctx.Value(compactJoinedSetKey{}) == nil && arrowProfileOptimization(ctx, "REDIS_ARROW_COMPACT_JOINED_SET") {
 		ctx = context.WithValue(ctx, compactJoinedSetKey{}, &compactJoinedSetCache{})
 	}
 	if sp.op == "UNION" && !sp.all && !e.gpuRequested && setOpDistinctBranches &&

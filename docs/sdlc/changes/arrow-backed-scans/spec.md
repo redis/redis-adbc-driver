@@ -50,8 +50,9 @@ With `adbc.redis.backend=arrow`, the database option
 RAM endpoints, new managed Arrow bulk loads publish bounded segment
 projections alongside their snapshot. The driver chooses eligible numeric and
 text fields from the schema, putting a date or integer field first for page
-range pruning. Text that exceeds the compact dictionary limits is omitted
-from the projection and remains available from its row HASH.
+range pruning. Text that outgrows a compact dictionary can still use a
+per-page dictionary within the value, page, and ingest memory limits. Fields
+that exceed those limits remain available from their row HASH.
 
 Set `adbc.redis.arrow_profile=standard` to use the previous automatic
 read behavior and request any managed projection explicitly. A
@@ -63,12 +64,12 @@ read optimizations.
 
 ## Managed module compute
 
-The `fastest` profile automatically selects managed compute whose intermediate
-results can be discarded on a definite optional command refusal. Set
-`adbc.redis.arrow_compute=true` to request the full module compute path,
-including streaming typed HASH reads and HASH filters, alongside the Arrow
-database backend or Arrow statement scan transport. It enables pipeline
-coalescing across
+The `fastest` profile selects eligible native joins, grouped reductions, and
+HASH filters. On a definite optional HASH filter refusal, the driver reads the
+same pinned snapshot page and applies the SQL checks in the driver. Set
+`adbc.redis.arrow_compute=true` to explicitly request the full module compute
+path, including streaming typed HASH reads, alongside the Arrow database
+backend or Arrow statement scan transport. It enables pipeline coalescing across
 independent same-projection HASH reads under one snapshot pin and lets
 eligible plans use `ARROW.HASHCOMPUTE` for these operations:
 

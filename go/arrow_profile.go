@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"os"
 	"strings"
 )
 
@@ -27,9 +28,17 @@ func (s *store) fastestArrowProfile() bool {
 }
 
 type automaticArrowComputeKey struct{}
+type fastestArrowOptimizationsKey struct{}
 
 func automaticArrowCompute(ctx context.Context) bool {
 	return ctx.Value(automaticArrowComputeKey{}) != nil
+}
+
+func arrowProfileOptimization(ctx context.Context, name string) bool {
+	if value := os.Getenv(name); value != "" {
+		return value == "1"
+	}
+	return ctx != nil && ctx.Value(fastestArrowOptimizationsKey{}) != nil
 }
 
 func optionalArrowComputeRefusal(err error) bool {

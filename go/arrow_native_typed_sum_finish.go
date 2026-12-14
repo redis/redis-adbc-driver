@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"math/big"
-	"os"
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow/decimal128"
@@ -22,7 +21,7 @@ type nativeTypedSumFinish struct {
 func (e *executor) bindNativeTypedSumFinish(ctx context.Context, plan *selectPlan, key columnMeta,
 	result ColType, aggs []*Func) (nativeTypedSumFinish, bool) {
 	var finish nativeTypedSumFinish
-	if os.Getenv("REDIS_ARROW_NATIVE_TYPED_SUM_FINISH") != "1" || len(plan.items) != 2 ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_NATIVE_TYPED_SUM_FINISH") || len(plan.items) != 2 ||
 		plan.grouping != nil || plan.distinct || len(plan.distinctOn) != 0 || plan.sel.Distinct ||
 		len(plan.sel.DistinctOn) != 0 || plan.windowed() || plan.hasSetReturning() ||
 		len(plan.outerAggs) != 0 || len(plan.extraNeed) != 0 || len(plan.order) != 1 ||

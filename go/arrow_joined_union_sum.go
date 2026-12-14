@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"slices"
 	"strconv"
 )
@@ -24,8 +23,8 @@ type arrowJoinedUnionBranch struct {
 }
 
 func (e *executor) arrowJoinedUnionTarget(ctx context.Context, sel *SelectStmt) *SelectStmt {
-	singleSum := os.Getenv("REDIS_ARROW_JOINED_UNION_SUM") == "1"
-	fourSums := os.Getenv(joinedUnionFourSumOption) == "1"
+	singleSum := arrowProfileOptimization(ctx, "REDIS_ARROW_JOINED_UNION_SUM")
+	fourSums := arrowProfileOptimization(ctx, joinedUnionFourSumOption)
 	if !singleSum && !fourSums || e.planOnly || e.outer != nil || len(e.params) != 0 || len(e.paramTypes) != 0 ||
 		ctx.Value(arrowJoinedUnionSourceKey{}) != nil || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentJoinExecution {
@@ -211,7 +210,7 @@ func (e *executor) boundedJoinedUnionSources(ctx context.Context, items []*joinI
 func (e *executor) arrowJoinedUnionAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func,
 	params []Value,
 ) ([]aggGroup, bool, error) {
-	if os.Getenv("REDIS_ARROW_JOINED_UNION_SUM") != "1" || wp.none || wp.keys != nil ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_JOINED_UNION_SUM") || wp.none || wp.keys != nil ||
 		len(params) != 0 || plan.meta == nil || plan.meta.join == nil || len(aggs) != 1 {
 		return nil, false, nil
 	}

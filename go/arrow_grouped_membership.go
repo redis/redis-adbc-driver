@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 )
 
 // A positive uncorrelated IN on the only grouping key has one truth value
@@ -61,7 +60,7 @@ func bindArrowGroupedMembership(plan *selectPlan, wp wherePlan, aggs []*Func) (w
 }
 
 func (e *executor) arrowGroupedMembership(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	if os.Getenv("REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP") != "1" {
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP") {
 		return nil, false, nil
 	}
 	private, membership, ok := bindArrowGroupedMembership(plan, wp, aggs)

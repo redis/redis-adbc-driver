@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 )
 
@@ -290,7 +289,7 @@ func joinedExistsBitmapNativePlan(plan *selectPlan, key string, terms []Expr, gr
 func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selectPlan, wp wherePlan,
 	aggs []*Func, params []Value,
 ) ([]aggGroup, bool, error) {
-	if os.Getenv(joinedExistsBuildBitmapOption) != "1" || os.Getenv(projectedExistsDemandOption) != "1" ||
+	if !arrowProfileOptimization(ctx, joinedExistsBuildBitmapOption) || !arrowProfileOptimization(ctx, projectedExistsDemandOption) ||
 		len(params) != 0 || wp.none || wp.keys != nil || plan.meta.join == nil ||
 		!e.managedSegmentStarAvailable(ctx) || e.store.restrictedReader || e.outer != nil {
 		return nil, false, nil

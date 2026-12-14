@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"strings"
 )
 
@@ -17,7 +16,7 @@ const materializedMaxJoinKeys = 32
 // a broad stored scan. Keep the ordinary join order's native count and use
 // the same index and authoritative row fetch with a necessary integer union.
 func (e *executor) tryMaterializedMaxJoin(ctx context.Context, jp *joinPlan, steps []joinStep, views []*tableMeta, wps []wherePlan, need map[string]bool, env *evalEnv, params []Value) ([]map[string]Value, bool, error) {
-	if os.Getenv(materializedMaxJoinOption) != "1" || e.planOnly || e.gpu != nil || e.outer != nil ||
+	if !arrowProfileOptimization(ctx, materializedMaxJoinOption) || e.planOnly || e.gpu != nil || e.outer != nil ||
 		e.store == nil || e.store.flexEnabled() || e.store.restrictedReader || len(e.dmlSnapshots) != 0 ||
 		len(jp.items) != 2 || len(jp.merged) != 0 || len(steps) != 2 ||
 		steps[0].kind != "" || len(steps[0].conds) != 0 || steps[1].kind != "INNER" || len(steps[1].conds) != 1 {

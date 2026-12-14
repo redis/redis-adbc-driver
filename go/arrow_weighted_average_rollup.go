@@ -8,7 +8,6 @@ import (
 	"errors"
 	"math"
 	"math/big"
-	"os"
 	"slices"
 	"strings"
 
@@ -30,7 +29,7 @@ type weightedRollupPlan struct {
 }
 
 func (e *executor) reduceWeightedAverageRollup(ctx context.Context, gp *groupingPlan, wp wherePlan, params []Value) ([]map[string]Value, bool, error) {
-	if os.Getenv("REDIS_ARROW_WEIGHTED_AVERAGE_ROLLUP") != "1" || wp.none || wp.keys != nil ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_WEIGHTED_AVERAGE_ROLLUP") || wp.none || wp.keys != nil ||
 		!exprEqual(arrowWherePredicate(wp), gp.base.sel.Where) || len(params) != 0 ||
 		!e.managedSegmentStarAvailable(ctx) || !e.store.client.(*directRedisClient).segmentRangeCount {
 		return nil, false, nil

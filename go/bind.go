@@ -42,7 +42,6 @@ package redis
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1208,7 +1207,7 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 			meta.view = &lazyView{plan: plan, names: names, unionDemand: true}
 			// Four-SUM native admission is optional. Keep the ordinary
 			// bounded union demand path available to its grouped consumer.
-			if joinedUnion && len(plan.items) == joinedUnionFourSumSlots && os.Getenv(joinedUnionFourSumOption) == "1" {
+			if joinedUnion && len(plan.items) == joinedUnionFourSumSlots && arrowProfileOptimization(ctx, joinedUnionFourSumOption) {
 				_, meta.view.arrowJoinedUnionFourSums = e.joinedUnionFourSumLeaves(ctx, plan)
 			}
 		}

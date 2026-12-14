@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 )
 
 const joinedUnionFourSumOption = "REDIS_ARROW_JOINED_UNION_FOUR_SUMS"
@@ -115,7 +114,7 @@ func (e *executor) joinedUnionFourSumLeaves(ctx context.Context, root *selectPla
 func (e *executor) arrowJoinedUnionFourSums(ctx context.Context, plan *selectPlan, wp wherePlan,
 	aggs []*Func, params []Value) ([]aggGroup, bool, error) {
 	if len(aggs) != 4 || len(params) != 0 || wp.none || wp.keys != nil || plan.meta.join == nil ||
-		os.Getenv(joinedUnionFourSumOption) != "1" {
+		!arrowProfileOptimization(ctx, joinedUnionFourSumOption) {
 		return nil, false, nil
 	}
 	branches, key, types, wide, ok := e.bindJoinedUnionFourSums(ctx, plan, wp, aggs)
@@ -193,7 +192,7 @@ func (e *executor) bindJoinedUnionFourSums(ctx context.Context, plan *selectPlan
 	}
 	dimension := jp.items[owners[0]]
 	physicalGroup, projected := dimension.view().column(group.Name)
-	wide, bounded := joinedUnionFourSumGroupRows(dimension.base.SnapshotRows, os.Getenv(joinedUnionFourSumWideDimensionOption) == "1")
+	wide, bounded := joinedUnionFourSumGroupRows(dimension.base.SnapshotRows, arrowProfileOptimization(ctx, joinedUnionFourSumWideDimensionOption))
 	if !projected || !bounded || dimension.base.SnapshotArrow == nil || !dimension.base.SnapshotArrow.Strings[physicalGroup.field()] {
 		return refuse()
 	}

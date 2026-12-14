@@ -22,10 +22,10 @@ type nativeTypedSumGroup struct {
 	sum compactFixedCoefficient
 }
 
-func nativeTypedSumType(bound arrowFixedBinding, aggs []*Func, types map[string]ColType) (ColType, bool) {
+func nativeTypedSumType(ctx context.Context, bound arrowFixedBinding, aggs []*Func, types map[string]ColType) (ColType, bool) {
 	if len(bound.groups) != 1 || !bound.groups[0].Type.Kind.isInteger() ||
 		len(aggs) == 0 || len(aggs) > 4 || len(bound.types) != len(aggs) || len(bound.spec.Reductions) != len(aggs) ||
-		os.Getenv("REDIS_ARROW_NATIVE_TYPED_SUM_MERGE") != "1" {
+		!arrowProfileOptimization(ctx, "REDIS_ARROW_NATIVE_TYPED_SUM_MERGE") {
 		return ColType{}, false
 	}
 	for i, agg := range aggs {

@@ -37,7 +37,7 @@ type arrowThirdJoin struct {
 func (e *executor) arrowCheckedThirdJoinAggregate(ctx context.Context, plan *selectPlan, wp wherePlan,
 	aggs []*Func, params []Value,
 ) ([]aggGroup, bool, error) {
-	if os.Getenv("REDIS_ARROW_CHECKED_THIRD_JOIN_KEY") != "1" || wp.none || wp.keys != nil || len(params) != 0 ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_CHECKED_THIRD_JOIN_KEY") || wp.none || wp.keys != nil || len(params) != 0 ||
 		e.outer != nil || plan.meta == nil || plan.meta.join == nil || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentJoinProjection {
 		return nil, false, nil

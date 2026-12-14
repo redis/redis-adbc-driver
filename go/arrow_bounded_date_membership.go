@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"os"
 	"slices"
 )
 
@@ -20,8 +19,8 @@ type arrowTableJoinDateSet struct {
 	Values []int32 `json:"values"`
 }
 
-func arrowNativeDateMembershipEnabled() bool {
-	return os.Getenv("REDIS_ARROW_NATIVE_DATE_MEMBERSHIP") == "1"
+func arrowNativeDateMembershipEnabled(ctx context.Context) bool {
+	return arrowProfileOptimization(ctx, "REDIS_ARROW_NATIVE_DATE_MEMBERSHIP")
 }
 
 func bindArrowTableJoinDateSet(meta *tableMeta, expr Expr) (columnMeta, []int32, bool) {
@@ -71,7 +70,7 @@ var errArrowDateMembershipLimit = errors.New("bounded date membership prefix exc
 // terms in the speculative join plan. The ordinary statement still owns any
 // unsupported condition and the evaluation of its original predicate.
 func (e *executor) lowerArrowDateMembership(ctx context.Context, meta *tableMeta, where Expr, params []Value) Expr {
-	if os.Getenv("REDIS_ARROW_BOUNDED_DATE_MEMBERSHIP") != "1" || !containsSubquery(where) {
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_BOUNDED_DATE_MEMBERSHIP") || !containsSubquery(where) {
 		return where
 	}
 	terms := conjuncts(where, nil)

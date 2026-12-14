@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"os"
 	"slices"
 )
 
@@ -22,7 +21,7 @@ var errOuterLeafFactCap = errors.New("outer leaf fact demand row cap")
 // evaluates the complete join key, so independently necessary column
 // predicates can safely be broader than the set of composite keys.
 func (e *executor) outerLeafDemandIndex(ctx context.Context, shape *starShape, jp *joinPlan, ways []snowflakeSideways) int {
-	if os.Getenv("REDIS_ARROW_OUTER_LEAF_DEMAND") != "1" ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_OUTER_LEAF_DEMAND") ||
 		!shape.snowflake || !e.arrowFilterAvailable(ctx) || e.store.restrictedReader || shape.outerCount() != 1 ||
 		len(shape.crossKeys) != 0 || len(ways) != 0 || shape.residual != nil {
 		return -1

@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 )
@@ -76,7 +75,7 @@ func (e *executor) arrowRankMembershipProof(ctx context.Context, outer *selectPl
 	if e.planOnly || e.retained != nil || e.gpuRequested || e.outer != nil || len(e.paramTypes) != 0 ||
 		len(e.params) != 0 || len(e.scopes) != 1 || outer.meta == nil || outer.meta.join == nil || len(outer.sel.With) != 0 ||
 		ctx.Value(arrowRankMembershipContextKey{}) != nil ||
-		os.Getenv("REDIS_ARROW_IDENTICAL_RANK_MEMBERSHIP") != "1" || !e.managedSegmentStarAvailable(ctx) {
+		!arrowProfileOptimization(ctx, "REDIS_ARROW_IDENTICAL_RANK_MEMBERSHIP") || !e.managedSegmentStarAvailable(ctx) {
 		return nil
 	}
 	terms := conjuncts(outer.sel.Where, nil)

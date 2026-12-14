@@ -1437,6 +1437,25 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 			return nil, nil, err
 		}
 		keys, values, err := it.hashFilter.fetch(ctx, logical, physical, it.meta.prefix())
+		if errors.Is(err, errArrowComputeUnavailable) {
+			// A HASHFILTER result is private until the whole page succeeds.
+			// Read the same winning versions with the ordinary residual and
+			// join checks, and leave future pages on that path.
+			it.hashFilter, it.hashCursor = nil, nil
+			rows, err := it.store.fetchSnapshotPhysical(ctx, physical, it.fetch)
+			if err != nil {
+				return nil, nil, err
+			}
+			for i, row := range rows {
+				if row == nil || row[rowIDField] != strings.TrimPrefix(logical[i], it.meta.prefix()) {
+					return nil, nil, errorf(adbc.StatusIO, "snapshot directory references a missing or invalid row")
+				}
+				if row[snapshotDeletedField] == "1" {
+					rows[i] = nil
+				}
+			}
+			return it.keep(logical, rows)
+		}
 		if err != nil {
 			return nil, nil, err
 		}

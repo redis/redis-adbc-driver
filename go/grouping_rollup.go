@@ -16,7 +16,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"slices"
 )
 
@@ -108,19 +107,19 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 	if gp.base.meta.join == nil || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP") {
 		return nil, false, nil
 	}
-	if os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_EXCLUDE_NULL_KEY") == "1" {
+	if arrowProfileOptimization(ctx, "REDIS_ARROW_PREFIX_ROLLUP_EXCLUDE_NULL_KEY") {
 		if rows, used, err := e.reduceProjectedPrefixRollupNonNull(ctx, gp, wp, params); used || err != nil {
 			return rows, used, err
 		}
 	}
 	if len(gp.aggs) != 1 {
-		if len(gp.aggs) > 1 && len(gp.aggs) <= 4 && os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM") == "1" &&
+		if len(gp.aggs) > 1 && len(gp.aggs) <= 4 && arrowProfileOptimization(ctx, "REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM") &&
 			canShareProjectedRollupSum(gp, wp) {
 			return e.reduceProjectedPrefixRollupSharedSum(ctx, gp, wp, -1, params)
 		}
 		return e.reduceWeightedAverageRollup(ctx, gp, wp, params)
 	}
-	if gp.aggs[0].fn.Name == "AVG" && os.Getenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG") == "1" {
+	if gp.aggs[0].fn.Name == "AVG" && arrowProfileOptimization(ctx, "REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG") {
 		return e.reduceProjectedPrefixRollupAverage(ctx, gp, wp, params)
 	}
 	types := gp.base.meta.types()
@@ -286,7 +285,7 @@ func (e *executor) reducePrefixRollup(ctx context.Context, gp *groupingPlan, inp
 }
 
 func finishPrefixRollup(ctx context.Context, gp *groupingPlan, env *evalEnv, groups []*rollupGroup) ([]map[string]Value, error) {
-	interned := os.Getenv("REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS") == "1" &&
+	interned := arrowProfileOptimization(ctx, "REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS") &&
 		(env.exec == nil || env.exec.retained == nil) && internNativeRollupGroups(ctx, gp, groups)
 	return finishPrefixRollupMode(ctx, gp, env, groups, interned)
 }

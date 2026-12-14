@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"slices"
 )
 
@@ -16,7 +15,7 @@ const compactSharedDecimalGroupsOption = "REDIS_ARROW_COMPACT_SHARED_DECIMAL_GRO
 type compactSharedDecimalGroupsKey struct{}
 
 func compactSharedDecimalGroupsContext(ctx context.Context, plan *selectPlan) context.Context {
-	if os.Getenv(compactSharedDecimalGroupsOption) != "1" {
+	if !arrowProfileOptimization(ctx, compactSharedDecimalGroupsOption) {
 		return ctx
 	}
 	return context.WithValue(ctx, compactSharedDecimalGroupsKey{}, plan)
@@ -34,7 +33,7 @@ func (e *executor) canReuseGroupedDerived(ctx context.Context, key any, plan *se
 	_, derived := key.(*SelectStmt)
 	scope := snapshotOf(ctx)
 	if !derived || len(rename) != 0 || len(e.params) != 0 || e.outer != nil ||
-		e.retained != nil || e.gpuRequested || os.Getenv("REDIS_ARROW_REUSE_GROUPED_DERIVED") != "1" ||
+		e.retained != nil || e.gpuRequested || !arrowProfileOptimization(ctx, "REDIS_ARROW_REUSE_GROUPED_DERIVED") ||
 		scope == nil || scope.pin == nil || scope.write || scope.operation || scope.maintenance ||
 		!managedSegmentReadsAllowed(ctx) || ctx.Value(arrowHashScanKey{}) == nil ||
 		!plan.aggregate || plan.meta == nil || plan.meta.join == nil || plan.noRows || plan.grouping != nil ||

@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -95,7 +94,7 @@ func bindGroupedSumPivot(plan *selectPlan, aggs []*Func) (groupedSumPivot, bool)
 }
 
 func (e *executor) arrowGroupedSumPivot(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	if os.Getenv("REDIS_ARROW_GROUPED_SUM_PIVOT") != "1" || !e.managedSegmentStarAvailable(ctx) {
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_GROUPED_SUM_PIVOT") || !e.managedSegmentStarAvailable(ctx) {
 		return nil, false, nil
 	}
 	pivot, ok := bindGroupedSumPivot(plan, aggs)

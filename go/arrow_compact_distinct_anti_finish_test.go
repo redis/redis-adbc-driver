@@ -59,7 +59,7 @@ func TestCompactDistinctAntiFinish(t *testing.T) {
 		}
 		return true, consume(second, 10)
 	}
-	capture := bindCompactDistinctAnti(base, cols, key, map[int64]bool{5: true}, aggs[0])
+	capture := bindCompactDistinctAnti(context.Background(), base, cols, key, map[int64]bool{5: true}, aggs[0])
 	legacy, used, err := capture.run(ctx, base, bound, native, read)
 	if err != nil || !used {
 		t.Fatalf("legacy capture failed: %v", err)

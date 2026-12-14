@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,7 +28,7 @@ const (
 func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPlan, witness semiWitnessPlan,
 	outerFilter Expr, outerKey string, aggs []*Func, params []Value,
 ) ([]aggGroup, bool, error) {
-	if os.Getenv("REDIS_ARROW_NATIVE_POSITIVE_EXISTS") != "1" || plan.having != nil || plan.windowed() ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_NATIVE_POSITIVE_EXISTS") || plan.having != nil || plan.windowed() ||
 		witness.filter == nil || witness.key != witness.witness ||
 		slices.ContainsFunc(plan.items, func(item planItem) bool { return containsSubquery(item.expr) }) ||
 		slices.ContainsFunc(plan.order, func(item planOrder) bool { return containsSubquery(item.expr) }) {

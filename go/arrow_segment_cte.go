@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 )
 
 func (e *executor) segmentCTEEnabled(ctx context.Context) bool {
@@ -118,7 +117,7 @@ func (e *executor) segmentUnionAverage(ctx context.Context, plan *selectPlan, wp
 	}
 	lv := plan.meta.view
 	acc := newAccumulator(avg)
-	native := os.Getenv("REDIS_ARROW_NATIVE_UNION_AVERAGE") == "1"
+	native := arrowProfileOptimization(ctx, "REDIS_ARROW_NATIVE_UNION_AVERAGE")
 	nativeBranches := int64(0)
 	for _, branch := range branches {
 		repl := map[string]Expr{lv.names[0]: branch.items[0].expr, lv.names[1]: branch.items[1].expr}

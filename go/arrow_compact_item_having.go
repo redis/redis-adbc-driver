@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"os"
 	"slices"
 	"strings"
 
@@ -51,7 +50,7 @@ type compactItemHavingCapture struct {
 
 func (e *executor) arrowCompactItemHaving(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, bool, error) {
 	if plan.having == nil || len(plan.items) != 4 || len(plan.sel.GroupBy) != 3 ||
-		os.Getenv("REDIS_ARROW_COMPACT_ITEM_HAVING") != "1" || !e.managedSegmentStarAvailable(ctx) {
+		!arrowProfileOptimization(ctx, "REDIS_ARROW_COMPACT_ITEM_HAVING") || !e.managedSegmentStarAvailable(ctx) {
 		return nil, false, nil
 	}
 	lower, capture := bindCompactItemHaving(ctx, plan)
