@@ -735,6 +735,8 @@ type windowSet struct {
 	prefixAggregateRows, compactSumRows, sharedFrameRows int64
 	frameKey                                             windowFrameKeys
 	frameLo, frameHi                                     []int
+
+	partitionDecimalAverageRows, partitionDecimalAverageResults int64
 }
 
 func (ws *windowSet) okey(row int) []Value { return ws.okeys[row*ws.no : (row+1)*ws.no] }
@@ -1066,6 +1068,8 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 		metrics.windowPrefixAggregateRows.Add(ws.prefixAggregateRows)
 		metrics.windowCompactSumRows.Add(ws.compactSumRows)
 		metrics.windowSharedFrameRows.Add(ws.sharedFrameRows)
+		metrics.windowPartitionDecimalAverageRows.Add(ws.partitionDecimalAverageRows)
+		metrics.windowPartitionDecimalAverageResults.Add(ws.partitionDecimalAverageResults)
 	}
 	return nil
 }
@@ -1129,6 +1133,11 @@ func (ws *windowSet) compute(env *evalEnv, c windowCall, args [][]Value, keep []
 		if used || err != nil {
 			return err
 		}
+	}
+
+	if ws.wholePartitionDecimalAverage(c, args, keep) {
+		agg := newFrameAgg(f, false, c.typ, args[0], ws.zone)
+		return ws.partitionDecimalAverage(env.ctx, agg, vals)
 	}
 
 	lo, hi, err := ws.frame(env, c.fn)

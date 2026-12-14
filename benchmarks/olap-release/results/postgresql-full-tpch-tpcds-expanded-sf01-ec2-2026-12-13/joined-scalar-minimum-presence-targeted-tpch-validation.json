@@ -1,0 +1,201 @@
+{
+  "canonical_source_tables": 8,
+  "cases": [
+    {
+      "flag": "0",
+      "query_sha256": "a2219893f952dd2a2586ab297d909ec2d440faabb5e692f24880158aa6877344",
+      "result_sha256": "1f88d1e512bb5a8c1a3baf95abacf8161a2d0a454e4ff9b598e9d28271fa0575",
+      "rows": 44,
+      "timed_seconds": [
+        0.04087180400000534,
+        0.040682176000018444,
+        0.03990316599998778
+      ],
+      "untimed_allocated_bytes": 10171784,
+      "work": [
+        {
+          "ipc_bytes": 207200,
+          "joined_scalar_minimum_keys": 0,
+          "joined_scalar_minimum_rows": 0,
+          "rows": 660,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 207200,
+          "joined_scalar_minimum_keys": 0,
+          "joined_scalar_minimum_rows": 0,
+          "rows": 660,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 207200,
+          "joined_scalar_minimum_keys": 0,
+          "joined_scalar_minimum_rows": 0,
+          "rows": 660,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 207200,
+          "joined_scalar_minimum_keys": 0,
+          "joined_scalar_minimum_rows": 0,
+          "rows": 660,
+          "wire_batches": 12
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "a2219893f952dd2a2586ab297d909ec2d440faabb5e692f24880158aa6877344",
+      "result_sha256": "1f88d1e512bb5a8c1a3baf95abacf8161a2d0a454e4ff9b598e9d28271fa0575",
+      "rows": 44,
+      "timed_seconds": [
+        0.029286244999980227,
+        0.028885553000009168,
+        0.028461074999995617
+      ],
+      "untimed_allocated_bytes": 6054288,
+      "work": [
+        {
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "a2219893f952dd2a2586ab297d909ec2d440faabb5e692f24880158aa6877344",
+      "result_sha256": "1f88d1e512bb5a8c1a3baf95abacf8161a2d0a454e4ff9b598e9d28271fa0575",
+      "rows": 44,
+      "timed_seconds": [
+        0.02846456100002115,
+        0.028328587999965293,
+        0.027413134000028094
+      ],
+      "untimed_allocated_bytes": 6062808,
+      "work": [
+        {
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        },
+        {
+          "ipc_bytes": 141544,
+          "joined_scalar_minimum_keys": 44,
+          "joined_scalar_minimum_rows": 63,
+          "rows": 210,
+          "wire_batches": 5
+        }
+      ]
+    },
+    {
+      "flag": "0",
+      "query_sha256": "a2219893f952dd2a2586ab297d909ec2d440faabb5e692f24880158aa6877344",
+      "result_sha256": "1f88d1e512bb5a8c1a3baf95abacf8161a2d0a454e4ff9b598e9d28271fa0575",
+      "rows": 44,
+      "timed_seconds": [
+        0.04396314699999948,
+        0.041598336999982166,
+        0.041389500999969187
+      ],
+      "untimed_allocated_bytes": 10159808,
+      "work": [
+        {
+          "ipc_bytes": 207200,
+          "joined_scalar_minimum_keys": 0,
+          "joined_scalar_minimum_rows": 0,
+          "rows": 660,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 207200,
+          "joined_scalar_minimum_keys": 0,
+          "joined_scalar_minimum_rows": 0,
+          "rows": 660,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 207200,
+          "joined_scalar_minimum_keys": 0,
+          "joined_scalar_minimum_rows": 0,
+          "rows": 660,
+          "wire_batches": 12
+        },
+        {
+          "ipc_bytes": 207200,
+          "joined_scalar_minimum_keys": 0,
+          "joined_scalar_minimum_rows": 0,
+          "rows": 660,
+          "wire_batches": 12
+        }
+      ]
+    }
+  ],
+  "cleanup": {
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "focused_go_tests": {
+    "TestArrowReusesJoinedScalarMinimum": true,
+    "TestJoinedScalarMinimumBudget": true,
+    "TestJoinedScalarMinimumPresenceShape": true
+  },
+  "four_engine_validation": true,
+  "gate": "REDIS_ARROW_REUSE_JOINED_SCALAR_MINIMUM",
+  "postgresql_full_fetch_median_ms": 23.454197000035037,
+  "projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "query": 2,
+  "redis_full_fetch_median_ms": {
+    "0": 41.130652499987264,
+    "1": 28.462818000008383
+  },
+  "revision": {
+    "driver_source_commit": "be25b5dc9c29a1a5a3d6f760e87a23bdeeacc258",
+    "module_binary_sha256": "016d1d1ba4e62c0e9a7a6183b5aa63c8c70c2e6e26d7c2c9e38e2024e46771f5",
+    "module_source_commit": "2a2802c4ea8675ece5a728648567d384697acfad"
+  },
+  "suite": "tpch"
+}

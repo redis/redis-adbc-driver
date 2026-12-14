@@ -215,10 +215,11 @@ func plainScanText(t ColType) bool {
 }
 
 type scanPrefixSpec struct {
-	column  *ColumnRef
-	length  int
-	values  map[string]struct{}
-	hasNull bool
+	column     *ColumnRef
+	expression *Func
+	length     int
+	values     map[string]struct{}
+	hasNull    bool
 }
 
 // The parser expresses IN as ORs of equalities. Compile a short homogeneous
@@ -226,6 +227,10 @@ type scanPrefixSpec struct {
 func scanPrefixList(expr Expr, types map[string]ColType) (scanPrefixSpec, bool) {
 	const maxTerms = 12
 	var terms [maxTerms]Expr
+	return scanPrefixListWithBuffer(expr, types, terms[:])
+}
+
+func scanPrefixListWithBuffer(expr Expr, types map[string]ColType, terms []Expr) (scanPrefixSpec, bool) {
 	count := 0
 	for {
 		if count == len(terms) {
@@ -269,6 +274,7 @@ func scanPrefixList(expr Expr, types map[string]ColType) (scanPrefixSpec, bool) 
 		}
 		if spec.column == nil {
 			spec.column, spec.length = ref, int(length.V.I)
+			spec.expression = call
 			spec.values = make(map[string]struct{}, count)
 		} else if !exprEqual(spec.column, ref) || spec.length != int(length.V.I) {
 			return scanPrefixSpec{}, false

@@ -1,0 +1,154 @@
+{
+  "cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.12,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T09:07:41.675030+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "observation": {
+    "clock_scope": "Gather, sort, secondary, lock and posting construction are nested in index work. Index work is nested in native reduction. Command and driver clocks can overlap under pipelining, so their sums are not elapsed query times or CPU samples.",
+    "exact_ordered_postgresql": true,
+    "expected_profile": true,
+    "postgresql_sql_sha256": "e4075f4fd745fda271e842fff48dee0f034556338101aa6b3b3c7101263194a1",
+    "probe_profile": {
+      "bind_ns": 380719,
+      "driver_prepare_ns": 6191856,
+      "driver_probe_merge_ns": 43933588,
+      "gather_ns": 3628837,
+      "index_ns": 20463126,
+      "lock_wait_ns": 11819,
+      "pages": 180,
+      "postings_build_ns": 14750788,
+      "postings_builds": 146,
+      "queue_ns": 687819,
+      "reduce_ns": 34882038,
+      "samples": 45,
+      "secondary_ns": 0,
+      "sort_ns": 1446112,
+      "sorted_rows": 109017
+    },
+    "query": "5",
+    "reference_four_engine_validation": true,
+    "result_sha256": "47af464081393fb350402e7f9e6053cce9c3849b18610a685969b0cf284048c7",
+    "route_work": {
+      "decode_ns": 0,
+      "managed_join_early_probes": 229306,
+      "managed_join_index_pages": 146,
+      "managed_join_index_skipped": 377723,
+      "managed_join_parallel_batches": 0,
+      "managed_multi_join_plans": 1,
+      "managed_table_join_build_pages": 24,
+      "managed_table_join_probe_pages": 180,
+      "managed_table_join_probe_requests": 45,
+      "request_ns": 42601940,
+      "wire_batches": 7
+    },
+    "rows": 5,
+    "sql_sha256": "495def7debb02ab1def31da07fbc88b4796813b754832ce15d54a35dcb104577",
+    "timed": false
+  },
+  "official_queries_on_profiled_owner": 0,
+  "postgresql_version": "18.7",
+  "revision": {
+    "collector_sha256": "b639dcdcd272cd36c41be0c29bd3bbd037b7f317dc67e9c8e1ce669a61c95f5e",
+    "driver": "006a534822d60948c22dad806aa2b3d4450f8ad2",
+    "observer_module": "06a685a10acc67c7776515ca23f5b253a3524fcc",
+    "observer_sha256": "67eb24e34a1d2459d5e0256cf786c7db7a9aa16218933644050c58820acd2346",
+    "profile_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+    "reference_module": "799cc294565c8fe33ab4ba5ed9e4516a679b6b2b"
+  },
+  "sampled_first_q5_after_load": true,
+  "scale_factor": "0.1",
+  "setup": {
+    "commands": [
+      "arrow.segment.tablejoin.plan.v13",
+      "arrow.segment.tablejoin.plan.v4"
+    ],
+    "driver_phase_observer_before_timing": false,
+    "module": {
+      "compiled_matches_active_mappings": 4,
+      "module_binary_sha256": "852ddf4bebae7aa85c8e69b88e2ba2a3df13e06bd3c2691cffcaf35d0ca47406",
+      "module_revision": "06a685a10acc67c7776515ca23f5b253a3524fcc",
+      "profile_default_on": false,
+      "reserve_default_on": true,
+      "source_tree_sha256": "7cea66bfbdf6d1df38d67202daf566e0eeb22aae292c461803dc3a7d4e0b5330"
+    },
+    "rust_package": {
+      "exact_module_revision": "06a685a10acc67c7776515ca23f5b253a3524fcc",
+      "package_exit": 0,
+      "passed": true,
+      "platform": "linux/arm64",
+      "rust_exit": 0,
+      "rust_filters": [
+        "large_build_reservation",
+        "indexed_probe_matches_serial_and_memoizes_present_and_missing_keys"
+      ],
+      "rust_selected_passed": [
+        1,
+        1
+      ],
+      "source_files": 39,
+      "source_tree_sha256": "7cea66bfbdf6d1df38d67202daf566e0eeb22aae292c461803dc3a7d4e0b5330"
+    },
+    "tls_resp3_verified": true
+  },
+  "source": {
+    "duckdb_version": "2.0.1",
+    "matched_canonical_tables": 8,
+    "native_observer_before_official_timed_queries": true,
+    "setup_go": {
+      "go_exit": 0,
+      "go_passed": true,
+      "go_selected": true,
+      "load_only": true,
+      "original_results_empty": true
+    },
+    "tables": {
+      "customer": {
+        "csv_sha256": "4c93c7f0ab5c7d8aa690f6e6e7241ffd29c3c8c7eeb14b6d20b2933b4a6dad00",
+        "rows": 15000,
+        "schema_sha256": "faf0320daf2ad44d339ed8719ec170ec41f6cb107d586d03e895f74309027049"
+      },
+      "lineitem": {
+        "csv_sha256": "6103cf400bd16d7e06576ff29bc960229098ba211d1561d36978e28ce837cfef",
+        "rows": 600572,
+        "schema_sha256": "e9793146d4cb1e26f523ac9680f97e30143c7c2cd520885712a64f0432e67b22"
+      },
+      "nation": {
+        "csv_sha256": "c14e0484d7fe17c5a70cc43fe5387446a1a5d474497539536b7f007c0dd16463",
+        "rows": 25,
+        "schema_sha256": "0fbb52e48a7742195592e4a1413a9c46e9f48bb0062761d2064776b30d2c7083"
+      },
+      "orders": {
+        "csv_sha256": "35a835062bbf7985ee4983550afe7b0d06dbbe8eed8407d06ede3eed1f5f4749",
+        "rows": 150000,
+        "schema_sha256": "edab3e48e06c13718fdae72e4cbe093748e92e699493941efc5a5d98e0f099ba"
+      },
+      "part": {
+        "csv_sha256": "b087ec9260a230c092088a4bafe066341e7a0dfc8b1602113ee3a62d8feadf90",
+        "rows": 20000,
+        "schema_sha256": "c5d34fda4de8812c3329ee196b9bb48bfccf961b29f0b2722d74455f03768fdc"
+      },
+      "partsupp": {
+        "csv_sha256": "16a8f6e282e953177b4108014e3d070bfdf9d8586eaad8c04dbbd75fe63a2199",
+        "rows": 80000,
+        "schema_sha256": "5327410647859baf0ca1b544539783ae4a4a3dfc57afa5008c9f9376f952484e"
+      },
+      "region": {
+        "csv_sha256": "1e5cb5d4b9bf8327b7b77fdfc24b30610af487e3c3eb964bed67b2b629735191",
+        "rows": 5,
+        "schema_sha256": "096213c40760d2d7a352d1d00b5f42f3686c27d433e9f5fc566ac8c00b1ff1a2"
+      },
+      "supplier": {
+        "csv_sha256": "12adf4ae209cf1e5d0a129a229677b06e66696fd15a5a177f6569e98d2629baf",
+        "rows": 1000,
+        "schema_sha256": "3f24ca5b3a94c070c3514245bbdeba85882401230d3f1ad5acad5ac2f424519a"
+      }
+    }
+  },
+  "untimed_observer_status": 0
+}
