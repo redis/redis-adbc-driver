@@ -13,6 +13,10 @@ import (
 // integer value of the same GROUP BY column. Each group then exists in
 // at most one arm even if the input contains duplicate or NULL keys.
 func bindArrowDisjointGroupBranches(plan *selectPlan, wp wherePlan, env *evalEnv) []wherePlan {
+	return bindArrowDisjointGroupBranchesFor(plan, wp, env, nil)
+}
+
+func bindArrowDisjointGroupBranchesFor(plan *selectPlan, wp wherePlan, env *evalEnv, disjunction Expr) []wherePlan {
 	if wp.none || wp.keys != nil || plan.meta.join == nil || len(plan.meta.join.items) < 3 ||
 		plan.grouping != nil || len(plan.outerAggs) != 0 || arrowWherePredicate(wp) == nil {
 		return nil
@@ -28,6 +32,9 @@ func bindArrowDisjointGroupBranches(plan *selectPlan, wp wherePlan, env *evalEnv
 	}
 	terms := conjuncts(arrowWherePredicate(wp), nil)
 	for at, term := range terms {
+		if disjunction != nil && term != disjunction {
+			continue
+		}
 		arms := []Expr{term}
 		for i := 0; i < len(arms) && len(arms) <= 4; {
 			if or, ok := arms[i].(*Binary); ok && or.Op == "OR" && !or.nested {
