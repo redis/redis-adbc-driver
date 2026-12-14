@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -61,6 +62,7 @@ func (e *executor) boundedJoinSearchCosts(ctx context.Context, jp *joinPlan, wps
 		return rows, false, nil
 	}
 	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	phase := joinSearchPhaseMetrics(ctx)
 	for i, it := range jp.items {
 		if err := cancelled(ctx); err != nil {
 			return rows, false, err
@@ -68,7 +70,20 @@ func (e *executor) boundedJoinSearchCosts(ctx context.Context, jp *joinPlan, wps
 		if metrics != nil {
 			metrics.boundedJoinSearchCostProbes.Add(1)
 		}
+		var sample *joinSearchAdvisoryPhase
+		var started time.Time
+		if phase != nil {
+			sample = &phase.advisoryLarge
+			if rows[i] == small {
+				sample = &phase.advisorySmall
+			}
+			started = time.Now()
+		}
 		ok, err := e.store.probeBoundedJoinSearch(ctx, it.base, wps[i].query)
+		if sample != nil {
+			sample.calls.Add(1)
+			sample.requestNanos.Add(time.Since(started).Nanoseconds())
+		}
 		if err != nil || !ok {
 			return rows, false, err
 		}

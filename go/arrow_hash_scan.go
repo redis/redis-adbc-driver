@@ -130,6 +130,7 @@ type arrowHashScanMetrics struct {
 	joinedScalarAverageRows, joinedScalarAverageKeys                                                           atomic.Int64
 	joinedScalarMinimumRows, joinedScalarMinimumKeys                                                           atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
+	joinSearchCandidatePhases                                                                                  joinSearchCandidatePhases
 	smallJoinCompleteReads, smallJoinCompleteHits                                                              atomic.Int64
 	materializedMaxJoinKeys                                                                                    atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
@@ -407,6 +408,7 @@ func (m *arrowHashScanMetrics) json() string {
 	if phase := m.segmentNativePositivePhase.Load(); phase != nil {
 		phase.appendCounters(counters)
 	}
+	m.joinSearchCandidatePhases.export(counters)
 	b, _ := json.Marshal(counters)
 	return string(b)
 }
