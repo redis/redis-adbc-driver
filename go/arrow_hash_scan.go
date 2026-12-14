@@ -92,6 +92,7 @@ type arrowHashScanMetrics struct {
 	managedIdenticalRankMemberships                                                                            atomic.Int64
 	managedNonNullPrefixRollups, managedNonNullPrefixRollupExcludedGroups                                      atomic.Int64
 	managedRepeatedPrefixRollups, managedRepeatedPrefixRollupGroups                                            atomic.Int64
+	managedRepeatedPrefixFactProbePlans                                                                        atomic.Int64
 	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                       atomic.Int64
 	segmentWitnessOuterGroups, segmentWitnessOuterRows                                                         atomic.Int64
 	compactWitnessCountRows                                                                                    atomic.Int64
@@ -236,6 +237,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_third_key_join_matched_rows":           m.managedThirdKeyJoinMatchedRows.Load(),
 		"managed_repeated_prefix_rollups":               m.managedRepeatedPrefixRollups.Load(),
 		"managed_repeated_prefix_rollup_groups":         m.managedRepeatedPrefixRollupGroups.Load(),
+		"managed_repeated_prefix_fact_probe_plans":      m.managedRepeatedPrefixFactProbePlans.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
