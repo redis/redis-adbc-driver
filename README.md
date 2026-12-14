@@ -239,95 +239,114 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-The comparison tables use direct plain TCP from a Python client container on
-the same Arm64 Docker bridge as the servers. Redis clients connected to the
-primary shard. PostgreSQL clients connected directly to PostgreSQL. The local
-fixture used Redis Software 8.8.0 on one RAM shard with verified active 4× QPF
-and PostgreSQL 18.7. [Table ownership and consistency](#how-tables-and-snapshots-work)
+The December 14 benchmarks ran on dedicated Arm64 EC2 `m7g.2xlarge` hosts.
+Within each workload, the client and both servers shared a Docker bridge,
+with separate four-CPU sets for clients and servers. All Redis measurements
+used plain TCP to the single Redis Software 8.8.0 RAM shard with verified
+active 4× QPF. PostgreSQL 18.7 clients also connected directly over plain TCP.
+[Table ownership and consistency](#how-tables-and-snapshots-work)
 
 ### OLTP point reads
 
-The December 14 run measured warm three-field lookups from a 1,000-row
-fixture. PostgreSQL used a primary-key index scan. Each case pooled 6,912
-reads across 12 interleaved trials. The client fetched two integers and a
-string and verified the returned values for every read.
+Warm three-field lookups used a 1,000-row fixture. PostgreSQL used a primary-key
+index scan. Each case pooled 6,912 reads across 12 interleaved trials. The
+client fetched two integers and a string and verified every returned value.
 
 | Direct request path | p50 (µs) | p95 (µs) |
 |---|---:|---:|
-| Redis Arrow ADBC, live | 124.0 | 302.5 |
-| Redis Arrow ADBC, managed | 167.6 | 309.7 |
-| Redis Arrow ADBC, unmanaged | 192.3 | 312.3 |
-| Redis `HMGET` (redis-py 8.2.1 + hiredis 3.5.0) | 22.3 | 36.1 |
-| PostgreSQL prepared (psycopg 3.3.10) | 27.8 | 45.8 |
-| PostgreSQL unprepared (psycopg 3.3.10) | 32.0 | 53.6 |
+| Redis Arrow ADBC, live | 430.2 | 609.9 |
+| Redis Arrow ADBC, managed | 498.8 | 646.9 |
+| Redis Arrow ADBC, unmanaged | 527.0 | 684.7 |
+| Redis `HMGET` (redis-py 8.2.0 + hiredis 3.5.0) | 52.4 | 67.2 |
+| PostgreSQL prepared (psycopg 3.3.9) | 62.1 | 77.9 |
+| PostgreSQL unprepared (psycopg 3.3.9) | 87.1 | 108.4 |
 
-The Arrow ADBC timings include SQL execution and a complete typed fetch.
-Driver receipts and shard counters confirmed that live reads used guarded
-Arrow HASH reads with the registration and Search index checks. Managed and
-unmanaged reads used an experimental driver and module build that returned
-Arrow IPC within the atomic snapshot read, with the snapshot and Search index
-checks in place.
-
-For context, an earlier Docker-bridge run measured Redis `HMGET` through the
-Software proxy over TLS at 40.6 µs p50 and 65.5 µs p95. The proxy path and TLS
-both contribute to those timings. The host-client run is documented in the
-[previous OLTP point-read results](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#oltp-point-reads) and
-[benchmark methodology](benchmarks/table-modes/oltp-point-latency.md#reproduce).
+The Arrow ADBC timings include SQL execution and a full typed fetch. Live
+reads retained the registration guard and Search index check. Managed and unmanaged reads used experimental driver and module builds that
+returned Arrow IPC inside the atomic snapshot read. Driver receipts and shard
+counters confirmed the snapshot and Search index checks.
+[Point-read workload and methodology](benchmarks/table-modes/oltp-point-latency.md#reproduce) ·
+[Historical local proxy control](https://github.com/redis/redis-adbc-driver/blob/f043fa095c1ed67348b21122acc7023667157bc6/README.md#oltp-point-reads)
 
 ### OLTP inserts
 
-One writer inserted 10,000 rows with 105 data columns and an ordinal field
-in ten 1,000-row batches. Each result is the median of three measured trials
-after one warmup. This workload covers live and unmanaged writes to application
-HASHes. The Redis client used pipelined `HSET` with an application index.
-Write acknowledgement includes client conversion and submission. SQL visibility
-includes Search readiness and a successful count for the Redis paths, and
-a successful count from a separate PostgreSQL connection after commit.
+One writer inserted 10,000 rows with 105 data columns and an ordinal field in
+ten 1,000-row batches. Each result is the median of three measured trials
+after one warmup. Write acknowledgement includes client conversion and
+submission. SQL visibility includes a successful count from a separate
+connection, with Search readiness checked for Redis and commit completed
+for PostgreSQL.
 
 | Direct write path | Write acknowledged (s) | SQL visibility (s) |
 |---|---:|---:|
-| Redis Arrow ADBC, live | 1.195 | 1.352 |
-| Redis ADBC, managed | Outside benchmark scope | — |
-| Redis Arrow ADBC, unmanaged | 1.178 | 1.188 |
-| Redis client, pipelined `HSET` | 1.875 | 1.886 |
-| PostgreSQL `COPY FROM STDIN` | 0.329 | 0.330 |
+| Redis Arrow ADBC, live | 2.318 | 2.644 |
+| Redis Arrow ADBC, managed | 5.159 | 5.224 |
+| Redis Arrow ADBC, unmanaged | 2.199 | 2.221 |
+| Redis client, pipelined `HSET` | 3.978 | 4.001 |
+| PostgreSQL `COPY FROM STDIN` | 0.708 | 0.709 |
 
-Shard counters confirmed packed HASH writes in both Arrow ADBC cases. Every
-trial verified the stored values outside the timed interval. Redis persistence
-was disabled. PostgreSQL used a logged table with a primary key, an ordinal
-index, and synchronous commits.
-
-[Earlier insert results and TLS controls](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#oltp-inserts) ·
-[Fixture and original benchmark methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
+Managed append includes snapshot publication. Shard counters confirmed packed
+HASH writes for live and unmanaged append. Every trial verified the stored
+values outside the timed interval. Redis persistence was disabled. PostgreSQL
+used a logged table with a primary key, an ordinal index, and synchronous
+commits. [Fixture and original benchmark methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
 
 ### OLAP wide scans by table mode
 
 Each scan fetched 100,000 rows and all 105 columns. The Redis fixture had a
 4 GiB memory limit. Each result is the median of three measured trials after
-one warmup. Timing includes the full fetch and conversion to a typed Arrow
-table. The Redis client enumerated keys through a Search cursor and pipelined
-`HMGET`. The PostgreSQL client used psycopg and converted the fetched rows to
+one warmup. Timings include the full fetch and conversion to a typed Arrow
+table. The PostgreSQL client used psycopg and converted the fetched rows to
 Arrow. Every scan was checked against the same typed fixture.
 
 | Direct scan path | Median (s) |
 |---|---:|
-| Redis Arrow ADBC, live | 6.638 |
-| Redis Arrow ADBC, managed | 3.420 |
-| Redis Arrow ADBC, unmanaged | 4.162 |
-| Redis client, Search cursor and pipelined `HMGET` | 8.994 |
-| PostgreSQL full-table `SELECT` | 1.076 |
+| Redis Arrow ADBC, live | 12.555 |
+| Redis Arrow ADBC, managed | 5.829 |
+| Redis Arrow ADBC, unmanaged | 7.101 |
+| Redis client, Search cursor and pipelined `HMGET` | 18.107 |
+| PostgreSQL full-table `SELECT` | 2.345 |
 
-[Earlier wide-scan results](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-wide-scans-by-table-mode) ·
 [Fixture and original benchmark methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
 
 ### OLAP SQL on managed tables
 
-The SSB, TPC-H, and TPC-DS queries require a SQL execution layer for joins,
-aggregates, and other SQL operations. Those historical comparisons used
-managed Arrow ADBC and PostgreSQL on dedicated Arm64 EC2.
-[Suite results and validation](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-sql-on-managed-tables) ·
-[EC2 benchmark method](benchmarks/olap-release/ec2/README.md) ·
-[Benchmark history](benchmarks/olap-release/HISTORY.md)
+At scale factor 0.1, each suite total sums the per-query medians of three timed
+full Arrow fetches following one warmup. The three suites ran in parallel on
+separate Graviton `m7g.2xlarge` EC2 instances. Each client connected directly to
+the Redis shard or the PostgreSQL server over the same Docker bridge.
+PostgreSQL used its ADBC driver with JIT disabled and up to four parallel
+workers per gather.
+
+The main run selected the Arrow backend and inherited the `fastest` profile.
+The driver chose projection columns at load time and used its default
+statement settings, including exact aggregate pushdown and result streaming.
+The tuned run supplied workload-specific projections, explicitly enabled
+module compute, disabled streaming, and used the saved suite-specific
+optimizations. Each run measured its own PostgreSQL baseline.
+
+| Suite | Validated queries | Redis Arrow ADBC, main defaults | Redis Arrow ADBC, tuned | PostgreSQL ADBC, main run | PostgreSQL ADBC, tuned run |
+|---|---:|---:|---:|---:|---:|
+| SSB | 13 | 0.178 s | 0.169 s | 0.288 s | 0.287 s |
+| TPC-H | 22 | 5.231 s | 0.762 s | 1.119 s | 1.169 s |
+| TPC-DS | 99 | 37.146 s | 18.348 s | 34.952 s | 35.212 s |
+
+All 134 queries matched PostgreSQL across the warmup and timed repeats in both
+runs. The main defaults took 5% longer than tuned Redis on SSB, 6.9× as long
+on TPC-H, and 2.0× as long on TPC-DS. Both runs published managed projections
+and executed native Arrow segment commands. The main run issued 11,688 Arrow
+`HMGET` calls on TPC-H and 92,538 on TPC-DS, compared with 92 and 16,012 in
+the tuned run.
+
+The main run used
+[driver `b395277`](https://github.com/redis/redis-adbc-driver/commit/b395277c5d8545236052b9df049d7ba8a103d469).
+The tuned run used
+[driver `f043fa09`](https://github.com/redis/redis-adbc-driver/commit/f043fa095c1ed67348b21122acc7023667157bc6).
+Both ran Redis Software 8.8.0 with
+[Arrow module `d109dfbe`](https://github.com/Redislabs-Solution-Architects/apachearrow-module/commit/d109dfbea6a12ff922a21add87cf27754fa74e1a)
+and PostgreSQL 18.7.
+[Direct EC2 results before the managed Arrow default change](https://github.com/redis/redis-adbc-driver/blob/94e63e66a6ce1b43843db3e3badc2eb35bc75818/README.md#olap-sql-on-managed-tables) ·
+[Historical tuned EC2 results over TLS](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-sql-on-managed-tables)
 
 ## Compatibility and validation
 
