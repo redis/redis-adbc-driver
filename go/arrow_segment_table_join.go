@@ -1133,7 +1133,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, used, err
 		}
 	}
-	if capture, _ := ctx.Value(projectedRollupAverageKey{}).(*projectedRollupAverage); capture != nil && capture.plan == plan {
+	if capture, _ := ctx.Value(projectedRollupStatesKey{}).(*projectedRollupStates); capture != nil && capture.plan == plan {
 		capture.groups, used, err = mergeArrowFixedGroupStates(bound, aggs, read)
 		return nil, used, err
 	}
