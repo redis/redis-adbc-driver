@@ -8,6 +8,76 @@ import (
 	"testing"
 )
 
+func TestOuterLeafProofForPushedDateBounds(t *testing.T) {
+	e := &executor{}
+	ctx := t.Context()
+	types := map[string]ColType{"d_date": typeDate, "raw_date": typeString}
+	for _, tc := range []struct {
+		name  string
+		where string
+		want  bool
+	}{
+		{"Q40 bounds", "d_date BETWEEN CAST('2000-02-10' AS DATE) AND CAST('2000-04-10' AS DATE)", true},
+		{"reversed bounds", "CAST('2000-02-10' AS DATE) <= d_date", true},
+		{"invalid calendar date", "d_date >= CAST('2000-02-30' AS DATE)", false},
+		{"statement date alias", "d_date >= CAST('today' AS DATE)", false},
+		{"nonliteral", "d_date >= CAST(raw_date AS DATE)", false},
+		{"nonconstant expression", "d_date >= CAST(raw_date || '01' AS DATE)", false},
+		{"fallback cast", "d_date >= TRY_CAST('2000-02-10' AS DATE)", false},
+		{"other resulting type", "d_date >= CAST('2000-02-10' AS TIMESTAMP)", false},
+		{"preserved unsupported conjunct", "d_date >= CAST('2000-02-10' AS DATE) AND d_date >= CAST(raw_date AS DATE)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stmts, err := ParseScript("SELECT 1 WHERE " + tc.where)
+			if err != nil {
+				t.Fatal(err)
+			}
+			predicate := stmts[0].Stmt.(*SelectStmt).Where
+			countCasts := func() int {
+				casts := 0
+				walkExpr(predicate, func(node Expr) {
+					if _, ok := node.(*Cast); ok {
+						casts++
+					}
+				})
+				return casts
+			}
+			before := countCasts()
+			if before == 0 || snowflakePurePredicate(predicate, types) {
+				t.Fatal("test must start with a DATE cast that the ordinary proof declines")
+			}
+			if got := e.outerLeafProveDatePredicate(ctx, predicate, types); got != tc.want {
+				t.Fatalf("admitted = %v, want %v", got, tc.want)
+			}
+			if countCasts() != before {
+				t.Fatal("proof rewrote the scan predicate")
+			}
+			if tc.name == "Q40 bounds" {
+				domain := typeDate
+				domain.Alias = "date_domain"
+				if e.outerLeafProveDatePredicate(ctx, predicate, map[string]ColType{"d_date": domain}) {
+					t.Fatal("proof admitted a domain column")
+				}
+				env := e.newEnv(ctx, types, nil)
+				value, err := env.eval(&Cast{X: &Literal{V: stringValue("2000-02-10")}, T: typeDate})
+				if err != nil {
+					t.Fatal(err)
+				}
+				env.row = map[string]Value{"d_date": value}
+				out, err := env.eval(predicate)
+				if truth, known := truthy(out); err != nil || !known || !truth {
+					t.Fatalf("lower endpoint = %+v, %v", out, err)
+				}
+				env.row["d_date"] = nullValue(typeDate)
+				out, err = env.eval(predicate)
+				if err != nil || !out.Null {
+					t.Fatalf("NULL date = %+v, %v", out, err)
+				}
+			}
+		})
+	}
+}
+
 func TestOuterLeafDemandKeepsExactCompositeProbe(t *testing.T) {
 	fact := &tableMeta{Columns: []columnMeta{{Name: "f.a", Type: typeInt64}, {Name: "f.b", Type: typeInt64}}}
 	leaf := &tableMeta{Columns: []columnMeta{{Name: "r.a", Type: typeInt64, Indexed: true}, {Name: "r.b", Type: typeInt64, Indexed: true}}}

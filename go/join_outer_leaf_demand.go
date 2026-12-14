@@ -51,6 +51,7 @@ const (
 	outerLeafBuildRead
 	outerLeafBufferedFactCapHit
 	outerLeafDimensionDateCast
+	outerLeafDimensionDateCastProved
 )
 
 func recordOuterLeafAdmission(ctx context.Context, step int64) {
@@ -112,8 +113,13 @@ func (e *executor) outerLeafDemandIndex(ctx context.Context, shape *starShape, j
 			recordOuterLeafAdmission(ctx, outerLeafDimensionSourceRefused)
 			return -1
 		}
+		types := it.view().types()
 		if slices.ContainsFunc(shape.filters[dim.item], func(expr Expr) bool {
-			if snowflakePurePredicate(expr, it.view().types()) {
+			if snowflakePurePredicate(expr, types) {
+				return false
+			}
+			if slices.Contains(it.pushed, expr) && e.outerLeafProveDatePredicate(ctx, expr, types) {
+				recordOuterLeafAdmission(ctx, outerLeafDimensionDateCastProved)
 				return false
 			}
 			recordOuterLeafAdmission(ctx, outerLeafDimensionPredicateRefused)
@@ -137,6 +143,64 @@ func (e *executor) outerLeafDemandIndex(ctx context.Context, shape *starShape, j
 		outer = i
 	}
 	return outer
+}
+
+// These dimension predicates were already pushed by the ordinary binder.
+// Prove that their DATE comparisons are total using a private copy. The
+// original filter and all of its normal scan and error behavior stay in use.
+func (e *executor) outerLeafProveDatePredicate(ctx context.Context, expr Expr, types map[string]ColType) bool {
+	if snowflakePurePredicate(expr, types) {
+		return true
+	}
+	switch x := expr.(type) {
+	case *Unary:
+		return x.Op == "NOT" && e.outerLeafProveDatePredicate(ctx, x.X, types)
+	case *Binary:
+		if x.Op == "AND" || x.Op == "OR" {
+			return e.outerLeafProveDatePredicate(ctx, x.L, types) && e.outerLeafProveDatePredicate(ctx, x.R, types)
+		}
+		ref, _, operand, ok := comparison(x)
+		if !ok || types[ref.Name] != typeDate {
+			return false
+		}
+		if _, ok := arrowComputeColumn(ref); !ok {
+			return false
+		}
+		cast, ok := operand.(*Cast)
+		if !ok || cast.T != typeDate || cast.OnError != nil {
+			return false
+		}
+		lit, ok := cast.X.(*Literal)
+		if !ok || lit.V.Null || lit.V.T != typeString || !outerLeafISODay(lit.V.S) {
+			return false
+		}
+		value, err := e.newEnv(ctx, types, nil).eval(cast)
+		if err != nil || value.Null || value.T != typeDate {
+			return false
+		}
+		proof := *x
+		if x.L == ref {
+			proof.R = &Literal{V: value}
+		} else {
+			proof.L = &Literal{V: value}
+		}
+		return snowflakePurePredicate(&proof, types)
+	}
+	return false
+}
+
+// Only the fixed calendar spelling is eligible. Date aliases such as today
+// depend on the statement clock and are outside this proof.
+func outerLeafISODay(s string) bool {
+	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
+		return false
+	}
+	for i := range len(s) {
+		if i != 4 && i != 7 && (s[i] < '0' || s[i] > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // Retain only a bounded fact read through the existing prepared-inner key
