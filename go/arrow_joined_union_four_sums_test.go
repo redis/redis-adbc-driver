@@ -24,6 +24,28 @@ const fourSumStoreCTE = `WITH channel AS (
 	GROUP BY s.site
 ) SELECT site,sales,profit,returns_,loss FROM channel ORDER BY site`
 
+func TestJoinedUnionFourSumWideDimensionBounds(t *testing.T) {
+	for _, tc := range []struct {
+		rows                   int64
+		gate, wantWide, wantOK bool
+	}{
+		{0, true, false, false},
+		{1024, false, false, true},
+		{11718, false, false, false},
+		{11718, true, true, true},
+		{16384, true, true, true},
+		{16385, true, false, false},
+	} {
+		wide, ok := joinedUnionFourSumGroupRows(&tc.rows, tc.gate)
+		if wide != tc.wantWide || ok != tc.wantOK {
+			t.Fatalf("rows %d, gate %t: wide %t, admitted %t", tc.rows, tc.gate, wide, ok)
+		}
+	}
+	if wide, ok := joinedUnionFourSumGroupRows(nil, true); wide || ok {
+		t.Fatal("admitted a dimension with no pinned row bound")
+	}
+}
+
 func TestJoinedUnionFourSumTargetsOnlyFirstUnion(t *testing.T) {
 	for _, tc := range []struct {
 		old, replacement string
