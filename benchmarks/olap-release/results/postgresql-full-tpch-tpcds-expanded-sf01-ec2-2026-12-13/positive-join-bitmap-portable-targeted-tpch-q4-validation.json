@@ -1,0 +1,465 @@
+{
+  "authenticated_command_capabilities": {
+    "exact_commands": [
+      "arrow.segment.tablejoin.positive.v1",
+      "arrow.segment.tablejoin.positiveplan.v1",
+      "arrow.segment.tablejoin.positiveplan.v2"
+    ]
+  },
+  "bitmap_median_seconds": 0.0163841179999622,
+  "canonical_source_tables": 8,
+  "collector_sha256": "b7fea9a2ee1f4e4c153f09d3bc381478a4e3c82d3c17714a23055a4b6574a98a",
+  "control_median_seconds": 0.030531700499977887,
+  "controls": {
+    "baseline_four_engine_validation": true,
+    "bounded_threshold_proof_every_repeat": true,
+    "canonical_prior_bitmap_agrees": true,
+    "cases": [
+      {
+        "flag": "0",
+        "result_sha256": "c4dbf6c590ef26ea417bc368f28fec49b38551f3be181d36522540defe293496",
+        "rows": 5,
+        "timed_seconds": [
+          0.030367169999976795,
+          0.030256226999995306,
+          0.0303033970000115,
+          0.030937382000047364,
+          0.030469532999973126,
+          0.03031341300004442
+        ],
+        "untimed_allocated_bytes": 1812192,
+        "work": [
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          }
+        ]
+      },
+      {
+        "flag": "1",
+        "result_sha256": "c4dbf6c590ef26ea417bc368f28fec49b38551f3be181d36522540defe293496",
+        "rows": 5,
+        "timed_seconds": [
+          0.016259711999964566,
+          0.016424041999925976,
+          0.016344193999998424,
+          0.016811639999900763,
+          0.01675293200003125,
+          0.016874104999942574
+        ],
+        "untimed_allocated_bytes": 1808384,
+        "work": [
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          }
+        ]
+      },
+      {
+        "flag": "1",
+        "result_sha256": "c4dbf6c590ef26ea417bc368f28fec49b38551f3be181d36522540defe293496",
+        "rows": 5,
+        "timed_seconds": [
+          0.01678028000003451,
+          0.016293133999965903,
+          0.016125554999916858,
+          0.016322656999932406,
+          0.016324897999993482,
+          0.016516188999958104
+        ],
+        "untimed_allocated_bytes": 1789296,
+        "work": [
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 74968,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          }
+        ]
+      },
+      {
+        "flag": "0",
+        "result_sha256": "c4dbf6c590ef26ea417bc368f28fec49b38551f3be181d36522540defe293496",
+        "rows": 5,
+        "timed_seconds": [
+          0.030982034999965435,
+          0.03149583300000813,
+          0.030692492999946808,
+          0.03059386799998265,
+          0.030416457999990598,
+          0.03068483600009131
+        ],
+        "untimed_allocated_bytes": 1804784,
+        "work": [
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          },
+          {
+            "ipc_bytes": 0,
+            "rows": 0,
+            "segment_native_positive_bitmap_bytes": 0,
+            "segment_native_positive_join_plans": 1,
+            "segment_native_positive_sizing_plans": 1,
+            "segment_native_positive_sizing_rows": 1001,
+            "segment_native_positive_sizing_samples": 1,
+            "wire_batches": 7
+          }
+        ]
+      }
+    ],
+    "exact_ordered_postgresql": true,
+    "exact_postgresql": true,
+    "gate": "REDIS_ARROW_POSITIVE_SPARSE_PROBE",
+    "native_path_unchanged": true,
+    "official_timed_samples": 24,
+    "portable_version_binding": "OFF authenticated V1 selected by gate and legacy one-slot receipt; ON authenticated V2 and nonzero second receipt field",
+    "postgresql_query_sha256": "323db71097a86ec5f32ed882659b297331fc770c2e356ff9d452b29bc8c747a3",
+    "qualified_latency_comparison": true,
+    "query": "4",
+    "query_sha256": "2a2be89752fc917bc71e1a59168ead9d00d40c40ea0bbe646206e414b372f888",
+    "rows": 5,
+    "v2_bitmap_receipt_all_samples": true
+  },
+  "effective_profile": {
+    "aggregate_pushdown": "exact",
+    "backend": "arrow",
+    "compute": true,
+    "module_revision": "faedda1d720d016ab54d36559bf44c461aa3b6fc",
+    "optimization_env_sha256": "014ee93e7cea915e525fe2d86e12bedcd7a6e33374665bd55221cb5a5d176a61",
+    "profile": "fastest",
+    "projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344"
+  },
+  "hold_constant": "Both settings used bounded positive sizing and the same loaded fixture, driver, and Redis Software module.",
+  "module_source_sha256": "b8ae98a3fb29b52d42fb483f77db84154f5e7fa7986cb681b0843b3bea80e906",
+  "named_go_receipt": {
+    "exit": 0,
+    "passed": true,
+    "selected": 6,
+    "tests": {
+      "TestArrowGroupedProjectedExists": true,
+      "TestArrowModulePositiveJoinBitmapRequiresCompleteAdvertisement": true,
+      "TestBoundedPositiveSizingRestrictedReader": true,
+      "TestBoundedPositiveSizingValidatesDateBounds": true,
+      "TestParsePositiveJoinReceipt": true,
+      "TestPositiveSizingFloor": true
+    }
+  },
+  "ordered_block_median_seconds": [
+    0.030340291500010608,
+    0.016588486999978613,
+    0.016323777499962944,
+    0.03068866450001906
+  ],
+  "original_artifact_sha256": {
+    "bounded-sizing-live-module-capabilities.json": "21fbaa292d06c67a9dc4586c48db583b8db948031990e0f268c6dc3d4d5e3013",
+    "cleanup-receipt.json": "e135a998fe6dca7e5aed3dd314d8186e3c445a82ee76dbdc293e1f1722f7910b",
+    "execution-controls-tpch-4-transport.json": "18bce296063181bb49b117c3bd3cb77c9a5027dfdea4f57573390ce31344b9b6",
+    "execution-controls-tpch-4.json": "cad5ad2bb23f5e774efd0c8db007b6565db510c7440f63e5dd6f036dd69f9cd4",
+    "q4-v2-existing-prerequisite-gate-audit.json": "d726229680aaccee37fe7584497b51c04dc4dbe42faeb64014564bf9a310bc49",
+    "q4-v2-go6-before-official.json": "bd7559bb16d6b42ee43f4615945cde53702ebbf15c2d73ca5497d64365f45f8c",
+    "stage.json": "6c335c613514a0922da02e201239d8c67cd4df7ad3cd7e5b96e076dfbef80b6b",
+    "verified-tpch.json": "792a1dccda14782b0cfb014a885bf535ccda6213afc4a8cd37fe7ab93790ee2c"
+  },
+  "postgresql_median_seconds": 0.016595792999964942,
+  "postgresql_version": "18.7",
+  "prerequisite_gate_audit": {
+    "evidence_limit": "The official result and hash-matched supervisor prove its required prerequisite checks were satisfied. The individual remote receipt and test logs were not exported.",
+    "module_sha256_from_live_official_export": "07fd9d9d94871bc752a2f986c14f32a6c96fd672fcd0159e23c9aeb90e65285e",
+    "official_started_only_after_hard_assertions": [
+      "active mapped module source and binary",
+      "positive_semijoin three results",
+      "Software package proof exit0",
+      "TLS authenticated required commands",
+      "Go6"
+    ],
+    "official_supervisor_sha256": "d8de5f2b8702a127ab7702dfbda9b00759cba2aee1c1d75099bd73cc1d2f1164",
+    "only_existing_artifacts": true,
+    "queried_terminated_owner": false,
+    "query_replayed": false,
+    "remote_module_preflight_json_exported": false,
+    "separate_raw_rust_and_package_logs_available": false
+  },
+  "provider_snapshot": {
+    "elapsed_instance_minutes_upper_bound": 10.62,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T09:15:07.912249+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+  "revision": {
+    "driver_source_commit": "2f568da6f033f2c297d20de9bbf212194fe22588",
+    "module_binary_sha256": "07fd9d9d94871bc752a2f986c14f32a6c96fd672fcd0159e23c9aeb90e65285e",
+    "module_source_commit": "faedda1d720d016ab54d36559bf44c461aa3b6fc"
+  },
+  "runtime": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "scope": "Portable TPC-H Q4 sparse positive semijoin bitmap, dedicated Arm64 EC2, scale factor 0.1",
+  "source_manifest_sha256": "e673975d036c17864a184538e7e4fcef235e53d129074282002a2efcef359b1a"
+}

@@ -1,0 +1,895 @@
+{
+  "canonical_source_tables": 24,
+  "observations": {
+    "24": {
+      "canonical_source_tables": 24,
+      "current_physical_source_sha256": "0080b56ad346e04e814e2bc54ef28b46ad6d1148c4e4d274b4a5464ef2b223fd",
+      "diagnostic_only": true,
+      "driver_source": "ce78d3f97f43784bf7171468dac8137e909b1995",
+      "dropped_stages": 0,
+      "exact_postgresql": true,
+      "logical_source_sha256": "cbcfbc7c363b3f7cfd72ce3914e0ba42abb56625fe4af26a3bca0d38e7d9404c",
+      "metrics": {
+        "columnar_join_input_rows": 0,
+        "compute_input_rows": 0,
+        "compute_pages": 0,
+        "compute_rows": 0,
+        "compute_semijoin_pages": 0,
+        "decode_ns": 0,
+        "ipc_bytes": 0,
+        "managed_star_plans": 0,
+        "managed_table_join_plans": 0,
+        "pages": null,
+        "prepared_snowflake_cap_hits": 0,
+        "prepared_star_composite_skips": 0,
+        "request_ns": 0,
+        "rows": 0,
+        "snowflake_dimension_bounds": 0,
+        "snowflake_range_demands": 0,
+        "star_range_demands": 0,
+        "wire_batches": 0
+      },
+      "module_binary_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+      "module_source": "b47ae495d67e2fcefa195da839bb6812784262ba",
+      "observer_completed": true,
+      "official_all_four_validated": true,
+      "official_seconds": {
+        "clickhouse": [
+          0.04186951899998803,
+          0.03431545500001221,
+          0.034908303999998225
+        ],
+        "duckdb": [
+          0.00585844699998006,
+          0.005750072000012096,
+          0.005524582000020928
+        ],
+        "postgresql": [
+          0.0027742970000304013,
+          0.0023537779999855957,
+          0.002442610999992212
+        ],
+        "redis": [
+          0.03334009199994625,
+          0.033520022999994126,
+          0.0346536970000102
+        ]
+      },
+      "optimizer_environment_sha256": "9a2c41ed551d84bce99d7666de2588238787106a43a41162ba28ca64aa586b02",
+      "plans": [
+        {
+          "connection_read_bytes": 144304,
+          "elapsed_seconds": 0.038259289,
+          "inputs": [
+            {
+              "candidate_rows": 288464,
+              "input": 0,
+              "source_rows": 288464
+            },
+            {
+              "candidate_rows": 28704,
+              "input": 1,
+              "source_rows": 28704
+            },
+            {
+              "candidate_rows": 0,
+              "input": 2,
+              "source_rows": 1
+            },
+            {
+              "candidate_rows": 1800,
+              "input": 3,
+              "source_rows": 1800
+            },
+            {
+              "candidate_rows": 10000,
+              "input": 4,
+              "source_rows": 10000
+            },
+            {
+              "candidate_rows": 5000,
+              "input": 5,
+              "source_rows": 5000
+            }
+          ],
+          "kind": "lookup_join_order",
+          "matched_rows": 0,
+          "order": [
+            2,
+            5,
+            4,
+            0,
+            3,
+            1
+          ],
+          "processed_rows": 0,
+          "redis_commands": 79,
+          "stage": 1
+        }
+      ],
+      "postgresql": {
+        "execution_ms": 0.154,
+        "nodes": [
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.042,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "depth": 0,
+            "node_type": "Aggregate"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.041,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "depth": 1,
+            "node_type": "Aggregate"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.04,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "depth": 2,
+            "node_type": "Sort"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.029,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "depth": 3,
+            "node_type": "Nested Loop"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.028,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "depth": 4,
+            "node_type": "Nested Loop"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.028,
+            "Plan Rows": 171,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "depth": 5,
+            "node_type": "Nested Loop"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.028,
+            "Plan Rows": 6,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "depth": 6,
+            "node_type": "Nested Loop"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.027,
+            "Plan Rows": 3,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "depth": 7,
+            "node_type": "Hash Join"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 1.0,
+            "Actual Total Time": 0.01,
+            "Plan Rows": 5000,
+            "Shared Hit Blocks": 2,
+            "Shared Read Blocks": 0,
+            "depth": 8,
+            "node_type": "Seq Scan"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.006,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 1,
+            "Shared Read Blocks": 0,
+            "depth": 8,
+            "node_type": "Hash"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.006,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 1,
+            "Shared Read Blocks": 0,
+            "depth": 9,
+            "node_type": "Seq Scan"
+          },
+          {
+            "Actual Loops": 0,
+            "Actual Rows": 0,
+            "Actual Total Time": 0.0,
+            "Plan Rows": 2,
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "depth": 7,
+            "node_type": "Index Scan"
+          },
+          {
+            "Actual Loops": 0,
+            "Actual Rows": 0,
+            "Actual Total Time": 0.0,
+            "Plan Rows": 32,
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "depth": 6,
+            "node_type": "Index Scan"
+          },
+          {
+            "Actual Loops": 0,
+            "Actual Rows": 0,
+            "Actual Total Time": 0.0,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "depth": 5,
+            "node_type": "Index Scan"
+          },
+          {
+            "Actual Loops": 0,
+            "Actual Rows": 0,
+            "Actual Total Time": 0.0,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "depth": 4,
+            "node_type": "Index Scan"
+          },
+          {
+            "Actual Loops": 0,
+            "Actual Rows": 0,
+            "Actual Total Time": 0.0,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "depth": 1,
+            "node_type": "Aggregate"
+          },
+          {
+            "Actual Loops": 0,
+            "Actual Rows": 0,
+            "Actual Total Time": 0.0,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "depth": 2,
+            "node_type": "other"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.04,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0,
+            "depth": 1,
+            "node_type": "other"
+          }
+        ],
+        "planning_ms": 1.851
+      },
+      "postgresql_sql_sha256": "7f02a452b196a0b1fa59a29eb085764077dc90bc34f15df75e41a2a0b4b5f5fb",
+      "projection_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+      "query": "24",
+      "redis_execution": {
+        "execute_elapsed_seconds": 0.038254873,
+        "process_allocated_bytes_during_execute": 8424512,
+        "redis_commands": 79,
+        "redis_pipeline_executions": 22,
+        "redis_round_trip_worker_seconds": 0.029236062,
+        "socket_read_worker_seconds": 0.023840252
+      },
+      "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "retained_stages": 1,
+      "rows": 0,
+      "same_physical_source_before_official_and_this_observer": true,
+      "sql_sha256": "6b037790df281c0b59a6dbb915b749d193b7f5848ec7bb477c0cac7ea0fe54f5",
+      "trace_status": "allowlisted_plans_observed"
+    },
+    "41": {
+      "canonical_source_tables": 24,
+      "current_physical_source_sha256": "0080b56ad346e04e814e2bc54ef28b46ad6d1148c4e4d274b4a5464ef2b223fd",
+      "diagnostic_only": true,
+      "driver_source": "ce78d3f97f43784bf7171468dac8137e909b1995",
+      "dropped_stages": 0,
+      "exact_postgresql": true,
+      "independent_literal_postgresql": {
+        "outer_manufacturers": 23,
+        "outer_nulls": 0,
+        "outer_rows": 39,
+        "outer_rows_with_witness": 0,
+        "witness_manufacturers": 1,
+        "witness_nulls": 0,
+        "witness_rows": 1
+      },
+      "independent_literal_sql_sha256": "de90f8767e6d05a87f78f728e1e5cf8a3ced2bdda0cc4c422a9f4c182f11b48d",
+      "logical_source_sha256": "cbcfbc7c363b3f7cfd72ce3914e0ba42abb56625fe4af26a3bca0d38e7d9404c",
+      "metrics": {
+        "columnar_join_input_rows": 0,
+        "compute_input_rows": 39,
+        "compute_pages": 1,
+        "compute_rows": 39,
+        "compute_semijoin_pages": 0,
+        "decode_ns": 775095,
+        "ipc_bytes": 56576,
+        "managed_star_plans": 0,
+        "managed_table_join_plans": 0,
+        "pages": null,
+        "prepared_snowflake_cap_hits": 0,
+        "prepared_star_composite_skips": 0,
+        "request_ns": 7362859,
+        "rows": 68,
+        "snowflake_dimension_bounds": 0,
+        "snowflake_range_demands": 0,
+        "star_range_demands": 0,
+        "wire_batches": 24
+      },
+      "module_binary_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+      "module_source": "b47ae495d67e2fcefa195da839bb6812784262ba",
+      "observer_completed": true,
+      "official_all_four_validated": true,
+      "official_seconds": {
+        "clickhouse": [
+          0.02229652199997645,
+          0.022027387999969505,
+          0.022143428000049425
+        ],
+        "duckdb": [
+          0.010088744000029237,
+          0.010078632999977799,
+          0.0093788389999645
+        ],
+        "postgresql": [
+          0.009791785999993863,
+          0.009740579999970578,
+          0.009703363000028276
+        ],
+        "redis": [
+          0.026659867999967446,
+          0.02566149099999393,
+          0.025884983999958422
+        ]
+      },
+      "optimizer_environment_sha256": "9a2c41ed551d84bce99d7666de2588238787106a43a41162ba28ca64aa586b02",
+      "plans": [],
+      "postgresql": {
+        "execution_ms": 8.796,
+        "nodes": [
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 8.769,
+            "Plan Rows": 13,
+            "Shared Hit Blocks": 3160,
+            "Shared Read Blocks": 0,
+            "depth": 0,
+            "node_type": "Limit"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 8.768,
+            "Plan Rows": 13,
+            "Shared Hit Blocks": 3160,
+            "Shared Read Blocks": 0,
+            "depth": 1,
+            "node_type": "other"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 8.767,
+            "Plan Rows": 13,
+            "Shared Hit Blocks": 3160,
+            "Shared Read Blocks": 0,
+            "depth": 2,
+            "node_type": "Sort"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 8.763,
+            "Plan Rows": 13,
+            "Shared Hit Blocks": 3160,
+            "Shared Read Blocks": 0,
+            "depth": 3,
+            "node_type": "Seq Scan"
+          },
+          {
+            "Actual Loops": 39,
+            "Actual Rows": 1.0,
+            "Actual Total Time": 0.219,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 3081,
+            "Shared Read Blocks": 0,
+            "depth": 4,
+            "node_type": "Aggregate"
+          },
+          {
+            "Actual Loops": 39,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.218,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 3081,
+            "Shared Read Blocks": 0,
+            "depth": 5,
+            "node_type": "Seq Scan"
+          }
+        ],
+        "planning_ms": 0.218
+      },
+      "postgresql_sql_sha256": "855c6ac0e0f3d7739ed75c25617dbb54f7ec0bd96d4daca4c1fd40f9bd73ddba",
+      "projection_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+      "query": "41",
+      "redis_execution": {
+        "execute_elapsed_seconds": 0.031802931,
+        "process_allocated_bytes_during_execute": 2916792,
+        "redis_commands": 75,
+        "redis_pipeline_executions": 7,
+        "redis_round_trip_worker_seconds": 0.017139436,
+        "socket_read_worker_seconds": 0.011030585
+      },
+      "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "retained_stages": 0,
+      "rows": 0,
+      "same_physical_source_before_official_and_this_observer": true,
+      "sql_sha256": "91480d8691f0ee7a2c3b33802096681ef9ef8679e9739e8d52e4466a35eea958",
+      "trace_status": "no_plan_emitted"
+    },
+    "91": {
+      "canonical_source_tables": 24,
+      "current_physical_source_sha256": "0080b56ad346e04e814e2bc54ef28b46ad6d1148c4e4d274b4a5464ef2b223fd",
+      "diagnostic_only": true,
+      "driver_source": "ce78d3f97f43784bf7171468dac8137e909b1995",
+      "dropped_stages": 0,
+      "exact_postgresql": true,
+      "logical_source_sha256": "cbcfbc7c363b3f7cfd72ce3914e0ba42abb56625fe4af26a3bca0d38e7d9404c",
+      "metrics": {
+        "columnar_join_input_rows": 0,
+        "compute_input_rows": 444,
+        "compute_pages": 5,
+        "compute_rows": 444,
+        "compute_semijoin_pages": 4,
+        "decode_ns": 313935,
+        "ipc_bytes": 74544,
+        "managed_star_plans": 0,
+        "managed_table_join_plans": 0,
+        "pages": null,
+        "prepared_snowflake_cap_hits": 0,
+        "prepared_star_composite_skips": 0,
+        "request_ns": 6428609,
+        "rows": 1,
+        "snowflake_dimension_bounds": 0,
+        "snowflake_range_demands": 0,
+        "star_range_demands": 0,
+        "wire_batches": 6
+      },
+      "module_binary_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+      "module_source": "b47ae495d67e2fcefa195da839bb6812784262ba",
+      "observer_completed": true,
+      "official_all_four_validated": true,
+      "official_seconds": {
+        "clickhouse": [
+          0.025893686000017624,
+          0.025360254000020177,
+          0.024674477000019124
+        ],
+        "duckdb": [
+          0.007473786999980803,
+          0.007030444000008629,
+          0.007262920000016493
+        ],
+        "postgresql": [
+          0.005503891000046224,
+          0.005346790000032797,
+          0.005474417000016274
+        ],
+        "redis": [
+          0.042608833999963736,
+          0.04252527999994982,
+          0.04249912799997446
+        ]
+      },
+      "optimizer_environment_sha256": "9a2c41ed551d84bce99d7666de2588238787106a43a41162ba28ca64aa586b02",
+      "plans": [
+        {
+          "connection_read_bytes": 137568,
+          "dimension_count": 1,
+          "elapsed_seconds": 0.024119024,
+          "kind": "streaming_snowflake_join",
+          "matched_rows": 0,
+          "processed_rows": 0,
+          "redis_commands": 71,
+          "stage": 1
+        },
+        {
+          "connection_read_bytes": 159220,
+          "dimension_count": 1,
+          "elapsed_seconds": 0.034760804,
+          "kind": "streaming_snowflake_join",
+          "matched_rows": 30,
+          "processed_rows": 30,
+          "redis_commands": 92,
+          "stage": 2
+        },
+        {
+          "connection_read_bytes": 226180,
+          "elapsed_seconds": 0.049231751,
+          "inputs": [
+            {
+              "candidate_rows": 202,
+              "input": 0,
+              "source_rows": 14416
+            },
+            {
+              "candidate_rows": 10000,
+              "input": 1,
+              "source_rows": 10000
+            },
+            {
+              "candidate_rows": 1,
+              "input": 2,
+              "source_rows": 1
+            },
+            {
+              "candidate_rows": 524,
+              "input": 3,
+              "source_rows": 5000
+            },
+            {
+              "candidate_rows": 1200,
+              "input": 4,
+              "source_rows": 7200
+            }
+          ],
+          "kind": "lookup_join_order",
+          "matched_rows": 445,
+          "order": [
+            2,
+            0,
+            1,
+            3,
+            4
+          ],
+          "processed_rows": 445,
+          "redis_commands": 140,
+          "stage": 3
+        },
+        {
+          "connection_read_bytes": 226180,
+          "cross_key_dropped": 0,
+          "dimension_cap": 4000000,
+          "dimension_rows": [
+            4
+          ],
+          "elapsed_seconds": 0.049291105,
+          "fact": 3,
+          "fact_first_rows": 30,
+          "fact_keyed_dimensions": 1,
+          "kind": "streaming_snowflake_join",
+          "matched_rows": 445,
+          "outer_dimensions": 0,
+          "parallel_dimensions": 0,
+          "processed_rows": 445,
+          "range_demands": 0,
+          "redis_commands": 140,
+          "sideways_filters": 0,
+          "stage": 4
+        },
+        {
+          "connection_read_bytes": 233597,
+          "cross_key_dropped": 0,
+          "dimension_cap": 4000000,
+          "dimension_rows": [
+            4
+          ],
+          "elapsed_seconds": 0.053406211,
+          "fact": 5,
+          "kind": "streaming_snowflake_join",
+          "matched_rows": 445,
+          "outer_dimensions": 0,
+          "parallel_dimensions": 0,
+          "processed_rows": 445,
+          "range_demands": 0,
+          "redis_commands": 162,
+          "sideways_filters": 0,
+          "stage": 5
+        }
+      ],
+      "postgresql": {
+        "execution_ms": 4.045,
+        "nodes": [
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 3.962,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 1218,
+            "Shared Read Blocks": 0,
+            "depth": 0,
+            "node_type": "Sort"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 3.956,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 1218,
+            "Shared Read Blocks": 0,
+            "depth": 1,
+            "node_type": "Aggregate"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 3.955,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 1218,
+            "Shared Read Blocks": 0,
+            "depth": 2,
+            "node_type": "Sort"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 3.947,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 1218,
+            "Shared Read Blocks": 0,
+            "depth": 3,
+            "node_type": "Nested Loop"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 3.947,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 1218,
+            "Shared Read Blocks": 0,
+            "depth": 4,
+            "node_type": "Nested Loop"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 11.0,
+            "Actual Total Time": 3.915,
+            "Plan Rows": 13,
+            "Shared Hit Blocks": 1185,
+            "Shared Read Blocks": 0,
+            "depth": 5,
+            "node_type": "Nested Loop"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 11.0,
+            "Actual Total Time": 3.876,
+            "Plan Rows": 9,
+            "Shared Hit Blocks": 1152,
+            "Shared Read Blocks": 0,
+            "depth": 6,
+            "node_type": "Nested Loop"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 193.0,
+            "Actual Total Time": 3.326,
+            "Plan Rows": 169,
+            "Shared Hit Blocks": 400,
+            "Shared Read Blocks": 0,
+            "depth": 7,
+            "node_type": "Hash Join"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 1074.0,
+            "Actual Total Time": 2.503,
+            "Plan Rows": 1048,
+            "Shared Hit Blocks": 336,
+            "Shared Read Blocks": 0,
+            "depth": 8,
+            "node_type": "Hash Join"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 10000.0,
+            "Actual Total Time": 0.662,
+            "Plan Rows": 10000,
+            "Shared Hit Blocks": 246,
+            "Shared Read Blocks": 0,
+            "depth": 9,
+            "node_type": "Seq Scan"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 524.0,
+            "Actual Total Time": 0.683,
+            "Plan Rows": 524,
+            "Shared Hit Blocks": 90,
+            "Shared Read Blocks": 0,
+            "depth": 9,
+            "node_type": "Hash"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 524.0,
+            "Actual Total Time": 0.606,
+            "Plan Rows": 524,
+            "Shared Hit Blocks": 90,
+            "Shared Read Blocks": 0,
+            "depth": 10,
+            "node_type": "Seq Scan"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 1200.0,
+            "Actual Total Time": 0.694,
+            "Plan Rows": 1200,
+            "Shared Hit Blocks": 64,
+            "Shared Read Blocks": 0,
+            "depth": 8,
+            "node_type": "Hash"
+          },
+          {
+            "Actual Loops": 1,
+            "Actual Rows": 1200.0,
+            "Actual Total Time": 0.53,
+            "Plan Rows": 1200,
+            "Shared Hit Blocks": 64,
+            "Shared Read Blocks": 0,
+            "depth": 9,
+            "node_type": "Seq Scan"
+          },
+          {
+            "Actual Loops": 193,
+            "Actual Rows": 0.06,
+            "Actual Total Time": 0.003,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 752,
+            "Shared Read Blocks": 0,
+            "depth": 7,
+            "node_type": "Index Scan"
+          },
+          {
+            "Actual Loops": 11,
+            "Actual Rows": 1.0,
+            "Actual Total Time": 0.003,
+            "Plan Rows": 2,
+            "Shared Hit Blocks": 33,
+            "Shared Read Blocks": 0,
+            "depth": 6,
+            "node_type": "Index Scan"
+          },
+          {
+            "Actual Loops": 11,
+            "Actual Rows": 0.0,
+            "Actual Total Time": 0.003,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 33,
+            "Shared Read Blocks": 0,
+            "depth": 5,
+            "node_type": "Index Scan"
+          },
+          {
+            "Actual Loops": 0,
+            "Actual Rows": 0,
+            "Actual Total Time": 0.0,
+            "Plan Rows": 1,
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "depth": 4,
+            "node_type": "Index Scan"
+          }
+        ],
+        "planning_ms": 1.461
+      },
+      "postgresql_sql_sha256": "0fca11f296db8a6b9565655a82aa445542c7c71225ffbb0bf321d867539e152c",
+      "projection_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+      "query": "91",
+      "redis_execution": {
+        "execute_elapsed_seconds": 0.053400819,
+        "process_allocated_bytes_during_execute": 10080568,
+        "redis_commands": 162,
+        "redis_pipeline_executions": 40,
+        "redis_round_trip_worker_seconds": 0.037329784,
+        "socket_read_worker_seconds": 0.027930759
+      },
+      "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "retained_stages": 5,
+      "rows": 0,
+      "same_physical_source_before_official_and_this_observer": true,
+      "sql_sha256": "ba4bc7ae40d24da58abc28e13431e4526091c149b7b6b7fa5c3c2336624fef89",
+      "trace_status": "allowlisted_plans_observed"
+    }
+  },
+  "official_queries": {
+    "24": {
+      "median_seconds": {
+        "clickhouse": 0.034908303999998225,
+        "duckdb": 0.005750072000012096,
+        "postgresql": 0.002442610999992212,
+        "redis": 0.033520022999994126
+      },
+      "rows": 0
+    },
+    "41": {
+      "median_seconds": {
+        "clickhouse": 0.022143428000049425,
+        "duckdb": 0.010078632999977799,
+        "postgresql": 0.009740579999970578,
+        "redis": 0.025884983999958422
+      },
+      "rows": 0
+    },
+    "91": {
+      "median_seconds": {
+        "clickhouse": 0.025360254000020177,
+        "duckdb": 0.007262920000016493,
+        "postgresql": 0.005474417000016274,
+        "redis": 0.04252527999994982
+      },
+      "rows": 0
+    }
+  },
+  "original_sha256": {
+    "cleanup-receipt.json": "4e712324c6d853ef4777bf9b115793671ea23d82bddc3ee7fa0bd1876da1f19c",
+    "q24-untimed-diagnostic.json": "4454d2f527ed01c593b79315825adecec71d0c997b297b32980f9348171967e0",
+    "q41-untimed-diagnostic.json": "4be26510208ff28cc9cb1afcb1d132dcae9aeafa2ed7e183ebb0cf10c06e3477",
+    "q91-untimed-diagnostic.json": "74e80e400bf313e3a481bee260a62d5e3cd7f86f3491b788b33c9f7e60b506c2",
+    "stage.json": "3b381381612f5c96aa68e24eb39000c848a9fd3c49c1ed38e6cad65efd2c1f33",
+    "verified-tpcds.json": "8eb29f66bc4f90b8a5070aee4612454b9aed73a655cb690868f1e20fbb4620e1"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 8.88,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T10:34:50.818786+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "revision": {
+    "driver_source_commit": "ce78d3f97f43784bf7171468dac8137e909b1995",
+    "module_binary_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+    "module_source_commit": "b47ae495d67e2fcefa195da839bb6812784262ba"
+  },
+  "runtime": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "scope": "TPC-DS SF 0.1 Q41, Q24 and Q91 independent untimed diagnostics on dedicated Arm64 EC2"
+}

@@ -1,0 +1,928 @@
+{
+  "ablation_only": "REDIS_ARROW_EARLY_EMPTY_PLAIN_GROUPED",
+  "canonical_tables": 24,
+  "driver": "06e70ae801591677baeeff606fd3cb5261af10e0",
+  "early_empty_join_fixed": "1",
+  "export_only_recovery": {
+    "completed_official_records": 2,
+    "export_only_repair": true,
+    "official_four_engine_validation": true,
+    "preserved_results_sha256": "8b03f3c97607462116bfb9146c449811a10438c1081c298241b43430458602b3",
+    "read_only_timed_data": true
+  },
+  "focused_go_tests": {
+    "TestEarlyEmptyJoinSkipsCTEMaterialization": true,
+    "TestEarlyEmptyPlainGroupedJoinPinned": true,
+    "TestEarlyEmptyPlainGroupedShape": true
+  },
+  "module": "3e8939714325480339b24c0056304db6a27032d7",
+  "official_samples_each": 24,
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.98,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T05:17:14.973444+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "profile_sha256": "cb5d08851092251b7110960a13525cf92f797a507c86e37e8dbfe7588856f0c8",
+  "queries": {
+    "37": {
+      "baseline_four_engine_validation": true,
+      "cases": [
+        {
+          "flag": "0",
+          "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "rows": 0,
+          "timed_seconds": [
+            0.011735976999943887,
+            0.01182483900004172,
+            0.011615358000085507,
+            0.012076288000002933,
+            0.01126548799993543,
+            0.011409299000092687
+          ],
+          "untimed_allocated_bytes": 2515984,
+          "work": [
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 33902,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 3895905,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 33746,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 372689,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 38040,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 381729,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 31316,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 363131,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 38327,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 346752,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 35088,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 327637,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 29504,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 364621,
+              "rows": 61,
+              "wire_batches": 1
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "rows": 0,
+          "timed_seconds": [
+            0.011018041999932393,
+            0.0105897079999977,
+            0.01098533500010035,
+            0.010827706999975817,
+            0.010599970000043868,
+            0.010585481000020991
+          ],
+          "untimed_allocated_bytes": 2157088,
+          "work": [
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "rows": 0,
+          "timed_seconds": [
+            0.010441714000080538,
+            0.0110477970000602,
+            0.010841325999990659,
+            0.01143278699998973,
+            0.010553770999990775,
+            0.010787056000026496
+          ],
+          "untimed_allocated_bytes": 2157288,
+          "work": [
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "rows": 0,
+          "timed_seconds": [
+            0.011116741000023467,
+            0.011280720000058864,
+            0.013121528999931797,
+            0.011494897000034143,
+            0.01156161799997335,
+            0.011043209000035858
+          ],
+          "untimed_allocated_bytes": 2507648,
+          "work": [
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 41254,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 3938470,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 31162,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 352433,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 31513,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 437200,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 30429,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 371784,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 32012,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 350535,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 31559,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 399855,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 31091,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 359886,
+              "rows": 61,
+              "wire_batches": 1
+            }
+          ]
+        }
+      ],
+      "early_empty_path_expected_all_samples": true,
+      "exact_postgresql": true,
+      "gate": "REDIS_ARROW_EARLY_EMPTY_PLAIN_GROUPED",
+      "independent_postgresql_item_candidate_count": 0,
+      "official_timed_samples": 24,
+      "postgresql_full_fetch_median_ms": 1.4520979999588235,
+      "query": "37",
+      "query_sha256": "f0c4d121766f5112a92cd2f6c14cec3ee28d689431e3d155ae521c53d9c80d21",
+      "redis_full_fetch_median_ms": {
+        "0": 11.528257500003747,
+        "1": 10.807381500001156
+      },
+      "rows": 0,
+      "startup_observer_off_timed": true
+    },
+    "82": {
+      "baseline_four_engine_validation": true,
+      "cases": [
+        {
+          "flag": "0",
+          "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "rows": 0,
+          "timed_seconds": [
+            0.01120722600001045,
+            0.01075517200001741,
+            0.010984101000076407,
+            0.011265309000009438,
+            0.011408432000052926,
+            0.010944592000100783
+          ],
+          "untimed_allocated_bytes": 2386416,
+          "work": [
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 35933,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 3820987,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 33200,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 342570,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 31220,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 335428,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 32393,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 388732,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 31052,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 353132,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 30851,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 384086,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 31826,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 365782,
+              "rows": 61,
+              "wire_batches": 1
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "rows": 0,
+          "timed_seconds": [
+            0.010716762000015478,
+            0.010527694000074916,
+            0.010521616999994876,
+            0.010751651999953538,
+            0.010849013999973067,
+            0.010944504000008237
+          ],
+          "untimed_allocated_bytes": 2152320,
+          "work": [
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "rows": 0,
+          "timed_seconds": [
+            0.010105531000021983,
+            0.010961314999917704,
+            0.01054960999999821,
+            0.01111374499998874,
+            0.011656226000013703,
+            0.01054266399989956
+          ],
+          "untimed_allocated_bytes": 2151480,
+          "work": [
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 0,
+              "early_empty_joins": 1,
+              "ipc_bytes": 0,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 0,
+              "rows": 0,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "rows": 0,
+          "timed_seconds": [
+            0.010470070999986092,
+            0.011110284999972464,
+            0.01046417699990343,
+            0.010608779999984108,
+            0.010622283000088828,
+            0.010533997000038653
+          ],
+          "untimed_allocated_bytes": 2387360,
+          "work": [
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 42354,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 3589213,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 28457,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 308524,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 32472,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 315609,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 33599,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 329946,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 29338,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 314199,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 38316,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 326760,
+              "rows": 61,
+              "wire_batches": 1
+            },
+            {
+              "compute_input_rows": 0,
+              "compute_rows": 0,
+              "decode_ns": 25905,
+              "early_empty_joins": 0,
+              "ipc_bytes": 9032,
+              "managed_multi_join_attempts": 0,
+              "managed_multi_join_plans": 0,
+              "managed_table_join_plans": 0,
+              "request_ns": 326548,
+              "rows": 61,
+              "wire_batches": 1
+            }
+          ]
+        }
+      ],
+      "early_empty_path_expected_all_samples": true,
+      "exact_postgresql": true,
+      "gate": "REDIS_ARROW_EARLY_EMPTY_PLAIN_GROUPED",
+      "independent_postgresql_item_candidate_count": 0,
+      "official_timed_samples": 24,
+      "postgresql_full_fetch_median_ms": 1.4464380000163146,
+      "query": "82",
+      "query_sha256": "42c0e8eca7c86ddd36c3a1545106cb443c0173e560666f3d1cf62e1086de90f7",
+      "redis_full_fetch_median_ms": {
+        "0": 10.849882000059097,
+        "1": 10.734206999984508
+      },
+      "rows": 0,
+      "startup_observer_off_timed": true
+    }
+  },
+  "startup_observer_fixed": "0"
+}

@@ -1,0 +1,102 @@
+{
+  "arms": {
+    "0": {
+      "median_ms": 116.5666139999928,
+      "official_timed_ms": [
+        117.61646799999426,
+        115.91829599996117,
+        116.17133400000057,
+        113.51972099998875,
+        116.19231499997795,
+        117.91835999997602,
+        114.3884570000182,
+        116.95435399997223,
+        116.94091300000764,
+        116.17762200000925,
+        117.29142199999387,
+        122.36852700004874
+      ],
+      "untimed_allocated_bytes": [
+        52386104,
+        52394368
+      ],
+      "work_per_execution": {
+        "ipc_bytes": 524504,
+        "managed_mixed_where_membership_plans": 0,
+        "managed_mixed_where_prefix_plans": 0,
+        "managed_multi_join_attempts": 0,
+        "managed_multi_join_plans": 0,
+        "rows": 854,
+        "wire_batches": 6
+      }
+    },
+    "1": {
+      "median_ms": 116.08306900001253,
+      "official_timed_ms": [
+        116.35201499996128,
+        116.63575599999376,
+        114.02123399994935,
+        117.01132200005304,
+        118.49988699998448,
+        121.84091599999647,
+        115.82036600003676,
+        115.379675999975,
+        115.8049789999609,
+        116.3457719999883,
+        115.62237199996162,
+        115.5804459999672
+      ],
+      "untimed_allocated_bytes": [
+        52391216,
+        52380504
+      ],
+      "work_per_execution": {
+        "ipc_bytes": 524504,
+        "managed_mixed_where_membership_plans": 0,
+        "managed_mixed_where_prefix_plans": 0,
+        "managed_multi_join_attempts": 0,
+        "managed_multi_join_plans": 0,
+        "rows": 854,
+        "wire_batches": 6
+      }
+    }
+  },
+  "canonical_tables": 24,
+  "driver": "f60d3982142b6a6bf4d926c2f39c2e749628cebf",
+  "exact_independent_postgresql": true,
+  "focused_go": {
+    "TestArrowMixedWherePrefixMembershipLive": false,
+    "TestBoundedMixedWhereMembershipKeys": true,
+    "TestMixedWhereMembershipArms": true,
+    "TestMixedWhereMembershipScope": true
+  },
+  "independent_rhs_cardinality": {
+    "distinct_texts": 9,
+    "matching_surrogate_versions": 20,
+    "nonnull": 10,
+    "source_rows": 10,
+    "text_equal_width": 1,
+    "text_in_width": 8
+  },
+  "logical_physical_field_identity_correction_pending_replay": "31f0b890215984123a89e6227ad45391d594a81a",
+  "module": "3c75d3c008e4a78bfcaedb38b4114a79cc83afa0",
+  "native_membership_activated": false,
+  "normalized_result_sha256": "3d60abea7dba70c55165d3a044a8a3829cbe6db6967f251c5a2fd4cde5ac1abe",
+  "official_exact_all_four": true,
+  "official_timing_samples": 24,
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 14.21,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T04:39:46.840065+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_official_median_ms": 22.63503699998637,
+  "profile_sha256": "cb5d08851092251b7110960a13525cf92f797a507c86e37e8dbfe7588856f0c8",
+  "query_sha256": "907c83f62e210e564bd9c60bff4c8e9af5e7dcfb4ca6fccd946b22a55b0320f9",
+  "rows": 24,
+  "sole_gate": "REDIS_ARROW_MIXED_WHERE_PREFIX_MEMBERSHIP"
+}

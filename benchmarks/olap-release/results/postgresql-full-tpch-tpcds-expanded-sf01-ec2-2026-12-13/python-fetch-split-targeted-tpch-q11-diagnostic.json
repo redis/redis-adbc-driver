@@ -1,0 +1,185 @@
+{
+  "attribution_limit": "The reads have fixed order and distinct warm states. Execute wall differences are not attributed to the output method.",
+  "canonical_source_tables": 8,
+  "effective_profile": {
+    "aggregate_pushdown": "exact",
+    "backend": "arrow",
+    "compute": true,
+    "module_revision": "799cc294565c8fe33ab4ba5ed9e4516a679b6b2b",
+    "optimization_env_sha256": "1d29617ecd4ac88390c2886a052963aa537c6f0b843e3ab3349b593d359b006f",
+    "profile": "fastest",
+    "projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344"
+  },
+  "go_postflight": {
+    "focused": {
+      "buffered_finish_gate": "1",
+      "exit_code": 0,
+      "proved": true,
+      "selection_count": 5,
+      "tests": {
+        "TestNativeTypedSumFinishPreservesTiesNullsAndWideSort": true,
+        "TestNativeTypedSumFinishThresholdFloorsSignedCoefficients": true,
+        "TestNativeTypedSumSharesRepeatedHavingAggregate": true,
+        "TestQueryStartupJoinMetricsScope": true,
+        "TestQueryStartupObserverFields": true
+      }
+    },
+    "startup_fixture": {
+      "buffered_finish_gate": "0",
+      "exit_code": 0,
+      "proved": true,
+      "selection_count": 1,
+      "tests": {
+        "TestQueryStartupObserverLive": true
+      }
+    }
+  },
+  "observation": {
+    "cases": {
+      "arrow_then_tuples": {
+        "arrow_output": {
+          "decimal_bit_width": 256,
+          "decimal_precision": 57,
+          "decimal_scale": 2,
+          "key_bit_width": 64
+        },
+        "cursor_execute_ns": 12807323,
+        "expected_route": true,
+        "python": {
+          "fetch_arrow_table_ns": 120495,
+          "python_tuple_materialize_ns": 11234070
+        },
+        "raw_numeric_metrics": {
+          "native_group_having_ns": 53241,
+          "native_group_merge_ns": 1159396,
+          "native_group_output_ns": 1432607,
+          "native_group_receive_ns": 317078,
+          "native_group_subtotal_ns": 91539,
+          "request_ns": 2816200,
+          "startup_execute_ns": 7088912,
+          "startup_join_prefetch_ns": 652809,
+          "startup_join_readiness_ns": 877680,
+          "startup_join_resolve_ns": 1116235,
+          "startup_plan_ns": 2902990,
+          "startup_reader_ns": 1016732
+        },
+        "route": {
+          "managed_table_join_build_pages": 2,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        "same_execution_go_multiway": {
+          "build_ns": 344403,
+          "build_pages": 2,
+          "partial_groups": 3716,
+          "probe_and_merge_ns": 4561049,
+          "probe_pages": 10
+        }
+      },
+      "fetchall": {
+        "cursor_execute_ns": 19344702,
+        "expected_route": true,
+        "python": {
+          "fetchall_ns": 12459877
+        },
+        "raw_numeric_metrics": {
+          "native_group_having_ns": 40942,
+          "native_group_merge_ns": 1291918,
+          "native_group_output_ns": 1269021,
+          "native_group_receive_ns": 210135,
+          "native_group_subtotal_ns": 25851,
+          "request_ns": 5917473,
+          "startup_execute_ns": 10072478,
+          "startup_join_prefetch_ns": 4131173,
+          "startup_join_readiness_ns": 852998,
+          "startup_join_resolve_ns": 1224256,
+          "startup_plan_ns": 6501647,
+          "startup_reader_ns": 1050589
+        },
+        "route": {
+          "managed_table_join_build_pages": 2,
+          "managed_table_join_plans": 1,
+          "managed_table_join_probe_pages": 10,
+          "managed_table_join_probe_requests": 3,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        "same_execution_go_multiway": {
+          "build_ns": 469631,
+          "build_pages": 2,
+          "partial_groups": 3716,
+          "probe_and_merge_ns": 7664870,
+          "probe_pages": 10
+        }
+      }
+    },
+    "clock_scope": "Diagnostic flags and private Go plan collection were enabled in both reads. Native clocks are nested and can overlap. Tuple timing includes Arrow batch access and the same scalar.as_py loop, with cursor and ADBC dispatch outside that phase.",
+    "columns": 2,
+    "diagnostic_only": true,
+    "exact_postgresql_ordered_totals_ties_compared_as_bags": true,
+    "identical_redis_tuple_sequence": true,
+    "observer_completed": true,
+    "packages": {
+      "adbc-driver-manager": "1.13.0",
+      "pyarrow": "26.0.1"
+    },
+    "postgresql_sql_sha256": "ca96e1c2a7957fa42ae586bd9dabaec30c70c80d6ee8e44a837711c9a59c34b9",
+    "query": "11",
+    "redis_sql_sha256": "f313c766fac507c1204fb6f2bacd35719a61a11c0f69601302555150dddeda78",
+    "rows": 2541
+  },
+  "observation_order": "One fetchall read followed by one Arrow fetch and scalar tuple conversion on the same post-timing connection.",
+  "official_medians_seconds": {
+    "clickhouse": 0.023296588999983214,
+    "duckdb": 0.009531444999993255,
+    "postgresql": 0.01683243500002618,
+    "redis": 0.024247062000029018
+  },
+  "original_artifact_sha256": {
+    "cleanup-receipt.json": "ee96a752da8d86954f3459922245cdf8ef5428462c5d0d3cf28f3d45dc257274",
+    "h-q11-planning-go-integration.json": "1d6b1a2f27c97d098eb2bf8e440c76604c7870562a04d585d1540ca6decce994",
+    "q11-python-fetch-split-observation.json": "d63b60496bb1740cb21ea29b84a96e3c3f34d350d9ba3a3c64a62a805f0de16a",
+    "stage.json": "2c5fbc654d951b64383453a9618658ca56ae8a43e75e4a518372f0e69594fe95",
+    "verified-tpch.json": "f24c31daa16becaa7c12f34abb1a945d4885c72f4ab837123e19bfdc31e2e091"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 10.79,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T09:54:34.490899+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+  "revision": {
+    "driver_source_commit": "e367cbc31801d6b1daf8930e45efcfbbd4201064",
+    "module_binary_sha256": "11dcf8fdc2564c2979494bbfd816e6f98fd5e34a23577c05fb6ef34297a9c54d",
+    "module_source_commit": "799cc294565c8fe33ab4ba5ed9e4516a679b6b2b"
+  },
+  "runtime": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "scope": "TPC-H SF 0.1 Q11 fetch decomposition on a dedicated Arm64 fixture",
+  "source_manifest_sha256": "cf5093e96236d7ea499f3613ed427116fdc215c4d8e7a6059e1d1078e75592fe"
+}

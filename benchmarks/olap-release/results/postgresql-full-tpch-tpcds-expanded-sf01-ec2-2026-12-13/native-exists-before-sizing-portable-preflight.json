@@ -1,0 +1,184 @@
+{
+  "arm64_module_preflight": {
+    "capability": {
+      "exact_command": "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+      "tls_verified": true,
+      "verified_commands": [
+        "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+        "ARROW.SEGMENT.TABLEJOIN.PLAN.V4",
+        "ARROW.SEGMENT.PUT.V2"
+      ]
+    },
+    "mapping": {
+      "compiled_matches_active_mappings": 4,
+      "module_binary_sha256": "64974ebb158bec0c5a3a3c00fe571ab3006bbf86ddd9478e4897561246c8fe5c",
+      "module_revision": "4e342a1532bde3e4fce515b042eee1e8f07ba752",
+      "source_tree_sha256": "85de48785fc9636146a120d1b15904e1cb166a9abd459f5cb47f267d5854ce0a"
+    },
+    "module_source": {
+      "files": 47,
+      "revision": "4e342a1532bde3e4fce515b042eee1e8f07ba752",
+      "source_tree_sha256": "85de48785fc9636146a120d1b15904e1cb166a9abd459f5cb47f267d5854ce0a"
+    },
+    "rust_and_package": {
+      "package_exit": 0,
+      "platform": "linux/arm64",
+      "rust_exit": 0,
+      "rust_focus": "v16_build_bitmap",
+      "rust_named": {
+        "v16_build_bitmap_matches_v4_six_key_nullable_group_partials": true,
+        "v16_build_bitmap_precedes_fanout_and_sparse_ack_and_preserves_duplicates": true,
+        "v16_build_bitmap_rejects_invalid_wire_and_legacy_versions": true,
+        "v16_build_bitmap_rejects_physical_decimal_even_at_scale_zero": true
+      },
+      "rust_passed": 4
+    },
+    "serializer": "f07165ef3ebc0912ce2a76c8d782b461920261df5bf80b9ac1591c8a84de5bcb"
+  },
+  "canonical_source_tables": 24,
+  "effective_profile": {
+    "aggregate_pushdown": "exact",
+    "backend": "arrow",
+    "compute": true,
+    "module_revision": "4e342a1532bde3e4fce515b042eee1e8f07ba752",
+    "optimization_env_sha256": "2f2096c9502b8c9d9615598f21a2f016397cc8dcf12cb657603299a3d520b037",
+    "profile": "fastest",
+    "projection_sha256": "48b688de5a1a2662796af0b4d7fff192217731ae906400fb7f8b309a06bce447"
+  },
+  "go_checks": {
+    "exit_code": 0,
+    "proved": true,
+    "selected_count": 9,
+    "tests": {
+      "TestArrowModuleBuildBitmapCapabilityAppended": true,
+      "TestJoinedExistsBuildBitmapBoundShape": true,
+      "TestJoinedExistsBuildBitmapBuildSlot": true,
+      "TestJoinedExistsBuildBitmapConsumesBoundDependency": true,
+      "TestJoinedExistsBuildBitmapCountShapes": true,
+      "TestJoinedExistsBuildBitmapEncoding": true,
+      "TestJoinedExistsBuildBitmapFormula": true,
+      "TestJoinedExistsBuildBitmapWitnessSets": true,
+      "TestJoinedExistsNativeFirstFallbackAndCache": true
+    }
+  },
+  "ordinary_full_fetch_reference_queries": {
+    "10": {
+      "median_seconds": {
+        "clickhouse": 0.04671459500002584,
+        "duckdb": 0.01586385699999937,
+        "postgresql": 0.007510093999940182,
+        "redis": 0.10605087999999796
+      },
+      "rows": 2
+    },
+    "35": {
+      "median_seconds": {
+        "clickhouse": 0.05547580899997229,
+        "duckdb": 0.014462340000022778,
+        "postgresql": 0.10209422700006598,
+        "redis": 0.13302319700005683
+      },
+      "rows": 100
+    },
+    "69": {
+      "median_seconds": {
+        "clickhouse": 0.04344494100007523,
+        "duckdb": 0.01160062500002823,
+        "postgresql": 0.023047097000016947,
+        "redis": 0.10943566200000987
+      },
+      "rows": 72
+    }
+  },
+  "original_sha256": {
+    "cleanup-receipt.json": "d32b1c847be602b41e8233ec84699d5aed1ccca891e2421ba429b0b672af45c2",
+    "ec2-main/tpcds/queries.jsonl": "271e5db061558b72c2423bf99f3f24604a04936c05ca4f154e2ca90d5d5a6b05",
+    "native-first-go9-preflight.json": "62e97c2e09cda913e486bc3646868bfdf15aca32f07d1840b3c845cf200f7db2",
+    "portable-v16-pre-dispatch-sidecar-correction.json": "b6af214f6bc99bcfe59b2bd232f6279f728911d00eb11b8ede318e4beb17653c",
+    "q10-count-shapes-control-unavailable.json": "059965a1d3fa09a2d713b8b30693900b9d5368c64acede854f8faa58c44475c3",
+    "q35-count-shapes-control-unavailable.json": "059965a1d3fa09a2d713b8b30693900b9d5368c64acede854f8faa58c44475c3",
+    "q35-v16-live-and-rust-preflight.json": "d45eaa1ba610f6aa28ad4363260bd90a755702f4e615d441ed68bcc22c03d0ba",
+    "q69-count-shapes-control-unavailable.json": "059965a1d3fa09a2d713b8b30693900b9d5368c64acede854f8faa58c44475c3",
+    "stage.json": "379aae836828f790790efb1fe5a744a62bb05f364d738a4fdfed2efd317a5d77",
+    "v16-native-first-live-preflight.json": "95696e5aa14b65909396c70365c574306e06d6c63279a0343b80aa9d6c09c6ac",
+    "verified-tpcds.json": "5b8b38c20fb27560b1225146ee310f31827c14bd315073c0f13d8e7d0f1c4e94"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 12.68,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T12:00:54.238776+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "pre_dispatch_sidecar_correction": {
+    "effective_sha256": "35a8e61c300b9cef442deb9bc03cb10358a00ad3a0f92bd987603b19625922c2",
+    "official_completed_ids": [],
+    "old_sha256": "3acd2f9776f20d406148f7102f9b7b0eca41f7be2a15d24951bb44351fb0a50c",
+    "reversible_one_literal": true,
+    "scoped_files": 0,
+    "scoped_receipts": 0,
+    "scoped_sidecar_file_exists": false,
+    "units": {
+      "prepare": {
+        "ActiveState": "active",
+        "Result": "success"
+      },
+      "run": {
+        "ActiveState": "inactive",
+        "Result": "success"
+      }
+    },
+    "verified_at_utc": "2026-12-14T11:49:41.730457+00:00"
+  },
+  "revision": {
+    "driver_source_commit": "e6be4e2c3e13742f4b7e9bd804f4bd1f21576161",
+    "module_binary_sha256": "64974ebb158bec0c5a3a3c00fe571ab3006bbf86ddd9478e4897561246c8fe5c",
+    "module_source_commit": "4e342a1532bde3e4fce515b042eee1e8f07ba752"
+  },
+  "runtime": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "scope": "TPC-DS SF 0.1 Q10 Q35 Q69 main-based native-first port preflight on dedicated Arm64",
+  "scoped_comparisons": {
+    "attempted": 0,
+    "missing_local_stage_key": "adapter_sha256",
+    "safe_errors": {
+      "10": {
+        "error_type": "KeyError"
+      },
+      "35": {
+        "error_type": "KeyError"
+      },
+      "69": {
+        "error_type": "KeyError"
+      }
+    }
+  },
+  "separate_live_fallback_go_checks": {
+    "binary_sha256": "0cf9810d9905c83ec280d5b0808e356f62f3ef68eeadca0f0740c056fdf99769",
+    "exit_code": 0,
+    "live_subcases": {
+      "joined_witness_refusal": true,
+      "outer_v16_refusal_after_all_witnesses": true
+    },
+    "passed": {
+      "TestJoinedExistsNativeFirstCanceledState": true,
+      "TestJoinedExistsNativeFirstLiveRefusals": true
+    },
+    "proved": true,
+    "safe_source_lines": [],
+    "selected_count": 2
+  }
+}
