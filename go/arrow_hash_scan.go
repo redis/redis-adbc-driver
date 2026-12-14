@@ -78,6 +78,7 @@ type arrowHashScanMetrics struct {
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedJoinPrepareUnavailable, managedJoinProbeUnavailable                                                 atomic.Int64
 	managedJoinDriverFixedRefusals, managedJoinModuleFixedRefusals, managedJoinQueueRefusals                   atomic.Int64
+	managedThirdKeyJoinPlans, managedThirdKeyJoinTuples, managedThirdKeyJoinMatchedRows                        atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
 	managedOuterFactFixedSums                                                                                  atomic.Int64
 	managedIntegerRangeGroupPlans                                                                              atomic.Int64
@@ -205,10 +206,6 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_bloom_rejections":           m.managedJoinBloomRejections.Load(),
 		"managed_join_broad_semijoin_rows_pruned": m.managedJoinBroadSemijoinRowsPruned.Load(),
 
-		"managed_join_drop_attempts":      m.managedJoinDropAttempts.Load(),
-		"managed_join_drop_released":      m.managedJoinDropReleased.Load(),
-		"managed_join_drop_absent":        m.managedJoinDropAbsent.Load(),
-		"managed_join_drop_errors":        m.managedJoinDropErrors.Load(),
 		"managed_local_integer_or_plans":  m.managedLocalIntegerORPlans.Load(),
 		"managed_local_integer_or_groups": m.managedLocalIntegerORGroups.Load(),
 
@@ -219,6 +216,13 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"managed_nonnull_prefix_rollups":                m.managedNonNullPrefixRollups.Load(),
 		"managed_nonnull_prefix_rollup_excluded_groups": m.managedNonNullPrefixRollupExcludedGroups.Load(),
+		"managed_join_drop_attempts":                    m.managedJoinDropAttempts.Load(),
+		"managed_join_drop_released":                    m.managedJoinDropReleased.Load(),
+		"managed_join_drop_absent":                      m.managedJoinDropAbsent.Load(),
+		"managed_join_drop_errors":                      m.managedJoinDropErrors.Load(),
+		"managed_third_key_join_plans":                  m.managedThirdKeyJoinPlans.Load(),
+		"managed_third_key_join_tuples":                 m.managedThirdKeyJoinTuples.Load(),
+		"managed_third_key_join_matched_rows":           m.managedThirdKeyJoinMatchedRows.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
