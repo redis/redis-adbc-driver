@@ -83,6 +83,7 @@ type arrowHashScanMetrics struct {
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedMixedWherePlans, managedMixedWhereGroups, managedMixedWhereLeaves                                   atomic.Int64
 	managedLocalIntegerORPlans, managedLocalIntegerORGroups, managedExpandedJoinPlans                          atomic.Int64
+	sharedCTERankNeighborPlans, sharedCTERankNeighborInputRows, sharedCTERankNeighborOutputRows                atomic.Int64
 	managedThirdKeyJoinPlans, managedThirdKeyJoinTuples, managedThirdKeyJoinMatchedRows                        atomic.Int64
 	managedIntegerRangeGroupPlans                                                                              atomic.Int64
 	managedOuterFactFixedSums                                                                                  atomic.Int64
@@ -228,9 +229,12 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_drop_absent":        m.managedJoinDropAbsent.Load(),
 		"managed_join_drop_errors":        m.managedJoinDropErrors.Load(),
 
-		"managed_mixed_where_plans":  m.managedMixedWherePlans.Load(),
-		"managed_mixed_where_groups": m.managedMixedWhereGroups.Load(),
-		"managed_mixed_where_leaves": m.managedMixedWhereLeaves.Load(),
+		"shared_cte_rank_neighbor_plans":       m.sharedCTERankNeighborPlans.Load(),
+		"shared_cte_rank_neighbor_input_rows":  m.sharedCTERankNeighborInputRows.Load(),
+		"shared_cte_rank_neighbor_output_rows": m.sharedCTERankNeighborOutputRows.Load(),
+		"managed_mixed_where_plans":            m.managedMixedWherePlans.Load(),
+		"managed_mixed_where_groups":           m.managedMixedWhereGroups.Load(),
+		"managed_mixed_where_leaves":           m.managedMixedWhereLeaves.Load(),
 
 		"managed_identical_rank_memberships":            m.managedIdenticalRankMemberships.Load(),
 		"managed_nonnull_prefix_rollups":                m.managedNonNullPrefixRollups.Load(),
