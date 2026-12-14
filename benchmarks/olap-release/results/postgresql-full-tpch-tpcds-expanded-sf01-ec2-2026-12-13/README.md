@@ -100,6 +100,8 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Merge exact AVG sums and counts through prefix rollup | TPC-DS Q22 | 347.063 ms | 49.717 ms | 58.922 ms |
 | Evaluate exact integer ranges and group before warehouse prefix merging | TPC-DS Q99 | 377.286 ms | 20.242 ms | 32.579 ms |
 | Reduce the selective customer joins before counting 26 matching dimension keys | TPC-DS Q84 | 425.542 ms | 15.290 ms | 4.824 ms |
+| Factor repeated integer predicates before native grouped CTE reads | TPC-DS Q31 | 655.871 ms | 39.904 ms | 354.159 ms |
+| Intersect two exact integer key sets for full join counts | TPC-DS Q97 | 443.494 ms | 72.744 ms | 57.284 ms |
 
 Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
 
@@ -121,6 +123,12 @@ The Q22 side study reused the wider Q66 fixture. All 100 rows matched, and a nat
 
 The Q84 control and candidate used the same six-table projection. The candidate found 26 keys after filtering the customer side, fetched exact duplicate counts, and preserved all four rows. Raw Arrow IPC went from 3.860 MB to zero, and the dedicated live test covered duplicate matches, NULLs, missing keys, ordering and pagination. [Q84 driver PR](https://github.com/redis/redis-adbc-driver/pull/1071)
 
+A later Q84 control held the seven range-count commands fixed and sent them in two exchanges. Both settings used the same source projection and returned the same four rows. The Redis median changed from 15.432 ms to 14.737 ms, with PostgreSQL at 4.902 ms.
+
+Q31 used two native grouped joins after the exact year and quarter predicates were factored. With the same four-table projection in both settings, the three rows matched, and wire batches fell from 39 to three. Arrow IPC fell from 7.231 MB to zero and dedicated focused Go tests passed. [Q31 driver PR](https://github.com/redis/redis-adbc-driver/pull/1073)
+
+Q97 retained both native grouped joins and counted the intersection of 83,416 typed input keys without expanding joined rows. The result and three wire batches matched between settings. Driver allocations fell from 273.504 MB to 24.549 MB. Dedicated Go tests covered NULLs in both key positions, exact empty results, and fallback. [Q97 driver PR](https://github.com/redis/redis-adbc-driver/pull/1074)
+
 A separate TPC-H Q16 control kept both catalog settings enabled and toggled only the filtered key read. Redis took 67.611 ms before and 60.867 ms after. All 2,762 rows matched, with wire batches falling from six to three and raw Arrow IPC falling from 192,544 to 392 bytes. Dedicated Go and Rust tests verified nullable keys and duplicates. [Q16 filtered membership driver PR](https://github.com/redis/redis-adbc-driver/pull/1072), [Q16 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/74)
 
 The Q23 row above compares two reads per setting after 32-second quiet periods on the same loaded fixture. Four consecutive enabled reads separately took 575.888–586.227 ms and returned the same row. PostgreSQL's reference is from the earlier complete run on that fixture. Both Redis native reductions activated, with IPC down from 69.981 MB to 5.226 MB and wire batches down from 179 to 41. Q48's local disjunctions cut wire batches from 54 to 13 and kept the same single result row. [Q23 driver PR](https://github.com/redis/redis-adbc-driver/pull/1062)
@@ -133,10 +141,10 @@ PostgreSQL 13 introduced incremental sort, which sorts within groups when input 
 
 ## Five priorities for the driver and module
 
-1. **Check the most selective input first.** A pinned empty-dimension proof eliminated most of Q95's work. Keep using measured shape and key statistics to choose the fact probe and lookup order. [PostgreSQL planning examples](https://www.postgresql.org/docs/18/using-explain.html)
-2. **Batch correlated work into exact existence checks.** Build and reuse key sets for correlated EXISTS and anti-joins. Q21 uses one native witness plan across 180 pages, and Q35 builds three key sets before evaluating outer rows.
-3. **Return groups and partial aggregates.** Push supported joins and reductions into Arrow, then send the surviving groups to the driver. The Q67 isolated control shows the benefit and the expanded run shows why successful native admission needs a receipt.
-4. **Reuse aggregate work and push filters inside derived queries.** Merge rollup subtotal states and retain a global DISTINCT when moving necessary predicates into its input branches. Q75's same-host comparison proves the year predicate's effect.
-5. **Use typed keys and compact accumulators.** Use fixed-width membership keys and group states while preserving exact SQL results. Q78 reduced driver allocation from 823 MB to 465 MB with the same five wire batches.
+1. **Check the most selective input first.** A pinned empty-dimension proof eliminated most of Q95's work. Moving Q80's date filter ahead of its returns join similarly reduced the rows that could reach later steps. [PostgreSQL planning examples](https://www.postgresql.org/docs/18/using-explain.html)
+2. **Batch correlated work into exact key checks.** Build and reuse key sets for EXISTS, anti-joins, and scalar membership. Q21 used one native witness plan across 180 pages, and Q16 returned one supplier key from its filtered Arrow page.
+3. **Return groups and partial aggregates.** Push supported joins and exact reductions into Arrow. Q22 merged SUM and COUNT states before rounding AVG, and Q99 returned six groups after evaluating the ship-delay predicates in the module.
+4. **Reuse aggregate work and push shared predicates into derived queries.** Q31 factored a repeated year filter across CTE references. Q75 moved filtering and projections into its branches while retaining one global DISTINCT.
+5. **Use compact typed state and share buffers.** Q97 counted the intersection of typed integer keys, and shared Arrow IPC buffers made the wider Q66 projection fit under the existing 256 MiB cap.
 
 Per-query timing summaries and aggregate validation counts accompany this report. The [round-one report](https://github.com/redis/redis-adbc-driver/pull/1028) contains the original benchmark and first set of changes.
