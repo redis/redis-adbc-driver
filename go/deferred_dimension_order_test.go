@@ -44,6 +44,7 @@ func TestDeferredDimensionOrderCollectsBoundedStarKeys(t *testing.T) {
 }
 
 func TestDeferredDimensionOrderCapAndOuterFallback(t *testing.T) {
+	t.Setenv(deferredUnionTwoDimensionOption, "0")
 	e, jp, wp := deferredOrderFixture(t, 200, 6)
 	steps, err := e.joinOrder(context.Background(), jp, wp)
 	if err != nil || steps[0].item != 2 || steps[1].item != 0 {
@@ -54,6 +55,39 @@ func TestDeferredDimensionOrderCapAndOuterFallback(t *testing.T) {
 	steps, err = e.joinOrder(context.Background(), jp, wp)
 	if err != nil || steps[0].item != 0 || steps[1].item != 1 || steps[2].item != 2 || steps[1].kind != "LEFT" {
 		t.Fatalf("outer join order changed: %v %v", steps, err)
+	}
+}
+
+func TestDeferredUnionTwoDimensionsCollectsBothExactKeys(t *testing.T) {
+	for _, tc := range []struct {
+		mode         string
+		days, stores int
+		wantOrder    []int
+		wantOrders   int64
+	}{
+		{"0", 31, 47, []int{1, 0, 2}, 0},
+		{"1", 31, 47, []int{1, 2, 0}, 1},
+		{"1", 41, 50, []int{1, 0, 2}, 0},
+	} {
+		t.Setenv(deferredUnionTwoDimensionOption, tc.mode)
+		e, jp, wp := deferredOrderFixture(t, tc.days, tc.stores)
+		metrics := &arrowHashScanMetrics{}
+		ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
+		steps, err := e.joinOrder(ctx, jp, wp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var order []int
+		for _, step := range steps {
+			order = append(order, step.item)
+		}
+		if !reflect.DeepEqual(order, tc.wantOrder) || metrics.deferredUnionTwoDimensionOrders.Load() != tc.wantOrders {
+			t.Fatalf("mode %s, %dx%d: order %v and %d extensions, want %v and %d",
+				tc.mode, tc.days, tc.stores, order, metrics.deferredUnionTwoDimensionOrders.Load(), tc.wantOrder, tc.wantOrders)
+		}
+		if tc.wantOrders == 1 && len(steps[2].conds) != 2 {
+			t.Fatal("the real probe lost an equality")
+		}
 	}
 }
 
