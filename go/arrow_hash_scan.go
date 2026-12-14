@@ -168,6 +168,7 @@ type arrowHashScanMetrics struct {
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
+	positionalDecimalTopKPlans, positionalDecimalTopKInputRows, positionalDecimalTopKRetainedRows              atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 }
 
@@ -425,13 +426,16 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_join_pruned_pages":        m.managedStarJoinPrunedPages.Load(),
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 
-		"segment_prefix_key_plans":       m.segmentPrefixKeyPlans.Load(),
-		"segment_prefix_key_pages":       m.segmentPrefixKeyPages.Load(),
-		"segment_prefix_key_rows":        m.segmentPrefixKeyRows.Load(),
-		"segment_prefix_key_matches":     m.segmentPrefixKeyMatches.Load(),
-		"segment_prefix_key_reply_bytes": m.segmentPrefixKeyReplyBytes.Load(),
-		"positional_full_join_rows":      m.positionalFullJoinRows.Load(),
-		"positional_select_rows":         m.positionalSelectRows.Load(),
+		"segment_prefix_key_plans":              m.segmentPrefixKeyPlans.Load(),
+		"segment_prefix_key_pages":              m.segmentPrefixKeyPages.Load(),
+		"segment_prefix_key_rows":               m.segmentPrefixKeyRows.Load(),
+		"segment_prefix_key_matches":            m.segmentPrefixKeyMatches.Load(),
+		"segment_prefix_key_reply_bytes":        m.segmentPrefixKeyReplyBytes.Load(),
+		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
+		"positional_decimal_topk_plans":         m.positionalDecimalTopKPlans.Load(),
+		"positional_decimal_topk_input_rows":    m.positionalDecimalTopKInputRows.Load(),
+		"positional_decimal_topk_retained_rows": m.positionalDecimalTopKRetainedRows.Load(),
+		"positional_select_rows":                m.positionalSelectRows.Load(),
 	})
 	return string(b)
 }
