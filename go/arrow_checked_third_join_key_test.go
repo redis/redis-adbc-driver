@@ -4,6 +4,7 @@
 package redis
 
 import (
+	"encoding/json"
 	"math"
 	"os"
 	"strings"
@@ -65,10 +66,42 @@ func TestBindArrowCheckedThirdJoinKey(t *testing.T) {
 				item.base.SnapshotRows, item.base.SnapshotArrow = &rows, projection
 			}
 			env := e.newEnv(t.Context(), c.plan.meta.types(), nil)
-			_, program, _, native := bindArrowMultiJoinCapabilities(c.plan, c.where, []*Func{{Name: "COUNT", Star: true}},
+			bound, program, _, native := bindArrowMultiJoinCapabilities(c.plan, c.where, []*Func{{Name: "COUNT", Star: true}},
 				env, true, true, false, false, false)
 			if !native || len(program.Dimensions) != 4 || len(program.Aggregate.Groups) != 5 {
 				t.Fatalf("private tuple plan doesn't fit the existing native protocol: %+v", program)
+			}
+			t.Setenv(arrowThirdJoinNativeEqualityOption, "")
+			if _, ok := c.nativeEquality(arrowTableJoinProjectionCommand, bound, program); ok {
+				t.Fatal("V17 must be disabled by default")
+			}
+			t.Setenv(arrowThirdJoinNativeEqualityOption, "1")
+			pair, ok := c.nativeEquality(arrowTableJoinProjectionCommand, bound, program)
+			if !ok || pair.Left >= pair.Right {
+				t.Fatal("deferred exact equality did not select canonical slots")
+			}
+			left, right := program.Fields[pair.Left], program.Fields[pair.Right]
+			if left.Relation == right.Relation || left.Name != "c" || right.Name != "c" {
+				t.Fatalf("changed original deferred customer equality: %+v, %+v", left, right)
+			}
+			legacy, err := json.Marshal(program)
+			if err != nil || strings.Contains(string(legacy), "joined_equal") {
+				t.Fatal("legacy payload changed")
+			}
+			program.JoinedEqual = []arrowJoinedEqual{pair}
+			wire, err := json.Marshal(program)
+			if err != nil || !strings.Contains(string(wire), `"joined_equal":[{"left":`) {
+				t.Fatal("missing V17 wire pair")
+			}
+			program.JoinedEqual = nil
+			program.PreaggregateCounts = true
+			if _, ok := c.nativeEquality(arrowTableJoinProjectionCommand, bound, program); ok {
+				t.Fatal("preaggregation must keep original V4")
+			}
+			program.PreaggregateCounts = false
+			program.Fields[pair.Right].Relation = left.Relation
+			if _, ok := c.nativeEquality(arrowTableJoinProjectionCommand, bound, program); ok {
+				t.Fatal("same-relation equality is outside V17")
 			}
 		})
 	}
@@ -143,6 +176,7 @@ func TestArrowCheckedThirdJoinLive(t *testing.T) {
 		(1,'Shop','A'),(1,'Different','A'),(2,'Shop','A'),(3,'Other',NULL)) v(k,label,note)`)
 	h.exec(`CREATE TABLE it_third_d AS SELECT * FROM (VALUES
 		(100,2000,7),(130,2001,8),(131,2001,8),(190,2001,8),(199,2001,9)) v(k,yr,mon)`)
+	t.Setenv(arrowThirdJoinNativeEqualityOption, "0")
 	conflict := strings.Replace(checkedThirdJoinQuery, "it_third_s s", "it_third_conflict s", 1)
 	for _, mode := range []string{"0", "1"} {
 		t.Setenv("REDIS_ARROW_CHECKED_THIRD_JOIN_KEY", mode)
@@ -155,6 +189,30 @@ func TestArrowCheckedThirdJoinLive(t *testing.T) {
 		}
 		if m := projectedJoinMetrics(t, h, conflict); m["managed_third_key_join_plans"] != 0 {
 			t.Fatalf("conflicting descriptor must fall back: %v", m)
+		}
+	}
+	if os.Getenv("REDIS_ARROW_CHECKED_THIRD_JOIN_V17_EXTERNAL_TEST") != "1" {
+		return
+	}
+	t.Setenv("REDIS_ARROW_SEGMENT_PREAGGREGATE", "0")
+	t.Setenv("REDIS_ARROW_CHECKED_THIRD_JOIN_KEY", "1")
+	var tuples int64
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv(arrowThirdJoinNativeEqualityOption, mode)
+		h.expectRows(checkedThirdJoinQuery, "Other|NULL|0|0", "Shop|A|4|1")
+		h.expectRows(conflict, "Different|A|2|0", "Other|NULL|0|0", "Shop|A|2|1")
+		m := projectedJoinMetrics(t, h, checkedThirdJoinQuery)
+		if m["managed_third_key_join_plans"] != 1 || m["managed_third_key_join_matched_rows"] != 6 {
+			t.Fatalf("mode %s changed the checked-third shape: %v", mode, m)
+		}
+		if mode == "0" {
+			if m["managed_third_key_native_equality_plans"] != 0 {
+				t.Fatal("V17 consumed under OFF")
+			}
+			tuples = m["managed_third_key_join_tuples"]
+		} else if m["managed_third_key_native_equality_plans"] != 1 ||
+			m["managed_third_key_join_tuples"] >= tuples {
+			t.Fatalf("V17 did not eliminate rejected tuples: %v", m)
 		}
 	}
 }

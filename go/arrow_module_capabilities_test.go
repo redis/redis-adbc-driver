@@ -16,6 +16,8 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	joinedEqual                                                                          bool
+	optionalCommands                                                                     []string
 	groupKeys                                                                            bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
@@ -41,6 +43,12 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 		}
 		h.calls++
 		optional := !strings.EqualFold(fmt.Sprint(args[2]), "ARROW.HMGET")
+		if optional {
+			h.optionalCommands = nil
+			for _, arg := range args[2:] {
+				h.optionalCommands = append(h.optionalCommands, fmt.Sprint(arg))
+			}
+		}
 		reply := make([]any, len(args)-2)
 		for i, argument := range args[2:] {
 			name := strings.ToUpper(fmt.Sprint(argument))
@@ -64,6 +72,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinDateSets
 			case arrowDecimalCohortCommand:
 				present = h.decimalCohort
+			case arrowTableJoinJoinedEqualCommand:
+				present = h.joinedEqual
 			case arrowTableJoinMixedWhereCommand:
 				present = h.mixedWhere
 			case arrowTableJoinIntegerORCommand:
@@ -500,5 +510,38 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 				}
 			})
 		}
+	}
+}
+
+func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		limit                           int
+		joinedEqual, noProjection, want bool
+	}{
+		{"truncated after mixed where", 31, true, false, false},
+		{"slot missing", 32, false, false, false},
+		{"slot present", 32, true, false, true},
+		{"without projection", 32, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			replies := &arrowModuleCapabilityReplies{
+				optionalLimit: tc.limit, joinedEqual: tc.joinedEqual,
+				mixedWhere: true, missingProjection: tc.noProjection,
+			}
+			client.AddHook(replies)
+			if err := checkArrowModule(t.Context(), client); err != nil {
+				t.Fatal(err)
+			}
+			if len(replies.optionalCommands) != 32 ||
+				replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
+				replies.optionalCommands[31] != arrowTableJoinJoinedEqualCommand {
+				t.Fatal("V17 disturbed the main capability order")
+			}
+			if client.segmentJoinJoinedEqual != tc.want || client.segmentJoinMixedWhere != !tc.noProjection {
+				t.Fatal("V17 changed prior mixed WHERE discovery")
+			}
+		})
 	}
 }
