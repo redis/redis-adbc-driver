@@ -1,0 +1,373 @@
+{
+  "canonical_tables": 24,
+  "collector_sha256": "3219d9c6e7182424bca3d2cd71c066e3c7ec289b5f808dadefcbf343ba04206e",
+  "driver": "a96b8401f05bce7cc49ef7ffad86a7796a753174",
+  "focused_go_tests": {
+    "TestCTENativePhaseObserverScopes": true,
+    "TestJoinedExistsPhaseOrdinals": true,
+    "TestStarMemberPhaseReceipt": true
+  },
+  "module": "3c75d3c008e4a78bfcaedb38b4114a79cc83afa0",
+  "official_queries": {
+    "10": {
+      "median_seconds": {
+        "clickhouse": 0.04730044000007183,
+        "duckdb": 0.016978545000029044,
+        "postgresql": 0.007941003000041746,
+        "redis": 0.11524512399989817
+      },
+      "rows": 2
+    },
+    "23": {
+      "median_seconds": {
+        "clickhouse": 0.11974641599999813,
+        "duckdb": 0.023348905000034392,
+        "postgresql": 0.3546418519999861,
+        "redis": 0.6143112700000302
+      },
+      "rows": 1
+    },
+    "33": {
+      "median_seconds": {
+        "clickhouse": 0.041887976999987586,
+        "duckdb": 0.009284172999969087,
+        "postgresql": 0.03860708199999863,
+        "redis": 0.2546941100000595
+      },
+      "rows": 100
+    },
+    "35": {
+      "median_seconds": {
+        "clickhouse": 0.05657516099995519,
+        "duckdb": 0.01479046899999048,
+        "postgresql": 0.10108055199998489,
+        "redis": 0.21321910599999683
+      },
+      "rows": 100
+    },
+    "56": {
+      "median_seconds": {
+        "clickhouse": 0.04193792099999882,
+        "duckdb": 0.009175067000001036,
+        "postgresql": 0.03405903700002,
+        "redis": 0.11863098099991021
+      },
+      "rows": 37
+    },
+    "69": {
+      "median_seconds": {
+        "clickhouse": 0.044742607999978645,
+        "duckdb": 0.011679569999955675,
+        "postgresql": 0.02339139699995485,
+        "redis": 0.1260828350000338
+      },
+      "rows": 72
+    }
+  },
+  "official_values_and_order_validated": true,
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 14.46,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T06:40:04.780870+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "pre_timing_build_fix": {
+    "change": "Add the time import",
+    "parent": "d0cee0656d45c674d7b0438230ed6ca0dcd5136c",
+    "timed_attempts": 0
+  },
+  "profile_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+  "untimed_observers": {
+    "10": {
+      "absent_joined_exists_arm_positions": [],
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "exact_postgresql": true,
+      "numeric_metrics": {
+        "decode_ns": 183591,
+        "ipc_bytes": 13720,
+        "joined_exists_aggregate_calls": 1,
+        "joined_exists_aggregate_ns": 101240358,
+        "joined_exists_arm1_attempts": 1,
+        "joined_exists_arm1_build_pages": 1,
+        "joined_exists_arm1_keys": 918,
+        "joined_exists_arm1_ns": 9633535,
+        "joined_exists_arm1_prepare_ns": 403860,
+        "joined_exists_arm1_probe_ns": 6806563,
+        "joined_exists_arm1_probe_pages": 4,
+        "joined_exists_arm1_second_source_builds": 1,
+        "joined_exists_arm1_used": 1,
+        "joined_exists_arm2_attempts": 1,
+        "joined_exists_arm2_build_pages": 1,
+        "joined_exists_arm2_keys": 232,
+        "joined_exists_arm2_ns": 2277324,
+        "joined_exists_arm2_prepare_ns": 397570,
+        "joined_exists_arm2_probe_ns": 1185398,
+        "joined_exists_arm2_probe_pages": 2,
+        "joined_exists_arm2_second_source_builds": 1,
+        "joined_exists_arm2_used": 1,
+        "joined_exists_arm3_attempts": 1,
+        "joined_exists_arm3_build_pages": 1,
+        "joined_exists_arm3_keys": 580,
+        "joined_exists_arm3_ns": 3431021,
+        "joined_exists_arm3_prepare_ns": 425542,
+        "joined_exists_arm3_probe_ns": 1846557,
+        "joined_exists_arm3_probe_pages": 2,
+        "joined_exists_arm3_second_source_builds": 1,
+        "joined_exists_arm3_used": 1,
+        "joined_exists_outer_join_ns": 12085517,
+        "joined_exists_outer_rows": 2,
+        "joined_exists_residual_ns": 38102,
+        "joined_exists_retained_rows": 2,
+        "request_ns": 8663517,
+        "rows": 57,
+        "wire_batches": 6
+      },
+      "observer_flag": "REDIS_ARROW_JOINED_EXISTS_PHASES",
+      "postgresql_result_sha256": "d5293ba53d2bdf94bb2ead80c9c60f8a25edeafb1a5116f59c74881b82e714b0",
+      "query": "10",
+      "query_sha256": "d4199508dbc233b3d7b877001645beeafb4699677b6efc1d7d464d653662d42b",
+      "redis_result_sha256": "d5293ba53d2bdf94bb2ead80c9c60f8a25edeafb1a5116f59c74881b82e714b0",
+      "rows": 2,
+      "same_order_as_postgresql": true
+    },
+    "23": {
+      "baseline_four_engine_validation": true,
+      "cte_numeric_phases": [
+        {
+          "elapsed_ns": 71340704,
+          "output_rows": 1,
+          "parent_position": 3,
+          "position": 2,
+          "work": {
+            "decoded_rows": 0,
+            "native_build_pages": 7,
+            "native_joins": 1,
+            "native_probe_pages": 80,
+            "raw_ipc_bytes": 0,
+            "request_ns": 33159760,
+            "wire_batches": 11
+          }
+        },
+        {
+          "elapsed_ns": 186907021,
+          "output_rows": 630,
+          "parent_position": 0,
+          "position": 3,
+          "work": {
+            "decoded_rows": 0,
+            "native_build_pages": 13,
+            "native_joins": 2,
+            "native_probe_pages": 160,
+            "raw_ipc_bytes": 0,
+            "request_ns": 68206839,
+            "wire_batches": 22
+          }
+        },
+        {
+          "elapsed_ns": 167271388,
+          "output_rows": 6,
+          "parent_position": 0,
+          "position": 1,
+          "work": {
+            "decoded_rows": 1800,
+            "native_build_pages": 1,
+            "native_joins": 1,
+            "native_probe_pages": 47,
+            "raw_ipc_bytes": 856128,
+            "request_ns": 55593996,
+            "wire_batches": 8
+          }
+        }
+      ],
+      "diagnostic_only": true,
+      "exact_postgresql": true,
+      "numeric_metrics": {
+        "decode_ns": 8737977,
+        "ipc_bytes": 5226080,
+        "request_ns": 178007725,
+        "rows": 31800,
+        "wire_batches": 49
+      },
+      "observer_flag": "REDIS_ARROW_PROFILE_CTE_JOIN_PHASES",
+      "postgresql_result_sha256": "1356e0316d69079e3461dfb2f77d27abb437243ecc8b793e55a3e97e3f3c669e",
+      "query": "23",
+      "query_sha256": "afdd5ba77df18df4ba7d901fe65089ee4e186fde97a335d3d720abc6a58dfff4",
+      "redis_result_sha256": "1356e0316d69079e3461dfb2f77d27abb437243ecc8b793e55a3e97e3f3c669e",
+      "rows": 1,
+      "same_order_as_postgresql": true
+    },
+    "33": {
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "exact_postgresql": true,
+      "numeric_metrics": {
+        "decode_ns": 4211598,
+        "ipc_bytes": 2106584,
+        "request_ns": 35914589,
+        "rows": 15266,
+        "star_member_dimension_batches": 2,
+        "star_member_dimension_decode_ns": 926462,
+        "star_member_dimension_decoded": 3656,
+        "star_member_dimension_inventory": 10000,
+        "star_member_dimension_keys": 3656,
+        "star_member_dimension_ns": 31691218,
+        "star_member_dimension_request_ns": 6423203,
+        "star_member_dimension_retained": 3656,
+        "star_member_dimensions": 2,
+        "star_member_native_attempts": 0,
+        "star_member_native_ns": 0,
+        "star_member_native_request_ns": 0,
+        "star_member_native_used": 0,
+        "wire_batches": 21
+      },
+      "observer_flag": "REDIS_ARROW_STAR_MEMBER_PHASES",
+      "postgresql_result_sha256": "e9be51fb66a26addf07459110f0130a5bf2fd441fc996a8e4688d9bb9470d543",
+      "query": "33",
+      "query_sha256": "947bbb2cd3db4fb94ea833e16c3330df368ade50a32cd74c62cf2915605f1150",
+      "redis_result_sha256": "e9be51fb66a26addf07459110f0130a5bf2fd441fc996a8e4688d9bb9470d543",
+      "rows": 100,
+      "same_order_as_postgresql": true
+    },
+    "35": {
+      "absent_joined_exists_arm_positions": [],
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "exact_postgresql": true,
+      "numeric_metrics": {
+        "decode_ns": 1709268,
+        "ipc_bytes": 813240,
+        "joined_exists_aggregate_calls": 1,
+        "joined_exists_aggregate_ns": 197877037,
+        "joined_exists_arm1_attempts": 1,
+        "joined_exists_arm1_build_pages": 1,
+        "joined_exists_arm1_keys": 2318,
+        "joined_exists_arm1_ns": 13618129,
+        "joined_exists_arm1_prepare_ns": 458461,
+        "joined_exists_arm1_probe_ns": 9695286,
+        "joined_exists_arm1_probe_pages": 9,
+        "joined_exists_arm1_second_source_builds": 1,
+        "joined_exists_arm1_used": 1,
+        "joined_exists_arm2_attempts": 1,
+        "joined_exists_arm2_build_pages": 1,
+        "joined_exists_arm2_keys": 636,
+        "joined_exists_arm2_ns": 3285169,
+        "joined_exists_arm2_prepare_ns": 408716,
+        "joined_exists_arm2_probe_ns": 1930133,
+        "joined_exists_arm2_probe_pages": 3,
+        "joined_exists_arm2_second_source_builds": 1,
+        "joined_exists_arm2_used": 1,
+        "joined_exists_arm3_attempts": 1,
+        "joined_exists_arm3_build_pages": 1,
+        "joined_exists_arm3_keys": 1633,
+        "joined_exists_arm3_ns": 7437975,
+        "joined_exists_arm3_prepare_ns": 465710,
+        "joined_exists_arm3_probe_ns": 4254715,
+        "joined_exists_arm3_probe_pages": 5,
+        "joined_exists_arm3_second_source_builds": 1,
+        "joined_exists_arm3_used": 1,
+        "joined_exists_outer_join_ns": 90172262,
+        "joined_exists_outer_rows": 481,
+        "joined_exists_residual_ns": 1137533,
+        "joined_exists_retained_rows": 481,
+        "request_ns": 38391162,
+        "rows": 5000,
+        "wire_batches": 12
+      },
+      "observer_flag": "REDIS_ARROW_JOINED_EXISTS_PHASES",
+      "postgresql_result_sha256": "d3b57102aaa8431bcdd038237bbed2e181897a019fc10808ce627d55ef359bae",
+      "query": "35",
+      "query_sha256": "0ea20c6c2e25c56d1b256aaa531318661b907d839d2925d2bb48d3345346065d",
+      "redis_result_sha256": "d3b57102aaa8431bcdd038237bbed2e181897a019fc10808ce627d55ef359bae",
+      "rows": 100,
+      "same_order_as_postgresql": true
+    },
+    "56": {
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "exact_postgresql": true,
+      "numeric_metrics": {
+        "decode_ns": 2269670,
+        "ipc_bytes": 813264,
+        "request_ns": 17588110,
+        "rows": 5946,
+        "star_member_dimension_batches": 0,
+        "star_member_dimension_decode_ns": 0,
+        "star_member_dimension_decoded": 0,
+        "star_member_dimension_inventory": 0,
+        "star_member_dimension_keys": 0,
+        "star_member_dimension_ns": 0,
+        "star_member_dimension_request_ns": 0,
+        "star_member_dimension_retained": 0,
+        "star_member_dimensions": 0,
+        "star_member_native_attempts": 0,
+        "star_member_native_ns": 0,
+        "star_member_native_request_ns": 0,
+        "star_member_native_used": 0,
+        "wire_batches": 15
+      },
+      "observer_flag": "REDIS_ARROW_STAR_MEMBER_PHASES",
+      "postgresql_result_sha256": "eafe6c4f5612964149e009bbb5d54fb6fdba841b9948e558ff320f78151b4a96",
+      "query": "56",
+      "query_sha256": "c6a35d5f97cf87c2c059b17f0ec982614105ec19c2fc0a04c9326384f5fe4b0b",
+      "redis_result_sha256": "eafe6c4f5612964149e009bbb5d54fb6fdba841b9948e558ff320f78151b4a96",
+      "rows": 37,
+      "same_order_as_postgresql": true
+    },
+    "69": {
+      "absent_joined_exists_arm_positions": [],
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "exact_postgresql": true,
+      "numeric_metrics": {
+        "decode_ns": 321281,
+        "ipc_bytes": 96560,
+        "joined_exists_aggregate_calls": 1,
+        "joined_exists_aggregate_ns": 110245305,
+        "joined_exists_arm1_attempts": 1,
+        "joined_exists_arm1_build_pages": 1,
+        "joined_exists_arm1_keys": 661,
+        "joined_exists_arm1_ns": 8183690,
+        "joined_exists_arm1_prepare_ns": 402943,
+        "joined_exists_arm1_probe_ns": 5760659,
+        "joined_exists_arm1_probe_pages": 3,
+        "joined_exists_arm1_second_source_builds": 1,
+        "joined_exists_arm1_used": 1,
+        "joined_exists_arm2_attempts": 1,
+        "joined_exists_arm2_build_pages": 1,
+        "joined_exists_arm2_keys": 170,
+        "joined_exists_arm2_ns": 1981026,
+        "joined_exists_arm2_prepare_ns": 396369,
+        "joined_exists_arm2_probe_ns": 965449,
+        "joined_exists_arm2_probe_pages": 2,
+        "joined_exists_arm2_second_source_builds": 1,
+        "joined_exists_arm2_used": 1,
+        "joined_exists_arm3_attempts": 1,
+        "joined_exists_arm3_build_pages": 1,
+        "joined_exists_arm3_keys": 445,
+        "joined_exists_arm3_ns": 2840080,
+        "joined_exists_arm3_prepare_ns": 380848,
+        "joined_exists_arm3_probe_ns": 1517479,
+        "joined_exists_arm3_probe_pages": 2,
+        "joined_exists_arm3_second_source_builds": 1,
+        "joined_exists_arm3_used": 1,
+        "joined_exists_outer_join_ns": 22732862,
+        "joined_exists_outer_rows": 76,
+        "joined_exists_residual_ns": 259229,
+        "joined_exists_retained_rows": 73,
+        "request_ns": 10890784,
+        "rows": 517,
+        "wire_batches": 6
+      },
+      "observer_flag": "REDIS_ARROW_JOINED_EXISTS_PHASES",
+      "postgresql_result_sha256": "e54f34ba769f3b935dfa8f0821b7da1964617da39b897f7cd0a4fdd46a7bbb0d",
+      "query": "69",
+      "query_sha256": "70bf7fd5017ef9f43ee754f1da336c9fa5795c25b136efd937ec54d729ff06fb",
+      "redis_result_sha256": "e54f34ba769f3b935dfa8f0821b7da1964617da39b897f7cd0a4fdd46a7bbb0d",
+      "rows": 72,
+      "same_order_as_postgresql": true
+    }
+  }
+}

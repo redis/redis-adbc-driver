@@ -1,0 +1,34 @@
+{
+  "corrected_focused_go_rerun": false,
+  "driver": "020f7d75d7c89ce16d3574ed167ec3884c817e5f",
+  "exact_cross_engine_value_validation": "unresolved",
+  "immutable_projection": {
+    "max_page_ipc_bytes": 209864,
+    "projected_pages": 2,
+    "projected_rows": 1800,
+    "projection_option": "public.item.i_item_desc:text256",
+    "published_string_projection": true,
+    "validated_immutable_generation": true
+  },
+  "initial_focused_go": {
+    "fixture_panicked": true,
+    "passed": 1,
+    "remaining": 2,
+    "started": 2
+  },
+  "module": "3e8939714325480339b24c0056304db6a27032d7",
+  "official_four_engines_passed_benchmark_tolerance": true,
+  "parent_projection_sha256": "091d134fad0ff335eac5d1fd78d3c86c34e2946df9ff4e99d80c2705a523b60c",
+  "postgresql_ratio_type": "double precision",
+  "projection_sha256": "e5787ba0aaf715998804d816da1da5fe932bd2f6e16cd46949e0b9fc50a27c1d",
+  "proof_calculation_corrected_on_same_loaded_fixture": true,
+  "queries": {
+    "12": 100,
+    "20": 100,
+    "98": 250
+  },
+  "strict_checker_failure_query_count": 3,
+  "strict_digest_problem": "Equal values can serialize to different protocol-5 pickle bytes due to decimal representation and repeated string object identity.",
+  "test_fixture_corrected_in": "45580cb00e17815ca11da96cd41a4e434e8ee010",
+  "timing_retained_for_comparison": false
+}
