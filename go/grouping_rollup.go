@@ -105,8 +105,11 @@ func projectedRollupSum(a groupingAgg, types map[string]ColType, paramTypes []Co
 }
 
 func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *groupingPlan, wp wherePlan, params []Value) ([]map[string]Value, bool, error) {
-	if len(gp.aggs) != 1 || gp.base.meta.join == nil || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP") {
+	if gp.base.meta.join == nil || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP") {
 		return nil, false, nil
+	}
+	if len(gp.aggs) != 1 {
+		return e.reduceWeightedAverageRollup(ctx, gp, wp, params)
 	}
 	if gp.aggs[0].fn.Name == "AVG" && os.Getenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG") == "1" {
 		return e.reduceProjectedPrefixRollupAverage(ctx, gp, wp, params)
@@ -146,8 +149,9 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 type projectedRollupAverageKey struct{}
 
 type projectedRollupAverage struct {
-	plan   *selectPlan
-	groups []*arrowFixedGroupState
+	plan       *selectPlan
+	groups     []*arrowFixedGroupState
+	groupLimit int
 }
 
 func (e *executor) reduceProjectedPrefixRollupAverage(ctx context.Context, gp *groupingPlan, wp wherePlan,
