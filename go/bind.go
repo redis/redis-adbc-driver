@@ -42,6 +42,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1185,8 +1186,9 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 			return meta, nil
 		}
 	}
-	if target, _ := ctx.Value(arrowJoinedUnionSourceKey{}).(*SelectStmt); target != nil && target == sel && key == sel &&
-		e.canDeferJoinedUnionSum(ctx, plan) {
+	target, _ := ctx.Value(arrowJoinedUnionSourceKey{}).(*SelectStmt)
+	joinedUnion := target != nil && target == sel && key == sel
+	if joinedUnion && e.canDeferJoinedUnionSum(ctx, plan) {
 		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
 		if err == nil {
 			sq.plan = plan
@@ -1204,6 +1206,11 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 				names[i] = c.Name
 			}
 			meta.view = &lazyView{plan: plan, names: names, unionDemand: true}
+			// Four-SUM native admission is optional. Keep the ordinary
+			// bounded union demand path available to its grouped consumer.
+			if joinedUnion && len(plan.items) == joinedUnionFourSumSlots && os.Getenv(joinedUnionFourSumOption) == "1" {
+				_, meta.view.arrowJoinedUnionFourSums = e.joinedUnionFourSumLeaves(ctx, plan)
+			}
 		}
 		return meta, err
 	}
