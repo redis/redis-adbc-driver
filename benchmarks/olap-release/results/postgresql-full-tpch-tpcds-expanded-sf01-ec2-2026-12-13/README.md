@@ -148,9 +148,12 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Send both advisory Search samples in one pipeline | TPC-H Q19 | 11.768 ms | 11.732 ms | 5.582 ms |
 | Defer sequence reads until complete Search candidates need fallback | TPC-H Q19 | 12.097 ms | 11.870 ms | 5.877 ms |
 | Share typed native SUM state across SELECT and HAVING | TPC-H Q11 | 47.702 ms | 42.600 ms | 16.324 ms |
+| Filter and order exact typed SUM output directly | TPC-H Q11 | 43.305 ms | 25.114 ms | 16.575 ms |
 | Test reuse of joined rows for correlated MIN | TPC-H Q2 | 45.715 ms | 43.761 ms | 25.600 ms |
+| Reuse joined rows for correlated MIN with ordinary presence tags | TPC-H Q2 | 41.131 ms | 28.463 ms | 23.454 ms |
 | Test projected grouped SUM across native UNION ALL arms | TPC-DS Q71 | 249.117 ms | 239.511 ms | 22.953 ms |
 | Use compact native grouped text COUNT states | TPC-DS Q8 | 167.435 ms | 51.737 ms | 7.102 ms |
+| Test key demand for the nullable returns input | TPC-DS Q40 | 145.139 ms | 143.492 ms | 7.767 ms |
 | Pipeline four native probes per exchange | TPC-H Q5 | 33.857 ms | 32.338 ms | 23.934 ms |
 | Pipeline four native probes per exchange | TPC-H Q10 | 67.455 ms | 64.178 ms | 46.072 ms |
 | Pipeline four native probes per exchange | TPC-H Q12 | 34.744 ms | 34.553 ms | 24.875 ms |
@@ -239,7 +242,13 @@ The first Q11 typed-SUM candidate preserved the exact result but never activated
 
 The Q2 correlated MIN and Q71 joined UNION SUM candidates returned exact results but never activated their intended paths. Q2 kept 12 wire batches, 660 decoded rows and 207,200 IPC bytes. Q71 kept 15 wire batches, 15,879 decoded rows and 2,617,192 IPC bytes. The original Q2 build failed before timing on an AST field check. Its corrected revision completed all timing arms on the same owned instance. Both focused live checks failed. The full-suite builds exclude both candidates. [Targeted validation record](nonactivated-minimum-and-union-targeted-validation.json)
 
+The next Q2 pair accepted the ordinary presence tag used by the join planner. Redis reused 63 joined rows across 44 keys, reduced wire batches from 12 to five, and reduced IPC from 207,200 to 141,544 bytes. All four validators reproduced the exact 44 rows, eight canonical sources matched, and three focused Go tests passed. The enabled median was 0.009 ms above the margin. [Targeted validation record](joined-scalar-minimum-presence-targeted-tpch-validation.json), [Q2 driver PR](https://github.com/redis/redis-adbc-driver/pull/1100)
+
+A separate Q11 pair held typed SUM merging enabled in both settings. The candidate applied the exact HAVING comparison and descending ordering directly to the typed states. The four validators matched all 2,541 rows, eight canonical sources matched, six focused Go checks passed and both settings used two wire batches. In separate untimed diagnostics, median output and sorting fell from 11.751 to 1.318 ms and median HAVING from 3.195 to 0.090 ms. The enabled full-fetch median remained 3.539 ms beyond the margin. [Targeted validation record](typed-sum-finish-targeted-tpch-validation.json), [Q11 driver PR](https://github.com/redis/redis-adbc-driver/pull/1101)
+
 The scoped Q8 text-group path handled 1,206 ZIP groups and preserved the normal HAVING and INTERSECT behavior. IPC fell from 2,620,728 to 648,544 bytes and decoded rows from 19,759 to 5,000. Both focused Go tests passed and the four engines agreed on the empty result. A direct read from the same instance confirmed DROP.V1 and PUT.V2 after the initial capability export assertion stopped. [Targeted validation record](compact-text-count-targeted-tpcds-validation.json), [Q8 driver PR](https://github.com/redis/redis-adbc-driver/pull/1098)
+
+The Q40 nullable-leaf candidate preserved all 44 rows but kept the ordinary read. Both conditions recorded 140 native compute rows, 14,566 decoded rows, 12 wire batches and 2,118,376 IPC bytes. The focused composite-probe check passed. The source only accepts a narrow set of predicates on the already-pushed dimensions, and the official date filter contains an explicit DATE cast. The cumulative build keeps this optimization disabled. [Targeted validation record](outer-leaf-demand-targeted-tpcds-validation.json)
 
 The deeper TPC-H probe pipeline kept all 45 probe commands and 180 pages for Q5 and Q10, while pipeline waves fell from 22 to 11 and total wire batches from 23 to 12. Q12 kept all eight commands and 30 pages, with one fewer wave and wire batch. The three queries matched all four engines and eight canonical inputs, and three focused Go tests passed. An initial setup selected the wrong suite and was retired before any timing. The measured pair used the correct dedicated TPC-H fixture. [Targeted validation record](deeper-native-probe-pipeline-targeted-tpch-validation.json), [probe pipeline driver PR](https://github.com/redis/redis-adbc-driver/pull/1099)
 

@@ -1,0 +1,318 @@
+{
+  "canonical_source_tables": 8,
+  "cases": [
+    {
+      "flag": "0",
+      "query_sha256": "f313c766fac507c1204fb6f2bacd35719a61a11c0f69601302555150dddeda78",
+      "result_sha256": "7557b9eea04b8e6a1d1b03d7c37af7a4b93a4301e05c9ce46a8d3638d6195baa",
+      "rows": 2541,
+      "timed_seconds": [
+        0.04265032299997529,
+        0.04383146800000759,
+        0.04313950900001373
+      ],
+      "untimed_allocated_bytes": 12033032,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 0,
+          "native_typed_sum_finish_rows": 0,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 0,
+          "native_typed_sum_finish_rows": 0,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 0,
+          "native_typed_sum_finish_rows": 0,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 0,
+          "native_typed_sum_finish_rows": 0,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "f313c766fac507c1204fb6f2bacd35719a61a11c0f69601302555150dddeda78",
+      "result_sha256": "7557b9eea04b8e6a1d1b03d7c37af7a4b93a4301e05c9ce46a8d3638d6195baa",
+      "rows": 2541,
+      "timed_seconds": [
+        0.02541111400000773,
+        0.025190796000003957,
+        0.02564140699996642
+      ],
+      "untimed_allocated_bytes": 2839928,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "f313c766fac507c1204fb6f2bacd35719a61a11c0f69601302555150dddeda78",
+      "result_sha256": "7557b9eea04b8e6a1d1b03d7c37af7a4b93a4301e05c9ce46a8d3638d6195baa",
+      "rows": 2541,
+      "timed_seconds": [
+        0.025036741999997503,
+        0.02444768399999475,
+        0.024998000999971737
+      ],
+      "untimed_allocated_bytes": 2839792,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 1,
+          "native_typed_sum_finish_rows": 2541,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        }
+      ]
+    },
+    {
+      "flag": "0",
+      "query_sha256": "f313c766fac507c1204fb6f2bacd35719a61a11c0f69601302555150dddeda78",
+      "result_sha256": "7557b9eea04b8e6a1d1b03d7c37af7a4b93a4301e05c9ce46a8d3638d6195baa",
+      "rows": 2541,
+      "timed_seconds": [
+        0.043451919999995425,
+        0.043181736000008186,
+        0.04342886899996756
+      ],
+      "untimed_allocated_bytes": 12096968,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 0,
+          "native_typed_sum_finish_rows": 0,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 0,
+          "native_typed_sum_finish_rows": 0,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 0,
+          "native_typed_sum_finish_rows": 0,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        },
+        {
+          "ipc_bytes": 0,
+          "native_typed_sum_finish_plans": 0,
+          "native_typed_sum_finish_rows": 0,
+          "native_typed_sum_merge_groups": 3716,
+          "native_typed_sum_merge_plans": 1,
+          "native_typed_sum_reductions_shared": 1,
+          "reused_grouped_having_subtotal": 1,
+          "wire_batches": 2
+        }
+      ]
+    }
+  ],
+  "cleanup": {
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "focused_go_tests": {
+    "TestArrowProjectedGroupedHavingSubtotal": true,
+    "TestNativeTypedSumFinishPreservesTiesNullsAndWideSort": true,
+    "TestNativeTypedSumFinishThresholdFloorsSignedCoefficients": true,
+    "TestNativeTypedSumMergeKeepsNullableGroupsAndWideCoefficients": true,
+    "TestNativeTypedSumMergeRefusesInvalidReplyOrBudget": true,
+    "TestNativeTypedSumSharesRepeatedHavingAggregate": true
+  },
+  "four_engine_validation": true,
+  "gate": "REDIS_ARROW_NATIVE_TYPED_SUM_FINISH",
+  "postgresql_full_fetch_median_ms": 16.574723000019276,
+  "projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "query": 11,
+  "redis_full_fetch_median_ms": {
+    "0": 43.305302499987874,
+    "1": 25.11376900000073
+  },
+  "revision": {
+    "driver_source_commit": "d6a099fcddecd0d1a15903424b26aa5f9eeedfbf",
+    "module_binary_sha256": "016d1d1ba4e62c0e9a7a6183b5aa63c8c70c2e6e26d7c2c9e38e2024e46771f5",
+    "module_source_commit": "2a2802c4ea8675ece5a728648567d384697acfad"
+  },
+  "separate_untimed_phase_samples_ns": {
+    "0": {
+      "native_group_having_ns": [
+        3176016,
+        3376270,
+        3214571,
+        2955705
+      ],
+      "native_group_merge_ns": [
+        1201155,
+        1114902,
+        935000,
+        908774
+      ],
+      "native_group_output_ns": [
+        11334865,
+        12187089,
+        11805831,
+        11695232
+      ],
+      "native_group_receive_ns": [
+        353012,
+        186920,
+        154629,
+        175151
+      ],
+      "native_group_subtotal_ns": [
+        345476,
+        491807,
+        572916,
+        688972
+      ]
+    },
+    "1": {
+      "native_group_having_ns": [
+        44711,
+        135260,
+        152830,
+        37316
+      ],
+      "native_group_merge_ns": [
+        1380598,
+        1267008,
+        1126975,
+        1095603
+      ],
+      "native_group_output_ns": [
+        1293859,
+        1342119,
+        1033501,
+        1435742
+      ],
+      "native_group_receive_ns": [
+        188527,
+        199449,
+        270895,
+        135247
+      ],
+      "native_group_subtotal_ns": [
+        25864,
+        34806,
+        51950,
+        32224
+      ]
+    }
+  },
+  "suite": "tpch"
+}
