@@ -10,6 +10,7 @@ import (
 )
 
 const reuseJoinedScalarAverageOption = "REDIS_ARROW_REUSE_JOINED_SCALAR_AVERAGE"
+const typedJoinedScalarAverageMemoOption = "REDIS_ARROW_TYPED_JOINED_SCALAR_AVERAGE_MEMO"
 const reuseJoinedScalarAverageRows = 8192
 const reuseJoinedScalarAverageKeys = 128
 
@@ -146,6 +147,53 @@ func (e *executor) bindJoinedScalarAverage(ctx context.Context, jp *joinPlan, re
 	return &joinedScalarAverage{sq: sq, avg: avg, avgType: t, key: pair.outer, keyType: dimKey.Type, quantity: outerQuantity.Name, input: c.Type}
 }
 
+type joinedScalarAverageGroup struct {
+	key string
+	avg *accumulator
+}
+
+// This lookup belongs to one scan's residual evaluator. It reuses the
+// validated integer groups and the original correlated memo. Other
+// evaluators, including copies of the environment, use the ordinary path.
+type joinedScalarAverageMemo struct {
+	owner *evalEnv
+	scope *snapshotScope
+	pin   *snapshotPin
+	sq    *Subquery
+	plan  *selectPlan
+	ref   outerRef
+	typ   ColType
+
+	groups          map[int64]joinedScalarAverageGroup
+	hits, fallbacks int64
+}
+
+func (m *joinedScalarAverageMemo) lookup(ctx context.Context, sq *Subquery, env *evalEnv, memo map[string][][]Value) ([][]Value, bool) {
+	if m == nil || m.sq != sq || m.owner != env {
+		return nil, false
+	}
+	if sq.plan == m.plan && sq.correlated && len(sq.outerRefs) == 1 && sq.outerRefs[0] == m.ref &&
+		env.outer == nil && ctx.Err() == nil && snapshotOf(ctx) == m.scope && m.scope.pin == m.pin {
+		if key, ok := env.row[m.ref.name]; ok && !key.Null && key.T == m.typ {
+			if group, found := m.groups[key.I]; found {
+				if rows, found := memo[group.key]; found {
+					m.hits++
+					return rows, true
+				}
+			}
+		}
+	}
+	m.fallbacks++
+	return nil, false
+}
+
+func (m *joinedScalarAverageMemo) report(ctx context.Context) {
+	if scans, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); scans != nil {
+		scans.joinedScalarAverageTypedMemoHits.Add(m.hits)
+		scans.joinedScalarAverageTypedMemoFallbacks.Add(m.fallbacks)
+	}
+}
+
 // Every fact row under a selected key occurs in the completed inner join
 // with the same positive multiplicity, the number of matching dimension
 // rows. This multiplier cancels in the exact AVG. The caller still checks
@@ -159,11 +207,7 @@ func (e *executor) reuseJoinedScalarAverage(ctx context.Context, jp *joinPlan, r
 	if b == nil || len(e.cache.memo[b.sq]) != 0 {
 		return nil
 	}
-	type group struct {
-		key string
-		avg *accumulator
-	}
-	groups := make(map[int64]group)
+	groups := make(map[int64]joinedScalarAverageGroup)
 	for _, row := range rows {
 		if cancelled(ctx) != nil {
 			return nil
@@ -183,15 +227,20 @@ func (e *executor) reuseJoinedScalarAverage(ctx context.Context, jp *joinPlan, r
 			if err != nil {
 				return nil
 			}
-			g = group{key: memoKey, avg: newAccumulator(b.avg)}
+			g = joinedScalarAverageGroup{key: memoKey, avg: newAccumulator(b.avg)}
 			groups[key.I] = g
 		}
 		g.avg.add(qty)
 	}
+	scope := snapshotOf(ctx)
+	typed := os.Getenv(typedJoinedScalarAverageMemoOption) == "1" &&
+		scope != nil && scope.pin != nil && scope.pin.shared == nil && !scope.pin.reader &&
+		scope.store == e.store && scope.pin.root == scope.id && !scope.operation && !scope.partition &&
+		!scope.maintenance && !scope.write && env.outer == nil && env.exec == e && snapshotOf(env.ctx) == scope
 	memo := make(map[string][][]Value, len(groups))
 	inner := e.newEnv(ctx, b.sq.plan.meta.types(), e.params)
 	inner.aggs = make(map[*Func]Value, 1)
-	for _, g := range groups {
+	for key, g := range groups {
 		if cancelled(ctx) != nil {
 			return nil
 		}
@@ -205,8 +254,17 @@ func (e *executor) reuseJoinedScalarAverage(ctx context.Context, jp *joinPlan, r
 			return nil
 		}
 		memo[g.key] = [][]Value{{value}}
+		if typed {
+			groups[key] = joinedScalarAverageGroup{key: g.key}
+		}
 	}
 	e.cache.memo[b.sq] = memo
+	if typed {
+		env.joinedScalarMemo = &joinedScalarAverageMemo{
+			owner: env, scope: scope, pin: scope.pin, sq: b.sq, plan: b.sq.plan,
+			ref: b.sq.outerRefs[0], typ: b.keyType, groups: groups,
+		}
+	}
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.joinedScalarAverageRows.Add(int64(len(rows)))
 		m.joinedScalarAverageKeys.Add(int64(len(groups)))

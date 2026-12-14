@@ -46,6 +46,8 @@ type evalEnv struct {
 	winRow int
 	// action is merge_action() while MERGE … RETURNING evaluates a row.
 	action string
+	// joinedScalarMemo is private to the owner of this residual evaluator.
+	joinedScalarMemo *joinedScalarAverageMemo
 }
 
 func isAggregate(e Expr) bool {

@@ -1540,6 +1540,11 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 	e.ensureCache()
 	key := ""
 	if sq.correlated {
+		if typed := env.joinedScalarMemo; typed != nil && env.exec == e {
+			if rows, ok := typed.lookup(ctx, sq, env, e.cache.memo[sq]); ok {
+				return rows, nil
+			}
+		}
 		var err error
 		key, err = subqueryMemoKey(sq, func(ref outerRef) (Value, error) { return env.lookupUp(ref.name, ref.up) })
 		if err != nil {

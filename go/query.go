@@ -1925,6 +1925,9 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	probes := semiProbeSubqueries(req.where.residual)
 	sites := scalarProbeSites(req.where.residual)
 	reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env)
+	if env.joinedScalarMemo != nil {
+		defer env.joinedScalarMemo.report(ctx)
+	}
 	if reused == nil {
 		reused = e.reuseJoinedScalarMinimum(ctx, req.meta.join, req.where.residual, source, env)
 	}
