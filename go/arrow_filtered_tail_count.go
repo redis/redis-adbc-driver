@@ -12,6 +12,7 @@ import (
 )
 
 const filteredTailCountOption = "REDIS_ARROW_FILTERED_TAIL_COUNT"
+const filteredTailClosedRangeOption = "REDIS_ARROW_FILTERED_TAIL_CLOSED_RANGE"
 const filteredTailCountGroups = 8192
 
 type filteredTailCountKey struct{}
@@ -124,7 +125,7 @@ func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, 
 	tailTypes := b.tail.types()
 	var tailField string
 	var factEdges [4]columnMeta
-	var disjointRangeOwner int
+	var rangeOwner int
 	guarded := false
 	for _, term := range conjuncts(where, nil) {
 		refs, movable := jp.itemsOf(term)
@@ -155,20 +156,23 @@ func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, 
 			continue
 		} else if refs[0] > 0 {
 			if lowered := filteredTailRangeOR(plan.meta, term); lowered != nil {
-				if disjointRangeOwner != 0 {
+				if rangeOwner != 0 {
 					return nil
 				}
-				disjointRangeOwner, term = refs[0], lowered
+				rangeOwner, term = refs[0], lowered
 			}
 		}
 		nativePreds = append(nativePreds, term)
 	}
-	if !guarded || b.key.Name == "" || factEdges[1].Name == "" || factEdges[2].Name == "" || disjointRangeOwner == 0 {
+	if rangeOwner == 0 && os.Getenv(filteredTailClosedRangeOption) == "1" {
+		rangeOwner = filteredTailClosedRangeOwner(plan.meta, nativePreds)
+	}
+	if !guarded || b.key.Name == "" || factEdges[1].Name == "" || factEdges[2].Name == "" || rangeOwner == 0 {
 		return nil
 	}
 	// A join output retains the SQL name. Resolve its physical source
 	// column before comparing with the projection's ordered probe key.
-	probeKey := factEdges[disjointRangeOwner]
+	probeKey := factEdges[rangeOwner]
 	physical, ok := fact.column(probeKey.Name)
 	if !ok || physical.Type != probeKey.Type || physical.Encoding != "" || physical.MissingThrough != 0 ||
 		fact.SnapshotArrow.Filter != physical.field() {
@@ -220,7 +224,7 @@ func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, 
 	meta.join = &joinPlan{items: slices.Clone(jp.items[:3])}
 	lower.meta = &meta
 	b.native = &lower
-	b.order = [3]int{0, disjointRangeOwner, 3 - disjointRangeOwner}
+	b.order = [3]int{0, rangeOwner, 3 - rangeOwner}
 	return b
 }
 
@@ -292,6 +296,49 @@ func filteredTailNumericLiteral(expr Expr) bool {
 		(lit.V.T.Kind.isInteger() || lit.V.T.Kind == KindDecimal && lit.V.D != nil)
 }
 
+// A short, closed interval on the date-side dimension can keep its ordinary
+// native bounds. A BETWEEN expression is bound as consecutive conjuncts.
+func filteredTailClosedRangeOwner(meta *tableMeta, terms []Expr) int {
+	var owner int
+	for i := 1; i < len(terms); i++ {
+		_, lo, hi, ok := filteredTailIntegerRange(meta, terms[i-1:i+1])
+		if !ok || uint64(hi)-uint64(lo) >= 8 {
+			continue
+		}
+		refs, movable := meta.join.itemsOf(terms[i-1])
+		if !movable || len(refs) != 1 || refs[0] < 1 || refs[0] > 2 {
+			continue
+		}
+		if owner != 0 {
+			return 0
+		}
+		owner = refs[0]
+	}
+	return owner
+}
+
+func filteredTailIntegerRange(meta *tableMeta, terms []Expr) (columnMeta, int64, int64, bool) {
+	var column columnMeta
+	var bound [2]int64
+	if len(terms) != len(bound) {
+		return columnMeta{}, 0, 0, false
+	}
+	for i, term := range terms {
+		ref, op, rhs, ok := comparison(term)
+		if !ok || op != [2]string{">=", "<="}[i] {
+			return columnMeta{}, 0, 0, false
+		}
+		col, found := arrowFixedColumn(meta, ref)
+		literal, ok := rhs.(*Literal)
+		if !found || !col.Type.Kind.isInteger() || !ok || literal.V.Null || !literal.V.T.Kind.isInteger() ||
+			i != 0 && column != col {
+			return columnMeta{}, 0, 0, false
+		}
+		column, bound[i] = col, literal.V.I
+	}
+	return column, bound[0], bound[1], bound[0] <= bound[1]
+}
+
 // An OR of two closed integer ranges retains UNKNOWN for NULL and becomes
 // a bounded same-side equality disjunction accepted by the V12 binder.
 func filteredTailRangeOR(meta *tableMeta, expr Expr) Expr {
@@ -302,32 +349,11 @@ func filteredTailRangeOR(meta *tableMeta, expr Expr) Expr {
 	var column columnMeta
 	var values []Expr
 	for _, arm := range []Expr{or.L, or.R} {
-		terms := conjuncts(arm, nil)
-		if len(terms) != 2 {
+		col, lo, hi, valid := filteredTailIntegerRange(meta, conjuncts(arm, nil))
+		if !valid || column.Name != "" && column != col || uint64(hi)-uint64(lo) >= uint64(8-len(values)) {
 			return nil
 		}
-		var lo, hi int64
-		for i, term := range terms {
-			ref, op, rhs, ok := comparison(term)
-			if !ok || op != [2]string{">=", "<="}[i] {
-				return nil
-			}
-			col, found := arrowFixedColumn(meta, ref)
-			literal, ok := rhs.(*Literal)
-			if !found || !col.Type.Kind.isInteger() || !ok || literal.V.Null || !literal.V.T.Kind.isInteger() ||
-				column.Name != "" && column != col {
-				return nil
-			}
-			column = col
-			if i == 0 {
-				lo = literal.V.I
-			} else {
-				hi = literal.V.I
-			}
-		}
-		if hi < lo || uint64(hi)-uint64(lo) >= uint64(8-len(values)) {
-			return nil
-		}
+		column = col
 		for n := lo; ; n++ {
 			values = append(values, &Binary{Op: "=", L: &ColumnRef{Name: column.Name}, R: &Literal{V: intValue(typeInt64, n)}})
 			if n == hi {

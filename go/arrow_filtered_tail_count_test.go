@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -32,6 +33,30 @@ func TestFilteredTailDayRanges(t *testing.T) {
 		if !ok || ref.field() != "dom" || !slices.Equal(got, tc.want) {
 			t.Fatalf("expected exact seven integer alternatives, got %v %v", got, ok)
 		}
+	}
+}
+
+func TestFilteredTailClosedRangeOwner(t *testing.T) {
+	for _, tc := range []struct {
+		where string
+		owner int
+	}{
+		{"d.dom BETWEEN 1 AND 2", 1},
+		{"d.dom BETWEEN -3 AND 2 AND s.dom IN (1, 2)", 1},
+		{"s.dom BETWEEN 1 AND 2", 2},
+		{"d.dom BETWEEN 1 AND 9", 0},
+		{"d.dom BETWEEN 3 AND 1", 0},
+		{"d.dom BETWEEN NULL AND 2", 0},
+		{"d.dom >= 1 AND s.dom <= 2", 0},
+		{"d.dom BETWEEN 1 AND 2 AND s.dom BETWEEN 1 AND 2", 0},
+		{"f.dom BETWEEN 1 AND 2", 0},
+	} {
+		t.Run(tc.where, func(t *testing.T) {
+			_, plan := deferredTestPlan(t, "WITH f(dom) AS (VALUES (1)),d(dom) AS (VALUES (1)),s(dom) AS (VALUES (1)) SELECT f.dom FROM f,d,s WHERE "+tc.where)
+			if got := filteredTailClosedRangeOwner(plan.meta, conjuncts(plan.sel.Where, nil)); got != tc.owner {
+				t.Fatalf("interval owner = %d, want %d", got, tc.owner)
+			}
+		})
 	}
 }
 
@@ -120,4 +145,16 @@ func TestFilteredTailHouseholdCountLive(t *testing.T) {
 			t.Fatalf("gate %s: incorrect exact grouping receipt: %v", gate, m)
 		}
 	}
+	t.Setenv(filteredTailCountOption, "1")
+	closed := strings.Replace(query, "(d.dom BETWEEN 1 AND 3 OR d.dom BETWEEN 25 AND 28)", "d.dom BETWEEN 1 AND 3", 1)
+	closed = strings.Replace(closed, "s.county='Williamson County'", "s.county IN ('Williamson County','Missing')", 1)
+	for _, gate := range []string{"0", "1"} {
+		t.Setenv(filteredTailClosedRangeOption, gate)
+		h.expectRows(closed, "customer|10|7|5")
+		m := projectedJoinMetrics(t, h, closed)
+		if (m["filtered_tail_count_plans"] == 1) != (gate == "1") {
+			t.Fatalf("closed range gate %s: expected exact routing, got %v", gate, m)
+		}
+	}
+
 }
