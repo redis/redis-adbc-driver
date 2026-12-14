@@ -17,7 +17,7 @@ import (
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
-	compact, joinAnti, joinDrop, localIntegerOR                        bool
+	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere            bool
 	missingPositivePlan, missingPositiveExecute                        bool
 	wideProjections                                                    bool
 	optionalLimit                                                      int
@@ -59,6 +59,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.compact
 			case arrowTableJoinAntiPlanCommand:
 				present = h.joinAnti
+			case arrowTableJoinMixedWhereCommand:
+				present = h.mixedWhere
 			case arrowTableJoinIntegerORCommand:
 				present = h.localIntegerOR
 			case arrowPositiveJoinPlanCommand:
@@ -349,5 +351,24 @@ func TestArrowModuleLocalIntegerORCapabilitiesAreIndependent(t *testing.T) {
 					client.segmentJoinDrop, client.segmentPositiveJoin, tc.wantOR, tc.wantDrop, tc.wantPositive)
 			}
 		})
+	}
+}
+
+func TestArrowModuleMixedWhereCapabilityIsIndependent(t *testing.T) {
+	for _, mixed := range []bool{false, true} {
+		for _, integerOR := range []bool{false, true} {
+			for _, drop := range []bool{false, true} {
+				for _, limit := range []int{23, 24, 25, 26, 27} {
+					client := newDirectRedisClient(nil, timeouts{})
+					client.AddHook(&arrowModuleCapabilityReplies{mixedWhere: mixed, localIntegerOR: integerOR, joinDrop: drop, optionalLimit: limit})
+					if err := checkArrowModule(context.Background(), client); err != nil {
+						t.Fatal(err)
+					}
+					if client.segmentJoinMixedWhere != (mixed && limit >= 27) || client.segmentJoinLocalIntegerOR != (integerOR && limit >= 26) || client.segmentJoinDrop != (drop && limit >= 25) || client.segmentPositiveJoin != (limit >= 24) {
+						t.Fatalf("mixed=%v integerOR=%v drop=%v limit=%d: got mixed=%v integerOR=%v drop=%v positive=%v", mixed, integerOR, drop, limit, client.segmentJoinMixedWhere, client.segmentJoinLocalIntegerOR, client.segmentJoinDrop, client.segmentPositiveJoin)
+					}
+				}
+			}
+		}
 	}
 }

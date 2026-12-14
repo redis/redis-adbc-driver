@@ -9,13 +9,16 @@ PR: [#1077](https://github.com/redis/redis-adbc-driver/pull/1077).
 3. Add independent capability/truncation tests and verify factored bounds with V12 capability enabled.
 4. Run focused tests, the unit-only suite, go vet and diff checks; record results here.
 
+The first push encountered concurrent PR-branch update `c18a3965` (mixed WHERE arms from PR #1082). Merge it without rewriting history; retain V12 at index 25 and append V13 at index 26. Add independent V12/V13/drop presence and truncation coverage.
+
 ## Evidence
 
 - Focused tests: `env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -C go -count=1 -p 1 -run 'Test(BindArrowLocalIntegerOR|ArrowModule|ArrowMultiJoinFactoredIntegerBounds)' .` passed.
 - Final unit-only suite: `env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -C go -count=1 -p 1 ./...` passed across all packages (root package 53.624s). `go vet -C go ./...` and `git diff --check` passed.
 - Regression control: restoring the original V12 reply index made six new capability subtests fail; the corrected mapping was restored before final validation.
 - An earlier unit pass overlapped the second main merge and reported a transient missing-method vet error; the final suite uses the complete merged tree.
-- Live V12 integration and historical benchmark timings were not rerun.
+- After integrating `c18a3965`, the same full unit-only suite passed across all packages (root package 50.619s); vet and diff checks passed.
+- Live V12/V13 integration and historical benchmark timings were not rerun.
 
 ## Review
 
