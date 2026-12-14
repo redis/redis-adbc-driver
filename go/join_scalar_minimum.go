@@ -25,6 +25,12 @@ type joinedScalarMinimum struct {
 	filter    Expr
 }
 
+func plainJoinedMinimumItem(item *joinItem) bool {
+	return item.on == nil && !item.nullable && !item.isolated && item.lateral == nil && !item.natural &&
+		item.tag == item.prefix+"\x00presence" && len(item.using) == 0 && len(item.scopeRels) == 0 &&
+		(item.kind == "" || item.kind == "INNER" || item.kind == "CROSS")
+}
+
 func (e *executor) joinedMinimumSources(ctx context.Context, jp *joinPlan) (map[string]*tableMeta, bool) {
 	if jp == nil || len(jp.items) < 2 || len(jp.items) > 5 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
 		return nil, false
@@ -34,9 +40,7 @@ func (e *executor) joinedMinimumSources(ctx context.Context, jp *joinPlan) (map[
 	for _, item := range jp.items {
 		m := item.base
 		if !e.publishedJoinSource(ctx, m) || m.SnapshotOverlay || len(m.SnapshotSegments) != 0 ||
-			item.on != nil || item.nullable || item.isolated || item.lateral != nil || item.natural ||
-			item.tag != "" || len(item.using) != 0 || len(item.scopeRels) != 0 ||
-			item.kind != "" && item.kind != "INNER" && item.kind != "CROSS" || physical[m.prefix()] {
+			!plainJoinedMinimumItem(item) || physical[m.prefix()] {
 			return nil, false
 		}
 		sources[item.prefix], physical[m.prefix()] = m, true

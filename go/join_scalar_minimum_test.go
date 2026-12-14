@@ -20,6 +20,30 @@ func TestJoinedScalarMinimumBudget(t *testing.T) {
 	}
 }
 
+func TestJoinedScalarMinimumPresenceShape(t *testing.T) {
+	jp := &joinPlan{}
+	ordinary, err := jp.add("CROSS", relation{name: "part", aliased: true, meta: &tableMeta{}})
+	if err != nil || !plainJoinedMinimumItem(ordinary) {
+		t.Fatalf("ordinary planner-produced item was refused: %v, %v", ordinary, err)
+	}
+	for _, shape := range []struct {
+		name string
+		edit func(*joinItem)
+	}{
+		{"custom tag", func(item *joinItem) { item.tag = "other.\x00presence" }},
+		{"no tag", func(item *joinItem) { item.tag = "" }},
+		{"nullable producer", func(item *joinItem) { item.nullable = true }},
+	} {
+		t.Run(shape.name, func(t *testing.T) {
+			item := *ordinary
+			shape.edit(&item)
+			if plainJoinedMinimumItem(&item) {
+				t.Fatal("unexpected support for alternate presence semantics")
+			}
+		})
+	}
+}
+
 func TestArrowReusesJoinedScalarMinimum(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" || os.Getenv("REDIS_URI") == "" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 and REDIS_URI for a disposable Redis Software fixture")
