@@ -278,23 +278,24 @@ both contribute to those timings. The host-client run is documented in the
 
 One writer inserted 10,000 rows with 105 data columns and an ordinal field
 in ten 1,000-row batches. Each result is the median of three measured trials
-after one warmup. This workload covers live and unmanaged writes to application
-HASHes. The Redis client used pipelined `HSET` with an application index.
-Write acknowledgement includes client conversion and submission. SQL visibility
-includes Search readiness and a successful count for the Redis paths, and
-a successful count from a separate PostgreSQL connection after commit.
+after one warmup. Managed Arrow ADBC appended to driver-owned tables. Live
+and unmanaged Arrow ADBC appended to application HASHes. The Redis client
+used pipelined `HSET` with an application index. Write acknowledgement includes
+client conversion and submission. SQL visibility ends when a separate
+connection counts all rows. The Redis paths also check Search readiness.
+The PostgreSQL connection counts rows after commit.
 
 | Direct write path | Write acknowledged (s) | SQL visibility (s) |
 |---|---:|---:|
-| Redis Arrow ADBC, live | 1.195 | 1.352 |
-| Redis ADBC, managed | Outside benchmark scope | — |
-| Redis Arrow ADBC, unmanaged | 1.178 | 1.188 |
-| Redis client, pipelined `HSET` | 1.875 | 1.886 |
-| PostgreSQL `COPY FROM STDIN` | 0.329 | 0.330 |
+| Redis Arrow ADBC, live | 1.231 | 1.381 |
+| Redis Arrow ADBC, managed | 2.801 | 2.821 |
+| Redis Arrow ADBC, unmanaged | 1.160 | 1.170 |
+| Redis client, pipelined `HSET` | 1.928 | 1.940 |
+| PostgreSQL `COPY FROM STDIN` | 0.339 | 0.340 |
 
-Shard counters confirmed packed HASH writes in both Arrow ADBC cases. Every
-trial verified the stored values outside the timed interval. Redis persistence
-was disabled. PostgreSQL used a logged table with a primary key, an ordinal
+Managed append includes snapshot publication. Shard counters confirmed packed
+HASH writes for live and unmanaged append. Every trial verified the stored
+values outside the timed interval. Redis persistence was disabled. PostgreSQL used a logged table with a primary key, an ordinal
 index, and synchronous commits.
 
 [Earlier insert results and TLS controls](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#oltp-inserts) ·
@@ -322,12 +323,27 @@ Arrow. Every scan was checked against the same typed fixture.
 
 ### OLAP SQL on managed tables
 
-The SSB, TPC-H, and TPC-DS queries require a SQL execution layer for joins,
-aggregates, and other SQL operations. Those historical comparisons used
-managed Arrow ADBC and PostgreSQL on dedicated Arm64 EC2.
-[Suite results and validation](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-sql-on-managed-tables) ·
-[EC2 benchmark method](benchmarks/olap-release/ec2/README.md) ·
-[Benchmark history](benchmarks/olap-release/HISTORY.md)
+These historical EC2 SQL suites compare managed Redis Arrow ADBC with
+PostgreSQL 18.7. At scale factor 0.1, each suite total sums the median of three
+measured full fetches per query after one warmup.
+
+| Suite | Queries | Run date | Redis Arrow ADBC, managed | PostgreSQL 18.7 | Redis time saved |
+|---|---:|---|---:|---:|---:|
+| [SSB](https://github.com/redis/redis-adbc-driver/blob/b49acd3e9c4bbc552c5e42a79b2cd4018022e776/README.md#olap-sql-on-managed-tables) | 13 | Dec 13, 2026 | 0.2235 s | 0.2841 s | 21.3% |
+| [TPC-H](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpch-timings.csv) | 22 | Dec 14, 2026 | 0.7218 s | 1.0903 s | 33.8% |
+| [TPC-DS](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpcds-timings.csv) | 99 | Dec 14, 2026 | 14.1494 s | 35.4595 s | 60.1% |
+
+All 121 queries in the December 14 TPC-H and TPC-DS runs passed result
+validation. Redis met the per-query margin on **19 of 22 TPC-H** and **50 of 99
+TPC-DS** queries. The margin allows Redis up to 20% or 5 ms above PostgreSQL
+per query, whichever is larger. [TPC-H validation](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpch-validation.json) ·
+[TPC-DS validation](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpcds-validation.json)
+
+Each suite ran on dedicated Arm64 EC2 with Redis Software, verified active 4×
+QPF, and RESP3 over TLS. These are the historical EC2 timings. The direct-shard
+results above come from the later Docker-bridge benchmarks.
+[EC2 benchmark method](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/ec2/README.md) ·
+[Benchmark history](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/HISTORY.md)
 
 ## Compatibility and validation
 
