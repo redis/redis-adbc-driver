@@ -78,6 +78,7 @@ type arrowHashScanMetrics struct {
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
 	managedOuterFactFixedSums                                                                                  atomic.Int64
+	managedCandidateKeyCountJoins, managedCandidateKeyCountKeys                                                atomic.Int64
 	managedJoinExpressionPlans, managedJoinColumnComparisons, managedJoinConditionalSums                       atomic.Int64
 	segmentWitnessOuterGroups, segmentWitnessOuterRows                                                         atomic.Int64
 	compactWitnessCountRows                                                                                    atomic.Int64
@@ -196,6 +197,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_multi_join_plans":             m.managedMultiJoinPlans.Load(),
 		"managed_expanded_join_plans":          m.managedExpandedJoinPlans.Load(),
 		"managed_outer_fact_fixed_sums":        m.managedOuterFactFixedSums.Load(),
+		"managed_candidate_key_count_joins":    m.managedCandidateKeyCountJoins.Load(),
+		"managed_candidate_key_count_keys":     m.managedCandidateKeyCountKeys.Load(),
 		"managed_join_predicate_pruned_pages":  m.managedJoinPredicatePrunedPages.Load(),
 		"managed_join_expression_plans":        m.managedJoinExpressionPlans.Load(),
 		"managed_join_column_comparisons":      m.managedJoinColumnComparisons.Load(),
