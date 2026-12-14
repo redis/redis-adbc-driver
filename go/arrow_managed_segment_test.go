@@ -86,6 +86,103 @@ func TestWideArrowProjectionDictionariesStayWithinPageBudget(t *testing.T) {
 	}
 }
 
+func TestArrowProjectionTextByteOptions(t *testing.T) {
+	s := &store{client: &directRedisClient{segmentReduce: true}}
+	collated := typeString
+	collated.Collation = "C"
+	meta := &tableMeta{Schema: "public", Name: "text_options", Columns: []columnMeta{
+		{Name: "key", Type: typeInt64}, {Name: "value", Type: typeString},
+		{Name: "amount", Type: typeInt64}, {Name: "local", Type: collated},
+		{Name: "literal:text256", Type: typeString},
+	}}
+	for _, tc := range []struct {
+		field, name string
+		width       int
+	}{
+		{"value", "value", 64},
+		{"value:text", "value", 128},
+		{"value:text256", "value", 256},
+		{"literal:text256", "literal:text256", 64},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.before:k;public.text_options:key,"+tc.field+";public.after:k")
+			buf, err := s.newArrowProjection(meta)
+			if err != nil || buf == nil || buf.schema().Field(1).Name != tc.name || !buf.projection.Strings[tc.name] {
+				t.Fatalf("projection for %s failed: %v", tc.field, err)
+			}
+			boundary := strings.Repeat("é", tc.width/2)
+			key := intValue(typeInt64, 1)
+			buf.capture([][]Value{{key, stringValue(boundary)}, {key, nullValue(typeString)}})
+			if buf.rows != 2 || len(buf.columns[1].strings) != 1 || buf.columns[1].strings[0] != boundary || buf.columns[1].values[1].valid {
+				t.Fatal("projection lost a boundary value or changed NULL")
+			}
+			buf.capture([][]Value{{key, stringValue(boundary + "x")}})
+			if buf.rows >= 0 || buf.columns != nil {
+				t.Fatal("overlong value produced a partial projection")
+			}
+		})
+	}
+	for _, spec := range []string{"key,amount:text256", "value:text256,key", "key,local:text256", "key,value:text512", "key,value:text,value:text256"} {
+		t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.text_options:"+spec)
+		if _, err := s.newArrowProjection(meta); err == nil {
+			t.Fatalf("invalid projection accepted: %s", spec)
+		}
+	}
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.text_options:key,value:text256")
+	buf, err := s.newArrowProjection(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf.capture([][]Value{{intValue(typeInt64, 1), stringValue("\xff")}})
+	if buf.rows >= 0 || buf.columns != nil {
+		t.Fatal("invalid UTF-8 produced a projection")
+	}
+}
+
+func TestArrowProjectionText256PageBudget(t *testing.T) {
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.wide_text:key,value:text256")
+	s := &store{client: &directRedisClient{segmentReduce: true}}
+	meta := &tableMeta{Schema: "public", Name: "wide_text", Columns: []columnMeta{
+		{Name: "key", Type: typeInt64}, {Name: "value", Type: typeString},
+	}}
+	buf, err := s.newArrowProjection(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := (arrowManagedSegmentBytes - 8192 - 128) / (9 + 5 + 256 + 4)
+	if buf.pageRows != want {
+		t.Fatalf("page budget = %d rows, want %d", buf.pageRows, want)
+	}
+	rows := make([][]Value, buf.pageRows)
+	order := make([]int, len(rows))
+	for i := range rows {
+		text := fmt.Sprintf("%08d", i) + strings.Repeat("é", (256-8)/2)
+		rows[i] = []Value{intValue(typeInt64, int64(i)), stringValue(text)}
+		order[i] = i
+	}
+	buf.capture(rows)
+	if buf.rows != len(rows) {
+		t.Fatalf("captured %d of %d rows", buf.rows, len(rows))
+	}
+	ipcBytes, bounds, err := buf.encodePage(buf.schema(), order)
+	if err != nil || bounds.Rows != want || len(ipcBytes) > arrowManagedSegmentBytes {
+		t.Fatalf("encoded %d rows, %d bytes, err %v", bounds.Rows, len(ipcBytes), err)
+	}
+	reader, err := ipc.NewReader(bytes.NewReader(ipcBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Release()
+	if !reader.Next() {
+		t.Fatal("missing text256 projection page")
+	}
+	column := reader.RecordBatch().Column(1).(*array.Dictionary)
+	dictionary := column.Dictionary().(*array.String)
+	if dictionary.Len() != len(rows) || dictionary.Value(column.GetValueIndex(len(rows)-1)) != rows[len(rows)-1][1].S {
+		t.Fatal("text256 projection did not retain every exact dictionary value")
+	}
+}
+
 func TestVersionedArrowProjectionWidths(t *testing.T) {
 	meta := &tableMeta{Schema: "public", Name: "wide_numeric"}
 	var fields []string

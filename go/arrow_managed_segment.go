@@ -33,6 +33,7 @@ const arrowManagedSegmentBytes = 1 << 20
 const arrowSegmentStringBytes = 64
 const arrowSegmentStringValues = 1024
 const arrowSegmentWideStringBytes = 128
+const arrowSegmentLongStringBytes = 256
 
 type arrowSegmentIntegerBounds struct {
 	Min int64 `json:",string"`
@@ -112,7 +113,8 @@ return redis.call(command,KEYS[4],payload)
 var snapshotPutArrowSegment = newRedisFunction(snapshotPutArrowSegmentLua)
 
 // A semicolon-delimited list permits a projection on each managed table
-// participating in a set operation. A single table specification is valid.
+// participating in a set operation. String fields may opt into :text or
+// :text256 for larger byte budgets. A single table specification is valid.
 func arrowProjectionColumns(setting, relation string) (string, bool) {
 	for spec := range strings.SplitSeq(setting, ";") {
 		if table, columns, ok := strings.Cut(spec, ":"); ok && table == relation {
@@ -133,12 +135,12 @@ type arrowProjectionBuffer struct {
 }
 
 type arrowProjectionColumn struct {
-	meta      columnMeta
-	index     int
-	wideText  bool
-	values    []arrowProjectionCell
-	stringIDs map[string]int
-	strings   []string
+	meta          columnMeta
+	index         int
+	wideTextBytes int
+	values        []arrowProjectionCell
+	stringIDs     map[string]int
+	strings       []string
 }
 
 type arrowProjectionCell struct {
@@ -147,8 +149,8 @@ type arrowProjectionCell struct {
 }
 
 func (c *arrowProjectionColumn) stringCell(text string) (arrowProjectionCell, bool) {
-	if c.wideText {
-		if len(text) > arrowSegmentWideStringBytes || !utf8.ValidString(text) {
+	if c.wideTextBytes != 0 {
+		if len(text) > c.wideTextBytes || !utf8.ValidString(text) {
 			return arrowProjectionCell{}, false
 		}
 		id := len(c.strings)
@@ -227,11 +229,13 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 	for i, name := range names {
 		name = strings.TrimSpace(name)
 		idx, found := meta.resolve(name)
-		var wide bool
+		var wideTextBytes int
 		if !found {
-			var field string
-			field, wide = strings.CutSuffix(name, ":text")
-			if wide {
+			if field, ok := strings.CutSuffix(name, ":text256"); ok {
+				wideTextBytes = arrowSegmentLongStringBytes
+				idx, found = meta.resolve(field)
+			} else if field, ok := strings.CutSuffix(name, ":text"); ok {
+				wideTextBytes = arrowSegmentWideStringBytes
 				idx, found = meta.resolve(field)
 			}
 		}
@@ -243,19 +247,19 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 		kind := col.Type.Kind
 		text := kind == KindString && !col.Type.Fixed && col.Type.Collation == ""
 		if col.MissingThrough != 0 || col.Encoding != "" || duplicate || p.Strings[col.field()] || len(col.field()) > 128 ||
-			!arrowFixedComparable(col.Type) && !text || wide && !text || i == 0 && kind != KindDate && !kind.isInteger() {
+			!arrowFixedComparable(col.Type) && !text || wideTextBytes != 0 && !text || i == 0 && kind != KindDate && !kind.isInteger() {
 			return nil, errorf(adbc.StatusInvalidArgument, "invalid managed Arrow projection column %q", name)
 		}
-		column := arrowProjectionColumn{meta: col, index: idx, wideText: wide}
+		column := arrowProjectionColumn{meta: col, index: idx, wideTextBytes: wideTextBytes}
 		if text {
 			if p.Strings == nil {
 				p.Strings = make(map[string]bool)
 			}
 			p.Strings[col.field()] = true
 			rowBytes += 5
-			if wide {
+			if wideTextBytes != 0 {
 				// Every row may add a distinct dictionary entry to the page.
-				rowBytes += arrowSegmentWideStringBytes + 4
+				rowBytes += wideTextBytes + 4
 				headerBytes += 128
 			} else {
 				column.stringIDs = make(map[string]int)
