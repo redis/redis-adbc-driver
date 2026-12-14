@@ -1116,6 +1116,7 @@ type lazyRelation struct {
 	up                   int
 	scopes               []*scope
 	begin                func()
+	arrowJoinedUnion     bool
 	arrowJoinProjection  bool
 	arrowPrefixAggregate bool
 }
@@ -1183,6 +1184,15 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 			rank.deferred = true
 			return meta, nil
 		}
+	}
+	if target, _ := ctx.Value(arrowJoinedUnionSourceKey{}).(*SelectStmt); target != nil && target == sel && key == sel &&
+		e.canDeferJoinedUnionSum(ctx, plan) {
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			sq.plan = plan
+			meta.lazy = &lazyRelation{sq: sq, scopes: slices.Clone(e.scopes), arrowJoinedUnion: true}
+		}
+		return meta, err
 	}
 	// Only a single consumer may constrain this deferred relation. Shared
 	// WITH definitions retain their once-only, complete materialization.

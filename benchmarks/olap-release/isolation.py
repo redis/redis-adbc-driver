@@ -878,6 +878,7 @@ def engine_worker(args):
                                     "managed_join_text_build_dictionaries",
                                     "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
                                     "outer_leaf_demands", "outer_leaf_fact_rows", "outer_leaf_candidate_rows",
+                                    "managed_joined_union_arms",
                                     "managed_local_integer_or_plans", "managed_local_integer_or_groups",
                                     "shared_cte_rank_neighbor_plans", "shared_cte_rank_neighbor_input_rows",
                                     "shared_cte_rank_neighbor_output_rows",
