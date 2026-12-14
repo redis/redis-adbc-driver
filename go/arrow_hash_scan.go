@@ -40,6 +40,7 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	managedJoinDenseGatherPages, managedJoinDenseGatherRows                                                    atomic.Int64
 	segmentNativePositiveSizingSamples, segmentNativePositiveSizingRows, segmentNativePositiveSizingPlans      atomic.Int64
 	snapshotMetadataRootReads, snapshotMetadataBucketPipelines, snapshotMetadataValuePipelines                 atomic.Int64
 	snapshotReadinessPipelines, snapshotReadinessSources                                                       atomic.Int64
@@ -266,6 +267,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_compact_anti_group_plans":     m.managedCompactAntiGroupPlans.Load(),
 		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
 		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),
+
+		"managed_join_dense_gather_pages": m.managedJoinDenseGatherPages.Load(),
+		"managed_join_dense_gather_rows":  m.managedJoinDenseGatherRows.Load(),
+
 		"managed_join_parallel_batches":        m.managedJoinParallelBatches.Load(),
 		"managed_join_text_build_dictionaries": m.managedJoinTextBuild.Load(),
 		"managed_join_text_probe_dictionaries": m.managedJoinTextProbe.Load(),

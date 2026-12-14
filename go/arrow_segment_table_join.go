@@ -858,6 +858,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
+		var denseGatherPages, denseGatherRows int64
 		var deepPipelines, widePipelines, probeRequests int64
 		var earlyProbes, sparseMembershipSkips int64
 		var groupMemoHits, typedGroupMemoHits, numericSlotReads, bloomChecks, bloomRejections, broadSemijoinRowsPruned int64
@@ -989,6 +990,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 						{"redis.arrow.join_memo_hits", &memoHits, 1 << 22, execution.Memoize},
 						{"redis.arrow.join_index_pages", &indexedPages, int64(pageCounts[i]), execution.IndexedProbe},
 						{"redis.arrow.join_index_skipped", &indexedRowsSkipped, int64(rowCounts[i]), execution.IndexedProbe},
+						{"redis.arrow.join_dense_gather_pages", &denseGatherPages, int64(pageCounts[i]), execution.IndexedProbe},
+						{"redis.arrow.join_dense_gather_rows", &denseGatherRows, int64(rowCounts[i] / 4), execution.IndexedProbe},
 						{"redis.arrow.join_parallel", &parallelBatches, 1, execution.Parallel},
 					} {
 						if value, ok := batch.Schema().Metadata().GetValue(receipt.key); ok {
@@ -1067,6 +1070,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedJoinSparseMembershipSkips.Add(sparseMembershipSkips)
 			m.managedJoinIndexPages.Add(indexedPages)
 			m.managedJoinIndexSkipped.Add(indexedRowsSkipped)
+			if denseGatherPages != 0 {
+				m.managedJoinDenseGatherPages.Add(denseGatherPages)
+				m.managedJoinDenseGatherRows.Add(denseGatherRows)
+			}
 			m.managedJoinParallelBatches.Add(parallelBatches)
 			m.managedJoinTextBuild.Add(buildDictionaries)
 			m.managedJoinTextProbe.Add(probeDictionaries)
