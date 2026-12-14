@@ -120,6 +120,8 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Narrow supplier reads with the materialized maximum | TPC-H Q15 | 27.112 ms | 17.785 ms | 19.233 ms |
 | Evaluate two positive local integer disjunctions on native join inputs | TPC-DS Q46 | 395.330 ms | 66.927 ms | 42.090 ms |
 | Evaluate a positive local integer disjunction on native join inputs | TPC-DS Q79 | 280.745 ms | 41.521 ms | 37.043 ms |
+| Match cross-table predicate alternatives inside one native join | TPC-DS Q13 | 326.084 ms | 25.594 ms | 40.018 ms |
+| Match cross-table predicate alternatives inside one native join | TPC-DS Q48 | 433.608 ms | 22.584 ms | 46.437 ms |
 | Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
 | Try a typed slot for direct AVG and COUNT DISTINCT | TPC-DS Q28 | 327.788 ms | 328.407 ms | 132.917 ms |
 
@@ -164,6 +166,8 @@ A separate Q15 pair materialized the original revenue grouping and applied its e
 Q46 and Q79 used one V12 grouped plan each, with two local integer OR groups for Q46 and one for Q79. Arrow IPC fell from 4.444 MB to 0.277 MB for Q46 and from 2.593 MB to 0.109 MB for Q79. All four result validators and all 24 source-table checks agreed. Dedicated Go and Rust tests exercised NULL semantics, fixed selector bounds and native SQL binding. Q79 met the per-query margin in the scoped run. The full-suite comparison is pending. [Targeted validation record](bounded-estimates-integer-or-targeted-validation.json), [V12 driver PR](https://github.com/redis/redis-adbc-driver/pull/1077), [V12 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/76)
 
 Q28 returned the same row across all four validators and all 24 canonical source checks matched. The typed slot stayed inactive in both settings. Both used six batches and processed 19,890 candidate rows, with 3.075 MB of Arrow IPC. The experimental route remains outside the cumulative build.
+
+V13 tested Q13 and Q48 on the same six-table projection with all 24 canonical source tables checked. Each query used one native plan with two groups of predicate alternatives and returned the same single row across four validators. Wire batches fell from 52 to two for Q13 and from 54 to two for Q48. Both candidates fetched zero raw Arrow IPC. An initial build failed at an existing positive-semijoin call. The corrected build used the same dedicated host and generated all recorded timing samples. Focused Go and Arm64 Rust tests passed. [Targeted validation record](mixed-where-arms-targeted-tpcds-validation.json), [V13 driver PR](https://github.com/redis/redis-adbc-driver/pull/1082), [V13 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/78)
 
 The Q70 control and candidate each used the same rank path and returned three rows. The candidate recorded zero native non-NULL rollup activations, and both settings fetched 8,127,440 Arrow IPC bytes. This experiment stayed out of the cumulative build.
 

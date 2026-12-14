@@ -28,3 +28,8 @@ reply lengths 21–26. Validation: `env -u REDIS_URI go test -count=1 -p 1 ./...
 without a fixture. Python AST parsing of the benchmark script and diff whitespace
 checks passed. Local review confirmed cleanup and DATE each use their own reply;
 human review remains pending.
+
+Also merged main `3d79c4b9` after it advanced during validation. Retained the
+outer-fact fixed-sum metric and placed DATE metrics at the end of the benchmark
+metric tuple to avoid competing with new join metric insertions. Python syntax
+and whitespace checks passed; focused Go regression/vet results follow.
