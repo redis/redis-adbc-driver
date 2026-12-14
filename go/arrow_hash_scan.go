@@ -40,6 +40,8 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	startup *queryStartupMetrics
+
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
 	managedJoinBloomChecks, managedJoinBloomRejections, managedJoinBroadSemijoinRowsPruned                     atomic.Int64
@@ -171,7 +173,7 @@ func (m *arrowHashScanMetrics) json() string {
 	if m == nil {
 		return "{}"
 	}
-	b, _ := json.Marshal(map[string]int64{
+	fields := map[string]int64{
 		"compact_full_join_intersection_ns":      m.compactFullJoinIntersectionNanos.Load(),
 		"compact_full_join_left_batches":         m.compactFullJoinArms[0].batches.Load(),
 		"compact_full_join_left_first_rows":      m.compactFullJoinArms[0].firstRows.Load(),
@@ -436,7 +438,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_prefix_key_reply_bytes": m.segmentPrefixKeyReplyBytes.Load(),
 		"positional_full_join_rows":      m.positionalFullJoinRows.Load(),
 		"positional_select_rows":         m.positionalSelectRows.Load(),
-	})
+	}
+	m.startup.addFields(fields)
+	b, _ := json.Marshal(fields)
 	return string(b)
 }
 

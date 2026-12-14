@@ -367,7 +367,12 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 		if so != nil && so.required {
 			ctx = context.WithValue(ctx, streamDistinctPlanKey{}, true)
 		}
+		startup := queryStartupMetricsOf(ctx)
+		started := queryStartupClock(startup != nil)
 		plan, err := e.planSelect(ctx, st, paramTypes)
+		if startup != nil {
+			startup.plan.Store(time.Since(started).Nanoseconds())
+		}
 		if err != nil {
 			return execResult{}, err
 		}
@@ -383,7 +388,11 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 		if so != nil && so.required && !plan.noRows {
 			return execResult{}, errorf(adbc.StatusNotImplemented, "stream_required rejects a blocking or materializing plan")
 		}
+		started = queryStartupClock(startup != nil)
 		rows, err := e.runSelect(ctx, plan, params)
+		if startup != nil {
+			startup.execute.Store(time.Since(started).Nanoseconds())
+		}
 		if err != nil {
 			return execResult{}, err
 		}
