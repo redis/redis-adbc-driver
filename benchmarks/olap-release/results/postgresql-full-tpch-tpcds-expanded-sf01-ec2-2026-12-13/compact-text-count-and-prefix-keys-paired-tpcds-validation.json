@@ -1,0 +1,793 @@
+{
+  "all_four_engine_validated": true,
+  "arm64_rust_and_package_tests": {
+    "compiler_errors": [],
+    "exit_code": 0,
+    "failure_categories": [],
+    "package_tests_exit_code": 0,
+    "status": "passed",
+    "tests": [
+      "prefix_aggregate"
+    ]
+  },
+  "cleanup": {
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "effective_profile": {
+    "aggregate_pushdown": "exact",
+    "backend": "arrow",
+    "compute": true,
+    "module_revision": "3e8939714325480339b24c0056304db6a27032d7",
+    "optimization_env_sha256": "a4a6831e253d78e8d210550053eb54a6ee8d4f814e6d21352e68fbcc8d2f4c99",
+    "profile": "fastest",
+    "projection_sha256": "091d134fad0ff335eac5d1fd78d3c86c34e2946df9ff4e99d80c2705a523b60c"
+  },
+  "focused_go_tests": {
+    "TestArrowCheckedThirdJoinExactTuples": true,
+    "TestArrowCheckedThirdJoinLive": true,
+    "TestArrowCompactFullJoinSetsSoftware": true,
+    "TestArrowCompactSharedDecimalGroups": true,
+    "TestArrowDerivedDecimalCohortLive": true,
+    "TestArrowMixedWhereArmsLive": true,
+    "TestArrowModuleMixedWhereCapability": true,
+    "TestArrowModulePrefixKeysCapabilityIsIndependent": true,
+    "TestArrowSegmentPrefixKeysIntersect": true,
+    "TestArrowSegmentPrefixKeysValidatesReply": true,
+    "TestArrowWeightedAverageRollupLive": true,
+    "TestBindArrowCheckedThirdJoinKey": true,
+    "TestBindArrowMixedWhereArms": true,
+    "TestBindArrowSegmentPrefixKeys": true,
+    "TestBindDecimalCohort": true,
+    "TestBindProjectedNonNullRollupRepeatedSum": true,
+    "TestBoundedWindowRankFallback": true,
+    "TestBoundedWindowRankPeersAndNullOrder": true,
+    "TestBoundedWindowRankRollup": true,
+    "TestCompactFullJoinSetNullMasks": true,
+    "TestCompactFullJoinSetPartials": true,
+    "TestCompactFullJoinSetSmallerProbe": true,
+    "TestCompactGroupedJoinMergesNumericPartials": true,
+    "TestCompactGroupedJoinSumChecksIntegerOverflow": true,
+    "TestCompactSharedDecimalGroupPayloadBudget": true,
+    "TestCompactTextJoinCountPartials": true,
+    "TestCompactTextJoinCountsHaving": true,
+    "TestMergeDecimalCohortPartial": true,
+    "TestProjectedNonNullRollupLive": true,
+    "TestWeightedRollupCastBounds": true,
+    "TestWeightedRollupStatesPreserveExactAverageAndNulls": true,
+    "TestWeightedRollupTailRequiresSoleEquality": true
+  },
+  "independent_exact_q8_operand": {
+    "0": {
+      "dedup": {
+        "distinct_rows": 8,
+        "distinct_sha256": "bdd91003e4ff0455f2efff5a33b913ba05094c78cad7d91485972df205bc1238",
+        "rows": 8
+      },
+      "exact_operand_sql_sha256": "fda304cc2d3f3f4e5da5dd0a9efe3ca58338ffe8a82780f57146ff6758d9f923",
+      "prefix_metrics": {
+        "segment_prefix_key_matches": 0,
+        "segment_prefix_key_pages": 0,
+        "segment_prefix_key_plans": 0,
+        "segment_prefix_key_reply_bytes": 0,
+        "segment_prefix_key_rows": 0
+      }
+    },
+    "1": {
+      "dedup": {
+        "distinct_rows": 8,
+        "distinct_sha256": "bdd91003e4ff0455f2efff5a33b913ba05094c78cad7d91485972df205bc1238",
+        "rows": 8
+      },
+      "exact_operand_sql_sha256": "fda304cc2d3f3f4e5da5dd0a9efe3ca58338ffe8a82780f57146ff6758d9f923",
+      "prefix_metrics": {
+        "segment_prefix_key_matches": 8,
+        "segment_prefix_key_pages": 2,
+        "segment_prefix_key_plans": 1,
+        "segment_prefix_key_reply_bytes": 54,
+        "segment_prefix_key_rows": 5000
+      }
+    },
+    "exact_dedup": true,
+    "native_zero_to_one": true,
+    "pg": {
+      "dedup": {
+        "distinct_rows": 8,
+        "distinct_sha256": "bdd91003e4ff0455f2efff5a33b913ba05094c78cad7d91485972df205bc1238",
+        "rows": 8
+      },
+      "exact_operand_sql_sha256": "fda304cc2d3f3f4e5da5dd0a9efe3ca58338ffe8a82780f57146ff6758d9f923",
+      "raw": {
+        "distinct_rows": 8,
+        "distinct_sha256": "bdd91003e4ff0455f2efff5a33b913ba05094c78cad7d91485972df205bc1238",
+        "rows": 29
+      }
+    }
+  },
+  "matched_result_digests_per_engine": {
+    "clickhouse": 392,
+    "duckdb": 396,
+    "postgresql": 396,
+    "redis": 396
+  },
+  "per_phase": {
+    "baseline": {
+      "largest_redis_win": {
+        "absolute_gap_ms": -17773.575814999956,
+        "beyond_tolerance_ms": -21983.44036239996,
+        "postgresql_ms": 21049.32273700001,
+        "query": 4,
+        "redis_ms": 3275.746922000053,
+        "strictly_within": true,
+        "tolerance_ms": 4209.864547400002
+      },
+      "median_ratio": 1.8806036224071463,
+      "postgresql_sum_excluding_q4_ms": 14324.56758200027,
+      "postgresql_sum_ms": 35373.89031900028,
+      "query_count": 99,
+      "redis_sum_excluding_q4_ms": 13785.236872999918,
+      "redis_sum_ms": 17060.98379499997,
+      "top_positive_gaps": [
+        {
+          "absolute_gap_ms": 230.8819150001682,
+          "beyond_tolerance_ms": 160.3874888001883,
+          "postgresql_ms": 352.4721309998995,
+          "query": 23,
+          "redis_ms": 583.3540460000677,
+          "strictly_within": false,
+          "tolerance_ms": 70.4944261999799
+        },
+        {
+          "absolute_gap_ms": 230.7096790000287,
+          "beyond_tolerance_ms": 225.7096790000287,
+          "postgresql_ms": 22.121992999927897,
+          "query": 71,
+          "redis_ms": 252.8316719999566,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 211.15471099983552,
+          "beyond_tolerance_ms": 203.5244785998202,
+          "postgresql_ms": 38.15116200007651,
+          "query": 33,
+          "redis_ms": 249.30587299991203,
+          "strictly_within": false,
+          "tolerance_ms": 7.630232400015302
+        },
+        {
+          "absolute_gap_ms": 205.66445600002226,
+          "beyond_tolerance_ms": 124.6965738000199,
+          "postgresql_ms": 404.83941100001175,
+          "query": 78,
+          "redis_ms": 610.503867000034,
+          "strictly_within": false,
+          "tolerance_ms": 80.96788220000235
+        },
+        {
+          "absolute_gap_ms": 179.6048520000113,
+          "beyond_tolerance_ms": 152.75418640001135,
+          "postgresql_ms": 134.25332799999978,
+          "query": 47,
+          "redis_ms": 313.8581800000111,
+          "strictly_within": false,
+          "tolerance_ms": 26.850665599999957
+        },
+        {
+          "absolute_gap_ms": 175.31957799997144,
+          "beyond_tolerance_ms": 158.2045319999679,
+          "postgresql_ms": 85.57523000001765,
+          "query": 57,
+          "redis_ms": 260.8948079999891,
+          "strictly_within": false,
+          "tolerance_ms": 17.11504600000353
+        },
+        {
+          "absolute_gap_ms": 166.71971699997812,
+          "beyond_tolerance_ms": 161.71971699997812,
+          "postgresql_ms": 6.608733000007305,
+          "query": 8,
+          "redis_ms": 173.32844999998542,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 165.37651100009043,
+          "beyond_tolerance_ms": 157.2992474001012,
+          "postgresql_ms": 40.386317999946186,
+          "query": 5,
+          "redis_ms": 205.76282900003662,
+          "strictly_within": false,
+          "tolerance_ms": 8.077263599989237
+        },
+        {
+          "absolute_gap_ms": 162.40672100002485,
+          "beyond_tolerance_ms": 130.98368420003226,
+          "postgresql_ms": 157.11518399996294,
+          "query": 75,
+          "redis_ms": 319.5219049999878,
+          "strictly_within": false,
+          "tolerance_ms": 31.423036799992587
+        },
+        {
+          "absolute_gap_ms": 149.6833249999554,
+          "beyond_tolerance_ms": 144.6833249999554,
+          "postgresql_ms": 17.740168000045742,
+          "query": 54,
+          "redis_ms": 167.42349300000114,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 147.38844399994377,
+          "beyond_tolerance_ms": 142.38844399994377,
+          "postgresql_ms": 24.664814000061597,
+          "query": 34,
+          "redis_ms": 172.05325800000537,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 145.2882559998443,
+          "beyond_tolerance_ms": 135.8378649998258,
+          "postgresql_ms": 47.251955000092494,
+          "query": 17,
+          "redis_ms": 192.5402109999368,
+          "strictly_within": false,
+          "tolerance_ms": 9.450391000018499
+        }
+      ],
+      "within": 39,
+      "within_query_ids": [
+        1,
+        4,
+        6,
+        7,
+        9,
+        11,
+        13,
+        14,
+        22,
+        26,
+        28,
+        31,
+        36,
+        38,
+        42,
+        43,
+        48,
+        49,
+        51,
+        52,
+        53,
+        55,
+        59,
+        62,
+        63,
+        64,
+        65,
+        66,
+        70,
+        72,
+        74,
+        79,
+        80,
+        81,
+        87,
+        88,
+        93,
+        96,
+        99
+      ]
+    },
+    "candidate": {
+      "largest_redis_win": {
+        "absolute_gap_ms": -17784.763327999826,
+        "beyond_tolerance_ms": -21994.304839199824,
+        "postgresql_ms": 21047.70755599998,
+        "query": 4,
+        "redis_ms": 3262.9442280001513,
+        "strictly_within": true,
+        "tolerance_ms": 4209.541511199996
+      },
+      "median_ratio": 1.8630753964238427,
+      "postgresql_sum_excluding_q4_ms": 14332.401474000335,
+      "postgresql_sum_ms": 35380.10903000031,
+      "query_count": 99,
+      "redis_sum_excluding_q4_ms": 13642.758791999768,
+      "redis_sum_ms": 16905.70301999992,
+      "top_positive_gaps": [
+        {
+          "absolute_gap_ms": 235.2779009997903,
+          "beyond_tolerance_ms": 230.2779009997903,
+          "postgresql_ms": 22.321913000041604,
+          "query": 71,
+          "redis_ms": 257.5998139998319,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 222.43570000000545,
+          "beyond_tolerance_ms": 151.43053580000014,
+          "postgresql_ms": 355.02582100002655,
+          "query": 23,
+          "redis_ms": 577.461521000032,
+          "strictly_within": false,
+          "tolerance_ms": 71.00516420000531
+        },
+        {
+          "absolute_gap_ms": 210.78443099986544,
+          "beyond_tolerance_ms": 203.07781179985795,
+          "postgresql_ms": 38.5330960000374,
+          "query": 33,
+          "redis_ms": 249.31752699990284,
+          "strictly_within": false,
+          "tolerance_ms": 7.706619200007481
+        },
+        {
+          "absolute_gap_ms": 202.27200400017864,
+          "beyond_tolerance_ms": 120.4832916002033,
+          "postgresql_ms": 408.9435619998767,
+          "query": 78,
+          "redis_ms": 611.2155660000553,
+          "strictly_within": false,
+          "tolerance_ms": 81.78871239997534
+        },
+        {
+          "absolute_gap_ms": 176.2473090000185,
+          "beyond_tolerance_ms": 149.0092556000036,
+          "postgresql_ms": 136.19026700007453,
+          "query": 47,
+          "redis_ms": 312.43757600009303,
+          "strictly_within": false,
+          "tolerance_ms": 27.238053400014905
+        },
+        {
+          "absolute_gap_ms": 173.5556829999041,
+          "beyond_tolerance_ms": 156.5631871998903,
+          "postgresql_ms": 84.96247900006892,
+          "query": 57,
+          "redis_ms": 258.518161999973,
+          "strictly_within": false,
+          "tolerance_ms": 16.992495800013785
+        },
+        {
+          "absolute_gap_ms": 168.97671099991385,
+          "beyond_tolerance_ms": 137.84013959989352,
+          "postgresql_ms": 155.68285700010165,
+          "query": 75,
+          "redis_ms": 324.6595680000155,
+          "strictly_within": false,
+          "tolerance_ms": 31.13657140002033
+        },
+        {
+          "absolute_gap_ms": 165.7134539998424,
+          "beyond_tolerance_ms": 157.84039459981614,
+          "postgresql_ms": 39.36529700013125,
+          "query": 5,
+          "redis_ms": 205.07875099997364,
+          "strictly_within": false,
+          "tolerance_ms": 7.87305940002625
+        },
+        {
+          "absolute_gap_ms": 149.02493699992192,
+          "beyond_tolerance_ms": 144.02493699992192,
+          "postgresql_ms": 17.662112000152774,
+          "query": 54,
+          "redis_ms": 166.6870490000747,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 147.79517800025133,
+          "beyond_tolerance_ms": 142.79517800025133,
+          "postgresql_ms": 24.472747999880085,
+          "query": 34,
+          "redis_ms": 172.2679260001314,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 147.2647620000771,
+          "beyond_tolerance_ms": 142.2647620000771,
+          "postgresql_ms": 8.045733000017208,
+          "query": 40,
+          "redis_ms": 155.3104950000943,
+          "strictly_within": false,
+          "tolerance_ms": 5
+        },
+        {
+          "absolute_gap_ms": 145.1620330001333,
+          "beyond_tolerance_ms": 135.7615752001493,
+          "postgresql_ms": 47.00228899991998,
+          "query": 17,
+          "redis_ms": 192.1643220000533,
+          "strictly_within": false,
+          "tolerance_ms": 9.400457799983997
+        }
+      ],
+      "within": 38,
+      "within_query_ids": [
+        1,
+        4,
+        6,
+        7,
+        9,
+        11,
+        13,
+        14,
+        22,
+        26,
+        28,
+        31,
+        36,
+        38,
+        42,
+        43,
+        48,
+        49,
+        51,
+        52,
+        53,
+        55,
+        59,
+        62,
+        63,
+        64,
+        65,
+        66,
+        70,
+        72,
+        74,
+        80,
+        81,
+        87,
+        88,
+        93,
+        96,
+        99
+      ]
+    }
+  },
+  "proof": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+  "revision": {
+    "driver_source_commit": "e7a905da3344879fa32afc6eb1b406a445aa0b82",
+    "module_binary_sha256": "c928239560a7aa7b0f4e316f33f96a7fa910d1d62e6ef69495e1face378eebf8",
+    "module_source_commit": "3e8939714325480339b24c0056304db6a27032d7"
+  },
+  "same_fixture": {
+    "canonical_recheck_status": "not_needed",
+    "identical_driver_library": true,
+    "identical_module_library": true,
+    "initial_arrow_ipc_noncanonical_tables": [],
+    "logical_method": "paired canonical sorted CSV value and column schema hashes",
+    "logical_source_tables_matching": 24,
+    "only_toggled_gate_names": [
+      "REDIS_ARROW_COMPACT_TEXT_JOIN_COUNTS",
+      "REDIS_ARROW_SEGMENT_PREFIX_KEYS"
+    ],
+    "physical_source_digest_matching": true,
+    "query_manifests_match": true,
+    "same_loaded_fixture": true,
+    "timed_phase_entry_quiet_seconds": {
+      "candidate": 31.000067826000077,
+      "control": 31.000071899999966
+    }
+  },
+  "source_manifest_sha256": "56e038e560f9913c2db5b31d3da7b7d04c5cccfc733fba8dfbc0d8c1e4947ffe",
+  "timed_route_checks": {
+    "candidate": {
+      "18": [
+        {
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1
+        },
+        {
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1
+        },
+        {
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1
+        },
+        {
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1
+        }
+      ],
+      "50": [
+        {
+          "managed_third_key_join_matched_rows": 187,
+          "managed_third_key_join_plans": 1,
+          "managed_third_key_join_tuples": 263
+        },
+        {
+          "managed_third_key_join_matched_rows": 187,
+          "managed_third_key_join_plans": 1,
+          "managed_third_key_join_tuples": 263
+        },
+        {
+          "managed_third_key_join_matched_rows": 187,
+          "managed_third_key_join_plans": 1,
+          "managed_third_key_join_tuples": 263
+        },
+        {
+          "managed_third_key_join_matched_rows": 187,
+          "managed_third_key_join_plans": 1,
+          "managed_third_key_join_tuples": 263
+        }
+      ],
+      "65": [
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1
+        }
+      ],
+      "79": [
+        {
+          "managed_local_integer_or_groups": 1,
+          "managed_local_integer_or_plans": 1
+        },
+        {
+          "managed_local_integer_or_groups": 1,
+          "managed_local_integer_or_plans": 1
+        },
+        {
+          "managed_local_integer_or_groups": 1,
+          "managed_local_integer_or_plans": 1
+        },
+        {
+          "managed_local_integer_or_groups": 1,
+          "managed_local_integer_or_plans": 1
+        }
+      ],
+      "8": [
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_compact_text_join_count_groups": 1206,
+          "managed_compact_text_join_count_plans": 1,
+          "rows": 0,
+          "segment_prefix_key_matches": 8,
+          "segment_prefix_key_pages": 2,
+          "segment_prefix_key_plans": 1,
+          "segment_prefix_key_reply_bytes": 54,
+          "segment_prefix_key_rows": 5000,
+          "wire_batches": 3
+        }
+      ],
+      "97": [
+        {
+          "compact_full_join_hash_probes": 28367,
+          "compact_full_join_set_rows": 83416
+        },
+        {
+          "compact_full_join_hash_probes": 28367,
+          "compact_full_join_set_rows": 83416
+        },
+        {
+          "compact_full_join_hash_probes": 28367,
+          "compact_full_join_set_rows": 83416
+        },
+        {
+          "compact_full_join_hash_probes": 28367,
+          "compact_full_join_set_rows": 83416
+        }
+      ]
+    },
+    "control": {
+      "18": [
+        {
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1
+        },
+        {
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1
+        },
+        {
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1
+        },
+        {
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1
+        }
+      ],
+      "50": [
+        {
+          "managed_third_key_join_matched_rows": 187,
+          "managed_third_key_join_plans": 1,
+          "managed_third_key_join_tuples": 263
+        },
+        {
+          "managed_third_key_join_matched_rows": 187,
+          "managed_third_key_join_plans": 1,
+          "managed_third_key_join_tuples": 263
+        },
+        {
+          "managed_third_key_join_matched_rows": 187,
+          "managed_third_key_join_plans": 1,
+          "managed_third_key_join_tuples": 263
+        },
+        {
+          "managed_third_key_join_matched_rows": 187,
+          "managed_third_key_join_plans": 1,
+          "managed_third_key_join_tuples": 263
+        }
+      ],
+      "65": [
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1
+        }
+      ],
+      "79": [
+        {
+          "managed_local_integer_or_groups": 1,
+          "managed_local_integer_or_plans": 1
+        },
+        {
+          "managed_local_integer_or_groups": 1,
+          "managed_local_integer_or_plans": 1
+        },
+        {
+          "managed_local_integer_or_groups": 1,
+          "managed_local_integer_or_plans": 1
+        },
+        {
+          "managed_local_integer_or_groups": 1,
+          "managed_local_integer_or_plans": 1
+        }
+      ],
+      "8": [
+        {
+          "ipc_bytes": 2620728,
+          "managed_compact_text_join_count_groups": 0,
+          "managed_compact_text_join_count_plans": 0,
+          "rows": 19759,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 30
+        },
+        {
+          "ipc_bytes": 2620728,
+          "managed_compact_text_join_count_groups": 0,
+          "managed_compact_text_join_count_plans": 0,
+          "rows": 19759,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 30
+        },
+        {
+          "ipc_bytes": 2620728,
+          "managed_compact_text_join_count_groups": 0,
+          "managed_compact_text_join_count_plans": 0,
+          "rows": 19759,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 30
+        },
+        {
+          "ipc_bytes": 2620728,
+          "managed_compact_text_join_count_groups": 0,
+          "managed_compact_text_join_count_plans": 0,
+          "rows": 19759,
+          "segment_prefix_key_matches": 0,
+          "segment_prefix_key_pages": 0,
+          "segment_prefix_key_plans": 0,
+          "segment_prefix_key_reply_bytes": 0,
+          "segment_prefix_key_rows": 0,
+          "wire_batches": 30
+        }
+      ],
+      "97": [
+        {
+          "compact_full_join_hash_probes": 28367,
+          "compact_full_join_set_rows": 83416
+        },
+        {
+          "compact_full_join_hash_probes": 28367,
+          "compact_full_join_set_rows": 83416
+        },
+        {
+          "compact_full_join_hash_probes": 28367,
+          "compact_full_join_set_rows": 83416
+        },
+        {
+          "compact_full_join_hash_probes": 28367,
+          "compact_full_join_set_rows": 83416
+        }
+      ]
+    }
+  }
+}
