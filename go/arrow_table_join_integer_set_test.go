@@ -46,6 +46,45 @@ func TestArrowTableJoinIntegerSetBinding(t *testing.T) {
 	}
 }
 
+func TestArrowTableJoinContiguousIntegerBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name, years string
+		want        bool
+	}{
+		{"exact contiguous expression list", "2000,2000+1,2000+2,2000+3", true},
+		{"sparse integer list", "2000,2000+2", false},
+		{"NULL list member", "2000,2001,NULL", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, plan := deferredTestPlan(t, `WITH f(k,n) AS (VALUES (1,10)),
+				d(k,y) AS (VALUES (1,2000))
+				SELECT f.n,COUNT(*) FROM f,d WHERE f.k=d.k AND d.y IN (`+tc.years+`) GROUP BY f.n`)
+			for _, item := range plan.meta.join.items {
+				p := &arrowSegmentProjection{Scales: map[string]int32{}}
+				for _, col := range item.base.Columns {
+					p.Scales[col.field()] = 0
+				}
+				item.base.SnapshotArrow = p
+			}
+			ctx := context.Background()
+			_, program, ok := bindArrowTableJoin(plan, wherePlan{residual: plan.sel.Where},
+				plan.aggregateCalls(), e.newEnv(ctx, plan.meta.types(), nil), 1)
+			if ok != tc.want {
+				t.Fatalf("program admitted = %v, want %v", ok, tc.want)
+			}
+			if ok {
+				filters := program.Aggregate.Filters
+				if len(filters) != 2 || filters[0].Op != "ge" || filters[0].Value != "2000" ||
+					filters[1].Op != "le" || filters[1].Value != "2003" ||
+					filters[0].Field != filters[1].Field || program.Fields[filters[0].Field].Name != "y" ||
+					len(program.IntegerSets) != 0 {
+					t.Fatalf("incorrect legacy-compatible range plan: %+v", program)
+				}
+			}
+		})
+	}
+}
+
 func TestProjectedDistinctAntiV9(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_V9_EXTERNAL_TEST") != "1" {
 		t.Skip("requires Redis Software with native integer table join selectors")

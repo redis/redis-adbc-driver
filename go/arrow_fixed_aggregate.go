@@ -413,29 +413,21 @@ func (e *executor) computeArrowFixedGroups(ctx context.Context, it *scanIter, bo
 	})
 }
 
-func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBinding, aggs []*Func,
-	types map[string]ColType, env *evalEnv, read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
-	aggTypes := make([]ColType, len(aggs))
-	for i, f := range aggs {
-		t, err := inferType(f, types, nil)
-		if err != nil {
-			return nil, true, invalidArg(err)
-		}
-		aggTypes[i] = t
-	}
+type arrowFixedGroupState struct {
+	rep  map[string]Value
+	accs []*accumulator
+}
 
-	type group struct {
-		rep  map[string]Value
-		accs []*accumulator
-	}
-	groups := map[string]*group{}
-	var order []*group
-	get := func(values []Value) *group {
+func mergeArrowFixedGroupStates(bound arrowFixedBinding, aggs []*Func,
+	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]*arrowFixedGroupState, bool, error) {
+	groups := map[string]*arrowFixedGroupState{}
+	var order []*arrowFixedGroupState
+	get := func(values []Value) *arrowFixedGroupState {
 		key := rowKey(values)
 		if g := groups[key]; g != nil {
 			return g
 		}
-		g := &group{rep: map[string]Value{}, accs: make([]*accumulator, len(aggs))}
+		g := &arrowFixedGroupState{rep: map[string]Value{}, accs: make([]*accumulator, len(aggs))}
 		for i, col := range bound.groups {
 			g.rep[col.Name] = values[i]
 		}
@@ -461,6 +453,23 @@ func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBi
 	if errors.Is(err, errArrowFixedBudget) {
 		return nil, false, nil
 	}
+	if err != nil || !handled {
+		return nil, handled, err
+	}
+	return order, true, nil
+}
+
+func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBinding, aggs []*Func,
+	types map[string]ColType, env *evalEnv, read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
+	aggTypes := make([]ColType, len(aggs))
+	for i, f := range aggs {
+		t, err := inferType(f, types, nil)
+		if err != nil {
+			return nil, true, invalidArg(err)
+		}
+		aggTypes[i] = t
+	}
+	order, handled, err := mergeArrowFixedGroupStates(bound, aggs, read)
 	if err != nil || !handled {
 		return nil, handled, err
 	}
