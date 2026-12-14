@@ -65,6 +65,11 @@ func TestArrowMultiJoinFactoredIntegerBounds(t *testing.T) {
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("native filters=%v want %v", got, tc.want)
 			}
+			_, withOR, _, admitted := bindArrowMultiJoinLocalIntegerOR(p, wherePlan{residual: p.sel.Where},
+				p.aggregateCalls(), env, false, false, false, false, false, true)
+			if !admitted || len(withOR.IntegerAny) != 0 || !reflect.DeepEqual(withOR.Aggregate.Filters, program.Aggregate.Filters) {
+				t.Fatalf("integer OR capability changed factored bounds: admitted=%v program=%+v", admitted, withOR)
+			}
 		})
 	}
 }

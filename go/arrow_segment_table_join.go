@@ -26,6 +26,8 @@ const (
 	arrowTableJoinConditionalCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V6"
 	arrowTableJoinTextAnyCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V7"
 	arrowTableJoinIntegerSetCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V9"
+	arrowTableJoinMixedWhereCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V13"
+	arrowTableJoinIntegerORCommand   = "ARROW.SEGMENT.TABLEJOIN.PLAN.V12"
 	arrowTableJoinIntRangeCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V11"
 	arrowTableJoinDateSetCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V10"
 	arrowTableJoinAntiPlanCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V8"
@@ -71,6 +73,9 @@ type arrowTableJoinProgram struct {
 	Aggregate          arrowFixedPlan               `json:"aggregate"`
 	Execution          *arrowTableJoinExecution     `json:"execution,omitempty"`
 	Witness            *arrowTableJoinWitness       `json:"witness,omitempty"`
+
+	IntegerAny [][]arrowLocalIntegerPredicate `json:"integer_any,omitempty"`
+	WhereArms  [][][]arrowMixedWhereAtom      `json:"where_arms,omitempty"`
 }
 
 // Each accepted dictionary decision belongs to one predicate leaf on one
@@ -551,12 +556,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinDateRanges(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+		bound, program, choice, ok = bindArrowMultiJoinAllCapabilities(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
 			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
 			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
 			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
-			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(),
-			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil)
+			direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
+			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1",
+			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
+			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled())
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -665,7 +672,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		prunePages
 	program.SparseProbeKeys = program.ProbeBounds && direct.segmentMultiJoin &&
 		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_SPARSE_PROBE")
-	program.PreaggregateCounts = direct.segmentMultiJoin &&
+	program.PreaggregateCounts = len(program.WhereArms) == 0 && direct.segmentMultiJoin &&
 		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREAGGREGATE") &&
 		slices.IndexFunc(program.Aggregate.Reductions, func(r arrowFixedReduction) bool { return r.Op != "count" }) < 0
 	if direct.segmentJoinExecution {
@@ -699,6 +706,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if len(program.IntegerSets) != 0 {
 		prepare = arrowTableJoinIntegerSetCommand
 	}
+	// Versioned range and disjunction payloads have independent contracts.
+	if (bound.usesIntRanges || len(program.DateSets) != 0) && (len(program.IntegerAny) != 0 || len(program.WhereArms) != 0) {
+		return nil, false, nil
+	}
 	if bound.usesIntRanges {
 		// V10 and V11 are separate optional protocols; retain fallback for a
 		// plan requiring both until their combined format is supported.
@@ -710,10 +721,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if len(program.DateSets) != 0 {
 		prepare = arrowTableJoinDateSetCommand
 	}
+	if len(program.IntegerAny) != 0 {
+		prepare = arrowTableJoinIntegerORCommand
+	}
+	if len(program.WhereArms) != 0 {
+		prepare = arrowTableJoinMixedWhereCommand
+	}
 	var witnessKeys []string
 	if native != nil {
-		if !direct.segmentJoinWitness || !multi || grouping != nil || prepare == arrowTableJoinAntiPlanCommand ||
-			prepare == arrowTableJoinDateSetCommand {
+		if len(program.DateSets) != 0 || len(program.WhereArms) != 0 || !direct.segmentJoinWitness || !multi || grouping != nil || prepare == arrowTableJoinAntiPlanCommand {
 			return nil, false, nil
 		}
 		program.Witness, ok = native.tableJoinProgram(jp.items[choice.order[0]], program, bound, probePages)
@@ -1036,6 +1052,19 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if expanded {
 				m.managedExpandedJoinPlans.Add(1)
 			}
+			if len(program.WhereArms) > 0 {
+				m.managedMixedWherePlans.Add(1)
+				m.managedMixedWhereGroups.Add(int64(len(program.WhereArms)))
+				for _, group := range program.WhereArms {
+					for _, arm := range group {
+						m.managedMixedWhereLeaves.Add(int64(len(arm)))
+					}
+				}
+			}
+			if len(program.IntegerAny) > 0 {
+				m.managedLocalIntegerORPlans.Add(1)
+				m.managedLocalIntegerORGroups.Add(int64(len(program.IntegerAny)))
+			}
 			if len(program.TextAny) > 0 {
 				m.managedJoinTextAnyPlans.Add(1)
 			}
@@ -1144,7 +1173,12 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 	if automaticSegmentDenied(ctx, err) {
 		return false, nil
 	}
-	if (command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinDateSetCommand || command == arrowTableJoinIntRangeCommand) && strings.HasPrefix(err.Error(), "ERR unknown command") {
+	if (command == arrowTableJoinDateSetCommand || command == arrowTableJoinIntRangeCommand || command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
+		strings.HasPrefix(err.Error(), "ERR unknown command") {
+		return false, nil
+	}
+	if (command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
+		err.Error() == "ERR invalid Arrow segment table join" {
 		return false, nil
 	}
 	if command == arrowTableJoinProjectionCommand && ctx.Value(arrowRetainedRangeCountKey{}) != nil &&
