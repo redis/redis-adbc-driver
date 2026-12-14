@@ -1150,6 +1150,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	bound.memoPartialGroups = multi && os.Getenv("REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO") == "1"
 	if capture, _ := ctx.Value(projectedRollupStatesKey{}).(*projectedRollupStates); capture != nil && capture.plan == plan {
+		if capture.groupLimit > 0 {
+			bound.groupLimit = min(max(arrowFixedGroupLimit, bound.groupLimit), capture.groupLimit)
+		}
 		capture.groups, used, err = mergeArrowFixedGroupStates(ctx, bound, aggs, read)
 		return nil, used, err
 	}

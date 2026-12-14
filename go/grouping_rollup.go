@@ -114,7 +114,7 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 		}
 	}
 	if len(gp.aggs) != 1 {
-		return nil, false, nil
+		return e.reduceWeightedAverageRollup(ctx, gp, wp, params)
 	}
 	if gp.aggs[0].fn.Name == "AVG" && os.Getenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG") == "1" {
 		return e.reduceProjectedPrefixRollupAverage(ctx, gp, wp, params)
@@ -154,8 +154,9 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 type projectedRollupStatesKey struct{}
 
 type projectedRollupStates struct {
-	plan   *selectPlan
-	groups []*arrowFixedGroupState
+	plan       *selectPlan
+	groups     []*arrowFixedGroupState
+	groupLimit int
 }
 
 func (e *executor) readProjectedRollupStates(ctx context.Context, plan *selectPlan, wp wherePlan,
