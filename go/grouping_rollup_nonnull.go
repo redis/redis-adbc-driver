@@ -3,14 +3,17 @@
 
 package redis
 
-import "context"
+import (
+	"context"
+	"os"
+)
 
 // The native join groups by every deepest rollup key. It may admit a
 // text key's IS NOT NULL after the deepest reduction, since every row
 // in that group has the same nullness. Keep the public predicate intact
 // and move only this term for the private native scan.
 func bindProjectedRollupNonNull(gp *groupingPlan, wp wherePlan) (wherePlan, int, bool) {
-	if wp.none || wp.keys != nil || gp.base.meta.join == nil || len(gp.aggs) != 1 ||
+	if wp.none || wp.keys != nil || gp.base.meta.join == nil ||
 		!gp.canReducePrefixRollup(gp.base.meta.types(), nil) {
 		return wherePlan{}, 0, false
 	}
@@ -19,11 +22,18 @@ func bindProjectedRollupNonNull(gp *groupingPlan, wp wherePlan) (wherePlan, int,
 			return wherePlan{}, 0, false
 		}
 	}
-	sum := gp.aggs[0].fn
-	if _, ok := exactJoinSum(sum); !ok || sum.WithinGroup || sum.Nulls != NullsUnspecified || sum.JSON != nil {
+	if len(gp.aggs) > 1 && os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM") != "1" {
 		return wherePlan{}, 0, false
 	}
-	measure, ok := arrowFixedColumn(gp.base.meta, sum.Args[0])
+	sum := gp.aggs[0]
+	for _, aggregate := range gp.aggs {
+		fn := aggregate.fn
+		if _, ok := exactJoinSum(fn); !ok || fn.WithinGroup || fn.Nulls != NullsUnspecified || fn.JSON != nil ||
+			aggregate.typ != sum.typ || !exprEqual(fn.Args[0], sum.fn.Args[0]) {
+			return wherePlan{}, 0, false
+		}
+	}
+	measure, ok := arrowFixedColumn(gp.base.meta, sum.fn.Args[0])
 	if !ok || measure.Encoding != "" || !arrowFixedComparable(measure.Type) || measure.Type.Kind == KindDate {
 		return wherePlan{}, 0, false
 	}
@@ -60,23 +70,35 @@ func (e *executor) reduceProjectedPrefixRollupNonNull(ctx context.Context, gp *g
 	if !ok {
 		return nil, false, nil
 	}
-	plan := gp.setPlan(gp.sets[0], nil)
+	// The SELECT output and its window can use separate parsed instances of
+	// the same exact direct SUM. The private grouped read needs one state.
+	shared := *gp
+	shared.aggs = shared.aggs[:1]
+	plan := shared.setPlan(shared.sets[0], nil)
 	plan.sel.Where = private.residual
 	partials, used, err := e.readProjectedRollupStates(ctx, plan, private, gp.aggs[0].fn, params)
 	if !used || err != nil {
 		return nil, used, err
 	}
-	groups, excluded, ok, err := projectedNonNullRollupGroups(ctx, gp, partials, exclusion)
+	groups, excluded, ok, err := projectedNonNullRollupGroups(ctx, &shared, partials, exclusion)
 	if err != nil || !ok {
 		return nil, ok, err
 	}
-	rows, err := finishPrefixRollup(ctx, gp, e.newEnv(ctx, gp.base.meta.types(), params), groups)
+	rows, err := finishPrefixRollup(ctx, &shared, e.newEnv(ctx, gp.base.meta.types(), params), groups)
 	if sqlState(err) == stateNumericRange {
 		// The ordinary path owns a surviving checked overflow.
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, true, err
+	}
+	if len(gp.aggs) > 1 {
+		for _, row := range rows {
+			value := row[shared.aggs[0].name]
+			for _, aggregate := range gp.aggs[1:] {
+				row[aggregate.name] = value
+			}
+		}
 	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		metrics.managedNonNullPrefixRollups.Add(1)
