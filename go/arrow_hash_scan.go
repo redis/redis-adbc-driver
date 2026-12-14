@@ -147,6 +147,7 @@ type arrowHashScanMetrics struct {
 	nativeGroupedDecimalAnchorLookups, nativeGroupedDecimalAnchorSpillBuckets                                  atomic.Int64
 	nativeGroupedDecimalAnchorFallbacks                                                                        atomic.Int64
 	nativeGroupedDecimalSumPlans, nativeGroupedDecimalSumPartials, nativeGroupedDecimalSumGroups               atomic.Int64
+	nativeGroupedDecimalTopKPlans, nativeGroupedDecimalTopKInputs, nativeGroupedDecimalTopKRows                atomic.Int64
 	nativeGroupReceiveNanos, nativeGroupMergeNanos                                                             atomic.Int64
 	nativeGroupSubtotalNanos, nativeGroupHavingNanos, nativeGroupOutputNanos                                   atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
@@ -368,6 +369,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"native_grouped_decimal_sum_plans":    m.nativeGroupedDecimalSumPlans.Load(),
 		"native_grouped_decimal_sum_partials": m.nativeGroupedDecimalSumPartials.Load(),
 		"native_grouped_decimal_sum_groups":   m.nativeGroupedDecimalSumGroups.Load(),
+		"native_grouped_decimal_topk_plans":   m.nativeGroupedDecimalTopKPlans.Load(),
+		"native_grouped_decimal_topk_inputs":  m.nativeGroupedDecimalTopKInputs.Load(),
+		"native_grouped_decimal_topk_rows":    m.nativeGroupedDecimalTopKRows.Load(),
 		"native_group_merge_ns":               m.nativeGroupMergeNanos.Load(),
 		"native_group_subtotal_ns":            m.nativeGroupSubtotalNanos.Load(),
 		"native_group_having_ns":              m.nativeGroupHavingNanos.Load(),
