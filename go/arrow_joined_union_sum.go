@@ -512,8 +512,14 @@ func (e *executor) bindJoinedUnionSum(ctx context.Context, plan *selectPlan, wp 
 		meta := *leaf.meta
 		meta.join = &joined
 		meta.Columns = slices.Clone(meta.Columns)
+		// Match planJoin's logical columns so slots stay relation-qualified.
+		// The native binder resolves and checks physical fields on each item view.
 		for _, item := range dimensions {
-			meta.Columns = append(meta.Columns, item.view().Columns...)
+			for _, col := range item.base.Columns {
+				meta.Columns = append(meta.Columns, columnMeta{
+					Name: item.prefix + col.Name, label: col.outputName(), Type: col.Type, Nullable: true,
+				})
+			}
 		}
 		branchSum := *sum
 		branchSum.Args = []Expr{leaf.items[measure].expr}

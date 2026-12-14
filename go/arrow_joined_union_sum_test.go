@@ -154,12 +154,15 @@ func TestArrowJoinedUnionSumLive(t *testing.T) {
 		t.Setenv("REDIS_ARROW_JOINED_UNION_SUM", mode)
 		h.expectRows(joinedUnionSumQuery, want...)
 		m := projectedJoinMetrics(t, h, joinedUnionSumQuery)
-		if mode == "1" && m["managed_joined_union_arms"] != 3 || mode == "0" && m["managed_joined_union_arms"] != 0 {
+		// The three joined dimensions all expose a physical field named k.
+		// Their qualified logical slots must resolve to distinct native inputs.
+		if mode == "1" && (m["managed_joined_union_arms"] != 3 || m["managed_multi_join_attempts"] != 3 ||
+			m["managed_multi_join_plans"] != 3) || mode == "0" && m["managed_joined_union_arms"] != 0 {
 			t.Fatalf("mode %s: native UNION arms=%d admission=%#x native attempts=%d",
 				mode, m["managed_joined_union_arms"], m["managed_joined_union_admission"], m["managed_multi_join_attempts"])
 		}
 		firstArm := m["managed_joined_union_first_arm_admission"]
-		const requiredMilestones = joinedUnionNativeEntered | joinedUnionNativePrepareSent |
+		const requiredMilestones = joinedUnionNativeEntered | joinedUnionNativeProjection | joinedUnionNativePrepareSent |
 			joinedUnionNativePrepareAccepted | joinedUnionNativeProbeCompleted | joinedUnionNativeArmCompleted
 		if mode == "1" && firstArm&requiredMilestones != requiredMilestones ||
 			mode == "0" && firstArm != 0 || m["managed_joined_union_first_arm_failure"] != 0 {
