@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -263,6 +264,70 @@ func TestArrowSegmentTableJoinResults(t *testing.T) {
 	}
 }
 
+func TestArrowSegmentTableJoinProbeBatchBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		pages     int
+		depth     int
+		exchanges []int
+	}{
+		{"disabled", 17, 1, []int{1, 1, 1, 1, 1}},
+		{"default", 17, 2, []int{2, 2, 1}},
+		{"final at two commands", 8, 4, []int{1, 1}},
+		{"final at four commands", 16, 4, []int{2, 1, 1}},
+		{"partial final after four", 17, 4, []int{4, 1}},
+		{"depth two tail after four", 25, 4, []int{4, 2, 1}},
+		{"canonical full fact", 180, 4, []int{4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			table := &tableMeta{KeyPrefix: "probe:", SnapshotArrow: &arrowSegmentProjection{
+				Pages: make([]arrowSegmentBounds, tc.pages),
+			}}
+			pages := make([]int, tc.pages)
+			for i := range pages {
+				pages[i] = tc.pages - 1 - i
+				table.SnapshotArrow.Pages[i] = arrowSegmentBounds{Rows: 7, IPCBytes: 23}
+			}
+			build := []string{"dimension:page-2", "dimension:page-5"}
+			var exchanges []int
+			var terminal int
+			for start := 0; start < len(pages); {
+				batch := nextArrowTableJoinProbeBatch(table, pages[start:], build, "handle", tc.depth)
+				exchanges = append(exchanges, batch.size)
+				p := start
+				for i, req := range batch.requests[:batch.size] {
+					n := min(arrowTableJoinProbePages, len(pages)-p)
+					last := "0"
+					if p+n == len(pages) {
+						last = "1"
+						terminal++
+						if batch.size != 1 {
+							t.Fatal("terminal request was sent with other commands")
+						}
+					}
+					want := []string{arrowTableJoinCommand, "handle", last, strconv.Itoa(n)}
+					for _, page := range pages[p : p+n] {
+						want = append(want, arrowSegmentKey("probe:", page))
+					}
+					want = append(want, build...)
+					if !slices.Equal(req.args, want) || !req.discardAfterServerError || req.renewReadDeadline != (i > 0) ||
+						batch.pages[i] != n || batch.rows[i] != n*7 {
+						t.Fatalf("probe args or accounting = %v pages=%d rows=%d, want %v", req, batch.pages[i], batch.rows[i], want)
+					}
+					p += n
+				}
+				if batch.consumed != p-start || batch.ipcBytes != int64((p-start)*23) {
+					t.Fatalf("unexpected batch receipt: %+v", batch)
+				}
+				start = p
+			}
+			if terminal != 1 || !slices.Equal(exchanges, tc.exchanges) {
+				t.Fatalf("probe exchanges %v, terminal count %d, want %v and one", exchanges, terminal, tc.exchanges)
+			}
+		})
+	}
+}
+
 func TestArrowSegmentTableJoinProbePipeline(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 with REDIS_URI for an Arrow segment module database")
@@ -275,23 +340,31 @@ func TestArrowSegmentTableJoinProbePipeline(t *testing.T) {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
-	// Nine pages give two four-page non-final requests and a separate final one.
+	// Seventeen pages give four four-page non-final requests and a separate final one.
 	h.exec(`CREATE TABLE it_join_pipeline_fact AS SELECT
 		CAST(g % 4 AS INTEGER) AS k, CAST(2 AS INTEGER) AS qty
-		FROM generate_series(1,65537) AS s(g)`)
+		FROM generate_series(1,131073) AS s(g)`)
 	h.exec(`CREATE TABLE it_join_pipeline_dim AS
 		SELECT k,weight FROM (VALUES (0,2),(1,3),(3,4)) AS d(k,weight)`)
 	const query = `SELECT s.k,COUNT(*),SUM(s.qty*d.weight)
 		FROM it_join_pipeline_fact s LEFT JOIN it_join_pipeline_dim d ON s.k=d.k
 		GROUP BY s.k ORDER BY s.k`
-	want := []string{"0|16384|65536", "1|16385|98310", "2|16384|NULL", "3|16384|131072"}
+	want := []string{"0|32768|131072", "1|32769|196614", "2|32768|NULL", "3|32768|262144"}
 	for _, tc := range []struct {
+		name      string
 		gate      string
+		deep      string
 		pipelines int64
+		deepWaves int64
 		exchanges int64
-	}{{"0", 0, 3}, {"1", 1, 2}} {
-		t.Run(tc.gate, func(t *testing.T) {
-			t.Setenv("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE", tc.gate)
+	}{
+		{"disabled", "0", "1", 0, 0, 5},
+		{"default", "1", "0", 2, 0, 3},
+		{"deep", "1", "1", 1, 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(arrowTableJoinProbePipelineOption, tc.gate)
+			t.Setenv(arrowTableJoinProbeDeepPipelineOption, tc.deep)
 			h.expectRows(query, want...)
 			stmt, err := h.conn.NewStatement(h.ctx)
 			if err != nil {
@@ -318,7 +391,8 @@ func TestArrowSegmentTableJoinProbePipeline(t *testing.T) {
 			}
 			var metrics map[string]int64
 			if err := json.Unmarshal([]byte(raw), &metrics); err != nil ||
-				metrics["managed_table_join_plans"] != 1 || metrics["managed_table_join_probe_pages"] != 9 ||
+				metrics["managed_table_join_plans"] != 1 || metrics["managed_table_join_probe_pages"] != 17 ||
+				metrics["managed_table_join_probe_requests"] != 5 || metrics["managed_table_join_deep_pipelines"] != tc.deepWaves ||
 				metrics["managed_table_join_pipelines"] != tc.pipelines || metrics["wire_batches"] != tc.exchanges {
 				t.Fatalf("unexpected table join pipeline metrics: %s (%v)", raw, err)
 			}

@@ -103,6 +103,7 @@ type arrowHashScanMetrics struct {
 	managedJoinPredicatePrunedPages                                                                            atomic.Int64
 	managedTableJoinBuildPrunedPages                                                                           atomic.Int64
 	managedTableJoinPipelines                                                                                  atomic.Int64
+	managedTableJoinDeepPipelines, managedTableJoinProbeRequests                                               atomic.Int64
 	managedSegmentParallelBatches, costReoriented, costIndexPreferred                                          atomic.Int64
 	segmentPrefixAggregatePages, segmentPrefixAggregateRows, segmentPrefixAntiAggregatePages                   atomic.Int64
 	segmentPrefixAggregateWaves                                                                                atomic.Int64
@@ -420,7 +421,11 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_semijoin_pages":   m.computeSemiJoinPages.Load(),
 		"compute_fixed_pages":      m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
 
-		"managed_table_join_pipelines":          m.managedTableJoinPipelines.Load(),
+		"managed_table_join_pipelines": m.managedTableJoinPipelines.Load(),
+
+		"managed_table_join_deep_pipelines": m.managedTableJoinDeepPipelines.Load(),
+		"managed_table_join_probe_requests": m.managedTableJoinProbeRequests.Load(),
+
 		"managed_table_join_plans":              m.managedTableJoinPlans.Load(),
 		"managed_table_join_build_pages":        m.managedTableJoinBuildPages.Load(),
 		"managed_table_join_probe_pages":        m.managedTableJoinProbePages.Load(),
