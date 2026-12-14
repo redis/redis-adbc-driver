@@ -171,6 +171,9 @@ type arrowHashScanMetrics struct {
 	nativeTypedSumMergePlans, nativeTypedSumMergeGroups                                                        atomic.Int64
 	nativeTypedSumFinishPlans, nativeTypedSumFinishRows                                                        atomic.Int64
 	nativeTypedSumReductionsShared                                                                             atomic.Int64
+	nativeGroupedDecimalAnchorLookups, nativeGroupedDecimalAnchorSpillBuckets                                  atomic.Int64
+	nativeGroupedDecimalAnchorFallbacks                                                                        atomic.Int64
+	nativeGroupedDecimalSumPlans, nativeGroupedDecimalSumPartials, nativeGroupedDecimalSumGroups               atomic.Int64
 	nativeGroupReceiveNanos, nativeGroupMergeNanos                                                             atomic.Int64
 	nativeGroupSubtotalNanos, nativeGroupHavingNanos, nativeGroupOutputNanos                                   atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
@@ -181,6 +184,7 @@ type arrowHashScanMetrics struct {
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
+	positionalDecimalTopKPlans, positionalDecimalTopKInputRows, positionalDecimalTopKRetainedRows              atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 }
 
@@ -414,6 +418,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"shard_cursor_pages": m.shardCursorPages.Load(), "shard_cursor_rows": m.shardCursorRows.Load(),
 		"shard_cursor_search_pages": m.shardCursorSearchPages.Load(), "shard_cursor_aggregate_pages": m.shardCursorAggregatePages.Load(),
 
+		"window_partition_decimal_average_rows":    m.windowPartitionDecimalAverageRows.Load(),
+		"window_partition_decimal_average_results": m.windowPartitionDecimalAverageResults.Load(),
+
 		"bounded_join_search_cost_probes":         m.boundedJoinSearchCostProbes.Load(),
 		"bounded_join_search_cost_counts_skipped": m.boundedJoinSearchCostCountsSkipped.Load(),
 
@@ -451,6 +458,13 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_semijoin_pages":   m.computeSemiJoinPages.Load(),
 		"compute_fixed_pages":      m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
 
+		"native_grouped_decimal_sum_plans":            m.nativeGroupedDecimalSumPlans.Load(),
+		"native_grouped_decimal_sum_partials":         m.nativeGroupedDecimalSumPartials.Load(),
+		"native_grouped_decimal_sum_groups":           m.nativeGroupedDecimalSumGroups.Load(),
+		"native_grouped_decimal_anchor_lookups":       m.nativeGroupedDecimalAnchorLookups.Load(),
+		"native_grouped_decimal_anchor_spill_buckets": m.nativeGroupedDecimalAnchorSpillBuckets.Load(),
+		"native_grouped_decimal_anchor_fallbacks":     m.nativeGroupedDecimalAnchorFallbacks.Load(),
+
 		"managed_table_join_pipelines": m.managedTableJoinPipelines.Load(),
 
 		"managed_table_join_deep_pipelines": m.managedTableJoinDeepPipelines.Load(),
@@ -472,8 +486,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"positional_full_join_rows":      m.positionalFullJoinRows.Load(),
 		"positional_select_rows":         m.positionalSelectRows.Load(),
 
-		"window_partition_decimal_average_rows":    m.windowPartitionDecimalAverageRows.Load(),
-		"window_partition_decimal_average_results": m.windowPartitionDecimalAverageResults.Load(),
+		"positional_decimal_topk_plans":         m.positionalDecimalTopKPlans.Load(),
+		"positional_decimal_topk_input_rows":    m.positionalDecimalTopKInputRows.Load(),
+		"positional_decimal_topk_retained_rows": m.positionalDecimalTopKRetainedRows.Load(),
 	})
 	return string(b)
 }
