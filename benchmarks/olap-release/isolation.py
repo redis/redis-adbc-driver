@@ -909,6 +909,7 @@ def engine_worker(args):
                                     "managed_integer_range_group_plans",
                                     "managed_outer_fact_fixed_sums",
                                     "managed_candidate_key_count_joins", "managed_candidate_key_count_keys",
+                                    "compact_full_join_set_rows", "compact_full_join_set_hits", "compact_full_join_hash_probes",
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",
                                     "managed_join_column_comparisons", "managed_join_conditional_sums",
                                     "managed_join_predicate_pruned_pages", "managed_window_join_plans", "managed_window_join_groups",
