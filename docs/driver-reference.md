@@ -666,6 +666,19 @@ an explicit username/password URI in `$REDIS_URI`. Set credentials there rather 
 `-option key=value` (repeatable) sets a database option, such as
 `-option adbc.redis.read_timeout=30m`. Flags go before anything else.
 
+### Interrupting CLI operations
+
+Ctrl-C (SIGINT), or SIGTERM on systems that support it, cancels the current
+operation and allows up to 30 seconds for it to return and finish cleanup.
+The CLI exits 130 for SIGINT or 143 for SIGTERM, preserving any operation
+error reported during shutdown. A second signal exits immediately; expiry of
+the 30-second grace period also exits, with a warning that cleanup may be
+incomplete. The exit status follows the first signal.
+
+Cancellation does not roll back acknowledged writes or replay an operation.
+Inspect any partial-progress or uncertain-outcome diagnostics before deciding
+how to continue. Completed work remains subject to the normal command contract.
+
 ### Check collections
 
 Without `-prefix`, `check` lists collections from a 10,000-key sample, Search

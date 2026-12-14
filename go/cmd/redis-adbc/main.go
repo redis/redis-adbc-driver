@@ -61,10 +61,16 @@ func (e usageError) Error() string { return e.err.Error() }
 func (e usageError) Unwrap() error { return e.err }
 
 func main() {
-	err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr)
+	err := runWithSignals(func(ctx context.Context) error {
+		return run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	})
 	var ue usageError
+	var interrupted *interruption
 	switch {
 	case err == nil:
+	case errors.As(err, &interrupted):
+		fmt.Fprintf(os.Stderr, "redis-adbc: %v\n", err)
+		os.Exit(interrupted.exitCode())
 	case errors.Is(err, flag.ErrHelp):
 	case errors.As(err, &ue):
 		if !ue.printed {
