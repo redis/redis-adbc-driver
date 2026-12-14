@@ -907,6 +907,8 @@ def engine_worker(args):
                                     "window_prefix_aggregate_rows", "window_compact_sum_rows", "window_shared_frame_rows",
                                     "window_partition_decimal_average_rows", "window_partition_decimal_average_results",
                                     "positional_full_join_rows", "positional_select_rows",
+                                    "positional_left_join_plans", "positional_left_join_input_rows",
+                                    "positional_left_join_rows", "positional_left_join_retained_rows",
                                     "positional_decimal_ratio_plans", "positional_decimal_ratio_accepted",
                                     "positional_decimal_ratio_rejected", "positional_decimal_ratio_fallbacks",
                                     "positional_decimal_topk_plans", "positional_decimal_topk_input_rows",

@@ -73,6 +73,7 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 	var count int
 	var read func(int) map[string]Value
 	var joined bool
+	var leftInputs, leftJoinedRows int
 	if held, ok := heldPositionalRelation(req.meta); ok {
 		count = len(held.rows)
 		if count < 128 || !arrowReadOptimizationEnabled("REDIS_POSITIONAL_SELECT") {
@@ -83,10 +84,16 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 			scratchMemRow(scratch, held.names, held.rows[i])
 			return scratch
 		}
-	} else if req.meta.group == nil && req.meta.sourceKeys == nil && req.meta.lazy == nil && req.meta.view == nil &&
-		req.meta.join != nil && arrowReadOptimizationEnabled("REDIS_POSITIONAL_FULL_JOIN") {
+	} else if req.meta.group == nil && req.meta.sourceKeys == nil && req.meta.lazy == nil && req.meta.view == nil && req.meta.join != nil {
 		var err error
-		count, read, err = positionalFullJoin(ctx, req.meta.join)
+		switch {
+		case len(req.meta.join.items) == 3 && os.Getenv(positionalLeftJoinOption) == "1" &&
+			!plan.aggregate && !plan.windowed() && !plan.hasCorrelated() && ctx.Value(subBudgetKey{}) == nil:
+			count, read, leftInputs, err = positionalLeftJoin(ctx, req.meta.join)
+			leftJoinedRows = count
+		case arrowReadOptimizationEnabled("REDIS_POSITIONAL_FULL_JOIN"):
+			count, read, err = positionalFullJoin(ctx, req.meta.join)
+		}
 		if err != nil {
 			return nil, true, err
 		}
@@ -140,9 +147,15 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 	}
 
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-		if joined {
+		switch {
+		case leftInputs != 0:
+			metrics.positionalLeftJoinPlans.Add(1)
+			metrics.positionalLeftJoinInputRows.Add(int64(leftInputs))
+			metrics.positionalLeftJoinRows.Add(int64(leftJoinedRows))
+			metrics.positionalLeftJoinRetainedRows.Add(int64(count))
+		case joined:
 			metrics.positionalFullJoinRows.Add(int64(count))
-		} else {
+		default:
 			metrics.positionalSelectRows.Add(int64(count))
 		}
 	}
@@ -227,25 +240,26 @@ func positionalFullJoin(ctx context.Context, jp *joinPlan) (int, func(int) map[s
 		return 0, nil, err
 	}
 	scratch := make(map[string]Value, len(source.sides[0].names)+len(source.sides[1].names)+2)
-	fill := func(side positionalRelation, row int) {
-		if row < 0 {
-			for _, name := range side.names {
-				delete(scratch, name)
-			}
-			delete(scratch, side.presence)
-			return
-		}
-		scratchMemRow(scratch, side.names, side.rows[row])
-		if side.presence != "" {
-			scratch[side.presence] = boolValue(true)
-		}
-	}
 	return len(pairs), func(i int) map[string]Value {
 		pair := pairs[i]
-		fill(source.sides[0], pair.left)
-		fill(source.sides[1], pair.right)
+		fillPositionalJoinRow(scratch, source.sides[0], pair.left)
+		fillPositionalJoinRow(scratch, source.sides[1], pair.right)
 		return scratch
 	}, nil
+}
+
+func fillPositionalJoinRow(scratch map[string]Value, side positionalRelation, row int) {
+	if row < 0 {
+		for _, name := range side.names {
+			delete(scratch, name)
+		}
+		delete(scratch, side.presence)
+		return
+	}
+	scratchMemRow(scratch, side.names, side.rows[row])
+	if side.presence != "" {
+		scratch[side.presence] = boolValue(true)
+	}
 }
 
 type positionalFullJoinSource struct {
