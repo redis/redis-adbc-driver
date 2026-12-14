@@ -111,6 +111,7 @@ type arrowTableJoinProgram struct {
 	DateSets           []arrowTableJoinDateSet      `json:"date_in,omitempty"`
 	TextAny            [][]arrowMultiJoinTextFilter `json:"text_any,omitempty"`
 	Comparisons        []arrowJoinComparison        `json:"comparisons,omitempty"`
+	JoinedEqual        []arrowJoinedEqual           `json:"joined_equal,omitempty"`
 	GroupYears         []int                        `json:"group_years,omitempty"`
 	PreaggregateCounts bool                         `json:"preaggregate_counts,omitempty"`
 	SparseProbeKeys    bool                         `json:"sparse_probe_keys,omitempty"`
@@ -819,6 +820,16 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			witnessKeys = append(witnessKeys, arrowSegmentKey(probeTable.prefix(), page))
 		}
 	}
+	checkedThird, _ := ctx.Value(arrowThirdJoinPlanKey{}).(*arrowThirdJoin)
+	if checkedThird != nil && checkedThird.plan != plan {
+		checkedThird = nil
+	}
+	if direct.segmentJoinJoinedEqual && !e.store.restrictedReader && native == nil && compact == nil && grouping == nil && !keysOnly {
+		if equal, ok := checkedThird.nativeEquality(prepare, bound, program); ok {
+			program.JoinedEqual = []arrowJoinedEqual{equal}
+			prepare = arrowTableJoinJoinedEqualCommand
+		}
+	}
 	if bitmap != nil {
 		if !direct.segmentJoinBuildBitmap || prepare != arrowTableJoinProjectionCommand ||
 			native != nil || compact != nil || grouping != nil || keysOnly ||
@@ -860,7 +871,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		// set of fixed-width keys to reduce the join before materializing it.
 		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
 	}
-	if target, _ := ctx.Value(arrowThirdJoinPlanKey{}).(*selectPlan); target == plan {
+	if checkedThird != nil {
 		bound.groupLimit = min(bound.groupLimit, arrowThirdJoinTupleLimit)
 		bound.strictCountBatch = true
 	}
@@ -891,6 +902,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		for _, key := range witnessKeys {
 			args = append(args, key)
 		}
+		if prepare == arrowTableJoinJoinedEqualCommand {
+			checkedThird.nativeAttempted = true
+		}
 		command := prepare
 		if typedPayload != nil {
 			command = arrowTableJoinTypedGroupsCommand
@@ -911,6 +925,16 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		buildNanos := time.Since(buildStart).Nanoseconds()
 		if err != nil {
+			if prepare == arrowTableJoinJoinedEqualCommand {
+				// Only a definitive pre-retention refusal may continue with
+				// the ordinary SQL route. Never retry a native prepare.
+				if isDirectServerError(err) && (strings.HasPrefix(err.Error(), "ERR unknown command ") ||
+					err.Error() == "ERR invalid Arrow segment table join") {
+					checkedThird.nativeRefused = true
+					return false, nil
+				}
+				return true, arrowHashReadError(ctx, prepare, err)
+			}
 			// These definitive pre-prepare refusals cannot retain a V16 handle.
 			// An uncertain reply, malformed ACK or execution error follows the ordinary native path.
 			if prepare == arrowTableJoinBuildBitmapCommand && isDirectServerError(err) &&

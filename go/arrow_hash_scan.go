@@ -90,6 +90,7 @@ type arrowHashScanMetrics struct {
 	managedMixedWherePlans, managedMixedWhereGroups, managedMixedWhereLeaves                                   atomic.Int64
 	managedMixedWherePrefixPlans                                                                               atomic.Int64
 	managedLocalIntegerORPlans, managedLocalIntegerORGroups, managedExpandedJoinPlans                          atomic.Int64
+	managedThirdKeyNativeEqualityPlans                                                                         atomic.Int64
 	sharedCTERankNeighborPlans, sharedCTERankNeighborInputRows, sharedCTERankNeighborOutputRows                atomic.Int64
 	managedThirdKeyJoinPlans, managedThirdKeyJoinTuples, managedThirdKeyJoinMatchedRows                        atomic.Int64
 	managedIntegerRangeGroupPlans                                                                              atomic.Int64
@@ -276,6 +277,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_identical_rank_memberships":            m.managedIdenticalRankMemberships.Load(),
 		"managed_nonnull_prefix_rollups":                m.managedNonNullPrefixRollups.Load(),
 		"managed_nonnull_prefix_rollup_excluded_groups": m.managedNonNullPrefixRollupExcludedGroups.Load(),
+		"managed_third_key_native_equality_plans":       m.managedThirdKeyNativeEqualityPlans.Load(),
 		"managed_third_key_join_plans":                  m.managedThirdKeyJoinPlans.Load(),
 		"managed_third_key_join_tuples":                 m.managedThirdKeyJoinTuples.Load(),
 		"managed_third_key_join_matched_rows":           m.managedThirdKeyJoinMatchedRows.Load(),

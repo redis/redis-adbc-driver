@@ -6,20 +6,32 @@ package redis
 import (
 	"context"
 	"os"
+	"slices"
+
+	"github.com/apache/arrow-adbc/go/adbc"
 )
 
 const arrowThirdJoinTupleLimit = 4096
 const arrowThirdJoinDescriptorRows = 256
+const arrowThirdJoinNativeEqualityOption = "REDIS_ARROW_CHECKED_THIRD_JOIN_NATIVE_EQUALITY"
+
+const arrowTableJoinJoinedEqualCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V17"
+
+type arrowJoinedEqual struct {
+	Left  int `json:"left"`
+	Right int `json:"right"`
+}
 
 type arrowThirdJoinPlanKey struct{}
 
 type arrowThirdJoin struct {
-	plan          *selectPlan
-	where         wherePlan
-	descriptor    *joinItem
-	descriptorKey columnMeta
-	descriptors   []columnMeta
-	deferredKey   [2]columnMeta
+	plan                           *selectPlan
+	where                          wherePlan
+	descriptor                     *joinItem
+	descriptorKey                  columnMeta
+	descriptors                    []columnMeta
+	deferredKey                    [2]columnMeta
+	nativeAttempted, nativeRefused bool
 }
 
 func (e *executor) arrowCheckedThirdJoinAggregate(ctx context.Context, plan *selectPlan, wp wherePlan,
@@ -44,21 +56,71 @@ func (e *executor) arrowCheckedThirdJoinAggregate(ctx context.Context, plan *sel
 		return nil, false, cancelled(ctx)
 	}
 	count := &Func{Name: "COUNT", Star: true}
-	native := context.WithValue(ctx, arrowThirdJoinPlanKey{}, candidate.plan)
+	native := context.WithValue(ctx, arrowThirdJoinPlanKey{}, &candidate)
 	raw, used, err := e.arrowSegmentTableJoin(native, candidate.plan, candidate.where, []*Func{count}, nil)
 	if err != nil || !used {
+		if candidate.nativeAttempted && !candidate.nativeRefused {
+			if err == nil {
+				err = cancelled(ctx)
+			}
+			if err == nil {
+				err = errorf(adbc.StatusIO, "native checked-third join did not complete")
+			}
+			return nil, true, err
+		}
 		return nil, false, cancelled(ctx)
 	}
 	groups, matched, ok := finishArrowThirdJoin(ctx, e.newEnv(ctx, plan.meta.types(), nil), candidate, aggs, count, raw, descriptors)
 	if !ok {
+		// The native stream has fully completed. Leave the ordinary
+		// aggregate to report any SQL expression or group errors.
 		return nil, false, cancelled(ctx)
 	}
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+		if candidate.nativeAttempted {
+			m.managedThirdKeyNativeEqualityPlans.Add(1)
+		}
 		m.managedThirdKeyJoinPlans.Add(1)
 		m.managedThirdKeyJoinTuples.Add(int64(len(raw)))
 		m.managedThirdKeyJoinMatchedRows.Add(matched)
 	}
 	return groups, true, nil
+}
+
+// The deferred equality already belongs to the private grouping. Resolve it
+// through that exact binding without adding fields or changing the grouping.
+func (c *arrowThirdJoin) nativeEquality(prepare string, bound arrowFixedBinding, program arrowTableJoinProgram) (arrowJoinedEqual, bool) {
+	if c == nil || os.Getenv(arrowThirdJoinNativeEqualityOption) != "1" ||
+		prepare != arrowTableJoinProjectionCommand || len(program.Dimensions) != 4 || program.Left ||
+		program.PreaggregateCounts || program.Witness != nil || len(program.WhereArms) != 0 ||
+		slices.ContainsFunc(program.Dimensions, func(d arrowMultiJoinDimension) bool { return d.Left || d.Anti }) {
+		return arrowJoinedEqual{}, false
+	}
+	var slots [2]int
+	for i, key := range c.deferredKey {
+		group := slices.Index(bound.groups, key)
+		if group < 0 || group >= len(bound.spec.Groups) || !key.Type.Kind.isInteger() ||
+			key.Encoding != "" || key.Type.Alias != "" || key.MissingThrough != 0 {
+			return arrowJoinedEqual{}, false
+		}
+		slot := bound.spec.Groups[group]
+		if slot < 0 || slot >= len(program.Fields) || slot >= len(program.Aggregate.Scales) {
+			return arrowJoinedEqual{}, false
+		}
+		field, scale := program.Fields[slot], program.Aggregate.Scales[slot]
+		// Field name and relation are already resolved from the immutable
+		// projection by bindArrowMultiJoinOrdered. V17 also verifies Int64
+		// Arrow arrays when the corresponding pages are opened.
+		if field.Build || field.TextCase != nil || scale == nil || *scale != 0 ||
+			field.Relation < 0 || field.Relation > len(program.Dimensions) {
+			return arrowJoinedEqual{}, false
+		}
+		slots[i] = slot
+	}
+	if program.Fields[slots[0]].Relation == program.Fields[slots[1]].Relation {
+		return arrowJoinedEqual{}, false
+	}
+	return arrowJoinedEqual{Left: min(slots[0], slots[1]), Right: max(slots[0], slots[1])}, true
 }
 
 func bindArrowThirdJoin(plan *selectPlan, wp wherePlan, aggs []*Func) (arrowThirdJoin, bool) {

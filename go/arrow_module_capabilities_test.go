@@ -16,6 +16,8 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	joinedEqual                                                                          bool
+	optionalCommands                                                                     []string
 	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
@@ -42,6 +44,12 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 		}
 		h.calls++
 		optional := !strings.EqualFold(fmt.Sprint(args[2]), "ARROW.HMGET")
+		if optional {
+			h.optionalCommands = nil
+			for _, arg := range args[2:] {
+				h.optionalCommands = append(h.optionalCommands, fmt.Sprint(arg))
+			}
+		}
 		reply := make([]any, len(args)-2)
 		for i, argument := range args[2:] {
 			name := strings.ToUpper(fmt.Sprint(argument))
@@ -65,6 +73,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinDateSets
 			case arrowDecimalCohortCommand:
 				present = h.decimalCohort
+			case arrowTableJoinJoinedEqualCommand:
+				present = h.joinedEqual
 			case arrowTableJoinMixedWhereCommand:
 				present = h.mixedWhere
 			case arrowTableJoinMixedWherePrefixCommand:
@@ -533,6 +543,41 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 				if replies.calls != 2 || client.segmentPositiveJoin != wantPositive || client.segmentGroupKeys != wantKeys || client.segmentJoinDrop != wantDrop || client.segmentJoinIntRanges != wantRange || client.segmentDecimalCohort != wantDecimal || client.segmentJoinDateSets != wantDates {
 					t.Fatalf("calls=%d positive=%v group keys=%v drop=%v range=%v decimal=%v dates=%v, want calls=2 positive=%v group keys=%v drop=%v range=%v decimal=%v dates=%v",
 						replies.calls, client.segmentPositiveJoin, client.segmentGroupKeys, client.segmentJoinDrop, client.segmentJoinIntRanges, client.segmentDecimalCohort, client.segmentJoinDateSets, wantPositive, wantKeys, wantDrop, wantRange, wantDecimal, wantDates)
+				}
+			})
+		}
+	}
+}
+
+func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
+	for mask := 0; mask < 8; mask++ {
+		for limit := 34; limit <= 36; limit++ {
+			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
+				client := newDirectRedisClient(nil, timeouts{})
+				replies := &arrowModuleCapabilityReplies{
+					optionalLimit: limit, joinedEqual: mask&1 != 0, buildBitmap: mask&2 != 0,
+					missingProjection: mask&4 != 0, mixedWhere: true,
+					prefixKeys: true, joinMixedWherePrefix: true, typedGroups: true,
+				}
+				client.AddHook(replies)
+				if err := checkArrowModule(t.Context(), client); err != nil {
+					t.Fatal(err)
+				}
+				if len(replies.optionalCommands) != 36 ||
+					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
+					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
+					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
+					replies.optionalCommands[33] != arrowTableJoinTypedGroupsCommand ||
+					replies.optionalCommands[34] != arrowTableJoinBuildBitmapCommand ||
+					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand {
+					t.Fatal("V17 disturbed the main capability order")
+				}
+				projection := !replies.missingProjection
+				if client.segmentJoinJoinedEqual != (limit >= 36 && replies.joinedEqual && projection) ||
+					client.segmentJoinBuildBitmap != (limit >= 35 && replies.buildBitmap && projection) ||
+					client.segmentJoinMixedWhere != projection || !client.segmentPrefixKeys ||
+					client.segmentJoinMixedWherePrefix != projection || !client.segmentJoinTypedGroups {
+					t.Fatalf("incorrect independent V16/V17 or prior capabilities for %+v", replies)
 				}
 			})
 		}
