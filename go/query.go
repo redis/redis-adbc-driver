@@ -2671,10 +2671,19 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	if err != nil {
 		return nil, err
 	}
+	var distinctFinish *compactDistinctAntiFinish
 	if !ok {
-		groups, err = e.driverAggregate(ctx, plan, wp, aggs, params)
+		driverCtx := ctx
+		distinctFinish = e.bindCompactDistinctAntiFinish(ctx, plan, aggs)
+		if distinctFinish != nil {
+			driverCtx = context.WithValue(ctx, compactDistinctAntiFinishKey{}, distinctFinish)
+		}
+		groups, err = e.driverAggregate(driverCtx, plan, wp, aggs, params)
 		if err != nil {
 			return nil, err
+		}
+		if distinctFinish != nil && distinctFinish.rows != nil {
+			return distinctFinish.rows, nil
 		}
 	}
 	if len(plan.outerAggs) > 0 {
@@ -2689,6 +2698,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		}
 	}
 
+	var distinctOutputStart time.Time
+	if distinctFinish != nil && distinctFinish.legacyUsed {
+		distinctOutputStart = time.Now()
+	}
 	kept := groups
 	var phase *arrowHashScanMetrics
 	var started time.Time
@@ -2795,6 +2808,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	}
 	if phase != nil {
 		phase.nativeGroupOutputNanos.Add(time.Since(started).Nanoseconds())
+	}
+	if distinctFinish != nil && distinctFinish.legacyUsed {
+		distinctFinish.metrics.compactDistinctAntiOutputNanos.Add(
+			(distinctFinish.legacyMaterialized + time.Since(distinctOutputStart)).Nanoseconds())
 	}
 	return rows, nil
 }

@@ -50,6 +50,7 @@ type arrowHashScanMetrics struct {
 	managedJoinRangeCostFilters, managedJoinOrCostFilters, managedJoinSetPairCostPairs                         atomic.Int64
 	projectedDistinctAntiGroups                                                                                atomic.Int64
 	compactProjectedDistinctAntiPlans                                                                          atomic.Int64
+	compactDistinctAntiFinishPlans, compactDistinctAntiFinishRows, compactDistinctAntiOutputNanos              atomic.Int64
 	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
 	managedFixedPartialGroupMemoHits, managedJoinGroupMemoHits                                                 atomic.Int64
@@ -189,6 +190,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_native_positive_bitmap_bytes": m.segmentNativePositiveBitmapBytes.Load(),
 
 		"compact_projected_distinct_anti_plans": m.compactProjectedDistinctAntiPlans.Load(),
+		"compact_distinct_anti_finish_plans":    m.compactDistinctAntiFinishPlans.Load(),
+		"compact_distinct_anti_finish_rows":     m.compactDistinctAntiFinishRows.Load(),
+		"compact_distinct_anti_output_ns":       m.compactDistinctAntiOutputNanos.Load(),
 
 		"segment_semijoin_witness_pages_pruned":      m.segmentSemiWitnessPruned.Load(),
 		"segment_semijoin_witness_request_key_bytes": m.segmentSemiWitnessKeyBytes.Load(),
