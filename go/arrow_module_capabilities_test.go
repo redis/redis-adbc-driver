@@ -17,6 +17,7 @@ import (
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
 	groupKeys                                                                            bool
+	prefixKeys                                                                           bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
 	wideProjections                                                                      bool
@@ -74,6 +75,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = !h.missingV5
 			case arrowSegmentGroupKeysCommand:
 				present = h.groupKeys
+			case arrowSegmentPrefixKeysCommand:
+				present = h.prefixKeys
 			case arrowTableJoinIntRangeCommand:
 				present = h.intRanges
 			case arrowPositiveJoinPlanCommand:
@@ -226,6 +229,31 @@ func TestArrowModulePrefixAndTextAnyCapabilitiesAreIndependent(t *testing.T) {
 					client.segmentJoinTextAny, client.segmentPrefixAggregate, tc.wantTextAny, tc.wantPrefix)
 			}
 		})
+	}
+}
+
+func TestArrowModulePrefixKeysCapabilityIsIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		keys, aggregate, mixed bool
+		replyLimit             int
+	}{
+		{true, false, false, 32},
+		{false, true, true, 32},
+		{true, true, true, 31},
+		{true, true, true, 18},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			prefixKeys: tc.keys, prefixAggregate: tc.aggregate, mixedWhere: tc.mixed, optionalLimit: tc.replyLimit,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if client.segmentPrefixKeys != (tc.keys && tc.replyLimit >= 32) ||
+			client.segmentPrefixAggregate != tc.aggregate ||
+			client.segmentJoinMixedWhere != (tc.mixed && tc.replyLimit >= 31) {
+			t.Fatalf("wrong PREFIXKEYS/PREFIXAGG/V13 negotiation for %+v", tc)
+		}
 	}
 }
 
