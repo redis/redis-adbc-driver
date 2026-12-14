@@ -12,6 +12,46 @@
       "mixed_where_arms"
     ]
   },
+  "collector_provenance": {
+    "executable_ast_equal_without_that_assignment": true,
+    "frozen_isolation_sha256": "47bb7cfd70b67870f2b5868e37697aef7c2b8d30a5881711515259f0f5b07e30",
+    "frozen_literal_key_count": 199,
+    "git_isolation_sha256": "1ed895fe42f2ca3e070179f8e01b18b45397c650cc9e17f9555dbc41bb0e8454",
+    "git_literal_key_count": 223,
+    "keys_only_in_frozen_collector": [
+      "managed_disjoint_group_branches"
+    ],
+    "keys_only_in_git_collector": [
+      "compact_item_having_pairs",
+      "compact_item_having_plans",
+      "compact_joined_set_arms",
+      "compact_witness_count_rows",
+      "cte_derived_union_distinct_pushes",
+      "lowered_date_memberships",
+      "managed_compact_anti_group_plans",
+      "managed_join_anti_plans",
+      "managed_join_date_sets",
+      "managed_join_sparse_membership_skips",
+      "managed_singleton_cross_plans",
+      "managed_v10_join_plans",
+      "native_witness_join_build_ns",
+      "native_witness_join_dense_cells",
+      "native_witness_join_pages",
+      "native_witness_join_partial_groups",
+      "native_witness_join_plans",
+      "native_witness_join_pruned_rows",
+      "native_witness_join_state_bytes",
+      "ordered_prefix_arm_sum_rows",
+      "ordered_prefix_full_join_rows",
+      "projected_union_operand_arms",
+      "projected_union_operand_tuples",
+      "segment_range_retained_groups",
+      "shared_union_distincts"
+    ],
+    "only_changed_ast_assignment": "performance_keys",
+    "same_frozen_collector_in_both_phases": true,
+    "shared_compute_keys_unchanged": true
+  },
   "fixture": {
     "canonical_recheck_status": "not_needed",
     "identical_driver_library": true,
