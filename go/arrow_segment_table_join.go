@@ -743,6 +743,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		// set of fixed-width keys to reduce the join before materializing it.
 		bound.groupLimit = min(arrowWindowJoinMaxGroups, arrowWindowJoinMaxAccumulators/len(aggs))
 	}
+	if target, _ := ctx.Value(arrowThirdJoinPlanKey{}).(*selectPlan); target == plan {
+		bound.groupLimit = min(bound.groupLimit, arrowThirdJoinTupleLimit)
+		bound.strictCountBatch = true
+	}
 	if compact != nil && !compact.init(bound) {
 		return nil, false, nil
 	}
