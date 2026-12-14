@@ -96,6 +96,7 @@ type arrowHashScanMetrics struct {
 	nativeWitnessJoinPlans, nativeWitnessJoinPages, nativeWitnessJoinPartialGroups                             atomic.Int64
 	nativeWitnessJoinPrunedRows, nativeWitnessJoinStateBytes                                                   atomic.Int64
 	nativeWitnessJoinBuildNanos, nativeWitnessJoinDenseCells                                                   atomic.Int64
+	managedTableJoinBuildBitmapPlans, managedTableJoinBuildBitmapKeys, managedTableJoinBuildBitmapBytes        atomic.Int64
 	managedV4JoinPlans, managedDerivedJoinPlans                                                                atomic.Int64
 	managedV10JoinPlans, managedJoinDateSets                                                                   atomic.Int64
 	managedWindowJoinPlans, managedWindowJoinGroups                                                            atomic.Int64
@@ -285,6 +286,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_singleton_cross_plans":        m.managedSingletonCrossPlans.Load(),
 		"managed_join_anti_plans":              m.managedJoinAntiPlans.Load(),
 		"managed_compact_anti_group_plans":     m.managedCompactAntiGroupPlans.Load(),
+
+		"managed_table_join_build_bitmap_plans": m.managedTableJoinBuildBitmapPlans.Load(),
+		"managed_table_join_build_bitmap_keys":  m.managedTableJoinBuildBitmapKeys.Load(),
+		"managed_table_join_build_bitmap_bytes": m.managedTableJoinBuildBitmapBytes.Load(),
 
 		"managed_compact_text_join_count_plans":  m.managedCompactTextJoinCountPlans.Load(),
 		"managed_compact_text_join_count_groups": m.managedCompactTextJoinCountGroups.Load(),

@@ -670,6 +670,8 @@ type semiResult struct {
 	projectedWitness   *semiWitnessSet
 	projectedKeys      *segmentSemiKeys
 	joinedKeys         map[int64]struct{}
+	joinedKeysScope    *snapshotScope
+	joinedKeysPin      *snapshotPin
 	projectedErr       error
 	projectedAttempted bool
 	eager              bool // build before reading the outer rows (small or in memory)

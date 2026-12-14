@@ -2607,6 +2607,9 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params)
 	}
 	if !ok && err == nil {
+		groups, ok, err = e.arrowJoinedExistsBuildBitmap(ctx, plan, wp, aggs, params)
+	}
+	if !ok && err == nil {
 		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
 	}
 	if !ok && err == nil {

@@ -117,8 +117,9 @@ type arrowTableJoinProgram struct {
 	Execution          *arrowTableJoinExecution     `json:"execution,omitempty"`
 	Witness            *arrowTableJoinWitness       `json:"witness,omitempty"`
 
-	IntegerAny [][]arrowLocalIntegerPredicate `json:"integer_any,omitempty"`
-	WhereArms  [][][]arrowMixedWhereAtom      `json:"where_arms,omitempty"`
+	IntegerAny    [][]arrowLocalIntegerPredicate `json:"integer_any,omitempty"`
+	WhereArms     [][][]arrowMixedWhereAtom      `json:"where_arms,omitempty"`
+	IntegerBitmap *arrowBuildBitmap              `json:"integer_bitmap,omitempty"`
 }
 
 // Each accepted dictionary decision belongs to one predicate leaf on one
@@ -598,15 +599,20 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	var ok bool
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
+	bitmap := joinedExistsBuildBitmapFor(ctx, plan)
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinAllCapabilities(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+		var order []int
+		if bitmap != nil {
+			order = bitmap.order[:]
+		}
+		bound, program, choice, ok = bindArrowMultiJoinWithOrder(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
 			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
 			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
 			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
 			direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
 			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1",
 			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
-			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled())
+			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(), order)
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -807,6 +813,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			witnessKeys = append(witnessKeys, arrowSegmentKey(probeTable.prefix(), page))
 		}
 	}
+	if bitmap != nil {
+		if !direct.segmentJoinBuildBitmap || prepare != arrowTableJoinProjectionCommand ||
+			native != nil || compact != nil || grouping != nil || keysOnly ||
+			!applyJoinedExistsBuildBitmap(&bound, &program, bitmap, choice) {
+			return nil, false, nil
+		}
+		prepare = arrowTableJoinBuildBitmapCommand
+	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
 		return nil, false, nil
@@ -854,6 +868,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
 		buildNanos := time.Since(buildStart).Nanoseconds()
 		if err != nil {
+			// These definitive pre-prepare refusals cannot retain a V16 handle.
+			// An uncertain reply, malformed ACK or execution error follows the ordinary native path.
+			if prepare == arrowTableJoinBuildBitmapCommand && isDirectServerError(err) &&
+				(strings.HasPrefix(err.Error(), "ERR unknown command ") || err.Error() == "ERR invalid Arrow segment table join") {
+				return false, nil
+			}
 			if native != nil && (strings.HasPrefix(err.Error(), "ERR unknown command") ||
 				strings.HasPrefix(err.Error(), "NOPERM ") || err.Error() == "ERR invalid Arrow segment table join") {
 				return false, nil

@@ -19,6 +19,7 @@ type arrowModuleCapabilityReplies struct {
 	groupKeys                                                                            bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
+	buildBitmap, missingJoinExecution                                                    bool
 	wideProjections                                                                      bool
 	intRanges, positivePlan, positiveExecute, missingProjection                          bool
 	optionalLimit                                                                        int
@@ -66,6 +67,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.decimalCohort
 			case arrowTableJoinMixedWhereCommand:
 				present = h.mixedWhere
+			case arrowTableJoinBuildBitmapCommand:
+				present = h.buildBitmap
+			case arrowTableJoinExecutionCommand:
+				present = !h.missingJoinExecution
 			case arrowTableJoinIntegerORCommand:
 				present = h.localIntegerOR
 			case arrowTableJoinDropCommand:
@@ -499,6 +504,32 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 						replies.calls, client.segmentPositiveJoin, client.segmentGroupKeys, client.segmentJoinDrop, client.segmentJoinIntRanges, client.segmentDecimalCohort, client.segmentJoinDateSets, wantPositive, wantKeys, wantDrop, wantRange, wantDecimal, wantDates)
 				}
 			})
+		}
+	}
+}
+
+func TestArrowModuleBuildBitmapCapabilityAppended(t *testing.T) {
+	for _, tc := range []struct {
+		limit                    int
+		bitmap, noV2, noV4, want bool
+	}{
+		{31, true, false, false, false},
+		{32, false, false, false, false},
+		{32, true, false, false, true},
+		{32, true, true, false, false},
+		{32, true, false, true, false},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			optionalLimit: tc.limit, buildBitmap: tc.bitmap, missingJoinExecution: tc.noV2,
+			missingProjection: tc.noV4, positivePlan: true, positiveExecute: true, mixedWhere: true,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if client.segmentJoinBuildBitmap != tc.want || !client.segmentPositiveJoin ||
+			client.segmentJoinMixedWhere != (!tc.noV2 && !tc.noV4) {
+			t.Fatalf("incorrect independent capabilities for %+v", tc)
 		}
 	}
 }
