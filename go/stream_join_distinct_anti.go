@@ -114,6 +114,16 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 	}
 
 	where := andAll(terms)
+	projection := e.projectedDistinctAntiPlan(ctx, plan, key, columns)
+	if compact := bindCompactDistinctAnti(projection, columns, key, blocked, count); compact != nil {
+		groups, used, err := e.readProjectedDistinctAntiGroups(ctx, projection, where, params, compact)
+		if used || err != nil {
+			return groups, used, err
+		}
+		// Both native consumers use the same join program. Do not send it
+		// again after a native refusal.
+		projection = nil
+	}
 	type distinctGroup struct {
 		rep  map[string]Value
 		keys map[int64]struct{}
@@ -157,7 +167,7 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 		}
 		return nil
 	}
-	partials, used, err := e.projectedDistinctAntiGroups(ctx, plan, where, key, columns, params)
+	partials, used, err := e.readProjectedDistinctAntiGroups(ctx, projection, where, params, nil)
 	if used && err == nil {
 		for _, partial := range partials {
 			if err = consume(partial.rep); err != nil {
@@ -199,20 +209,30 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 
 // The grouped native join can return a single tuple per distinct supplier
 // and group. The driver keeps the ordinary NULL-aware NOT IN and COUNT rules.
-func (e *executor) projectedDistinctAntiGroups(ctx context.Context, plan *selectPlan, where Expr,
-	key columnMeta, columns []columnMeta, params []Value,
-) ([]aggGroup, bool, error) {
+func (e *executor) projectedDistinctAntiPlan(ctx context.Context, plan *selectPlan, key columnMeta, columns []columnMeta) *selectPlan {
 	if os.Getenv("REDIS_ARROW_PROJECTED_DISTINCT_ANTI") != "1" || len(columns) > 3 ||
 		len(plan.meta.join.items) != 2 || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentJoinIntegerSets ||
 		slices.ContainsFunc(columns, func(col columnMeta) bool { return col.Name == key.Name }) {
-		return nil, false, nil
+		return nil
 	}
 	groupBy := append(slices.Clone(plan.sel.GroupBy), &ColumnRef{Name: key.Name})
-	projection := &selectPlan{meta: plan.meta, sel: &SelectStmt{GroupBy: groupBy}}
-	grouped, used, err := e.arrowSegmentTableJoin(context.WithValue(ctx, projectedDistinctAntiKey{}, true),
-		projection, wherePlan{residual: where}, []*Func{{Name: "COUNT", Star: true}}, params)
-	if used && err == nil {
+	return &selectPlan{meta: plan.meta, sel: &SelectStmt{GroupBy: groupBy}}
+}
+
+func (e *executor) readProjectedDistinctAntiGroups(ctx context.Context, projection *selectPlan, where Expr,
+	params []Value, compact *compactDistinctAntiCapture,
+) ([]aggGroup, bool, error) {
+	if projection == nil {
+		return nil, false, nil
+	}
+	ctx = context.WithValue(ctx, projectedDistinctAntiKey{}, true)
+	if compact != nil {
+		ctx = context.WithValue(ctx, compactDistinctAntiContextKey{}, compact)
+	}
+	grouped, used, err := e.arrowSegmentTableJoin(ctx, projection, wherePlan{residual: where},
+		[]*Func{{Name: "COUNT", Star: true}}, params)
+	if compact == nil && used && err == nil {
 		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 			m.projectedDistinctAntiGroups.Add(int64(len(grouped)))
 		}

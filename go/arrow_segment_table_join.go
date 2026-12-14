@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -1023,6 +1024,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		return nil, used, err
 	}
+	if capture, _ := ctx.Value(compactDistinctAntiContextKey{}).(*compactDistinctAntiCapture); capture != nil {
+		return capture.run(ctx, plan, bound, aggs, read)
+	}
 	if capture := compactFullJoinCaptureFor(ctx, plan); capture != nil && keysOnly {
 		used, err := capture.read(ctx, bound, read)
 		return nil, used, err
@@ -1074,8 +1078,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, used, err
 		}
 	}
+	bound.memoPartialGroups = multi && os.Getenv("REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO") == "1"
 	if capture, _ := ctx.Value(projectedRollupAverageKey{}).(*projectedRollupAverage); capture != nil && capture.plan == plan {
-		capture.groups, used, err = mergeArrowFixedGroupStates(bound, aggs, read)
+		capture.groups, used, err = mergeArrowFixedGroupStates(ctx, bound, aggs, read)
 		return nil, used, err
 	}
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)

@@ -47,3 +47,16 @@ with the focused capability tests and `go vet` again.
 
 Final negotiation merge validation: `TestArrowModule` passed (0.815 s),
 `go vet ./...` passed, and staged diff whitespace checks passed.
+
+
+## Further main synchronization, 2026-12-13
+
+Main `ce49c7fa448357aee9db0723b670f162490882a9` adds decimal-cohort
+negotiation at position 26. Preserve that command and its segment-reduce
+prerequisite; append GROUPKEYS at position 27. Expand the independent probe
+matrix to 64 presence combinations and reply lengths 0 through 28, retaining
+all earlier regression coverage. Only `go/database.go` conflicted in this merge.
+
+Validation passed: focused capability tests (final rerun 0.795 s),
+`go vet ./...`, formatting and staged whitespace checks. Historical full unit-only passes above retain their
+actual revisions. No live Redis Software/Arrow tests or benchmarks are claimed.

@@ -16,6 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	decimalCohort                                                      bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
 	compact, joinAnti, joinDrop                                        bool
 	wideProjections                                                    bool
@@ -64,6 +65,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinDrop
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
+			case arrowDecimalCohortCommand:
+				present = h.decimalCohort
 			case arrowSegmentGroupKeysCommand:
 				present = h.groupKeys
 			case arrowTableJoinIntRangeCommand:
@@ -361,11 +364,11 @@ func TestArrowModuleTableJoinDropRequiresAdvertisement(t *testing.T) {
 // Probe by name so a merge cannot silently alias GROUPKEYS with positive
 // semijoin or join-plan cleanup. Every shortened reply must remain safe.
 func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testing.T) {
-	for mask := 0; mask < 32; mask++ {
-		for limit := 0; limit <= 27; limit++ {
+	for mask := 0; mask < 64; mask++ {
+		for limit := 0; limit <= 28; limit++ {
 			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
 				replies := &arrowModuleCapabilityReplies{positivePlan: mask&1 != 0,
-					positiveExecute: mask&2 != 0, groupKeys: mask&4 != 0, joinDrop: mask&8 != 0, intRanges: mask&16 != 0, optionalLimit: limit}
+					positiveExecute: mask&2 != 0, groupKeys: mask&4 != 0, joinDrop: mask&8 != 0, intRanges: mask&16 != 0, decimalCohort: mask&32 != 0, optionalLimit: limit}
 				client := newDirectRedisClient(nil, timeouts{})
 				client.AddHook(replies)
 				if err := checkArrowModule(context.Background(), client); err != nil {
@@ -374,10 +377,11 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 				wantPositive := replies.positivePlan && replies.positiveExecute && limit >= 24
 				wantDrop := replies.joinDrop && limit >= 26
 				wantRange := replies.intRanges && limit >= 25
-				wantKeys := replies.groupKeys && limit >= 27
-				if replies.calls != 2 || client.segmentPositiveJoin != wantPositive || client.segmentGroupKeys != wantKeys || client.segmentJoinDrop != wantDrop || client.segmentJoinIntRanges != wantRange {
-					t.Fatalf("calls=%d positive=%v group keys=%v drop=%v, want calls=2 positive=%v group keys=%v drop=%v",
-						replies.calls, client.segmentPositiveJoin, client.segmentGroupKeys, client.segmentJoinDrop, wantPositive, wantKeys, wantDrop)
+				wantDecimal := replies.decimalCohort && limit >= 27
+				wantKeys := replies.groupKeys && limit >= 28
+				if replies.calls != 2 || client.segmentPositiveJoin != wantPositive || client.segmentGroupKeys != wantKeys || client.segmentJoinDrop != wantDrop || client.segmentJoinIntRanges != wantRange || client.segmentDecimalCohort != wantDecimal {
+					t.Fatalf("calls=%d positive=%v group keys=%v drop=%v range=%v decimal=%v, want calls=2 positive=%v group keys=%v drop=%v range=%v decimal=%v",
+						replies.calls, client.segmentPositiveJoin, client.segmentGroupKeys, client.segmentJoinDrop, client.segmentJoinIntRanges, client.segmentDecimalCohort, wantPositive, wantKeys, wantDrop, wantRange, wantDecimal)
 				}
 			})
 		}
