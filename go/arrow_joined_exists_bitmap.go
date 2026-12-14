@@ -140,7 +140,7 @@ func bindJoinedExistsBuildBitmap(plan *selectPlan, aggs []*Func) (*joinedExistsB
 	leaves, terms, ok := joinedExistsBitmapTerms(plan.sel.Where)
 	if !ok || len(joins.items) != 3 || len(joins.merged) != 0 || len(joins.unseen) != 0 ||
 		len(plan.sel.GroupBy) != 6 || plan.grouping != nil || plan.having != nil || plan.windowed() ||
-		len(plan.outerAggs) != 0 || len(plan.extraNeed) != 0 || plan.distinct || len(aggs) == 0 {
+		len(plan.outerAggs) != 0 || plan.distinct || len(aggs) == 0 {
 		return nil, leaves, false
 	}
 	var views [3]*tableMeta
@@ -244,11 +244,47 @@ func bindJoinedExistsBuildBitmap(plan *selectPlan, aggs []*Func) (*joinedExistsB
 		}
 	}
 
+	native := joinedExistsBitmapNativePlan(plan, ref.name, terms, groups, aggs)
+	if native == nil {
+		return nil, leaves, false
+	}
+	return &joinedExistsBuildBitmap{native: native, order: [3]int{probe, customer, address},
+		key: key, field: physical.field()}, leaves, true
+}
+
+// The original binder retains the customer key for the three correlated
+// EXISTS expressions. The private plan can drop that need only when the
+// replaced formula is its sole consumer. Keep the original plan available
+// for the ordinary residual on a refusal.
+func joinedExistsBitmapNativePlan(plan *selectPlan, key string, terms []Expr, groups map[string]bool, aggs []*Func) *selectPlan {
+	for name := range plan.extraNeed {
+		if name != key {
+			return nil
+		}
+	}
+	for _, item := range plan.items {
+		if containsSubquery(item.expr) {
+			return nil
+		}
+	}
+	for _, order := range plan.order {
+		if containsSubquery(order.expr) {
+			return nil
+		}
+	}
+	if containsSubquery(plan.sel.LimitExpr) || containsSubquery(plan.sel.OffsetExpr) {
+		return nil
+	}
 	native, selectCopy := *plan, *plan.sel
 	selectCopy.Where = andAll(terms)
 	native.sel = &selectCopy
-	return &joinedExistsBuildBitmap{native: &native, order: [3]int{probe, customer, address},
-		key: key, field: physical.field()}, leaves, true
+	native.extraNeed = nil // The guard proves that the consumed key is the only possible entry.
+	for name := range aggregateRepresentativeNeed(&native, aggs) {
+		if !groups[name] {
+			return nil
+		}
+	}
+	return &native
 }
 
 func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selectPlan, wp wherePlan,

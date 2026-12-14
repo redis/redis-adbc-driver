@@ -146,3 +146,61 @@ func TestJoinedExistsBuildBitmapBoundShape(t *testing.T) {
 		t.Fatal("accepted a leaf with a different correlation key")
 	}
 }
+
+func TestJoinedExistsBuildBitmapConsumesBoundDependency(t *testing.T) {
+	const from = `
+		FROM c, a, d
+		WHERE c.a = a.k AND c.d = d.k
+		  AND EXISTS (SELECT * FROM s, date_dim dt WHERE s.ck = c.k AND s.dt = dt.k)
+		  AND (EXISTS (SELECT * FROM w, date_dim dt WHERE w.ck = c.k AND w.dt = dt.k)
+		    OR EXISTS (SELECT * FROM x, date_dim dt WHERE x.ck = c.k AND x.dt = dt.k))
+		GROUP BY a.state, d.gender, d.status, d.deps, d.employed, d.college`
+	const sources = `
+		WITH c(k,a,d) AS (VALUES (1,1,1)),
+		     a(k,state) AS (VALUES (1,'AA')),
+		     d(k,gender,status,deps,employed,college) AS (VALUES (1,'F','M',1,1,1)),
+		     s(ck,dt) AS (VALUES (1,1)), w(ck,dt) AS (VALUES (1,1)),
+		     x(ck,dt) AS (VALUES (1,1)), date_dim(k) AS (VALUES (1)) `
+	for _, tc := range []struct {
+		selectList, order string
+		unrelatedNeed     bool
+		want              bool
+	}{
+		{"a.state, COUNT(*)", " ORDER BY a.state", false, true},
+		{"a.state, COUNT(*), (SELECT a.state)", " ORDER BY a.state", true, false},
+		{"a.state, COUNT(*)", " ORDER BY (SELECT 1)", false, false},
+	} {
+		// Use the ordinary SQL binder to establish which outer values survive
+		// into the grouping plan. The binder-only test does not create or claim
+		// access to any Redis table or projection.
+		_, plan := deferredTestPlan(t, sources+"SELECT "+tc.selectList+from+tc.order)
+		where := plan.sel.Where
+		leaves, terms, ok := joinedExistsBitmapTerms(where)
+		if !ok {
+			t.Fatal("ordinary binder did not produce the three joined EXISTS")
+		}
+		key := leaves[0].semi.outer[0].name
+		extra := plan.extraNeed
+		if key != "c.k" || !extra[key] || extra["a.state"] != tc.unrelatedNeed {
+			t.Fatalf("unexpected real binding dependencies %v for %s", extra, tc.selectList)
+		}
+		groups := make(map[string]bool, len(plan.sel.GroupBy))
+		for _, expr := range plan.sel.GroupBy {
+			ref, ok := expr.(*ColumnRef)
+			if !ok {
+				t.Fatal("test expected direct grouping columns")
+			}
+			groups[ref.Name] = true
+		}
+		native := joinedExistsBitmapNativePlan(plan, key, terms, groups, plan.aggregateCalls())
+		if (native != nil) != tc.want {
+			t.Fatalf("private plan admitted=%t, want %t for %s%s", native != nil, tc.want, tc.selectList, tc.order)
+		}
+		if native != nil && (len(native.extraNeed) != 0 || containsSubquery(native.sel.Where)) {
+			t.Fatal("consumed dependency or EXISTS leaked to the private native plan")
+		}
+		if plan.sel.Where != where || !plan.extraNeed[key] || plan.extraNeed["a.state"] != tc.unrelatedNeed {
+			t.Fatal("modified original SQL plan or dependencies")
+		}
+	}
+}
