@@ -1,0 +1,161 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"context"
+	"errors"
+	"io"
+	"reflect"
+	"strings"
+	"testing"
+
+	goredis "github.com/redis/go-redis/v9"
+)
+
+type smallJoinSearchReplies struct {
+	pointStageHook
+	reply     any
+	err       error
+	calls     [][]any
+	directory int64
+	checks    [][]any
+}
+
+func (h *smallJoinSearchReplies) ProcessHook(_ goredis.ProcessHook) goredis.ProcessHook {
+	return func(_ context.Context, cmd goredis.Cmder) error {
+		h.calls = append(h.calls, cmd.Args())
+		result := cmd.(onceCmd)
+		if len(h.calls) == 1 {
+			result.SetVal(h.reply)
+			result.SetErr(h.err)
+			return h.err
+		}
+		result.SetVal([]any{int64(1), "fact:1"})
+		return nil
+	}
+}
+
+func (h *smallJoinSearchReplies) ProcessPipelineHook(_ goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return func(_ context.Context, cmds []goredis.Cmder) error {
+		for _, cmd := range cmds {
+			h.checks = append(h.checks, cmd.Args())
+			c, ok := cmd.(*goredis.IntCmd)
+			if !ok || cmd.Name() != "zcard" {
+				return errors.New("unexpected snapshot directory command")
+			}
+			c.SetVal(h.directory)
+		}
+		return nil
+	}
+}
+
+func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
+	actualCandidateQuery := "@flag:[1 1] (@key:[7 7] | @key:[9 9])"
+	for _, tc := range []struct {
+		name      string
+		reply     any
+		searchErr error
+		directory int64
+		keys      []string
+		wantErr   string
+		fallback  bool
+		hit       int64
+	}{
+		{name: "sorted exact", reply: []any{int64(3), "fact:3", "fact:1", "fact:2"}, directory: 3, keys: []string{"fact:1", "fact:2", "fact:3"}, hit: 1},
+		{name: "changed directory", reply: []any{int64(1), "fact:1"}, directory: 2, keys: []string{"fact:1"}, wantErr: "published snapshot row directory changed", hit: 1},
+		{name: "empty", reply: []any{int64(0)}, directory: 3, hit: 1},
+		{name: "overflow", reply: []any{int64(33)}, directory: 3, keys: []string{"fact:1"}, fallback: true},
+		{name: "incomplete", reply: []any{int64(2), "fact:1"}, directory: 3, keys: []string{"fact:1"}, fallback: true},
+		{name: "duplicate identity", reply: []any{int64(2), "fact:1", "fact:1"}, wantErr: "row order or identity"},
+		{name: "foreign identity", reply: []any{int64(1), "other:1"}, wantErr: "row order or identity"},
+		{name: "noncanonical identity", reply: []any{int64(1), "fact:01"}, wantErr: "row order or identity"},
+		{name: "ACL refusal", searchErr: directRedisError("NOPERM User does not have the required permissions to query the index"), wantErr: "NOPERM"},
+		{name: "syntax refusal", searchErr: directRedisError("ERR Syntax error"), wantErr: "Syntax error"},
+		{name: "transport error", searchErr: io.ErrUnexpectedEOF, wantErr: "unexpected EOF"},
+		{name: "partial warning", reply: map[string]any{"total_results": int64(1), "warning": []any{"partial"}}, wantErr: "partial-result warning"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hook := &smallJoinSearchReplies{reply: tc.reply, err: tc.searchErr, directory: tc.directory}
+			client := goredis.NewClient(&goredis.Options{Addr: "unused.invalid:1"})
+			client.AddHook(hook)
+			t.Cleanup(func() { _ = client.Close() })
+			metrics := &arrowHashScanMetrics{}
+			ctx := context.WithValue(context.Background(), arrowHashScanMetricsKey{}, metrics)
+			d := snapshotCandidateScan{
+				store: &store{client: client}, meta: &tableMeta{KeyPrefix: "logical:"},
+				query: actualCandidateQuery, page: 8, cap: 32,
+				sources: []snapshotCandidateSource{{segment: snapshotSegment{Prefix: "fact:", Index: "idx", Rows: 3}}},
+			}
+			d.preferCompleteSmallJoin()
+			logical, keys, err := d.nextKeys(ctx)
+			if !reflect.DeepEqual(keys, tc.keys) {
+				t.Fatalf("physical=%v want=%v err=%v", keys, tc.keys, err)
+			}
+			for i, physical := range keys {
+				if want := "logical:" + strings.TrimPrefix(physical, "fact:"); logical[i] != want {
+					t.Fatalf("logical=%v want=%s", logical, want)
+				}
+			}
+			checkDirectory := err == nil || errors.Is(err, io.EOF)
+			if err == nil {
+				_, _, err = d.nextKeys(ctx)
+			}
+			if tc.wantErr == "" {
+				if !errors.Is(err, io.EOF) {
+					t.Fatalf("expected exhausted candidates, got %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected %q, got %v", tc.wantErr, err)
+			}
+
+			expected := [][]any{{"FT.SEARCH", "idx", actualCandidateQuery, "NOCONTENT", "LIMIT", 0, int64(32), "TIMEOUT", 0, "DIALECT", 2}}
+			if tc.fallback {
+				expected = append(expected, []any{"FT.SEARCH", "idx", actualCandidateQuery, "NOCONTENT", "SORTBY", rowIDField, "ASC", "LIMIT", 0, 8, "TIMEOUT", 0, "DIALECT", 2})
+			}
+			if !reflect.DeepEqual(hook.calls, expected) || metrics.smallJoinCompleteReads.Load() != 1 || metrics.smallJoinCompleteHits.Load() != tc.hit {
+				t.Fatalf("Search calls=%v want=%v reads=%d hits=%d", hook.calls, expected, metrics.smallJoinCompleteReads.Load(), metrics.smallJoinCompleteHits.Load())
+			}
+			wantChecks := 0
+			if checkDirectory {
+				wantChecks = 1
+			}
+			if len(hook.checks) != wantChecks {
+				t.Fatalf("directory checks=%v want=%d", hook.checks, wantChecks)
+			}
+		})
+	}
+}
+
+func TestSmallJoinCompleteCandidateGuards(t *testing.T) {
+	tests := []struct {
+		name         string
+		scan         snapshotCandidateScan
+		wantComplete bool
+	}{
+		{name: "no candidates source", scan: snapshotCandidateScan{page: 8, cap: 2048}},
+		{name: "multiple sources", scan: snapshotCandidateScan{page: 8, cap: 2048, sources: make([]snapshotCandidateSource, 2)}},
+		{name: "no budget", scan: snapshotCandidateScan{page: 8, sources: make([]snapshotCandidateSource, 1)}},
+		{name: "no page", scan: snapshotCandidateScan{cap: 2048, sources: make([]snapshotCandidateSource, 1)}},
+		{name: "done or private", scan: snapshotCandidateScan{page: 8, cap: 2048, sources: []snapshotCandidateSource{{done: true}}}},
+		{name: "existing union", scan: snapshotCandidateScan{completeUnion: true, page: 8, cap: 2048, sources: make([]snapshotCandidateSource, 1)}, wantComplete: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.scan.preferCompleteSmallJoin()
+			if tc.scan.completeUnion != tc.wantComplete || tc.scan.completeJoinLimit != 0 {
+				t.Fatalf("complete=%t limit=%d", tc.scan.completeUnion, tc.scan.completeJoinLimit)
+			}
+		})
+	}
+	d := snapshotCandidateScan{page: 8, cap: 2048, sources: make([]snapshotCandidateSource, 1)}
+	d.preferCompleteSmallJoin()
+	if !d.completeUnion || d.completeJoinLimit != smallJoinCompleteCandidateRows {
+		t.Fatalf("complete=%t limit=%d", d.completeUnion, d.completeJoinLimit)
+	}
+	d.restrictRange(1, 10)
+	if d.completeUnion || d.completeJoinLimit != 0 {
+		t.Fatalf("range scan admitted complete candidate read: complete=%t limit=%d", d.completeUnion, d.completeJoinLimit)
+	}
+}

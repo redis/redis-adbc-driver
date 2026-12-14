@@ -148,6 +148,7 @@ type arrowHashScanMetrics struct {
 	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
 	projectedPages, fullPages, rows, ipcBytes                                                                  atomic.Int64
 	requestNanos, decodeNanos, wireBatches                                                                     atomic.Int64
+	smallJoinCompleteReads, smallJoinCompleteHits                                                              atomic.Int64
 	columnarPages, computePages, computeInputs, computeRows                                                    atomic.Int64
 	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                        atomic.Int64
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
@@ -386,7 +387,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
 		"wire_batches": m.wireBatches.Load(), "columnar_pages": m.columnarPages.Load(),
-		"compute_pages": m.computePages.Load(), "compute_input_rows": m.computeInputs.Load(), "compute_rows": m.computeRows.Load(),
+		"small_join_complete_candidate_reads": m.smallJoinCompleteReads.Load(),
+		"small_join_complete_candidate_hits":  m.smallJoinCompleteHits.Load(),
+		"compute_pages":                       m.computePages.Load(), "compute_input_rows": m.computeInputs.Load(), "compute_rows": m.computeRows.Load(),
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
