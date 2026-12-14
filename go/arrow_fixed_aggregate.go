@@ -464,7 +464,7 @@ func mergeArrowFixedGroupStates(ctx context.Context, bound arrowFixedBinding, ag
 		}
 		return nil
 	})
-	if errors.Is(err, errArrowFixedBudget) {
+	if errors.Is(err, errArrowFixedBudget) || errors.Is(err, errArrowComputeUnavailable) {
 		return nil, false, nil
 	}
 	if err != nil || !handled {

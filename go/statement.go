@@ -781,7 +781,13 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 			ctx = context.WithValue(ctx, arrowReadDefaultsKey{}, true)
 			ctx = withSegmentFusion(ctx)
 		}
-		if s.arrowCompute {
+		_, pointKey := simplePointSelect(parsed[0].Stmt)
+		automatic := !s.arrowComputeSet && pointKey == "" && s.conn.directArrowBackend() &&
+			s.conn.rbac == nil && s.conn.store.fastestArrowProfile()
+		if automatic {
+			ctx = context.WithValue(ctx, automaticArrowComputeKey{}, true)
+		}
+		if s.arrowCompute || automatic {
 			ctx = context.WithValue(ctx, arrowComputeKey{}, true)
 			ctx = context.WithValue(ctx, arrowHashWindowKey{}, &arrowHashWindow{
 				ctx: ctx, queues: make(map[arrowWindowGroup][]arrowWindowJob),

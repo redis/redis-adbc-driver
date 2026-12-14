@@ -101,6 +101,9 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 	if key == OptionStringBackend {
 		return backendName(c.directArrowBackend()), nil
 	}
+	if key == OptionStringArrowProfile {
+		return arrowProfileName(c.store.standardArrowProfile), nil
+	}
 	if key == OptionStringTelemetrySnapshot {
 		if c.usage == nil {
 			return "{}", nil

@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -172,5 +173,8 @@ func (e *executor) tryArrowComputeJoin(ctx context.Context, jp *joinPlan, views 
 			return nil
 		})
 	})
+	if errors.Is(err, errArrowComputeUnavailable) {
+		return nil, false, nil
+	}
 	return joined, handled, err
 }
