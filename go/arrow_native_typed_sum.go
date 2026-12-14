@@ -42,8 +42,8 @@ func nativeTypedSumType(bound arrowFixedBinding, aggs []*Func, types map[string]
 // The native reply contains exact coefficients at the result scale. Keep
 // nullable integer keys and those coefficients until the ordinary executor
 // takes over for subtotal reuse, HAVING, ordering and output.
-func mergeNativeTypedSum(ctx context.Context, bound arrowFixedBinding, aggs []*Func, result ColType,
-	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
+func readNativeTypedSum(ctx context.Context, bound arrowFixedBinding,
+	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]nativeTypedSumGroup, bool, error) {
 	keyColumn := bound.groups[0]
 	index := make(map[nativeTypedSumKey]int)
 	var groups []nativeTypedSumGroup
@@ -92,16 +92,25 @@ func mergeNativeTypedSum(ctx context.Context, bound arrowFixedBinding, aggs []*F
 	if err != nil || !handled {
 		return nil, handled, err
 	}
+	return groups, true, nil
+}
+
+func (group nativeTypedSumGroup) keyValue(typ ColType) Value {
+	if group.key.null {
+		return nullValue(typ)
+	}
+	return intValue(typ, group.key.key)
+}
+
+func finishNativeTypedSumGroups(ctx context.Context, keyColumn columnMeta, aggs []*Func,
+	result ColType, groups []nativeTypedSumGroup) ([]aggGroup, error) {
 	out := make([]aggGroup, len(groups))
 	for i := range groups {
 		if err := cancelled(ctx); err != nil {
-			return nil, true, err
+			return nil, err
 		}
 		group := &groups[i]
-		key := nullValue(keyColumn.Type)
-		if !group.key.null {
-			key = intValue(keyColumn.Type, group.key.key)
-		}
+		key := group.keyValue(keyColumn.Type)
 		value := group.sum.value(result)
 		results := make(map[*Func]Value, len(aggs))
 		for _, agg := range aggs {
@@ -109,7 +118,7 @@ func mergeNativeTypedSum(ctx context.Context, bound arrowFixedBinding, aggs []*F
 		}
 		out[i] = aggGroup{rep: map[string]Value{keyColumn.Name: key}, results: results}
 	}
-	return out, true, nil
+	return out, nil
 }
 
 func nativeGroupPhaseMetrics(ctx context.Context) *arrowHashScanMetrics {

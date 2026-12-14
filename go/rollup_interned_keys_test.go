@@ -108,7 +108,7 @@ func TestRollupInternedKeysMatchesLegacyAndFallback(t *testing.T) {
 
 func TestNativeRollupPartialsDoNotUseUninitializedInternedKeys(t *testing.T) {
 	parsed, err := ParseScript(`SELECT a,b,GROUPING(a,b),SUM(v) FROM
- (VALUES ('east',1,5),('east',2,0),('west',3,8)) t(a,b,v) GROUP BY ROLLUP(a,b)`)
+ (VALUES ('east',1,5),('east',2,0),('west',3,8),(NULL,4,-2),(NULL,5,NULL)) t(a,b,v) GROUP BY ROLLUP(a,b)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,8 +149,34 @@ func TestNativeRollupPartialsDoNotUseUninitializedInternedKeys(t *testing.T) {
 		}
 		partials = append(partials, group) // Native partials have no dictionary IDs.
 	}
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv("REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS", mode)
+		metrics := &arrowHashScanMetrics{}
+		ctx := context.WithValue(ctx, arrowHashScanMetricsKey{}, metrics)
+		got, err := finishPrefixRollup(ctx, gp, env, partials)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("native partial groups collapsed under mode %s: %v", mode, err)
+		}
+		interned := metrics.rollupNativeInternedGroups.Load()
+		if mode == "1" && interned != int64(len(partials)) || mode == "0" && interned != 0 {
+			t.Fatalf("unexpected count of native interned groups under mode %s: %d", mode, interned)
+		}
+	}
+
+	// Invalid physical typing rejects the dictionary pass. IDs assigned to
+	// earlier groups, including IDs from a previous run, must be ignored.
+	value := &partials[len(partials)-1].keys[1]
+	value.T.Alias = "unexpected"
+	t.Setenv("REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS", "0")
+	want, err = finishPrefixRollup(ctx, gp, env, partials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS", "1")
+	metrics := &arrowHashScanMetrics{}
+	ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, metrics)
 	got, err := finishPrefixRollup(ctx, gp, env, partials)
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("native partial groups collapsed: %v", err)
+	if err != nil || !reflect.DeepEqual(got, want) || metrics.rollupNativeInternedGroups.Load() != 0 {
+		t.Fatalf("dictionary refusal changed native partials: %v", err)
 	}
 }

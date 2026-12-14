@@ -1,0 +1,174 @@
+{
+  "absent_required_counters": [],
+  "address_discovery": {
+    "joined_exists_address_discovery_aggregate_open_calls": 1,
+    "joined_exists_address_discovery_aggregate_open_ns": 16003733,
+    "joined_exists_address_discovery_cursor_read_calls": 1,
+    "joined_exists_address_discovery_cursor_read_ns": 3713040,
+    "joined_exists_address_discovery_directory_calls": 0,
+    "joined_exists_address_discovery_directory_ns": 0,
+    "joined_exists_address_discovery_directory_rows": 0,
+    "joined_exists_address_discovery_raw_parse_calls": 2,
+    "joined_exists_address_discovery_raw_parse_ns": 2955508,
+    "joined_exists_address_discovery_raw_parse_rows": 5000
+  },
+  "address_discovery_absent_fields": [],
+  "address_discovery_complete": true,
+  "baseline_four_engine_validation": true,
+  "canonical_source_tables": 24,
+  "cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.37,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T08:06:33.030586+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "collector_sha256": "05eab6c2220a958a7af542d0b924d5260d7ab3745092be509a34bbf4cd3993ce",
+  "complete_address_scan_phase_route": true,
+  "diagnostic_only": true,
+  "diagnostic_stages_dropped": 0,
+  "diagnostic_stages_retained": 3,
+  "discovery_boundary": "Raw cursor parse starts after the complete RESP frame arrives, and belongs to the first address scan.",
+  "environment": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "exact_postgresql": true,
+  "go": {
+    "compile_status": 0,
+    "exit_code": 0,
+    "proved": true,
+    "selected_count": 9,
+    "suite": "tpcds",
+    "targeted_failure_lines": [],
+    "tests": {
+      "TestJoinedExistsPhaseOrdinals": true,
+      "TestManagedRawCursorAttributes": true,
+      "TestManagedRawCursorCleanupUsesRecoveredID": true,
+      "TestManagedRawCursorDuplicateFields": true,
+      "TestManagedRawCursorLegacyPairDuplicates": true,
+      "TestManagedRawCursorMatchesGenericScalars": true,
+      "TestManagedRawCursorNoReplay": true,
+      "TestManagedRawCursorWarningsAndFraming": true,
+      "TestSnapshotDeltaDirectoryUsesExactIntegerOrdering": true
+    }
+  },
+  "known_address_first_order_confirmed": true,
+  "lookup_join_orders": [
+    {
+      "inputs": [
+        {
+          "candidate_rows": 10000,
+          "input": 0,
+          "source_rows": 10000
+        },
+        {
+          "candidate_rows": 5000,
+          "input": 1,
+          "source_rows": 5000
+        }
+      ],
+      "order": [
+        1,
+        0
+      ],
+      "scope": {
+        "maintenance": false,
+        "operation": false,
+        "partition_executor": false,
+        "pin": true,
+        "retained": false,
+        "shared_pin": false,
+        "snapshot": true,
+        "store_match": true,
+        "write": false
+      },
+      "stage": 2
+    }
+  ],
+  "lookup_trace_status": "observed",
+  "nested_counter_boundary": "per-scan request/decode are contained within that scan; lookup and local hash merge are separate reported spans",
+  "numeric_dimension_phases": {
+    "joined_exists_address_discovery_aggregate_open_calls": 1,
+    "joined_exists_address_discovery_aggregate_open_ns": 16003733,
+    "joined_exists_address_discovery_cursor_read_calls": 1,
+    "joined_exists_address_discovery_cursor_read_ns": 3713040,
+    "joined_exists_address_discovery_directory_calls": 0,
+    "joined_exists_address_discovery_directory_ns": 0,
+    "joined_exists_address_discovery_directory_rows": 0,
+    "joined_exists_address_discovery_raw_parse_calls": 2,
+    "joined_exists_address_discovery_raw_parse_ns": 2955508,
+    "joined_exists_address_discovery_raw_parse_rows": 5000,
+    "joined_exists_dimension_first_decode_ns": 1004976,
+    "joined_exists_dimension_first_ipc_bytes": 651296,
+    "joined_exists_dimension_first_request_ns": 7509804,
+    "joined_exists_dimension_first_rows": 5000,
+    "joined_exists_dimension_first_scan_ns": 43090477,
+    "joined_exists_dimension_first_wire_batches": 3,
+    "joined_exists_dimension_joined_rows": 505,
+    "joined_exists_dimension_joins": 1,
+    "joined_exists_dimension_local_join_ns": 3099287,
+    "joined_exists_dimension_lookup_ns": 2755734,
+    "joined_exists_dimension_second_decode_ns": 468411,
+    "joined_exists_dimension_second_ipc_bytes": 85776,
+    "joined_exists_dimension_second_request_ns": 17152486,
+    "joined_exists_dimension_second_rows": 505,
+    "joined_exists_dimension_second_scan_ns": 22640736,
+    "joined_exists_dimension_second_wire_batches": 3
+  },
+  "observed_path_markers": [
+    {
+      "dimension_count": 1,
+      "path": "streaming_snowflake_join",
+      "stage": 1
+    },
+    {
+      "dimension_rows": [
+        505
+      ],
+      "fact": 2,
+      "outer_dimensions": 0,
+      "parallel_dimensions": 0,
+      "path": "streaming_snowflake_join",
+      "stage": 3
+    }
+  ],
+  "official_observer_off": true,
+  "official_reference": {
+    "median_seconds": {
+      "clickhouse": 0.05693879400001833,
+      "duckdb": 0.014309054000023025,
+      "postgresql": 0.10015400600002522,
+      "redis": 0.2077815400000418
+    },
+    "rows": 100
+  },
+  "phase_status": "complete",
+  "postgresql_query_sha256": "5163c3888329386b6c0412e61dbda4e5b085c58de1857f5c10e0cb08a1ef342e",
+  "postgresql_version": "18.7",
+  "profile_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+  "query": "35",
+  "query_manifest_sha256": "e12363d1f4ba5db07143aedd3fd7f0e34d2e28c76c7755e7426b0401c6bc0e84",
+  "query_sha256": "0ea20c6c2e25c56d1b256aaa531318661b907d839d2925d2bb48d3345346065d",
+  "result_sha256": "d3b57102aaa8431bcdd038237bbed2e181897a019fc10808ce627d55ef359bae",
+  "revision": {
+    "driver_source_commit": "0e0e419129415c3293ba0dc2fe134c39c3219449",
+    "module_binary_sha256": "2711eab1de8de9012abc84ffeff22b4313a7209b7debe6d20c427bd159dd6cd6",
+    "module_source_commit": "3c75d3c008e4a78bfcaedb38b4114a79cc83afa0"
+  },
+  "rows": 100,
+  "same_order_as_postgresql": true,
+  "scale_factor": "0.1",
+  "source_manifest_sha256": "7bef650b2155096a117fa459b4eb4ecf61bbb72bcbab2b0ca92ec5515b0edae9"
+}
