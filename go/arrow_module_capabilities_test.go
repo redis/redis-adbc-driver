@@ -18,7 +18,7 @@ import (
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
 	compact, joinAnti, joinDateSets                                    bool
-	joinIntRanges, joinDrop                                            bool
+	joinIntRanges, joinDrop, joinLocalIntegerOR                        bool
 	wideProjections                                                    bool
 	optionalLimit                                                      int
 	calls                                                              int
@@ -65,6 +65,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinIntRanges
 			case arrowTableJoinDropCommand:
 				present = h.joinDrop
+			case arrowTableJoinIntegerORCommand:
+				present = h.joinLocalIntegerOR
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentPutWideCommand:
@@ -84,27 +86,29 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 
 func TestArrowModuleTableJoinDropCapability(t *testing.T) {
 	for _, tc := range []struct {
-		dateSets, intRanges, drop bool
-		limit                     int
+		dateSets, intRanges, drop, localIntegerOR bool
+		limit                                     int
 	}{
-		{true, true, true, 25},
-		{true, true, false, 25},
-		{false, false, true, 25},
-		{true, true, true, 24},
-		{true, true, true, 23},
+		{true, true, true, true, 26},
+		{true, true, false, true, 26},
+		{false, false, true, false, 26},
+		{true, true, true, true, 25},
+		{true, true, true, true, 24},
+		{true, true, true, true, 23},
 	} {
 		client := newDirectRedisClient(nil, timeouts{})
 		client.AddHook(&arrowModuleCapabilityReplies{joinDateSets: tc.dateSets, joinIntRanges: tc.intRanges,
-			joinDrop: tc.drop, optionalLimit: tc.limit})
+			joinDrop: tc.drop, joinLocalIntegerOR: tc.localIntegerOR, optionalLimit: tc.limit})
 		if err := checkArrowModule(context.Background(), client); err != nil {
 			t.Fatal(err)
 		}
 		if !client.segmentTableJoin || !client.segmentJoinIntegerSets ||
 			client.segmentJoinDateSets != (tc.dateSets && tc.limit >= 23) ||
 			client.segmentJoinIntRanges != (tc.intRanges && tc.limit >= 24) ||
-			client.segmentJoinDrop != (tc.drop && tc.limit >= 25) {
-			t.Fatalf("optional capabilities crossed positions with %+v: TABLEJOIN=%v v9=%v v10=%v v11=%v DROP=%v",
-				tc, client.segmentTableJoin, client.segmentJoinIntegerSets, client.segmentJoinDateSets, client.segmentJoinIntRanges, client.segmentJoinDrop)
+			client.segmentJoinDrop != (tc.drop && tc.limit >= 25) ||
+			client.segmentJoinLocalIntegerOR != (tc.localIntegerOR && tc.limit >= 26) {
+			t.Fatalf("optional capabilities crossed positions with %+v: TABLEJOIN=%v v9=%v v10=%v v11=%v DROP=%v v12=%v",
+				tc, client.segmentTableJoin, client.segmentJoinIntegerSets, client.segmentJoinDateSets, client.segmentJoinIntRanges, client.segmentJoinDrop, client.segmentJoinLocalIntegerOR)
 		}
 	}
 }

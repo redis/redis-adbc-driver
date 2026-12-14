@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ const (
 	arrowTableJoinIntegerSetCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V9"
 	arrowTableJoinDateSetCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V10"
 	arrowTableJoinIntRangeCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V11"
+	arrowTableJoinIntegerORCommand   = "ARROW.SEGMENT.TABLEJOIN.PLAN.V12"
 	arrowTableJoinAntiPlanCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V8"
 	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations       = 5
@@ -70,6 +72,8 @@ type arrowTableJoinProgram struct {
 	Aggregate          arrowFixedPlan               `json:"aggregate"`
 	Execution          *arrowTableJoinExecution     `json:"execution,omitempty"`
 	Witness            *arrowTableJoinWitness       `json:"witness,omitempty"`
+
+	IntegerAny [][]arrowLocalIntegerPredicate `json:"integer_any,omitempty"`
 }
 
 // Each accepted dictionary decision belongs to one predicate leaf on one
@@ -555,7 +559,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
 			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
 			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(),
-			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil)
+			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
+			direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1")
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -704,10 +709,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if bound.usesIntRanges {
 		prepare = arrowTableJoinIntRangeCommand
 	}
+	if len(program.IntegerAny) != 0 {
+		prepare = arrowTableJoinIntegerORCommand
+	}
 	var witnessKeys []string
 	if native != nil {
 		if !direct.segmentJoinWitness || !multi || grouping != nil || prepare == arrowTableJoinAntiPlanCommand ||
-			prepare == arrowTableJoinDateSetCommand || prepare == arrowTableJoinIntRangeCommand {
+			prepare == arrowTableJoinDateSetCommand || prepare == arrowTableJoinIntRangeCommand || prepare == arrowTableJoinIntegerORCommand {
 			return nil, false, nil
 		}
 		program.Witness, ok = native.tableJoinProgram(jp.items[choice.order[0]], program, bound, probePages)
@@ -986,7 +994,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
-			if prepare == arrowTableJoinDateSetCommand {
+			if len(program.DateSets) != 0 {
 				m.managedV10JoinPlans.Add(1)
 				m.managedJoinDateSets.Add(int64(len(program.DateSets)))
 			}
@@ -1025,6 +1033,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			if expanded {
 				m.managedExpandedJoinPlans.Add(1)
+			}
+			if len(program.IntegerAny) > 0 {
+				m.managedLocalIntegerORPlans.Add(1)
+				m.managedLocalIntegerORGroups.Add(int64(len(program.IntegerAny)))
 			}
 			if len(program.TextAny) > 0 {
 				m.managedJoinTextAnyPlans.Add(1)
@@ -1138,8 +1150,11 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 		return false, nil
 	}
 	if (command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinDateSetCommand ||
-		command == arrowTableJoinIntRangeCommand) &&
+		command == arrowTableJoinIntRangeCommand || command == arrowTableJoinIntegerORCommand) &&
 		strings.HasPrefix(err.Error(), "ERR unknown command") {
+		return false, nil
+	}
+	if command == arrowTableJoinIntegerORCommand && err.Error() == "ERR invalid Arrow segment table join" {
 		return false, nil
 	}
 	if command == arrowTableJoinProjectionCommand && ctx.Value(arrowRetainedRangeCountKey{}) != nil &&

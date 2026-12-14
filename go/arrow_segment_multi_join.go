@@ -68,10 +68,18 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 func bindArrowMultiJoinDateCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
-	return bindArrowMultiJoinExtended(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, false)
+	return bindArrowMultiJoinExtended(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, false, false)
 }
 
-func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, intRanges bool) (
+func bindArrowMultiJoinLocalIntegerOR(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
+	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR bool,
+) (
+	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
+) {
+	return bindArrowMultiJoinExtended(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, false, false, supportsLocalIntegerOR)
+}
+
+func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, intRanges, supportsLocalIntegerOR bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
 	var bound arrowFixedBinding
@@ -104,6 +112,9 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 	var textColumns, dateColumns []columnMeta
 	var textFilters []arrowMultiJoinTextFilter
 	var comparisonColumns [][2]columnMeta
+	var integerAnyColumns [][]columnMeta
+	var integerAny [][]arrowLocalIntegerPredicate
+	integerAnyLeaves := 0
 	var anyColumns [][]columnMeta
 	var anyFilters [][]arrowMultiJoinTextFilter
 	anti := make([]bool, size)
@@ -223,6 +234,18 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 				continue
 			}
 		}
+		if supportsLocalIntegerOR && !outer && condition.onItem < 0 && local && len(ref) == 1 {
+			if columns, predicates, ok := bindArrowLocalIntegerOR(plan.meta, expr, env); ok {
+				if len(integerAny) == arrowLocalIntegerORGroups ||
+					integerAnyLeaves+len(predicates) > arrowLocalIntegerORLeaves {
+					return bound, program, choice, false
+				}
+				integerAnyLeaves += len(predicates)
+				integerAnyColumns = append(integerAnyColumns, columns)
+				integerAny = append(integerAny, predicates)
+				continue
+			}
+		}
 		numeric = append(numeric, expr)
 	}
 	nullable := false
@@ -275,6 +298,12 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 		}
 	}
 	program.TextAny = anyFilters
+	for group, columns := range integerAnyColumns {
+		for leaf, column := range columns {
+			integerAny[group][leaf].Field = bound.slot(column)
+		}
+	}
+	program.IntegerAny = integerAny
 	order := make([]int, size)
 	for i, relation := range choice.order {
 		order[relation] = i
