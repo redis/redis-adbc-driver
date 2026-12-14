@@ -117,6 +117,7 @@ func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, [
 		Alias: sel.FromAlias, Columns: sel.FromColumns, Group: sel.FromGroup}
 	items := append([]JoinClause{first}, sel.Joins...)
 	ctx = shareEmptyCountJoinProofs(ctx, items)
+	ctx = e.decimalCohortContext(ctx, items)
 	// Items that can't change the result, given the ON conditions that are
 	// never true, are only planned (see joinReads).
 	kinds := make([]string, len(items))
