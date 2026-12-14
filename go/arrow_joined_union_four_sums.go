@@ -124,8 +124,8 @@ func (e *executor) arrowJoinedUnionFourSums(ctx context.Context, plan *selectPla
 	}
 	out, used, err := e.mergeNativeUnionJoinBranches(ctx, plan, aggs, params, branches, []string{key}, types)
 	if err != nil || !used {
-		// The original lazy relation can still execute under its original SQL
-		// scope after a speculative native refusal.
+		// The ordinary guarded UNION view can still accept join demand after
+		// a speculative native refusal.
 		return nil, false, cancelled(ctx)
 	}
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
@@ -154,11 +154,11 @@ func (e *executor) bindJoinedUnionFourSums(ctx context.Context, plan *selectPlan
 			return refuse()
 		}
 	}
-	union := jp.items[0].base.lazy
-	if union == nil || !union.arrowJoinedUnion {
+	union := jp.items[0].base.view
+	if union == nil || !union.unionDemand || !union.arrowJoinedUnionFourSums {
 		return refuse()
 	}
-	root := union.sq.plan
+	root := union.plan
 	leaves, ok := e.joinedUnionFourSumLeaves(ctx, root)
 	if !ok {
 		return refuse()
