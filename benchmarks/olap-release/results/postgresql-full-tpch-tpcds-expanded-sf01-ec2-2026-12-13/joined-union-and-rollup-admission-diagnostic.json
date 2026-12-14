@@ -4,6 +4,26 @@
     "diagnostic_only": true,
     "exact_postgresql": true,
     "joined_union_admission_mask": 2047,
+    "native_first_arm_followup": {
+      "diagnostic_only": true,
+      "driver": "333f7e4a2ebadd6b2b70b53cc15ee3475a7c3a77",
+      "exact_postgresql": true,
+      "first_arm_failure_class": "bound field metadata",
+      "focused_go_passed": 3,
+      "live_test_expected_native_activation_failed": true,
+      "module": "751891724886b11dad788717fd7e646c780d377d",
+      "normalized_result_sha256": "f08b7f0d67200ff4f9eb9a9d62632dae2aeaf3d01dad76ce2e520245fbf0198e",
+      "numeric_admission": {
+        "managed_joined_union_admission": 2047,
+        "managed_joined_union_arms": 0,
+        "managed_joined_union_first_arm_admission": 15,
+        "managed_joined_union_first_arm_failure": 9,
+        "managed_multi_join_attempts": 0,
+        "managed_multi_join_plans": 0,
+        "managed_table_join_plans": 0
+      },
+      "rows": 58
+    },
     "normalized_result_sha256": "f08b7f0d67200ff4f9eb9a9d62632dae2aeaf3d01dad76ce2e520245fbf0198e",
     "query": "71",
     "query_sha256": "17ab4658f124762fadfa5ff40d8a6e4dffc84132a7647bf52fea13bf783474d5",
