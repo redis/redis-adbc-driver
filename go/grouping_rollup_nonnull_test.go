@@ -79,6 +79,29 @@ func TestBindProjectedNonNullRollupRepeatedSum(t *testing.T) {
 	}
 }
 
+func TestBindProjectedRepeatedRollupSum(t *testing.T) {
+	query := strings.Replace(projectedNonNullRollupQuery, "WHERE l.region IS NOT NULL", "WHERE f.k >= 0", 1)
+	query = strings.Replace(query, "SUM(f.amount)", "SUM(f.amount), RANK() OVER (ORDER BY SUM(f.amount) DESC)", 1)
+	for _, tc := range []struct {
+		sql  string
+		want bool
+	}{
+		{query, true},
+		{strings.Replace(query, "ORDER BY SUM(f.amount)", "ORDER BY SUM(f.k)", 1), false},
+		{strings.Replace(query, "ORDER BY SUM(f.amount)", "ORDER BY SUM(DISTINCT f.amount)", 1), false},
+		{strings.Replace(query, " JOIN ", " LEFT JOIN ", 1), false},
+	} {
+		_, plan := deferredTestPlan(t, projectedNonNullRollupSources+tc.sql)
+		gp := plan.grouping
+		if len(gp.aggs) != 2 {
+			t.Fatalf("expected separate output and window sums, got %d", len(gp.aggs))
+		}
+		if got := canShareProjectedRollupSum(gp, wherePlan{residual: gp.base.sel.Where}); got != tc.want {
+			t.Fatalf("shared projected SUM admission %v, want %v for %s", got, tc.want, tc.sql)
+		}
+	}
+}
+
 func TestProjectedNonNullRollupSkipsBeforeFinalizing(t *testing.T) {
 	e, plan := deferredTestPlan(t, projectedNonNullRollupSources+projectedNonNullRollupQuery)
 	gp := plan.grouping
@@ -109,7 +132,7 @@ func TestProjectedNonNullRollupSkipsBeforeFinalizing(t *testing.T) {
 	}
 	partials := []*arrowFixedGroupState{dropped, makeGroup("CA", "East", 2, 3),
 		makeGroup("CA", "", 2), makeGroup("NY", "East")}
-	groups, n, ok, err := projectedNonNullRollupGroups(t.Context(), gp, partials, 0)
+	groups, n, ok, err := projectedSharedRollupGroups(t.Context(), gp, partials, 0)
 	if !ok || err != nil || len(groups) != 3 || n != 1 {
 		t.Fatalf("bad retained leaf states: %v %v %v %v", len(groups), n, ok, err)
 	}
@@ -131,7 +154,7 @@ func TestProjectedNonNullRollupSkipsBeforeFinalizing(t *testing.T) {
 	if nulls != 2 || !slices.Equal(sums, []string{"2", "5", "7", "7"}) {
 		t.Fatalf("incorrect leaf, prefix or grand sums: %v (%d NULL)", sums, nulls)
 	}
-	groups, n, ok, err = projectedNonNullRollupGroups(t.Context(), gp, partials[:1], 0)
+	groups, n, ok, err = projectedSharedRollupGroups(t.Context(), gp, partials[:1], 0)
 	if !ok || err != nil || len(groups) != 0 || n != 1 {
 		t.Fatalf("bad empty retained groups: %v %v %v %v", len(groups), n, ok, err)
 	}
@@ -140,7 +163,7 @@ func TestProjectedNonNullRollupSkipsBeforeFinalizing(t *testing.T) {
 		t.Fatalf("empty grand sum must be NULL: %v %v", result, err)
 	}
 	delete(partials[1].rep, gp.slots[0].name)
-	if groups, _, used, err := projectedNonNullRollupGroups(t.Context(), gp, partials, 0); groups != nil || used || err != nil {
+	if groups, _, used, err := projectedSharedRollupGroups(t.Context(), gp, partials, 0); groups != nil || used || err != nil {
 		t.Fatalf("missing projected key must decline: %v %v %v", groups, used, err)
 	}
 }
@@ -194,4 +217,18 @@ func TestProjectedNonNullRollupLive(t *testing.T) {
 		t.Fatalf("expected one shared sum plan that excludes the NULL group: %v", m)
 	}
 
+	unfiltered := strings.Replace(repeated, "WHERE l.region IS NOT NULL", "WHERE f.k >= 0", 1)
+	t.Setenv("REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM", "0")
+	want, _ = h.query(unfiltered)
+	if m := projectedJoinMetrics(t, h, unfiltered); m["managed_repeated_prefix_rollups"] != 0 {
+		t.Fatalf("control unexpectedly shared repeated sums: %v", m)
+	}
+	t.Setenv("REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM", "1")
+	if got, _ := h.query(unfiltered); !slices.Equal(got, want) {
+		t.Fatalf("window, NULL-key rollups or repeated sums changed: %v vs %v", got, want)
+	}
+	if m := projectedJoinMetrics(t, h, unfiltered); m["managed_repeated_prefix_rollups"] != 1 ||
+		m["managed_repeated_prefix_rollup_groups"] != 4 || m["managed_nonnull_prefix_rollups"] != 0 {
+		t.Fatalf("expected one shared sum plan retaining all four deepest groups: %v", m)
+	}
 }

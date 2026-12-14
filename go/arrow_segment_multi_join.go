@@ -39,6 +39,7 @@ type arrowMultiJoinChoice struct {
 	estimatedRows                     []float64
 	equalityPairs                     int
 	rangeFilters, orFilters, setPairs int
+	rollupFactProbe                   bool
 }
 
 func bindArrowMultiJoin(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets bool) (
@@ -155,6 +156,11 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 	var terms []term
 	var mixedGroups [][][]arrowMixedWhereLeaf
 	mixedLeaves := 0
+	factProbe := false
+	if !outer && size == 3 && env.ctx != nil {
+		capture, _ := env.ctx.Value(projectedRollupStatesKey{}).(*projectedRollupStates)
+		factProbe = capture != nil && capture.plan == plan && capture.factProbe
+	}
 	if where := arrowWherePredicate(wp); where != nil {
 		for _, predicate := range conjuncts(where, nil) {
 			if supportsMixedWhere && !outer {
@@ -218,6 +224,10 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 		if leftOn {
 			return bound, program, choice, false
 		}
+		// The only cross-relation terms in the scoped rollup must be
+		// the verified equality edges above. Side-local predicates
+		// still require the ordinary native binder below.
+		factProbe = factProbe && local && len(ref) == 1 && condition.onItem < 0
 		if supportsComparisons && len(ref) == 1 && local && jp.items[ref[0]].kind != "LEFT" {
 			if l, r, op, ok := bindArrowJoinComparison(plan.meta, expr); ok {
 				if len(comparisonColumns) == 16 {
@@ -313,7 +323,18 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 	if outer {
 		orderConstraint = arrowMultiJoinOuterOrder(jp, edges, anti)
 	}
-	choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint)
+	onlyProbe := -1
+	if factProbe && len(mixedGroups) == 0 {
+		onlyProbe = repeatedRollupStarFactProbe(jp, views, edges, aggs)
+	}
+	choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint, onlyProbe)
+	if onlyProbe >= 0 {
+		if len(choice.order) == 0 {
+			choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint, -1)
+		} else {
+			choice.rollupFactProbe = true
+		}
+	}
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
@@ -584,7 +605,9 @@ func arrowContiguousIntegerBounds(meta *tableMeta, expr Expr, env *evalEnv) (Exp
 	return &Binary{Op: ">=", L: ref, R: low}, &Binary{Op: "<=", L: ref, R: high}, true
 }
 
-func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv, fixedOrder []int) arrowMultiJoinChoice {
+func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMultiJoinEdge, env *evalEnv,
+	fixedOrder []int, onlyProbe int,
+) arrowMultiJoinChoice {
 	n := len(views)
 	costing := arrowReadOptimizationEnabled("REDIS_ARROW_PLAN_COST")
 	pairCosting := costing && arrowReadOptimizationEnabled(arrowPairCostStatsOption)
@@ -668,6 +691,9 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 	for probe, view := range views {
 		if fixedOrder != nil && probe > 0 {
 			break
+		}
+		if onlyProbe >= 0 && probe != onlyProbe {
+			continue
 		}
 		physical := *view.SnapshotRows
 		cost := estimateArrowRelation(view, physical, filters[probe], "", env)
