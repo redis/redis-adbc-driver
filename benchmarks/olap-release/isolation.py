@@ -867,6 +867,7 @@ def engine_worker(args):
                                     "compact_distinct_anti_finish_plans", "compact_distinct_anti_finish_rows",
                                     "compact_distinct_anti_output_ns",
                                     "managed_join_index_skipped", "managed_join_parallel_batches",
+                                    "managed_join_dense_gather_pages", "managed_join_dense_gather_rows",
                                     "managed_left_count_pages",
                                     "projected_snowflake_key_pages", "projected_snowflake_key_rows",
                                     "snowflake_range_demands", "snowflake_date_sideways_demands", "snowflake_cross_key_lookups", "snowflake_cross_key_build_rows",
