@@ -12,6 +12,7 @@
     "TestCompactFullJoinTypedSchemaAndPreflight": true
   },
   "module": "b47ae495d67e2fcefa195da839bb6812784262ba",
+  "module_review_pr": 82,
   "owned_cleanup": {
     "elapsed_instance_minutes_upper_bound": 19.5,
     "residual_root_volume_states": [],
