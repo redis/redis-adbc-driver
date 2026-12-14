@@ -149,6 +149,18 @@ func (s *store) writeKeyRows(ctx context.Context, meta *tableMeta, rows [][]Valu
 		}
 	}
 	var written int64
+	if meta.Live {
+		n, err := s.writeLiveInsertBatches(ctx, meta, rows, ki)
+		if err != nil || n == int64(len(rows)) {
+			return n, err
+		}
+		if n != 0 {
+			if err := s.checkLiveIdentity(ctx, meta); err != nil {
+				return n, err
+			}
+		}
+		written, rows = n, rows[n:]
+	}
 	for _, row := range rows {
 		if err := s.checkWritten(ctx, meta); err != nil {
 			return written, err

@@ -232,15 +232,3 @@ func cleanupAtomicPointPin(ctx context.Context, pin *snapshotPin) {
 	defer cancel()
 	_ = pin.control(cleanup, "release", "").Err()
 }
-
-func atomicPointRoutingRefusal(err error) bool {
-	native, ok := err.(interface {
-		error
-		RedisError()
-	})
-	if !ok {
-		return false
-	}
-	message := strings.ToLower(native.Error())
-	return strings.HasPrefix(message, "crossslot ")
-}

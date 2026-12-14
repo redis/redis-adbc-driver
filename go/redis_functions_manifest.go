@@ -40,6 +40,7 @@ return 0
 	liveCreatePublishLua,
 	liveCreateReserveLua,
 	liveCreateWithdrawLua,
+	liveInsertBatchLua,
 	liveRenameLua,
 	liveSchemaReserveLua,
 	liveSchemaTombstoneLua,

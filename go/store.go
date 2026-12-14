@@ -1042,6 +1042,18 @@ func wrapRedis(err error, context string) error {
 	return wrapErr(adbc.StatusIO, err, context)
 }
 
+func redisCrossSlotRefusal(err error) bool {
+	native, ok := err.(interface {
+		error
+		RedisError()
+	})
+	if !ok {
+		return false
+	}
+	message := strings.ToLower(native.Error())
+	return strings.HasPrefix(message, "crossslot ")
+}
+
 func sameNativeRedisError(a, b error) bool {
 	left, leftOK := a.(interface {
 		error
