@@ -40,3 +40,10 @@ uses position 26; the presence matrix covers all 32 combinations. Combined
 DATE/range native programs fall back because their joint protocol is unverified.
 The final combined tree is being validated with the complete unit-only suite
 and vet.
+
+Final validation at `b4cceb87`: `env -u REDIS_URI go test -count=1 -p 1 ./...`
+and `go vet ./...` both passed. Redis/Arrow fixture-dependent tests skipped;
+no live-server compatibility result is claimed. An intermediate focused run
+encountered merge markers while the next main merge was being resolved; the
+final complete run supersedes that interrupted-tree result. GitHub reported
+MERGEABLE after push. No human approval or merge was performed.
