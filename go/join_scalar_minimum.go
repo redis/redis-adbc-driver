@@ -161,7 +161,7 @@ func (e *executor) bindJoinedScalarMinimum(ctx context.Context, jp *joinPlan, re
 		switch {
 		case term == comparison:
 			continue
-		case rankMembershipEqualPredicate(term, correlatedEquality) && snowflakePurePredicate(term, types):
+		case joinedMinimumEqualPredicate(term, correlatedEquality) && snowflakePurePredicate(term, types):
 			if joinedKey {
 				return nil
 			}
@@ -173,7 +173,7 @@ func (e *executor) bindJoinedScalarMinimum(ctx context.Context, jp *joinPlan, re
 		if movable && len(owners) == 1 && jp.items[owners[0]].prefix == extra && joinedMinimumOuterPredicate(term, types) {
 			continue
 		}
-		i := slices.IndexFunc(shared, func(other Expr) bool { return rankMembershipEqualPredicate(term, other) })
+		i := slices.IndexFunc(shared, func(other Expr) bool { return joinedMinimumEqualPredicate(term, other) })
 		if i < 0 || matched[i] || !snowflakePurePredicate(term, types) {
 			return nil
 		}
@@ -185,6 +185,15 @@ func (e *executor) bindJoinedScalarMinimum(ctx context.Context, jp *joinPlan, re
 	}
 	return &joinedScalarMinimum{sq: sq, minimum: fn, result: resultType, key: outerKey.Name, keyType: keyType,
 		input: input.Name, inputType: inputType, filter: andAll(filter)}
+}
+
+func joinedMinimumEqualPredicate(a, b Expr) bool {
+	if exprEqual(a, b) {
+		return true
+	}
+	x, xOK := a.(*Binary)
+	y, yOK := b.(*Binary)
+	return xOK && yOK && x.Op == "=" && y.Op == "=" && exprEqual(x.L, y.R) && exprEqual(x.R, y.L)
 }
 
 func joinedMinimumOuterPredicate(term Expr, types map[string]ColType) bool {
