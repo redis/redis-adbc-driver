@@ -99,9 +99,11 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 		t.Fatalf("disabled proof short-circuited %d joins", got)
 	}
 	t.Setenv("REDIS_ARROW_EARLY_EMPTY_JOIN", "1")
+	t.Setenv(earlyEmptyReuseFromOption, "1")
 	h.expectRows(filtered, "0")
-	if got := projectedJoinMetrics(t, h, filtered)["early_empty_joins"]; got != 1 {
-		t.Fatalf("enabled proof short-circuited %d joins, want one", got)
+	metrics := projectedJoinMetrics(t, h, filtered)
+	if metrics["early_empty_joins"] != 1 || metrics["early_empty_reused_from"] != 0 {
+		t.Fatal("a schema-only CTE stand-in must stay private")
 	}
 	h.exec("INSERT INTO it_early_join_i VALUES (1, 'purple', 70)")
 	h.expectRows(filtered, "2")
@@ -123,8 +125,9 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 		AND f.id IN (SELECT id FROM c)`
 	for _, query := range []string{exists, membership} {
 		h.expectRows(query, "0|NULL")
-		if got := projectedJoinMetrics(t, h, query)["early_empty_joins"]; got != 1 {
-			t.Fatalf("expected a dimension proof before a subquery, got %d for %s", got, query)
+		metrics := projectedJoinMetrics(t, h, query)
+		if metrics["early_empty_joins"] != 1 || metrics["early_empty_reused_from"] != 1 {
+			t.Fatalf("expected one dimension proof reusing the physical FROM for %s", query)
 		}
 	}
 	const siblings = `SELECT * FROM
@@ -139,8 +142,9 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 	}
 	t.Setenv("REDIS_ARROW_SHARED_EMPTY_JOIN", "1")
 	h.expectRows(siblings, "0|0")
-	if n := projectedJoinMetrics(t, h, siblings)["early_empty_joins"]; n != 2 {
-		t.Fatalf("shared count proof reached %d sibling joins, want 2", n)
+	metrics = projectedJoinMetrics(t, h, siblings)
+	if metrics["early_empty_joins"] != 2 || metrics["early_empty_reused_from"] != 2 {
+		t.Fatal("expected two sibling counts to reuse their physical FROM")
 	}
 	h.exec("UPDATE it_early_join_site SET name = 'wanted'")
 	h.expectRows(siblings, "4|2")
@@ -212,12 +216,21 @@ func TestEarlyEmptyPlainGroupedJoinPinned(t *testing.T) {
 		AND i.maker IN (2,3) AND i.price BETWEEN 65 AND 74
 		GROUP BY i.item_key, i.price ORDER BY missing LIMIT 100`
 	t.Setenv("REDIS_ARROW_EARLY_EMPTY_JOIN", "1")
-	for _, enabled := range []string{"0", "1"} {
-		t.Setenv(earlyEmptyPlainGroupedOption, enabled)
+	for _, tc := range []struct {
+		plain, reuse     string
+		proofs, bindings int64
+	}{
+		{"0", "0", 0, 0},
+		{"1", "0", 1, 0},
+		{"1", "1", 1, 1},
+	} {
+		t.Setenv(earlyEmptyPlainGroupedOption, tc.plain)
+		t.Setenv(earlyEmptyReuseFromOption, tc.reuse)
 		h.expectRows(query)
 		metrics := projectedJoinMetrics(t, h, query)
-		if got := metrics["early_empty_joins"]; enabled == "1" && got != 1 || enabled == "0" && got != 0 {
-			t.Fatalf("enabled %s: early_empty_joins %d", enabled, got)
+		proofs, reused := metrics["early_empty_joins"], metrics["early_empty_reused_from"]
+		if proofs != tc.proofs || reused != tc.bindings {
+			t.Fatalf("plain %s, reuse %s: %d proofs and %d reused bindings", tc.plain, tc.reuse, proofs, reused)
 		}
 		h.expectError(invalidOrder, `column "missing" does not exist`)
 	}

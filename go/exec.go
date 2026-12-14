@@ -1154,9 +1154,10 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 	}
 	noInput := e.neverTrue(ctx, sel.Where)
 	emptyJoin := false
+	var emptyFrom earlyEmptyBoundFrom
 	if !noInput {
 		var err error
-		emptyJoin, err = e.earlyEmptyJoin(ctx, sel, plainEarlyEmpty)
+		emptyJoin, err = e.earlyEmptyJoin(ctx, sel, plainEarlyEmpty, &emptyFrom)
 		if err != nil {
 			return nil, err
 		}
@@ -1166,7 +1167,13 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 	var types map[string]ColType
 	var rels []relation
 	var jp *joinPlan
-	if len(sel.Joins) > 0 || sel.FromGroup != nil || sel.FromFunc != nil || sel.FromLateral || sel.FromColumns != nil {
+	if emptyFrom.join != nil {
+		// The proof already resolved and authorized every physical FROM item
+		// under this statement's pin. Bind the original SQL as usual below.
+		plan.meta, rels, jp = emptyFrom.meta, emptyFrom.relations, emptyFrom.join
+		types = plan.meta.types()
+		e.cache.loaded = append(e.cache.loaded, emptyFrom.loaded...)
+	} else if len(sel.Joins) > 0 || sel.FromGroup != nil || sel.FromFunc != nil || sel.FromLateral || sel.FromColumns != nil {
 		// Table functions, LATERAL items and column aliases are handled by
 		// the join executor, even for a single FROM item.
 		savedArrowJoin := e.arrowJoinAggregateFrom
@@ -1377,6 +1384,9 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		sel.Where = &Literal{V: boolValue(false)}
 		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 			metrics.earlyEmptyJoins.Add(1)
+			if emptyFrom.join != nil {
+				metrics.earlyEmptyReusedFrom.Add(1)
+			}
 		}
 	}
 	if jp != nil {

@@ -14,10 +14,18 @@ import (
 
 const (
 	earlyEmptyJoinProbeLimit      = 4
+	earlyEmptyReuseFromOption     = "REDIS_ARROW_EARLY_EMPTY_REUSE_FROM"
 	earlyEmptyPlainGroupedOption  = "REDIS_ARROW_EARLY_EMPTY_PLAIN_GROUPED"
 	earlyEmptyPlainGroupedLimit   = 100
 	earlyEmptyPlainGroupedColumns = 8
 )
+
+type earlyEmptyBoundFrom struct {
+	meta      *tableMeta
+	relations []relation
+	join      *joinPlan
+	loaded    []*tableMeta
+}
 
 type emptyCountProofsKey struct{}
 
@@ -55,7 +63,7 @@ func shareEmptyCountJoinProofs(ctx context.Context, items []JoinClause) context.
 // It plans only the input schemas and asks selective
 // physical indexes for an upper bound. Zero candidates in a pinned generation
 // imply zero authoritative matches; positive counts prove nothing.
-func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCandidate bool) (bool, error) {
+func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCandidate bool, retainedFrom *earlyEmptyBoundFrom) (bool, error) {
 	scope := snapshotOf(ctx)
 	if e.planOnly || e.gpu != nil || e.retained != nil || e.outer != nil || e.dmlSnapshots != nil ||
 		e.store == nil || e.store.flexEnabled() || scope == nil || scope.pin == nil || scope.write || scope.operation || scope.maintenance ||
@@ -92,13 +100,19 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 	if err != nil {
 		return false, cancelled(ctx)
 	}
+	keepFrom := os.Getenv(earlyEmptyReuseFromOption) == "1" &&
+		!e.store.restrictedReader && e.rbac == nil && e.arrowSearchTable == nil &&
+		len(e.params) == 0 && !scope.partition && !scope.pin.reader && scope.pin.root == scope.id &&
+		len(jp.items) <= 5 && len(jp.items) == 1+len(sel.Joins)
 	for i, it := range jp.items {
 		t := sel.From
 		if i > 0 {
 			t = sel.Joins[i-1].Table
 		}
+		keepFrom = keepFrom && t.Catalog == ""
 		if t.Schema == "" && t.Catalog == "" {
 			if def, _ := e.lookupCTE(t.Name); def != nil {
+				keepFrom = false
 				if it.base.lazy != nil || it.base.view != nil {
 					return false, nil
 				}
@@ -108,6 +122,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 		if !e.publishedJoinSource(ctx, it.base) {
 			return false, nil
 		}
+		keepFrom = keepFrom && !it.base.SnapshotOverlay && !it.base.Foreign && !it.base.AppIndex && !it.base.Adopted
 	}
 	probe.pushScope(rels, "WHERE")
 	if err := probe.bind(ctx, where); err != nil || probe.conditionTypeError(where, "WHERE") != nil {
@@ -118,8 +133,30 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 	if !ok || !snowflakePurePredicate(where, types) {
 		return false, nil
 	}
-	jp.planPushdown(where)
-	items, limit := jp.items, earlyEmptyJoinProbeLimit
+	proofJoin := jp
+	if keepFrom {
+		// Predicate pushdown mutates each join item. Keep the original FROM
+		// ready for the normal SQL binder, including its unmodified conditions.
+		clone := *jp
+		items := make([]joinItem, len(jp.items))
+		clone.items = make([]*joinItem, len(items))
+		for i, item := range jp.items {
+			items[i] = *item
+			clone.items[i] = &items[i]
+		}
+		proofJoin = &clone
+	}
+	proveEmpty := func() (bool, error) {
+		if err := cancelled(ctx); err != nil {
+			return false, err
+		}
+		if keepFrom {
+			*retainedFrom = earlyEmptyBoundFrom{joined, rels, jp, probe.cache.loaded}
+		}
+		return true, nil
+	}
+	proofJoin.planPushdown(where)
+	items, limit := proofJoin.items, earlyEmptyJoinProbeLimit
 	if deferred || reuse || plainGrouped {
 		// Try the smallest filtered relation first and bound optional index
 		// reads when the ordinary plan may already be cheap.
@@ -148,7 +185,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 			return false, cancelled(ctx)
 		}
 		if wp.none {
-			return true, nil
+			return proveEmpty()
 		}
 		if wp.query == "" || wp.query == "*" || wp.keys != nil || len(view.snapshotSegments()) > 4 {
 			continue
@@ -156,7 +193,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 		key := emptyCountProbe{pin: scope.pin, prefix: view.prefix(), query: wp.query}
 		if reuse {
 			if _, found := shared.Load(key); found {
-				return true, nil
+				return proveEmpty()
 			}
 		}
 		n, err := e.store.countSnapshotCandidates(ctx, view, wp.query)
@@ -169,7 +206,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 			if reuse {
 				shared.Store(key, struct{}{})
 			}
-			return true, nil
+			return proveEmpty()
 		}
 		probes++
 		if probes == limit {
