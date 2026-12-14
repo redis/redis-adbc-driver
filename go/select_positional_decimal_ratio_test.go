@@ -10,6 +10,44 @@ import (
 	"testing"
 )
 
+// Keep the held-row fixture local to this suite so ratio tests do not depend
+// on optional positional ordering experiments.
+func positionalRatioTestFixture(t *testing.T, input [][]Value, limit int64) (*selectPlan, selectScan) {
+	t.Helper()
+	decimal := decimalType(38, 2)
+	meta, err := heldMemTable("held", []resultColumn{
+		{Name: "id", Type: typeInt64},
+		{Name: "amount", Type: decimal},
+		{Name: "average", Type: decimal},
+		{Name: "tiebreaker", Type: typeInt64},
+		{Name: "keep", Type: typeBool},
+	}, input, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := &selectPlan{
+		meta: meta,
+		sel:  &SelectStmt{Limit: &limit},
+		items: []planItem{
+			{expr: &ColumnRef{Name: "id"}, typ: typeInt64},
+		},
+		order: []planOrder{
+			{expr: &Binary{Op: "-", L: &ColumnRef{Name: "amount"}, R: &ColumnRef{Name: "average"}}},
+			{expr: &ColumnRef{Name: "tiebreaker"}},
+		},
+	}
+	return plan, selectScan{req: scanRequest{meta: meta, where: wherePlan{residual: &ColumnRef{Name: "keep"}}}}
+}
+
+func positionalRatioTestInputs() [][]Value {
+	input := make([][]Value, 144)
+	for i := range input {
+		input[i] = []Value{intValue(typeInt64, int64(i)), decimalValue(big.NewInt(100), 38, 2),
+			decimalValue(big.NewInt(0), 38, 2), intValue(typeInt64, 1), boolValue(true)}
+	}
+	return input
+}
+
 func positionalRatioTestDecimal(coefficient string, scale int32) Value {
 	n, _ := new(big.Int).SetString(coefficient, 10)
 	return decimalValue(n, 38, scale)
@@ -81,7 +119,7 @@ func positionalRatioTestPlan(t *testing.T, sql string) *SelectStmt {
 }
 
 func TestPositionalDecimalRatioHeldEvaluation(t *testing.T) {
-	input := positionalDecimalOrderInputs()
+	input := positionalRatioTestInputs()
 	average := positionalRatioTestDecimal("1000", 1)
 	for _, row := range input {
 		row[1], row[2], row[4] = positionalRatioTestDecimal("100", 2), average, boolValue(false)
@@ -96,7 +134,7 @@ func TestPositionalDecimalRatioHeldEvaluation(t *testing.T) {
 	input[4][2] = positionalRatioTestDecimal("0", 1)    // guard prevents division
 	input[5][4] = nullValue(typeBool)
 	input[5][1] = positionalRatioTestDecimal("1500", 1) // UNKNOWN prefix
-	plan, sc := positionalDecimalOrderFixture(t, input, 10)
+	plan, sc := positionalRatioTestFixture(t, input, 10)
 	plan.sel.Where = positionalRatioTestPlan(t, positionalRatioSQL).Where
 	sc.req.where.residual = plan.sel.Where
 	t.Setenv("REDIS_POSITIONAL_SELECT", "1")
@@ -128,7 +166,7 @@ func TestPositionalDecimalRatioHeldEvaluation(t *testing.T) {
 }
 
 func TestPositionalDecimalRatioRefusesDifferentExpressions(t *testing.T) {
-	plan, sc := positionalDecimalOrderFixture(t, nil, 10)
+	plan, sc := positionalRatioTestFixture(t, nil, 10)
 	t.Setenv(positionalDecimalRatioOption, "1")
 	for _, sql := range []string{
 		`SELECT id FROM held WHERE keep AND CASE WHEN amount>0 THEN ABS(amount-average)/average ELSE NULL END > 0.1`,
@@ -155,7 +193,7 @@ func TestPositionalDecimalRatioRefusesDifferentExpressions(t *testing.T) {
 }
 
 func TestPositionalStandaloneDecimalRatioHeldEvaluation(t *testing.T) {
-	input := positionalDecimalOrderInputs()
+	input := positionalRatioTestInputs()
 	average := positionalRatioTestDecimal("1000", 1)
 	for _, row := range input {
 		row[1], row[2] = average, average
@@ -167,7 +205,7 @@ func TestPositionalStandaloneDecimalRatioHeldEvaluation(t *testing.T) {
 	input[5][2] = positionalRatioTestDecimal("-1000", 1)
 	input[6][2] = nullValue(average.T)
 
-	plan, sc := positionalDecimalOrderFixture(t, input, 10)
+	plan, sc := positionalRatioTestFixture(t, input, 10)
 	const standalone = `SELECT id FROM held WHERE CASE WHEN average>0
 		THEN ABS(amount-average)/average ELSE NULL END > 0.1`
 	plan.sel.Where = positionalRatioTestPlan(t, standalone).Where
