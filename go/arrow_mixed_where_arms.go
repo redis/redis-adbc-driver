@@ -109,14 +109,17 @@ func bindArrowMixedWhereGroup(meta *tableMeta, expr Expr, env *evalEnv) ([][]arr
 
 // Coalesce complete, homogeneous OR subtrees before counting V14 arms.
 // Leave conjunctive arm factoring and the legacy cap with the V13 binder.
-func bindArrowMixedWherePrefixGroup(meta *tableMeta, expr Expr, env *evalEnv) ([][]arrowMixedWhereLeaf, bool) {
+func bindArrowMixedWherePrefixGroup(meta *tableMeta, expr Expr, env *evalEnv) ([][]arrowMixedWhereLeaf, bool, bool) {
 	root, ok := expr.(*Binary)
 	if !ok || root.nested || root.Op != "OR" {
-		return nil, false
+		return nil, false, false
 	}
 	var group [][]arrowMixedWhereLeaf
 	var owners uint32
 	var hasPrefix bool
+	var membership *arrowMixedWhereMembership
+	membershipAt := -1
+	allowMembership := os.Getenv(arrowMixedWhereMembershipOption) == "1"
 	types := meta.types()
 	pending := []Expr{expr}
 	for len(pending) != 0 {
@@ -127,28 +130,45 @@ func bindArrowMixedWherePrefixGroup(meta *tableMeta, expr Expr, env *evalEnv) ([
 		if !bound {
 			leaf, bound = bindArrowMixedWhereAtom(meta, term, env)
 		}
+		if !bound && allowMembership && membership == nil {
+			if candidate := bindArrowMixedWhereMembership(meta, term, env); candidate != nil {
+				membership = candidate
+				membershipAt = len(group)
+				leaf.column, bound = candidate.column, true
+			}
+		}
 		if !bound {
 			or, ok := term.(*Binary)
 			if !ok || or.nested || or.Op != "OR" || len(pending)+len(group)+2 > arrowMixedWhereArms {
-				return nil, false
+				return nil, false, false
 			}
 			pending = append(pending, or.R, or.L)
 			continue
 		}
 		relations, movable := meta.join.itemsOf(term)
 		if !movable || len(relations) != 1 {
-			return nil, false
+			return nil, false, false
 		}
 		owners |= 1 << relations[0]
 		if leaf.atom.Kind == "text_prefix_in" {
 			if hasPrefix {
-				return nil, false
+				return nil, false, false
 			}
 			hasPrefix = true
 		}
 		group = append(group, []arrowMixedWhereLeaf{leaf})
 	}
-	return group, hasPrefix && len(group) >= 2 && owners&(owners-1) != 0
+	if !hasPrefix || len(group) < 2 || owners&(owners-1) == 0 {
+		return nil, false, false
+	}
+	if membership != nil {
+		arms, ok := membership.read(env)
+		if !ok || len(group)-1+len(arms) > arrowMixedWhereArms {
+			return nil, false, false
+		}
+		group = slices.Replace(group, membershipAt, membershipAt+1, arms...)
+	}
+	return group, membership != nil, true
 }
 
 func bindArrowMixedWherePrefixAtom(meta *tableMeta, types map[string]ColType, term Expr) (arrowMixedWhereLeaf, bool) {
