@@ -153,6 +153,66 @@ func TestCompactFullJoinSetNullMasks(t *testing.T) {
 	}
 }
 
+func TestCompactFullJoinSetSmallerProbe(t *testing.T) {
+	both := compactFixedWindowKey{values: [2]int64{1, 5}}
+	nullItem := compactFixedWindowKey{values: [2]int64{2}, nulls: 2}
+	nullCustomer := compactFixedWindowKey{values: [2]int64{0, 4}, nulls: 1}
+	bothNull := compactFixedWindowKey{nulls: 3}
+	left := []compactFixedWindowKey{both, nullItem, nullCustomer, bothNull, {values: [2]int64{7, 4}}, {values: [2]int64{8, 4}}}
+	right := []compactFixedWindowKey{both, nullItem, nullCustomer, {values: [2]int64{6, 9}}}
+	held := func(keys []compactFixedWindowKey, slots [2]int) *compactFullJoinSet {
+		set := &compactFullJoinSet{keys: make(map[compactFixedWindowKey]struct{}, len(keys))}
+		for _, key := range keys {
+			if slots[0] == 1 {
+				key.values[0], key.values[1] = key.values[1], key.values[0]
+				key.nulls = (key.nulls >> 1) | ((key.nulls & 1) << 1)
+			}
+			set.keys[key] = struct{}{}
+			set.order = append(set.order, key)
+		}
+		return set
+	}
+	for _, tc := range []struct {
+		name      string
+		slots     [2][2]int
+		left      []compactFixedWindowKey
+		right     []compactFixedWindowKey
+		want      [4]int64
+		offProbes int64
+		onProbes  int64
+	}{
+		{"same order", [2][2]int{{0, 1}, {0, 1}}, left, right, [4]int64{1, 2, 3, 3}, 3, 2},
+		{"right permuted", [2][2]int{{0, 1}, {1, 0}}, left, right, [4]int64{1, 2, 3, 3}, 3, 2},
+		{"left permuted", [2][2]int{{1, 0}, {0, 1}}, left, right, [4]int64{1, 2, 3, 3}, 3, 2},
+		{"both permuted", [2][2]int{{1, 0}, {1, 0}}, left, right, [4]int64{1, 2, 3, 3}, 3, 2},
+		{"smaller left", [2][2]int{{1, 0}, {0, 1}}, right, left, [4]int64{1, 3, 2, 3}, 2, 2},
+		{"empty right", [2][2]int{{0, 1}, {1, 0}}, left, nil, [4]int64{0, 0, 4, 2}, 3, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sets := [2]*compactFullJoinSet{held(tc.left, tc.slots[0]), held(tc.right, tc.slots[1])}
+			for _, state := range []struct {
+				flag   string
+				probes int64
+			}{{"0", tc.offProbes}, {"1", tc.onProbes}} {
+				t.Setenv(compactFullJoinSmallerProbeOption, state.flag)
+				m := &arrowHashScanMetrics{}
+				ctx := context.WithValue(context.Background(), arrowHashScanMetricsKey{}, m)
+				got, err := compactFullJoinCounts(ctx, sets, tc.slots)
+				probes := m.compactFullJoinHashProbes.Load()
+				if got != tc.want || err != nil || probes != state.probes {
+					t.Fatalf("flag=%s counts=%v want=%v probes=%d want=%d err=%v",
+						state.flag, got, tc.want, probes, state.probes, err)
+				}
+				if allocs := testing.AllocsPerRun(50, func() {
+					_, _ = compactFullJoinCounts(ctx, sets, tc.slots)
+				}); allocs != 0 {
+					t.Fatalf("flag=%s unexpectedly allocated %.1f times", state.flag, allocs)
+				}
+			}
+		})
+	}
+}
+
 func TestArrowCompactFullJoinSetsSoftware(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on a Redis Software fixture with the Arrow module")

@@ -14,6 +14,7 @@ import (
 )
 
 const compactFullJoinSetsOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SETS"
+const compactFullJoinSmallerProbeOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SMALLER_PROBE"
 
 type compactFullJoinArmsKey struct{}
 type compactFullJoinCaptureKey struct{}
@@ -284,37 +285,44 @@ func compactFullJoinCounts(ctx context.Context, sets [2]*compactFullJoinSet, slo
 	if err := cancelled(ctx); err != nil {
 		return counts, err
 	}
-	for i, key := range sets[0].order {
-		if err := fixedJoinCheckpoint(ctx, i); err != nil {
-			return counts, err
-		}
-		if key.null(slots[0][0]) {
-			counts[3]++
-			continue
-		}
-		counts[2]++
-		if key.nulls == 0 {
-			var right compactFixedWindowKey
-			for j, slot := range slots[1] {
-				right.values[slot] = key.values[slots[0][j]]
+	probe := 0
+	if os.Getenv(compactFullJoinSmallerProbeOption) == "1" && len(sets[1].order) < len(sets[0].order) {
+		probe = 1
+	}
+	lookup := sets[1-probe].keys
+	// With two distinct slots the mapping is either identity or a swap.
+	// Probe orientation is independent of the SQL left and right sides.
+	swap := slots[0] != slots[1]
+	var nonNullCustomers [2]int64
+	var probes int64
+	for side, set := range sets {
+		doProbe := side == probe
+		for i, key := range set.order {
+			if err := fixedJoinCheckpoint(ctx, i); err != nil {
+				return counts, err
 			}
-			if _, found := sets[1].keys[right]; found {
+			if key.null(slots[side][0]) {
+				counts[3]++
+				continue
+			}
+			nonNullCustomers[side]++
+			if !doProbe || key.nulls != 0 {
+				continue
+			}
+			if swap {
+				key.values[0], key.values[1] = key.values[1], key.values[0]
+			}
+			probes++
+			if _, found := lookup[key]; found {
 				counts[0]++
 			}
 		}
 	}
-	for i, key := range sets[1].order {
-		if err := fixedJoinCheckpoint(ctx, i); err != nil {
-			return counts, err
-		}
-		if key.null(slots[1][0]) {
-			counts[3]++
-		} else {
-			counts[1]++
-		}
+	counts[1] = nonNullCustomers[1] - counts[0]
+	counts[2] = nonNullCustomers[0] - counts[0]
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		metrics.compactFullJoinHashProbes.Add(probes)
 	}
-	counts[1] -= counts[0]
-	counts[2] -= counts[0]
 	return counts, nil
 }
 
