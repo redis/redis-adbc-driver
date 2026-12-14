@@ -49,7 +49,9 @@ func (e *executor) beginSnapshotJoinValidation(ctx context.Context, items []Join
 		}
 	}
 	batch := &snapshotJoinValidation{scope: scope}
-	batch.prefetchMetadata(ctx, items)
+	if os.Getenv(snapshotWarmJoinMetadataOption) != "1" || !batch.prefetchWarmMetadata(ctx, items) {
+		batch.prefetchMetadata(ctx, items)
+	}
 	return context.WithValue(ctx, snapshotJoinValidationKey{}, batch), batch
 }
 

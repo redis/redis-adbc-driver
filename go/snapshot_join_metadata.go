@@ -11,6 +11,7 @@ import (
 )
 
 const snapshotJoinMetadataOption = "REDIS_ARROW_BATCH_JOIN_METADATA"
+const snapshotWarmJoinMetadataOption = "REDIS_ARROW_BATCH_WARM_JOIN_METADATA"
 
 type snapshotJoinDescriptor struct {
 	slot, suffix, owner, physical string
@@ -125,6 +126,59 @@ func (b *snapshotJoinValidation) prefetchMetadata(ctx context.Context, items []J
 		}
 		b.metadata[keys[i]] = item
 	}
+}
+
+// A repeated join can use the physical identities already proved on this
+// pin. Reissue every native GET under the same connection and consume each
+// reply at its original FROM position.
+func (b *snapshotJoinValidation) prefetchWarmMetadata(ctx context.Context, items []JoinClause) bool {
+	scope := b.scope
+	if scope != snapshotOf(ctx) || scope.pin == nil {
+		return false
+	}
+	scope.metadataMu.Lock()
+	defer scope.metadataMu.Unlock()
+	m := &scope.metadata
+	if len(m.checked) < len(items) {
+		return false
+	}
+	logical, physical := make([]string, len(items)), make([]string, len(items))
+	seen := make(map[string]bool, len(items))
+	for i, item := range items {
+		suffix := "table:" + tableKeySuffix(defaultSchema, item.Table.Name)
+		slot := snapshotMetadataSlot(suffix)
+		owner := m.buckets[slot][suffix]
+		if seen[suffix] || !m.loaded[suffix] || !m.bucketChecked[slot] || !snapshotMetadataID(m.roots[slot]) ||
+			!snapshotMetadataID(owner) || m.reads[suffix] != owner {
+			return false
+		}
+		seen[suffix] = true
+		logical[i], physical[i] = metaPrefix+suffix, snapshotWorkspace(owner)+suffix
+		if !m.checked[physical[i]] {
+			return false
+		}
+	}
+	pipe := scope.store.redis(ctx).Pipeline()
+	gets := make([]*goredis.StringCmd, len(physical))
+	for i, key := range physical {
+		gets[i] = pipe.Get(ctx, key)
+	}
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		metrics.snapshotWarmJoinMetadataPipelines.Add(1)
+		metrics.snapshotWarmJoinMetadataGets.Add(int64(len(gets)))
+	}
+	cmds, err := pipe.Exec(ctx)
+	if !snapshotMetadataCompleteBatch(cmds, len(gets), err) {
+		// A partial exchange supplies no speculative replies. The ordinary
+		// reads remain authoritative for order, ACLs and transport errors.
+		return false
+	}
+	b.metadata = make(map[string]snapshotJoinDescriptor, len(gets))
+	for i, get := range gets {
+		raw, err := get.Result()
+		b.metadata[logical[i]] = snapshotJoinDescriptor{raw: raw, err: err}
+	}
+	return true
 }
 
 func (b *snapshotJoinValidation) takeMetadata(key string) (string, error, bool) {

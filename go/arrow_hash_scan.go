@@ -41,6 +41,7 @@ type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
 	snapshotMetadataRootReads, snapshotMetadataBucketPipelines, snapshotMetadataValuePipelines                 atomic.Int64
+	snapshotWarmJoinMetadataPipelines, snapshotWarmJoinMetadataGets                                            atomic.Int64
 	snapshotReadinessPipelines, snapshotReadinessSources                                                       atomic.Int64
 	snapshotBufferedReadFinishes                                                                               atomic.Int64
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
@@ -339,12 +340,14 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
-		"snapshot_metadata_root_reads":       m.snapshotMetadataRootReads.Load(),
-		"snapshot_metadata_bucket_pipelines": m.snapshotMetadataBucketPipelines.Load(),
-		"snapshot_metadata_value_pipelines":  m.snapshotMetadataValuePipelines.Load(),
-		"snapshot_readiness_pipelines":       m.snapshotReadinessPipelines.Load(),
-		"snapshot_readiness_sources":         m.snapshotReadinessSources.Load(),
-		"snapshot_buffered_read_finishes":    m.snapshotBufferedReadFinishes.Load(),
+		"snapshot_metadata_root_reads":          m.snapshotMetadataRootReads.Load(),
+		"snapshot_metadata_bucket_pipelines":    m.snapshotMetadataBucketPipelines.Load(),
+		"snapshot_metadata_value_pipelines":     m.snapshotMetadataValuePipelines.Load(),
+		"snapshot_warm_join_metadata_pipelines": m.snapshotWarmJoinMetadataPipelines.Load(),
+		"snapshot_warm_join_metadata_gets":      m.snapshotWarmJoinMetadataGets.Load(),
+		"snapshot_readiness_pipelines":          m.snapshotReadinessPipelines.Load(),
+		"snapshot_readiness_sources":            m.snapshotReadinessSources.Load(),
+		"snapshot_buffered_read_finishes":       m.snapshotBufferedReadFinishes.Load(),
 
 		"wire_batches": m.wireBatches.Load(), "columnar_pages": m.columnarPages.Load(),
 		"compute_pages": m.computePages.Load(), "compute_input_rows": m.computeInputs.Load(), "compute_rows": m.computeRows.Load(),

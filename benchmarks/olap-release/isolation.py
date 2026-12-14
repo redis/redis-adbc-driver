@@ -907,6 +907,7 @@ def engine_worker(args):
                                     "managed_derived_join_plans", "managed_v4_join_plans",
                                     "native_typed_sum_merge_plans", "native_typed_sum_merge_groups", "native_typed_sum_reductions_shared",
                                     "native_typed_sum_finish_plans", "native_typed_sum_finish_rows",
+                                    "snapshot_warm_join_metadata_pipelines", "snapshot_warm_join_metadata_gets",
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",
                                     "joined_scalar_minimum_rows", "joined_scalar_minimum_keys",
                                     "managed_join_column_comparisons", "managed_join_conditional_sums",
