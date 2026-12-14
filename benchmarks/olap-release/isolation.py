@@ -883,6 +883,8 @@ def engine_worker(args):
                                     "typed_aggregate_residuals",
                                     "snapshot_candidate_window_reads", "small_join_complete_candidate_reads",
                                     "small_join_complete_candidate_hits", "materialized_max_join_keys",
+                                    "hmget_pages", "snapshot_metadata_root_reads", "snapshot_metadata_bucket_pipelines",
+                                    "snapshot_metadata_value_pipelines", "snapshot_readiness_pipelines", "snapshot_readiness_sources",
                                     "joined_scalar_average_rows", "joined_scalar_average_keys",
                                     "window_order_reuse_partitions",
                                     "ordered_prefix_input_rows", "ordered_prefix_evaluated_rows", "ordered_prefix_partitions",
