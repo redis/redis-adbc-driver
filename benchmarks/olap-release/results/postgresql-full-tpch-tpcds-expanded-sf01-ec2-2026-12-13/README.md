@@ -209,6 +209,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Cover the grouped web returns input with two projected keys | TPC-DS Q30 | 203.805 ms | 50.879 ms | 165.742 ms |
 | Read three grouped channel inputs with native Star | TPC-DS Q60 | 168.147 ms | 127.083 ms | 75.321 ms |
 | Push four decimal sums into both store-channel UNION arms | TPC-DS Q5 | 200.866 ms | 124.989 ms | 39.088 ms |
+| Add the catalog channel with the wider dimension gate | TPC-DS Q5 | 1,578.226 ms | 71.699 ms | 37.664 ms |
 | Apply positive membership to native grouped results | TPC-DS Q33 | 243.515 ms | 135.203 ms | 39.999 ms |
 | Test positive membership on grouped item results | TPC-DS Q56 | 104.425 ms | 104.381 ms | 32.259 ms |
 | Pipeline four native probes per exchange | TPC-H Q5 | 33.857 ms | 32.338 ms | 23.934 ms |
@@ -372,6 +373,8 @@ The scoped grouped-membership optimization activated in two of Q33’s three arm
 An untimed replay matched Q33 and Q56 exactly against PostgreSQL. The existing prepared Star path handled Q33’s web arm and all three Q56 arms before the membership checks. The experiment kept that execution order. [Admission evidence](grouped-membership-star-routing-diagnostic.json)
 
 The dedicated Q5 pair applied four native Decimal SUMs to each store-channel UNION arm. The query fell from 200.866 to 124.989 ms versus PostgreSQL at 39.088 ms. Two native arms ran in every enabled read. Wire batches fell from 13 to 11, IPC fell from 974,144 to 479,056 bytes and median driver allocation fell from 66.490 MB to 44.144 MB. All 100 ordered rows matched throughout, all 24 canonical inputs matched and two focused Go checks passed. The catalog and web paths stayed on their existing routes in this comparison. [Targeted validation record](native-four-sum-store-targeted-tpcds-q5-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1116)
+
+The catalog follow-up kept the store path enabled and projected one additional returns key in both settings. The wider dimension gate increased native arms from two to four. Redis took 1,578.226 ms with the gate off and 71.699 ms with it on, versus PostgreSQL at 37.664 ms. The off state decoded 158,995 rows, while the enabled state decoded 907. Both returned all 100 ordered rows. All four validators, 24 canonical inputs and three focused Go tests passed. The off state was unusually expensive on this exact projection. A follow-up preserves ordinary deferred UNION filtering when the native binder declines. Its paired check is pending. [Targeted validation record](native-four-sum-catalog-targeted-tpcds-q5-validation.json)
 
 The Q10 typed decimal merge handled 7,065 partials across 3,767 groups. The query moved from 70.071 to 63.821 ms against PostgreSQL at 49.283 ms. The native probe inventory and 3,298 memo hits were identical. Separate exact reads measured native partial merge at 25.307 and 18.803 ms. Q5 retained the ordinary merge and served as the negative control. Both queries passed all four validators and an independent PostgreSQL comparison. The Go package compiled and its eligibility test passed. Its next test panicked when formatting a matched typed NULL decimal, before the other two selectors ran. [Targeted validation record](native-grouped-decimal-merge-targeted-tpch-validation.json)
 
