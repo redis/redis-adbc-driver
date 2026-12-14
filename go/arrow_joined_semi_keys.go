@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"os"
+	"time"
 )
 
 // An EXISTS with one integer correlation key only needs to know which keys
@@ -30,11 +31,21 @@ func (e *executor) buildProjectedJoinedSemiKeys(ctx context.Context, sq *Subquer
 	grouped, sel := *plan, *plan.sel
 	sel.GroupBy = []Expr{plan.items[0].expr}
 	grouped.sel = &sel
+	var phase *joinedExistsWitnessPhase
+	var nativeStart, finishStart time.Time
+	if trace, _ := ctx.Value(joinedExistsWitnessTraceKey{}).(*joinedExistsWitnessTrace); trace != nil && trace.candidate == result {
+		trace.plan, phase = &grouped, trace.phase
+		nativeStart = time.Now()
+	}
 	groups, used, err := e.arrowSegmentTableJoin(ctx, &grouped, wherePlan{residual: sel.Where}, nil, e.params)
 	if !used || err != nil {
 		// The ordinary residual decides whether the EXISTS is needed and
 		// reports any error in its own evaluation order.
 		return false
+	}
+	if phase != nil {
+		finishStart = time.Now()
+		phase.nativeNS = finishStart.Sub(nativeStart).Nanoseconds()
 	}
 	var keys map[int64]struct{}
 	if os.Getenv(projectedExistsDemandOption) == "1" {
@@ -54,6 +65,13 @@ func (e *executor) buildProjectedJoinedSemiKeys(ctx context.Context, sq *Subquer
 	result.joinedKeys = keys
 	if scope := snapshotOf(ctx); keys != nil && scope != nil {
 		result.joinedKeysScope, result.joinedKeysPin = scope, scope.pin
+	}
+	if phase != nil && keys != nil && phase.pinCalls > 0 {
+		end := time.Now()
+		phase.finishNS += end.Sub(finishStart).Nanoseconds()
+		phase.totalNS = end.Sub(nativeStart).Nanoseconds()
+		phase.keys = int64(len(keys))
+		phase.complete = true
 	}
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.projectedJoinedExists.Add(1)

@@ -185,6 +185,7 @@ type arrowHashScanMetrics struct {
 	positionalLeftJoinPlans, positionalLeftJoinInputRows, positionalLeftJoinRows, positionalLeftJoinRetainedRows atomic.Int64
 	managedTableJoinBuildBitmapPlans, managedTableJoinBuildBitmapKeys, managedTableJoinBuildBitmapBytes          atomic.Int64
 	joinedExistsNativeBeforeSizing                                                                               atomic.Int64
+	joinedExistsWitnessPhases                                                                                    atomic.Pointer[joinedExistsWitnessBreakdown]
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -504,6 +505,9 @@ func (m *arrowHashScanMetrics) json() string {
 	if blocks := m.compactFullJoinOrderBlocks.Load(); blocks != 0 {
 		counters["compact_full_join_order_blocks"] = blocks
 		counters["compact_full_join_order_slots"] = m.compactFullJoinOrderSlots.Load()
+	}
+	if phases := m.joinedExistsWitnessPhases.Load(); phases != nil {
+		phases.export(counters)
 	}
 	b, _ := json.Marshal(counters)
 	return string(b)

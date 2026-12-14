@@ -387,9 +387,15 @@ func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selec
 		return nil, false, nil
 	}
 	pin := scope.pin
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	phases := observeJoinedExistsWitnesses(metrics)
 	var sets [3]map[int64]struct{}
 	for i, leaf := range leaves {
-		state := e.joinedExistsBitmapWitness(ctx, leaf, scope, pin)
+		leafCtx := ctx
+		if phases != nil {
+			leafCtx = context.WithValue(ctx, joinedExistsWitnessTraceKey{}, &joinedExistsWitnessTrace{phase: &phases[i]})
+		}
+		state := e.joinedExistsBitmapWitness(leafCtx, leaf, scope, pin)
 		if err := cancelled(ctx); err != nil {
 			return nil, true, err
 		}
@@ -416,10 +422,11 @@ func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selec
 		return nil, false, nil
 	}
 	if used && err == nil {
-		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
-			m.managedTableJoinBuildBitmapPlans.Add(1)
-			m.managedTableJoinBuildBitmapKeys.Add(int64(candidate.keys))
-			m.managedTableJoinBuildBitmapBytes.Add(int64(len(candidate.bitmap.Bits)))
+		phases.publish(metrics)
+		if metrics != nil {
+			metrics.managedTableJoinBuildBitmapPlans.Add(1)
+			metrics.managedTableJoinBuildBitmapKeys.Add(int64(candidate.keys))
+			metrics.managedTableJoinBuildBitmapBytes.Add(int64(len(candidate.bitmap.Bits)))
 		}
 	}
 	return groups, used, err
@@ -432,6 +439,9 @@ func (e *executor) joinedExistsBitmapWitness(ctx context.Context, leaf *Subquery
 		e.ensureCache()
 		if e.cache.semi[leaf] == nil {
 			candidate := &semiResult{}
+			if trace, _ := ctx.Value(joinedExistsWitnessTraceKey{}).(*joinedExistsWitnessTrace); trace != nil {
+				trace.candidate = candidate
+			}
 			if e.buildProjectedJoinedSemiKeys(ctx, leaf, candidate) && scope.pin == pin &&
 				exactJoinedExistsBitmapSet(candidate, scope, pin) != nil {
 				e.cache.semi[leaf] = candidate

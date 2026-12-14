@@ -831,8 +831,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, false, nil
 	}
 	pin := snapshotOf(ctx).pin
+	var phase *joinedExistsWitnessPhase
+	var finishStart time.Time
+	if keysOnly && !multi {
+		if trace, _ := ctx.Value(joinedExistsWitnessTraceKey{}).(*joinedExistsWitnessTrace); trace != nil && trace.plan == plan {
+			phase = trace.phase
+		}
+	}
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
-		if err := pin.valid(ctx); err != nil {
+		if err := phase.validatePin(ctx, pin); err != nil {
 			return true, err
 		}
 		token := snapshotID()
@@ -852,6 +859,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			command = arrowTableJoinTypedGroupsCommand
 			args[0], args[2] = command, string(typedPayload)
 		}
+		if phase != nil {
+			phase.prepareCalls++
+		}
 		buildStart := time.Now()
 		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
 		if command == arrowTableJoinTypedGroupsCommand && compactTypedGroupPrepareRefused(err) {
@@ -863,9 +873,17 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			command = prepare
 			token = snapshotID()
 			args[0], args[1], args[2] = command, token, string(payload)
+			if phase != nil {
+				phase.prepareCalls++
+			}
 			ack, err = e.store.redis(ctx).Do(ctx, args...).Result()
 		}
 		buildNanos := time.Since(buildStart).Nanoseconds()
+		if phase != nil {
+			phase.prepareNS = buildNanos
+			phase.buildPages = int64(len(buildKeys))
+			phase.buildRows = buildRows
+		}
 		if err != nil {
 			// These definitive pre-prepare refusals cannot retain a V16 handle.
 			// An uncertain reply, malformed ACK or unexpected execution error
@@ -911,7 +929,15 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			predicatePruned = int64(before - len(probePages))
 		}
 		e.diagnostics.setPhase("managed_arrow_segment_table_join")
+		var phaseProbeStart time.Time
+		if phase != nil {
+			phaseProbeStart = time.Now()
+		}
 		if retained && len(probePages) == 0 {
+			if phase != nil {
+				phase.probeCalls++
+				phase.probeWaves++
+			}
 			args := []any{arrowTableJoinCommand, token, "1", "0", routeKey}
 			for _, key := range buildKeys {
 				args = append(args, key)
@@ -926,7 +952,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			terminalConfirmed = true
 		}
 		if retryDisjoint {
-			if err := pin.valid(ctx); err != nil {
+			if err := phase.validatePin(ctx, pin); err != nil {
 				return true, err
 			}
 			return false, nil
@@ -970,6 +996,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				args = append(args, buildKeys...)
 				requests[i] = arrowHashRequest{args: args, discardAfterServerError: true, renewReadDeadline: i > 0}
 				start = end
+			}
+			if phase != nil {
+				phase.probeWaves++
+				phase.probeCalls += int64(batchSize)
 			}
 			_, err := wire.requestArrowHashBatch(ctx, requests[:batchSize], func(i int, r io.Reader) error {
 				batch, err := readArrowComputePage(r)
@@ -1080,7 +1110,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 						}
 					}
 				}
-				return consume(batch, limit)
+				if phase == nil {
+					return consume(batch, limit)
+				}
+				start := time.Now()
+				err := consume(batch, limit)
+				phase.partialMergeNS += time.Since(start).Nanoseconds()
+				return err
 			})
 			if err != nil {
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
@@ -1089,8 +1125,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		// The final probe is sent alone and consumes the handle. A write
 		// attempt or an unvalidated reply is insufficient to confirm it.
 		terminalConfirmed = true
-		if err := pin.valid(ctx); err != nil {
+		if err := phase.validatePin(ctx, pin); err != nil {
 			return true, err
+		}
+		if phase != nil {
+			phase.probeMergeNS = time.Since(phaseProbeStart).Nanoseconds()
+			phase.probePages = int64(len(probePages))
 		}
 		if multi {
 			order := make([]string, len(choice.order))
@@ -1201,6 +1241,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedTableJoinPrunedPages.Add(int64(unpruned - len(probePages)))
 			m.managedJoinPredicatePrunedPages.Add(predicatePruned)
 		}
+		if phase != nil {
+			finishStart = time.Now()
+		}
 		return true, nil
 	}
 	if compact != nil {
@@ -1296,6 +1339,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		for i := range groups {
 			groups[i].results = nil
 		}
+	}
+	if phase != nil && used && err == nil && !finishStart.IsZero() {
+		phase.finishNS += time.Since(finishStart).Nanoseconds()
 	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); windowInput && used && err == nil && metrics != nil {
 		metrics.managedWindowJoinPlans.Add(1)
