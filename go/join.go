@@ -105,7 +105,8 @@ type joinPlan struct {
 	err error
 	// unseen is the target table of UPDATE, DELETE or MERGE, which its
 	// FROM items can't read (see unseenRel).
-	unseen []unseenRel
+	unseen                []unseenRel
+	boundedSearchCostPure bool
 }
 
 // planJoin resolves the FROM items of a query with joins. It returns the
@@ -459,6 +460,7 @@ func (jp *joinPlan) itemsOf(expr Expr) ([]int, bool) {
 // WHERE is still evaluated in full on the joined rows, so a pushed predicate
 // only has to be exact, not complete.
 func (jp *joinPlan) planPushdown(where Expr) {
+	jp.boundedSearchCostPure = boundedJoinSearchCostEnabled() && len(jp.items) == 2 && jp.safeCommonPredicate(where)
 	for _, it := range jp.items {
 		it.pushed, it.extra = nil, nil
 	}
@@ -720,11 +722,19 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 			pool = append(pool, &poolCond{expr: c, items: idx})
 		}
 	}
+	estimates, bounded, err := e.boundedJoinSearchCosts(ctx, jp, wps)
+	if err != nil {
+		return nil, err
+	}
 	counts := make([]int64, len(jp.items))
 	for i := n; i < len(jp.items); i++ {
 		counts[i] = -1 // joined in written order, never a candidate
 	}
 	for i, it := range jp.items[:n] {
+		if bounded {
+			counts[i] = estimates[i]
+			continue
+		}
 		switch {
 		case it.base.SnapshotOverlay:
 			if wps[i].none {
@@ -831,7 +841,7 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 	for i, it := range jp.items[n:] {
 		steps = append(steps, joinStep{item: n + i, kind: it.kind, conds: condsOf(it)})
 	}
-	e.recordJoinOrderDiagnostics(ctx, jp, wps, counts, steps)
+	e.recordJoinOrderDiagnostics(ctx, jp, wps, counts, steps, bounded)
 	return steps, nil
 }
 
