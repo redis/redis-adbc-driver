@@ -35,4 +35,7 @@ through decimal cohort and append V12/V13 at indexes 27/28. Refuse combined
 range/disjunction native payloads before dispatch.
 
 Focused `Test(BindArrow|ArrowModule|ArrowMultiJoinFactoredIntegerBounds)` passed.
-Final full unit suite and vet on this complete tree: pending.
+Final full unit suite passed across all packages (root package 48.846s).
+`go vet -C go ./...` and diff checks passed on this complete tree.
+GitHub reported MERGEABLE/CLEAN after push. Live Software/module suites remain
+unrun in this local unit-only validation.
