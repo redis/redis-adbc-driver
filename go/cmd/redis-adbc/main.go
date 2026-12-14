@@ -50,9 +50,12 @@ Commands:
 Run "redis-adbc <command> -h" for a command's flags.
 `
 
-// usageError is a bad command line; the flag package has already printed
-// what is wrong.
-type usageError struct{ err error }
+// usageError is a bad command line. printed records diagnostics already emitted
+// by the flag package, so main prints semantic errors without repeating them.
+type usageError struct {
+	err     error
+	printed bool
+}
 
 func (e usageError) Error() string { return e.err.Error() }
 func (e usageError) Unwrap() error { return e.err }
@@ -64,6 +67,9 @@ func main() {
 	case err == nil:
 	case errors.Is(err, flag.ErrHelp):
 	case errors.As(err, &ue):
+		if !ue.printed {
+			fmt.Fprintf(os.Stderr, "redis-adbc: %v\n", err)
+		}
 		os.Exit(2)
 	default:
 		fmt.Fprintf(os.Stderr, "redis-adbc: %v\n", err)
@@ -74,7 +80,7 @@ func main() {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
-		return usageError{errors.New("no command given")}
+		return usageError{err: errors.New("no command given")}
 	}
 	switch args[0] {
 	case "reader-acl":
@@ -94,7 +100,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	fmt.Fprint(stderr, usage)
-	return usageError{fmt.Errorf("unknown command %q", args[0])}
+	return usageError{err: fmt.Errorf("unknown command %q", args[0])}
 }
 
 // options collects repeated key=value flags.
@@ -178,10 +184,10 @@ func parseFlags(fs *flag.FlagSet, args []string) error {
 		if errors.Is(err, flag.ErrHelp) {
 			return err
 		}
-		return usageError{err}
+		return usageError{err: err, printed: true}
 	}
 	if fs.NArg() > 0 {
-		return fmt.Errorf("unexpected arguments %q (flags go before them)", fs.Args())
+		return usageError{err: fmt.Errorf("unexpected arguments %q (flags go before them)", fs.Args())}
 	}
 	return nil
 }
