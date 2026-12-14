@@ -13,6 +13,7 @@ import (
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
 )
 
 const compactFullJoinSetsOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SETS"
@@ -78,10 +79,11 @@ func (e *executor) markCompactFullJoinArms(ctx context.Context, sel *SelectStmt)
 }
 
 type compactFullJoinCapture struct {
-	plan     *selectPlan
-	types    [2]ColType
-	result   *compactFullJoinSet
-	observer *compactFullJoinArmMetrics
+	plan      *selectPlan
+	types     [2]ColType
+	result    *compactFullJoinSet
+	observer  *compactFullJoinArmMetrics
+	typedKeys bool
 }
 
 func captureCompactFullJoinArm(ctx context.Context, key any, plan *selectPlan) *compactFullJoinCapture {
@@ -213,14 +215,29 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 	useAtoi := os.Getenv(compactFullJoinKeyAtoiOption) == "1"
 	var batches, firstRows, maxRows, rawRows, firstCapacity, growths, blockCapacity int
 	var callbackTime time.Duration
+	var typedRows int64
 	handled, err := read(func(batch arrow.RecordBatch, rows int) error {
 		if observed {
 			start := time.Now()
 			defer func() { callbackTime += time.Since(start) }()
 		}
-		part, err := bound.partialColumns(batch, rows)
-		if err != nil {
-			return err
+		var binaryKeys []*array.Binary
+		var typedKeys [2]*array.Int64
+		var counts *array.Int64
+		var values *array.Decimal128
+		if c.typedKeys {
+			var err error
+			typedKeys, counts, values, err = compactFullJoinTypedColumns(batch, rows)
+			if err != nil {
+				return err
+			}
+			typedRows += batch.NumRows()
+		} else {
+			part, err := bound.partialColumns(batch, rows)
+			if err != nil {
+				return err
+			}
+			binaryKeys, counts, values = part.keys, part.counts[0], part.values[0]
 		}
 		batchRows := int(batch.NumRows())
 		if observed && batchRows > 0 {
@@ -241,7 +258,6 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 				}
 			}
 		}
-		counts, values := part.counts[0], part.values[0]
 		for row := range batchRows {
 			if err := fixedJoinCheckpoint(ctx, row); err != nil {
 				return err
@@ -250,13 +266,26 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 				return invalid
 			}
 			var key compactFixedWindowKey
-			for i, field := range part.keys {
-				if field.IsNull(row) {
-					key.nulls |= 1 << i
-					continue
+			for i := range key.values {
+				var n int64
+				if c.typedKeys {
+					if typedKeys[i].IsNull(row) {
+						key.nulls |= 1 << i
+						continue
+					}
+					n = typedKeys[i].Value(row)
+				} else {
+					if binaryKeys[i].IsNull(row) {
+						key.nulls |= 1 << i
+						continue
+					}
+					var err error
+					n, err = parseCompactFullJoinInteger(binaryKeys[i].Value(row), useAtoi)
+					if err != nil {
+						return invalid
+					}
 				}
-				n, err := parseCompactFullJoinInteger(field.Value(row), useAtoi)
-				if err != nil || n < lows[i] || n > highs[i] {
+				if n < lows[i] || n > highs[i] {
 					return invalid
 				}
 				key.values[i] = n
@@ -311,6 +340,10 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		metrics.compactFullJoinSetRows.Add(int64(set.len()))
+		if c.typedKeys {
+			metrics.compactFullJoinTypedPlans.Add(1)
+			metrics.compactFullJoinTypedRows.Add(typedRows)
+		}
 		if len(set.blocks) != 0 {
 			metrics.compactFullJoinOrderBlocks.Add(int64(len(set.blocks)))
 			metrics.compactFullJoinOrderSlots.Add(int64(blockCapacity))

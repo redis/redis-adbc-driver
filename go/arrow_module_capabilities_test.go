@@ -21,6 +21,7 @@ type arrowModuleCapabilityReplies struct {
 	joinIntRanges, joinDrop, joinLocalIntegerOR, joinMixedWhere        bool
 	wideProjections                                                    bool
 	prefixKeys                                                         bool
+	typedGroups, missingJoinExecution                                  bool
 	joinMixedWherePrefix                                               bool
 	optionalLimit                                                      int
 	calls                                                              int
@@ -75,6 +76,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinMixedWhere
 			case arrowTableJoinMixedWherePrefixCommand:
 				present = h.joinMixedWherePrefix
+			case arrowTableJoinExecutionCommand:
+				present = !h.missingJoinExecution
+			case arrowTableJoinTypedGroupsCommand:
+				present = h.typedGroups
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentPutWideCommand:
@@ -418,5 +423,31 @@ func TestArrowModuleMixedWherePrefixCapability(t *testing.T) {
 	t.Setenv(arrowMixedWherePrefixOption, "0")
 	if (&directRedisClient{segmentJoinMixedWherePrefix: true}).mixedWherePrefixEnabled() {
 		t.Fatal("mixed prefix capability must not enable the opt-in route alone")
+	}
+}
+
+func TestArrowModuleTypedGroupCapabilityAppended(t *testing.T) {
+	for _, tc := range []struct {
+		limit             int
+		typed, noV2, want bool
+	}{
+		{29, true, false, false},
+		{30, true, false, false},
+		{31, true, false, true},
+		{31, false, false, false},
+		{31, true, true, false},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			optionalLimit: tc.limit, typedGroups: tc.typed, missingJoinExecution: tc.noV2,
+			joinMixedWhere: true, joinMixedWherePrefix: true, prefixKeys: true,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if !client.segmentPrefixKeys || client.segmentJoinMixedWherePrefix != (tc.limit >= 30 && !tc.noV2) ||
+			client.segmentJoinTypedGroups != tc.want {
+			t.Fatalf("wrong independent PREFIXKEYS, V14 or V15 slot for %+v", tc)
+		}
 	}
 }
