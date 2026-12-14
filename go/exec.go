@@ -1158,7 +1158,8 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 	if len(sel.Joins) > 0 || sel.FromGroup != nil || sel.FromFunc != nil || sel.FromLateral || sel.FromColumns != nil {
 		// Table functions, LATERAL items and column aliases are handled by
 		// the join executor, even for a single FROM item.
-		joined, jrels, plan2, err := e.planJoin(ctx, sel)
+		joinCtx := e.markCompactFullJoinArms(ctx, sel)
+		joined, jrels, plan2, err := e.planJoin(joinCtx, sel)
 		if err != nil {
 			return nil, err
 		}

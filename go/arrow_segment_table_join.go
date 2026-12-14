@@ -982,6 +982,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		return nil, used, err
 	}
+	if capture := compactFullJoinCaptureFor(ctx, plan); capture != nil && keysOnly {
+		used, err := capture.read(ctx, bound, read)
+		return nil, used, err
+	}
 	var groups []aggGroup
 	var used bool
 	antiGroups := prepare == arrowTableJoinAntiPlanCommand && arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_ANTI_GROUPS")

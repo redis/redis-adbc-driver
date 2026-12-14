@@ -1,0 +1,308 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strconv"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow"
+)
+
+const compactFullJoinSetsOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SETS"
+
+type compactFullJoinArmsKey struct{}
+type compactFullJoinCaptureKey struct{}
+
+func (e *executor) markCompactFullJoinArms(ctx context.Context, sel *SelectStmt) context.Context {
+	if os.Getenv(compactFullJoinSetsOption) != "1" || e.planOnly || e.gpuRequested || e.retained != nil ||
+		ctx.Value(retainedAllocationKey{}) != nil || !e.managedSegmentStarAvailable(ctx) ||
+		len(sel.With) == 0 || sel.Where != nil || sel.Having != nil || sel.Qualify != nil ||
+		len(sel.GroupBy) != 0 || len(sel.GroupingSets) != 0 || len(sel.Windows) != 0 || len(sel.Items) == 0 || len(sel.Items) > 8 ||
+		sel.Distinct || sel.FromLateral || sel.FromColumns != nil || len(sel.Joins) != 1 {
+		return ctx
+	}
+	join := sel.Joins[0]
+	if join.Kind != "FULL" || join.Natural || join.Lateral || len(join.Using) != 0 || join.Columns != nil ||
+		len(conjuncts(join.On, nil)) != 2 {
+		return ctx
+	}
+	// Keep ordinary binding, including final aggregate and ON validation.
+	for _, item := range sel.Items {
+		agg, ok := item.Expr.(*Func)
+		if !ok || agg.Name != "SUM" || len(agg.Args) != 1 {
+			return ctx
+		}
+		if _, ok := agg.Args[0].(*Case); !ok {
+			return ctx
+		}
+	}
+	var arms [2]*CTE
+	for i, table := range [2]*TableName{sel.From, join.Table} {
+		if table == nil || table.Schema != "" || table.Catalog != "" {
+			return ctx
+		}
+		def, list := e.lookupCTE(table.Name)
+		if def == nil || list != len(e.ctes)-1 || def.Select == nil || def.Search != nil || def.Cycle != nil || !e.cteAllowsFacts(def) {
+			return ctx
+		}
+		arms[i] = def
+	}
+	if arms[0] == arms[1] {
+		return ctx
+	}
+	return context.WithValue(ctx, compactFullJoinArmsKey{}, arms)
+}
+
+type compactFullJoinCapture struct {
+	plan   *selectPlan
+	types  [2]ColType
+	result *compactFullJoinSet
+}
+
+func captureCompactFullJoinArm(ctx context.Context, key any, plan *selectPlan) *compactFullJoinCapture {
+	arms, _ := ctx.Value(compactFullJoinArmsKey{}).([2]*CTE)
+	def, ok := key.(*CTE)
+	if !ok || def != arms[0] && def != arms[1] || plan.meta == nil || plan.meta.join == nil ||
+		len(plan.meta.join.items) != 2 || len(plan.items) != 2 || len(plan.sel.GroupBy) != 2 ||
+		len(plan.aggregateCalls()) != 0 || plan.grouping != nil || plan.distinct || plan.windowed() ||
+		plan.having != nil || plan.hasCorrelated() || len(plan.extraNeed) != 0 || len(plan.outerAggs) != 0 ||
+		len(plan.order) != 0 || plan.sel.Offset != nil || plan.sel.Limit != nil ||
+		plan.sel.OffsetExpr != nil || plan.sel.LimitExpr != nil {
+		return nil
+	}
+	jp := plan.meta.join
+	if jp.items[0].kind != "" || (jp.items[1].kind != "" && jp.items[1].kind != "INNER" && jp.items[1].kind != "CROSS") {
+		return nil
+	}
+	capture := &compactFullJoinCapture{plan: plan}
+	for i, item := range plan.items {
+		group, gok := arrowFixedColumn(plan.meta, plan.sel.GroupBy[i])
+		output, ook := arrowFixedColumn(plan.meta, item.expr)
+		if !gok || !ook || group != output || group.Type != item.typ || !group.Type.Kind.isInteger() {
+			return nil
+		}
+		capture.types[i] = group.Type
+	}
+	return capture
+}
+
+func compactFullJoinCaptureFor(ctx context.Context, plan *selectPlan) *compactFullJoinCapture {
+	capture, _ := ctx.Value(compactFullJoinCaptureKey{}).(*compactFullJoinCapture)
+	if capture == nil || capture.plan != plan {
+		return nil
+	}
+	return capture
+}
+
+type compactFullJoinSet struct {
+	types [2]ColType
+	keys  map[compactFixedWindowKey]struct{}
+	order []compactFixedWindowKey
+}
+
+func (s *compactFullJoinSet) rows() [][]Value {
+	out := make([][]Value, len(s.order))
+	values := make([]Value, 2*len(s.order))
+	for i, key := range s.order {
+		row := values[2*i : 2*i+2 : 2*i+2]
+		for j, t := range s.types {
+			row[j] = intValue(t, key.values[j])
+			if key.null(j) {
+				row[j] = nullValue(t)
+			}
+		}
+		out[i] = row
+	}
+	return out
+}
+
+func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBinding, read func(func(arrow.RecordBatch, int) error) (bool, error)) (bool, error) {
+	if len(bound.groups) != len(c.types) || len(bound.types) != 1 ||
+		bound.groups[0].Type != c.types[0] || bound.groups[1].Type != c.types[1] {
+		return false, nil
+	}
+	set := &compactFullJoinSet{types: c.types, keys: make(map[compactFixedWindowKey]struct{})}
+	invalid := errorf(adbc.StatusInvalidData, "invalid Arrow fixed-point partial aggregates")
+	limit := min(arrowWindowJoinMaxGroups, max(arrowFixedGroupLimit, bound.groupLimit))
+	capped := false
+	handled, err := read(func(batch arrow.RecordBatch, rows int) error {
+		part, err := bound.partialColumns(batch, rows)
+		if err != nil {
+			return err
+		}
+		counts, values := part.counts[0], part.values[0]
+		for row := range int(batch.NumRows()) {
+			if err := fixedJoinCheckpoint(ctx, row); err != nil {
+				return err
+			}
+			if counts.IsNull(row) || counts.Value(row) <= 0 || counts.Value(row) > int64(rows) || !values.IsNull(row) {
+				return invalid
+			}
+			var key compactFixedWindowKey
+			for i, field := range part.keys {
+				if field.IsNull(row) {
+					key.nulls |= 1 << i
+					continue
+				}
+				n, err := strconv.ParseInt(string(field.Value(row)), 10, 64)
+				lo, hi := intRange(c.types[i].Kind)
+				if err != nil || n < lo || n > hi {
+					return invalid
+				}
+				key.values[i] = n
+			}
+			if capped {
+				continue // Drain and validate the remaining replies, including the final handle release.
+			}
+			if _, exists := set.keys[key]; !exists {
+				if len(set.order) == limit {
+					capped = true
+					continue
+				}
+				set.keys[key] = struct{}{}
+				set.order = append(set.order, key)
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, errArrowFixedBudget) {
+		return false, nil
+	}
+	if err != nil || !handled {
+		return handled, err
+	}
+	if capped {
+		return false, nil
+	}
+	c.result = set
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		metrics.compactFullJoinSetRows.Add(int64(len(set.order)))
+	}
+	return true, nil
+}
+
+func (e *executor) compactFullJoinNullSums(ctx context.Context, plan *selectPlan, aggs []*Func) ([]aggGroup, bool, error) {
+	jp := plan.meta.join
+	if jp == nil || len(jp.items) != 2 || len(jp.merged) != 0 || len(jp.unseen) != 0 ||
+		plan.sel.Where != nil || jp.items[0].kind != "" || jp.items[1].kind != "FULL" ||
+		len(plan.sel.GroupBy) != 0 || plan.grouping != nil || plan.windowed() || plan.having != nil ||
+		len(plan.outerAggs) != 0 || len(aggs) == 0 || len(aggs) > 8 || len(aggregateRepresentativeNeed(plan, aggs)) != 0 {
+		return nil, false, nil
+	}
+	var sets [2]*compactFullJoinSet
+	var sides [2]positionalRelation
+	for i, item := range jp.items {
+		if item.lateral != nil || item.natural || item.isolated || item.comma ||
+			len(item.using) != 0 || len(item.scopeRels) != 0 || len(item.extra) != 0 || len(item.pushed) != 0 || item.base.memPos == nil {
+			return nil, false, nil
+		}
+		mem := item.base.memPos
+		mem.mu.Lock()
+		sets[i] = mem.pairs
+		mem.mu.Unlock()
+		if sets[i] == nil || len(item.base.Columns) != 2 {
+			return nil, false, nil
+		}
+		for _, col := range item.base.Columns {
+			sides[i].names = append(sides[i].names, item.prefix+col.Name)
+		}
+	}
+	terms := conjuncts(jp.items[1].on, nil)
+	if len(terms) != 2 || jp.items[0].on != nil {
+		return nil, false, nil
+	}
+	var slots [2][2]int
+	for i, term := range terms {
+		b, ok := term.(*Binary)
+		if !ok || b.Op != "=" || b.nested {
+			return nil, false, nil
+		}
+		l, lok := positionalJoinSlot(jp.items[0], sides[0], b.L)
+		r, rok := positionalJoinSlot(jp.items[1], sides[1], b.R)
+		if !lok || !rok {
+			l, lok = positionalJoinSlot(jp.items[0], sides[0], b.R)
+			r, rok = positionalJoinSlot(jp.items[1], sides[1], b.L)
+		}
+		if !lok || !rok || l.kind != KindInt64 || r.kind != KindInt64 {
+			return nil, false, nil
+		}
+		slots[0][i], slots[1][i] = l.slot, r.slot
+	}
+	if slots[0][0] == slots[0][1] || slots[1][0] == slots[1][1] {
+		return nil, false, nil
+	}
+	fields := [2]string{sides[0].names[slots[0][0]], sides[1].names[slots[1][0]]}
+	types := plan.meta.types()
+	masks := make([]uint8, len(aggs))
+	for i, agg := range aggs {
+		mask, ok := bindFullJoinNullSum(agg, types, fields)
+		if !ok {
+			return nil, false, nil
+		}
+		masks[i] = mask
+	}
+	counts, err := compactFullJoinCounts(ctx, sets, slots)
+	if err != nil {
+		return nil, true, err
+	}
+	values := make(map[*Func]Value, len(aggs))
+	nonempty := len(sets[0].order)+len(sets[1].order) != 0
+	for i, agg := range aggs {
+		value := nullValue(typeInt64)
+		if nonempty {
+			value = intValue(typeInt64, counts[masks[i]])
+		}
+		values[agg] = value
+	}
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		metrics.compactFullJoinSetHits.Add(1)
+	}
+	return []aggGroup{{results: values}}, true, nil
+}
+
+// Each arm grouped on both join keys, so their strict intersection has
+// multiplicity one. A NULL item cannot match but still contributes to the
+// non-NULL customer category. NULL customers can never match either side.
+func compactFullJoinCounts(ctx context.Context, sets [2]*compactFullJoinSet, slots [2][2]int) ([4]int64, error) {
+	var counts [4]int64
+	if err := cancelled(ctx); err != nil {
+		return counts, err
+	}
+	for i, key := range sets[0].order {
+		if err := fixedJoinCheckpoint(ctx, i); err != nil {
+			return counts, err
+		}
+		if key.null(slots[0][0]) {
+			counts[3]++
+			continue
+		}
+		counts[2]++
+		if key.nulls == 0 {
+			var right compactFixedWindowKey
+			for j, slot := range slots[1] {
+				right.values[slot] = key.values[slots[0][j]]
+			}
+			if _, found := sets[1].keys[right]; found {
+				counts[0]++
+			}
+		}
+	}
+	for i, key := range sets[1].order {
+		if err := fixedJoinCheckpoint(ctx, i); err != nil {
+			return counts, err
+		}
+		if key.null(slots[1][0]) {
+			counts[3]++
+		} else {
+			counts[1]++
+		}
+	}
+	counts[1] -= counts[0]
+	counts[2] -= counts[0]
+	return counts, nil
+}

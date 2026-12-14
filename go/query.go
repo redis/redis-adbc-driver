@@ -2584,7 +2584,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.positionalFullJoinNullSums(ctx, plan, aggs)
+	groups, ok, err := e.compactFullJoinNullSums(ctx, plan, aggs)
+	if !ok && err == nil {
+		groups, ok, err = e.positionalFullJoinNullSums(ctx, plan, aggs)
+	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
 	}
@@ -2631,7 +2634,8 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		var windowRows [][]Value
 		groups, ok, err = e.arrowStarAggregate(ctx, plan, wp, aggs, params, &windowRows)
 		capture := compactCapture(ctx, plan)
-		if err != nil || windowRows != nil || capture != nil && capture.result != nil {
+		pairs := compactFullJoinCaptureFor(ctx, plan)
+		if err != nil || windowRows != nil || capture != nil && capture.result != nil || pairs != nil && pairs.result != nil {
 			return windowRows, err
 		}
 	}
