@@ -239,149 +239,93 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-The OLTP benchmarks compare managed, unmanaged, and live table modes. The OLAP
-benchmarks cover wide scans across those modes and full SQL queries on managed
-tables. All three modes support module-backed HASH scans for eligible SQL reads
-with `adbc.redis.backend=arrow`. The full OLAP Arrow run also exercised compute
-and projections on managed tables.
-[Table ownership and consistency](#how-tables-and-snapshots-work) ·
-[Arrow backend requirements](docs/sdlc/changes/arrow-backed-scans/spec.md#database-backend)
+The comparison tables use direct plain TCP from a Python client container on
+the same Arm64 Docker bridge as the servers. Redis clients connected to the
+primary shard. PostgreSQL clients connected directly to PostgreSQL. The local
+fixture used Redis Software 8.8.0 on one RAM shard with verified active 4× QPF
+and PostgreSQL 18.7. [Table ownership and consistency](#how-tables-and-snapshots-work)
 
 ### OLTP point reads
 
-The December 14 main-branch run measured warm known-key reads with the
-[driver at `901e3c0b`](https://github.com/redis/redis-adbc-driver/commit/901e3c0becd35bd2c69ae141cebd0caa4b28e172)
-and the [Arrow module at `266169d`](https://github.com/Redislabs-Solution-Architects/apachearrow-module/commit/266169dd6db2d9285d15f807ad133817a974cf1a).
-Redis ADBC used `adbc.redis.backend=arrow`. Live reads used the guarded Arrow HASH
-command. Managed and unmanaged reads used the atomic snapshot point-read path.
+The December 14 run measured warm three-field lookups from a 1,000-row
+fixture. PostgreSQL used a primary-key index scan. Each case pooled 6,912
+reads across 12 interleaved trials. The client fetched two integers and a
+string and verified the returned values for every read.
 
-| Read | Go p50 (ms) | Go p95 (ms) | Python p50 (ms) | Python p95 (ms) |
-|---|---:|---:|---:|---:|
-| Redis ADBC, live | 0.295 | 0.502 | 0.309 | 0.478 |
-| Redis ADBC, managed | 0.327 | 0.465 | 0.339 | 0.482 |
-| Redis ADBC, unmanaged | 0.337 | 0.480 | 0.353 | 0.513 |
-| Redis `HMGET` (go-redis or redis-py + hiredis) | 0.194 | 0.279 | 0.227 | 0.316 |
-| PostgreSQL, psycopg 3.3.10, prepared | — | — | 0.154 | 0.203 |
-| PostgreSQL, psycopg 3.3.10, unprepared | — | — | 0.160 | 0.221 |
-| PostgreSQL, ADBC 1.13.0 | — | — | 0.471 | 0.571 |
+| Direct request path | p50 (µs) | p95 (µs) |
+|---|---:|---:|
+| Redis Arrow ADBC, live | 124.0 | 302.5 |
+| Redis Arrow ADBC, managed | 167.6 | 309.7 |
+| Redis Arrow ADBC, unmanaged | 192.3 | 312.3 |
+| Redis `HMGET` (redis-py 8.2.1 + hiredis 3.5.0) | 22.3 | 36.1 |
+| PostgreSQL prepared (psycopg 3.3.10) | 27.8 | 45.8 |
+| PostgreSQL unprepared (psycopg 3.3.10) | 32.0 | 53.6 |
 
-Prepared psycopg had the lowest latency. Across the three modes, Python Redis
-ADBC had 25–34% lower p50 and 10–16% lower p95 than Python PostgreSQL ADBC.
+The Arrow ADBC timings include SQL execution and a complete typed fetch.
+Driver receipts and shard counters confirmed that live reads used guarded
+Arrow HASH reads with the registration and Search index checks. Managed and
+unmanaged reads used an experimental driver and module build that returned
+Arrow IPC within the atomic snapshot read, with the snapshot and Search index
+checks in place.
 
-Each case pooled 3,456 measured reads across six runs. One persistent client
-fetched two integers and a string by exact key from a 1,000-row warm table.
-Timings include execution and a complete typed fetch. Redis Software 8.8.0
-ran on one RAM shard with RESP3 and verified active 4× QPF. PostgreSQL 18.7
-used a primary-key index scan. Both ran over TLS on the same Arm64 Docker
-host in separate runs. [Redis workload and reproduction steps](benchmarks/table-modes/oltp-point-latency.md#reproduce)
+For context, an earlier Docker-bridge run measured Redis `HMGET` through the
+Software proxy over TLS at 40.6 µs p50 and 65.5 µs p95. The proxy path and TLS
+both contribute to those timings. The host-client run is documented in the
+[previous OLTP point-read results](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#oltp-point-reads) and
+[benchmark methodology](benchmarks/table-modes/oltp-point-latency.md#reproduce).
 
 ### OLTP inserts
 
-The December 14 local run compared packed writes against
-[driver main `be2b8fdf`](https://github.com/redis/redis-adbc-driver/commit/be2b8fdfbbf9b6ab45cafd67312831bdcd99c5d7)
-on the same fixture. Both used `adbc.redis.backend=arrow`. The packed path
-uses a module built on [Arrow module main `ea8b346d`](https://github.com/Redislabs-Solution-Architects/apachearrow-module/commit/ea8b346d20407f3d5cb58b4bfc1a8464ed745937).
-It sends field names once per batch and checks live registration before creating
-rows. Live Arrow-bound ADBC write time fell 36.5%, from 3.634 s to 2.308 s.
-Unmanaged Arrow-bound ADBC write time fell 15.6%, from 2.451 s to 2.070 s.
+One writer inserted 10,000 rows with 105 data columns and an ordinal field
+in ten 1,000-row batches. Each result is the median of three measured trials
+after one warmup. This workload covers live and unmanaged writes to application
+HASHes. The Redis client used pipelined `HSET` with an application index.
+Write acknowledgement includes client conversion and submission. SQL visibility
+includes Search readiness and a successful count for the Redis paths, and
+a successful count from a separate PostgreSQL connection after commit.
 
-| Redis write path | Main write (s) | Main SQL visibility (s) | Packed write (s) | Packed SQL visibility (s) |
-|---|---:|---:|---:|---:|
-| Live SQL INSERT | 3.209 | 3.879 | 2.660 | 3.338 |
-| Live Arrow-bound ADBC append | 3.634 | 4.296 | 2.308 | 2.982 |
-| Unmanaged SQL INSERT | 3.024 | 3.078 | 2.642 | 2.696 |
-| Unmanaged Arrow-bound ADBC append | 2.451 | 2.509 | 2.070 | 2.122 |
-
-| Direct Redis and PostgreSQL controls | Write acknowledged (s) | SQL visibility (s) |
+| Direct write path | Write acknowledged (s) | SQL visibility (s) |
 |---|---:|---:|
-| Redis live, direct Arrow module | 1.135 | 1.807 |
-| Redis unmanaged, direct Arrow module | 1.090 | 1.141 |
-| PostgreSQL, SQL INSERT | 0.961 | 0.962 |
-| PostgreSQL, psycopg COPY FROM STDIN | 0.331 | 0.332 |
-| PostgreSQL, Arrow-bound ADBC append | 0.127 | 0.128 |
+| Redis Arrow ADBC, live | 1.195 | 1.352 |
+| Redis ADBC, managed | Outside benchmark scope | — |
+| Redis Arrow ADBC, unmanaged | 1.178 | 1.188 |
+| Redis client, pipelined `HSET` | 1.875 | 1.886 |
+| PostgreSQL `COPY FROM STDIN` | 0.329 | 0.330 |
 
-PostgreSQL COPY acknowledged writes in 0.331 s. Packed Arrow-bound ADBC took
-about 7.0× that time for Redis live tables and 6.3× for Redis unmanaged tables.
-Direct module ingestion used `ARROW.INGEST HASH` to write application HASHes
-outside the ADBC write path.
+Shard counters confirmed packed HASH writes in both Arrow ADBC cases. Every
+trial verified the stored values outside the timed interval. Redis persistence
+was disabled. PostgreSQL used a logged table with a primary key, an ordinal
+index, and synchronous commits.
 
-Each timing is the median of three trials after one warmup. One writer inserted
-10,000 new rows in ten 1,000-row batches over persistent TLS connections on
-the same Arm64 host. The input was the 105-column December 8 fixture plus its
-ordinal field. Write time includes client conversion, submission, and
-acknowledgement. SQL visibility also includes a successful count of all rows
-and, for Redis, Search index readiness. Every trial verified all typed values
-outside the timed intervals.
+[Earlier insert results and TLS controls](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#oltp-inserts) ·
 [Fixture and original benchmark methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
-
-Redis Software 8.8.0 ran on one RAM shard with persistence disabled, verified
-active 4× QPF, and Search indexes on the registered HASHes. PostgreSQL 18.7 used
-a logged table with a primary key on the destination key and an index on the
-ordinal field. The PostgreSQL clients were psycopg 3.3.10 and ADBC 1.13.0.
-The server used `fsync=on`, `synchronous_commit=on`, and `full_page_writes=on`.
-A separate PostgreSQL connection verified visibility after the writes committed.
-
-#### PostgreSQL unlogged control
-
-An earlier December 14 run used an unlogged table with the same indexes, data,
-clients, and batch sizes.
-
-| PostgreSQL write path | Write acknowledged (s) | SQL visibility (s) |
-|---|---:|---:|
-| SQL INSERT | 0.920 | 0.921 |
-| psycopg COPY FROM STDIN | 0.306 | 0.307 |
-| Arrow-bound ADBC append | 0.115 | 0.116 |
-
-#### December 8 EC2 insert results
-
-| Workload | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
-|---|---:|---:|---:|---:|
-| Insert 10K rows, median total (s) | 7.656 | 6.107 | 11.608 | 4.775 |
-
-The December 8 insert run used driver `47040563` on a dedicated Arm64 EC2
-m7g.2xlarge with Redis Software RAM, verified active 4× QPF, and RESP3 over TLS.
-Medians use three trials per mode, with 1,000 rows per API call. Timings include
-worker startup, conversion, connection setup, and any visibility wait. The
-redis-py reference uses pipelined `HSET`.
-[Benchmark report and replay scripts](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md) ·
-[Raw timing summary](benchmarks/table-modes/slide4-live-ec2-2026-12-08/summary.json) ·
-[Separate Arrow Search pooling study](https://github.com/redis/redis-adbc-driver/pull/933#connection-pooling-benchmark)
 
 ### OLAP wide scans by table mode
 
-Managed ADBC fetched 100,000 rows in 5.912 seconds, compared with 11.661
-seconds for unmanaged ADBC and 13.083 seconds for live ADBC.
+Each scan fetched 100,000 rows and all 105 columns. The Redis fixture had a
+4 GiB memory limit. Each result is the median of three measured trials after
+one warmup. Timing includes the full fetch and conversion to a typed Arrow
+table. The Redis client enumerated keys through a Search cursor and pipelined
+`HMGET`. The PostgreSQL client used psycopg and converted the fetched rows to
+Arrow. Every scan was checked against the same typed fixture.
 
-| Workload | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
-|---|---:|---:|---:|---:|
-| Fetch 100K rows, median (s) | 5.912 | 11.661 | 13.083 | 18.716 |
+| Direct scan path | Median (s) |
+|---|---:|
+| Redis Arrow ADBC, live | 6.638 |
+| Redis Arrow ADBC, managed | 3.420 |
+| Redis Arrow ADBC, unmanaged | 4.162 |
+| Redis client, Search cursor and pipelined `HMGET` | 8.994 |
+| PostgreSQL full-table `SELECT` | 1.076 |
 
-The December 8 comparison used a 105-column fixture. Each median covers six
-timed full scans. Timings include worker startup, connection setup, conversion,
-and full result transfer. [Wide-scan results and methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
+[Earlier wide-scan results](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-wide-scans-by-table-mode) ·
+[Fixture and original benchmark methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
 
 ### OLAP SQL on managed tables
 
-Redis ADBC in Arrow mode recorded lower total query time than PostgreSQL 18.7
-in the latest matched SSB, TPC-H, and TPC-DS runs. At scale factor 0.1, each
-suite total sums the median of three measured full fetches per query after
-one warmup.
-
-| Suite | Queries | Run date | Redis ADBC (Arrow) | PostgreSQL 18.7 | Redis time saved |
-|---|---:|---|---:|---:|---:|
-| [SSB](https://github.com/redis/redis-adbc-driver/blob/b49acd3e9c4bbc552c5e42a79b2cd4018022e776/README.md#olap-sql-on-managed-tables) | 13 | Dec 13, 2026 | 0.2235 s | 0.2841 s | 21.3% |
-| [TPC-H](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpch-timings.csv) | 22 | Dec 14, 2026 | 0.7218 s | 1.0903 s | 33.8% |
-| [TPC-DS](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpcds-timings.csv) | 99 | Dec 14, 2026 | 14.1494 s | 35.4595 s | 60.1% |
-
-All 121 queries in the December 14 TPC-H and TPC-DS runs passed result
-validation. Redis met the per-query margin on **19 of 22 TPC-H** and **50 of 99
-TPC-DS** queries. The margin allows Redis up to 20% or 5 ms above PostgreSQL
-per query, whichever is larger. [TPC-H validation](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpch-validation.json) ·
-[TPC-DS validation](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpcds-validation.json)
-
-Each row comes from its own matched run on dedicated Arm64 EC2 with Redis
-Software, verified active 4× QPF, and RESP3 over TLS. The linked records specify
-the driver and module revisions for each suite.
+The SSB, TPC-H, and TPC-DS queries require a SQL execution layer for joins,
+aggregates, and other SQL operations. Those historical comparisons used
+managed Arrow ADBC and PostgreSQL on dedicated Arm64 EC2.
+[Suite results and validation](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-sql-on-managed-tables) ·
 [EC2 benchmark method](benchmarks/olap-release/ec2/README.md) ·
 [Benchmark history](benchmarks/olap-release/HISTORY.md)
 
