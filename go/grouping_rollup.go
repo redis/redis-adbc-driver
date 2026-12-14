@@ -114,6 +114,10 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 		}
 	}
 	if len(gp.aggs) != 1 {
+		if len(gp.aggs) > 1 && len(gp.aggs) <= 4 && os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM") == "1" &&
+			canShareProjectedRollupSum(gp, wp) {
+			return e.reduceProjectedPrefixRollupSharedSum(ctx, gp, wp, -1, params)
+		}
 		return e.reduceWeightedAverageRollup(ctx, gp, wp, params)
 	}
 	if gp.aggs[0].fn.Name == "AVG" && os.Getenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG") == "1" {
