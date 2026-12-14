@@ -11,7 +11,37 @@ import (
 	"testing"
 
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/decimal128"
 )
+
+func TestCompareNativeSumCoefficients(t *testing.T) {
+	// A promoted sum stays wide even if later additions bring it back into
+	// Decimal128 range. Include equal values across both representations.
+	values := []*big.Int{
+		new(big.Int).Neg(new(big.Int).Lsh(big.NewInt(1), 130)),
+		big.NewInt(-1), big.NewInt(0), big.NewInt(1),
+		new(big.Int).Lsh(big.NewInt(1), 130),
+	}
+	var sums []compactFixedCoefficient
+	for _, value := range values {
+		if value.IsInt64() {
+			sums = append(sums, compactFixedCoefficient{small: decimal128.FromI64(value.Int64()), present: true})
+		}
+		sums = append(sums, compactFixedCoefficient{wide: new(big.Int).Set(value), present: true})
+	}
+	typ := decimalType(38, 0)
+	for i := range sums {
+		for j := range sums {
+			left, right := sums[i].value(typ).D, sums[j].value(typ).D
+			if got, want := compareNativeSumCoefficients(&sums[i], &sums[j]), left.Cmp(right); got != want {
+				t.Fatalf("compare %s and %s = %d, want %d", left, right, got, want)
+			}
+			if sums[i].value(typ).D.Cmp(left) != 0 || sums[j].value(typ).D.Cmp(right) != 0 {
+				t.Fatal("comparison changed an input coefficient")
+			}
+		}
+	}
+}
 
 func nativeGroupedDecimalTopKFixture(t *testing.T) (*selectPlan, arrowFixedBinding, *Func, ColType) {
 	t.Helper()
