@@ -648,9 +648,10 @@ type equiPair struct {
 // joinStep is one step of a join: scan item and combine it with the rows
 // joined so far using conds.
 type joinStep struct {
-	item  int
-	kind  string
-	conds []Expr
+	item               int
+	kind               string
+	conds              []Expr
+	completeCandidates bool
 }
 
 // joinOrder returns the steps of the join. Outer joins keep the written
@@ -726,6 +727,7 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 	if err != nil {
 		return nil, err
 	}
+	completeCandidates := bounded && smallJoinCompleteCandidatesEnabled()
 	counts := make([]int64, len(jp.items))
 	for i := n; i < len(jp.items); i++ {
 		counts[i] = -1 // joined in written order, never a candidate
@@ -816,7 +818,7 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 		}
 		dimensionProduct = boundedDimensionProduct(dimensionProduct, counts[best], nativeDimensionProductRows)
 		chosen[best] = true
-		st := joinStep{item: best, kind: "INNER"}
+		st := joinStep{item: best, kind: "INNER", completeCandidates: completeCandidates}
 		if len(steps) == 0 {
 			st.kind = ""
 		}
@@ -939,6 +941,7 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 		i, it, view, wp := st.item, jp.items[st.item], views[st.item], wps[st.item]
 		// first is set for the step that starts the rows joined so far.
 		first := k == 0
+		wp.completeJoinCandidates = st.completeCandidates && first
 		if it.comma {
 			if err := endIsolated(); err != nil {
 				return nil, err
@@ -1031,6 +1034,7 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 			if err != nil {
 				return nil, err
 			}
+			wp.completeJoinCandidates = st.completeCandidates && wp.smallJoinLookup
 		}
 		if !first && innerLike && view.view != nil && view.view.unionDemand {
 			demand, err := e.deferredJoinDemand(ctx, env, pairs, left, view)

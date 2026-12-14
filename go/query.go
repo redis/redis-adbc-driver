@@ -53,10 +53,12 @@ const exactDoubleLimit = 1 << 53
 // wherePlan is the part of a WHERE clause answered by the index plus the
 // residual predicate evaluated by the driver on fetched rows.
 type wherePlan struct {
-	starRange bool // query includes a prepared inner dimension range
-	original  Expr // full overlay predicate for authoritative-directory fallback
-	query     string
-	residual  Expr
+	starRange              bool // query includes a prepared inner dimension range
+	completeJoinCandidates bool // eligible to try one complete candidate read
+	smallJoinLookup        bool // a bounded key demand was added to this Search predicate
+	original               Expr // full overlay predicate for authoritative-directory fallback
+	query                  string
+	residual               Expr
 	// keys is set for a direct lookup (WHERE __rowid = N): the rows are read
 	// straight from their HASHes without consulting the index.
 	keys []string
@@ -1072,6 +1074,10 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 				page = max(page, int(min(int64(arrowFilterWindow), bounds.hi-bounds.lo+1)))
 			}
 			it.candidates = newSnapshotCandidateScan(ctx, e.store, req.meta, req.where.query, fields, page)
+			if req.where.completeJoinCandidates && req.ranges == nil && req.visibility == nil &&
+				req.limit == nil && req.ties == nil && req.late == nil && len(req.sortBy) == 0 {
+				it.candidates.preferCompleteSmallJoin()
+			}
 			if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 				if req.where.starRange {
 					m.starRangeIndexScans.Add(1)

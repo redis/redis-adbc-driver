@@ -106,6 +106,7 @@ func TestBoundedJoinSearchCost(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(boundedJoinSearchCostOption, "1")
+			t.Setenv("REDIS_ARROW_SMALL_JOIN_COMPLETE_CANDIDATES", "1")
 			e, jp, ctx, hook, wps, metrics := boundedSearchCostFixture(t)
 			hook.first, hook.err = tc.first, tc.err
 			steps, err := e.joinOrder(ctx, jp, wps)
@@ -124,6 +125,11 @@ func TestBoundedJoinSearchCost(t *testing.T) {
 			}
 			if err != nil || len(steps) != 2 || steps[0].item != slot || metrics.boundedJoinSearchCostCountsSkipped.Load() != skipped {
 				t.Fatalf("steps=%v skipped=%d err=%v", steps, metrics.boundedJoinSearchCostCountsSkipped.Load(), err)
+			}
+			for _, step := range steps {
+				if step.completeCandidates != (skipped == 2) {
+					t.Fatalf("complete candidate eligibility does not follow the validated count probes: %+v", step)
+				}
 			}
 		})
 	}

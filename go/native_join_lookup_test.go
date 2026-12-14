@@ -154,7 +154,7 @@ func TestNativeLookupPairCapsNullAndPrecisionFallback(t *testing.T) {
 	wp := wherePlan{query: "@static:[1 1]", original: original, residual: original}
 	left := []map[string]Value{{"la": intValue(typeInt64, 1), "lb": intValue(typeInt64, 7)}, {"la": intValue(typeInt64, 2), "lb": intValue(typeInt64, 8)}, {"la": nullValue(typeInt64), "lb": intValue(typeInt64, 7)}}
 	got, err := e.nativeJoinLookups(ctx, env, pairs, left, view, wp)
-	if err != nil || !strings.Contains(got.query, "@a:") || !strings.Contains(got.query, "@b:") || got.original != original || got.residual != original {
+	if err != nil || !strings.Contains(got.query, "@a:") || !strings.Contains(got.query, "@b:") || got.original != original || got.residual != original || !got.smallJoinLookup {
 		t.Fatalf("independent pair/residual loss: %+v %v", got, err)
 	}
 	left = nil
@@ -164,6 +164,10 @@ func TestNativeLookupPairCapsNullAndPrecisionFallback(t *testing.T) {
 	got, err = e.nativeJoinLookups(ctx, env, pairs, left, view, wherePlan{query: "*"})
 	if err != nil || strings.Contains(got.query, "@a:") || !strings.Contains(got.query, "@b:") {
 		t.Fatal("over-cap pair discarded safe second key")
+	}
+	got, err = e.nativeJoinLookups(ctx, env, pairs[:1], left, view, wherePlan{query: "*"})
+	if err != nil || got.smallJoinLookup || got.query != "*" {
+		t.Fatalf("over-cap keys incorrectly identified as a selective Search demand: %+v %v", got, err)
 	}
 	left = []map[string]Value{{"la": intValue(typeInt64, 9007199254740993), "lb": intValue(typeInt64, 7)}}
 	got, err = e.nativeJoinLookups(ctx, env, pairs, left, view, wherePlan{query: "*"})
