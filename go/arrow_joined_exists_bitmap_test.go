@@ -142,7 +142,7 @@ func TestJoinedExistsBuildBitmapBoundShape(t *testing.T) {
 	}
 	bind := func(order []int) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
 		return bindArrowMultiJoinWithOrder(candidate.native, wherePlan{residual: candidate.native.sel.Where},
-			aggs, &evalEnv{}, true, true, false, false, false, false, false, false, false, order)
+			aggs, &evalEnv{}, true, true, false, false, false, false, false, false, false, false, order)
 	}
 	bound, program, choice, ok := bind(candidate.order[:])
 	candidate.bitmap = arrowBuildBitmap{Base: -1, Bits: []byte{1}}

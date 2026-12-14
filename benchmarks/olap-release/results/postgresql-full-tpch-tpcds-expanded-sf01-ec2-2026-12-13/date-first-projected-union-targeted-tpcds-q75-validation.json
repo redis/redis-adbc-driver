@@ -1,0 +1,84 @@
+{
+  "all_four_engine_validated": true,
+  "canonical_inputs": 24,
+  "driver": "340f33d6c967166271cf2228d732cb8bf7892aa5",
+  "focused_go": {
+    "TestBindProjectedUnionDateFirst": true,
+    "TestBindProjectedUnionOperands": true,
+    "TestProjectedUnionOperandsKeepGlobalDistinct": true
+  },
+  "module": "3e8939714325480339b24c0056304db6a27032d7",
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 13.62,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T04:43:07.231324+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "profile_sha256": "091d134fad0ff335eac5d1fd78d3c86c34e2946df9ff4e99d80c2705a523b60c",
+  "queries": {
+    "75": {
+      "arms": {
+        "0": {
+          "median_ms": 318.2890754999903,
+          "official_timed_ms": [
+            318.91870699996616,
+            322.0374310000125,
+            316.4074219999975,
+            325.41650899997876,
+            322.0877640000026,
+            319.43489099990074,
+            314.8129369999424,
+            313.2643440000038,
+            319.88879000005,
+            315.35219700003836,
+            317.65944400001445,
+            317.0085529999369
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 283648,
+            "managed_table_join_build_pages": 16,
+            "managed_table_join_probe_pages": 123,
+            "managed_table_join_pruned_pages": 0,
+            "managed_v4_join_plans": 3,
+            "projected_union_date_first_arms": 0,
+            "wire_batches": 20
+          }
+        },
+        "1": {
+          "median_ms": 309.5585704999735,
+          "official_timed_ms": [
+            307.17774100003226,
+            309.3793609999693,
+            313.34689200002686,
+            311.3972770000828,
+            311.240411999961,
+            309.73777999997765,
+            307.32274600006804,
+            308.9181110000254,
+            305.19143899994106,
+            316.9632359999923,
+            308.6529029999383,
+            313.63271899999745
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 298560,
+            "managed_table_join_build_pages": 16,
+            "managed_table_join_probe_pages": 50,
+            "managed_table_join_pruned_pages": 73,
+            "managed_v4_join_plans": 3,
+            "projected_union_date_first_arms": 3,
+            "wire_batches": 10
+          }
+        }
+      },
+      "normalized_result_sha256": "7a54ef23c06732157a708390eba9dddead92b441dc317186d7b9021a9c65edf8",
+      "official_timing_samples": 24,
+      "postgresql_median_ms": 156.1647510000057,
+      "query_sha256": "f9159e82033688a3cd5fa499dc55ef3be66bc7ce447d6239068eb6bd15945c5d",
+      "rows": 23,
+      "sole_gate": "REDIS_ARROW_PROJECTED_UNION_DATE_FIRST"
+    }
+  }
+}

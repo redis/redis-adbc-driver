@@ -1,0 +1,177 @@
+{
+  "canonical_tables": 24,
+  "driver": "0ab59da58ac52cfc4ae43e491e0c47a5bf54f83a",
+  "driver_review": "f7261939adae86a7534bc0b264cd8dacdaf4cca0",
+  "focused_go_actual_tests_passed": [
+    "TestPositionalDecimalTopKExactOrder",
+    "TestPositionalDecimalTopKPreservesLateOrderError",
+    "TestPositionalDecimalTopKShape"
+  ],
+  "focused_go_passed": 3,
+  "module": "3e8939714325480339b24c0056304db6a27032d7",
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.59,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T05:04:21.460059+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "projection_sha256": "97c15291e8716a1a9e39c9b7480fdbe6041940c1bc939f6a4cb38a202bc2525e",
+  "queries": {
+    "47": {
+      "arms": {
+        "0": {
+          "median_ms": 166.39112300003944,
+          "official_timed_ms": [
+            167.3980580000034,
+            164.36185299994577,
+            165.69179699990855,
+            164.40439100006188,
+            166.67695499995716,
+            167.43485100005273,
+            169.69042899995657,
+            166.66784200003804,
+            164.41708799993648,
+            167.67562999996244,
+            166.11440400004085,
+            163.1992000000082
+          ],
+          "untimed_allocated_bytes": [
+            110488440,
+            110489056
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 0,
+            "managed_table_join_build_pages": 4,
+            "managed_table_join_probe_pages": 19,
+            "positional_decimal_topk_input_rows": 0,
+            "positional_decimal_topk_plans": 0,
+            "positional_decimal_topk_retained_rows": 0,
+            "shared_cte_rank_neighbor_input_rows": 5420,
+            "shared_cte_rank_neighbor_output_rows": 4519,
+            "wire_batches": 3
+          }
+        },
+        "1": {
+          "median_ms": 147.84368900001255,
+          "official_timed_ms": [
+            149.67843599993103,
+            146.88117499997588,
+            147.21056100006535,
+            147.03392000001259,
+            147.86169399997107,
+            149.1842440000255,
+            146.88750099992376,
+            147.76279299996986,
+            150.39125099997364,
+            148.53879500003586,
+            147.82568400005403,
+            149.12981700001637
+          ],
+          "untimed_allocated_bytes": [
+            86727136,
+            86735944
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 0,
+            "managed_table_join_build_pages": 4,
+            "managed_table_join_probe_pages": 19,
+            "positional_decimal_topk_input_rows": 4102,
+            "positional_decimal_topk_plans": 1,
+            "positional_decimal_topk_retained_rows": 100,
+            "shared_cte_rank_neighbor_input_rows": 5420,
+            "shared_cte_rank_neighbor_output_rows": 4519,
+            "wire_batches": 3
+          }
+        }
+      },
+      "candidate_within_margin": true,
+      "exact_independent_postgresql": true,
+      "exact_ordered_postgresql": true,
+      "normalized_result_sha256": "681bb7ed64d38279adb971cc237c127c42376308381310bdad58d8259075e7d0",
+      "official_timing_samples": 24,
+      "postgresql_median_ms": 132.04061700002967,
+      "rows": 100,
+      "sole_gate": "REDIS_POSITIONAL_DECIMAL_TOPK"
+    },
+    "57": {
+      "arms": {
+        "0": {
+          "median_ms": 132.2973720000391,
+          "official_timed_ms": [
+            133.7601899999754,
+            138.22832999994716,
+            129.2415230000188,
+            132.24452000008569,
+            132.35022399999252,
+            128.52653300001293,
+            130.8590109999841,
+            133.57583199990586,
+            128.23459599997022,
+            134.76245199990444,
+            131.16722799998115,
+            132.49571699998342
+          ],
+          "untimed_allocated_bytes": [
+            85244040,
+            85223784
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 0,
+            "managed_table_join_build_pages": 4,
+            "managed_table_join_probe_pages": 9,
+            "positional_decimal_topk_input_rows": 0,
+            "positional_decimal_topk_plans": 0,
+            "positional_decimal_topk_retained_rows": 0,
+            "shared_cte_rank_neighbor_input_rows": 4974,
+            "shared_cte_rank_neighbor_output_rows": 4078,
+            "wire_batches": 2
+          }
+        },
+        "1": {
+          "median_ms": 113.12341999996534,
+          "official_timed_ms": [
+            115.15993600005459,
+            115.56710599995768,
+            112.89261499996428,
+            111.97831499998756,
+            110.22123700001885,
+            111.03749500000504,
+            110.42517600003521,
+            113.35422499996639,
+            115.06377899991094,
+            116.82071100005942,
+            116.21897899999567,
+            110.86814800000866
+          ],
+          "untimed_allocated_bytes": [
+            63560056,
+            63541192
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 0,
+            "managed_table_join_build_pages": 4,
+            "managed_table_join_probe_pages": 9,
+            "positional_decimal_topk_input_rows": 3733,
+            "positional_decimal_topk_plans": 1,
+            "positional_decimal_topk_retained_rows": 100,
+            "shared_cte_rank_neighbor_input_rows": 4974,
+            "shared_cte_rank_neighbor_output_rows": 4078,
+            "wire_batches": 2
+          }
+        }
+      },
+      "candidate_within_margin": false,
+      "exact_independent_postgresql": true,
+      "exact_ordered_postgresql": true,
+      "normalized_result_sha256": "a095fc228a96dc6252e3c1b7b9194e4dd80aa20407e510609acfbe656c0b846a",
+      "official_timing_samples": 24,
+      "postgresql_median_ms": 84.32142800000975,
+      "rows": 100,
+      "sole_gate": "REDIS_POSITIONAL_DECIMAL_TOPK"
+    }
+  }
+}
