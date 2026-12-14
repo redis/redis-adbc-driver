@@ -107,6 +107,7 @@ func TestArrowSegmentUnionGroupedResults(t *testing.T) {
 	t.Setenv("REDIS_ARROW_SEGMENT_UNION_GROUPS", "0")
 	h.expectRows(query, want...)
 	t.Setenv("REDIS_ARROW_SEGMENT_UNION_GROUPS", "1")
+	t.Setenv(segmentUnionTypedSumOption, "0")
 	h.expectRows(query, want...)
 
 	stmt, err := h.conn.NewStatement(h.ctx)
@@ -134,7 +135,16 @@ func TestArrowSegmentUnionGroupedResults(t *testing.T) {
 	}
 	var metrics map[string]int64
 	if err := json.Unmarshal([]byte(raw), &metrics); err != nil ||
-		metrics["managed_cte_grouped_branches"] != 2 || metrics["managed_segment_pages"] != 2 {
+		metrics["managed_cte_grouped_branches"] != 2 || metrics["managed_segment_pages"] != 2 ||
+		metrics["managed_cte_typed_sum_branches"] != 0 {
 		t.Fatalf("expected one grouped reduction per branch for shared CTE: %s (%v)", raw, err)
+	}
+	t.Setenv(segmentUnionTypedSumOption, "1")
+	h.expectRows(query, want...)
+	typed := projectedJoinMetrics(t, h, query)
+	if typed["managed_cte_grouped_branches"] != 2 || typed["managed_cte_typed_sum_branches"] != 2 ||
+		typed["managed_cte_typed_sum_groups"] != 9 || typed["managed_segment_pages"] != metrics["managed_segment_pages"] ||
+		typed["wire_batches"] != metrics["wire_batches"] {
+		t.Fatalf("expected same two native branches, now merged as typed groups: %v", typed)
 	}
 }
