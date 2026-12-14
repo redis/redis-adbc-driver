@@ -920,7 +920,7 @@ def engine_worker(args):
                                     "segment_semijoin_reused_pages", "segment_semijoin_positional_pages",
                                     "segment_semijoin_hash_filtered_rows",
                                     "managed_weighted_join_rows", "managed_weighted_projected_join_rows",
-                                    "managed_derived_join_plans", "managed_v4_join_plans",
+                                    "managed_derived_join_plans", "managed_v4_join_plans", "deferred_union_two_dimension_orders",
                                     "managed_v10_join_plans", "managed_join_date_sets", "lowered_date_memberships",
                                     "managed_outer_fact_fixed_sums",
                                     "managed_integer_range_group_plans",
