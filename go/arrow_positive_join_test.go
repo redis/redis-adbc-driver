@@ -6,7 +6,9 @@ package redis
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"testing"
+	"time"
 )
 
 func TestMergePositiveJoinPartial(t *testing.T) {
@@ -24,4 +26,48 @@ func TestMergePositiveJoinPartial(t *testing.T) {
 			t.Fatalf("invalid partial %x changed bitmap to %x or was accepted: %v", bad, merged, err)
 		}
 	}
+}
+
+func TestNativePositiveJoinPhaseObserver(t *testing.T) {
+	var metrics arrowHashScanMetrics
+	t.Setenv(nativePositiveJoinPhaseOption, "0")
+	if disabled := observeNativePositiveJoin(&metrics); disabled != nil || !disabled.start().IsZero() {
+		t.Fatal("disabled observer allocated a phase or started a clock")
+	}
+	const prepare = "segment_native_positive_prepare_ns"
+	counters := readNativePositivePhaseCounters(t, &metrics)
+	if _, present := counters[prepare]; present {
+		t.Fatal("unobserved statement exported native positive phases")
+	}
+
+	t.Setenv(nativePositiveJoinPhaseOption, "1")
+	phase := observeNativePositiveJoin(&metrics)
+	if phase == nil {
+		t.Fatal("enabled observer did not start")
+	}
+	phase.prepare = 5 * time.Nanosecond
+	phase.pin, phase.pinCalls = 12*time.Nanosecond, 2
+	phase.recordProbe(23*time.Nanosecond, 11, []arrowHashReply{{decode: 4 * time.Nanosecond}, {decode: 8 * time.Nanosecond}})
+	phase.recordProbe(20*time.Nanosecond, 3, []arrowHashReply{{decode: 7 * time.Nanosecond}})
+	metrics.segmentNativePositivePhase.Store(phase)
+	counters = readNativePositivePhaseCounters(t, &metrics)
+	for key, want := range map[string]int64{
+		prepare: 5, "segment_native_positive_pin_valid_ns": 12, "segment_native_positive_pin_valid_calls": 2,
+		"segment_native_positive_probe_request_ns": 24, "segment_native_positive_probe_body_ns": 19,
+		"segment_native_positive_probe_waves": 2, "segment_native_positive_probe_commands": 3,
+		"segment_native_positive_probe_pages": 14,
+	} {
+		if got := counters[key]; got != want {
+			t.Errorf("%s = %d, want %d", key, got, want)
+		}
+	}
+}
+
+func readNativePositivePhaseCounters(t *testing.T, metrics *arrowHashScanMetrics) map[string]int64 {
+	t.Helper()
+	var counters map[string]int64
+	if err := json.Unmarshal([]byte(metrics.json()), &counters); err != nil {
+		t.Fatal(err)
+	}
+	return counters
 }

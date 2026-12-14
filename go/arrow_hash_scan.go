@@ -76,6 +76,7 @@ type arrowHashScanMetrics struct {
 	segmentSemiWitnessWaves, segmentSemiWitnessStreamed, segmentSemiWitnessCursorHits                          atomic.Int64
 	segmentSemiWitnessCompact                                                                                  atomic.Int64
 	segmentSemiWitnessPages, segmentSemiWitnessBytes                                                           atomic.Int64
+	segmentNativePositivePhase                                                                                 atomic.Pointer[nativePositiveJoinPhase]
 	segmentNativePositiveJoins                                                                                 atomic.Int64
 	segmentNativePositiveBitmapBytes                                                                           atomic.Int64
 	reusedGroupedJoin                                                                                          atomic.Int64
@@ -163,7 +164,7 @@ func (m *arrowHashScanMetrics) json() string {
 	if m == nil {
 		return "{}"
 	}
-	b, _ := json.Marshal(map[string]int64{
+	counters := map[string]int64{
 		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
 		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
 		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),
@@ -402,7 +403,11 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
-	})
+	}
+	if phase := m.segmentNativePositivePhase.Load(); phase != nil {
+		phase.appendCounters(counters)
+	}
+	b, _ := json.Marshal(counters)
 	return string(b)
 }
 
