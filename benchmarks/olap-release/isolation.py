@@ -858,6 +858,7 @@ def engine_worker(args):
                                     "managed_cte_grouped_branches", "managed_table_join_plans", "managed_table_join_pipelines",
                                     "managed_table_join_build_pages", "managed_table_join_probe_pages",
                                     "managed_table_join_pruned_pages", "managed_multi_join_plans", "managed_multi_join_attempts",
+                                    "snapshot_buffered_read_finishes",
                                     "managed_preaggregated_join_rows", "columnar_join_probe_rows", "columnar_typed_join_key_lookups", "snowflake_pruned_join_selections", "reused_grouped_join", "preaggregated_left_join",
                                     "managed_join_memo_hits", "managed_join_index_pages",
                                     "projected_distinct_anti_groups", "compact_projected_distinct_anti_plans",

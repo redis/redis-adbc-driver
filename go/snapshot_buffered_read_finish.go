@@ -161,6 +161,9 @@ func (p *snapshotPin) completeBufferedRead(request *snapshotBufferedReadFinish) 
 		request.err = p.validStatus(ctx, 0)
 		return false, nil
 	case int64(1):
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.snapshotBufferedReadFinishes.Add(1)
+		}
 		return true, nil
 	case int64(2):
 		// The server proved the lease but could not delete the token.

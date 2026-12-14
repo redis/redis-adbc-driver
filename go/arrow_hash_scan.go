@@ -42,6 +42,7 @@ type arrowHashScanMetricsKey struct{}
 type arrowHashScanMetrics struct {
 	snapshotMetadataRootReads, snapshotMetadataBucketPipelines, snapshotMetadataValuePipelines                 atomic.Int64
 	snapshotReadinessPipelines, snapshotReadinessSources                                                       atomic.Int64
+	snapshotBufferedReadFinishes                                                                               atomic.Int64
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
 	managedJoinBloomChecks, managedJoinBloomRejections, managedJoinBroadSemijoinRowsPruned                     atomic.Int64
@@ -310,6 +311,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"snapshot_metadata_value_pipelines":  m.snapshotMetadataValuePipelines.Load(),
 		"snapshot_readiness_pipelines":       m.snapshotReadinessPipelines.Load(),
 		"snapshot_readiness_sources":         m.snapshotReadinessSources.Load(),
+		"snapshot_buffered_read_finishes":    m.snapshotBufferedReadFinishes.Load(),
 
 		"wire_batches": m.wireBatches.Load(), "columnar_pages": m.columnarPages.Load(),
 		"compute_pages": m.computePages.Load(), "compute_input_rows": m.computeInputs.Load(), "compute_rows": m.computeRows.Load(),
