@@ -1023,6 +1023,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		return nil, used, err
 	}
+	if capture, _ := ctx.Value(compactDistinctAntiContextKey{}).(*compactDistinctAntiCapture); capture != nil {
+		return capture.run(ctx, plan, bound, aggs, read)
+	}
 	if capture := compactFullJoinCaptureFor(ctx, plan); capture != nil && keysOnly {
 		used, err := capture.read(ctx, bound, read)
 		return nil, used, err
