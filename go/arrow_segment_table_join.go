@@ -43,6 +43,8 @@ const (
 	arrowWindowJoinMaxAccumulators   = 128 * 1024
 )
 
+const arrowTableJoinMixedWherePrefixCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V14"
+
 type arrowTableJoinField struct {
 	Build    bool               `json:"build,omitempty"`
 	Relation int                `json:"relation,omitempty"`
@@ -57,6 +59,7 @@ type arrowTableJoinExecution struct {
 }
 
 type arrowTableJoinProgram struct {
+	mixedWherePrefix   bool
 	Fields             []arrowTableJoinField        `json:"fields"`
 	Keys               [][2]int                     `json:"keys,omitempty"`
 	Dimensions         []arrowMultiJoinDimension    `json:"dimensions,omitempty"`
@@ -563,7 +566,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(),
 			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
 			direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
-			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1")
+			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1", direct.mixedWherePrefixEnabled())
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -724,7 +727,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if len(program.IntegerAny) != 0 {
 		prepare = arrowTableJoinIntegerORCommand
 	}
-	if len(program.WhereArms) != 0 {
+	if program.mixedWherePrefix {
+		prepare = arrowTableJoinMixedWherePrefixCommand
+	} else if len(program.WhereArms) != 0 {
 		prepare = arrowTableJoinMixedWhereCommand
 	}
 	var witnessKeys []string
@@ -1053,6 +1058,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if expanded {
 				m.managedExpandedJoinPlans.Add(1)
 			}
+			if prepare == arrowTableJoinMixedWherePrefixCommand {
+				m.managedMixedWherePrefixPlans.Add(1)
+			}
 			if len(program.WhereArms) > 0 {
 				m.managedMixedWherePlans.Add(1)
 				m.managedMixedWhereGroups.Add(int64(len(program.WhereArms)))
@@ -1204,11 +1212,12 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 		return false, nil
 	}
 	if (command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinDateSetCommand ||
-		command == arrowTableJoinIntRangeCommand || command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
+		command == arrowTableJoinIntRangeCommand || command == arrowTableJoinIntegerORCommand ||
+		command == arrowTableJoinMixedWhereCommand || command == arrowTableJoinMixedWherePrefixCommand) &&
 		strings.HasPrefix(err.Error(), "ERR unknown command") {
 		return false, nil
 	}
-	if (command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
+	if (command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand || command == arrowTableJoinMixedWherePrefixCommand) &&
 		err.Error() == "ERR invalid Arrow segment table join" {
 		return false, nil
 	}
