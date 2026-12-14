@@ -899,6 +899,7 @@ def engine_worker(args):
                                     "managed_weighted_join_rows", "managed_weighted_projected_join_rows",
                                     "managed_derived_join_plans", "managed_v4_join_plans",
                                     "managed_candidate_key_count_joins", "managed_candidate_key_count_keys",
+                                    "managed_candidate_key_count_range_commands", "managed_candidate_key_count_range_exchanges",
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",
                                     "managed_join_column_comparisons", "managed_join_conditional_sums",
                                     "managed_join_predicate_pruned_pages", "managed_window_join_plans", "managed_window_join_groups",

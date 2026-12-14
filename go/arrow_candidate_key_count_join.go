@@ -74,27 +74,12 @@ func (e *executor) arrowCandidateKeyCountRows(ctx context.Context, plan *selectP
 	keys = slices.Compact(keys)
 
 	var counts [2]map[int64]int64
+	var receipt arrowCandidateRangeReceipt
 	if len(keys) != 0 {
-		// Reusing one field in all four RANGECOUNT roles with quantity
-		// < key+1 counts precisely the non-NULL duplicates of each key.
-		probes := make([]arrowRangeProbe, len(keys))
-		for i, key := range keys {
-			probes[i] = arrowRangeProbe{key: key, bucket: key, threshold: key + 1}
-		}
-		for i, tail := range bound.tails {
-			field := bound.fields[i].field()
-			spec := arrowRangeCountPlan{Key: field, Bucket: field, Quantity: field, Group: field}
-			matches, used, err := e.readArrowRangeCounts(ctx, tail, spec, probes, nil)
-			if err != nil || !used {
-				return nil, used, err
-			}
-			counts[i] = make(map[int64]int64, len(matches))
-			for match, n := range matches {
-				if match.probe < 0 || match.probe >= len(keys) || match.group != keys[match.probe] {
-					return nil, false, nil
-				}
-				counts[i][match.group] = n
-			}
+		var used bool
+		counts, receipt, used, err = e.readArrowCandidateKeyCounts(ctx, bound, keys)
+		if err != nil || !used {
+			return nil, used, err
 		}
 	}
 	rows, ok := expandArrowCandidateKeyCountGroups(groups, count, bound.key, counts)
@@ -104,6 +89,7 @@ func (e *executor) arrowCandidateKeyCountRows(ctx context.Context, plan *selectP
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		metrics.managedCandidateKeyCountJoins.Add(1)
 		metrics.managedCandidateKeyCountKeys.Add(int64(len(keys)))
+		receipt.report(metrics)
 	}
 	return rows, true, nil
 }

@@ -124,16 +124,26 @@ func TestArrowCandidateKeyCountJoinLive(t *testing.T) {
 	h.exec(`CREATE TABLE it_key_count_i AS SELECT * FROM (VALUES (1,11,16),(2,12,15),(3,11,17)) v(k,lo,hi)`)
 	h.exec(`CREATE TABLE it_key_count_r AS SELECT * FROM (VALUES (-2,1),(-2,2),(-2,3),(5,4),(NULL,5)) v(demo,other)`)
 	query := strings.Replace(arrowCandidateKeyCountTestQuery, "LIMIT 100", "LIMIT 4 OFFSET 1", 1)
-	for _, mode := range []string{"0", "1"} {
-		t.Setenv("REDIS_ARROW_CANDIDATE_KEY_COUNT_JOIN", mode)
+	for _, mode := range []struct{ join, pipeline string }{{"0", "0"}, {"1", "0"}, {"1", "1"}} {
+		t.Setenv("REDIS_ARROW_CANDIDATE_KEY_COUNT_JOIN", mode.join)
+		t.Setenv("REDIS_ARROW_CANDIDATE_KEY_COUNT_PIPELINE", mode.pipeline)
 		h.expectRows(arrowCandidateKeyCountTestQuery,
 			"1|:1", "2|beta:2", "2|beta:2", "2|beta:2", "2|beta:2", "2|beta:2", "2|beta:2",
 			"2|beta:2", "2|beta:2", "2|beta:2", "2|beta:2", "2|beta:2", "2|beta:2")
 		h.expectRows(query, "2|beta:2", "2|beta:2", "2|beta:2", "2|beta:2")
 		m := projectedJoinMetrics(t, h, query)
-		if mode == "1" && (m["managed_candidate_key_count_joins"] != 1 || m["managed_candidate_key_count_keys"] != 3) ||
-			mode == "0" && m["managed_candidate_key_count_joins"] != 0 {
-			t.Fatalf("mode %s: unexpected candidate join receipt: %v", mode, m)
+		if mode.join == "1" && (m["managed_candidate_key_count_joins"] != 1 || m["managed_candidate_key_count_keys"] != 3) ||
+			mode.join == "0" && m["managed_candidate_key_count_joins"] != 0 {
+			t.Fatalf("mode %+v: unexpected candidate join receipt: %v", mode, m)
+		}
+		if mode.join == "1" {
+			exchanges := int64(2)
+			if mode.pipeline == "1" {
+				exchanges = 1
+			}
+			if m["managed_candidate_key_count_range_commands"] != 2 || m["managed_candidate_key_count_range_exchanges"] != exchanges {
+				t.Fatalf("mode %+v: incorrect native exchanges: %v", mode, m)
+			}
 		}
 	}
 }

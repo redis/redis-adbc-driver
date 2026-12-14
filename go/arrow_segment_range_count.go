@@ -126,90 +126,149 @@ func mergeArrowRangeCounts(dst map[arrowRangeMatch]int64, reply []any, expectedR
 	return retained, int64(len(payload)), true
 }
 
-// Read every qualifying immutable page at most once. For each request group,
-// retain only probes whose keys and thresholds can match one of its pages.
-func (e *executor) readArrowRangeCounts(
-	ctx context.Context, meta *tableMeta, spec arrowRangeCountPlan, probes []arrowRangeProbe, buckets map[int64]int64,
-) (map[arrowRangeMatch]int64, bool, error) {
+type arrowRangeCountRead struct {
+	meta               *tableMeta
+	spec               arrowRangeCountPlan
+	probes             []arrowRangeProbe
+	pages              []int
+	signature, mapping string
+}
+
+type arrowRangeCountRequest struct {
+	args    []any
+	indices []int
+	scanned int
+}
+
+type arrowRangeCountWork struct {
+	commands, pages, rows, retained, bytes int64
+}
+
+func prepareArrowRangeCount(meta *tableMeta, spec arrowRangeCountPlan, probes []arrowRangeProbe,
+	buckets map[int64]int64,
+) (arrowRangeCountRead, bool, error) {
 	if len(probes) == 0 || len(probes) > arrowRangeProbeLimit || len(buckets) > arrowRangeMapLimit {
-		return nil, false, nil
+		return arrowRangeCountRead{}, false, nil
 	}
 	signature, err := json.Marshal(spec)
 	if err != nil || len(signature) > 2048 {
-		return nil, false, nil
+		return arrowRangeCountRead{}, false, nil
 	}
-	p := meta.SnapshotArrow
-	pages, err := p.allPages(*meta.SnapshotRows)
+	pages, err := meta.SnapshotArrow.allPages(*meta.SnapshotRows)
 	if err != nil {
-		return nil, true, err
+		return arrowRangeCountRead{}, true, err
 	}
 	// Building a large request for each page wave can cost more than the
 	// scan. Bound total work even if all page metadata overlaps the probes.
 	if len(probes)*len(pages) > 1<<20 {
-		return nil, false, nil
+		return arrowRangeCountRead{}, false, nil
 	}
-	mapping := encodeArrowRangeBuckets(buckets)
+	return arrowRangeCountRead{meta: meta, spec: spec, probes: probes, pages: pages,
+		signature: string(signature), mapping: encodeArrowRangeBuckets(buckets)}, true, nil
+}
+
+// Read every qualifying page at most once. The request retains only probes
+// whose keys and thresholds can match at least one page in the wave.
+func (read arrowRangeCountRead) request(start int) arrowRangeCountRequest {
+	p := read.meta.SnapshotArrow
+	wave := read.pages[start:min(start+arrowRangePages, len(read.pages))]
+	indices := make([]int, 0, len(read.probes))
+	subset := make([]arrowRangeProbe, 0, len(read.probes))
+	keep := [arrowRangePages]bool{}
+	for i, probe := range read.probes {
+		needed := false
+		for k, page := range wave {
+			if arrowRangePageMayMatch(p.Pages[page], p.Filter, read.spec, probe) {
+				needed, keep[k] = true, true
+			}
+		}
+		if needed {
+			indices, subset = append(indices, i), append(subset, probe)
+		}
+	}
+	if len(indices) == 0 {
+		return arrowRangeCountRequest{}
+	}
+	args := []any{arrowSegmentRangeCountCommand, read.signature, read.mapping, encodeArrowRangeProbes(subset)}
+	scanned := 0
+	for k, page := range wave {
+		if keep[k] {
+			args = append(args, arrowSegmentKey(read.meta.prefix(), page))
+			scanned += p.Pages[page].Rows
+		}
+	}
+	return arrowRangeCountRequest{args: args, indices: indices, scanned: scanned}
+}
+
+func (work *arrowRangeCountWork) merge(ctx context.Context, dst map[arrowRangeMatch]int64, request arrowRangeCountRequest,
+	reply []any, err error,
+) (bool, error) {
+	if err != nil {
+		if automaticSegmentDenied(ctx, err) || err.Error() == "ERR Arrow segment range count unavailable" ||
+			err.Error() == "ERR Arrow segment worker queue is full" || strings.HasPrefix(err.Error(), "ERR unknown command") {
+			return false, nil
+		}
+		return true, arrowHashReadError(ctx, arrowSegmentRangeCountCommand, err)
+	}
+	retained, size, valid := mergeArrowRangeCounts(dst, reply, request.scanned, request.indices)
+	if !valid {
+		return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment range count response")
+	}
+	if len(dst) > arrowRangeReplyLimit {
+		return false, nil
+	}
+	work.commands++
+	work.pages += int64(len(request.args) - 4)
+	work.rows += int64(request.scanned)
+	work.retained += retained
+	work.bytes += size
+	return true, nil
+}
+
+func (work arrowRangeCountWork) report(metrics *arrowHashScanMetrics) {
+	metrics.segmentRangeCountPages.Add(work.pages)
+	metrics.segmentRangeCountRows.Add(work.rows)
+	metrics.segmentRangeCountRetainedRows.Add(work.retained)
+	metrics.segmentRangeCountReplyBytes.Add(work.bytes)
+}
+
+func (e *executor) readArrowRangeCounts(
+	ctx context.Context, meta *tableMeta, spec arrowRangeCountPlan, probes []arrowRangeProbe, buckets map[int64]int64,
+) (map[arrowRangeMatch]int64, bool, error) {
+	out, work, used, err := e.readArrowRangeCountWork(ctx, meta, spec, probes, buckets)
+	if used && err == nil {
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			work.report(metrics)
+		}
+	}
+	return out, used, err
+}
+
+func (e *executor) readArrowRangeCountWork(
+	ctx context.Context, meta *tableMeta, spec arrowRangeCountPlan, probes []arrowRangeProbe, buckets map[int64]int64,
+) (map[arrowRangeMatch]int64, arrowRangeCountWork, bool, error) {
+	read, used, err := prepareArrowRangeCount(meta, spec, probes, buckets)
+	if err != nil || !used {
+		return nil, arrowRangeCountWork{}, used, err
+	}
 	out := make(map[arrowRangeMatch]int64)
 	pin := snapshotOf(ctx).pin
-	var workPages, workRows, retainedRows, bytes int64
-	for start := 0; start < len(pages); start += arrowRangePages {
+	var work arrowRangeCountWork
+	for start := 0; start < len(read.pages); start += arrowRangePages {
 		if err := cancelled(ctx); err != nil {
-			return nil, true, err
+			return nil, arrowRangeCountWork{}, true, err
 		}
-		wave := pages[start:min(start+arrowRangePages, len(pages))]
-		indices := make([]int, 0, len(probes))
-		subset := make([]arrowRangeProbe, 0, len(probes))
-		keep := [arrowRangePages]bool{}
-		for i, probe := range probes {
-			needed := false
-			for k, page := range wave {
-				if arrowRangePageMayMatch(p.Pages[page], p.Filter, spec, probe) {
-					needed, keep[k] = true, true
-				}
-			}
-			if needed {
-				indices, subset = append(indices, i), append(subset, probe)
-			}
-		}
-		if len(indices) == 0 {
+		request := read.request(start)
+		if request.args == nil {
 			continue
 		}
-		args := []any{arrowSegmentRangeCountCommand, string(signature), mapping, encodeArrowRangeProbes(subset)}
-		scanned := 0
-		for k, page := range wave {
-			if keep[k] {
-				args = append(args, arrowSegmentKey(meta.prefix(), page))
-				scanned += p.Pages[page].Rows
-			}
+		reply, err := e.store.client.Do(ctx, request.args...).Slice()
+		if used, err := work.merge(ctx, out, request, reply, err); err != nil || !used {
+			return nil, arrowRangeCountWork{}, used, err
 		}
-		reply, err := e.store.client.Do(ctx, args...).Slice()
-		if err != nil {
-			if automaticSegmentDenied(ctx, err) || err.Error() == "ERR Arrow segment range count unavailable" ||
-				err.Error() == "ERR Arrow segment worker queue is full" || strings.HasPrefix(err.Error(), "ERR unknown command") {
-				return nil, false, nil
-			}
-			return nil, true, arrowHashReadError(ctx, arrowSegmentRangeCountCommand, err)
-		}
-		retained, size, valid := mergeArrowRangeCounts(out, reply, scanned, indices)
-		if !valid {
-			return nil, true, errorf(adbc.StatusInvalidData, "invalid Arrow segment range count response")
-		}
-		if len(out) > arrowRangeReplyLimit {
-			return nil, false, nil
-		}
-		workPages += int64(len(args) - 4)
-		workRows += int64(scanned)
-		retainedRows += retained
-		bytes += size
 	}
 	if err := pin.valid(ctx); err != nil {
-		return nil, true, err
+		return nil, arrowRangeCountWork{}, true, err
 	}
-	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-		metrics.segmentRangeCountPages.Add(workPages)
-		metrics.segmentRangeCountRows.Add(workRows)
-		metrics.segmentRangeCountRetainedRows.Add(retainedRows)
-		metrics.segmentRangeCountReplyBytes.Add(bytes)
-	}
-	return out, true, nil
+	return out, work, true, nil
 }
