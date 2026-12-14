@@ -661,6 +661,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		bound.types = bound.types[:1]
 		program.Aggregate.Reductions = program.Aggregate.Reductions[:1]
 	}
+	observer := newQ77PhaseObserver(e.diagnostics, jp)
 	probeTable := jp.items[choice.order[0]].base
 	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
 	if err != nil {
@@ -878,6 +879,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				strings.HasPrefix(err.Error(), "NOPERM ") || err.Error() == "ERR invalid Arrow segment table join") {
 				return false, nil
 			}
+			if multi {
+				observer.fixedRefusal(err, 1, buildNanos, time.Time{})
+			}
 			return arrowTableJoinError(ctx, command, err)
 		}
 		unpruned := len(probePages)
@@ -918,6 +922,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			n, err := e.store.redis(ctx).Do(ctx, args...).Int64()
 			if err != nil {
+				if multi {
+					observer.fixedRefusal(err, 2, buildNanos, time.Time{})
+				}
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
 			}
 			if n != 1 {
@@ -1083,6 +1090,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				return consume(batch, limit)
 			})
 			if err != nil {
+				if multi {
+					observer.fixedRefusal(err, 3, buildNanos, probeStart)
+				}
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
 			}
 		}
@@ -1200,6 +1210,28 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedTableJoinProbePages.Add(int64(len(probePages)))
 			m.managedTableJoinPrunedPages.Add(int64(unpruned - len(probePages)))
 			m.managedJoinPredicatePrunedPages.Add(predicatePruned)
+		}
+		if observer.diagnostics != nil {
+			dateRows, datePages := int64(-1), -1
+			for i, item := range choice.order {
+				if jp.items[item].base.Name != "date_dim" {
+					continue
+				}
+				if i == 0 {
+					dateRows, datePages = actualProbeRows, len(probePages)
+				} else {
+					if len(buildRowsByRelation) == len(choice.order)-1 {
+						dateRows = buildRowsByRelation[i-1]
+					}
+					if !multi {
+						datePages = len(buildKeys)
+					}
+				}
+			}
+			observer.emit("q77_tablejoin", map[string]any{
+				"relations": relations, "build_ns": buildNanos, "probe_and_merge_ns": time.Since(probeStart).Nanoseconds(),
+				"build_pages": len(buildKeys), "probe_pages": len(probePages), "date_rows": dateRows, "date_pages": datePages,
+			})
 		}
 		return true, nil
 	}

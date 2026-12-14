@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -214,8 +215,20 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 	if allowSegment {
 		segmentEnv = env
 	}
+	observer := newQ77PhaseObserver(e.diagnostics, jp)
+	prefilterStart := observer.start()
+	var prefilterCommands int64
+	if !prefilterStart.IsZero() {
+		prefilterCommands = observer.diagnostics.commands.Load()
+	}
 	handled, err := e.streamJoinPrepared(ctx, jp, need, residual, params, true, nil, nil, segmentEnv, !allowHash,
 		func(shape *starShape, factPredicate Expr) (bool, error) {
+			if !prefilterStart.IsZero() {
+				observer.emit("q77_star_prefilter", map[string]any{
+					"prefilter_ns":   time.Since(prefilterStart).Nanoseconds(),
+					"redis_commands": observer.diagnostics.commands.Load() - prefilterCommands,
+				})
+			}
 			fact := jp.items[shape.fact].view()
 			expanded := allowAdvanced && fact.SnapshotArrow != nil && len(shape.segmentMembership) == 0
 			if !expanded && (shape.hasOuter() || shape.residual != nil) ||
@@ -285,7 +298,7 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 				return false, err
 			}
 			if allowSegment {
-				if result, used, err := e.managedSegmentStar(ctx, fact, binding, lookups, comparisons, aggs, types, env, fanout); used || err != nil {
+				if result, used, err := e.managedSegmentStar(ctx, fact, binding, lookups, comparisons, aggs, types, env, fanout, observer); used || err != nil {
 					groups = result
 					return used, err
 				}

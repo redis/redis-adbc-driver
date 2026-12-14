@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -191,7 +192,7 @@ func (e *executor) filterSegmentStarLookup(ctx context.Context, memberships []*S
 }
 
 func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, bound arrowFixedBinding,
-	lookups []arrowStarLookup, comparisons []arrowStarComparison, aggs []*Func, types map[string]ColType, env *evalEnv, fanout int) ([]aggGroup, bool, error) {
+	lookups []arrowStarLookup, comparisons []arrowStarComparison, aggs []*Func, types map[string]ColType, env *evalEnv, fanout int, phase ...q77PhaseObserver) ([]aggGroup, bool, error) {
 	if !e.scalarCohortSource(ctx, fact) || fact.SnapshotOverlay || len(fact.SnapshotSegments) != 0 {
 		return nil, false, nil
 	}
@@ -200,6 +201,10 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 		return nil, false, nil
 	}
 	factOnly := !bound.star && len(lookups) == 0
+	var observer q77PhaseObserver
+	if !factOnly && len(phase) == 1 {
+		observer = phase[0]
+	}
 	expanded := factOnly || len(comparisons) != 0 || slices.ContainsFunc(lookups, func(lookup arrowStarLookup) bool { return lookup.Matches != nil })
 	for _, lookup := range lookups {
 		if lookup.Matches == nil && len(lookup.Rows) == 0 {
@@ -360,7 +365,12 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 		} else if dateReduction != nil {
 			command = "ARROW.SEGMENT.STAR.FUSEDPLAN"
 		}
+		buildStart := observer.start()
 		n, err := e.store.redis(ctx).Do(ctx, command, first, token, payload).Int64()
+		var buildNanos int64
+		if !buildStart.IsZero() {
+			buildNanos = time.Since(buildStart).Nanoseconds()
+		}
 		if err != nil {
 			if err.Error() == "ERR Arrow segment star plan unavailable" ||
 				factOnly && err.Error() == "ERR invalid Arrow segment star plan" || automaticSegmentDenied(ctx, err) {
@@ -371,6 +381,7 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 		if n != 1 {
 			return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment plan acknowledgement")
 		}
+		probeStart := observer.start()
 		for start := 0; start < len(pages); start += arrowSegmentStarPages {
 			end := min(start+arrowSegmentStarPages, len(pages))
 			last := "0"
@@ -395,6 +406,12 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 				}
 				m.managedStarPages.Add(int64(len(pages)))
 			}
+		}
+		if observer.diagnostics != nil {
+			observer.emit("q77_star", map[string]any{
+				"build_ns": buildNanos, "probe_and_merge_ns": time.Since(probeStart).Nanoseconds(),
+				"probe_pages": len(pages),
+			})
 		}
 		return true, nil
 	})
