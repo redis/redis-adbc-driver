@@ -108,10 +108,15 @@ func bindArrowMultiJoinDateRanges(plan *selectPlan, wp wherePlan, aggs []*Func, 
 
 func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
 	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, intRanges, supportsDates bool,
-) (
-	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
-) {
+) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
+	return bindArrowMultiJoinOrdered(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny,
+		supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, intRanges, supportsDates, nil)
+}
 
+func bindArrowMultiJoinOrdered(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
+	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, intRanges, supportsDates bool,
+	orderConstraint []int,
+) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
@@ -146,6 +151,7 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 	var integerAny [][]arrowLocalIntegerPredicate
 	integerAnyLeaves := 0
 	localConjunctiveArms := supportsLocalIntegerOR && os.Getenv(arrowLocalIntegerConjunctiveArmsOption) == "1"
+	var conjunctiveArms int
 	var anyColumns [][]columnMeta
 	var anyFilters [][]arrowMultiJoinTextFilter
 	anti := make([]bool, size)
@@ -297,6 +303,8 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 				columns, groups, ok := bindArrowLocalIntegerConjunctiveArms(plan.meta, expr, env,
 					arrowLocalIntegerORGroups-len(integerAny), arrowLocalIntegerORLeaves-integerAnyLeaves)
 				if ok {
+					conjunctiveArms++
+					program.conjunctiveTerm = expr
 					integerAnyLeaves += len(groups) * len(groups[0])
 					integerAnyColumns = append(integerAnyColumns, columns...)
 					integerAny = append(integerAny, groups...)
@@ -321,7 +329,7 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 	if len(edges) < size-1 || totalTextLeaves > 16 {
 		return bound, program, choice, false
 	}
-	var orderConstraint []int
+	program.conjunctiveArms = conjunctiveArms
 	if outer {
 		orderConstraint = arrowMultiJoinOuterOrder(jp, edges, anti)
 	}
@@ -678,8 +686,8 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 		}
 	}
 	for probe, view := range views {
-		if fixedOrder != nil && probe > 0 {
-			break
+		if fixedOrder != nil && probe != fixedOrder[0] {
+			continue
 		}
 		physical := *view.SnapshotRows
 		cost := estimateArrowRelation(view, physical, filters[probe], "", env)

@@ -57,6 +57,8 @@ type arrowTableJoinExecution struct {
 }
 
 type arrowTableJoinProgram struct {
+	conjunctiveTerm    Expr
+	conjunctiveArms    int
 	Fields             []arrowTableJoinField        `json:"fields"`
 	Keys               [][2]int                     `json:"keys,omitempty"`
 	Dimensions         []arrowMultiJoinDimension    `json:"dimensions,omitempty"`
@@ -553,17 +555,35 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
 	var ok bool
+	var inventory arrowConjunctivePageInventory
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinAllCapabilities(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
-			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
-			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
-			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
-			direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
-			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1",
-			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
-			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled())
+		bind := func(where wherePlan, order []int) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
+			return bindArrowMultiJoinOrdered(plan, where, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+				direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
+				direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
+				direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
+				direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
+				direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1",
+				direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
+				direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(), order)
+		}
+		bound, program, choice, ok = bind(wp, nil)
+		if ok && program.conjunctiveArms > 0 && native == nil && compact == nil && grouping == nil &&
+			os.Getenv(arrowConjunctivePagePruningOption) == "1" && os.Getenv("REDIS_ARROW_DISJOINT_GROUP_BRANCHES") == "1" {
+			if !prunePages || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_SPARSE_PROBE") {
+				return nil, false, nil
+			}
+			inventory, ok = proveArrowConjunctivePageInventory(plan, wp, env, program, bind)
+			if !ok {
+				return nil, false, nil
+			}
+			bound, program, choice, ok = bind(wp, inventory.order)
+			if !ok || !arrowConjunctiveInventoryStar(program) {
+				return nil, false, nil
+			}
+		}
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -644,7 +664,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		if prunePages {
 			unpruned := len(pages)
-			pages = tableJoinBuildPages(program, dim, table.SnapshotArrow, pages)
+			if inventory.order != nil {
+				pages = inventory.buildPages[i]
+			} else {
+				pages = tableJoinBuildPages(program, dim, table.SnapshotArrow, pages)
+			}
 			buildPrunedPages += int64(unpruned - len(pages))
 			if multi {
 				program.Dimensions[dim].Pages = len(pages)
@@ -806,6 +830,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				}
 			}()
 		}
+		ackBounds, _ := ack.([]any)
+		retryDisjoint := inventory.order != nil && retained && len(ackBounds) != 3
+		if retryDisjoint {
+			// A min/max-only acknowledgement is insufficient to prove the
+			// union of the individual branch page selections. The usual
+			// zero-page final command releases this handle before fallback.
+			probePages = nil
+		}
 		var predicatePruned int64
 		if prunePages && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_PROBE_PREDICATES") {
 			before := len(probePages)
@@ -826,6 +858,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				return true, errorf(adbc.StatusInvalidData, "invalid Arrow segment table join final acknowledgement")
 			}
 			terminalConfirmed = true
+		}
+		if retryDisjoint {
+			if err := pin.valid(ctx); err != nil {
+				return true, err
+			}
+			return false, nil
 		}
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var weightedRows, weightedProjectedRows int64
@@ -1064,6 +1102,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if len(program.IntegerAny) > 0 {
 				m.managedLocalIntegerORPlans.Add(1)
 				m.managedLocalIntegerORGroups.Add(int64(len(program.IntegerAny)))
+			}
+			if inventory.order != nil {
+				m.managedConjunctivePagePrunedPlans.Add(1)
 			}
 			if len(program.TextAny) > 0 {
 				m.managedJoinTextAnyPlans.Add(1)
