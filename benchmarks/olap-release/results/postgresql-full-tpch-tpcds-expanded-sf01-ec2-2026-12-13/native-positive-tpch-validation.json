@@ -1,0 +1,52 @@
+{
+  "tpch": {
+    "baseline": {
+      "median_query_ratio": 1.3270536379260298,
+      "median_totals_ms": {
+        "postgresql": 1206.8483799999399,
+        "redis": 1179.3096700000092
+      },
+      "query_threshold_met": 9
+    },
+    "benchmark_harness_hashes_match": true,
+    "candidate": {
+      "median_query_ratio": 1.2384795525473604,
+      "median_totals_ms": {
+        "postgresql": 1145.5082780001362,
+        "redis": 1055.6333130001576
+      },
+      "query_threshold_met": 10
+    },
+    "candidate_advertised_positive_semijoin": true,
+    "candidate_opt_ins": {
+      "REDIS_ARROW_NATIVE_POSITIVE_EXISTS": [
+        null,
+        "1"
+      ]
+    },
+    "driver_revisions": [
+      "170a85c061d269b7dd5f43d3bdb3ab7212d7cd19",
+      "038d0168520a9c8181f7f0116b85bb6aa20ccafa"
+    ],
+    "generated_duckdb_file_sha256": [
+      "39b11e2f84b0766ba30f479cf01d97d186bf951f76943ac796639f956c31e864",
+      "7c96e460262451420693fadaf2a1620a491b77f25656b55e809889428b30fbf5"
+    ],
+    "module_revisions": [
+      "3ca431a10239ae4a6fa59ba82161fc8c806b8b3d",
+      "17c416d1f133e6e7db14955a08a7ccf2b39f448d"
+    ],
+    "physical_projection_sha256": "6986f2deebc59329ced4bc11540785ebbed1c0393b9f730f3a04fa562def7b1d",
+    "queries": 22,
+    "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+    "same_engine_result_hashes_matching": {
+      "clickhouse": 88,
+      "duckdb": 88,
+      "postgresql": 88,
+      "redis": 88
+    },
+    "same_engine_result_hashes_per_engine": 88,
+    "source_table_row_counts_match": true,
+    "validated_executions_per_engine_per_query": 4
+  }
+}
