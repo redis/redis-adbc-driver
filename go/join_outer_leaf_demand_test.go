@@ -129,3 +129,36 @@ func TestOuterLeafDemandKeepsExactCompositeProbe(t *testing.T) {
 		t.Fatal("unsafe numeric Search key admitted")
 	}
 }
+
+func TestOuterLeafFactResidualUsesOrdinaryKeyDemand(t *testing.T) {
+	const key = "f.item"
+	values := make(map[string]Value, 88)
+	for i := range 88 {
+		value := intValue(typeInt64, int64(2*i))
+		k, _ := joinKey(value)
+		values[k] = value
+	}
+	predicate := keyDemandExpr(key, values)
+	e := &executor{cache: newExecCache()}
+	types := map[string]ColType{key: typeInt64}
+	env := e.newEnv(t.Context(), types, nil)
+	if bindManagedAggregatePredicate(predicate, types, nil, env.zone()) != nil {
+		t.Fatal("test demand must exceed the positional residual binder's budget")
+	}
+	for _, tc := range []struct {
+		value Value
+		want  bool
+	}{
+		{intValue(typeInt64, 174), true},
+		{intValue(typeInt64, 173), false},
+		{intValue(typeInt64, 176), false},
+		{nullValue(typeInt64), false},
+	} {
+		env.row = map[string]Value{key: tc.value}
+		value, err := env.eval(predicate)
+		truth, known := truthy(value)
+		if err != nil || (known && truth) != tc.want || tc.value.Null != value.Null {
+			t.Fatalf("key %+v evaluated to %+v, %v", tc.value, value, err)
+		}
+	}
+}

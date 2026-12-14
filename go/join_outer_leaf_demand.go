@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"slices"
 )
@@ -220,7 +221,7 @@ func (e *executor) readOuterLeafDemand(ctx context.Context, shape *starShape, jp
 	recordOuterLeafAdmission(ctx, outerLeafKeyDemand)
 	local.filters[shape.fact] = append(local.filters[shape.fact], demand)
 	wp, err := e.planWhere(ctx, andAll(local.filters[shape.fact]), fv, params)
-	if err != nil || !wp.starRange || wp.none || wp.query == "" || wp.query == "*" {
+	if err != nil || !wp.starRange || wp.none || wp.keys != nil || wp.query == "" || wp.query == "*" {
 		return nil, nil, cancelled(ctx)
 	}
 	recordOuterLeafAdmission(ctx, outerLeafFactSearch)
@@ -237,20 +238,32 @@ func (e *executor) readOuterLeafDemand(ctx context.Context, shape *starShape, jp
 		return nil, nil, cancelled(ctx)
 	}
 	recordOuterLeafAdmission(ctx, outerLeafFactCountBound)
+	factNeed := map[string]bool{}
+	for _, c := range fv.Columns {
+		if shape.need[c.Name] {
+			factNeed[c.Name] = true
+		}
+	}
 	factCtx := e.arrowFactFilters(ctx, &local, fv)
-	var facts []map[string]Value
-	read, err := e.scanArrowJoinColumns(factCtx, &local, fact, shape.fact, params, true, func(page *colStore) error {
-		if page.n > outerLeafFactRows-len(facts) {
+	facts := make([]map[string]Value, 0, int(rows))
+	req := scanRequest{meta: fv, where: wp, need: factNeed, rowPool: &scanRowPool{}}
+	// Key unions still require the full residual. The ordinary row reader
+	// supports them even when the positional predicate exceeds its AST cap.
+	err = e.scanPages(factCtx, req, params, func(page []map[string]Value) error {
+		if len(page) > outerLeafFactRows-len(facts) {
 			recordOuterLeafAdmission(ctx, outerLeafBufferedFactCapHit)
 			return errOuterLeafFactCap
 		}
-		for k := range page.n {
-			facts = append(facts, page.rowMap(k))
+		for _, row := range page {
+			facts = append(facts, maps.Clone(row))
 		}
 		return nil
 	})
-	if err != nil || !read || len(facts) == 0 {
+	if errors.Is(err, errOuterLeafFactCap) {
 		return nil, nil, cancelled(ctx)
+	}
+	if err != nil || len(facts) == 0 {
+		return nil, nil, err
 	}
 	recordOuterLeafAdmission(ctx, outerLeafFactBuffered)
 	terms := outerLeafDemandTerms(fv, lv, dim, facts)
@@ -284,13 +297,13 @@ func (e *executor) readOuterLeafDemand(ctx context.Context, shape *starShape, jp
 		return nil, nil, cancelled(ctx)
 	}
 	recordOuterLeafAdmission(ctx, outerLeafBuildCountBound)
-	need := map[string]bool{}
+	leafNeed := map[string]bool{}
 	for _, c := range lv.Columns {
 		if shape.need[c.Name] {
-			need[c.Name] = true
+			leafNeed[c.Name] = true
 		}
 	}
-	return facts, &scanRequest{meta: &published, where: wp, need: need, rowPool: &scanRowPool{}}, nil
+	return facts, &scanRequest{meta: &published, where: wp, need: leafNeed, rowPool: &scanRowPool{}}, nil
 }
 
 // NULL in either fact component means the entire composite ON cannot match.
