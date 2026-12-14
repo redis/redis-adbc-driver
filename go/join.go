@@ -45,6 +45,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -129,9 +130,15 @@ func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, [
 		kinds[i+1], never[i+1] = readsKind(jc.Kind, jc.Comma), e.neverTrue(ctx, jc.On)
 	}
 	read, _ := joinReads(kinds, never, make([]bool, len(items)))
+	observer := e.joinLookupPlanObserver(ctx, items)
 	for i, jc := range items {
 		restore := e.planningOnly(!read[i])
+		start := joinLookupClock(observer != nil)
 		err := e.addFromItem(ctx, jp, jc)
+		if observer != nil {
+			observer.resolveCalls.Add(1)
+			observer.resolveNs.Add(time.Since(start).Nanoseconds())
+		}
 		restore()
 		if err != nil {
 			return nil, nil, nil, err
@@ -658,6 +665,8 @@ type joinStep struct {
 // only another condition reaches; each condition is applied at the first
 // step where all its tables are available.
 func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan) ([]joinStep, error) {
+	observer := e.joinLookupRunObserver(ctx, jp)
+	orderStart := joinLookupClock(observer != nil)
 	// The first n items are inner joins that may be reordered: all of them,
 	// or those before LEFT JOINs that end the FROM item (TPC-DS Q72). Each
 	// such LEFT JOIN reads every row the inner joins produce, whatever their
@@ -722,6 +731,9 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 	for i := n; i < len(jp.items); i++ {
 		counts[i] = -1 // joined in written order, never a candidate
 	}
+	if observer != nil {
+		observer.orderBeforeCountsNs.Add(time.Since(orderStart).Nanoseconds())
+	}
 	for i, it := range jp.items[:n] {
 		switch {
 		case it.base.SnapshotOverlay:
@@ -752,13 +764,22 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 		case wps[i].keys != nil:
 			counts[i] = int64(len(wps[i].keys))
 		default:
+			start := joinLookupClock(observer != nil)
 			n, err := e.store.countMatches(ctx, it.base.index(), wps[i].query)
+			if observer != nil {
+				observer.countCalls[i].Add(1)
+				observer.countNs[i].Add(time.Since(start).Nanoseconds())
+				if err == nil {
+					observer.countComplete[i].Add(1)
+				}
+			}
 			if err != nil {
 				return nil, err
 			}
 			counts[i] = n
 		}
 	}
+	orderStart = joinLookupClock(observer != nil)
 	chosen := map[int]bool{}
 	var steps []joinStep
 	dimensionProduct := int64(1)
@@ -829,6 +850,9 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 	for i, it := range jp.items[n:] {
 		steps = append(steps, joinStep{item: n + i, kind: it.kind, conds: condsOf(it)})
 	}
+	if observer != nil {
+		observer.orderAfterCountsNs.Add(time.Since(orderStart).Nanoseconds())
+	}
 	e.recordJoinOrderDiagnostics(ctx, jp, wps, counts, steps)
 	return steps, nil
 }
@@ -881,6 +905,7 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 	}
 
 	// Each item's own filters, pushed into its scan.
+	observer := e.joinLookupRunObserver(ctx, jp)
 	views := make([]*tableMeta, len(jp.items))
 	wps := make([]wherePlan, len(jp.items))
 	for i, it := range jp.items {
@@ -889,7 +914,12 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 			wps[i] = wherePlan{query: "*"}
 			continue
 		}
+		start := joinLookupClock(observer != nil)
 		wp, err := e.planWhere(ctx, andAll(it.pushed), views[i], params)
+		if observer != nil {
+			observer.whereCalls.Add(1)
+			observer.whereNs.Add(time.Since(start).Nanoseconds())
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1035,7 +1065,15 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 		if !first && innerLike {
 			readCtx = e.arrowJoinDemand(ctx, view, pairs, left)
 		}
+		start := joinLookupClock(observer != nil && k == 0)
 		keys, right, err := e.scanJoinItem(readCtx, it, scanRequest{meta: view, where: wp, need: itemNeed}, params)
+		if observer != nil && k == 0 {
+			observer.firstScanCalls.Add(1)
+			observer.firstScanNs.Add(time.Since(start).Nanoseconds())
+			if err == nil && len(right) == 0 {
+				observer.firstScanEmpty.Add(1)
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
