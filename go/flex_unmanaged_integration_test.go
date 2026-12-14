@@ -274,7 +274,9 @@ func (h *flexUnmanagedReadFault) ProcessPipelineHook(next goredis.ProcessPipelin
 		for _, cmd := range cmds {
 			a := cmd.Args()
 			membership = membership || len(a) > 3 && strings.EqualFold(fmt.Sprint(a[0]), "FT.SEARCH") && a[3] == "INKEYS"
-			hashes = hashes || cmd.Name() == "hgetall"
+			// Metadata proofs can HGETALL a snapshot map before the
+			// application source scan. Only fail the source row fetch.
+			hashes = hashes || len(a) == 2 && cmd.Name() == "hgetall" && unmanagedSourceKey(fmt.Sprint(a[1]))
 		}
 		if membership {
 			h.calls++

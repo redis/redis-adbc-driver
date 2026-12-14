@@ -410,7 +410,7 @@ func TestUnmanagedPartitionsNativeReadFailures(t *testing.T) {
 				expectedCalls = 2
 			} // one membership, then one failed HASH pipeline
 			if hook.calls != expectedCalls {
-				t.Fatal("failure was absent or automatically replayed", hook.calls)
+				t.Fatalf("expected %d native calls, observed %d: %v", expectedCalls, hook.calls, err)
 			}
 		})
 	}
