@@ -938,6 +938,11 @@ func (h *sqlHarness) rawClient(hooks ...goredis.Hook) goredis.UniversalClient {
 	if err := configureTLSRoots(opts, os.Getenv("REDIS_RETAINED_TLS_CA_FILE")); err != nil {
 		h.t.Fatal(err)
 	}
+	// Frozen-plan inspections execute real queries too. Resolve the driver's
+	// socket defaults instead of inheriting go-redis's five-second limit,
+	// including when constructing Cluster API node clients below.
+	timeouts, _ := (timeoutSettings{}).resolve(opts)
+	opts.ReadTimeout, opts.WriteTimeout = timeouts.goRedis()
 	// Inspection and driver connections both use RESP3. Search replies are
 	// normalized by the same map/list-aware helpers as ordinary execution.
 	opts.Protocol = 3

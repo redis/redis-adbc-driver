@@ -1,0 +1,95 @@
+{
+  "canonical_tables": 8,
+  "collector_sha256": "84eb624fe86f98036cfe5d6d2fdf8498f03388bfd030ab1d84ae17e7746a4e40",
+  "combined_untimed_observer": {
+    "baseline_four_engine_validation": true,
+    "cursor_execute_ns": 53577956,
+    "cursor_fetch_ns": 244667,
+    "diagnostic_only": true,
+    "exact_ordered_postgresql": true,
+    "full_cursor_ns": 53822623,
+    "nested_clocks": {
+      "cursor_execute_ns": "startup parse, snapshot acquisition, plan, execution, terminal validation, release and reader",
+      "full_cursor_ns": "cursor_execute_ns and cursor_fetch_ns",
+      "startup_execute_ns": "positive prepare, explicit pin checks, probe and final group",
+      "startup_snapshot_acquire_ns": "startup_initial_proof_ns"
+    },
+    "numeric_metrics": {
+      "compute_rows": 0,
+      "ipc_bytes": 0,
+      "rows": 0,
+      "segment_native_positive_bitmap_bytes": 74968,
+      "segment_native_positive_group_body_ns": 80616,
+      "segment_native_positive_group_request_ns": 846332,
+      "segment_native_positive_pin_valid_calls": 9,
+      "segment_native_positive_pin_valid_ns": 1757543,
+      "segment_native_positive_prepare_ns": 1203435,
+      "segment_native_positive_probe_body_ns": 36927,
+      "segment_native_positive_probe_commands": 23,
+      "segment_native_positive_probe_pages": 180,
+      "segment_native_positive_probe_request_ns": 9207714,
+      "segment_native_positive_probe_waves": 6,
+      "startup_execute_ns": 44238478,
+      "startup_initial_proof_ns": 237210,
+      "startup_parse_cache_hit": 1,
+      "startup_parse_ns": 142,
+      "startup_plan_ns": 8330959,
+      "startup_reader_ns": 52884,
+      "startup_snapshot_acquire_ns": 498223,
+      "startup_snapshot_release_ns": 880,
+      "startup_terminal_valid_ns": 0,
+      "wire_batches": 7
+    },
+    "observer_completed": true,
+    "observer_flags": [
+      "REDIS_ARROW_QUERY_STARTUP_OBSERVER",
+      "REDIS_ARROW_POSITIVE_JOIN_PHASE_OBSERVER"
+    ],
+    "query": "4",
+    "query_sha256": "2a2be89752fc917bc71e1a59168ead9d00d40c40ea0bbe646206e414b372f888",
+    "rows": 5
+  },
+  "driver": "776806a338d1dace8f6574f823aa825520c50b36",
+  "go_checks": {
+    "TestArrowGroupedProjectedExists": true,
+    "TestMergePositiveJoinPartial": true,
+    "TestNativePositiveJoinPhaseObserver": true,
+    "TestQueryStartupObserverFields": true,
+    "TestQueryStartupObserverLive": false
+  },
+  "go_package_exit": 1,
+  "live_test_failure": {
+    "actual_failed_assertion_unavailable": true,
+    "actual_official_live_q4_terminal_valid_ns": 0,
+    "expected_synthetic_phase_lower_bound_ns": 1,
+    "interpretation": "Likely fixture option conflict. The exact assertion from synthetic test was not exported, so this is a source-supported explanation and not a recovered failure line.",
+    "original_export_captured_no_matching_safe_failure_lines": true,
+    "provider_terminated_before_read_only_log_read": true,
+    "source_confirmed_fixture_buffered_finish_flag_on": true,
+    "source_confirmed_independent_terminal_clock_only_runs_outside_fused_finish": true,
+    "source_confirmed_test_requires_positive_terminal_valid": true,
+    "test": "TestQueryStartupObserverLive"
+  },
+  "module": "086b1d6fe3ed4d0f98e850206a426ae820f6604b",
+  "observer_script_sha256": "a531288301930020d799e087c681835a91ce35fba45048b84c796df7a026e3ba",
+  "official_q4": {
+    "median_seconds": {
+      "clickhouse": 0.0197996269999976,
+      "duckdb": 0.0059295140000017454,
+      "postgresql": 0.017720262000011644,
+      "redis": 0.04522339200002534
+    },
+    "rows": 5
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 9.68,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T07:39:44.977540+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "profile_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344"
+}

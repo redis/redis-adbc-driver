@@ -1,0 +1,182 @@
+{
+  "schema": 1,
+  "suite": "tpch",
+  "pins": {
+    "driver": "47185581a02739044bec4ba55c98788a9b4c69d2",
+    "module": "086b1d6fe3ed4d0f98e850206a426ae820f6604b",
+    "module_binary_sha256": "502931fa2680da378f7ec2f16bc2436aa0eedfb0e76b7579cf64b0720e2d7469"
+  },
+  "runner": {
+    "scale_factor": "0.1",
+    "warmups": 1,
+    "repeats": 3,
+    "profile": "fastest",
+    "backend": "arrow",
+    "aggregate_pushdown": "exact",
+    "arrow_compute": true,
+    "diagnostics_in_timed_runs": false
+  },
+  "ordered_projection": [
+    {
+      "table": "public.lineitem",
+      "columns": [
+        "l_shipdate",
+        "l_orderkey",
+        "l_partkey",
+        "l_suppkey",
+        "l_extendedprice",
+        "l_discount",
+        "l_quantity",
+        "l_tax",
+        "l_commitdate",
+        "l_receiptdate",
+        "l_returnflag",
+        "l_linestatus",
+        "l_shipmode:text"
+      ]
+    },
+    {
+      "table": "public.orders",
+      "columns": [
+        "o_orderdate",
+        "o_orderkey",
+        "o_custkey",
+        "o_shippriority",
+        "o_totalprice",
+        "o_comment:text",
+        "o_orderpriority:text",
+        "o_orderstatus:text"
+      ]
+    },
+    {
+      "table": "public.customer",
+      "columns": [
+        "c_custkey",
+        "c_nationkey",
+        "c_mktsegment",
+        "c_name:text",
+        "c_acctbal",
+        "c_address:text",
+        "c_phone:text",
+        "c_comment:text"
+      ]
+    },
+    {
+      "table": "public.supplier",
+      "columns": [
+        "s_suppkey",
+        "s_nationkey",
+        "s_name:text",
+        "s_comment:text"
+      ]
+    },
+    {
+      "table": "public.nation",
+      "columns": [
+        "n_nationkey",
+        "n_regionkey",
+        "n_name"
+      ]
+    },
+    {
+      "table": "public.region",
+      "columns": [
+        "r_regionkey",
+        "r_name"
+      ]
+    },
+    {
+      "table": "public.part",
+      "columns": [
+        "p_partkey",
+        "p_name:text",
+        "p_type",
+        "p_brand:text",
+        "p_size"
+      ]
+    },
+    {
+      "table": "public.partsupp",
+      "columns": [
+        "ps_partkey",
+        "ps_suppkey",
+        "ps_supplycost",
+        "ps_availqty"
+      ]
+    }
+  ],
+  "shared_optimizer_settings": {
+    "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+    "REDIS_ARROW_BATCH_JOIN_READINESS": "1",
+    "REDIS_ARROW_BOUNDED_JOIN_SEARCH_COST": "1",
+    "REDIS_ARROW_COMPACT_PROJECTED_DISTINCT_ANTI": "1",
+    "REDIS_ARROW_DEFER_SMALL_JOIN_SEQUENCE": "0",
+    "REDIS_ARROW_FILTERED_MEMBERSHIP": "1",
+    "REDIS_ARROW_FILTER_PLAN_HANDLES": "0",
+    "REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO": "1",
+    "REDIS_ARROW_FUSE_BUFFERED_READ_FINISH": "1",
+    "REDIS_ARROW_LOCAL_INTEGER_OR": "0",
+    "REDIS_ARROW_LOCAL_JOIN_DISJUNCTION": "1",
+    "REDIS_ARROW_MANAGED_SEGMENTS": "1",
+    "REDIS_ARROW_MATERIALIZED_MAX_JOIN": "1",
+    "REDIS_ARROW_MIXED_WHERE_ARMS": "1",
+    "REDIS_ARROW_NATIVE_POSITIVE_EXISTS": "1",
+    "REDIS_ARROW_NATIVE_TYPED_SUM_MERGE": "1",
+    "REDIS_ARROW_NULL_CANDIDATES": "1",
+    "REDIS_ARROW_PIPELINE_BOUNDED_JOIN_SEARCH_COST": "0",
+    "REDIS_ARROW_PLAN_COST": "1",
+    "REDIS_ARROW_POSITIVE_SPARSE_PROBE": "1",
+    "REDIS_ARROW_PROJECTED_DISTINCT_ANTI": "1",
+    "REDIS_ARROW_REUSE_GROUPED_HAVING_SUBTOTAL": "1",
+    "REDIS_ARROW_REUSE_JOINED_SCALAR_AVERAGE": "1",
+    "REDIS_ARROW_SEGMENT_COHORT": "1",
+    "REDIS_ARROW_SEGMENT_CTE": "1",
+    "REDIS_ARROW_SEGMENT_CTE_FUSION": "1",
+    "REDIS_ARROW_SEGMENT_FIXED_AGGREGATE": "1",
+    "REDIS_ARROW_SEGMENT_STAR_JOIN": "1",
+    "REDIS_ARROW_SEGMENT_TABLE_JOIN": "1",
+    "REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE": "1",
+    "REDIS_ARROW_SEGMENT_UNION_GROUPS": "1",
+    "REDIS_ARROW_SHARD_CURSOR": "0",
+    "REDIS_ARROW_SMALL_JOIN_COMPLETE_CANDIDATES": "1",
+    "REDIS_ARROW_STAR_RANGE_DEMAND": "1",
+    "REDIS_JOINED_SCALAR_PROBE": "1"
+  },
+  "optimizer_case_toggles": {
+    "REDIS_ARROW_NATIVE_TYPED_SUM_FINISH": {
+      "control": "0",
+      "candidate": "1"
+    },
+    "REDIS_ARROW_REUSE_JOINED_SCALAR_MINIMUM": {
+      "control": "0",
+      "candidate": "1"
+    },
+    "REDIS_ARROW_SEGMENT_TABLE_JOIN_DEEP_PIPELINE": {
+      "control": "0",
+      "candidate": "1"
+    }
+  },
+  "hash_input": {
+    "encoding": "UTF-8",
+    "hash": "SHA-256",
+    "projection_serialization": "semicolon-separated table:comma-separated-columns in recorded order",
+    "optimizer_serialization": "Python json.dumps with sort_keys=True, default separators and escaping",
+    "optimizer_projection_key": "REDIS_ARROW_SEGMENT_PROJECTION"
+  },
+  "keyed_hashes": {
+    "control": {
+      "optimization_env_sha256": "e13d10be7d209adeeaafd9d2fb55448f3d47c96de732c3eb0a65bc628df831e6",
+      "projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+      "source_manifest_sha256": "8dc5ada278349427dcfde3e1a7649e66e55d6dd325b55a3d2fef67a45b002bdf",
+      "logical_source_receipt_sha256": "7f1591e423b90c980f3fb68c5873bb6ba54a9e820a18f4b977a09959f55020d3",
+      "official_query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111"
+    },
+    "candidate": {
+      "optimization_env_sha256": "9651473c8db96577d744873a0b6b8de17b2e960a6cda2df0600a0de74aec9ea3",
+      "projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+      "source_manifest_sha256": "8dc5ada278349427dcfde3e1a7649e66e55d6dd325b55a3d2fef67a45b002bdf",
+      "logical_source_receipt_sha256": "7f1591e423b90c980f3fb68c5873bb6ba54a9e820a18f4b977a09959f55020d3",
+      "official_query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111"
+    }
+  }
+}

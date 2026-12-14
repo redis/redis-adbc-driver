@@ -28,6 +28,9 @@ func (e *executor) distinctSetRows(ctx context.Context, plan *selectPlan, params
 	if !streamableSetRows(plan) {
 		return nil, false, nil
 	}
+	if rows, ok, err := e.segmentPrefixKeyRows(ctx, plan, params); ok || err != nil {
+		return rows, ok, err
+	}
 	if rows, ok, err := e.segmentDistinctSetRows(ctx, plan, params); ok || err != nil {
 		return rows, ok, err
 	}

@@ -1,0 +1,386 @@
+{
+  "baseline_four_engine_validation": true,
+  "bounded_threshold_proof_every_repeat": true,
+  "canonical_source_tables": 8,
+  "cases": [
+    {
+      "flag": "0",
+      "result_sha256": "c4dbf6c590ef26ea417bc368f28fec49b38551f3be181d36522540defe293496",
+      "rows": 5,
+      "timed_seconds": [
+        0.05851796000001741,
+        0.059466864000000896,
+        0.05759421999994174,
+        0.05843559400000231,
+        0.05835276199991313,
+        0.05855434000000059
+      ],
+      "untimed_allocated_bytes": 1093896,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "result_sha256": "c4dbf6c590ef26ea417bc368f28fec49b38551f3be181d36522540defe293496",
+      "rows": 5,
+      "timed_seconds": [
+        0.030156537000038952,
+        0.029920406000087496,
+        0.03129490900005294,
+        0.030384259000015845,
+        0.030053739000095447,
+        0.03051489599999968
+      ],
+      "untimed_allocated_bytes": 1812208,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "result_sha256": "c4dbf6c590ef26ea417bc368f28fec49b38551f3be181d36522540defe293496",
+      "rows": 5,
+      "timed_seconds": [
+        0.02983196399998178,
+        0.030086073000006763,
+        0.029523012000026938,
+        0.029876842000021497,
+        0.029838883000024907,
+        0.030820279999943523
+      ],
+      "untimed_allocated_bytes": 1811896,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 1,
+          "segment_native_positive_sizing_rows": 1001,
+          "segment_native_positive_sizing_samples": 1,
+          "wire_batches": 7
+        }
+      ]
+    },
+    {
+      "flag": "0",
+      "result_sha256": "c4dbf6c590ef26ea417bc368f28fec49b38551f3be181d36522540defe293496",
+      "rows": 5,
+      "timed_seconds": [
+        0.057704647999912595,
+        0.05803725399994164,
+        0.05761763499992867,
+        0.0576936109999906,
+        0.057335597000019334,
+        0.058116159999940464
+      ],
+      "untimed_allocated_bytes": 1093880,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        },
+        {
+          "ipc_bytes": 0,
+          "rows": 0,
+          "segment_native_positive_join_plans": 1,
+          "segment_native_positive_sizing_plans": 0,
+          "segment_native_positive_sizing_rows": 0,
+          "segment_native_positive_sizing_samples": 0,
+          "wire_batches": 7
+        }
+      ]
+    }
+  ],
+  "cleanup": {
+    "elapsed_instance_minutes_upper_bound": 15.87,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T08:52:52.725210+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "collector_sha256": "7c39e4049d99d66984cbbd75003638caf0b20fc62dc066d9ae7d21d88d7ee14d",
+  "environment": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "exact_ordered_postgresql": true,
+  "exact_postgresql": true,
+  "four_engine_validators": {
+    "clickhouse": 1,
+    "duckdb": 1,
+    "postgresql": 1,
+    "redis": 1
+  },
+  "gate": "REDIS_ARROW_NATIVE_POSITIVE_BOUNDED_SIZING",
+  "go_preflight": {
+    "exit_code": 0,
+    "tests": {
+      "TestArrowGroupedProjectedExists": true,
+      "TestBoundedPositiveSizingRestrictedReader": true,
+      "TestBoundedPositiveSizingValidatesDateBounds": true,
+      "TestPositiveSizingFloor": true
+    }
+  },
+  "native_path_unchanged": true,
+  "official_timed_samples": 24,
+  "portable_v1_only": true,
+  "postgresql_median_ms": 16.73461200005022,
+  "postgresql_query_sha256": "323db71097a86ec5f32ed882659b297331fc770c2e356ff9d452b29bc8c747a3",
+  "postgresql_version": "18.7",
+  "profile_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "query": "4",
+  "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+  "query_sha256": "2a2be89752fc917bc71e1a59168ead9d00d40c40ea0bbe646206e414b372f888",
+  "redis_median_ms": {
+    "0": 58.07670699994105,
+    "1": 30.069906000051105
+  },
+  "revision": {
+    "driver_source_commit": "085c1b54e75dd15b5d61d80953ea7e913fade850",
+    "module_binary_sha256": "11dcf8fdc2564c2979494bbfd816e6f98fd5e34a23577c05fb6ef34297a9c54d",
+    "module_source_commit": "799cc294565c8fe33ab4ba5ed9e4516a679b6b2b"
+  },
+  "rows": 5,
+  "scale_factor": "0.1",
+  "source_manifest_sha256": "dd2f9950ac13bef84e2d5d27a83c3ffa211a26678ae83a38a76016dea08a83b3"
+}
