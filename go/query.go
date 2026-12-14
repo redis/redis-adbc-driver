@@ -2644,6 +2644,12 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		}
 	}
 	if !ok && meta.join != nil {
+		groups, ok, err = e.arrowFilteredTailCount(ctx, plan, wp, aggs, params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !ok && meta.join != nil {
 		var windowRows [][]Value
 		groups, ok, err = e.arrowStarAggregate(ctx, plan, wp, aggs, params, &windowRows)
 		capture := compactCapture(ctx, plan)
