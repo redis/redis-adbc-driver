@@ -767,6 +767,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if compact != nil && !compact.init(bound) {
 		return nil, false, nil
 	}
+	if filtered, _ := ctx.Value(filteredTailCountKey{}).(*filteredTailCount); filtered != nil && filtered.native == plan {
+		bound.groupLimit = min(bound.groupLimit, filteredTailCountGroups)
+	}
 	pin := snapshotOf(ctx).pin
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if err := pin.valid(ctx); err != nil {

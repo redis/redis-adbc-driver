@@ -292,6 +292,11 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 	if outer {
 		orderConstraint = arrowMultiJoinOuterOrder(jp, edges, anti)
 	}
+	if env.ctx != nil {
+		if filtered, _ := env.ctx.Value(filteredTailCountKey{}).(*filteredTailCount); filtered != nil && filtered.native == plan {
+			orderConstraint = filtered.order[:]
+		}
+	}
 	choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint)
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
