@@ -631,7 +631,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
 			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
 			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowSegmentGroupKeysCommand, arrowPositiveJoinBitmapPlanCommand,
-			arrowTableJoinIntegerORCommand).Slice()
+			arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -661,6 +661,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentGroupKeys = len(optional) >= 25 && optional[24] != nil
 		direct.segmentPositiveJoinBitmap = direct.segmentPositiveJoin && len(optional) >= 26 && optional[25] != nil
 		direct.segmentJoinLocalIntegerOR = direct.segmentJoinProjection && len(optional) >= 27 && optional[26] != nil
+		direct.segmentJoinMixedWhere = direct.segmentJoinProjection && len(optional) >= 28 && optional[27] != nil
 	}
 	return nil
 }
