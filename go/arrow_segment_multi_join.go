@@ -93,6 +93,10 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
+	var trace *text256Admission
+	if env != nil {
+		trace = text256AdmissionFor(env.ctx, plan)
+	}
 	jp := plan.meta.join
 	size := len(jp.items)
 	views := make([]*tableMeta, size)
@@ -286,6 +290,7 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 		totalTextLeaves += len(group)
 	}
 	if len(edges) < size-1 || totalTextLeaves > 16 {
+		trace.refuse(text256JoinShape, -1)
 		return bound, program, choice, false
 	}
 	var orderConstraint []int
@@ -294,15 +299,18 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 	}
 	choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint)
 	if len(choice.order) == 0 {
+		trace.refuse(text256JoinOrder, -1)
 		return bound, program, choice, false
 	}
+	trace.mark(text256ChoiceReady)
 	bound, ok := bindArrowFixedPlanRanges(plan, wherePlan{residual: andAll(numeric)}, aggs, env,
 		true, false, true, supportsProjection, false, false, intRanges)
 	if !ok {
 		return bound, program, choice, false
 	}
-	for _, col := range bound.groups {
+	for i, col := range bound.groups {
 		if col.Type.Fixed || col.Type.Collation != "" {
+			trace.refuse(text256FixedGroup, i)
 			return bound, program, choice, false
 		}
 	}
@@ -360,20 +368,28 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 	for i, name := range bound.fields {
 		relation, col, found := side(name)
 		if !found || col.MissingThrough != 0 || col.Type.Alias != "" || col.Encoding != "" {
+			trace.refuse(text256FieldIdentity, i)
 			return bound, program, choice, false
 		}
 		p := views[relation].SnapshotArrow
 		field := col.field()
 		if scale := bound.spec.Scales[i]; scale != nil {
 			got, present := p.columnScale(field)
-			if !present || got != *scale {
+			if !present {
+				trace.refuse(text256FieldMissing, i)
+				return bound, program, choice, false
+			}
+			if got != *scale {
+				trace.refuse(text256FieldScale, i)
 				return bound, program, choice, false
 			}
 		} else if !p.Strings[field] {
+			trace.refuse(text256FieldMissing, i)
 			return bound, program, choice, false
 		}
 		program.Fields = append(program.Fields, arrowTableJoinField{Name: field, Relation: order[relation]})
 	}
+	trace.mark(text256FieldsReady)
 	// The merged groups can span many small module replies. Bound retained
 	// groups and accumulator slots independently of page and wire budgets.
 	maxGroups := 32 * 1024

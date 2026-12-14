@@ -128,6 +128,7 @@ func bindArrowStarLookup(binding *arrowFixedBinding, names *tableMeta, jp *joinP
 }
 
 func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, windowRows *[][]Value) ([]aggGroup, bool, error) {
+	text256AdmissionFor(ctx, plan).mark(text256StarEntered)
 	if groups, used, err := e.arrowCheckedThirdJoinAggregate(ctx, plan, wp, aggs, params); used || err != nil {
 		return groups, used, err
 	}

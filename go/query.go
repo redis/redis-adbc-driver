@@ -37,6 +37,7 @@ import (
 	"maps"
 	"math"
 	"math/big"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -2584,10 +2585,23 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		return rows, err
 	}
 	meta := plan.meta
+	var trace *text256Admission
+	if e.diagnostics != nil && e.diagnostics.stages != nil && meta != nil && meta.join != nil &&
+		len(meta.join.items) == 3 && len(plan.sel.GroupBy) == 5 && len(plan.windows) == 1 &&
+		os.Getenv(text256AdmissionOption) == "1" {
+		trace = &text256Admission{plan: plan, slot: -1}
+		ctx = context.WithValue(ctx, text256AdmissionContextKey{}, trace)
+		defer func() {
+			e.diagnostics.setPlan(map[string]any{"kind": "text256_join_admission",
+				"mask": trace.mask, "refusal": trace.refusal, "slot": trace.slot})
+		}()
+	}
 	wp, err := e.planWhere(ctx, plan.sel.Where, meta, params)
 	if err != nil {
+		trace.refuse(text256WhereErr, -1)
 		return nil, err
 	}
+	trace.mark(text256WhereReady)
 	aggs := plan.aggregateCalls()
 	if len(aggs) == 0 {
 		if rows, used, err := e.compactJoinedSet(ctx, plan, params); used || err != nil {

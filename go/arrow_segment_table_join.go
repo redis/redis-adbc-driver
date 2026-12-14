@@ -510,13 +510,28 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 }
 
 func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, windowRows *[][]Value, compact *arrowWitnessCountGroups, native *arrowNativeWitnessPair) ([]aggGroup, bool, error) {
-	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 ||
-		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
-		!e.store.client.(*directRedisClient).segmentTableJoin {
+	trace := text256AdmissionFor(ctx, plan)
+	trace.mark(text256JoinEntered)
+	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 {
+		trace.refuse(text256WhereShape, -1)
 		return nil, false, nil
 	}
+	if !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") {
+		trace.refuse(text256GateOff, -1)
+		return nil, false, nil
+	}
+	if !e.managedSegmentStarAvailable(ctx) {
+		trace.refuse(text256UnsupportedConnection, -1)
+		return nil, false, nil
+	}
+	if !e.store.client.(*directRedisClient).segmentTableJoin {
+		trace.refuse(text256MissingModule, -1)
+		return nil, false, nil
+	}
+	trace.mark(text256ScopeReady)
 	jp := plan.meta.join
 	if jp == nil || len(jp.items) < 2 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
+		trace.refuse(text256JoinShape, -1)
 		return nil, false, nil
 	}
 	keysOnly := len(aggs) == 0
@@ -537,22 +552,28 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	multi := relations > 2
 	if multi && (!direct.segmentMultiJoin || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_MULTI_JOIN")) {
+		trace.refuse(text256MissingMulti, -1)
 		return nil, false, nil
 	}
-	for _, it := range jp.items {
+	for i, it := range jp.items {
 		m := it.base
 		if it.natural || len(it.using) != 0 || it.lateral != nil || len(it.scopeRels) != 0 || it.isolated ||
 			!e.scalarCohortSource(ctx, m) || m.SnapshotOverlay || len(m.SnapshotSegments) != 0 ||
 			m.SnapshotArrow == nil || m.SnapshotArrow.Data != snapshotDataID(m.prefix()) {
+			trace.refuse(text256SourceIneligible, i)
 			return nil, false, nil
 		}
 	}
+	trace.mark(text256SourcesReady)
 	types := plan.meta.types()
 	env := e.newEnv(ctx, types, params)
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
 	var ok bool
+	if trace != nil && !direct.segmentJoinProjection {
+		trace.refuse(text256MissingV4, -1)
+	}
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
@@ -587,6 +608,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		choice.order = []int{1 - build, build}
 	}
 	if !ok {
+		trace.refuse(text256JoinBind, -1)
 		return nil, false, nil
 	}
 	if ctx.Value(arrowRetainedRangeCountKey{}) != nil && len(aggs) == 1 &&
@@ -742,8 +764,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			witnessKeys = append(witnessKeys, arrowSegmentKey(probeTable.prefix(), page))
 		}
 	}
+	if prepare == arrowTableJoinProjectionCommand {
+		trace.mark(text256V4Selected)
+	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
+		trace.refuse(text256PrepareBuild, -1)
 		return nil, false, nil
 	}
 	payload, err := json.Marshal(program)
@@ -751,8 +777,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, true, err
 	}
 	if len(payload) > 32*1024 {
+		trace.refuse(text256PrepareBuild, -1)
 		return nil, false, nil
 	}
+	trace.mark(text256ProgramReady)
 
 	windowInput := !keysOnly && len(plan.windows) > 0 && len(bound.groups) > 0
 	if (windowInput || keysOnly) && !multi && fixedGroups {
@@ -784,16 +812,28 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		for _, key := range witnessKeys {
 			args = append(args, key)
 		}
+		trace.mark(text256PrepareSent)
 		buildStart := time.Now()
 		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
 		buildNanos := time.Since(buildStart).Nanoseconds()
 		if err != nil {
+			if trace != nil {
+				switch {
+				case isDirectServerError(err) && strings.HasPrefix(err.Error(), "ERR unknown command"):
+					trace.refuse(text256PrepareUnknown, -1)
+				case isDirectServerError(err) && strings.HasPrefix(err.Error(), "NOPERM "):
+					trace.refuse(text256PrepareDenied, -1)
+				default:
+					trace.refuse(text256PrepareFailed, -1)
+				}
+			}
 			if native != nil && (strings.HasPrefix(err.Error(), "ERR unknown command") ||
 				strings.HasPrefix(err.Error(), "NOPERM ") || err.Error() == "ERR invalid Arrow segment table join") {
 				return false, nil
 			}
 			return arrowTableJoinError(ctx, prepare, err)
 		}
+		trace.mark(text256PrepareReturned)
 		unpruned := len(probePages)
 		probePages, retained, err := tableJoinProbeFieldPages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probeField, probePages)
 		if err != nil {

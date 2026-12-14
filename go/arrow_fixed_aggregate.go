@@ -296,6 +296,10 @@ func bindArrowFixedPlanExpressions(plan *selectPlan, wp wherePlan, aggs []*Func,
 
 func bindArrowFixedPlanRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, allowCase, factGroups, tableJoin, extendedGrouping, joinExpressions, conditionalSums, intRanges bool) (arrowFixedBinding, bool) {
 	meta := plan.meta
+	var trace *text256Admission
+	if env != nil && tableJoin {
+		trace = text256AdmissionFor(env.ctx, plan)
+	}
 	b := arrowFixedBinding{star: meta.join != nil, allowCase: allowCase, tableJoin: tableJoin, joinExpressions: joinExpressions, conditionalSums: conditionalSums, intRanges: intRanges, spec: arrowFixedPlan{Scales: []*int32{}, Groups: []int{}, Filters: []arrowFixedFilter{}}}
 	maxGroupColumns := 4
 	if factGroups {
@@ -306,15 +310,22 @@ func bindArrowFixedPlanRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env 
 		b.groupLimit = arrowExtendedJoinGroupLimit
 	}
 	if len(aggs) == 0 || len(aggs) > 32 || len(plan.sel.GroupBy) > maxGroupColumns || plan.grouping != nil ||
-		wp.none || wp.keys != nil || !b.filter(arrowWherePredicate(wp), meta, env) {
+		wp.none || wp.keys != nil {
+		trace.refuse(text256FixedShape, -1)
 		return b, false
 	}
+	if !b.filter(arrowWherePredicate(wp), meta, env) {
+		trace.refuse(text256FixedFilter, -1)
+		return b, false
+	}
+	trace.mark(text256FixedFilterReady)
 	repNeed := aggregateRepresentativeNeed(plan, aggs)
-	for _, expr := range plan.sel.GroupBy {
+	for i, expr := range plan.sel.GroupBy {
 		col, ok := arrowFixedColumn(meta, expr)
 		exactDecimal := extendedGrouping && tableJoin && col.Type.Kind == KindDecimal && arrowFixedComparable(col.Type)
 		if !ok || !col.Type.Kind.isInteger() && col.Type.Kind != KindString && col.Type.Kind != KindDate && !exactDecimal ||
 			factGroups && col.Type.Kind == KindString && (col.Type.Fixed || col.Type.Collation != "") {
+			trace.refuse(text256FixedGroup, i)
 			return b, false
 		}
 		delete(repNeed, col.Name)
@@ -322,13 +333,16 @@ func bindArrowFixedPlanRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env 
 		b.spec.Groups = append(b.spec.Groups, b.slot(col))
 	}
 	if len(repNeed) != 0 {
+		trace.refuse(text256FixedRepresentative, -1)
 		return b, false
 	}
+	trace.mark(text256FixedGroupsReady)
 	decimal := false
-	for _, f := range aggs {
+	for i, f := range aggs {
 		var shape arrowFixedShape
 		var when *int
 		if f.Distinct || f.Filter != nil || len(f.OrderBy) != 0 || f.WithinGroup {
+			trace.refuse(text256FixedReduction, i)
 			return b, false
 		}
 		op := strings.ToLower(f.Name)
@@ -337,10 +351,12 @@ func bindArrowFixedPlanRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env 
 		case "avg":
 			op = "sum"
 		default:
+			trace.refuse(text256FixedReduction, i)
 			return b, false
 		}
 		if !f.Star {
 			if len(f.Args) != 1 {
+				trace.refuse(text256FixedReduction, i)
 				return b, false
 			}
 			if conditional, ok := f.Args[0].(*Case); ok && f.Name == "SUM" {
@@ -353,15 +369,18 @@ func bindArrowFixedPlanRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env 
 				shape = b.expression(meta, f.Args[0], 0)
 			}
 			if shape.expr == nil {
+				trace.refuse(text256FixedReduction, i)
 				return b, false
 			}
 		} else if op != "count" {
+			trace.refuse(text256FixedReduction, i)
 			return b, false
 		}
 		decimal = decimal || shape.kind == KindDecimal
 		b.types = append(b.types, shape)
 		b.spec.Reductions = append(b.spec.Reductions, arrowFixedReduction{Op: op, Input: shape.expr, When: when})
 	}
+	trace.mark(text256FixedReductionReady)
 	return b, (decimal || b.star || factGroups && len(b.groups) != 0) && len(b.fields)+2 <= arrowHashScanFields
 }
 
