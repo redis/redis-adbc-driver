@@ -75,54 +75,96 @@ func TestCompactFullJoinSetPartials(t *testing.T) {
 		{"exactly empty", [][]compactFullJoinTestPartial{{}}, nil, 0, false},
 		{"duplicate at cap", [][]compactFullJoinTestPartial{capRows[:arrowWindowJoinMaxGroups], {capRows[0]}}, nil, arrowWindowJoinMaxGroups, false},
 		{"silent cap decline after complete replies", [][]compactFullJoinTestPartial{capRows, {pair}}, nil, -1, false},
+		{"malformed tail still checked after cap", [][]compactFullJoinTestPartial{capRows, {{fields: [2]string{"1.5", "1"}, count: 1}}}, nil, -1, true},
 		{"invalid key width", [][]compactFullJoinTestPartial{{{fields: [2]string{"2147483648", "1"}, count: 1}}}, nil, -1, true},
 		{"fractional key", [][]compactFullJoinTestPartial{{{fields: [2]string{"2.1", "1"}, count: 1}}}, nil, -1, true},
 		{"zero count", [][]compactFullJoinTestPartial{{{fields: [2]string{"2", "1"}}}}, nil, -1, true},
 		{"unexpected coefficient", [][]compactFullJoinTestPartial{{{fields: [2]string{"2", "1"}, count: 1, value: true}}}, nil, -1, true},
 		{"lost after partial", [][]compactFullJoinTestPartial{{pair}}, io.ErrUnexpectedEOF, -1, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			capture := &compactFullJoinCapture{types: types}
-			calls := 0
-			used, err := capture.read(context.Background(), bound, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
-				for _, rows := range tc.batches {
-					calls++
-					batch := compactFullJoinBatch(rows...)
-					err := consume(batch, 2*len(rows))
-					batch.Release()
-					if err != nil {
-						return true, err
+		for _, mode := range []string{"0", "1"} {
+			t.Run(tc.name+"/blocks="+mode, func(t *testing.T) {
+				t.Setenv(compactFullJoinBlocksOption, mode)
+				capture := &compactFullJoinCapture{types: types}
+				calls := 0
+				used, err := capture.read(context.Background(), bound, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+					for _, rows := range tc.batches {
+						calls++
+						batch := compactFullJoinBatch(rows...)
+						err := consume(batch, 2*len(rows))
+						batch.Release()
+						if err != nil {
+							return true, err
+						}
+					}
+					return true, tc.reply
+				})
+				switch {
+				case tc.invalid:
+					if !used || !isStatus(err, adbc.StatusInvalidData) || capture.result != nil {
+						t.Fatalf("invalid proof: used=%t result=%v err=%v", used, capture.result, err)
+					}
+				case tc.reply != nil:
+					if !used || !errors.Is(err, tc.reply) || capture.result != nil {
+						t.Fatalf("lost proof: used=%t result=%v err=%v", used, capture.result, err)
+					}
+				case tc.want < 0:
+					if used || err != nil || capture.result != nil || calls != len(tc.batches) {
+						t.Fatalf("cap handling: used=%t result=%v err=%v calls=%d", used, capture.result, err, calls)
+					}
+				default:
+					if !used || err != nil || capture.result == nil || len(capture.result.keys) != tc.want || capture.result.len() != tc.want {
+						t.Fatalf("complete proof: used=%t result=%v err=%v", used, capture.result, err)
 					}
 				}
-				return true, tc.reply
+				if tc.want == 3 {
+					p := &memPositional{n: tc.want, names: []string{"customer", "item"}, pairs: capture.result}
+					_, rows, ok := p.positional()
+					if !ok || p.pairs != nil || len(rows) != 3 || rows[0][0].I != -2147483648 || rows[0][0].T != typeInt32 ||
+						rows[0][1].I != 9223372036854775807 || !rows[1][1].Null || !rows[2][0].Null {
+						t.Fatalf("typed fallback rows=%v", rows)
+					}
+				}
 			})
-			switch {
-			case tc.invalid:
-				if !used || !isStatus(err, adbc.StatusInvalidData) || capture.result != nil {
-					t.Fatalf("invalid proof: used=%t result=%v err=%v", used, capture.result, err)
-				}
-			case tc.reply != nil:
-				if !used || !errors.Is(err, tc.reply) || capture.result != nil {
-					t.Fatalf("lost proof: used=%t result=%v err=%v", used, capture.result, err)
-				}
-			case tc.want < 0:
-				if used || err != nil || capture.result != nil || calls != len(tc.batches) {
-					t.Fatalf("cap handling: used=%t result=%v err=%v calls=%d", used, capture.result, err, calls)
-				}
-			default:
-				if !used || err != nil || capture.result == nil || len(capture.result.keys) != tc.want || len(capture.result.order) != tc.want {
-					t.Fatalf("complete proof: used=%t result=%v err=%v", used, capture.result, err)
-				}
+		}
+	}
+}
+
+func TestCompactFullJoinBlocksBoundedAllocation(t *testing.T) {
+	t.Setenv(compactFullJoinBlocksOption, "1")
+	metrics := &arrowHashScanMetrics{}
+	ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
+	types := [2]ColType{typeInt64, typeInt64}
+	bound := arrowFixedBinding{groups: []columnMeta{{Type: types[0]}, {Type: types[1]}},
+		types: []arrowFixedShape{{kind: KindInt64}}, groupLimit: arrowWindowJoinMaxGroups}
+	a := compactFullJoinTestPartial{fields: [2]string{"1", "9"}, count: 1}
+	b := compactFullJoinTestPartial{fields: [2]string{"2", ""}, count: 1}
+	c := compactFullJoinTestPartial{fields: [2]string{"", "8"}, count: 1}
+	d := compactFullJoinTestPartial{fields: [2]string{"4", "7"}, count: 1}
+	capture := &compactFullJoinCapture{types: types, observer: &metrics.compactFullJoinArms[0]}
+	used, err := capture.read(ctx, bound, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+		for _, partials := range [][]compactFullJoinTestPartial{{}, {a, a, b}, {a}, {c}, {d}} {
+			batch := compactFullJoinBatch(partials...)
+			err := consume(batch, len(partials))
+			batch.Release()
+			if err != nil {
+				return true, err
 			}
-			if tc.want == 3 {
-				p := &memPositional{n: tc.want, names: []string{"customer", "item"}, pairs: capture.result}
-				_, rows, ok := p.positional()
-				if !ok || p.pairs != nil || len(rows) != 3 || rows[0][0].I != -2147483648 || rows[0][0].T != typeInt32 ||
-					rows[0][1].I != 9223372036854775807 || !rows[1][1].Null || !rows[2][0].Null {
-					t.Fatalf("typed fallback rows=%v", rows)
-				}
-			}
-		})
+		}
+		return true, nil
+	})
+	if !used || err != nil || capture.result == nil || capture.result.len() != 4 ||
+		metrics.compactFullJoinOrderBlocks.Load() != 2 || metrics.compactFullJoinOrderSlots.Load() != 4 {
+		t.Fatalf("empty, duplicate or short replies inflated order storage: %t %v %s", used, err, metrics.json())
+	}
+	set := capture.result
+	if len(set.order) != 0 || len(set.blocks[0]) != 3 || len(set.blocks[1]) != 1 {
+		t.Fatalf("unexpected block sizes: %+v", set.blocks)
+	}
+	rows := set.rows()
+	if rows[0][0].I != 1 || rows[1][0].I != 2 || !rows[1][1].Null || !rows[2][0].Null ||
+		rows[2][1].I != 8 || rows[3][0].I != 4 {
+		t.Fatalf("fallback does not follow first-seen typed order: %v", rows)
 	}
 }
 
@@ -160,15 +202,19 @@ func TestCompactFullJoinSetSmallerProbe(t *testing.T) {
 	bothNull := compactFixedWindowKey{nulls: 3}
 	left := []compactFixedWindowKey{both, nullItem, nullCustomer, bothNull, {values: [2]int64{7, 4}}, {values: [2]int64{8, 4}}}
 	right := []compactFixedWindowKey{both, nullItem, nullCustomer, {values: [2]int64{6, 9}}}
-	held := func(keys []compactFixedWindowKey, slots [2]int) *compactFullJoinSet {
+	held := func(keys []compactFixedWindowKey, slots [2]int, blocks bool) *compactFullJoinSet {
 		set := &compactFullJoinSet{keys: make(map[compactFixedWindowKey]struct{}, len(keys))}
-		for _, key := range keys {
+		for i, key := range keys {
 			if slots[0] == 1 {
 				key.values[0], key.values[1] = key.values[1], key.values[0]
 				key.nulls = (key.nulls >> 1) | ((key.nulls & 1) << 1)
 			}
 			set.keys[key] = struct{}{}
-			set.order = append(set.order, key)
+			if blocks {
+				set.appendBlock(key, min(2, len(keys)-i))
+			} else {
+				set.order = append(set.order, key)
+			}
 		}
 		return set
 	}
@@ -188,28 +234,30 @@ func TestCompactFullJoinSetSmallerProbe(t *testing.T) {
 		{"smaller left", [2][2]int{{1, 0}, {0, 1}}, right, left, [4]int64{1, 3, 2, 3}, 2, 2},
 		{"empty right", [2][2]int{{0, 1}, {1, 0}}, left, nil, [4]int64{0, 0, 4, 2}, 3, 0},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			sets := [2]*compactFullJoinSet{held(tc.left, tc.slots[0]), held(tc.right, tc.slots[1])}
-			for _, state := range []struct {
-				flag   string
-				probes int64
-			}{{"0", tc.offProbes}, {"1", tc.onProbes}} {
-				t.Setenv(compactFullJoinSmallerProbeOption, state.flag)
-				m := &arrowHashScanMetrics{}
-				ctx := context.WithValue(context.Background(), arrowHashScanMetricsKey{}, m)
-				got, err := compactFullJoinCounts(ctx, sets, tc.slots)
-				probes := m.compactFullJoinHashProbes.Load()
-				if got != tc.want || err != nil || probes != state.probes {
-					t.Fatalf("flag=%s counts=%v want=%v probes=%d want=%d err=%v",
-						state.flag, got, tc.want, probes, state.probes, err)
+		for _, blocks := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/blocks=%t", tc.name, blocks), func(t *testing.T) {
+				sets := [2]*compactFullJoinSet{held(tc.left, tc.slots[0], blocks), held(tc.right, tc.slots[1], blocks)}
+				for _, state := range []struct {
+					flag   string
+					probes int64
+				}{{"0", tc.offProbes}, {"1", tc.onProbes}} {
+					t.Setenv(compactFullJoinSmallerProbeOption, state.flag)
+					m := &arrowHashScanMetrics{}
+					ctx := context.WithValue(context.Background(), arrowHashScanMetricsKey{}, m)
+					got, err := compactFullJoinCounts(ctx, sets, tc.slots)
+					probes := m.compactFullJoinHashProbes.Load()
+					if got != tc.want || err != nil || probes != state.probes {
+						t.Fatalf("flag=%s counts=%v want=%v probes=%d want=%d err=%v",
+							state.flag, got, tc.want, probes, state.probes, err)
+					}
+					if allocs := testing.AllocsPerRun(50, func() {
+						_, _ = compactFullJoinCounts(ctx, sets, tc.slots)
+					}); allocs != 0 {
+						t.Fatalf("flag=%s unexpectedly allocated %.1f times", state.flag, allocs)
+					}
 				}
-				if allocs := testing.AllocsPerRun(50, func() {
-					_, _ = compactFullJoinCounts(ctx, sets, tc.slots)
-				}); allocs != 0 {
-					t.Fatalf("flag=%s unexpectedly allocated %.1f times", state.flag, allocs)
-				}
-			}
-		})
+			})
+		}
 	}
 }
 
@@ -248,15 +296,20 @@ func TestArrowCompactFullJoinSetsSoftware(t *testing.T) {
 		t.Fatalf("disabled route matched: %v", m)
 	}
 	t.Setenv(compactFullJoinSetsOption, "1")
-	h.expectRows(valid, "2|2|1|4")
-	if m := projectedJoinMetrics(t, h, valid); m["compact_full_join_set_hits"] != 1 || m["compact_full_join_set_rows"] != 10 || m["managed_table_join_plans"] != 2 {
-		t.Fatalf("expected two native inputs and one set-count result: %v", m)
-	}
 	fallback := query("d.seq BETWEEN 1200 AND 1201", "IS NOT DISTINCT FROM")
-	h.expectRows(fallback, "1|1|2|4")
-	if m := projectedJoinMetrics(t, h, fallback); m["compact_full_join_set_hits"] != 0 || m["compact_full_join_set_rows"] != 10 || m["managed_table_join_plans"] != 2 {
-		t.Fatalf("expected ordinary join from the two captured inputs: %v", m)
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv(compactFullJoinBlocksOption, mode)
+		h.expectRows(valid, "2|2|1|4")
+		m := projectedJoinMetrics(t, h, valid)
+		if m["compact_full_join_set_hits"] != 1 || m["compact_full_join_set_rows"] != 10 || m["managed_table_join_plans"] != 2 ||
+			(m["compact_full_join_order_blocks"] > 0) != (mode == "1") {
+			t.Fatalf("expected two native inputs and one set-count result in mode %s: %v", mode, m)
+		}
+		h.expectRows(fallback, "1|1|2|4")
+		if m := projectedJoinMetrics(t, h, fallback); m["compact_full_join_set_hits"] != 0 || m["compact_full_join_set_rows"] != 10 || m["managed_table_join_plans"] != 2 {
+			t.Fatalf("expected ordinary join from the two captured inputs in mode %s: %v", mode, m)
+		}
+		h.expectRows(query("d.seq=9999", "="), "NULL|NULL|NULL|NULL")
+		h.expectRows(query("d.seq=1300", "="), "0|0|1|0")
 	}
-	h.expectRows(query("d.seq=9999", "="), "NULL|NULL|NULL|NULL")
-	h.expectRows(query("d.seq=1300", "="), "0|0|1|0")
 }

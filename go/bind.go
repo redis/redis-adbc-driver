@@ -1310,7 +1310,7 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		if pairs != nil && pairs.result != nil {
 			meta, err := memTableColumns(name, cols, rename)
 			if err == nil {
-				meta.memPos = &memPositional{n: len(pairs.result.order), names: meta.memNames(), pairs: pairs.result}
+				meta.memPos = &memPositional{n: pairs.result.len(), names: meta.memNames(), pairs: pairs.result}
 			}
 			return meta, err
 		}
