@@ -39,6 +39,9 @@ const (
 	arrowTableJoinProbePages         = 4
 	arrowTableJoinProbePipeline      = 2
 	arrowTableJoinProbeDeepPipeline  = 4
+	arrowTableJoinProbeWidePipeline  = 8
+	arrowTableJoinWideProbeBytes     = 16 << 20
+	arrowTableJoinWideProbeRows      = 128 * 1024
 	arrowTableJoinMaxMatches         = 64
 	arrowWindowJoinMaxGroups         = 64 * 1024
 	arrowWindowJoinMaxAccumulators   = 128 * 1024
@@ -48,6 +51,7 @@ const arrowTableJoinMixedWherePrefixCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V14"
 
 const arrowTableJoinProbePipelineOption = "REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE"
 const arrowTableJoinProbeDeepPipelineOption = "REDIS_ARROW_SEGMENT_TABLE_JOIN_DEEP_PIPELINE"
+const arrowTableJoinProbeWidePipelineOption = "REDIS_ARROW_SEGMENT_TABLE_JOIN_WIDE_PIPELINE"
 
 type arrowTableJoinField struct {
 	Build    bool               `json:"build,omitempty"`
@@ -63,19 +67,53 @@ type arrowTableJoinExecution struct {
 }
 
 type arrowTableJoinProbeBatch struct {
-	requests    [arrowTableJoinProbeDeepPipeline]arrowHashRequest
-	pages, rows [arrowTableJoinProbeDeepPipeline]int
+	requests    [arrowTableJoinProbeWidePipeline]arrowHashRequest
+	pages, rows [arrowTableJoinProbeWidePipeline]int
 	size        int
 	consumed    int
 	ipcBytes    int64
+}
+
+func arrowTableJoinProbeDepth(witness bool) int {
+	if !arrowReadOptimizationEnabled(arrowTableJoinProbePipelineOption) {
+		return 1
+	}
+	if witness || os.Getenv(arrowTableJoinProbeDeepPipelineOption) != "1" {
+		return arrowTableJoinProbePipeline
+	}
+	if os.Getenv(arrowTableJoinProbeWidePipelineOption) == "1" {
+		return arrowTableJoinProbeWidePipeline
+	}
+	return arrowTableJoinProbeDeepPipeline
+}
+
+func arrowTableJoinWideProbeFits(projection *arrowSegmentProjection, remaining []int) bool {
+	const pages = arrowTableJoinProbeWidePipeline * arrowTableJoinProbePages
+	// Keep a terminal page for a separately flushed command.
+	if len(remaining) <= pages {
+		return false
+	}
+	bytesLeft, rowsLeft := arrowTableJoinWideProbeBytes, arrowTableJoinWideProbeRows
+	for _, i := range remaining[:pages] {
+		page := projection.Pages[i]
+		if page.IPCBytes <= 0 || page.IPCBytes > arrowManagedSegmentBytes || page.IPCBytes > bytesLeft ||
+			page.Rows <= 0 || page.Rows > arrowManagedSegmentRows || page.Rows > rowsLeft {
+			return false
+		}
+		bytesLeft -= page.IPCBytes
+		rowsLeft -= page.Rows
+	}
+	return true
 }
 
 func nextArrowTableJoinProbeBatch(table *tableMeta, remaining []int, buildKeys []string, token string, depth int) arrowTableJoinProbeBatch {
 	batch := arrowTableJoinProbeBatch{size: 1}
 	// Reserve the terminal command. It consumes the prepared handle and
 	// must follow the complete replies from all earlier commands.
-	if depth == arrowTableJoinProbeDeepPipeline && len(remaining) > depth*arrowTableJoinProbePages {
-		batch.size = depth
+	if depth == arrowTableJoinProbeWidePipeline && arrowTableJoinWideProbeFits(table.SnapshotArrow, remaining) {
+		batch.size = arrowTableJoinProbeWidePipeline
+	} else if depth >= arrowTableJoinProbeDeepPipeline && len(remaining) > arrowTableJoinProbeDeepPipeline*arrowTableJoinProbePages {
+		batch.size = arrowTableJoinProbeDeepPipeline
 	} else if depth >= arrowTableJoinProbePipeline && len(remaining) > arrowTableJoinProbePipeline*arrowTableJoinProbePages {
 		batch.size = arrowTableJoinProbePipeline
 	}
@@ -905,19 +943,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
-		var deepPipelines, probeRequests int64
+		var deepPipelines, widePipelines, probeRequests int64
 		var earlyProbes, sparseMembershipSkips int64
 		var groupMemoHits, typedGroupMemoHits, numericSlotReads, bloomChecks, bloomRejections, broadSemijoinRowsPruned int64
 		var buildDictionaries, probeDictionaries int64
 		var witnessReceipt arrowNativeWitnessReceipt
 		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(len(buildKeys))
-		probeDepth := 1
-		if arrowReadOptimizationEnabled(arrowTableJoinProbePipelineOption) {
-			probeDepth = arrowTableJoinProbePipeline
-			if native == nil && os.Getenv(arrowTableJoinProbeDeepPipelineOption) == "1" {
-				probeDepth = arrowTableJoinProbeDeepPipeline
-			}
-		}
+		probeDepth := arrowTableJoinProbeDepth(native != nil)
 		probeStart := time.Now()
 		var receiveNanos, mergeNanos int64
 		for start := 0; start < len(probePages); {
@@ -927,6 +959,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			if batch.size == arrowTableJoinProbeDeepPipeline {
 				deepPipelines++
+			} else if batch.size == arrowTableJoinProbeWidePipeline {
+				widePipelines++
 			}
 			start += batch.consumed
 			probeRequests += int64(batch.size)
@@ -1115,6 +1149,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			m.managedTableJoinPipelines.Add(pipelines)
 			m.managedTableJoinDeepPipelines.Add(deepPipelines)
+			m.managedTableJoinWidePipelines.Add(widePipelines)
 			m.managedTableJoinProbeRequests.Add(probeRequests)
 			m.managedJoinMemoHits.Add(memoHits)
 			m.managedJoinGroupMemoHits.Add(groupMemoHits)

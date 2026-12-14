@@ -65,6 +65,21 @@ type nativeGroupedDecimalOrder struct {
 	order  planOrder
 }
 
+// All groups use the same result scale. Compare their exact coefficients,
+// including sums promoted beyond Decimal128, without changing either sum.
+func compareNativeSumCoefficients(left, right *compactFixedCoefficient) int {
+	if left.wide == nil && right.wide == nil {
+		return left.small.Cmp(right.small)
+	}
+	if left.wide == nil {
+		return left.small.BigInt().Cmp(right.wide)
+	}
+	if right.wide == nil {
+		return left.wide.Cmp(right.small.BigInt())
+	}
+	return left.wide.Cmp(right.wide)
+}
+
 func (h nativeGroupedDecimalOrder) better(a, b int) bool {
 	left, right := &h.groups[a].sum, &h.groups[b].sum
 	if left.present != right.present {
