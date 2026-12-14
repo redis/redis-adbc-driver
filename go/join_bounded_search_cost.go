@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 )
 
 const boundedJoinSearchCostOption = "REDIS_ARROW_BOUNDED_JOIN_SEARCH_COST"
+const boundedJoinSearchPipelineOption = "REDIS_ARROW_PIPELINE_BOUNDED_JOIN_SEARCH_COST"
 const boundedJoinSearchSmallRows = 32 * 1024
 const boundedJoinSearchSizeRatio = 16
 
@@ -61,16 +63,23 @@ func (e *executor) boundedJoinSearchCosts(ctx context.Context, jp *joinPlan, wps
 		return rows, false, nil
 	}
 	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
-	for i, it := range jp.items {
-		if err := cancelled(ctx); err != nil {
-			return rows, false, err
-		}
-		if metrics != nil {
-			metrics.boundedJoinSearchCostProbes.Add(1)
-		}
-		ok, err := e.store.probeBoundedJoinSearch(ctx, it.base, wps[i].query)
+	if client, direct := e.store.redis(ctx).(*directRedisClient); direct && os.Getenv(boundedJoinSearchPipelineOption) == "1" {
+		ok, err := probeBoundedJoinSearchPair(ctx, client, jp.items, wps, metrics)
 		if err != nil || !ok {
 			return rows, false, err
+		}
+	} else {
+		for i, it := range jp.items {
+			if err := cancelled(ctx); err != nil {
+				return rows, false, err
+			}
+			if metrics != nil {
+				metrics.boundedJoinSearchCostProbes.Add(1)
+			}
+			ok, err := e.store.probeBoundedJoinSearch(ctx, it.base, wps[i].query)
+			if err != nil || !ok {
+				return rows, false, err
+			}
 		}
 	}
 	if metrics != nil {
@@ -81,9 +90,61 @@ func (e *executor) boundedJoinSearchCosts(ctx context.Context, jp *joinPlan, wps
 	return rows, true, nil
 }
 
+func boundedJoinSearchArgs(index, query string) []any {
+	return []any{"FT.SEARCH", index, query, "NOCONTENT", "LIMIT", 0, 1, "TIMEOUT", 0, "DIALECT", 2, "WITHOUTCOUNT"}
+}
+
 func (s *store) probeBoundedJoinSearch(ctx context.Context, meta *tableMeta, query string) (bool, error) {
 	index := meta.index()
-	reply, err := s.searchDo(ctx, index, "FT.SEARCH", index, query, "NOCONTENT", "LIMIT", 0, 1, "TIMEOUT", 0, "DIALECT", 2, "WITHOUTCOUNT").Result()
+	reply, err := s.searchDo(ctx, index, boundedJoinSearchArgs(index, query)...).Result()
+	return validateBoundedJoinSearch(ctx, meta, reply, err)
+}
+
+// The direct single-endpoint pipeline uses the same role's native Search
+// route as both serial calls. Its exchange retains consumed results when a
+// later reply is lost. Interpret that prefix in the original SQL order.
+func probeBoundedJoinSearchPair(ctx context.Context, client *directRedisClient, items []*joinItem, wps []wherePlan, metrics *arrowHashScanMetrics) (bool, error) {
+	if err := cancelled(ctx); err != nil {
+		return false, err
+	}
+	pipe := client.Pipeline()
+	var probes [2]*goredis.Cmd
+	for i, it := range items {
+		probes[i] = once(ctx, pipe, boundedJoinSearchArgs(it.base.index(), wps[i].query)...)
+	}
+	cmds, batchErr := pipe.Exec(ctx)
+	if metrics != nil {
+		metrics.boundedJoinSearchCostProbes.Add(2)
+	}
+	if len(cmds) != len(probes) {
+		if batchErr != nil {
+			return false, wrapRedis(batchErr, "FT.SEARCH failed")
+		}
+		return false, errorf(adbc.StatusIO, "invalid bounded Search pipeline reply")
+	}
+	if snapshotMetadataCompleteBatch(cmds, len(probes), batchErr) {
+		if metrics != nil {
+			metrics.boundedJoinSearchCostPipelines.Add(1)
+		}
+	} else if batchErr == nil || !errors.Is(probes[0].Err(), batchErr) && !errors.Is(probes[1].Err(), batchErr) {
+		// An unexplained hook or transport error cannot validate either
+		// native reply or prove that an unsupported option was refused.
+		if batchErr != nil {
+			return false, wrapRedis(batchErr, "FT.SEARCH failed")
+		}
+		return false, errorf(adbc.StatusIO, "invalid bounded Search pipeline reply")
+	}
+	for i, probe := range probes {
+		reply, err := probe.Result()
+		ok, err := validateBoundedJoinSearch(ctx, items[i].base, reply, err)
+		if err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func validateBoundedJoinSearch(ctx context.Context, meta *tableMeta, reply any, err error) (bool, error) {
 	if err != nil {
 		// Older Search parsers refuse the final optional token before
 		// executing the query. Never fold an ACL or transport error into it.
