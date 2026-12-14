@@ -172,6 +172,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Batch three already-proved subtotal descriptor reads | TPC-H Q11 | 24.151 ms | 23.727 ms | 16.662 ms |
 | Test reuse of joined rows for correlated MIN | TPC-H Q2 | 45.715 ms | 43.761 ms | 25.600 ms |
 | Reuse joined rows for correlated MIN with ordinary presence tags | TPC-H Q2 | 41.131 ms | 28.463 ms | 23.454 ms |
+| Bind qualified logical dimension columns for native UNION arms | TPC-DS Q71 | 251.865 ms | 26.684 ms | 22.553 ms |
 | Test projected grouped SUM across native UNION ALL arms | TPC-DS Q71 | 249.117 ms | 239.511 ms | 22.953 ms |
 | Use compact native grouped text COUNT states | TPC-DS Q8 | 167.435 ms | 51.737 ms | 7.102 ms |
 | Read literal-prefix presence from pinned Arrow pages | TPC-DS Q8 | 53.130 ms | 16.726 ms | 6.729 ms |
@@ -282,6 +283,8 @@ The first Q11 typed-SUM candidate preserved the exact result but never activated
 The Q2 correlated MIN and Q71 joined UNION SUM candidates returned exact results but never activated their intended paths. Q2 kept 12 wire batches, 660 decoded rows and 207,200 IPC bytes. Q71 kept 15 wire batches, 15,879 decoded rows and 2,617,192 IPC bytes. The original Q2 build failed before timing on an AST field check. Its corrected revision completed all timing arms on the same owned instance. Both focused live checks failed. This round’s cumulative builds excluded both candidates. [Targeted validation record](nonactivated-minimum-and-union-targeted-validation.json)
 
 Two untimed Q71 replays matched all 58 rows against PostgreSQL. The first showed that the driver built all three private UNION branches before falling back. The second traced the first branch to field metadata resolution before native preparation. The three pure Go checks passed, and the live check failed its native activation assertion. The correction uses the normal qualified logical column slots while retaining physical field validation in the native binder. [Admission evidence](joined-union-and-rollup-admission-diagnostic.json)
+
+The Q71 dimension metadata correction brought the query within the margin over 24 timed reads. The exact 58 rows matched all four validators and a separate deterministic PostgreSQL comparison. All 24 canonical inputs matched. Each enabled read used three native plans and three wire batches, down from 15. Raw Arrow IPC fell from 2,617,192 bytes to zero. The exact untimed diagnostic confirmed all three arms completed, and four focused Go checks passed. The local watcher resumed using the existing fixture after a disk-space interruption. [Targeted validation record](native-qualified-union-targeted-tpcds-q71-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1110)
 
 The next Q2 pair accepted the ordinary presence tag used by the join planner. Redis reused 63 joined rows across 44 keys, reduced wire batches from 12 to five, and reduced IPC from 207,200 to 141,544 bytes. All four validators reproduced the exact 44 rows, eight canonical sources matched, and three focused Go tests passed. The enabled median was 0.009 ms above the margin. [Targeted validation record](joined-scalar-minimum-presence-targeted-tpch-validation.json), [Q2 driver PR](https://github.com/redis/redis-adbc-driver/pull/1100)
 
