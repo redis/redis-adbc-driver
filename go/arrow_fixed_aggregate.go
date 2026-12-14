@@ -80,7 +80,8 @@ type arrowFixedBinding struct {
 	joinCases       map[int]arrowJoinCaseInput
 	groupLimit      int
 
-	strictCountBatch bool
+	strictCountBatch  bool
+	memoPartialGroups bool
 }
 
 func (b *arrowFixedBinding) slot(col columnMeta) int {
@@ -430,10 +431,11 @@ type arrowFixedGroupState struct {
 	accs []*accumulator
 }
 
-func mergeArrowFixedGroupStates(bound arrowFixedBinding, aggs []*Func,
+func mergeArrowFixedGroupStates(ctx context.Context, bound arrowFixedBinding, aggs []*Func,
 	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]*arrowFixedGroupState, bool, error) {
 	groups := map[string]*arrowFixedGroupState{}
 	var order []*arrowFixedGroupState
+	memo := bound.partialGroupMemo()
 	get := func(values []Value) *arrowFixedGroupState {
 		key := rowKey(values)
 		if g := groups[key]; g != nil {
@@ -454,7 +456,7 @@ func mergeArrowFixedGroupStates(bound arrowFixedBinding, aggs []*Func,
 		get(nil)
 	}
 	handled, err := read(func(batch arrow.RecordBatch, rows int) error {
-		if err := bound.read(batch, rows, func(values []Value) []*accumulator { return get(values).accs }); err != nil {
+		if err := bound.read(batch, rows, memo, func(values []Value) []*accumulator { return get(values).accs }); err != nil {
 			return err
 		}
 		if len(groups) > max(arrowFixedGroupLimit, bound.groupLimit) {
@@ -467,6 +469,11 @@ func mergeArrowFixedGroupStates(bound arrowFixedBinding, aggs []*Func,
 	}
 	if err != nil || !handled {
 		return nil, handled, err
+	}
+	if memo != nil && memo.hits > 0 {
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.managedFixedPartialGroupMemoHits.Add(memo.hits)
+		}
 	}
 	return order, true, nil
 }
@@ -481,7 +488,7 @@ func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBi
 		}
 		aggTypes[i] = t
 	}
-	order, handled, err := mergeArrowFixedGroupStates(bound, aggs, read)
+	order, handled, err := mergeArrowFixedGroupStates(ctx, bound, aggs, read)
 	if err != nil || !handled {
 		return nil, handled, err
 	}
@@ -539,7 +546,7 @@ func (b arrowFixedBinding) partialColumns(batch arrow.RecordBatch, rows int) (ar
 	return arrowFixedPartialColumns{keys: keys, counts: counts, values: values}, nil
 }
 
-func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, accumulators func([]Value) []*accumulator) error {
+func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, memo *arrowFixedPartialGroupMemo, accumulators func([]Value) []*accumulator) error {
 	columns, err := b.partialColumns(batch, rows)
 	if err != nil {
 		return err
@@ -549,18 +556,27 @@ func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, accumulators 
 	groupValues := make([]Value, len(keys))
 	remaining := int64(rows)
 	for row := 0; row < int(batch.NumRows()); row++ {
-		for i, key := range keys {
-			t := b.groups[i].Type
-			groupValues[i] = nullValue(t)
-			if !key.IsNull(row) {
-				v, err := decodeStored(string(key.Value(row)), t)
-				if err != nil {
-					return invalid
+		var accs []*accumulator
+		if memo != nil {
+			accs = memo.lookup(keys, row)
+		}
+		if accs == nil {
+			for i, key := range keys {
+				t := b.groups[i].Type
+				groupValues[i] = nullValue(t)
+				if !key.IsNull(row) {
+					v, err := decodeStored(string(key.Value(row)), t)
+					if err != nil {
+						return invalid
+					}
+					groupValues[i] = v
 				}
-				groupValues[i] = v
+			}
+			accs = accumulators(groupValues)
+			if memo != nil {
+				memo.remember(keys, row, accs)
 			}
 		}
-		accs := accumulators(groupValues)
 		for i, t := range b.types {
 			acc := accs[i]
 			n := counts[i].Value(row)

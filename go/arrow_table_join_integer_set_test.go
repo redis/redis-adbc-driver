@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -106,11 +107,22 @@ func TestProjectedDistinctAntiV9(t *testing.T) {
 		AND p.kind NOT LIKE 'MEDIUM POLISHED%' AND ps.sk NOT IN
 		    (SELECT s.sk FROM it_v9_supplier s WHERE s.comment LIKE '%Customer%Complaints%')
 		GROUP BY p.brand,p.kind,p.sz ORDER BY 1,2,3`
+	t.Setenv("REDIS_ARROW_COMPACT_PROJECTED_DISTINCT_ANTI", "0")
 	t.Setenv("REDIS_ARROW_PROJECTED_DISTINCT_ANTI", "0")
 	h.expectRows(query, "A|Regular|3|3")
 	t.Setenv("REDIS_ARROW_PROJECTED_DISTINCT_ANTI", "1")
 	h.expectRows(query, "A|Regular|3|3")
-	if n := projectedJoinMetrics(t, h, query)["projected_distinct_anti_groups"]; n == 0 {
+	baseline := projectedJoinMetrics(t, h, query)
+	if baseline["projected_distinct_anti_groups"] == 0 {
 		t.Fatal("native projected supplier groups did not run")
 	}
+	t.Setenv("REDIS_ARROW_COMPACT_PROJECTED_DISTINCT_ANTI", "1")
+	h.expectRows(query, "A|Regular|3|3")
+	if m := projectedJoinMetrics(t, h, query); m["compact_projected_distinct_anti_plans"] != 1 ||
+		m["projected_distinct_anti_groups"] != baseline["projected_distinct_anti_groups"] ||
+		m["streamed_distinct_keys"] != baseline["streamed_distinct_keys"] {
+		t.Fatalf("compact native aggregation changed its work counts: %v", m)
+	}
+	empty := strings.Replace(query, "%Customer%Complaints%", "%never matches%", 1)
+	h.expectRows(empty, "A|Regular|3|4", "B|Regular|9|0")
 }

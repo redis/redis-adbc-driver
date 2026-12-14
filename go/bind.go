@@ -1265,6 +1265,12 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	}
 	var rows [][]Value
 	handled := false
+	if sub, ok := key.(*SelectStmt); ok {
+		rows, handled, err = e.derivedDecimalCohort(ctx, sub, plan)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if def, ok := key.(*CTE); ok && e.cache.setOnly[def] {
 		rows, handled, err = e.distinctSetRows(ctx, plan, e.params)
 		if err != nil {
