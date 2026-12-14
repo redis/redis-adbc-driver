@@ -40,6 +40,7 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	segmentNativePositiveSizingSamples, segmentNativePositiveSizingRows, segmentNativePositiveSizingPlans      atomic.Int64
 	snapshotMetadataRootReads, snapshotMetadataBucketPipelines, snapshotMetadataValuePipelines                 atomic.Int64
 	snapshotReadinessPipelines, snapshotReadinessSources                                                       atomic.Int64
 	snapshotBufferedReadFinishes                                                                               atomic.Int64
@@ -192,6 +193,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_semijoin_witness_bytes":       m.segmentSemiWitnessBytes.Load(),
 		"segment_native_positive_join_plans":   m.segmentNativePositiveJoins.Load(),
 		"segment_native_positive_bitmap_bytes": m.segmentNativePositiveBitmapBytes.Load(),
+
+		"segment_native_positive_sizing_samples": m.segmentNativePositiveSizingSamples.Load(),
+		"segment_native_positive_sizing_rows":    m.segmentNativePositiveSizingRows.Load(),
+		"segment_native_positive_sizing_plans":   m.segmentNativePositiveSizingPlans.Load(),
 
 		"compact_projected_distinct_anti_plans": m.compactProjectedDistinctAntiPlans.Load(),
 		"compact_distinct_anti_finish_plans":    m.compactDistinctAntiFinishPlans.Load(),
