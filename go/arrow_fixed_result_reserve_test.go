@@ -49,7 +49,8 @@ func TestReserveFixedReaderKeepsRecords(t *testing.T) {
 				defer reader.Release()
 				readers[n], growth[n] = reader, allocator.reallocations
 			}
-			if !readers[0].Next() || !readers[1].Next() || !array.RecordEqual(readers[0].RecordBatch(), readers[1].RecordBatch()) ||
+			if !readers[0].Schema().Equal(readers[1].Schema()) ||
+				!readers[0].Next() || !readers[1].Next() || !array.RecordEqual(readers[0].RecordBatch(), readers[1].RecordBatch()) ||
 				readers[0].Next() || readers[1].Next() {
 				t.Fatalf("changed batch shape or values for decimal(%d,2), key slot %d", p, i)
 			}
@@ -81,5 +82,18 @@ func TestReserveFixedReaderPreservesFirstError(t *testing.T) {
 		if err == nil || sqlState(err) != sqlState(want) || err.Error() != want.Error() {
 			t.Fatalf("mode %s first error = %v, want %v", flag, err, want)
 		}
+	}
+}
+
+func TestReserveFixedReaderAdmission(t *testing.T) {
+	t.Setenv(reserveFixedReaderOption, "1")
+	cols := []resultColumn{{"k", typeInt64}, {"amount", decimalType(57, 2)}}
+	if !reserveFixedReader(cols, 128) || !reserveFixedReader(cols, 8192) ||
+		reserveFixedReader(cols, 127) || reserveFixedReader(cols, 8193) {
+		t.Fatal("fixed reader reservation crossed a row limit")
+	}
+	cols[0].Type = typeString
+	if reserveFixedReader(cols, 2541) {
+		t.Fatal("variable-width output reached fixed reader reservation")
 	}
 }
