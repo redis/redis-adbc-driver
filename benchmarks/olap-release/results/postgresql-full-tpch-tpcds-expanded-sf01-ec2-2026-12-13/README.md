@@ -225,6 +225,9 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Pipeline four native probes per exchange | TPC-H Q5 | 33.857 ms | 32.338 ms | 23.934 ms |
 | Pipeline four native probes per exchange | TPC-H Q10 | 67.455 ms | 64.178 ms | 46.072 ms |
 | Pipeline four native probes per exchange | TPC-H Q12 | 34.744 ms | 34.553 ms | 24.875 ms |
+| Pipeline up to eight native probes per exchange | TPC-H Q5 | 32.979 ms | 32.233 ms | 25.017 ms |
+| Pipeline up to eight native probes per exchange | TPC-H Q10 | 50.218 ms | 44.767 ms | 47.213 ms |
+| Pipeline up to eight native probes per exchange | TPC-H Q12 | 34.753 ms | 34.955 ms | 25.554 ms |
 | Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
 | Try a typed slot for direct AVG and COUNT DISTINCT | TPC-DS Q28 | 327.788 ms | 328.407 ms | 132.917 ms |
 | Scan one retained Arrow projection for six exact decimal reductions | TPC-DS Q28 | 320.599 ms | 13.169 ms | 129.518 ms |
@@ -401,6 +404,8 @@ The independent Q10 anchor pair held the typed decimal merge enabled in both set
 The separate native Q10 top-K pair kept the exact Decimal merge, integer anchor and memo enabled. The candidate selected 20 groups from 3,767 completed typed states. Q10 fell from 56.167 to 51.127 ms against PostgreSQL at 46.961 ms and met the margin in both settings. All 20 rows and the revenue order matched. Both settings preserved 7,065 partials, 3,298 memo hits, 45 probes and 12 wire batches. The exporter captured all required counters, all eight canonical inputs matched and four focused Go tests passed. [Targeted validation record](native-grouped-decimal-topk-targeted-tpch-q10-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1117)
 
 The deeper TPC-H probe pipeline kept all 45 probe commands and 180 pages for Q5 and Q10, while pipeline waves fell from 22 to 11 and total wire batches from 23 to 12. Q12 kept all eight commands and 30 pages, with one fewer wave and wire batch. The three queries matched all four engines and eight canonical inputs, and three focused Go tests passed. An initial setup selected the wrong suite and was retired before any timing. The measured pair used the correct dedicated TPC-H fixture. [Targeted validation record](deeper-native-probe-pipeline-targeted-tpch-validation.json), [probe pipeline driver PR](https://github.com/redis/redis-adbc-driver/pull/1099)
+
+The wider TPC-H pair kept the four-command path and native top-K enabled in both settings. Q5 and Q10 each read 180 pages with 45 probe commands, and exchanges fell from 12 to seven. Q10 fell from 50.218 to 44.767 ms against PostgreSQL at 47.213 ms. Q5 improved to 32.233 ms against 25.017 ms and remained outside the margin. Q12 kept four exchanges and took 34.955 ms against 25.554 ms. All three results matched all four validators and independent PostgreSQL comparisons, including the SQL ordering checks. All eight canonical inputs and four focused Go tests passed. [Targeted validation record](wide-native-probe-pipeline-targeted-tpch-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1121)
 
 ## PostgreSQL plan observations
 
