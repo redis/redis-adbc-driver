@@ -864,6 +864,8 @@ def engine_worker(args):
                                     "managed_preaggregated_join_rows", "columnar_join_probe_rows", "columnar_typed_join_key_lookups", "snowflake_pruned_join_selections", "reused_grouped_join", "preaggregated_left_join",
                                     "managed_join_memo_hits", "managed_join_index_pages",
                                     "projected_distinct_anti_groups", "compact_projected_distinct_anti_plans",
+                                    "compact_distinct_anti_finish_plans", "compact_distinct_anti_finish_rows",
+                                    "compact_distinct_anti_output_ns",
                                     "managed_join_index_skipped", "managed_join_parallel_batches",
                                     "managed_left_count_pages",
                                     "projected_snowflake_key_pages", "projected_snowflake_key_rows",
