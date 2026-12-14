@@ -156,6 +156,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Factor repeated integer predicates before native grouped CTE reads | TPC-DS Q31 | 655.871 ms | 39.904 ms | 354.159 ms |
 | Intersect two exact integer key sets for full join counts | TPC-DS Q97 | 443.494 ms | 72.744 ms | 57.284 ms |
 | Probe the smaller exact integer key set | TPC-DS Q97 | 68.803 ms | 67.039 ms | 57.937 ms |
+| Allocate compact key order in bounded blocks | TPC-DS Q97 | 70.022 ms | 68.548 ms | 56.687 ms |
 | Skip absent keys in the native positive semijoin using a bounded exact bitmap | TPC-H Q4 | 58.532 ms | 44.574 ms | 16.600 ms |
 | Compare equal-scale fixed decimal coefficients directly | TPC-H Q11 | 49.471 ms | 44.183 ms | 16.287 ms |
 | Bound advisory Search counts for a skewed pinned join | TPC-H Q19 | 52.498 ms | 17.246 ms | 5.767 ms |
@@ -237,6 +238,8 @@ Q31 used two native grouped joins after the exact year and quarter predicates we
 Q97 retained both native grouped joins and counted the intersection of 83,416 typed input keys without expanding joined rows. The result and three wire batches matched between settings. Driver allocations fell from 273.504 MB to 24.549 MB. Dedicated Go tests covered NULLs in both key positions, exact empty results, and fallback. [Q97 driver PR](https://github.com/redis/redis-adbc-driver/pull/1074)
 
 Q97's smaller-set experiment kept 83,416 typed keys, two native plans, and five wire batches in both settings. Hash lookups fell from 54,317 to 28,367. Both settings were within the per-query margin on that fixture. The result matched all four validators and all 24 canonical tables checked. Four focused Go tests passed. [Targeted validation record](smaller-set-probe-targeted-tpcds-validation.json), [Q97 driver PR](https://github.com/redis/redis-adbc-driver/pull/1092)
+
+The next Q97 pair held the smaller-set probe enabled and kept the optional counters off during timing. Six blocks held 83,665 order slots. Both settings used the same 83,416 unique keys, 28,367 lookups, five wire batches and zero IPC bytes. Across separate instrumented reads, order buffer growth fell from eleven reallocations to zero. Median driver allocation fell from 22.419 MB to 15.355 MB. The exact one-row result matched all four validators and a separate PostgreSQL comparison, and all 24 canonical inputs and five focused Go checks passed. The query stayed 0.524 ms outside the margin. [Targeted validation record](compact-order-blocks-targeted-tpcds-q97-validation.json)
 
 The scoped Q65 pair reused the grouped input in both settings. Compact decimal state carried 1,605 groups and avoided the driver group-budget fallback. Wire batches fell from 78 to four, and projected IPC fell from 8,660,800 to 1,224 bytes. The empty result matched all four validators and all 24 canonical tables matched. Four focused Go tests passed. [Targeted validation record](compact-decimal-shared-group-targeted-tpcds-validation.json), [Q65 driver PR](https://github.com/redis/redis-adbc-driver/pull/1093)
 
