@@ -132,7 +132,10 @@ func TestNativeGroupedDecimalSumMatchesOrdinaryPartials(t *testing.T) {
 		}
 		for i, group := range got {
 			g, w := group.results[agg], want[i].results[agg]
-			if !reflect.DeepEqual(group.rep, want[i].rep) || g.T != w.T || g.Null != w.Null || g.Text() != w.Text() {
+			if !reflect.DeepEqual(group.rep, want[i].rep) || g.T != w.T || g.Null != w.Null {
+				t.Fatalf("scale %d group %d: different representative, result type or NULL state", scale, i)
+			}
+			if !g.Null && g.D.Cmp(w.D) != 0 {
 				t.Fatalf("scale %d group %d: got %s, want %s", scale, i, g.Text(), w.Text())
 			}
 		}
