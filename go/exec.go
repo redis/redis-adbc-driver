@@ -1154,9 +1154,10 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 	}
 	noInput := e.neverTrue(ctx, sel.Where)
 	emptyJoin := false
+	var provedFrom []*joinItem
 	if !noInput {
 		var err error
-		emptyJoin, err = e.earlyEmptyJoin(ctx, sel, plainEarlyEmpty)
+		emptyJoin, err = e.earlyEmptyJoin(ctx, sel, plainEarlyEmpty, &provedFrom)
 		if err != nil {
 			return nil, err
 		}
@@ -1174,6 +1175,9 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 			e.arrowJoinAggregateFrom = e.arrowDerivedJoinFrom(ctx, sel)
 		}
 		joinCtx := e.markCompactFullJoinArms(ctx, sel)
+		if emptyJoin && len(provedFrom) != 0 {
+			joinCtx = e.earlyEmptyDescriptorContext(joinCtx, sel, provedFrom)
+		}
 		joined, jrels, plan2, err := e.planJoin(joinCtx, sel)
 		e.arrowJoinAggregateFrom = savedArrowJoin
 		if err != nil {

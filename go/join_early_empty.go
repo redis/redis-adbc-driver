@@ -55,7 +55,7 @@ func shareEmptyCountJoinProofs(ctx context.Context, items []JoinClause) context.
 // It plans only the input schemas and asks selective
 // physical indexes for an upper bound. Zero candidates in a pinned generation
 // imply zero authoritative matches; positive counts prove nothing.
-func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCandidate bool) (bool, error) {
+func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCandidate bool, provedFrom *[]*joinItem) (bool, error) {
 	scope := snapshotOf(ctx)
 	if e.planOnly || e.gpu != nil || e.retained != nil || e.outer != nil || e.dmlSnapshots != nil ||
 		e.store == nil || e.store.flexEnabled() || scope == nil || scope.pin == nil || scope.write || scope.operation || scope.maintenance ||
@@ -109,6 +109,12 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 			return false, nil
 		}
 	}
+	proveEmpty := func() (bool, error) {
+		if os.Getenv(earlyEmptyDirectDescriptorsOption) == "1" {
+			*provedFrom = jp.items
+		}
+		return true, nil
+	}
 	probe.pushScope(rels, "WHERE")
 	if err := probe.bind(ctx, where); err != nil || probe.conditionTypeError(where, "WHERE") != nil {
 		return false, cancelled(ctx)
@@ -148,7 +154,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 			return false, cancelled(ctx)
 		}
 		if wp.none {
-			return true, nil
+			return proveEmpty()
 		}
 		if wp.query == "" || wp.query == "*" || wp.keys != nil || len(view.snapshotSegments()) > 4 {
 			continue
@@ -156,7 +162,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 		key := emptyCountProbe{pin: scope.pin, prefix: view.prefix(), query: wp.query}
 		if reuse {
 			if _, found := shared.Load(key); found {
-				return true, nil
+				return proveEmpty()
 			}
 		}
 		n, err := e.store.countSnapshotCandidates(ctx, view, wp.query)
@@ -169,7 +175,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCan
 			if reuse {
 				shared.Store(key, struct{}{})
 			}
-			return true, nil
+			return proveEmpty()
 		}
 		probes++
 		if probes == limit {

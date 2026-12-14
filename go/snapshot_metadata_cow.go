@@ -148,6 +148,11 @@ func (s *store) readSnapshotMetadataString(ctx context.Context, key string) (str
 	if read != nil {
 		return read.Result()
 	}
+	if batch, _ := ctx.Value(earlyEmptyDescriptorKey{}).(*earlyEmptyDescriptorBatch); batch != nil && batch.scope == scope {
+		if cmd := batch.take(ctx, key, physical); cmd != nil {
+			return cmd.Result()
+		}
+	}
 	return s.redis(ctx).Get(ctx, physical).Result()
 }
 

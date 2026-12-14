@@ -189,13 +189,21 @@ func (h errorHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	}
 }
 
+// A consumer of an ordered direct read can retain authoritative prefix
+// replies when cancellation only interrupted a later frame.
+type directCompletedPrefixKey struct{}
+
 func (h errorHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
 	return func(ctx context.Context, cmds []goredis.Cmder) error {
 		err := next(ctx, cmds)
 		if err == nil {
 			return nil
 		}
-		for _, cmd := range cmds {
+		complete, _ := ctx.Value(directCompletedPrefixKey{}).(*int)
+		for i, cmd := range cmds {
+			if complete != nil && i < *complete {
+				continue
+			}
 			if cerr := cmd.Err(); cerr != nil {
 				cmd.SetErr(h.explainTimeout(transportContextError(ctx, cerr)))
 			}

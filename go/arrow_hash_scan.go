@@ -144,6 +144,7 @@ type arrowHashScanMetrics struct {
 	groupedSumPivots                                                                                           atomic.Int64
 	disjointGroupBranches                                                                                      atomic.Int64
 	groupedIntegerSumPivots                                                                                    atomic.Int64
+	earlyEmptyDescriptorPipelines                                                                              atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	boundedRankInputs, boundedRankRows                                                                         atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
@@ -389,6 +390,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"grouped_sum_pivots":                   m.groupedSumPivots.Load(),
 		"managed_disjoint_group_branches":      m.disjointGroupBranches.Load(),
 		"grouped_integer_sum_pivots":           m.groupedIntegerSumPivots.Load(),
+		"early_empty_descriptor_pipelines":     m.earlyEmptyDescriptorPipelines.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"bounded_rank_inputs":                  m.boundedRankInputs.Load(),
 		"bounded_rank_rows":                    m.boundedRankRows.Load(),

@@ -159,6 +159,10 @@ func (c *directRedisClient) exchange(ctx context.Context, commands []goredis.Cmd
 	// Once a response has been consumed, preserve its result if a later
 	// request in the same pipeline loses its reply.
 	pending := commands
+	var complete *int
+	if len(commands) > 1 && !tx {
+		complete, _ = ctx.Value(directCompletedPrefixKey{}).(*int)
+	}
 	defer func() {
 		if resultErr != nil {
 			for _, cmd := range pending {
@@ -236,6 +240,9 @@ func (c *directRedisClient) exchange(ctx context.Context, commands []goredis.Cmd
 			return err
 		}
 		pending = commands[i+1:]
+		if complete != nil {
+			*complete = i + 1
+		}
 		if err = setDirectResult(cmd, value, raw); err != nil && resultErr == nil {
 			resultErr = err
 		}
