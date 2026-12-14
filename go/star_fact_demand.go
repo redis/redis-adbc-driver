@@ -4,8 +4,52 @@ package redis
 
 import (
 	"context"
+	"os"
 	"sort"
 )
+
+const completeStreamFactCandidateOption = "REDIS_ARROW_COMPLETE_STREAM_FACT_CANDIDATES"
+
+func (e *executor) completeStreamFactCandidates(ctx context.Context, shape *starShape, item *joinItem, fact *tableMeta, demand Expr) bool {
+	if os.Getenv(completeStreamFactCandidateOption) != "1" || !e.publishedJoinSource(ctx, item.base) ||
+		e.store.restrictedReader || !e.arrowFilterAvailable(ctx) || item.base.SnapshotOverlay ||
+		len(item.base.SnapshotSegments) != 0 {
+		return false
+	}
+	scope := snapshotOf(ctx)
+	return !scope.partition && !scope.pin.reader && scope.pin.root == scope.id &&
+		smallStreamFactKeyDemand(shape, fact, demand)
+}
+
+// Called only on the demand emitted from the prepared dimension, never on
+// a user predicate. Restrict the read strategy to a single generated integer
+// union where both numeric Search and the original HASH test are exact.
+func smallStreamFactKeyDemand(shape *starShape, fact *tableMeta, demand Expr) bool {
+	terms, ok := demand.(*Binary)
+	if !ok || terms.Op != "OR" || !terms.keyDemand || !shape.snowflake ||
+		shape.residual != nil || len(shape.dateGuards) != 0 || len(shape.dims) != 1 {
+		return false
+	}
+	dim := &shape.dims[0]
+	if dim.outer || dim.branch != nil || dim.unfiltered || len(dim.factCols) != 1 ||
+		len(dim.dimCols) != 1 || dim.rows == nil {
+		return false
+	}
+	n := len(dim.rows.ints)
+	if n < 2 || n > smallJoinCompleteLookupKeys || n != dim.rows.keys() {
+		return false
+	}
+	col, ok := arrowIntegerField(fact, dim.factCols[0])
+	if !ok || !col.Indexed || col.Type.Alias != "" || col.Encoding != "" || !simpleName(col.field()) {
+		return false
+	}
+	for key := range dim.rows.ints {
+		if key <= 0 || key >= exactDoubleLimit {
+			return false
+		}
+	}
+	return true
+}
 
 // Each prepared dimension supplies necessary independent key sets, not a join
 // result. Cross-combinations may pass these filters; the original compound

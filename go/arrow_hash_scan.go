@@ -40,6 +40,7 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	segmentNativePositiveSizingSamples, segmentNativePositiveSizingRows, segmentNativePositiveSizingPlans      atomic.Int64
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
 	rollupNativeInternedGroups                                                                                 atomic.Int64
@@ -106,6 +107,7 @@ type arrowHashScanMetrics struct {
 	nativeWitnessJoinPlans, nativeWitnessJoinPages, nativeWitnessJoinPartialGroups                             atomic.Int64
 	nativeWitnessJoinPrunedRows, nativeWitnessJoinStateBytes                                                   atomic.Int64
 	nativeWitnessJoinBuildNanos, nativeWitnessJoinDenseCells                                                   atomic.Int64
+	managedTableJoinBuildBitmapPlans, managedTableJoinBuildBitmapKeys, managedTableJoinBuildBitmapBytes        atomic.Int64
 	managedV4JoinPlans, managedDerivedJoinPlans, deferredUnionTwoDimensionOrders                               atomic.Int64
 	managedV10JoinPlans, managedJoinDateSets                                                                   atomic.Int64
 	managedWindowJoinPlans, managedWindowJoinGroups                                                            atomic.Int64
@@ -165,6 +167,7 @@ type arrowHashScanMetrics struct {
 	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
 	projectedPages, fullPages, rows, ipcBytes                                                                  atomic.Int64
 	requestNanos, decodeNanos, wireBatches                                                                     atomic.Int64
+	snapshotCandidateWindowReads, smallJoinCompleteReads, smallJoinCompleteHits                                atomic.Int64
 	columnarPages, computePages, computeInputs, computeRows                                                    atomic.Int64
 	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                        atomic.Int64
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
@@ -193,6 +196,8 @@ type arrowHashScanMetrics struct {
 	positionalDecimalRatioRejected, positionalDecimalRatioFallbacks                                            atomic.Int64
 	positionalDecimalTopKPlans, positionalDecimalTopKInputRows, positionalDecimalTopKRetainedRows              atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
+
+	filteredTailCountPlans, filteredTailCountPartials, filteredTailCountGroups atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -226,6 +231,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_semijoin_witness_pages":       m.segmentSemiWitnessPages.Load(),
 		"segment_semijoin_witness_bytes":       m.segmentSemiWitnessBytes.Load(),
 		"segment_native_positive_join_plans":   m.segmentNativePositiveJoins.Load(),
+
+		"segment_native_positive_sizing_samples": m.segmentNativePositiveSizingSamples.Load(),
+		"segment_native_positive_sizing_rows":    m.segmentNativePositiveSizingRows.Load(),
+		"segment_native_positive_sizing_plans":   m.segmentNativePositiveSizingPlans.Load(),
 
 		"compact_projected_distinct_anti_plans": m.compactProjectedDistinctAntiPlans.Load(),
 		"compact_distinct_anti_finish_plans":    m.compactDistinctAntiFinishPlans.Load(),
@@ -326,6 +335,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_singleton_cross_plans":        m.managedSingletonCrossPlans.Load(),
 		"managed_join_anti_plans":              m.managedJoinAntiPlans.Load(),
 		"managed_compact_anti_group_plans":     m.managedCompactAntiGroupPlans.Load(),
+
+		"managed_table_join_build_bitmap_plans": m.managedTableJoinBuildBitmapPlans.Load(),
+		"managed_table_join_build_bitmap_keys":  m.managedTableJoinBuildBitmapKeys.Load(),
+		"managed_table_join_build_bitmap_bytes": m.managedTableJoinBuildBitmapBytes.Load(),
 
 		"managed_compact_text_join_count_plans":  m.managedCompactTextJoinCountPlans.Load(),
 		"managed_compact_text_join_count_groups": m.managedCompactTextJoinCountGroups.Load(),
@@ -440,7 +453,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
 		"wire_batches": m.wireBatches.Load(), "columnar_pages": m.columnarPages.Load(),
-		"compute_pages": m.computePages.Load(), "compute_input_rows": m.computeInputs.Load(), "compute_rows": m.computeRows.Load(),
+		"snapshot_candidate_window_reads":     m.snapshotCandidateWindowReads.Load(),
+		"small_join_complete_candidate_reads": m.smallJoinCompleteReads.Load(),
+		"small_join_complete_candidate_hits":  m.smallJoinCompleteHits.Load(),
+		"compute_pages":                       m.computePages.Load(), "compute_input_rows": m.computeInputs.Load(), "compute_rows": m.computeRows.Load(),
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
@@ -493,6 +509,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_table_join_build_pruned_pages": m.managedTableJoinBuildPrunedPages.Load(),
 		"managed_star_join_pruned_pages":        m.managedStarJoinPrunedPages.Load(),
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
+		"filtered_tail_count_plans":             m.filteredTailCountPlans.Load(),
+		"filtered_tail_count_partials":          m.filteredTailCountPartials.Load(),
+		"filtered_tail_count_groups":            m.filteredTailCountGroups.Load(),
 
 		"segment_prefix_key_plans":       m.segmentPrefixKeyPlans.Load(),
 		"segment_prefix_key_pages":       m.segmentPrefixKeyPages.Load(),

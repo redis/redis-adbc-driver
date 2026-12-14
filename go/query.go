@@ -54,10 +54,11 @@ const exactDoubleLimit = 1 << 53
 // wherePlan is the part of a WHERE clause answered by the index plus the
 // residual predicate evaluated by the driver on fetched rows.
 type wherePlan struct {
-	starRange bool // query includes a prepared inner dimension range
-	original  Expr // full overlay predicate for authoritative-directory fallback
-	query     string
-	residual  Expr
+	starRange                    bool // query includes a prepared inner dimension range
+	completeStreamFactCandidates bool // use complete candidates only with the existing serial HASH filter
+	original                     Expr // full overlay predicate for authoritative-directory fallback
+	query                        string
+	residual                     Expr
 	// keys is set for a direct lookup (WHERE __rowid = N): the rows are read
 	// straight from their HASHes without consulting the index.
 	keys []string
@@ -1135,6 +1136,9 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		}
 		if it.hashFilter != nil || req.need == nil {
 			it.hashCursor = e.openArrowHashCursor(ctx, it, req)
+		}
+		if req.where.completeStreamFactCandidates && it.hashFilter != nil && it.hashCursor == nil && it.candidates != nil {
+			it.candidates.preferCompleteSmallJoin()
 		}
 		return it, nil
 	}
@@ -2592,11 +2596,27 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		return rows, err
 	}
 	meta := plan.meta
-	wp, err := e.planWhere(ctx, plan.sel.Where, meta, params)
-	if err != nil {
-		return nil, err
+	var aggs []*Func
+	var groups []aggGroup
+	var ok, nativeAttempted bool
+	var err error
+	if e.canTryBoundedPositiveSizing(ctx, plan, params) {
+		aggs = plan.aggregateCalls()
+		groups, ok, nativeAttempted, err = e.tryBoundedPositiveSizing(ctx, plan, aggs)
+		if err != nil {
+			return nil, err
+		}
 	}
-	aggs := plan.aggregateCalls()
+	var wp wherePlan
+	if !ok {
+		wp, err = e.planWhere(ctx, plan.sel.Where, meta, params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if aggs == nil {
+		aggs = plan.aggregateCalls()
+	}
 	if len(aggs) == 0 {
 		if rows, used, err := e.compactJoinedSet(ctx, plan, params); used || err != nil {
 			return rows, err
@@ -2605,12 +2625,17 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.compactFullJoinNullSums(ctx, plan, aggs)
+	if !ok {
+		groups, ok, err = e.compactFullJoinNullSums(ctx, plan, aggs)
+	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
 	}
 	if !ok && err == nil {
-		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params)
+		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params, nativeAttempted)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.arrowJoinedExistsBuildBitmap(ctx, plan, wp, aggs, params)
 	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
@@ -2644,6 +2669,12 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	// and merge through partitionedAggregate as before.
 	if !ok && len(plan.sel.GroupBy) != 0 {
 		groups, ok, err = e.arrowFixedAggregate(ctx, plan, wp, aggs, params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !ok && meta.join != nil {
+		groups, ok, err = e.arrowFilteredTailCount(ctx, plan, wp, aggs, params)
 		if err != nil {
 			return nil, err
 		}

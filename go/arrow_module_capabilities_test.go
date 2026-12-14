@@ -21,7 +21,7 @@ type arrowModuleCapabilityReplies struct {
 	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
-	typedGroups, missingJoinExecution                                                    bool
+	buildBitmap, typedGroups, missingJoinExecution                                       bool
 	wideProjections                                                                      bool
 	intRanges, positivePlan, positiveExecute, missingProjection                          bool
 	optionalLimit                                                                        int
@@ -85,6 +85,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinDrop
 			case arrowTableJoinExecutionCommand:
 				present = !h.missingJoinExecution
+			case arrowTableJoinBuildBitmapCommand:
+				present = h.buildBitmap
 			case arrowTableJoinTypedGroupsCommand:
 				present = h.typedGroups
 			case arrowTableJoinExpressionCommand:
@@ -548,38 +550,37 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 }
 
 func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
-	for _, tc := range []struct {
-		name                            string
-		limit                           int
-		joinedEqual, noProjection, want bool
-	}{
-		{"truncated before joined equality", 34, true, false, false},
-		{"slot missing", 35, false, false, false},
-		{"slot present", 35, true, false, true},
-		{"without projection", 35, true, true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client := newDirectRedisClient(nil, timeouts{})
-			replies := &arrowModuleCapabilityReplies{
-				optionalLimit: tc.limit, joinedEqual: tc.joinedEqual,
-				mixedWhere: true, prefixKeys: true, joinMixedWherePrefix: true, typedGroups: true, missingProjection: tc.noProjection,
-			}
-			client.AddHook(replies)
-			if err := checkArrowModule(t.Context(), client); err != nil {
-				t.Fatal(err)
-			}
-			if len(replies.optionalCommands) != 35 ||
-				replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
-				replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
-				replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
-				replies.optionalCommands[33] != arrowTableJoinTypedGroupsCommand ||
-				replies.optionalCommands[34] != arrowTableJoinJoinedEqualCommand {
-				t.Fatal("V17 disturbed the main capability order")
-			}
-			if client.segmentJoinJoinedEqual != tc.want || client.segmentJoinMixedWhere != !tc.noProjection {
-				t.Fatal("V17 changed prior mixed WHERE discovery")
-			}
-		})
+	for mask := 0; mask < 8; mask++ {
+		for limit := 34; limit <= 36; limit++ {
+			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
+				client := newDirectRedisClient(nil, timeouts{})
+				replies := &arrowModuleCapabilityReplies{
+					optionalLimit: limit, joinedEqual: mask&1 != 0, buildBitmap: mask&2 != 0,
+					missingProjection: mask&4 != 0, mixedWhere: true,
+					prefixKeys: true, joinMixedWherePrefix: true, typedGroups: true,
+				}
+				client.AddHook(replies)
+				if err := checkArrowModule(t.Context(), client); err != nil {
+					t.Fatal(err)
+				}
+				if len(replies.optionalCommands) != 36 ||
+					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
+					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
+					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
+					replies.optionalCommands[33] != arrowTableJoinTypedGroupsCommand ||
+					replies.optionalCommands[34] != arrowTableJoinBuildBitmapCommand ||
+					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand {
+					t.Fatal("V17 disturbed the main capability order")
+				}
+				projection := !replies.missingProjection
+				if client.segmentJoinJoinedEqual != (limit >= 36 && replies.joinedEqual && projection) ||
+					client.segmentJoinBuildBitmap != (limit >= 35 && replies.buildBitmap && projection) ||
+					client.segmentJoinMixedWhere != projection || !client.segmentPrefixKeys ||
+					client.segmentJoinMixedWherePrefix != projection || !client.segmentJoinTypedGroups {
+					t.Fatalf("incorrect independent V16/V17 or prior capabilities for %+v", replies)
+				}
+			})
+		}
 	}
 }
 
@@ -638,6 +639,32 @@ func TestArrowModuleTypedGroupCapabilityAppended(t *testing.T) {
 					t.Fatalf("wrong independent mixed WHERE, prefix or V15 capability for %+v", replies)
 				}
 			})
+		}
+	}
+}
+
+func TestArrowModuleBuildBitmapCapabilityAppended(t *testing.T) {
+	for _, tc := range []struct {
+		limit                    int
+		bitmap, noV2, noV4, want bool
+	}{
+		{34, true, false, false, false},
+		{35, false, false, false, false},
+		{35, true, false, false, true},
+		{35, true, true, false, false},
+		{35, true, false, true, false},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			optionalLimit: tc.limit, buildBitmap: tc.bitmap, missingJoinExecution: tc.noV2,
+			missingProjection: tc.noV4, positivePlan: true, positiveExecute: true, mixedWhere: true,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if client.segmentJoinBuildBitmap != tc.want || !client.segmentPositiveJoin ||
+			client.segmentJoinMixedWhere != (!tc.noV2 && !tc.noV4) {
+			t.Fatalf("incorrect independent capabilities for %+v", tc)
 		}
 	}
 }

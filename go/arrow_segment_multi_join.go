@@ -111,7 +111,14 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 ) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
+	return bindArrowMultiJoinWithOrder(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny,
+		supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, intRanges, supportsDates, supportsMixedWherePrefix, nil)
+}
 
+func bindArrowMultiJoinWithOrder(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
+	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, intRanges, supportsDates, supportsMixedWherePrefix bool,
+	orderConstraint []int,
+) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
@@ -330,9 +337,16 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 	if len(edges) < size-1 || totalTextLeaves > 16 {
 		return bound, program, choice, false
 	}
-	var orderConstraint []int
+	if orderConstraint != nil && (outer || len(orderConstraint) != size) {
+		return bound, program, choice, false
+	}
 	if outer {
 		orderConstraint = arrowMultiJoinOuterOrder(jp, edges, anti)
+	}
+	if env.ctx != nil {
+		if filtered, _ := env.ctx.Value(filteredTailCountKey{}).(*filteredTailCount); filtered != nil && filtered.native == plan {
+			orderConstraint = filtered.order[:]
+		}
 	}
 	onlyProbe := -1
 	if factProbe && len(mixedGroups) == 0 {
@@ -700,8 +714,8 @@ func chooseArrowMultiJoin(views []*tableMeta, filters [][]Expr, edges []arrowMul
 		}
 	}
 	for probe, view := range views {
-		if fixedOrder != nil && probe > 0 {
-			break
+		if fixedOrder != nil && probe != fixedOrder[0] {
+			continue
 		}
 		if onlyProbe >= 0 && probe != onlyProbe {
 			continue

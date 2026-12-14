@@ -15,6 +15,8 @@
 package redis
 
 import (
+	"math"
+	"math/big"
 	"strings"
 	"testing"
 )
@@ -27,6 +29,8 @@ func TestDecimalDivisionPrecision(t *testing.T) {
 		{"-1::numeric / 3::numeric", "-0.33333333333333333333"},
 		{"1::numeric / -8::numeric", "-0.12500000000000000000"},
 		{"1::numeric(10,2) / NULLIF(2.00::numeric(10,2), 0)", "0.50000000000000000000"},
+		{"round(2020049999999999999::numeric / 2010000000000000000::numeric, 2)", "1.01"},
+		{"round(-2020049999999999999::numeric / 2010000000000000000::numeric, 2)", "-1.01"},
 	} {
 		got, _, err := evalTestExpr(t, tc.expression)
 		if err != nil || got != tc.want {
@@ -35,5 +39,40 @@ func TestDecimalDivisionPrecision(t *testing.T) {
 	}
 	if _, _, err := evalTestExpr(t, "1.0 / 0.0"); err == nil || !strings.Contains(err.Error(), "division by zero") {
 		t.Fatalf("zero divisor: %v", err)
+	}
+}
+
+func TestDecimalDivisionLeadingBoundaries(t *testing.T) {
+	coefficients := []int64{math.MinInt64, -1, 0, 1, math.MaxInt64}
+	p := int64(1)
+	for range 18 {
+		p *= 10
+		coefficients = append(coefficients, -p-1, -p, -p+1, p-1, p, p+1)
+	}
+	for _, coefficient := range coefficients {
+		v := big.NewInt(coefficient)
+		for _, scale := range []int32{-maxNumericIntDigits, -5, -1, 0, 1, 2, 3, 4, 17, maxNumericScale} {
+			wantWeight, wantDigit := decimalLeading(v, scale)
+			weight, digit := decimalDivisionLeading(v, scale)
+			if weight != wantWeight || digit != wantDigit || v.Int64() != coefficient {
+				t.Fatalf("coefficient %d scale %d: (%d, %d), want (%d, %d)", coefficient, scale, weight, digit, wantWeight, wantDigit)
+			}
+		}
+	}
+	for _, sign := range []int64{-1, 1} {
+		wide := new(big.Int).Lsh(big.NewInt(sign), 180)
+		w, d := decimalLeading(wide, 27)
+		if gotW, gotD := decimalDivisionLeading(wide, 27); gotW != w || gotD != d {
+			t.Fatalf("wide leading digit (%d, %d), want (%d, %d)", gotW, gotD, w, d)
+		}
+	}
+}
+
+func TestDecimalDivisionAliasedOperands(t *testing.T) {
+	coefficient := big.NewInt(-10001)
+	value, err := divideDecimal(coefficient, 4, coefficient, 2)
+	if err != nil || value.T.Scale != 20 || value.D.String() != "1000000000000000000" ||
+		coefficient.Int64() != -10001 {
+		t.Fatalf("aliased input changed or wrong quotient: %v, %v, input %v", value, err, coefficient)
 	}
 }
