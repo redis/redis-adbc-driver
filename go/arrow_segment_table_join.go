@@ -1089,6 +1089,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
+			if choice.rollupFactProbe {
+				m.managedRepeatedPrefixFactProbePlans.Add(1)
+			}
 			if prepare == arrowTableJoinDateSetCommand {
 				m.managedV10JoinPlans.Add(1)
 				m.managedJoinDateSets.Add(int64(len(program.DateSets)))

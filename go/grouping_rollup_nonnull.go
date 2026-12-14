@@ -8,6 +8,8 @@ import (
 	"os"
 )
 
+const projectedRepeatedRollupFactProbeOption = "REDIS_ARROW_PREFIX_ROLLUP_FACT_PROBE"
+
 func canShareProjectedRollupSum(gp *groupingPlan, wp wherePlan) bool {
 	if wp.none || wp.keys != nil || gp.base.meta.join == nil ||
 		!gp.canReducePrefixRollup(gp.base.meta.types(), nil) {
@@ -89,7 +91,8 @@ func (e *executor) reduceProjectedPrefixRollupSharedSum(ctx context.Context, gp 
 	if exclusion >= 0 {
 		plan.sel.Where = wp.residual
 	}
-	partials, used, err := e.readProjectedRollupStates(ctx, plan, wp, gp.aggs[0].fn, params)
+	factProbe := exclusion < 0 && len(gp.aggs) > 1 && os.Getenv(projectedRepeatedRollupFactProbeOption) == "1"
+	partials, used, err := e.readProjectedRollupStates(ctx, plan, wp, gp.aggs[0].fn, params, factProbe)
 	if !used || err != nil {
 		return nil, used, err
 	}
