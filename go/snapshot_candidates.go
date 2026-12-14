@@ -304,6 +304,9 @@ func (d *snapshotCandidateScan) head(ctx context.Context, i int) (string, error)
 		}
 		query, hi := d.candidateQuery(src)
 		lo := src.after
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.snapshotCandidateWindowReads.Add(1)
+		}
 		reply, err := d.store.searchDo(ctx, src.segment.Index, "FT.SEARCH", src.segment.Index, query, "NOCONTENT", "SORTBY", rowIDField, "ASC", "LIMIT", 0, d.page, "TIMEOUT", 0, "DIALECT", 2).Result()
 		if err != nil {
 			return "", wrapRedis(err, "failed to read snapshot index candidates")

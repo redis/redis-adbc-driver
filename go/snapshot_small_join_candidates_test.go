@@ -114,6 +114,9 @@ func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
 			if tc.fallback {
 				expected = append(expected, []any{"FT.SEARCH", "idx", actualCandidateQuery, "NOCONTENT", "SORTBY", rowIDField, "ASC", "LIMIT", 0, 8, "TIMEOUT", 0, "DIALECT", 2})
 			}
+			if metrics.snapshotCandidateWindowReads.Load() != int64(len(expected)-1) {
+				t.Fatalf("sorted candidate reads=%d want=%d", metrics.snapshotCandidateWindowReads.Load(), len(expected)-1)
+			}
 			if !reflect.DeepEqual(hook.calls, expected) || metrics.smallJoinCompleteReads.Load() != 1 || metrics.smallJoinCompleteHits.Load() != tc.hit {
 				t.Fatalf("Search calls=%v want=%v reads=%d hits=%d", hook.calls, expected, metrics.smallJoinCompleteReads.Load(), metrics.smallJoinCompleteHits.Load())
 			}
@@ -157,5 +160,46 @@ func TestSmallJoinCompleteCandidateGuards(t *testing.T) {
 	d.restrictRange(1, 10)
 	if d.completeUnion || d.completeJoinLimit != 0 {
 		t.Fatalf("range scan admitted complete candidate read: complete=%t limit=%d", d.completeUnion, d.completeJoinLimit)
+	}
+}
+
+func TestSmallStreamFactKeyDemand(t *testing.T) {
+	fact := &tableMeta{Columns: []columnMeta{{Name: "f.k", Field: "k", Type: typeInt64, Indexed: true}}}
+	values := map[string]Value{"7": intValue(typeInt64, 7), "9": intValue(typeInt64, 9)}
+	demand := keyDemandExpr("f.k", values)
+	for _, test := range []struct {
+		name   string
+		edit   func(*starShape, *tableMeta, *Binary)
+		wanted bool
+	}{
+		{name: "exact integer demand", wanted: true},
+		{name: "user predicate", edit: func(_ *starShape, _ *tableMeta, d *Binary) { d.keyDemand = false }},
+		{name: "outer", edit: func(s *starShape, _ *tableMeta, _ *Binary) { s.dims[0].outer = true }},
+		{name: "compound", edit: func(s *starShape, _ *tableMeta, _ *Binary) { s.dims[0].factCols = append(s.dims[0].factCols, "f.k2") }},
+		{name: "unindexed", edit: func(_ *starShape, m *tableMeta, _ *Binary) { m.Columns[0].Indexed = false }},
+		{name: "nullable old layout", edit: func(_ *starShape, m *tableMeta, _ *Binary) { m.Columns[0].MissingThrough = 1 }},
+		{name: "nonpositive", edit: func(s *starShape, _ *tableMeta, _ *Binary) { s.dims[0].rows.ints[0] = starChain{} }},
+		{name: "out of range", edit: func(s *starShape, _ *tableMeta, _ *Binary) { s.dims[0].rows.ints[exactDoubleLimit] = starChain{} }},
+		{name: "keys exceed cap", edit: func(s *starShape, _ *tableMeta, _ *Binary) {
+			for k := int64(1); k <= smallJoinCompleteLookupKeys+1; k++ {
+				s.dims[0].rows.ints[k] = starChain{}
+			}
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			view := *fact
+			view.Columns = append([]columnMeta(nil), fact.Columns...)
+			predicate := *demand.(*Binary)
+			shape := &starShape{snowflake: true, dims: []starDimension{{
+				factCols: []string{"f.k"}, dimCols: []string{"d.k"},
+				rows: &starDimRows{ints: map[int64]starChain{7: {}, 9: {}}},
+			}}}
+			if test.edit != nil {
+				test.edit(shape, &view, &predicate)
+			}
+			if got := smallStreamFactKeyDemand(shape, &view, &predicate); got != test.wanted {
+				t.Fatalf("admission=%t want %t", got, test.wanted)
+			}
+		})
 	}
 }
