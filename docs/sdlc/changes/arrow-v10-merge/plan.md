@@ -12,3 +12,9 @@ See [intent](intent.md) and [spec](spec.md). Validation (2026-12-13):
 - Local review: retained positive join positions 22/23 and appended DATE at 24; all eight command-presence combinations and reply lengths 21–25 covered. No human approval recorded.
 
  Redis and external Arrow tests require a verified Redis Software fixture with 4x QPF; no live-server or benchmark result is claimed by this merge repair.
+
+Final main synchronization: merged `ec0b17f2` after candidate-key-count metrics
+landed. Preserved both metric lists in the benchmark harness. The complete
+unit-only command and `go vet ./...` passed again on this combined tree;
+`ast.parse` also accepted the benchmark script. GitHub reported MERGEABLE after
+push; fresh CI was in progress. External Redis/Arrow integration skips remain.
