@@ -156,6 +156,7 @@ type arrowHashScanMetrics struct {
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
 	loweredDateMemberships                                                                                     atomic.Int64
+	groupedEmptyIndexProbes, groupedEmptyIndexProofs, groupedEmptyIndexHits                                    atomic.Int64
 	reusedGroupedDerived                                                                                       atomic.Int64
 	compactSharedDecimalPlans, compactSharedDecimalGroups                                                      atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
@@ -394,6 +395,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
 		"lowered_date_memberships":          m.loweredDateMemberships.Load(),
+		"grouped_empty_index_probes":        m.groupedEmptyIndexProbes.Load(),
+		"grouped_empty_index_proofs":        m.groupedEmptyIndexProofs.Load(),
+		"grouped_empty_index_hits":          m.groupedEmptyIndexHits.Load(),
 		"reused_grouped_derived":            m.reusedGroupedDerived.Load(),
 		"compact_shared_decimal_plans":      m.compactSharedDecimalPlans.Load(),
 		"compact_shared_decimal_groups":     m.compactSharedDecimalGroups.Load(),

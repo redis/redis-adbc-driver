@@ -928,6 +928,7 @@ def engine_worker(args):
                                     "weighted_average_rollup_plans", "weighted_average_rollup_keys",
                                     "weighted_average_rollup_groups",
                                     "compact_full_join_set_rows", "compact_full_join_set_hits", "compact_full_join_hash_probes",
+                                    "grouped_empty_index_probes", "grouped_empty_index_proofs", "grouped_empty_index_hits",
                                     "reused_grouped_derived", "compact_shared_decimal_plans", "compact_shared_decimal_groups",
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",
                                     "managed_join_column_comparisons", "managed_join_conditional_sums",

@@ -2588,6 +2588,9 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	if err != nil {
 		return nil, err
 	}
+	if empty, err := e.groupedEmptyIndex(ctx, plan, wp); empty || err != nil {
+		return nil, err
+	}
 	aggs := plan.aggregateCalls()
 	if len(aggs) == 0 {
 		if rows, used, err := e.compactJoinedSet(ctx, plan, params); used || err != nil {

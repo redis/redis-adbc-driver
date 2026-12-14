@@ -131,10 +131,11 @@ type execCache struct {
 	inlineFacts  map[*CTE]bool
 	// setOnly marks the WITH queries that every reference reads as a set
 	// (noteInlineFacts): they are materialized without duplicate rows.
-	setOnly        map[*CTE]bool
-	derived        map[*SelectStmt]*tableMeta
-	groupedDerived []groupedDerivedMaterialization
-	materializing  map[any]bool
+	setOnly             map[*CTE]bool
+	derived             map[*SelectStmt]*tableMeta
+	groupedDerived      []groupedDerivedMaterialization
+	groupedEmptyIndexes map[groupedEmptyIndexKey]struct{}
+	materializing       map[any]bool
 	// working is the working table of each recursive CTE being evaluated.
 	working map[*CTE]*tableMeta
 	// extremes are the bounds of uncorrelated ANY / ALL subqueries.
