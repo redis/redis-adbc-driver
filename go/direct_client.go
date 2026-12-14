@@ -30,6 +30,7 @@ type directRedisClient struct {
 	segmentJoinExpanded                                                                                                                                                    bool
 	segmentJoinProjection, segmentJoinExpressions, segmentJoinConditionalSums, segmentJoinTextAny, segmentJoinWitness                                                      bool
 	segmentJoinDateSets, segmentJoinIntRanges, segmentJoinAnti, segmentJoinIntegerSets, segmentJoinDrop, segmentJoinLocalIntegerOR, segmentJoinMixedWhere                  bool
+	segmentJoinMixedWherePrefix                                                                                                                                            bool
 	segmentPositiveJoin                                                                                                                                                    bool
 	segmentGroupCount, segmentGroupKeys                                                                                                                                    bool
 	segmentKeyset, segmentKeyWitness, segmentPrefixAggregate, segmentRangeCount, segmentCompactKeyWitness                                                                  bool

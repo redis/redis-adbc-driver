@@ -16,7 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
-	groupKeys                                                                            bool
+	groupKeys, joinMixedWherePrefix                                                      bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
 	wideProjections                                                                      bool
@@ -66,6 +66,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.decimalCohort
 			case arrowTableJoinMixedWhereCommand:
 				present = h.mixedWhere
+			case arrowTableJoinMixedWherePrefixCommand:
+				present = h.joinMixedWherePrefix
 			case arrowTableJoinIntegerORCommand:
 				present = h.localIntegerOR
 			case arrowTableJoinDropCommand:
@@ -500,5 +502,30 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 				}
 			})
 		}
+	}
+}
+
+func TestArrowModuleMixedWherePrefixCapability(t *testing.T) {
+	t.Setenv(arrowMixedWherePrefixOption, "1")
+	for _, tc := range []struct {
+		prefix bool
+		limit  int
+	}{{true, 32}, {false, 32}, {true, 31}} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			mixedWhere: true, localIntegerOR: true, decimalCohort: true, groupKeys: true,
+			joinMixedWherePrefix: tc.prefix, optionalLimit: tc.limit,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if !client.segmentJoinMixedWhere || !client.segmentJoinLocalIntegerOR || !client.segmentGroupKeys || !client.segmentDecimalCohort ||
+			client.mixedWherePrefixEnabled() != (tc.prefix && tc.limit == 32) {
+			t.Fatalf("wrong mixed prefix capability or preceding offsets for %+v", tc)
+		}
+	}
+	t.Setenv(arrowMixedWherePrefixOption, "0")
+	if (&directRedisClient{segmentJoinMixedWherePrefix: true}).mixedWherePrefixEnabled() {
+		t.Fatal("mixed prefix capability must not enable the opt-in route alone")
 	}
 }
