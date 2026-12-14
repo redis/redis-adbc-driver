@@ -1135,6 +1135,10 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	}
 	e.cache.materializing[key] = true
 	defer delete(e.cache.materializing, key)
+	ctx, phase := e.beginCTEPhase(ctx, key)
+	if phase != nil {
+		defer phase.finish()
+	}
 	streamUnion := sel != nil && sel == e.unionAggregateFrom
 	sq := &Subquery{Select: sel, Kind: SubqueryLateral}
 	input, arms := e.orderedPrefixInput, e.compactPrefixArms
@@ -1146,8 +1150,12 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		e.orderedPrefixInput = sel.FromSelect
 	}
 	restore := e.fromQuery(level, sq)
+	clock := phase.clock()
 	plan, err := e.planSelect(ctx, sel, e.paramTypes)
 	restore()
+	if err == nil {
+		e.recordCTEPlan(ctx, phase, clock, plan)
+	}
 	e.orderedPrefixInput, e.compactPrefixArms = input, arms
 	if err != nil {
 		return nil, err
@@ -1304,9 +1312,11 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		if key == sel {
 			plan.boundedRank = bindBoundedWindowRank(ctx, sel, plan)
 		}
+		clock := phase.clock()
 		if rows, err = e.runSelect(runCtx, plan, e.params); err != nil {
 			return nil, err
 		}
+		phase.recordRun(clock, len(rows))
 		if pairs != nil && pairs.result != nil {
 			meta, err := memTableColumns(name, cols, rename)
 			if err == nil {
@@ -1610,8 +1620,14 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 		child.outer = env
 	}
 	subqueryStats.runs.Add(1)
+	phase := cteScalarPhase(ctx, sq)
 	start := time.Now()
 	rows, err := child.runSelect(ctx, sq.plan, e.params)
+	if phase != nil && err == nil {
+		phase.runs.Add(1)
+		phase.rows.Add(int64(len(rows)))
+		phase.nanos.Add(time.Since(start).Nanoseconds())
+	}
 	if sq.semi != nil && sq.semi.joined {
 		// A joined body is built once its per-row runs cost about as much.
 		e.semiJoinState(ctx, sq).runTime += time.Since(start)

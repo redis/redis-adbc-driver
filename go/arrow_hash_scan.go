@@ -40,6 +40,7 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	ctePhases                                                                                                  *ctePhaseObserver
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
 	rollupNativeInternedGroups, positionalNativeRollupRows                                                     atomic.Int64
@@ -488,6 +489,7 @@ func (m *arrowHashScanMetrics) json() string {
 		counters["compact_full_join_order_blocks"] = blocks
 		counters["compact_full_join_order_slots"] = m.compactFullJoinOrderSlots.Load()
 	}
+	m.ctePhases.export(counters)
 	b, _ := json.Marshal(counters)
 	return string(b)
 }

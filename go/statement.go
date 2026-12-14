@@ -813,6 +813,9 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	if snapshotOperationRequestOf(ctx) != nil && len(paramRows) > 1 {
 		return execResult{}, errorf(adbc.StatusInvalidArgument, "operation preparation accepts at most one parameter row")
 	}
+	if selectStatement && paramRows == nil && parsed[0].NumParams == 0 {
+		observeCTEPhases(ctx, parsed[0].Stmt.(*SelectStmt))
+	}
 	exec := s.executor()
 	op, _ := ctx.Value(usageOperationContextKey{}).(*usageOperation)
 	if op != nil {
