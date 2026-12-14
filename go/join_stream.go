@@ -616,6 +616,10 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			return false, nil
 		}
 	}
+	var memberPhases *arrowHashScanMetrics
+	if prepared != nil && len(shape.segmentMembership) != 0 {
+		memberPhases = starMemberPhaseMetrics(ctx)
+	}
 	shape.sink = sink
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		metrics.snowflakeDimensionBounds.Add(int64(shape.dimensionBounds))
@@ -947,6 +951,10 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 				continue
 			}
 		}
+		var phase starMemberPhase
+		if memberPhases != nil && e.starMemberMeasureDimension(ctx, shape, jp.items[dim.item], dim) {
+			phase = startStarMemberPhase(memberPhases)
+		}
 		var err error
 		if dim.branch != nil {
 			// The branch's own eager join, over just its tables and conditions.
@@ -1032,6 +1040,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			} else {
 				shape.parallelDimensions++
 			}
+		}
+		if phase.metrics != nil {
+			phase.finishDimension(*jp.items[dim.item].base.SnapshotRows, branchRows[d], dim.rows.keys())
 		}
 		if err != nil {
 			if err == errStarDimensionCap {
