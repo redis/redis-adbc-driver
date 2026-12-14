@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"slices"
+	"time"
 )
 
 const projectedUnionProofRows = 4096
@@ -180,7 +181,7 @@ func (e *executor) projectedUnionConstant(ctx context.Context, bound projectedUn
 	return proof, nil
 }
 
-func (e *executor) projectedUnionOperandRows(ctx context.Context, leaf *selectPlan, params []Value, previous *projectedUnionConstant) ([][]Value, bool, error) {
+func (e *executor) projectedUnionOperandRows(ctx context.Context, leaf *selectPlan, params []Value, previous *projectedUnionConstant, phase *projectedUnionOperandPhase) ([][]Value, bool, error) {
 	if !e.managedSegmentStarAvailable(ctx) || !e.store.client.(*directRedisClient).segmentJoinProjection ||
 		e.outer != nil || len(params) != 0 {
 		return nil, false, nil
@@ -206,10 +207,18 @@ func (e *executor) projectedUnionOperandRows(ctx context.Context, leaf *selectPl
 		return nil, false, nil
 	}
 	projection := &selectPlan{meta: leaf.meta, sel: &SelectStmt{GroupBy: groups}}
+	if phase != nil {
+		phase.plan = projection
+		ctx = context.WithValue(ctx, projectedUnionOperandPhaseKey{}, phase)
+	}
 	raw, used, err := e.arrowSegmentTableJoin(ctx, projection, wherePlan{residual: leaf.sel.Where},
 		[]*Func{{Name: "COUNT", Star: true}}, params)
 	if err != nil || !used {
 		return nil, false, cancelled(ctx)
+	}
+	var finishStart time.Time
+	if phase != nil {
+		finishStart = time.Now()
 	}
 	rows := make([][]Value, 0, len(raw))
 	env := e.newEnv(ctx, leaf.meta.types(), params)
@@ -224,6 +233,11 @@ func (e *executor) projectedUnionOperandRows(ctx context.Context, leaf *selectPl
 			return nil, false, cancelled(ctx)
 		}
 		rows = append(rows, row)
+	}
+	if phase != nil {
+		phase.finish = time.Since(finishStart)
+		phase.groups = int64(len(raw))
+		phase.complete = true
 	}
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.projectedUnionOperandArms.Add(1)

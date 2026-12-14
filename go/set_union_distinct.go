@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"os"
+	"time"
 )
 
 const maxSharedUnionDistinctLeaves = 8
@@ -66,11 +67,27 @@ func (e *executor) runSharedUnionDistinct(ctx context.Context, root *selectPlan,
 		out = append(out, row)
 		return nil
 	}
+	m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	var observer *projectedUnionObserver
+	if m != nil && len(leaves) <= maxSharedUnionDistinctLeaves && os.Getenv(projectedUnionPhaseObserverOption) == "1" {
+		observer = &projectedUnionObserver{}
+		ordinaryVisit := visit
+		visit = func(row []Value) error {
+			start := time.Now()
+			err := ordinaryVisit(row)
+			observer.visit += time.Since(start)
+			return err
+		}
+	}
 	var proof projectedUnionConstant
 	projected := os.Getenv("REDIS_ARROW_PROJECTED_UNION_OPERANDS") == "1"
-	for _, leaf := range leaves {
+	for i, leaf := range leaves {
 		if projected {
-			rows, used, err := e.projectedUnionOperandRows(ctx, leaf, params, &proof)
+			var phase *projectedUnionOperandPhase
+			if observer != nil {
+				phase = &observer.arms[i]
+			}
+			rows, used, err := e.projectedUnionOperandRows(ctx, leaf, params, &proof, phase)
 			if err != nil {
 				return nil, err
 			}
@@ -87,8 +104,12 @@ func (e *executor) runSharedUnionDistinct(ctx context.Context, root *selectPlan,
 			return nil, err
 		}
 	}
-	if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+	if m != nil {
 		m.sharedUnionDistincts.Add(1)
+		if observer != nil {
+			observer.outputRows = int64(len(out))
+			m.recordProjectedUnionPhases(observer)
+		}
 	}
 	return out, nil
 }

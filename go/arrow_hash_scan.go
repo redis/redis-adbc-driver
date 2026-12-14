@@ -171,6 +171,7 @@ type arrowHashScanMetrics struct {
 	compactSharedDecimalPlans, compactSharedDecimalGroups                                                      atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
 	cteDerivedUnionDistinctPushes                                                                              atomic.Int64
+	projectedUnionPhases                                                                                       atomic.Pointer[projectedUnionPhaseMetrics]
 	sharedUnionDistincts                                                                                       atomic.Int64
 	projectedUnionOperandArms, projectedUnionOperandTuples                                                     atomic.Int64
 	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                          atomic.Int64
@@ -498,6 +499,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_table_join_build_bitmap_plans": m.managedTableJoinBuildBitmapPlans.Load(),
 		"managed_table_join_build_bitmap_keys":  m.managedTableJoinBuildBitmapKeys.Load(),
 		"managed_table_join_build_bitmap_bytes": m.managedTableJoinBuildBitmapBytes.Load(),
+	}
+	if phases := m.projectedUnionPhases.Load(); phases != nil {
+		phases.appendCounters(counters)
 	}
 	if blocks := m.compactFullJoinOrderBlocks.Load(); blocks != 0 {
 		counters["compact_full_join_order_blocks"] = blocks

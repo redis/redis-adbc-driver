@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -422,7 +423,7 @@ func (e *executor) computeArrowFixedGroups(ctx context.Context, it *scanIter, bo
 		return it.computeVisibleArrowPages(ctx, bound.fields, spec, func(batch arrow.RecordBatch, keys []string) error {
 			return consume(batch, len(keys))
 		})
-	})
+	}, nil)
 }
 
 type arrowFixedGroupState struct {
@@ -472,7 +473,7 @@ func mergeArrowFixedGroupStates(bound arrowFixedBinding, aggs []*Func,
 }
 
 func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBinding, aggs []*Func,
-	types map[string]ColType, env *evalEnv, read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
+	types map[string]ColType, env *evalEnv, read func(func(arrow.RecordBatch, int) error) (bool, error), operandPhase *projectedUnionOperandPhase) ([]aggGroup, bool, error) {
 	aggTypes := make([]ColType, len(aggs))
 	for i, f := range aggs {
 		t, err := inferType(f, types, nil)
@@ -484,6 +485,9 @@ func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBi
 	order, handled, err := mergeArrowFixedGroupStates(bound, aggs, read)
 	if err != nil || !handled {
 		return nil, handled, err
+	}
+	if operandPhase != nil {
+		defer operandPhase.finishDecodeMerge(time.Now())
 	}
 	result := make([]aggGroup, 0, len(order))
 	for _, g := range order {

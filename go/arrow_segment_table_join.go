@@ -527,6 +527,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if jp == nil || len(jp.items) < 2 || len(jp.merged) != 0 || len(jp.unseen) != 0 {
 		return nil, false, nil
 	}
+	operandPhase, _ := ctx.Value(projectedUnionOperandPhaseKey{}).(*projectedUnionOperandPhase)
+	if operandPhase != nil && operandPhase.plan != plan {
+		operandPhase = nil
+	}
 	keysOnly := len(aggs) == 0
 	if keysOnly {
 		if len(jp.items) != 2 || len(plan.sel.GroupBy) == 0 || len(plan.sel.GroupBy) > 2 || len(grouping) != 0 ||
@@ -972,6 +976,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				start = end
 			}
 			_, err := wire.requestArrowHashBatch(ctx, requests[:batchSize], func(i int, r io.Reader) error {
+				if operandPhase != nil {
+					defer operandPhase.finishDecodeMerge(time.Now())
+				}
 				batch, err := readArrowComputePage(r)
 				if err != nil {
 					return err
@@ -1201,6 +1208,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedTableJoinPrunedPages.Add(int64(unpruned - len(probePages)))
 			m.managedJoinPredicatePrunedPages.Add(predicatePruned)
 		}
+		if operandPhase != nil {
+			operandPhase.replyRows = partialGroups
+		}
 		return true, nil
 	}
 	if compact != nil {
@@ -1291,7 +1301,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, used, err
 		}
 	}
-	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
+	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read, operandPhase)
 	if keysOnly {
 		for i := range groups {
 			groups[i].results = nil
