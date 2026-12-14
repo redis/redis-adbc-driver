@@ -920,6 +920,7 @@ def engine_worker(args):
                                     "compact_full_join_set_rows", "compact_full_join_set_hits", "compact_full_join_hash_probes",
                                     "reused_grouped_derived", "compact_shared_decimal_plans", "compact_shared_decimal_groups",
                                     "managed_union_join_reduced_branches", "managed_join_expression_plans",
+                                    "joined_scalar_minimum_rows", "joined_scalar_minimum_keys",
                                     "managed_join_column_comparisons", "managed_join_conditional_sums",
                                     "managed_join_predicate_pruned_pages", "managed_window_join_plans", "managed_window_join_groups",
                                     "segment_semijoin_witness_pages", "segment_semijoin_witness_bytes",

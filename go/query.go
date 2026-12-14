@@ -1914,8 +1914,11 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	// join's rows are filtered here (TPC-H Q21).
 	probes := semiProbeSubqueries(req.where.residual)
 	sites := scalarProbeSites(req.where.residual)
-	if reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env); reused != nil &&
-		len(sites) == 1 && sites[0].sq == reused {
+	reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env)
+	if reused == nil {
+		reused = e.reuseJoinedScalarMinimum(ctx, req.meta.join, req.where.residual, source, env)
+	}
+	if reused != nil && len(sites) == 1 && sites[0].sq == reused {
 		sites = nil
 	}
 	// Every outer key is known here. With Flex, a semi-join built whole for
