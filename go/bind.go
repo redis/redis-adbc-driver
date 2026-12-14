@@ -1583,6 +1583,7 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 		return nil, errorf(adbc.StatusInternal, "subquery was not planned")
 	}
 	e.ensureCache()
+	observer := observeCorrelatedCount(ctx, sq)
 	key := ""
 	if sq.correlated {
 		var err error
@@ -1591,6 +1592,9 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 			return nil, err
 		}
 		if rows, ok := e.cache.memo[sq][key]; ok {
+			if observer != nil {
+				observer.memoHits.Add(1)
+			}
 			return rows, nil
 		}
 	} else if rows, ok := e.cache.sub[sq]; ok {
@@ -1611,7 +1615,17 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 	}
 	subqueryStats.runs.Add(1)
 	start := time.Now()
+	if observer != nil {
+		observer.runs.Add(1)
+		ctx = context.WithValue(ctx, correlatedCountObserverKey{}, correlatedCountObservation{plan: sq.plan, metrics: observer})
+	}
 	rows, err := child.runSelect(ctx, sq.plan, e.params)
+	if observer != nil {
+		observer.nanoseconds.Add(time.Since(start).Nanoseconds())
+		if err != nil {
+			observer.failures.Add(1)
+		}
+	}
 	if sq.semi != nil && sq.semi.joined {
 		// A joined body is built once its per-row runs cost about as much.
 		e.semiJoinState(ctx, sq).runTime += time.Since(start)

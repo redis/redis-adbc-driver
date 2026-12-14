@@ -2588,6 +2588,7 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	if err != nil {
 		return nil, err
 	}
+	observeCorrelatedCountWhere(ctx, plan, wp)
 	aggs := plan.aggregateCalls()
 	if len(aggs) == 0 {
 		if rows, used, err := e.compactJoinedSet(ctx, plan, params); used || err != nil {

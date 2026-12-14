@@ -40,6 +40,7 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	correlatedCount                                                                                            correlatedCountMetrics
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
 	rollupNativeInternedGroups, positionalNativeRollupRows                                                     atomic.Int64
@@ -495,6 +496,7 @@ func (m *arrowHashScanMetrics) json() string {
 		counters["compact_full_join_order_blocks"] = blocks
 		counters["compact_full_join_order_slots"] = m.compactFullJoinOrderSlots.Load()
 	}
+	m.correlatedCount.export(counters)
 	b, _ := json.Marshal(counters)
 	return string(b)
 }
@@ -676,6 +678,9 @@ func (c *connectionImpl) requestArrowHashBatch(ctx context.Context, requests []a
 	}
 	if metrics != nil {
 		metrics.wireBatches.Add(1)
+		if observation, _ := ctx.Value(correlatedCountObserverKey{}).(correlatedCountObservation); observation.metrics != nil {
+			observation.metrics.wireBatches.Add(1)
+		}
 	}
 	replies := make([]arrowHashReply, len(requests))
 	var serverError error
