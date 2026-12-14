@@ -106,6 +106,8 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Pipeline the six exact range-count commands | TPC-DS Q18 | 39.640 ms | 38.554 ms | 27.754 ms |
 | Merge three native window branches into one local predicate | TPC-DS Q47 | 302.613 ms | 300.198 ms | 134.973 ms |
 | Merge three native window branches into one local predicate | TPC-DS Q57 | 247.551 ms | 247.138 ms | 85.129 ms |
+| Preserve disjoint page pruning in the combined window plan | TPC-DS Q47 | 302.514 ms | 296.505 ms | 134.516 ms |
+| Preserve disjoint page pruning in the combined window plan | TPC-DS Q57 | 247.777 ms | 242.781 ms | 85.209 ms |
 | Prune irrelevant years inside the set operation | TPC-DS Q75 | 1,842.000 ms | 1,004.128 ms | 158.883 ms |
 | Merge fixed-width anti-join groups directly | TPC-DS Q78 | 993.947 ms | 613.981 ms | 389.852 ms |
 | Share a pinned empty-input proof | TPC-DS Q88 | 801.125 ms | 28.893 ms | 36.871 ms |
@@ -199,6 +201,8 @@ In a scoped Q18 pair, weighted averages kept the exact multiplicity of matching 
 The next Q18 pair held weighted averages enabled. Pipelining six identical range-count commands cut exchanges from six to two and preserved all 24 weighting keys, 201 groups and 100 final rows. All four engine validators and 24 canonical inputs matched. Five focused Go tests passed. The 1.086 ms timing change left Q18 outside the margin, and the cumulative build keeps this follow-up disabled. [Targeted validation record](weighted-rollup-range-pipeline-targeted-tpcds-validation.json)
 
 A local conjunctive-predicate experiment replaced three disjoint window branches with one native plan for Q47 and Q57. It preserved 5,420 and 4,974 window groups, respectively. Q47 probe pages grew from 18 to 66, and Q57 from 11 to 34. Both pairs reproduced their exact 100-row results against the four validators, with matching values and schemas for all 24 inputs. The binder check passed. The focused live check stopped during setup because its synthetic source declared one projection field and the loader requires at least two. With nearly identical medians and more page work, this route stays disabled in the full-suite build. [Targeted validation record](integer-conjunctive-window-arms-targeted-tpcds-validation.json)
+
+The next Q47/Q57 pair proved the combined plan could reuse the prior disjoint branches' page inventory. One sparse plan read four build pages for each query, down from twelve. Q47 probe pages fell from 18 to 16, Q57 from 11 to nine, and each saved two wire batches. Both 100-row results matched all four validators, 24 canonical inputs matched and three focused Go tests passed, including the corrected live fixture. Full-fetch gains were about 2%, and allocation remained about 202 MB for Q47 and 161 MB for Q57. The combined version remains outside the cumulative build. [Targeted validation record](conjunctive-page-inventory-targeted-tpcds-validation.json)
 
 A separate TPC-H Q16 control kept both catalog settings enabled and toggled only the filtered key read. Redis took 67.611 ms before and 60.867 ms after. All 2,762 rows matched, with wire batches falling from six to three and raw Arrow IPC falling from 192,544 to 392 bytes. Dedicated Go and Rust tests verified nullable keys and duplicates. [Q16 filtered membership driver PR](https://github.com/redis/redis-adbc-driver/pull/1072), [Q16 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/74)
 
