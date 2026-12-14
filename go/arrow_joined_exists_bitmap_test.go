@@ -281,9 +281,9 @@ func TestJoinedExistsBuildBitmapCountShapes(t *testing.T) {
 				t.Fatalf("COUNT shape admitted=%t, want %t", ok, tc.want)
 			}
 			if ok {
-				bound, program, choice, used := bindArrowMultiJoinOrdered(candidate.native,
+				bound, program, choice, used := bindArrowMultiJoinWithOrder(candidate.native,
 					wherePlan{residual: candidate.native.sel.Where}, aggs, &evalEnv{},
-					true, true, false, false, false, false, false, false, false, false, candidate.order[:])
+					true, true, false, false, false, false, false, false, false, candidate.order[:])
 				candidate.bitmap = arrowBuildBitmap{Base: 1, Bits: []byte{1}}
 				if candidate.excludeAlternatives != tc.exclude || candidate.order != [3]int{2, 0, 1} ||
 					!used || len(bound.groups) != len(plan.sel.GroupBy) || len(program.TextFilters) != 1 ||
