@@ -1127,6 +1127,7 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 	savedPush := e.ctePush
 	e.ctePush = ctePushdowns(sel)
 	defer func() { e.ctePush = savedPush }()
+	plainEarlyEmpty := earlyEmptyPlainGroupedCandidate(sel)
 	if err := e.resolvePagination(ctx, sel); err != nil {
 		return nil, err
 	}
@@ -1155,7 +1156,7 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 	emptyJoin := false
 	if !noInput {
 		var err error
-		emptyJoin, err = e.earlyEmptyJoin(ctx, sel)
+		emptyJoin, err = e.earlyEmptyJoin(ctx, sel, plainEarlyEmpty)
 		if err != nil {
 			return nil, err
 		}

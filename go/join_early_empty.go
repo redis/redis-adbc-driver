@@ -7,11 +7,17 @@ import (
 	"context"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"sync"
 )
 
-const earlyEmptyJoinProbeLimit = 4
+const (
+	earlyEmptyJoinProbeLimit      = 4
+	earlyEmptyPlainGroupedOption  = "REDIS_ARROW_EARLY_EMPTY_PLAIN_GROUPED"
+	earlyEmptyPlainGroupedLimit   = 100
+	earlyEmptyPlainGroupedColumns = 8
+)
 
 type emptyCountProofsKey struct{}
 
@@ -45,10 +51,11 @@ func shareEmptyCountJoinProofs(ctx context.Context, items []JoinClause) context.
 }
 
 // earlyEmptyJoin proves an inner FROM list empty before evaluating a
-// referenced CTE or semijoin. It plans only the input schemas and asks selective
+// referenced CTE or semijoin, or before running a plain grouped join.
+// It plans only the input schemas and asks selective
 // physical indexes for an upper bound. Zero candidates in a pinned generation
 // imply zero authoritative matches; positive counts prove nothing.
-func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, error) {
+func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt, plainCandidate bool) (bool, error) {
 	scope := snapshotOf(ctx)
 	if e.planOnly || e.gpu != nil || e.retained != nil || e.outer != nil || e.dmlSnapshots != nil ||
 		e.store == nil || e.store.flexEnabled() || scope == nil || scope.pin == nil || scope.write || scope.operation || scope.maintenance ||
@@ -57,7 +64,9 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 	}
 	shared, _ := ctx.Value(emptyCountProofsKey{}).(*sync.Map)
 	reuse := shared != nil && scalarCountJoin(sel)
-	if !e.earlyEmptyJoinInputs(sel, reuse || containsSubquery(sel.Where)) {
+	allowPlain := plainCandidate && !e.store.restrictedReader && e.rbac == nil && len(e.params) == 0
+	eligible, plainGrouped := e.earlyEmptyJoinInputs(sel, reuse || containsSubquery(sel.Where), allowPlain)
+	if !eligible {
 		return false, nil
 	}
 	where, deferred := earlyEmptyJoinPredicate(sel.Where)
@@ -111,9 +120,9 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 	}
 	jp.planPushdown(where)
 	items, limit := jp.items, earlyEmptyJoinProbeLimit
-	if deferred || reuse {
-		// A semijoin may already be cheap. Try the smallest filtered
-		// relation first and bound the optional index reads.
+	if deferred || reuse || plainGrouped {
+		// Try the smallest filtered relation first and bound optional index
+		// reads when the ordinary plan may already be cheap.
 		items, limit = slices.Clone(items), 1
 		rows := func(it *joinItem) int64 {
 			if it.base.SnapshotRows != nil {
@@ -201,19 +210,18 @@ func earlyEmptyJoinPredicate(where Expr) (Expr, bool) {
 	return andAll(proof), deferred
 }
 
-// A flat inner join with a physical source and a SELECT CTE or predicate
-// subquery qualifies. Table functions and join ON expressions keep their
-// normal planning and evaluation order.
-func (e *executor) earlyEmptyJoinInputs(sel *SelectStmt, predicateSubquery bool) bool {
+// A flat inner join with a physical source qualifies with a SELECT CTE,
+// a predicate subquery or the bounded plain grouped shape.
+func (e *executor) earlyEmptyJoinInputs(sel *SelectStmt, predicateSubquery, allowPlain bool) (eligible, plainGrouped bool) {
 	for _, defs := range e.ctes {
 		for _, c := range defs {
 			if c.Statement != nil || c.Recursive || !earlyEmptyCTEBody(c.Select) {
-				return false
+				return false, false
 			}
 		}
 	}
 	if sel.From == nil || sel.FromSelect != nil || sel.FromLateral || sel.FromGroup != nil || sel.FromFunc != nil || sel.FromColumns != nil {
-		return false
+		return false, false
 	}
 	hasCTE, hasTable := false, false
 	input := func(t *TableName) {
@@ -229,11 +237,62 @@ func (e *executor) earlyEmptyJoinInputs(sel *SelectStmt, predicateSubquery bool)
 	for _, j := range sel.Joins {
 		if j.Table == nil || j.Select != nil || j.On != nil || j.Kind != "CROSS" && j.Kind != "INNER" && j.Kind != "" ||
 			j.Natural || len(j.Using) != 0 || j.Lateral || j.Group != nil || j.Func != nil || j.Columns != nil {
-			return false
+			return false, false
 		}
 		input(j.Table)
 	}
-	return hasTable && (hasCTE || predicateSubquery)
+	if !hasTable {
+		return false, false
+	}
+	if hasCTE || predicateSubquery {
+		return true, false
+	}
+	return allowPlain, allowPlain
+}
+
+// Inspect the original pagination before binding can turn a runtime LIMIT
+// expression into the same count as a literal LIMIT.
+func earlyEmptyPlainGroupedCandidate(sel *SelectStmt) bool {
+	return len(sel.GroupBy) != 0 && os.Getenv(earlyEmptyPlainGroupedOption) == "1" && earlyEmptyPlainGroupedShape(sel)
+}
+
+func earlyEmptyPlainGroupedShape(sel *SelectStmt) bool {
+	if len(sel.With) != 0 || sel.SetOp != nil || len(sel.Values) != 0 ||
+		sel.From == nil || sel.FromSelect != nil || sel.FromGroup != nil || sel.FromFunc != nil ||
+		sel.FromLateral || sel.FromColumns != nil || len(sel.Joins) < 2 || len(sel.Joins) > 4 ||
+		sel.Where == nil || len(sel.GroupBy) == 0 || len(sel.GroupBy) > earlyEmptyPlainGroupedColumns ||
+		sel.GroupingSets != nil || sel.Having != nil || sel.Qualify != nil || len(sel.Windows) != 0 ||
+		sel.Distinct || len(sel.DistinctOn) != 0 || len(sel.Items) == 0 || len(sel.Items) > earlyEmptyPlainGroupedColumns ||
+		len(sel.OrderBy) > earlyEmptyPlainGroupedColumns || sel.Offset != nil || sel.OffsetExpr != nil ||
+		sel.Limit == nil || *sel.Limit < 1 || *sel.Limit > earlyEmptyPlainGroupedLimit {
+		return false
+	}
+	if sel.LimitExpr != nil {
+		count, ok := sel.LimitExpr.(*Literal)
+		if !ok || count.V.Null || !count.V.T.Kind.isInteger() || count.V.I != *sel.Limit {
+			return false
+		}
+	}
+	plainColumn := func(x Expr) bool {
+		c, ok := x.(*ColumnRef)
+		return ok && c.Outer == 0 && c.whole == nil
+	}
+	for _, item := range sel.Items {
+		if item.Star || !plainColumn(item.Expr) {
+			return false
+		}
+	}
+	for _, group := range sel.GroupBy {
+		if !plainColumn(group) {
+			return false
+		}
+	}
+	for _, order := range sel.OrderBy {
+		if !plainColumn(order.Expr) {
+			return false
+		}
+	}
+	return true
 }
 
 // A CTE participating in the schema-only planning pass cannot execute

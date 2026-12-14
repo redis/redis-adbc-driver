@@ -151,3 +151,80 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 		}
 	}
 }
+
+func TestEarlyEmptyPlainGroupedShape(t *testing.T) {
+	const prefix = "SELECT i.k, i.price FROM f, i, d WHERE f.ik=i.k AND f.dk=d.k AND i.price BETWEEN 60 AND 70 "
+	tests := []struct {
+		sql  string
+		want bool
+	}{
+		{prefix + "GROUP BY i.k, i.price ORDER BY i.k LIMIT 100", true},
+		{prefix + "GROUP BY i.k, i.price LIMIT 100 OFFSET 0", false},
+		{prefix + "GROUP BY i.k, i.price LIMIT 101", false},
+		{prefix + "GROUP BY i.k, i.price LIMIT 99+1", false},
+		{prefix + "GROUP BY ROLLUP(i.k, i.price) LIMIT 100", false},
+		{prefix + "GROUP BY i.k, i.price ORDER BY random() LIMIT 100", false},
+		{prefix + "GROUP BY i.k, i.price HAVING count(*) > 0 LIMIT 100", false},
+		{"SELECT i.k FROM f LEFT JOIN i ON f.ik=i.k, d WHERE i.price=70 GROUP BY i.k LIMIT 100", false},
+		{"SELECT i.k FROM f, i WHERE f.ik=i.k AND i.price=70 GROUP BY i.k LIMIT 100", false},
+		{"SELECT i.k FROM f, i, d, e, g, h WHERE i.price=70 GROUP BY i.k LIMIT 100", false},
+		{"SELECT i.k FROM f, i, d WHERE i.price=70 AND EXISTS (SELECT 1 FROM d) GROUP BY i.k LIMIT 100", false},
+	}
+	e := &executor{}
+	for _, tc := range tests {
+		parsed, err := ParseScript(tc.sql)
+		if err != nil {
+			t.Fatalf("parse %s: %v", tc.sql, err)
+		}
+		sel := parsed[0].Stmt.(*SelectStmt)
+		eligible, plain := e.earlyEmptyJoinInputs(sel, containsSubquery(sel.Where), earlyEmptyPlainGroupedShape(sel))
+		if got := eligible && plain; got != tc.want {
+			t.Errorf("%s: plain grouped proof %t, want %t", tc.sql, got, tc.want)
+		}
+	}
+}
+
+func TestEarlyEmptyPlainGroupedJoinPinned(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on a verified Redis Software fixture")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow", OptionStringQueryWorkers: "1",
+	}))
+	for _, name := range []string{"it_plain_empty_fact", "it_plain_empty_item", "it_plain_empty_date"} {
+		h.exec("DROP TABLE IF EXISTS " + name)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + name) })
+	}
+	h.exec("CREATE TABLE it_plain_empty_fact (item_id BIGINT, day_id BIGINT)")
+	h.exec("INSERT INTO it_plain_empty_fact VALUES (1, 1), (1, 1), (2, 1), (3, 2), (NULL, 1)")
+	h.exec("CREATE TABLE it_plain_empty_item (item_key BIGINT, maker BIGINT, price BIGINT)")
+	h.exec("INSERT INTO it_plain_empty_item VALUES (1, 1, 70), (2, 2, 40), (3, NULL, 70)")
+	h.exec("CREATE TABLE it_plain_empty_date (day_key BIGINT, yr BIGINT)")
+	h.exec("INSERT INTO it_plain_empty_date VALUES (1, 2001), (2, 2002), (3, 2002), (4, 2003), (5, 2004)")
+	const query = `SELECT i.item_key AS id, i.price
+		FROM it_plain_empty_fact f, it_plain_empty_item i, it_plain_empty_date d
+		WHERE f.item_id=i.item_key AND f.day_id=d.day_key AND d.yr=2001
+		AND i.maker IN (2,3) AND i.price BETWEEN 65 AND 74
+		GROUP BY i.item_key, i.price ORDER BY id LIMIT 100`
+	const invalidOrder = `SELECT i.item_key, i.price
+		FROM it_plain_empty_fact f, it_plain_empty_item i, it_plain_empty_date d
+		WHERE f.item_id=i.item_key AND f.day_id=d.day_key AND d.yr=2001
+		AND i.maker IN (2,3) AND i.price BETWEEN 65 AND 74
+		GROUP BY i.item_key, i.price ORDER BY missing LIMIT 100`
+	t.Setenv("REDIS_ARROW_EARLY_EMPTY_JOIN", "1")
+	for _, enabled := range []string{"0", "1"} {
+		t.Setenv(earlyEmptyPlainGroupedOption, enabled)
+		h.expectRows(query)
+		metrics := projectedJoinMetrics(t, h, query)
+		if got := metrics["early_empty_joins"]; enabled == "1" && got != 1 || enabled == "0" && got != 0 {
+			t.Fatalf("enabled %s: early_empty_joins %d", enabled, got)
+		}
+		h.expectError(invalidOrder, `column "missing" does not exist`)
+	}
+
+	h.exec("INSERT INTO it_plain_empty_item VALUES (1, 2, 70)")
+	h.expectRows(query, "1|70")
+	if got := projectedJoinMetrics(t, h, query)["early_empty_joins"]; got != 0 {
+		t.Fatalf("positive bound short-circuited %d joins", got)
+	}
+}
