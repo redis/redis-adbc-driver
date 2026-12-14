@@ -39,3 +39,17 @@ Final full unit suite passed across all packages (root package 48.846s).
 `go vet -C go ./...` and diff checks passed on this complete tree.
 GitHub reported MERGEABLE/CLEAN after push. Live Software/module suites remain
 unrun in this local unit-only validation.
+
+## Follow-up: DATE membership integration
+
+Requestor: Albert Wong ("fix again"). Main advanced to `c25f336c` with V10
+DATE membership and independent decimal-cohort detection. Preserve all DATE
+binder entry points and capability gates in the shared binder; preserve main's
+probe indexes and append V12/V13 at 28/29. Extend the name-based independence
+matrix to all 256 combinations of eight optional commands and reply lengths
+21 through 30. Retain fallback for combined DATE and OR/mixed native payloads.
+
+Validation passed: focused `Test(BindArrow|ArrowModule|ArrowMultiJoinFactoredIntegerBounds)`;
+`env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -C go -count=1 -p 1 ./...`
+(all packages; root 49.242s); `go vet -C go ./...`; and diff checks.
+Live Software/module tests and benchmark timings are outside this local rerun.

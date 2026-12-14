@@ -29,6 +29,7 @@ const (
 	arrowTableJoinMixedWhereCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V13"
 	arrowTableJoinIntegerORCommand   = "ARROW.SEGMENT.TABLEJOIN.PLAN.V12"
 	arrowTableJoinIntRangeCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V11"
+	arrowTableJoinDateSetCommand     = "ARROW.SEGMENT.TABLEJOIN.PLAN.V10"
 	arrowTableJoinAntiPlanCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V8"
 	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations       = 5
@@ -61,6 +62,7 @@ type arrowTableJoinProgram struct {
 	Dimensions         []arrowMultiJoinDimension    `json:"dimensions,omitempty"`
 	TextFilters        []arrowMultiJoinTextFilter   `json:"text_filters,omitempty"`
 	IntegerSets        []arrowTableJoinIntegerSet   `json:"integer_in,omitempty"`
+	DateSets           []arrowTableJoinDateSet      `json:"date_in,omitempty"`
 	TextAny            [][]arrowMultiJoinTextFilter `json:"text_any,omitempty"`
 	Comparisons        []arrowJoinComparison        `json:"comparisons,omitempty"`
 	GroupYears         []int                        `json:"group_years,omitempty"`
@@ -422,7 +424,13 @@ func tableJoinRelationPredicatePages(program arrowTableJoinProgram, projection *
 			ranges = append(ranges, fieldRange{field.Name, lo, hi})
 		}
 	}
-	if len(ranges) == 0 {
+	var dates []arrowTableJoinDateSet
+	for _, selector := range program.DateSets {
+		if onRelation(program.Fields[selector.Field]) {
+			dates = append(dates, selector)
+		}
+	}
+	if len(ranges) == 0 && len(dates) == 0 {
 		return pages
 	}
 	return slices.DeleteFunc(pages, func(i int) bool {
@@ -436,6 +444,21 @@ func tableJoinRelationPredicatePages(program arrowTableJoinProgram, projection *
 				bounds, known = arrowSegmentIntegerBounds{Min: page.Min, Max: page.Max}, true
 			}
 			if predicate.lo > predicate.hi || known && (bounds.Max < predicate.lo || bounds.Min > predicate.hi) {
+				return true
+			}
+		}
+		for _, selector := range dates {
+			name := program.Fields[selector.Field].Name
+			bounds, known := page.IntegerBounds[name]
+			if name == projection.Filter {
+				if !page.HasFilter {
+					return true
+				}
+				bounds, known = arrowSegmentIntegerBounds{Min: page.Min, Max: page.Max}, true
+			}
+			if known && !slices.ContainsFunc(selector.Values, func(day int32) bool {
+				return bounds.Min <= int64(day) && int64(day) <= bounds.Max
+			}) {
 				return true
 			}
 		}
@@ -539,7 +562,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
 			direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
 			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1",
-			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil)
+			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
+			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled())
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -683,11 +707,19 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		prepare = arrowTableJoinIntegerSetCommand
 	}
 	// Versioned range and disjunction payloads have independent contracts.
-	if bound.usesIntRanges && (len(program.IntegerAny) != 0 || len(program.WhereArms) != 0) {
+	if (bound.usesIntRanges || len(program.DateSets) != 0) && (len(program.IntegerAny) != 0 || len(program.WhereArms) != 0) {
 		return nil, false, nil
 	}
 	if bound.usesIntRanges {
+		// V10 and V11 are separate optional protocols; retain fallback for a
+		// plan requiring both until their combined format is supported.
+		if len(program.DateSets) != 0 {
+			return nil, false, nil
+		}
 		prepare = arrowTableJoinIntRangeCommand
+	}
+	if len(program.DateSets) != 0 {
+		prepare = arrowTableJoinDateSetCommand
 	}
 	if len(program.IntegerAny) != 0 {
 		prepare = arrowTableJoinIntegerORCommand
@@ -697,7 +729,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	var witnessKeys []string
 	if native != nil {
-		if len(program.WhereArms) != 0 || !direct.segmentJoinWitness || !multi || grouping != nil || prepare == arrowTableJoinAntiPlanCommand {
+		if len(program.DateSets) != 0 || len(program.WhereArms) != 0 || !direct.segmentJoinWitness || !multi || grouping != nil || prepare == arrowTableJoinAntiPlanCommand {
 			return nil, false, nil
 		}
 		program.Witness, ok = native.tableJoinProgram(jp.items[choice.order[0]], program, bound, probePages)
@@ -976,6 +1008,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
+			if prepare == arrowTableJoinDateSetCommand {
+				m.managedV10JoinPlans.Add(1)
+				m.managedJoinDateSets.Add(int64(len(program.DateSets)))
+			}
 			if native != nil {
 				m.nativeWitnessJoinPlans.Add(1)
 				m.nativeWitnessJoinPages.Add(int64(len(witnessKeys)))
@@ -1133,7 +1169,7 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 	if automaticSegmentDenied(ctx, err) {
 		return false, nil
 	}
-	if (command == arrowTableJoinIntRangeCommand || command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
+	if (command == arrowTableJoinDateSetCommand || command == arrowTableJoinIntRangeCommand || command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
 		strings.HasPrefix(err.Error(), "ERR unknown command") {
 		return false, nil
 	}

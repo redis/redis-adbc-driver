@@ -91,6 +91,7 @@ type arrowHashScanMetrics struct {
 	nativeWitnessJoinPrunedRows, nativeWitnessJoinStateBytes                                                   atomic.Int64
 	nativeWitnessJoinBuildNanos, nativeWitnessJoinDenseCells                                                   atomic.Int64
 	managedV4JoinPlans, managedDerivedJoinPlans                                                                atomic.Int64
+	managedV10JoinPlans, managedJoinDateSets                                                                   atomic.Int64
 	managedWindowJoinPlans, managedWindowJoinGroups                                                            atomic.Int64
 	managedTableJoinPlans, managedTableJoinBuildPages, managedTableJoinProbePages, managedTableJoinPrunedPages atomic.Int64
 	managedJoinPredicatePrunedPages                                                                            atomic.Int64
@@ -141,6 +142,7 @@ type arrowHashScanMetrics struct {
 	computeProjectionPages, computeFilterPages, computeReductionPages, computeJoinPages                        atomic.Int64
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
+	loweredDateMemberships                                                                                     atomic.Int64
 	reusedGroupedDerived                                                                                       atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
 	cteDerivedUnionDistinctPushes                                                                              atomic.Int64
@@ -240,6 +242,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_witness_outer_rows":           m.segmentWitnessOuterRows.Load(),
 		"managed_join_conditional_sums":        m.managedJoinConditionalSums.Load(),
 		"managed_v4_join_plans":                m.managedV4JoinPlans.Load(),
+		"managed_v10_join_plans":               m.managedV10JoinPlans.Load(),
+		"managed_join_date_sets":               m.managedJoinDateSets.Load(),
 		"managed_derived_join_plans":           m.managedDerivedJoinPlans.Load(),
 		"managed_window_join_plans":            m.managedWindowJoinPlans.Load(),
 		"managed_window_join_groups":           m.managedWindowJoinGroups.Load(),
@@ -350,6 +354,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
+		"lowered_date_memberships":          m.loweredDateMemberships.Load(),
 		"reused_grouped_derived":            m.reusedGroupedDerived.Load(),
 		"reused_grouped_having_subtotal":    m.reusedGroupedHavingSubtotal.Load(),
 		"cte_union_pushes":                  m.cteUnionScans.Load(),

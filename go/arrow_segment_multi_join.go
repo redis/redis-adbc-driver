@@ -81,21 +81,36 @@ func bindArrowMultiJoinMixedWhere(plan *selectPlan, wp wherePlan, aggs []*Func, 
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
 	return bindArrowMultiJoinAllCapabilities(plan, wp, aggs, env, supportsTextSets, supportsProjection,
-		supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, false)
+		supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, false, false)
 }
 
 func bindArrowMultiJoinRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
 	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, intRanges bool,
 ) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
 	return bindArrowMultiJoinAllCapabilities(plan, wp, aggs, env, supportsTextSets, supportsProjection,
-		supportsTextAny, supportsComparisons, supportsAnti, false, false, intRanges)
+		supportsTextAny, supportsComparisons, supportsAnti, false, false, intRanges, false)
+}
+
+func bindArrowMultiJoinDateCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
+	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates bool,
+) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
+	return bindArrowMultiJoinDateRanges(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny,
+		supportsComparisons, supportsAnti, supportsDates, false)
+}
+
+func bindArrowMultiJoinDateRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
+	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, intRanges bool,
+) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
+	return bindArrowMultiJoinAllCapabilities(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny,
+		supportsComparisons, supportsAnti, false, false, intRanges, supportsDates)
 }
 
 func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
-	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, intRanges bool,
+	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, intRanges, supportsDates bool,
 ) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
+
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
@@ -123,7 +138,7 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 	}
 	var edges []arrowMultiJoinEdge
 	var numeric []Expr
-	var textColumns []columnMeta
+	var textColumns, dateColumns []columnMeta
 	var textFilters []arrowMultiJoinTextFilter
 	var comparisonColumns [][2]columnMeta
 	var integerAnyColumns [][]columnMeta
@@ -243,6 +258,16 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 				continue
 			}
 		}
+		if supportsDates && !outer && len(ref) == 1 && local {
+			if col, values, ok := bindArrowTableJoinDateSet(plan.meta, expr); ok {
+				if len(dateColumns) == arrowNativeDateMembershipSets {
+					return bound, program, choice, false
+				}
+				dateColumns = append(dateColumns, col)
+				program.DateSets = append(program.DateSets, arrowTableJoinDateSet{Values: values})
+				continue
+			}
+		}
 		if lo, hi, ok := arrowContiguousIntegerBounds(plan.meta, expr, env); ok {
 			numeric = append(numeric, lo, hi)
 			continue
@@ -306,6 +331,9 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 		textFilters[i].Field = bound.slot(col)
 	}
 	program.TextFilters = textFilters
+	for i, col := range dateColumns {
+		program.DateSets[i].Field = bound.slot(col)
+	}
 	for i, cols := range comparisonColumns {
 		program.Comparisons[i].Left = bound.slot(cols[0])
 		program.Comparisons[i].Right = bound.slot(cols[1])
