@@ -78,3 +78,11 @@ for DATE detection as well as the other capabilities.
 Validation passed: focused capability tests (0.861 s), `go vet ./...`,
 formatting and staged whitespace checks. No live Redis Software/Arrow tests
 were rerun.
+
+
+Before pushing, merged main `5241cc3ddbe4178ac485a29b16c46b3af74405a6`
+without conflicts, including ranked-membership/rollup code and upstream evidence.
+Final combined validation: `cd go && env -u REDIS_URI go test -count=1 -p 1 ./...`
+passed (root 49.727 s), followed by a successful `env -u REDIS_URI go vet ./...`.
+Redis-dependent integration tests were skipped with REDIS_URI unset, including
+the opt-in GROUPKEYS live test. Staged whitespace checks passed.

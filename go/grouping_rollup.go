@@ -105,7 +105,15 @@ func projectedRollupSum(a groupingAgg, types map[string]ColType, paramTypes []Co
 }
 
 func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *groupingPlan, wp wherePlan, params []Value) ([]map[string]Value, bool, error) {
-	if len(gp.aggs) != 1 || gp.base.meta.join == nil || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP") {
+	if gp.base.meta.join == nil || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP") {
+		return nil, false, nil
+	}
+	if os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_EXCLUDE_NULL_KEY") == "1" {
+		if rows, used, err := e.reduceProjectedPrefixRollupNonNull(ctx, gp, wp, params); used || err != nil {
+			return rows, used, err
+		}
+	}
+	if len(gp.aggs) != 1 {
 		return nil, false, nil
 	}
 	if gp.aggs[0].fn.Name == "AVG" && os.Getenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG") == "1" {
@@ -143,11 +151,20 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 	return rows, true, err
 }
 
-type projectedRollupAverageKey struct{}
+type projectedRollupStatesKey struct{}
 
-type projectedRollupAverage struct {
+type projectedRollupStates struct {
 	plan   *selectPlan
 	groups []*arrowFixedGroupState
+}
+
+func (e *executor) readProjectedRollupStates(ctx context.Context, plan *selectPlan, wp wherePlan,
+	agg *Func, params []Value,
+) ([]*arrowFixedGroupState, bool, error) {
+	capture := projectedRollupStates{plan: plan}
+	_, used, err := e.arrowSegmentTableJoin(context.WithValue(ctx, projectedRollupStatesKey{}, &capture),
+		plan, wp, []*Func{agg}, params)
+	return capture.groups, used, err
 }
 
 func (e *executor) reduceProjectedPrefixRollupAverage(ctx context.Context, gp *groupingPlan, wp wherePlan,
@@ -155,14 +172,12 @@ func (e *executor) reduceProjectedPrefixRollupAverage(ctx context.Context, gp *g
 	// The ordinary native AVG result is already rounded. Merge the exact
 	// coefficient and its non-NULL count at every prefix before rounding.
 	plan := gp.setPlan(gp.sets[0], nil)
-	capture := projectedRollupAverage{plan: plan}
-	_, used, err := e.arrowSegmentTableJoin(context.WithValue(ctx, projectedRollupAverageKey{}, &capture),
-		plan, wp, []*Func{gp.aggs[0].fn}, params)
+	partials, used, err := e.readProjectedRollupStates(ctx, plan, wp, gp.aggs[0].fn, params)
 	if !used || err != nil {
 		return nil, used, err
 	}
-	groups := make([]*rollupGroup, 0, len(capture.groups))
-	for _, partial := range capture.groups {
+	groups := make([]*rollupGroup, 0, len(partials))
+	for _, partial := range partials {
 		if err := cancelled(ctx); err != nil {
 			return nil, true, err
 		}
