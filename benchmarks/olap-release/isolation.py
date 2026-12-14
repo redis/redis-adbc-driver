@@ -876,6 +876,7 @@ def engine_worker(args):
                                     "streamed_join_empty_fact_keys",
                                     "managed_join_text_build_dictionaries",
                                     "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
+                                    "managed_joined_union_arms",
                                     "outer_leaf_demands", "outer_leaf_fact_rows", "outer_leaf_candidate_rows",
                                     "managed_local_integer_or_plans", "managed_local_integer_or_groups",
                                     "shared_cte_rank_neighbor_plans", "shared_cte_rank_neighbor_input_rows",
