@@ -262,7 +262,7 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 	unpruned := len(pages)
 	pages = pruneSegmentJoinPages(p, bound.fields, lookups, pages, dateReduction)
 	state := &segmentDateState{}
-	groups, handled, err := e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if len(pages) == 0 {
 			return true, snapshot.pin.valid(ctx)
 		}
@@ -397,7 +397,15 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 			}
 		}
 		return true, nil
-	})
+	}
+	var groups []aggGroup
+	var handled bool
+	capture, _ := ctx.Value(segmentUnionTypedSumKey{}).(*segmentUnionTypedSum)
+	if factOnly && capture.matches(fact, bound, aggs) {
+		handled, err = capture.read(ctx, bound, read)
+	} else {
+		groups, handled, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
+	}
 	if handled && err == nil {
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedSegmentSkipped.Add(int64(len(p.Pages) - len(pages)))

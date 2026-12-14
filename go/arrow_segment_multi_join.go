@@ -337,6 +337,11 @@ func bindArrowMultiJoinOrdered(plan *selectPlan, wp wherePlan, aggs []*Func, env
 	if outer {
 		orderConstraint = arrowMultiJoinOuterOrder(jp, edges, anti)
 	}
+	if env.ctx != nil {
+		if filtered, _ := env.ctx.Value(filteredTailCountKey{}).(*filteredTailCount); filtered != nil && filtered.native == plan {
+			orderConstraint = filtered.order[:]
+		}
+	}
 	onlyProbe := -1
 	if factProbe && len(mixedGroups) == 0 {
 		onlyProbe = repeatedRollupStarFactProbe(jp, views, edges, aggs)

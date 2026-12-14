@@ -123,6 +123,7 @@ type arrowHashScanMetrics struct {
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
 	managedCTEFusedBuilds, managedCTEFusedHits                                                                 atomic.Int64
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
+	managedCTETypedSumBranches, managedCTETypedSumGroups                                                       atomic.Int64
 	nativeUnionAverageBranches                                                                                 atomic.Int64
 	compactJoinedSetArms                                                                                       atomic.Int64
 	compactFullJoinTypedPlans, compactFullJoinTypedRows                                                        atomic.Int64
@@ -179,12 +180,15 @@ type arrowHashScanMetrics struct {
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 	positionalDecimalRatioPlans, positionalDecimalRatioAccepted                                                atomic.Int64
 	positionalDecimalRatioRejected, positionalDecimalRatioFallbacks                                            atomic.Int64
+	roundedDecimalProjectionPlans, roundedDecimalProjectionHits                                                atomic.Int64
+	roundedDecimalProjectionEntries, roundedDecimalProjectionStops                                             atomic.Int64
 	positionalDecimalTopKPlans, positionalDecimalTopKInputRows, positionalDecimalTopKRetainedRows              atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 
 	positionalLeftJoinPlans, positionalLeftJoinInputRows, positionalLeftJoinRows, positionalLeftJoinRetainedRows atomic.Int64
 	managedTableJoinBuildBitmapPlans, managedTableJoinBuildBitmapKeys, managedTableJoinBuildBitmapBytes          atomic.Int64
 	joinedExistsNativeBeforeSizing                                                                               atomic.Int64
+	filteredTailCountPlans, filteredTailCountPartials, filteredTailCountGroups                                   atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -383,6 +387,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_cte_avg_branches":             m.managedCTEAvgBranches.Load(),
 		"native_union_average_branches":        m.nativeUnionAverageBranches.Load(),
 		"managed_cte_grouped_branches":         m.managedCTEGroupedBranches.Load(),
+		"managed_cte_typed_sum_branches":       m.managedCTETypedSumBranches.Load(),
+		"managed_cte_typed_sum_groups":         m.managedCTETypedSumGroups.Load(),
 		"managed_cte_fused_builds":             m.managedCTEFusedBuilds.Load(),
 		"managed_cte_fused_hits":               m.managedCTEFusedHits.Load(),
 		"managed_segment_fact_reductions":      m.managedSegmentFactReductions.Load(),
@@ -481,6 +487,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"positional_decimal_ratio_accepted":     m.positionalDecimalRatioAccepted.Load(),
 		"positional_decimal_ratio_rejected":     m.positionalDecimalRatioRejected.Load(),
 		"positional_decimal_ratio_fallbacks":    m.positionalDecimalRatioFallbacks.Load(),
+		"rounded_decimal_projection_plans":      m.roundedDecimalProjectionPlans.Load(),
+		"rounded_decimal_projection_hits":       m.roundedDecimalProjectionHits.Load(),
+		"rounded_decimal_projection_entries":    m.roundedDecimalProjectionEntries.Load(),
+		"rounded_decimal_projection_stops":      m.roundedDecimalProjectionStops.Load(),
 		"positional_decimal_topk_plans":         m.positionalDecimalTopKPlans.Load(),
 		"positional_decimal_topk_input_rows":    m.positionalDecimalTopKInputRows.Load(),
 		"positional_decimal_topk_retained_rows": m.positionalDecimalTopKRetainedRows.Load(),
@@ -500,6 +510,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"joined_exists_native_before_sizing":    m.joinedExistsNativeBeforeSizing.Load(),
 		"managed_table_join_build_bitmap_keys":  m.managedTableJoinBuildBitmapKeys.Load(),
 		"managed_table_join_build_bitmap_bytes": m.managedTableJoinBuildBitmapBytes.Load(),
+		"filtered_tail_count_plans":             m.filteredTailCountPlans.Load(),
+		"filtered_tail_count_partials":          m.filteredTailCountPartials.Load(),
+		"filtered_tail_count_groups":            m.filteredTailCountGroups.Load(),
 	}
 	if blocks := m.compactFullJoinOrderBlocks.Load(); blocks != 0 {
 		counters["compact_full_join_order_blocks"] = blocks
