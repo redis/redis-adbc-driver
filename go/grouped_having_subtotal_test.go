@@ -88,11 +88,19 @@ func TestArrowProjectedGroupedHavingSubtotal(t *testing.T) {
 			SELECT SUM(f.amt*f.q)*0.500 FROM it_having_f f,it_having_s s,it_having_n n
 			WHERE f.s=s.k AND s.n=n.k AND n.label='Germany')
 		ORDER BY value DESC`
+	t.Setenv("REDIS_ARROW_NATIVE_GROUP_PHASE_TIMING", "1")
 	for _, mode := range []string{"0", "1"} {
 		t.Setenv("REDIS_ARROW_REUSE_GROUPED_HAVING_SUBTOTAL", mode)
-		h.expectRows(sql, "1|70.00")
-		if m := projectedJoinMetrics(t, h, sql); (m["reused_grouped_having_subtotal"] == 1) != (mode == "1") {
-			t.Fatalf("unexpected subtotal decision with mode %s: %v", mode, m)
+		for _, typed := range []string{"0", "1"} {
+			t.Setenv("REDIS_ARROW_NATIVE_TYPED_SUM_MERGE", typed)
+			h.expectRows(sql, "1|70.00")
+			m := projectedJoinMetrics(t, h, sql)
+			if (m["reused_grouped_having_subtotal"] == 1) != (mode == "1") ||
+				(m["native_typed_sum_merge_plans"] > 0) != (typed == "1") ||
+				(m["native_typed_sum_reductions_shared"] == 1) != (typed == "1") ||
+				m["native_group_merge_ns"] <= 0 || m["native_group_having_ns"] <= 0 || m["native_group_output_ns"] <= 0 {
+				t.Fatalf("unexpected subtotal/merge with reuse=%s typed=%s: %v", mode, typed, m)
+			}
 		}
 	}
 	mismatch := strings.Replace(sql, "n.label='Germany')", "n.label='Japan')", 1)

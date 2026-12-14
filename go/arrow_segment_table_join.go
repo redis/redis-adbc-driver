@@ -621,6 +621,20 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if keysOnly && !fixedGroups {
 		return nil, false, nil
 	}
+	rollup, _ := ctx.Value(projectedRollupStatesKey{}).(*projectedRollupStates)
+	var typedSumResult ColType
+	var typedSum bool
+	if multi && !keysOnly && len(grouping) == 0 && plan.grouping == nil && plan.having != nil &&
+		!plan.windowed() && native == nil && compact == nil && rollup == nil {
+		typedSumResult, typedSum = nativeTypedSumType(bound, aggs, types)
+		if typedSum {
+			// SELECT and HAVING can own distinct AST nodes for the same SUM.
+			// Reduce the shared fixed-point input once on the native wire.
+			bound.types = bound.types[:1]
+			bound.spec.Reductions = bound.spec.Reductions[:1]
+			program.Aggregate = bound.spec
+		}
+	}
 	probeTable := jp.items[choice.order[0]].base
 	probePages, err := probeTable.SnapshotArrow.allPages(*probeTable.SnapshotRows)
 	if err != nil {
@@ -767,6 +781,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, false, nil
 	}
 	pin := snapshotOf(ctx).pin
+	phaseMetrics := nativeGroupPhaseMetrics(ctx)
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if err := pin.valid(ctx); err != nil {
 			return true, err
@@ -837,6 +852,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(len(buildKeys))
 		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
 		probeStart := time.Now()
+		var receiveNanos, mergeNanos int64
 		for start := 0; start < len(probePages); {
 			batchSize := 1
 			// The final probe consumes the prepared handle. Wait for every
@@ -868,7 +884,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				start = end
 			}
 			_, err := wire.requestArrowHashBatch(ctx, requests[:batchSize], func(i int, r io.Reader) error {
+				var started time.Time
+				if phaseMetrics != nil {
+					started = time.Now()
+				}
 				batch, err := readArrowComputePage(r)
+				if phaseMetrics != nil {
+					receiveNanos += time.Since(started).Nanoseconds()
+				}
 				if err != nil {
 					return err
 				}
@@ -976,7 +999,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 						}
 					}
 				}
-				return consume(batch, limit)
+				if phaseMetrics == nil {
+					return consume(batch, limit)
+				}
+				started = time.Now()
+				err = consume(batch, limit)
+				mergeNanos += time.Since(started).Nanoseconds()
+				return err
 			})
 			if err != nil {
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
@@ -1009,6 +1038,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
 				"partial_groups": partialGroups, "build_ns": buildNanos,
 				"probe_and_merge_ns": time.Since(probeStart).Nanoseconds()})
+		}
+		if phaseMetrics != nil {
+			phaseMetrics.nativeGroupReceiveNanos.Add(receiveNanos)
+			phaseMetrics.nativeGroupMergeNanos.Add(mergeNanos)
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
@@ -1155,6 +1188,17 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		capture.groups, used, err = mergeArrowFixedGroupStates(ctx, bound, aggs, read)
 		return nil, used, err
+	}
+	if typedSum {
+		groups, used, err = mergeNativeTypedSum(ctx, bound, aggs, typedSumResult, read)
+		if used && err == nil {
+			if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+				m.nativeTypedSumMergePlans.Add(1)
+				m.nativeTypedSumMergeGroups.Add(int64(len(groups)))
+				m.nativeTypedSumReductionsShared.Add(int64(len(aggs) - 1))
+			}
+		}
+		return groups, used, err
 	}
 	if len(grouping) == 0 && windowRows != nil {
 		if layout, ok := bindCompactSharedDecimalGroups(ctx, plan, bound, program, aggs); ok {
