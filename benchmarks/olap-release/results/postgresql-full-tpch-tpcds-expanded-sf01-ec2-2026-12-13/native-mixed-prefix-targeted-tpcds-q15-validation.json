@@ -1,0 +1,96 @@
+{
+  "arm64_rust_tests": [
+    "mixed_text_prefix_in",
+    "mixed_where_arms"
+  ],
+  "arms": {
+    "0": {
+      "median_ms": 160.5511324999611,
+      "official_timed_ms": [
+        161.9334129999288,
+        160.02199900003689,
+        160.91202799998428,
+        160.57857599992076,
+        157.06680899995717,
+        162.1024439999701,
+        160.13898999995035,
+        158.2246819999682,
+        160.9811499999978,
+        160.52368900000147,
+        157.4992429999611,
+        161.38938899996447
+      ],
+      "untimed_allocated_bytes": [
+        68300256,
+        68302792
+      ],
+      "work_per_execution": {
+        "ipc_bytes": 744640,
+        "managed_mixed_where_groups": 0,
+        "managed_mixed_where_leaves": 0,
+        "managed_mixed_where_plans": 0,
+        "managed_mixed_where_prefix_plans": 0,
+        "managed_multi_join_plans": 0,
+        "managed_table_join_build_pages": 0,
+        "managed_table_join_probe_pages": 0,
+        "wire_batches": 5
+      }
+    },
+    "1": {
+      "median_ms": 10.516403499991611,
+      "official_timed_ms": [
+        10.364661000039632,
+        10.80083099998319,
+        10.376545999974951,
+        10.551931999998487,
+        10.853389999965657,
+        10.648153000033744,
+        12.011897999968824,
+        10.376298999972278,
+        10.665562999975009,
+        9.919572999933735,
+        10.480874999984735,
+        10.137030000009872
+      ],
+      "untimed_allocated_bytes": [
+        1825888,
+        1839584
+      ],
+      "work_per_execution": {
+        "ipc_bytes": 0,
+        "managed_mixed_where_groups": 1,
+        "managed_mixed_where_leaves": 3,
+        "managed_mixed_where_plans": 1,
+        "managed_mixed_where_prefix_plans": 1,
+        "managed_multi_join_plans": 1,
+        "managed_table_join_build_pages": 9,
+        "managed_table_join_probe_pages": 2,
+        "wire_batches": 1
+      }
+    }
+  },
+  "canonical_tables": 24,
+  "driver": "090c8e7b087d3d72561613ff938a7b7baea75841",
+  "driver_review": "cf26be61b889e09a0623629134e12cc7097e2522",
+  "focused_go_passed": 5,
+  "independently_matched_postgresql": true,
+  "missing_local_rust_receipt_recovered_from_completed_invocation": true,
+  "module": "3c75d3c008e4a78bfcaedb38b4114a79cc83afa0",
+  "module_review": "2beb378671ffd813aa8724cd17d9940124fce41d",
+  "normalized_result_sha256": "d3011cb2ed68eb0ee86279254724c5a319236533eefa470b71c40c187363125e",
+  "official_abba_timed_samples": 24,
+  "official_four_engines_passed": true,
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 12.61,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T04:13:40.494642+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_official_median_ms": 15.40316799997754,
+  "query_sha256": "7e7cc81e4eb44752d10c47af788a364f70bcd647d70b4329452c1b567929f833",
+  "rows": 33,
+  "software_package_passed": true,
+  "sole_gate": "REDIS_ARROW_MIXED_WHERE_PREFIX_ARMS"
+}

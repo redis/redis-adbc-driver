@@ -42,6 +42,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1116,6 +1117,7 @@ type lazyRelation struct {
 	up                   int
 	scopes               []*scope
 	begin                func()
+	arrowJoinedUnion     bool
 	arrowJoinProjection  bool
 	arrowPrefixAggregate bool
 }
@@ -1184,6 +1186,16 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 			return meta, nil
 		}
 	}
+	target, _ := ctx.Value(arrowJoinedUnionSourceKey{}).(*SelectStmt)
+	joinedUnion := target != nil && target == sel && key == sel
+	if joinedUnion && e.canDeferJoinedUnionSum(ctx, plan) {
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			sq.plan = plan
+			meta.lazy = &lazyRelation{sq: sq, scopes: slices.Clone(e.scopes), arrowJoinedUnion: true}
+		}
+		return meta, err
+	}
 	// Only a single consumer may constrain this deferred relation. Shared
 	// WITH definitions retain their once-only, complete materialization.
 	if e.cteAllowsFacts(key) && containsDeferredUnion(plan) && e.deferredUnionSafe(ctx, plan) {
@@ -1194,6 +1206,11 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 				names[i] = c.Name
 			}
 			meta.view = &lazyView{plan: plan, names: names, unionDemand: true}
+			// Four-SUM native admission is optional. Keep the ordinary
+			// bounded union demand path available to its grouped consumer.
+			if joinedUnion && len(plan.items) == joinedUnionFourSumSlots && os.Getenv(joinedUnionFourSumOption) == "1" {
+				_, meta.view.arrowJoinedUnionFourSums = e.joinedUnionFourSumLeaves(ctx, plan)
+			}
 		}
 		return meta, err
 	}

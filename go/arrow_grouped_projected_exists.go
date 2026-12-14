@@ -10,32 +10,35 @@ import (
 
 var errProjectedExistsRows = errors.New("projected EXISTS candidate limit exceeded")
 
-// A selective outer range can collect all requested keys in one bounded
-// pass. The module checks the inner column comparison on its projection,
-// so grouping reads qualifying outer rows without fetching their inner HASHes.
-func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *selectPlan, aggs []*Func,
-	params []Value,
-) ([]aggGroup, bool, error) {
+type groupedProjectedExistsBinding struct {
+	witness semiWitnessPlan
+	bounds  []Expr
+	key     string
+	group   columnMeta
+	compact bool
+}
+
+func (e *executor) bindGroupedProjectedExists(ctx context.Context, plan *selectPlan, aggs []*Func) *groupedProjectedExistsBinding {
 	meta := plan.meta
 	if !managedSegmentReadsAllowed(ctx) || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_KEY_WITNESS") ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_GROUPED_PROJECTED_EXISTS") ||
 		meta == nil || !e.scalarCohortSource(ctx, meta) || meta.SnapshotOverlay || len(meta.SnapshotSegments) != 0 ||
 		len(plan.sel.GroupBy) != 1 || plan.grouping != nil || len(plan.outerAggs) != 0 || len(aggs) != 1 {
-		return nil, false, nil
+		return nil
 	}
 	direct, ok := e.store.client.(*directRedisClient)
 	if !ok || e.store.flexEnabled() {
-		return nil, false, nil
+		return nil
 	}
 	compact := direct.segmentCompactKeyWitness && arrowReadOptimizationEnabled("REDIS_ARROW_COMPACT_KEY_WITNESS")
 	if !compact && !direct.segmentKeyWitness {
-		return nil, false, nil
+		return nil
 	}
 	count := aggs[0]
 	group, grouped := arrowFixedColumn(meta, plan.sel.GroupBy[0])
 	if !grouped || count.Name != "COUNT" || !count.Star || count.Distinct ||
 		count.Filter != nil || len(count.OrderBy) != 0 || count.WithinGroup {
-		return nil, false, nil
+		return nil
 	}
 
 	var exists *Subquery
@@ -48,26 +51,46 @@ func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *select
 		}
 	}
 	if exists == nil || !projectedExistsRange(meta, rangeTerms) {
-		return nil, false, nil
+		return nil
 	}
 	witness, ok := e.bindProjectedSemiWitness(ctx, exists, true)
 	if !ok {
-		return nil, false, nil
+		return nil
 	}
 	key := exists.semi.outer[0]
 	if key.up != 0 {
-		return nil, false, nil
+		return nil
 	}
 	for name := range aggregateRepresentativeNeed(plan, aggs) {
 		if name != key.name && name != group.Name {
-			return nil, false, nil
+			return nil
 		}
 	}
-	if groups, used, err := e.arrowNativePositiveExists(ctx, plan, witness, andAll(rangeTerms), key.name, aggs, params); used || err != nil {
-		return groups, used, err
-	}
+	return &groupedProjectedExistsBinding{witness: witness, bounds: rangeTerms, key: key.name, group: group, compact: compact}
+}
 
-	where, err := e.planWhere(ctx, andAll(rangeTerms), meta, params)
+// A selective outer range can collect all requested keys in one bounded
+// pass. The module checks the inner column comparison on its projection,
+// so grouping reads qualifying outer rows without fetching their inner HASHes.
+func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *selectPlan, aggs []*Func,
+	params []Value, nativeAttempted bool,
+) ([]aggGroup, bool, error) {
+	bound := e.bindGroupedProjectedExists(ctx, plan, aggs)
+	if bound == nil {
+		return nil, false, nil
+	}
+	meta := plan.meta
+	witness, key, group, count := bound.witness, bound.key, bound.group, aggs[0]
+	exists := witness.sq
+	rangeWhere := andAll(bound.bounds)
+	if !nativeAttempted {
+		if groups, used, err := e.arrowNativePositiveExists(ctx, plan, witness, rangeWhere, key, aggs, params); used || err != nil {
+			return groups, used, err
+		}
+	}
+	direct := e.store.client.(*directRedisClient)
+
+	where, err := e.planWhere(ctx, rangeWhere, meta, params)
 	if err != nil {
 		return nil, false, nil
 	}
@@ -77,7 +100,7 @@ func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *select
 	if where.query == "*" {
 		return nil, false, nil
 	}
-	need := map[string]bool{key.name: true, group.Name: true}
+	need := map[string]bool{key: true, group.Name: true}
 	var rows []map[string]Value
 	err = e.scanPages(ctx, scanRequest{meta: meta, where: where, need: need}, params,
 		func(page []map[string]Value) error {
@@ -94,7 +117,7 @@ func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *select
 		return nil, true, err
 	}
 	value := func(i int, name string) Value { return rows[i][name] }
-	if !e.readProjectedSemiWitnesses(ctx, []semiWitnessPlan{witness}, len(rows), value, compact, direct.segmentKeyWitness) {
+	if !e.readProjectedSemiWitnesses(ctx, []semiWitnessPlan{witness}, len(rows), value, bound.compact, direct.segmentKeyWitness) {
 		return nil, false, nil
 	}
 
@@ -110,7 +133,7 @@ func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *select
 		if err := cancelled(ctx); err != nil {
 			return nil, true, err
 		}
-		id := row[key.name]
+		id := row[key]
 		if id.Null {
 			continue
 		}

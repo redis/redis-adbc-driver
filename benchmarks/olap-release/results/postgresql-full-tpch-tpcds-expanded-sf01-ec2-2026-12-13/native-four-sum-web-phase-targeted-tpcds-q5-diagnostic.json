@@ -1,0 +1,167 @@
+{
+  "canonical_source_tables": 24,
+  "effective_profile": {
+    "aggregate_pushdown": "exact",
+    "backend": "arrow",
+    "compute": true,
+    "module_revision": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+    "optimization_env_sha256": "72f12d64c82e0046c25f1b21fdfc8579c05b46694cf80981d9954cf10139537f",
+    "profile": "fastest",
+    "projection_sha256": "f90b9f87c25453553ed2288285b82fd999c351be31f18989d5faae28042f2d16"
+  },
+  "go_checks": {
+    "exit_code": 0,
+    "passed": {
+      "TestArrowJoinedUnionFourSumsLive": true,
+      "TestJoinedUnionFourSumTargetsOnlyFirstUnion": true,
+      "TestJoinedUnionFourSumWideDimensionBounds": true
+    },
+    "pre_timing_pure": {
+      "exit_code": 0,
+      "proved": true,
+      "selected_count": 2,
+      "tests": {
+        "TestJoinedUnionFourSumTargetsOnlyFirstUnion": true,
+        "TestJoinedUnionFourSumWideDimensionBounds": true
+      }
+    },
+    "proved": true,
+    "selected_count": 3
+  },
+  "module_preflight": {
+    "capability": {
+      "exact_command": "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+      "tls_verified": true,
+      "verified_commands": [
+        "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+        "ARROW.SEGMENT.TABLEJOIN.PLAN.V15",
+        "ARROW.SEGMENT.PUT.V2"
+      ]
+    },
+    "mapping": {
+      "compiled_matches_active_mappings": 4,
+      "module_binary_sha256": "19ee0e91cf6fa5cbc321b7862376cb2767f875cc5b2392fe9af308b971ee862e",
+      "module_revision": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+      "source_tree_sha256": "5d5574c06ab3c3f334f2d96505b7fb08608a14528049b383fa06fe563e3a4331"
+    },
+    "module_source": {
+      "files": 50,
+      "revision": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+      "source_tree_sha256": "5d5574c06ab3c3f334f2d96505b7fb08608a14528049b383fa06fe563e3a4331"
+    },
+    "rust_and_package": {
+      "package_exit": 0,
+      "platform": "linux/arm64",
+      "rust_exit": 0,
+      "rust_focus": "v16_build_bitmap",
+      "rust_named": {
+        "v16_build_bitmap_precedes_fanout_and_sparse_ack_and_preserves_duplicates": true,
+        "v16_build_bitmap_rejects_invalid_wire_and_legacy_versions": true,
+        "v16_build_bitmap_rejects_physical_decimal_even_at_scale_zero": true
+      },
+      "rust_passed": 3
+    },
+    "serializer": "568c2156f02cd46a8cca8e5bf8c4226990a97d10dc7f3d6eb84a5a33d164d2ad"
+  },
+  "observer_read": {
+    "exact_postgresql": true,
+    "full_ordered_result_sha256": "37c14f834bc8ac88a2d024412410e0b48bd569c99cd9dbe0eae3fa56f8676313",
+    "full_result_rows": 100,
+    "independent_pg_web_counts": [
+      15,
+      48,
+      48,
+      80,
+      48,
+      48,
+      48,
+      841,
+      2
+    ],
+    "phase_metrics": {
+      "web_union_aggregate_calls": 1,
+      "web_union_aggregate_input_ns": 36360189,
+      "web_union_aggregate_output_rows": 2,
+      "web_union_cte_calls": 1,
+      "web_union_cte_ns": 42568339,
+      "web_union_cte_rows": 2,
+      "web_union_finalize_ns": 16037,
+      "web_union_groups": 2,
+      "web_union_leaf_0_eager": 1,
+      "web_union_leaf_0_ipc_bytes": 133280,
+      "web_union_leaf_0_ns": 18115157,
+      "web_union_leaf_0_outer_leaf_candidate_rows": 0,
+      "web_union_leaf_0_outer_leaf_demands": 0,
+      "web_union_leaf_0_outer_leaf_fact_rows": 0,
+      "web_union_leaf_0_rows": 841,
+      "web_union_leaf_0_streamed": 0,
+      "web_union_leaf_0_wire_batches": 1,
+      "web_union_leaf_1_eager": 1,
+      "web_union_leaf_1_ipc_bytes": 17488,
+      "web_union_leaf_1_ns": 5970898,
+      "web_union_leaf_1_outer_leaf_candidate_rows": 0,
+      "web_union_leaf_1_outer_leaf_demands": 0,
+      "web_union_leaf_1_outer_leaf_fact_rows": 0,
+      "web_union_leaf_1_rows": 48,
+      "web_union_leaf_1_streamed": 0,
+      "web_union_leaf_1_wire_batches": 2
+    },
+    "phase_qualified": true,
+    "query": "5",
+    "raw_route": {
+      "ipc_bytes": 155008,
+      "managed_table_join_plans": 4,
+      "outer_leaf_candidate_rows": 0,
+      "outer_leaf_demands": 0,
+      "outer_leaf_fact_rows": 0,
+      "rows": 907,
+      "wire_batches": 9
+    },
+    "untimed": true
+  },
+  "ordinary_reference_medians_seconds": {
+    "clickhouse": 0.05061653500001739,
+    "duckdb": 0.012303814999995666,
+    "postgresql": 0.04231598600006237,
+    "redis": 0.07512522100000751
+  },
+  "original_sha256": {
+    "cleanup-receipt.json": "1334187002c48d056b11bde84ed709ba8570c9107df880f4fe755a03838af8fd",
+    "ec2-main/tpcds/queries.jsonl": "06d4115de5a1b20ad419993f4d2fc0610bdac16597ff6e834aab4a9d8828206d",
+    "q35-v16-live-and-rust-preflight.json": "f1687e1598c1e11c174f1db738570fcec7a964d07d6e655ddbde575387246514",
+    "q5-four-sum-go3.json": "90c9ea4b303ea51ecbd3ec4dd3c8aabf37e328a0a5c4e4f1cee1172a23260d74",
+    "q5-web-untimed-numeric-phases.json": "8b931eb00747c5fc337761c31bd058e46a30473f5d5f903b959ad9534600864b",
+    "q5-web-untimed-original-transport.json": "3884ad1b28b9699ba1ce068c51f34d5353bf3c5c7cf270245df686817125858a",
+    "stage.json": "0394994d387fcb73caf7bcf08131effa72ded815b15a5c59db0c407d7021d388",
+    "verified-tpcds.json": "27c40daeba314990ce3c1c4aa49a701ba2e8a06a832eea71125d956e8c2a71c2"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 12.09,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T11:23:43.271501+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "revision": {
+    "driver_source_commit": "9bd39273cff10f7c3b8d006e519ffcc05089f55a",
+    "module_binary_sha256": "19ee0e91cf6fa5cbc321b7862376cb2767f875cc5b2392fe9af308b971ee862e",
+    "module_source_commit": "295e8390d40833419f1e1968f15ef5a687f48cfe"
+  },
+  "runtime": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "scope": "TPC-DS SF 0.1 Q5 untimed web-union branch diagnosis with four native SUM arms fixed"
+}

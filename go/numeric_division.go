@@ -14,7 +14,37 @@
 
 package redis
 
-import "math/big"
+import (
+	"math/big"
+	"strconv"
+)
+
+func decimalDivisionLeading(n *big.Int, scale int32) (int32, int64) {
+	if !n.IsInt64() || scale < -maxNumericIntDigits || scale > maxNumericScale {
+		return decimalLeading(n, scale)
+	}
+	if n.Sign() == 0 {
+		return 0, 0
+	}
+	// The normalized base-10000 digit contains the first one to four
+	// coefficient digits, with trailing zeroes when the coefficient is shorter.
+	var scratch [20]byte // every int64 including its optional sign fits
+	digits := strconv.AppendInt(scratch[:0], n.Int64(), 10)
+	if digits[0] == '-' {
+		digits = digits[1:]
+	}
+	weight := int32(floorDiv(int64(int32(len(digits))-scale-1), 4))
+	shift := scale + weight*4
+	width := int32(len(digits)) - max(shift, 0)
+	var leading int64
+	for _, digit := range digits[:width] {
+		leading = leading*10 + int64(digit-'0')
+	}
+	for ; shift < 0; shift++ {
+		leading *= 10
+	}
+	return weight, leading
+}
 
 // divideDecimal follows PostgreSQL's select_div_scale: at least 16 significant
 // decimal digits, without reducing either operand's fractional precision.
@@ -22,29 +52,30 @@ func divideDecimal(a *big.Int, as int32, b *big.Int, bs int32) (Value, error) {
 	if b.Sign() == 0 {
 		return Value{}, stateErr(stateDivisionByZero, "division by zero")
 	}
-	w1, d1 := decimalLeading(a, as)
-	w2, d2 := decimalLeading(b, bs)
+	w1, d1 := decimalDivisionLeading(a, as)
+	w2, d2 := decimalDivisionLeading(b, bs)
 	weight := w1 - w2
 	if d1 <= d2 {
 		weight--
 	}
 	scale := min(max(16-weight*4, as, bs, 0), int32(maxNumericScale))
-	numerator := new(big.Int).Abs(a)
-	denominator := new(big.Int).Abs(b)
-	if shift := bs - as + scale; shift >= 0 {
-		numerator.Mul(numerator, pow10(shift))
-	} else {
-		denominator.Mul(denominator, pow10(-shift))
+	// Scale one operand into local storage. QuoRem truncates toward zero,
+	// so one signed unit adjusts a half tie away from zero.
+	numerator, denominator := a, b
+	var scaled, remainder big.Int
+	if shift := bs - as + scale; shift > 0 {
+		numerator = scaled.Mul(a, pow10(shift))
+	} else if shift < 0 {
+		denominator = scaled.Mul(b, pow10(-shift))
 	}
-	q, rem := new(big.Int).QuoRem(numerator, denominator, new(big.Int))
-	if new(big.Int).Lsh(rem, 1).Cmp(denominator) >= 0 {
-		q.Add(q, big.NewInt(1))
+	q := new(big.Int)
+	q.QuoRem(numerator, denominator, &remainder)
+	if remainder.Lsh(&remainder, 1).CmpAbs(denominator) >= 0 {
+		q.Add(q, big.NewInt(int64(a.Sign()*b.Sign())))
 	}
-	if a.Sign()*b.Sign() < 0 {
-		q.Neg(q)
-	}
-	if int64(decimalDigits(q))-int64(scale) > maxNumericIntDigits {
+	digits := decimalDigits(q)
+	if int64(digits)-int64(scale) > maxNumericIntDigits {
 		return Value{}, stateErr(stateNumericRange, "numeric value out of range")
 	}
-	return decimalValue(q, max(decimalDigits(q), scale, 1), scale), nil
+	return decimalValue(q, max(digits, scale, 1), scale), nil
 }

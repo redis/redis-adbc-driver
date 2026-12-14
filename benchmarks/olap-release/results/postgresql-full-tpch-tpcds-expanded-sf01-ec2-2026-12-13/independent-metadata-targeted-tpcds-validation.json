@@ -1,0 +1,1093 @@
+{
+  "canonical_source_tables": 24,
+  "cleanup": {
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "focused_go_tests": {
+    "TestBatchPinnedJoinReadiness": true,
+    "TestEarlyEmptyJoinSkipsCTEMaterialization": true,
+    "TestSnapshotEarlyEmptyMetadataReissuesGET": false,
+    "TestSnapshotJoinMetadataNativeAbsenceDeniedAndUncertain": true,
+    "TestSnapshotJoinMetadataProofDispatches": true,
+    "TestSnapshotJoinValidationErrorPrecedence": true,
+    "TestSnapshotJoinValidationFewerPipelinesSameCommands": true
+  },
+  "focused_unit_failure": "The synthetic NOPERM reply included a raw value. The test expected an empty value. The ordinary metadata binding discards a raw value when the reply carries an error.",
+  "four_engine_validation": true,
+  "projection_sha256": "139f99c396487715f90f3bb94781e8078d19a28d259d59bddc617d0012863a76",
+  "queries": {
+    "37": {
+      "cases": [
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "0"
+          },
+          "query_sha256": "f0c4d121766f5112a92cd2f6c14cec3ee28d689431e3d155ae521c53d9c80d21",
+          "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+          "rows": 0,
+          "timed_seconds": [
+            0.011393153999961214,
+            0.011493164999990313,
+            0.010848081000006005
+          ],
+          "work": [
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "f0c4d121766f5112a92cd2f6c14cec3ee28d689431e3d155ae521c53d9c80d21",
+          "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+          "rows": 0,
+          "timed_seconds": [
+            0.009785239999985151,
+            0.00978234799998745,
+            0.009563182999954734
+          ],
+          "work": [
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "f0c4d121766f5112a92cd2f6c14cec3ee28d689431e3d155ae521c53d9c80d21",
+          "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+          "rows": 0,
+          "timed_seconds": [
+            0.009866465000015978,
+            0.009842697000010503,
+            0.009681129999989935
+          ],
+          "work": [
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "0"
+          },
+          "query_sha256": "f0c4d121766f5112a92cd2f6c14cec3ee28d689431e3d155ae521c53d9c80d21",
+          "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+          "rows": 0,
+          "timed_seconds": [
+            0.011810869999976603,
+            0.011296832000027734,
+            0.011312497000005806
+          ],
+          "work": [
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            }
+          ]
+        }
+      ],
+      "gates": [
+        "REDIS_ARROW_BATCH_JOIN_READINESS",
+        "REDIS_ARROW_BATCH_JOIN_METADATA"
+      ],
+      "postgresql_full_fetch_median_ms": 1.554693999992196,
+      "redis_full_fetch_median_ms": {
+        "0": 11.35282549998351,
+        "1": 9.783793999986301
+      }
+    },
+    "82": {
+      "cases": [
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "0"
+          },
+          "query_sha256": "42c0e8eca7c86ddd36c3a1545106cb443c0173e560666f3d1cf62e1086de90f7",
+          "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+          "rows": 0,
+          "timed_seconds": [
+            0.01119655099995498,
+            0.010643506000008074,
+            0.010706942000012987
+          ],
+          "work": [
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "42c0e8eca7c86ddd36c3a1545106cb443c0173e560666f3d1cf62e1086de90f7",
+          "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+          "rows": 0,
+          "timed_seconds": [
+            0.010443194999993466,
+            0.0096744720000288,
+            0.009658826000020326
+          ],
+          "work": [
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "42c0e8eca7c86ddd36c3a1545106cb443c0173e560666f3d1cf62e1086de90f7",
+          "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+          "rows": 0,
+          "timed_seconds": [
+            0.009274508999965292,
+            0.009648679000008542,
+            0.009963479000020925
+          ],
+          "work": [
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 2,
+              "snapshot_metadata_value_pipelines": 2,
+              "snapshot_readiness_pipelines": 1,
+              "wire_batches": 1
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "0"
+          },
+          "query_sha256": "42c0e8eca7c86ddd36c3a1545106cb443c0173e560666f3d1cf62e1086de90f7",
+          "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+          "rows": 0,
+          "timed_seconds": [
+            0.0109908770000402,
+            0.01124798699999019,
+            0.01145032100004073
+          ],
+          "work": [
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            },
+            {
+              "ipc_bytes": 9032,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 1
+            }
+          ]
+        }
+      ],
+      "gates": [
+        "REDIS_ARROW_BATCH_JOIN_READINESS",
+        "REDIS_ARROW_BATCH_JOIN_METADATA"
+      ],
+      "postgresql_full_fetch_median_ms": 1.4939160000153606,
+      "redis_full_fetch_median_ms": {
+        "0": 11.09371399999759,
+        "1": 9.666649000024563
+      }
+    },
+    "90": {
+      "cases": [
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "866f422328ea50014e2704a9514ea537f3d93376e3941d39859a293f4c1b67e6",
+          "result_sha256": "d636687809dd7f98ebb82c575ee742a3c09deda1326838dcb1001791e538c502",
+          "rows": 1,
+          "timed_seconds": [
+            0.011649943000008989,
+            0.011681101000021954,
+            0.01158244300000888
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "866f422328ea50014e2704a9514ea537f3d93376e3941d39859a293f4c1b67e6",
+          "result_sha256": "d636687809dd7f98ebb82c575ee742a3c09deda1326838dcb1001791e538c502",
+          "rows": 1,
+          "timed_seconds": [
+            0.010365988999978981,
+            0.011599639999985811,
+            0.010811213000010866
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 2,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 2,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 2,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 2,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "866f422328ea50014e2704a9514ea537f3d93376e3941d39859a293f4c1b67e6",
+          "result_sha256": "d636687809dd7f98ebb82c575ee742a3c09deda1326838dcb1001791e538c502",
+          "rows": 1,
+          "timed_seconds": [
+            0.011280797999972947,
+            0.010890453999991223,
+            0.01048473200000899
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 2,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 2,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 2,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 2,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "866f422328ea50014e2704a9514ea537f3d93376e3941d39859a293f4c1b67e6",
+          "result_sha256": "d636687809dd7f98ebb82c575ee742a3c09deda1326838dcb1001791e538c502",
+          "rows": 1,
+          "timed_seconds": [
+            0.0118071029999669,
+            0.012060420000011618,
+            0.011890577999963625
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 4,
+              "snapshot_metadata_value_pipelines": 4,
+              "snapshot_readiness_pipelines": 4,
+              "wire_batches": 0
+            }
+          ]
+        }
+      ],
+      "gates": [
+        "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA"
+      ],
+      "postgresql_full_fetch_median_ms": 1.5959739999971134,
+      "redis_full_fetch_median_ms": {
+        "0": 11.744101999994427,
+        "1": 10.850833500001045
+      }
+    },
+    "94": {
+      "cases": [
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "80a9b35787c2d5cbe566cabf5e8f273cd40efa451617c9f8a57892ac5925e512",
+          "result_sha256": "1ea1a8ae1421aee77bdfed22a789bd0005593e4732e9bd480c90228826d9a086",
+          "rows": 1,
+          "timed_seconds": [
+            0.01336903299994674,
+            0.012737106000031417,
+            0.012767683999982182
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "80a9b35787c2d5cbe566cabf5e8f273cd40efa451617c9f8a57892ac5925e512",
+          "result_sha256": "1ea1a8ae1421aee77bdfed22a789bd0005593e4732e9bd480c90228826d9a086",
+          "rows": 1,
+          "timed_seconds": [
+            0.012822253000024375,
+            0.01312596999997595,
+            0.012058681000041815
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "80a9b35787c2d5cbe566cabf5e8f273cd40efa451617c9f8a57892ac5925e512",
+          "result_sha256": "1ea1a8ae1421aee77bdfed22a789bd0005593e4732e9bd480c90228826d9a086",
+          "rows": 1,
+          "timed_seconds": [
+            0.012801391999971656,
+            0.012039234999974724,
+            0.012414511000031325
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "80a9b35787c2d5cbe566cabf5e8f273cd40efa451617c9f8a57892ac5925e512",
+          "result_sha256": "1ea1a8ae1421aee77bdfed22a789bd0005593e4732e9bd480c90228826d9a086",
+          "rows": 1,
+          "timed_seconds": [
+            0.013323656000011397,
+            0.013201407999986259,
+            0.012021366999988459
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            }
+          ]
+        }
+      ],
+      "gates": [
+        "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA"
+      ],
+      "postgresql_full_fetch_median_ms": 2.562135000005128,
+      "redis_full_fetch_median_ms": {
+        "0": 12.98454599998422,
+        "1": 12.60795150000149
+      }
+    },
+    "95": {
+      "cases": [
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "925f3944c0eeec6d675aef6599375671e06f1c320a90efbbdda89d5f91b6283c",
+          "result_sha256": "1ea1a8ae1421aee77bdfed22a789bd0005593e4732e9bd480c90228826d9a086",
+          "rows": 1,
+          "timed_seconds": [
+            0.014136620999977367,
+            0.014299471000015274,
+            0.01530603600002678
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "925f3944c0eeec6d675aef6599375671e06f1c320a90efbbdda89d5f91b6283c",
+          "result_sha256": "1ea1a8ae1421aee77bdfed22a789bd0005593e4732e9bd480c90228826d9a086",
+          "rows": 1,
+          "timed_seconds": [
+            0.013340185000004112,
+            0.01305068599998549,
+            0.012835361999975703
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "1",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "925f3944c0eeec6d675aef6599375671e06f1c320a90efbbdda89d5f91b6283c",
+          "result_sha256": "1ea1a8ae1421aee77bdfed22a789bd0005593e4732e9bd480c90228826d9a086",
+          "rows": 1,
+          "timed_seconds": [
+            0.013767690999998194,
+            0.013087010999981885,
+            0.014057325000010223
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 1,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            }
+          ]
+        },
+        {
+          "flag": "0",
+          "optimizer_flags": {
+            "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA": "0",
+            "REDIS_ARROW_BATCH_JOIN_METADATA": "1",
+            "REDIS_ARROW_BATCH_JOIN_READINESS": "1"
+          },
+          "query_sha256": "925f3944c0eeec6d675aef6599375671e06f1c320a90efbbdda89d5f91b6283c",
+          "result_sha256": "1ea1a8ae1421aee77bdfed22a789bd0005593e4732e9bd480c90228826d9a086",
+          "rows": 1,
+          "timed_seconds": [
+            0.014521997000031206,
+            0.014129896000042663,
+            0.014731729000004634
+          ],
+          "work": [
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            },
+            {
+              "ipc_bytes": 0,
+              "snapshot_early_empty_metadata_pipelines": 0,
+              "snapshot_metadata_bucket_pipelines": 5,
+              "snapshot_metadata_value_pipelines": 5,
+              "snapshot_readiness_pipelines": 5,
+              "wire_batches": 0
+            }
+          ]
+        }
+      ],
+      "gates": [
+        "REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA"
+      ],
+      "postgresql_full_fetch_median_ms": 2.4486390000220126,
+      "redis_full_fetch_median_ms": {
+        "0": 14.41073400002324,
+        "1": 13.213597999992999
+      }
+    }
+  },
+  "revision": {
+    "driver_source_commit": "60c12788876848545bb25d7fb4bbe72bd977758b",
+    "module_binary_sha256": "95712efff19187cb581e4f9cb177a2dbaa896dd88f23c2eca70489b299d41939",
+    "module_source_commit": "1997037c80eb150ea27fdeb427ffbb3f430d7de0"
+  },
+  "suite": "tpcds"
+}

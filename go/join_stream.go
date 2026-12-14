@@ -639,6 +639,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		}
 		shape.newEnv = e.residualEnvs(ctx, types, params)
 	}
+	var completeFactDemand Expr
 	// scanItemWhere reads item i's need columns through filters. Every
 	// consumer copies the rows it keeps and changes none (a dimension's
 	// starDimRows, the date guards, the serial probe's merges, the spill
@@ -653,6 +654,10 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		}
 		if wp.none {
 			return nil
+		}
+		if i == shape.fact && completeFactDemand != nil && len(filters) == 1 &&
+			filters[0] == completeFactDemand && wp.residual == completeFactDemand {
+			wp.completeStreamFactCandidates = true
 		}
 		sub := scanRequest{meta: view, where: wp, need: need, rowPool: &scanRowPool{}}
 		if it.base.view != nil || !it.base.isMem {
@@ -776,6 +781,14 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			})...)
 		}
 	}
+	outerLeaf := -1
+	if prepared == nil && !factFirst && !checkPair {
+		outerLeaf = e.outerLeafDemandIndex(ctx, shape, jp, ways)
+		if outerLeaf >= 0 {
+			order = append(slices.DeleteFunc(order, func(d int) bool { return d == outerLeaf }), outerLeaf)
+		}
+	}
+	outerLeafApplied := false
 	sideways := 0
 	// A large fact's demand limits depend only on stored row counts, so the
 	// fact's candidate read may start before the last dimensions are read.
@@ -916,6 +929,28 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 				dim.rows.add(row, dim.dimCols, shape.outNeed)
 			}
 			return nil
+		}
+		if d == outerLeaf {
+			buffered, request, err := e.readOuterLeafDemand(ctx, shape, jp, dim, params)
+			if err != nil {
+				return true, err
+			}
+			if request != nil {
+				err = e.scanPages(ctx, *request, params, keep)
+				if err == errStarDimensionCap {
+					return false, nil
+				}
+				if err != nil {
+					return true, err
+				}
+				facts, factFirst, outerLeafApplied, factKeyed = buffered, true, true, 1
+				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+					m.outerLeafDemands.Add(1)
+					m.outerLeafFactRows.Add(int64(len(facts)))
+					m.outerLeafCandidateRows.Add(int64(branchRows[d]))
+				}
+				continue
+			}
 		}
 		var err error
 		if dim.branch != nil {
@@ -1075,6 +1110,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		if factFirst {
 			plan["fact_first_rows"], plan["fact_keyed_dimensions"] = len(facts), factKeyed
 		}
+		if outerLeafApplied {
+			plan["outer_leaf_demand"] = true
+		}
 		if sink != nil {
 			plan["transient_rows"] = true
 		}
@@ -1098,6 +1136,10 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			return true, err
 		}
 		if demand != nil {
+			if prepared == nil && spill == nil && originalFact == nil &&
+				e.completeStreamFactCandidates(ctx, shape, jp.items[shape.fact], fact, demand) {
+				completeFactDemand = demand
+			}
 			shape.filters[shape.fact] = append(shape.filters[shape.fact], demand)
 		}
 	}

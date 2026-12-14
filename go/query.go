@@ -54,10 +54,11 @@ const exactDoubleLimit = 1 << 53
 // wherePlan is the part of a WHERE clause answered by the index plus the
 // residual predicate evaluated by the driver on fetched rows.
 type wherePlan struct {
-	starRange bool // query includes a prepared inner dimension range
-	original  Expr // full overlay predicate for authoritative-directory fallback
-	query     string
-	residual  Expr
+	starRange                    bool // query includes a prepared inner dimension range
+	completeStreamFactCandidates bool // use complete candidates only with the existing serial HASH filter
+	original                     Expr // full overlay predicate for authoritative-directory fallback
+	query                        string
+	residual                     Expr
 	// keys is set for a direct lookup (WHERE __rowid = N): the rows are read
 	// straight from their HASHes without consulting the index.
 	keys []string
@@ -1136,6 +1137,9 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		if it.hashFilter != nil || req.need == nil {
 			it.hashCursor = e.openArrowHashCursor(ctx, it, req)
 		}
+		if req.where.completeStreamFactCandidates && it.hashFilter != nil && it.hashCursor == nil && it.candidates != nil {
+			it.candidates.preferCompleteSmallJoin()
+		}
 		return it, nil
 	}
 	if req.where.keys != nil {
@@ -1914,8 +1918,11 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	// join's rows are filtered here (TPC-H Q21).
 	probes := semiProbeSubqueries(req.where.residual)
 	sites := scalarProbeSites(req.where.residual)
-	if reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env); reused != nil &&
-		len(sites) == 1 && sites[0].sq == reused {
+	reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env)
+	if reused == nil {
+		reused = e.reuseJoinedScalarMinimum(ctx, req.meta.join, req.where.residual, source, env)
+	}
+	if reused != nil && len(sites) == 1 && sites[0].sq == reused {
 		sites = nil
 	}
 	// Every outer key is known here. With Flex, a semi-join built whole for
@@ -2344,6 +2351,9 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 // selectScanned reads the rows prepareScan planned, then computes windows,
 // sorts, limits and evaluates the select list.
 func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selectScan, params []Value) ([][]Value, error) {
+	if rows, used, err := e.selectSharedCTERankNeighbors(ctx, plan, sc.req, params); used || err != nil {
+		return rows, err
+	}
 	if rows, handled, err := e.tryArrowFilteredSelect(ctx, plan, sc, params); handled {
 		return rows, err
 	}
@@ -2586,11 +2596,27 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		return rows, err
 	}
 	meta := plan.meta
-	wp, err := e.planWhere(ctx, plan.sel.Where, meta, params)
-	if err != nil {
-		return nil, err
+	var aggs []*Func
+	var groups []aggGroup
+	var ok, nativeAttempted bool
+	var err error
+	if e.canTryBoundedPositiveSizing(ctx, plan, params) {
+		aggs = plan.aggregateCalls()
+		groups, ok, nativeAttempted, err = e.tryBoundedPositiveSizing(ctx, plan, aggs)
+		if err != nil {
+			return nil, err
+		}
 	}
-	aggs := plan.aggregateCalls()
+	var wp wherePlan
+	if !ok {
+		wp, err = e.planWhere(ctx, plan.sel.Where, meta, params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if aggs == nil {
+		aggs = plan.aggregateCalls()
+	}
 	if len(aggs) == 0 {
 		if rows, used, err := e.compactJoinedSet(ctx, plan, params); used || err != nil {
 			return rows, err
@@ -2599,12 +2625,17 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.compactFullJoinNullSums(ctx, plan, aggs)
+	if !ok {
+		groups, ok, err = e.compactFullJoinNullSums(ctx, plan, aggs)
+	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
 	}
 	if !ok && err == nil {
-		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params)
+		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params, nativeAttempted)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.arrowJoinedExistsBuildBitmap(ctx, plan, wp, aggs, params)
 	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
@@ -2682,10 +2713,19 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	if err != nil {
 		return nil, err
 	}
+	var distinctFinish *compactDistinctAntiFinish
 	if !ok {
-		groups, err = e.driverAggregate(ctx, plan, wp, aggs, params)
+		driverCtx := ctx
+		distinctFinish = e.bindCompactDistinctAntiFinish(ctx, plan, aggs)
+		if distinctFinish != nil {
+			driverCtx = context.WithValue(ctx, compactDistinctAntiFinishKey{}, distinctFinish)
+		}
+		groups, err = e.driverAggregate(driverCtx, plan, wp, aggs, params)
 		if err != nil {
 			return nil, err
+		}
+		if distinctFinish != nil && distinctFinish.rows != nil {
+			return distinctFinish.rows, nil
 		}
 	}
 	if len(plan.outerAggs) > 0 {
@@ -2700,6 +2740,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		}
 	}
 
+	var distinctOutputStart time.Time
+	if distinctFinish != nil && distinctFinish.legacyUsed {
+		distinctOutputStart = time.Now()
+	}
 	kept := groups
 	var phase *arrowHashScanMetrics
 	var started time.Time
@@ -2806,6 +2850,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	}
 	if phase != nil {
 		phase.nativeGroupOutputNanos.Add(time.Since(started).Nanoseconds())
+	}
+	if distinctFinish != nil && distinctFinish.legacyUsed {
+		distinctFinish.metrics.compactDistinctAntiOutputNanos.Add(
+			(distinctFinish.legacyMaterialized + time.Since(distinctOutputStart)).Nanoseconds())
 	}
 	return rows, nil
 }
@@ -3243,6 +3291,9 @@ func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp whe
 	}
 	if e.gpu != nil {
 		return e.serialDriverAggregate(ctx, plan, wp, aggs, params)
+	}
+	if groups, used, err := e.arrowGroupedMembership(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, err
 	}
 	if groups, handled, err := e.snapshotMetadataCount(ctx, plan, wp, aggs); handled {
 		return groups, err
