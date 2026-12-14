@@ -275,20 +275,22 @@ func TestArrowHashPipelineDrainsErrorAndReusesSocket(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		discard     bool
+		deep        bool
 		readTimeout time.Duration
 		readUpdates int
 	}{
-		{"keep independent replies", false, time.Second, 1},
-		{"discard later replies with fresh read timeout", true, time.Second, 2},
-		{"keep earlier statement deadline", true, time.Minute, 1},
+		{"keep independent replies", false, false, time.Second, 1},
+		{"discard later replies with fresh read timeout", true, false, time.Second, 2},
+		{"keep earlier statement deadline", true, false, time.Minute, 1},
+		{"four replies retain the first complete error", true, true, time.Second, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			testArrowHashPipelineDrainsError(t, tc.discard, tc.readTimeout, tc.readUpdates)
+			testArrowHashPipelineDrainsError(t, tc.discard, tc.deep, tc.readTimeout, tc.readUpdates)
 		})
 	}
 }
 
-func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError bool, readTimeout time.Duration, readUpdates int) {
+func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError, deep bool, readTimeout time.Duration, readUpdates int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -305,6 +307,17 @@ func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError bool
 	}
 	conn.arrowSearchPool.release(wire, true)
 
+	requests := []arrowHashRequest{
+		{args: []string{"ARROW.HGETALL", "wrong-type"}, discardAfterServerError: discardAfterServerError},
+		{args: []string{"ARROW.HGETALL", "correct-type"}, renewReadDeadline: discardAfterServerError},
+	}
+	frames := "-WRONGTYPE invalid HASH\r\n$2\r\nok\r\n"
+	if deep {
+		requests = append(requests,
+			arrowHashRequest{args: []string{"ARROW.HGETALL", "late-error"}, discardAfterServerError: true, renewReadDeadline: true},
+			arrowHashRequest{args: []string{"ARROW.HGETALL", "last-type"}, discardAfterServerError: true, renewReadDeadline: true})
+		frames += "-ERR later native error\r\n$4\r\nlast\r\n"
+	}
 	done := make(chan error, 1)
 	go func() {
 		reader := bufio.NewReader(server)
@@ -319,15 +332,14 @@ func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError bool
 			return nil
 		}
 		done <- func() error {
-			if err := verify("ARROW.HGETALL", "wrong-type"); err != nil {
-				return err
-			}
-			// Withhold the first reply until both commands have arrived over
+			// Withhold the first reply until all commands have arrived over
 			// the same socket. A sequential request would time out.
-			if err := verify("ARROW.HGETALL", "correct-type"); err != nil {
-				return err
+			for _, req := range requests {
+				if err := verify(req.args...); err != nil {
+					return err
+				}
 			}
-			if _, err := io.WriteString(server, "-WRONGTYPE invalid HASH\r\n$2\r\nok\r\n"); err != nil {
+			if _, err := io.WriteString(server, frames); err != nil {
 				return err
 			}
 			if err := verify("ARROW.HGETALL", "next-match"); err != nil {
@@ -345,10 +357,7 @@ func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError bool
 		payloads = append(payloads, string(b))
 		return err
 	}
-	replies, err := conn.requestArrowHashBatch(ctx, []arrowHashRequest{
-		{args: []string{"ARROW.HGETALL", "wrong-type"}, discardAfterServerError: discardAfterServerError},
-		{args: []string{"ARROW.HGETALL", "correct-type"}, renewReadDeadline: discardAfterServerError},
-	}, decode)
+	replies, err := conn.requestArrowHashBatch(ctx, requests, decode)
 	wantPayloads := []string{"ok"}
 	if discardAfterServerError {
 		wantPayloads = nil
@@ -368,10 +377,12 @@ func testArrowHashPipelineDrainsError(t *testing.T, discardAfterServerError bool
 		t.Fatalf("read deadlines = %v, want %d updates", recorded.readDeadlines, readUpdates)
 	}
 	statementDeadline, _ := ctx.Deadline()
-	if readUpdates == 2 {
-		first, second := recorded.readDeadlines[0], recorded.readDeadlines[1]
-		if !second.After(first) || second.After(statementDeadline) {
-			t.Fatalf("invalid renewed socket deadline, got %v then %v (statement deadline %v)", first, second, statementDeadline)
+	if readUpdates > 1 {
+		for i := 1; i < readUpdates; i++ {
+			first, next := recorded.readDeadlines[i-1], recorded.readDeadlines[i]
+			if !next.After(first) || next.After(statementDeadline) {
+				t.Fatalf("invalid renewed socket deadline, got %v then %v (statement deadline %v)", first, next, statementDeadline)
+			}
 		}
 	} else if readTimeout > 5*time.Second && !recorded.readDeadlines[0].Equal(statementDeadline) {
 		t.Fatalf("read deadline = %v, want statement deadline %v", recorded.readDeadlines[0], statementDeadline)
