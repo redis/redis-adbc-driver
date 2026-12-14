@@ -1,6 +1,6 @@
 # TPC-H and TPC-DS on Redis ADBC and PostgreSQL 18.7
 
-December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 queries. Timings use one warmup and three measured full fetches per engine and query. Totals sum query medians. Each phase used dedicated Arm64 EC2, Redis Software with verified active 4× QPF, and Arrow mode over RESP3 with TLS. The other result validators were DuckDB and ClickHouse.
+December 13–14, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 queries. Timings use one warmup and three measured full fetches per engine and query. Totals sum query medians. Each phase used dedicated Arm64 EC2, Redis Software with verified active 4× QPF, and Arrow mode over RESP3 with TLS. The other result validators were DuckDB and ClickHouse.
 
 ## Latest matched full-suite results
 
@@ -538,6 +538,8 @@ The scoped Q12 build-reservation pair used two module builds on one dedicated wo
 A separate Q11 fetch diagnostic used the same buffered native route and compared all 2,541 rows against PostgreSQL, preserving each tied total's row multiset. With PyArrow 26.0.1 and ADBC driver manager 1.13.0, the first fetchall took 12.460 ms. The following read fetched its Arrow table in 0.120 ms and converted it to the same Python tuple sequence in 11.234 ms. Its output was Int64 plus Decimal256 with precision 57 and scale 2. The fixed diagnostic order allows for warm-state differences between the two execute phases. The official comparison retained full fetches and recorded Redis at 24.247 ms against PostgreSQL at 16.832 ms. All four validators, eight canonical inputs, five focused Go checks and one separate buffered-finish fixture passed. [Targeted diagnostic record](python-fetch-split-targeted-tpch-q11-diagnostic.json)
 
 Two independent Q11 comparisons used the ordinary full-fetch path and the same loaded Arm64 fixture. Buffer reservation moved from 23.619 to 23.677 ms. Reusing validated same-scale Decimal coefficients moved from 23.644 to 23.248 ms. Each pair contained 24 samples and preserved all 2,541 rows, the Int64 and Decimal256 schema, native group counts and fused snapshot finish. The original four-engine run took Redis 24.299 ms against PostgreSQL at 17.192 ms. Both scoped enabled medians remained outside the margin. All eight canonical inputs and seven focused Go checks passed. The query receipts covered the shared native path and the Go checks exercised the two reader branches. [Targeted validation record](q11-reader-gates-targeted-tpch-validation.json)
+
+The Decimal division comparison loaded two immutable driver libraries in separate processes on one dedicated Arm64 host and kept one loaded TPC-DS fixture. The drivers produced the same results and native work. Q2 improved from 210.728 to 192.887 ms against PostgreSQL at 122.281 ms. All four enabled block medians were below every control block median. Both retained two native grouped CTE branches, 17 exchanges, 2,568 compute rows and 377,312 IPC bytes. Q63 moved from 31.724 to 32.166 ms and Q79 from 44.054 to 43.864 ms. All four validators, all 24 canonical source checks and three Go tests passed. [Targeted validation record](decimal-division-twins-targeted-tpcds-validation.json)
 
 ## PostgreSQL plan observations
 
