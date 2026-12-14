@@ -92,6 +92,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Activate the native witness on 180 pages | TPC-H Q21 | 139.722 ms | 45.808 ms | 69.095 ms |
 | Reuse rolled-up partials and compute deepest groups inside Arrow | TPC-DS Q67 | 941.411 ms | 398.614 ms | 233.443 ms |
 | Reuse an identical grouped derived input | TPC-DS Q65 | 632.888 ms | 325.553 ms | 74.432 ms |
+| Use compact decimal state for a shared grouped input | TPC-DS Q65 | 326.735 ms | 32.164 ms | 74.331 ms |
 | Prune irrelevant years inside the set operation | TPC-DS Q75 | 1,842.000 ms | 1,004.128 ms | 158.883 ms |
 | Merge fixed-width anti-join groups directly | TPC-DS Q78 | 993.947 ms | 613.981 ms | 389.852 ms |
 | Share a pinned empty-input proof | TPC-DS Q88 | 801.125 ms | 28.893 ms | 36.871 ms |
@@ -119,6 +120,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Reduce the selective customer joins before counting 26 matching dimension keys | TPC-DS Q84 | 425.542 ms | 15.290 ms | 4.824 ms |
 | Factor repeated integer predicates before native grouped CTE reads | TPC-DS Q31 | 655.871 ms | 39.904 ms | 354.159 ms |
 | Intersect two exact integer key sets for full join counts | TPC-DS Q97 | 443.494 ms | 72.744 ms | 57.284 ms |
+| Probe the smaller exact integer key set | TPC-DS Q97 | 68.803 ms | 67.039 ms | 57.937 ms |
 | Skip absent keys in the native positive semijoin using a bounded exact bitmap | TPC-H Q4 | 58.532 ms | 44.574 ms | 16.600 ms |
 | Compare equal-scale fixed decimal coefficients directly | TPC-H Q11 | 49.471 ms | 44.183 ms | 16.287 ms |
 | Bound advisory Search counts for a skewed pinned join | TPC-H Q19 | 52.498 ms | 17.246 ms | 5.767 ms |
@@ -131,6 +133,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Match opposite-country alternatives inside one native join | TPC-H Q7 | 81.584 ms | 50.339 ms | 66.423 ms |
 | Reuse the completed join for a correlated average | TPC-H Q17 | 31.300 ms | 23.689 ms | 13.285 ms |
 | Send both advisory Search samples in one pipeline | TPC-H Q19 | 11.768 ms | 11.732 ms | 5.582 ms |
+| Defer sequence reads until complete Search candidates need fallback | TPC-H Q19 | 12.097 ms | 11.870 ms | 5.877 ms |
 | Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
 | Try a typed slot for direct AVG and COUNT DISTINCT | TPC-DS Q28 | 327.788 ms | 328.407 ms | 132.917 ms |
 | Scan one retained Arrow projection for six exact decimal reductions | TPC-DS Q28 | 320.599 ms | 13.169 ms | 129.518 ms |
@@ -163,6 +166,10 @@ A later Q84 control held the seven range-count commands fixed and sent them in t
 Q31 used two native grouped joins after the exact year and quarter predicates were factored. With the same four-table projection in both settings, the three rows matched, and wire batches fell from 39 to three. Arrow IPC fell from 7.231 MB to zero and dedicated focused Go tests passed. [Q31 driver PR](https://github.com/redis/redis-adbc-driver/pull/1073)
 
 Q97 retained both native grouped joins and counted the intersection of 83,416 typed input keys without expanding joined rows. The result and three wire batches matched between settings. Driver allocations fell from 273.504 MB to 24.549 MB. Dedicated Go tests covered NULLs in both key positions, exact empty results, and fallback. [Q97 driver PR](https://github.com/redis/redis-adbc-driver/pull/1074)
+
+Q97's smaller-set experiment kept 83,416 typed keys, two native plans, and five wire batches in both settings. Hash lookups fell from 54,317 to 28,367. Both settings were within the per-query margin on that fixture. The result matched all four validators and all 24 canonical tables checked. Four focused Go tests passed. [Targeted validation record](smaller-set-probe-targeted-tpcds-validation.json), [Q97 driver PR](https://github.com/redis/redis-adbc-driver/pull/1092)
+
+The scoped Q65 pair reused the grouped input in both settings. Compact decimal state carried 1,605 groups and avoided the driver group-budget fallback. Wire batches fell from 78 to four, and projected IPC fell from 8,660,800 to 1,224 bytes. The empty result matched all four validators and all 24 canonical tables matched. Four focused Go tests passed. [Targeted validation record](compact-decimal-shared-group-targeted-tpcds-validation.json), [Q65 driver PR](https://github.com/redis/redis-adbc-driver/pull/1093)
 
 A separate TPC-H Q16 control kept both catalog settings enabled and toggled only the filtered key read. Redis took 67.611 ms before and 60.867 ms after. All 2,762 rows matched, with wire batches falling from six to three and raw Arrow IPC falling from 192,544 to 392 bytes. Dedicated Go and Rust tests verified nullable keys and duplicates. [Q16 filtered membership driver PR](https://github.com/redis/redis-adbc-driver/pull/1072), [Q16 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/74)
 
@@ -199,6 +206,8 @@ Q50 reduced two-key matches inside Arrow, then verified the third key before eva
 The bounded-rank Q67 experiment kept the native join and its three wire batches fixed. The Redis window retained 1,073 of 27,157 rows, including tied ranks at the cutoff, before the original final ordering and limit. All 100 output rows matched and three focused Go tests passed. Q67 remained about 1.42 ms outside the margin. [Targeted validation record](third-key-and-bounded-rank-targeted-tpcds-validation.json), [Q67 driver PR](https://github.com/redis/redis-adbc-driver/pull/1088)
 
 The Q17 candidate reused 555 joined rows over 18 keys to compute the correlated average. It preserved the exact SQL result, reduced wire batches from three to two, and reduced decoded rows from 573 to 18. Two focused Go tests passed. In a separate Q19 pair, both settings already used capped estimates and complete candidate reads. Pipelining the two advisory samples preserved the same result and work, with a near-zero timing difference. The pipeline stayed out of the cumulative build. [Targeted validation record](joined-average-and-advisory-pipeline-targeted-tpch-validation.json), [Q17 driver PR](https://github.com/redis/redis-adbc-driver/pull/1091)
+
+A separate Q19 pair held pipelined advisory Search enabled and deferred two sequence reads until fallback. Neither enabled sample needed fallback. The pair retained 67 exact Arrow compute rows, 14,288 IPC bytes and two wire batches. All four validators and eight source tables matched, and eight focused Go tests passed. The 0.227 ms median difference left both settings outside the margin. The next full TPC-H candidate keeps sequence deferral disabled. [Targeted validation record](sequence-deferral-targeted-tpch-validation.json)
 
 ## PostgreSQL plan observations
 
