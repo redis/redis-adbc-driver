@@ -48,6 +48,7 @@ type arrowHashScanMetrics struct {
 	projectedDistinctAntiGroups                                                                                atomic.Int64
 	streamedDistinctKeys                                                                                       atomic.Int64
 	managedJoinMemoHits, managedJoinIndexPages, managedJoinIndexSkipped, managedJoinParallelBatches            atomic.Int64
+	managedJoinDropAttempts, managedJoinDropReleased, managedJoinDropAbsent, managedJoinDropErrors             atomic.Int64
 	managedJoinGroupMemoHits                                                                                   atomic.Int64
 	managedJoinEarlyProbes                                                                                     atomic.Int64
 	managedJoinSparseMembershipSkips                                                                           atomic.Int64
@@ -120,8 +121,10 @@ type arrowHashScanMetrics struct {
 	typedAggregateResiduals                                                                                    atomic.Int64
 	projectedExistsDemandBindings                                                                              atomic.Int64
 	projectedJoinedExists                                                                                      atomic.Int64
+	disjointGroupBranches                                                                                      atomic.Int64
 	groupedSumPivots                                                                                           atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
+	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
 	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
@@ -136,6 +139,7 @@ type arrowHashScanMetrics struct {
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
 	cteDerivedUnionDistinctPushes                                                                              atomic.Int64
 	sharedUnionDistincts                                                                                       atomic.Int64
+	projectedUnionOperandArms, projectedUnionOperandTuples                                                     atomic.Int64
 	computeDirectoryNanos, computeMergeNanos, computeBulkPages, computeDirectoryScans                          atomic.Int64
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
@@ -189,6 +193,11 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_bloom_checks":               m.managedJoinBloomChecks.Load(),
 		"managed_join_bloom_rejections":           m.managedJoinBloomRejections.Load(),
 		"managed_join_broad_semijoin_rows_pruned": m.managedJoinBroadSemijoinRowsPruned.Load(),
+
+		"managed_join_drop_attempts": m.managedJoinDropAttempts.Load(),
+		"managed_join_drop_released": m.managedJoinDropReleased.Load(),
+		"managed_join_drop_absent":   m.managedJoinDropAbsent.Load(),
+		"managed_join_drop_errors":   m.managedJoinDropErrors.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
@@ -300,6 +309,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"typed_aggregate_residuals":            m.typedAggregateResiduals.Load(),
 		"projected_exists_demand_bindings":     m.projectedExistsDemandBindings.Load(),
 		"managed_projected_joined_exists":      m.projectedJoinedExists.Load(),
+		"managed_disjoint_group_branches":      m.disjointGroupBranches.Load(),
 		"grouped_sum_pivots":                   m.groupedSumPivots.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
@@ -308,6 +318,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"shard_candidate_search_sync": m.shardCandidateSearchSync.Load(), "shard_candidate_search_async": m.shardCandidateSearchAsync.Load(),
 		"shard_cursor_pages": m.shardCursorPages.Load(), "shard_cursor_rows": m.shardCursorRows.Load(),
 		"shard_cursor_search_pages": m.shardCursorSearchPages.Load(), "shard_cursor_aggregate_pages": m.shardCursorAggregatePages.Load(),
+
+		"bounded_join_search_cost_probes":         m.boundedJoinSearchCostProbes.Load(),
+		"bounded_join_search_cost_counts_skipped": m.boundedJoinSearchCostCountsSkipped.Load(),
+
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
 		"wire_batches": m.wireBatches.Load(), "columnar_pages": m.columnarPages.Load(),
@@ -321,6 +335,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"cte_union_pushes":                  m.cteUnionScans.Load(),
 		"cte_derived_union_distinct_pushes": m.cteDerivedUnionDistinctPushes.Load(),
 		"shared_union_distincts":            m.sharedUnionDistincts.Load(),
+		"projected_union_operand_arms":      m.projectedUnionOperandArms.Load(),
+		"projected_union_operand_tuples":    m.projectedUnionOperandTuples.Load(),
 		"compute_directory_ns":              m.computeDirectoryNanos.Load(), "compute_merge_ns": m.computeMergeNanos.Load(),
 		"compute_bulk_pages": m.computeBulkPages.Load(), "compute_directory_scans": m.computeDirectoryScans.Load(),
 		"cohort_source_ns": m.cohortSourceNanos.Load(), "cohort_eval_ns": m.cohortEvalNanos.Load(),

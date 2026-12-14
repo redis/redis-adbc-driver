@@ -144,6 +144,9 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 	if groups, used, err := e.arrowSegmentTableJoinGroups(ctx, plan, nativeWhere, aggs, params, nil, windowRows, nil, nil); used || err != nil {
 		return groups, used, err
 	}
+	if groups, used, err := e.arrowDisjointGroupBranches(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, used, err
+	}
 	if groups, used, err := e.arrowGroupedSumPivot(ctx, plan, wp, aggs, params); used || err != nil {
 		return groups, used, err
 	}

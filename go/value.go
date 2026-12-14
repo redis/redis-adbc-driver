@@ -1460,6 +1460,9 @@ func compareIn(a, b Value, z tzZone) (int, bool) {
 		if !ok1 || !ok2 {
 			return 0, false
 		}
+		if ak == KindDecimal && bk == KindDecimal && ad != nil && bd != nil && as == bs {
+			return ad.Cmp(bd), true
+		}
 		s := max(as, bs)
 		return rescaleDecimal(ad, as, s).Cmp(rescaleDecimal(bd, bs, s)), true
 	case ak.isNumeric() && bk.isNumeric():

@@ -18,3 +18,13 @@ landed. Preserved both metric lists in the benchmark harness. The complete
 unit-only command and `go vet ./...` passed again on this combined tree;
 `ast.parse` also accepted the benchmark script. GitHub reported MERGEABLE after
 push; fresh CI was in progress. External Redis/Arrow integration skips remain.
+
+Follow-up synchronization requested by the user on 2026-12-13: main
+`9b2f434a` introduced optional join-plan DROP at reply position 24. Retained its
+cleanup implementation and capability tests, moved DATE to position 25, and
+extended the independent capability matrix to all 16 presence combinations and
+reply lengths 21–26. Validation: `env -u REDIS_URI go test -count=1 -p 1 ./...` and
+`go vet ./...` passed on the merge with `9b2f434a`. Redis-dependent tests skipped
+without a fixture. Python AST parsing of the benchmark script and diff whitespace
+checks passed. Local review confirmed cleanup and DATE each use their own reply;
+human review remains pending.

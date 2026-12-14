@@ -3,7 +3,10 @@
 
 package redis
 
-import "context"
+import (
+	"context"
+	"os"
+)
 
 const maxSharedUnionDistinctLeaves = 8
 
@@ -63,7 +66,23 @@ func (e *executor) runSharedUnionDistinct(ctx context.Context, root *selectPlan,
 		out = append(out, row)
 		return nil
 	}
+	var proof projectedUnionConstant
+	projected := os.Getenv("REDIS_ARROW_PROJECTED_UNION_OPERANDS") == "1"
 	for _, leaf := range leaves {
+		if projected {
+			rows, used, err := e.projectedUnionOperandRows(ctx, leaf, params, &proof)
+			if err != nil {
+				return nil, err
+			}
+			if used {
+				for _, row := range rows {
+					if err := visit(row); err != nil {
+						return nil, err
+					}
+				}
+				continue
+			}
+		}
 		if err := e.visitUnionDistinctLeaf(ctx, leaf, params, visit); err != nil {
 			return nil, err
 		}

@@ -17,7 +17,7 @@ import (
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
-	compact, joinAnti, joinDateSets                                    bool
+	compact, joinAnti, joinDateSets, joinDrop                          bool
 	missingPositivePlan, missingPositiveExecution                      bool
 	wideProjections                                                    bool
 	optionalLimit                                                      int
@@ -63,6 +63,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = !h.missingPositivePlan
 			case arrowPositiveJoinCommand:
 				present = !h.missingPositiveExecution
+			case arrowTableJoinDropCommand:
+				present = h.joinDrop
 			case arrowTableJoinDateSetCommand:
 				present = h.joinDateSets
 			case arrowTableJoinExpressionCommand:
@@ -305,7 +307,7 @@ func TestArrowModuleV10DateSetCapability(t *testing.T) {
 		present bool
 		limit   int
 		want    bool
-	}{{true, 25, true}, {false, 25, false}, {true, 24, false}} {
+	}{{true, 26, true}, {false, 26, false}, {true, 25, false}} {
 		client := newDirectRedisClient(nil, timeouts{})
 		client.AddHook(&arrowModuleCapabilityReplies{joinDateSets: tc.present, optionalLimit: tc.limit})
 		if err := checkArrowModule(context.Background(), client); err != nil {
@@ -319,21 +321,43 @@ func TestArrowModuleV10DateSetCapability(t *testing.T) {
 }
 
 func TestArrowModulePositiveJoinAndDateSetsAreIndependent(t *testing.T) {
-	for mask := 0; mask < 8; mask++ {
-		for limit := 21; limit <= 25; limit++ {
+	for mask := 0; mask < 16; mask++ {
+		for limit := 21; limit <= 26; limit++ {
 			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
-				replies := &arrowModuleCapabilityReplies{missingPositivePlan: mask&1 == 0, missingPositiveExecution: mask&2 == 0, joinDateSets: mask&4 != 0, optionalLimit: limit}
+				replies := &arrowModuleCapabilityReplies{missingPositivePlan: mask&1 == 0, missingPositiveExecution: mask&2 == 0, joinDateSets: mask&4 != 0, joinDrop: mask&8 != 0, optionalLimit: limit}
 				client := newDirectRedisClient(nil, timeouts{})
 				client.AddHook(replies)
 				if err := checkArrowModule(context.Background(), client); err != nil {
 					t.Fatal(err)
 				}
 				wantPositive := !replies.missingPositivePlan && !replies.missingPositiveExecution && limit >= 24
-				wantDates := replies.joinDateSets && limit >= 25
+				wantDates := replies.joinDateSets && limit >= 26
+				wantDrop := replies.joinDrop && limit >= 25
+				if client.segmentJoinDrop != wantDrop {
+					t.Fatalf("drop=%v, want %v", client.segmentJoinDrop, wantDrop)
+				}
 				if client.segmentPositiveJoin != wantPositive || client.segmentJoinDateSets != wantDates || client.segmentJoinIntegerSets != (limit >= 22) {
 					t.Fatalf("positive=%v dates=%v integers=%v, want positive=%v dates=%v integers=%v", client.segmentPositiveJoin, client.segmentJoinDateSets, client.segmentJoinIntegerSets, wantPositive, wantDates, limit >= 22)
 				}
 			})
+		}
+	}
+}
+
+func TestArrowModuleTableJoinDropRequiresAdvertisement(t *testing.T) {
+	for _, tc := range []struct {
+		advertised bool
+		limit      int
+		want       bool
+	}{{true, 25, true}, {false, 25, false}, {true, 24, false}} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{joinDrop: tc.advertised, optionalLimit: tc.limit})
+		if err := checkArrowModule(context.Background(), client); err != nil {
+			t.Fatal(err)
+		}
+		if got := client.segmentJoinDrop; got != tc.want || !client.segmentTableJoin || !client.segmentPositiveJoin {
+			t.Fatalf("DROP capability %v, want %v, ordinary join capability %v",
+				got, tc.want, client.segmentTableJoin)
 		}
 	}
 }
