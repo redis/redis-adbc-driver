@@ -880,6 +880,7 @@ def engine_worker(args):
                                     "managed_joined_union_wide_group_arms",
                                     "outer_leaf_demands", "outer_leaf_fact_rows", "outer_leaf_candidate_rows",
                                     "managed_local_integer_or_plans", "managed_local_integer_or_groups",
+                                    "filtered_tail_count_plans", "filtered_tail_count_partials", "filtered_tail_count_groups",
                                     "shared_cte_rank_neighbor_plans", "shared_cte_rank_neighbor_input_rows",
                                     "shared_cte_rank_neighbor_output_rows",
                                     "managed_mixed_where_plans", "managed_mixed_where_groups", "managed_mixed_where_leaves",

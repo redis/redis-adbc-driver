@@ -192,6 +192,8 @@ type arrowHashScanMetrics struct {
 	positionalDecimalRatioRejected, positionalDecimalRatioFallbacks                                            atomic.Int64
 	positionalDecimalTopKPlans, positionalDecimalTopKInputRows, positionalDecimalTopKRetainedRows              atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
+
+	filteredTailCountPlans, filteredTailCountPartials, filteredTailCountGroups atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -491,6 +493,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_table_join_build_pruned_pages": m.managedTableJoinBuildPrunedPages.Load(),
 		"managed_star_join_pruned_pages":        m.managedStarJoinPrunedPages.Load(),
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
+		"filtered_tail_count_plans":             m.filteredTailCountPlans.Load(),
+		"filtered_tail_count_partials":          m.filteredTailCountPartials.Load(),
+		"filtered_tail_count_groups":            m.filteredTailCountGroups.Load(),
 
 		"segment_prefix_key_plans":       m.segmentPrefixKeyPlans.Load(),
 		"segment_prefix_key_pages":       m.segmentPrefixKeyPages.Load(),
