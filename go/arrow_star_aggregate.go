@@ -134,6 +134,9 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 	if groups, used, err := e.arrowOuterFactFixedSums(ctx, plan, wp, aggs, params); used || err != nil {
 		return groups, used, err
 	}
+	if groups, used, err := e.arrowDisjointGroupBranches(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, used, err
+	}
 	if groups, used, err := e.arrowGroupedSumPivot(ctx, plan, wp, aggs, params); used || err != nil {
 		return groups, used, err
 	}
