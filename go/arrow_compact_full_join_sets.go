@@ -8,6 +8,8 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"sync/atomic"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -15,6 +17,20 @@ import (
 
 const compactFullJoinSetsOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SETS"
 const compactFullJoinSmallerProbeOption = "REDIS_ARROW_COMPACT_FULL_JOIN_SMALLER_PROBE"
+const compactFullJoinObserverOption = "REDIS_ARROW_COMPACT_FULL_JOIN_OBSERVER"
+
+type compactFullJoinArmMetrics struct {
+	batches, firstRows, maxRows, rawRows, uniqueRows   atomic.Int64
+	firstCapacity, finalCapacity, growths, nanoseconds atomic.Int64
+}
+
+func compactFullJoinObserver(ctx context.Context) *arrowHashScanMetrics {
+	if os.Getenv(compactFullJoinObserverOption) != "1" {
+		return nil
+	}
+	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	return metrics
+}
 
 type compactFullJoinArmsKey struct{}
 type compactFullJoinCaptureKey struct{}
@@ -60,9 +76,10 @@ func (e *executor) markCompactFullJoinArms(ctx context.Context, sel *SelectStmt)
 }
 
 type compactFullJoinCapture struct {
-	plan   *selectPlan
-	types  [2]ColType
-	result *compactFullJoinSet
+	plan     *selectPlan
+	types    [2]ColType
+	result   *compactFullJoinSet
+	observer *compactFullJoinArmMetrics
 }
 
 func captureCompactFullJoinArm(ctx context.Context, key any, plan *selectPlan) *compactFullJoinCapture {
@@ -81,6 +98,13 @@ func captureCompactFullJoinArm(ctx context.Context, key any, plan *selectPlan) *
 		return nil
 	}
 	capture := &compactFullJoinCapture{plan: plan}
+	if metrics := compactFullJoinObserver(ctx); metrics != nil {
+		arm := 0
+		if def == arms[1] {
+			arm = 1
+		}
+		capture.observer = &metrics.compactFullJoinArms[arm]
+	}
 	for i, item := range plan.items {
 		group, gok := arrowFixedColumn(plan.meta, plan.sel.GroupBy[i])
 		output, ook := arrowFixedColumn(plan.meta, item.expr)
@@ -135,16 +159,34 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 		lows[i], highs[i] = intRange(typ.Kind)
 	}
 	capped := false
+	observed := c.observer != nil
+	var batches, firstRows, maxRows, rawRows, firstCapacity, growths int
+	var callbackTime time.Duration
 	handled, err := read(func(batch arrow.RecordBatch, rows int) error {
+		if observed {
+			start := time.Now()
+			defer func() { callbackTime += time.Since(start) }()
+		}
 		part, err := bound.partialColumns(batch, rows)
 		if err != nil {
 			return err
 		}
 		batchRows := int(batch.NumRows())
+		if observed && batchRows > 0 {
+			if batches == 0 {
+				firstRows = batchRows
+			}
+			batches++
+			maxRows = max(maxRows, batchRows)
+			rawRows += batchRows
+		}
 		if set.keys == nil && batchRows > 0 {
 			hint := min(batchRows, limit)
 			set.keys = make(map[compactFixedWindowKey]struct{}, hint)
 			set.order = make([]compactFixedWindowKey, 0, hint)
+			if observed {
+				firstCapacity = cap(set.order)
+			}
 		}
 		counts, values := part.counts[0], part.values[0]
 		for row := range batchRows {
@@ -177,6 +219,9 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 			}
 			set.keys[key] = struct{}{}
 			if len(set.keys) != before {
+				if observed && len(set.order) == cap(set.order) {
+					growths++
+				}
 				set.order = append(set.order, key)
 			}
 		}
@@ -192,6 +237,17 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 		return false, nil
 	}
 	c.result = set
+	if arm := c.observer; arm != nil {
+		arm.batches.Store(int64(batches))
+		arm.firstRows.Store(int64(firstRows))
+		arm.maxRows.Store(int64(maxRows))
+		arm.rawRows.Store(int64(rawRows))
+		arm.uniqueRows.Store(int64(len(set.order)))
+		arm.firstCapacity.Store(int64(firstCapacity))
+		arm.finalCapacity.Store(int64(cap(set.order)))
+		arm.growths.Store(int64(growths))
+		arm.nanoseconds.Store(callbackTime.Nanoseconds())
+	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		metrics.compactFullJoinSetRows.Add(int64(len(set.order)))
 	}
@@ -258,7 +314,15 @@ func (e *executor) compactFullJoinNullSums(ctx context.Context, plan *selectPlan
 		}
 		masks[i] = mask
 	}
+	observer := compactFullJoinObserver(ctx)
+	var start time.Time
+	if observer != nil {
+		start = time.Now()
+	}
 	counts, err := compactFullJoinCounts(ctx, sets, slots)
+	if observer != nil && err == nil {
+		observer.compactFullJoinIntersectionNanos.Store(time.Since(start).Nanoseconds())
+	}
 	if err != nil {
 		return nil, true, err
 	}
