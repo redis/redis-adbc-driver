@@ -36,10 +36,14 @@ const (
 	arrowTableJoinBuildPages         = 256
 	arrowTableJoinProbePages         = 4
 	arrowTableJoinProbePipeline      = 2
+	arrowTableJoinProbeDeepPipeline  = 4
 	arrowTableJoinMaxMatches         = 64
 	arrowWindowJoinMaxGroups         = 64 * 1024
 	arrowWindowJoinMaxAccumulators   = 128 * 1024
 )
+
+const arrowTableJoinProbePipelineOption = "REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE"
+const arrowTableJoinProbeDeepPipelineOption = "REDIS_ARROW_SEGMENT_TABLE_JOIN_DEEP_PIPELINE"
 
 type arrowTableJoinField struct {
 	Build    bool               `json:"build,omitempty"`
@@ -52,6 +56,45 @@ type arrowTableJoinExecution struct {
 	IndexedProbe bool `json:"indexed_probe"`
 	Memoize      bool `json:"memoize"`
 	Parallel     bool `json:"parallel"`
+}
+
+type arrowTableJoinProbeBatch struct {
+	requests    [arrowTableJoinProbeDeepPipeline]arrowHashRequest
+	pages, rows [arrowTableJoinProbeDeepPipeline]int
+	size        int
+	consumed    int
+	ipcBytes    int64
+}
+
+func nextArrowTableJoinProbeBatch(table *tableMeta, remaining []int, buildKeys []string, token string, depth int) arrowTableJoinProbeBatch {
+	batch := arrowTableJoinProbeBatch{size: 1}
+	// Reserve the terminal command. It consumes the prepared handle and
+	// must follow the complete replies from all earlier commands.
+	if depth == arrowTableJoinProbeDeepPipeline && len(remaining) > depth*arrowTableJoinProbePages {
+		batch.size = depth
+	} else if depth >= arrowTableJoinProbePipeline && len(remaining) > arrowTableJoinProbePipeline*arrowTableJoinProbePages {
+		batch.size = arrowTableJoinProbePipeline
+	}
+	for i := range batch.size {
+		end := min(batch.consumed+arrowTableJoinProbePages, len(remaining))
+		last := "0"
+		if end == len(remaining) {
+			last = "1"
+		}
+		batch.pages[i] = end - batch.consumed
+		args := make([]string, 0, 4+batch.pages[i]+len(buildKeys))
+		args = append(args, arrowTableJoinCommand, token, last, strconv.Itoa(batch.pages[i]))
+		for _, pageIndex := range remaining[batch.consumed:end] {
+			args = append(args, arrowSegmentKey(table.prefix(), pageIndex))
+			page := table.SnapshotArrow.Pages[pageIndex]
+			batch.rows[i] += page.Rows
+			batch.ipcBytes += int64(page.IPCBytes)
+		}
+		args = append(args, buildKeys...)
+		batch.requests[i] = arrowHashRequest{args: args, discardAfterServerError: true, renewReadDeadline: i > 0}
+		batch.consumed = end
+	}
+	return batch
 }
 
 type arrowTableJoinProgram struct {
@@ -777,45 +820,37 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var collapsed, actualProbeRows, probeIPCBytes, partialGroups int64
 		var weightedRows, weightedProjectedRows int64
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
+		var deepPipelines, probeRequests int64
 		var earlyProbes, sparseMembershipSkips int64
 		var groupMemoHits, typedGroupMemoHits, numericSlotReads, bloomChecks, bloomRejections, broadSemijoinRowsPruned int64
 		var buildDictionaries, probeDictionaries int64
 		var witnessReceipt arrowNativeWitnessReceipt
 		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(len(buildKeys))
-		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
+		probeDepth := 1
+		if arrowReadOptimizationEnabled(arrowTableJoinProbePipelineOption) {
+			probeDepth = arrowTableJoinProbePipeline
+			if native == nil && os.Getenv(arrowTableJoinProbeDeepPipelineOption) == "1" {
+				probeDepth = arrowTableJoinProbeDeepPipeline
+			}
+		}
 		probeStart := time.Now()
 		var receiveNanos, mergeNanos int64
 		for start := 0; start < len(probePages); {
-			batchSize := 1
-			// The final probe consumes the prepared handle. Wait for every
-			// earlier probe before sending it, even through a Redis proxy.
-			if pipelineEnabled && len(probePages)-start > arrowTableJoinProbePipeline*arrowTableJoinProbePages {
-				batchSize = arrowTableJoinProbePipeline
+			batch := nextArrowTableJoinProbeBatch(probeTable, probePages[start:], buildKeys, token, probeDepth)
+			if batch.size > 1 {
 				pipelines++
 			}
-			var requests [arrowTableJoinProbePipeline]arrowHashRequest
-			var pageCounts, rowCounts [arrowTableJoinProbePipeline]int
-			for i := range batchSize {
-				end := min(start+arrowTableJoinProbePages, len(probePages))
-				last := "0"
-				if end == len(probePages) {
-					last = "1"
-				}
-				pageCounts[i] = end - start
-				args := make([]string, 0, 4+pageCounts[i]+len(buildKeys))
-				args = append(args, arrowTableJoinCommand, token, last, strconv.Itoa(pageCounts[i]))
-				for _, pageIndex := range probePages[start:end] {
-					args = append(args, arrowSegmentKey(probeTable.prefix(), pageIndex))
-					page := probeTable.SnapshotArrow.Pages[pageIndex]
-					rowCounts[i] += page.Rows
-					probeIPCBytes += int64(page.IPCBytes)
-				}
-				actualProbeRows += int64(rowCounts[i])
-				args = append(args, buildKeys...)
-				requests[i] = arrowHashRequest{args: args, discardAfterServerError: true, renewReadDeadline: i > 0}
-				start = end
+			if batch.size == arrowTableJoinProbeDeepPipeline {
+				deepPipelines++
 			}
-			_, err := wire.requestArrowHashBatch(ctx, requests[:batchSize], func(i int, r io.Reader) error {
+			start += batch.consumed
+			probeRequests += int64(batch.size)
+			probeIPCBytes += batch.ipcBytes
+			for _, rows := range batch.rows[:batch.size] {
+				actualProbeRows += int64(rows)
+			}
+			pageCounts, rowCounts := &batch.pages, &batch.rows
+			_, err := wire.requestArrowHashBatch(ctx, batch.requests[:batch.size], func(i int, r io.Reader) error {
 				var started time.Time
 				if phaseMetrics != nil {
 					started = time.Now()
@@ -984,6 +1019,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				m.nativeWitnessJoinDenseCells.Add(witnessReceipt.denseCells)
 			}
 			m.managedTableJoinPipelines.Add(pipelines)
+			m.managedTableJoinDeepPipelines.Add(deepPipelines)
+			m.managedTableJoinProbeRequests.Add(probeRequests)
 			m.managedJoinMemoHits.Add(memoHits)
 			m.managedJoinGroupMemoHits.Add(groupMemoHits)
 			m.managedJoinTypedGroupMemoHits.Add(typedGroupMemoHits)
