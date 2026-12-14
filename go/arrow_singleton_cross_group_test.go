@@ -65,3 +65,29 @@ func TestArrowProjectedSingletonCrossGroup(t *testing.T) {
 		t.Fatalf("expected one projected singleton cross aggregate: %v", metrics)
 	}
 }
+
+func TestArrowExpandedSingletonGroups(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("requires Redis Software with projected TABLEJOIN V4")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_singleton_wide_f:k,v;public.it_singleton_wide_d:k,flag")
+	for _, name := range []string{"it_singleton_wide_f", "it_singleton_wide_d"} {
+		h.exec("DROP TABLE IF EXISTS " + name)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + name) })
+	}
+	h.exec(`CREATE TABLE it_singleton_wide_f AS SELECT k,10::BIGINT AS v FROM generate_series(1,2048) t(k)`)
+	h.exec(`CREATE TABLE it_singleton_wide_d AS SELECT k,1::BIGINT AS flag FROM generate_series(1,2048) t(k)`)
+	const query = `WITH threshold(cap) AS (VALUES (9)), grouped AS (
+		SELECT d.k,SUM(f.v) FROM it_singleton_wide_f f,it_singleton_wide_d d,threshold t
+		WHERE f.k=d.k GROUP BY d.k HAVING SUM(f.v)>MAX(t.cap)
+	) SELECT COUNT(*) FROM grouped`
+	t.Setenv("REDIS_ARROW_EXPANDED_SINGLETON_GROUPS", "0")
+	h.expectRows(query, "2048")
+	t.Setenv("REDIS_ARROW_EXPANDED_SINGLETON_GROUPS", "1")
+	h.expectRows(query, "2048")
+	metrics := projectedJoinMetrics(t, h, query)
+	if metrics["managed_singleton_cross_plans"] != 1 || metrics["managed_v4_join_plans"] != 1 {
+		t.Fatalf("expected one expanded native singleton aggregate: %v", metrics)
+	}
+}
