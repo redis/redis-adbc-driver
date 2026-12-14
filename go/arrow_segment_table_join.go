@@ -59,7 +59,8 @@ type arrowTableJoinExecution struct {
 }
 
 type arrowTableJoinProgram struct {
-	mixedWherePrefix   bool
+	mixedWherePrefix, mixedWhereMembership bool
+
 	Fields             []arrowTableJoinField        `json:"fields"`
 	Keys               [][2]int                     `json:"keys,omitempty"`
 	Dimensions         []arrowMultiJoinDimension    `json:"dimensions,omitempty"`
@@ -1066,6 +1067,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 			if prepare == arrowTableJoinMixedWherePrefixCommand {
 				m.managedMixedWherePrefixPlans.Add(1)
+				if program.mixedWhereMembership {
+					m.managedMixedWhereMembershipPlans.Add(1)
+				}
 			}
 			if len(program.WhereArms) > 0 {
 				m.managedMixedWherePlans.Add(1)
