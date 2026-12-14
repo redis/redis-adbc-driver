@@ -338,6 +338,19 @@ func resultSchema(cols []resultColumn) *arrow.Schema {
 	return arrow.NewSchema(fields, nil)
 }
 
+const arrowExactDecimalResultOption = "REDIS_ARROW_EXACT_DECIMAL_RESULT"
+
+// A fixed plain NUMERIC of the same declared type needs no rescale. Check
+// the coefficient against the same precision bound as Coerce before lending
+// it to appendValue, which writes its own fixed-width Arrow coefficient.
+// Valid coefficients at precisions 38 and 76 fit signed Decimal128 and
+// Decimal256 respectively, the same precision split as ColType.ArrowType.
+func exactArrowDecimalResult(v Value, t ColType) bool {
+	return !v.Null && v.T == t && t.Kind == KindDecimal && t.Precision > 0 && t.Precision <= 76 &&
+		t.Scale >= 0 && t.Scale <= t.Precision && t == decimalType(t.Precision, t.Scale) &&
+		v.D != nil && v.D.CmpAbs(arrowPow10(t.Precision)) < 0
+}
+
 // buildRecord converts rows of values into an Arrow record batch.
 func buildRecord(mem memory.Allocator, cols []resultColumn, rows [][]Value) (arrow.RecordBatch, error) {
 	return buildRecordWithReserve(mem, cols, rows, false)
@@ -350,11 +363,16 @@ func buildRecordWithReserve(mem memory.Allocator, cols []resultColumn, rows [][]
 	if reserve {
 		rb.Reserve(len(rows))
 	}
+	exactDecimal := os.Getenv(arrowExactDecimalResultOption) == "1"
 	for _, row := range rows {
 		for j, c := range cols {
-			v, err := Coerce(row[j], c.Type)
-			if err != nil {
-				return nil, err
+			v := row[j]
+			if !exactDecimal || !exactArrowDecimalResult(v, c.Type) {
+				var err error
+				v, err = Coerce(v, c.Type)
+				if err != nil {
+					return nil, err
+				}
 			}
 			if err := appendValue(rb.Field(j), c.Type, v); err != nil {
 				return nil, err
