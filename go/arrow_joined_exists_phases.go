@@ -7,10 +7,70 @@ import (
 	"context"
 	"os"
 	"sync/atomic"
+	"time"
 )
 
 type joinedExistsPhaseKey struct{}
 type joinedExistsNativePhaseKey struct{}
+type joinedExistsDimensionPhaseKey struct{}
+
+type joinedExistsDimensionReadPhase struct {
+	nanos, rows, requestNanos, decodeNanos, ipcBytes, wireBatches atomic.Int64
+}
+
+type joinedExistsDimensionScanStart struct {
+	at                                               time.Time
+	requestNanos, decodeNanos, ipcBytes, wireBatches int64
+}
+
+func startJoinedExistsDimensionScan(m *arrowHashScanMetrics) joinedExistsDimensionScanStart {
+	return joinedExistsDimensionScanStart{
+		at: time.Now(), requestNanos: m.requestNanos.Load(), decodeNanos: m.decodeNanos.Load(),
+		ipcBytes: m.ipcBytes.Load(), wireBatches: m.wireBatches.Load(),
+	}
+}
+
+func (s joinedExistsDimensionScanStart) record(m *arrowHashScanMetrics, dst *joinedExistsDimensionReadPhase, rows int) {
+	dst.nanos.Add(time.Since(s.at).Nanoseconds())
+	dst.rows.Add(int64(rows))
+	dst.requestNanos.Add(m.requestNanos.Load() - s.requestNanos)
+	dst.decodeNanos.Add(m.decodeNanos.Load() - s.decodeNanos)
+	dst.ipcBytes.Add(m.ipcBytes.Load() - s.ipcBytes)
+	dst.wireBatches.Add(m.wireBatches.Load() - s.wireBatches)
+}
+
+// Only the original outer streaming join can mark its two-table dimension
+// subjoin. Confirm the correlated owner is input zero. runJoin checks that
+// the existing planner puts the other input first before measuring reads.
+func joinedExistsDimensionContext(ctx context.Context, root *joinPlan, shape *starShape, dim *starDimension) context.Context {
+	trace, _ := ctx.Value(joinedExistsPhaseKey{}).(*joinedExistsPhases)
+	if trace == nil || trace.outer.join != root || !shape.snowflake || len(shape.dims) != 1 || dim.outer ||
+		dim.branch == nil || len(dim.branch.items) != 2 {
+		return ctx
+	}
+	key := trace.arms[0].semi.outer[0].name
+	owner, other := dim.branch.items[0], dim.branch.items[1]
+	if _, ok := arrowIntegerField(owner.view(), key); !ok {
+		return ctx
+	}
+	if _, ok := other.view().column(key); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, joinedExistsDimensionPhaseKey{}, dim.branch)
+}
+
+func joinedExistsDimensionMetrics(ctx context.Context, jp *joinPlan, steps []joinStep) *arrowHashScanMetrics {
+	if target, _ := ctx.Value(joinedExistsDimensionPhaseKey{}).(*joinPlan); target != jp ||
+		len(steps) != 2 || steps[0].item != 1 || steps[0].kind != "" ||
+		steps[1].item != 0 || steps[1].kind != "INNER" {
+		return nil
+	}
+	trace, _ := ctx.Value(joinedExistsPhaseKey{}).(*joinedExistsPhases)
+	if trace == nil {
+		return nil
+	}
+	return trace.metrics
+}
 
 type joinedExistsArmPhase struct {
 	attempts, completed, nanos, groups               atomic.Int64

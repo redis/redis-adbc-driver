@@ -973,7 +973,8 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			if prepared == nil {
 				rows, streamed, branchErr := e.snowflakeJoinRows(ctx, dim.branch, need, params)
 				if err = branchErr; err == nil && !streamed {
-					rows, err = e.runJoin(ctx, dim.branch, need, params)
+					branchCtx := joinedExistsDimensionContext(ctx, jp, shape, dim)
+					rows, err = e.runJoin(branchCtx, dim.branch, need, params)
 				}
 				if err == nil {
 					err = keep(rows)

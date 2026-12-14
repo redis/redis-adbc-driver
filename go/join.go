@@ -44,6 +44,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -905,6 +906,7 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 	if err != nil {
 		return nil, err
 	}
+	dimensionMetrics := joinedExistsDimensionMetrics(ctx, jp, steps)
 
 	// The rows of an isolated FROM-list item (see joinItem.isolated) are
 	// joined on their own, starting from its first item, and then to outer,
@@ -1010,6 +1012,10 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 			}
 			continue
 		}
+		var lookupStarted time.Time
+		if dimensionMetrics != nil && !first {
+			lookupStarted = time.Now()
+		}
 		if !first && innerLike && wp.keys == nil && !view.isMem && (!view.SnapshotOverlay || e.snapshotIndexable(ctx, view)) {
 			// Keep every independently safe source-key constraint. The real
 			// composite join still rechecks correlation and multiplicity.
@@ -1034,9 +1040,23 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 		if !first && innerLike {
 			readCtx = e.arrowJoinDemand(ctx, view, pairs, left)
 		}
+		var scanStart joinedExistsDimensionScanStart
+		if dimensionMetrics != nil {
+			if !lookupStarted.IsZero() {
+				dimensionMetrics.joinedExistsDimensionLookupNanos.Add(time.Since(lookupStarted).Nanoseconds())
+			}
+			scanStart = startJoinedExistsDimensionScan(dimensionMetrics)
+		}
 		keys, right, err := e.scanJoinItem(readCtx, it, scanRequest{meta: view, where: wp, need: itemNeed}, params)
 		if err != nil {
 			return nil, err
+		}
+		if dimensionMetrics != nil {
+			slot := 0
+			if !first {
+				slot = 1
+			}
+			scanStart.record(dimensionMetrics, &dimensionMetrics.joinedExistsDimensionReads[slot], len(right))
 		}
 		if it.tag != "" {
 			for r, row := range right {
@@ -1057,9 +1077,18 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 			}
 			continue
 		}
+		var joinStarted time.Time
+		if dimensionMetrics != nil {
+			joinStarted = time.Now()
+		}
 		left, err = e.joinRows(env, st.kind, left, right, pairs, filters)
 		if err != nil {
 			return nil, err
+		}
+		if dimensionMetrics != nil {
+			dimensionMetrics.joinedExistsDimensionLocalJoinNanos.Add(time.Since(joinStarted).Nanoseconds())
+			dimensionMetrics.joinedExistsDimensionJoinedRows.Add(int64(len(left)))
+			dimensionMetrics.joinedExistsDimensionJoins.Add(1)
 		}
 		if err := jp.fillMerged(env, i, left); err != nil {
 			return nil, err

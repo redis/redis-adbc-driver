@@ -178,6 +178,9 @@ type arrowHashScanMetrics struct {
 	starMemberDimensionDecoded, starMemberDimensionRetained, starMemberDimensionKeys                    atomic.Int64
 	starMemberDimensionRequestNanos, starMemberDimensionDecodeNanos, starMemberDimensionBatches         atomic.Int64
 	starMemberNativeAttempts, starMemberNativeUsed, starMemberNativeNanos, starMemberNativeRequestNanos atomic.Int64
+	joinedExistsDimensionReads                                                                          [2]joinedExistsDimensionReadPhase
+	joinedExistsDimensionLookupNanos, joinedExistsDimensionLocalJoinNanos                               atomic.Int64
+	joinedExistsDimensionJoins, joinedExistsDimensionJoinedRows                                         atomic.Int64
 	joinedExistsPhaseArms                                                                               [3]joinedExistsArmPhase
 	joinedExistsAggregateCalls, joinedExistsAggregateNanos                                              atomic.Int64
 	joinedExistsOuterJoinNanos, joinedExistsResidualNanos                                               atomic.Int64
@@ -476,6 +479,21 @@ func (m *arrowHashScanMetrics) json() string {
 		"joined_exists_residual_ns":     m.joinedExistsResidualNanos.Load(),
 		"joined_exists_outer_rows":      m.joinedExistsOuterRows.Load(),
 		"joined_exists_retained_rows":   m.joinedExistsRetainedRows.Load(),
+	}
+	if joins := m.joinedExistsDimensionJoins.Load(); joins != 0 {
+		counters["joined_exists_dimension_joins"] = joins
+		counters["joined_exists_dimension_joined_rows"] = m.joinedExistsDimensionJoinedRows.Load()
+		counters["joined_exists_dimension_lookup_ns"] = m.joinedExistsDimensionLookupNanos.Load()
+		counters["joined_exists_dimension_local_join_ns"] = m.joinedExistsDimensionLocalJoinNanos.Load()
+		for i, prefix := range []string{"joined_exists_dimension_first_", "joined_exists_dimension_second_"} {
+			read := &m.joinedExistsDimensionReads[i]
+			counters[prefix+"scan_ns"] = read.nanos.Load()
+			counters[prefix+"rows"] = read.rows.Load()
+			counters[prefix+"request_ns"] = read.requestNanos.Load()
+			counters[prefix+"decode_ns"] = read.decodeNanos.Load()
+			counters[prefix+"ipc_bytes"] = read.ipcBytes.Load()
+			counters[prefix+"wire_batches"] = read.wireBatches.Load()
+		}
 	}
 	for i, prefix := range []string{"joined_exists_arm1_", "joined_exists_arm2_", "joined_exists_arm3_"} {
 		arm := &m.joinedExistsPhaseArms[i]
