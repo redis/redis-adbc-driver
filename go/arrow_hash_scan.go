@@ -135,6 +135,7 @@ type arrowHashScanMetrics struct {
 	starRangeDemands, starRangeIndexScans, snowflakeRangeDemands, snowflakePrunedJoinSelections                atomic.Int64
 	parallelSnowflakeCandidateChunks                                                                           atomic.Int64
 	windowOrderReusePartitions, windowRadixSortPartitions, windowIntegerPartitionRows                          atomic.Int64
+	fixedWidthTripleMaterializedJoinPlans                                                                      atomic.Int64
 	fixedWidthMaterializedJoinRows, denseJoinBuildRows, disjointJoinInputs                                     atomic.Int64
 	fixedWidthFullJoinRows                                                                                     atomic.Int64
 	orderedPrefixFullJoinRows                                                                                  atomic.Int64
@@ -507,6 +508,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"positional_decimal_topk_plans":         m.positionalDecimalTopKPlans.Load(),
 		"positional_decimal_topk_input_rows":    m.positionalDecimalTopKInputRows.Load(),
 		"positional_decimal_topk_retained_rows": m.positionalDecimalTopKRetainedRows.Load(),
+
+		"fixed_width_triple_materialized_join_plans": m.fixedWidthTripleMaterializedJoinPlans.Load(),
 	})
 	return string(b)
 }
