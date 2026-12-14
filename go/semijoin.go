@@ -1066,7 +1066,7 @@ func (e *executor) semiJoinState(ctx context.Context, sq *Subquery) *semiResult 
 	flex := e.store != nil && e.store.flexEnabled()
 	if sq.semi.joined && !flex {
 		r.after = math.MaxInt // runTime decides instead
-		n, ok := e.semiJoinedRows(ctx, plan.meta.join)
+		n, ok := e.semiJoinedRows(ctx, plan.meta.join, joinedExistsSizingCounter(ctx, sq))
 		if !ok {
 			r.buildCost = math.MaxInt64 // unknown size: keep running per row
 			return r
@@ -1116,7 +1116,7 @@ func (e *executor) semiJoinState(ctx context.Context, sq *Subquery) *semiResult 
 // filters keep. That is exact for a star body whose dimensions join the
 // largest input by key with uniform keys, and an upper bound when they are
 // unfiltered. ok is false for an input whose rows can't be counted.
-func (e *executor) semiJoinedRows(ctx context.Context, jp *joinPlan) (int64, bool) {
+func (e *executor) semiJoinedRows(ctx context.Context, jp *joinPlan, count *joinedExistsSizingCount) (int64, bool) {
 	if jp == nil || len(jp.items) == 0 {
 		return 0, false
 	}
@@ -1131,10 +1131,10 @@ func (e *executor) semiJoinedRows(ctx context.Context, jp *joinPlan) (int64, boo
 			return 0, false
 		}
 		var ok bool
-		if counts[i], ok = e.semiInputRows(ctx, it.base, wp); !ok {
+		if counts[i], ok = e.semiInputRows(ctx, it.base, wp, count); !ok {
 			return 0, false
 		}
-		if totals[i], ok = e.semiInputRows(ctx, it.base, wherePlan{query: "*"}); !ok {
+		if totals[i], ok = e.semiInputRows(ctx, it.base, wherePlan{query: "*"}, count); !ok {
 			return 0, false
 		}
 		if counts[i] > counts[largest] {
@@ -1155,7 +1155,7 @@ func (e *executor) semiJoinedRows(ctx context.Context, jp *joinPlan) (int64, boo
 
 // semiInputRows counts the candidates of one input of a joined semi-join
 // body as joinOrder does; ok is false for a view, lazy or deferred input.
-func (e *executor) semiInputRows(ctx context.Context, m *tableMeta, wp wherePlan) (int64, bool) {
+func (e *executor) semiInputRows(ctx context.Context, m *tableMeta, wp wherePlan, count *joinedExistsSizingCount) (int64, bool) {
 	switch {
 	case m.view != nil || m.lazy != nil || m.group != nil || m.join != nil:
 		return 0, false
@@ -1175,7 +1175,9 @@ func (e *executor) semiInputRows(ctx context.Context, m *tableMeta, wp wherePlan
 		n, err := e.store.countSnapshotCandidates(ctx, m, wp.query)
 		return n, err == nil
 	}
+	started := count.start()
 	n, err := e.store.countMatches(ctx, m.index(), wp.query)
+	count.record(started)
 	return n, err == nil
 }
 

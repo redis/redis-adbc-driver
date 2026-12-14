@@ -41,6 +41,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -2584,7 +2585,17 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		return rows, err
 	}
 	meta := plan.meta
-	wp, err := e.planWhere(ctx, plan.sel.Where, meta, params)
+	profile := beginJoinedExistsSizingObserver(ctx, plan)
+	planCtx := ctx
+	var planStart time.Time
+	if profile != nil {
+		planCtx = context.WithValue(ctx, joinedExistsSizingKey{}, joinedExistsSizingContext{profile: profile})
+		planStart = time.Now()
+	}
+	wp, err := e.planWhere(planCtx, plan.sel.Where, meta, params)
+	if profile != nil {
+		profile.planNanos.Store(time.Since(planStart).Nanoseconds())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -2605,7 +2616,11 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params)
 	}
 	if !ok && err == nil {
-		groups, ok, err = e.arrowJoinedExistsBuildBitmap(ctx, plan, wp, aggs, params)
+		nativeCtx := ctx
+		if profile != nil {
+			nativeCtx = context.WithValue(ctx, joinedExistsSizingKey{}, joinedExistsSizingContext{profile: profile, native: true})
+		}
+		groups, ok, err = e.arrowJoinedExistsBuildBitmap(nativeCtx, plan, wp, aggs, params)
 	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)

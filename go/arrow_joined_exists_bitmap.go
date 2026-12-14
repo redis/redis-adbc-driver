@@ -386,6 +386,7 @@ func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selec
 		return nil, false, nil
 	}
 	pin := scope.pin
+	observer, _ := ctx.Value(joinedExistsSizingKey{}).(joinedExistsSizingContext)
 	var sets [3]map[int64]struct{}
 	for i, leaf := range leaves {
 		state := e.semiJoinState(ctx, leaf)
@@ -398,6 +399,9 @@ func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selec
 		sets[i] = exactJoinedExistsBitmapSet(state, scope, pin)
 		if sets[i] == nil {
 			return nil, false, nil
+		}
+		if observer.profile != nil && observer.profile.plan == plan && observer.profile.leaves[i] == leaf {
+			observer.profile.qualified[i].Store(1)
 		}
 	}
 	keys := selectJoinedExistsBitmapKeys(sets, candidate.excludeAlternatives)
