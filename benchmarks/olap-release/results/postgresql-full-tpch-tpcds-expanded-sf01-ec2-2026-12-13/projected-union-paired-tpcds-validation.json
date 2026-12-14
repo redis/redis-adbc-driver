@@ -1,0 +1,59 @@
+{
+  "tpcds": {
+    "baseline": {
+      "median_query_ratio": 3.075202320010504,
+      "median_totals_ms": {
+        "postgresql": 35626.891638000416,
+        "redis": 26680.514662000234
+      },
+      "query_threshold_met": 24
+    },
+    "both_driver_source_commit": "1dc35cef08cca626494773be6f799a0341c19f6f",
+    "both_module_source_commit": "1bbd3a354385c5b46eb86fe5d81593d97c55cea3",
+    "candidate": {
+      "median_query_ratio": 2.9678830940347263,
+      "median_totals_ms": {
+        "postgresql": 35590.59730099898,
+        "redis": 24670.075365000914
+      },
+      "query_threshold_met": 26
+    },
+    "candidate_without_q4": {
+      "median_query_ratio": 3.020960303115891,
+      "median_totals_ms": {
+        "postgresql": 14526.783885998839,
+        "redis": 21397.34677900083
+      },
+      "query_threshold_met": 25
+    },
+    "identical_driver_and_module_libraries": true,
+    "logical_method": "paired canonical sorted CSV value and column schema hashes",
+    "logical_source_tables_matching": 24,
+    "newly_met_queries": [
+      14,
+      36
+    ],
+    "paired_gates": {
+      "REDIS_ARROW_NATIVE_UNION_AVERAGE": [
+        "0",
+        "1"
+      ],
+      "REDIS_ARROW_PROJECTED_UNION_OPERANDS": [
+        "0",
+        "1"
+      ]
+    },
+    "physical_source_digest_matching": true,
+    "queries": 99,
+    "query_manifests_match": true,
+    "same_engine_result_hashes_matching": {
+      "clickhouse": 393,
+      "duckdb": 396,
+      "postgresql": 396,
+      "redis": 396
+    },
+    "same_engine_result_hashes_per_engine": 396,
+    "same_loaded_fixture": true,
+    "validated_executions_per_engine_per_query": 4
+  }
+}

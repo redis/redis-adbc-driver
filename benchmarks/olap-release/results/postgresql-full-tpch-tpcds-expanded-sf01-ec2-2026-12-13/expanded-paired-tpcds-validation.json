@@ -1,0 +1,75 @@
+{
+  "tpcds": {
+    "baseline": {
+      "median_query_ratio": 3.6693972989664774,
+      "median_totals_ms": {
+        "postgresql": 35517.0399370001,
+        "redis": 30470.527352000376
+      },
+      "query_threshold_met": 23
+    },
+    "benchmark_harness_hashes_match": true,
+    "both_driver_source_commit": "3f650e04bbba73905b17f7597d0e6db04d175389",
+    "both_module_binary_sha256": "e0fc56c731e9ec5c54c378d28eed70549d3c07a14dfd78534d421bbad589314a",
+    "both_module_source_commit": "1bbd3a354385c5b46eb86fe5d81593d97c55cea3",
+    "candidate": {
+      "median_query_ratio": 3.1307873165470976,
+      "median_totals_ms": {
+        "postgresql": 35528.47465300033,
+        "redis": 26808.87648000089
+      },
+      "query_threshold_met": 24
+    },
+    "candidate_without_q4": {
+      "median_query_ratio": 3.1370140796150574,
+      "median_totals_ms": {
+        "postgresql": 14407.132681000348,
+        "redis": 23560.86682200089
+      },
+      "query_threshold_met": 23
+    },
+    "paired_gates": {
+      "REDIS_ARROW_COMPACT_ITEM_HAVING": [
+        "0",
+        "1"
+      ],
+      "REDIS_ARROW_DISJOINT_GROUP_BRANCHES": [
+        "0",
+        "1"
+      ],
+      "REDIS_ARROW_EXPANDED_SINGLETON_GROUPS": [
+        "0",
+        "1"
+      ],
+      "REDIS_ARROW_GROUPED_SUM_PIVOT": [
+        "0",
+        "1"
+      ],
+      "REDIS_ARROW_LOCAL_JOIN_DISJUNCTION": [
+        "0",
+        "1"
+      ],
+      "REDIS_ARROW_NATIVE_DATE_MEMBERSHIP": [
+        "0",
+        "1"
+      ]
+    },
+    "physical_projection_sha256": "c84bbb764ed0fca5a364388564b5ba7272133c21ff2166ea4a7753a14aab6c42",
+    "queries": 99,
+    "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+    "same_engine_result_hashes_matching": {
+      "clickhouse": 392,
+      "duckdb": 396,
+      "postgresql": 396,
+      "redis": 396
+    },
+    "same_engine_result_hashes_per_engine": 396,
+    "same_loaded_fixture": true,
+    "source_duckdb_sha256": "c2057b70ef70b18339514dfd01c99971f7ae08adec19067bd8639aca94808181",
+    "source_table_row_counts_match": true,
+    "supplemental_arrow_ipc_fingerprints_match": 13,
+    "supplemental_arrow_ipc_fingerprints_total": 24,
+    "supplemental_canonical_recheck_status": "export failed",
+    "validated_executions_per_engine_per_query": 4
+  }
+}
