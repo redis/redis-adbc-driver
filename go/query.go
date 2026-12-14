@@ -2343,6 +2343,9 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 // selectScanned reads the rows prepareScan planned, then computes windows,
 // sorts, limits and evaluates the select list.
 func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selectScan, params []Value) ([][]Value, error) {
+	if rows, used, err := e.selectSharedCTERankNeighbors(ctx, plan, sc.req, params); used || err != nil {
+		return rows, err
+	}
 	if rows, handled, err := e.tryArrowFilteredSelect(ctx, plan, sc, params); handled {
 		return rows, err
 	}
