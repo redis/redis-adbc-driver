@@ -143,6 +143,50 @@ func TestFixedPartialGroupMemoPreservesSumOverflow(t *testing.T) {
 	}
 }
 
+// Rollup AVG consumes the unfinalized states directly. Repeated tuples must
+// retain both their exact sum and partial count, and report memo hits there too.
+func TestFixedPartialGroupMemoRollupAverageStates(t *testing.T) {
+	bound := arrowFixedBinding{
+		groups: []columnMeta{{Name: "id", Type: typeInt64}, {Name: "label", Type: typeString},
+			{Name: "detail", Type: typeString}, {Name: "other", Type: typeString}},
+		types: []arrowFixedShape{{kind: KindInt64}},
+	}
+	avg := &Func{Name: "AVG", Args: []Expr{&ColumnRef{Name: "id"}}}
+	for _, enabled := range []bool{false, true} {
+		bound.memoPartialGroups = enabled
+		metrics := &arrowHashScanMetrics{}
+		ctx := context.WithValue(context.Background(), arrowHashScanMetricsKey{}, metrics)
+		states, used, err := mergeArrowFixedGroupStates(ctx, bound, []*Func{avg},
+			func(consume func(arrow.RecordBatch, int) error) (bool, error) {
+				for _, part := range []struct{ count, sum int64 }{{2, 8}, {1, 7}} {
+					batch := fixedPartialMemoBatch(4, []fixedPartialMemoRow{
+						{[]string{"1", "a", "b", "c"}, 0, part.count, part.sum},
+					})
+					err := consume(batch, int(part.count))
+					batch.Release()
+					if err != nil {
+						return true, err
+					}
+				}
+				return true, nil
+			})
+		if err != nil || !used || len(states) != 1 {
+			t.Fatalf("enabled=%t states=%v used=%t err=%v", enabled, states, used, err)
+		}
+		acc := states[0].accs[0]
+		if acc.count != 3 || acc.sum.n != 3 || acc.sum.sum.String() != "15" {
+			t.Fatalf("enabled=%t count=%d sum=%+v", enabled, acc.count, acc.sum)
+		}
+		wantHits := int64(0)
+		if enabled {
+			wantHits = 1
+		}
+		if got := metrics.managedFixedPartialGroupMemoHits.Load(); got != wantHits {
+			t.Fatalf("enabled=%t memo hits=%d, want %d", enabled, got, wantHits)
+		}
+	}
+}
+
 type fixedPartialMemoRow struct {
 	group []string
 	nulls uint8

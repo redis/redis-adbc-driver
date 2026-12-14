@@ -63,6 +63,9 @@ func (e *executor) arrowGroupedProjectedExists(ctx context.Context, plan *select
 			return nil, false, nil
 		}
 	}
+	if groups, used, err := e.arrowNativePositiveExists(ctx, plan, witness, andAll(rangeTerms), key.name, aggs, params); used || err != nil {
+		return groups, used, err
+	}
 
 	where, err := e.planWhere(ctx, andAll(rangeTerms), meta, params)
 	if err != nil {

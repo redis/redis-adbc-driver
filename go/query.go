@@ -2342,6 +2342,13 @@ func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selec
 	if rows, handled, err := e.tryArrowFilteredSelect(ctx, plan, sc, params); handled {
 		return rows, err
 	}
+	if rows, used, err := e.arrowCandidateKeyCountRows(ctx, plan, sc.req.where, params); used || err != nil {
+		if err != nil {
+			return nil, err
+		}
+		sc.indexSort, sc.pushLimit = false, false
+		return e.selectRows(ctx, plan, sc, rows, nil, params)
+	}
 	if rows, handled, err := e.selectStreamedJoin(ctx, plan, sc, params); handled {
 		return rows, err
 	}
@@ -2564,6 +2571,9 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 // ---- aggregates ----
 
 func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
+	if rows, used, err := e.arrowCompactItemHaving(ctx, plan, params); used || err != nil {
+		return rows, err
+	}
 	if rows, used, err := e.arrowLeftJoinCounts(ctx, plan, params); used || err != nil {
 		return rows, err
 	}
