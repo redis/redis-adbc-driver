@@ -1401,9 +1401,19 @@ func (e *executor) cteRelation(ctx context.Context, def *CTE, list int) (*tableM
 		ok = false
 	}
 	if !ok {
+		readCtx := ctx
+		var report func(int)
+		if observer, observing := cteNativePhaseFrom(ctx); observing && !e.planOnly {
+			if position := observer.ctePosition(def); position != 0 {
+				readCtx, report = e.startCTENativePhase(ctx, observer, position)
+			}
+		}
 		var err error
-		if m, err = e.planCTE(ctx, def, list, level); err != nil {
+		if m, err = e.planCTE(readCtx, def, list, level); err != nil {
 			return nil, err
+		}
+		if report != nil && m.isMem && m.lazy == nil && m.view == nil {
+			report(m.memLen())
 		}
 		if !e.planOnly && !bounded {
 			e.cache.ctes[def] = m

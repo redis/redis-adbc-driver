@@ -206,7 +206,14 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 			return e.runSharedUnionDistinct(ctx, plan, leaves, params)
 		}
 	}
-	branch := func(p *selectPlan) ([][]Value, error) {
+	observer, observing := cteNativePhaseFrom(ctx)
+	observing = observing && plan.sel == observer.union
+	branch := func(p *selectPlan, position int) ([][]Value, error) {
+		readCtx := ctx
+		var report func(int)
+		if observing {
+			readCtx, report = e.startCTENativePhase(ctx, observer, position)
+		}
 		var rows [][]Value
 		handled := false
 		var err error
@@ -216,28 +223,31 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 			// intersects three years of each channel's joined rows, a few
 			// thousand distinct tuples). Exact duplicates convert alike, and
 			// the combined rows are still made distinct after conversion.
-			rows, handled, err = e.distinctSetRows(ctx, p, params)
+			rows, handled, err = e.distinctSetRows(readCtx, p, params)
 			if err != nil {
 				return nil, err
 			}
 		}
 		if !handled {
-			if rows, err = e.runSelect(ctx, p, params); err != nil {
+			if rows, err = e.runSelect(readCtx, p, params); err != nil {
 				return nil, err
 			}
 		}
 		for _, row := range rows {
-			if err := e.coerceSetRow(ctx, row, plan.items); err != nil {
+			if err := e.coerceSetRow(readCtx, row, plan.items); err != nil {
 				return nil, err
 			}
 		}
+		if report != nil {
+			report(len(rows))
+		}
 		return rows, nil
 	}
-	left, err := branch(sp.left)
+	left, err := branch(sp.left, 4)
 	if err != nil {
 		return nil, err
 	}
-	right, err := branch(sp.right)
+	right, err := branch(sp.right, 5)
 	if err != nil {
 		return nil, err
 	}

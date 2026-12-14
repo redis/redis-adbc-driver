@@ -364,6 +364,7 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 		}
 		return execResult{affected: 0}, store.revoke(ctx, st.JobID, "")
 	case *SelectStmt:
+		ctx = e.observeCTENativePhases(ctx, st)
 		if so != nil && so.required {
 			ctx = context.WithValue(ctx, streamDistinctPlanKey{}, true)
 		}
