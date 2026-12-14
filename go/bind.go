@@ -1288,6 +1288,9 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 			capture = &compactWindowCapture{plan: plan}
 			runCtx = context.WithValue(runCtx, compactWindowCaptureKey{}, capture)
 		}
+		if key == sel {
+			plan.boundedRank = bindBoundedWindowRank(ctx, sel, plan)
+		}
 		if rows, err = e.runSelect(runCtx, plan, e.params); err != nil {
 			return nil, err
 		}
@@ -1581,6 +1584,12 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 		return rows, nil
 	}
 	if !sq.correlated {
+		if rows, handled, err := e.projectedMembershipRows(ctx, sq); handled {
+			if err == nil {
+				e.cache.sub[sq] = rows
+			}
+			return rows, err
+		}
 		if rows, handled, err := e.scalarCohortRows(ctx, sq); handled {
 			if err == nil {
 				e.cache.sub[sq] = rows

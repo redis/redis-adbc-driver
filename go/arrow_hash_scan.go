@@ -68,6 +68,7 @@ type arrowHashScanMetrics struct {
 	preparedStarCompositeKeySkips                                                                              atomic.Int64
 	preparedSnowflakeCapSkips, preparedSnowflakeCapHits                                                        atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
+	segmentFilteredMembershipPages, segmentFilteredMembershipKeys                                              atomic.Int64
 	segmentSemiHashFilteredRows                                                                                atomic.Int64
 	segmentSemiReusedPages, segmentSemiPositionalPages                                                         atomic.Int64
 	segmentSemiWitnessPruned, segmentSemiWitnessKeyBytes                                                       atomic.Int64
@@ -79,6 +80,7 @@ type arrowHashScanMetrics struct {
 	managedWeightedJoinRows, managedWeightedProjectedJoinRows                                                  atomic.Int64
 	managedPreaggregatedJoinRows                                                                               atomic.Int64
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
+	managedThirdKeyJoinPlans, managedThirdKeyJoinTuples, managedThirdKeyJoinMatchedRows                        atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
 	managedIntegerRangeGroupPlans                                                                              atomic.Int64
 	managedOuterFactFixedSums                                                                                  atomic.Int64
@@ -133,6 +135,7 @@ type arrowHashScanMetrics struct {
 	groupedSumPivots                                                                                           atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	joinedScalarAverageRows, joinedScalarAverageKeys                                                           atomic.Int64
+	boundedRankInputs, boundedRankRows                                                                         atomic.Int64
 	materializedMaxJoinKeys                                                                                    atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
@@ -179,6 +182,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"projected_distinct_anti_groups":       m.projectedDistinctAntiGroups.Load(),
 		"streamed_distinct_keys":               m.streamedDistinctKeys.Load(),
 		"segment_semijoin_keyset_pages":        m.segmentSemiKeysetPages.Load(),
+		"segment_filtered_membership_pages":    m.segmentFilteredMembershipPages.Load(),
+		"segment_filtered_membership_keys":     m.segmentFilteredMembershipKeys.Load(),
 		"segment_semijoin_keyset_bytes":        m.segmentSemiKeysetBytes.Load(),
 		"segment_semijoin_hash_filtered_rows":  m.segmentSemiHashFilteredRows.Load(),
 		"segment_semijoin_reused_pages":        m.segmentSemiReusedPages.Load(),
@@ -214,6 +219,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_drop_released":                    m.managedJoinDropReleased.Load(),
 		"managed_join_drop_absent":                      m.managedJoinDropAbsent.Load(),
 		"managed_join_drop_errors":                      m.managedJoinDropErrors.Load(),
+		"managed_third_key_join_plans":                  m.managedThirdKeyJoinPlans.Load(),
+		"managed_third_key_join_tuples":                 m.managedThirdKeyJoinTuples.Load(),
+		"managed_third_key_join_matched_rows":           m.managedThirdKeyJoinMatchedRows.Load(),
 
 		"reused_grouped_join":                  m.reusedGroupedJoin.Load(),
 		"managed_multi_join_attempts":          m.managedMultiJoinAttempts.Load(),
@@ -338,6 +346,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
 		"joined_scalar_average_rows":           m.joinedScalarAverageRows.Load(),
 		"joined_scalar_average_keys":           m.joinedScalarAverageKeys.Load(),
+		"bounded_rank_inputs":                  m.boundedRankInputs.Load(),
+		"bounded_rank_rows":                    m.boundedRankRows.Load(),
 		"materialized_max_join_keys":           m.materializedMaxJoinKeys.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
 		"hmget_pages":                          m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
