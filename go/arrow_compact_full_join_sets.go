@@ -126,17 +126,27 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 		bound.groups[0].Type != c.types[0] || bound.groups[1].Type != c.types[1] {
 		return false, nil
 	}
-	set := &compactFullJoinSet{types: c.types, keys: make(map[compactFixedWindowKey]struct{})}
+	set := &compactFullJoinSet{types: c.types}
 	invalid := errorf(adbc.StatusInvalidData, "invalid Arrow fixed-point partial aggregates")
 	limit := min(arrowWindowJoinMaxGroups, max(arrowFixedGroupLimit, bound.groupLimit))
+	var lows, highs [2]int64
+	for i, typ := range c.types {
+		lows[i], highs[i] = intRange(typ.Kind)
+	}
 	capped := false
 	handled, err := read(func(batch arrow.RecordBatch, rows int) error {
 		part, err := bound.partialColumns(batch, rows)
 		if err != nil {
 			return err
 		}
+		batchRows := int(batch.NumRows())
+		if set.keys == nil && batchRows > 0 {
+			hint := min(batchRows, limit)
+			set.keys = make(map[compactFixedWindowKey]struct{}, hint)
+			set.order = make([]compactFixedWindowKey, 0, hint)
+		}
 		counts, values := part.counts[0], part.values[0]
-		for row := range int(batch.NumRows()) {
+		for row := range batchRows {
 			if err := fixedJoinCheckpoint(ctx, row); err != nil {
 				return err
 			}
@@ -150,8 +160,7 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 					continue
 				}
 				n, err := strconv.ParseInt(string(field.Value(row)), 10, 64)
-				lo, hi := intRange(c.types[i].Kind)
-				if err != nil || n < lo || n > hi {
+				if err != nil || n < lows[i] || n > highs[i] {
 					return invalid
 				}
 				key.values[i] = n
@@ -159,12 +168,14 @@ func (c *compactFullJoinCapture) read(ctx context.Context, bound arrowFixedBindi
 			if capped {
 				continue // Drain and validate the remaining replies, including the final handle release.
 			}
-			if _, exists := set.keys[key]; !exists {
-				if len(set.order) == limit {
-					capped = true
-					continue
-				}
-				set.keys[key] = struct{}{}
+			before := len(set.keys)
+			if before == limit {
+				_, exists := set.keys[key]
+				capped = !exists
+				continue
+			}
+			set.keys[key] = struct{}{}
+			if len(set.keys) != before {
 				set.order = append(set.order, key)
 			}
 		}
