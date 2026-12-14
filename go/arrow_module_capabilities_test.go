@@ -20,7 +20,7 @@ type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
 	wideProjections                                                                      bool
-	intRanges, positivePlan, positiveExecute, missingProjection                          bool
+	intRanges, positivePlan, positiveExecute, positiveBitmap, missingProjection          bool
 	optionalLimit                                                                        int
 	calls                                                                                int
 }
@@ -80,6 +80,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.positivePlan
 			case arrowPositiveJoinCommand:
 				present = h.positiveExecute
+			case arrowPositiveJoinBitmapPlanCommand:
+				present = h.positiveBitmap
 			case arrowTableJoinProjectionCommand:
 				present = !h.missingProjection
 			case arrowSegmentPutWideCommand:
@@ -500,5 +502,37 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 				}
 			})
 		}
+	}
+}
+
+func TestArrowModulePositiveJoinBitmapRequiresCompleteAdvertisement(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		plan, execute, bitmap bool
+		limit                 int
+		wantV1, wantV2        bool
+	}{
+		{"all commands", true, true, true, -1, true, true},
+		{"older module", true, true, false, -1, true, false},
+		{"truncated before bitmap", true, true, true, 31, true, false},
+		{"missing V1 plan", false, true, true, -1, false, false},
+		{"missing execute", true, false, true, -1, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			client.AddHook(&arrowModuleCapabilityReplies{
+				positivePlan: tc.plan, positiveExecute: tc.execute, positiveBitmap: tc.bitmap,
+				intRanges: true, mixedWhere: true, optionalLimit: tc.limit,
+			})
+			if err := checkArrowModule(t.Context(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentPositiveJoin != tc.wantV1 || client.segmentPositiveJoinBitmap != tc.wantV2 {
+				t.Fatalf("positive V1=%v V2=%v, want V1=%v V2=%v", client.segmentPositiveJoin, client.segmentPositiveJoinBitmap, tc.wantV1, tc.wantV2)
+			}
+			if !client.segmentJoinIntRanges || !client.segmentJoinMixedWhere {
+				t.Fatal("positive bitmap changed existing capability slots")
+			}
+		})
 	}
 }
