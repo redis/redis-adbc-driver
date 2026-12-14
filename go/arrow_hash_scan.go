@@ -130,6 +130,7 @@ type arrowHashScanMetrics struct {
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
 	reusedGroupedDerived                                                                                       atomic.Int64
 	nativeTypedSumMergePlans, nativeTypedSumMergeGroups                                                        atomic.Int64
+	nativeTypedSumFinishPlans, nativeTypedSumFinishRows                                                        atomic.Int64
 	nativeTypedSumReductionsShared                                                                             atomic.Int64
 	nativeGroupReceiveNanos, nativeGroupMergeNanos                                                             atomic.Int64
 	nativeGroupSubtotalNanos, nativeGroupHavingNanos, nativeGroupOutputNanos                                   atomic.Int64
@@ -312,6 +313,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
 		"reused_grouped_derived":             m.reusedGroupedDerived.Load(),
 		"native_typed_sum_merge_plans":       m.nativeTypedSumMergePlans.Load(),
+		"native_typed_sum_finish_plans":      m.nativeTypedSumFinishPlans.Load(),
+		"native_typed_sum_finish_rows":       m.nativeTypedSumFinishRows.Load(),
 		"native_typed_sum_reductions_shared": m.nativeTypedSumReductionsShared.Load(),
 		"native_typed_sum_merge_groups":      m.nativeTypedSumMergeGroups.Load(),
 		"native_group_receive_ns":            m.nativeGroupReceiveNanos.Load(),
