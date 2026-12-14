@@ -65,3 +65,16 @@ Before pushing, also merged main `172daeda20803b47b1abd11564d781a6830235a8`.
 This additional merge contains only the upstream benchmark report and evidence
 JSON, merges cleanly, and changes no source or tests. Prior capability/vet
 validation therefore still applies; staged whitespace checks passed again.
+
+
+## DATE-set merge update, 2026-12-13
+
+Main `c25f336cd` merged DATE-set capability discovery at position 27. Preserve
+that command, its projection prerequisite and both upstream DATE regressions;
+append GROUPKEYS at position 28. Keep the complete independence regression,
+expanded to 128 combinations across reply lengths 0 through 29, with diagnostics
+for DATE detection as well as the other capabilities.
+
+Validation passed: focused capability tests (0.861 s), `go vet ./...`,
+formatting and staged whitespace checks. No live Redis Software/Arrow tests
+were rerun.
