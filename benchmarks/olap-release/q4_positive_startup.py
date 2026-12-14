@@ -15,6 +15,7 @@ from run import cell
 
 FLAGS = ("REDIS_ARROW_QUERY_STARTUP_OBSERVER", "REDIS_ARROW_POSITIVE_JOIN_PHASE_OBSERVER")
 SQL_SHA256 = "2a2be89752fc917bc71e1a59168ead9d00d40c40ea0bbe646206e414b372f888"
+PG_SQL_SHA256 = "323db71097a86ec5f32ed882659b297331fc770c2e356ff9d452b29bc8c747a3"
 ROWS = 5
 ENGINES = ("redis", "postgresql", "duckdb", "clickhouse")
 STARTUP_FIELDS = (
@@ -29,6 +30,9 @@ STARTUP_FIELDS = (
     "startup_reader_ns",
 )
 POSITIVE_FIELDS = (
+    "segment_native_positive_plan_where_ns",
+    "segment_native_positive_sizing_count_ns",
+    "segment_native_positive_sizing_count_calls",
     "segment_native_positive_bitmap_bytes",
     "segment_native_positive_prepare_ns",
     "segment_native_positive_pin_valid_ns",
@@ -74,11 +78,12 @@ def main(root):
     )
 
     config = json.loads((private / "connection.json").read_text())
-    pg_sql = (results / "queries" / "postgresql" / "4.sql").read_text()
+    pg_sql = (results / "queries" / "postgresql" / "4.sql").read_bytes()
+    require(sha256(pg_sql).hexdigest() == PG_SQL_SHA256, "PostgreSQL Q4 SQL hash mismatch")
     with psycopg.connect(
         config["postgresql_uri"], options="-c default_transaction_read_only=on -c statement_timeout=7000"
     ) as pg:
-        pg_rows = normalized(pg.execute(pg_sql).fetchall())
+        pg_rows = normalized(pg.execute(pg_sql.decode("utf-8")).fetchall())
 
     conn, _ = connect_engine(Namespace(private=private, engine="redis"))
     try:
@@ -104,6 +109,12 @@ def main(root):
     require(all(type(value) is int and value >= 0 for value in numeric.values()), "invalid numeric metric")
     require(numeric["startup_execute_ns"] > 0, "missing measured buffered execution")
     require(numeric["startup_initial_proof_ns"] <= numeric["startup_snapshot_acquire_ns"], "invalid proof timing")
+    plan_where = numeric["segment_native_positive_plan_where_ns"]
+    count_ns = numeric["segment_native_positive_sizing_count_ns"]
+    count_calls = numeric["segment_native_positive_sizing_count_calls"]
+    require(0 < plan_where <= numeric["startup_execute_ns"], "invalid Q4 planWhere timing")
+    require(count_calls in (0, 1) and count_ns <= plan_where and (count_calls != 0 or count_ns == 0),
+            "invalid Q4 advisory count timing")
     expected_native = {
         "segment_native_positive_bitmap_bytes": 74968,
         "segment_native_positive_pin_valid_calls": 9,
@@ -117,6 +128,7 @@ def main(root):
         "query": "4",
         "rows": ROWS,
         "query_sha256": SQL_SHA256,
+        "postgresql_query_sha256": PG_SQL_SHA256,
         "baseline_four_engine_validation": True,
         "exact_ordered_postgresql": True,
         "diagnostic_only": True,
@@ -128,12 +140,13 @@ def main(root):
         "nested_clocks": {
             "cursor_execute_ns": "startup parse, snapshot acquisition, plan, execution, terminal validation, release and reader",
             "startup_snapshot_acquire_ns": "startup_initial_proof_ns",
-            "startup_execute_ns": "positive prepare, explicit pin checks, probe and final group",
+            "startup_execute_ns": "planWhere, positive prepare, explicit pin checks, probe and final group",
+            "segment_native_positive_plan_where_ns": "segment_native_positive_sizing_count_ns",
             "full_cursor_ns": "cursor_execute_ns and cursor_fetch_ns",
         },
     }
     result = json.dumps(receipt, separators=(",", ":"))
-    (private / "q4-positive-startup-observer.json").write_text(result + "\n")
+    (private / "q4-positive-advisory-count-observer.json").write_text(result + "\n")
     print(result)
 
 

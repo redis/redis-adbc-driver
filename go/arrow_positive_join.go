@@ -122,7 +122,10 @@ func (e *executor) arrowNativePositiveExists(ctx context.Context, plan *selectPl
 		prepareCommand = arrowPositiveJoinBitmapPlanCommand
 	}
 	metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
-	phase := observeNativePositiveJoin(metrics)
+	phase := nativePositivePlanningPhase(ctx, plan, witness.sq)
+	if phase == nil {
+		phase = observeNativePositiveJoin(metrics)
+	}
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		return e.readNativePositiveExists(ctx, wire, inner, probePages, buildKeys, rows, payload, prepareCommand, consume, phase)
 	}

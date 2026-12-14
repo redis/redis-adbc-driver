@@ -5,6 +5,7 @@ package redis
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"testing"
@@ -60,6 +61,46 @@ func TestNativePositiveJoinPhaseObserver(t *testing.T) {
 		if got := counters[key]; got != want {
 			t.Errorf("%s = %d, want %d", key, got, want)
 		}
+	}
+}
+
+func TestNativePositiveAdvisoryCountScope(t *testing.T) {
+	t.Setenv(nativePositiveJoinPhaseOption, "1")
+	sq := &Subquery{Kind: SubqueryExists, semi: &semiJoin{}}
+	plan := &selectPlan{meta: &tableMeta{}, sel: &SelectStmt{
+		GroupBy: []Expr{&ColumnRef{Name: "priority"}},
+		Where:   sq,
+	}}
+	metrics := &arrowHashScanMetrics{}
+	ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
+	if gotCtx, obs := observeNativePositivePlanWhere(ctx, plan); gotCtx != ctx || obs != nil {
+		t.Fatal("startup observer is required for early phase clocks")
+	}
+	metrics.startup = &queryStartupMetrics{}
+	scoped, obs := observeNativePositivePlanWhere(ctx, plan)
+	if obs == nil || nativePositiveSizingPhase(scoped, sq) != obs.phase {
+		t.Fatal("expected the exact EXISTS to own the sizing phase")
+	}
+	other := *sq
+	otherPlan := *plan
+	if nativePositiveSizingPhase(scoped, &other) != nil ||
+		nativePositivePlanningPhase(scoped, &otherPlan, sq) != nil {
+		t.Fatal("planning phase escaped the original query and witness")
+	}
+	obs.counting = false
+	if nativePositiveSizingPhase(scoped, sq) != nil ||
+		nativePositivePlanningPhase(scoped, plan, sq) != obs.phase {
+		t.Fatal("sizing must stop before the native read")
+	}
+	obs.phase.planWhere = 37 * time.Nanosecond
+	obs.phase.sizingCount = 29 * time.Nanosecond
+	obs.phase.sizingCountCalls = 1
+	metrics.segmentNativePositivePhase.Store(obs.phase)
+	out := readNativePositivePhaseCounters(t, metrics)
+	if out["segment_native_positive_plan_where_ns"] != 37 ||
+		out["segment_native_positive_sizing_count_ns"] != 29 ||
+		out["segment_native_positive_sizing_count_calls"] != 1 {
+		t.Fatal("expected numeric advisory count nested in initial planWhere")
 	}
 }
 

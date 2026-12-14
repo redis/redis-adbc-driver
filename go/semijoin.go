@@ -1096,7 +1096,13 @@ func (e *executor) semiJoinState(ctx context.Context, sq *Subquery) *semiResult 
 		if plan.meta.SnapshotOverlay {
 			n, err = e.store.countSnapshotCandidates(ctx, plan.meta, wp.query)
 		} else {
+			phase := nativePositiveSizingPhase(ctx, sq)
+			start := phase.start()
 			n, err = e.store.countMatches(ctx, plan.meta.index(), wp.query)
+			if phase != nil {
+				phase.sizingCount += time.Since(start)
+				phase.sizingCountCalls++
+			}
 		}
 		if err != nil {
 			r.failed = true

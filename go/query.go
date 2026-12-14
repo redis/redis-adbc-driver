@@ -2618,7 +2618,16 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		return rows, err
 	}
 	meta := plan.meta
-	wp, err := e.planWhere(ctx, plan.sel.Where, meta, params)
+	observeCtx, positive := observeNativePositivePlanWhere(ctx, plan)
+	var whereStart time.Time
+	if positive != nil {
+		whereStart = time.Now()
+	}
+	wp, err := e.planWhere(observeCtx, plan.sel.Where, meta, params)
+	if positive != nil {
+		positive.phase.planWhere = time.Since(whereStart)
+		positive.counting = false
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -2633,7 +2642,7 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 
 	groups, ok, err := e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
 	if !ok && err == nil {
-		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params)
+		groups, ok, err = e.arrowGroupedProjectedExists(observeCtx, plan, aggs, params)
 	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
