@@ -44,6 +44,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -125,7 +126,14 @@ func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, [
 		kinds[i+1], never[i+1] = readsKind(jc.Kind, jc.Comma), e.neverTrue(ctx, jc.On)
 	}
 	read, _ := joinReads(kinds, never, make([]bool, len(items)))
+	startup := queryStartupJoinMetrics(ctx, items)
+	start := queryStartupClock(startup != nil)
 	ctx, proofs := e.beginSnapshotJoinValidation(ctx, items, read)
+	var prefetch, resolution time.Duration
+	if startup != nil {
+		prefetch = time.Since(start)
+		start = time.Now()
+	}
 	for i, jc := range items {
 		restore := e.planningOnly(!read[i])
 		err := e.addFromItem(ctx, jp, jc)
@@ -137,8 +145,19 @@ func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, [
 			return nil, nil, nil, err
 		}
 	}
+	if startup != nil {
+		resolution = time.Since(start)
+		start = time.Now()
+	}
 	if err := proofs.finish(ctx); err != nil {
 		return nil, nil, nil, err
+	}
+	if startup != nil {
+		startup.joinPrefetch.Add(prefetch.Nanoseconds())
+		startup.joinResolve.Add(resolution.Nanoseconds())
+		startup.joinReadiness.Add(time.Since(start).Nanoseconds())
+		startup.joinPlans.Add(1)
+		startup.joinSources.Add(int64(len(items)))
 	}
 	joined, rels := jp.finish()
 	return joined, rels, jp, nil

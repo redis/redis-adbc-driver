@@ -40,6 +40,8 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	startup *queryStartupMetrics
+
 	snapshotMetadataRootReads, snapshotMetadataBucketPipelines, snapshotMetadataValuePipelines                 atomic.Int64
 	snapshotReadinessPipelines, snapshotReadinessSources                                                       atomic.Int64
 	snapshotBufferedReadFinishes                                                                               atomic.Int64
@@ -164,7 +166,7 @@ func (m *arrowHashScanMetrics) json() string {
 	if m == nil {
 		return "{}"
 	}
-	b, _ := json.Marshal(map[string]int64{
+	counters := map[string]int64{
 		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
 		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
 		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),
@@ -407,7 +409,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
-	})
+	}
+	m.startup.addFields(counters)
+	b, _ := json.Marshal(counters)
 	return string(b)
 }
 
