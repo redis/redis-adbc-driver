@@ -5,6 +5,7 @@ package redis
 
 import (
 	"math"
+	"os"
 	"slices"
 )
 
@@ -144,6 +145,7 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 	var integerAnyColumns [][]columnMeta
 	var integerAny [][]arrowLocalIntegerPredicate
 	integerAnyLeaves := 0
+	localConjunctiveArms := supportsLocalIntegerOR && os.Getenv(arrowLocalIntegerConjunctiveArmsOption) == "1"
 	var anyColumns [][]columnMeta
 	var anyFilters [][]arrowMultiJoinTextFilter
 	anti := make([]bool, size)
@@ -290,6 +292,16 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 				integerAnyColumns = append(integerAnyColumns, columns)
 				integerAny = append(integerAny, predicates)
 				continue
+			}
+			if localConjunctiveArms {
+				columns, groups, ok := bindArrowLocalIntegerConjunctiveArms(plan.meta, expr, env,
+					arrowLocalIntegerORGroups-len(integerAny), arrowLocalIntegerORLeaves-integerAnyLeaves)
+				if ok {
+					integerAnyLeaves += len(groups) * len(groups[0])
+					integerAnyColumns = append(integerAnyColumns, columns...)
+					integerAny = append(integerAny, groups...)
+					continue
+				}
 			}
 		}
 		numeric = append(numeric, expr)
