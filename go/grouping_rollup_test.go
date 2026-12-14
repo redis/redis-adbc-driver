@@ -123,6 +123,38 @@ func TestProjectedPrefixRollup(t *testing.T) {
 	}
 }
 
+func TestProjectedPrefixRollupAverage(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
+		t.Skip("requires Redis Software with the Arrow segment module")
+	}
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{
+		OptionStringBackend: "arrow",
+	}))
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_projected_avg_rows:k,line,qty;public.it_projected_avg_labels:k,region:text")
+	for _, table := range []string{"it_projected_avg_rows", "it_projected_avg_labels"} {
+		h.exec("DROP TABLE IF EXISTS " + table)
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.exec(`CREATE TABLE it_projected_avg_rows AS SELECT * FROM
+		(VALUES (1,1,2),(1,1,6),(1,2,3),(2,3,2),(2,4,NULL)) t(k,line,qty)`)
+	h.exec(`CREATE TABLE it_projected_avg_labels AS SELECT * FROM
+		(VALUES (1,'east'),(2,'west')) t(k,region)`)
+	const query = `SELECT l.region,s.line,GROUPING(l.region,s.line) mask,
+		ROUND(AVG(s.qty)*1000)::BIGINT
+		FROM it_projected_avg_rows s, it_projected_avg_labels l
+		WHERE s.k=l.k GROUP BY ROLLUP(l.region,s.line)
+		ORDER BY mask,l.region NULLS LAST,s.line NULLS LAST`
+	want := []string{"east|1|0|4000", "east|2|0|3000", "west|3|0|2000", "west|4|0|NULL",
+		"east|NULL|1|3667", "west|NULL|1|2000", "NULL|NULL|3|3250"}
+	t.Setenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG", "0")
+	h.expectRows(query, want...)
+	t.Setenv("REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG", "1")
+	h.expectRows(query, want...)
+	if count := projectedJoinMetrics(t, h, query)["managed_table_join_plans"]; count != 1 {
+		t.Fatalf("expected one projected AVG rollup plan, got %d", count)
+	}
+}
+
 func TestProjectedRollupSum(t *testing.T) {
 	types := map[string]ColType{"price": decimalType(7, 2), "units": typeInt64}
 	for _, tc := range []struct {
