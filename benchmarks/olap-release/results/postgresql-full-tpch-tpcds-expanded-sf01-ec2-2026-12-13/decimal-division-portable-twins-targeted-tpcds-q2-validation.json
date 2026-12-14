@@ -1,0 +1,857 @@
+{
+  "original_artifact_sha256": {
+    "cleanup-receipt.json": "15f2f563496e1240fb1154fd6537f0ac7f18969360fe37b9f5a325bc0d0be262",
+    "contract.json": "05ad159491e95a235cfaed561356d71d93dd6cbe16d5078f8a2ba0dc42d2d907",
+    "decimal-immutable-qualified.json": "f2cbe38964368764af62d50d1d132801a888a904c6bfce3e487cb51fda73d3c8",
+    "stage.json": "d55559d5413a983e91ce4821c7de44aecd0095bb562099ebe81e7a19fe0a62a8"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.08,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T11:00:28.562863+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "qualification": {
+    "build_receipts": {
+      "A": {
+        "build_flags_sha256": "51d5aa84ede04eb62210d12ea397cddc2182367813365ca4dc3f81c5218f62ea",
+        "dependencies_sha256": "c9808c7f05205ab86ab90304a578a1945806ce7f3eb936085a4930ce949a8f05",
+        "sha256": "2bc9689271ea8a8c1aa724c14a25648222b26e79ad9bad5ad300c50bd031d98a",
+        "source_commit": "0aa53d534c93c43dc33f9c8cdae48fef275161ab",
+        "source_diff_sha256": "368fd9d3ceacf99d268622746d1152f9fbb5dc83b22be7d4929698fbc2296c07",
+        "target": "linux/arm64",
+        "toolchain_sha256": "82c6ffab2069480ff578fa8874ff7ad7658526dd18b6bc99fe8d82b11095a2d5"
+      },
+      "B": {
+        "build_flags_sha256": "51d5aa84ede04eb62210d12ea397cddc2182367813365ca4dc3f81c5218f62ea",
+        "dependencies_sha256": "c9808c7f05205ab86ab90304a578a1945806ce7f3eb936085a4930ce949a8f05",
+        "sha256": "46df5b5e812add10a6d4b6d8d96588a1a7120c6c0a2164c24cd0a13ba7d6b503",
+        "source_commit": "6bb1aff736d6d63f8a4e74c457fc356b0486928e",
+        "source_diff_sha256": "368fd9d3ceacf99d268622746d1152f9fbb5dc83b22be7d4929698fbc2296c07",
+        "target": "linux/arm64",
+        "toolchain_sha256": "82c6ffab2069480ff578fa8874ff7ad7658526dd18b6bc99fe8d82b11095a2d5"
+      }
+    },
+    "fixture_after": {
+      "comparison_load_epoch_sha256": "81fd185aca703bf0c60ab4ebf3fe75f9a13f99cf36b4b36fa7c350342a7d4c87",
+      "connection_profile_sha256": "30c72293cb52dd9f67447325aad68e7e3d30032d61d0a04516ded47aaaac4fab",
+      "duckdb_file_sha256": "97d35b7b95a3ba1d47a9ca9798e1695e647180a86c9fbbe3671f17d371c1d391",
+      "fixture_identity_sha256": "05c02f25229b3c3165adc61e4782fcae7f2f5f59c61c4ce2de13ad62e8dd1505",
+      "independent_canonical_source": true,
+      "module_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+      "module_source_commit": "b47ae495d67e2fcefa195da839bb6812784262ba",
+      "no_write_or_reseal": true,
+      "observed_utc": "2026-12-14T10:59:10.995006+00:00",
+      "one_loaded_fixture": true,
+      "ordered_projection_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+      "phase": "post",
+      "redis_generation_sha256": "a9033780c4f618ed4fdeca21c5faa2b43a5d55f0afa2c507721cbaa73c939577",
+      "redis_server_profile": {
+        "distribution": "Redis Software",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "resp_version": 3,
+        "version": "8.8.0"
+      },
+      "source_tables": {
+        "call_center": {
+          "csv_sha256": "0106caa143047d469131567d6961a819d1937713502aeeadc6c15cb7f9c8e75c",
+          "rows": 1,
+          "schema_sha256": "884180a017b7933ef4a80f499ad8758f398c2b87717324a995ba5aa12b711556"
+        },
+        "catalog_page": {
+          "csv_sha256": "6ba45951581fea7e69cc88aadcc410a3b069e4d096d60ae1245b5193db91cf08",
+          "rows": 11718,
+          "schema_sha256": "ca445f44329d2f1bd0948989d267d9d205cf46956fd6bfd28dc09d8cc2627dcb"
+        },
+        "catalog_returns": {
+          "csv_sha256": "4f196fbc2e46c90f5ca9cfa81012e0e73ce66912d8b3f25bcc7b9b4e4b7fb27e",
+          "rows": 14416,
+          "schema_sha256": "ce5f49df6f5358b182df844255aed1d566476ea3422e65baad3fe3a0fb4adcdf"
+        },
+        "catalog_sales": {
+          "csv_sha256": "68f45ea5d24974f8c7209be3547a9ddec4d8366459f6eb983611d591f40b8ea6",
+          "rows": 143657,
+          "schema_sha256": "a9c9ec588aab092d98c6c4af3cff7425cb838f33721c71ec4c6520baaeaca576"
+        },
+        "customer": {
+          "csv_sha256": "cde280f571db90294a842b1369947477415ec27f44043ac3a0c6b50643c10835",
+          "rows": 10000,
+          "schema_sha256": "03fc12787f3f23364ffd107dbcfbe7abc5d272e7c4ddc59fd56f5749444588ab"
+        },
+        "customer_address": {
+          "csv_sha256": "3f4be92f1645ae222686ab3c42363881f90e9802749af783c2ca9b7c227bca12",
+          "rows": 5000,
+          "schema_sha256": "8366a8695ff2a16af2982873325f422dd8a5b7849c21d4acb9ddaf34130c292d"
+        },
+        "customer_demographics": {
+          "csv_sha256": "09069c2ded813128e311bd956dec8f25c533383b8614cd5aea4ec5ffd449a06e",
+          "rows": 192080,
+          "schema_sha256": "282006237e5e7acf50492ac481f9481e162a27f2b00b655d55bbb98e60b66821"
+        },
+        "date_dim": {
+          "csv_sha256": "9ae145cb15af5931d196f34ac95ca5d11c22ce7017a47ced90dcb0c683aea83c",
+          "rows": 73049,
+          "schema_sha256": "ae66ca7338cc9e4117b42fd4f225bf9c4158d44bec58db7cdcac9890dce4be8c"
+        },
+        "household_demographics": {
+          "csv_sha256": "f56886e0a497c0ea8e1a9b51b5d9805a1c17f8e0327b1651fff17f905b524947",
+          "rows": 7200,
+          "schema_sha256": "782843bd72ef0cd99c516264009d0907f73a6d1a7173401575904c6dac7f8021"
+        },
+        "income_band": {
+          "csv_sha256": "4a1d81a94b4e7b1e2a4970b11c6af9d5e651532f263e7b51e3642fa85b1ce2ed",
+          "rows": 20,
+          "schema_sha256": "d73db13cec0e41de3bb2e152b2d4b183e9873f8b0cf25fdc63fe6101d18c69a7"
+        },
+        "inventory": {
+          "csv_sha256": "5fab9cb2520500b441a051631a2d875f0768458e0b9454c9394480fc570d821c",
+          "rows": 234900,
+          "schema_sha256": "27bdef6fd540730ec50e092945c071740000b043d8550d534e2e3cd79b08c4fb"
+        },
+        "item": {
+          "csv_sha256": "81bb13d44b8b903283a2c4f35f45ea4844175dbe3d56ed63687f886970dfdfca",
+          "rows": 1800,
+          "schema_sha256": "97c55f7f144212d7e312199338377edf39932ff8e9b413f56cda6cb622224370"
+        },
+        "promotion": {
+          "csv_sha256": "54d841c6728bbbbe0dff68bca5083f7ca69de2635448e9959b6701ca62da92bd",
+          "rows": 30,
+          "schema_sha256": "ed9b67f1a3e06ea46d2f6aa98282c22e07361f734ab74237ca43bf3d423f1dff"
+        },
+        "reason": {
+          "csv_sha256": "a0728879c59efe77df74228176831695a251733309dd56a71488f40f586964e3",
+          "rows": 7,
+          "schema_sha256": "0ee0601a70c60bc20296e0de7ec0cd05162bd40ee44c67a51c0decb298eb6d9f"
+        },
+        "ship_mode": {
+          "csv_sha256": "8202776a589913228afdc829b6165916f697c05fbd1a508e19a30c5d552977bd",
+          "rows": 20,
+          "schema_sha256": "9146c401c428c4911992aee6ad9b1ef5d803e4a49c6dc18cfca2f4cb1d5620a9"
+        },
+        "store": {
+          "csv_sha256": "ecbbacdae4298d707b9b93d0340c81c074d95705b85d520292f98611ea88c21c",
+          "rows": 1,
+          "schema_sha256": "a00002f6d21e9425c3b0dc79a980f01297cfbe9d93a9e761efaf7cb38a3d13c3"
+        },
+        "store_returns": {
+          "csv_sha256": "c6ea81d48e0f51aafeb58d993a9fa3b4522d54225818621f0430d2d69ec78f84",
+          "rows": 28704,
+          "schema_sha256": "2f4da34fec28de2b73de3f1cb209d7b625467e0ecd3a717e708685798129b5ab"
+        },
+        "store_sales": {
+          "csv_sha256": "a6f98f4d06ab99085ee5c28d4a8f9d46ced894db6605be41f1a0571791370559",
+          "rows": 288464,
+          "schema_sha256": "6656f1e5dba4fe220bbefdcc46560a41ff5290559f5d1c9ec92d686b6a46559b"
+        },
+        "time_dim": {
+          "csv_sha256": "cfb1ff649b73b71d24107fc12bd60d69d16de5b1bf83252f681c8f82117dd86f",
+          "rows": 86400,
+          "schema_sha256": "63650dacb4467e06db57a2ea72456f00b9c8f705945345043dda504b65a95e65"
+        },
+        "warehouse": {
+          "csv_sha256": "9e8688a003d264ab04387daed29b7aed582138fac47a15470039e7852d9ae8d0",
+          "rows": 1,
+          "schema_sha256": "455a24afceb42ce7796ebe5b901a94344f74fb16a5db15d9d8ae9fc14c2ded1b"
+        },
+        "web_page": {
+          "csv_sha256": "75feb3f817cc9b0cb880b9b137fb4a6a2ce2f8b7c67dbc815de04b0bf0d1b9da",
+          "rows": 6,
+          "schema_sha256": "c821062db0b55244bbc08f1d2337364cddd555f5f2f1b3166ab018a243ac35fc"
+        },
+        "web_returns": {
+          "csv_sha256": "bee3269edc00d4a08f6b8706ab2cf62c43d5ff759ad38ea1479361cf7faef14d",
+          "rows": 7061,
+          "schema_sha256": "7aec78b76789caaa9883d6c711e35ef7aad45ab711d4f87dc6ee51e9a01ffb5c"
+        },
+        "web_sales": {
+          "csv_sha256": "35966c610a23b05437f5542d76f74d423f1ba70ec114d914e99d13c54dc10ab0",
+          "rows": 71632,
+          "schema_sha256": "d634e1577638b596c237184834bf4dcd7eb86ff9a2cbd37d302eb603365db606"
+        },
+        "web_site": {
+          "csv_sha256": "87cde20cb7e1d9327bd8e5cb3834fcff245bd009a07fe0fe102a6b0453250351",
+          "rows": 3,
+          "schema_sha256": "3afed28c4f46a1ca58f64b7ca760680e90acf05de68430a0daab8b3c11c08a59"
+        }
+      },
+      "tls_certificate_verification": true
+    },
+    "fixture_before": {
+      "comparison_load_epoch_sha256": "81fd185aca703bf0c60ab4ebf3fe75f9a13f99cf36b4b36fa7c350342a7d4c87",
+      "connection_profile_sha256": "30c72293cb52dd9f67447325aad68e7e3d30032d61d0a04516ded47aaaac4fab",
+      "duckdb_file_sha256": "97d35b7b95a3ba1d47a9ca9798e1695e647180a86c9fbbe3671f17d371c1d391",
+      "fixture_identity_sha256": "05c02f25229b3c3165adc61e4782fcae7f2f5f59c61c4ce2de13ad62e8dd1505",
+      "independent_canonical_source": true,
+      "module_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+      "module_source_commit": "b47ae495d67e2fcefa195da839bb6812784262ba",
+      "no_write_or_reseal": true,
+      "observed_utc": "2026-12-14T10:57:42.431138+00:00",
+      "one_loaded_fixture": true,
+      "ordered_projection_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+      "phase": "pre",
+      "redis_generation_sha256": "a9033780c4f618ed4fdeca21c5faa2b43a5d55f0afa2c507721cbaa73c939577",
+      "redis_server_profile": {
+        "distribution": "Redis Software",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "resp_version": 3,
+        "version": "8.8.0"
+      },
+      "source_tables": {
+        "call_center": {
+          "csv_sha256": "0106caa143047d469131567d6961a819d1937713502aeeadc6c15cb7f9c8e75c",
+          "rows": 1,
+          "schema_sha256": "884180a017b7933ef4a80f499ad8758f398c2b87717324a995ba5aa12b711556"
+        },
+        "catalog_page": {
+          "csv_sha256": "6ba45951581fea7e69cc88aadcc410a3b069e4d096d60ae1245b5193db91cf08",
+          "rows": 11718,
+          "schema_sha256": "ca445f44329d2f1bd0948989d267d9d205cf46956fd6bfd28dc09d8cc2627dcb"
+        },
+        "catalog_returns": {
+          "csv_sha256": "4f196fbc2e46c90f5ca9cfa81012e0e73ce66912d8b3f25bcc7b9b4e4b7fb27e",
+          "rows": 14416,
+          "schema_sha256": "ce5f49df6f5358b182df844255aed1d566476ea3422e65baad3fe3a0fb4adcdf"
+        },
+        "catalog_sales": {
+          "csv_sha256": "68f45ea5d24974f8c7209be3547a9ddec4d8366459f6eb983611d591f40b8ea6",
+          "rows": 143657,
+          "schema_sha256": "a9c9ec588aab092d98c6c4af3cff7425cb838f33721c71ec4c6520baaeaca576"
+        },
+        "customer": {
+          "csv_sha256": "cde280f571db90294a842b1369947477415ec27f44043ac3a0c6b50643c10835",
+          "rows": 10000,
+          "schema_sha256": "03fc12787f3f23364ffd107dbcfbe7abc5d272e7c4ddc59fd56f5749444588ab"
+        },
+        "customer_address": {
+          "csv_sha256": "3f4be92f1645ae222686ab3c42363881f90e9802749af783c2ca9b7c227bca12",
+          "rows": 5000,
+          "schema_sha256": "8366a8695ff2a16af2982873325f422dd8a5b7849c21d4acb9ddaf34130c292d"
+        },
+        "customer_demographics": {
+          "csv_sha256": "09069c2ded813128e311bd956dec8f25c533383b8614cd5aea4ec5ffd449a06e",
+          "rows": 192080,
+          "schema_sha256": "282006237e5e7acf50492ac481f9481e162a27f2b00b655d55bbb98e60b66821"
+        },
+        "date_dim": {
+          "csv_sha256": "9ae145cb15af5931d196f34ac95ca5d11c22ce7017a47ced90dcb0c683aea83c",
+          "rows": 73049,
+          "schema_sha256": "ae66ca7338cc9e4117b42fd4f225bf9c4158d44bec58db7cdcac9890dce4be8c"
+        },
+        "household_demographics": {
+          "csv_sha256": "f56886e0a497c0ea8e1a9b51b5d9805a1c17f8e0327b1651fff17f905b524947",
+          "rows": 7200,
+          "schema_sha256": "782843bd72ef0cd99c516264009d0907f73a6d1a7173401575904c6dac7f8021"
+        },
+        "income_band": {
+          "csv_sha256": "4a1d81a94b4e7b1e2a4970b11c6af9d5e651532f263e7b51e3642fa85b1ce2ed",
+          "rows": 20,
+          "schema_sha256": "d73db13cec0e41de3bb2e152b2d4b183e9873f8b0cf25fdc63fe6101d18c69a7"
+        },
+        "inventory": {
+          "csv_sha256": "5fab9cb2520500b441a051631a2d875f0768458e0b9454c9394480fc570d821c",
+          "rows": 234900,
+          "schema_sha256": "27bdef6fd540730ec50e092945c071740000b043d8550d534e2e3cd79b08c4fb"
+        },
+        "item": {
+          "csv_sha256": "81bb13d44b8b903283a2c4f35f45ea4844175dbe3d56ed63687f886970dfdfca",
+          "rows": 1800,
+          "schema_sha256": "97c55f7f144212d7e312199338377edf39932ff8e9b413f56cda6cb622224370"
+        },
+        "promotion": {
+          "csv_sha256": "54d841c6728bbbbe0dff68bca5083f7ca69de2635448e9959b6701ca62da92bd",
+          "rows": 30,
+          "schema_sha256": "ed9b67f1a3e06ea46d2f6aa98282c22e07361f734ab74237ca43bf3d423f1dff"
+        },
+        "reason": {
+          "csv_sha256": "a0728879c59efe77df74228176831695a251733309dd56a71488f40f586964e3",
+          "rows": 7,
+          "schema_sha256": "0ee0601a70c60bc20296e0de7ec0cd05162bd40ee44c67a51c0decb298eb6d9f"
+        },
+        "ship_mode": {
+          "csv_sha256": "8202776a589913228afdc829b6165916f697c05fbd1a508e19a30c5d552977bd",
+          "rows": 20,
+          "schema_sha256": "9146c401c428c4911992aee6ad9b1ef5d803e4a49c6dc18cfca2f4cb1d5620a9"
+        },
+        "store": {
+          "csv_sha256": "ecbbacdae4298d707b9b93d0340c81c074d95705b85d520292f98611ea88c21c",
+          "rows": 1,
+          "schema_sha256": "a00002f6d21e9425c3b0dc79a980f01297cfbe9d93a9e761efaf7cb38a3d13c3"
+        },
+        "store_returns": {
+          "csv_sha256": "c6ea81d48e0f51aafeb58d993a9fa3b4522d54225818621f0430d2d69ec78f84",
+          "rows": 28704,
+          "schema_sha256": "2f4da34fec28de2b73de3f1cb209d7b625467e0ecd3a717e708685798129b5ab"
+        },
+        "store_sales": {
+          "csv_sha256": "a6f98f4d06ab99085ee5c28d4a8f9d46ced894db6605be41f1a0571791370559",
+          "rows": 288464,
+          "schema_sha256": "6656f1e5dba4fe220bbefdcc46560a41ff5290559f5d1c9ec92d686b6a46559b"
+        },
+        "time_dim": {
+          "csv_sha256": "cfb1ff649b73b71d24107fc12bd60d69d16de5b1bf83252f681c8f82117dd86f",
+          "rows": 86400,
+          "schema_sha256": "63650dacb4467e06db57a2ea72456f00b9c8f705945345043dda504b65a95e65"
+        },
+        "warehouse": {
+          "csv_sha256": "9e8688a003d264ab04387daed29b7aed582138fac47a15470039e7852d9ae8d0",
+          "rows": 1,
+          "schema_sha256": "455a24afceb42ce7796ebe5b901a94344f74fb16a5db15d9d8ae9fc14c2ded1b"
+        },
+        "web_page": {
+          "csv_sha256": "75feb3f817cc9b0cb880b9b137fb4a6a2ce2f8b7c67dbc815de04b0bf0d1b9da",
+          "rows": 6,
+          "schema_sha256": "c821062db0b55244bbc08f1d2337364cddd555f5f2f1b3166ab018a243ac35fc"
+        },
+        "web_returns": {
+          "csv_sha256": "bee3269edc00d4a08f6b8706ab2cf62c43d5ff759ad38ea1479361cf7faef14d",
+          "rows": 7061,
+          "schema_sha256": "7aec78b76789caaa9883d6c711e35ef7aad45ab711d4f87dc6ee51e9a01ffb5c"
+        },
+        "web_sales": {
+          "csv_sha256": "35966c610a23b05437f5542d76f74d423f1ba70ec114d914e99d13c54dc10ab0",
+          "rows": 71632,
+          "schema_sha256": "d634e1577638b596c237184834bf4dcd7eb86ff9a2cbd37d302eb603365db606"
+        },
+        "web_site": {
+          "csv_sha256": "87cde20cb7e1d9327bd8e5cb3834fcff245bd009a07fe0fe102a6b0453250351",
+          "rows": 3,
+          "schema_sha256": "3afed28c4f46a1ca58f64b7ca760680e90acf05de68430a0daab8b3c11c08a59"
+        }
+      },
+      "tls_certificate_verification": true
+    },
+    "provider_after": {
+      "fresh_loopback_qpf_verified": true,
+      "mapped_modules": 1,
+      "module_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+      "module_source_commit": "b47ae495d67e2fcefa195da839bb6812784262ba",
+      "owned_load_identity_sha256": "55d256ed58b8797f2c9c6250814ba9c0c25f5711c9a6547ee9f2b8489f14dc4b",
+      "redis_server_profile": {
+        "distribution": "Redis Software",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "resp_version": 3,
+        "version": "8.8.0"
+      }
+    },
+    "provider_before": {
+      "fresh_loopback_qpf_verified": true,
+      "mapped_modules": 1,
+      "module_sha256": "0a985d26a08e467a17c8e93d8ff8a433299510a107a4c5169cfb7e90f13e3597",
+      "module_source_commit": "b47ae495d67e2fcefa195da839bb6812784262ba",
+      "owned_load_identity_sha256": "55d256ed58b8797f2c9c6250814ba9c0c25f5711c9a6547ee9f2b8489f14dc4b",
+      "redis_server_profile": {
+        "distribution": "Redis Software",
+        "mode": "RAM",
+        "qpf": {
+          "active": true,
+          "scaling_factor": 4
+        },
+        "resp_version": 3,
+        "version": "8.8.0"
+      }
+    },
+    "qualified": {
+      "canonical_tables": 24,
+      "cells": {
+        "2": [
+          {
+            "arm": "A",
+            "client_cgroup_memory_max_bytes": 8589934592,
+            "driver_info": {
+              "driver_adbc_version": 1001000,
+              "driver_arrow_version": "v18.9.0",
+              "driver_name": "ADBC Driver for Redis",
+              "driver_version": "v0.1.0",
+              "vendor_name": "Redis",
+              "vendor_version": "8.8.0"
+            },
+            "driver_library_sha256": "2bc9689271ea8a8c1aa724c14a25648222b26e79ad9bad5ad300c50bd031d98a",
+            "latencies_seconds": {
+              "clickhouse": [
+                0.043095263999930467,
+                0.04484341800002767,
+                0.04311927200001264
+              ],
+              "duckdb": [
+                0.014479314000027443,
+                0.014327243000025192,
+                0.014340750999963348
+              ],
+              "postgresql": [
+                0.12318374800008769,
+                0.12335358399991492,
+                0.122781056000008
+              ],
+              "redis": [
+                0.2118162320000465,
+                0.2122687109999788,
+                0.21053723700003957
+              ]
+            },
+            "output_sha256": {
+              "clickhouse": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "duckdb": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "postgresql": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87",
+              "redis": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87"
+            },
+            "process_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "route": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_table_join_plans": 0,
+              "rows": 0,
+              "wire_batches": 17
+            },
+            "source_commit": "0aa53d534c93c43dc33f9c8cdae48fef275161ab"
+          },
+          {
+            "arm": "B",
+            "client_cgroup_memory_max_bytes": 8589934592,
+            "driver_info": {
+              "driver_adbc_version": 1001000,
+              "driver_arrow_version": "v18.9.0",
+              "driver_name": "ADBC Driver for Redis",
+              "driver_version": "v0.1.0",
+              "vendor_name": "Redis",
+              "vendor_version": "8.8.0"
+            },
+            "driver_library_sha256": "46df5b5e812add10a6d4b6d8d96588a1a7120c6c0a2164c24cd0a13ba7d6b503",
+            "latencies_seconds": {
+              "clickhouse": [
+                0.043603505999953995,
+                0.04364952599996741,
+                0.044753623000019616
+              ],
+              "duckdb": [
+                0.014695611000092867,
+                0.014275870999995277,
+                0.014173476999985724
+              ],
+              "postgresql": [
+                0.12325034399998458,
+                0.12285717000008844,
+                0.12590048200002002
+              ],
+              "redis": [
+                0.19248439400007555,
+                0.19424103899996226,
+                0.19572478600002796
+              ]
+            },
+            "output_sha256": {
+              "clickhouse": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "duckdb": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "postgresql": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87",
+              "redis": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87"
+            },
+            "process_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "route": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_table_join_plans": 0,
+              "rows": 0,
+              "wire_batches": 17
+            },
+            "source_commit": "6bb1aff736d6d63f8a4e74c457fc356b0486928e"
+          },
+          {
+            "arm": "B",
+            "client_cgroup_memory_max_bytes": 8589934592,
+            "driver_info": {
+              "driver_adbc_version": 1001000,
+              "driver_arrow_version": "v18.9.0",
+              "driver_name": "ADBC Driver for Redis",
+              "driver_version": "v0.1.0",
+              "vendor_name": "Redis",
+              "vendor_version": "8.8.0"
+            },
+            "driver_library_sha256": "46df5b5e812add10a6d4b6d8d96588a1a7120c6c0a2164c24cd0a13ba7d6b503",
+            "latencies_seconds": {
+              "clickhouse": [
+                0.044186880999973255,
+                0.04230897000002187,
+                0.04239283799995519
+              ],
+              "duckdb": [
+                0.014161544999979014,
+                0.013886200000001736,
+                0.014162575000000288
+              ],
+              "postgresql": [
+                0.12347544299996116,
+                0.12293770200005838,
+                0.12265998200007289
+              ],
+              "redis": [
+                0.19125527300002432,
+                0.19342245600000751,
+                0.196180451000032
+              ]
+            },
+            "output_sha256": {
+              "clickhouse": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "duckdb": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "postgresql": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87",
+              "redis": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87"
+            },
+            "process_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "route": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_table_join_plans": 0,
+              "rows": 0,
+              "wire_batches": 17
+            },
+            "source_commit": "6bb1aff736d6d63f8a4e74c457fc356b0486928e"
+          },
+          {
+            "arm": "A",
+            "client_cgroup_memory_max_bytes": 8589934592,
+            "driver_info": {
+              "driver_adbc_version": 1001000,
+              "driver_arrow_version": "v18.9.0",
+              "driver_name": "ADBC Driver for Redis",
+              "driver_version": "v0.1.0",
+              "vendor_name": "Redis",
+              "vendor_version": "8.8.0"
+            },
+            "driver_library_sha256": "2bc9689271ea8a8c1aa724c14a25648222b26e79ad9bad5ad300c50bd031d98a",
+            "latencies_seconds": {
+              "clickhouse": [
+                0.04200545699995928,
+                0.042186549999996714,
+                0.041698187000065445
+              ],
+              "duckdb": [
+                0.01455377000002045,
+                0.014405400999976337,
+                0.014129556999932902
+              ],
+              "postgresql": [
+                0.1241289859999597,
+                0.1229706740000438,
+                0.1222936590000927
+              ],
+              "redis": [
+                0.20899407100000644,
+                0.2115982279999571,
+                0.2102273340000238
+              ]
+            },
+            "output_sha256": {
+              "clickhouse": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "duckdb": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "postgresql": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87",
+              "redis": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87"
+            },
+            "process_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "route": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_table_join_plans": 0,
+              "rows": 0,
+              "wire_batches": 17
+            },
+            "source_commit": "0aa53d534c93c43dc33f9c8cdae48fef275161ab"
+          },
+          {
+            "arm": "B",
+            "client_cgroup_memory_max_bytes": 8589934592,
+            "driver_info": {
+              "driver_adbc_version": 1001000,
+              "driver_arrow_version": "v18.9.0",
+              "driver_name": "ADBC Driver for Redis",
+              "driver_version": "v0.1.0",
+              "vendor_name": "Redis",
+              "vendor_version": "8.8.0"
+            },
+            "driver_library_sha256": "46df5b5e812add10a6d4b6d8d96588a1a7120c6c0a2164c24cd0a13ba7d6b503",
+            "latencies_seconds": {
+              "clickhouse": [
+                0.042721146999952,
+                0.04212123299998893,
+                0.042581316999985575
+              ],
+              "duckdb": [
+                0.014837108999927295,
+                0.014656766000030075,
+                0.014470870999957697
+              ],
+              "postgresql": [
+                0.12226932599992324,
+                0.12244216199997027,
+                0.12212926299991977
+              ],
+              "redis": [
+                0.1921965789999831,
+                0.190870102999952,
+                0.19071272199994382
+              ]
+            },
+            "output_sha256": {
+              "clickhouse": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "duckdb": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "postgresql": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87",
+              "redis": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87"
+            },
+            "process_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "route": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_table_join_plans": 0,
+              "rows": 0,
+              "wire_batches": 17
+            },
+            "source_commit": "6bb1aff736d6d63f8a4e74c457fc356b0486928e"
+          },
+          {
+            "arm": "A",
+            "client_cgroup_memory_max_bytes": 8589934592,
+            "driver_info": {
+              "driver_adbc_version": 1001000,
+              "driver_arrow_version": "v18.9.0",
+              "driver_name": "ADBC Driver for Redis",
+              "driver_version": "v0.1.0",
+              "vendor_name": "Redis",
+              "vendor_version": "8.8.0"
+            },
+            "driver_library_sha256": "2bc9689271ea8a8c1aa724c14a25648222b26e79ad9bad5ad300c50bd031d98a",
+            "latencies_seconds": {
+              "clickhouse": [
+                0.04400380499998846,
+                0.04150358099991536,
+                0.04245891699997628
+              ],
+              "duckdb": [
+                0.014890519000005042,
+                0.014508424999917224,
+                0.0142984520000482
+              ],
+              "postgresql": [
+                0.1231735359999675,
+                0.12361602800001492,
+                0.12299669399999402
+              ],
+              "redis": [
+                0.210760409000045,
+                0.2167155750000802,
+                0.20949809800004005
+              ]
+            },
+            "output_sha256": {
+              "clickhouse": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "duckdb": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "postgresql": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87",
+              "redis": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87"
+            },
+            "process_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "route": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_table_join_plans": 0,
+              "rows": 0,
+              "wire_batches": 17
+            },
+            "source_commit": "0aa53d534c93c43dc33f9c8cdae48fef275161ab"
+          },
+          {
+            "arm": "A",
+            "client_cgroup_memory_max_bytes": 8589934592,
+            "driver_info": {
+              "driver_adbc_version": 1001000,
+              "driver_arrow_version": "v18.9.0",
+              "driver_name": "ADBC Driver for Redis",
+              "driver_version": "v0.1.0",
+              "vendor_name": "Redis",
+              "vendor_version": "8.8.0"
+            },
+            "driver_library_sha256": "2bc9689271ea8a8c1aa724c14a25648222b26e79ad9bad5ad300c50bd031d98a",
+            "latencies_seconds": {
+              "clickhouse": [
+                0.0422011510000857,
+                0.04285235800000464,
+                0.042969751999976324
+              ],
+              "duckdb": [
+                0.014685894999956872,
+                0.014175583999985975,
+                0.014291103999994448
+              ],
+              "postgresql": [
+                0.12624490400003197,
+                0.12477923199992347,
+                0.12783666099994662
+              ],
+              "redis": [
+                0.20849487299994962,
+                0.2123506670000097,
+                0.20923388300002443
+              ]
+            },
+            "output_sha256": {
+              "clickhouse": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "duckdb": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "postgresql": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87",
+              "redis": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87"
+            },
+            "process_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "route": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_table_join_plans": 0,
+              "rows": 0,
+              "wire_batches": 17
+            },
+            "source_commit": "0aa53d534c93c43dc33f9c8cdae48fef275161ab"
+          },
+          {
+            "arm": "B",
+            "client_cgroup_memory_max_bytes": 8589934592,
+            "driver_info": {
+              "driver_adbc_version": 1001000,
+              "driver_arrow_version": "v18.9.0",
+              "driver_name": "ADBC Driver for Redis",
+              "driver_version": "v0.1.0",
+              "vendor_name": "Redis",
+              "vendor_version": "8.8.0"
+            },
+            "driver_library_sha256": "46df5b5e812add10a6d4b6d8d96588a1a7120c6c0a2164c24cd0a13ba7d6b503",
+            "latencies_seconds": {
+              "clickhouse": [
+                0.042955842999958804,
+                0.042075533000002,
+                0.04242398199994568
+              ],
+              "duckdb": [
+                0.014383576000000176,
+                0.014243304000046919,
+                0.014179014999967876
+              ],
+              "postgresql": [
+                0.12221692000002804,
+                0.1223276400000941,
+                0.12247114700005568
+              ],
+              "redis": [
+                0.18974427700004526,
+                0.19402070600006027,
+                0.19005707799999527
+              ]
+            },
+            "output_sha256": {
+              "clickhouse": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "duckdb": "06ae00e97c879aa5ca5999d0213d9961c20659c4c5f1cf3408b4cde19898779e",
+              "postgresql": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87",
+              "redis": "693284cc34b352bac131bb878b7ec412124b3dd76121c0c37b43ddcde5227c87"
+            },
+            "process_cpu_affinity": [
+              4,
+              5,
+              6,
+              7
+            ],
+            "route": {
+              "compute_rows": 2568,
+              "ipc_bytes": 377312,
+              "managed_cte_grouped_branches": 2,
+              "managed_table_join_plans": 0,
+              "rows": 0,
+              "wire_batches": 17
+            },
+            "source_commit": "6bb1aff736d6d63f8a4e74c457fc356b0486928e"
+          }
+        ]
+      },
+      "contract_sha256": "05ad159491e95a235cfaed561356d71d93dd6cbe16d5078f8a2ba0dc42d2d907",
+      "controller_sha256": "2e54db6a62818506b6fbd348f8625b7b2f83a6362d21006c96d60dcd564b842d",
+      "finished_utc": "2026-12-14T10:59:07.203930+00:00",
+      "held_fixture_sha256": "930c190b229a13973c45d09718bd3097a90f1c52370f3c2ef7740fcf544effa5",
+      "qualified": true,
+      "same_loaded_fixture": true,
+      "started_utc": "2026-12-14T10:58:14.282029+00:00",
+      "summary": {
+        "2": {
+          "A": {
+            "postgresql_median_ms": 123.2686660000013,
+            "redis_median_ms": 210.64882300004228,
+            "samples": 12
+          },
+          "B": {
+            "postgresql_median_ms": 122.56556450006428,
+            "redis_median_ms": 192.34048650002933,
+            "samples": 12
+          }
+        }
+      }
+    },
+    "unit_go": {
+      "proved": true,
+      "selected": [
+        "TestDecimalDivisionPrecision",
+        "TestDecimalDivisionLeadingBoundaries",
+        "TestDecimalDivisionAliasedOperands"
+      ],
+      "source_commit": "6bb1aff736d6d63f8a4e74c457fc356b0486928e"
+    }
+  },
+  "scope": "TPC-DS SF 0.1 Q2 Decimal division, portable driver pair on one dedicated Arm64 fixture"
+}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -23,6 +24,7 @@ type compactDistinctAntiCapture struct {
 	key     columnMeta
 	blocked map[int64]bool
 	count   *Func
+	finish  *compactDistinctAntiFinish
 }
 
 func bindCompactDistinctAnti(plan *selectPlan, columns []columnMeta, key columnMeta, blocked map[int64]bool, count *Func) *compactDistinctAntiCapture {
@@ -99,6 +101,26 @@ func (c *compactDistinctAntiCapture) run(ctx context.Context, plan *selectPlan, 
 	if !used || err != nil {
 		return nil, used, err
 	}
+	var started time.Time
+	if c.finish != nil && c.finish.metrics != nil {
+		started = time.Now()
+	}
+	if c.finish != nil && c.finish.enabled {
+		rows, err := c.finish.buildRows(ctx, &state, c.columns)
+		if err != nil {
+			return nil, true, err
+		}
+		c.finish.rows = rows
+		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+			m.compactDistinctAntiFinishPlans.Add(1)
+			m.compactDistinctAntiFinishRows.Add(int64(len(rows)))
+		}
+		if c.finish.metrics != nil {
+			c.finish.metrics.compactDistinctAntiOutputNanos.Add(time.Since(started).Nanoseconds())
+		}
+		c.record(ctx, &state)
+		return nil, true, nil
+	}
 	result := make([]aggGroup, 0, len(state.ordered))
 	for i, id := range state.ordered {
 		if err := fixedJoinCheckpoint(ctx, i); err != nil {
@@ -107,15 +129,7 @@ func (c *compactDistinctAntiCapture) run(ctx context.Context, plan *selectPlan, 
 		g := state.groups[id]
 		rep := make(map[string]Value, len(c.columns)+1)
 		for j, col := range c.columns {
-			v := nullValue(col.Type)
-			if g.key.nulls&(1<<j) == 0 {
-				if col.Type.Kind == KindString {
-					v = Value{T: col.Type, S: state.strings[g.key.values[j]]}
-				} else {
-					v = intValue(col.Type, g.key.values[j])
-				}
-			}
-			rep[col.Name] = v
+			rep[col.Name] = state.groupValue(&g, j, col)
 		}
 		rep[c.key.Name] = nullValue(c.key.Type)
 		if !g.nullSupplier {
@@ -125,12 +139,31 @@ func (c *compactDistinctAntiCapture) run(ctx context.Context, plan *selectPlan, 
 			rep: rep, results: map[*Func]Value{c.count: intValue(typeInt64, g.count)},
 		})
 	}
+	if c.finish != nil && c.finish.metrics != nil {
+		c.finish.legacyUsed = true
+		c.finish.legacyMaterialized = time.Since(started)
+	}
+	c.record(ctx, &state)
+	return result, true, nil
+}
+
+func (c *compactDistinctAntiCapture) record(ctx context.Context, state *compactDistinctAntiState) {
 	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.projectedDistinctAntiGroups.Add(int64(len(state.rawTuples)))
 		m.compactProjectedDistinctAntiPlans.Add(1)
 		m.streamedDistinctKeys.Add(state.distinct)
 	}
-	return result, true, nil
+}
+
+func (s *compactDistinctAntiState) groupValue(group *compactDistinctAntiGroup, slot int, col columnMeta) Value {
+	if group.key.nulls&(1<<slot) != 0 {
+		return nullValue(col.Type)
+	}
+	value := group.key.values[slot]
+	if col.Type.Kind == KindString {
+		return Value{T: col.Type, S: s.strings[value]}
+	}
+	return intValue(col.Type, value)
 }
 
 func (s *compactDistinctAntiState) read(ctx context.Context, blocked map[int64]bool, bound arrowFixedBinding, batch arrow.RecordBatch, rows int) error {

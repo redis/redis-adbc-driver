@@ -116,6 +116,9 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 	where := andAll(terms)
 	projection := e.projectedDistinctAntiPlan(ctx, plan, key, columns)
 	if compact := bindCompactDistinctAnti(projection, columns, key, blocked, count); compact != nil {
+		if finish, _ := ctx.Value(compactDistinctAntiFinishKey{}).(*compactDistinctAntiFinish); finish != nil && finish.plan == plan {
+			compact.finish = finish
+		}
 		groups, used, err := e.readProjectedDistinctAntiGroups(ctx, projection, where, params, compact)
 		if used || err != nil {
 			return groups, used, err

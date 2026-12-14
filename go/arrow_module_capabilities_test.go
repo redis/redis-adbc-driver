@@ -18,9 +18,10 @@ import (
 type arrowModuleCapabilityReplies struct {
 	joinedEqual                                                                          bool
 	optionalCommands                                                                     []string
-	groupKeys                                                                            bool
+	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
+	typedGroups, missingJoinExecution                                                    bool
 	wideProjections                                                                      bool
 	intRanges, positivePlan, positiveExecute, missingProjection                          bool
 	optionalLimit                                                                        int
@@ -76,14 +77,22 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinedEqual
 			case arrowTableJoinMixedWhereCommand:
 				present = h.mixedWhere
+			case arrowTableJoinMixedWherePrefixCommand:
+				present = h.joinMixedWherePrefix
 			case arrowTableJoinIntegerORCommand:
 				present = h.localIntegerOR
 			case arrowTableJoinDropCommand:
 				present = h.joinDrop
+			case arrowTableJoinExecutionCommand:
+				present = !h.missingJoinExecution
+			case arrowTableJoinTypedGroupsCommand:
+				present = h.typedGroups
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentGroupKeysCommand:
 				present = h.groupKeys
+			case arrowSegmentPrefixKeysCommand:
+				present = h.prefixKeys
 			case arrowTableJoinIntRangeCommand:
 				present = h.intRanges
 			case arrowPositiveJoinPlanCommand:
@@ -236,6 +245,31 @@ func TestArrowModulePrefixAndTextAnyCapabilitiesAreIndependent(t *testing.T) {
 					client.segmentJoinTextAny, client.segmentPrefixAggregate, tc.wantTextAny, tc.wantPrefix)
 			}
 		})
+	}
+}
+
+func TestArrowModulePrefixKeysCapabilityIsIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		keys, aggregate, mixed bool
+		replyLimit             int
+	}{
+		{true, false, false, 32},
+		{false, true, true, 32},
+		{true, true, true, 31},
+		{true, true, true, 18},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			prefixKeys: tc.keys, prefixAggregate: tc.aggregate, mixedWhere: tc.mixed, optionalLimit: tc.replyLimit,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if client.segmentPrefixKeys != (tc.keys && tc.replyLimit >= 32) ||
+			client.segmentPrefixAggregate != tc.aggregate ||
+			client.segmentJoinMixedWhere != (tc.mixed && tc.replyLimit >= 31) {
+			t.Fatalf("wrong PREFIXKEYS/PREFIXAGG/V13 negotiation for %+v", tc)
+		}
 	}
 }
 
@@ -519,29 +553,91 @@ func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
 		limit                           int
 		joinedEqual, noProjection, want bool
 	}{
-		{"truncated after mixed where", 31, true, false, false},
-		{"slot missing", 32, false, false, false},
-		{"slot present", 32, true, false, true},
-		{"without projection", 32, true, true, false},
+		{"truncated before joined equality", 34, true, false, false},
+		{"slot missing", 35, false, false, false},
+		{"slot present", 35, true, false, true},
+		{"without projection", 35, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newDirectRedisClient(nil, timeouts{})
 			replies := &arrowModuleCapabilityReplies{
 				optionalLimit: tc.limit, joinedEqual: tc.joinedEqual,
-				mixedWhere: true, missingProjection: tc.noProjection,
+				mixedWhere: true, prefixKeys: true, joinMixedWherePrefix: true, typedGroups: true, missingProjection: tc.noProjection,
 			}
 			client.AddHook(replies)
 			if err := checkArrowModule(t.Context(), client); err != nil {
 				t.Fatal(err)
 			}
-			if len(replies.optionalCommands) != 32 ||
+			if len(replies.optionalCommands) != 35 ||
 				replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
-				replies.optionalCommands[31] != arrowTableJoinJoinedEqualCommand {
+				replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
+				replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
+				replies.optionalCommands[33] != arrowTableJoinTypedGroupsCommand ||
+				replies.optionalCommands[34] != arrowTableJoinJoinedEqualCommand {
 				t.Fatal("V17 disturbed the main capability order")
 			}
 			if client.segmentJoinJoinedEqual != tc.want || client.segmentJoinMixedWhere != !tc.noProjection {
 				t.Fatal("V17 changed prior mixed WHERE discovery")
 			}
 		})
+	}
+}
+
+func TestArrowModuleMixedWherePrefixCapability(t *testing.T) {
+	t.Setenv(arrowMixedWherePrefixOption, "1")
+	for _, tc := range []struct {
+		keys, prefix      bool
+		missingProjection bool
+		limit             int
+	}{
+		{true, true, false, 33},
+		{true, false, false, 33},
+		{false, true, false, 33},
+		{true, true, false, 32},
+		{true, true, false, 31},
+		{true, true, true, 33},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			mixedWhere: true, localIntegerOR: true, decimalCohort: true, groupKeys: true,
+			prefixKeys: tc.keys, joinMixedWherePrefix: tc.prefix, missingProjection: tc.missingProjection, optionalLimit: tc.limit,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if client.segmentJoinMixedWhere != !tc.missingProjection || client.segmentJoinLocalIntegerOR != !tc.missingProjection ||
+			!client.segmentGroupKeys || !client.segmentDecimalCohort || client.segmentPrefixKeys != (tc.keys && tc.limit >= 32) ||
+			client.mixedWherePrefixEnabled() != (tc.prefix && !tc.missingProjection && tc.limit >= 33) {
+			t.Fatalf("wrong mixed prefix capability or preceding offsets for %+v", tc)
+		}
+	}
+	t.Setenv(arrowMixedWherePrefixOption, "0")
+	if (&directRedisClient{segmentJoinMixedWherePrefix: true}).mixedWherePrefixEnabled() {
+		t.Fatal("mixed prefix capability must not enable the opt-in route alone")
+	}
+}
+
+func TestArrowModuleTypedGroupCapabilityAppended(t *testing.T) {
+	for mask := 0; mask < 16; mask++ {
+		for limit := 0; limit <= 34; limit++ {
+			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
+				replies := &arrowModuleCapabilityReplies{
+					optionalLimit: limit, typedGroups: mask&1 != 0, prefixKeys: mask&2 != 0,
+					joinMixedWherePrefix: mask&4 != 0, missingJoinExecution: mask&8 != 0, mixedWhere: true,
+				}
+				client := newDirectRedisClient(nil, timeouts{})
+				client.AddHook(replies)
+				if err := checkArrowModule(t.Context(), client); err != nil {
+					t.Fatal(err)
+				}
+				wantV2 := limit >= 8 && !replies.missingJoinExecution
+				if client.segmentJoinMixedWhere != (limit >= 31 && wantV2) ||
+					client.segmentPrefixKeys != (limit >= 32 && replies.prefixKeys) ||
+					client.segmentJoinMixedWherePrefix != (limit >= 33 && wantV2 && replies.joinMixedWherePrefix) ||
+					client.segmentJoinTypedGroups != (limit >= 34 && wantV2 && replies.typedGroups) {
+					t.Fatalf("wrong independent mixed WHERE, prefix or V15 capability for %+v", replies)
+				}
+			})
+		}
 	}
 }

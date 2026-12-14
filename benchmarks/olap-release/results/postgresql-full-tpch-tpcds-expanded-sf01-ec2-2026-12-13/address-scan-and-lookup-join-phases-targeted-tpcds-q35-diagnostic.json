@@ -1,0 +1,119 @@
+{
+  "canonical_tables": 24,
+  "collector_sha256": "2f5b73748f0a5b73fd8cad136cce346c0294fafd36f06169866df2ee05810b18",
+  "controller_sha256": "22259cc5d2e5d0f0a3b9af3e0c24b1d88d31ad5adccbe6a45a9cc0f361ab975d",
+  "driver": "29cba36bdb8f75109669138657e830cee58c5453",
+  "focused_go_tests": {
+    "TestJoinOrderDiagnosticsActualQ8CountsAndSelection": true,
+    "TestJoinOrderDiagnosticsOptInBeforeAssembly": true,
+    "TestJoinedExistsDemandBooleanSets": true,
+    "TestJoinedExistsPhaseOrdinals": true
+  },
+  "module": "3c75d3c008e4a78bfcaedb38b4114a79cc83afa0",
+  "official_q35": {
+    "median_seconds": {
+      "clickhouse": 0.05452648099998214,
+      "duckdb": 0.013641080000013517,
+      "postgresql": 0.09767057900000964,
+      "redis": 0.20819073000001254
+    },
+    "rows": 100
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 10.76,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T07:33:54.313933+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "profile_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+  "untimed_observer": {
+    "absent_required_counters": [],
+    "baseline_four_engine_validation": true,
+    "complete_address_scan_phase_route": true,
+    "diagnostic_only": true,
+    "diagnostic_stages_dropped": 0,
+    "diagnostic_stages_retained": 3,
+    "exact_postgresql": true,
+    "known_address_first_order_confirmed": true,
+    "lookup_join_orders": [
+      {
+        "inputs": [
+          {
+            "candidate_rows": 10000,
+            "input": 0,
+            "source_rows": 10000
+          },
+          {
+            "candidate_rows": 5000,
+            "input": 1,
+            "source_rows": 5000
+          }
+        ],
+        "order": [
+          1,
+          0
+        ],
+        "scope": {
+          "maintenance": false,
+          "operation": false,
+          "partition_executor": false,
+          "pin": true,
+          "retained": false,
+          "shared_pin": false,
+          "snapshot": true,
+          "store_match": true,
+          "write": false
+        },
+        "stage": 2
+      }
+    ],
+    "lookup_trace_status": "observed",
+    "nested_counter_boundary": "per-scan request/decode are contained within that scan; lookup and local hash merge are separate reported spans",
+    "numeric_dimension_phases": {
+      "joined_exists_dimension_first_decode_ns": 1388978,
+      "joined_exists_dimension_first_ipc_bytes": 651296,
+      "joined_exists_dimension_first_request_ns": 7194293,
+      "joined_exists_dimension_first_rows": 5000,
+      "joined_exists_dimension_first_scan_ns": 43574464,
+      "joined_exists_dimension_first_wire_batches": 3,
+      "joined_exists_dimension_joined_rows": 505,
+      "joined_exists_dimension_joins": 1,
+      "joined_exists_dimension_local_join_ns": 1991071,
+      "joined_exists_dimension_lookup_ns": 1961238,
+      "joined_exists_dimension_second_decode_ns": 370176,
+      "joined_exists_dimension_second_ipc_bytes": 85776,
+      "joined_exists_dimension_second_request_ns": 17240263,
+      "joined_exists_dimension_second_rows": 505,
+      "joined_exists_dimension_second_scan_ns": 23664403,
+      "joined_exists_dimension_second_wire_batches": 3
+    },
+    "observed_path_markers": [
+      {
+        "dimension_count": 1,
+        "path": "streaming_snowflake_join",
+        "stage": 1
+      },
+      {
+        "dimension_rows": [
+          505
+        ],
+        "fact": 2,
+        "outer_dimensions": 0,
+        "parallel_dimensions": 0,
+        "path": "streaming_snowflake_join",
+        "stage": 3
+      }
+    ],
+    "phase_status": "complete",
+    "postgresql_query_sha256": "5163c3888329386b6c0412e61dbda4e5b085c58de1857f5c10e0cb08a1ef342e",
+    "query": "35",
+    "query_sha256": "0ea20c6c2e25c56d1b256aaa531318661b907d839d2925d2bb48d3345346065d",
+    "result_sha256": "d3b57102aaa8431bcdd038237bbed2e181897a019fc10808ce627d55ef359bae",
+    "rows": 100,
+    "same_order_as_postgresql": true
+  }
+}
