@@ -277,6 +277,10 @@ func ResumeLiveHashesInSchema(ctx context.Context, options map[string]string, sc
 
 func (s *store) readLiveRecord(ctx context.Context, ref liveRef, name string) (string, *liveRecord, error) {
 	raw, err := s.client.HGet(ctx, ref.registry(), name).Result()
+	return decodeLiveRecord(ref, name, raw, err)
+}
+
+func decodeLiveRecord(ref liveRef, name, raw string, err error) (string, *liveRecord, error) {
 	if errors.Is(err, goredis.Nil) {
 		return "", nil, tableNotFound(ref.schema, name)
 	}
@@ -304,6 +308,10 @@ func (s *store) readLiveRecord(ctx context.Context, ref liveRef, name string) (s
 
 func (s *store) validateLiveIndex(ctx context.Context, m *tableMeta) error {
 	reply, err := s.searchDo(ctx, m.index(), "FT.INFO", m.index()).Result()
+	return checkLiveIndexReply(m, reply, err)
+}
+
+func checkLiveIndexReply(m *tableMeta, reply any, err error) error {
 	if err != nil {
 		return wrapRedis(err, "live table index is unavailable")
 	}
@@ -376,7 +384,16 @@ func (s *store) liveTable(ctx context.Context, ref liveRef, name string) (*table
 		// liveSourceRead). Live tables are never managed DDL or DML targets.
 		return nil, errorf(adbc.StatusNotImplemented, "managed writes cannot access live tables")
 	}
-	_, r, err := s.readLiveRecord(ctx, ref, name)
+	var raw string
+	var r *liveRecord
+	var info *goredis.Cmd
+	var err error
+	point, _ := ctx.Value(livePointReadKey{}).(*livePointRead)
+	if hint := s.livePointHint.Load(); point != nil && hint != nil && hint.ref == ref && hint.name == name {
+		raw, r, info, err = s.readLivePointRegistration(ctx, ref, name, hint)
+	} else {
+		raw, r, err = s.readLiveRecord(ctx, ref, name)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -388,8 +405,18 @@ func (s *store) liveTable(ctx context.Context, ref liveRef, name string) (*table
 		// safeguards (liveCandidates, rowCallBytes), as for managed tables.
 		return nil, s.flexTableRequired(r.Meta)
 	}
-	if err := s.validateLiveIndex(ctx, r.Meta); err != nil {
+	if info != nil {
+		reply, indexErr := info.Result()
+		err = checkLiveIndexReply(r.Meta, reply, indexErr)
+	} else {
+		err = s.validateLiveIndex(ctx, r.Meta)
+	}
+	if err != nil {
 		return nil, err
+	}
+	if point != nil {
+		s.livePointHint.Store(&livePointIndexHint{ref, name, r.Meta.index(), r.Meta.prefix(), raw})
+		r.Meta.livePointRegistration = raw
 	}
 	r.Meta.readAt = time.Now()
 	hydrateCatalogOIDs(r.Meta)

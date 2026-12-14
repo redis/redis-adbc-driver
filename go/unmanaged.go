@@ -70,6 +70,10 @@ func (s *store) unmanagedIndexInfo(ctx context.Context, meta *tableMeta) (indexI
 		return indexInfo{}, err
 	}
 	reply, err := s.searchDo(ctx, meta.index(), "FT.INFO", meta.index()).Result()
+	return checkUnmanagedIndexReply(meta, reply, err)
+}
+
+func checkUnmanagedIndexReply(meta *tableMeta, reply any, err error) (indexInfo, error) {
 	if err != nil {
 		return indexInfo{}, wrapRedis(err, "unmanaged source index is unavailable")
 	}

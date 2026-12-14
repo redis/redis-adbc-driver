@@ -158,31 +158,24 @@ func resolveSnapshotMetadataRead(ctx context.Context, suffix string, writing boo
 	defer scope.metadataMu.Unlock()
 	m := &scope.metadata
 	if m.roots == nil {
+		if read != nil && !scope.write && !writing && scope.pin != nil && scope.pin.shared == nil {
+			if proof := scope.pointMetadata; proof != nil && proof.hint.suffix == suffix {
+				scope.pointMetadata = nil
+				return proof.resolve(scope, read)
+			}
+			if hint := s.metadataReadHint.Load(); hint != nil && hint.root == scope.id && hint.suffix == suffix {
+				pipe := s.redis(ctx).Pipeline()
+				proof := hint.queue(ctx, pipe)
+				_, proof.pipelineErr = pipe.Exec(ctx)
+				return proof.resolve(scope, read)
+			}
+		}
 		roots, err := s.redis(ctx).HGetAll(ctx, snapshotMetadataMap(scope.id)).Result()
 		if err != nil {
 			return "", err
 		}
-		if len(roots) > 256 {
-			return "", errorf(adbc.StatusIO, "invalid snapshot metadata root")
-		}
-		m.roots = roots
-		m.buckets = map[string]map[string]string{}
-		m.checked = map[string]bool{}
-		m.loaded = map[string]bool{}
-		m.bucketChecked = map[string]bool{}
-		m.ready = map[string]bool{}
-		m.building = map[string]string{}
-		if m.dirty == nil {
-			m.dirty = map[string]bool{}
-		}
-		if m.prune == nil {
-			m.prune = map[string]bool{}
-		}
-		if m.changed == nil {
-			m.changed = map[string]bool{}
-		}
-		if m.reads == nil {
-			m.reads = map[string]string{}
+		if err := m.initializeRoots(roots); err != nil {
+			return "", err
 		}
 	}
 	slot := snapshotMetadataSlot(suffix)
@@ -214,29 +207,9 @@ func resolveSnapshotMetadataRead(ctx context.Context, suffix string, writing boo
 			var err error
 			if !m.bucketChecked[slot] {
 				p := s.redis(ctx).Pipeline()
-				proof := p.HMGet(ctx, snapshotMetadataGraph, "n:"+owner+":"+slot, "b:"+owner+":"+slot)
-				count := p.HLen(ctx, snapshotMetadataBucket(owner, slot))
-				fields := p.ZCard(ctx, snapshotMetadataDirectory(owner, slot))
-				entry := p.HGet(ctx, snapshotMetadataBucket(owner, slot), suffix)
+				bucketProof := queueSnapshotMetadataBucketProof(ctx, p, owner, slot, suffix)
 				_, pipelineErr := p.Exec(ctx)
-				// Missing entry is the only accepted native refusal. Inspect all
-				// proof replies and the pipeline: a joined Nil/transport failure
-				// cannot establish either a valid bucket or metadata absence.
-				if pipelineErr != nil && !(pipelineErr == goredis.Nil && entry.Err() == goredis.Nil) {
-					return "", pipelineErr
-				}
-				for _, cmd := range []goredis.Cmder{proof, count, fields} {
-					if err := cmd.Err(); err != nil {
-						return "", err
-					}
-				}
-				values := proof.Val()
-				expected, e := strconv.ParseInt(fmt.Sprint(values[0]), 10, 64)
-				refs, r := strconv.ParseInt(fmt.Sprint(values[1]), 10, 64)
-				if e != nil || r != nil || refs <= 0 || expected != count.Val() || expected != fields.Val() {
-					return "", errorf(adbc.StatusIO, "snapshot metadata bucket is incomplete (valid proof=%t, expected=%d, references=%d, entries=%d, fields=%d)", e == nil && r == nil, expected, refs, count.Val(), fields.Val())
-				}
-				value, err = entry.Result()
+				value, err = bucketProof.resolve(pipelineErr)
 				if err != nil && err != goredis.Nil {
 					return "", err
 				}
@@ -300,40 +273,50 @@ func resolveSnapshotMetadataRead(ctx context.Context, suffix string, writing boo
 	key := snapshotWorkspace(valueOwner) + suffix
 	if !(scope.write && valueOwner == scope.id) && !m.checked[key] {
 		p := s.redis(ctx).Pipeline()
-		e := p.HMGet(ctx, snapshotMetadataGraph, "e:"+key, "v:"+key)
-		exists := p.Exists(ctx, key)
-		var fetched *goredis.StringCmd
-		if read != nil && !scope.write && !writing {
-			fetched = p.Get(ctx, key)
-		}
+		valueProof := queueSnapshotMetadataValueProof(ctx, p, key, read != nil && !scope.write && !writing)
 		_, pipelineErr := p.Exec(ctx)
-		// A new GET refusal must not mask an invalid preexisting presence/ref
-		// proof. Only its exact complete native error may defer to the proof;
-		// an unknown pipeline/hook failure still aborts immediately.
-		getOnly := fetched != nil && e.Err() == nil && exists.Err() == nil && snapshotMetadataGetErrorOnly(pipelineErr, fetched.Err())
-		if pipelineErr != nil && !getOnly {
-			return "", wrapRedis(pipelineErr, "snapshot metadata object unavailable")
-		}
-		proof := e.Val()
-		expected, err := strconv.ParseInt(fmt.Sprint(proof[0]), 10, 64)
-		refs, referr := strconv.ParseInt(fmt.Sprint(proof[1]), 10, 64)
-		if err != nil || referr != nil || refs <= 0 || expected != exists.Val() {
-			return "", errorf(adbc.StatusIO, "snapshot metadata object is missing or corrupt")
-		}
-		if fetched != nil && fetched.Err() != nil {
-			if fetched.Err() != goredis.Nil {
-				return "", fetched.Err()
-			}
-			if expected != 0 {
-				return "", errorf(adbc.StatusIO, "snapshot metadata object is missing or corrupt")
-			}
+		if err := valueProof.resolve(pipelineErr); err != nil {
+			return "", err
 		}
 		m.checked[key] = true
-		if fetched != nil {
-			*read = fetched
+		if valueProof.fetched != nil {
+			*read = valueProof.fetched
+			if valueProof.fetched.Err() == nil && strings.HasPrefix(suffix, "table:") && scope.pin != nil && scope.pin.shared == nil {
+				hint := &snapshotMetadataReadHint{root: scope.id, suffix: suffix, bucketOwner: owner, valueOwner: valueOwner}
+				if raw := valueProof.fetched.Val(); len(raw) <= 64<<10 {
+					hint.descriptor = raw
+				}
+				s.metadataReadHint.Store(hint)
+			}
 		}
 	}
 	return key, nil
+}
+
+func (m *snapshotMetadataState) initializeRoots(roots map[string]string) error {
+	if len(roots) > 256 {
+		return errorf(adbc.StatusIO, "invalid snapshot metadata root")
+	}
+	m.roots = roots
+	m.buckets = map[string]map[string]string{}
+	m.checked = map[string]bool{}
+	m.loaded = map[string]bool{}
+	m.bucketChecked = map[string]bool{}
+	m.ready = map[string]bool{}
+	m.building = map[string]string{}
+	if m.dirty == nil {
+		m.dirty = map[string]bool{}
+	}
+	if m.prune == nil {
+		m.prune = map[string]bool{}
+	}
+	if m.changed == nil {
+		m.changed = map[string]bool{}
+	}
+	if m.reads == nil {
+		m.reads = map[string]string{}
+	}
+	return nil
 }
 
 // Match only direct native replies; wrapping/joining a refusal with a
@@ -345,15 +328,7 @@ func snapshotMetadataGetErrorOnly(pipelineErr, getErr error) bool {
 	if pipelineErr == goredis.Nil && getErr == goredis.Nil {
 		return true
 	}
-	outer, ok := pipelineErr.(interface {
-		error
-		RedisError()
-	})
-	inner, native := getErr.(interface {
-		error
-		RedisError()
-	})
-	return ok && native && outer.Error() == inner.Error()
+	return sameNativeRedisError(pipelineErr, getErr)
 }
 
 // Root retirement detaches references atomically. Empty-reference buckets and

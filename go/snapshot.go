@@ -48,6 +48,7 @@ type snapshotScope struct {
 	store               *store
 	metadataMu          sync.Mutex
 	metadata            snapshotMetadataState
+	pointMetadata       *snapshotQueuedMetadataHint
 	id                  string
 	pin                 *snapshotPin
 	maintenance         bool
@@ -123,6 +124,10 @@ if op == 'renew' or op == 'valid' then
     end
   end
   return 1
+elseif op == 'finish_read' then
+  local valid = owns_pin()
+  redis.call('HDEL', k, 'p:'..token)
+  return valid and 1 or 0
 elseif op == 'release' then
   redis.call('HDEL', k, 'p:'..token)
   return 1
@@ -160,10 +165,12 @@ for n=1,#entries,2 do
     local pin = cjson.decode(entries[n+1])
     if pin.expires > now then
       pins = pins + 1
-      protected[pin.root] = true
-      owners[string.sub(field,3)] = pin.root
+      if op~='acquire' then
+        protected[pin.root] = true
+        owners[string.sub(field,3)] = pin.root
+      end
     else redis.call('HDEL', k, field) end
-  elseif string.sub(field,1,2) == 'w:' then
+  elseif op~='acquire' and string.sub(field,1,2) == 'w:' then
     works = works + 1
     local work=cjson.decode(entries[n+1])
     if work.operation and work.operation.deadline>now and (work.state=='staging' or work.state=='sealed') then
@@ -685,23 +692,24 @@ func (s *store) snapshotControl(ctx context.Context, op, token, id, base string,
 }
 
 type snapshotPin struct {
-	appendTarget *tableMeta          // immutable admission descriptor; nil for exclusive writers
-	writerTurn   *snapshotWriterTurn // assigned before returning an admitted pin
-	shared       *sharedReadView
-	reader       bool
-	ctx          context.Context
-	store        *store
-	token, root  string
-	mu           sync.Mutex
-	workspace    string
-	err          error
-	materialized bool // under mu; preserve the materialized-reader expiry SQLSTATE
-	stop         chan struct{}
-	done         chan struct{}
-	once         sync.Once
-	releaseMu    sync.Mutex
-	releaseErr   error         // releaseMu; failed heartbeat cleanup may be retried explicitly
-	releaseDone  chan struct{} // releaseMu; concurrent callers share one cleanup attempt
+	appendTarget        *tableMeta          // immutable admission descriptor; nil for exclusive writers
+	writerTurn          *snapshotWriterTurn // assigned before returning an admitted pin
+	shared              *sharedReadView
+	reader              bool
+	ctx                 context.Context
+	store               *store
+	token, root         string
+	mu                  sync.Mutex
+	workspace           string
+	err                 error
+	materialized        bool // under mu; preserve the materialized-reader expiry SQLSTATE
+	stop                chan struct{}
+	done                chan struct{}
+	once                sync.Once
+	releaseMu           sync.Mutex
+	releaseAcknowledged bool          // releaseMu; a detached result already released the lease
+	releaseErr          error         // releaseMu; failed heartbeat cleanup may be retried explicitly
+	releaseDone         chan struct{} // releaseMu; concurrent callers share one cleanup attempt
 }
 
 func (s *store) acquireSnapshot(ctx context.Context, writing ...bool) (context.Context, *snapshotPin, error) {
@@ -802,6 +810,12 @@ func (p *snapshotPin) heartbeat() {
 func (p *snapshotPin) heartbeatTicks(ticks <-chan time.Time) {
 	defer close(p.done)
 	defer func() {
+		p.releaseMu.Lock()
+		acknowledged := p.releaseAcknowledged
+		p.releaseMu.Unlock()
+		if acknowledged {
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		err := p.control(ctx, "release", "").Err()
@@ -924,7 +938,7 @@ func (p *snapshotPin) release() {
 	// normal cleanup to its original single command. Concurrent callers share a
 	// failed retry's deadline; they must not queue independent five-second calls.
 	p.releaseMu.Lock()
-	if p.releaseErr == nil {
+	if p.releaseAcknowledged || p.releaseErr == nil {
 		p.releaseMu.Unlock()
 		return
 	}
@@ -2023,7 +2037,7 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 		}
 		sctx, pin, err = e.store.acquireWritableSnapshot(ctx, resolve)
 	} else {
-		sctx, pin, err = e.store.acquireSnapshot(ctx)
+		sctx, pin, err = e.store.acquireSnapshot(e.snapshotPointMetadataContext(ctx, ps.Stmt))
 	}
 	if err != nil {
 		cancel()
@@ -2100,7 +2114,14 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 		err = e.store.publishSnapshot(sctx, pin, id)
 		published = err == nil
 	} else {
-		err = pin.valid(sctx)
+		_, selectStmt := ps.Stmt.(*SelectStmt)
+		_, redisClient := e.store.client.(*goredis.Client)
+		_, streamed := res.stream.(*streamReader)
+		if selectStmt && !write && !streamed && pin != nil && pin.shared == nil && redisClient {
+			err = pin.finishMaterializedRead(sctx)
+		} else {
+			err = pin.valid(sctx)
+		}
 	}
 	if err != nil {
 		if res.stream != nil {

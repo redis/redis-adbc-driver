@@ -477,7 +477,11 @@ func RedisArrayStreamRelease(stream *C.struct_ArrowArrayStream) {
 		C.RediserrRelease(cStream.adbcErr)
 		C.free(unsafe.Pointer(cStream.adbcErr))
 	}
-	runtime.GC()
+	// Release already retires the reader and its handle. Leak checking for
+	// bindings backed by Arrow finalizers still needs deterministic GC.
+	if collectReleasedArrowStreams {
+		runtime.GC()
+	}
 }
 
 //export RedisErrorFromArrayStream

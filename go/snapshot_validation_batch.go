@@ -75,11 +75,16 @@ func (s *store) validateSnapshotSegments(ctx context.Context, probes []snapshotS
 			// a successful proof, even if individual command errors are absent.
 			err = wrapRedis(execErr, "snapshot validation batch is unavailable")
 		default:
-			info, seg := indexInfoOf(probe.info.Val()), probe.segment
-			if probe.count.Val() != seg.Rows || info.indexing || info.percent < 1 || info.failures != 0 || info.numDocs != seg.Rows || len(info.prefixes) != 1 || info.prefixes[0] != seg.Prefix {
-				err = errorf(adbc.StatusIO, "published snapshot segment is incomplete or rebuilding")
-			}
+			err = validateSnapshotSegmentReply(probe.segment, probe.info.Val(), probe.count.Val())
 		}
 		probe.proof.err = err
 	}
+}
+
+func validateSnapshotSegmentReply(seg snapshotSegment, reply any, count int64) error {
+	info := indexInfoOf(reply)
+	if count != seg.Rows || info.indexing || info.percent < 1 || info.failures != 0 || info.numDocs != seg.Rows || len(info.prefixes) != 1 || info.prefixes[0] != seg.Prefix {
+		return errorf(adbc.StatusIO, "published snapshot segment is incomplete or rebuilding")
+	}
+	return nil
 }

@@ -295,6 +295,12 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 		if handled, result, err := e.tryLiveWrite(ctx, ps, params, paramTypes); handled {
 			return result, err
 		}
+		if e.livePointSelect(ctx, ps.Stmt) {
+			return e.executeLivePointSelect(ctx, ps, params, paramTypes, so)
+		}
+		if handled, result, err := e.tryAtomicSnapshotPoint(ctx, ps, params, paramTypes, so); handled {
+			return result, err
+		}
 		result, err := e.executeSnapshot(ctx, ps, params, paramTypes, so)
 		if errors.As(err, new(liveWriteRoute)) {
 			// The managed write target is a table in a named live schema.
@@ -303,6 +309,10 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 		}
 		return result, err
 	}
+	return e.executeResolved(ctx, ps, params, paramTypes, so)
+}
+
+func (e *executor) executeResolved(ctx context.Context, ps ParsedStmt, params []Value, paramTypes []ColType, so *streamOpts) (res execResult, err error) {
 	if err := e.validateCurrentCatalog(ctx); err != nil {
 		return execResult{}, err
 	}

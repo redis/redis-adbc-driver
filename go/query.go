@@ -762,6 +762,52 @@ func decodeRowInto(meta *tableMeta, row aggRow, only map[string]bool, out map[st
 	return nil
 }
 
+// These SELECTs can identify one table and one candidate key before planning.
+// The regular planner still decides whether the SQL uses a direct row lookup.
+func simplePointSelect(stmt Stmt) (*SelectStmt, string) {
+	sel, ok := stmt.(*SelectStmt)
+	if !ok || sel.From == nil ||
+		sel.SetOp != nil || len(sel.With) != 0 || len(sel.Joins) != 0 ||
+		sel.FromSelect != nil || len(sel.FromGroup) != 0 || sel.FromFunc != nil ||
+		len(sel.Values) != 0 || len(sel.GroupBy) != 0 || len(sel.GroupingSets) != 0 ||
+		sel.Having != nil || len(sel.Windows) != 0 || sel.Qualify != nil ||
+		sel.Distinct || len(sel.DistinctOn) != 0 || len(sel.OrderBy) != 0 ||
+		sel.LimitExpr != nil || sel.OffsetExpr != nil {
+		return nil, ""
+	}
+	for _, item := range sel.Items {
+		if _, ok := item.Expr.(*ColumnRef); !ok && !item.Star {
+			return nil, ""
+		}
+	}
+	predicate, ok := sel.Where.(*Binary)
+	if !ok || predicate.Op != "=" {
+		return nil, ""
+	}
+	key, ok := predicate.L.(*ColumnRef)
+	if !ok || key.Name != keyField && key.Name != rowIDField {
+		return nil, ""
+	}
+	switch predicate.R.(type) {
+	case *Literal, *Param:
+		return sel, key.Name
+	default:
+		return nil, ""
+	}
+}
+
+func pointPredicateValue(sel *SelectStmt, params []Value) (Value, bool) {
+	switch key := sel.Where.(*Binary).R.(type) {
+	case *Literal:
+		return key.V, !key.V.Null
+	case *Param:
+		if key.Index >= 0 && key.Index < len(params) {
+			return params[key.Index], !params[key.Index].Null
+		}
+	}
+	return Value{}, false
+}
+
 // scanRequest describes an index lookup followed by a row fetch.
 type scanRequest struct {
 	aggregateProjection []planItem // private scan-to-aggregate consumer only
@@ -827,6 +873,12 @@ func (e *executor) scan(ctx context.Context, req scanRequest, params []Value) ([
 		fetch := e.store.fetchRows
 		if req.meta.KeyRows {
 			fetch = e.store.fetchKeyRows
+		}
+		if fetched, guarded, err := e.store.tryGuardedLivePoint(ctx, req.meta, req.where.keys); guarded {
+			if err != nil {
+				return nil, nil, err
+			}
+			return it.keep(req.where.keys, fetched)
 		}
 		var fetched []aggRow
 		var err error
@@ -1438,6 +1490,13 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		}
 		end := min(it.directOffset+pipelineChunk, len(it.directKeys))
 		keys := it.directKeys[it.directOffset:end]
+		if rows, guarded, err := it.store.tryGuardedLivePoint(ctx, it.meta, keys); guarded {
+			if err != nil {
+				return nil, nil, err
+			}
+			it.directOffset = end
+			return it.keep(keys, rows)
+		}
 		// An eligible managed read sends both lease checks in its row-read
 		// pipeline (fetchSnapshotVisibleLeased); every other read checks
 		// before and after, as the read itself may not.

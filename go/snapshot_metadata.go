@@ -46,17 +46,58 @@ func (s *store) validateSnapshotMetadataAndPin(ctx context.Context, root string,
 	// A live pin protects this immutable committed root. Batch the same native
 	// proof reads; this is not a transaction or a weaker cached validation.
 	pipe := s.client.Pipeline()
-	manifest := pipe.HGet(ctx, snapshotCatalogKey, "w:"+root)
-	directory := pipe.ZCard(ctx, snapshotMetadataKeys(root))
-	rootMap := pipe.HLen(ctx, snapshotMetadataMap(root))
+	proof := queueSnapshotManifestProof(ctx, pipe, root)
 	var lease *queuedSnapshotValidation
 	if pin != nil {
 		lease = pin.queueValid(ctx, pipe)
 	}
+	var point *snapshotQueuedMetadataHint
+	scope := snapshotOf(ctx)
+	if hint, _ := ctx.Value(snapshotPointMetadataKey{}).(*snapshotMetadataReadHint); hint != nil &&
+		scope != nil && scope.pin == pin && pin != nil && hint.root == root {
+		point = hint.queue(ctx, pipe)
+	}
 	_, pipelineErr := pipe.Exec(ctx)
+	if point != nil {
+		point.pipelineErr = pipelineErr
+		if lease.command.Err() == nil && point.ownsError(pipelineErr) {
+			pipelineErr = nil
+		}
+	}
 	// Preserve proof/error precedence instead of consuming a failed command's
 	// zero value or letting a later pipeline error hide the manifest failure.
-	raw, err := manifest.Bytes()
+	if err := proof.resolve(); err != nil {
+		return err
+	}
+	// Hooks/transports can fail the pipeline even when individual replies are
+	// populated. A proof never succeeds after an unaccounted-for pipeline error.
+	if lease != nil {
+		if err := lease.resolve(ctx, pipelineErr); err != nil {
+			return err
+		}
+		if point != nil {
+			scope.pointMetadata = point
+		}
+		return nil
+	}
+	return pipelineErr
+}
+
+type snapshotManifestProof struct {
+	manifest           *goredis.StringCmd
+	directory, rootMap *goredis.IntCmd
+}
+
+func queueSnapshotManifestProof(ctx context.Context, pipe goredis.Pipeliner, root string) snapshotManifestProof {
+	return snapshotManifestProof{
+		manifest:  pipe.HGet(ctx, snapshotCatalogKey, "w:"+root),
+		directory: pipe.ZCard(ctx, snapshotMetadataKeys(root)),
+		rootMap:   pipe.HLen(ctx, snapshotMetadataMap(root)),
+	}
+}
+
+func (p snapshotManifestProof) resolve() error {
+	raw, err := p.manifest.Bytes()
 	if err != nil {
 		return wrapRedis(err, "snapshot metadata manifest unavailable")
 	}
@@ -68,7 +109,7 @@ func (s *store) validateSnapshotMetadataAndPin(ctx context.Context, root string,
 	if err := json.Unmarshal(raw, &work); err != nil || work.State != "committed" || work.Count == nil || *work.Count < 0 {
 		return errorf(adbc.StatusIO, "invalid snapshot metadata manifest")
 	}
-	count, err := directory.Result()
+	count, err := p.directory.Result()
 	if err != nil {
 		return err
 	}
@@ -78,17 +119,12 @@ func (s *store) validateSnapshotMetadataAndPin(ctx context.Context, root string,
 	if work.Buckets == nil || *work.Buckets < 0 || *work.Buckets > 256 {
 		return errorf(adbc.StatusIO, "invalid snapshot metadata bucket manifest")
 	}
-	buckets, err := rootMap.Result()
+	buckets, err := p.rootMap.Result()
 	if err != nil {
 		return err
 	}
 	if buckets != *work.Buckets {
 		return errorf(adbc.StatusIO, "snapshot metadata map is incomplete")
 	}
-	// Hooks/transports can fail the pipeline even when individual replies are
-	// populated. A proof never succeeds after an unaccounted-for pipeline error.
-	if lease != nil {
-		return lease.resolve(ctx, pipelineErr)
-	}
-	return pipelineErr
+	return nil
 }

@@ -165,6 +165,7 @@ type arrowHashScanMetrics struct {
 	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
 	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
+	guardedLivePoints, atomicPointReads                                                                        atomic.Int64
 	projectedPages, fullPages, rows, ipcBytes                                                                  atomic.Int64
 	requestNanos, decodeNanos, wireBatches                                                                     atomic.Int64
 	snapshotCandidateWindowReads, smallJoinCompleteReads, smallJoinCompleteHits                                atomic.Int64
@@ -438,6 +439,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"bounded_rank_rows":                    m.boundedRankRows.Load(),
 		"materialized_max_join_keys":           m.materializedMaxJoinKeys.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
+		"atomic_point_reads":                   m.atomicPointReads.Load(),
+		"guarded_live_points":                  m.guardedLivePoints.Load(),
 		"hmget_pages":                          m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),
 		"shard_candidate_windows": m.shardCandidateWindows.Load(), "shard_candidate_bytes": m.shardCandidateBytes.Load(),
 		"shard_candidate_search_sync": m.shardCandidateSearchSync.Load(), "shard_candidate_search_async": m.shardCandidateSearchAsync.Load(),

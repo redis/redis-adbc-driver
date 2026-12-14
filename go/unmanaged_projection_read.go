@@ -84,17 +84,6 @@ func unmanagedProjectionWrongType(err error) bool {
 	})
 	return ok && isWrongType(native)
 }
-func unmanagedProjectionSameNativeError(a, b error) bool {
-	left, leftOK := a.(interface {
-		error
-		RedisError()
-	})
-	right, rightOK := b.(interface {
-		error
-		RedisError()
-	})
-	return leftOK && rightOK && left.Error() == right.Error()
-}
 
 // A non-NULL HMGET value (including an empty string) proves that a HASH existed
 // at that atomic native read. An all-NULL vector cannot distinguish a missing
@@ -295,7 +284,7 @@ func (r *unmanagedProjectionRead) batchInputs(ctx context.Context, keys []string
 		if err == nil {
 			continue
 		}
-		accounted = accounted || unmanagedProjectionSameNativeError(pipelineErr, err)
+		accounted = accounted || sameNativeRedisError(pipelineErr, err)
 		if !unmanagedProjectionWrongType(err) && !unmanagedProjectionPermission(err, keys[i]) {
 			return nil, false, wrapRedis(transportContextError(ctx, err), "failed to read unmanaged projection")
 		}
@@ -392,7 +381,7 @@ func (r *unmanagedProjectionRead) native(ctx context.Context, keys []string) ([]
 			if err == nil {
 				continue
 			}
-			accounted = accounted || unmanagedProjectionSameNativeError(pipelineErr, err)
+			accounted = accounted || sameNativeRedisError(pipelineErr, err)
 			if !unmanagedProjectionWrongType(err) {
 				return nil, wrapRedis(transportContextError(ctx, err), "failed to read unmanaged rows")
 			}

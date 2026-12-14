@@ -48,6 +48,7 @@ return 0
 	retainedCommitLua,
 	retainedPutLua,
 	retainedRevokeLua,
+	snapshotAtomicPointFunctionLua,
 	snapshotCatalogWriteProbeLua,
 	snapshotCompactionCopyLua,
 	snapshotControl,

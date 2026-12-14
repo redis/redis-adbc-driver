@@ -73,6 +73,8 @@ func compactionProfileCategory(cmd goredis.Cmder) string {
 			return "index_notify"
 		case snapshotPointReadLua:
 			return "point_image_read"
+		case snapshotAtomicPointFunctionLua:
+			return "atomic_point_read"
 		case snapshotMutation:
 			return "metadata_mutation"
 		case snapshotRowMutation:
