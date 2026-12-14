@@ -80,6 +80,22 @@ func bindArrowMultiJoinMixedWhere(plan *selectPlan, wp wherePlan, aggs []*Func, 
 ) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
+	return bindArrowMultiJoinAllCapabilities(plan, wp, aggs, env, supportsTextSets, supportsProjection,
+		supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, false)
+}
+
+func bindArrowMultiJoinRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
+	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, intRanges bool,
+) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
+	return bindArrowMultiJoinAllCapabilities(plan, wp, aggs, env, supportsTextSets, supportsProjection,
+		supportsTextAny, supportsComparisons, supportsAnti, false, false, intRanges)
+}
+
+func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
+	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere, intRanges bool,
+) (
+	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
+) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
@@ -276,7 +292,8 @@ func bindArrowMultiJoinMixedWhere(plan *selectPlan, wp wherePlan, aggs []*Func, 
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
-	bound, ok := bindArrowFixedPlanOptions(plan, wherePlan{residual: andAll(numeric)}, aggs, env, true, false, true, supportsProjection)
+	bound, ok := bindArrowFixedPlanRanges(plan, wherePlan{residual: andAll(numeric)}, aggs, env,
+		true, false, true, supportsProjection, false, false, intRanges)
 	if !ok {
 		return bound, program, choice, false
 	}

@@ -18,8 +18,8 @@ import (
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere            bool
-	missingPositivePlan, missingPositiveExecute                        bool
 	wideProjections                                                    bool
+	intRanges, positivePlan, positiveExecute, missingProjection        bool
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -63,14 +63,18 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.mixedWhere
 			case arrowTableJoinIntegerORCommand:
 				present = h.localIntegerOR
-			case arrowPositiveJoinPlanCommand:
-				present = !h.missingPositivePlan
-			case arrowPositiveJoinCommand:
-				present = !h.missingPositiveExecute
 			case arrowTableJoinDropCommand:
 				present = h.joinDrop
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
+			case arrowTableJoinIntRangeCommand:
+				present = h.intRanges
+			case arrowPositiveJoinPlanCommand:
+				present = h.positivePlan
+			case arrowPositiveJoinCommand:
+				present = h.positiveExecute
+			case arrowTableJoinProjectionCommand:
+				present = !h.missingProjection
 			case arrowSegmentPutWideCommand:
 				present = h.wideProjections
 			}
@@ -304,14 +308,47 @@ func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T)
 	}
 }
 
+func TestArrowModuleIntegerRangeAndPositiveJoinCapabilitiesAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name                                     string
+		ranges, plan, execute, missingProjection bool
+		limit                                    int
+		wantRange, wantPositive                  bool
+	}{
+		{"both", true, true, true, false, -1, true, true},
+		{"range only", true, false, false, false, -1, true, false},
+		{"positive only", false, true, true, false, -1, false, true},
+		{"neither", false, false, false, false, -1, false, false},
+		{"positive plan only", false, true, false, false, -1, false, false},
+		{"positive execution only", false, false, true, false, -1, false, false},
+		{"range requires projection", true, true, true, true, -1, false, true},
+		{"truncated before positive plan", true, true, true, false, 22, false, false},
+		{"truncated before positive execution", true, true, true, false, 23, false, false},
+		{"truncated before range", true, true, true, false, 24, false, true},
+		{"complete tail", true, true, true, false, 25, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			client.AddHook(&arrowModuleCapabilityReplies{intRanges: tc.ranges, positivePlan: tc.plan,
+				positiveExecute: tc.execute, missingProjection: tc.missingProjection, optionalLimit: tc.limit})
+			if err := checkArrowModule(t.Context(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinIntRanges != tc.wantRange || client.segmentPositiveJoin != tc.wantPositive {
+				t.Fatalf("range=%v positive=%v, want range=%v positive=%v", client.segmentJoinIntRanges, client.segmentPositiveJoin, tc.wantRange, tc.wantPositive)
+			}
+		})
+	}
+}
+
 func TestArrowModuleTableJoinDropRequiresAdvertisement(t *testing.T) {
 	for _, tc := range []struct {
 		advertised bool
 		limit      int
 		want       bool
-	}{{true, 25, true}, {false, 25, false}, {true, 24, false}} {
+	}{{true, 26, true}, {false, 26, false}, {true, 25, false}} {
 		client := newDirectRedisClient(nil, timeouts{})
-		client.AddHook(&arrowModuleCapabilityReplies{joinDrop: tc.advertised, optionalLimit: tc.limit})
+		client.AddHook(&arrowModuleCapabilityReplies{joinDrop: tc.advertised, positivePlan: true, positiveExecute: true, optionalLimit: tc.limit})
 		if err := checkArrowModule(context.Background(), client); err != nil {
 			t.Fatal(err)
 		}
@@ -329,20 +366,20 @@ func TestArrowModuleLocalIntegerORCapabilitiesAreIndependent(t *testing.T) {
 		limit                                 int
 		wantOR, wantDrop, wantPositive        bool
 	}{
-		{"all", true, true, false, false, 26, true, true, true},
-		{"legacy tail", true, true, false, false, 25, false, true, true},
+		{"all", true, true, false, false, 28, true, true, true},
+		{"legacy tail", true, true, false, false, 27, false, true, true},
 		{"without drop tail", true, true, false, false, 24, false, false, true},
 		{"truncated positive pair", true, true, false, false, 23, false, false, false},
 		{"integer sets tail", true, true, false, false, 22, false, false, false},
-		{"without V12", false, true, false, false, 26, false, true, true},
-		{"V12 only", true, false, true, true, 26, true, false, false},
-		{"missing positive plan", true, true, true, false, 26, true, true, false},
-		{"missing positive executor", true, true, false, true, 26, true, true, false},
+		{"without V12", false, true, false, false, 28, false, true, true},
+		{"V12 only", true, false, true, true, 28, true, false, false},
+		{"missing positive plan", true, true, true, false, 28, true, true, false},
+		{"missing positive executor", true, true, false, true, 28, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newDirectRedisClient(nil, timeouts{})
 			client.AddHook(&arrowModuleCapabilityReplies{localIntegerOR: tc.or, joinDrop: tc.drop,
-				missingPositivePlan: tc.missingPlan, missingPositiveExecute: tc.missingExecute, optionalLimit: tc.limit})
+				positivePlan: !tc.missingPlan, positiveExecute: !tc.missingExecute, optionalLimit: tc.limit})
 			if err := checkArrowModule(context.Background(), client); err != nil {
 				t.Fatal(err)
 			}
@@ -358,13 +395,13 @@ func TestArrowModuleMixedWhereCapabilityIsIndependent(t *testing.T) {
 	for _, mixed := range []bool{false, true} {
 		for _, integerOR := range []bool{false, true} {
 			for _, drop := range []bool{false, true} {
-				for _, limit := range []int{23, 24, 25, 26, 27} {
+				for _, limit := range []int{23, 24, 25, 26, 27, 28, 29} {
 					client := newDirectRedisClient(nil, timeouts{})
-					client.AddHook(&arrowModuleCapabilityReplies{mixedWhere: mixed, localIntegerOR: integerOR, joinDrop: drop, optionalLimit: limit})
+					client.AddHook(&arrowModuleCapabilityReplies{mixedWhere: mixed, localIntegerOR: integerOR, joinDrop: drop, positivePlan: true, positiveExecute: true, optionalLimit: limit})
 					if err := checkArrowModule(context.Background(), client); err != nil {
 						t.Fatal(err)
 					}
-					if client.segmentJoinMixedWhere != (mixed && limit >= 27) || client.segmentJoinLocalIntegerOR != (integerOR && limit >= 26) || client.segmentJoinDrop != (drop && limit >= 25) || client.segmentPositiveJoin != (limit >= 24) {
+					if client.segmentJoinMixedWhere != (mixed && limit >= 29) || client.segmentJoinLocalIntegerOR != (integerOR && limit >= 28) || client.segmentJoinDrop != (drop && limit >= 26) || client.segmentPositiveJoin != (limit >= 24) {
 						t.Fatalf("mixed=%v integerOR=%v drop=%v limit=%d: got mixed=%v integerOR=%v drop=%v positive=%v", mixed, integerOR, drop, limit, client.segmentJoinMixedWhere, client.segmentJoinLocalIntegerOR, client.segmentJoinDrop, client.segmentPositiveJoin)
 					}
 				}

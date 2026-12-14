@@ -1253,6 +1253,12 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	}
 	var rows [][]Value
 	handled := false
+	if sub, ok := key.(*SelectStmt); ok {
+		rows, handled, err = e.derivedDecimalCohort(ctx, sub, plan)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if def, ok := key.(*CTE); ok && e.cache.setOnly[def] {
 		rows, handled, err = e.distinctSetRows(ctx, plan, e.params)
 		if err != nil {
@@ -1261,13 +1267,24 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	}
 	if !handled {
 		runCtx := ctx
+		pairs := captureCompactFullJoinArm(ctx, key, plan)
+		if pairs != nil {
+			runCtx = context.WithValue(runCtx, compactFullJoinCaptureKey{}, pairs)
+		}
 		var capture *compactWindowCapture
 		if def, ok := key.(*CTE); ok && slices.Contains(arms[:], def) {
 			capture = &compactWindowCapture{plan: plan}
-			runCtx = context.WithValue(ctx, compactWindowCaptureKey{}, capture)
+			runCtx = context.WithValue(runCtx, compactWindowCaptureKey{}, capture)
 		}
 		if rows, err = e.runSelect(runCtx, plan, e.params); err != nil {
 			return nil, err
+		}
+		if pairs != nil && pairs.result != nil {
+			meta, err := memTableColumns(name, cols, rename)
+			if err == nil {
+				meta.memPos = &memPositional{n: len(pairs.result.order), names: meta.memNames(), pairs: pairs.result}
+			}
+			return meta, err
 		}
 		if capture != nil && capture.result != nil {
 			sq.plan = plan

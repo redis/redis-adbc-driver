@@ -25,3 +25,14 @@ The first push encountered concurrent PR-branch update `c18a3965` (mixed WHERE a
 Checked lifecycle/ownership, capability routing and scope against REVIEW.md. This merge preserves existing storage and cleanup behavior; focused tests cover the conflicting planner and capability boundaries. Agent review is not maintainer approval.
 
 See [intent](intent.md) and [spec](spec.md).
+
+## Final main integration
+
+While validation ran, main advanced to `172daeda` with additional native range,
+cohort and cache work. Merge that revision, retain all metrics and add a shared
+capability binder behind the existing wrappers. Preserve main's probe ordering
+through decimal cohort and append V12/V13 at indexes 27/28. Refuse combined
+range/disjunction native payloads before dispatch.
+
+Focused `Test(BindArrow|ArrowModule|ArrowMultiJoinFactoredIntegerBounds)` passed.
+Final full unit suite and vet on this complete tree: pending.

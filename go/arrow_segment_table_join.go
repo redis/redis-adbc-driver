@@ -28,6 +28,7 @@ const (
 	arrowTableJoinIntegerSetCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V9"
 	arrowTableJoinMixedWhereCommand  = "ARROW.SEGMENT.TABLEJOIN.PLAN.V13"
 	arrowTableJoinIntegerORCommand   = "ARROW.SEGMENT.TABLEJOIN.PLAN.V12"
+	arrowTableJoinIntRangeCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V11"
 	arrowTableJoinAntiPlanCommand    = "ARROW.SEGMENT.TABLEJOIN.PLAN.V8"
 	arrowTableJoinCommand            = "ARROW.SEGMENT.TABLEJOIN"
 	arrowTableJoinMaxRelations       = 5
@@ -532,12 +533,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	prunePages := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING")
 	prepare := arrowTableJoinPlanCommand
 	if multi {
-		bound, program, choice, ok = bindArrowMultiJoinMixedWhere(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
+		bound, program, choice, ok = bindArrowMultiJoinAllCapabilities(plan, wp, aggs, env, direct.segmentJoinExecution, direct.segmentJoinProjection,
 			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
 			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
 			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
 			direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
-			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1")
+			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1",
+			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil)
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -679,6 +681,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	if len(program.IntegerSets) != 0 {
 		prepare = arrowTableJoinIntegerSetCommand
+	}
+	// Versioned range and disjunction payloads have independent contracts.
+	if bound.usesIntRanges && (len(program.IntegerAny) != 0 || len(program.WhereArms) != 0) {
+		return nil, false, nil
+	}
+	if bound.usesIntRanges {
+		prepare = arrowTableJoinIntRangeCommand
 	}
 	if len(program.IntegerAny) != 0 {
 		prepare = arrowTableJoinIntegerORCommand
@@ -1045,6 +1054,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		return nil, used, err
 	}
+	if capture, _ := ctx.Value(compactDistinctAntiContextKey{}).(*compactDistinctAntiCapture); capture != nil {
+		return capture.run(ctx, plan, bound, aggs, read)
+	}
+	if capture := compactFullJoinCaptureFor(ctx, plan); capture != nil && keysOnly {
+		used, err := capture.read(ctx, bound, read)
+		return nil, used, err
+	}
 	if capture, _ := ctx.Value(compactItemHavingKey{}).(*compactItemHavingCapture); capture != nil && capture.plan == plan {
 		if len(bound.groups) != 2 || bound.groups[0].Type != capture.keyType ||
 			bound.groups[1].Type != capture.dateType || len(bound.types) != 1 {
@@ -1092,8 +1108,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, used, err
 		}
 	}
+	bound.memoPartialGroups = multi && os.Getenv("REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO") == "1"
 	if capture, _ := ctx.Value(projectedRollupAverageKey{}).(*projectedRollupAverage); capture != nil && capture.plan == plan {
-		capture.groups, used, err = mergeArrowFixedGroupStates(bound, aggs, read)
+		capture.groups, used, err = mergeArrowFixedGroupStates(ctx, bound, aggs, read)
 		return nil, used, err
 	}
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
@@ -1116,7 +1133,7 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 	if automaticSegmentDenied(ctx, err) {
 		return false, nil
 	}
-	if (command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
+	if (command == arrowTableJoinIntRangeCommand || command == arrowTableJoinIntegerSetCommand || command == arrowTableJoinIntegerORCommand || command == arrowTableJoinMixedWhereCommand) &&
 		strings.HasPrefix(err.Error(), "ERR unknown command") {
 		return false, nil
 	}

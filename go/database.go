@@ -624,7 +624,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
 			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
-			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinDropCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand).Slice()
+			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -651,9 +651,11 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentJoinAnti = direct.segmentJoinTextAny && len(optional) >= 21 && optional[20] != nil
 		direct.segmentJoinIntegerSets = direct.segmentJoinProjection && len(optional) >= 22 && optional[21] != nil
 		direct.segmentPositiveJoin = len(optional) >= 24 && optional[22] != nil && optional[23] != nil
-		direct.segmentJoinDrop = direct.segmentTableJoin && len(optional) >= 25 && optional[24] != nil
-		direct.segmentJoinLocalIntegerOR = direct.segmentJoinProjection && len(optional) >= 26 && optional[25] != nil
-		direct.segmentJoinMixedWhere = direct.segmentJoinProjection && len(optional) >= 27 && optional[26] != nil
+		direct.segmentJoinIntRanges = direct.segmentJoinProjection && len(optional) >= 25 && optional[24] != nil
+		direct.segmentJoinDrop = direct.segmentTableJoin && len(optional) >= 26 && optional[25] != nil
+		direct.segmentDecimalCohort = direct.segmentReduce && len(optional) >= 27 && optional[26] != nil
+		direct.segmentJoinLocalIntegerOR = direct.segmentJoinProjection && len(optional) >= 28 && optional[27] != nil
+		direct.segmentJoinMixedWhere = direct.segmentJoinProjection && len(optional) >= 29 && optional[28] != nil
 	}
 	return nil
 }
