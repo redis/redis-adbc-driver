@@ -131,6 +131,9 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 	if groups, used, err := e.arrowJoinedUnionAggregate(ctx, plan, wp, aggs, params); used || err != nil {
 		return groups, used, err
 	}
+	if groups, used, err := e.arrowJoinedUnionFourSums(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, used, err
+	}
 	if groups, used, err := e.arrowCheckedThirdJoinAggregate(ctx, plan, wp, aggs, params); used || err != nil {
 		return groups, used, err
 	}
