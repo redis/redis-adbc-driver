@@ -856,6 +856,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var groupMemoHits, typedGroupMemoHits, numericSlotReads, bloomChecks, bloomRejections, broadSemijoinRowsPruned int64
 		var buildDictionaries, probeDictionaries int64
 		var witnessReceipt arrowNativeWitnessReceipt
+		var modulePrepare arrowModulePrepareReceipt
 		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(len(buildKeys))
 		probeDepth := 1
 		if arrowReadOptimizationEnabled(arrowTableJoinProbePipelineOption) {
@@ -897,6 +898,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 					return err
 				}
 				defer batch.Release()
+				if twoWayPhase != nil {
+					modulePrepare.read(batch.Schema().Metadata())
+				}
 				if native != nil {
 					if err := witnessReceipt.read(batch.Schema(), len(witnessKeys), *probeTable.SnapshotRows, int64(rowCounts[i])); err != nil {
 						return err
@@ -1021,6 +1025,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return true, err
 		}
 		if twoWayPhase != nil {
+			modulePrepare.report(&twoWayPhase.modulePrepare)
 			twoWayPhase.nativeTwoWayPlanNanos.Add(planNanos)
 			twoWayPhase.nativeTwoWayPreLeaseNanos.Add(preLeaseNanos)
 			twoWayPhase.nativeTwoWayPrepareNanos.Add(buildNanos)

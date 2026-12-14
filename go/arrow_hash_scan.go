@@ -40,6 +40,8 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	modulePrepare arrowModulePrepareMetrics
+
 	snapshotMetadataRootReads, snapshotMetadataBucketPipelines, snapshotMetadataValuePipelines                 atomic.Int64
 	snapshotReadinessPipelines, snapshotReadinessSources                                                       atomic.Int64
 	snapshotBufferedReadFinishes                                                                               atomic.Int64
@@ -437,6 +439,7 @@ func (m *arrowHashScanMetrics) json() string {
 		phase.appendCounters(counters)
 	}
 	m.joinSearchCandidatePhases.export(counters)
+	m.modulePrepare.appendCounters(counters)
 	b, _ := json.Marshal(counters)
 	return string(b)
 }
