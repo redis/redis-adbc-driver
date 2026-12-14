@@ -37,7 +37,7 @@ type nativeGroupedDecimalSumGroup struct {
 // typed SQL key and first representative; the memo only indexes complete,
 // previously validated partial tuples. Result rows follow the existing route.
 func mergeNativeGroupedDecimalSum(ctx context.Context, bound arrowFixedBinding, agg *Func, result ColType,
-	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
+	read func(func(arrow.RecordBatch, int) error) (bool, error), finish *nativeGroupedDecimalTopK) ([]aggGroup, bool, error) {
 	index := newNativeGroupedDecimalGroupIndex(bound)
 	var groups []nativeGroupedDecimalSumGroup
 	memo := newArrowFixedPartialGroupMemo[int](bound)
@@ -101,18 +101,30 @@ func mergeNativeGroupedDecimalSum(ctx context.Context, bound arrowFixedBinding, 
 	if err != nil || !handled {
 		return nil, handled, err
 	}
-	out := make([]aggGroup, len(groups))
-	for i := range groups {
-		if err := cancelled(ctx); err != nil {
+	var out []aggGroup
+	if finish != nil {
+		if err := finish.finish(ctx, groups, result, len(bound.groups)+1); err != nil {
 			return nil, true, err
 		}
-		group := &groups[i]
-		out[i] = aggGroup{rep: group.rep, results: map[*Func]Value{agg: group.sum.value(result)}}
+	} else {
+		out = make([]aggGroup, len(groups))
+		for i := range groups {
+			if err := cancelled(ctx); err != nil {
+				return nil, true, err
+			}
+			group := &groups[i]
+			out[i] = aggGroup{rep: group.rep, results: map[*Func]Value{agg: group.sum.value(result)}}
+		}
 	}
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		metrics.nativeGroupedDecimalSumPlans.Add(1)
 		metrics.nativeGroupedDecimalSumPartials.Add(partialRows)
 		metrics.nativeGroupedDecimalSumGroups.Add(int64(len(groups)))
+		if finish != nil {
+			metrics.nativeGroupedDecimalTopKPlans.Add(1)
+			metrics.nativeGroupedDecimalTopKInputs.Add(int64(len(groups)))
+			metrics.nativeGroupedDecimalTopKRows.Add(int64(len(finish.rows)))
+		}
 		metrics.nativeGroupedDecimalAnchorLookups.Add(index.anchorLookups)
 		metrics.nativeGroupedDecimalAnchorSpillBuckets.Add(index.spillBuckets)
 		if index.rowKeyFallback {

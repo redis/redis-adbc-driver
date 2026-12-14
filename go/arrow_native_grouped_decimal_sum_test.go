@@ -126,7 +126,7 @@ func TestNativeGroupedDecimalSumMatchesOrdinaryPartials(t *testing.T) {
 		}
 		metrics := &arrowHashScanMetrics{}
 		ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
-		got, used, err := mergeNativeGroupedDecimalSum(ctx, bound, agg, result, read)
+		got, used, err := mergeNativeGroupedDecimalSum(ctx, bound, agg, result, read, nil)
 		if err != nil || !used || len(got) != len(want) {
 			t.Fatalf("typed merge used=%t groups=%d err=%v", used, len(got), err)
 		}
@@ -159,7 +159,7 @@ func TestNativeGroupedDecimalSumBudgetAndInvalidPartials(t *testing.T) {
 		batch := nativeGroupedDecimalTestBatch(rows)
 		defer batch.Release()
 		_, used, err := mergeNativeGroupedDecimalSum(t.Context(), bound, &Func{Name: "SUM"}, decimalType(38, 0),
-			func(consume func(arrow.RecordBatch, int) error) (bool, error) { return true, consume(batch, len(rows)) })
+			func(consume func(arrow.RecordBatch, int) error) (bool, error) { return true, consume(batch, len(rows)) }, nil)
 		return used, err
 	}
 	if used, err := run(); used || err != nil {

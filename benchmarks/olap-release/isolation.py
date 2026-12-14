@@ -926,6 +926,8 @@ def engine_worker(args):
                                     "native_grouped_decimal_sum_groups", "fixed_partial_group_memo_hits",
                                     "native_grouped_decimal_anchor_lookups", "native_grouped_decimal_anchor_spill_buckets",
                                     "native_grouped_decimal_anchor_fallbacks",
+                                    "native_grouped_decimal_topk_plans", "native_grouped_decimal_topk_inputs",
+                                    "native_grouped_decimal_topk_rows",
                                     "native_typed_sum_merge_plans", "native_typed_sum_merge_groups", "native_typed_sum_reductions_shared",
                                     "native_typed_sum_finish_plans", "native_typed_sum_finish_rows",
                                     "managed_integer_range_group_plans",
