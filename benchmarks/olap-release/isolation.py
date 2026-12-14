@@ -858,6 +858,8 @@ def engine_worker(args):
                                     "managed_segment_parallel_batches", "cost_reoriented", "cost_index_preferred",
                                     "managed_cte_grouped_branches", "managed_table_join_plans", "managed_table_join_pipelines",
                                     "managed_table_join_build_pages", "managed_table_join_probe_pages",
+                                    "managed_table_join_build_bitmap_plans", "managed_table_join_build_bitmap_keys",
+                                    "managed_table_join_build_bitmap_bytes",
                                     "managed_table_join_pruned_pages", "managed_multi_join_plans", "managed_multi_join_attempts",
                                     "managed_join_prepare_unavailable", "managed_join_probe_unavailable",
                                     "managed_join_driver_fixed_refusals", "managed_join_module_fixed_refusals",

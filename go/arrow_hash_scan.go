@@ -182,6 +182,7 @@ type arrowHashScanMetrics struct {
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 
 	positionalLeftJoinPlans, positionalLeftJoinInputRows, positionalLeftJoinRows, positionalLeftJoinRetainedRows atomic.Int64
+	managedTableJoinBuildBitmapPlans, managedTableJoinBuildBitmapKeys, managedTableJoinBuildBitmapBytes          atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -490,6 +491,10 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"window_partition_decimal_average_rows":    m.windowPartitionDecimalAverageRows.Load(),
 		"window_partition_decimal_average_results": m.windowPartitionDecimalAverageResults.Load(),
+
+		"managed_table_join_build_bitmap_plans": m.managedTableJoinBuildBitmapPlans.Load(),
+		"managed_table_join_build_bitmap_keys":  m.managedTableJoinBuildBitmapKeys.Load(),
+		"managed_table_join_build_bitmap_bytes": m.managedTableJoinBuildBitmapBytes.Load(),
 	}
 	if blocks := m.compactFullJoinOrderBlocks.Load(); blocks != 0 {
 		counters["compact_full_join_order_blocks"] = blocks

@@ -22,7 +22,7 @@ type arrowModuleCapabilityReplies struct {
 	wideProjections                                                    bool
 	prefixKeys                                                         bool
 	typedGroups, missingJoinExecution                                  bool
-	joinMixedWherePrefix                                               bool
+	joinMixedWherePrefix, buildBitmap                                  bool
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -80,6 +80,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = !h.missingJoinExecution
 			case arrowTableJoinTypedGroupsCommand:
 				present = h.typedGroups
+			case arrowTableJoinBuildBitmapCommand:
+				present = h.buildBitmap
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentPutWideCommand:
@@ -448,6 +450,34 @@ func TestArrowModuleTypedGroupCapabilityAppended(t *testing.T) {
 		if !client.segmentPrefixKeys || client.segmentJoinMixedWherePrefix != (tc.limit >= 30 && !tc.noV2) ||
 			client.segmentJoinTypedGroups != tc.want {
 			t.Fatalf("wrong independent PREFIXKEYS, V14 or V15 slot for %+v", tc)
+		}
+	}
+}
+
+func TestArrowModuleBuildBitmapCapabilityAppended(t *testing.T) {
+	for _, tc := range []struct {
+		limit               int
+		bitmap, typed, noV2 bool
+		want                bool
+	}{
+		{31, true, true, false, false},
+		{32, false, true, false, false},
+		{32, true, false, false, true},
+		{32, true, true, false, true},
+		{32, true, true, true, false},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			optionalLimit: tc.limit, buildBitmap: tc.bitmap, typedGroups: tc.typed,
+			missingJoinExecution: tc.noV2, joinMixedWherePrefix: true,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if client.segmentJoinBuildBitmap != tc.want ||
+			client.segmentJoinTypedGroups != (tc.typed && !tc.noV2) ||
+			client.segmentJoinMixedWherePrefix != !tc.noV2 {
+			t.Fatalf("incorrect V14/V15/V16 capabilities for %+v", tc)
 		}
 	}
 }
