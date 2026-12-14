@@ -1,0 +1,131 @@
+{
+  "tpcds": {
+    "baseline": {
+      "median_query_ratio": 2.9902165803966514,
+      "median_totals_ms": {
+        "postgresql": 35554.1439179998,
+        "redis": 24169.52857200033
+      },
+      "query_threshold_met": 25
+    },
+    "both_driver_source_commit": "122ff77f2ea0af4399e91057650ce556d6bad5c3",
+    "both_module_source_commit": "2ca6edc0d4a9740aa9d064d0174366db5977f75b",
+    "candidate": {
+      "median_query_ratio": 2.6182406226957413,
+      "median_totals_ms": {
+        "postgresql": 35552.31673300057,
+        "redis": 23021.516532001442
+      },
+      "query_threshold_met": 28
+    },
+    "candidate_without_q4": {
+      "median_query_ratio": 2.632347317105844,
+      "median_totals_ms": {
+        "postgresql": 14416.276887000662,
+        "redis": 19766.208427001402
+      },
+      "query_threshold_met": 27
+    },
+    "identical_driver_and_module_libraries": true,
+    "logical_method": "paired canonical sorted CSV value and column schema hashes",
+    "logical_source_tables_matching": 24,
+    "newly_met_queries": [
+      22,
+      80,
+      99
+    ],
+    "paired_gates": {
+      "REDIS_ARROW_INTEGER_RANGE_GROUPS": [
+        "0",
+        "1"
+      ],
+      "REDIS_ARROW_OUTER_FACT_FIXED_SUMS": [
+        "0",
+        "1"
+      ],
+      "REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG": [
+        "0",
+        "1"
+      ]
+    },
+    "physical_source_digest_matching": true,
+    "q66_q67_result_digests_match_after_observer": true,
+    "queries": 99,
+    "query_manifests_match": true,
+    "same_engine_result_hashes_matching": {
+      "clickhouse": 392,
+      "duckdb": 396,
+      "postgresql": 396,
+      "redis": 396
+    },
+    "same_engine_result_hashes_per_engine": 396,
+    "same_loaded_fixture": true,
+    "untimed_q65_observer": [
+      {
+        "managed_join_driver_fixed_refusals": 0,
+        "managed_join_prepare_unavailable": 0,
+        "managed_v4_join_plans": 2,
+        "query": 66,
+        "rows": 1,
+        "wire_batches": 4
+      },
+      {
+        "managed_join_driver_fixed_refusals": 0,
+        "managed_join_prepare_unavailable": 0,
+        "managed_v4_join_plans": 1,
+        "query": 67,
+        "rows": 100,
+        "wire_batches": 3
+      },
+      {
+        "managed_join_driver_fixed_refusals": 1,
+        "managed_join_prepare_unavailable": 0,
+        "managed_v4_join_plans": 0,
+        "query": 65,
+        "rows": 0,
+        "wire_batches": 78
+      },
+      {
+        "managed_join_driver_fixed_refusals": 1,
+        "managed_join_prepare_unavailable": 0,
+        "managed_v4_join_plans": 0,
+        "query": 65,
+        "rows": 0,
+        "wire_batches": 78
+      },
+      {
+        "managed_join_driver_fixed_refusals": 1,
+        "managed_join_prepare_unavailable": 0,
+        "managed_v4_join_plans": 0,
+        "query": 65,
+        "rows": 0,
+        "wire_batches": 78
+      },
+      {
+        "managed_join_driver_fixed_refusals": 1,
+        "managed_join_prepare_unavailable": 0,
+        "managed_v4_join_plans": 0,
+        "query": 65,
+        "rows": 0,
+        "wire_batches": 78
+      },
+      {
+        "managed_join_driver_fixed_refusals": 0,
+        "managed_join_prepare_unavailable": 2,
+        "managed_v4_join_plans": 0,
+        "query": 66,
+        "rows": 1,
+        "wire_batches": 684
+      },
+      {
+        "managed_join_driver_fixed_refusals": 0,
+        "managed_join_prepare_unavailable": 1,
+        "managed_v4_join_plans": 0,
+        "query": 67,
+        "rows": 100,
+        "wire_batches": 74
+      }
+    ],
+    "validated_executions_per_engine_per_query": 4
+  }
+}
