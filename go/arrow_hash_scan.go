@@ -184,6 +184,7 @@ type arrowHashScanMetrics struct {
 
 	positionalLeftJoinPlans, positionalLeftJoinInputRows, positionalLeftJoinRows, positionalLeftJoinRetainedRows atomic.Int64
 	managedTableJoinBuildBitmapPlans, managedTableJoinBuildBitmapKeys, managedTableJoinBuildBitmapBytes          atomic.Int64
+	scalarDerivatives                                                                                            atomic.Pointer[scalarDerivativeObservation]
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -498,6 +499,12 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_table_join_build_bitmap_plans": m.managedTableJoinBuildBitmapPlans.Load(),
 		"managed_table_join_build_bitmap_keys":  m.managedTableJoinBuildBitmapKeys.Load(),
 		"managed_table_join_build_bitmap_bytes": m.managedTableJoinBuildBitmapBytes.Load(),
+	}
+	if observation := m.scalarDerivatives.Load(); observation != nil {
+		observation.grouped.appendCounters("scalar_grouped_derivative_", counters)
+		observation.empty.appendCounters("scalar_empty_derivative_", counters)
+		counters["scalar_observed_pending_probe_calls"] = observation.pending.Load()
+		counters["scalar_observed_per_row_memo_misses"] = observation.perRow.Load()
 	}
 	if blocks := m.compactFullJoinOrderBlocks.Load(); blocks != 0 {
 		counters["compact_full_join_order_blocks"] = blocks

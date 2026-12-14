@@ -1603,6 +1603,9 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 	} else if rows, ok := e.cache.sub[sq]; ok {
 		return rows, nil
 	}
+	if phase := observedScalarDerivatives(ctx, sq); phase != nil {
+		phase.perRow.Add(1)
+	}
 	if !sq.correlated {
 		if rows, handled, err := e.scalarCohortRows(ctx, sq); handled {
 			if err == nil {

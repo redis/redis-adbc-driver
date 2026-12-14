@@ -156,10 +156,19 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 	// Plan them with no enclosing scopes: they read nothing from the outer row.
 	savedScopes, savedSq := e.scopes, e.pendingSq
 	e.scopes, e.pendingSq = nil, nil
-	grouped, err := e.planSelect(ctx, gsel, e.paramTypes)
-	var empty *selectPlan
-	if err == nil {
-		empty, err = e.planSelect(ctx, esel, e.paramTypes)
+	phase := armScalarDerivativeObservation(ctx, sq)
+	var grouped, empty *selectPlan
+	var err error
+	if phase == nil {
+		grouped, err = e.planSelect(ctx, gsel, e.paramTypes)
+		if err == nil {
+			empty, err = e.planSelect(ctx, esel, e.paramTypes)
+		}
+	} else {
+		grouped, err = phase.grouped.bind(ctx, e, gsel)
+		if err == nil {
+			empty, err = phase.empty.bind(ctx, e, esel)
+		}
 	}
 	e.scopes, e.pendingSq = savedScopes, savedSq
 	if err != nil || len(grouped.items) != len(pairs)+1 || len(empty.items) != 1 ||
@@ -426,6 +435,9 @@ func (e *executor) probeScalar(ctx context.Context, site *scalarProbeSite, rows 
 	}
 	if len(pending) == 0 {
 		return
+	}
+	if phase := observedScalarDerivatives(ctx, sq); phase != nil {
+		phase.pending.Add(1)
 	}
 	if st.at < 0 {
 		st.at = e.chooseScalarProbe(ctx, site, st, pending, env)

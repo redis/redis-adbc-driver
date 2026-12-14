@@ -148,7 +148,15 @@ func (s *store) readSnapshotMetadataString(ctx context.Context, key string) (str
 	if read != nil {
 		return read.Result()
 	}
-	return s.redis(ctx).Get(ctx, physical).Result()
+	phase, _ := ctx.Value(scalarDerivativePhaseKey{}).(*scalarDerivativePhase)
+	if phase == nil {
+		return s.redis(ctx).Get(ctx, physical).Result()
+	}
+	start := time.Now()
+	value, err := s.redis(ctx).Get(ctx, physical).Result()
+	phase.directGets.Add(1)
+	phase.directGetNS.Add(time.Since(start).Nanoseconds())
+	return value, err
 }
 
 func resolveSnapshotMetadataRead(ctx context.Context, suffix string, writing bool, read **goredis.StringCmd, command ...string) (string, error) {
@@ -306,7 +314,17 @@ func resolveSnapshotMetadataRead(ctx context.Context, suffix string, writing boo
 		if read != nil && !scope.write && !writing {
 			fetched = p.Get(ctx, key)
 		}
+		phase, _ := ctx.Value(scalarDerivativePhaseKey{}).(*scalarDerivativePhase)
+		var start time.Time
+		if phase != nil && fetched != nil {
+			start = time.Now()
+		}
 		_, pipelineErr := p.Exec(ctx)
+		if !start.IsZero() {
+			// A pipeline clock includes the accompanying value proofs.
+			phase.batchGets.Add(1)
+			phase.batchGetNS.Add(time.Since(start).Nanoseconds())
+		}
 		// A new GET refusal must not mask an invalid preexisting presence/ref
 		// proof. Only its exact complete native error may defer to the proof;
 		// an unknown pipeline/hook failure still aborts immediately.
