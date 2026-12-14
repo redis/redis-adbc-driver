@@ -181,6 +181,8 @@ A separate Arm64 diagnostic measured the three exact native EXISTS witnesses in 
 
 Building a complete native EXISTS witness before advisory sizing cut Q10 from 106.747 to 32.365 ms, Q35 from 132.804 to 57.817 ms, and Q69 from 112.353 to 38.938 ms in three independent 24-sample comparisons on one dedicated Arm64 fixture. The corresponding PostgreSQL medians were 7.937, 99.915 and 23.404 ms. Q35 entered the scoped margin. The three exact witnesses, final bitmap, wire counts and zero IPC held in both settings. Separate untimed reads verified that the 12 advisory Search counts per query fell to zero. The four validators, all 24 canonical inputs, ten Go checks, two live refusal and cancellation checks, three Arm64 Rust checks and Software packaging passed. The instance terminated with one detached volume still deleting and zero network interfaces. [Targeted validation record](native-exists-before-sizing-targeted-tpcds-validation.json)
 
+The main-based native-first port completed all three ordinary queries and the Go, Rust and packaging checks. The local controller had a missing adapter hash field, so its paired comparisons stopped before dispatch. The timings above come from the cumulative build. The portable instance terminated with one detached volume still deleting and zero network interfaces. [Portable preflight record](native-exists-before-sizing-portable-preflight.json)
+
 ## Targeted controls
 
 Each row uses the same fixture and projection between its Redis control and candidate. Each run checked full results. Timing rows show separate targeted studies from the full matrix.
