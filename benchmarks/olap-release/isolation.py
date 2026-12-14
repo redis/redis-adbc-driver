@@ -877,6 +877,8 @@ def engine_worker(args):
                                     "streamed_join_empty_fact_keys",
                                     "managed_join_text_build_dictionaries",
                                     "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
+                                    "outer_leaf_demands", "outer_leaf_fact_rows", "outer_leaf_candidate_rows",
+                                    "outer_leaf_admission", "outer_leaf_observed_fact_candidates", "outer_leaf_observed_build_candidates",
                                     "managed_local_integer_or_plans", "managed_local_integer_or_groups",
                                     "managed_mixed_where_plans", "managed_mixed_where_groups", "managed_mixed_where_leaves",
                                     "managed_identical_rank_memberships",

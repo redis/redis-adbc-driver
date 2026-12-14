@@ -17,20 +17,82 @@ const (
 
 var errOuterLeafFactCap = errors.New("outer leaf fact demand row cap")
 
+// These bits record admission checkpoints without publishing expressions,
+// physical names, key values, or transport error text.
+const (
+	outerLeafStreamEntered = 1 << iota
+	outerLeafPreparedCall
+	outerLeafShapeBound
+	outerLeafRetainedContext
+	outerLeafLegacyFactFirst
+	outerLeafEarlyPair
+	outerLeafShapeChecked
+	outerLeafSnowflakeShape
+	outerLeafNativeFilter
+	outerLeafSingleNullable
+	outerLeafNoSideways
+	outerLeafNoResidual
+	outerLeafFactSource
+	outerLeafFactTypes
+	outerLeafDimensionSourceRefused
+	outerLeafDimensionPredicateRefused
+	outerLeafCompositeBuildRefused
+	outerLeafDeferred
+	outerLeafKeyDemand
+	outerLeafFactSearch
+	outerLeafFactCounted
+	outerLeafFactCountBound
+	outerLeafFactBuffered
+	outerLeafBuildTerms
+	outerLeafBuildSearch
+	outerLeafBuildQuery
+	outerLeafBuildCounted
+	outerLeafBuildCountBound
+	outerLeafBuildRead
+	outerLeafBufferedFactCapHit
+	outerLeafDimensionDateCast
+)
+
+func recordOuterLeafAdmission(ctx context.Context, step int64) {
+	if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+		m.outerLeafAdmission.Or(step)
+	}
+}
+
 // Only postpone a single stored nullable leaf. The normal probe still
 // evaluates the complete join key, so independently necessary column
 // predicates can safely be broader than the set of composite keys.
 func (e *executor) outerLeafDemandIndex(ctx context.Context, shape *starShape, jp *joinPlan, ways []snowflakeSideways) int {
-	if os.Getenv("REDIS_ARROW_OUTER_LEAF_DEMAND") != "1" ||
-		!shape.snowflake || !e.arrowFilterAvailable(ctx) || shape.outerCount() != 1 ||
-		len(shape.crossKeys) != 0 || len(ways) != 0 || shape.residual != nil {
+	if os.Getenv("REDIS_ARROW_OUTER_LEAF_DEMAND") != "1" {
 		return -1
 	}
+	recordOuterLeafAdmission(ctx, outerLeafShapeChecked)
+	if !shape.snowflake {
+		return -1
+	}
+	recordOuterLeafAdmission(ctx, outerLeafSnowflakeShape)
+	if !e.arrowFilterAvailable(ctx) {
+		return -1
+	}
+	recordOuterLeafAdmission(ctx, outerLeafNativeFilter)
+	if shape.outerCount() != 1 {
+		return -1
+	}
+	recordOuterLeafAdmission(ctx, outerLeafSingleNullable)
+	if len(shape.crossKeys) != 0 || len(ways) != 0 {
+		return -1
+	}
+	recordOuterLeafAdmission(ctx, outerLeafNoSideways)
+	if shape.residual != nil {
+		return -1
+	}
+	recordOuterLeafAdmission(ctx, outerLeafNoResidual)
 	fact := jp.items[shape.fact]
 	if !e.publishedJoinSource(ctx, fact.base) || !e.ramFactDemand(fact.view()) || len(fact.base.snapshotSegments()) != 1 ||
 		!snowflakePurePredicate(andAll(shape.filters[shape.fact]), fact.view().types()) {
 		return -1
 	}
+	recordOuterLeafAdmission(ctx, outerLeafFactSource)
 	factColumns := 0
 	for _, c := range fact.view().Columns {
 		if !shape.need[c.Name] {
@@ -42,14 +104,25 @@ func (e *executor) outerLeafDemandIndex(ctx context.Context, shape *starShape, j
 			return -1
 		}
 	}
+	recordOuterLeafAdmission(ctx, outerLeafFactTypes)
 	outer := -1
 	for i, dim := range shape.dims {
 		it := jp.items[dim.item]
 		if dim.branch != nil || !e.publishedJoinSource(ctx, it.base) {
+			recordOuterLeafAdmission(ctx, outerLeafDimensionSourceRefused)
 			return -1
 		}
 		if slices.ContainsFunc(shape.filters[dim.item], func(expr Expr) bool {
-			return !snowflakePurePredicate(expr, it.view().types())
+			if snowflakePurePredicate(expr, it.view().types()) {
+				return false
+			}
+			recordOuterLeafAdmission(ctx, outerLeafDimensionPredicateRefused)
+			walkExpr(expr, func(x Expr) {
+				if c, ok := x.(*Cast); ok && c.T.Kind == KindDate {
+					recordOuterLeafAdmission(ctx, outerLeafDimensionDateCast)
+				}
+			})
+			return true
 		}) {
 			return -1
 		}
@@ -58,6 +131,7 @@ func (e *executor) outerLeafDemandIndex(ctx context.Context, shape *starShape, j
 		}
 		if it.base.SnapshotRows == nil || *it.base.SnapshotRows < 2048 || len(it.base.snapshotSegments()) != 1 ||
 			len(dim.dimCols) != 2 || len(dim.factCols) != 2 || len(shape.filters[dim.item]) != 0 {
+			recordOuterLeafAdmission(ctx, outerLeafCompositeBuildRefused)
 			return -1
 		}
 		outer = i
@@ -79,21 +153,31 @@ func (e *executor) readOuterLeafDemand(ctx context.Context, shape *starShape, jp
 	if err != nil || demand == nil {
 		return nil, nil, cancelled(ctx)
 	}
+	recordOuterLeafAdmission(ctx, outerLeafKeyDemand)
 	local.filters[shape.fact] = append(local.filters[shape.fact], demand)
 	wp, err := e.planWhere(ctx, andAll(local.filters[shape.fact]), fv, params)
 	if err != nil || !wp.starRange || wp.none || wp.query == "" || wp.query == "*" {
 		return nil, nil, cancelled(ctx)
 	}
+	recordOuterLeafAdmission(ctx, outerLeafFactSearch)
 	// The index count is only an admission check. The callback below is
 	// still bounded and the ordinary scan remains the authority.
 	rows, err := e.store.countSnapshotCandidates(ctx, fv, wp.query)
+	if err == nil {
+		recordOuterLeafAdmission(ctx, outerLeafFactCounted)
+		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+			m.outerLeafObservedFactCandidates.Add(rows)
+		}
+	}
 	if err != nil || rows > outerLeafFactRows {
 		return nil, nil, cancelled(ctx)
 	}
+	recordOuterLeafAdmission(ctx, outerLeafFactCountBound)
 	factCtx := e.arrowFactFilters(ctx, &local, fv)
 	var facts []map[string]Value
 	read, err := e.scanArrowJoinColumns(factCtx, &local, fact, shape.fact, params, true, func(page *colStore) error {
 		if page.n > outerLeafFactRows-len(facts) {
+			recordOuterLeafAdmission(ctx, outerLeafBufferedFactCapHit)
 			return errOuterLeafFactCap
 		}
 		for k := range page.n {
@@ -104,10 +188,12 @@ func (e *executor) readOuterLeafDemand(ctx context.Context, shape *starShape, jp
 	if err != nil || !read || len(facts) == 0 {
 		return nil, nil, cancelled(ctx)
 	}
+	recordOuterLeafAdmission(ctx, outerLeafFactBuffered)
 	terms := outerLeafDemandTerms(fv, lv, dim, facts)
 	if len(terms) != 2 {
 		return nil, nil, nil
 	}
+	recordOuterLeafAdmission(ctx, outerLeafBuildTerms)
 	// Use the existing pinned Search candidate and authoritative row fetch.
 	// A published single generation has the same exact directory as an
 	// overlay. Only this private request needs the overlay selection.
@@ -117,14 +203,23 @@ func (e *executor) readOuterLeafDemand(ctx context.Context, shape *starShape, jp
 		e.store.paginationCaps(ctx, snapshotSourceIndex(ctx, &published))[0] <= 0 {
 		return nil, nil, cancelled(ctx)
 	}
+	recordOuterLeafAdmission(ctx, outerLeafBuildSearch)
 	wp, err = e.planWhere(ctx, andAll(terms), &published, params)
 	if err != nil || wp.none || wp.keys != nil || wp.query == "" || wp.query == "*" {
 		return nil, nil, cancelled(ctx)
 	}
+	recordOuterLeafAdmission(ctx, outerLeafBuildQuery)
 	rows, err = e.store.countSnapshotCandidates(ctx, &published, wp.query)
+	if err == nil {
+		recordOuterLeafAdmission(ctx, outerLeafBuildCounted)
+		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+			m.outerLeafObservedBuildCandidates.Add(rows)
+		}
+	}
 	if err != nil || rows > outerLeafCandidateRows {
 		return nil, nil, cancelled(ctx)
 	}
+	recordOuterLeafAdmission(ctx, outerLeafBuildCountBound)
 	need := map[string]bool{}
 	for _, c := range lv.Columns {
 		if shape.need[c.Name] {

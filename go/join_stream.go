@@ -573,7 +573,17 @@ func (e *executor) streamJoin(ctx context.Context, jp *joinPlan, reqNeed map[str
 func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed map[string]bool, residual Expr, params []Value, star bool,
 	visit func([]map[string]Value) error, sink starRowSink, segmentEnv *evalEnv, segmentOnly bool, prepared func(*starShape, Expr) (bool, error)) (bool, error) {
 
+	traceOuterLeaf := os.Getenv("REDIS_ARROW_OUTER_LEAF_DEMAND") == "1"
+	if traceOuterLeaf {
+		recordOuterLeafAdmission(ctx, outerLeafStreamEntered)
+		if prepared != nil {
+			recordOuterLeafAdmission(ctx, outerLeafPreparedCall)
+		}
+	}
 	if ctx.Value(retainedAllocationKey{}) != nil {
+		if traceOuterLeaf {
+			recordOuterLeafAdmission(ctx, outerLeafRetainedContext)
+		}
 		return false, nil
 	}
 	var shape *starShape
@@ -593,6 +603,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	}
 	if !ok {
 		return false, nil
+	}
+	if traceOuterLeaf {
+		recordOuterLeafAdmission(ctx, outerLeafShapeBound)
 	}
 	if prepared != nil && os.Getenv("REDIS_ARROW_PREFLIGHT_COMPOSITE_STAR_KEYS") == "1" &&
 		slices.ContainsFunc(shape.dims, func(dim starDimension) bool { return len(dim.factCols) > arrowStarMaxKeyColumns }) {
@@ -739,6 +752,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	}
 	factKeyed := 0
 	if factFirst {
+		if traceOuterLeaf {
+			recordOuterLeafAdmission(ctx, outerLeafLegacyFactFirst)
+		}
 		var err error
 		if len(facts) == 0 {
 			plan := map[string]any{"kind": kind, "fact": shape.fact, "fact_first_rows": 0, "output_page_rows": starOutputPage}
@@ -771,6 +787,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	if prepared == nil && !factFirst {
 		firstPair, checkPair = e.earlyJoinFactPair(ctx, shape, jp, order, ways)
 		if checkPair {
+			if traceOuterLeaf {
+				recordOuterLeafAdmission(ctx, outerLeafEarlyPair)
+			}
 			order = append(firstPair[:], slices.DeleteFunc(order, func(d int) bool {
 				return d == firstPair[0] || d == firstPair[1]
 			})...)
@@ -780,6 +799,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	if prepared == nil && !factFirst && !checkPair {
 		outerLeaf = e.outerLeafDemandIndex(ctx, shape, jp, ways)
 		if outerLeaf >= 0 {
+			recordOuterLeafAdmission(ctx, outerLeafDeferred)
 			order = append(slices.DeleteFunc(order, func(d int) bool { return d == outerLeaf }), outerLeaf)
 		}
 	}
@@ -938,6 +958,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 				if err != nil {
 					return true, err
 				}
+				recordOuterLeafAdmission(ctx, outerLeafBuildRead)
 				facts, factFirst, outerLeafApplied, factKeyed = buffered, true, true, 1
 				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 					m.outerLeafDemands.Add(1)
