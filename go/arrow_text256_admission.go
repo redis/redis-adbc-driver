@@ -3,10 +3,7 @@
 
 package redis
 
-import (
-	"context"
-	"os"
-)
+import "context"
 
 const text256AdmissionOption = "REDIS_ARROW_TEXT256_JOIN_ADMISSION_TRACE"
 
