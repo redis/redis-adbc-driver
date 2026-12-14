@@ -249,60 +249,65 @@ and projections on managed tables.
 
 ### OLTP point reads and inserts
 
-Live mode had the lowest ADBC point-read latency. Unmanaged mode had the
-shortest ADBC insert time. The redis-py column is a direct Redis reference that
-uses HMGET for reads and HSET for inserts.
+Live mode had the lowest median ADBC point-read latency at 2.687 ms.
+Unmanaged mode had the lowest ADBC point-read p95 at 3.132 ms and the
+shortest time to insert 10,000 rows at 6.107 s.
 
 | Workload | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
 |---|---:|---:|---:|---:|
 | Known-key point read, p50 (ms) | 2.989 | 2.872 | 2.687 | 0.200 |
-| Insert 10K rows, median (s) | 7.656 | 6.107 | 11.608 | 4.775 |
+| Known-key point read, p95 (ms) | 3.872 | 3.132 | 3.411 | 0.237 |
+| Insert 10K rows, median total (s) | 7.656 | 6.107 | 11.608 | 4.775 |
+
+Point-read percentiles pool 96 measured reads per mode over persistent
+connections. Each read includes execution and a complete typed fetch. Insert
+medians use three trials per mode, with 1,000 rows per API call. Insert timings
+include worker startup, conversion, connection setup, and any visibility wait.
+The ADBC modes execute SQL. The direct redis-py reference uses `HMGET` for
+reads and pipelined `HSET` for inserts.
 
 The December 8 run used one client on a dedicated Arm64 EC2 m7g.2xlarge with
 driver `47040563`, Redis Software RAM, verified active 4× QPF, and RESP3 over
-TLS. Point reads used persistent connections and fetched complete typed rows.
-Insert timings include worker startup, conversion, and connection setup.
-[Client results and replay scripts](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md) ·
-[Arrow Search connection pooling](https://github.com/redis/redis-adbc-driver/pull/933#connection-pooling-benchmark)
+TLS. [Benchmark report and replay scripts](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md) ·
+[Raw timing summary](benchmarks/table-modes/slide4-live-ec2-2026-12-08/summary.json) ·
+[Separate Arrow Search pooling study](https://github.com/redis/redis-adbc-driver/pull/933#connection-pooling-benchmark)
 
 ### OLAP wide scans by table mode
 
-Managed mode fetched 100,000 rows in 5.912 seconds, roughly half the elapsed
-time of either ADBC mode that reads application-owned HASHes.
+Managed ADBC fetched 100,000 rows in 5.912 seconds, compared with 11.661
+seconds for unmanaged ADBC and 13.083 seconds for live ADBC.
 
 | Workload | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
 |---|---:|---:|---:|---:|
 | Fetch 100K rows, median (s) | 5.912 | 11.661 | 13.083 | 18.716 |
 
-The scan used the same December 8 driver and host with a 105-column fixture.
-Timing includes worker startup, connection setup, conversion, and full result
-transfer. [Wide-scan results and methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
+The December 8 comparison used a 105-column fixture. Each median covers six
+timed full scans. Timings include worker startup, connection setup, conversion,
+and full result transfer. [Wide-scan results and methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
 
 ### OLAP SQL on managed tables
 
-At scale factor 0.1, the latest Arrow profile brought the Redis total across
-134 SSB, TPC-H, and TPC-DS queries down to **43.5543 s**, 55.2% below the
-December 11 Arrow run's 97.2371 s. PostgreSQL 18.7 totaled **36.5949 s** in the
-latest run.
-Times are sums of per-query full-fetch medians, in seconds.
+Redis ADBC in Arrow mode recorded lower total query time than PostgreSQL 18.7
+in the latest matched SSB, TPC-H, and TPC-DS runs. At scale factor 0.1, each
+suite total sums the median of three measured full fetches per query after
+one warmup.
 
-| Suite | Queries | Redis native (Dec 8) | Redis Arrow `fastest` (Dec 13) | PostgreSQL 18.7 (Dec 13) |
-|---|---:|---:|---:|---:|
-| SSB | 13 | 2.0288 | 0.2235 | 0.2841 |
-| TPC-H | 22 | 23.8779 | 2.7442 | 1.1148 |
-| TPC-DS | 99 | 78.2207 | 40.5866 | 35.1959 |
-| **Total** | **134** | **104.1274** | **43.5543** | **36.5949** |
+| Suite | Queries | Run date | Redis ADBC (Arrow) | PostgreSQL 18.7 | Redis time saved |
+|---|---:|---|---:|---:|---:|
+| [SSB](https://github.com/redis/redis-adbc-driver/blob/b49acd3e9c4bbc552c5e42a79b2cd4018022e776/README.md#olap-sql-on-managed-tables) | 13 | Dec 13, 2026 | 0.2235 s | 0.2841 s | 21.3% |
+| [TPC-H](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpch-timings.csv) | 22 | Dec 14, 2026 | 0.7218 s | 1.0903 s | 33.8% |
+| [TPC-DS](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpcds-timings.csv) | 99 | Dec 14, 2026 | 14.1494 s | 35.4595 s | 60.1% |
 
-The Redis columns come from separate runs with different revisions and
-settings. December 11 enabled module compute with aggregate pushdown disabled.
-December 13 used driver `63ae0d12` and Arrow module 0.10.0 (`791603b1`) with
-module compute, exact aggregate pushdown, and managed Arrow projections.
-Each suite ran on a dedicated Arm64 EC2 m7g.2xlarge with verified active 4× QPF
-and RESP3 over TLS. All 2,144 executions in the December 13 run passed
-validation against DuckDB, including one warm-up and three timed fetches per
-query and engine. [EC2 benchmark method](benchmarks/olap-release/ec2/README.md) ·
-[Native results](benchmarks/olap-release/results/main906-sf01-ec2-2026-12-08/README.md) ·
-[December 11 Arrow results](benchmarks/olap-release/results/arrow-star-batches-sf01-ec2-2026-12-11/RESULTS.md) ·
+All 121 queries in the December 14 TPC-H and TPC-DS runs passed result
+validation. Redis met the per-query margin on **19 of 22 TPC-H** and **50 of 99
+TPC-DS** queries. The margin allows Redis up to 20% or 5 ms above PostgreSQL
+per query, whichever is larger. [TPC-H validation](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpch-validation.json) ·
+[TPC-DS validation](https://github.com/redis/redis-adbc-driver/blob/704e4ea1/benchmarks/olap-release/results/postgresql-full-tpch-tpcds-expanded-sf01-ec2-2026-12-13/cumulative-dec14-tpcds-validation.json)
+
+Each row comes from its own matched run on dedicated Arm64 EC2 with Redis
+Software, verified active 4× QPF, and RESP3 over TLS. The linked records specify
+the driver and module revisions for each suite.
+[EC2 benchmark method](benchmarks/olap-release/ec2/README.md) ·
 [Benchmark history](benchmarks/olap-release/HISTORY.md)
 
 ## Compatibility and validation
