@@ -53,3 +53,9 @@ Validation passed: focused `Test(BindArrow|ArrowModule|ArrowMultiJoinFactoredInt
 `env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -C go -count=1 -p 1 ./...`
 (all packages; root 49.242s); `go vet -C go ./...`; and diff checks.
 Live Software/module tests and benchmark timings are outside this local rerun.
+
+Main then advanced to `5241cc3d` with ranked-rollup reuse and benchmark evidence.
+Resolve the two metric-list conflicts by retaining every counter; no benchmark
+is rerun or relabeled. Python AST parsing and diff checks pass. The full unit
+suite passed across all packages on the final combined tree (root 48.939s),
+and `go vet -C go ./...` passed.
