@@ -397,7 +397,7 @@ func (e *executor) managedSegmentStar(ctx context.Context, fact *tableMeta, boun
 			}
 		}
 		return true, nil
-	})
+	}, nil)
 	if handled && err == nil {
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedSegmentSkipped.Add(int64(len(p.Pages) - len(pages)))
