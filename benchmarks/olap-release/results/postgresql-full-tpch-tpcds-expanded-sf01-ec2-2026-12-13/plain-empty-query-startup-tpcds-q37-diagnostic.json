@@ -1,0 +1,50 @@
+{
+  "canonical_tables": 24,
+  "driver": "fec1577dd9362985800b5bbce57076ab95288d44",
+  "focused_go": {
+    "TestQueryStartupObserverFields": true,
+    "TestQueryStartupObserverLive": true
+  },
+  "module": "3e8939714325480339b24c0056304db6a27032d7",
+  "official_exact_all_four": true,
+  "official_full_fetch_reference_ms": {
+    "postgresql": 1.513934000001882,
+    "redis": 10.683282000002237
+  },
+  "official_rows": 0,
+  "one_independent_diagnostic": {
+    "baseline_four_engine_validation": true,
+    "diagnostic_only": true,
+    "exact_postgresql": true,
+    "initial_proof_nested_in_snapshot_acquire": true,
+    "normalized_result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+    "query": "37",
+    "query_sha256": "f0c4d121766f5112a92cd2f6c14cec3ee28d689431e3d155ae521c53d9c80d21",
+    "rows": 0,
+    "startup_numeric_metrics": {
+      "decode_ns": 65267,
+      "ipc_bytes": 9032,
+      "request_ns": 3868823,
+      "rows": 61,
+      "startup_execute_ns": 7546873,
+      "startup_initial_proof_ns": 217064,
+      "startup_parse_cache_hit": 1,
+      "startup_parse_ns": 233,
+      "startup_plan_ns": 9785132,
+      "startup_reader_ns": 40353,
+      "startup_snapshot_acquire_ns": 467085,
+      "startup_snapshot_release_ns": 195938,
+      "startup_terminal_valid_ns": 273096,
+      "wire_batches": 1
+    }
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 10.97,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T04:54:55.591450+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "profile_sha256": "cb5d08851092251b7110960a13525cf92f797a507c86e37e8dbfe7588856f0c8"
+}

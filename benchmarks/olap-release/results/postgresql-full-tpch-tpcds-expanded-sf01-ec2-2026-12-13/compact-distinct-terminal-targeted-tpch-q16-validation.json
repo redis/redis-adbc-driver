@@ -1,0 +1,98 @@
+{
+  "arms": {
+    "0": {
+      "median_ms": 57.90006600000197,
+      "official_timed_ms": [
+        57.72493400002077,
+        56.96401499994863,
+        57.55752400000347,
+        59.05744200003937,
+        58.0298769999672,
+        58.29389300004095,
+        58.334145000003446,
+        57.77025500003674,
+        58.25459899995167,
+        57.61479399996006,
+        59.018887000092946,
+        57.385893000059696
+      ],
+      "one_untimed_full_output_ns": 17035791,
+      "untimed_allocated_bytes": [
+        13313344,
+        13307136
+      ],
+      "work_per_execution": {
+        "compact_distinct_anti_finish_plans": 0,
+        "compact_distinct_anti_finish_rows": 0,
+        "compact_distinct_anti_output_ns": 0,
+        "compact_projected_distinct_anti_plans": 1,
+        "ipc_bytes": 392,
+        "managed_table_join_probe_pages": 10,
+        "managed_table_join_probe_requests": 3,
+        "projected_distinct_anti_groups": 11641,
+        "streamed_distinct_keys": 11632,
+        "wire_batches": 3
+      }
+    },
+    "1": {
+      "median_ms": 46.70828650006342,
+      "official_timed_ms": [
+        47.226808000004894,
+        46.78290399999696,
+        46.65641799999776,
+        46.604601000012735,
+        46.679149000055986,
+        46.900171000061164,
+        47.07946200005608,
+        46.45513799994205,
+        46.82055799992213,
+        46.514101000070696,
+        46.15055500005383,
+        46.73742400007086
+      ],
+      "one_untimed_full_output_ns": 7091300,
+      "untimed_allocated_bytes": [
+        5491360,
+        5488936
+      ],
+      "work_per_execution": {
+        "compact_distinct_anti_finish_plans": 1,
+        "compact_distinct_anti_finish_rows": 2762,
+        "compact_distinct_anti_output_ns": 0,
+        "compact_projected_distinct_anti_plans": 1,
+        "ipc_bytes": 392,
+        "managed_table_join_probe_pages": 10,
+        "managed_table_join_probe_requests": 3,
+        "projected_distinct_anti_groups": 11641,
+        "streamed_distinct_keys": 11632,
+        "wire_batches": 3
+      }
+    }
+  },
+  "canonical_tables": 8,
+  "driver": "14dafef41d8f611256d79efae04515498ccfd971",
+  "driver_review": "aa43e5255baac6f19f2cf5dd3dd954c2e71baa6f",
+  "exact_independent_postgresql": true,
+  "focused_go_passed": 4,
+  "module": "086b1d6fe3ed4d0f98e850206a426ae820f6604b",
+  "normalized_result_sha256": "bca2bf3b6cec0053ceb69f78962b03f21c8628c4354d3dc3025b1be527e6c7f3",
+  "official_exact_all_four": true,
+  "official_timing_samples": 24,
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.46,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T04:14:59.218914+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_official_median_ms": 47.676858000045286,
+  "preload_source_fetch_recovered_on_same_owned_host": true,
+  "preload_timed_samples": 0,
+  "profile_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+  "query_sha256": "45085e7672cb1500e625e048156fc55369e7a9bc91fd3647c3f7735a870c3ef8",
+  "rows": 2762,
+  "sole_gate": "REDIS_ARROW_COMPACT_DISTINCT_ANTI_FINISH"
+}

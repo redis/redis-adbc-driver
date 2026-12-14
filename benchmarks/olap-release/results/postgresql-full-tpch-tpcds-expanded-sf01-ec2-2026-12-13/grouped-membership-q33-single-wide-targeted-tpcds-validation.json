@@ -1,0 +1,848 @@
+{
+  "candidate_within_margin": false,
+  "collector_sha256": "8f066cc54b86f127e292e54e7990d9d335ee5be8c365996fd4d37ca6483c0961",
+  "driver": "3e804fcda2b0b53774ee055ddaebcc9e61ad9706",
+  "focused_go": {
+    "exit_code": 0,
+    "name": "TestArrowGroupedMembershipLive",
+    "passed": true,
+    "proved": true,
+    "selected": true
+  },
+  "module": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+  "ordinary_cell": {
+    "canonical_tables": 24,
+    "driver_library_sha256": "f7fe69fd5fdeaaf219e20a9d02511756b893cd1e9fb111d7ea8543752b4c4b4e",
+    "exact_four_engines": true,
+    "focus_proved": true,
+    "fresh_fixture_module_preflight": {
+      "capability": {
+        "exact_command": "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+        "tls_verified": true,
+        "verified_commands": [
+          "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+          "ARROW.SEGMENT.TABLEJOIN.PLAN.V15",
+          "ARROW.SEGMENT.PUT.V2"
+        ]
+      },
+      "descriptors": {
+        "immutable_catalog_generation": true,
+        "official_timing_started": false,
+        "tables": {
+          "public.catalog_sales": {
+            "field": "cs_bill_addr_sk",
+            "max_page_ipc_bytes": 961912,
+            "pages": 38,
+            "published_columns": 24,
+            "published_scale": 0,
+            "rows": 143657
+          },
+          "public.customer_address": {
+            "field": "ca_gmt_offset",
+            "max_page_ipc_bytes": 154976,
+            "pages": 2,
+            "published_columns": 7,
+            "published_scale": 2,
+            "rows": 5000
+          }
+        }
+      },
+      "effective_collector_sha256": "8f066cc54b86f127e292e54e7990d9d335ee5be8c365996fd4d37ca6483c0961",
+      "mapping": {
+        "compiled_matches_active_mappings": 4,
+        "module_binary_sha256": "19ee0e91cf6fa5cbc321b7862376cb2767f875cc5b2392fe9af308b971ee862e",
+        "module_revision": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+        "source_tree_sha256": "5d5574c06ab3c3f334f2d96505b7fb08608a14528049b383fa06fe563e3a4331"
+      },
+      "rust_package": {
+        "package_exit": 0,
+        "platform": "linux/arm64",
+        "rust_exit": 0,
+        "rust_focus": "v16_build_bitmap",
+        "rust_named": {
+          "v16_build_bitmap_precedes_fanout_and_sparse_ack_and_preserves_duplicates": true,
+          "v16_build_bitmap_rejects_invalid_wire_and_legacy_versions": true,
+          "v16_build_bitmap_rejects_physical_decimal_even_at_scale_zero": true
+        },
+        "rust_passed": 3
+      },
+      "same_driver_seed": null,
+      "source_sha256": "93e3e6c194d37163d4118b5a0e0901e1799b60144b0d2e9700ca4ebcfae56120"
+    },
+    "independently_verified_exact": true,
+    "mode": "control",
+    "module_binary_sha256": "19ee0e91cf6fa5cbc321b7862376cb2767f875cc5b2392fe9af308b971ee862e",
+    "postgresql_median_seconds": 0.03771032899999227,
+    "raw_route": [
+      {
+        "decode_ns": 3931407,
+        "ipc_bytes": 2106584,
+        "managed_grouped_membership_kept": 0,
+        "managed_grouped_membership_plans": 0,
+        "managed_grouped_membership_read": 0,
+        "rows": 15266,
+        "wire_batches": 21
+      },
+      {
+        "decode_ns": 3887698,
+        "ipc_bytes": 2106584,
+        "managed_grouped_membership_kept": 0,
+        "managed_grouped_membership_plans": 0,
+        "managed_grouped_membership_read": 0,
+        "rows": 15266,
+        "wire_batches": 21
+      },
+      {
+        "decode_ns": 4187962,
+        "ipc_bytes": 2106584,
+        "managed_grouped_membership_kept": 0,
+        "managed_grouped_membership_plans": 0,
+        "managed_grouped_membership_read": 0,
+        "rows": 15266,
+        "wire_batches": 21
+      },
+      {
+        "decode_ns": 4225238,
+        "ipc_bytes": 2106584,
+        "managed_grouped_membership_kept": 0,
+        "managed_grouped_membership_plans": 0,
+        "managed_grouped_membership_read": 0,
+        "rows": 15266,
+        "wire_batches": 21
+      }
+    ],
+    "redis_median_seconds": 0.24276193699995474,
+    "route_qualifies": true,
+    "source_sha256": "93e3e6c194d37163d4118b5a0e0901e1799b60144b0d2e9700ca4ebcfae56120"
+  },
+  "ordinary_four_validators": {
+    "clickhouse": 4,
+    "duckdb": 4,
+    "postgresql": 4,
+    "redis": 4
+  },
+  "original_sha256": {
+    "cleanup-receipt.json": "7b5ae34dd4bb6e30a08a3f733641bb91382013f1e2380b89d1893039ac273280",
+    "full-export-entry-and-scope-smoke.json": "ab859b414ffebae7a63a5ace72c93884efad73683e7fd680617447ea6cad7801",
+    "phase-control/q33-cell-proof.json": "c78d5eb9d2d1451d3f0873433370292164e09ba6a1bad63442eb089886579b65",
+    "phase-control/q33-focused-go.json": "12d0e3fd93666d93d42a3beabb2fb8a93f408f46b6c4e6fd34b5f8e8b4abf36d",
+    "phase-control/q33-independent-exact.json": "b6144a4d8cfe90972e2f1e7bb36300465079e17be42c19e188e6784f97cf3b55",
+    "phase-control/tpcds/queries.jsonl": "1740d292fe3b45b87a242a85e7cad317b3ba0e5c75348081827ba97909217f2b",
+    "prestart-pending-zero-dispatch-proof.json": "d7205547607fac004d1617d95501a3bf00d5d24aa9af645adb32f15e891549ce",
+    "q33-wide-gate-only-scope.json": "f792dd65b99bacabb524f9be71c6d3c17e336f57d3f6e38f74a871541d3b017b",
+    "q33-wide-scope-transport.json": "4552ab1f4c8162f8c3d4ca75397276ceafdd88347fcc78814fc9056aa660a369",
+    "stage.json": "4340b1117f3c77de36011ba0f66153053c075af8a50f5e7ff5b869f52e07615b"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 13.6,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T12:48:18.468415+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_median_seconds": 0.03771032899999227,
+  "postgresql_version": "18.7",
+  "projection_sha256": "d1369bdc670a0aac3d2f2caaf058ef478379f32c24e345ebde2af4515340fd87",
+  "provider_start_boundary": {
+    "assertion_failed_before_agent_readiness": true,
+    "currently_verified_running": true,
+    "no_upload_prepare_or_timer_attempt": true,
+    "original_log_sha256": "13fed8f5428e3ee83acc74370c72dc8d85f68d5002e876d84df12ad70b82ce7f",
+    "readiness_control_dir_absent": true,
+    "state_had_no_start_root_prefix": true,
+    "unchanged_launcher_sha256": "6a0e06c980ec66efa45fbdc79003d17e037bb3d7afa748a637bd7dd0cc2e8781",
+    "verified_at_utc": "2026-12-14T12:35:34.568782+00:00"
+  },
+  "qualified_comparison": {
+    "exact_postgresql": true,
+    "exact_result_digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+    "independent_pg_membership": {
+      "address_keys": 1828,
+      "channels": {
+        "catalog_sales": {
+          "date_join_rows": 1375,
+          "facts": 143657,
+          "nonnull_measures": 191,
+          "pre_membership_groups": 361,
+          "pre_membership_rows": 584,
+          "qualified_groups": 106,
+          "qualified_rows": 191
+        },
+        "store_sales": {
+          "date_join_rows": 2703,
+          "facts": 288464,
+          "nonnull_measures": 304,
+          "pre_membership_groups": 366,
+          "pre_membership_rows": 812,
+          "qualified_groups": 117,
+          "qualified_rows": 307
+        },
+        "web_sales": {
+          "date_join_rows": 766,
+          "facts": 71632,
+          "nonnull_measures": 115,
+          "pre_membership_groups": 213,
+          "pre_membership_rows": 305,
+          "qualified_groups": 73,
+          "qualified_rows": 115
+        }
+      },
+      "date_keys": 31,
+      "positive_item_rows": 646,
+      "rhs": [
+        196,
+        165,
+        965,
+        1
+      ]
+    },
+    "interpretation": "gate-only contrast on one common widened projection",
+    "only_gate": "REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP",
+    "order_valid_ties_compared_as_bag": true,
+    "qualification": [
+      {
+        "gate": "0",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3939353,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 33287226,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": null
+          }
+        ]
+      },
+      {
+        "gate": "1",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2593409,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 23177276,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": null
+          }
+        ]
+      }
+    ],
+    "qualified": true,
+    "query": "33",
+    "result_rows": 100,
+    "same_widened_loaded_fixture": true,
+    "timed_cells": [
+      {
+        "gate": "0",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3897512,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 32637491,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": null
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3960390,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 28814765,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.23995104699997682
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 4294256,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 28996173,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.2406660120000197
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3260584,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 29571092,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.2378741429999991
+          }
+        ]
+      },
+      {
+        "gate": "1",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2816279,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 23020984,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": null
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2593009,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 19418095,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.13551061700002265
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2815517,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 19266802,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.13598247099992022
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2636696,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 19643528,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.1382319549999238
+          }
+        ]
+      },
+      {
+        "gate": "1",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2935236,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 22182101,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": null
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2900333,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 19111135,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.1378118899999663
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2837819,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 19315000,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.13953772800005027
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2892357,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 19079859,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.1352267680000523
+          }
+        ]
+      },
+      {
+        "gate": "0",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3963879,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 32954735,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": null
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3618423,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 29026218,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.2386174050000136
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3911391,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 29195863,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.24004182500004845
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3927276,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 30217917,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.24325953400000344
+          }
+        ]
+      },
+      {
+        "gate": "1",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2612096,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 22882178,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": null
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2853332,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 19294610,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.13790302500001417
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2583516,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 19450908,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.13747296700000788
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2938161,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 19280848,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.13779947399996217
+          }
+        ]
+      },
+      {
+        "gate": "0",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3908856,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 32971508,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": null
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3933259,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 29493177,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.23791952800002036
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3770935,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 30098444,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.24192660799997157
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 4174365,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 28743940,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.23728573699997924
+          }
+        ]
+      },
+      {
+        "gate": "0",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3959296,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 32639771,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": null
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3919919,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 29930383,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.24055022499999268
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 4249014,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 29577493,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.2402923050000254
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 653,
+              "decode_ns": 3824720,
+              "ipc_bytes": 2106584,
+              "managed_grouped_membership_kept": 0,
+              "managed_grouped_membership_plans": 0,
+              "managed_grouped_membership_read": 0,
+              "managed_multi_join_plans": 0,
+              "managed_star_plans": 1,
+              "request_ns": 31235664,
+              "rows": 15266,
+              "wire_batches": 21
+            },
+            "seconds": 0.2442173350000303
+          }
+        ]
+      },
+      {
+        "gate": "1",
+        "observations": [
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2679507,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 23274126,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": null
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2645570,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 20370606,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.13800661499999478
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2575459,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 20534206,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.13927239899999222
+          },
+          {
+            "digest": "d2025cdbff48d3e9cfc77150f8dc4bbd328f3eaadd430bf07ebaef514c39d9b3",
+            "numeric_route": {
+              "compute_rows": 93,
+              "decode_ns": 2560497,
+              "ipc_bytes": 1366024,
+              "managed_grouped_membership_kept": 223,
+              "managed_grouped_membership_plans": 2,
+              "managed_grouped_membership_read": 727,
+              "managed_multi_join_plans": 2,
+              "managed_star_plans": 1,
+              "request_ns": 20191642,
+              "rows": 10318,
+              "wire_batches": 15
+            },
+            "seconds": 0.13959094300003017
+          }
+        ]
+      }
+    ],
+    "timed_samples": 24
+  },
+  "redis_median_seconds": {
+    "0": 0.24016706500003693,
+    "1": 0.13785745749999023
+  },
+  "scope": "TPC-DS SF 0.1 exact original Q33. Native grouped membership gate on one loaded widened fixture."
+}
