@@ -826,6 +826,7 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	}
 	if exec.diagnostics != nil {
 		ctx = context.WithValue(ctx, diagnosticsContextKey{}, exec.diagnostics)
+		ctx = withQ2TypedPhaseObserver(ctx, exec.diagnostics, s.query)
 	}
 	// A script of several statements is one transaction for SET LOCAL, as
 	// in Postgres; what it set ends with it unless a BEGIN is open.

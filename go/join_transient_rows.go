@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 )
@@ -380,6 +381,8 @@ func (e *executor) selectStreamedJoin(ctx context.Context, plan *selectPlan, sc 
 	whereEnv, env := e.newEnv(ctx, types, params), e.newEnv(ctx, types, params)
 	var out [][]Value
 	var whereErr, itemErr error
+	observer := q2TypedPhaseObserver(ctx)
+	start := q2PhaseStart(observer)
 	handled, err := e.streamJoin(ctx, req.meta.join, need, nil, params, false, nil, func(row map[string]Value) error {
 		if whereErr != nil {
 			return nil
@@ -420,6 +423,9 @@ func (e *executor) selectStreamedJoin(ctx context.Context, plan *selectPlan, sc 
 	}
 	if err != nil {
 		return nil, true, err
+	}
+	if observer != nil {
+		emitQ2Phase(observer, "q2_streamed_join", map[string]any{"elapsed_ns": time.Since(start).Nanoseconds(), "rows": len(out)})
 	}
 	return out, true, nil
 }

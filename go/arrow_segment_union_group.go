@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"time"
 )
 
 type segmentUnionGroupLeaf struct {
@@ -267,7 +268,9 @@ func (e *executor) segmentUnionGroupedAggregate(ctx context.Context, plan *selec
 	var lower, upper Value
 	var typedBranches, typedGroups int64
 	typed := os.Getenv(segmentUnionTypedSumOption) == "1"
-	for _, leaf := range shape.leaves {
+	observer := q2TypedPhaseObserver(ctx)
+	for branch, leaf := range shape.leaves {
+		readStart := q2PhaseStart(observer)
 		branchCtx := ctx
 		var capture *segmentUnionTypedSum
 		if typed {
@@ -280,6 +283,7 @@ func (e *executor) segmentUnionGroupedAggregate(ctx context.Context, plan *selec
 		if err != nil || !used {
 			return nil, used, err
 		}
+		mergeStart := q2PhaseStart(observer)
 		add := func(key, value Value) {
 			if key.Null {
 				return
@@ -315,6 +319,16 @@ func (e *executor) segmentUnionGroupedAggregate(ctx context.Context, plan *selec
 				add(group.rep[leaf.key.Name], group.results[leaf.sum])
 			}
 		}
+		if observer != nil {
+			partialGroups := len(groups)
+			if capture != nil && capture.complete {
+				partialGroups = len(capture.groups)
+			}
+			emitQ2Phase(observer, "q2_native_branch", map[string]any{
+				"branch": branch + 1, "native_ns": mergeStart.Sub(readStart).Nanoseconds(),
+				"union_merge_ns": time.Since(mergeStart).Nanoseconds(), "partial_groups": partialGroups,
+			})
+		}
 	}
 	results, err := e.reduceSegmentUnionGroups(ctx, shape, aggs, sums, lower, upper, params)
 	if err == nil {
@@ -332,6 +346,8 @@ func (e *executor) reduceSegmentUnionGroups(ctx context.Context, shape segmentUn
 	if len(sums) == 0 {
 		return nil, nil
 	}
+	observer := q2TypedPhaseObserver(ctx)
+	setupStart := q2PhaseStart(observer)
 	where, err := e.planWhere(ctx, &Binary{Op: "AND",
 		L: &Binary{Op: ">=", L: shape.dimKey, R: &Literal{V: lower}},
 		R: &Binary{Op: "<=", L: shape.dimKey, R: &Literal{V: upper}}}, shape.dimension, params)
@@ -360,12 +376,27 @@ func (e *executor) reduceSegmentUnionGroups(ctx context.Context, shape segmentUn
 	byWeek := map[weekKey]*segmentUnionWeek{}
 	var order []*segmentUnionWeek
 	req := scanRequest{meta: shape.dimension, where: where, need: need}
-	err = e.scanPages(ctx, req, params, func(rows []map[string]Value) error {
+	scanStart := q2PhaseStart(observer)
+	var fold time.Duration
+	var dateRows, matchedDates int
+	dateCtx := ctx
+	if observer != nil {
+		dateCtx = context.WithValue(ctx, q2WeeklyDateScanKey{}, true)
+	}
+	err = e.scanPages(dateCtx, req, params, func(rows []map[string]Value) error {
+		if observer != nil {
+			start := time.Now()
+			dateRows += len(rows)
+			defer func() { fold += time.Since(start) }()
+		}
 		for _, row := range rows {
 			key := row[shape.dimKey.Name]
 			value, ok := partials[key.I]
 			if key.Null || !ok {
 				continue
+			}
+			if observer != nil {
+				matchedDates++
 			}
 			week := row[shape.group.Name]
 			id := weekKey{integer: week.I, null: week.Null}
@@ -397,6 +428,7 @@ func (e *executor) reduceSegmentUnionGroups(ctx context.Context, shape segmentUn
 	if err != nil {
 		return nil, err
 	}
+	finishStart := q2PhaseStart(observer)
 	env.row = nil
 	groups := make([]aggGroup, 0, len(order))
 	for _, group := range order {
@@ -409,6 +441,14 @@ func (e *executor) reduceSegmentUnionGroups(ctx context.Context, shape segmentUn
 			results[fn] = v
 		}
 		groups = append(groups, aggGroup{rep: map[string]Value{shape.group.Name: group.key}, results: results})
+	}
+	if observer != nil {
+		emitQ2Phase(observer, "q2_weekly_reduce", map[string]any{
+			"date_setup_ns":             scanStart.Sub(setupStart).Nanoseconds(),
+			"date_scan_without_fold_ns": (finishStart.Sub(scanStart) - fold).Nanoseconds(),
+			"weekly_fold_ns":            fold.Nanoseconds(), "weekly_finalize_ns": time.Since(finishStart).Nanoseconds(),
+			"date_rows": dateRows, "matched_dates": matchedDates, "weeks": len(groups),
+		})
 	}
 	return groups, nil
 }

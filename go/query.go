@@ -42,6 +42,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -811,7 +812,17 @@ type scanRowPool struct {
 // the needed columns, and applies the residual predicate. Indexed scans load
 // rows a cursor page at a time; narrow projections fetch fields the index
 // cannot load exactly with bounded pipelined HMGETs.
-func (e *executor) scan(ctx context.Context, req scanRequest, params []Value) ([]string, []map[string]Value, error) {
+func (e *executor) scan(ctx context.Context, req scanRequest, params []Value) (_ []string, out []map[string]Value, resultErr error) {
+	if observer := q2YearDateObserver(ctx, req); observer != nil {
+		start := time.Now()
+		defer func() {
+			if resultErr == nil {
+				emitQ2Phase(observer, "q2_materialized_date_scan", map[string]any{
+					"elapsed_ns": time.Since(start).Nanoseconds(), "rows": len(out),
+				})
+			}
+		}()
+	}
 	if req.where.none {
 		return nil, nil, nil
 	}
@@ -2464,7 +2475,9 @@ func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc sel
 			return nil, err
 		}
 	}
+	observer := q2TypedPhaseObserver(ctx)
 	if !indexSort && len(plan.order) > 0 {
+		sortStart := q2PhaseStart(observer)
 		if keys == nil {
 			keys = make([][]Value, n)
 			for _, i := range idx {
@@ -2484,10 +2497,14 @@ func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc sel
 		if err := sortSlice(ctx, idx, func(a, b int) bool { return lessKeys(keys[idx[a]], keys[idx[b]], plan.order) }); err != nil {
 			return nil, err
 		}
+		if observer != nil {
+			emitQ2Phase(observer, "q2_driver_sort", map[string]any{"elapsed_ns": time.Since(sortStart).Nanoseconds(), "rows": len(idx)})
+		}
 	}
 	if !plan.hasSetReturning() && !pushLimit && sc.req.late == nil {
 		idx = applyLimit(idx, sel.Offset, sel.Limit)
 	}
+	projectStart := q2PhaseStart(observer)
 	out := make([][]Value, 0, len(idx))
 	var expandedKeys [][]Value
 	if len(idx) >= 128 && os.Getenv(roundedDecimalProjectionOption) == "1" &&
@@ -2524,6 +2541,12 @@ func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc sel
 	}
 	if env.roundedDecimals != nil {
 		env.roundedDecimals.report(ctx)
+	}
+	if observer != nil && len(plan.order) > 0 {
+		emitQ2Phase(observer, "q2_ordered_projection", map[string]any{
+			"elapsed_ns": time.Since(projectStart).Nanoseconds(), "rows": len(out),
+			"memo_planned": env.roundedDecimals != nil,
+		})
 	}
 	return out, nil
 }

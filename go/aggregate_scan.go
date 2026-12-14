@@ -25,7 +25,27 @@ import (
 // scanPages visits indexed rows a cursor page at a time and closes the cursor
 // on success, cancellation or an accumulator error. In-memory relations keep
 // their existing materialization; direct key lookups are visited in batches.
-func (e *executor) scanPages(ctx context.Context, req scanRequest, params []Value, visit func([]map[string]Value) error) error {
+func (e *executor) scanPages(ctx context.Context, req scanRequest, params []Value, visit func([]map[string]Value) error) (resultErr error) {
+	if observer := q2YearDateObserver(ctx, req); observer != nil {
+		start := time.Now()
+		var rows int
+		var callback time.Duration
+		original := visit
+		visit = func(page []map[string]Value) error {
+			visitStart := time.Now()
+			rows += len(page)
+			err := original(page)
+			callback += time.Since(visitStart)
+			return err
+		}
+		defer func() {
+			if resultErr == nil {
+				emitQ2Phase(observer, "q2_paged_date_scan", map[string]any{
+					"elapsed_ns": (time.Since(start) - callback).Nanoseconds(), "rows": rows,
+				})
+			}
+		}()
+	}
 	if req.where.none {
 		return nil
 	}

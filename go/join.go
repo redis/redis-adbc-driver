@@ -45,6 +45,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -1151,6 +1152,8 @@ func mergeRows(a, b map[string]Value) map[string]Value {
 // joinRows combines left and right rows with a hash join on pairs (or a
 // nested loop when there are none), keeping pairs that also pass filters.
 func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]Value, pairs []equiPair, filters []Expr) ([]map[string]Value, error) {
+	observer := q2TypedPhaseObserver(env.ctx)
+	joinStart := q2PhaseStart(observer)
 	// A pair with a CHAR side compares strings without trailing spaces
 	// (lengths.go), so its keys drop them on both sides.
 	char := make([]bool, len(pairs))
@@ -1362,6 +1365,13 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 				metrics.disjointJoinInputs.Add(1)
 			}
 		}
+	}
+	if observer != nil {
+		emitQ2Phase(observer, "q2_materialized_join", map[string]any{
+			"elapsed_ns": time.Since(joinStart).Nanoseconds(), "left_rows": len(left),
+			"right_rows": len(right), "output_rows": len(out), "equality_pairs": len(pairs),
+			"fixed_key_index": fixed != nil || triple != nil,
+		})
 	}
 	return out, nil
 }
