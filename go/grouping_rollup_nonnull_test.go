@@ -53,6 +53,32 @@ func TestBindProjectedNonNullRollup(t *testing.T) {
 	}
 }
 
+func TestBindProjectedNonNullRollupRepeatedSum(t *testing.T) {
+	const measure = "SUM(f.amount)"
+	const rank = "RANK() OVER (ORDER BY SUM(f.amount) DESC)"
+	query := strings.Replace(projectedNonNullRollupQuery, measure, measure+", "+rank, 1)
+	_, plan := deferredTestPlan(t, projectedNonNullRollupSources+query)
+	gp := plan.grouping
+	if len(gp.aggs) != 2 {
+		t.Fatalf("expected separate output and window sums, got %d", len(gp.aggs))
+	}
+	wp := wherePlan{residual: gp.base.sel.Where}
+	t.Setenv("REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM", "0")
+	if _, _, ok := bindProjectedRollupNonNull(gp, wp); ok {
+		t.Fatal("repeated sums should require the shared route")
+	}
+	t.Setenv("REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM", "1")
+	if _, _, ok := bindProjectedRollupNonNull(gp, wp); !ok {
+		t.Fatal("equivalent output and window sums should share a state")
+	}
+	query = strings.Replace(query, rank, "RANK() OVER (ORDER BY SUM(f.k) DESC)", 1)
+	_, plan = deferredTestPlan(t, projectedNonNullRollupSources+query)
+	gp = plan.grouping
+	if _, _, ok := bindProjectedRollupNonNull(gp, wherePlan{residual: gp.base.sel.Where}); ok {
+		t.Fatal("different input columns must retain separate accumulators")
+	}
+}
+
 func TestProjectedNonNullRollupSkipsBeforeFinalizing(t *testing.T) {
 	e, plan := deferredTestPlan(t, projectedNonNullRollupSources+projectedNonNullRollupQuery)
 	gp := plan.grouping
@@ -152,4 +178,20 @@ func TestProjectedNonNullRollupLive(t *testing.T) {
 			t.Fatalf("OR predicate cannot justify moving the NULL check: %v", m)
 		}
 	}
+	repeated := strings.Replace(projectedNonNullRollupQuery, "SUM(f.amount)",
+		"SUM(f.amount), RANK() OVER (ORDER BY SUM(f.amount) DESC)", 1)
+	t.Setenv("REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM", "0")
+	want, _ := h.query(repeated)
+	if m := projectedJoinMetrics(t, h, repeated); m["managed_nonnull_prefix_rollups"] != 0 {
+		t.Fatalf("control unexpectedly shared repeated sums: %v", m)
+	}
+	t.Setenv("REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM", "1")
+	if got, _ := h.query(repeated); !slices.Equal(got, want) {
+		t.Fatalf("window and output changed when they shared a sum: %v vs %v", got, want)
+	}
+	if m := projectedJoinMetrics(t, h, repeated); m["managed_nonnull_prefix_rollups"] != 1 ||
+		m["managed_nonnull_prefix_rollup_excluded_groups"] != 1 {
+		t.Fatalf("expected one shared sum plan that excludes the NULL group: %v", m)
+	}
+
 }
