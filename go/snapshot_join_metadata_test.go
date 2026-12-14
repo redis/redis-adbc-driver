@@ -206,12 +206,18 @@ func TestSnapshotWarmJoinMetadataUsesNativeGETs(t *testing.T) {
 				suffix := "table:" + tableKeySuffix(defaultSchema, name)
 				keys = append(keys, snapshotWorkspace(replies.owners[suffix])+suffix)
 			}
-			replies.direct, replies.batches, replies.getKeys = 0, nil, nil
-			denied := directRedisError("NOPERM descriptor GET refused")
+			var serialDenial adbc.Error
 			if tc.denied {
+				denied := directRedisError("NOPERM descriptor GET refused")
 				replies.denied[keys[1]] = denied
-				delete(replies.values, keys[1])
+				// Leave the mock's prior value in place. As on the serial
+				// production path, the binder must ignore it on refusal.
+				meta, err := e.loadTable(ctx, *items[1].Table)
+				if meta != nil || !errors.As(err, &serialDenial) || !strings.Contains(serialDenial.Msg, denied.Error()) {
+					t.Fatalf("ordinary bind lost the native NOPERM category: %v", err)
+				}
 			}
+			replies.direct, replies.batches, replies.getKeys = 0, nil, nil
 			if tc.partial {
 				replies.valueTransportErr = io.ErrUnexpectedEOF
 			}
@@ -220,13 +226,16 @@ func TestSnapshotWarmJoinMetadataUsesNativeGETs(t *testing.T) {
 				t.Fatal("no ordinary join proof or uncertain replies were retained")
 			}
 			for i, name := range names {
-				raw, err := s.readSnapshotMetadataString(bound, metaKey(defaultSchema, name))
 				if tc.denied && i == 1 {
-					if raw != "" || err != denied {
-						t.Fatalf("changed native denial = %q, %v", raw, err)
+					meta, err := e.loadTable(bound, *items[i].Table)
+					var batchDenial adbc.Error
+					if meta != nil || !errors.As(err, &batchDenial) || batchDenial.Code != serialDenial.Code ||
+						sqlState(err) != sqlState(serialDenial) || batchDenial.Msg != serialDenial.Msg {
+						t.Fatalf("batched bind changed the ordinary refusal: got %v, want %v", err, serialDenial)
 					}
 					break
 				}
+				raw, err := s.readSnapshotMetadataString(bound, metaKey(defaultSchema, name))
 				if err != nil || raw != name {
 					t.Fatalf("read %s = %q, %v", name, raw, err)
 				}
