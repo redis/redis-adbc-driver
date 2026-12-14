@@ -2,7 +2,16 @@
 
 December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 queries. Timings use one warmup and three measured full fetches per engine and query. Totals sum query medians. Each phase used dedicated Arm64 EC2, Redis Software with verified active 4× QPF, and Arrow mode over RESP3 with TLS. The other result validators were DuckDB and ClickHouse.
 
-## Full-suite measurements
+## Latest matched full-suite results
+
+| Suite | Redis | PostgreSQL | Queries within margin |
+| --- | ---: | ---: | ---: |
+| [TPC-H](native-topk-paired-tpch-timings.csv) | 0.812 s | 1.132 s | 16/22 |
+| [TPC-DS](grouped-membership-interned-rollup-average-paired-tpcds-timings.csv) | 15.485 s | 35.408 s | 44/99 |
+
+All 121 queries validated. The two Redis totals met the suite targets and 60 queries met the per-query margin. Across the 98 TPC-DS queries excluding Q4, Redis took 12.275 s and PostgreSQL took 14.242 s. [TPC-H validation](native-topk-paired-tpch-validation.json), [TPC-DS validation](grouped-membership-interned-rollup-average-paired-tpcds-validation.json)
+
+## Full-suite measurement history
 
 | Profile and driver build | Suite | Redis baseline | Redis candidate | PostgreSQL candidate | Within margin |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -41,6 +50,7 @@ December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 q
 | Q30 projection coverage and bounded nullable-leaf reads, driver `874c7763`, module `3e89397` | TPC-DS | 16.215 s | 16.042 s | 35.074 s | 41/99 |
 | Native ZIP-prefix membership and repeated joined SUMs, driver `d389c80b`, module `3c75d3c0` | TPC-DS | 15.851 s | 15.424 s | 35.188 s | 43/99 |
 | Pinned membership and bounded positional sort, driver `9745e29a`, module `3c75d3c0` | TPC-DS | 15.898 s | 15.894 s | 35.536 s | 44/99 |
+| Native rollup interning and shared partition Decimal averages, driver `b1d9a9b2`, module `3c75d3c0` | TPC-DS | 15.441 s | 15.485 s | 35.408 s | 44/99 |
 
 The per-query margin is the larger of 20% and 5 ms above PostgreSQL. The overall comparison also requires both Redis suite totals to equal or beat PostgreSQL. The expanded profile is held constant between its baseline and candidate. The canonical profile is a separate historical comparison.
 
@@ -52,7 +62,7 @@ The wider projection retained all baseline fields and added the columns listed i
 
 The wider phase reduced Q77 from 950.410 ms to 35.778 ms and Q36 from 518.860 ms to 47.339 ms. Q25 returned the same empty result in 271.082 ms, up from 147.873 ms, with twice the scan rows, pages, wire batches, and IPC bytes. The partsupp-profile TPC-H pair reproduced all 88 result digests per engine and passed all 22 query validators.
 
-The latest full run for each suite beat the PostgreSQL total. Across those runs, 60 of 121 queries met the per-query margin. The TPC-H histogram pair reproduced all 88 result digests for each of the four engines. The wider DATE-proof pair reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 392 ClickHouse digests, with all engine results passing validation. Across the 98 DATE-proof queries excluding Q4, Redis totaled 29.610 s and PostgreSQL totaled 14.416 s.
+The TPC-H histogram pair reproduced all 88 result digests for each of the four engines. The wider DATE-proof pair reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 392 ClickHouse digests, with all engine results passing validation. Across the 98 DATE-proof queries excluding Q4, Redis totaled 29.610 s and PostgreSQL totaled 14.416 s.
 
 In the production PUT.V2 run, Redis advertised the versioned write command and loaded the same physical projection as the DATE-proof control. The full run preserved all 396 Redis, PostgreSQL, and DuckDB result digests and 393 of 396 ClickHouse digests. All 99 queries passed all four validators. The independently generated DuckDB database files had different byte hashes, with the same source table row counts, SQL manifest, and harness hashes. The projection hash and exact counts are in the [validation record](put-v2-tpcds-validation.json), with the [timing CSV](put-v2-tpcds-timings.csv).
 
@@ -115,6 +125,10 @@ The next full TPC-DS pair added Q30’s two web returns keys in both settings an
 The next full TPC-DS pair added the meal-time field to both settings and varied only the ZIP-prefix plan and joined SUM gates. Q15 fell from 158.388 to 9.531 ms versus PostgreSQL at 14.621 ms, and Q86 fell from 126.754 to 12.481 ms versus 34.842 ms. Q71 used three native arms and fell from 246.851 to 27.966 ms versus 21.827 ms, leaving a 1.139 ms gap to the margin. Q15, Q79 and Q86 entered the margin. Excluding Q4, Redis totaled 12.255 s versus PostgreSQL at 14.087 s. All four engines validated every query, all 24 canonical inputs matched, and 49 focused Go tests, three Arm64 Rust checks and Software packaging passed. The untimed Q8 operand check reproduced eight distinct keys from 29 PostgreSQL rows. [Validation record](prefix-and-repeated-joined-sums-paired-tpcds-validation.json), [timing CSV](prefix-and-repeated-joined-sums-paired-tpcds-timings.csv), [reproduction profile](prefix-and-repeated-joined-sums-paired-tpcds-profile.json)
 
 The next full TPC-DS pair fixed the previous native paths and varied pinned membership, sparse page inventory and bounded positional ordering. Q45 improved from 118.938 to 13.831 ms versus PostgreSQL at 22.535 ms. Q47 improved from 175.316 to 151.330 ms versus 135.847 ms. Both entered the margin. Q57 improved from 142.303 to 115.262 ms versus 86.339 ms and remained outside. Each bounded sort retained 100 rows. The suite totals differed by 4.513 ms between settings, and excluding Q4 the enabled run took 12.628 s versus PostgreSQL at 14.537 s. All four engines validated every query. All 24 canonical inputs, 60 Go checks, three Arm64 Rust checks and Software packaging passed. The untimed Q8 operand still produced eight exact distinct keys. [Validation record](prefix-membership-sparse-topk-paired-tpcds-validation.json), [timing CSV](prefix-membership-sparse-topk-paired-tpcds-timings.csv), [reproduction profile](prefix-membership-sparse-topk-paired-tpcds-profile.json)
+
+The next TPC-DS pair used the same 392c projection and varied grouped membership, native rollup-key interning and whole-partition Decimal averages. The same 44 queries met the margin in both settings. Q67 interned 10,514 grouped keys for 27,156 prefix merges and fell from 296.539 to 280.553 ms against PostgreSQL at 156.887 ms. Q47 reused 1,190 average results for 5,420 inputs and met the margin. Q57 reused 1,132 for 4,974 inputs and moved from 112.255 to 110.137 ms against 85.190 ms. Q33’s native membership counters remained zero in both settings. The 392c projection omits `customer_address.ca_gmt_offset` and `catalog_sales.cs_bill_addr_sk`, which the native binder requires for the residual predicate and catalog join. The two-field extension is held for matched activation validation. [Held projection](grouped-membership-projected-dimensions-held-profile.json), [binding checks](https://github.com/redis/redis-adbc-driver/blob/b1d9a9b26763ac115ca48058e092a6f0e010e9c9/go/arrow_segment_multi_join.go#L423-L426)
+
+All 99 queries passed every engine validator and all 24 canonical inputs matched. Redis, PostgreSQL and DuckDB reproduced all 396 digests each. ClickHouse reproduced 392 because its four Q75 digests varied across the pair while passing validation. All 67 focused Go tests, three Arm64 Rust checks and Software packaging passed. The exact Q8 operand again yielded eight distinct keys from 29 raw PostgreSQL rows. A separate exact Q62 read toggled integer-range grouping and fell from 220.030 to 21.228 ms. The first preload stopped on a compile error in grouped membership. The one-argument correction compiled on the same dedicated instance before either phase produced timing records. [Validation record](grouped-membership-interned-rollup-average-paired-tpcds-validation.json), [timing CSV](grouped-membership-interned-rollup-average-paired-tpcds-timings.csv), [reproduction profile](grouped-membership-interned-rollup-average-paired-tpcds-profile.json)
 
 ## Targeted controls
 
