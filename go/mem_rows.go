@@ -22,6 +22,7 @@ type memPositional struct {
 	n     int
 	names []string
 	rows  [][]Value
+	pairs *compactFullJoinSet // immutable native group keys until ordinary rows are needed
 	maps  []map[string]Value
 	built bool
 }
@@ -37,6 +38,7 @@ func (p *memPositional) rowMaps() []map[string]Value {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.built {
+		p.expandPairsLocked()
 		p.maps, p.rows, p.built = memRowMaps(p.names, p.rows), nil, true
 	}
 	return p.maps
@@ -46,7 +48,14 @@ func (p *memPositional) rowMaps() []map[string]Value {
 func (p *memPositional) positional() ([]string, [][]Value, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.expandPairsLocked()
 	return p.names, p.rows, !p.built
+}
+
+func (p *memPositional) expandPairsLocked() {
+	if p.pairs != nil {
+		p.rows, p.pairs = p.pairs.rows(), nil
+	}
 }
 
 // renamed holds p's rows under names renamed by rename (renameColumns), or

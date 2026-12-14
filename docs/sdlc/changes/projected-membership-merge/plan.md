@@ -35,3 +35,15 @@ Second validation: focused `TestArrowModule` tests passed (0.858 s); the full
 followed by a successful `env -u REDIS_URI go vet ./...`. Redis-dependent tests
 were skipped; no live Redis Software/Arrow rerun was performed. Changed Go
 files were formatted and `git diff --cached --check` passed.
+
+
+While this follow-up was validating, main advanced to `2d187cced` and merged
+integer-range capability negotiation. A further merge preserves main's integer
+range at position 24 and cleanup at position 25; GROUPKEYS moves to position
+26. Keep upstream's range/projection regression and expand the independent
+matrix to 32 combinations across reply lengths 0 through 27. The preceding full
+unit-only pass applies to `fde7dee9`; the final negotiation merge is checked
+with the focused capability tests and `go vet` again.
+
+Final negotiation merge validation: `TestArrowModule` passed (0.815 s),
+`go vet ./...` passed, and staged diff whitespace checks passed.
