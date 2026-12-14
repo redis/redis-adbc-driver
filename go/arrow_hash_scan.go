@@ -68,6 +68,7 @@ type arrowHashScanMetrics struct {
 	preparedStarCompositeKeySkips                                                                              atomic.Int64
 	preparedSnowflakeCapSkips, preparedSnowflakeCapHits                                                        atomic.Int64
 	segmentSemiKeysetPages, segmentSemiKeysetBytes                                                             atomic.Int64
+	segmentFilteredMembershipPages, segmentFilteredMembershipKeys                                              atomic.Int64
 	segmentSemiHashFilteredRows                                                                                atomic.Int64
 	segmentSemiReusedPages, segmentSemiPositionalPages                                                         atomic.Int64
 	segmentSemiWitnessPruned, segmentSemiWitnessKeyBytes                                                       atomic.Int64
@@ -133,6 +134,7 @@ type arrowHashScanMetrics struct {
 	disjointGroupBranches                                                                                      atomic.Int64
 	groupedSumPivots                                                                                           atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
+	boundedRankInputs, boundedRankRows                                                                         atomic.Int64
 	materializedMaxJoinKeys                                                                                    atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
@@ -179,6 +181,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"projected_distinct_anti_groups":       m.projectedDistinctAntiGroups.Load(),
 		"streamed_distinct_keys":               m.streamedDistinctKeys.Load(),
 		"segment_semijoin_keyset_pages":        m.segmentSemiKeysetPages.Load(),
+		"segment_filtered_membership_pages":    m.segmentFilteredMembershipPages.Load(),
+		"segment_filtered_membership_keys":     m.segmentFilteredMembershipKeys.Load(),
 		"segment_semijoin_keyset_bytes":        m.segmentSemiKeysetBytes.Load(),
 		"segment_semijoin_hash_filtered_rows":  m.segmentSemiHashFilteredRows.Load(),
 		"segment_semijoin_reused_pages":        m.segmentSemiReusedPages.Load(),
@@ -342,6 +346,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_disjoint_group_branches":      m.disjointGroupBranches.Load(),
 		"grouped_sum_pivots":                   m.groupedSumPivots.Load(),
 		"early_empty_joins":                    m.earlyEmptyJoins.Load(),
+		"bounded_rank_inputs":                  m.boundedRankInputs.Load(),
+		"bounded_rank_rows":                    m.boundedRankRows.Load(),
 		"materialized_max_join_keys":           m.materializedMaxJoinKeys.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),
 		"hmget_pages":                          m.projectedPages.Load(), "hgetall_pages": m.fullPages.Load(),

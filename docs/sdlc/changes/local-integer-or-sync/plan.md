@@ -59,3 +59,17 @@ Resolve the two metric-list conflicts by retaining every counter; no benchmark
 is rerun or relabeled. Python AST parsing and diff checks pass. The full unit
 suite passed across all packages on the final combined tree (root 48.939s),
 and `go vet -C go ./...` passed.
+
+## Follow-up: projected membership integration
+
+Requestor: Albert Wong ("fix again"). Main advanced to `a5e6939d` with projected
+membership and bounded materialized rank windows. Resolve capability-probe
+conflicts by preserving main's group-key command at index 28 and appending
+V12/V13 at indexes 29/30. Preserve every independent hook response, including
+DATE and decimal cohort. Extend the independence matrix to 512 combinations
+of nine optional commands and reply lengths 21 through 31.
+
+Validation passed: focused `Test(BindArrow|ArrowModule|ArrowMultiJoinFactoredIntegerBounds)`;
+`env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -C go -count=1 -p 1 ./...`
+(all packages; root 49.492s); `go vet -C go ./...`; and diff checks.
+Live Software/module tests and benchmark timings are not rerun.

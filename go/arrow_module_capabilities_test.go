@@ -16,6 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	groupKeys                                                                            bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
 	wideProjections                                                                      bool
@@ -71,6 +72,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinDrop
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
+			case arrowSegmentGroupKeysCommand:
+				present = h.groupKeys
 			case arrowTableJoinIntRangeCommand:
 				present = h.intRanges
 			case arrowPositiveJoinPlanCommand:
@@ -370,15 +373,15 @@ func TestArrowModuleLocalIntegerORCapabilitiesAreIndependent(t *testing.T) {
 		limit                                 int
 		wantOR, wantDrop, wantPositive        bool
 	}{
-		{"all", true, true, false, false, 29, true, true, true},
-		{"legacy tail", true, true, false, false, 28, false, true, true},
+		{"all", true, true, false, false, 30, true, true, true},
+		{"legacy tail", true, true, false, false, 29, false, true, true},
 		{"without drop tail", true, true, false, false, 24, false, false, true},
 		{"truncated positive pair", true, true, false, false, 23, false, false, false},
 		{"integer sets tail", true, true, false, false, 22, false, false, false},
-		{"without V12", false, true, false, false, 29, false, true, true},
-		{"V12 only", true, false, true, true, 29, true, false, false},
-		{"missing positive plan", true, true, true, false, 29, true, true, false},
-		{"missing positive executor", true, true, false, true, 29, true, true, false},
+		{"without V12", false, true, false, false, 30, false, true, true},
+		{"V12 only", true, false, true, true, 30, true, false, false},
+		{"missing positive plan", true, true, true, false, 30, true, true, false},
+		{"missing positive executor", true, true, false, true, 30, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newDirectRedisClient(nil, timeouts{})
@@ -399,13 +402,13 @@ func TestArrowModuleMixedWhereCapabilityIsIndependent(t *testing.T) {
 	for _, mixed := range []bool{false, true} {
 		for _, integerOR := range []bool{false, true} {
 			for _, drop := range []bool{false, true} {
-				for _, limit := range []int{23, 24, 25, 26, 27, 28, 29, 30} {
+				for _, limit := range []int{23, 24, 25, 26, 27, 28, 29, 30, 31} {
 					client := newDirectRedisClient(nil, timeouts{})
 					client.AddHook(&arrowModuleCapabilityReplies{mixedWhere: mixed, localIntegerOR: integerOR, joinDrop: drop, positivePlan: true, positiveExecute: true, optionalLimit: limit})
 					if err := checkArrowModule(context.Background(), client); err != nil {
 						t.Fatal(err)
 					}
-					if client.segmentJoinMixedWhere != (mixed && limit >= 30) || client.segmentJoinLocalIntegerOR != (integerOR && limit >= 29) || client.segmentJoinDrop != (drop && limit >= 26) || client.segmentPositiveJoin != (limit >= 24) {
+					if client.segmentJoinMixedWhere != (mixed && limit >= 31) || client.segmentJoinLocalIntegerOR != (integerOR && limit >= 30) || client.segmentJoinDrop != (drop && limit >= 26) || client.segmentPositiveJoin != (limit >= 24) {
 						t.Fatalf("mixed=%v integerOR=%v drop=%v limit=%d: got mixed=%v integerOR=%v drop=%v positive=%v", mixed, integerOR, drop, limit, client.segmentJoinMixedWhere, client.segmentJoinLocalIntegerOR, client.segmentJoinDrop, client.segmentPositiveJoin)
 					}
 				}
@@ -433,10 +436,10 @@ func TestArrowModuleV10DateSetCapability(t *testing.T) {
 }
 
 func TestArrowModulePositiveJoinAndDateSetsAreIndependent(t *testing.T) {
-	for mask := 0; mask < 256; mask++ {
-		for limit := 21; limit <= 30; limit++ {
+	for mask := 0; mask < 512; mask++ {
+		for limit := 21; limit <= 31; limit++ {
 			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
-				replies := &arrowModuleCapabilityReplies{positivePlan: mask&1 != 0, positiveExecute: mask&2 != 0, joinDateSets: mask&4 != 0, joinDrop: mask&8 != 0, intRanges: mask&16 != 0, decimalCohort: mask&32 != 0, localIntegerOR: mask&64 != 0, mixedWhere: mask&128 != 0, optionalLimit: limit}
+				replies := &arrowModuleCapabilityReplies{positivePlan: mask&1 != 0, positiveExecute: mask&2 != 0, joinDateSets: mask&4 != 0, joinDrop: mask&8 != 0, intRanges: mask&16 != 0, decimalCohort: mask&32 != 0, localIntegerOR: mask&64 != 0, mixedWhere: mask&128 != 0, groupKeys: mask&256 != 0, optionalLimit: limit}
 				client := newDirectRedisClient(nil, timeouts{})
 				client.AddHook(replies)
 				if err := checkArrowModule(context.Background(), client); err != nil {
@@ -444,8 +447,11 @@ func TestArrowModulePositiveJoinAndDateSetsAreIndependent(t *testing.T) {
 				}
 				wantPositive := replies.positivePlan && replies.positiveExecute && limit >= 24
 				wantDates := replies.joinDateSets && limit >= 28
-				if client.segmentJoinLocalIntegerOR != (replies.localIntegerOR && limit >= 29) || client.segmentJoinMixedWhere != (replies.mixedWhere && limit >= 30) {
-					t.Fatalf("OR=%v mixed=%v, want OR=%v mixed=%v", client.segmentJoinLocalIntegerOR, client.segmentJoinMixedWhere, replies.localIntegerOR && limit >= 29, replies.mixedWhere && limit >= 30)
+				if client.segmentGroupKeys != (replies.groupKeys && limit >= 29) {
+					t.Fatalf("group keys=%v, want %v", client.segmentGroupKeys, replies.groupKeys && limit >= 29)
+				}
+				if client.segmentJoinLocalIntegerOR != (replies.localIntegerOR && limit >= 30) || client.segmentJoinMixedWhere != (replies.mixedWhere && limit >= 31) {
+					t.Fatalf("OR=%v mixed=%v, want OR=%v mixed=%v", client.segmentJoinLocalIntegerOR, client.segmentJoinMixedWhere, replies.localIntegerOR && limit >= 30, replies.mixedWhere && limit >= 31)
 				}
 				if got, want := client.segmentDecimalCohort, replies.decimalCohort && limit >= 27; got != want {
 					t.Fatalf("decimal cohort=%v, want %v", got, want)
@@ -460,6 +466,37 @@ func TestArrowModulePositiveJoinAndDateSetsAreIndependent(t *testing.T) {
 				}
 				if client.segmentPositiveJoin != wantPositive || client.segmentJoinDateSets != wantDates || client.segmentJoinIntegerSets != (limit >= 22) {
 					t.Fatalf("positive=%v dates=%v integers=%v, want positive=%v dates=%v integers=%v", client.segmentPositiveJoin, client.segmentJoinDateSets, client.segmentJoinIntegerSets, wantPositive, wantDates, limit >= 22)
+				}
+			})
+		}
+	}
+}
+
+// Probe by name so a merge cannot silently alias GROUPKEYS with positive
+// semijoin or join-plan cleanup. Every shortened reply must remain safe.
+func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testing.T) {
+	for mask := 0; mask < 128; mask++ {
+		for limit := 0; limit <= 29; limit++ {
+			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
+				replies := &arrowModuleCapabilityReplies{positivePlan: mask&1 != 0,
+					positiveExecute: mask&2 != 0, groupKeys: mask&4 != 0, joinDrop: mask&8 != 0, intRanges: mask&16 != 0, decimalCohort: mask&32 != 0, joinDateSets: mask&64 != 0, optionalLimit: limit}
+				client := newDirectRedisClient(nil, timeouts{})
+				client.AddHook(replies)
+				if err := checkArrowModule(context.Background(), client); err != nil {
+					t.Fatal(err)
+				}
+				wantPositive := replies.positivePlan && replies.positiveExecute && limit >= 24
+				wantDrop := replies.joinDrop && limit >= 26
+				wantRange := replies.intRanges && limit >= 25
+				wantDecimal := replies.decimalCohort && limit >= 27
+				wantDates := replies.joinDateSets && limit >= 28
+				if client.segmentGroupKeys != (replies.groupKeys && limit >= 29) {
+					t.Fatalf("group keys=%v, want %v", client.segmentGroupKeys, replies.groupKeys && limit >= 29)
+				}
+				wantKeys := replies.groupKeys && limit >= 29
+				if replies.calls != 2 || client.segmentPositiveJoin != wantPositive || client.segmentGroupKeys != wantKeys || client.segmentJoinDrop != wantDrop || client.segmentJoinIntRanges != wantRange || client.segmentDecimalCohort != wantDecimal || client.segmentJoinDateSets != wantDates {
+					t.Fatalf("calls=%d positive=%v group keys=%v drop=%v range=%v decimal=%v dates=%v, want calls=2 positive=%v group keys=%v drop=%v range=%v decimal=%v dates=%v",
+						replies.calls, client.segmentPositiveJoin, client.segmentGroupKeys, client.segmentJoinDrop, client.segmentJoinIntRanges, client.segmentDecimalCohort, client.segmentJoinDateSets, wantPositive, wantKeys, wantDrop, wantRange, wantDecimal, wantDates)
 				}
 			})
 		}

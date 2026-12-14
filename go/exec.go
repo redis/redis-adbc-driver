@@ -1058,8 +1058,9 @@ type selectPlan struct {
 	setop *setOpPlan
 	// windows are the window function calls (SELECT list, ORDER BY,
 	// QUALIFY); qualify is the QUALIFY predicate with aliases resolved.
-	windows []windowCall
-	qualify Expr
+	windows     []windowCall
+	qualify     Expr
+	boundedRank *boundedRankPlan
 	// distinct removes duplicate output rows (SELECT DISTINCT). With
 	// distinctOn, rows are kept per DISTINCT ON key instead: the first row
 	// of each key in ORDER BY order (see runDistinct).
@@ -1180,7 +1181,7 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		e.arrowJoinAggregateFrom = e.arrowDerivedJoinFrom(ctx, sel)
 		savedPrefix := e.arrowPrefixAggregateFrom
 		e.arrowPrefixAggregateFrom = e.segmentPrefixAggregateFrom(ctx, sel)
-		rel, err := e.fromRelation(e.recursiveConsumerContext(ctx, sel), sel)
+		rel, err := e.fromRelation(e.derivedRankDemand(e.recursiveConsumerContext(ctx, sel), sel), sel)
 		e.arrowPrefixAggregateFrom = savedPrefix
 		e.arrowJoinAggregateFrom = savedArrowJoin
 		e.unionAggregateFrom = savedUnion
