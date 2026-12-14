@@ -912,6 +912,7 @@ def engine_worker(args):
                                     "managed_weighted_join_rows", "managed_weighted_projected_join_rows",
                                     "managed_derived_join_plans", "managed_v4_join_plans",
                                     "native_typed_sum_merge_plans", "native_typed_sum_merge_groups", "native_typed_sum_reductions_shared",
+                                    "native_typed_sum_finish_plans", "native_typed_sum_finish_rows",
                                     "managed_integer_range_group_plans",
                                     "managed_outer_fact_fixed_sums",
                                     "managed_candidate_key_count_joins", "managed_candidate_key_count_keys",

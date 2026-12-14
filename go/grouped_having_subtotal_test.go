@@ -5,6 +5,7 @@ package redis
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -80,7 +81,7 @@ func TestArrowProjectedGroupedHavingSubtotal(t *testing.T) {
 	h.exec("INSERT INTO it_having_s VALUES (1,1),(2,1),(3,2),(4,NULL)")
 	h.exec(`INSERT INTO it_having_f VALUES
 		(1,1,20.00,3),(1,2,10.00,1),(2,2,20.00,1),(3,2,NULL,4),
-		(4,3,1000.00,1),(5,4,3000.00,1),(6,2,-10.00,1)`)
+		(4,3,1000.00,1),(5,4,3000.00,1),(6,2,-10.00,1),(7,2,-10.00,1)`)
 	const sql = `SELECT f.k,SUM(f.amt*f.q) AS value
 		FROM it_having_f f,it_having_s s,it_having_n n
 		WHERE f.s=s.k AND s.n=n.k AND n.label='Germany'
@@ -102,6 +103,25 @@ func TestArrowProjectedGroupedHavingSubtotal(t *testing.T) {
 				t.Fatalf("unexpected subtotal/merge with reuse=%s typed=%s: %v", mode, typed, m)
 			}
 		}
+	}
+	t.Setenv("REDIS_ARROW_REUSE_GROUPED_HAVING_SUBTOTAL", "1")
+	t.Setenv("REDIS_ARROW_NATIVE_TYPED_SUM_MERGE", "1")
+	t.Setenv("REDIS_ARROW_NATIVE_TYPED_SUM_FINISH", "0")
+	negative := strings.Replace(sql, "*0.500", "*-1.001", 1)
+	want, _ := h.query(negative)
+	t.Setenv("REDIS_ARROW_NATIVE_TYPED_SUM_FINISH", "1")
+	got, _ := h.query(negative)
+	if !slices.Equal(got, want) || len(got) != 4 {
+		t.Fatalf("compact HAVING order=%v, want %v", got, want)
+	}
+	m := projectedJoinMetrics(t, h, negative)
+	if m["native_typed_sum_finish_plans"] != 1 || m["native_typed_sum_finish_rows"] != 4 ||
+		m["reused_grouped_having_subtotal"] != 1 {
+		t.Fatalf("expected exact compact HAVING and sort: %v", m)
+	}
+	distinct := strings.Replace(negative, "SELECT f.k", "SELECT DISTINCT f.k", 1)
+	if m := projectedJoinMetrics(t, h, distinct); m["native_typed_sum_finish_plans"] != 0 {
+		t.Fatalf("distinct projection used the compact finish: %v", m)
 	}
 	mismatch := strings.Replace(sql, "n.label='Germany')", "n.label='Japan')", 1)
 	h.expectRows(mismatch)
