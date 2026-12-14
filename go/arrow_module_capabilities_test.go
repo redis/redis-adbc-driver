@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,9 @@ type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
 	compact, joinAnti                                                  bool
 	wideProjections                                                    bool
+	integerOR, mixedWhere                                              bool
+	missingJoinProjection, missingPositivePlan, missingGroupKeys       bool
+	optionalCommands                                                   []string
 	optionalLimit                                                      int
 	calls                                                              int
 }
@@ -43,7 +47,20 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 		for i, argument := range args[2:] {
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
+			if optional {
+				h.optionalCommands = append(h.optionalCommands, name)
+			}
 			switch name {
+			case arrowTableJoinProjectionCommand:
+				present = !h.missingJoinProjection
+			case arrowPositiveJoinPlanCommand:
+				present = !h.missingPositivePlan
+			case arrowSegmentGroupKeysCommand:
+				present = !h.missingGroupKeys
+			case arrowTableJoinIntegerORCommand:
+				present = h.integerOR
+			case arrowTableJoinMixedWhereCommand:
+				present = h.mixedWhere
 			case "ARROW.HASHFILTER.ANTIBITMAP":
 				present = h.anti
 			case arrowTableJoinConditionalCommand:
@@ -290,5 +307,48 @@ func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T)
 				}
 			})
 		}
+	}
+}
+
+func TestArrowModuleAppendsV12AndV13AfterPositiveAndGroupKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name                                            string
+		advertise                                       [2]bool
+		replySize                                       int
+		noProjection, noPositive, noGroupKeys           bool
+		wantV12, wantV13, positive, groupKeys, bitmapV2 bool
+	}{
+		{name: "existing tail only", advertise: [2]bool{true, true}, replySize: 26, positive: true, groupKeys: true, bitmapV2: true},
+		{name: "truncated after V12", advertise: [2]bool{true, true}, replySize: 27, wantV12: true, positive: true, groupKeys: true, bitmapV2: true},
+		{name: "both versions", advertise: [2]bool{true, true}, replySize: -1, wantV12: true, wantV13: true, positive: true, groupKeys: true, bitmapV2: true},
+		{name: "V12 independently", advertise: [2]bool{true, false}, replySize: -1, wantV12: true, positive: true, groupKeys: true, bitmapV2: true},
+		{name: "V13 independently", advertise: [2]bool{false, true}, replySize: -1, wantV13: true, positive: true, groupKeys: true, bitmapV2: true},
+		{name: "projection prerequisite", advertise: [2]bool{true, true}, replySize: -1, noProjection: true, positive: true, groupKeys: true, bitmapV2: true},
+		{name: "positive independent", advertise: [2]bool{true, true}, replySize: -1, noPositive: true, wantV12: true, wantV13: true, groupKeys: true},
+		{name: "group keys independent", advertise: [2]bool{true, true}, replySize: -1, noGroupKeys: true, wantV12: true, wantV13: true, positive: true, bitmapV2: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			replies := &arrowModuleCapabilityReplies{
+				integerOR: tc.advertise[0], mixedWhere: tc.advertise[1], optionalLimit: tc.replySize,
+				missingJoinProjection: tc.noProjection, missingPositivePlan: tc.noPositive, missingGroupKeys: tc.noGroupKeys,
+			}
+			client := newDirectRedisClient(nil, timeouts{})
+			client.AddHook(replies)
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			tail := []string{arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowSegmentGroupKeysCommand,
+				arrowPositiveJoinBitmapPlanCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand}
+			if len(replies.optionalCommands) != 28 || !slices.Equal(replies.optionalCommands[22:], tail) {
+				t.Fatalf("unexpected optional capability order: %v", replies.optionalCommands)
+			}
+			if client.segmentJoinLocalIntegerOR != tc.wantV12 || client.segmentJoinMixedWhere != tc.wantV13 ||
+				client.segmentPositiveJoin != tc.positive || client.segmentGroupKeys != tc.groupKeys ||
+				client.segmentPositiveJoinBitmap != tc.bitmapV2 {
+				t.Fatalf("V12=%t V13=%t positive=%t group keys=%t positive bitmap=%t",
+					client.segmentJoinLocalIntegerOR, client.segmentJoinMixedWhere, client.segmentPositiveJoin,
+					client.segmentGroupKeys, client.segmentPositiveJoinBitmap)
+			}
+		})
 	}
 }
