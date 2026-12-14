@@ -41,9 +41,33 @@ func TestEarlyEmptySemijoinProofRequiresConjunction(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		proof, deferred := earlyEmptyJoinPredicate(parsed[0].Stmt.(*SelectStmt).Where)
+		proof, deferred := earlyEmptyJoinPredicate(parsed[0].Stmt.(*SelectStmt).Where, false)
 		if (proof != nil && deferred) != tc.proof {
 			t.Errorf("%s yielded proof %v, deferred %t", tc.where, proof, deferred)
+		}
+	}
+}
+
+func TestEarlyEmptyScalarComparisonProof(t *testing.T) {
+	for _, tc := range []struct {
+		where string
+		want  bool
+	}{
+		{"item = 0 AND amount > (SELECT 1.3 * AVG(v) FROM u WHERE id=t.id)", true},
+		{"item = 0 OR amount > (SELECT AVG(v) FROM u WHERE id=t.id)", false},
+		{"item = 0 AND amount > (SELECT nextval('s') FROM u)", false},
+		{"item = 0 AND amount > (SELECT v FROM u ORDER BY v LIMIT 1)", false},
+		{"item = 0 AND amount + 1 > (SELECT AVG(v) FROM u)", false},
+	} {
+		parsed, err := ParseScript("SELECT 1 FROM t WHERE " + tc.where)
+		if err != nil {
+			t.Fatal(err)
+		}
+		where := parsed[0].Stmt.(*SelectStmt).Where
+		disabled, _ := earlyEmptyJoinPredicate(where, false)
+		proof, deferred := earlyEmptyJoinPredicate(where, true)
+		if disabled != nil || (proof != nil && deferred) != tc.want || !containsSubquery(where) {
+			t.Errorf("%s: disabled %v, proof %v, deferred %t", tc.where, disabled, proof, deferred)
 		}
 	}
 }
@@ -63,7 +87,7 @@ func TestEarlyEmptyProofDateLiterals(t *testing.T) {
 			t.Fatal(err)
 		}
 		original := parsed[0].Stmt.(*SelectStmt).Where
-		copy, _ := earlyEmptyJoinPredicate(original)
+		copy, _ := earlyEmptyJoinPredicate(original, false)
 		folded, ok := earlyEmptyFoldPredicate(env, copy)
 		if safe := ok && snowflakePurePredicate(folded, env.types); safe != tc.safe {
 			t.Errorf("%s: proof safety %t, want %t", tc.where, safe, tc.safe)
@@ -149,5 +173,31 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 		if got := projectedJoinMetrics(t, h, query)["early_empty_joins"]; got != 0 {
 			t.Fatalf("proof short-circuited a nonempty semijoin input: %d for %s", got, query)
 		}
+	}
+
+	const scalarBase = `SELECT SUM(f.amount)
+		FROM it_early_join_f f, it_early_join_i i, it_early_join_site s
+		WHERE f.id = i.item_id AND f.id = s.site_id AND i.color = `
+	const scalarEnd = ` AND f.amount > (SELECT 1.3 * AVG(p.amount)
+		FROM it_early_join_f p WHERE p.id = i.item_id)`
+	empty := scalarBase + "'absent'" + scalarEnd
+	t.Setenv(earlyEmptyScalarComparisonOption, "0")
+	h.expectRows(empty, "NULL")
+	if n := projectedJoinMetrics(t, h, empty)["early_empty_joins"]; n != 0 {
+		t.Fatalf("disabled scalar comparison proof activated %d times", n)
+	}
+	t.Setenv(earlyEmptyScalarComparisonOption, "1")
+	h.expectRows(empty, "NULL")
+	if n := projectedJoinMetrics(t, h, empty)["early_empty_joins"]; n != 1 {
+		t.Fatalf("expected the empty dimension to skip a scalar comparison, got %d proofs", n)
+	}
+	present := scalarBase + "'purple'" + scalarEnd
+	h.expectRows(present, "20")
+	if n := projectedJoinMetrics(t, h, present)["early_empty_joins"]; n != 0 {
+		t.Fatalf("scalar comparison proof skipped %d nonempty inputs", n)
+	}
+	invalid := scalarBase + "'absent' AND f.amount > (SELECT nonexistent FROM it_early_join_f)"
+	if err := h.execErr(invalid); err == nil {
+		t.Fatal("empty input skipped original scalar subquery binding")
 	}
 }

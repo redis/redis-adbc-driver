@@ -7,11 +7,13 @@ import (
 	"context"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"sync"
 )
 
 const earlyEmptyJoinProbeLimit = 4
+const earlyEmptyScalarComparisonOption = "REDIS_ARROW_EARLY_EMPTY_SCALAR_COMPARISON"
 
 type emptyCountProofsKey struct{}
 
@@ -60,7 +62,8 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 	if !e.earlyEmptyJoinInputs(sel, reuse || containsSubquery(sel.Where)) {
 		return false, nil
 	}
-	where, deferred := earlyEmptyJoinPredicate(sel.Where)
+	scalarComparison := !e.store.restrictedReader && os.Getenv(earlyEmptyScalarComparisonOption) == "1"
+	where, deferred := earlyEmptyJoinPredicate(sel.Where, scalarComparison)
 	if where == nil {
 		return false, nil
 	}
@@ -171,9 +174,9 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 }
 
 // A local conjunct proves the whole AND false when its relation is empty.
-// A pure top-level EXISTS or IN can wait until after the probe. Keep it in
-// the original statement so normal binding still validates it.
-func earlyEmptyJoinPredicate(where Expr) (Expr, bool) {
+// A deferred predicate stays in the original statement so normal binding
+// still validates it. Only the proof copy omits it.
+func earlyEmptyJoinPredicate(where Expr, scalarComparison bool) (Expr, bool) {
 	var proof []Expr
 	var deferred bool
 	for _, term := range conjuncts(where, nil) {
@@ -183,6 +186,10 @@ func earlyEmptyJoinPredicate(where Expr) (Expr, bool) {
 		})
 		if ok {
 			proof = append(proof, copied)
+			continue
+		}
+		if scalarComparison && earlyEmptyDeferredScalarComparison(term) {
+			deferred = true
 			continue
 		}
 		if negated, ok := term.(*Unary); ok && negated.Op == "NOT" {
@@ -199,6 +206,24 @@ func earlyEmptyJoinPredicate(where Expr) (Expr, bool) {
 		deferred = true
 	}
 	return andAll(proof), deferred
+}
+
+func earlyEmptyDeferredScalarComparison(term Expr) bool {
+	test, ok := term.(*Binary)
+	if !ok || test.nested || flipOp[test.Op] == "" {
+		return false
+	}
+	column, direct := test.L.(*ColumnRef)
+	sub, scalar := test.R.(*Subquery)
+	if !direct || column.Outer != 0 || column.whole != nil || !scalar ||
+		sub.Kind != SubqueryScalar || sub.Width != 0 || sub.rowCompare || !earlyEmptyCTEBody(sub.Select) {
+		return false
+	}
+	selectBody := sub.Select
+	return len(selectBody.Items) == 1 && !selectBody.Items[0].Star &&
+		len(selectBody.GroupBy) == 0 && len(selectBody.GroupingSets) == 0 &&
+		selectBody.Having == nil && selectBody.Qualify == nil && len(selectBody.OrderBy) == 0 &&
+		selectBody.Limit == nil && selectBody.LimitExpr == nil && selectBody.Offset == nil && selectBody.OffsetExpr == nil
 }
 
 // A flat inner join with a physical source and a SELECT CTE or predicate
