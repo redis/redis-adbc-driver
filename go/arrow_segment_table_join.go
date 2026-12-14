@@ -1183,6 +1183,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	}
 	bound.memoPartialGroups = multi && os.Getenv("REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO") == "1"
 	if capture, _ := ctx.Value(projectedRollupStatesKey{}).(*projectedRollupStates); capture != nil && capture.plan == plan {
+		if capture.groupLimit > 0 {
+			bound.groupLimit = min(max(arrowFixedGroupLimit, bound.groupLimit), capture.groupLimit)
+		}
 		capture.groups, used, err = mergeArrowFixedGroupStates(ctx, bound, aggs, read)
 		return nil, used, err
 	}
@@ -1196,6 +1199,21 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			}
 		}
 		return groups, used, err
+	}
+	if len(grouping) == 0 && windowRows != nil {
+		if layout, ok := bindCompactSharedDecimalGroups(ctx, plan, bound, program, aggs); ok {
+			// The prepared handle, reply validation, fallback and DROP
+			// cleanup all stay in the normal native read.
+			bound.groupLimit = compactSharedDecimalGroupLimit
+			*windowRows, used, err = layout.run(ctx, bound, read)
+			if used && err == nil {
+				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+					m.compactSharedDecimalPlans.Add(1)
+					m.compactSharedDecimalGroups.Add(int64(len(*windowRows)))
+				}
+			}
+			return nil, used, err
+		}
 	}
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
 	if keysOnly {

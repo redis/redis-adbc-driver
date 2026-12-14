@@ -85,6 +85,7 @@ type arrowHashScanMetrics struct {
 	managedThirdKeyJoinPlans, managedThirdKeyJoinTuples, managedThirdKeyJoinMatchedRows                        atomic.Int64
 	managedIntegerRangeGroupPlans                                                                              atomic.Int64
 	managedOuterFactFixedSums                                                                                  atomic.Int64
+	weightedAverageRollupPlans, weightedAverageRollupKeys, weightedAverageRollupGroups                         atomic.Int64
 	managedCandidateKeyCountJoins, managedCandidateKeyCountKeys                                                atomic.Int64
 	managedIdenticalRankMemberships                                                                            atomic.Int64
 	managedNonNullPrefixRollups, managedNonNullPrefixRollupExcludedGroups                                      atomic.Int64
@@ -151,6 +152,7 @@ type arrowHashScanMetrics struct {
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
 	loweredDateMemberships                                                                                     atomic.Int64
 	reusedGroupedDerived                                                                                       atomic.Int64
+	compactSharedDecimalPlans, compactSharedDecimalGroups                                                      atomic.Int64
 	nativeTypedSumMergePlans, nativeTypedSumMergeGroups                                                        atomic.Int64
 	nativeTypedSumReductionsShared                                                                             atomic.Int64
 	nativeGroupReceiveNanos, nativeGroupMergeNanos                                                             atomic.Int64
@@ -245,6 +247,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_expanded_join_plans":          m.managedExpandedJoinPlans.Load(),
 		"managed_integer_range_group_plans":    m.managedIntegerRangeGroupPlans.Load(),
 		"managed_outer_fact_fixed_sums":        m.managedOuterFactFixedSums.Load(),
+		"weighted_average_rollup_plans":        m.weightedAverageRollupPlans.Load(),
+		"weighted_average_rollup_keys":         m.weightedAverageRollupKeys.Load(),
+		"weighted_average_rollup_groups":       m.weightedAverageRollupGroups.Load(),
 		"managed_candidate_key_count_joins":    m.managedCandidateKeyCountJoins.Load(),
 		"managed_candidate_key_count_keys":     m.managedCandidateKeyCountKeys.Load(),
 		"managed_join_predicate_pruned_pages":  m.managedJoinPredicatePrunedPages.Load(),
@@ -379,6 +384,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_projection_pages": m.computeProjectionPages.Load(), "compute_filter_pages": m.computeFilterPages.Load(),
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
+		"compact_shared_decimal_plans":       m.compactSharedDecimalPlans.Load(),
+		"compact_shared_decimal_groups":      m.compactSharedDecimalGroups.Load(),
 		"lowered_date_memberships":           m.loweredDateMemberships.Load(),
 		"reused_grouped_derived":             m.reusedGroupedDerived.Load(),
 		"native_typed_sum_merge_plans":       m.nativeTypedSumMergePlans.Load(),
