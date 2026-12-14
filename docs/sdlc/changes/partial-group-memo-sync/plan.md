@@ -24,3 +24,21 @@ See the [intent](intent.md) and [spec](spec.md). Validation on December 13, 2026
 Self-review checked both shared-merger callers, exact partial counts/sums,
 metrics, tuple ownership and unchanged default-off admission. This is not
 maintainer approval.
+
+## Repeat synchronization
+
+The user requested another repair after main advanced. Merged main through
+`9337cb70`, resolving the metrics conflict by retaining both join-plan cleanup
+counters and the partial-group memo counter. The memo counter now has its own
+field declaration to avoid modifying main's existing group-memo declaration.
+The full unit-only suite and vet passed on that merge (Redis endpoints unset).
+
+Also merged main through `3d79c4b9` and then `2d187cce` as concurrent PRs landed.
+Focused memo/retained-count/rollup/compact-full-join checks and vet passed through
+`3d79c4b9`; final focused checks additionally cover integer-range binding/merging
+and the independent capability-probe regression. No Redis integration or
+benchmark rerun is claimed by this synchronization.
+
+Final focused tests and `go vet ./...` passed with `2d187cce` merged.
+Formatting and diff checks passed. Redis-dependent tests remain unverified
+locally; the default-off tuple cache contract is unchanged.
