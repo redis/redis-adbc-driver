@@ -28,6 +28,7 @@ December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 q
 | Same-fixture rollup, sales and returns, and integer range reductions, driver `122ff77f`, module `2ca6edc0` | TPC-DS | 24.170 s | 23.022 s | 35.552 s | 28/99 |
 | Release abandoned native table join plans, driver `cebe5f6a`, module `1997037c` | TPC-DS | 21.117 s | 19.780 s | 35.538 s | 31/99 |
 | Native local integer disjunctions, driver `3b966cf0`, module `75189172` | TPC-DS | 19.649 s | 19.040 s | 35.597 s | 32/99 |
+| Mixed WHERE, decimal cohorts, rollup reuse and bounded rank, driver `8d35cd4f`, module `cb81d665` | TPC-DS | 19.060 s | 17.683 s | 35.469 s | 37/99 |
 
 The per-query margin is the larger of 20% and 5 ms above PostgreSQL. The overall comparison also requires both Redis suite totals to equal or beat PostgreSQL. The expanded profile is held constant between its baseline and candidate. The canonical profile is a separate historical comparison.
 
@@ -39,7 +40,7 @@ The wider projection retained all baseline fields and added the columns listed i
 
 The wider phase reduced Q77 from 950.410 ms to 35.778 ms and Q36 from 518.860 ms to 47.339 ms. Q25 returned the same empty result in 271.082 ms, up from 147.873 ms, with twice the scan rows, pages, wire batches, and IPC bytes. The partsupp-profile TPC-H pair reproduced all 88 result digests per engine and passed all 22 query validators.
 
-The latest full run for each suite beat the PostgreSQL total. Across those runs, 44 of 121 queries met the per-query margin. The TPC-H histogram pair reproduced all 88 result digests for each of the four engines. The wider DATE-proof pair reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 392 ClickHouse digests, with all engine results passing validation. Across the 98 DATE-proof queries excluding Q4, Redis totaled 29.610 s and PostgreSQL totaled 14.416 s.
+The latest full run for each suite beat the PostgreSQL total. Across those runs, 49 of 121 queries met the per-query margin. The TPC-H histogram pair reproduced all 88 result digests for each of the four engines. The wider DATE-proof pair reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 392 ClickHouse digests, with all engine results passing validation. Across the 98 DATE-proof queries excluding Q4, Redis totaled 29.610 s and PostgreSQL totaled 14.416 s.
 
 In the production PUT.V2 run, Redis advertised the versioned write command and loaded the same physical projection as the DATE-proof control. The full run preserved all 396 Redis, PostgreSQL, and DuckDB result digests and 393 of 396 ClickHouse digests. All 99 queries passed all four validators. The independently generated DuckDB database files had different byte hashes, with the same source table row counts, SQL manifest, and harness hashes. The projection hash and exact counts are in the [validation record](put-v2-tpcds-validation.json), with the [timing CSV](put-v2-tpcds-timings.csv).
 
@@ -76,6 +77,8 @@ The acknowledged-release TPC-DS pair changed only plan release on the same loade
 The latest TPC-H pair enabled complete small Search reads and applied the maximum-revenue filter before the supplier fetch. Q15 fell from 25.496 to 16.550 ms, compared with 19.199 ms on PostgreSQL. It moved within margin and fetched one supplier row. Q19 fell from 17.156 to 11.726 ms compared with 5.696 ms on PostgreSQL, leaving a 1.030 ms gap to the margin. Both settings had matching digests for all 88 results per engine and all eight canonical input tables. Thirteen focused Go checks passed. [Validation record](complete-candidates-materialized-max-paired-tpch-validation.json), [timing CSV](complete-candidates-materialized-max-paired-tpch-timings.csv)
 
 The full V12 TPC-DS pair held acknowledged plan release enabled and toggled only local integer disjunctions. Q46 fell from 392.545 ms to 69.545 ms and Q79 from 283.617 ms to 42.769 ms. Both used V12 on every enabled read. Q79 crossed the per-query margin. Q97 moved just outside the margin at 67.001 ms versus 54.964 ms on PostgreSQL, with the same compact work in both settings. All 99 queries and 24 canonical source tables validated. The median query ratio was 2.129×. Across the 98 queries excluding Q4, Redis took 15.822 s versus 14.284 s for PostgreSQL. [Validation record](local-integer-or-paired-tpcds-validation.json), [timing CSV](local-integer-or-paired-tpcds-timings.csv)
+
+The next full TPC-DS pair held the local integer disjunction and plan-release changes enabled on both sides. Q13, Q28, Q48 and Q70 each fell below PostgreSQL. Q67 kept 1,073 of 27,157 rank rows, preserved all cutoff ties, and met the margin by 0.643 ms. Q79 retained its native plan and finished 0.048 ms outside the margin. All 99 queries passed every validator, 24 canonical tables matched, and eleven focused Go tests passed. Across the 98 queries excluding Q4, Redis took 14.457 s versus 14.400 s for PostgreSQL. The median query ratio moved from 2.116× to 2.009×. [Validation record](mixed-where-cohort-rollup-rank-paired-tpcds-validation.json), [timing CSV](mixed-where-cohort-rollup-rank-paired-tpcds-timings.csv)
 
 ## Targeted controls
 
