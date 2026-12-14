@@ -48,7 +48,9 @@ type arrowFactFilter struct {
 }
 
 func (e *executor) arrowFilterAvailable(ctx context.Context) bool {
-	return ctx.Value(arrowComputeKey{}) != nil && e.arrowHashFilterSupported(ctx)
+	// HASHFILTER can be part of a streamed join scan. The ordinary
+	// managed candidate path remains available without explicit compute.
+	return ctx.Value(arrowComputeKey{}) != nil && !automaticArrowCompute(ctx) && e.arrowHashFilterSupported(ctx)
 }
 
 func (e *executor) arrowIndexCandidatesAvailable(ctx context.Context) bool {

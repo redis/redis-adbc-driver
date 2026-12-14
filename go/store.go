@@ -1091,6 +1091,7 @@ type store struct {
 	metadataReadHint                  atomic.Pointer[snapshotMetadataReadHint]
 	atomicUnmanagedRoutingUnavailable atomic.Bool
 	hashBatchReadsDisabled            bool
+	standardArrowProfile              bool
 	compactionScript                  snapshotControlExecutor
 	snapshots                         bool
 	compactor                         *snapshotCompactor

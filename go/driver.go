@@ -98,6 +98,11 @@ const (
 	// optional packed source HASH inserts on eligible RAM databases.
 	OptionStringBackend = "adbc.redis.backend"
 
+	// OptionStringArrowProfile selects automatic managed Arrow optimizations.
+	// Fastest is the default on the Arrow backend. Standard preserves the
+	// earlier read defaults and only creates explicitly requested projections.
+	OptionStringArrowProfile = "adbc.redis.arrow_profile"
+
 	// OptionStringTLSCAFile (database) selects a PEM trust bundle for rediss.
 	// Empty uses system roots; a nonempty file supplies the exclusive trust roots.
 	OptionStringTLSCAFile = "adbc.redis.tls_ca_file"

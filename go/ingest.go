@@ -337,7 +337,7 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 
 	var projection *arrowProjectionBuffer
 	if scope := snapshotOf(ctx); fresh && scope != nil && scope.write && snapshotOwns(ctx, meta.prefix()) {
-		projection, err = st.newArrowProjection(meta)
+		projection, err = st.newIngestArrowProjection(meta)
 		if err != nil {
 			return -1, err
 		}

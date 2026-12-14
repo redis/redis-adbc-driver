@@ -30,6 +30,10 @@ const arrowManagedSegmentColumns = 16
 const arrowManagedSegmentWideColumns = 24
 const arrowSegmentPutWideCommand = "ARROW.SEGMENT.PUT.V2"
 const arrowManagedSegmentBytes = 1 << 20
+
+// Admission for an implicit projection counts projected cells and the sort
+// vector. Compact dictionaries have separate, fixed entry and width limits.
+const automaticArrowProjectionBytes = 384 << 20
 const arrowSegmentStringBytes = 64
 const arrowSegmentStringValues = 1024
 const arrowSegmentWideStringBytes = 128
@@ -99,6 +103,10 @@ if w.state~='staging' or w.token~=token or w.expires<=now or d.state~='live' or 
  not valid_data_prefix(d.prefix,data) or KEYS[4]~=d.prefix..'arrow-segment:'..page then
  return redis.error_reply('Arrow snapshot segment write fence refused')
 end
+if not redis.acl_check_cmd('ZCARD',KEYS[3]) or not redis.acl_check_cmd('EXISTS',KEYS[4]) or
+ not redis.acl_check_cmd('ZADD',KEYS[3],tonumber(page),page) then
+ return redis.error_reply('NOPERM Arrow snapshot segment requires page registry permissions')
+end
 if redis.call('ZCARD',KEYS[3])~=tonumber(page) or redis.call('EXISTS',KEYS[4])~=0 then
  return redis.error_reply('Arrow snapshot segment already registered')
 end
@@ -130,6 +138,7 @@ type arrowProjectionBuffer struct {
 	columns    []arrowProjectionColumn
 	rows       int
 	pageRows   int
+	automatic  bool
 }
 
 type arrowProjectionColumn struct {
@@ -171,14 +180,19 @@ func (p *arrowProjectionBuffer) capture(rows [][]Value) {
 	if p.rows < 0 {
 		return
 	}
-	if p.rows+len(rows) > arrowManagedSegmentPages*p.pageRows {
+	limit := arrowManagedSegmentPages * p.pageRows
+	if p.automatic {
+		limit = min(limit, automaticArrowProjectionBytes/(24*len(p.columns)+8))
+	}
+	if p.rows+len(rows) > limit {
 		p.rows = -1
 		p.columns = nil
 		return
 	}
-	for i := range p.columns {
+	for i := 0; i < len(p.columns); i++ {
 		column := &p.columns[i]
 		column.values = slices.Grow(column.values, len(rows))
+		fits := true
 		for _, row := range rows {
 			v := row[column.index]
 			var cell arrowProjectionCell
@@ -189,8 +203,11 @@ func (p *arrowProjectionBuffer) capture(rows [][]Value) {
 					var ok bool
 					cell, ok = column.stringCell(v.S)
 					if !ok {
-						p.rows, p.columns = -1, nil
-						return
+						if !p.automatic {
+							p.rows, p.columns = -1, nil
+							return
+						}
+						fits = false
 					}
 				case KindDecimal:
 					cell.value = decimal128.FromBigInt(v.D)
@@ -198,8 +215,20 @@ func (p *arrowProjectionBuffer) capture(rows [][]Value) {
 					cell.value = decimal128.FromI64(v.I)
 				}
 			}
+			if !fits {
+				break
+			}
 			column.values = append(column.values, cell)
 		}
+		if !fits {
+			delete(p.projection.Strings, column.meta.field())
+			p.columns = slices.Delete(p.columns, i, i+1)
+			i--
+		}
+	}
+	if p.automatic && len(p.columns) < 2 {
+		p.rows, p.columns = -1, nil
+		return
 	}
 	p.rows += len(rows)
 }
@@ -213,7 +242,55 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 	if !ok || !direct.segmentReduce {
 		return nil, errorf(adbc.StatusNotImplemented, "managed Arrow projection requires the direct Arrow segment module")
 	}
-	names := strings.Split(fields, ",")
+	return buildArrowProjection(meta, direct, strings.Split(fields, ","), false)
+}
+
+// Automatic publication applies to new managed Arrow bulk loads. Ordinary
+// snapshot publication continues to use only explicitly configured projections.
+func (s *store) newIngestArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, error) {
+	explicit, err := s.newArrowProjection(meta)
+	if explicit != nil || err != nil || !s.fastestArrowProfile() || len(meta.SnapshotSegments) != 0 ||
+		meta.Unmanaged || meta.Live || reservedSchema(meta.Schema) {
+		return explicit, err
+	}
+	names := automaticArrowProjectionFields(meta)
+	if len(names) < 2 {
+		return nil, nil
+	}
+	return buildArrowProjection(meta, s.client.(*directRedisClient), names, true)
+}
+
+func automaticArrowProjectionFields(meta *tableMeta) []string {
+	var dates, integers, fixed, text []string
+	for _, col := range meta.Columns {
+		if col.MissingThrough != 0 || col.Encoding != "" || len(col.field()) > 128 ||
+			strings.TrimSpace(col.Name) != col.Name {
+			continue
+		}
+		switch kind := col.Type.Kind; {
+		case kind == KindDate || kind.isInteger() && strings.Contains(strings.ToLower(col.Name), "date"):
+			dates = append(dates, col.Name)
+		case kind.isInteger():
+			integers = append(integers, col.Name)
+		case arrowFixedComparable(col.Type):
+			fixed = append(fixed, col.Name)
+		case kind == KindString && !col.Type.Fixed && col.Type.Collation == "":
+			text = append(text, col.Name)
+		}
+	}
+	if len(dates)+len(integers) == 0 || len(dates)+len(integers)+len(fixed)+len(text) < 2 {
+		return nil
+	}
+
+	// The first comparable column determines the page order and range
+	// bounds. Date columns lead for the most common fact-table scans.
+	names := append(dates, integers...)
+	names = append(names, fixed...)
+	names = append(names, text...)
+	return names[:min(len(names), arrowManagedSegmentWideColumns)]
+}
+
+func buildArrowProjection(meta *tableMeta, direct *directRedisClient, names []string, automatic bool) (*arrowProjectionBuffer, error) {
 	columnLimit := arrowManagedSegmentColumns
 	if direct.segmentProjectionWide {
 		columnLimit = arrowManagedSegmentWideColumns
@@ -222,7 +299,7 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 		return nil, errorf(adbc.StatusInvalidArgument, "managed Arrow projection requires 2 to %d columns", columnLimit)
 	}
 	p := &arrowSegmentProjection{Data: snapshotDataID(meta.prefix()), Scales: make(map[string]int32, len(names))}
-	buffer := &arrowProjectionBuffer{prefix: meta.prefix(), projection: p, columns: make([]arrowProjectionColumn, 0, len(names))}
+	buffer := &arrowProjectionBuffer{prefix: meta.prefix(), projection: p, columns: make([]arrowProjectionColumn, 0, len(names)), automatic: automatic}
 	rowBytes, headerBytes := 0, 8192
 	for i, name := range names {
 		name = strings.TrimSpace(name)
@@ -272,6 +349,11 @@ func (s *store) newArrowProjection(meta *tableMeta) (*arrowProjectionBuffer, err
 		buffer.columns = append(buffer.columns, column)
 	}
 	buffer.pageRows = min(arrowManagedSegmentRows, (arrowManagedSegmentBytes-headerBytes)/rowBytes)
+	if automatic {
+		// The capture budget bounds retained cells while compact dictionary
+		// sizes are being learned. Use actual dictionary sizes at sealing.
+		buffer.pageRows = arrowManagedSegmentRows
+	}
 	p.Filter = buffer.columns[0].meta.field()
 	if buffer.columns[1].meta.Type.Kind.isInteger() {
 		p.Value = buffer.columns[1].meta.field()
@@ -306,7 +388,13 @@ func (s *store) buildArrowSegmentProjection(ctx context.Context, meta *tableMeta
 			return err
 		}
 	}
-	if rows > int64(arrowManagedSegmentPages*buffer.pageRows) {
+	if buffer.automatic {
+		if buffer.rows < 0 {
+			return nil
+		}
+		buffer.pageRows = buffer.automaticPageRows()
+	}
+	if buffer.pageRows <= 0 || rows > int64(arrowManagedSegmentPages*buffer.pageRows) {
 		return nil
 	}
 	if !fromIngest {
@@ -321,6 +409,27 @@ func (s *store) buildArrowSegmentProjection(ctx context.Context, meta *tableMeta
 		return errorf(adbc.StatusInvalidData, "Arrow projection row count changed")
 	}
 	return s.sealArrowProjection(ctx, meta, buffer)
+}
+
+// Compute the same conservative IPC envelope as explicit publication, using
+// the actual compact dictionaries instead of reserving their maximum sizes.
+func (p *arrowProjectionBuffer) automaticPageRows() int {
+	rowBytes, headerBytes := 0, 8192
+	for _, column := range p.columns {
+		switch column.meta.Type.Kind {
+		case KindString:
+			rowBytes += 5
+			headerBytes += 128
+			for _, entry := range column.strings {
+				headerBytes += len(entry) + 4
+			}
+		case KindDecimal:
+			rowBytes += 17
+		default:
+			rowBytes += 9
+		}
+	}
+	return min(arrowManagedSegmentRows, (arrowManagedSegmentBytes-headerBytes)/rowBytes)
 }
 
 func (s *store) readArrowProjection(ctx context.Context, buffer *arrowProjectionBuffer) error {
@@ -441,6 +550,13 @@ func (s *store) sealArrowProjection(ctx context.Context, meta *tableMeta, buffer
 			arrowSegmentKey(meta.prefix(), index), scope.id, scope.pin.token, projection.Data, index, payload, width)
 		n, err := once(ctx, s.redis(ctx), args...).Int()
 		if err != nil {
+			// The fixed function checks these grants before touching the
+			// page or registry. Only skip an implicit projection on the
+			// first definite refusal, before any pages were accepted.
+			if buffer.automatic && len(projection.Pages) == 0 && ctx.Err() == nil &&
+				strings.HasPrefix(err.Error(), "NOPERM Arrow snapshot segment requires ") {
+				return nil
+			}
 			return wrapRedis(err, "sealing native Arrow segment")
 		}
 		if n != len(page) {
@@ -579,8 +695,8 @@ func arrowReadDefaultsAllowed(ctx context.Context) bool {
 // A snapshot reader can hold the older HASH grants without permission
 // to call the optional segment commands or read their physical keys.
 func automaticSegmentDenied(ctx context.Context, err error) bool {
-	return ctx.Value(arrowReadDefaultsKey{}) != nil && ctx.Value(arrowComputeKey{}) == nil &&
-		strings.HasPrefix(err.Error(), "NOPERM ")
+	return ctx.Value(arrowReadDefaultsKey{}) != nil &&
+		(ctx.Value(arrowComputeKey{}) == nil || automaticArrowCompute(ctx)) && strings.HasPrefix(err.Error(), "NOPERM ")
 }
 
 func arrowReadOptimizationEnabled(name string) bool {

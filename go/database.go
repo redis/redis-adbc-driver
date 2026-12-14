@@ -77,6 +77,7 @@ type databaseImpl struct {
 	// diagOpts are the opt-in diagnostics aids (#760), copied to connections.
 	diagOpts               diagnosticsOptions
 	hashBatchReadsDisabled bool
+	standardArrowProfile   bool
 	// stream is adbc.redis.stream_results and adbc.redis.stream_batch_rows.
 	stream streamSettings
 	// timeouts are adbc.redis.read_timeout and write_timeout (see
@@ -372,7 +373,7 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 	if err != nil {
 		return nil, err
 	}
-	st := &store{client: client, readerNamespace: snapshotReaderNamespace(cfg.single.Username), writerDomain: cfg.writerDomain, liveTables: d.liveTables, schemaOwnershipLive: d.schemaOwnershipLive, hashBatchReadsDisabled: d.hashBatchReadsDisabled}
+	st := &store{client: client, readerNamespace: snapshotReaderNamespace(cfg.single.Username), writerDomain: cfg.writerDomain, liveTables: d.liveTables, schemaOwnershipLive: d.schemaOwnershipLive, hashBatchReadsDisabled: d.hashBatchReadsDisabled, standardArrowProfile: d.standardArrowProfile}
 	if !d.readerOnly {
 		if err := st.searchDo(ctx, "", "FT._LIST").Err(); err != nil {
 			_ = client.Close()
@@ -690,6 +691,9 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 	if key == OptionStringBackend {
 		return backendName(d.direct), nil
 	}
+	if key == OptionStringArrowProfile {
+		return arrowProfileName(d.standardArrowProfile), nil
+	}
 	if key == OptionStringFlex {
 		if d.flexOption == "" {
 			return "auto", nil
@@ -803,6 +807,17 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 			return errorf(adbc.StatusInvalidArgument, "backend must be native or arrow")
 		}
 		d.direct = value == "arrow"
+		return nil
+	}
+	if key == OptionStringArrowProfile {
+		switch value {
+		case "fastest":
+			d.standardArrowProfile = false
+		case "standard":
+			d.standardArrowProfile = true
+		default:
+			return errorf(adbc.StatusInvalidArgument, "%s must be fastest or standard", key)
+		}
 		return nil
 	}
 	if key == OptionStringTelemetryFlush {

@@ -23,6 +23,8 @@ const OptionStringArrowCompute = "adbc.redis.arrow_compute"
 
 type arrowComputeKey struct{}
 
+var errArrowComputeUnavailable = errors.New("optional Arrow compute command unavailable")
+
 const arrowGroupedComputeRows = 1024
 
 type arrowComputePlan struct {
@@ -155,6 +157,9 @@ func (c *connectionImpl) computeArrowHashBatch(ctx context.Context, requests []a
 	}
 	for _, reply := range replies {
 		if reply.err != nil {
+			if automaticArrowCompute(ctx) && ctx.Err() == nil && optionalArrowComputeRefusal(reply.err) {
+				return errArrowComputeUnavailable
+			}
 			if plan.Aggregate != nil {
 				if native, ok := reply.err.(arrowSearchServerError); ok &&
 					native.Error() == "ERR Arrow HASH aggregate value exceeds fixed-point budget" {
@@ -346,9 +351,25 @@ func (e *executor) arrowScalarAggregate(ctx context.Context, req scanRequest, pa
 		return true, err
 	}
 	defer it.close(ctx)
-	return it.computeVisibleArrowPages(ctx, bound.fields, bound.spec, func(record arrow.RecordBatch, keys []string) error {
-		return mergeArrowReductions(record, len(keys), bound.types, bound.offsets, accs, len(bound.spec.Reductions))
+	target := accs
+	if automaticArrowCompute(ctx) {
+		// A later module refusal must not leave partial state in the
+		// accumulators used by the ordinary aggregate.
+		target = make([]*accumulator, len(aggs))
+		for i, aggregate := range aggs {
+			target[i] = newAccumulator(aggregate)
+		}
+	}
+	handled, err := it.computeVisibleArrowPages(ctx, bound.fields, bound.spec, func(record arrow.RecordBatch, keys []string) error {
+		return mergeArrowReductions(record, len(keys), bound.types, bound.offsets, target, len(bound.spec.Reductions))
 	})
+	if errors.Is(err, errArrowComputeUnavailable) {
+		return false, nil
+	}
+	if handled && err == nil && automaticArrowCompute(ctx) {
+		copy(accs, target)
+	}
+	return handled, err
 }
 
 type arrowScalarPlan struct {
@@ -566,7 +587,9 @@ func arrowComputeRows(record arrow.RecordBatch, keys []string, width int, visit 
 
 func (it *scanIter) arrowTypedProjection(ctx context.Context, conn *connectionImpl, logical, physical []string) ([]string, bool, error) {
 	p := it.projection
-	if ctx.Value(arrowComputeKey{}) == nil || p.predicate != nil || len(p.hashFields) == 0 {
+	// A streaming projection may already have emitted values when an
+	// optional command is refused. Keep this optimization explicit.
+	if ctx.Value(arrowComputeKey{}) == nil || automaticArrowCompute(ctx) || p.predicate != nil || len(p.hashFields) == 0 {
 		return nil, false, nil
 	}
 	// Extra HASH inputs can affect legacy decode and validation. Only send
@@ -673,5 +696,8 @@ func (e *executor) tryArrowFilteredSelect(ctx context.Context, plan *selectPlan,
 			return nil
 		})
 	})
+	if errors.Is(err, errArrowComputeUnavailable) {
+		return nil, false, nil
+	}
 	return rows, handled, err
 }

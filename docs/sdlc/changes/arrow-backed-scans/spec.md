@@ -43,12 +43,32 @@ includes go-redis for the native backend and uses its command result types
 internally in both paths. An Arrow connection creates and uses only the
 driver's direct Redis clients.
 
+## Managed Arrow profiles
+
+With `adbc.redis.backend=arrow`, the database option
+`adbc.redis.arrow_profile` defaults to `fastest`. On capable Redis Software
+RAM endpoints, new managed Arrow bulk loads publish bounded segment
+projections alongside their snapshot. The driver chooses eligible numeric and
+text fields from the schema, putting a date or integer field first for page
+range pruning. Text that exceeds the compact dictionary limits is omitted
+from the projection and remains available from its row HASH.
+
+Set `adbc.redis.arrow_profile=standard` to use the previous automatic
+read behavior and request any managed projection explicitly. A
+`REDIS_ARROW_SEGMENT_PROJECTION` setting still selects exact columns and
+remains available with either profile. Existing compatible projections
+are available to eligible reads. For a single statement,
+`adbc.redis.arrow_compute=false` disables automatic compute and segment
+read optimizations.
+
 ## Managed module compute
 
-Arrow module version 0.6 adds bounded, opt-in SQL execution for supported
-managed integer scans. Set the statement option
-`adbc.redis.arrow_compute=true` alongside the Arrow database backend or
-Arrow statement scan transport. It enables pipeline coalescing across
+The `fastest` profile automatically selects managed compute whose intermediate
+results can be discarded on a definite optional command refusal. Set
+`adbc.redis.arrow_compute=true` to request the full module compute path,
+including streaming typed HASH reads and HASH filters, alongside the Arrow
+database backend or Arrow statement scan transport. It enables pipeline
+coalescing across
 independent same-projection HASH reads under one snapshot pin and lets
 eligible plans use `ARROW.HASHCOMPUTE` for these operations:
 
