@@ -93,6 +93,7 @@ type arrowHashScanMetrics struct {
 	managedOuterFactFixedSums                                                                                  atomic.Int64
 	weightedAverageRollupPlans, weightedAverageRollupKeys, weightedAverageRollupGroups                         atomic.Int64
 	managedCandidateKeyCountJoins, managedCandidateKeyCountKeys                                                atomic.Int64
+	managedMixedWhereMembershipPlans                                                                           atomic.Int64
 	managedIdenticalRankMemberships                                                                            atomic.Int64
 	managedNonNullPrefixRollups, managedNonNullPrefixRollupExcludedGroups                                      atomic.Int64
 	managedRepeatedPrefixRollups, managedRepeatedPrefixRollupGroups                                            atomic.Int64
@@ -251,6 +252,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_mixed_where_groups":           m.managedMixedWhereGroups.Load(),
 		"managed_mixed_where_leaves":           m.managedMixedWhereLeaves.Load(),
 		"managed_mixed_where_prefix_plans":     m.managedMixedWherePrefixPlans.Load(),
+
+		"managed_mixed_where_membership_plans": m.managedMixedWhereMembershipPlans.Load(),
 
 		"managed_identical_rank_memberships":            m.managedIdenticalRankMemberships.Load(),
 		"managed_nonnull_prefix_rollups":                m.managedNonNullPrefixRollups.Load(),

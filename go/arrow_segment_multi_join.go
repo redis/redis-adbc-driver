@@ -164,12 +164,13 @@ func bindArrowMultiJoinAllCapabilities(plan *selectPlan, wp wherePlan, aggs []*F
 	if where := arrowWherePredicate(wp); where != nil {
 		for _, predicate := range conjuncts(where, nil) {
 			if supportsMixedWherePrefix && !outer {
-				if group, ok := bindArrowMixedWherePrefixGroup(plan.meta, predicate, env); ok {
+				if group, membership, ok := bindArrowMixedWherePrefixGroup(plan.meta, predicate, env); ok {
 					mixedLeaves += len(group)
 					if len(mixedGroups) == arrowMixedWhereGroups || mixedLeaves > arrowMixedWhereLeaves {
 						return bound, program, choice, false
 					}
 					program.mixedWherePrefix = true
+					program.mixedWhereMembership = program.mixedWhereMembership || membership
 					mixedGroups = append(mixedGroups, group)
 					continue
 				}
