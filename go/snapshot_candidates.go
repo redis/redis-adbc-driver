@@ -208,6 +208,28 @@ func (d *snapshotCandidateScan) preferCompleteSmallJoin() {
 	}
 }
 
+const completeSnapshotCandidateIdentityOption = "REDIS_ARROW_COMPLETE_SNAPSHOT_CANONICAL_IDENTITY"
+
+func completeSnapshotCandidateMember(suffix string, fast bool) (string, bool) {
+	n, err := strconv.ParseInt(suffix, 10, 64)
+	if err != nil || n < 1 || n >= exactDoubleLimit {
+		return "", false
+	}
+	if fast {
+		// A successful explicit base-10 parse has only digits after its optional
+		// sign. A leading 1–9 therefore proves the canonical unsigned spelling.
+		if suffix[0] < '1' || suffix[0] > '9' {
+			return "", false
+		}
+		const padding = "00000000000000000000"
+		return padding[:len(padding)-len(suffix)] + suffix, true
+	}
+	if strconv.FormatInt(n, 10) != suffix {
+		return "", false
+	}
+	return fmt.Sprintf("%020d", n), true
+}
+
 // readCompleteUnion reads every Search candidate of src in at most two
 // unsorted queries: one page-sized read, and a complete one when more match
 // (up to snapshotUnionCandidateCap). It reports false, leaving src
@@ -256,13 +278,14 @@ func (d *snapshotCandidateScan) readCompleteUnion(ctx context.Context, src *snap
 			return false, nil
 		}
 		ids := make([]string, len(keys))
+		fast := os.Getenv(completeSnapshotCandidateIdentityOption) == "1"
 		for j, key := range keys {
-			suffix, ok := strings.CutPrefix(key, src.segment.Prefix)
-			n, err := strconv.ParseInt(suffix, 10, 64)
-			if !ok || err != nil || n < 1 || n >= exactDoubleLimit || strconv.FormatInt(n, 10) != suffix {
+			suffix, ownPrefix := strings.CutPrefix(key, src.segment.Prefix)
+			member, canonical := completeSnapshotCandidateMember(suffix, fast)
+			if !ownPrefix || !canonical {
 				return false, errorf(adbc.StatusIO, "snapshot candidate row order or identity is invalid")
 			}
-			ids[j] = fmt.Sprintf("%020d", n)
+			ids[j] = member
 		}
 		sort.Strings(ids)
 		for j := 1; j < len(ids); j++ {

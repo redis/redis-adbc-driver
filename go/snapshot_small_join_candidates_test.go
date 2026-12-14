@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -52,6 +53,18 @@ func (h *smallJoinSearchReplies) ProcessPipelineHook(_ goredis.ProcessPipelineHo
 }
 
 func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
+	t.Run("standard identity", func(t *testing.T) {
+		t.Setenv(completeSnapshotCandidateIdentityOption, "")
+		testSmallJoinCompleteCandidateReplies(t)
+	})
+	t.Run("direct identity", func(t *testing.T) {
+		t.Setenv(completeSnapshotCandidateIdentityOption, "1")
+		testSmallJoinCompleteCandidateReplies(t)
+	})
+}
+
+func testSmallJoinCompleteCandidateReplies(t *testing.T) {
+	t.Helper()
 	actualCandidateQuery := "@flag:[1 1] (@key:[7 7] | @key:[9 9])"
 	for _, tc := range []struct {
 		name      string
@@ -71,6 +84,8 @@ func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
 		{name: "duplicate identity", reply: []any{int64(2), "fact:1", "fact:1"}, wantErr: "row order or identity"},
 		{name: "foreign identity", reply: []any{int64(1), "other:1"}, wantErr: "row order or identity"},
 		{name: "noncanonical identity", reply: []any{int64(1), "fact:01"}, wantErr: "row order or identity"},
+		{name: "signed identity", reply: []any{int64(1), "fact:+1"}, wantErr: "row order or identity"},
+		{name: "inexact identity", reply: []any{int64(1), "fact:9007199254740992"}, wantErr: "row order or identity"},
 		{name: "ACL refusal", searchErr: directRedisError("NOPERM User does not have the required permissions to query the index"), wantErr: "NOPERM"},
 		{name: "syntax refusal", searchErr: directRedisError("ERR Syntax error"), wantErr: "Syntax error"},
 		{name: "transport error", searchErr: io.ErrUnexpectedEOF, wantErr: "unexpected EOF"},
@@ -201,5 +216,33 @@ func TestSmallStreamFactKeyDemand(t *testing.T) {
 				t.Fatalf("admission=%t want %t", got, test.wanted)
 			}
 		})
+	}
+}
+
+func TestCompleteSnapshotCandidateMemberEquivalence(t *testing.T) {
+	compare := func(suffix string) {
+		t.Helper()
+		fast, fastOK := completeSnapshotCandidateMember(suffix, true)
+		ordinary, ordinaryOK := completeSnapshotCandidateMember(suffix, false)
+		if fast != ordinary || fastOK != ordinaryOK {
+			t.Fatalf("identity %q: direct=(%q,%t), ordinary=(%q,%t)", suffix, fast, fastOK, ordinary, ordinaryOK)
+		}
+	}
+	for _, suffix := range []string{
+		"", "0", "00", "1", "9", "001", "+1", "-1", "1_0", "0x1", "١", "１",
+		"1 ", "\t1", "1\x00", "1.0", "1e1", "17\xff",
+		"9007199254740990", "9007199254740991", "9007199254740992", "9007199254740993",
+		"9223372036854775807", "9223372036854775808", "18446744073709551615", strings.Repeat("9", 128),
+	} {
+		compare(suffix)
+	}
+	var state uint64 = 1
+	for range 4096 {
+		state = state*6364136223846793005 + 1
+		suffix := strconv.FormatUint(state&(exactDoubleLimit-1), 10)
+		compare(suffix)
+		compare("0" + suffix)
+		compare("+" + suffix)
+		compare(suffix + "_1")
 	}
 }
