@@ -168,6 +168,8 @@ type arrowHashScanMetrics struct {
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
+
+	positionalLeftJoinPlans, positionalLeftJoinInputRows, positionalLeftJoinRows, positionalLeftJoinRetainedRows atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -427,6 +429,11 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_prefix_key_reply_bytes": m.segmentPrefixKeyReplyBytes.Load(),
 		"positional_full_join_rows":      m.positionalFullJoinRows.Load(),
 		"positional_select_rows":         m.positionalSelectRows.Load(),
+
+		"positional_left_join_plans":         m.positionalLeftJoinPlans.Load(),
+		"positional_left_join_input_rows":    m.positionalLeftJoinInputRows.Load(),
+		"positional_left_join_rows":          m.positionalLeftJoinRows.Load(),
+		"positional_left_join_retained_rows": m.positionalLeftJoinRetainedRows.Load(),
 
 		"fixed_width_triple_materialized_join_plans": m.fixedWidthTripleMaterializedJoinPlans.Load(),
 	})

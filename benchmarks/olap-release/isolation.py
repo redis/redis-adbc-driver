@@ -907,6 +907,8 @@ def engine_worker(args):
                                     "window_running_extrema_rows",
                                     "window_prefix_aggregate_rows", "window_compact_sum_rows", "window_shared_frame_rows",
                                     "positional_full_join_rows", "positional_select_rows",
+                                    "positional_left_join_plans", "positional_left_join_input_rows",
+                                    "positional_left_join_rows", "positional_left_join_retained_rows",
                                     "fixed_width_full_join_rows", "fixed_width_materialized_join_rows",
                                     "fixed_width_triple_materialized_join_plans",
                                     "dense_join_build_rows", "disjoint_join_inputs",
