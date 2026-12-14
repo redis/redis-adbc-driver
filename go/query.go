@@ -54,12 +54,13 @@ const exactDoubleLimit = 1 << 53
 // wherePlan is the part of a WHERE clause answered by the index plus the
 // residual predicate evaluated by the driver on fetched rows.
 type wherePlan struct {
-	starRange              bool // query includes a prepared inner dimension range
-	completeJoinCandidates bool // eligible to try one complete candidate read
-	smallJoinLookup        bool // a bounded key demand was added to this Search predicate
-	original               Expr // full overlay predicate for authoritative-directory fallback
-	query                  string
-	residual               Expr
+	starRange                    bool // query includes a prepared inner dimension range
+	completeJoinCandidates       bool // eligible to try one complete candidate read
+	completeStreamFactCandidates bool // use complete candidates only with the existing serial HASH filter
+	smallJoinLookup              bool // a bounded key demand was added to this Search predicate
+	original                     Expr // full overlay predicate for authoritative-directory fallback
+	query                        string
+	residual                     Expr
 	// keys is set for a direct lookup (WHERE __rowid = N): the rows are read
 	// straight from their HASHes without consulting the index.
 	keys []string
@@ -1141,6 +1142,9 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		}
 		if it.hashFilter != nil || req.need == nil {
 			it.hashCursor = e.openArrowHashCursor(ctx, it, req)
+		}
+		if req.where.completeStreamFactCandidates && it.hashFilter != nil && it.hashCursor == nil && it.candidates != nil {
+			it.candidates.preferCompleteSmallJoin()
 		}
 		return it, nil
 	}

@@ -5,9 +5,12 @@ package redis
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
 )
 
 func TestJoinedScalarAverageRowBudget(t *testing.T) {
@@ -75,4 +78,61 @@ func TestArrowReusesJoinedScalarAverage(t *testing.T) {
 			t.Fatalf("a different fact population must use the normal scalar evaluation: %v versus %v metrics %v", got, want, m)
 		}
 	}
+
+	t.Run("streamed complete candidates", func(t *testing.T) {
+		withSnowflake(t, 8)
+		t.Setenv("REDIS_ARROW_COLUMNAR_PROBE", "0")
+		want := []string{"101|a", "101|b", "102|a", "102|b"}
+		for _, mode := range []string{"0", "1"} {
+			t.Setenv(completeStreamFactCandidateOption, mode)
+			stmt, err := h.conn.NewStatement(h.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stmt.Close(h.ctx)
+			for option, value := range map[string]string{
+				OptionStringArrowCompute: "true", OptionStringStreamResults: "false", OptionStringScanTransport: "arrow",
+			} {
+				if err := stmt.SetOption(h.ctx, option, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := stmt.SetSqlQuery(h.ctx, "SELECT f.id,p.label"+from+" ORDER BY f.id,p.label"); err != nil {
+				t.Fatal(err)
+			}
+			reader, _, err := stmt.ExecuteQuery(h.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rows []string
+			for reader.Next() {
+				rec := reader.RecordBatch()
+				for i := range int(rec.NumRows()) {
+					rows = append(rows, rec.Column(0).ValueStr(i)+"|"+rec.Column(1).ValueStr(i))
+				}
+			}
+			err = reader.Err()
+			reader.Release()
+			if err != nil || !reflect.DeepEqual(rows, want) {
+				t.Fatalf("mode %s returned %v, err=%v, want %v", mode, rows, err, want)
+			}
+			raw, err := stmt.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringArrowScanMetrics)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var metrics map[string]int64
+			if err := json.Unmarshal([]byte(raw), &metrics); err != nil {
+				t.Fatal(err)
+			}
+			var complete int64
+			if mode == "1" {
+				complete = 1
+			}
+			if metrics["small_join_complete_candidate_reads"] != complete ||
+				metrics["small_join_complete_candidate_hits"] != complete ||
+				metrics["joined_scalar_average_rows"] != 12 || metrics["compute_semijoin_pages"] != 1 {
+				t.Fatalf("mode %s did not use the expected exact HASH filter and candidate path: %v", mode, metrics)
+			}
+		}
+	})
 }

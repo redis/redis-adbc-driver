@@ -639,6 +639,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		}
 		shape.newEnv = e.residualEnvs(ctx, types, params)
 	}
+	var completeFactDemand Expr
 	// scanItemWhere reads item i's need columns through filters. Every
 	// consumer copies the rows it keeps and changes none (a dimension's
 	// starDimRows, the date guards, the serial probe's merges, the spill
@@ -653,6 +654,10 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 		}
 		if wp.none {
 			return nil
+		}
+		if i == shape.fact && completeFactDemand != nil && len(filters) == 1 &&
+			filters[0] == completeFactDemand && wp.residual == completeFactDemand {
+			wp.completeStreamFactCandidates = true
 		}
 		sub := scanRequest{meta: view, where: wp, need: need, rowPool: &scanRowPool{}}
 		if it.base.view != nil || !it.base.isMem {
@@ -1098,6 +1103,10 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			return true, err
 		}
 		if demand != nil {
+			if prepared == nil && spill == nil && originalFact == nil &&
+				e.completeStreamFactCandidates(ctx, shape, jp.items[shape.fact], fact, demand) {
+				completeFactDemand = demand
+			}
 			shape.filters[shape.fact] = append(shape.filters[shape.fact], demand)
 		}
 	}
