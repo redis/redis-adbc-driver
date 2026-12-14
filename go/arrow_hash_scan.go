@@ -128,6 +128,7 @@ type arrowHashScanMetrics struct {
 	orderedPrefixArmSumRows                                                                                    atomic.Int64
 	windowPrefixAggregateRows, windowCompactSumRows, windowSharedFrameRows                                     atomic.Int64
 	windowFixedWidthSortPartitions, windowPeerLayoutSkippedRows                                                atomic.Int64
+	windowPartitionDecimalAverageRows, windowPartitionDecimalAverageResults                                    atomic.Int64
 	windowRunningExtremaRows                                                                                   atomic.Int64
 	segmentRangeCountPages, segmentRangeCountRows, segmentRangeCountRetainedRows, segmentRangeCountReplyBytes  atomic.Int64
 	segmentRangeCountProbes, segmentRangeCountInputs, segmentLeftPairCountProbes                               atomic.Int64
@@ -429,6 +430,9 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
+
+		"window_partition_decimal_average_rows":    m.windowPartitionDecimalAverageRows.Load(),
+		"window_partition_decimal_average_results": m.windowPartitionDecimalAverageResults.Load(),
 	})
 	return string(b)
 }
