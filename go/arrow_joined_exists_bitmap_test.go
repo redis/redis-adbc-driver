@@ -4,6 +4,7 @@
 package redis
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"reflect"
@@ -340,5 +341,31 @@ func TestJoinedExistsBuildBitmapWitnessSets(t *testing.T) {
 	state.joinedKeys = nil
 	if exactJoinedExistsBitmapSet(state, scope, pin) != nil {
 		t.Fatal("accepted unavailable witness")
+	}
+}
+
+func TestJoinedExistsNativeFirstFallbackAndCache(t *testing.T) {
+	t.Setenv(joinedExistsNativeFirstOption, "1")
+	ctx := context.Background()
+	pin := &snapshotPin{}
+	scope := &snapshotScope{pin: pin}
+	e := &executor{cache: newExecCache()}
+	leaf := &Subquery{Kind: SubqueryExists, semi: &semiJoin{
+		plan: &selectPlan{meta: &tableMeta{isMem: true}},
+	}}
+
+	// A non-projected body must still make the ordinary eager decision.
+	r := e.joinedExistsBitmapWitness(ctx, leaf, scope, pin)
+	if !r.eager || r.built || r.projectedAttempted || e.cache.semi[leaf] != r {
+		t.Fatalf("ordinary witness fallback changed: %+v", r)
+	}
+
+	// Existing complete states remain authoritative if the ordinary executor
+	// populated the cache or an earlier native branch already built the leaf.
+	r.built, r.joinedKeys = true, map[int64]struct{}{7: {}}
+	r.joinedKeysScope, r.joinedKeysPin = scope, pin
+	got := e.joinedExistsBitmapWitness(ctx, leaf, scope, pin)
+	if got != r || !reflect.DeepEqual(exactJoinedExistsBitmapSet(got, scope, pin), r.joinedKeys) {
+		t.Fatalf("existing witness was replaced: %+v versus %+v", got, r)
 	}
 }

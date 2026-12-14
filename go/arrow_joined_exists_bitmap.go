@@ -13,6 +13,7 @@ import (
 const (
 	joinedExistsBuildBitmapOption    = "REDIS_ARROW_JOINED_EXISTS_BUILD_BITMAP"
 	joinedExistsBitmapCountsOption   = "REDIS_ARROW_JOINED_EXISTS_BUILD_BITMAP_COUNTS"
+	joinedExistsNativeFirstOption    = "REDIS_ARROW_JOINED_EXISTS_NATIVE_BEFORE_SIZING"
 	arrowTableJoinBuildBitmapCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V16"
 	arrowTableJoinBuildBitmapBytes   = 2048
 )
@@ -388,10 +389,7 @@ func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selec
 	pin := scope.pin
 	var sets [3]map[int64]struct{}
 	for i, leaf := range leaves {
-		state := e.semiJoinState(ctx, leaf)
-		if !state.built && !state.failed {
-			e.buildProjectedJoinedSemiKeys(ctx, leaf, state)
-		}
+		state := e.joinedExistsBitmapWitness(ctx, leaf, scope, pin)
 		if err := cancelled(ctx); err != nil {
 			return nil, true, err
 		}
@@ -425,6 +423,40 @@ func (e *executor) arrowJoinedExistsBuildBitmap(ctx context.Context, plan *selec
 		}
 	}
 	return groups, used, err
+}
+
+// A complete native witness does not use the advice for choosing an ordinary
+// semi-join strategy. Publish only a complete set under the same snapshot.
+func (e *executor) joinedExistsBitmapWitness(ctx context.Context, leaf *Subquery, scope *snapshotScope, pin *snapshotPin) *semiResult {
+	if os.Getenv(joinedExistsNativeFirstOption) == "1" {
+		e.ensureCache()
+		if e.cache.semi[leaf] == nil {
+			candidate := &semiResult{}
+			if e.buildProjectedJoinedSemiKeys(ctx, leaf, candidate) && scope.pin == pin &&
+				exactJoinedExistsBitmapSet(candidate, scope, pin) != nil {
+				e.cache.semi[leaf] = candidate
+				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+					m.joinedExistsNativeBeforeSizing.Add(1)
+				}
+				return candidate
+			}
+			if cancelled(ctx) != nil {
+				return candidate
+			}
+			if candidate.projectedAttempted {
+				// Keep the ordinary sizing and residual path available without
+				// repeating an already declined projected build.
+				state := e.semiJoinState(ctx, leaf)
+				state.projectedAttempted = true
+				return state
+			}
+		}
+	}
+	state := e.semiJoinState(ctx, leaf)
+	if !state.built && !state.failed {
+		e.buildProjectedJoinedSemiKeys(ctx, leaf, state)
+	}
+	return state
 }
 
 func exactJoinedExistsBitmapSet(state *semiResult, scope *snapshotScope, pin *snapshotPin) map[int64]struct{} {
