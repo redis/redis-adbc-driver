@@ -1064,6 +1064,7 @@ type store struct {
 	hashBatchReadsDisabled bool
 	compactionScript       snapshotControlExecutor
 	snapshots              bool
+	bufferedReadFinish     bool // optional terminal lease function verified at Open
 	compactor              *snapshotCompactor
 	flex                   bool
 	flexUndecided          bool // auto detection didn't decide; default mode (see resolveFlex)

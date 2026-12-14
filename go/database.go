@@ -469,6 +469,12 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 	if cfg.single.Username != "" {
 		conn.sess.user = cfg.single.Username
 	}
+	if st.snapshots && !st.restrictedReader && snapshotBufferedReadFinishEnabled() {
+		switch st.client.(type) {
+		case *goredis.Client, *directRedisClient:
+			st.bufferedReadFinish = installSnapshotBufferedReadFinish(ctx, st.client)
+		}
+	}
 	if st.snapshots && !d.snapshotCompactionDisabled && !st.restrictedReader {
 		st.startSnapshotCompactor(cfg, t)
 	}

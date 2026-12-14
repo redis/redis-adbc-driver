@@ -627,6 +627,8 @@ end
 return redis.error_reply('unknown snapshot control operation')
 `
 
+var snapshotControlGraphKeys = [...]any{snapshotMetadataGraph, snapshotDataQueue, snapshotCompactionQueue, snapshotCompactionCandidates}
+
 func (s *store) snapshotControl(ctx context.Context, op, token, id, base string, extra ...string) *goredis.Cmd {
 	if s.restrictedReader {
 		if op == "acquire" && len(extra) > 0 && extra[0] == "write" {
@@ -652,7 +654,7 @@ func (s *store) snapshotControl(ctx context.Context, op, token, id, base string,
 	if len(extra) > 2 && extra[2] != "" {
 		keys = append(keys, snapshotMetadataBucketQueue, snapshotMetadataMap(extra[2]))
 	}
-	keys = append(keys, snapshotMetadataGraph, snapshotDataQueue, snapshotCompactionQueue, snapshotCompactionCandidates)
+	keys = append(keys, snapshotControlGraphKeys[:]...)
 	updates := "[]"
 	if len(extra) > 3 && extra[3] != "" {
 		updates = extra[3]
@@ -692,6 +694,7 @@ type snapshotPin struct {
 	ctx          context.Context
 	store        *store
 	token, root  string
+	ordinaryRead bool // immutable admission mode
 	mu           sync.Mutex
 	workspace    string
 	err          error
@@ -700,8 +703,11 @@ type snapshotPin struct {
 	done         chan struct{}
 	once         sync.Once
 	releaseMu    sync.Mutex
-	releaseErr   error         // releaseMu; failed heartbeat cleanup may be retried explicitly
-	releaseDone  chan struct{} // releaseMu; concurrent callers share one cleanup attempt
+	stopping     bool                        // releaseMu; no further heartbeat work can start
+	renewing     bool                        // releaseMu; a scheduled heartbeat is in progress
+	readFinish   *snapshotBufferedReadFinish // releaseMu; terminal work owned by the heartbeat
+	releaseErr   error                       // releaseMu; failed heartbeat cleanup may be retried explicitly
+	releaseDone  chan struct{}               // releaseMu; concurrent callers share one cleanup attempt
 }
 
 func (s *store) acquireSnapshot(ctx context.Context, writing ...bool) (context.Context, *snapshotPin, error) {
@@ -736,11 +742,11 @@ func (s *store) acquireSnapshotMode(ctx context.Context, reap bool, writing ...b
 		// unchanged and still use the same durable ownership checks.
 		s.reapSnapshot(ctx)
 	}
-	p := &snapshotPin{ctx: ctx, store: s, token: snapshotID(), stop: make(chan struct{}), done: make(chan struct{})}
 	mode := ""
 	if len(writing) > 0 && writing[0] {
 		mode = "write"
 	}
+	p := &snapshotPin{ctx: ctx, store: s, token: snapshotID(), stop: make(chan struct{}), done: make(chan struct{}), ordinaryRead: mode == ""}
 	var root string
 	var err error
 	delay := 5 * time.Millisecond
@@ -801,14 +807,7 @@ func (p *snapshotPin) heartbeat() {
 
 func (p *snapshotPin) heartbeatTicks(ticks <-chan time.Time) {
 	defer close(p.done)
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		err := p.control(ctx, "release", "").Err()
-		p.releaseMu.Lock()
-		p.releaseErr = err
-		p.releaseMu.Unlock()
-	}()
+	defer p.finishHeartbeat()
 	uncertain := false
 	for {
 		select {
@@ -820,6 +819,13 @@ func (p *snapshotPin) heartbeatTicks(ticks <-chan time.Time) {
 			p.mu.Unlock()
 			return
 		case <-ticks:
+			p.releaseMu.Lock()
+			if p.stopping {
+				p.releaseMu.Unlock()
+				return
+			}
+			p.renewing = true
+			p.releaseMu.Unlock()
 			p.mu.Lock()
 			id := p.workspace
 			p.mu.Unlock()
@@ -835,6 +841,9 @@ func (p *snapshotPin) heartbeatTicks(ticks <-chan time.Time) {
 				n, err = p.control(ctx, "renew", id).Int()
 			}
 			cancel()
+			p.releaseMu.Lock()
+			p.renewing = false
+			p.releaseMu.Unlock()
 			if err != nil && executionPoolUncertain(err) {
 				// A lost/late reply does not prove ownership loss. Foreground
 				// reads and writes still require their unchanged server fences;
@@ -888,6 +897,10 @@ func (p *snapshotPin) validReply(ctx context.Context, command *goredis.Cmd) erro
 	if err != nil {
 		return wrapRedis(err, "failed to validate statement snapshot")
 	}
+	return p.validStatus(ctx, n)
+}
+
+func (p *snapshotPin) validStatus(ctx context.Context, n int) error {
 	if n != 1 {
 		// Caller cancellation can release the token before this proof replies.
 		if stop := cancelled(ctx); stop != nil {
@@ -913,10 +926,10 @@ func (p *snapshotPin) release() {
 		return
 	}
 	defer p.writerTurn.release()
-	p.once.Do(func() {
-		close(p.stop)
-		<-p.done
-	})
+	p.releaseMu.Lock()
+	p.stopHeartbeatLocked()
+	p.releaseMu.Unlock()
+	<-p.done
 	// The heartbeat may have stopped during an outage, including its best-effort
 	// release. A later explicit Close/release must still retire that server pin:
 	// a surviving writer intent otherwise blocks compaction until lease expiry.
@@ -2106,6 +2119,8 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 	} else if write && !snapshotNoopDML(sctx, ps) {
 		err = e.store.publishSnapshot(sctx, pin, id)
 		published = err == nil
+	} else if used, finishErr := pin.tryFinishBufferedRead(sctx, ps.Stmt, res, write); used {
+		err = finishErr
 	} else {
 		err = pin.valid(sctx)
 	}
