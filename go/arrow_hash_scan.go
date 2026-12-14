@@ -79,6 +79,7 @@ type arrowHashScanMetrics struct {
 	managedMultiJoinPlans, managedMultiJoinAttempts                                                            atomic.Int64
 	managedJoinPrepareUnavailable, managedJoinProbeUnavailable                                                 atomic.Int64
 	managedJoinDriverFixedRefusals, managedJoinModuleFixedRefusals, managedJoinQueueRefusals                   atomic.Int64
+	sharedCTERankNeighborPlans, sharedCTERankNeighborInputRows, sharedCTERankNeighborOutputRows                atomic.Int64
 	managedThirdKeyJoinPlans, managedThirdKeyJoinTuples, managedThirdKeyJoinMatchedRows                        atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
 	managedOuterFactFixedSums                                                                                  atomic.Int64
@@ -213,10 +214,13 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_local_integer_or_plans":  m.managedLocalIntegerORPlans.Load(),
 		"managed_local_integer_or_groups": m.managedLocalIntegerORGroups.Load(),
 
-		"managed_mixed_where_plans":          m.managedMixedWherePlans.Load(),
-		"managed_mixed_where_groups":         m.managedMixedWhereGroups.Load(),
-		"managed_mixed_where_leaves":         m.managedMixedWhereLeaves.Load(),
-		"managed_identical_rank_memberships": m.managedIdenticalRankMemberships.Load(),
+		"managed_mixed_where_plans":            m.managedMixedWherePlans.Load(),
+		"managed_mixed_where_groups":           m.managedMixedWhereGroups.Load(),
+		"managed_mixed_where_leaves":           m.managedMixedWhereLeaves.Load(),
+		"managed_identical_rank_memberships":   m.managedIdenticalRankMemberships.Load(),
+		"shared_cte_rank_neighbor_plans":       m.sharedCTERankNeighborPlans.Load(),
+		"shared_cte_rank_neighbor_input_rows":  m.sharedCTERankNeighborInputRows.Load(),
+		"shared_cte_rank_neighbor_output_rows": m.sharedCTERankNeighborOutputRows.Load(),
 
 		"managed_nonnull_prefix_rollups":                m.managedNonNullPrefixRollups.Load(),
 		"managed_nonnull_prefix_rollup_excluded_groups": m.managedNonNullPrefixRollupExcludedGroups.Load(),
