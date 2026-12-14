@@ -894,7 +894,7 @@ def engine_worker(args):
                                     "typed_aggregate_residuals",
                                     "managed_decimal_cohort_scans", "managed_decimal_cohort_pages", "managed_decimal_cohort_lanes",
                                     "managed_grouped_membership_plans", "managed_grouped_membership_read", "managed_grouped_membership_kept",
-                                    "window_order_reuse_partitions", "bounded_rank_inputs", "bounded_rank_rows",
+                                    "window_order_reuse_partitions", "bounded_rank_inputs", "bounded_rank_rows", "bounded_rank_ordinal_inputs",
                                     "ordered_prefix_input_rows", "ordered_prefix_evaluated_rows", "ordered_prefix_partitions",
                                     "ordered_prefix_full_join_rows",
                                     "ordered_prefix_arm_sum_rows",

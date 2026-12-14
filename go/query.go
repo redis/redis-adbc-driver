@@ -2439,13 +2439,13 @@ func visitRows(rows [][]Value, err error) func(func([]Value) error) error {
 // select list over rows. keys, if set, are the rows' ORDER BY keys, already
 // evaluated in order (sortSpillSelect evaluates them while buffering).
 func (e *executor) selectRows(ctx context.Context, plan *selectPlan, sc selectScan, rows []map[string]Value, keys [][]Value, params []Value) ([][]Value, error) {
-	return e.selectRowSource(ctx, plan, sc, len(rows), func(i int) map[string]Value { return rows[i] }, keys, params)
+	return e.selectRowSource(ctx, plan, sc, len(rows), func(i int) map[string]Value { return rows[i] }, keys, params, nil)
 }
 
 // selectRowSource is the shared SELECT finishing pass. read is an indexed row
 // source and may reuse its row map while the evaluator consumes each value.
 func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc selectScan, n int,
-	read func(int) map[string]Value, keys [][]Value, params []Value) ([][]Value, error) {
+	read func(int) map[string]Value, keys [][]Value, params []Value, rankInput *boundedRankOrdinals) ([][]Value, error) {
 	meta, sel, indexSort, pushLimit := plan.meta, plan.sel, sc.indexSort, sc.pushLimit
 	var err error
 	env := e.newEnv(ctx, meta.types(), params)
@@ -2459,7 +2459,7 @@ func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc sel
 	}
 	setRow := func(i int) { env.row, env.winRow = read(i), i }
 	if plan.windowed() {
-		if idx, err = e.applyWindows(env, plan, n, setRow); err != nil {
+		if idx, err = e.applyWindows(env, plan, n, setRow, rankInput); err != nil {
 			return nil, err
 		}
 	}
@@ -2717,7 +2717,7 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	}
 	setRow := func(i int) { env.row, env.aggs, env.winRow = kept[i].rep, kept[i].results, i }
 	if plan.windowed() {
-		if idx, err = e.applyWindows(env, plan, len(kept), setRow); err != nil {
+		if idx, err = e.applyWindows(env, plan, len(kept), setRow, nil); err != nil {
 			return nil, err
 		}
 	}

@@ -179,6 +179,8 @@ type arrowHashScanMetrics struct {
 	positionalDecimalRatioRejected, positionalDecimalRatioFallbacks                                            atomic.Int64
 	positionalDecimalTopKPlans, positionalDecimalTopKInputRows, positionalDecimalTopKRetainedRows              atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
+
+	boundedRankOrdinalInputs atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -479,6 +481,8 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"window_partition_decimal_average_rows":    m.windowPartitionDecimalAverageRows.Load(),
 		"window_partition_decimal_average_results": m.windowPartitionDecimalAverageResults.Load(),
+
+		"bounded_rank_ordinal_inputs": m.boundedRankOrdinalInputs.Load(),
 	}
 	if blocks := m.compactFullJoinOrderBlocks.Load(); blocks != 0 {
 		counters["compact_full_join_order_blocks"] = blocks

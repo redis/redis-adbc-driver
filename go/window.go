@@ -521,10 +521,15 @@ func windowType(w *WindowFunc, cols map[string]ColType, params []ColType) (ColTy
 // applyWindows computes the window functions of a query over its n input
 // rows (setRow(i) points env at row i) and then applies QUALIFY. It returns
 // the rows that remain.
-func (e *executor) applyWindows(env *evalEnv, plan *selectPlan, n int, setRow func(int)) ([]int, error) {
+func (e *executor) applyWindows(env *evalEnv, plan *selectPlan, n int, setRow func(int), rankInput *boundedRankOrdinals) ([]int, error) {
 	env.win = make(map[*WindowFunc][]Value, len(plan.windows))
 	if plan.boundedRank != nil {
-		if kept, handled, err := plan.boundedRank.ranks(env, n, setRow); handled {
+		if rankInput != nil {
+			if kept, handled, err := plan.boundedRank.ranks(env, n, setRow, rankInput); handled {
+				return kept, err
+			}
+		}
+		if kept, handled, err := plan.boundedRank.ranks(env, n, setRow, nil); handled {
 			return kept, err
 		}
 	}
