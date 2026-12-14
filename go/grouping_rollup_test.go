@@ -121,6 +121,22 @@ func TestProjectedPrefixRollup(t *testing.T) {
 	if count := projectedJoinMetrics(t, h, query)["managed_table_join_plans"]; count != 1 {
 		t.Fatalf("expected one projected rollup plan, got %d", count)
 	}
+	const plain = `SELECT * FROM (
+		SELECT l.region,s.line,SUM(COALESCE(s.price*s.units,0)) AS total
+		FROM it_projected_rollup_sales s, it_projected_rollup_labels l
+		WHERE s.k=l.k GROUP BY ROLLUP(l.region,s.line)
+	) q ORDER BY region NULLS LAST,line NULLS LAST,total`
+	t.Setenv(positionalPrefixRollupOption, "0")
+	plainRows, _ := h.query(plain)
+	t.Setenv(positionalPrefixRollupOption, "1")
+	h.expectRows(plain, plainRows...)
+	if m := projectedJoinMetrics(t, h, plain); m["managed_table_join_plans"] != 1 || m["positional_native_rollup_rows"] != 6 {
+		t.Fatalf("plain native rollup did not emit positional rows: %v", m)
+	}
+	h.expectRows(query, want...)
+	if m := projectedJoinMetrics(t, h, query); m["positional_native_rollup_rows"] != 0 {
+		t.Fatalf("GROUPING and casts must retain ordinary projection: %v", m)
+	}
 }
 
 func TestProjectedPrefixRollupAverage(t *testing.T) {
