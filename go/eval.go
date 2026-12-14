@@ -37,6 +37,8 @@ type evalEnv struct {
 	row    map[string]Value
 	types  map[string]ColType
 	params []Value
+	// roundedDecimals is private to a serial SELECT projection.
+	roundedDecimals *roundedDecimalProjection
 	// aggs holds the reduced value of each aggregate call when evaluating
 	// over a group (SELECT items, HAVING and ORDER BY of grouped queries).
 	aggs map[*Func]Value
