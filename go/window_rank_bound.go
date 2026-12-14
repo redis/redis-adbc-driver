@@ -47,12 +47,12 @@ func (e *executor) derivedRankDemand(ctx context.Context, sel *SelectStmt) conte
 }
 
 type boundedRankPlan struct {
-	window    *WindowFunc
-	partition *ColumnRef
-	order     *ColumnRef
-	orderType ColType
-	ordering  planOrder
-	limit     int
+	window                   *WindowFunc
+	partition                *ColumnRef
+	order                    *ColumnRef
+	orderType, partitionType ColType
+	ordering                 planOrder
+	limit                    int
 }
 
 func bindBoundedWindowRank(ctx context.Context, source *SelectStmt, plan *selectPlan) *boundedRankPlan {
@@ -98,7 +98,7 @@ func bindBoundedWindowRank(ctx context.Context, source *SelectStmt, plan *select
 		return nil
 	}
 	return &boundedRankPlan{
-		window: win, partition: partition, order: key, orderType: kCol.Type, limit: demand.limit,
+		window: win, partition: partition, order: key, orderType: kCol.Type, partitionType: pCol.Type, limit: demand.limit,
 		ordering: planOrder{desc: order.Desc, nullsFirst: order.Nulls == NullsFirst, nullsLast: order.Nulls == NullsLast},
 	}
 }
@@ -141,36 +141,75 @@ func (p *boundedRankPlan) compare(a, b Value) int {
 	return c
 }
 
-func (p *boundedRankPlan) ranks(env *evalEnv, n int, setRow func(int)) ([]int, bool, error) {
-	if n > boundedWindowRankRows {
+func (p *boundedRankPlan) ranks(env *evalEnv, n int, setRow func(int), ordinal *boundedRankOrdinals) ([]int, bool, error) {
+	if n > boundedWindowRankRows || ordinal != nil && len(ordinal.rows) != n {
 		return nil, false, nil
 	}
 	keys, ids := make([]Value, n), make([]int, n)
-	partitions := make(map[string]int)
+	var partitions map[string]int
+	var ordinalPartitions map[boundedRankPartition]int
+	if ordinal == nil {
+		partitions = make(map[string]int)
+	} else {
+		ordinalPartitions = make(map[boundedRankPartition]int)
+	}
 	var heaps []*rankThresholdHeap
 	for i := range n {
 		if err := cancelled(env.ctx); err != nil {
 			return nil, true, err
 		}
-		setRow(i)
-		part, err := env.eval(p.partition)
-		if err != nil {
-			return nil, false, nil
+		var part, key Value
+		var err error
+		if ordinal == nil {
+			setRow(i)
+			part, err = env.eval(p.partition)
+			if err != nil {
+				return nil, false, nil
+			}
+			key, err = env.eval(p.order)
+		} else {
+			row := ordinal.rows[i]
+			if len(row) != ordinal.width {
+				return nil, false, nil
+			}
+			part, key = row[ordinal.partition], row[ordinal.order]
+			if !part.Null && part.T != p.partitionType {
+				return nil, false, nil
+			}
 		}
-		key, err := env.eval(p.order)
 		if err != nil || !key.Null && (key.T.Alias != "" || p.orderType.Kind == KindDecimal &&
 			(key.T.Kind != KindDecimal || key.T.Scale != p.orderType.Scale || key.D == nil) ||
 			p.orderType.Kind.isInteger() && !key.T.Kind.isInteger()) {
 			return nil, false, nil
 		}
-		label := rowKey([]Value{part})
-		id, ok := partitions[label]
+		var label string
+		var typed boundedRankPartition
+		var id int
+		var ok bool
+		if ordinal == nil {
+			label = rowKey([]Value{part})
+			id, ok = partitions[label]
+		} else {
+			typed = boundedRankPartition{null: part.Null}
+			if !part.Null {
+				if p.partitionType.Kind == KindString {
+					typed.text = part.S
+				} else {
+					typed.integer = part.I
+				}
+			}
+			id, ok = ordinalPartitions[typed]
+		}
 		if !ok {
 			if len(heaps) == boundedWindowRankPartitions {
 				return nil, false, nil
 			}
 			id = len(heaps)
-			partitions[label] = id
+			if ordinal == nil {
+				partitions[label] = id
+			} else {
+				ordinalPartitions[typed] = id
+			}
 			heaps = append(heaps, &rankThresholdHeap{plan: p})
 		}
 		keys[i], ids[i] = key, id
@@ -209,6 +248,9 @@ func (p *boundedRankPlan) ranks(env *evalEnv, n int, setRow func(int)) ([]int, b
 	if m, _ := env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 		m.boundedRankInputs.Add(int64(n))
 		m.boundedRankRows.Add(int64(len(keep)))
+		if ordinal != nil {
+			m.boundedRankOrdinalInputs.Add(int64(n))
+		}
 	}
 	return keep, true, nil
 }

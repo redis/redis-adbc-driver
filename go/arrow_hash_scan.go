@@ -141,7 +141,7 @@ type arrowHashScanMetrics struct {
 	groupedSumPivots                                                                                           atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	joinedScalarAverageRows, joinedScalarAverageKeys                                                           atomic.Int64
-	boundedRankInputs, boundedRankRows                                                                         atomic.Int64
+	boundedRankInputs, boundedRankRows, boundedRankOrdinalInputs                                               atomic.Int64
 	materializedMaxJoinKeys                                                                                    atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
@@ -374,6 +374,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"joined_scalar_average_rows":           m.joinedScalarAverageRows.Load(),
 		"joined_scalar_average_keys":           m.joinedScalarAverageKeys.Load(),
 		"bounded_rank_inputs":                  m.boundedRankInputs.Load(),
+		"bounded_rank_ordinal_inputs":          m.boundedRankOrdinalInputs.Load(),
 		"bounded_rank_rows":                    m.boundedRankRows.Load(),
 		"materialized_max_join_keys":           m.materializedMaxJoinKeys.Load(),
 		"star_range_demands":                   m.starRangeDemands.Load(),

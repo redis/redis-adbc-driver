@@ -1714,7 +1714,7 @@ func (e *executor) selectWithoutTable(ctx context.Context, plan *selectPlan, par
 	}
 	if plan.windowed() {
 		// Windows over the single row.
-		keep, err := e.applyWindows(env, plan, 1, func(int) {})
+		keep, err := e.applyWindows(env, plan, 1, func(int) {}, nil)
 		if err != nil || len(keep) == 0 {
 			return nil, err
 		}

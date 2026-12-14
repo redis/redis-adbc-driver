@@ -72,10 +72,14 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 	var count int
 	var read func(int) map[string]Value
 	var joined bool
+	var rankInput *boundedRankOrdinals
 	if held, ok := heldPositionalRelation(req.meta); ok {
 		count = len(held.rows)
 		if count < 128 || !arrowReadOptimizationEnabled("REDIS_POSITIONAL_SELECT") {
 			return nil, false, nil
+		}
+		if plan.boundedRank != nil && req.where.residual == nil {
+			rankInput = plan.boundedRank.bindOrdinals(held)
 		}
 		scratch := make(map[string]Value, len(held.names))
 		read = func(i int) map[string]Value {
@@ -138,7 +142,7 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 		})
 		return rows, true, err
 	}
-	rows, err := e.selectRowSource(ctx, plan, sc, count, read, nil, params)
+	rows, err := e.selectRowSource(ctx, plan, sc, count, read, nil, params, rankInput)
 	return rows, true, err
 }
 
