@@ -1,0 +1,266 @@
+{
+  "canonical_source_tables": 24,
+  "cases": [
+    {
+      "flag": "0",
+      "query_sha256": "26cf1d7a6d806e57a5302d3affd79fef15c594f2673000bacc03c651e517127b",
+      "result_sha256": "56db07cf847dd8634e83084601c3e52410d3d2cc73ed73abbf6f2ba118057469",
+      "rows": 100,
+      "timed_seconds": [
+        0.23222207799994976,
+        0.23094480499997871,
+        0.2316929410000057
+      ],
+      "untimed_allocated_bytes": 96501096,
+      "work": [
+        {
+          "ipc_bytes": 2728960,
+          "managed_local_integer_or_plans": 0,
+          "segment_range_count_pages": 0,
+          "segment_range_count_reply_bytes": 0,
+          "segment_range_count_rows": 0,
+          "weighted_average_rollup_groups": 0,
+          "weighted_average_rollup_keys": 0,
+          "weighted_average_rollup_plans": 0,
+          "wire_batches": 13
+        },
+        {
+          "ipc_bytes": 2728960,
+          "managed_local_integer_or_plans": 0,
+          "segment_range_count_pages": 0,
+          "segment_range_count_reply_bytes": 0,
+          "segment_range_count_rows": 0,
+          "weighted_average_rollup_groups": 0,
+          "weighted_average_rollup_keys": 0,
+          "weighted_average_rollup_plans": 0,
+          "wire_batches": 13
+        },
+        {
+          "ipc_bytes": 2728960,
+          "managed_local_integer_or_plans": 0,
+          "segment_range_count_pages": 0,
+          "segment_range_count_reply_bytes": 0,
+          "segment_range_count_rows": 0,
+          "weighted_average_rollup_groups": 0,
+          "weighted_average_rollup_keys": 0,
+          "weighted_average_rollup_plans": 0,
+          "wire_batches": 13
+        },
+        {
+          "ipc_bytes": 2728960,
+          "managed_local_integer_or_plans": 0,
+          "segment_range_count_pages": 0,
+          "segment_range_count_reply_bytes": 0,
+          "segment_range_count_rows": 0,
+          "weighted_average_rollup_groups": 0,
+          "weighted_average_rollup_keys": 0,
+          "weighted_average_rollup_plans": 0,
+          "wire_batches": 13
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "26cf1d7a6d806e57a5302d3affd79fef15c594f2673000bacc03c651e517127b",
+      "result_sha256": "56db07cf847dd8634e83084601c3e52410d3d2cc73ed73abbf6f2ba118057469",
+      "rows": 100,
+      "timed_seconds": [
+        0.039828483000007964,
+        0.039975213000047916,
+        0.03949366399996279
+      ],
+      "untimed_allocated_bytes": 18134936,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "managed_local_integer_or_plans": 1,
+          "segment_range_count_pages": 12,
+          "segment_range_count_reply_bytes": 480,
+          "segment_range_count_rows": 98304,
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1,
+          "wire_batches": 1
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_local_integer_or_plans": 1,
+          "segment_range_count_pages": 12,
+          "segment_range_count_reply_bytes": 480,
+          "segment_range_count_rows": 98304,
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1,
+          "wire_batches": 1
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_local_integer_or_plans": 1,
+          "segment_range_count_pages": 12,
+          "segment_range_count_reply_bytes": 480,
+          "segment_range_count_rows": 98304,
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1,
+          "wire_batches": 1
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_local_integer_or_plans": 1,
+          "segment_range_count_pages": 12,
+          "segment_range_count_reply_bytes": 480,
+          "segment_range_count_rows": 98304,
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1,
+          "wire_batches": 1
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "26cf1d7a6d806e57a5302d3affd79fef15c594f2673000bacc03c651e517127b",
+      "result_sha256": "56db07cf847dd8634e83084601c3e52410d3d2cc73ed73abbf6f2ba118057469",
+      "rows": 100,
+      "timed_seconds": [
+        0.04070876900004805,
+        0.03799197500001128,
+        0.0396425479999607
+      ],
+      "untimed_allocated_bytes": 18129768,
+      "work": [
+        {
+          "ipc_bytes": 0,
+          "managed_local_integer_or_plans": 1,
+          "segment_range_count_pages": 12,
+          "segment_range_count_reply_bytes": 480,
+          "segment_range_count_rows": 98304,
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1,
+          "wire_batches": 1
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_local_integer_or_plans": 1,
+          "segment_range_count_pages": 12,
+          "segment_range_count_reply_bytes": 480,
+          "segment_range_count_rows": 98304,
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1,
+          "wire_batches": 1
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_local_integer_or_plans": 1,
+          "segment_range_count_pages": 12,
+          "segment_range_count_reply_bytes": 480,
+          "segment_range_count_rows": 98304,
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1,
+          "wire_batches": 1
+        },
+        {
+          "ipc_bytes": 0,
+          "managed_local_integer_or_plans": 1,
+          "segment_range_count_pages": 12,
+          "segment_range_count_reply_bytes": 480,
+          "segment_range_count_rows": 98304,
+          "weighted_average_rollup_groups": 201,
+          "weighted_average_rollup_keys": 24,
+          "weighted_average_rollup_plans": 1,
+          "wire_batches": 1
+        }
+      ]
+    },
+    {
+      "flag": "0",
+      "query_sha256": "26cf1d7a6d806e57a5302d3affd79fef15c594f2673000bacc03c651e517127b",
+      "result_sha256": "56db07cf847dd8634e83084601c3e52410d3d2cc73ed73abbf6f2ba118057469",
+      "rows": 100,
+      "timed_seconds": [
+        0.22969109999996817,
+        0.22885453300000336,
+        0.23245577800003048
+      ],
+      "untimed_allocated_bytes": 96533520,
+      "work": [
+        {
+          "ipc_bytes": 2728960,
+          "managed_local_integer_or_plans": 0,
+          "segment_range_count_pages": 0,
+          "segment_range_count_reply_bytes": 0,
+          "segment_range_count_rows": 0,
+          "weighted_average_rollup_groups": 0,
+          "weighted_average_rollup_keys": 0,
+          "weighted_average_rollup_plans": 0,
+          "wire_batches": 13
+        },
+        {
+          "ipc_bytes": 2728960,
+          "managed_local_integer_or_plans": 0,
+          "segment_range_count_pages": 0,
+          "segment_range_count_reply_bytes": 0,
+          "segment_range_count_rows": 0,
+          "weighted_average_rollup_groups": 0,
+          "weighted_average_rollup_keys": 0,
+          "weighted_average_rollup_plans": 0,
+          "wire_batches": 13
+        },
+        {
+          "ipc_bytes": 2728960,
+          "managed_local_integer_or_plans": 0,
+          "segment_range_count_pages": 0,
+          "segment_range_count_reply_bytes": 0,
+          "segment_range_count_rows": 0,
+          "weighted_average_rollup_groups": 0,
+          "weighted_average_rollup_keys": 0,
+          "weighted_average_rollup_plans": 0,
+          "wire_batches": 13
+        },
+        {
+          "ipc_bytes": 2728960,
+          "managed_local_integer_or_plans": 0,
+          "segment_range_count_pages": 0,
+          "segment_range_count_reply_bytes": 0,
+          "segment_range_count_rows": 0,
+          "weighted_average_rollup_groups": 0,
+          "weighted_average_rollup_keys": 0,
+          "weighted_average_rollup_plans": 0,
+          "wire_batches": 13
+        }
+      ]
+    }
+  ],
+  "cleanup": {
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "focused_go_tests": [
+    "TestArrowWeightedAverageRollupLive",
+    "TestWeightedRollupCastBounds",
+    "TestWeightedRollupStatesPreserveExactAverageAndNulls",
+    "TestWeightedRollupTailRequiresSoleEquality"
+  ],
+  "four_engine_validation": true,
+  "gate": "REDIS_ARROW_WEIGHTED_AVERAGE_ROLLUP",
+  "postgresql_full_fetch_median_ms": 27.473965000012868,
+  "projection_sha256": "1ce7e5c22848e32a50234e32ac039e80ed33c35d54bd7d5a669e9c4131561537",
+  "query": 18,
+  "redis_full_fetch_median_ms": {
+    "0": 231.3188729999922,
+    "1": 39.73551549998433
+  },
+  "revision": {
+    "driver_source_commit": "e339ff8219c21b95bc80b9d3754c4985a202daea",
+    "module_binary_sha256": "54805e722f9f3f61eadd779a9a9e859364fb7fe106a05df581eab87e08682e86",
+    "module_source_commit": "751891724886b11dad788717fd7e646c780d377d"
+  },
+  "suite": "tpcds"
+}

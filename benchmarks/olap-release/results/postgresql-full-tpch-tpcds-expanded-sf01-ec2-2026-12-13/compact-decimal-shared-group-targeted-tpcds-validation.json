@@ -1,0 +1,248 @@
+{
+  "canonical_source_tables": 24,
+  "cases": [
+    {
+      "flag": "0",
+      "query_sha256": "bd480c7fac1cfb2a1f27957e990326f333551989d88cc132eb6ec86d1fba00a1",
+      "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+      "rows": 0,
+      "timed_seconds": [
+        0.33321025500004,
+        0.323559758999977,
+        0.3280695380000225
+      ],
+      "untimed_allocated_bytes": 127807448,
+      "work": [
+        {
+          "compact_shared_decimal_groups": 0,
+          "compact_shared_decimal_plans": 0,
+          "ipc_bytes": 8660800,
+          "managed_join_driver_fixed_refusals": 1,
+          "managed_join_drop_attempts": 1,
+          "managed_join_drop_released": 1,
+          "reused_grouped_derived": 1,
+          "wire_batches": 78
+        },
+        {
+          "compact_shared_decimal_groups": 0,
+          "compact_shared_decimal_plans": 0,
+          "ipc_bytes": 8660800,
+          "managed_join_driver_fixed_refusals": 1,
+          "managed_join_drop_attempts": 1,
+          "managed_join_drop_released": 1,
+          "reused_grouped_derived": 1,
+          "wire_batches": 78
+        },
+        {
+          "compact_shared_decimal_groups": 0,
+          "compact_shared_decimal_plans": 0,
+          "ipc_bytes": 8660800,
+          "managed_join_driver_fixed_refusals": 1,
+          "managed_join_drop_attempts": 1,
+          "managed_join_drop_released": 1,
+          "reused_grouped_derived": 1,
+          "wire_batches": 78
+        },
+        {
+          "compact_shared_decimal_groups": 0,
+          "compact_shared_decimal_plans": 0,
+          "ipc_bytes": 8660800,
+          "managed_join_driver_fixed_refusals": 1,
+          "managed_join_drop_attempts": 1,
+          "managed_join_drop_released": 1,
+          "reused_grouped_derived": 1,
+          "wire_batches": 78
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "bd480c7fac1cfb2a1f27957e990326f333551989d88cc132eb6ec86d1fba00a1",
+      "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+      "rows": 0,
+      "timed_seconds": [
+        0.03231731400001081,
+        0.03167398099998309,
+        0.03584447899999077
+      ],
+      "untimed_allocated_bytes": 10973216,
+      "work": [
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1,
+          "ipc_bytes": 1224,
+          "managed_join_driver_fixed_refusals": 0,
+          "managed_join_drop_attempts": 0,
+          "managed_join_drop_released": 0,
+          "reused_grouped_derived": 1,
+          "wire_batches": 4
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1,
+          "ipc_bytes": 1224,
+          "managed_join_driver_fixed_refusals": 0,
+          "managed_join_drop_attempts": 0,
+          "managed_join_drop_released": 0,
+          "reused_grouped_derived": 1,
+          "wire_batches": 4
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1,
+          "ipc_bytes": 1224,
+          "managed_join_driver_fixed_refusals": 0,
+          "managed_join_drop_attempts": 0,
+          "managed_join_drop_released": 0,
+          "reused_grouped_derived": 1,
+          "wire_batches": 4
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1,
+          "ipc_bytes": 1224,
+          "managed_join_driver_fixed_refusals": 0,
+          "managed_join_drop_attempts": 0,
+          "managed_join_drop_released": 0,
+          "reused_grouped_derived": 1,
+          "wire_batches": 4
+        }
+      ]
+    },
+    {
+      "flag": "1",
+      "query_sha256": "bd480c7fac1cfb2a1f27957e990326f333551989d88cc132eb6ec86d1fba00a1",
+      "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+      "rows": 0,
+      "timed_seconds": [
+        0.03275901199998543,
+        0.03176450699999123,
+        0.03201161600003388
+      ],
+      "untimed_allocated_bytes": 10947944,
+      "work": [
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1,
+          "ipc_bytes": 1224,
+          "managed_join_driver_fixed_refusals": 0,
+          "managed_join_drop_attempts": 0,
+          "managed_join_drop_released": 0,
+          "reused_grouped_derived": 1,
+          "wire_batches": 4
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1,
+          "ipc_bytes": 1224,
+          "managed_join_driver_fixed_refusals": 0,
+          "managed_join_drop_attempts": 0,
+          "managed_join_drop_released": 0,
+          "reused_grouped_derived": 1,
+          "wire_batches": 4
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1,
+          "ipc_bytes": 1224,
+          "managed_join_driver_fixed_refusals": 0,
+          "managed_join_drop_attempts": 0,
+          "managed_join_drop_released": 0,
+          "reused_grouped_derived": 1,
+          "wire_batches": 4
+        },
+        {
+          "compact_shared_decimal_groups": 1605,
+          "compact_shared_decimal_plans": 1,
+          "ipc_bytes": 1224,
+          "managed_join_driver_fixed_refusals": 0,
+          "managed_join_drop_attempts": 0,
+          "managed_join_drop_released": 0,
+          "reused_grouped_derived": 1,
+          "wire_batches": 4
+        }
+      ]
+    },
+    {
+      "flag": "0",
+      "query_sha256": "bd480c7fac1cfb2a1f27957e990326f333551989d88cc132eb6ec86d1fba00a1",
+      "result_sha256": "3fe4a92ad75f98888c0fdc32304e33df0191042a9f85c4d1c59ea2ca284412c0",
+      "rows": 0,
+      "timed_seconds": [
+        0.32680638699997644,
+        0.3265597700000171,
+        0.3266633640000123
+      ],
+      "untimed_allocated_bytes": 127968608,
+      "work": [
+        {
+          "compact_shared_decimal_groups": 0,
+          "compact_shared_decimal_plans": 0,
+          "ipc_bytes": 8660800,
+          "managed_join_driver_fixed_refusals": 1,
+          "managed_join_drop_attempts": 1,
+          "managed_join_drop_released": 1,
+          "reused_grouped_derived": 1,
+          "wire_batches": 78
+        },
+        {
+          "compact_shared_decimal_groups": 0,
+          "compact_shared_decimal_plans": 0,
+          "ipc_bytes": 8660800,
+          "managed_join_driver_fixed_refusals": 1,
+          "managed_join_drop_attempts": 1,
+          "managed_join_drop_released": 1,
+          "reused_grouped_derived": 1,
+          "wire_batches": 78
+        },
+        {
+          "compact_shared_decimal_groups": 0,
+          "compact_shared_decimal_plans": 0,
+          "ipc_bytes": 8660800,
+          "managed_join_driver_fixed_refusals": 1,
+          "managed_join_drop_attempts": 1,
+          "managed_join_drop_released": 1,
+          "reused_grouped_derived": 1,
+          "wire_batches": 78
+        },
+        {
+          "compact_shared_decimal_groups": 0,
+          "compact_shared_decimal_plans": 0,
+          "ipc_bytes": 8660800,
+          "managed_join_driver_fixed_refusals": 1,
+          "managed_join_drop_attempts": 1,
+          "managed_join_drop_released": 1,
+          "reused_grouped_derived": 1,
+          "wire_batches": 78
+        }
+      ]
+    }
+  ],
+  "cleanup": {
+    "residual_root_volume_states": [],
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "focused_go_tests": [
+    "TestArrowCompactSharedDecimalGroups",
+    "TestCompactGroupedJoinMergesNumericPartials",
+    "TestCompactGroupedJoinSumChecksIntegerOverflow",
+    "TestCompactSharedDecimalGroupPayloadBudget"
+  ],
+  "four_engine_validation": true,
+  "gate": "REDIS_ARROW_COMPACT_SHARED_DECIMAL_GROUPS",
+  "postgresql_full_fetch_median_ms": 74.331,
+  "projection_sha256": "139f99c396487715f90f3bb94781e8078d19a28d259d59bddc617d0012863a76",
+  "query": 65,
+  "redis_full_fetch_median_ms": {
+    "0": 326.735,
+    "1": 32.164
+  },
+  "revision": {
+    "driver_source_commit": "39db19ff07ed15ec4243c06bfae0b9451cbaf481",
+    "module_binary_sha256": "95712efff19187cb581e4f9cb177a2dbaa896dd88f23c2eca70489b299d41939",
+    "module_source_commit": "1997037c80eb150ea27fdeb427ffbb3f430d7de0"
+  },
+  "suite": "tpcds"
+}
