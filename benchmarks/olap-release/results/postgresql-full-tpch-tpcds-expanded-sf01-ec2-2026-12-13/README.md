@@ -6,10 +6,10 @@ December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 q
 
 | Suite | Redis | PostgreSQL | Queries within margin |
 | --- | ---: | ---: | ---: |
-| [TPC-H](wide-probe-pipeline-paired-tpch-timings.csv) | 0.804 s | 1.129 s | 16/22 |
+| [TPC-H](unprofiled-build-reservation-sequential-tpch-timings.csv) | 0.783 s | 1.113 s | 17/22 |
 | [TPC-DS](ratio-v15-positional-rollup-paired-tpcds-timings.csv) | 15.249 s | 35.295 s | 47/99 |
 
-All 121 queries validated. The two Redis totals met the suite targets and 63 queries met the per-query margin. Across the 98 TPC-DS queries excluding Q4, Redis took 12.059 s and PostgreSQL took 14.195 s. [TPC-H validation](wide-probe-pipeline-paired-tpch-validation.json), [TPC-DS validation](ratio-v15-positional-rollup-paired-tpcds-validation.json)
+All 121 queries validated. The two Redis totals met the suite targets and 64 queries met the per-query margin. Across the 98 TPC-DS queries excluding Q4, Redis took 12.059 s and PostgreSQL took 14.195 s. [TPC-H validation](unprofiled-build-reservation-sequential-tpch-validation.json), [TPC-DS validation](ratio-v15-positional-rollup-paired-tpcds-validation.json)
 
 ## Full-suite measurement history
 
@@ -40,6 +40,7 @@ All 121 queries validated. The two Redis totals met the suite targets and 63 que
 | Grouped decimal SUM and integer anchor, driver `ee718171`, module `086b1d6f` | TPC-H | 0.823 s | 0.818 s | 1.134 s | 15/22 |
 | Native Decimal SUM top-K, driver `68775b61`, module `086b1d6f` | TPC-H | 0.813 s | 0.812 s | 1.132 s | 16/22 |
 | Wider native probe pipelines, driver `fe816089`, module `086b1d6f` | TPC-H | 0.818 s | 0.804 s | 1.129 s | 16/22 |
+| Unprofiled native build reservation, driver `fe816089`, modules `92214576` and `799cc294` | TPC-H | 0.780 s | 0.783 s | 1.113 s | 17/22 |
 | Same-fixture rollup, sales and returns, and integer range reductions, driver `122ff77f`, module `2ca6edc0` | TPC-DS | 24.170 s | 23.022 s | 35.552 s | 28/99 |
 | Release abandoned native table join plans, driver `cebe5f6a`, module `1997037c` | TPC-DS | 21.117 s | 19.780 s | 35.538 s | 31/99 |
 | Native local integer disjunctions, driver `3b966cf0`, module `75189172` | TPC-DS | 19.649 s | 19.040 s | 35.597 s | 32/99 |
@@ -53,6 +54,8 @@ All 121 queries validated. The two Redis totals met the suite targets and 63 que
 | Pinned membership and bounded positional sort, driver `9745e29a`, module `3c75d3c0` | TPC-DS | 15.898 s | 15.894 s | 35.536 s | 44/99 |
 | Native rollup interning and shared partition Decimal averages, driver `b1d9a9b2`, module `3c75d3c0` | TPC-DS | 15.441 s | 15.485 s | 35.408 s | 44/99 |
 | Guarded decimal ratios, typed compact keys and positional native rollup, driver `0d72af76`, module `b47ae495` | TPC-DS | 15.389 s | 15.249 s | 35.295 s | 47/99 |
+
+The unprofiled TPC-H comparison loaded the same source bytes and physical projection twice on one dedicated host, first with build reservation disabled and then with it enabled. Q12 improved from 34.023 to 26.322 ms. PostgreSQL took 24.967 and 29.813 ms in the two phases. Q12 was the only query to enter the margin and would also clear the first phase’s PostgreSQL threshold. All eight source tables matched, every engine reproduced all 88 result digests, and Q5, Q10, Q12 and Q16 preserved their expected native routes. Both module binaries passed the selected Arm64 Rust check and Software packaging. All 47 Go checks passed. The report recovered those checks from the completed original command after a local exporter error. [Validation record](unprofiled-build-reservation-sequential-tpch-validation.json), [timing CSV](unprofiled-build-reservation-sequential-tpch-timings.csv), [module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/83)
 
 The per-query margin is the larger of 20% and 5 ms above PostgreSQL. The overall comparison also requires both Redis suite totals to equal or beat PostgreSQL. The expanded profile is held constant between its baseline and candidate. The canonical profile is a separate historical comparison.
 
@@ -251,6 +254,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Add the catalog channel with the wider dimension gate | TPC-DS Q5 | 1,578.226 ms | 71.699 ms | 37.664 ms |
 | Add the catalog channel with ordinary deferred fallback preserved | TPC-DS Q5 | 126.183 ms | 74.503 ms | 39.957 ms |
 | Collect two bounded dimension demands before a deferred UNION | TPC-DS Q54 | 163.283 ms | 53.535 ms | 16.981 ms |
+| Use typed hash keys in two three-column materialized LEFT joins | TPC-DS Q78 | 618.760 ms | 565.377 ms | 381.113 ms |
 | Apply positive membership to native grouped results | TPC-DS Q33 | 243.515 ms | 135.203 ms | 39.999 ms |
 | Restore native grouped membership with two projected fields | TPC-DS Q33 | 241.766 ms | 138.843 ms | 37.832 ms |
 | Test positive membership on grouped item results | TPC-DS Q56 | 104.425 ms | 104.381 ms | 32.259 ms |
@@ -441,6 +445,8 @@ The catalog follow-up kept the store path enabled and projected one additional r
 The corrected catalog pair kept the same key projected and preserved ordinary deferred UNION filtering when the native path declined. With the store route enabled in both settings, Q5 fell from 126.183 to 74.503 ms against PostgreSQL at 39.957 ms and remained 26.555 ms outside the margin. The candidate raised native arms from two to four, cut exchanges from eleven to nine, decoded 907 rows instead of 2,558 and cut IPC from 479,056 to 155,008 bytes. Both settings returned all 100 ordered rows. The four validators, all 24 canonical input checks and three focused Go tests passed, including the live ordinary-fallback check. [Targeted validation record](native-four-sum-catalog-deferred-view-targeted-tpcds-q5-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1118)
 
 Q54 collected two independent dimension sets before reading its deferred UNION. The 31 date and 47 item keys gave a product of 1,457 against the 2,048-row planning bound. Redis moved from 163.283 to 53.535 ms against PostgreSQL at 16.981 ms and remained outside the margin. The independent PostgreSQL read verified 131 catalog matches, 84 web matches, 186 customer CTE rows and the empty revenue CTE. The driver decoded 444 rows instead of 8,046. Arrow IPC fell from 1,218,560 to 110,872 bytes, exchanges from 14 to eleven and median allocation from 72.145 MB to 15.779 MB. All four validators matched the empty result, all 24 canonical inputs matched and seven focused Go tests passed. [Targeted validation record](deferred-union-two-dimensions-targeted-tpcds-q54-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1124)
+
+Q78 used typed hash keys for its two three-column materialized LEFT joins. Redis fell from 618.760 to 565.377 ms against PostgreSQL at 381.113 ms and remained outside the margin. The candidate processed 137,794 join input rows. The independent PostgreSQL query verified 49,638 store, 12,981 web and 25,537 catalog groups for 2000. Both settings kept three compact anti-group plans, 28 probe pages and six exchanges. Median allocation fell from 465.805 MB to 452.431 MB in separate untimed reads. All 100 ordered rows, all four validators, 24 canonical inputs and three focused Go checks passed. [Targeted validation record](fixed-width-triple-materialized-join-targeted-tpcds-q78-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1125)
 
 The Q10 typed decimal merge handled 7,065 partials across 3,767 groups. The query moved from 70.071 to 63.821 ms against PostgreSQL at 49.283 ms. The native probe inventory and 3,298 memo hits were identical. Separate exact reads measured native partial merge at 25.307 and 18.803 ms. Q5 retained the ordinary merge and served as the negative control. Both queries passed all four validators and an independent PostgreSQL comparison. The Go package compiled and its eligibility test passed. Its next test panicked when formatting a matched typed NULL decimal, before the other two selectors ran. [Targeted validation record](native-grouped-decimal-merge-targeted-tpch-validation.json)
 
