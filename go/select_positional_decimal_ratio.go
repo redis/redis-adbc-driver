@@ -9,6 +9,7 @@ import (
 )
 
 const positionalDecimalRatioOption = "REDIS_POSITIONAL_DECIMAL_RATIO"
+const positionalStandaloneDecimalRatioOption = "REDIS_POSITIONAL_STANDALONE_DECIMAL_RATIO"
 const positionalRatioMaxScale = 18
 const positionalRatioMaxBits = 72
 
@@ -34,15 +35,21 @@ func positionalRatioBinary(expr Expr, op string) (*Binary, bool) {
 }
 
 func bindPositionalDecimalRatio(plan *selectPlan, meta *tableMeta, residual Expr) *positionalDecimalRatio {
-	if os.Getenv(positionalDecimalRatioOption) != "1" || plan.aggregate || plan.windowed() ||
+	conjunction, hasPrefix := positionalRatioBinary(residual, "AND")
+	option := positionalStandaloneDecimalRatioOption
+	if hasPrefix {
+		option = positionalDecimalRatioOption
+	}
+	if os.Getenv(option) != "1" || plan.aggregate || plan.windowed() ||
 		plan.grouping != nil || plan.hasCorrelated() {
 		return nil
 	}
-	conjunction, ok := positionalRatioBinary(residual, "AND")
-	if !ok {
-		return nil
+	var prefix Expr
+	comparisonExpr := residual
+	if hasPrefix {
+		prefix, comparisonExpr = conjunction.L, conjunction.R
 	}
-	comparison, ok := positionalRatioBinary(conjunction.R, ">")
+	comparison, ok := positionalRatioBinary(comparisonExpr, ">")
 	if !ok {
 		return nil
 	}
@@ -103,7 +110,7 @@ func bindPositionalDecimalRatio(plan *selectPlan, meta *tableMeta, residual Expr
 		return nil
 	}
 	return &positionalDecimalRatio{
-		prefix: conjunction.L, comparison: comparison, sales: sales.Name, average: average.Name,
+		prefix: prefix, comparison: comparison, sales: sales.Name, average: average.Name,
 	}
 }
 
@@ -150,13 +157,17 @@ func (p *positionalDecimalRatio) prove(sales, average Value) (pass, used bool) {
 }
 
 func (p *positionalDecimalRatio) eval(env *evalEnv) (Value, error) {
-	prefix, err := env.eval(p.prefix)
-	if err != nil {
-		return Value{}, err
-	}
-	left, known := truthy(prefix)
-	if known && !left {
-		return boolValue(false), nil
+	known := true
+	if p.prefix != nil {
+		prefix, err := env.eval(p.prefix)
+		if err != nil {
+			return Value{}, err
+		}
+		var left bool
+		left, known = truthy(prefix)
+		if known && !left {
+			return boolValue(false), nil
+		}
 	}
 	if known {
 		if pass, used := p.prove(env.row[p.sales], env.row[p.average]); used {

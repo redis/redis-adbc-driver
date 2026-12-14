@@ -153,3 +153,53 @@ func TestPositionalDecimalRatioRefusesDifferentExpressions(t *testing.T) {
 		t.Fatal("admitted a column with different SQL type identity")
 	}
 }
+
+func TestPositionalStandaloneDecimalRatioHeldEvaluation(t *testing.T) {
+	input := positionalDecimalOrderInputs()
+	average := positionalRatioTestDecimal("1000", 1)
+	for _, row := range input {
+		row[1], row[2] = average, average
+	}
+	input[0][1] = positionalRatioTestDecimal("1500", 1)
+	input[2][1] = positionalRatioTestDecimal("1149", 1) // within the rounding fallback band
+	input[3][1] = nullValue(average.T)
+	input[4][2] = positionalRatioTestDecimal("0", 1)
+	input[5][2] = positionalRatioTestDecimal("-1000", 1)
+	input[6][2] = nullValue(average.T)
+
+	plan, sc := positionalDecimalOrderFixture(t, input, 10)
+	const standalone = `SELECT id FROM held WHERE CASE WHEN average>0
+		THEN ABS(amount-average)/average ELSE NULL END > 0.1`
+	plan.sel.Where = positionalRatioTestPlan(t, standalone).Where
+	sc.req.where.residual = plan.sel.Where
+	t.Setenv("REDIS_POSITIONAL_SELECT", "1")
+	t.Setenv(positionalDecimalRatioOption, "1")
+	var ordinary [][]Value
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv(positionalStandaloneDecimalRatioOption, mode)
+		metrics := &arrowHashScanMetrics{}
+		ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
+		var e executor
+		rows, used, err := e.selectPositional(ctx, plan, sc, nil)
+		if err != nil || !used || len(rows) != 2 || rows[0][0].I != 2 || rows[1][0].I != 0 {
+			t.Fatalf("mode %s: rows=%v used=%t err=%v", mode, rows, used, err)
+		}
+		if mode == "0" {
+			ordinary = rows
+			if metrics.positionalDecimalRatioPlans.Load() != 0 {
+				t.Fatal("conjunctive gate admitted a standalone comparison")
+			}
+			continue
+		}
+		if !reflect.DeepEqual(rows, ordinary) || metrics.positionalDecimalRatioPlans.Load() != 1 ||
+			metrics.positionalDecimalRatioAccepted.Load() != 1 || metrics.positionalDecimalRatioRejected.Load() != int64(len(input)-6) ||
+			metrics.positionalDecimalRatioFallbacks.Load() != 5 {
+			t.Fatalf("wrong differential result or counters: %v, %s", rows, metrics.json())
+		}
+	}
+	t.Setenv(positionalDecimalRatioOption, "0")
+	conjunctive := positionalRatioTestPlan(t, positionalRatioSQL).Where
+	if bindPositionalDecimalRatio(plan, sc.req.meta, conjunctive) != nil {
+		t.Fatal("standalone gate admitted a conjunctive comparison")
+	}
+}
