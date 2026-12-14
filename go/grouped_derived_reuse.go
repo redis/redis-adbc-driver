@@ -11,6 +11,17 @@ import (
 
 const groupedDerivedReuseLimit = 4
 
+const compactSharedDecimalGroupsOption = "REDIS_ARROW_COMPACT_SHARED_DECIMAL_GROUPS"
+
+type compactSharedDecimalGroupsKey struct{}
+
+func compactSharedDecimalGroupsContext(ctx context.Context, plan *selectPlan) context.Context {
+	if os.Getenv(compactSharedDecimalGroupsOption) != "1" {
+		return ctx
+	}
+	return context.WithValue(ctx, compactSharedDecimalGroupsKey{}, plan)
+}
+
 type groupedDerivedMaterialization struct {
 	pin  *snapshotPin
 	plan *selectPlan
