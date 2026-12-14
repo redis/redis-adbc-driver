@@ -131,7 +131,20 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 	if groups, used, err := e.arrowIntegerRangeGroupedJoin(ctx, plan, wp, aggs, params); used || err != nil {
 		return groups, used, err
 	}
-	if groups, used, err := e.arrowSegmentTableJoinGroups(ctx, plan, wp, aggs, params, nil, windowRows, nil, nil); used || err != nil {
+	// Keep one DATE subquery evaluation for either experimental route.
+	lowered := wp
+	if !wp.none && wp.keys == nil && e.managedSegmentStarAvailable(ctx) &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_STAR_JOIN") {
+		where := arrowWherePredicate(wp)
+		if predicate := e.lowerArrowDateMembership(ctx, plan.meta, where, params); predicate != where {
+			lowered.original, lowered.residual = nil, predicate
+		}
+	}
+	nativeWhere := wp
+	if arrowNativeDateMembershipEnabled() {
+		nativeWhere = lowered
+	}
+	if groups, used, err := e.arrowSegmentTableJoinGroups(ctx, plan, nativeWhere, aggs, params, nil, windowRows, nil, nil); used || err != nil {
 		return groups, used, err
 	}
 	if groups, used, err := e.arrowOuterFactFixedSums(ctx, plan, wp, aggs, params); used || err != nil {
@@ -146,7 +159,7 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 	if groups, used, err := e.arrowSingletonCrossGroupedJoin(ctx, plan, wp, aggs, params); used || err != nil {
 		return groups, used, err
 	}
-	return e.arrowPreparedStarAggregate(ctx, plan, wp, aggs, params, false)
+	return e.arrowPreparedStarAggregate(ctx, plan, lowered, aggs, params, false)
 }
 
 func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, segmentOnly bool) ([]aggGroup, bool, error) {
