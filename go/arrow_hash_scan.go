@@ -81,7 +81,7 @@ type arrowHashScanMetrics struct {
 	managedJoinPrepareUnavailable, managedJoinProbeUnavailable                                                 atomic.Int64
 	managedJoinDriverFixedRefusals, managedJoinModuleFixedRefusals, managedJoinQueueRefusals                   atomic.Int64
 	sharedCTERankNeighborPlans, sharedCTERankNeighborInputRows, sharedCTERankNeighborOutputRows                atomic.Int64
-	managedJoinedUnionFourSumArms                                                                              atomic.Int64
+	managedJoinedUnionFourSumArms, managedJoinedUnionWideGroupArms                                             atomic.Int64
 	managedJoinedUnionArms                                                                                     atomic.Int64
 	managedThirdKeyJoinPlans, managedThirdKeyJoinTuples, managedThirdKeyJoinMatchedRows                        atomic.Int64
 	managedExpandedJoinPlans                                                                                   atomic.Int64
@@ -250,6 +250,7 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_queue_refusals":          m.managedJoinQueueRefusals.Load(),
 		"managed_union_join_reduced_branches":  m.managedUnionJoinBranches.Load(),
 		"managed_joined_union_four_sum_arms":   m.managedJoinedUnionFourSumArms.Load(),
+		"managed_joined_union_wide_group_arms": m.managedJoinedUnionWideGroupArms.Load(),
 		"managed_joined_union_arms":            m.managedJoinedUnionArms.Load(),
 		"managed_join_range_cost_filters":      m.managedJoinRangeCostFilters.Load(),
 		"managed_join_or_cost_filters":         m.managedJoinOrCostFilters.Load(),
