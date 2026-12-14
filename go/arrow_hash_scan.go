@@ -171,6 +171,8 @@ type arrowHashScanMetrics struct {
 	managedStarJoinPrunedPages, computeBitmapPages                                                             atomic.Int64
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
+	positionalDecimalRatioPlans, positionalDecimalRatioAccepted                                                atomic.Int64
+	positionalDecimalRatioRejected, positionalDecimalRatioFallbacks                                            atomic.Int64
 	positionalDecimalTopKPlans, positionalDecimalTopKInputRows, positionalDecimalTopKRetainedRows              atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 }
@@ -439,6 +441,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_prefix_key_matches":            m.segmentPrefixKeyMatches.Load(),
 		"segment_prefix_key_reply_bytes":        m.segmentPrefixKeyReplyBytes.Load(),
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
+		"positional_decimal_ratio_plans":        m.positionalDecimalRatioPlans.Load(),
+		"positional_decimal_ratio_accepted":     m.positionalDecimalRatioAccepted.Load(),
+		"positional_decimal_ratio_rejected":     m.positionalDecimalRatioRejected.Load(),
+		"positional_decimal_ratio_fallbacks":    m.positionalDecimalRatioFallbacks.Load(),
 		"positional_decimal_topk_plans":         m.positionalDecimalTopKPlans.Load(),
 		"positional_decimal_topk_input_rows":    m.positionalDecimalTopKInputRows.Load(),
 		"positional_decimal_topk_retained_rows": m.positionalDecimalTopKRetainedRows.Load(),
