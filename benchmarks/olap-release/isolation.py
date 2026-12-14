@@ -861,6 +861,7 @@ def engine_worker(args):
                                     "managed_table_join_build_pages", "managed_table_join_probe_pages",
                                     "managed_table_join_build_bitmap_plans", "managed_table_join_build_bitmap_keys",
                                     "managed_table_join_build_bitmap_bytes",
+                                    "managed_projected_joined_exists",
                                     "managed_table_join_pruned_pages", "managed_multi_join_plans", "managed_multi_join_attempts",
                                     "managed_preaggregated_join_rows", "columnar_join_probe_rows", "columnar_typed_join_key_lookups", "snowflake_pruned_join_selections", "reused_grouped_join", "preaggregated_left_join",
                                     "managed_join_memo_hits", "managed_join_index_pages",
