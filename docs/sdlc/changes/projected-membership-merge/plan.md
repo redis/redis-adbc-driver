@@ -60,3 +60,8 @@ all earlier regression coverage. Only `go/database.go` conflicted in this merge.
 Validation passed: focused capability tests (final rerun 0.795 s),
 `go vet ./...`, formatting and staged whitespace checks. Historical full unit-only passes above retain their
 actual revisions. No live Redis Software/Arrow tests or benchmarks are claimed.
+
+Before pushing, also merged main `172daeda20803b47b1abd11564d781a6830235a8`.
+This additional merge contains only the upstream benchmark report and evidence
+JSON, merges cleanly, and changes no source or tests. Prior capability/vet
+validation therefore still applies; staged whitespace checks passed again.
