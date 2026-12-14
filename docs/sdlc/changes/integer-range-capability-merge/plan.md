@@ -29,3 +29,9 @@ Main advanced during validation. A second merge through `e09a419a` retained
 both integer-range and candidate-key-count metrics in Go and the benchmark harness.
 Unit-only packages and vet were rerun on that combined tree.
 No live native benchmark or Software compatibility claim is made.
+
+A third main merge through `9b2f434a` added the join-cleanup DROP advertisement.
+It retains its own reply at index 25 after V11 at index 24. Its name-based test
+was retained and updated for the combined probe tail. Focused capability,
+integer-range and join cleanup tests plus vet were rerun after this merge;
+the full package run above applies to the preceding `e09a419a` merge.
