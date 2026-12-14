@@ -73,6 +73,7 @@ func TestCompactFullJoinSetPartials(t *testing.T) {
 	}{
 		{"duplicates across batches", [][]compactFullJoinTestPartial{{pair, nullItem}, {pair, nullCustomer}}, nil, 3, false},
 		{"exactly empty", [][]compactFullJoinTestPartial{{}}, nil, 0, false},
+		{"duplicate at cap", [][]compactFullJoinTestPartial{capRows[:arrowWindowJoinMaxGroups], {capRows[0]}}, nil, arrowWindowJoinMaxGroups, false},
 		{"silent cap decline after complete replies", [][]compactFullJoinTestPartial{capRows, {pair}}, nil, -1, false},
 		{"invalid key width", [][]compactFullJoinTestPartial{{{fields: [2]string{"2147483648", "1"}, count: 1}}}, nil, -1, true},
 		{"fractional key", [][]compactFullJoinTestPartial{{{fields: [2]string{"2.1", "1"}, count: 1}}}, nil, -1, true},
