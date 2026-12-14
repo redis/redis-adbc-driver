@@ -1,7 +1,7 @@
 # Local integer OR integration plan
 
 Date: 2026-12-13. Requestor: Albert Wong. Status: implemented; validation in [plan](plan.md).
-Sources: PR head `99a8e7cb` and main `9b2f434a`.
+Sources: PR head `99a8e7cb` and main `9337cb70` (via `9b2f434a`).
 PR: [#1077](https://github.com/redis/redis-adbc-driver/pull/1077).
 
 1. Merge main and retain both sets of fields, metrics and planner branches.
@@ -12,7 +12,9 @@ PR: [#1077](https://github.com/redis/redis-adbc-driver/pull/1077).
 ## Evidence
 
 - Focused tests: `env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -C go -count=1 -p 1 -run 'Test(BindArrowLocalIntegerOR|ArrowModule|ArrowMultiJoinFactoredIntegerBounds)' .` passed.
-- Full unit-only suite and vet: pending.
+- Final unit-only suite: `env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -C go -count=1 -p 1 ./...` passed across all packages (root package 53.624s). `go vet -C go ./...` and `git diff --check` passed.
+- Regression control: restoring the original V12 reply index made six new capability subtests fail; the corrected mapping was restored before final validation.
+- An earlier unit pass overlapped the second main merge and reported a transient missing-method vet error; the final suite uses the complete merged tree.
 - Live V12 integration and historical benchmark timings were not rerun.
 
 ## Review
