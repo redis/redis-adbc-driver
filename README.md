@@ -273,7 +273,34 @@ fetched two integers and a string by exact key from a 1,000-row warm table.
 Timings include execution and a complete typed fetch. Redis Software 8.8.0
 ran on one RAM shard with RESP3 and verified active 4× QPF. PostgreSQL 18.7
 used a primary-key index scan. Both ran over TLS on the same Arm64 Docker
-host in separate runs. [Redis workload and reproduction steps](benchmarks/table-modes/oltp-point-latency.md#reproduce)
+host in separate runs. Redis clients connected through the Redis Software
+database proxy, and PostgreSQL clients connected directly to the server.
+[Redis workload and reproduction steps](benchmarks/table-modes/oltp-point-latency.md#reproduce)
+
+#### Direct Redis shard and PostgreSQL
+
+A separate December 14 run measured the same warm three-field lookup from
+one Python client container on the same Arm64 Docker bridge as both servers.
+Redis Software 8.8.0 ran on one RAM shard with verified active 4× QPF.
+PostgreSQL 18.7 used a primary-key index scan. The clients were redis-py 8.2.1
+with hiredis 3.5.0 and psycopg 3.3.10. Each case pooled 6,912 reads across
+12 interleaved trials. The client decoded the two integers and string and
+verified the returned values for every read.
+
+| Request path | p50 (µs) | p95 (µs) |
+|---|---:|---:|
+| Redis `HMGET`, direct primary shard, plain TCP | 22.1 | 30.5 |
+| PostgreSQL prepared, direct, plain TCP | 26.0 | 41.2 |
+| PostgreSQL unprepared, direct, plain TCP | 31.8 | 46.0 |
+| Redis `HMGET`, Software database proxy, TLS | 40.6 | 65.5 |
+| PostgreSQL prepared, direct, TLS | 29.4 | 42.7 |
+| PostgreSQL unprepared, direct, TLS | 35.5 | 50.6 |
+
+In the matched plain-TCP comparison, direct Redis had 15% lower p50 and 26%
+lower p95 than direct PostgreSQL with a prepared statement. The Redis shard
+listener in this fixture used plain TCP. The Redis proxy timings include both
+the proxy path and TLS. The two tables use different client network paths
+because the earlier run used clients on the Docker host.
 
 ### OLTP inserts
 
