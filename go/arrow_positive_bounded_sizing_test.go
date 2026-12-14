@@ -23,6 +23,15 @@ func TestPositiveSizingFloor(t *testing.T) {
 	if positiveSizingFloor(reply, "other:") || positiveSizingFloor(reply[:len(reply)-1], prefix) {
 		t.Fatal("a different generation or partial window must retain ordinary sizing")
 	}
+	reply[0] = int64(n - 1)
+	if positiveSizingFloor(reply, prefix) {
+		t.Fatal("a contradictory Search total cannot prove the eager threshold")
+	}
+	reply[0] = "malformed"
+	if positiveSizingFloor(reply, prefix) {
+		t.Fatal("a malformed Search total cannot prove the eager threshold")
+	}
+	reply[0] = int64(n)
 	reply[n] = reply[n-1]
 	if positiveSizingFloor(reply, prefix) {
 		t.Fatal("duplicate IDs cannot prove the eager threshold")
@@ -61,11 +70,8 @@ func TestBoundedPositiveSizingValidatesDateBounds(t *testing.T) {
 	if !e.totalPositiveDateBounds(t.Context(), meta, terms) {
 		t.Fatal("valid literal date range was refused")
 	}
-	comparison := *terms[0].(*Binary)
-	cast := *comparison.R.(*Cast)
-	cast.X = &Literal{V: Value{T: typeString, S: "bad"}}
-	comparison.R = &cast
-	terms[0] = &comparison
+	invalid := &Cast{X: &Literal{V: Value{T: typeString, S: "bad"}}, T: typeDate}
+	terms[0] = &Binary{Op: ">=", L: ref, R: invalid}
 	if e.totalPositiveDateBounds(t.Context(), meta, terms) {
 		t.Fatal("invalid literal cannot move native reads before ordinary error evaluation")
 	}

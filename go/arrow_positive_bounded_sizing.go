@@ -50,9 +50,9 @@ func (e *executor) tryBoundedPositiveSizing(ctx context.Context, plan *selectPla
 	if metrics != nil {
 		metrics.segmentNativePositiveSizingSamples.Add(1)
 	}
-	started := queryStartupClock(queryStartupMetricsOf(ctx) != nil)
+	started := queryStartupClock(metrics != nil && metrics.startup != nil)
 	proved := e.store.provePositiveSizingFloor(ctx, meta)
-	if !started.IsZero() {
+	if metrics != nil && !started.IsZero() {
 		metrics.segmentNativePositiveSizingSampleNanos.Add(time.Since(started).Nanoseconds())
 	}
 	if !proved {
@@ -117,6 +117,10 @@ func (s *store) provePositiveSizingFloor(ctx context.Context, meta *tableMeta) b
 
 func positiveSizingFloor(reply any, prefix string) bool {
 	if snapshotReplyWarning(reply) {
+		return false
+	}
+	total, err := parseSearchCount(reply)
+	if err != nil || total <= semiJoinEagerRows {
 		return false
 	}
 	keys, err := parseSearchKeys(reply)
