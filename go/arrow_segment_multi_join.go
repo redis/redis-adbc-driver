@@ -65,9 +65,15 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 	return bindArrowMultiJoinDateCapabilities(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, false)
 }
 
-func bindArrowMultiJoinDateCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates bool) (
-	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
-) {
+func bindArrowMultiJoinDateCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates bool) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
+	return bindArrowMultiJoinDateRanges(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, false)
+}
+
+func bindArrowMultiJoinRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, intRanges bool) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
+	return bindArrowMultiJoinDateRanges(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, false, intRanges)
+}
+
+func bindArrowMultiJoinDateRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, intRanges bool) (arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool) {
 	var bound arrowFixedBinding
 	var program arrowTableJoinProgram
 	var choice arrowMultiJoinChoice
@@ -242,7 +248,8 @@ func bindArrowMultiJoinDateCapabilities(plan *selectPlan, wp wherePlan, aggs []*
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
-	bound, ok := bindArrowFixedPlanOptions(plan, wherePlan{residual: andAll(numeric)}, aggs, env, true, false, true, supportsProjection)
+	bound, ok := bindArrowFixedPlanRanges(plan, wherePlan{residual: andAll(numeric)}, aggs, env,
+		true, false, true, supportsProjection, false, false, intRanges)
 	if !ok {
 		return bound, program, choice, false
 	}

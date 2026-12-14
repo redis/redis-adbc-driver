@@ -33,3 +33,10 @@ Also merged main `3d79c4b9` after it advanced during validation. Retained the
 outer-fact fixed-sum metric and placed DATE metrics at the end of the benchmark
 metric tuple to avoid competing with new join metric insertions. Python syntax
 and whitespace checks passed; focused Go regression/vet results follow.
+
+Main advanced again to `2d187cce` with native integer ranges. Preserved its
+planner route, binder wrapper, capability positions and regressions. DATE now
+uses position 26; the presence matrix covers all 32 combinations. Combined
+DATE/range native programs fall back because their joint protocol is unverified.
+The final combined tree is being validated with the complete unit-only suite
+and vet.
