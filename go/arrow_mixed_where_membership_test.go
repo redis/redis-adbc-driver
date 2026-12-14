@@ -64,6 +64,55 @@ func TestMixedWhereMembershipScope(t *testing.T) {
 	}
 }
 
+func TestMixedWhereMembershipResolvesOwnedPhysicalField(t *testing.T) {
+	const data = "0123456789abcdef0123456789abcdef"
+	outer := columnMeta{Name: "i.id", Type: typeString}
+	inner := columnMeta{Name: "id", Field: "stored_id", Type: typeString}
+	for _, tc := range []struct {
+		name   string
+		change func(*joinItem, *columnMeta)
+		want   bool
+	}{
+		{name: "qualified logical slot and same physical field", want: true},
+		{name: "wrong owner", change: func(owner *joinItem, _ *columnMeta) { owner.prefix = "other." }},
+		{name: "different physical field", change: func(_ *joinItem, rhs *columnMeta) { rhs.Field = "" }},
+		{name: "different type", change: func(owner *joinItem, _ *columnMeta) {
+			owner.base.Columns[0].Type = typeInt64
+		}},
+		{name: "encoding", change: func(owner *joinItem, _ *columnMeta) {
+			owner.base.Columns[0].Encoding = "encoded"
+		}},
+		{name: "older stored rows", change: func(owner *joinItem, _ *columnMeta) {
+			owner.base.Columns[0].MissingThrough = 1
+		}},
+		{name: "different projected generation", change: func(owner *joinItem, _ *columnMeta) {
+			owner.base.SnapshotArrow.Data = "other"
+		}},
+		{name: "missing text projection", change: func(owner *joinItem, _ *columnMeta) {
+			delete(owner.base.SnapshotArrow.Strings, "stored_id")
+		}},
+		{name: "conflicting numeric scale", change: func(owner *joinItem, _ *columnMeta) {
+			owner.base.SnapshotArrow.Scales["stored_id"] = 0
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := &joinItem{prefix: "i.", base: &tableMeta{
+				KeyPrefix: snapshotRows(data),
+				Columns:   []columnMeta{inner},
+				SnapshotArrow: &arrowSegmentProjection{Data: data, Scales: map[string]int32{},
+					Strings: map[string]bool{"stored_id": true}},
+			}}
+			rhs := inner
+			if tc.change != nil {
+				tc.change(item, &rhs)
+			}
+			if got := sameMixedWhereMembershipField(item, outer, rhs); got != tc.want {
+				t.Fatalf("admitted = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestMixedWhereMembershipArms(t *testing.T) {
 	column := columnMeta{Name: "id", Type: typeString}
 	var rows [][]Value
