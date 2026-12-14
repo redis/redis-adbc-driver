@@ -871,7 +871,7 @@ def engine_worker(args):
                                     "snowflake_dimension_bounds",
                                     "streamed_join_empty_fact_keys",
                                     "managed_join_text_build_dictionaries",
-                                    "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
+                                    "managed_join_text_probe_dictionaries", "managed_expanded_join_plans", "managed_identical_rank_memberships",
                                     "managed_table_join_build_pruned_pages", "early_empty_joins", "prepared_snowflake_cap_skips", "prepared_snowflake_cap_hits",
                                     "typed_aggregate_residuals",
                                     "window_order_reuse_partitions",
