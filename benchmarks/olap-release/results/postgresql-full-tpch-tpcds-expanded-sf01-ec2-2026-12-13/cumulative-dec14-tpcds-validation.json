@@ -1,0 +1,1554 @@
+{
+  "canonical_input_count": 24,
+  "collector_sha256": "ecbf2c6aff90a64f61c5a8262d4c99e46a22d463b9cebad4bc1e8402db99c66e",
+  "driver": "c1f02cb2cdfbf219dcbc53fa4322c2de75309a69",
+  "medians_sum_seconds": {
+    "clickhouse": 4.133935375998476,
+    "duckdb": 1.0919484599993439,
+    "postgresql": 35.45947048099856,
+    "redis": 14.14940534900154
+  },
+  "module": "83f501f11d81e3f3fdf0600ec83b8cf6a8bb1aa0",
+  "official_proof": {
+    "canonical_tables": 24,
+    "collector_sha256": "ecbf2c6aff90a64f61c5a8262d4c99e46a22d463b9cebad4bc1e8402db99c66e",
+    "current_owned_physical_sha256": "3e244c99598c7f21877105aa4dbc4eef9c9f1581c19c2fc655453c53b89a0bbf",
+    "driver": "c1f02cb2cdfbf219dcbc53fa4322c2de75309a69",
+    "driver_binary_sha256": "fb1dfc46fd92dc2bc9525375c9fe239915945e87e6f5e99c8dabb0e6a35a6bd8",
+    "exact_current_physical_and_mapped_release_attested": true,
+    "expected_merged_defaults": {
+      "driver_deep_and_wide_probe_default": false,
+      "driver_grouped_having_subtotal_default": true,
+      "driver_probe_pipeline_default": true,
+      "module_dense_indexed_gather": true,
+      "module_reserve_build": true,
+      "module_v16_build_bitmap_reserve_eligible": false
+    },
+    "module": "83f501f11d81e3f3fdf0600ec83b8cf6a8bb1aa0",
+    "module_binary_sha256": "e712d768594452fb2d3009c9bf819892c40b7e294ed8e8e85a429929ff806c18",
+    "official_median_sum_seconds": {
+      "clickhouse": 4.133935375998476,
+      "duckdb": 1.0919484599993439,
+      "postgresql": 35.45947048099856,
+      "redis": 14.14940534900154
+    },
+    "official_queries": 99,
+    "official_redis_outside_threshold_queries": [
+      "2",
+      "3",
+      "5",
+      "8",
+      "10",
+      "12",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21",
+      "23",
+      "24",
+      "25",
+      "27",
+      "29",
+      "32",
+      "33",
+      "34",
+      "37",
+      "39",
+      "40",
+      "41",
+      "44",
+      "46",
+      "50",
+      "54",
+      "56",
+      "58",
+      "60",
+      "61",
+      "69",
+      "71",
+      "73",
+      "75",
+      "76",
+      "77",
+      "82",
+      "83",
+      "84",
+      "85",
+      "89",
+      "90",
+      "91",
+      "92",
+      "94",
+      "95",
+      "98"
+    ],
+    "official_redis_total_at_or_below_postgresql": true,
+    "official_redis_within_threshold": 50,
+    "official_validated": {
+      "clickhouse": {
+        "archive_raw_digest_matches": 392,
+        "permitted_query_variants": {
+          "75": {
+            "candidate_raw_sha256s": [
+              "4626f423e2fcf35792ffbe4769c47d2dfaa7005af26c80bc7ac7deef90a042c2",
+              "4a1c613d85273583fd38e2e71bd7cb0ec4c4281df56768f7fa3e90eff53d221c",
+              "7d538f7546ffce9a8639074cba2097efde0213e0814d53ad7f46a6622b9c56b4",
+              "93f1f986d5520b95ef7f6121c0ac8a680bdbe7611025254e7dda1022bed9ec0d"
+            ],
+            "matched_prior_repeats": 0
+          }
+        },
+        "validated": 396
+      },
+      "duckdb": {
+        "archive_raw_digest_matches": 396,
+        "permitted_query_variants": {},
+        "validated": 396
+      },
+      "postgresql": {
+        "archive_raw_digest_matches": 396,
+        "permitted_query_variants": {},
+        "validated": 396
+      },
+      "redis": {
+        "archive_raw_digest_matches": 396,
+        "permitted_query_variants": {},
+        "validated": 396
+      }
+    },
+    "other_enabled_gates_without_sentinel_proof": [
+      "REDIS_ARROW_BOUNDED_DATE_MEMBERSHIP",
+      "REDIS_ARROW_BOUNDED_WINDOW_RANK",
+      "REDIS_ARROW_CANDIDATE_KEY_COUNT_JOIN",
+      "REDIS_ARROW_CHECKED_THIRD_JOIN_KEY",
+      "REDIS_ARROW_COMPACT_FULL_JOIN_BLOCKS",
+      "REDIS_ARROW_COMPACT_FULL_JOIN_KEY_ATOI",
+      "REDIS_ARROW_COMPACT_FULL_JOIN_SETS",
+      "REDIS_ARROW_COMPACT_FULL_JOIN_SMALLER_PROBE",
+      "REDIS_ARROW_COMPACT_FULL_JOIN_TYPED_KEYS",
+      "REDIS_ARROW_COMPACT_ITEM_HAVING",
+      "REDIS_ARROW_COMPACT_JOINED_SET",
+      "REDIS_ARROW_COMPACT_SHARED_DECIMAL_GROUPS",
+      "REDIS_ARROW_COMPACT_TEXT_JOIN_COUNTS",
+      "REDIS_ARROW_CTE_DERIVED_UNION_DISTINCT",
+      "REDIS_ARROW_DEFERRED_UNION_TWO_DIMENSIONS",
+      "REDIS_ARROW_DERIVED_DECIMAL_COHORT",
+      "REDIS_ARROW_DISJOINT_GROUP_BRANCHES",
+      "REDIS_ARROW_EXPANDED_SINGLETON_GROUPS",
+      "REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP",
+      "REDIS_ARROW_GROUPED_INTEGER_SUM_PIVOT",
+      "REDIS_ARROW_GROUPED_SUM_PIVOT",
+      "REDIS_ARROW_IDENTICAL_RANK_MEMBERSHIP",
+      "REDIS_ARROW_INTEGER_RANGE_GROUPS",
+      "REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS",
+      "REDIS_ARROW_JOINED_UNION_SUM",
+      "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_ARMS",
+      "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_PRUNING",
+      "REDIS_ARROW_LOCAL_INTEGER_OR",
+      "REDIS_ARROW_LOCAL_JOIN_DISJUNCTION",
+      "REDIS_ARROW_MANAGED_SEGMENTS",
+      "REDIS_ARROW_MIXED_WHERE_ARMS",
+      "REDIS_ARROW_MIXED_WHERE_PREFIX_ARMS",
+      "REDIS_ARROW_MIXED_WHERE_PREFIX_MEMBERSHIP",
+      "REDIS_ARROW_NATIVE_DATE_MEMBERSHIP",
+      "REDIS_ARROW_NATIVE_UNION_AVERAGE",
+      "REDIS_ARROW_NULL_CANDIDATES",
+      "REDIS_ARROW_OUTER_FACT_FIXED_SUMS",
+      "REDIS_ARROW_OUTER_LEAF_DEMAND",
+      "REDIS_ARROW_PLAN_COST",
+      "REDIS_ARROW_POSITIONAL_NATIVE_ROLLUP",
+      "REDIS_ARROW_PREFIX_ROLLUP_EXCLUDE_NULL_KEY",
+      "REDIS_ARROW_PREFIX_ROLLUP_FACT_PROBE",
+      "REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM",
+      "REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM",
+      "REDIS_ARROW_PREFLIGHT_COMPOSITE_STAR_KEYS",
+      "REDIS_ARROW_PROJECTED_EXISTS_INPUT_DEMAND",
+      "REDIS_ARROW_PROJECTED_UNION_OPERANDS",
+      "REDIS_ARROW_RELEASE_FAILED_TABLE_JOIN",
+      "REDIS_ARROW_REUSE_GROUPED_DERIVED",
+      "REDIS_ARROW_SEGMENT_COHORT",
+      "REDIS_ARROW_SEGMENT_CTE",
+      "REDIS_ARROW_SEGMENT_CTE_FUSION",
+      "REDIS_ARROW_SEGMENT_FIXED_AGGREGATE",
+      "REDIS_ARROW_SEGMENT_JOIN_INTEGER_DEMAND",
+      "REDIS_ARROW_SEGMENT_PREFIX_KEYS",
+      "REDIS_ARROW_SEGMENT_PREFIX_ROLLUP",
+      "REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG",
+      "REDIS_ARROW_SEGMENT_SPARSE_PROBE",
+      "REDIS_ARROW_SEGMENT_STAR_JOIN",
+      "REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING",
+      "REDIS_ARROW_SEGMENT_UNION_GROUPS",
+      "REDIS_ARROW_SHARED_UNION_DISTINCT",
+      "REDIS_ARROW_STAR_RANGE_DEMAND",
+      "REDIS_ARROW_WEIGHTED_AVERAGE_ROLLUP",
+      "REDIS_FIXED_WIDTH_MATERIALIZED_JOIN",
+      "REDIS_FIXED_WIDTH_TRIPLE_MATERIALIZED_JOIN",
+      "REDIS_POSITIONAL_DECIMAL_RATIO",
+      "REDIS_POSITIONAL_DECIMAL_TOPK",
+      "REDIS_POSITIONAL_STANDALONE_DECIMAL_RATIO",
+      "REDIS_ROLLUP_INTERNED_KEYS",
+      "REDIS_SHARED_CTE_RANK_NEIGHBORS",
+      "REDIS_WINDOW_PARTITION_DECIMAL_AVERAGE"
+    ],
+    "phase_quiet_seconds": 31.000111403999995,
+    "projection_sha256": "e962de877fa34d74df38f21077923085d9e2ca5fc38d6ab75caaaad611b4426b",
+    "qualification": "one_official_candidate",
+    "replay_samples": 0,
+    "sentinel_gate_coverage": {
+      "REDIS_ARROW_BOUNDED_RANK_ORDINALS": {
+        "67": {
+          "all_four_positive": true,
+          "metric": "bounded_rank_ordinal_inputs"
+        }
+      },
+      "REDIS_ARROW_FILTERED_TAIL_CLOSED_RANGE": {
+        "73": {
+          "all_four_positive": true,
+          "metric": "filtered_tail_count_plans"
+        }
+      },
+      "REDIS_ARROW_FILTERED_TAIL_COUNT": {
+        "34": {
+          "all_four_positive": true,
+          "metric": "filtered_tail_count_plans"
+        },
+        "73": {
+          "all_four_positive": true,
+          "metric": "filtered_tail_count_plans"
+        }
+      },
+      "REDIS_ARROW_JOINED_EXISTS_BUILD_BITMAP": {
+        "10": {
+          "all_four_positive": true,
+          "metric": "managed_table_join_build_bitmap_plans"
+        },
+        "35": {
+          "all_four_positive": true,
+          "metric": "managed_table_join_build_bitmap_plans"
+        },
+        "69": {
+          "all_four_positive": true,
+          "metric": "managed_table_join_build_bitmap_plans"
+        }
+      },
+      "REDIS_ARROW_JOINED_EXISTS_BUILD_BITMAP_COUNTS": {
+        "10": {
+          "all_four_positive": true,
+          "metric": "managed_table_join_build_bitmap_plans"
+        },
+        "69": {
+          "all_four_positive": true,
+          "metric": "managed_table_join_build_bitmap_plans"
+        }
+      },
+      "REDIS_ARROW_JOINED_EXISTS_NATIVE_BEFORE_SIZING": {
+        "10": {
+          "all_four_positive": true,
+          "metric": "joined_exists_native_before_sizing"
+        },
+        "35": {
+          "all_four_positive": true,
+          "metric": "joined_exists_native_before_sizing"
+        },
+        "69": {
+          "all_four_positive": true,
+          "metric": "joined_exists_native_before_sizing"
+        }
+      },
+      "REDIS_ARROW_JOINED_UNION_FOUR_SUMS": {
+        "5": {
+          "all_four_positive": true,
+          "metric": "managed_joined_union_four_sum_arms"
+        }
+      },
+      "REDIS_ARROW_JOINED_UNION_WIDE_GROUP_DIMENSION": {
+        "5": {
+          "all_four_positive": true,
+          "metric": "managed_joined_union_wide_group_arms"
+        }
+      },
+      "REDIS_ARROW_SEGMENT_TABLE_JOIN": {
+        "10": {
+          "all_four_positive": true,
+          "metric": "managed_multi_join_plans"
+        },
+        "35": {
+          "all_four_positive": true,
+          "metric": "managed_multi_join_plans"
+        },
+        "5": {
+          "all_four_positive": true,
+          "metric": "managed_multi_join_plans"
+        },
+        "69": {
+          "all_four_positive": true,
+          "metric": "managed_multi_join_plans"
+        }
+      },
+      "REDIS_ARROW_SEGMENT_UNION_TYPED_SUM": {
+        "2": {
+          "all_four_positive": true,
+          "metric": "managed_cte_typed_sum_branches"
+        }
+      },
+      "REDIS_POSITIONAL_LEFT_JOIN_CHAIN": {
+        "78": {
+          "all_four_positive": true,
+          "metric": "positional_left_join_plans"
+        }
+      },
+      "REDIS_ROUNDED_DECIMAL_MEMO": {
+        "2": {
+          "all_four_positive": true,
+          "metric": "rounded_decimal_projection_plans"
+        }
+      }
+    },
+    "supplemental_raw_coverage": {
+      "rows_with_dense_gather": [
+        "10",
+        "15",
+        "34",
+        "45",
+        "68",
+        "69",
+        "73",
+        "79"
+      ],
+      "rows_with_grouped_having_subtotal_reuse": []
+    },
+    "untimed_sentinels": [
+      "2",
+      "5",
+      "10",
+      "34",
+      "35",
+      "67",
+      "69",
+      "73",
+      "78"
+    ]
+  },
+  "original_sha256": {
+    "cleanup-receipt.json": "218ca879e84e986f2e64f673ecf45a309a40513fdc06bf3e020886d8e2aa1154",
+    "cumulative-ds-official-exact-99.json": "de4c69fcab956e9c546257d61b882b8e4197b7d53108e8e70df8dc7dca2cdb25",
+    "public-export/tpcds/environment.json": "be5a12f6808005ee09b306c7c70402feb207a59e897a21c10943681efc0b5d0b",
+    "public-export/tpcds/metadata.json": "0e17827ab2c6ae35bb2ef01d5335f17f5ad34fc2a4856003958fdcd119c3f5be",
+    "public-export/tpcds/phase-entry-quiet.json": "8d58864e7c0fc4b33053ac2396f4c19b7523da1dbc818365eef0919b623a3816",
+    "public-export/tpcds/queries.jsonl": "64c29272198503dd51ef1cd7e8889ba8ad983b9f0630e7a8796ecb58b04d04d0",
+    "public-export/tpcds/queries.sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+    "public-export/tpcds/redis-postflight.json": "77758ac19723d2d239e254ebaa5565b52485ab3e50baa9a35c606db590f0d4ba",
+    "public-export/tpcds/source-logical-sha256.json": "cbcfbc7c363b3f7cfd72ce3914e0ba42abb56625fe4af26a3bca0d38e7d9404c",
+    "stage.json": "33d3249aefe209c1b9ebe30f08bc9477251da7c2dc3ad2be716efaa1f60c4ed5"
+  },
+  "outside_threshold_queries": [
+    "2",
+    "3",
+    "5",
+    "8",
+    "10",
+    "12",
+    "16",
+    "17",
+    "18",
+    "19",
+    "20",
+    "21",
+    "23",
+    "24",
+    "25",
+    "27",
+    "29",
+    "32",
+    "33",
+    "34",
+    "37",
+    "39",
+    "40",
+    "41",
+    "44",
+    "46",
+    "50",
+    "54",
+    "56",
+    "58",
+    "60",
+    "61",
+    "69",
+    "71",
+    "73",
+    "75",
+    "76",
+    "77",
+    "82",
+    "83",
+    "84",
+    "85",
+    "89",
+    "90",
+    "91",
+    "92",
+    "94",
+    "95",
+    "98"
+  ],
+  "owned_cleanup_at_termination": {
+    "elapsed_instance_minutes_upper_bound": 33.07,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T15:13:53.171887+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "paired_total_met": true,
+  "per_query": {
+    "1": {
+      "median_seconds": {
+        "clickhouse": 0.023879776000057973,
+        "duckdb": 0.007297465999954511,
+        "postgresql": 1.6216727649999712,
+        "redis": 0.43044974899999033
+      },
+      "rows": 100,
+      "threshold_seconds": 1.9460073179999653,
+      "within_threshold": true
+    },
+    "10": {
+      "median_seconds": {
+        "clickhouse": 0.04331931599995187,
+        "duckdb": 0.016998499999999694,
+        "postgresql": 0.0076031889998375846,
+        "redis": 0.031246023999983663
+      },
+      "rows": 2,
+      "threshold_seconds": 0.012603188999837586,
+      "within_threshold": false
+    },
+    "11": {
+      "median_seconds": {
+        "clickhouse": 0.08990988599998673,
+        "duckdb": 0.014488775000017995,
+        "postgresql": 2.495519869999953,
+        "redis": 1.6620451179999236
+      },
+      "rows": 6,
+      "threshold_seconds": 2.9946238439999435,
+      "within_threshold": true
+    },
+    "12": {
+      "median_seconds": {
+        "clickhouse": 0.016084393000028285,
+        "duckdb": 0.00615838899989285,
+        "postgresql": 0.00892430399994737,
+        "redis": 0.029513268999835418
+      },
+      "rows": 100,
+      "threshold_seconds": 0.01392430399994737,
+      "within_threshold": false
+    },
+    "13": {
+      "median_seconds": {
+        "clickhouse": 0.049397500999930344,
+        "duckdb": 0.01396315100009815,
+        "postgresql": 0.03743595299988556,
+        "redis": 0.026391809999950055
+      },
+      "rows": 1,
+      "threshold_seconds": 0.04492314359986267,
+      "within_threshold": true
+    },
+    "14": {
+      "median_seconds": {
+        "clickhouse": 0.1676787979999972,
+        "duckdb": 0.028958214000113003,
+        "postgresql": 1.0855908379999164,
+        "redis": 0.4351069270001062
+      },
+      "rows": 100,
+      "threshold_seconds": 1.3027090055998998,
+      "within_threshold": true
+    },
+    "15": {
+      "median_seconds": {
+        "clickhouse": 0.01562941699990006,
+        "duckdb": 0.0055793619999349175,
+        "postgresql": 0.015297617999976865,
+        "redis": 0.01035327799991137
+      },
+      "rows": 33,
+      "threshold_seconds": 0.020297617999976866,
+      "within_threshold": true
+    },
+    "16": {
+      "median_seconds": {
+        "clickhouse": 0.025491543000043748,
+        "duckdb": 0.009995464999974502,
+        "postgresql": 0.024414418000105798,
+        "redis": 0.0481441150000137
+      },
+      "rows": 1,
+      "threshold_seconds": 0.0294144180001058,
+      "within_threshold": false
+    },
+    "17": {
+      "median_seconds": {
+        "clickhouse": 0.046942447999981596,
+        "duckdb": 0.014368060999913723,
+        "postgresql": 0.046326230999966356,
+        "redis": 0.1867161269999542
+      },
+      "rows": 1,
+      "threshold_seconds": 0.055591477199959625,
+      "within_threshold": false
+    },
+    "18": {
+      "median_seconds": {
+        "clickhouse": 0.03915684699995836,
+        "duckdb": 0.017972454000073412,
+        "postgresql": 0.027157128999988345,
+        "redis": 0.040241365999918344
+      },
+      "rows": 100,
+      "threshold_seconds": 0.032588554799986014,
+      "within_threshold": false
+    },
+    "19": {
+      "median_seconds": {
+        "clickhouse": 0.023131229999989955,
+        "duckdb": 0.007137283000020034,
+        "postgresql": 0.020560072999842305,
+        "redis": 0.04912511700013056
+      },
+      "rows": 10,
+      "threshold_seconds": 0.025560072999842306,
+      "within_threshold": false
+    },
+    "2": {
+      "median_seconds": {
+        "clickhouse": 0.040596587999971234,
+        "duckdb": 0.013970752999966862,
+        "postgresql": 0.12092848800000411,
+        "redis": 0.14720520100001977
+      },
+      "rows": 2513,
+      "threshold_seconds": 0.14511418560000494,
+      "within_threshold": false
+    },
+    "20": {
+      "median_seconds": {
+        "clickhouse": 0.014847385000166469,
+        "duckdb": 0.006090653999990536,
+        "postgresql": 0.005485109999881388,
+        "redis": 0.03221614500012038
+      },
+      "rows": 100,
+      "threshold_seconds": 0.010485109999881389,
+      "within_threshold": false
+    },
+    "21": {
+      "median_seconds": {
+        "clickhouse": 0.018167264999874533,
+        "duckdb": 0.004513114000019414,
+        "postgresql": 0.012891339999896445,
+        "redis": 0.024089659000082975
+      },
+      "rows": 32,
+      "threshold_seconds": 0.017891339999896446,
+      "within_threshold": false
+    },
+    "22": {
+      "median_seconds": {
+        "clickhouse": 0.019339784000067084,
+        "duckdb": 0.007531289999860746,
+        "postgresql": 0.058690714000022126,
+        "redis": 0.046877736999931585
+      },
+      "rows": 100,
+      "threshold_seconds": 0.07042885680002656,
+      "within_threshold": true
+    },
+    "23": {
+      "median_seconds": {
+        "clickhouse": 0.11309278700014147,
+        "duckdb": 0.02500277199987977,
+        "postgresql": 0.34845865400006915,
+        "redis": 0.5898065479998422
+      },
+      "rows": 1,
+      "threshold_seconds": 0.418150384800083,
+      "within_threshold": false
+    },
+    "24": {
+      "median_seconds": {
+        "clickhouse": 0.03551838900011717,
+        "duckdb": 0.005967224999949394,
+        "postgresql": 0.0023826189999454073,
+        "redis": 0.03454915500014977
+      },
+      "rows": 0,
+      "threshold_seconds": 0.007382618999945407,
+      "within_threshold": false
+    },
+    "25": {
+      "median_seconds": {
+        "clickhouse": 0.03663923100020838,
+        "duckdb": 0.012246549000110463,
+        "postgresql": 0.061579468999980236,
+        "redis": 0.14640451700006452
+      },
+      "rows": 0,
+      "threshold_seconds": 0.07389536279997629,
+      "within_threshold": false
+    },
+    "26": {
+      "median_seconds": {
+        "clickhouse": 0.02504282599988983,
+        "duckdb": 0.008624292999911631,
+        "postgresql": 0.04015897199997198,
+        "redis": 0.020057125999983327
+      },
+      "rows": 100,
+      "threshold_seconds": 0.048190766399966375,
+      "within_threshold": true
+    },
+    "27": {
+      "median_seconds": {
+        "clickhouse": 0.06523981500004084,
+        "duckdb": 0.013092942000184848,
+        "postgresql": 0.05973739000000933,
+        "redis": 0.10997979600006147
+      },
+      "rows": 100,
+      "threshold_seconds": 0.0716848680000112,
+      "within_threshold": false
+    },
+    "28": {
+      "median_seconds": {
+        "clickhouse": 0.052286027999798534,
+        "duckdb": 0.01496204500017484,
+        "postgresql": 0.11639135399991574,
+        "redis": 0.028716082000073584
+      },
+      "rows": 1,
+      "threshold_seconds": 0.1396696247998989,
+      "within_threshold": true
+    },
+    "29": {
+      "median_seconds": {
+        "clickhouse": 0.03513231699980679,
+        "duckdb": 0.012524979000090752,
+        "postgresql": 0.0417453329998807,
+        "redis": 0.17818118600007438
+      },
+      "rows": 1,
+      "threshold_seconds": 0.05009439959985684,
+      "within_threshold": false
+    },
+    "3": {
+      "median_seconds": {
+        "clickhouse": 0.014911586000039279,
+        "duckdb": 0.004886748999979318,
+        "postgresql": 0.003770455999983824,
+        "redis": 0.014246973000012986
+      },
+      "rows": 15,
+      "threshold_seconds": 0.008770455999983825,
+      "within_threshold": false
+    },
+    "30": {
+      "median_seconds": {
+        "clickhouse": 0.028172901000061756,
+        "duckdb": 0.009482872000035059,
+        "postgresql": 0.1662654230001408,
+        "redis": 0.0516733160000058
+      },
+      "rows": 21,
+      "threshold_seconds": 0.19951850760016895,
+      "within_threshold": true
+    },
+    "31": {
+      "median_seconds": {
+        "clickhouse": 0.07339253899999676,
+        "duckdb": 0.01438566699994226,
+        "postgresql": 0.350567897000019,
+        "redis": 0.04149225300011494
+      },
+      "rows": 3,
+      "threshold_seconds": 0.4206814764000228,
+      "within_threshold": true
+    },
+    "32": {
+      "median_seconds": {
+        "clickhouse": 0.01523705899990091,
+        "duckdb": 0.0043770910001512675,
+        "postgresql": 0.001382041999931971,
+        "redis": 0.015293478000103278
+      },
+      "rows": 1,
+      "threshold_seconds": 0.006382041999931971,
+      "within_threshold": false
+    },
+    "33": {
+      "median_seconds": {
+        "clickhouse": 0.03945391000002019,
+        "duckdb": 0.008654383000020971,
+        "postgresql": 0.03745464600001469,
+        "redis": 0.24099956400004885
+      },
+      "rows": 100,
+      "threshold_seconds": 0.04494557520001763,
+      "within_threshold": false
+    },
+    "34": {
+      "median_seconds": {
+        "clickhouse": 0.0374438100000134,
+        "duckdb": 0.007830114000171307,
+        "postgresql": 0.02417810399992959,
+        "redis": 0.09900743000002876
+      },
+      "rows": 51,
+      "threshold_seconds": 0.02917810399992959,
+      "within_threshold": false
+    },
+    "35": {
+      "median_seconds": {
+        "clickhouse": 0.0531078480000815,
+        "duckdb": 0.01376882099998511,
+        "postgresql": 0.09966728199992758,
+        "redis": 0.05608455599985973
+      },
+      "rows": 100,
+      "threshold_seconds": 0.1196007383999131,
+      "within_threshold": true
+    },
+    "36": {
+      "median_seconds": {
+        "clickhouse": 0.05191191900007652,
+        "duckdb": 0.013976685999978145,
+        "postgresql": 0.04029743999990387,
+        "redis": 0.032949657000017396
+      },
+      "rows": 100,
+      "threshold_seconds": 0.04835692799988465,
+      "within_threshold": true
+    },
+    "37": {
+      "median_seconds": {
+        "clickhouse": 0.014243635999946491,
+        "duckdb": 0.003583336000019699,
+        "postgresql": 0.0017018859998643165,
+        "redis": 0.011273130000063247
+      },
+      "rows": 0,
+      "threshold_seconds": 0.006701885999864317,
+      "within_threshold": false
+    },
+    "38": {
+      "median_seconds": {
+        "clickhouse": 0.035196385000062946,
+        "duckdb": 0.00882446099990375,
+        "postgresql": 0.14771553400009907,
+        "redis": 0.07989053599999352
+      },
+      "rows": 1,
+      "threshold_seconds": 0.17725864080011888,
+      "within_threshold": true
+    },
+    "39": {
+      "median_seconds": {
+        "clickhouse": 0.03531194900006085,
+        "duckdb": 0.006730887000003349,
+        "postgresql": 0.07341570000016873,
+        "redis": 0.1397026229999483
+      },
+      "rows": 5,
+      "threshold_seconds": 0.08809884000020247,
+      "within_threshold": false
+    },
+    "4": {
+      "median_seconds": {
+        "clickhouse": 0.18679274499993426,
+        "duckdb": 0.021195534999947085,
+        "postgresql": 21.03456014099993,
+        "redis": 3.0560555609999938
+      },
+      "rows": 1,
+      "threshold_seconds": 25.241472169199916,
+      "within_threshold": true
+    },
+    "40": {
+      "median_seconds": {
+        "clickhouse": 0.01929044899998189,
+        "duckdb": 0.006294059000083507,
+        "postgresql": 0.008049626999991233,
+        "redis": 0.02502733000005719
+      },
+      "rows": 44,
+      "threshold_seconds": 0.013049626999991234,
+      "within_threshold": false
+    },
+    "41": {
+      "median_seconds": {
+        "clickhouse": 0.022798046999923827,
+        "duckdb": 0.010277879000113899,
+        "postgresql": 0.009753321000061987,
+        "redis": 0.025627047000170933
+      },
+      "rows": 0,
+      "threshold_seconds": 0.014753321000061988,
+      "within_threshold": false
+    },
+    "42": {
+      "median_seconds": {
+        "clickhouse": 0.014516050000111136,
+        "duckdb": 0.004098952000049394,
+        "postgresql": 0.01797889599993141,
+        "redis": 0.009457209000174771
+      },
+      "rows": 4,
+      "threshold_seconds": 0.02297889599993141,
+      "within_threshold": true
+    },
+    "43": {
+      "median_seconds": {
+        "clickhouse": 0.019702701999904093,
+        "duckdb": 0.007204345999980433,
+        "postgresql": 0.0318877810000231,
+        "redis": 0.023685173999865583
+      },
+      "rows": 1,
+      "threshold_seconds": 0.03826533720002771,
+      "within_threshold": true
+    },
+    "44": {
+      "median_seconds": {
+        "clickhouse": 0.01577743300003931,
+        "duckdb": 0.004367999000123746,
+        "postgresql": 0.001197770000089804,
+        "redis": 0.022346792000007554
+      },
+      "rows": 0,
+      "threshold_seconds": 0.006197770000089804,
+      "within_threshold": false
+    },
+    "45": {
+      "median_seconds": {
+        "clickhouse": 0.018809694000083255,
+        "duckdb": 0.007263302999945154,
+        "postgresql": 0.02202846000000136,
+        "redis": 0.013370229999964067
+      },
+      "rows": 24,
+      "threshold_seconds": 0.02702846000000136,
+      "within_threshold": true
+    },
+    "46": {
+      "median_seconds": {
+        "clickhouse": 0.040290151000135666,
+        "duckdb": 0.012134647000038967,
+        "postgresql": 0.040052515999832394,
+        "redis": 0.07169919199986907
+      },
+      "rows": 100,
+      "threshold_seconds": 0.04806301919979887,
+      "within_threshold": false
+    },
+    "47": {
+      "median_seconds": {
+        "clickhouse": 0.09059606999994685,
+        "duckdb": 0.018816678999883152,
+        "postgresql": 0.13263740000002144,
+        "redis": 0.12526716000002125
+      },
+      "rows": 100,
+      "threshold_seconds": 0.15916488000002574,
+      "within_threshold": true
+    },
+    "48": {
+      "median_seconds": {
+        "clickhouse": 0.03868216699993354,
+        "duckdb": 0.012226445999885982,
+        "postgresql": 0.04617326199991112,
+        "redis": 0.02322909300005449
+      },
+      "rows": 1,
+      "threshold_seconds": 0.05540791439989334,
+      "within_threshold": true
+    },
+    "49": {
+      "median_seconds": {
+        "clickhouse": 0.056331856999804586,
+        "duckdb": 0.011463806999927328,
+        "postgresql": 0.06982279499993638,
+        "redis": 0.04748805100007303
+      },
+      "rows": 6,
+      "threshold_seconds": 0.08378735399992365,
+      "within_threshold": true
+    },
+    "5": {
+      "median_seconds": {
+        "clickhouse": 0.05086966900000789,
+        "duckdb": 0.012057649999974274,
+        "postgresql": 0.03973152400010349,
+        "redis": 0.07525340299991967
+      },
+      "rows": 100,
+      "threshold_seconds": 0.04767782880012419,
+      "within_threshold": false
+    },
+    "50": {
+      "median_seconds": {
+        "clickhouse": 0.041839622999987114,
+        "duckdb": 0.009529234999945402,
+        "postgresql": 0.01465164299997923,
+        "redis": 0.05213808999997127
+      },
+      "rows": 1,
+      "threshold_seconds": 0.019651642999979232,
+      "within_threshold": false
+    },
+    "51": {
+      "median_seconds": {
+        "clickhouse": 0.04812775799996416,
+        "duckdb": 0.031193555999834643,
+        "postgresql": 0.15910990099996525,
+        "redis": 0.09047093600020162
+      },
+      "rows": 100,
+      "threshold_seconds": 0.1909318811999583,
+      "within_threshold": true
+    },
+    "52": {
+      "median_seconds": {
+        "clickhouse": 0.014813692999950945,
+        "duckdb": 0.0042916099998819845,
+        "postgresql": 0.017619280999952025,
+        "redis": 0.009063375999858181
+      },
+      "rows": 11,
+      "threshold_seconds": 0.022619280999952026,
+      "within_threshold": true
+    },
+    "53": {
+      "median_seconds": {
+        "clickhouse": 0.019836942999972962,
+        "duckdb": 0.009072271999912118,
+        "postgresql": 0.028589265999926283,
+        "redis": 0.02962967899998148
+      },
+      "rows": 100,
+      "threshold_seconds": 0.03430711919991154,
+      "within_threshold": true
+    },
+    "54": {
+      "median_seconds": {
+        "clickhouse": 0.04356817300003968,
+        "duckdb": 0.008582126999954198,
+        "postgresql": 0.016889344999981404,
+        "redis": 0.0525827260000824
+      },
+      "rows": 0,
+      "threshold_seconds": 0.021889344999981405,
+      "within_threshold": false
+    },
+    "55": {
+      "median_seconds": {
+        "clickhouse": 0.014341416999968715,
+        "duckdb": 0.004154771000003166,
+        "postgresql": 0.018239278999999442,
+        "redis": 0.008868444999961866
+      },
+      "rows": 20,
+      "threshold_seconds": 0.023239278999999443,
+      "within_threshold": true
+    },
+    "56": {
+      "median_seconds": {
+        "clickhouse": 0.039905249999947046,
+        "duckdb": 0.00889172300003338,
+        "postgresql": 0.03282703200011383,
+        "redis": 0.11512148999986493
+      },
+      "rows": 37,
+      "threshold_seconds": 0.0393924384001366,
+      "within_threshold": false
+    },
+    "57": {
+      "median_seconds": {
+        "clickhouse": 0.08175330499989286,
+        "duckdb": 0.016533070000150474,
+        "postgresql": 0.08589996099999553,
+        "redis": 0.09365547599986712
+      },
+      "rows": 100,
+      "threshold_seconds": 0.10307995319999463,
+      "within_threshold": true
+    },
+    "58": {
+      "median_seconds": {
+        "clickhouse": 0.04923154799985241,
+        "duckdb": 0.009815188000175112,
+        "postgresql": 0.02805713999987347,
+        "redis": 0.10208218399998259
+      },
+      "rows": 0,
+      "threshold_seconds": 0.033668567999848166,
+      "within_threshold": false
+    },
+    "59": {
+      "median_seconds": {
+        "clickhouse": 0.04613697700006014,
+        "duckdb": 0.015606510999987222,
+        "postgresql": 1.7302985389999321,
+        "redis": 1.7033183139999437
+      },
+      "rows": 100,
+      "threshold_seconds": 2.0763582467999186,
+      "within_threshold": true
+    },
+    "6": {
+      "median_seconds": {
+        "clickhouse": 0.023518917000046713,
+        "duckdb": 0.010073429000044598,
+        "postgresql": 0.6523776459999908,
+        "redis": 0.22263946399993984
+      },
+      "rows": 12,
+      "threshold_seconds": 0.782853175199989,
+      "within_threshold": true
+    },
+    "60": {
+      "median_seconds": {
+        "clickhouse": 0.04338312300001235,
+        "duckdb": 0.010042719000011857,
+        "postgresql": 0.08078710199993111,
+        "redis": 0.15120891400010805
+      },
+      "rows": 100,
+      "threshold_seconds": 0.09694452239991733,
+      "within_threshold": false
+    },
+    "61": {
+      "median_seconds": {
+        "clickhouse": 0.04387041199993291,
+        "duckdb": 0.010080173999995168,
+        "postgresql": 0.05052090499998485,
+        "redis": 0.16389721500013366
+      },
+      "rows": 1,
+      "threshold_seconds": 0.06062508599998182,
+      "within_threshold": false
+    },
+    "62": {
+      "median_seconds": {
+        "clickhouse": 0.021651187999850663,
+        "duckdb": 0.007703442999854815,
+        "postgresql": 0.026637943999958225,
+        "redis": 0.021127713000169024
+      },
+      "rows": 6,
+      "threshold_seconds": 0.03196553279994987,
+      "within_threshold": true
+    },
+    "63": {
+      "median_seconds": {
+        "clickhouse": 0.019336270999929184,
+        "duckdb": 0.009205094999970242,
+        "postgresql": 0.02870336499995574,
+        "redis": 0.030687412000133918
+      },
+      "rows": 100,
+      "threshold_seconds": 0.034444037999946886,
+      "within_threshold": true
+    },
+    "64": {
+      "median_seconds": {
+        "clickhouse": 0.12856267900019702,
+        "duckdb": 0.02091094999991583,
+        "postgresql": 0.13557153700003255,
+        "redis": 0.03615367200018227
+      },
+      "rows": 0,
+      "threshold_seconds": 0.16268584440003905,
+      "within_threshold": true
+    },
+    "65": {
+      "median_seconds": {
+        "clickhouse": 0.027849502999970355,
+        "duckdb": 0.007387466999944081,
+        "postgresql": 0.07946930599996449,
+        "redis": 0.038168057999882876
+      },
+      "rows": 0,
+      "threshold_seconds": 0.09536316719995738,
+      "within_threshold": true
+    },
+    "66": {
+      "median_seconds": {
+        "clickhouse": 0.061646517000099266,
+        "duckdb": 0.025598030000082872,
+        "postgresql": 0.037763360000099055,
+        "redis": 0.040505675000076735
+      },
+      "rows": 1,
+      "threshold_seconds": 0.04531603200011887,
+      "within_threshold": true
+    },
+    "67": {
+      "median_seconds": {
+        "clickhouse": 0.04368181800009552,
+        "duckdb": 0.024807384999803617,
+        "postgresql": 0.24581735100014157,
+        "redis": 0.18338367500018649
+      },
+      "rows": 100,
+      "threshold_seconds": 0.2949808212001699,
+      "within_threshold": true
+    },
+    "68": {
+      "median_seconds": {
+        "clickhouse": 0.034957524999981615,
+        "duckdb": 0.01024951600015811,
+        "postgresql": 0.030117066999991948,
+        "redis": 0.0343534210001053
+      },
+      "rows": 100,
+      "threshold_seconds": 0.036140480399990335,
+      "within_threshold": true
+    },
+    "69": {
+      "median_seconds": {
+        "clickhouse": 0.042558632999998736,
+        "duckdb": 0.012122833999910654,
+        "postgresql": 0.023361182999906305,
+        "redis": 0.04025648900005763
+      },
+      "rows": 72,
+      "threshold_seconds": 0.028361182999906306,
+      "within_threshold": false
+    },
+    "7": {
+      "median_seconds": {
+        "clickhouse": 0.03354647100002239,
+        "duckdb": 0.010799519999977747,
+        "postgresql": 0.06032559300001594,
+        "redis": 0.022812060999967798
+      },
+      "rows": 100,
+      "threshold_seconds": 0.07239071160001913,
+      "within_threshold": true
+    },
+    "70": {
+      "median_seconds": {
+        "clickhouse": 0.029421076999824436,
+        "duckdb": 0.00865758800000549,
+        "postgresql": 0.05707056999995075,
+        "redis": 0.023290084999871397
+      },
+      "rows": 3,
+      "threshold_seconds": 0.0684846839999409,
+      "within_threshold": true
+    },
+    "71": {
+      "median_seconds": {
+        "clickhouse": 0.033143756999834295,
+        "duckdb": 0.007305273999918427,
+        "postgresql": 0.022708844000135286,
+        "redis": 0.030083442999966792
+      },
+      "rows": 58,
+      "threshold_seconds": 0.027708844000135287,
+      "within_threshold": false
+    },
+    "72": {
+      "median_seconds": {
+        "clickhouse": 0.06882918599990262,
+        "duckdb": 0.0272471640000731,
+        "postgresql": 0.13654853599996386,
+        "redis": 0.09023365600000943
+      },
+      "rows": 49,
+      "threshold_seconds": 0.16385824319995662,
+      "within_threshold": true
+    },
+    "73": {
+      "median_seconds": {
+        "clickhouse": 0.0315758320000441,
+        "duckdb": 0.007224476999908802,
+        "postgresql": 0.024560294000139038,
+        "redis": 0.08530247099997723
+      },
+      "rows": 1,
+      "threshold_seconds": 0.02956029400013904,
+      "within_threshold": false
+    },
+    "74": {
+      "median_seconds": {
+        "clickhouse": 0.08469407200004753,
+        "duckdb": 0.013450983999973687,
+        "postgresql": 1.0304757789999712,
+        "redis": 0.19672689499998341
+      },
+      "rows": 7,
+      "threshold_seconds": 1.2365709347999654,
+      "within_threshold": true
+    },
+    "75": {
+      "median_seconds": {
+        "clickhouse": 0.10200247300008414,
+        "duckdb": 0.015544073000000935,
+        "postgresql": 0.15972392300000138,
+        "redis": 0.3208772329999192
+      },
+      "rows": 23,
+      "threshold_seconds": 0.19166870760000165,
+      "within_threshold": false
+    },
+    "76": {
+      "median_seconds": {
+        "clickhouse": 0.03064104200007023,
+        "duckdb": 0.007956736000096498,
+        "postgresql": 0.02695240399998511,
+        "redis": 0.05872883700021703
+      },
+      "rows": 100,
+      "threshold_seconds": 0.03234288479998213,
+      "within_threshold": false
+    },
+    "77": {
+      "median_seconds": {
+        "clickhouse": 0.05173079399992275,
+        "duckdb": 0.011661113999934969,
+        "postgresql": 0.02652663100002428,
+        "redis": 0.03656701699992482
+      },
+      "rows": 10,
+      "threshold_seconds": 0.03183195720002914,
+      "within_threshold": false
+    },
+    "78": {
+      "median_seconds": {
+        "clickhouse": 0.07444635299998481,
+        "duckdb": 0.02016440700003841,
+        "postgresql": 0.4021206739998888,
+        "redis": 0.3584091980001176
+      },
+      "rows": 100,
+      "threshold_seconds": 0.4825448087998666,
+      "within_threshold": true
+    },
+    "79": {
+      "median_seconds": {
+        "clickhouse": 0.027540405999843642,
+        "duckdb": 0.009428465000155484,
+        "postgresql": 0.036456146000091394,
+        "redis": 0.04313163500000883
+      },
+      "rows": 100,
+      "threshold_seconds": 0.04374737520010967,
+      "within_threshold": true
+    },
+    "8": {
+      "median_seconds": {
+        "clickhouse": 0.019239181999978427,
+        "duckdb": 0.008833660999925996,
+        "postgresql": 0.0064245470000514615,
+        "redis": 0.016896886000040467
+      },
+      "rows": 0,
+      "threshold_seconds": 0.011424547000051462,
+      "within_threshold": false
+    },
+    "80": {
+      "median_seconds": {
+        "clickhouse": 0.06011474299998554,
+        "duckdb": 0.014496946000008393,
+        "postgresql": 0.04462481999985357,
+        "redis": 0.045054417000073954
+      },
+      "rows": 100,
+      "threshold_seconds": 0.05354978399982428,
+      "within_threshold": true
+    },
+    "81": {
+      "median_seconds": {
+        "clickhouse": 0.031836698000006436,
+        "duckdb": 0.011540652999883605,
+        "postgresql": 0.6243005470000753,
+        "redis": 0.2911832060001416
+      },
+      "rows": 34,
+      "threshold_seconds": 0.7491606564000903,
+      "within_threshold": true
+    },
+    "82": {
+      "median_seconds": {
+        "clickhouse": 0.014974242000107552,
+        "duckdb": 0.003588607999972737,
+        "postgresql": 0.001692590999937238,
+        "redis": 0.011146603000042887
+      },
+      "rows": 0,
+      "threshold_seconds": 0.006692590999937238,
+      "within_threshold": false
+    },
+    "83": {
+      "median_seconds": {
+        "clickhouse": 0.0441778870001599,
+        "duckdb": 0.009494566000057603,
+        "postgresql": 0.020770949000052497,
+        "redis": 0.040164829000104874
+      },
+      "rows": 6,
+      "threshold_seconds": 0.025770949000052498,
+      "within_threshold": false
+    },
+    "84": {
+      "median_seconds": {
+        "clickhouse": 0.020114960000000792,
+        "duckdb": 0.006989791000023615,
+        "postgresql": 0.00479375700001583,
+        "redis": 0.015433714999971926
+      },
+      "rows": 4,
+      "threshold_seconds": 0.009793757000015831,
+      "within_threshold": false
+    },
+    "85": {
+      "median_seconds": {
+        "clickhouse": 0.05799007099994924,
+        "duckdb": 0.011897620999889114,
+        "postgresql": 0.02646934499989584,
+        "redis": 0.11572850299990023
+      },
+      "rows": 0,
+      "threshold_seconds": 0.03176321399987501,
+      "within_threshold": false
+    },
+    "86": {
+      "median_seconds": {
+        "clickhouse": 0.016945855999892956,
+        "duckdb": 0.0070812129999922035,
+        "postgresql": 0.036133014999904844,
+        "redis": 0.014314907999960269
+      },
+      "rows": 100,
+      "threshold_seconds": 0.043359617999885816,
+      "within_threshold": true
+    },
+    "87": {
+      "median_seconds": {
+        "clickhouse": 0.0384433799999897,
+        "duckdb": 0.010128860999884637,
+        "postgresql": 0.1491636660000495,
+        "redis": 0.08442009200007305
+      },
+      "rows": 1,
+      "threshold_seconds": 0.1789963992000594,
+      "within_threshold": true
+    },
+    "88": {
+      "median_seconds": {
+        "clickhouse": 0.07660494299989296,
+        "duckdb": 0.026348353000003044,
+        "postgresql": 0.03998521400012578,
+        "redis": 0.038669161999905555
+      },
+      "rows": 1,
+      "threshold_seconds": 0.04798225680015093,
+      "within_threshold": true
+    },
+    "89": {
+      "median_seconds": {
+        "clickhouse": 0.0232401050000135,
+        "duckdb": 0.008392936000063855,
+        "postgresql": 0.026031294000176786,
+        "redis": 0.08028823400013607
+      },
+      "rows": 100,
+      "threshold_seconds": 0.03123755280021214,
+      "within_threshold": false
+    },
+    "9": {
+      "median_seconds": {
+        "clickhouse": 0.08308974999999919,
+        "duckdb": 0.012724736999984998,
+        "postgresql": 0.17207660000008218,
+        "redis": 0.04706814099995427
+      },
+      "rows": 1,
+      "threshold_seconds": 0.2064919200000986,
+      "within_threshold": true
+    },
+    "90": {
+      "median_seconds": {
+        "clickhouse": 0.018913362999910532,
+        "duckdb": 0.004163237000057052,
+        "postgresql": 0.0016095859998586093,
+        "redis": 0.011672456000042075
+      },
+      "rows": 1,
+      "threshold_seconds": 0.006609585999858609,
+      "within_threshold": false
+    },
+    "91": {
+      "median_seconds": {
+        "clickhouse": 0.026108642000053806,
+        "duckdb": 0.0073751489999267505,
+        "postgresql": 0.0056398290000743145,
+        "redis": 0.04322419599998284
+      },
+      "rows": 0,
+      "threshold_seconds": 0.010639829000074316,
+      "within_threshold": false
+    },
+    "92": {
+      "median_seconds": {
+        "clickhouse": 0.01830701499989118,
+        "duckdb": 0.005640145000143093,
+        "postgresql": 0.007286558000032528,
+        "redis": 0.01708669100003135
+      },
+      "rows": 1,
+      "threshold_seconds": 0.012286558000032529,
+      "within_threshold": false
+    },
+    "93": {
+      "median_seconds": {
+        "clickhouse": 0.01091918799988889,
+        "duckdb": 0.002842930000042543,
+        "postgresql": 0.006812378999939028,
+        "redis": 0.009815031000016461
+      },
+      "rows": 0,
+      "threshold_seconds": 0.01181237899993903,
+      "within_threshold": true
+    },
+    "94": {
+      "median_seconds": {
+        "clickhouse": 0.020915357999911066,
+        "duckdb": 0.008396502999858058,
+        "postgresql": 0.002460720000044603,
+        "redis": 0.0125568910000311
+      },
+      "rows": 1,
+      "threshold_seconds": 0.007460720000044603,
+      "within_threshold": false
+    },
+    "95": {
+      "median_seconds": {
+        "clickhouse": 0.037046230999976615,
+        "duckdb": 0.007708058999924106,
+        "postgresql": 0.0024555429999963962,
+        "redis": 0.013807408000047872
+      },
+      "rows": 1,
+      "threshold_seconds": 0.007455542999996396,
+      "within_threshold": false
+    },
+    "96": {
+      "median_seconds": {
+        "clickhouse": 0.011236603999805084,
+        "duckdb": 0.003668892999939999,
+        "postgresql": 0.007154107999895132,
+        "redis": 0.010233218999928795
+      },
+      "rows": 1,
+      "threshold_seconds": 0.012154107999895133,
+      "within_threshold": true
+    },
+    "97": {
+      "median_seconds": {
+        "clickhouse": 0.036062098999991576,
+        "duckdb": 0.008232538999891403,
+        "postgresql": 0.05571834700003819,
+        "redis": 0.058940709999887986
+      },
+      "rows": 1,
+      "threshold_seconds": 0.06686201640004583,
+      "within_threshold": true
+    },
+    "98": {
+      "median_seconds": {
+        "clickhouse": 0.018788703999916834,
+        "duckdb": 0.0072322259998145455,
+        "postgresql": 0.01826520600002368,
+        "redis": 0.047867162000102326
+      },
+      "rows": 250,
+      "threshold_seconds": 0.023265206000023683,
+      "within_threshold": false
+    },
+    "99": {
+      "median_seconds": {
+        "clickhouse": 0.02135947299984764,
+        "duckdb": 0.008533821000128228,
+        "postgresql": 0.03358257899981254,
+        "redis": 0.029822124000020267
+      },
+      "rows": 6,
+      "threshold_seconds": 0.040299094799775045,
+      "within_threshold": true
+    }
+  },
+  "postgresql_version": "18.7",
+  "scope": "Fresh cumulative TPCDS SF 0.1 on dedicated Arm64 EC2",
+  "validated_executions_per_engine": 396,
+  "within_threshold_queries": [
+    "1",
+    "4",
+    "6",
+    "7",
+    "9",
+    "11",
+    "13",
+    "14",
+    "15",
+    "22",
+    "26",
+    "28",
+    "30",
+    "31",
+    "35",
+    "36",
+    "38",
+    "42",
+    "43",
+    "45",
+    "47",
+    "48",
+    "49",
+    "51",
+    "52",
+    "53",
+    "55",
+    "57",
+    "59",
+    "62",
+    "63",
+    "64",
+    "65",
+    "66",
+    "67",
+    "68",
+    "70",
+    "72",
+    "74",
+    "78",
+    "79",
+    "80",
+    "81",
+    "86",
+    "87",
+    "88",
+    "93",
+    "96",
+    "97",
+    "99"
+  ]
+}
