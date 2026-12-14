@@ -1272,7 +1272,16 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if multi && !keysOnly && len(grouping) == 0 && plan.grouping == nil && !plan.windowed() &&
 		native == nil && compact == nil && os.Getenv(nativeGroupedDecimalSumOption) == "1" {
 		if result, eligible := nativeGroupedDecimalSumType(bound, aggs, types); eligible {
-			return mergeNativeGroupedDecimalSum(ctx, bound, aggs[0], result, read)
+			var finish *nativeGroupedDecimalTopK
+			if windowRows != nil && e.retained == nil && ctx.Value(retainedAllocationKey{}) == nil &&
+				compactCapture(ctx, plan) == nil {
+				finish = bindNativeGroupedDecimalTopK(plan, bound.groups, aggs[0], result)
+			}
+			groups, used, err := mergeNativeGroupedDecimalSum(ctx, bound, aggs[0], result, read, finish)
+			if used && err == nil && finish != nil {
+				*windowRows = finish.rows
+			}
+			return groups, used, err
 		}
 	}
 	groups, used, err = e.mergeArrowFixedGroups(ctx, bound, aggs, types, env, read)
