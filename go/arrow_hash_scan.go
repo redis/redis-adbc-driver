@@ -170,6 +170,9 @@ type arrowHashScanMetrics struct {
 	nativeTypedSumMergePlans, nativeTypedSumMergeGroups                                                        atomic.Int64
 	nativeTypedSumFinishPlans, nativeTypedSumFinishRows                                                        atomic.Int64
 	nativeTypedSumReductionsShared                                                                             atomic.Int64
+	nativeGroupedDecimalAnchorLookups, nativeGroupedDecimalAnchorSpillBuckets                                  atomic.Int64
+	nativeGroupedDecimalAnchorFallbacks                                                                        atomic.Int64
+	nativeGroupedDecimalSumPlans, nativeGroupedDecimalSumPartials, nativeGroupedDecimalSumGroups               atomic.Int64
 	nativeGroupReceiveNanos, nativeGroupMergeNanos                                                             atomic.Int64
 	nativeGroupSubtotalNanos, nativeGroupHavingNanos, nativeGroupOutputNanos                                   atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
@@ -450,6 +453,13 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_hashfilter_pages": m.computeHashFilterPages.Load(),
 		"compute_semijoin_pages":   m.computeSemiJoinPages.Load(),
 		"compute_fixed_pages":      m.computeFixedPages.Load(), "compute_grouped_pages": m.computeGroupedPages.Load(),
+
+		"native_grouped_decimal_sum_plans":            m.nativeGroupedDecimalSumPlans.Load(),
+		"native_grouped_decimal_sum_partials":         m.nativeGroupedDecimalSumPartials.Load(),
+		"native_grouped_decimal_sum_groups":           m.nativeGroupedDecimalSumGroups.Load(),
+		"native_grouped_decimal_anchor_lookups":       m.nativeGroupedDecimalAnchorLookups.Load(),
+		"native_grouped_decimal_anchor_spill_buckets": m.nativeGroupedDecimalAnchorSpillBuckets.Load(),
+		"native_grouped_decimal_anchor_fallbacks":     m.nativeGroupedDecimalAnchorFallbacks.Load(),
 
 		"managed_table_join_pipelines": m.managedTableJoinPipelines.Load(),
 
