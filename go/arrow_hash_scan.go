@@ -163,9 +163,12 @@ type arrowHashScanMetrics struct {
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
 
-	scalarGroupedBindCalls, scalarGroupedBindNanos, scalarEmptyBindCalls, scalarEmptyBindNanos        atomic.Int64
-	joinedScalarAverageCollectNanos, joinedScalarAverageMemoNanos, joinedScalarAverageResidualNanos   atomic.Int64
-	joinedScalarAverageResidualRows, joinedScalarAverageResidualPassed, joinedScalarAveragePhaseScans atomic.Int64
+	scalarGroupedBindCalls, scalarGroupedBindNanos, scalarEmptyBindCalls, scalarEmptyBindNanos                                                              atomic.Int64
+	joinedScalarAverageStreamedScans, joinedScalarAverageEagerScans                                                                                         atomic.Int64
+	joinedScalarAverageStreamAttemptNanos, joinedScalarAverageStreamShapeNanos, joinedScalarAverageStreamDimensionNanos, joinedScalarAverageStreamFactNanos atomic.Int64
+	joinedScalarAverageEagerPlanNanos, joinedScalarAverageEagerOrderNanos, joinedScalarAverageEagerReadJoinNanos                                            atomic.Int64
+	joinedScalarAverageCollectNanos, joinedScalarAverageMemoNanos, joinedScalarAverageResidualNanos                                                         atomic.Int64
+	joinedScalarAverageResidualRows, joinedScalarAverageResidualPassed, joinedScalarAveragePhaseScans                                                       atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -422,16 +425,25 @@ func (m *arrowHashScanMetrics) json() string {
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
 
-		"scalar_grouped_derivative_bind_calls":  m.scalarGroupedBindCalls.Load(),
-		"scalar_grouped_derivative_bind_ns":     m.scalarGroupedBindNanos.Load(),
-		"scalar_empty_derivative_bind_calls":    m.scalarEmptyBindCalls.Load(),
-		"scalar_empty_derivative_bind_ns":       m.scalarEmptyBindNanos.Load(),
-		"joined_scalar_average_phase_scans":     m.joinedScalarAveragePhaseScans.Load(),
-		"joined_scalar_average_collect_ns":      m.joinedScalarAverageCollectNanos.Load(),
-		"joined_scalar_average_memo_ns":         m.joinedScalarAverageMemoNanos.Load(),
-		"joined_scalar_average_residual_ns":     m.joinedScalarAverageResidualNanos.Load(),
-		"joined_scalar_average_residual_rows":   m.joinedScalarAverageResidualRows.Load(),
-		"joined_scalar_average_residual_passed": m.joinedScalarAverageResidualPassed.Load(),
+		"scalar_grouped_derivative_bind_calls":      m.scalarGroupedBindCalls.Load(),
+		"scalar_grouped_derivative_bind_ns":         m.scalarGroupedBindNanos.Load(),
+		"scalar_empty_derivative_bind_calls":        m.scalarEmptyBindCalls.Load(),
+		"scalar_empty_derivative_bind_ns":           m.scalarEmptyBindNanos.Load(),
+		"joined_scalar_average_phase_scans":         m.joinedScalarAveragePhaseScans.Load(),
+		"joined_scalar_average_collect_ns":          m.joinedScalarAverageCollectNanos.Load(),
+		"joined_scalar_average_streamed_scans":      m.joinedScalarAverageStreamedScans.Load(),
+		"joined_scalar_average_eager_scans":         m.joinedScalarAverageEagerScans.Load(),
+		"joined_scalar_average_stream_attempt_ns":   m.joinedScalarAverageStreamAttemptNanos.Load(),
+		"joined_scalar_average_stream_shape_ns":     m.joinedScalarAverageStreamShapeNanos.Load(),
+		"joined_scalar_average_stream_dimension_ns": m.joinedScalarAverageStreamDimensionNanos.Load(),
+		"joined_scalar_average_stream_fact_ns":      m.joinedScalarAverageStreamFactNanos.Load(),
+		"joined_scalar_average_eager_plan_ns":       m.joinedScalarAverageEagerPlanNanos.Load(),
+		"joined_scalar_average_eager_order_ns":      m.joinedScalarAverageEagerOrderNanos.Load(),
+		"joined_scalar_average_eager_read_join_ns":  m.joinedScalarAverageEagerReadJoinNanos.Load(),
+		"joined_scalar_average_memo_ns":             m.joinedScalarAverageMemoNanos.Load(),
+		"joined_scalar_average_residual_ns":         m.joinedScalarAverageResidualNanos.Load(),
+		"joined_scalar_average_residual_rows":       m.joinedScalarAverageResidualRows.Load(),
+		"joined_scalar_average_residual_passed":     m.joinedScalarAverageResidualPassed.Load(),
 	}
 	if phase := m.segmentNativePositivePhase.Load(); phase != nil {
 		phase.appendCounters(counters)

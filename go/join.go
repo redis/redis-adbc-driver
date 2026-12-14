@@ -44,6 +44,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -916,7 +917,14 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 	if rows, handled, err := e.tryArrowComputeJoin(ctx, jp, views, wps, allNeed, params); handled {
 		return rows, err
 	}
+	collection := scalarAverageCollection(ctx, jp)
+	if collection != nil {
+		collection.eagerOrderStart = time.Now()
+	}
 	steps, err := e.joinOrder(ctx, jp, wps)
+	if collection != nil {
+		collection.eagerOrderDone = time.Now()
+	}
 	if err != nil {
 		return nil, err
 	}

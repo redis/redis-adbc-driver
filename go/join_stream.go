@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const starDimensionRows = 262144
@@ -616,6 +617,10 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			return false, nil
 		}
 	}
+	collection := scalarAverageCollection(ctx, jp)
+	if collection != nil {
+		collection.streamShapeDone = time.Now()
+	}
 	shape.sink = sink
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
 		metrics.snowflakeDimensionBounds.Add(int64(shape.dimensionBounds))
@@ -1086,6 +1091,9 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 			plan["transient_rows"] = true
 		}
 		e.diagnostics.setPlan(plan)
+	}
+	if collection != nil {
+		collection.streamDimensionsDone = time.Now()
 	}
 	originalFact := andAll(shape.filters[shape.fact])
 	// A fact read first is probed as it was read; a spilled join reads it

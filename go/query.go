@@ -1890,6 +1890,7 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		source = rows
 	}
 	var averagePhase *arrowHashScanMetrics
+	var collection *joinedScalarAverageCollection
 	var collectNanos int64
 	if req.meta.join != nil {
 		var started time.Time
@@ -1910,13 +1911,28 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		// A large snowflake streams its fact instead of materializing every
 		// intermediate join (TPC-H Q7/Q8/Q9 derived tables). The residual
 		// below is re-checked on its rows as on runJoin's.
-		joined, streamed, err := e.snowflakeJoinRows(ctx, req.meta.join, need, params)
+		joinCtx := ctx
+		if averagePhase != nil {
+			collection = &joinedScalarAverageCollection{plan: req.meta.join}
+			joinCtx = context.WithValue(ctx, joinedScalarAverageCollectionKey{}, collection)
+			collection.streamStart = time.Now()
+		}
+		joined, streamed, err := e.snowflakeJoinRows(joinCtx, req.meta.join, need, params)
 		if err != nil {
 			return nil, nil, err
 		}
+		if collection != nil {
+			collection.streamDone = time.Now()
+		}
 		if !streamed {
-			if joined, err = e.runJoin(ctx, req.meta.join, need, params); err != nil {
+			if collection != nil {
+				collection.eagerStart = time.Now()
+			}
+			if joined, err = e.runJoin(joinCtx, req.meta.join, need, params); err != nil {
 				return nil, nil, err
+			}
+			if collection != nil {
+				collection.eagerDone = time.Now()
 			}
 		}
 		source = joined
@@ -1993,9 +2009,10 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		}
 	}
 	if averagePhase != nil {
+		averagePhase.joinedScalarAverageResidualNanos.Add(time.Since(started).Nanoseconds())
+		collection.record(averagePhase)
 		averagePhase.joinedScalarAverageCollectNanos.Add(collectNanos)
 		averagePhase.joinedScalarAverageMemoNanos.Add(memoNanos)
-		averagePhase.joinedScalarAverageResidualNanos.Add(time.Since(started).Nanoseconds())
 		averagePhase.joinedScalarAverageResidualRows.Add(int64(len(source)))
 		averagePhase.joinedScalarAverageResidualPassed.Add(int64(len(rows)))
 		averagePhase.joinedScalarAveragePhaseScans.Add(1)

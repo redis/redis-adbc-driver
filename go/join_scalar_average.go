@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"time"
 )
 
 const reuseJoinedScalarAverageOption = "REDIS_ARROW_REUSE_JOINED_SCALAR_AVERAGE"
@@ -20,6 +21,50 @@ func joinedScalarAveragePhaseMetrics(ctx context.Context) *arrowHashScanMetrics 
 	}
 	m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
 	return m
+}
+
+type joinedScalarAverageCollectionKey struct{}
+
+// These clocks cover only the exact join being collected for scalar average
+// reuse. A nested streamed branch or eager fallback for another join cannot
+// alter the parent join's milestones.
+type joinedScalarAverageCollection struct {
+	plan *joinPlan
+
+	streamStart, streamShapeDone, streamDimensionsDone, streamDone time.Time
+	eagerStart, eagerOrderStart, eagerOrderDone, eagerDone         time.Time
+}
+
+func scalarAverageCollection(ctx context.Context, jp *joinPlan) *joinedScalarAverageCollection {
+	c, _ := ctx.Value(joinedScalarAverageCollectionKey{}).(*joinedScalarAverageCollection)
+	if c != nil && c.plan == jp {
+		return c
+	}
+	return nil
+}
+
+func (c *joinedScalarAverageCollection) record(m *arrowHashScanMetrics) {
+	m.joinedScalarAverageStreamAttemptNanos.Add(c.streamDone.Sub(c.streamStart).Nanoseconds())
+	if !c.eagerStart.IsZero() {
+		m.joinedScalarAverageEagerScans.Add(1)
+		if c.eagerOrderStart.IsZero() {
+			// An empty join or the earlier compute path completed without joinOrder.
+			m.joinedScalarAverageEagerPlanNanos.Add(c.eagerDone.Sub(c.eagerStart).Nanoseconds())
+			return
+		}
+		m.joinedScalarAverageEagerPlanNanos.Add(c.eagerOrderStart.Sub(c.eagerStart).Nanoseconds())
+		m.joinedScalarAverageEagerOrderNanos.Add(c.eagerOrderDone.Sub(c.eagerOrderStart).Nanoseconds())
+		m.joinedScalarAverageEagerReadJoinNanos.Add(c.eagerDone.Sub(c.eagerOrderDone).Nanoseconds())
+		return
+	}
+	m.joinedScalarAverageStreamedScans.Add(1)
+	// An admitted shape can finish with an empty result before fact demand.
+	if c.streamDimensionsDone.IsZero() {
+		c.streamDimensionsDone = c.streamDone
+	}
+	m.joinedScalarAverageStreamShapeNanos.Add(c.streamShapeDone.Sub(c.streamStart).Nanoseconds())
+	m.joinedScalarAverageStreamDimensionNanos.Add(c.streamDimensionsDone.Sub(c.streamShapeDone).Nanoseconds())
+	m.joinedScalarAverageStreamFactNanos.Add(c.streamDone.Sub(c.streamDimensionsDone).Nanoseconds())
 }
 
 type joinedScalarAverage struct {
