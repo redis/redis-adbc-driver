@@ -43,7 +43,7 @@ func TestFilteredTailGuardedRatio(t *testing.T) {
 		{"(CASE WHEN h.veh > 0 THEN (h.dep*1.000)/h.veh ELSE NULL END)>1.2", true},
 		{"(CASE WHEN h.alt > 0 THEN (h.dep*1.000)/h.veh ELSE NULL END)>1.2", false},
 		{"(CASE WHEN h.veh >= 0 THEN (h.dep*1.000)/h.veh ELSE NULL END)>1.2", false},
-		{"(CASE WHEN h.veh > 0 THEN (h.dep*1.000)/(h.veh-h.veh) ELSE NULL END)>1.2", false},
+		{"(CASE WHEN h.veh > 0 THEN (h.dep*1.000)/(h.veh+h.alt) ELSE NULL END)>1.2", false},
 		{"(CASE WHEN h.veh > 0 THEN (h.dep*1.000)/h.veh ELSE 1 END)>1.2", false},
 	} {
 		_, plan := deferredTestPlan(t, "WITH h(dep,veh,alt) AS (VALUES (2,1,1)) SELECT h.dep FROM h WHERE "+tc.predicate)
