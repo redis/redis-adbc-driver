@@ -73,3 +73,9 @@ Validation passed: focused `Test(BindArrow|ArrowModule|ArrowMultiJoinFactoredInt
 `env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -C go -count=1 -p 1 ./...`
 (all packages; root 49.492s); `go vet -C go ./...`; and diff checks.
 Live Software/module tests and benchmark timings are not rerun.
+
+Main advanced again during validation to `c3155609`, adding checked third-key
+joins and historical full-query evidence. Resolve only the overlapping metric
+lists while retaining every counter and leaving historical evidence unchanged.
+Python AST parsing and diff checks pass. The final full unit-only suite passed
+across all packages (root 48.897s), and `go vet -C go ./...` passed.

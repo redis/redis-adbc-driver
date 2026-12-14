@@ -27,6 +27,7 @@ December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 q
 | Complete capped candidate reads and filtered materialized maximum, driver `c7a82ea1`, module `2a2802c4` | TPC-H | 0.968 s | 0.954 s | 1.174 s | 12/22 |
 | Same-fixture rollup, sales and returns, and integer range reductions, driver `122ff77f`, module `2ca6edc0` | TPC-DS | 24.170 s | 23.022 s | 35.552 s | 28/99 |
 | Release abandoned native table join plans, driver `cebe5f6a`, module `1997037c` | TPC-DS | 21.117 s | 19.780 s | 35.538 s | 31/99 |
+| Native local integer disjunctions, driver `3b966cf0`, module `75189172` | TPC-DS | 19.649 s | 19.040 s | 35.597 s | 32/99 |
 
 The per-query margin is the larger of 20% and 5 ms above PostgreSQL. The overall comparison also requires both Redis suite totals to equal or beat PostgreSQL. The expanded profile is held constant between its baseline and candidate. The canonical profile is a separate historical comparison.
 
@@ -38,7 +39,7 @@ The wider projection retained all baseline fields and added the columns listed i
 
 The wider phase reduced Q77 from 950.410 ms to 35.778 ms and Q36 from 518.860 ms to 47.339 ms. Q25 returned the same empty result in 271.082 ms, up from 147.873 ms, with twice the scan rows, pages, wire batches, and IPC bytes. The partsupp-profile TPC-H pair reproduced all 88 result digests per engine and passed all 22 query validators.
 
-The latest full run for each suite beat the PostgreSQL total. Across those runs, 43 of 121 queries met the per-query margin. The TPC-H histogram pair reproduced all 88 result digests for each of the four engines. The wider DATE-proof pair reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 392 ClickHouse digests, with all engine results passing validation. Across the 98 DATE-proof queries excluding Q4, Redis totaled 29.610 s and PostgreSQL totaled 14.416 s.
+The latest full run for each suite beat the PostgreSQL total. Across those runs, 44 of 121 queries met the per-query margin. The TPC-H histogram pair reproduced all 88 result digests for each of the four engines. The wider DATE-proof pair reproduced all 396 Redis, PostgreSQL, and DuckDB digests and 392 ClickHouse digests, with all engine results passing validation. Across the 98 DATE-proof queries excluding Q4, Redis totaled 29.610 s and PostgreSQL totaled 14.416 s.
 
 In the production PUT.V2 run, Redis advertised the versioned write command and loaded the same physical projection as the DATE-proof control. The full run preserved all 396 Redis, PostgreSQL, and DuckDB result digests and 393 of 396 ClickHouse digests. All 99 queries passed all four validators. The independently generated DuckDB database files had different byte hashes, with the same source table row counts, SQL manifest, and harness hashes. The projection hash and exact counts are in the [validation record](put-v2-tpcds-validation.json), with the [timing CSV](put-v2-tpcds-timings.csv).
 
@@ -73,6 +74,8 @@ The next TPC-H pair held buffered terminal completion and filtered Q16 membershi
 The acknowledged-release TPC-DS pair changed only plan release on the same loaded fixture, with matching canonical hashes for all 24 tables. Each full phase began after 31 seconds without queries. Q59 and Q65 still hit the driver group budget once per read, and each enabled read released one retained handle. Q62, Q66, Q67 and Q69 had no subsequent prepare refusals. Their Redis medians moved from 218.392 to 20.919 ms, 499.453 to 40.092 ms, 906.515 to 422.166 ms, and 298.997 to 127.725 ms, respectively. Q62 and Q66 moved within the margin. All 99 queries passed every validator. Across the 98 queries excluding Q4, Redis totaled 16.536 s versus 14.460 s for PostgreSQL. The median query ratio was 2.318×. [Validation record](acknowledged-plan-release-paired-tpcds-validation.json), [timing CSV](acknowledged-plan-release-paired-tpcds-timings.csv), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1080), [module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/77)
 
 The latest TPC-H pair enabled complete small Search reads and applied the maximum-revenue filter before the supplier fetch. Q15 fell from 25.496 to 16.550 ms, compared with 19.199 ms on PostgreSQL. It moved within margin and fetched one supplier row. Q19 fell from 17.156 to 11.726 ms compared with 5.696 ms on PostgreSQL, leaving a 1.030 ms gap to the margin. Both settings had matching digests for all 88 results per engine and all eight canonical input tables. Thirteen focused Go checks passed. [Validation record](complete-candidates-materialized-max-paired-tpch-validation.json), [timing CSV](complete-candidates-materialized-max-paired-tpch-timings.csv)
+
+The full V12 TPC-DS pair held acknowledged plan release enabled and toggled only local integer disjunctions. Q46 fell from 392.545 ms to 69.545 ms and Q79 from 283.617 ms to 42.769 ms. Both used V12 on every enabled read. Q79 crossed the per-query margin. Q97 moved just outside the margin at 67.001 ms versus 54.964 ms on PostgreSQL, with the same compact work in both settings. All 99 queries and 24 canonical source tables validated. The median query ratio was 2.129×. Across the 98 queries excluding Q4, Redis took 15.822 s versus 14.284 s for PostgreSQL. [Validation record](local-integer-or-paired-tpcds-validation.json), [timing CSV](local-integer-or-paired-tpcds-timings.csv)
 
 ## Targeted controls
 
@@ -125,10 +128,15 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Evaluate a positive local integer disjunction on native join inputs | TPC-DS Q79 | 280.745 ms | 41.521 ms | 37.043 ms |
 | Match cross-table predicate alternatives inside one native join | TPC-DS Q13 | 326.084 ms | 25.594 ms | 40.018 ms |
 | Match cross-table predicate alternatives inside one native join | TPC-DS Q48 | 433.608 ms | 22.584 ms | 46.437 ms |
+| Match opposite-country alternatives inside one native join | TPC-H Q7 | 81.584 ms | 50.339 ms | 66.423 ms |
+| Reuse the completed join for a correlated average | TPC-H Q17 | 31.300 ms | 23.689 ms | 13.285 ms |
+| Send both advisory Search samples in one pipeline | TPC-H Q19 | 11.768 ms | 11.732 ms | 5.582 ms |
 | Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
 | Try a typed slot for direct AVG and COUNT DISTINCT | TPC-DS Q28 | 327.788 ms | 328.407 ms | 132.917 ms |
 | Scan one retained Arrow projection for six exact decimal reductions | TPC-DS Q28 | 320.599 ms | 13.169 ms | 129.518 ms |
 | Share one exact native SUM between the output and ranking | TPC-DS Q70 | 407.135 ms | 17.027 ms | 68.761 ms |
+| Verify the third join key before evaluating native delay groups | TPC-DS Q50 | 252.668 ms | 41.912 ms | 15.135 ms |
+| Retain bounded rank groups and all ties | TPC-DS Q67 | 428.750 ms | 296.785 ms | 246.137 ms |
 
 Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
 
@@ -174,6 +182,8 @@ Q28 returned the same row across all four validators and all 24 canonical source
 
 V13 tested Q13 and Q48 on the same six-table projection with all 24 canonical source tables checked. Each query used one native plan with two groups of predicate alternatives and returned the same single row across four validators. Wire batches fell from 52 to two for Q13 and from 54 to two for Q48. Both candidates fetched zero raw Arrow IPC. An initial build failed at an existing positive-semijoin call. The corrected build used the same dedicated host and generated all recorded timing samples. Focused Go and Arm64 Rust tests passed. [Targeted validation record](mixed-where-arms-targeted-tpcds-validation.json), [V13 driver PR](https://github.com/redis/redis-adbc-driver/pull/1082), [V13 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/78)
 
+A dedicated TPC-H Q7 pair held the eight-table projection and the existing disjoint join path constant. Enabling V13 combined the two country alternatives into one native plan and returned the same four rows across all four validators. Build and probe pages each fell by half and wire batches fell from 16 to eight. Four focused Go tests passed. [Targeted validation record](mixed-where-arms-targeted-tpch-validation.json)
+
 The Q70 control and candidate each used the same rank path and returned three rows. The candidate recorded zero native non-NULL rollup activations, and both settings fetched 8,127,440 Arrow IPC bytes. This experiment stayed out of the cumulative build.
 
 The Q11 retry transferred its timing record before running the focused test. Both builds returned the same 2,541 rows and used one native join and two wire batches. Direct equal-scale comparisons reduced Go allocations from 16.976 MB to 13.168 MB. The dedicated comparator tests passed. [Q11 driver PR](https://github.com/redis/redis-adbc-driver/pull/1076)
@@ -183,6 +193,12 @@ The Q23 row above compares two reads per setting after 32-second quiet periods o
 Q28 later used one V2 decimal cohort across 11 retained pages. Each of six lanes returned an exact coefficient sum, non-NULL count, and sorted distinct coefficients. The driver merged set members across waves and applied the ordinary AVG conversion. All four validators matched one output row, with all 24 input tables checked. Raw scan IPC fell from 3,075,064 bytes to zero. The cohort had separate module requests, and the raw scan counter went from six batches to zero. Three Go tests and focused Arm64 Rust checks passed. [Targeted validation record](decimal-cohort-ranked-rollup-targeted-tpcds-validation.json), [driver PR](https://github.com/redis/redis-adbc-driver/pull/1085), [module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/79)
 
 Q70 later shared the repeated direct SUM in the rollup output and ranking order, qualifying the native path. It preserved all three rows in the same-fixture comparison, used one native plan, moved from 73 wire batches to two, and fetched zero raw Arrow IPC. All 24 canonical source tables and four validators matched. Five focused Go tests passed, including a synthetic NULL-group case. [Targeted validation record](decimal-cohort-ranked-rollup-targeted-tpcds-validation.json), [Q70 driver PR](https://github.com/redis/redis-adbc-driver/pull/1084)
+
+Q50 reduced two-key matches inside Arrow, then verified the third key before evaluating delay buckets. It kept 187 of 263 candidates, reducing wire batches from 157 to six and Arrow IPC from 9,912,984 bytes to 3,336. The one output row matched four validators, with all 24 source tables checked and three focused Go tests passed. [Targeted validation record](third-key-and-bounded-rank-targeted-tpcds-validation.json), [Q50 driver PR](https://github.com/redis/redis-adbc-driver/pull/1089)
+
+The bounded-rank Q67 experiment kept the native join and its three wire batches fixed. The Redis window retained 1,073 of 27,157 rows, including tied ranks at the cutoff, before the original final ordering and limit. All 100 output rows matched and three focused Go tests passed. Q67 remained about 1.42 ms outside the margin. [Targeted validation record](third-key-and-bounded-rank-targeted-tpcds-validation.json), [Q67 driver PR](https://github.com/redis/redis-adbc-driver/pull/1088)
+
+The Q17 candidate reused 555 joined rows over 18 keys to compute the correlated average. It preserved the exact SQL result, reduced wire batches from three to two, and reduced decoded rows from 573 to 18. Two focused Go tests passed. In a separate Q19 pair, both settings already used capped estimates and complete candidate reads. Pipelining the two advisory samples preserved the same result and work, with a near-zero timing difference. The pipeline stayed out of the cumulative build. [Targeted validation record](joined-average-and-advisory-pipeline-targeted-tpch-validation.json), [Q17 driver PR](https://github.com/redis/redis-adbc-driver/pull/1091)
 
 ## PostgreSQL plan observations
 

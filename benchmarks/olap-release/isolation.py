@@ -879,6 +879,7 @@ def engine_worker(args):
                                     "managed_mixed_where_plans", "managed_mixed_where_groups", "managed_mixed_where_leaves",
                                     "managed_identical_rank_memberships", "managed_nonnull_prefix_rollups",
                                     "managed_nonnull_prefix_rollup_excluded_groups",
+                                    "managed_third_key_join_plans", "managed_third_key_join_tuples", "managed_third_key_join_matched_rows",
                                     "managed_table_join_build_pruned_pages", "early_empty_joins", "prepared_snowflake_cap_skips", "prepared_snowflake_cap_hits",
                                     "typed_aggregate_residuals",
                                     "managed_decimal_cohort_scans", "managed_decimal_cohort_pages", "managed_decimal_cohort_lanes",
