@@ -86,7 +86,7 @@ func TestSnapshotJoinValidationErrorPrecedence(t *testing.T) {
 		{"unattributed pipeline error", false, true, "snapshot validation batch is unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, ctx, _, hook := validationBatchFixture(t)
+			_, ctx, _, hook := validationBatchFixture(t)
 			first, second := snapshotJoinValidationTable(hook), snapshotJoinValidationTable(hook)
 			hook.afterBatch = func(cmds []goredis.Cmder) error {
 				if tc.firstShort {
