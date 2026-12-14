@@ -100,6 +100,8 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Reuse an identical grouped derived input | TPC-DS Q65 | 632.888 ms | 325.553 ms | 74.432 ms |
 | Use compact decimal state for a shared grouped input | TPC-DS Q65 | 326.735 ms | 32.164 ms | 74.331 ms |
 | Preserve duplicate multiplicity with weighted average state | TPC-DS Q18 | 231.319 ms | 39.736 ms | 27.474 ms |
+| Merge three native window branches into one local predicate | TPC-DS Q47 | 302.613 ms | 300.198 ms | 134.973 ms |
+| Merge three native window branches into one local predicate | TPC-DS Q57 | 247.551 ms | 247.138 ms | 85.129 ms |
 | Prune irrelevant years inside the set operation | TPC-DS Q75 | 1,842.000 ms | 1,004.128 ms | 158.883 ms |
 | Merge fixed-width anti-join groups directly | TPC-DS Q78 | 993.947 ms | 613.981 ms | 389.852 ms |
 | Share a pinned empty-input proof | TPC-DS Q88 | 801.125 ms | 28.893 ms | 36.871 ms |
@@ -180,6 +182,8 @@ Q97's smaller-set experiment kept 83,416 typed keys, two native plans, and five 
 The scoped Q65 pair reused the grouped input in both settings. Compact decimal state carried 1,605 groups and avoided the driver group-budget fallback. Wire batches fell from 78 to four, and projected IPC fell from 8,660,800 to 1,224 bytes. The empty result matched all four validators and all 24 canonical tables matched. Four focused Go tests passed. [Targeted validation record](compact-decimal-shared-group-targeted-tpcds-validation.json), [Q65 driver PR](https://github.com/redis/redis-adbc-driver/pull/1093)
 
 In a scoped Q18 pair, weighted averages kept the exact multiplicity of matching demographic rows across 24 keys and 201 groups. Arrow returned 480 bytes from 12 exact range-count pages before native grouped reduction. Raw IPC fell from 2,728,960 bytes to zero, and raw wire batches fell from 13 to one. All four validators matched the 100-row result, all 24 canonical sources matched, and four focused Go checks passed. Q18 remained 6.77 ms beyond the per-query margin. [Targeted validation record](weighted-average-rollup-targeted-tpcds-validation.json), [Q18 driver PR](https://github.com/redis/redis-adbc-driver/pull/1095)
+
+A local conjunctive-predicate experiment replaced three disjoint window branches with one native plan for Q47 and Q57. It preserved 5,420 and 4,974 window groups, respectively. Q47 probe pages grew from 18 to 66, and Q57 from 11 to 34. Both pairs reproduced their exact 100-row results against the four validators, with matching values and schemas for all 24 inputs. The binder check passed. The focused live check stopped during setup because its synthetic source declared one projection field and the loader requires at least two. With nearly identical medians and more page work, this route stays disabled in the full-suite build. [Targeted validation record](integer-conjunctive-window-arms-targeted-tpcds-validation.json)
 
 A separate TPC-H Q16 control kept both catalog settings enabled and toggled only the filtered key read. Redis took 67.611 ms before and 60.867 ms after. All 2,762 rows matched, with wire batches falling from six to three and raw Arrow IPC falling from 192,544 to 392 bytes. Dedicated Go and Rust tests verified nullable keys and duplicates. [Q16 filtered membership driver PR](https://github.com/redis/redis-adbc-driver/pull/1072), [Q16 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/74)
 
