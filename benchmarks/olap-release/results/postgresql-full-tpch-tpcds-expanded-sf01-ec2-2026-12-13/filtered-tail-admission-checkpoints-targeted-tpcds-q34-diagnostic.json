@@ -1,0 +1,116 @@
+{
+  "absent_raw_counters": [],
+  "admission_checkpoints": [
+    "aggregate",
+    "dispatch",
+    "eligible",
+    "v12",
+    "shape",
+    "sources",
+    "grouping",
+    "predicates",
+    "guarded_edges",
+    "range_or"
+  ],
+  "admission_checkpoints_present": true,
+  "authenticated_live_native_v12_capability": true,
+  "baseline_four_engine_validation": true,
+  "canonical_source_tables": 24,
+  "cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.04,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T07:55:16.000522+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "collector_sha256": "be8f5dc0fbc9985b6de7938c783da519bd3f93d6ff174c349c9cf35445ad7dcd",
+  "diagnostic_only": true,
+  "environment": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "exact_postgresql": true,
+  "explicit_numeric_metrics": {
+    "filtered_tail_count_admission": 1023,
+    "filtered_tail_count_groups": 0,
+    "filtered_tail_count_partials": 0,
+    "filtered_tail_count_plans": 0,
+    "ipc_bytes": 1485496,
+    "managed_local_integer_or_plans": 0,
+    "managed_multi_join_attempts": 0,
+    "managed_multi_join_plans": 0,
+    "rows": 506,
+    "wire_batches": 9
+  },
+  "four_engine_validators": {
+    "clickhouse": 1,
+    "duckdb": 1,
+    "postgresql": 1,
+    "redis": 1
+  },
+  "go_checks": {
+    "compile_status": 0,
+    "pure": {
+      "exit_code": 0,
+      "name": "TestFilteredTailCountAdmissionTraceScope",
+      "passed": true,
+      "safe_failures": [],
+      "selected": true
+    },
+    "synthetic": {
+      "exit_code": 1,
+      "name": "TestFilteredTailHouseholdCountLive",
+      "passed": false,
+      "safe_failures": [
+        {
+          "gate": 1,
+          "line": 103,
+          "only_numeric_work": {
+            "filtered_tail_count_admission": 1023,
+            "filtered_tail_count_groups": 0,
+            "filtered_tail_count_partials": 0,
+            "filtered_tail_count_plans": 0,
+            "managed_local_integer_or_plans": 0
+          }
+        }
+      ],
+      "selected": true
+    }
+  },
+  "no_speed_comparison": true,
+  "pg_sql_sha256": "0f4bec760bbeb84950e4946a6f54b9fa4bc42dfbcace18ab43b74242a945b063",
+  "postgresql_median_ms": 24.50843399998348,
+  "postgresql_version": "18.7",
+  "profile_sha256": "6cc74e8a05ef1b16cbab95af0fa3109b549e2d69ba0386d9f51ebaa2e762b863",
+  "query": "34",
+  "query_manifest_sha256": "b49d6e052c2bd787e13e5f97c2cccf9cb4b1a24b90be563d0643351bcd29edc9",
+  "revision": {
+    "driver_source_commit": "e3160c131c85390719f6db3647df4aa5c6b57257",
+    "module_binary_sha256": "c928239560a7aa7b0f4e316f33f96a7fa910d1d62e6ef69495e1face378eebf8",
+    "module_source_commit": "3e8939714325480339b24c0056304db6a27032d7"
+  },
+  "rows": 51,
+  "same_order_as_postgresql": true,
+  "scale_factor": "0.1",
+  "source_audit": {
+    "follow_up_driver": "85b32062d2f727a970ebb06d479c3d4a7eadb15e",
+    "projection_filter": "ss_sold_date_sk",
+    "qualified_join_field": "store_sales.ss_sold_date_sk"
+  },
+  "source_manifest_sha256": "4c45f1ed68dc40bdcf8d4adef6ab659c43c916ef7f57a7d341cd1b157d1c1672",
+  "sql_sha256": "3765075f5566834c9e45be8b0d3728c4599f614306df0ded4cedae86daa3594c",
+  "stop_condition": "The ordered probe guard compared a physical projection key with a SQL-qualified join plan field.",
+  "stop_condition_line": 179,
+  "stop_condition_source": "go/arrow_filtered_tail_count.go"
+}

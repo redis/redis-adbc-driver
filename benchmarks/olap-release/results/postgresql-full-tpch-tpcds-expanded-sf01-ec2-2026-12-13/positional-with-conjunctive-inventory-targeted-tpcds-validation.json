@@ -1,0 +1,177 @@
+{
+  "all_four_engine_validated": true,
+  "canonical_inputs": 24,
+  "driver": "58f806cde63b7b4772e615476e415321d60837b9",
+  "focused_go": {
+    "TestArrowConjunctivePageInventory": true,
+    "TestArrowLocalIntegerConjunctiveArmsWindow": true,
+    "TestArrowSharedCTERankNeighbors": true,
+    "TestBindArrowLocalIntegerConjunctiveArms": true,
+    "TestSharedCTERankNeighborBinding": true,
+    "TestSharedCTERankNeighborRows": true
+  },
+  "module": "3e8939714325480339b24c0056304db6a27032d7",
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.49,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T04:43:35.282794+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "profile_sha256": "97c15291e8716a1a9e39c9b7480fdbe6041940c1bc939f6a4cb38a202bc2525e",
+  "queries": {
+    "47": {
+      "arms": {
+        "0": {
+          "median_ms": 173.3560855000178,
+          "official_timed_ms": [
+            174.7788220000075,
+            176.4273180000373,
+            170.89606700005788,
+            172.667052999941,
+            171.7979649999961,
+            173.71370700004718,
+            173.27045399997587,
+            173.44171700005973,
+            169.72992099999828,
+            174.04685000008158,
+            171.62568800006284,
+            178.9144030000216
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 0,
+            "managed_conjunctive_page_pruned_plans": 0,
+            "managed_disjoint_group_branches": 3,
+            "managed_local_integer_or_groups": 0,
+            "managed_table_join_build_pages": 12,
+            "managed_table_join_probe_pages": 21,
+            "managed_window_join_groups": 5420,
+            "managed_window_join_plans": 3,
+            "shared_cte_rank_neighbor_input_rows": 5420,
+            "shared_cte_rank_neighbor_output_rows": 4519,
+            "shared_cte_rank_neighbor_plans": 1,
+            "wire_batches": 5
+          }
+        },
+        "1": {
+          "median_ms": 167.10815199996887,
+          "official_timed_ms": [
+            168.4444859999985,
+            166.78880999995727,
+            166.16839400001027,
+            167.64124399992397,
+            168.22216499997467,
+            163.74579900002573,
+            168.14516699992055,
+            166.1343719999877,
+            169.58642399993096,
+            164.07839799990143,
+            164.16570100000172,
+            167.42749399998047
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 0,
+            "managed_conjunctive_page_pruned_plans": 1,
+            "managed_disjoint_group_branches": 0,
+            "managed_local_integer_or_groups": 4,
+            "managed_table_join_build_pages": 4,
+            "managed_table_join_probe_pages": 19,
+            "managed_window_join_groups": 5420,
+            "managed_window_join_plans": 1,
+            "shared_cte_rank_neighbor_input_rows": 5420,
+            "shared_cte_rank_neighbor_output_rows": 4519,
+            "shared_cte_rank_neighbor_plans": 1,
+            "wire_batches": 3
+          }
+        }
+      },
+      "coupled_gates": [
+        "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_ARMS",
+        "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_PRUNING"
+      ],
+      "normalized_result_sha256": "337890c3980df413e4f0d852bc2ba736f88db8fa544cf3ab2a4851e77d79f5f0",
+      "official_timing_samples": 24,
+      "postgresql_median_ms": 133.11835600001132,
+      "query_sha256": "52a53fd26b6e8a4e0ef6bdc3f87799338f8c161af0b4cc31e23d68ca6072a9f3",
+      "rows": 100
+    },
+    "57": {
+      "arms": {
+        "0": {
+          "median_ms": 141.6517525000245,
+          "official_timed_ms": [
+            141.2977290000299,
+            139.25016600001072,
+            142.19460200001777,
+            147.2519019999936,
+            140.22454299993115,
+            142.00577600001907,
+            139.9627099999634,
+            142.45465800001966,
+            144.18201099999806,
+            140.92735200006246,
+            140.76937800007272,
+            142.66296499999953
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 0,
+            "managed_conjunctive_page_pruned_plans": 0,
+            "managed_disjoint_group_branches": 3,
+            "managed_local_integer_or_groups": 0,
+            "managed_table_join_build_pages": 12,
+            "managed_table_join_probe_pages": 11,
+            "managed_window_join_groups": 4974,
+            "managed_window_join_plans": 3,
+            "shared_cte_rank_neighbor_input_rows": 4974,
+            "shared_cte_rank_neighbor_output_rows": 4078,
+            "shared_cte_rank_neighbor_plans": 1,
+            "wire_batches": 4
+          }
+        },
+        "1": {
+          "median_ms": 130.4914334999694,
+          "official_timed_ms": [
+            131.1488299999155,
+            126.4844989999574,
+            130.10129999997844,
+            127.97091699997054,
+            127.34533999991982,
+            131.89695000005486,
+            130.59753199991064,
+            132.89650800004438,
+            130.38533500002814,
+            128.936264999993,
+            131.41202099996008,
+            130.88321299994732
+          ],
+          "work_per_execution": {
+            "ipc_bytes": 0,
+            "managed_conjunctive_page_pruned_plans": 1,
+            "managed_disjoint_group_branches": 0,
+            "managed_local_integer_or_groups": 4,
+            "managed_table_join_build_pages": 4,
+            "managed_table_join_probe_pages": 9,
+            "managed_window_join_groups": 4974,
+            "managed_window_join_plans": 1,
+            "shared_cte_rank_neighbor_input_rows": 4974,
+            "shared_cte_rank_neighbor_output_rows": 4078,
+            "shared_cte_rank_neighbor_plans": 1,
+            "wire_batches": 2
+          }
+        }
+      },
+      "coupled_gates": [
+        "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_ARMS",
+        "REDIS_ARROW_LOCAL_INTEGER_CONJUNCTIVE_PRUNING"
+      ],
+      "normalized_result_sha256": "478c9c3fb4b81db4fa3f609bc6029d88449864149b4b6962ba5792de946e2154",
+      "official_timing_samples": 24,
+      "postgresql_median_ms": 84.19940300001372,
+      "query_sha256": "3b72788cb9bd70911e7e4d1ab9bb2f5c47ce5b7f3bcaa1b004e200419de6c20e",
+      "rows": 100
+    }
+  }
+}

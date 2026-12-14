@@ -1,0 +1,244 @@
+{
+  "canonical_source_tables": 24,
+  "effective_profile": {
+    "aggregate_pushdown": "exact",
+    "backend": "arrow",
+    "compute": true,
+    "module_revision": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+    "optimization_env_sha256": "a20acf9bdba428858b8f93e9b1f76bb607a726f6337fb30fe6556d8ebc346835",
+    "profile": "fastest",
+    "projection_sha256": "48b688de5a1a2662796af0b4d7fff192217731ae906400fb7f8b309a06bce447"
+  },
+  "go_checks": {
+    "exit_code": 0,
+    "proved": true,
+    "selected_count": 9,
+    "tests": {
+      "TestArrowModuleBuildBitmapCapabilityAppended": true,
+      "TestJoinedExistsBuildBitmapBoundShape": true,
+      "TestJoinedExistsBuildBitmapBuildSlot": true,
+      "TestJoinedExistsBuildBitmapConsumesBoundDependency": true,
+      "TestJoinedExistsBuildBitmapCountShapes": true,
+      "TestJoinedExistsBuildBitmapEncoding": true,
+      "TestJoinedExistsBuildBitmapFormula": true,
+      "TestJoinedExistsBuildBitmapWitnessSets": true,
+      "TestJoinedExistsSizingObserverSeparatesWitnessAndStage": true
+    }
+  },
+  "module_preflight": {
+    "capability": {
+      "exact_command": "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+      "tls_verified": true,
+      "verified_commands": [
+        "ARROW.SEGMENT.TABLEJOIN.PLAN.V16",
+        "ARROW.SEGMENT.TABLEJOIN.PLAN.V15",
+        "ARROW.SEGMENT.PUT.V2"
+      ]
+    },
+    "mapping": {
+      "compiled_matches_active_mappings": 4,
+      "module_binary_sha256": "19ee0e91cf6fa5cbc321b7862376cb2767f875cc5b2392fe9af308b971ee862e",
+      "module_revision": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+      "source_tree_sha256": "5d5574c06ab3c3f334f2d96505b7fb08608a14528049b383fa06fe563e3a4331"
+    },
+    "module_source": {
+      "files": 50,
+      "revision": "295e8390d40833419f1e1968f15ef5a687f48cfe",
+      "source_tree_sha256": "5d5574c06ab3c3f334f2d96505b7fb08608a14528049b383fa06fe563e3a4331"
+    },
+    "rust_and_package": {
+      "package_exit": 0,
+      "platform": "linux/arm64",
+      "rust_exit": 0,
+      "rust_focus": "v16_build_bitmap",
+      "rust_named": {
+        "v16_build_bitmap_precedes_fanout_and_sparse_ack_and_preserves_duplicates": true,
+        "v16_build_bitmap_rejects_invalid_wire_and_legacy_versions": true,
+        "v16_build_bitmap_rejects_physical_decimal_even_at_scale_zero": true
+      },
+      "rust_passed": 3
+    },
+    "serializer": "99f37c7059842f76eeb348d3f0f3fa912c274483dc11105c8ffb1af7cd9be2ab"
+  },
+  "original_sha256": {
+    "cleanup-receipt.json": "5c153e1227effc43ffd9ab62ae361b1462cce7ee9b1b7781836a201771bc87b2",
+    "ec2-main/tpcds/queries.jsonl": "e89c768ee933ccbf1dfc3355ce42eb193ae9d213a1bee916e086a37939628309",
+    "q35-v16-live-and-rust-preflight.json": "e1798663af7d9721c48367c101592c85779e9b6de50242651e5e2a8e775df976",
+    "stage.json": "0e059a33555e8897d4edc40d6ca65a02df21e700f3275ad9193c3b76fc238e5b",
+    "v16-witness-sizing-10.json": "02d40bec0f5ac2def26f5a6ec61eaf68de332a6fd5f5a72f3af3417a28ef5999",
+    "v16-witness-sizing-35.json": "357633e629d3ceda55b05c3e02483b530839dd2dc3a7fcc70941f0ea2ea3c033",
+    "v16-witness-sizing-69.json": "9846810787a65bd3a76fff706a1743f1adaa3e17912562aa9a354c5047221eb5",
+    "verified-tpcds.json": "ed18c2d46a09c20ae1bed4d49b5da74ef453f224b487f91145c8f22c60f9d0ac",
+    "witness-sizing-go9-preflight.json": "94f59d597ef8b38b17b88c4be4b4cf7741253a8ec24be9b8ae94ac5cb8d01a27"
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.69,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T11:12:52.456987+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "postgresql_version": "18.7",
+  "queries": {
+    "10": {
+      "ordinary_full_fetch_medians_seconds": {
+        "clickhouse": 0.04582327499997518,
+        "duckdb": 0.01641498200001479,
+        "postgresql": 0.007826308999938192,
+        "redis": 0.10660102999997889
+      },
+      "untimed_native_advisory_search_count_ns": 73909946,
+      "untimed_observation": {
+        "completed": true,
+        "diagnostic_only": true,
+        "exact_postgresql": true,
+        "numeric_metrics": {
+          "decode_ns": 0,
+          "ipc_bytes": 0,
+          "joined_exists_sizing_leaf_1_exact_set": 1,
+          "joined_exists_sizing_leaf_1_native_calls": 4,
+          "joined_exists_sizing_leaf_1_native_ns": 33709181,
+          "joined_exists_sizing_leaf_1_plan_where_calls": 0,
+          "joined_exists_sizing_leaf_1_plan_where_ns": 0,
+          "joined_exists_sizing_leaf_2_exact_set": 1,
+          "joined_exists_sizing_leaf_2_native_calls": 4,
+          "joined_exists_sizing_leaf_2_native_ns": 16939951,
+          "joined_exists_sizing_leaf_2_plan_where_calls": 0,
+          "joined_exists_sizing_leaf_2_plan_where_ns": 0,
+          "joined_exists_sizing_leaf_3_exact_set": 1,
+          "joined_exists_sizing_leaf_3_native_calls": 4,
+          "joined_exists_sizing_leaf_3_native_ns": 23260814,
+          "joined_exists_sizing_leaf_3_plan_where_calls": 0,
+          "joined_exists_sizing_leaf_3_plan_where_ns": 0,
+          "joined_exists_sizing_plan_where_ns": 1449,
+          "managed_multi_join_plans": 1,
+          "managed_projected_joined_exists": 3,
+          "managed_table_join_build_bitmap_bytes": 1234,
+          "managed_table_join_build_bitmap_keys": 81,
+          "managed_table_join_build_bitmap_plans": 1,
+          "managed_table_join_build_pages": 11,
+          "managed_table_join_plans": 4,
+          "managed_table_join_probe_pages": 30,
+          "request_ns": 8750414,
+          "wire_batches": 7
+        },
+        "ordered_result_sha256": "d5293ba53d2bdf94bb2ead80c9c60f8a25edeafb1a5116f59c74881b82e714b0",
+        "query": "10",
+        "rows": 2
+      }
+    },
+    "35": {
+      "ordinary_full_fetch_medians_seconds": {
+        "clickhouse": 0.05664166099995782,
+        "duckdb": 0.013499344000024394,
+        "postgresql": 0.10103590900007475,
+        "redis": 0.13303572699999222
+      },
+      "untimed_native_advisory_search_count_ns": 74303934,
+      "untimed_observation": {
+        "completed": true,
+        "diagnostic_only": true,
+        "exact_postgresql": true,
+        "numeric_metrics": {
+          "decode_ns": 0,
+          "ipc_bytes": 0,
+          "joined_exists_sizing_leaf_1_exact_set": 1,
+          "joined_exists_sizing_leaf_1_native_calls": 4,
+          "joined_exists_sizing_leaf_1_native_ns": 32726628,
+          "joined_exists_sizing_leaf_1_plan_where_calls": 0,
+          "joined_exists_sizing_leaf_1_plan_where_ns": 0,
+          "joined_exists_sizing_leaf_2_exact_set": 1,
+          "joined_exists_sizing_leaf_2_native_calls": 4,
+          "joined_exists_sizing_leaf_2_native_ns": 17293820,
+          "joined_exists_sizing_leaf_2_plan_where_calls": 0,
+          "joined_exists_sizing_leaf_2_plan_where_ns": 0,
+          "joined_exists_sizing_leaf_3_exact_set": 1,
+          "joined_exists_sizing_leaf_3_native_calls": 4,
+          "joined_exists_sizing_leaf_3_native_ns": 24283486,
+          "joined_exists_sizing_leaf_3_plan_where_calls": 0,
+          "joined_exists_sizing_leaf_3_plan_where_ns": 0,
+          "joined_exists_sizing_plan_where_ns": 1690,
+          "managed_multi_join_plans": 1,
+          "managed_projected_joined_exists": 3,
+          "managed_table_join_build_bitmap_bytes": 1248,
+          "managed_table_join_build_bitmap_keys": 505,
+          "managed_table_join_build_bitmap_plans": 1,
+          "managed_table_join_build_pages": 11,
+          "managed_table_join_plans": 4,
+          "managed_table_join_probe_pages": 41,
+          "request_ns": 16210971,
+          "wire_batches": 9
+        },
+        "ordered_result_sha256": "d3b57102aaa8431bcdd038237bbed2e181897a019fc10808ce627d55ef359bae",
+        "query": "35",
+        "rows": 100
+      }
+    },
+    "69": {
+      "ordinary_full_fetch_medians_seconds": {
+        "clickhouse": 0.0429709960000082,
+        "duckdb": 0.011981278000007478,
+        "postgresql": 0.024225386000011895,
+        "redis": 0.112836064000021
+      },
+      "untimed_native_advisory_search_count_ns": 74150141,
+      "untimed_observation": {
+        "completed": true,
+        "diagnostic_only": true,
+        "exact_postgresql": true,
+        "numeric_metrics": {
+          "decode_ns": 0,
+          "ipc_bytes": 0,
+          "joined_exists_sizing_leaf_1_exact_set": 1,
+          "joined_exists_sizing_leaf_1_native_calls": 4,
+          "joined_exists_sizing_leaf_1_native_ns": 32456844,
+          "joined_exists_sizing_leaf_1_plan_where_calls": 0,
+          "joined_exists_sizing_leaf_1_plan_where_ns": 0,
+          "joined_exists_sizing_leaf_2_exact_set": 1,
+          "joined_exists_sizing_leaf_2_native_calls": 4,
+          "joined_exists_sizing_leaf_2_native_ns": 17098947,
+          "joined_exists_sizing_leaf_2_plan_where_calls": 0,
+          "joined_exists_sizing_leaf_2_plan_where_ns": 0,
+          "joined_exists_sizing_leaf_3_exact_set": 1,
+          "joined_exists_sizing_leaf_3_native_calls": 4,
+          "joined_exists_sizing_leaf_3_native_ns": 24594350,
+          "joined_exists_sizing_leaf_3_plan_where_calls": 0,
+          "joined_exists_sizing_leaf_3_plan_where_ns": 0,
+          "joined_exists_sizing_plan_where_ns": 1537,
+          "managed_multi_join_plans": 1,
+          "managed_projected_joined_exists": 3,
+          "managed_table_join_build_bitmap_bytes": 1247,
+          "managed_table_join_build_bitmap_keys": 621,
+          "managed_table_join_build_bitmap_plans": 1,
+          "managed_table_join_build_pages": 11,
+          "managed_table_join_plans": 4,
+          "managed_table_join_probe_pages": 31,
+          "request_ns": 12279789,
+          "wire_batches": 7
+        },
+        "ordered_result_sha256": "318d50b8d3d5ed702e5a3dd7d0cc2c5716e4fb38a123c8167e22334516329e96",
+        "query": "69",
+        "rows": 72
+      }
+    }
+  },
+  "revision": {
+    "driver_source_commit": "d93a7e72c4e3b8bfc445a0a6ca8862b447fa8d24",
+    "module_binary_sha256": "19ee0e91cf6fa5cbc321b7862376cb2767f875cc5b2392fe9af308b971ee862e",
+    "module_source_commit": "295e8390d40833419f1e1968f15ef5a687f48cfe"
+  },
+  "runtime": {
+    "arrow_compute_enabled": true,
+    "distribution": "Redis Software",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "redis_backend": "arrow",
+    "resp_version": 3,
+    "tls_certificate_verification": true,
+    "version": "8.8.0"
+  },
+  "scope": "TPC-DS SF 0.1 Q10 Q35 Q69 V16 exact native witness sizing on one dedicated Arm64 EC2"
+}

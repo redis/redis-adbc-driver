@@ -1,0 +1,45 @@
+{
+  "canonical_tables": 24,
+  "corrected_controller_sha256": "df3d60f7b944861fd220e7e2ae3dce95309c6ad0df9ebc5c71dcb6c2dc33d2c3",
+  "driver": "847feac199d6b253b2250ba980997a66d63b370e",
+  "go_results": {
+    "TestArrowLocalIntegerConjunctiveArmsWindow": true,
+    "TestArrowSharedCTERankNeighbors": true,
+    "TestPositionalDecimalRatioHeldEvaluation": false,
+    "TestPositionalDecimalRatioMatchesDivision": true,
+    "TestPositionalDecimalRatioRefusesDifferentExpressions": true,
+    "TestWindowPartitionDecimalAverageCancellation": true,
+    "TestWindowPartitionDecimalAverageMatchesFrames": true
+  },
+  "held_fixture_confirmed_output_ids": [
+    2,
+    0
+  ],
+  "held_fixture_expected_fallbacks": 2,
+  "held_fixture_observed": {
+    "accepted": 1,
+    "fallbacks": 3,
+    "plans": 1,
+    "rejected": 1
+  },
+  "module": "3e8939714325480339b24c0056304db6a27032d7",
+  "official_four_engine_validation": true,
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 10.92,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T05:54:11.907323+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "projection_sha256": "97c15291e8716a1a9e39c9b7480fdbe6041940c1bc939f6a4cb38a202bc2525e",
+  "queries": {
+    "47": 100,
+    "57": 100
+  },
+  "scoped_timing_receipts": 0,
+  "test_only_correction": "b0b2a985332a902ffe76e6ea1f501f856a4c0ef2",
+  "unavailable_control_metric": "managed_table_join_probe_requests"
+}
