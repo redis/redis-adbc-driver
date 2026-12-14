@@ -908,6 +908,7 @@ def engine_worker(args):
                                     "compact_fixed_window_batches", "compact_fixed_window_rows", "compact_fixed_window_wide_sums",
                                     "window_running_extrema_rows",
                                     "window_prefix_aggregate_rows", "window_compact_sum_rows", "window_shared_frame_rows",
+                                    "window_partition_decimal_average_rows", "window_partition_decimal_average_results",
                                     "positional_full_join_rows", "positional_select_rows",
                                     "positional_decimal_topk_plans", "positional_decimal_topk_input_rows",
                                     "positional_decimal_topk_retained_rows",
