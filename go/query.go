@@ -41,6 +41,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -2574,6 +2575,12 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 // ---- aggregates ----
 
 func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
+	webMetrics := webUnionAggregateMetrics(ctx, plan)
+	var webClock time.Time
+	if webMetrics != nil {
+		webMetrics.aggregateCalls.Add(1)
+		webClock = time.Now()
+	}
 	if rows, used, err := e.arrowCompactItemHaving(ctx, plan, params); used || err != nil {
 		return rows, err
 	}
@@ -2683,6 +2690,11 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 			return nil, err
 		}
 	}
+	if webMetrics != nil {
+		webMetrics.aggregateInputNs.Add(time.Since(webClock).Nanoseconds())
+		webMetrics.groups.Add(int64(len(groups)))
+		webClock = time.Now()
+	}
 	if len(plan.outerAggs) > 0 {
 		// The values of the aggregates its subqueries hold, which they read
 		// as columns of the group.
@@ -2779,6 +2791,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	rows := make([][]Value, len(out))
 	for i, r := range out {
 		rows[i] = r.vals
+	}
+	if webMetrics != nil {
+		webMetrics.finalizeNs.Add(time.Since(webClock).Nanoseconds())
+		webMetrics.aggregateOutputRows.Add(int64(len(rows)))
 	}
 	return rows, nil
 }

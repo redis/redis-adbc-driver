@@ -90,7 +90,8 @@ func containsDeferredUnion(p *selectPlan) bool {
 // sequence. Names are consumer names; branches are matched by position.
 func (e *executor) runDeferredUnion(ctx context.Context, lv *lazyView, predicate Expr, need map[string]bool, params []Value) ([]map[string]Value, error) {
 	var out []map[string]Value
-	for _, p := range []*selectPlan{lv.plan.setop.left, lv.plan.setop.right} {
+	for i, p := range []*selectPlan{lv.plan.setop.left, lv.plan.setop.right} {
+		clock := beginWebUnionLeaf(ctx, lv.plan, i)
 		rows, err := e.runView(ctx, &lazyView{plan: p, names: lv.names, unionDemand: true}, predicate, need, params)
 		if err != nil {
 			return nil, err
@@ -111,6 +112,7 @@ func (e *executor) runDeferredUnion(ctx context.Context, lv *lazyView, predicate
 			}
 		}
 		out = append(out, rows...)
+		clock.finish(len(rows), false)
 	}
 	return out, nil
 }

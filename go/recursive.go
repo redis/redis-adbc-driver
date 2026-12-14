@@ -60,6 +60,7 @@ package redis
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 )
@@ -91,6 +92,17 @@ func (e *executor) materializeCTE(ctx context.Context, def *CTE) (*tableMeta, er
 	}
 	if def.Search != nil || def.Cycle != nil {
 		return nil, errorf(adbc.StatusInvalidArgument, "WITH query is not recursive")
+	}
+	if m := e.webUnionCTEMetrics(ctx, def); m != nil {
+		start := time.Now()
+		webCtx := context.WithValue(ctx, webUnionObserverKey{}, m)
+		meta, err := e.materialize(webCtx, def, def.Name, def.Select, def.Columns, &scope{needs: map[string]bool{}})
+		m.webUnion.cteCalls.Add(1)
+		m.webUnion.cteNs.Add(time.Since(start).Nanoseconds())
+		if err == nil && meta != nil && meta.isMem && meta.lazy == nil && meta.view == nil {
+			m.webUnion.cteRows.Add(int64(meta.memLen()))
+		}
+		return meta, err
 	}
 	return e.materialize(ctx, def, def.Name, def.Select, def.Columns, &scope{needs: map[string]bool{}})
 }

@@ -123,7 +123,9 @@ func (e *executor) scanDeferredUnionPages(ctx context.Context, req scanRequest, 
 func (e *executor) streamDeferredUnionView(ctx context.Context, lv *lazyView, predicate Expr, need map[string]bool, params []Value, visit func([]map[string]Value) error) error {
 	predicate = deferredUnionPredicate(lv, predicate)
 	if sp := lv.plan.setop; sp != nil {
-		for _, branch := range []*selectPlan{sp.left, sp.right} {
+		for i, branch := range []*selectPlan{sp.left, sp.right} {
+			clock := beginWebUnionLeaf(ctx, lv.plan, i)
+			var visited int
 			err := e.streamDeferredUnionView(ctx, &lazyView{plan: branch, names: lv.names, unionDemand: true}, predicate, need, params, func(rows []map[string]Value) error {
 				for _, row := range rows {
 					for i, name := range lv.names {
@@ -138,11 +140,15 @@ func (e *executor) streamDeferredUnionView(ctx context.Context, lv *lazyView, pr
 						row[name] = value
 					}
 				}
+				if clock.m != nil {
+					visited += len(rows)
+				}
 				return visit(rows)
 			})
 			if err != nil {
 				return err
 			}
+			clock.finish(visited, true)
 		}
 		return nil
 	}
