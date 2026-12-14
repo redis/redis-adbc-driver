@@ -2574,6 +2574,10 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 // ---- aggregates ----
 
 func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
+	tailTrace := filteredTailCountTrace(ctx, plan)
+	if tailTrace != nil {
+		tailTrace.noteFilteredTailCount(tailTraceAggregate)
+	}
 	if rows, used, err := e.arrowCompactItemHaving(ctx, plan, params); used || err != nil {
 		return rows, err
 	}
@@ -2641,7 +2645,8 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		}
 	}
 	if !ok && meta.join != nil {
-		groups, ok, err = e.arrowFilteredTailCount(ctx, plan, wp, aggs, params)
+		tailTrace.noteFilteredTailCount(tailTraceDispatch)
+		groups, ok, err = e.arrowFilteredTailCount(ctx, plan, wp, aggs, params, tailTrace)
 		if err != nil {
 			return nil, err
 		}

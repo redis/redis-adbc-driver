@@ -292,20 +292,23 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 	if outer {
 		orderConstraint = arrowMultiJoinOuterOrder(jp, edges, anti)
 	}
-	if env.ctx != nil {
-		if filtered, _ := env.ctx.Value(filteredTailCountKey{}).(*filteredTailCount); filtered != nil && filtered.native == plan {
-			orderConstraint = filtered.order[:]
-		}
+	var tailTrace *arrowHashScanMetrics
+	if filtered := filteredTailCountForPlan(env.ctx, plan); filtered != nil {
+		orderConstraint = filtered.order[:]
+		tailTrace = filtered.trace
+		tailTrace.noteFilteredTailCount(tailTraceNativeEdges)
 	}
 	choice = chooseArrowMultiJoin(views, filters, edges, env, orderConstraint)
 	if len(choice.order) == 0 {
 		return bound, program, choice, false
 	}
+	tailTrace.noteFilteredTailCount(tailTraceJoinOrder)
 	bound, ok := bindArrowFixedPlanRanges(plan, wherePlan{residual: andAll(numeric)}, aggs, env,
 		true, false, true, supportsProjection, false, false, intRanges)
 	if !ok {
 		return bound, program, choice, false
 	}
+	tailTrace.noteFilteredTailCount(tailTraceNativeReducer)
 	for _, col := range bound.groups {
 		if col.Type.Fixed || col.Type.Collation != "" {
 			return bound, program, choice, false
@@ -392,6 +395,7 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 	}
 	bound.groupLimit = min(maxGroups, 512*1024/max(1, len(aggs)))
 	program.Aggregate = bound.spec
+	tailTrace.noteFilteredTailCount(tailTraceNativeFields)
 	return bound, program, choice, true
 }
 

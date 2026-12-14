@@ -4,6 +4,7 @@
 package redis
 
 import (
+	"context"
 	"math"
 	"os"
 	"slices"
@@ -101,5 +102,32 @@ func TestFilteredTailHouseholdCountLive(t *testing.T) {
 			gate == "1" && (m["filtered_tail_count_groups"] != 2 || m["managed_local_integer_or_plans"] != 1) {
 			t.Fatalf("gate %s: incorrect exact grouping receipt: %v", gate, m)
 		}
+	}
+}
+
+func TestFilteredTailCountAdmissionTraceScope(t *testing.T) {
+	p := &selectPlan{meta: &tableMeta{join: &joinPlan{items: make([]*joinItem, 4)}}}
+	var metrics arrowHashScanMetrics
+	ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, &metrics)
+	t.Setenv(filteredTailCountTraceOption, "0")
+	trace := filteredTailCountTrace(ctx, p)
+	trace.noteFilteredTailCount(tailTraceAggregate)
+	if trace != nil || metrics.filteredTailCountAdmission.Load() != 0 {
+		t.Fatal("disabled trace recorded a checkpoint")
+	}
+
+	t.Setenv(filteredTailCountTraceOption, "1")
+	trace = filteredTailCountTrace(ctx, p)
+	if trace != &metrics {
+		t.Fatal("enabled trace did not find the statement metrics")
+	}
+	trace.noteFilteredTailCount(tailTraceAggregate)
+	ctx = context.WithValue(ctx, filteredTailCountKey{}, &filteredTailCount{native: p, trace: trace})
+	if copied := *p; filteredTailCountForPlan(ctx, &copied) != nil {
+		t.Fatal("copied plan received the native checkpoint scope")
+	}
+	filteredTailCountForPlan(ctx, p).trace.noteFilteredTailCount(tailTraceNativeGroups)
+	if got := metrics.filteredTailCountAdmission.Load(); got != tailTraceAggregate|tailTraceNativeGroups {
+		t.Fatalf("unexpected checkpoint mask %d", got)
 	}
 }

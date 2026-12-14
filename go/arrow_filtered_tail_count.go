@@ -24,28 +24,33 @@ type filteredTailCount struct {
 	where  Expr
 	order  [3]int
 	groups [2]columnMeta
+	trace  *arrowHashScanMetrics
 }
 
 func (e *executor) arrowFilteredTailCount(ctx context.Context, plan *selectPlan, wp wherePlan,
-	aggs []*Func, params []Value,
+	aggs []*Func, params []Value, trace *arrowHashScanMetrics,
 ) ([]aggGroup, bool, error) {
 	if os.Getenv(filteredTailCountOption) != "1" || wp.none || wp.keys != nil || len(params) != 0 ||
 		e.outer != nil || !e.managedSegmentStarAvailable(ctx) || e.store.restrictedReader {
 		return nil, false, nil
 	}
+	trace.noteFilteredTailCount(tailTraceEligible)
 	direct := e.store.client.(*directRedisClient)
 	if !direct.segmentJoinLocalIntegerOR || os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") != "1" {
 		return nil, false, nil
 	}
-	bound := e.bindFilteredTailCount(ctx, plan, plan.sel.Where, aggs)
+	trace.noteFilteredTailCount(tailTraceV12)
+	bound := e.bindFilteredTailCount(ctx, plan, plan.sel.Where, aggs, trace)
 	if bound == nil {
 		return nil, false, nil
 	}
+	trace.noteFilteredTailCount(tailTraceLowered)
 	partial, used, err := e.arrowSegmentTableJoin(context.WithValue(ctx, filteredTailCountKey{}, bound),
 		bound.native, wherePlan{residual: bound.native.sel.Where}, aggs, nil)
 	if err != nil || !used || len(partial) > filteredTailCountGroups {
 		return nil, false, cancelled(ctx)
 	}
+	trace.noteFilteredTailCount(tailTraceNativeGroups)
 	weights := make(map[int64]int64)
 	for _, group := range partial {
 		v, found := group.rep[bound.key.Name]
@@ -56,13 +61,16 @@ func (e *executor) arrowFilteredTailCount(ctx context.Context, plan *selectPlan,
 			weights[v.I] = 0
 		}
 	}
+	trace.noteFilteredTailCount(tailTraceDemand)
 	if len(weights) != 0 {
 		if ok, err := e.readFilteredTailCounts(ctx, bound, weights); !ok || err != nil {
 			return nil, false, cancelled(ctx)
 		}
 	}
+	trace.noteFilteredTailCount(tailTraceTailComplete)
 	groups, used, err := mergeFilteredTailCounts(ctx, bound, aggs[0], partial, weights)
 	if used && err == nil {
+		trace.noteFilteredTailCount(tailTraceMerged)
 		if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 			m.filteredTailCountPlans.Add(1)
 			m.filteredTailCountPartials.Add(int64(len(partial)))
@@ -72,7 +80,7 @@ func (e *executor) arrowFilteredTailCount(ctx context.Context, plan *selectPlan,
 	return groups, used, err
 }
 
-func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, where Expr, aggs []*Func) *filteredTailCount {
+func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, where Expr, aggs []*Func, trace *arrowHashScanMetrics) *filteredTailCount {
 	jp, sel := plan.meta.join, plan.sel
 	if jp == nil || len(jp.items) != 4 || len(jp.merged) != 0 || len(jp.unseen) != 0 ||
 		len(sel.Joins) != 3 || len(sel.GroupBy) != 2 || plan.grouping != nil || plan.windowed() ||
@@ -85,6 +93,7 @@ func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, 
 	if count.Name != "COUNT" || !count.Star || count.Distinct || !directScalarAggregateInputs(aggs) {
 		return nil
 	}
+	trace.noteFilteredTailCount(tailTraceShape)
 	for i, item := range jp.items {
 		m := item.base
 		if (item.kind != "" && item.kind != "INNER" && item.kind != "CROSS") || (i > 0 && !item.comma) ||
@@ -104,7 +113,8 @@ func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, 
 	if *tail.base.SnapshotRows > arrowManagedSegmentRows {
 		return nil
 	}
-	b := &filteredTailCount{tail: tail.view()}
+	trace.noteFilteredTailCount(tailTraceSources)
+	b := &filteredTailCount{tail: tail.view(), trace: trace}
 	for i, expr := range sel.GroupBy {
 		col, ok := arrowFixedColumn(fact, expr)
 		if !ok || !col.Type.Kind.isInteger() {
@@ -120,6 +130,7 @@ func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, 
 			return nil
 		}
 	}
+	trace.noteFilteredTailCount(tailTraceGrouping)
 	var tailPreds, nativePreds []Expr
 	var tailField string
 	var factEdges [4]columnMeta
@@ -157,10 +168,18 @@ func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, 
 		}
 		nativePreds = append(nativePreds, term)
 	}
-	if !guarded || b.key.Name == "" || factEdges[1].Name == "" || factEdges[2].Name == "" ||
-		disjointRangeOwner == 0 || jp.items[0].base.SnapshotArrow.Filter != factEdges[disjointRangeOwner].field() {
+	trace.noteFilteredTailCount(tailTracePredicates)
+	guardedEdges := guarded && b.key.Name != "" && factEdges[1].Name != "" && factEdges[2].Name != ""
+	if guardedEdges {
+		trace.noteFilteredTailCount(tailTraceGuardedEdges)
+	}
+	if disjointRangeOwner != 0 {
+		trace.noteFilteredTailCount(tailTraceRangeOR)
+	}
+	if !guardedEdges || disjointRangeOwner == 0 || jp.items[0].base.SnapshotArrow.Filter != factEdges[disjointRangeOwner].field() {
 		return nil
 	}
+	trace.noteFilteredTailCount(tailTraceEdgesAndOrder)
 	b.where = andAll(tailPreds)
 	tailFields := map[string]bool{}
 	columnRefs(b.where, tailFields)

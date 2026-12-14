@@ -510,6 +510,7 @@ func (e *executor) arrowSegmentTableJoin(ctx context.Context, plan *selectPlan, 
 }
 
 func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, grouping []arrowJoinProjectionGroup, windowRows *[][]Value, compact *arrowWitnessCountGroups, native *arrowNativeWitnessPair) ([]aggGroup, bool, error) {
+	filtered := filteredTailCountForPlan(ctx, plan)
 	if wp.none || wp.keys != nil || len(plan.outerAggs) != 0 ||
 		!arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN") || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentTableJoin {
@@ -546,6 +547,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.SnapshotArrow == nil || m.SnapshotArrow.Data != snapshotDataID(m.prefix()) {
 			return nil, false, nil
 		}
+	}
+	if filtered != nil {
+		filtered.trace.noteFilteredTailCount(tailTraceNativeSources)
 	}
 	types := plan.meta.types()
 	env := e.newEnv(ctx, types, params)
@@ -767,7 +771,8 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if compact != nil && !compact.init(bound) {
 		return nil, false, nil
 	}
-	if filtered, _ := ctx.Value(filteredTailCountKey{}).(*filteredTailCount); filtered != nil && filtered.native == plan {
+	if filtered != nil {
+		filtered.trace.noteFilteredTailCount(tailTraceProgram)
 		bound.groupLimit = min(bound.groupLimit, filteredTailCountGroups)
 	}
 	pin := snapshotOf(ctx).pin
@@ -786,6 +791,9 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		for _, key := range witnessKeys {
 			args = append(args, key)
+		}
+		if filtered != nil {
+			filtered.trace.noteFilteredTailCount(tailTracePrepare)
 		}
 		buildStart := time.Now()
 		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
