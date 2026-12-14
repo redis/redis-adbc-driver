@@ -17,6 +17,7 @@ package redis
 import (
 	"fmt"
 	"math/big"
+	"os"
 	"strings"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -339,9 +340,16 @@ func resultSchema(cols []resultColumn) *arrow.Schema {
 
 // buildRecord converts rows of values into an Arrow record batch.
 func buildRecord(mem memory.Allocator, cols []resultColumn, rows [][]Value) (arrow.RecordBatch, error) {
+	return buildRecordWithReserve(mem, cols, rows, false)
+}
+
+func buildRecordWithReserve(mem memory.Allocator, cols []resultColumn, rows [][]Value, reserve bool) (arrow.RecordBatch, error) {
 	schema := resultSchema(cols)
 	rb := array.NewRecordBuilder(mem, schema)
 	defer rb.Release()
+	if reserve {
+		rb.Reserve(len(rows))
+	}
 	for _, row := range rows {
 		for j, c := range cols {
 			v, err := Coerce(row[j], c.Type)
@@ -356,13 +364,32 @@ func buildRecord(mem memory.Allocator, cols []resultColumn, rows [][]Value) (arr
 	return rb.NewRecordBatch(), nil
 }
 
+const reserveFixedReaderOption = "REDIS_ARROW_RESERVE_FIXED_RESULT"
+
+// Reserve only a small detached, fixed-width result whose exact row count
+// is already known. Arrow rounds the capacity to the same power of two it
+// would reach by growing the buffers as it appends rows.
+func reserveFixedReader(cols []resultColumn, rows int) bool {
+	if rows < 128 || rows > 8192 || len(cols) != 2 {
+		return false
+	}
+	key, value := cols[0].Type, cols[1].Type
+	if value == typeInt64 {
+		key, value = value, key
+	}
+	return key == typeInt64 && value.Kind == KindDecimal && value.Precision > 0 &&
+		value.Precision <= 76 && value.Scale >= 0 && value.Scale <= value.Precision &&
+		value == decimalType(value.Precision, value.Scale) && os.Getenv(reserveFixedReaderOption) == "1"
+}
+
 // recordsReader builds a RecordReader over rows, chunked into batches.
 func recordsReader(mem memory.Allocator, cols []resultColumn, rows [][]Value) (array.RecordReader, error) {
 	const batchSize = 65536
+	reserve := reserveFixedReader(cols, len(rows))
 	var recs []arrow.RecordBatch
 	for start := 0; start < len(rows) || (start == 0 && len(rows) == 0); start += batchSize {
 		end := min(start+batchSize, len(rows))
-		rec, err := buildRecord(mem, cols, rows[start:end])
+		rec, err := buildRecordWithReserve(mem, cols, rows[start:end], reserve)
 		if err != nil {
 			for _, r := range recs {
 				r.Release()
