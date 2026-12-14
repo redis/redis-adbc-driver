@@ -40,6 +40,7 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	segmentNativePositiveSizingSamples, segmentNativePositiveSizingRows, segmentNativePositiveSizingPlans      atomic.Int64
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
 	managedJoinBloomChecks, managedJoinBloomRejections, managedJoinBroadSemijoinRowsPruned                     atomic.Int64
@@ -201,6 +202,10 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_semijoin_witness_pages":       m.segmentSemiWitnessPages.Load(),
 		"segment_semijoin_witness_bytes":       m.segmentSemiWitnessBytes.Load(),
 		"segment_native_positive_join_plans":   m.segmentNativePositiveJoins.Load(),
+
+		"segment_native_positive_sizing_samples": m.segmentNativePositiveSizingSamples.Load(),
+		"segment_native_positive_sizing_rows":    m.segmentNativePositiveSizingRows.Load(),
+		"segment_native_positive_sizing_plans":   m.segmentNativePositiveSizingPlans.Load(),
 
 		"compact_projected_distinct_anti_plans": m.compactProjectedDistinctAntiPlans.Load(),
 

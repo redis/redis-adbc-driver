@@ -2586,11 +2586,27 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		return rows, err
 	}
 	meta := plan.meta
-	wp, err := e.planWhere(ctx, plan.sel.Where, meta, params)
-	if err != nil {
-		return nil, err
+	var aggs []*Func
+	var groups []aggGroup
+	var ok, nativeAttempted bool
+	var err error
+	if e.canTryBoundedPositiveSizing(ctx, plan, params) {
+		aggs = plan.aggregateCalls()
+		groups, ok, nativeAttempted, err = e.tryBoundedPositiveSizing(ctx, plan, aggs)
+		if err != nil {
+			return nil, err
+		}
 	}
-	aggs := plan.aggregateCalls()
+	var wp wherePlan
+	if !ok {
+		wp, err = e.planWhere(ctx, plan.sel.Where, meta, params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if aggs == nil {
+		aggs = plan.aggregateCalls()
+	}
 	if len(aggs) == 0 {
 		if rows, used, err := e.compactJoinedSet(ctx, plan, params); used || err != nil {
 			return rows, err
@@ -2599,12 +2615,14 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.compactFullJoinNullSums(ctx, plan, aggs)
+	if !ok {
+		groups, ok, err = e.compactFullJoinNullSums(ctx, plan, aggs)
+	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
 	}
 	if !ok && err == nil {
-		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params)
+		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params, nativeAttempted)
 	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
