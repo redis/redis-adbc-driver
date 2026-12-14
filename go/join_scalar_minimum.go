@@ -188,7 +188,7 @@ func joinedMinimumOuterPredicate(term Expr, types map[string]ColType) bool {
 		return true
 	}
 	f, ok := term.(*Func)
-	if !ok || f.Name != "LIKE" || len(f.Args) != 2 || f.Star || f.Filter != nil || f.Distinct || f.Over != nil {
+	if !ok || f.Name != "LIKE" || len(f.Args) != 2 || f.Star || f.Filter != nil || f.Distinct || len(f.OrderBy) != 0 {
 		return false
 	}
 	c, direct := arrowComputeColumn(f.Args[0])
