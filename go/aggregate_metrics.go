@@ -23,6 +23,7 @@ import (
 // bytes are logical returned field/key bytes, not RESP wire bytes or Redis
 // CPU time. Failed and discarded partition attempts remain in these counts.
 type partitionMetrics struct {
+	atomicPointReads                                         atomic.Int64
 	used                                                     atomic.Bool
 	pushdowns                                                atomic.Int64
 	partitions, retries, fallbacks, tuples, rows, valueBytes atomic.Int64

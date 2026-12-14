@@ -73,6 +73,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -222,7 +223,8 @@ type tableMeta struct {
 	Live bool `json:"live,omitempty"`
 	// LiveVersion changes with Arrow replacement, including identical schemas.
 	// Unlike columns, it survives query projection/aliasing unchanged.
-	LiveVersion string `json:"live_version,omitempty"`
+	LiveVersion           string `json:"live_version,omitempty"`
+	livePointRegistration string // native registration reply, retained only for one direct point statement
 	// LiveSchemaID identifies a named live schema's registry. Stored records
 	// keep an empty Schema; readers restore the current logical schema name.
 	// Empty for redis_live, whose records keep their original schema field.
@@ -1040,39 +1042,54 @@ func wrapRedis(err error, context string) error {
 	return wrapErr(adbc.StatusIO, err, context)
 }
 
+func sameNativeRedisError(a, b error) bool {
+	left, leftOK := a.(interface {
+		error
+		RedisError()
+	})
+	right, rightOK := b.(interface {
+		error
+		RedisError()
+	})
+	return leftOK && rightOK && left.Error() == right.Error()
+}
+
 // ---- store ----
 
 type store struct {
 	liveTables    bool
+	livePointHint atomic.Pointer[livePointIndexHint]
 	liveExecution bool // isolated executor for live DML
 	// liveResolve resolves named live schemas for the isolated live executor,
 	// which has no catalog access of its own.
 	liveResolve func(context.Context, string) (liveRef, bool, error)
 	// schemaOwnershipLive makes SQL CREATE SCHEMA create live schemas.
-	schemaOwnershipLive    bool
-	writerDomain           [32]byte // scheduling hint only, never a Redis proof
-	sharedMu               sync.Mutex
-	sharedAcquiring        bool
-	sharedView             *sharedReadView
-	readerNamespace        string
-	restrictedReader       bool
-	readerKeys             snapshotReaderKeyCache
-	controlScript          snapshotControlExecutor
-	rowBatchScript         snapshotControlExecutor
-	indexNotifyScript      snapshotControlExecutor
-	pointReadScript        snapshotControlExecutor
-	hashBatchReadsDisabled bool
-	compactionScript       snapshotControlExecutor
-	snapshots              bool
-	compactor              *snapshotCompactor
-	flex                   bool
-	flexUndecided          bool // auto detection didn't decide; default mode (see resolveFlex)
-	keyTags                keyTagCache
-	foreignIndexes         bool
-	foreignIndexesMode     string
-	foreignDiscovery       string // foreign_indexes_discovery: "" or "open", "reference", "existing"
-	searchCapsOnce         sync.Once
-	searchCaps             [2]int64
+	schemaOwnershipLive               bool
+	writerDomain                      [32]byte // scheduling hint only, never a Redis proof
+	sharedMu                          sync.Mutex
+	sharedAcquiring                   bool
+	sharedView                        *sharedReadView
+	readerNamespace                   string
+	restrictedReader                  bool
+	readerKeys                        snapshotReaderKeyCache
+	controlScript                     snapshotControlExecutor
+	rowBatchScript                    snapshotControlExecutor
+	indexNotifyScript                 snapshotControlExecutor
+	pointReadScript                   snapshotControlExecutor
+	metadataReadHint                  atomic.Pointer[snapshotMetadataReadHint]
+	atomicUnmanagedRoutingUnavailable atomic.Bool
+	hashBatchReadsDisabled            bool
+	compactionScript                  snapshotControlExecutor
+	snapshots                         bool
+	compactor                         *snapshotCompactor
+	flex                              bool
+	flexUndecided                     bool // auto detection didn't decide; default mode (see resolveFlex)
+	keyTags                           keyTagCache
+	foreignIndexes                    bool
+	foreignIndexesMode                string
+	foreignDiscovery                  string // foreign_indexes_discovery: "" or "open", "reference", "existing"
+	searchCapsOnce                    sync.Once
+	searchCaps                        [2]int64
 
 	searchAggregateCapKnown bool // initialized with searchCapsOnce
 	// A native client is a *goredis.Client, or a *goredis.ClusterClient when the
