@@ -801,6 +801,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, false, nil
 	}
 	pin := snapshotOf(ctx).pin
+	observer, observing := cteNativePhaseFrom(ctx)
 	read := func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if err := pin.valid(ctx); err != nil {
 			return true, err
@@ -885,6 +886,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(len(buildKeys))
 		pipelineEnabled := arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE")
 		probeStart := time.Now()
+		var probeReplyBytes, probeDecodeNS, probeWaves, probeCommands int64
 		for start := 0; start < len(probePages); {
 			batchSize := 1
 			// The final probe consumes the prepared handle. Wait for every
@@ -915,7 +917,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				requests[i] = arrowHashRequest{args: args, discardAfterServerError: true, renewReadDeadline: i > 0}
 				start = end
 			}
-			_, err := wire.requestArrowHashBatch(ctx, requests[:batchSize], func(i int, r io.Reader) error {
+			replies, err := wire.requestArrowHashBatch(ctx, requests[:batchSize], func(i int, r io.Reader) error {
 				batch, err := readArrowComputePage(r)
 				if err != nil {
 					return err
@@ -1029,6 +1031,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if err != nil {
 				return arrowTableJoinError(ctx, arrowTableJoinCommand, err)
 			}
+			if observing {
+				probeWaves++
+				probeCommands += int64(len(replies))
+				for _, reply := range replies {
+					probeReplyBytes += int64(reply.bytes)
+					probeDecodeNS += reply.decode.Nanoseconds()
+				}
+			}
 		}
 		// The final probe is sent alone and consumes the handle. A write
 		// attempt or an unvalidated reply is insufficient to confirm it.
@@ -1057,6 +1067,19 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
 				"partial_groups": partialGroups, "build_ns": buildNanos,
 				"probe_and_merge_ns": time.Since(probeStart).Nanoseconds()})
+		}
+		if observing {
+			e.diagnostics.setPlan(map[string]any{
+				"kind": "cte_native_join", "position": observer.current,
+				"relations": len(jp.items), "reductions": len(aggs), "partial_groups": partialGroups,
+				"prepare_ns": buildNanos, "probe_and_merge_ns": time.Since(probeStart).Nanoseconds(),
+				"probe_decode_and_merge_ns": probeDecodeNS, "probe_reply_bytes": probeReplyBytes,
+				"probe_commands": probeCommands, "probe_waves": probeWaves,
+				"build_pages": len(buildKeys), "build_pages_pruned": buildPrunedPages,
+				"build_rows": buildRows, "build_stored_ipc_bytes": buildIPCBytes,
+				"probe_pages": len(probePages), "probe_pages_pruned": unpruned - len(probePages),
+				"probe_rows": actualProbeRows, "probe_stored_ipc_bytes": probeIPCBytes,
+			})
 		}
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 			m.managedTableJoinPlans.Add(1)
