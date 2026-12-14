@@ -68,7 +68,7 @@ func bindArrowMultiJoinCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func
 func bindArrowMultiJoinDateCapabilities(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
-	return bindArrowMultiJoinExtended(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, false, false)
+	return bindArrowMultiJoinExtended(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, false, false, false)
 }
 
 func bindArrowMultiJoinLocalIntegerOR(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
@@ -76,10 +76,18 @@ func bindArrowMultiJoinLocalIntegerOR(plan *selectPlan, wp wherePlan, aggs []*Fu
 ) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
-	return bindArrowMultiJoinExtended(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, false, false, supportsLocalIntegerOR)
+	return bindArrowMultiJoinExtended(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, false, false, supportsLocalIntegerOR, false)
 }
 
-func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, intRanges, supportsLocalIntegerOR bool) (
+func bindArrowMultiJoinMixedWhere(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv,
+	supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsLocalIntegerOR, supportsMixedWhere bool,
+) (
+	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
+) {
+	return bindArrowMultiJoinExtended(plan, wp, aggs, env, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, false, false, supportsLocalIntegerOR, supportsMixedWhere)
+}
+
+func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, env *evalEnv, supportsTextSets, supportsProjection, supportsTextAny, supportsComparisons, supportsAnti, supportsDates, intRanges, supportsLocalIntegerOR, supportsMixedWhere bool) (
 	arrowFixedBinding, arrowTableJoinProgram, arrowMultiJoinChoice, bool,
 ) {
 	var bound arrowFixedBinding
@@ -124,8 +132,25 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 		onItem    int
 	}
 	var terms []term
+	var mixedGroups [][][]arrowMixedWhereLeaf
+	mixedLeaves := 0
 	if where := arrowWherePredicate(wp); where != nil {
 		for _, predicate := range conjuncts(where, nil) {
+			if supportsMixedWhere && !outer {
+				if group, common, ok := bindArrowMixedWhereGroup(plan.meta, predicate, env); ok {
+					for _, arm := range group {
+						mixedLeaves += len(arm)
+					}
+					if len(mixedGroups) == arrowMixedWhereGroups || mixedLeaves > arrowMixedWhereLeaves {
+						return bound, program, choice, false
+					}
+					mixedGroups = append(mixedGroups, group)
+					for _, atom := range common {
+						terms = append(terms, term{atom, -1})
+					}
+					continue
+				}
+			}
 			terms = append(terms, term{predicate, -1})
 		}
 	}
@@ -304,6 +329,18 @@ func bindArrowMultiJoinExtended(plan *selectPlan, wp wherePlan, aggs []*Func, en
 		}
 	}
 	program.IntegerAny = integerAny
+	for _, group := range mixedGroups {
+		arms := make([][]arrowMixedWhereAtom, 0, len(group))
+		for _, arm := range group {
+			atoms := make([]arrowMixedWhereAtom, 0, len(arm))
+			for _, leaf := range arm {
+				leaf.atom.Field = bound.slot(leaf.column)
+				atoms = append(atoms, leaf.atom)
+			}
+			arms = append(arms, atoms)
+		}
+		program.WhereArms = append(program.WhereArms, arms)
+	}
 	order := make([]int, size)
 	for i, relation := range choice.order {
 		order[relation] = i

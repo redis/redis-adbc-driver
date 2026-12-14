@@ -18,7 +18,7 @@ import (
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
 	compact, joinAnti, joinDateSets                                    bool
-	joinIntRanges, joinDrop, joinLocalIntegerOR                        bool
+	joinIntRanges, joinDrop, joinLocalIntegerOR, joinMixedWhere        bool
 	wideProjections                                                    bool
 	optionalLimit                                                      int
 	calls                                                              int
@@ -67,6 +67,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinDrop
 			case arrowTableJoinIntegerORCommand:
 				present = h.joinLocalIntegerOR
+			case arrowTableJoinMixedWhereCommand:
+				present = h.joinMixedWhere
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentPutWideCommand:
@@ -345,6 +347,21 @@ func TestArrowModuleV10DateSetCapability(t *testing.T) {
 		if !client.segmentJoinIntegerSets || client.segmentJoinDateSets != tc.want {
 			t.Fatalf("V9=%v V10=%v, want V9=true V10=%v",
 				client.segmentJoinIntegerSets, client.segmentJoinDateSets, tc.want)
+		}
+	}
+}
+
+func TestArrowModuleMixedWhereCapability(t *testing.T) {
+	for _, size := range []int{26, 27} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{joinIntRanges: true, joinDrop: true,
+			joinLocalIntegerOR: true, joinMixedWhere: true, optionalLimit: size})
+		if err := checkArrowModule(context.Background(), client); err != nil {
+			t.Fatal(err)
+		}
+		if !client.segmentJoinIntRanges || !client.segmentJoinDrop || !client.segmentJoinLocalIntegerOR ||
+			client.segmentJoinMixedWhere != (size == 27) {
+			t.Fatalf("mixed WHERE changed preceding capability positions for %d entries", size)
 		}
 	}
 }
