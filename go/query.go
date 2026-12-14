@@ -1881,8 +1881,16 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		}
 		source = rows
 	}
+	trace, _ := ctx.Value(joinedExistsPhaseKey{}).(*joinedExistsPhases)
+	if trace != nil && trace.outer != req.meta {
+		trace = nil
+	}
 	if req.meta.join != nil {
 		ctx = e.withProjectedJoinedExistsDemand(ctx, req.meta, req.where.residual)
+		var started time.Time
+		if trace != nil {
+			started = time.Now()
+		}
 		need := maps.Clone(req.need)
 		if need == nil {
 			need = map[string]bool{}
@@ -1902,10 +1910,19 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 				return nil, nil, err
 			}
 		}
+		if trace != nil {
+			trace.metrics.joinedExistsOuterJoinNanos.Add(time.Since(started).Nanoseconds())
+			trace.metrics.joinedExistsOuterRows.Add(int64(len(joined)))
+		}
 		source = joined
 	}
 	if req.where.residual == nil {
 		return req.meta.sourceKeys, source, nil
+	}
+	if trace != nil {
+		// The residual may lazily build an EXISTS arm, which also has its own receipt.
+		started := time.Now()
+		defer func() { trace.metrics.joinedExistsResidualNanos.Add(time.Since(started).Nanoseconds()) }()
 	}
 	env := e.newEnv(ctx, req.meta.types(), params)
 	// Decorrelated EXISTS / IN conjuncts read the inner groups of a page of
@@ -1952,6 +1969,9 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 				keys = append(keys, req.meta.sourceKeys[i])
 			}
 		}
+	}
+	if trace != nil {
+		trace.metrics.joinedExistsRetainedRows.Add(int64(len(rows)))
 	}
 	return keys, rows, nil
 }
@@ -2574,6 +2594,14 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 // ---- aggregates ----
 
 func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
+	if trace := observeJoinedExists(ctx, plan); trace != nil {
+		ctx = context.WithValue(ctx, joinedExistsPhaseKey{}, trace)
+		start := time.Now()
+		defer func() {
+			trace.metrics.joinedExistsAggregateCalls.Add(1)
+			trace.metrics.joinedExistsAggregateNanos.Add(time.Since(start).Nanoseconds())
+		}()
+	}
 	if rows, used, err := e.arrowCompactItemHaving(ctx, plan, params); used || err != nil {
 		return rows, err
 	}
