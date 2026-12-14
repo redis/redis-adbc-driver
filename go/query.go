@@ -1914,8 +1914,11 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	// join's rows are filtered here (TPC-H Q21).
 	probes := semiProbeSubqueries(req.where.residual)
 	sites := scalarProbeSites(req.where.residual)
-	if reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env); reused != nil &&
-		len(sites) == 1 && sites[0].sq == reused {
+	reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env)
+	if reused == nil {
+		reused = e.reuseJoinedScalarMinimum(ctx, req.meta.join, req.where.residual, source, env)
+	}
+	if reused != nil && len(sites) == 1 && sites[0].sq == reused {
 		sites = nil
 	}
 	// Every outer key is known here. With Flex, a semi-join built whole for
@@ -2344,6 +2347,9 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 // selectScanned reads the rows prepareScan planned, then computes windows,
 // sorts, limits and evaluates the select list.
 func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selectScan, params []Value) ([][]Value, error) {
+	if rows, used, err := e.selectSharedCTERankNeighbors(ctx, plan, sc.req, params); used || err != nil {
+		return rows, err
+	}
 	if rows, handled, err := e.tryArrowFilteredSelect(ctx, plan, sc, params); handled {
 		return rows, err
 	}
@@ -2682,10 +2688,19 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	if err != nil {
 		return nil, err
 	}
+	var distinctFinish *compactDistinctAntiFinish
 	if !ok {
-		groups, err = e.driverAggregate(ctx, plan, wp, aggs, params)
+		driverCtx := ctx
+		distinctFinish = e.bindCompactDistinctAntiFinish(ctx, plan, aggs)
+		if distinctFinish != nil {
+			driverCtx = context.WithValue(ctx, compactDistinctAntiFinishKey{}, distinctFinish)
+		}
+		groups, err = e.driverAggregate(driverCtx, plan, wp, aggs, params)
 		if err != nil {
 			return nil, err
+		}
+		if distinctFinish != nil && distinctFinish.rows != nil {
+			return distinctFinish.rows, nil
 		}
 	}
 	if len(plan.outerAggs) > 0 {
@@ -2700,6 +2715,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		}
 	}
 
+	var distinctOutputStart time.Time
+	if distinctFinish != nil && distinctFinish.legacyUsed {
+		distinctOutputStart = time.Now()
+	}
 	kept := groups
 	var phase *arrowHashScanMetrics
 	var started time.Time
@@ -2806,6 +2825,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	}
 	if phase != nil {
 		phase.nativeGroupOutputNanos.Add(time.Since(started).Nanoseconds())
+	}
+	if distinctFinish != nil && distinctFinish.legacyUsed {
+		distinctFinish.metrics.compactDistinctAntiOutputNanos.Add(
+			(distinctFinish.legacyMaterialized + time.Since(distinctOutputStart)).Nanoseconds())
 	}
 	return rows, nil
 }
@@ -3243,6 +3266,9 @@ func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp whe
 	}
 	if e.gpu != nil {
 		return e.serialDriverAggregate(ctx, plan, wp, aggs, params)
+	}
+	if groups, used, err := e.arrowGroupedMembership(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, err
 	}
 	if groups, handled, err := e.snapshotMetadataCount(ctx, plan, wp, aggs); handled {
 		return groups, err

@@ -3,11 +3,20 @@
 
 package redis
 
-import "slices"
+import (
+	"os"
+	"slices"
+)
 
 const arrowMixedWhereGroups = 2
 const arrowMixedWhereArms = 4
 const arrowMixedWhereLeaves = 32
+const arrowMixedWherePrefixTerms = 12
+const arrowMixedWherePrefixOption = "REDIS_ARROW_MIXED_WHERE_PREFIX_ARMS"
+
+func (c *directRedisClient) mixedWherePrefixEnabled() bool {
+	return c.segmentJoinMixedWherePrefix && os.Getenv(arrowMixedWherePrefixOption) == "1"
+}
 
 type arrowMixedWhereAtom struct {
 	Field  int      `json:"field"`
@@ -96,6 +105,84 @@ func bindArrowMixedWhereGroup(meta *tableMeta, expr Expr, env *evalEnv) ([][]arr
 		group = append(group, arm)
 	}
 	return group, common, owners != 0 && owners&(owners-1) != 0
+}
+
+// Coalesce complete, homogeneous OR subtrees before counting V14 arms.
+// Leave conjunctive arm factoring and the legacy cap with the V13 binder.
+func bindArrowMixedWherePrefixGroup(meta *tableMeta, expr Expr, env *evalEnv) ([][]arrowMixedWhereLeaf, bool) {
+	root, ok := expr.(*Binary)
+	if !ok || root.nested || root.Op != "OR" {
+		return nil, false
+	}
+	var group [][]arrowMixedWhereLeaf
+	var owners uint32
+	var hasPrefix bool
+	types := meta.types()
+	pending := []Expr{expr}
+	for len(pending) != 0 {
+		last := len(pending) - 1
+		term := pending[last]
+		pending = pending[:last]
+		leaf, bound := bindArrowMixedWherePrefixAtom(meta, types, term)
+		if !bound {
+			leaf, bound = bindArrowMixedWhereAtom(meta, term, env)
+		}
+		if !bound {
+			or, ok := term.(*Binary)
+			if !ok || or.nested || or.Op != "OR" || len(pending)+len(group)+2 > arrowMixedWhereArms {
+				return nil, false
+			}
+			pending = append(pending, or.R, or.L)
+			continue
+		}
+		relations, movable := meta.join.itemsOf(term)
+		if !movable || len(relations) != 1 {
+			return nil, false
+		}
+		owners |= 1 << relations[0]
+		if leaf.atom.Kind == "text_prefix_in" {
+			if hasPrefix {
+				return nil, false
+			}
+			hasPrefix = true
+		}
+		group = append(group, []arrowMixedWhereLeaf{leaf})
+	}
+	return group, hasPrefix && len(group) >= 2 && owners&(owners-1) != 0
+}
+
+func bindArrowMixedWherePrefixAtom(meta *tableMeta, types map[string]ColType, term Expr) (arrowMixedWhereLeaf, bool) {
+	var terms [arrowMixedWherePrefixTerms]Expr
+	spec, ok := scanPrefixListWithBuffer(term, types, terms[:])
+	if !ok || spec.hasNull || spec.length < 1 || spec.length > 16 || len(spec.values) == 0 {
+		return arrowMixedWhereLeaf{}, false
+	}
+	column, ok := arrowFixedColumn(meta, spec.column)
+	if !ok || column.Encoding != "" {
+		return arrowMixedWhereLeaf{}, false
+	}
+	for _, term := range terms {
+		if term == nil {
+			break
+		}
+		if !exprEqual(term.(*Binary).L, spec.expression) {
+			return arrowMixedWhereLeaf{}, false
+		}
+	}
+	values := make([]string, 0, len(spec.values))
+	for value := range spec.values {
+		if len(value) != spec.length {
+			return arrowMixedWhereLeaf{}, false
+		}
+		for i := range len(value) {
+			if value[i] > 127 {
+				return arrowMixedWhereLeaf{}, false
+			}
+		}
+		values = append(values, value)
+	}
+	slices.Sort(values)
+	return arrowMixedWhereLeaf{column: column, atom: arrowMixedWhereAtom{Kind: "text_prefix_in", Values: values}}, true
 }
 
 func bindArrowMixedWhereAtom(meta *tableMeta, term Expr, env *evalEnv) (arrowMixedWhereLeaf, bool) {

@@ -1,0 +1,78 @@
+{
+  "33": {
+    "exact_untimed_admission": {
+      "admission_mask_by_fact_arm": {
+        "catalog": 116719,
+        "store": 116719,
+        "web": 1
+      },
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "exact_postgresql": true,
+      "normalized_result_sha256": "f6c90173198086c8277fea6322e1caeecfed29cf1b5d676311f5c7b978742db6",
+      "query": "33",
+      "query_sha256": "947bbb2cd3db4fb94ea833e16c3330df368ade50a32cd74c62cf2915605f1150",
+      "rows": 100
+    },
+    "official_route_counters": [
+      {
+        "managed_grouped_membership_plans": 2,
+        "managed_star_pages": 1,
+        "managed_star_plans": 1
+      },
+      {
+        "managed_grouped_membership_plans": 2,
+        "managed_star_pages": 1,
+        "managed_star_plans": 1
+      },
+      {
+        "managed_grouped_membership_plans": 2,
+        "managed_star_pages": 1,
+        "managed_star_plans": 1
+      },
+      {
+        "managed_grouped_membership_plans": 2,
+        "managed_star_pages": 1,
+        "managed_star_plans": 1
+      }
+    ]
+  },
+  "56": {
+    "exact_untimed_admission": {
+      "admission_mask_by_fact_arm": {
+        "catalog": 1,
+        "store": 1,
+        "web": 1
+      },
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "exact_postgresql": true,
+      "normalized_result_sha256": "a63c5a5bc91f6c894ccfee1c1dc969885db6f326da662382ac3f83ba62d1a707",
+      "query": "56",
+      "query_sha256": "c6a35d5f97cf87c2c059b17f0ec982614105ec19c2fc0a04c9326384f5fe4b0b",
+      "rows": 37
+    },
+    "official_route_counters": [
+      {
+        "managed_grouped_membership_plans": 0,
+        "managed_star_pages": 3,
+        "managed_star_plans": 3
+      },
+      {
+        "managed_grouped_membership_plans": 0,
+        "managed_star_pages": 3,
+        "managed_star_plans": 3
+      },
+      {
+        "managed_grouped_membership_plans": 0,
+        "managed_star_pages": 3,
+        "managed_star_plans": 3
+      },
+      {
+        "managed_grouped_membership_plans": 0,
+        "managed_star_pages": 3,
+        "managed_star_plans": 3
+      }
+    ]
+  }
+}

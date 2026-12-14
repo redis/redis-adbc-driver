@@ -10,29 +10,33 @@ import (
 	"slices"
 )
 
-// reuseGroupedHavingSubtotal merges the exact pre-HAVING group sums when a
-// scalar HAVING threshold repeats the same SUM and input relation. The
-// ordinary HAVING evaluator still owns the comparison and NULL handling.
-func (e *executor) reuseGroupedHavingSubtotal(ctx context.Context, p *selectPlan, groups []aggGroup, params []Value) {
-	if len(groups) == 0 || p.grouping != nil || len(p.sel.GroupBy) == 0 || os.Getenv("REDIS_ARROW_REUSE_GROUPED_HAVING_SUBTOTAL") == "0" {
-		return
+type groupedHavingSubtotal struct {
+	outer, sum *Func
+	subquery   *Subquery
+	types      map[string]ColType
+	result     ColType
+}
+
+func (e *executor) bindGroupedHavingSubtotal(ctx context.Context, p *selectPlan) (groupedHavingSubtotal, bool) {
+	if p.grouping != nil || len(p.sel.GroupBy) == 0 || os.Getenv("REDIS_ARROW_REUSE_GROUPED_HAVING_SUBTOTAL") == "0" {
+		return groupedHavingSubtotal{}, false
 	}
 	for _, key := range p.sel.GroupBy {
 		if !groupedHavingColumn(key) {
-			return
+			return groupedHavingSubtotal{}, false
 		}
 	}
 	cmp, ok := p.having.(*Binary)
 	if !ok || !isComparison(cmp.Op) {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 	outer, ok := groupedHavingSum(cmp.L)
 	if !ok {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 	sq, ok := cmp.R.(*Subquery)
 	if !ok || sq.Kind != SubqueryScalar || sq.correlated || sq.rowCompare || sq.plan == nil {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 	inner := sq.plan
 	s := inner.sel
@@ -40,33 +44,49 @@ func (e *executor) reuseGroupedHavingSubtotal(ctx context.Context, p *selectPlan
 		inner.grouping != nil || inner.having != nil || inner.noRows || len(inner.items) != 1 ||
 		len(inner.outerAggs) != 0 || len(s.With) != 0 || len(s.GroupBy) != 0 || len(inner.order) != 0 ||
 		s.Limit != nil || s.Offset != nil || s.LimitExpr != nil || s.OffsetExpr != nil {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 	mul, ok := inner.items[0].expr.(*Binary)
 	if !ok || mul.Op != "*" {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 	sum, ok := groupedHavingSum(mul.L)
 	if !ok || !exprEqual(outer.Args[0], sum.Args[0]) {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 	factor, ok := mul.R.(*Literal)
 	if !ok || factor.V.Null || factor.Unknown || !(factor.V.T.Kind.isInteger() || factor.V.T.Kind == KindDecimal) {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 	if !e.sameGroupedHavingInput(ctx, p, inner) {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 	types := inner.meta.types()
 	t, err := inferType(sum, types, nil)
 	if err != nil || t.Kind != KindDecimal || t.Precision == 0 {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 	input, err := inferType(sum.Args[0], types, nil)
 	if err != nil || input.Kind != KindDecimal || input.Precision == 0 || input.Scale != t.Scale {
-		return
+		return groupedHavingSubtotal{}, false
 	}
 
+	return groupedHavingSubtotal{outer: outer, sum: sum, subquery: sq, types: types, result: t}, true
+}
+
+// reuseGroupedHavingSubtotal merges the exact pre-HAVING group sums when a
+// scalar HAVING threshold repeats the same SUM and input relation. The
+// ordinary HAVING evaluator still owns the comparison and NULL handling.
+func (e *executor) reuseGroupedHavingSubtotal(ctx context.Context, p *selectPlan, groups []aggGroup, params []Value) {
+	if len(groups) == 0 {
+		return
+	}
+	bound, ok := e.bindGroupedHavingSubtotal(ctx, p)
+	if !ok {
+		return
+	}
+	sq, outer, sum, types, t := bound.subquery, bound.outer, bound.sum, bound.types, bound.result
+	inner := sq.plan
 	e.ensureCache()
 	if _, cached := e.cache.sub[sq]; cached {
 		return

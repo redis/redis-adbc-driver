@@ -213,10 +213,23 @@ func TestCompactFullJoinSetSmallerProbe(t *testing.T) {
 }
 
 func TestArrowCompactFullJoinSetsSoftware(t *testing.T) {
+	testArrowCompactFullJoinSetsSoftware(t, false)
+}
+
+func TestArrowCompactFullJoinTypedKeysSoftware(t *testing.T) {
+	testArrowCompactFullJoinSetsSoftware(t, true)
+}
+
+func testArrowCompactFullJoinSetsSoftware(t *testing.T, typed bool) {
+	t.Helper()
 	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 on a Redis Software fixture with the Arrow module")
 	}
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_full_set_s:d,c,i;public.it_full_set_w:d,c,i;public.it_full_set_date:k,seq")
+	t.Setenv(compactFullJoinTypedKeysOption, "0")
+	if typed {
+		t.Setenv(compactFullJoinTypedKeysOption, "1")
+	}
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	for _, name := range []string{"it_full_set_s", "it_full_set_w", "it_full_set_date"} {
 		h.exec("DROP TABLE IF EXISTS " + name)
@@ -248,7 +261,8 @@ func TestArrowCompactFullJoinSetsSoftware(t *testing.T) {
 	}
 	t.Setenv(compactFullJoinSetsOption, "1")
 	h.expectRows(valid, "2|2|1|4")
-	if m := projectedJoinMetrics(t, h, valid); m["compact_full_join_set_hits"] != 1 || m["compact_full_join_set_rows"] != 10 || m["managed_table_join_plans"] != 2 {
+	if m := projectedJoinMetrics(t, h, valid); m["compact_full_join_set_hits"] != 1 || m["compact_full_join_set_rows"] != 10 || m["managed_table_join_plans"] != 2 ||
+		(m["compact_full_join_typed_plans"] == 2 && m["compact_full_join_typed_rows"] >= 10) != typed {
 		t.Fatalf("expected two native inputs and one set-count result: %v", m)
 	}
 	fallback := query("d.seq BETWEEN 1200 AND 1201", "IS NOT DISTINCT FROM")

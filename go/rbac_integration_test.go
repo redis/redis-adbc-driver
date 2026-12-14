@@ -318,36 +318,7 @@ func TestSQLRBACSelect(t *testing.T) {
 	// A complete fetched result is required, including after proxy propagation.
 	waitRows := func(sql, want string) {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
-		for {
-			st, _ := reader.conn.NewStatement(ctx)
-			st.SetSqlQuery(ctx, sql)
-			rr, _, e := st.ExecuteQuery(ctx)
-			var got []string
-			if e == nil {
-				for rr.Next() {
-					batch := rr.RecordBatch()
-					for row := 0; row < int(batch.NumRows()); row++ {
-						got = append(got, batch.Column(0).ValueStr(row))
-					}
-				}
-				e = rr.Err()
-				rr.Release()
-			}
-			st.Close(ctx)
-			if e == nil {
-				// Assert the fetched result that passed the propagation wait.
-				// A second query can reach a proxy/shard still applying the ACL.
-				if strings.Join(got, "\n") != want {
-					t.Fatalf("%s: got %q, want %q", sql, got, want)
-				}
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatal(e)
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
+		waitRBACRows(t, reader, sql, want)
 	}
 	waitRows(`SELECT id FROM it_rbac_allowed`, "42")
 	t.Run("grants_survive_dml_ddl_and_compaction", func(t *testing.T) { checkSnapshotGrantedGenerations(t, admin, reader) })

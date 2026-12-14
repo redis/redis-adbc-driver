@@ -1,0 +1,647 @@
+{
+  "arms": {
+    "off": {
+      "official": {
+        "clickhouse": [
+          0.03029984299996613,
+          0.029275968999968427,
+          0.030323587999987467
+        ],
+        "duckdb": [
+          0.012495788000023822,
+          0.009633909000058338,
+          0.01144600099996751
+        ],
+        "postgresql": [
+          0.025962900999957128,
+          0.025189223999973365,
+          0.02542163199996139
+        ],
+        "redis": [
+          0.031956692999983716,
+          0.03177369799993812,
+          0.033064742000078695
+        ]
+      },
+      "official_margin_headroom_ms": -1.4507346000300452,
+      "official_redis_median_seconds": 0.031956692999983716,
+      "postgresql_median_seconds": 0.02542163199996139,
+      "preflight": {
+        "commands": [
+          "arrow.segment.tablejoin.plan.v13",
+          "arrow.segment.tablejoin.plan.v4"
+        ],
+        "driver_phase_observer_before_timing": false,
+        "module": {
+          "compiled_matches_active_mappings": 4,
+          "module_binary_sha256": "ef89eb69eae4b5d7a1a4e47ce1451199d60cb3e654f871e3ab2cf145ffdea966",
+          "module_revision": "8fed38f66345ab1da2d09dba19b932a41e78e691",
+          "profile_default_on": false,
+          "reserve_default_on": true,
+          "source_tree_sha256": "fba9052adbf55ae7d1ecd40b6a53712545f1edaccdc0255c645b47a3955ed58d"
+        },
+        "rust_package": {
+          "exact_module_revision": "8fed38f66345ab1da2d09dba19b932a41e78e691",
+          "package_exit": 0,
+          "passed": true,
+          "platform": "linux/arm64",
+          "rust_exit": 0,
+          "rust_filters": [
+            "indexed_dense"
+          ],
+          "rust_selected_passed": [
+            3
+          ],
+          "source_files": 40,
+          "source_tree_sha256": "fba9052adbf55ae7d1ecd40b6a53712545f1edaccdc0255c645b47a3955ed58d"
+        },
+        "tls_resp3_verified": true
+      },
+      "scoped": {
+        "exact_mode_dense_proof": true,
+        "exact_ordered_postgresql": true,
+        "mode": "off",
+        "query": "5",
+        "raw": [
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 22748174,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 23122174,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 23827366,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 23141132,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 23981550,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 22959391,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 23403426,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 24353906,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 23293069,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 22622735,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 23388288,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 0,
+            "managed_join_dense_gather_rows": 0,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 23409792,
+            "wire_batches": 7
+          }
+        ],
+        "result_sha256": "7993d64a433b68f0a67e7c7e70f0339aca5d4fc1a672796c514bdf9af9deb927",
+        "rows": 5,
+        "same_route_expected_work": true,
+        "timed_samples": 12,
+        "timed_seconds": [
+          0.03161560399996688,
+          0.0321332110000867,
+          0.032906819999993786,
+          0.031869480999944244,
+          0.03274479699996391,
+          0.03218822000008004,
+          0.03224465800008147,
+          0.03362122400005774,
+          0.03219261700007792,
+          0.03128638099997261,
+          0.03182118100005482,
+          0.0315854660000241
+        ]
+      },
+      "scoped_margin_headroom_ms": -1.6547571001296995,
+      "scoped_redis_median_seconds": 0.03216071550008337,
+      "verified_mode": {
+        "all_scoped_controls_complete": true,
+        "canonical_tables": 8,
+        "driver": "5e02402d0b76593f7736e40318bbaf2e53a23daa",
+        "exact_four_engines": true,
+        "mode": "off",
+        "module": "8fed38f66345ab1da2d09dba19b932a41e78e691",
+        "module_binary_sha256": "ef89eb69eae4b5d7a1a4e47ce1451199d60cb3e654f871e3ab2cf145ffdea966",
+        "native_work_and_mode_qualified": true,
+        "normalized_result_sha256": "7993d64a433b68f0a67e7c7e70f0339aca5d4fc1a672796c514bdf9af9deb927",
+        "official_query_ids": [
+          "5"
+        ],
+        "official_rows": 5,
+        "optimizer_settings_sha256": "60d042ac1e3ab47b0b22099a0a524548189d26369fd7e82b2639e13d7b8f119c",
+        "ordered_projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+        "same_precision_postgresql": true,
+        "source_fixture_sha256": "3009749d31afee4a3340bdc2b516d984db3edb636c126187dc85fecfcc095d40"
+      }
+    },
+    "on": {
+      "official": {
+        "clickhouse": [
+          0.03043939099995896,
+          0.03009884800007967,
+          0.02943282499995803
+        ],
+        "duckdb": [
+          0.011791021000021829,
+          0.012308248999943316,
+          0.011959084999944025
+        ],
+        "postgresql": [
+          0.025674772999991546,
+          0.024493398000004163,
+          0.024796175999995285
+        ],
+        "redis": [
+          0.029647124999996777,
+          0.02995253699998557,
+          0.02917330800005402
+        ]
+      },
+      "official_margin_headroom_ms": 0.14905099999850888,
+      "official_redis_median_seconds": 0.029647124999996777,
+      "postgresql_median_seconds": 0.024796175999995285,
+      "preflight": {
+        "commands": [
+          "arrow.segment.tablejoin.plan.v13",
+          "arrow.segment.tablejoin.plan.v4"
+        ],
+        "driver_phase_observer_before_timing": false,
+        "module": {
+          "compiled_matches_active_mappings": 4,
+          "module_binary_sha256": "2039ae97fc7cb9d594eda4efbe553e2a29281f2a8e5650be197e4bcd845b2f9f",
+          "module_revision": "3268ed94696acc02fedf424547477cd2718e6e0d",
+          "profile_default_on": false,
+          "reserve_default_on": true,
+          "source_tree_sha256": "fe36f02bd46098d953f26193a214f5be3341f454bbac9dd608ae998951c729a4"
+        },
+        "rust_package": {
+          "exact_module_revision": "3268ed94696acc02fedf424547477cd2718e6e0d",
+          "package_exit": 0,
+          "passed": true,
+          "platform": "linux/arm64",
+          "rust_exit": 0,
+          "rust_filters": [
+            "indexed_dense"
+          ],
+          "rust_selected_passed": [
+            3
+          ],
+          "source_files": 40,
+          "source_tree_sha256": "fe36f02bd46098d953f26193a214f5be3341f454bbac9dd608ae998951c729a4"
+        },
+        "tls_resp3_verified": true
+      },
+      "scoped": {
+        "exact_mode_dense_proof": true,
+        "exact_ordered_postgresql": true,
+        "mode": "on",
+        "query": "5",
+        "raw": [
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 21312783,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 20685645,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 21407106,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 21092786,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 20610596,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 20678133,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 20875391,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 20906252,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 21068120,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 20707483,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 21208561,
+            "wire_batches": 7
+          },
+          {
+            "decode_ns": 0,
+            "managed_join_dense_gather_pages": 144,
+            "managed_join_dense_gather_rows": 107574,
+            "managed_join_early_probes": 229306,
+            "managed_join_index_pages": 146,
+            "managed_join_index_skipped": 377723,
+            "managed_join_parallel_batches": 0,
+            "managed_multi_join_plans": 1,
+            "managed_table_join_build_pages": 24,
+            "managed_table_join_probe_pages": 180,
+            "managed_table_join_probe_requests": 45,
+            "request_ns": 20589144,
+            "wire_batches": 7
+          }
+        ],
+        "result_sha256": "7993d64a433b68f0a67e7c7e70f0339aca5d4fc1a672796c514bdf9af9deb927",
+        "rows": 5,
+        "same_route_expected_work": true,
+        "timed_samples": 12,
+        "timed_seconds": [
+          0.030379257999925358,
+          0.029772771000011744,
+          0.03067138699998395,
+          0.029988825000032193,
+          0.029269634999991467,
+          0.029092719999994188,
+          0.0297752720000517,
+          0.029981609000060416,
+          0.02968577199999345,
+          0.029103879000103916,
+          0.029924620999963736,
+          0.029449796999983846
+        ]
+      },
+      "scoped_margin_headroom_ms": 0.02215449996356353,
+      "scoped_redis_median_seconds": 0.029774021500031722,
+      "verified_mode": {
+        "all_scoped_controls_complete": true,
+        "canonical_tables": 8,
+        "driver": "5e02402d0b76593f7736e40318bbaf2e53a23daa",
+        "exact_four_engines": true,
+        "mode": "on",
+        "module": "3268ed94696acc02fedf424547477cd2718e6e0d",
+        "module_binary_sha256": "2039ae97fc7cb9d594eda4efbe553e2a29281f2a8e5650be197e4bcd845b2f9f",
+        "native_work_and_mode_qualified": true,
+        "normalized_result_sha256": "7993d64a433b68f0a67e7c7e70f0339aca5d4fc1a672796c514bdf9af9deb927",
+        "official_query_ids": [
+          "5"
+        ],
+        "official_rows": 5,
+        "optimizer_settings_sha256": "60d042ac1e3ab47b0b22099a0a524548189d26369fd7e82b2639e13d7b8f119c",
+        "ordered_projection_sha256": "3a91e557c125fe7011c76cb4e4c7a327097b2908b02aba416248625322b55344",
+        "same_precision_postgresql": true,
+        "source_fixture_sha256": "3009749d31afee4a3340bdc2b516d984db3edb636c126187dc85fecfcc095d40"
+      }
+    }
+  },
+  "canonical_tables": 8,
+  "driver": "5e02402d0b76593f7736e40318bbaf2e53a23daa",
+  "exact_all_four_engines": true,
+  "exact_original_five_ordered_rows": true,
+  "expected_routes_and_dense_admission": true,
+  "off_module": "8fed38f66345ab1da2d09dba19b932a41e78e691",
+  "official_matching_slots_by_engine": {
+    "clickhouse": 4,
+    "duckdb": 4,
+    "postgresql": 4,
+    "redis": 4
+  },
+  "official_profile_disabled": true,
+  "on_module": "3268ed94696acc02fedf424547477cd2718e6e0d",
+  "original_sha256": {
+    "cleanup-receipt.json": "5b1e7027a11dc571e38983f2a6de33d85bdbd51eef2c4a043079967f9f8458b0",
+    "immutable-off/q5-measure.json": "c2473173af3bf4d136635786024ce70bd82643c1fbf96bb3f565a23fc6e3b82b",
+    "immutable-off/q5-verified-pre-timing-module-and-rust.json": "ff0ddede08fc24e08f7853844a987b4862f6db2999a290c89dad8908d721b868",
+    "immutable-off/tpch/queries.jsonl": "1baf02f078f3b85c2be5e3c97fb0c0c14a13e28e3fe5d3e680488ad4d0caabc0",
+    "immutable-off/verified-official-mode.json": "2fe7c66bd683e0f8ba70ee41dbf4488aa848de5316243e9bab523e30da4bf46c",
+    "immutable-on/q5-measure.json": "0c9eee091ca63b4fc9a17becef1ee84d03707808ec392703f8858a375ba26816",
+    "immutable-on/q5-verified-pre-timing-module-and-rust.json": "1b17ffb01103e7e35273d2bf8986df77c5578089e5572f4fae3053bad783bc1f",
+    "immutable-on/tpch/queries.jsonl": "fe76beaa6217e30bb7dd01c74d7a0f549a6512248464634fbd30d3e21a51e7fa",
+    "immutable-on/verified-official-mode.json": "db017e76d895f2cdc92eaeb4e8821193cdfb3b2b9ee8d6a0ed39e1d1defc9cbc",
+    "q5-dense-off-recovery-ready.json": "4eb9287bbe28a5fadbe364c74482e2e22de65a4f446ba3ee5fb9d8f9fdfbac89",
+    "q5-dense-sequential-results.json": "edf42cdf80c67dded9a0351796ad430cb27c2b2569f1309cb6bc911f4dbeefc1",
+    "stage.json": "1073705f30204426fe992f5e8b06a754fe9f7c1faab38c868bbb3b517f323395"
+  },
+  "postgresql_version": "18.7",
+  "provider_snapshot": {
+    "elapsed_instance_minutes_upper_bound": 16.62,
+    "residual_root_volume_states": [],
+    "verified_at_utc": "2026-12-14T09:41:05.788963+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 0,
+    "verified_terminated_instances": 1
+  },
+  "same_owner": true,
+  "sample_count": [
+    12,
+    12
+  ],
+  "scope": "TPC-H SF 0.1 Q5, one dedicated Arm64 EC2 host with sequential equivalent canonical loads",
+  "separate_loaded_software_pg_ch": true,
+  "separate_module_binaries": true,
+  "separate_postgresql_official_medians_seconds": {
+    "off": 0.02542163199996139,
+    "on": 0.024796175999995285
+  },
+  "sequential_scope_medians_seconds": [
+    0.03216071550008337,
+    0.029774021500031722
+  ],
+  "zero_query_supervisor_recovery": {
+    "driver": "5e02402d0b76593f7736e40318bbaf2e53a23daa",
+    "fixed_off_supervisor_sha256": "ed5ffc88c37df8f1c994b858d28168066bf4426fc0a23aa7431047506adf4beb",
+    "fixed_on_supervisor_sha256": "b8f2592873bd740256d279ff2c8c95d8038f455848f01efccf662202bba71eb7",
+    "module_binary_sha256": "ef89eb69eae4b5d7a1a4e47ce1451199d60cb3e654f871e3ab2cf145ffdea966",
+    "module_revision": "8fed38f66345ab1da2d09dba19b932a41e78e691",
+    "official_checkpoints": 0,
+    "official_query_start_events": 0,
+    "official_records": 0,
+    "old_run_log_sha256": "24ad8c5d3a84aa188f5eeec67a9d4e3daa729f023d0fdcfcda6dbf4c1ff2803c",
+    "on_twin_root_absent": true,
+    "original_off_supervisor_sha256": "bf2ff38533b1ea590ff16256a57dabda54eee0d212c65cea48d7a7015b818d79",
+    "original_on_supervisor_sha256": "dcfb40b7ea625afb98c5bf7cb4b743fcf68262ee8b39d898c5b1ede41e15d09d",
+    "original_pre_timing_failure_line": 41,
+    "recovery_started": false,
+    "rust_three_and_package_passed": true,
+    "same_loaded_fixture_retained": true,
+    "scoped_runner_and_receipt_absent": true,
+    "source_tree_sha256": "fba9052adbf55ae7d1ecd40b6a53712545f1edaccdc0255c645b47a3955ed58d"
+  }
+}
