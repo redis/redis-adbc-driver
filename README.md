@@ -247,28 +247,46 @@ and projections on managed tables.
 [Table ownership and consistency](#how-tables-and-snapshots-work) ·
 [Arrow backend requirements](docs/sdlc/changes/arrow-backed-scans/spec.md#database-backend)
 
-### OLTP point reads and inserts
+### OLTP point reads
 
-Live mode had the lowest median ADBC point-read latency at 2.687 ms.
-Unmanaged mode had the lowest ADBC point-read p95 at 3.132 ms and the
-shortest time to insert 10,000 rows at 6.107 s.
+The December 14 main-branch run measured warm known-key reads with the
+[driver at `901e3c0b`](https://github.com/redis/redis-adbc-driver/commit/901e3c0becd35bd2c69ae141cebd0caa4b28e172)
+and the [Arrow module at `266169d`](https://github.com/Redislabs-Solution-Architects/apachearrow-module/commit/266169dd6db2d9285d15f807ad133817a974cf1a).
+Redis ADBC used `adbc.redis.backend=arrow`. Live reads used the guarded Arrow HASH
+command. Managed and unmanaged reads used the atomic snapshot point-read path.
+
+| Read | Go p50 (ms) | Go p95 (ms) | Python p50 (ms) | Python p95 (ms) |
+|---|---:|---:|---:|---:|
+| Redis ADBC, live | 0.295 | 0.502 | 0.309 | 0.478 |
+| Redis ADBC, managed | 0.327 | 0.465 | 0.339 | 0.482 |
+| Redis ADBC, unmanaged | 0.337 | 0.480 | 0.353 | 0.513 |
+| Redis `HMGET` (go-redis or redis-py + hiredis) | 0.194 | 0.279 | 0.227 | 0.316 |
+| PostgreSQL, psycopg 3.3.10, prepared | — | — | 0.154 | 0.203 |
+| PostgreSQL, psycopg 3.3.10, unprepared | — | — | 0.160 | 0.221 |
+| PostgreSQL, ADBC 1.13.0 | — | — | 0.471 | 0.571 |
+
+Prepared psycopg had the lowest latency. Across the three modes, Python Redis
+ADBC had 25–34% lower p50 and 10–16% lower p95 than Python PostgreSQL ADBC.
+
+Each case pooled 3,456 measured reads across six runs. One persistent client
+fetched two integers and a string by exact key from a 1,000-row warm table.
+Timings include execution and a complete typed fetch. Redis Software 8.8.0
+ran on one RAM shard with RESP3 and verified active 4× QPF. PostgreSQL 18.7
+used a primary-key index scan. Both ran over TLS on the same Arm64 Docker
+host in separate runs. [Redis workload and reproduction steps](benchmarks/table-modes/oltp-point-latency.md#reproduce)
+
+### OLTP inserts
 
 | Workload | Managed ADBC | Unmanaged ADBC | Live ADBC | redis-py + hiredis |
 |---|---:|---:|---:|---:|
-| Known-key point read, p50 (ms) | 2.989 | 2.872 | 2.687 | 0.200 |
-| Known-key point read, p95 (ms) | 3.872 | 3.132 | 3.411 | 0.237 |
 | Insert 10K rows, median total (s) | 7.656 | 6.107 | 11.608 | 4.775 |
 
-Point-read percentiles pool 96 measured reads per mode over persistent
-connections. Each read includes execution and a complete typed fetch. Insert
-medians use three trials per mode, with 1,000 rows per API call. Insert timings
-include worker startup, conversion, connection setup, and any visibility wait.
-The ADBC modes execute SQL. The direct redis-py reference uses `HMGET` for
-reads and pipelined `HSET` for inserts.
-
-The December 8 run used one client on a dedicated Arm64 EC2 m7g.2xlarge with
-driver `47040563`, Redis Software RAM, verified active 4× QPF, and RESP3 over
-TLS. [Benchmark report and replay scripts](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md) ·
+The December 8 insert run used driver `47040563` on a dedicated Arm64 EC2
+m7g.2xlarge with Redis Software RAM, verified active 4× QPF, and RESP3 over TLS.
+Medians use three trials per mode, with 1,000 rows per API call. Timings include
+worker startup, conversion, connection setup, and any visibility wait. The
+redis-py reference uses pipelined `HSET`.
+[Benchmark report and replay scripts](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md) ·
 [Raw timing summary](benchmarks/table-modes/slide4-live-ec2-2026-12-08/summary.json) ·
 [Separate Arrow Search pooling study](https://github.com/redis/redis-adbc-driver/pull/933#connection-pooling-benchmark)
 
