@@ -5,8 +5,11 @@ package redis
 
 import (
 	"context"
+	"os"
 	"strings"
 )
+
+type expandedSingletonGroupsKey struct{}
 
 func (e *executor) arrowSingletonCrossGroupedJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
 	if !e.managedSegmentStarAvailable(ctx) || !arrowReadOptimizationEnabled("REDIS_ARROW_SINGLETON_CROSS_GROUP") {
@@ -15,6 +18,9 @@ func (e *executor) arrowSingletonCrossGroupedJoin(ctx context.Context, plan *sel
 	lower, calls, constants, ok := bindArrowSingletonCrossGroup(plan, wp, aggs)
 	if !ok {
 		return nil, false, nil
+	}
+	if os.Getenv("REDIS_ARROW_EXPANDED_SINGLETON_GROUPS") == "1" {
+		ctx = context.WithValue(ctx, expandedSingletonGroupsKey{}, true)
 	}
 	groups, used, err := e.arrowSegmentTableJoin(ctx, lower, wp, calls, params)
 	if err != nil || !used {

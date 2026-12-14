@@ -5,6 +5,7 @@ package redis
 
 import (
 	"context"
+	"os"
 )
 
 func (e *executor) segmentCTEEnabled(ctx context.Context) bool {
@@ -117,6 +118,8 @@ func (e *executor) segmentUnionAverage(ctx context.Context, plan *selectPlan, wp
 	}
 	lv := plan.meta.view
 	acc := newAccumulator(avg)
+	native := os.Getenv("REDIS_ARROW_NATIVE_UNION_AVERAGE") == "1"
+	nativeBranches := int64(0)
 	for _, branch := range branches {
 		repl := map[string]Expr{lv.names[0]: branch.items[0].expr, lv.names[1]: branch.items[1].expr}
 		input, ok := substitute(expr, repl)
@@ -131,7 +134,18 @@ func (e *executor) segmentUnionAverage(ctx context.Context, plan *selectPlan, wp
 		if err != nil {
 			return nil, true, err
 		}
-		groups, used, err := e.arrowPreparedStarAggregate(context.WithValue(ctx, segmentFusionModeKey{}, segmentFusionAverage), &partial, where, []*Func{sum, count}, params, true)
+		calls := []*Func{sum, count}
+		var groups []aggGroup
+		var used bool
+		if native {
+			groups, used, err = e.arrowSegmentTableJoin(ctx, &partial, where, calls, params)
+			if used && err == nil {
+				nativeBranches++
+			}
+		}
+		if !used && err == nil {
+			groups, used, err = e.arrowPreparedStarAggregate(context.WithValue(ctx, segmentFusionModeKey{}, segmentFusionAverage), &partial, where, calls, params, true)
+		}
 		if err != nil {
 			return nil, true, err
 		}
@@ -151,6 +165,7 @@ func (e *executor) segmentUnionAverage(ctx context.Context, plan *selectPlan, wp
 	}
 	if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 		m.managedCTEAvgBranches.Add(int64(len(branches)))
+		m.nativeUnionAverageBranches.Add(nativeBranches)
 	}
 	return []aggGroup{{rep: map[string]Value{}, results: map[*Func]Value{avg: value}}}, true, nil
 }

@@ -17,7 +17,8 @@ import (
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
-	compact, joinAnti                                                  bool
+	compact, joinAnti, joinDrop, localIntegerOR                        bool
+	missingPositivePlan, missingPositiveExecute                        bool
 	wideProjections                                                    bool
 	optionalLimit                                                      int
 	calls                                                              int
@@ -58,6 +59,14 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.compact
 			case arrowTableJoinAntiPlanCommand:
 				present = h.joinAnti
+			case arrowTableJoinIntegerORCommand:
+				present = h.localIntegerOR
+			case arrowPositiveJoinPlanCommand:
+				present = !h.missingPositivePlan
+			case arrowPositiveJoinCommand:
+				present = !h.missingPositiveExecute
+			case arrowTableJoinDropCommand:
+				present = h.joinDrop
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentPutWideCommand:
@@ -290,5 +299,55 @@ func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T)
 				}
 			})
 		}
+	}
+}
+
+func TestArrowModuleTableJoinDropRequiresAdvertisement(t *testing.T) {
+	for _, tc := range []struct {
+		advertised bool
+		limit      int
+		want       bool
+	}{{true, 25, true}, {false, 25, false}, {true, 24, false}} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{joinDrop: tc.advertised, optionalLimit: tc.limit})
+		if err := checkArrowModule(context.Background(), client); err != nil {
+			t.Fatal(err)
+		}
+		if got := client.segmentJoinDrop; got != tc.want || !client.segmentTableJoin || !client.segmentPositiveJoin {
+			t.Fatalf("DROP capability %v, want %v, ordinary join capability %v",
+				got, tc.want, client.segmentTableJoin)
+		}
+	}
+}
+
+func TestArrowModuleLocalIntegerORCapabilitiesAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name                                  string
+		or, drop, missingPlan, missingExecute bool
+		limit                                 int
+		wantOR, wantDrop, wantPositive        bool
+	}{
+		{"all", true, true, false, false, 26, true, true, true},
+		{"legacy tail", true, true, false, false, 25, false, true, true},
+		{"without drop tail", true, true, false, false, 24, false, false, true},
+		{"truncated positive pair", true, true, false, false, 23, false, false, false},
+		{"integer sets tail", true, true, false, false, 22, false, false, false},
+		{"without V12", false, true, false, false, 26, false, true, true},
+		{"V12 only", true, false, true, true, 26, true, false, false},
+		{"missing positive plan", true, true, true, false, 26, true, true, false},
+		{"missing positive executor", true, true, false, true, 26, true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newDirectRedisClient(nil, timeouts{})
+			client.AddHook(&arrowModuleCapabilityReplies{localIntegerOR: tc.or, joinDrop: tc.drop,
+				missingPositivePlan: tc.missingPlan, missingPositiveExecute: tc.missingExecute, optionalLimit: tc.limit})
+			if err := checkArrowModule(context.Background(), client); err != nil {
+				t.Fatal(err)
+			}
+			if client.segmentJoinLocalIntegerOR != tc.wantOR || client.segmentJoinDrop != tc.wantDrop || client.segmentPositiveJoin != tc.wantPositive {
+				t.Fatalf("integer OR=%v drop=%v positive=%v, want %v %v %v", client.segmentJoinLocalIntegerOR,
+					client.segmentJoinDrop, client.segmentPositiveJoin, tc.wantOR, tc.wantDrop, tc.wantPositive)
+			}
+		})
 	}
 }
