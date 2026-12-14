@@ -33,7 +33,8 @@ const (
 	snapshotPrefix                 = metaPrefix + "snapshot:17:"
 	snapshotCatalogKey             = metaPrefix + "snapshot:catalog"
 	snapshotLease                  = 2 * time.Minute
-	snapshotTimeout                = 15 * time.Minute
+	defaultStatementTimeout        = 15 * time.Minute
+	snapshotTimeout                = 15 * time.Minute // Independent utility/retention default.
 	snapshotMaxBytes               = 64 << 20
 	snapshotMaxWrites              = 100_000
 )
@@ -41,6 +42,7 @@ const (
 type snapshotContextKey struct{}
 
 type snapshotScope struct {
+	partition           bool // read scope acquired for a partition; query-only optimizers may exclude it
 	operation           bool // explicit retained operation; durable control admission applies
 	compactionUpdates   string
 	store               *store
@@ -59,6 +61,7 @@ type snapshotScope struct {
 	rowBatchMu          sync.Mutex
 	bytes, writes       int64
 	batchedWrites       int64 // acknowledged row images, outside the cumulative command quota
+	ingestProjection    *arrowProjectionBuffer
 }
 
 func snapshotOf(ctx context.Context) *snapshotScope {
@@ -124,6 +127,8 @@ elseif op == 'release' then
   redis.call('HDEL', k, 'p:'..token)
   return 1
 elseif op == 'outcome' then
+  local pr=redis.call('HGET',k,'p:'..token)
+  if pr and cjson.decode(pr).append_committed==id then return 'committed' end
   local terminal=redis.call('HGET',k,'o:'..id)
   if terminal then
     local outcome=cjson.decode(terminal)
@@ -207,25 +212,36 @@ elseif op == 'compact_start' then
   redis.call('HSET', k, 'compaction', ARGV[6], 'w:'..id,
     cjson.encode({state='compacting',token=job.token,expires=expiry}),
     'r:'..id,cjson.encode(refs))
-  -- Retain selective work until publication updates its candidate. An older
-  -- worker safely declines non-prefix sources; it must still discover a full
-  -- merge rather than strand writers at the hard segment limit.
-  if source_start==0 then
-    redis.call('ZREM',compactionqueue,job.queue_key);redis.call('HDEL',candidates,job.queue_key)
-  end
+  -- Keep eligibility until publication, including when private output must be
+  -- discarded and rebuilt. The single durable job prevents duplicate owners.
   return 1
-elseif op == 'compact_acquire' then
+elseif op == 'compact_acquire' or op == 'compact_acquire_catalog' then
+  local catalog = op == 'compact_acquire_catalog'
+  local function unavailable() if catalog then return {'',''} else return '' end end
   local raw = redis.call('HGET', k, 'compaction')
-  if not raw then return '' end
+  if not raw then return unavailable() end
   local job = cjson.decode(raw)
   local wr = redis.call('HGET', k, 'w:'..job.id)
   if not wr then return redis.error_reply('compaction ownership record is missing') end
   local w = cjson.decode(wr)
   if w.state ~= 'compacting' then return redis.error_reply('invalid compaction state') end
-  if w.expires > now and w.token ~= token then return '' end
+  if w.expires > now and w.token ~= token then return unavailable() end
+  local root
+  if catalog then
+    -- A fresh read-only pin observes the same current root as a separate
+    -- acquire. Preserve the reader budget before changing either lease.
+    if not reader_hex(id,32) or redis.call('HGET',k,'p:'..id) then return redis.error_reply('invalid compaction catalog pin') end
+    if pins>=128 then return redis.error_reply('snapshot reader limit (128) reached') end
+    root=redis.call('HGET',k,'root')
+  end
   w.token, w.expires, job.token = token, expiry, token
   if job.phase == 'install' then w.publish_until = now + 5000 end
   local result = cjson.encode(job)
+  if catalog then
+    redis.call('HSET', k, 'w:'..job.id,cjson.encode(w),'compaction',result,
+      'p:'..id,cjson.encode({root=root,expires=expiry}))
+    return {result,root}
+  end
   redis.call('HSET', k, 'w:'..job.id,cjson.encode(w),'compaction',result)
   return result
 elseif op == 'compact_checkpoint' or op == 'compact_error' or op == 'compact_release' or op == 'compact_finish' then
@@ -317,6 +333,64 @@ elseif op == 'acquire' then
   local root = redis.call('HGET', k, 'root')
   redis.call('HSET', k, 'p:'..token, cjson.encode({root=root,expires=expiry,writing=(ARGV[6] == 'write')}))
   return root
+elseif op == 'admit_catalog' then
+  if not owns_pin() then return -1 end
+  local pin=cjson.decode(redis.call('HGET',k,'p:'..token))
+  if not pin.writing then return -1 end
+  if redis.call('HGET',k,'root')~=base then return 0 end
+  for n=1,#entries,2 do
+    if string.sub(entries[n],1,2)=='p:' and entries[n]~='p:'..token then
+      local other=cjson.decode(entries[n+1])
+      if other.writing and other.expires>now and (other.catalog or other.ingest_target) then return 0 end
+    end
+  end
+  pin.catalog=true
+  redis.call('HSET',k,'p:'..token,cjson.encode(pin))
+  return 1
+elseif op == 'admit_append' or op == 'append_allocate' then
+  if not owns_pin() then return redis.error_reply('snapshot append pin expired') end
+  local pin=cjson.decode(redis.call('HGET',k,'p:'..token))
+  if not pin.writing then return redis.error_reply('snapshot append pin is not writing') end
+  local request=cjson.decode(ARGV[6])
+  local function decimal(s)
+    return type(s)=='string' and (s=='0' or string.match(s,'^[1-9][0-9]*$')) and (#s<19 or (#s==19 and s<='9223372036854775807'))
+  end
+  local function greater(a,b) return #a>#b or (#a==#b and a>b) end
+  local high, peers, count='0',{},0
+  local target=op=='admit_append' and request.target or pin.ingest_target
+  if type(target)~='string' or #target~=64 or string.find(target,'[^0-9a-f]') then return redis.error_reply('invalid snapshot append target') end
+  if op=='admit_append' then
+    if pin.catalog or pin.ingest_target or not decimal(request.seed) or type(request.segments)~='number' or request.segments<1 or request.segments>8 or request.segments%1~=0 then return redis.error_reply('invalid snapshot append admission') end
+    if redis.call('HGET',k,'root')~=base then return 0 end
+    high=request.seed
+  elseif not pin.append_highwater or not decimal(request.expected) or not decimal(request.next) or not greater(request.next,request.expected) then return redis.error_reply('invalid snapshot append allocation') end
+  for n=1,#entries,2 do
+    if string.sub(entries[n],1,2)=='p:' then
+      local other=cjson.decode(entries[n+1])
+      if other.writing and other.expires>now then
+        if op=='admit_append' and (other.catalog or (other.ingest_target==target and not other.append_highwater)) then return 0 end
+        if other.ingest_target==target and other.append_highwater then
+          if not decimal(other.append_highwater) then return redis.error_reply('invalid snapshot append highwater') end
+          if greater(other.append_highwater,high) then high=other.append_highwater end
+          count=count+1;peers[#peers+1]={field=entries[n],pin=other}
+        end
+      end
+    end
+  end
+  if op=='admit_append' then
+    if count>=4 or request.segments+count>=8 then return 0 end
+    pin.ingest_target=target;pin.append_highwater=high
+    redis.call('HSET',k,'p:'..token,cjson.encode(pin))
+    return 1
+  end
+  if request.expected~=high then return high end
+  -- Exact decimal CAS: no Lua-number conversion, and no permanent allocator.
+  -- Every live peer retains the high water when an allocator exits or fails.
+  for _,peer in ipairs(peers) do
+    peer.pin.append_highwater=request.next
+    redis.call('HSET',k,peer.field,cjson.encode(peer.pin))
+  end
+  return 'ok'
 elseif op == 'admit_ingest' then
   if not owns_pin() then return -1 end
   local pin=cjson.decode(redis.call('HGET',k,'p:'..token))
@@ -328,7 +402,7 @@ elseif op == 'admit_ingest' then
   for n=1,#entries,2 do
     if string.sub(entries[n],1,2)=='p:' and entries[n]~='p:'..token then
       local other=cjson.decode(entries[n+1])
-      if other.writing and other.expires>now and other.ingest_target==target then return 0 end
+      if other.writing and other.expires>now and (other.catalog or other.ingest_target==target) then return 0 end
     end
   end
   pin.ingest_target=target
@@ -433,7 +507,7 @@ elseif op == 'publish' or op == 'publish_compaction' or op == 'publish_temp' the
   local refs = cjson.decode(redis.call('HGET',k,'r:'..id) or '[]')
   data_live(graph,refs)
   data_releasable(graph,refs)
-  if merge then
+  if merge and not merge.append then
     local oldmap=redis.call('HGETALL',KEYS[3])
     local incomplete=snapshot_metadata_publication_error(KEYS[controlN-4],graph)
     if incomplete then return redis.error_reply(incomplete) end
@@ -454,6 +528,17 @@ elseif op == 'publish' or op == 'publish_compaction' or op == 'publish_temp' the
     redis.call('DEL',KEYS[controlN-4])
     redis.call('HSET',k,'w:'..merge.id,cjson.encode({state='deleting'}))
   end
+  local published=id
+  if merge and merge.append then
+    -- The appended descriptor and counter are new native values, unlike a
+    -- disjoint-key rebase's aliases. Publish their construction manifest in
+    -- place: moving only its map would let value GC shrink the wrong root's
+    -- native-key directory while readers still pin that root.
+    local incomplete=snapshot_metadata_publication_error(KEYS[controlN-4],graph)
+    if incomplete then return redis.error_reply(incomplete) end
+    published=merge.id
+    redis.call('HSET',k,'w:'..published,cjson.encode({state='committed',metadata_keys=redis.call('ZCARD','` + snapshotPrefix + `workspace:'..published..':__keys'),metadata_buckets=redis.call('HLEN',KEYS[controlN-4])}),'r:'..published,'[]')
+  end
   local committed=cjson.encode({state='committed',metadata_keys=redis.call('ZCARD',KEYS[2]),metadata_buckets=redis.call('HLEN',KEYS[3])})
   if w.operation then
     local terminal=cjson.encode({state='committed',deadline=w.operation.deadline,kind=w.operation.kind,affected=w.operation.affected})
@@ -461,10 +546,11 @@ elseif op == 'publish' or op == 'publish_compaction' or op == 'publish_temp' the
     -- that installs the new root, rather than a later best-effort job update.
     redis.call('HSET',k,'root',id,'w:'..id,committed,'r:'..id,'[]','o:'..id,terminal)
     redis.call('DEL','` + snapshotPrefix + `operation:'..id)
-  else redis.call('HSET',k,'root',id,'w:'..id,committed,'r:'..id,'[]') end
+  else redis.call('HSET',k,'root',published,'w:'..id,committed,'r:'..id,'[]') end
   data_release(graph,dataqueue,refs)
   for _,update in ipairs(queueupdates) do
     if update.candidate then
+      update.candidate.version=published
       redis.call('HSET',candidates,update.key,cjson.encode(update.candidate))
       redis.call('ZADD',compactionqueue,'NX',now,update.key)
     else redis.call('ZREM',compactionqueue,update.key);redis.call('HDEL',candidates,update.key) end
@@ -472,6 +558,7 @@ elseif op == 'publish' or op == 'publish_compaction' or op == 'publish_temp' the
   local pr = redis.call('HGET', k, 'p:'..token)
   if pr then
     local pin = cjson.decode(pr)
+    if pin.append_highwater then pin.append_committed=id end
     pin.writing = false
     redis.call('HSET', k, 'p:'..token,cjson.encode(pin))
   end
@@ -598,6 +685,8 @@ func (s *store) snapshotControl(ctx context.Context, op, token, id, base string,
 }
 
 type snapshotPin struct {
+	appendTarget *tableMeta          // immutable admission descriptor; nil for exclusive writers
+	writerTurn   *snapshotWriterTurn // assigned before returning an admitted pin
 	shared       *sharedReadView
 	reader       bool
 	ctx          context.Context
@@ -639,7 +728,12 @@ func (s *store) acquireSnapshotMode(ctx context.Context, reap bool, writing ...b
 	if s == nil || !s.snapshots || snapshotOf(ctx) != nil {
 		return ctx, nil, nil
 	}
-	if reap && !s.restrictedReader {
+	if reap && !s.restrictedReader && !s.snapshotReaperRunning() {
+		// Production connections already collect retired generations on their
+		// separate maintenance worker. Never make a point query synchronously
+		// collect unrelated row/index garbage. Worker-less protocol stores keep
+		// the existing fallback; explicit sweep and capacity reclamation are
+		// unchanged and still use the same durable ownership checks.
 		s.reapSnapshot(ctx)
 	}
 	p := &snapshotPin{ctx: ctx, store: s, token: snapshotID(), stop: make(chan struct{}), done: make(chan struct{})}
@@ -700,6 +794,12 @@ func (p *snapshotPin) leaseKey() string {
 }
 
 func (p *snapshotPin) heartbeat() {
+	tick := time.NewTicker(snapshotLease / 4)
+	defer tick.Stop()
+	p.heartbeatTicks(tick.C)
+}
+
+func (p *snapshotPin) heartbeatTicks(ticks <-chan time.Time) {
 	defer close(p.done)
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -709,8 +809,7 @@ func (p *snapshotPin) heartbeat() {
 		p.releaseErr = err
 		p.releaseMu.Unlock()
 	}()
-	tick := time.NewTicker(snapshotLease / 4)
-	defer tick.Stop()
+	uncertain := false
 	for {
 		select {
 		case <-p.stop:
@@ -720,16 +819,36 @@ func (p *snapshotPin) heartbeat() {
 			p.err = cancelled(p.ctx)
 			p.mu.Unlock()
 			return
-		case <-tick.C:
+		case <-ticks:
 			p.mu.Lock()
 			id := p.workspace
 			p.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			n, err := p.control(ctx, "renew", id).Int()
+			op := "renew"
+			if uncertain {
+				op = "valid"
+			}
+			n, err := p.control(ctx, op, id).Int()
+			if uncertain && err == nil && n == 1 {
+				// Resolve an uncertain heartbeat with a fresh server proof before
+				// issuing the next scheduled renewal. Never replay its command.
+				n, err = p.control(ctx, "renew", id).Int()
+			}
 			cancel()
+			if err != nil && executionPoolUncertain(err) {
+				// A lost/late reply does not prove ownership loss. Foreground
+				// reads and writes still require their unchanged server fences;
+				// neither a later proof nor renewal can revive an expired token.
+				uncertain = true
+				continue
+			}
+			uncertain = false
 			if err != nil || n != 1 {
 				p.mu.Lock()
 				p.err = errorf(adbc.StatusIO, "statement snapshot lease lost; retry the statement")
+				if err != nil {
+					p.err = errorf(adbc.StatusIO, "statement snapshot lease lost; retry the statement: %v", err)
+				}
 				if err == nil && id == "" && p.materialized {
 					p.err = matviewLeaseExpired()
 				}
@@ -747,21 +866,36 @@ func (p *snapshotPin) valid(ctx context.Context) error {
 	if p == nil {
 		return nil
 	}
+	if err := p.validLocal(ctx); err != nil {
+		return err
+	}
+	return p.validReply(ctx, p.control(ctx, "valid", ""))
+}
+
+// Local errors are checked before issuing the unchanged server lease proof.
+// This is not a lease cache: every successful validation still reaches Redis.
+func (p *snapshotPin) validLocal(ctx context.Context) error {
 	if err := cancelled(ctx); err != nil {
 		return err
 	}
 	p.mu.Lock()
 	err := p.err
-	materialized := p.materialized
 	p.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	n, err := p.control(ctx, "valid", "").Int()
+	return err
+}
+func (p *snapshotPin) validReply(ctx context.Context, command *goredis.Cmd) error {
+	n, err := command.Int()
 	if err != nil {
 		return wrapRedis(err, "failed to validate statement snapshot")
 	}
 	if n != 1 {
+		// Caller cancellation can release the token before this proof replies.
+		if stop := cancelled(ctx); stop != nil {
+			return stop
+		}
+		p.mu.Lock()
+		materialized := p.materialized
+		p.mu.Unlock()
 		if materialized {
 			return matviewLeaseExpired()
 		}
@@ -778,6 +912,7 @@ func (p *snapshotPin) release() {
 	if p == nil {
 		return
 	}
+	defer p.writerTurn.release()
 	p.once.Do(func() {
 		close(p.stop)
 		<-p.done
@@ -871,8 +1006,8 @@ type snapshotFencedCommand struct {
 }
 
 func (c snapshotFencedCommand) Args() []any      { return c.args }
-func (c snapshotFencedCommand) Name() string     { return "eval" }
-func (c snapshotFencedCommand) FullName() string { return "eval" }
+func (c snapshotFencedCommand) Name() string     { return "fcall" }
+func (c snapshotFencedCommand) FullName() string { return "fcall" }
 func (c snapshotFencedCommand) NoRetry() bool    { return true }
 
 const snapshotMutationAdmission = `
@@ -1043,17 +1178,17 @@ func fenceSnapshotCommand(ctx context.Context, cmd goredis.Cmder) goredis.Cmder 
 				break
 			}
 		}
-		script := snapshotRowMutation
+		function := redisFunctionName(snapshotRowMutation)
 		if strings.HasPrefix(fmt.Sprint(keys[len(keys)-1]), snapshotPrefix+"workspace:") {
-			script = snapshotMutation
+			function = redisFunctionName(snapshotMutation)
 		}
 		if scope.store != nil && scope.store.flexEnabled() && strings.EqualFold(fmt.Sprint(original[0]), "incrby") && strings.HasPrefix(fmt.Sprint(original[1]), snapshotWorkspace(scope.id)+"seq:") {
 			// Native INCRBY participates in metadata COW and the writer fence.
 			// Check the Flex numeric-ID ceiling inside that same atomic fence,
 			// before advancing the private counter or recording its presence.
-			script = snapshotDataEdges + snapshotDescriptorRefs + snapshotMutationAdmission + snapshotMutationPrepare + snapshotFlexRowLimit + snapshotMutationApply
+			function = redisFunctionName(snapshotDataEdges + snapshotDescriptorRefs + snapshotMutationAdmission + snapshotMutationPrepare + snapshotFlexRowLimit + snapshotMutationApply)
 		}
-		args := []any{"EVAL", script, len(keys)}
+		args := []any{"FCALL", function, len(keys)}
 		args = append(args, keys...)
 		data := []string{}
 		for _, key := range keys[1:] {
@@ -1064,7 +1199,7 @@ func fenceSnapshotCommand(ctx context.Context, cmd goredis.Cmder) goredis.Cmder 
 		args = append(args, scope.id, scope.pin.token, strings.Join(data, ","), member)
 		args = append(args, cmd.Args()...)
 		// Cmder's private stringArg belongs to the original typed command;
-		// Args serializes EVAL. Route by the original key, not envelope slot 3.
+		// Args serializes FCALL. Route by the original key, not envelope slot 3.
 		// All original keys and the control key share the catalog hash tag.
 		cmd.SetFirstKeyPos(1)
 		return snapshotFencedCommand{Cmder: cmd, args: args}
@@ -1083,7 +1218,7 @@ func scopeSnapshotCommand(ctx context.Context, cmd goredis.Cmder) error {
 	name := strings.ToLower(fmt.Sprint(args[0]))
 	var positions []int
 	switch name {
-	case "zrange", "zrangebylex", "zscore", "zlexcount", "zcard", "zadd", "zrem", "get", "getrange", "set", "setnx", "incr", "incrby", "hget", "hgetall", "hkeys", "hlen", "hexists", "hmget", "hset", "hdel", "hincrby", "sadd", "srem", "smembers", "sismember", "scard", "dump", "restore", "expire", "pexpire", "persist", "ttl", "pttl":
+	case "zrange", "zrangebylex", "zscore", "zlexcount", "zcard", "zadd", "zrem", "get", "getrange", "set", "setnx", "incr", "incrby", "hget", "hgetall", "hkeys", "hlen", "hexists", "hmget", "hset", "hdel", "hincrby", "sadd", "srem", "sscan", "sismember", "scard", "dump", "restore", "expire", "pexpire", "persist", "ttl", "pttl":
 		positions = []int{1}
 	case "del", "unlink", "exists", "watch", "mget":
 		for n := 1; n < len(args); n++ {
@@ -1095,7 +1230,7 @@ func scopeSnapshotCommand(ctx context.Context, cmd goredis.Cmder) error {
 				positions = append(positions, n+1)
 			}
 		}
-	case "eval", "evalsha":
+	case "fcall", "fcall_ro":
 		if len(args) > 2 {
 			count, _ := strconv.Atoi(fmt.Sprint(args[2]))
 			for n := 3; n < 3+count && n < len(args); n++ {
@@ -1113,7 +1248,7 @@ func scopeSnapshotCommand(ctx context.Context, cmd goredis.Cmder) error {
 		if ok && strings.HasPrefix(key, snapshotPrefix+"rows:") {
 			return errorf(adbc.StatusInvalidState, "legacy snapshot row layout is unsupported")
 		}
-		if !ok || !strings.HasPrefix(key, metaPrefix) || key == snapshotCatalogKey || strings.HasPrefix(key, snapshotPrefix) || snapshotTempControlKey(key) {
+		if !ok || !strings.HasPrefix(key, metaPrefix) || key == snapshotCatalogKey || strings.HasPrefix(key, snapshotPrefix) || snapshotTempControlKey(key) || strings.HasPrefix(key, livePrefix) {
 			continue
 		}
 		if scope == nil {
@@ -1268,13 +1403,20 @@ func (s *store) publishSnapshot(ctx context.Context, pin *snapshotPin, id string
 	if err := pin.valid(ctx); err != nil {
 		return err
 	}
-	// Document counts alone cannot establish that incremental updates have
-	// settled. Populate a fresh index from the final registered row images and
-	// require both readiness metadata and a native indexed-row proof.
-	if err := s.rebuildSnapshotIndexes(ctx); err != nil {
+	// Execution is complete. Carry the exact authorized private descriptors
+	// through final indexing and readiness instead of fetching them twice.
+	// The final metadata SET and atomic publication fences remain unchanged.
+	tables, err := s.snapshotDirtyTables(ctx)
+	if err != nil {
 		return err
 	}
-	if err := s.validateSnapshot(ctx); err != nil {
+	// Document counts alone cannot establish that incremental updates have
+	// settled. Seal a fresh final index (eligible Arrow appends populated it
+	// with their original images), then require readiness and indexed-row proof.
+	if err := s.rebuildSnapshotTableIndexes(ctx, tables); err != nil {
+		return err
+	}
+	if err := s.validateSnapshotTables(ctx, tables); err != nil {
 		return err
 	}
 	if err := s.pruneSnapshotMetadata(ctx); err != nil {
@@ -1326,6 +1468,11 @@ func (s *store) publishPreparedSnapshot(ctx context.Context, pin *snapshotPin, i
 		return errOwnerAlive
 	}
 	if n != 1 {
+		// The refusal is definite: nothing was published. A caller stop makes
+		// the heartbeat release the lease, so report the stop itself.
+		if err := cancelled(ctx); err != nil {
+			return err
+		}
 		return errorf(adbc.StatusIO, "snapshot write lease expired before publication")
 	}
 	return nil
@@ -1404,6 +1551,10 @@ func (s *store) rebuildSnapshotIndexes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return s.rebuildSnapshotTableIndexes(ctx, tables)
+}
+
+func (s *store) rebuildSnapshotTableIndexes(ctx context.Context, tables []*tableMeta) error {
 	for _, meta := range tables {
 		if !snapshotOwns(ctx, meta.prefix()) {
 			continue
@@ -1413,12 +1564,14 @@ func (s *store) rebuildSnapshotIndexes(ctx context.Context) error {
 		if deferred {
 			meta.SnapshotOverlay = overlay
 		}
-		meta.IndexName = snapshotIndexPrefix(snapshotDataID(meta.prefix())) + snapshotID()
-		if err := s.searchDo(ctx, meta.index(), indexCreateArgs(meta)...).Err(); err != nil {
-			return wrapRedis(err, "failed to index final snapshot rows")
-		}
-		if err := s.populateSnapshotIndex(ctx, meta); err != nil {
-			return err
+		if !snapshotAppendIndexed(ctx, meta) {
+			meta.IndexName = snapshotIndexPrefix(snapshotDataID(meta.prefix())) + snapshotID()
+			if err := s.searchDo(ctx, meta.index(), indexCreateArgs(meta)...).Err(); err != nil {
+				return s.indexCreateError(ctx, err, "failed to index final snapshot rows")
+			}
+			if err := s.populateSnapshotIndex(ctx, meta); err != nil {
+				return err
+			}
 		}
 		raw, err := json.Marshal(meta)
 		if err != nil {
@@ -1427,7 +1580,7 @@ func (s *store) rebuildSnapshotIndexes(ctx context.Context) error {
 		pipe := s.client.Pipeline()
 		pipe.Set(ctx, metaKey(meta.Schema, meta.Name), raw, 0)
 		if _, err := pipe.Exec(ctx); err != nil {
-			return err
+			return wrapRedis(err, "failed to record the final snapshot index")
 		}
 		if deferred {
 			finishSnapshotIndex(ctx, meta)
@@ -1443,6 +1596,10 @@ func (s *store) validateSnapshot(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return s.validateSnapshotTables(ctx, tables)
+}
+
+func (s *store) validateSnapshotTables(ctx context.Context, tables []*tableMeta) error {
 	for _, meta := range tables {
 		if !snapshotOwns(ctx, meta.prefix()) {
 			continue
@@ -1452,14 +1609,14 @@ func (s *store) validateSnapshot(ctx context.Context) error {
 			return wrapRedis(err, "failed to validate snapshot directory")
 		}
 
+		gcOrdered := false
 		for {
 			reply, err := s.searchDo(ctx, meta.index(), "FT.INFO", meta.index()).Result()
-			if err != nil && !inconsistentIndexState(err) {
-				var serverErr interface {
+			if err != nil && !snapshotPublicationTransient(err) {
+				if serverErr, native := err.(interface {
 					error
 					RedisError()
-				}
-				if errors.As(err, &serverErr) && strings.HasPrefix(serverErr.Error(), "NOPERM ") {
+				}); native && strings.HasPrefix(serverErr.Error(), "NOPERM ") {
 					return wrapErr(adbc.StatusUnauthorized, err, "failed to validate snapshot index")
 				}
 				return wrapRedis(err, "failed to validate snapshot index")
@@ -1483,13 +1640,24 @@ func (s *store) validateSnapshot(ctx context.Context) error {
 					if count == 0 || scanned {
 						break
 					}
+					// Flex: let the fresh index's next disk GC cycle run with no
+					// query open on it, then recheck readiness (#809).
+					if !gcOrdered {
+						gcOrdered = true
+						polled, err := s.awaitFlexIndexGCCycle(ctx, meta.index(), count, info)
+						if err != nil {
+							return wrapRedis(err, "Flex index GC wait stopped")
+						}
+						if polled {
+							continue
+						}
+					}
 					indexed, err := s.snapshotIndexedRowCount(ctx, meta.index())
 					if err != nil {
-						var denied interface {
+						if denied, native := err.(interface {
 							error
 							RedisError()
-						}
-						if errors.As(err, &denied) && strings.HasPrefix(denied.Error(), "NOPERM ") {
+						}); native && strings.HasPrefix(denied.Error(), "NOPERM ") {
 							// Keep write-only principals working with the original
 							// initial-scan completion proof. Only a definite permission
 							// refusal selects it; unknown query outcomes remain errors.
@@ -1510,17 +1678,21 @@ func (s *store) validateSnapshot(ctx context.Context) error {
 			}
 			select {
 			case <-ctx.Done():
-				return ctx.Err()
+				return cancelled(ctx)
 			case <-time.After(10 * time.Millisecond):
 			}
 		}
 		meta.SnapshotRows = &count
+		meta.SnapshotArrow = nil
+		if err := s.buildArrowSegmentProjection(ctx, meta, count); err != nil {
+			return err
+		}
 		raw, err := json.Marshal(meta)
 		if err != nil {
 			return err
 		}
 		if err := s.client.Set(ctx, metaKey(meta.Schema, meta.Name), raw, 0).Err(); err != nil {
-			return err
+			return wrapRedis(err, "failed to record validated snapshot rows")
 		}
 	}
 	return prepareSnapshotCompactionQueue(ctx, tables)
@@ -1530,10 +1702,15 @@ func (s *store) validateSnapshot(ctx context.Context) error {
 // lazily by getTable, so an unrelated missing/rebuilding index cannot disable
 // the whole catalog. Per-statement caching is safe only for immutable segments.
 func (s *store) validateSnapshotRead(ctx context.Context) error {
-	if err := s.validateSnapshotMetadata(ctx, snapshotOf(ctx).id); err != nil {
-		return err
+	scope := snapshotOf(ctx)
+	// Shared bindings keep their terminal-loss handling in sharedReadView.valid.
+	if scope.pin == nil || scope.pin.shared != nil {
+		if err := s.validateSnapshotMetadata(ctx, scope.id); err != nil {
+			return err
+		}
+		return scope.pin.valid(ctx)
 	}
-	return snapshotOf(ctx).pin.valid(ctx)
+	return s.validateSnapshotMetadataAndPin(ctx, scope.id, scope.pin)
 }
 
 // A base read and its private workspace share proofs about immutable inputs.
@@ -1556,6 +1733,9 @@ func validateSnapshotDescriptor(ctx context.Context, meta *tableMeta) error {
 	scope := snapshotOf(ctx)
 	if scope == nil {
 		return nil
+	}
+	if meta.Live {
+		return errorf(adbc.StatusIO, "live data cannot be a managed snapshot descriptor")
 	}
 	if !snapshotMetadataID(meta.SnapshotAccessID) {
 		return errorf(adbc.StatusIO, "invalid snapshot table access identity")
@@ -1628,13 +1808,35 @@ func (s *store) validateSnapshotTable(ctx context.Context, meta *tableMeta) erro
 	return nil
 }
 
+// Presence is checked under the same mutex as worker start/stop. A completed
+// worker is not a collector; use foreground maintenance until another starts.
+func (s *store) snapshotReaperRunning() bool {
+	s.mu.Lock()
+	c := s.compactor
+	s.mu.Unlock()
+	if c == nil {
+		return false
+	}
+	select {
+	case <-c.done:
+		return false
+	default:
+		return true
+	}
+}
+
 func (s *store) reapSnapshot(parent context.Context) {
 	s.reapSnapshotBudget(parent, 5*time.Second)
 }
-func (s *store) reapSnapshotBudget(parent context.Context, budget time.Duration) {
+
+// reapSnapshotBudget runs one best-effort reclamation step within budget and
+// reports whether it confirmed progress: a retired manifest or a reclaimed
+// data prefix (with its indexes).
+func (s *store) reapSnapshotBudget(parent context.Context, budget time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), budget)
 	defer cancel()
-	_, _ = s.reapSnapshotStep(ctx) // background maintenance remains best effort
+	result, err := s.reapSnapshotStep(ctx) // background maintenance remains best effort
+	return err == nil && result.progress()
 }
 
 type snapshotReapResult struct {
@@ -1642,6 +1844,10 @@ type snapshotReapResult struct {
 	deleted  int64
 	manifest bool
 }
+
+// progress reports whether the step retired a manifest or claimed a data
+// prefix to reclaim.
+func (r snapshotReapResult) progress() bool { return r.manifest || r.prefix != "" }
 
 type snapshotManifestRetirement struct {
 	reclaimed       bool // this collector completed the manifest deletion
@@ -1729,6 +1935,9 @@ func (s *store) reapSnapshotStep(ctx context.Context) (result snapshotReapResult
 	if err != nil {
 		return result, err
 	}
+	if err := s.deleteArrowProjection(ctx, prefix, data); err != nil {
+		return result, err
+	}
 	if err := s.client.Del(ctx, snapshotMembers(data)).Err(); err != nil {
 		return result, err
 	}
@@ -1775,7 +1984,7 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 			return execResult{}, errorf(adbc.StatusNotImplemented, "SQL GRANT/REVOKE requires administrator-configured adbc.redis.rbac")
 		}
 	case *SelectStmt, *ShowStmt, *SetStmt, *TransactionStmt:
-	case *InsertStmt, *UpdateStmt, *DeleteStmt, *MergeStmt, *CreateTableStmt, *DropTableStmt, *CreateViewStmt, *DropViewStmt, *CreateSchemaStmt, *DropSchemaStmt, *TruncateStmt, *CommentStmt, *AlterTableStmt, *SequenceStmt, *CreateIndexStmt, *DropIndexStmt, *RefreshMatViewStmt, *DropMatViewStmt, *RenameMatViewStmt:
+	case *CreateCatalogStmt, *DropCatalogStmt, *InsertStmt, *UpdateStmt, *DeleteStmt, *MergeStmt, *CreateTableStmt, *DropTableStmt, *CreateViewStmt, *DropViewStmt, *CreateSchemaStmt, *DropSchemaStmt, *AlterSchemaStmt, *TruncateStmt, *CommentStmt, *AlterTableStmt, *SequenceStmt, *CreateIndexStmt, *DropIndexStmt, *RefreshMatViewStmt, *DropMatViewStmt, *RenameMatViewStmt:
 		write = true
 	default:
 		return execResult{}, errorf(adbc.StatusNotImplemented, "statement is not supported in snapshot catalogs")
@@ -1798,7 +2007,7 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 	case *MergeStmt:
 		target = &stmt.Table
 	}
-	ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
+	ctx, cancel := statementOperationContext(ctx, e.sess)
 	var sctx context.Context
 	var pin *snapshotPin
 	var targetMeta *tableMeta
@@ -1858,7 +2067,14 @@ func (e *executor) executeSnapshot(ctx context.Context, ps ParsedStmt, params []
 		if err != nil {
 			return execResult{}, err
 		}
-		defer e.store.abortSnapshot(pin, id)
+		defer func(writePin *snapshotPin, workID string) {
+			// A confirmed commit already retired private ownership. Abort is a
+			// server no-op for committed work, so reserve it for unsuccessful
+			// statements (including no-op DML and uncertain outcomes).
+			if !published {
+				e.store.abortSnapshot(writePin, workID)
+			}
+		}(pin, id)
 
 		if target != nil {
 			schema, table, err := e.resolveTable(*target)
@@ -1930,18 +2146,35 @@ func snapshotReplyWarning(reply any) bool {
 	return false
 }
 
-// openSnapshotCatalog runs before legacy migration/recovery or any driver write.
-func (s *store) openSnapshotCatalog(ctx context.Context, enabled bool, importing ...bool) error {
-	allowExternal := len(importing) > 0 && importing[0]
+// snapshotCatalogInitialized rechecks the anchor after a startup preflight
+// observes nonempty state. Another opener may have initialized it since EXISTS.
+// Only a confirmed missing field permits initialization; unknown replies fail.
+func (s *store) snapshotCatalogInitialized(ctx context.Context) (bool, error) {
+	format, err := s.client.HGet(ctx, snapshotCatalogKey, "format").Result()
+	if err == goredis.Nil {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if format != "17" {
+		return false, errorf(adbc.StatusInvalidState, "unsupported snapshot catalog format; existing storage is not upgraded or modified")
+	}
+	return true, nil
+}
+
+// snapshotCatalogWriteProbeLua reports whether the caller may write the
+// catalog root, without writing it.
+const snapshotCatalogWriteProbeLua = `return redis.acl_check_cmd('HSET',KEYS[1],'root','') and 1 or 0`
+
+// openSnapshotCatalog validates the storage format before recovery or any driver write.
+// allowExternal lets a database without a catalog initialize one in import mode
+// beside existing application search indexes (managed imports, foreign indexes
+// and live tables); otherwise existing indexes refuse initialization.
+func (s *store) openSnapshotCatalog(ctx context.Context, allowExternal bool) error {
 	n, err := s.client.Exists(ctx, snapshotCatalogKey).Result()
 	if err != nil {
 		return err
-	}
-	if !enabled {
-		if n != 0 {
-			return errorf(adbc.StatusInvalidState, "database uses the statement-snapshot storage format")
-		}
-		return nil
 	}
 	if n == 0 && !allowExternal {
 		indexes, err := s.searchDo(ctx, "", "FT._LIST").Slice()
@@ -1949,7 +2182,14 @@ func (s *store) openSnapshotCatalog(ctx context.Context, enabled bool, importing
 			return err
 		}
 		if len(indexes) != 0 {
-			return errorf(adbc.StatusInvalidState, "snapshot initialization requires a database without existing search indexes")
+			initialized, err := s.snapshotCatalogInitialized(ctx)
+			if err != nil {
+				return err
+			}
+			if !initialized {
+				return errorf(adbc.StatusInvalidState, "snapshot initialization requires a database without existing search indexes")
+			}
+			n = 1
 		}
 	}
 	if err := s.checkSnapshotDeployment(ctx, n == 0 && !allowExternal); err != nil {
@@ -1964,15 +2204,12 @@ func (s *store) openSnapshotCatalog(ctx context.Context, enabled bool, importing
 	}
 	// Probe command capability without writing. Existing restricted readers must
 	// not initialize the catalog, recover writers, sweep temps or run compaction.
-	if n != 0 {
-		format, err := s.client.HGet(ctx, snapshotCatalogKey, "format").Result()
-		if err != nil {
-			return err
-		}
-		if format != "17" {
-			return errorf(adbc.StatusInvalidState, "unsupported snapshot catalog format; existing storage is not upgraded or modified")
-		}
-		capable, err := once(ctx, s.client, "EVAL", `return redis.acl_check_cmd('HSET',KEYS[1],'root','') and 1 or 0`, 1, snapshotCatalogKey).Int()
+	initialized, err := s.snapshotCatalogInitialized(ctx)
+	if err != nil {
+		return err
+	}
+	if initialized {
+		capable, err := once(ctx, s.client, append(newReadOnlyRedisFunction(snapshotCatalogWriteProbeLua).Args(1), snapshotCatalogKey)...).Int()
 		if err != nil {
 			return wrapRedis(err, "failed to inspect snapshot control capability")
 		}

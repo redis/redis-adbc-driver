@@ -68,9 +68,9 @@ intermediate merge output.
 The ClickBench trial records connection, session setup, execution, Arrow fetch
 and output/fingerprint stages, actual worker grants, aggregate metrics, process
 CPU and peak RSS. Whole-trial cgroup peak memory and deadline outcomes remain
-in the supervisor. Diagnostics cannot mask an execution failure. Use the
-existing benchproxy wire counters and Redis FT.PROFILE/server measurements
-separately when attributing network and server CPU work.
+in the supervisor. Diagnostics cannot mask an execution failure. Use wire
+measurements and Redis FT.PROFILE/server measurements separately when
+attributing network and server CPU work.
 
 Regressions cover the eleven shapes, exact BIGINT and composite/string equality,
 NULL-only groups, duplicates across ID ranges/shards, mixed SUM/AVG, cap recovery

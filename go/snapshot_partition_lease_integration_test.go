@@ -76,7 +76,7 @@ func TestSnapshotPartitionsShareProducerGeneration(t *testing.T) {
 	// Preserve schema and rows across producer close, writes, compaction, a
 	// physical rewrite and recreation of the logical table under a new lineage.
 	other.exec("UPDATE t SET v=42")
-	other.exec("ALTER TABLE t ADD COLUMN extra INTEGER DEFAULT 7")
+	other.execOrSkipFlex("ALTER TABLE t ADD COLUMN extra INTEGER DEFAULT 7", "ALTER TABLE")
 	if err := h.conn.Close(h.ctx); err != nil {
 		t.Fatal(err)
 	}

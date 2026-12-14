@@ -77,7 +77,7 @@ func matViewWriteError(m *tableMeta) error {
 	return stateErrorf("42809", "cannot change materialized view %q", m.Name)
 }
 func (e *executor) matView(ctx context.Context, t TableName) (*tableMeta, error) {
-	schema, name, err := e.resolveTable(t)
+	schema, name, err := e.resolveCatalogTable(ctx, t)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func (e *executor) runCreateMatView(ctx context.Context, st *CreateViewStmt) (in
 	if err = checkStorableColumns(plan.columns()); err != nil {
 		return 0, err
 	}
-	m := &tableMeta{Schema: schema, Name: name, MaterializedSQL: text, Unpopulated: true}
+	m := &tableMeta{DeclarationEpoch: snapshotID(), Schema: schema, Name: name, MaterializedSQL: text, Unpopulated: true}
 	for i, c := range plan.columns() {
 		n := c.Name
 		if st.Columns != nil {
@@ -226,7 +226,7 @@ func (e *executor) refreshMatView(ctx context.Context, m *tableMeta, noData bool
 		return 0, err
 	}
 	sent := false
-	err = e.store.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+	err = watchRedis(ctx, e.store.redis(ctx), func(tx redisWatchTx) error {
 		cur, err := e.store.getTableWith(ctx, tx, m.Schema, m.Name)
 		if err != nil {
 			return err

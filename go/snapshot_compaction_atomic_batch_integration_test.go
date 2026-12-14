@@ -17,8 +17,8 @@ func compactionPhysicalCopyRows(cmd goredis.Cmder) int64 {
 	if wrapped, ok := cmd.(snapshotFencedCommand); ok {
 		cmd = wrapped.Cmder
 	}
-	args := cmd.Args()
-	if len(args) > 2 && cmd.Name() == "eval" && strings.Contains(fmt.Sprint(args[1]), "snapshot atomic compaction copy batch") {
+	args := snapshotObservedControlArgs(cmd)
+	if len(args) > 2 && snapshotObservedControlName(cmd) == "eval" && strings.Contains(fmt.Sprint(args[1]), "snapshot atomic compaction copy batch") {
 		var keys int
 		fmt.Sscan(fmt.Sprint(args[2]), &keys)
 		return int64(keys - 3)
@@ -40,7 +40,7 @@ type compactionAtomicBatchObserver struct {
 func (*compactionAtomicBatchObserver) DialHook(next goredis.DialHook) goredis.DialHook { return next }
 func (h *compactionAtomicBatchObserver) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		args := cmd.Args()
+		args := snapshotObservedControlArgs(cmd)
 		if h.denyResolution && h.lost.Load() && cmd.Name() == "hget" && len(args) == 3 && args[1] == snapshotCatalogKey && args[2] == "compaction" && h.denied.CompareAndSwap(false, true) {
 			err := fmt.Errorf("compaction outcome probe unavailable")
 			cmd.SetErr(err)
@@ -48,11 +48,15 @@ func (h *compactionAtomicBatchObserver) ProcessHook(next goredis.ProcessHook) go
 		}
 
 		rows := compactionPhysicalCopyRows(cmd)
+		err := next(ctx, cmd)
+		missing, denied := snapshotControlScriptRefusal(err)
+		if missing || denied {
+			return err
+		}
 		if rows >= 0 {
 			h.commands.Add(1)
 			h.rows.Add(rows)
 		}
-		err := next(ctx, cmd)
 		if err == nil && rows >= 0 && h.lose && h.lost.CompareAndSwap(false, true) {
 			err = fmt.Errorf("lost successful compaction copy reply")
 			cmd.SetErr(err)
@@ -99,7 +103,7 @@ func TestSnapshotCompactionAtomicCopyBatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			observer := &compactionAtomicBatchObserver{lose: lose}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			err = s.copySnapshotCompactionBatch(h.ctx, job)
 			durable, readErr := s.readSnapshotCompaction(h.ctx)
 			if err != nil {
@@ -146,7 +150,7 @@ func compactionAtomicFixture(t *testing.T) (*sqlHarness, *goredis.Client, *store
 func TestSnapshotCompactionAtomicErrorDoesNotRewind(t *testing.T) {
 	h, raw, s, job, token := compactionAtomicFixture(t)
 	observer := &compactionAtomicBatchObserver{lose: true, denyResolution: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if _, err := s.snapshotCompactionStep(h.ctx, token); err == nil {
 		t.Fatal("unreadable outcome was guessed")
 	}
@@ -279,7 +283,7 @@ func TestSnapshotCompactionAtomicAllDeletedPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	observer := &compactionAtomicBatchObserver{lose: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := s.copySnapshotCompactionBatch(h.ctx, job); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +308,10 @@ func TestSnapshotCompactionAtomicAllDeletedPage(t *testing.T) {
 	}
 }
 
-type compactionPartialCopyHook struct{ fired atomic.Bool }
+type compactionPartialCopyHook struct {
+	fired        atomic.Bool
+	functionName string
+}
 
 func (*compactionPartialCopyHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
 func (*compactionPartialCopyHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
@@ -312,20 +319,28 @@ func (*compactionPartialCopyHook) ProcessPipelineHook(next goredis.ProcessPipeli
 }
 func (h *compactionPartialCopyHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		args := cmd.Args()
-		if len(args) > 1 && cmd.Name() == "eval" && args[1] == snapshotCompactionCopyLua && h.fired.CompareAndSwap(false, true) {
-			args[1] = strings.Replace(snapshotCompactionCopyLua, "for i,fields in ipairs(rows) do redis.call('HSET',KEYS[i+3],unpack(fields)) end", "for i,fields in ipairs(rows) do redis.call('HSET',KEYS[i+3],unpack(fields));if i==1 then return redis.error_reply('injected incomplete compaction copy') end end", 1)
-			if args[1] == snapshotCompactionCopyLua {
-				return fmt.Errorf("partial-copy injection did not match")
-			}
+		args := snapshotObservedControlArgs(cmd)
+		if len(args) > 1 && (args[1] == snapshotCompactionCopyLua || args[1] == snapshotCompactionCopyDigest) && h.fired.CompareAndSwap(false, true) {
+			// Select a separately installed test function without changing production code.
+			cmd.Args()[0], cmd.Args()[1] = "FCALL", h.functionName
 		}
 		return next(ctx, cmd)
 	}
 }
+func newCompactionPartialCopyHook(t *testing.T, admin processor) *compactionPartialCopyHook {
+	t.Helper()
+	body := strings.Replace(snapshotCompactionCopyLua, "for i,fields in ipairs(rows) do redis.call('HSET',KEYS[i+3],unpack(fields)) end", "for i,fields in ipairs(rows) do redis.call('HSET',KEYS[i+3],unpack(fields));if i==1 then return redis.error_reply('injected incomplete compaction copy') end end", 1)
+	if body == snapshotCompactionCopyLua {
+		t.Fatal("partial-copy injection did not match")
+	}
+	functionName := installTestFunction(t, admin, body)
+	return &compactionPartialCopyHook{functionName: functionName}
+}
+
 func TestSnapshotCompactionAtomicIncompleteCopyResumes(t *testing.T) {
 	h, raw, s, job, token := compactionAtomicFixture(t)
-	hook := &compactionPartialCopyHook{}
-	s.client.AddHook(hook)
+	hook := newCompactionPartialCopyHook(t, raw)
+	addTestHook(s.client, hook)
 	if _, err := s.snapshotCompactionStep(h.ctx, token); err == nil {
 		t.Fatal("incomplete batch reported completion")
 	}

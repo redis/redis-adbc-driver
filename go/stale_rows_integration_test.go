@@ -35,28 +35,6 @@ import (
 // srRows keeps racing writes large enough to cross multiple native batches.
 const srRows = 3 * pipelineChunk
 
-// namesN checks that a table's key prefix and index name are those of
-// the name named with some N (namesFor), and returns N. N depends on the
-// names earlier runs used, since they are never reused.
-func (h *sqlHarness) namesN(raw goredis.UniversalClient, schema, table, named string) int64 {
-	h.t.Helper()
-	prefix, index := h.tableNames(raw, schema, table)
-	base := rowPrefix(schema, named)
-	n := int64(1)
-	if prefix != base {
-		digits, ok := strings.CutPrefix(prefix, strings.TrimSuffix(base, ":")+"~")
-		digits, ok2 := strings.CutSuffix(digits, ":")
-		var err error
-		if n, err = strconv.ParseInt(digits, 10, 64); !ok || !ok2 || err != nil || n < 2 {
-			h.t.Fatalf("table %s.%s: key prefix %q is not one of %q", schema, table, prefix, named)
-		}
-	}
-	if want := namesFor(schema, named, n); prefix != want.prefix || index != want.index {
-		h.t.Fatalf("table %s.%s: names %q, %q, want %q, %q", schema, table, prefix, index, want.prefix, want.index)
-	}
-	return n
-}
-
 func (h *sqlHarness) setupStaleRows() {
 	h.t.Helper()
 	h.dropTables("it_sr_src", "it_sr_t")
@@ -64,7 +42,8 @@ func (h *sqlHarness) setupStaleRows() {
 }
 
 // Native races run synchronously after real acknowledged row writes. The
-// callback's statements do not inherit this hook or mutate the private layout.
+// callback publishes a previously prepared workspace without reentering
+// foreground write admission or mutating the private layout.
 type nativeRowRace struct {
 	meta      *tableMeta
 	root      string
@@ -194,15 +173,14 @@ func TestSQLDropDuringCreateTableAs(t *testing.T) {
 	h.setupStaleRows()
 	raw := h.rawClient()
 	other := newSQLHarness(t)
+	publish := other.stagePublication("", "CREATE TABLE it_sr_t (id BIGINT,note VARCHAR)",
+		"DROP TABLE it_sr_t",
+		"CREATE TABLE it_sr_t AS SELECT CAST(999999 AS BIGINT) AS id, CAST('replacement' AS VARCHAR) AS note")
 	r := h.raceNativeRows(raw, "it_sr_t", func(*tableMeta) {
 		if _, err := other.conn.GetTableSchema(h.ctx, nil, nil, "it_sr_t"); !isStatus(err, adbc.StatusNotFound) {
 			t.Fatal("private CTAS became visible", err)
 		}
-		other.exec("CREATE TABLE it_sr_t (id BIGINT,note VARCHAR)")
-		other.exec("DROP TABLE it_sr_t")
-		// DDL replacement bypasses table DML admission; the paused writer
-		// must still reject this changed binding at publication.
-		other.exec("CREATE TABLE it_sr_t AS SELECT CAST(999999 AS BIGINT) AS id, CAST('replacement' AS VARCHAR) AS note")
+		publish()
 	})
 	_, err := tryExec(h.ctx, h.conn, "CREATE TABLE it_sr_t AS SELECT id,note FROM it_sr_src")
 	h.expectNativeRowRefusal(raw, r, err)
@@ -222,12 +200,9 @@ func TestSQLDropDuringInsertSelect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := h.raceNativeRows(raw, "it_sr_t", func(*tableMeta) {
-		other.exec("DROP TABLE it_sr_t")
-		// DDL replacement bypasses table DML admission; the paused writer
-		// must still reject this changed binding at publication.
-		other.exec("CREATE TABLE it_sr_t AS SELECT CAST(999999 AS BIGINT) AS id, CAST('replacement' AS VARCHAR) AS note")
-	})
+	publish := other.stagePublication("", "DROP TABLE it_sr_t",
+		"CREATE TABLE it_sr_t AS SELECT CAST(999999 AS BIGINT) AS id, CAST('replacement' AS VARCHAR) AS note")
+	r := h.raceNativeRows(raw, "it_sr_t", func(*tableMeta) { publish() })
 	_, err = tryExec(h.ctx, h.conn, "INSERT INTO it_sr_t SELECT id,note FROM it_sr_src")
 	h.expectNativeRowRefusal(raw, r, err)
 	rows := snapshotExecuteTest(t, source, oldCtx, "SELECT id,note FROM it_sr_t").rows
@@ -301,17 +276,20 @@ func TestSQLDropDuringIngest(t *testing.T) {
 			if mode == adbc.OptionValueIngestModeAppend {
 				h.exec("CREATE TABLE it_sr_t (id BIGINT,note VARCHAR)")
 			}
+			changes := []string{}
+			if mode == adbc.OptionValueIngestModeCreate {
+				changes = append(changes, "CREATE TABLE it_sr_t (id BIGINT,note VARCHAR)")
+			}
+			changes = append(changes, "DROP TABLE it_sr_t",
+				"CREATE TABLE it_sr_t AS SELECT CAST(999999 AS BIGINT) AS id, CAST('replacement' AS VARCHAR) AS note")
+			publish := other.stagePublication("", changes...)
 			r := h.raceNativeRows(raw, "it_sr_t", func(*tableMeta) {
 				if mode == adbc.OptionValueIngestModeCreate {
 					if _, err := other.conn.GetTableSchema(h.ctx, nil, nil, "it_sr_t"); !isStatus(err, adbc.StatusNotFound) {
 						t.Fatal("private Arrow create became visible", err)
 					}
-					other.exec("CREATE TABLE it_sr_t (id BIGINT,note VARCHAR)")
 				}
-				other.exec("DROP TABLE it_sr_t")
-				// DDL replacement bypasses table DML admission; the paused writer
-				// must still reject this changed binding at publication.
-				other.exec("CREATE TABLE it_sr_t AS SELECT CAST(999999 AS BIGINT) AS id, CAST('replacement' AS VARCHAR) AS note")
+				publish()
 			})
 			err := h.ingestNotes("it_sr_t", mode, srRows, srRows)
 			h.expectNativeRowRefusal(raw, r, err)
@@ -326,6 +304,8 @@ func TestSQLDropDuringIngest(t *testing.T) {
 		raw := h.rawClient()
 		other := newSQLHarness(t)
 		h.exec("CREATE TABLE it_sr_t (id BIGINT,note VARCHAR)")
+		publish := other.stagePublication("", "DROP TABLE it_sr_t",
+			"CREATE TABLE it_sr_t AS SELECT CAST(999999 AS BIGINT) AS id, CAST('replacement' AS VARCHAR) AS note")
 		var private *tableMeta
 		root := ""
 		testHookRowsWritten = func(meta *tableMeta, written int) {
@@ -337,10 +317,7 @@ func TestSQLDropDuringIngest(t *testing.T) {
 				t.Fatal("small record boundary differs", written)
 			}
 			testHookRowsWritten = nil
-			other.exec("DROP TABLE it_sr_t")
-			// DDL replacement bypasses table DML admission; the paused writer
-			// must still reject this changed binding at publication.
-			other.exec("CREATE TABLE it_sr_t AS SELECT CAST(999999 AS BIGINT) AS id, CAST('replacement' AS VARCHAR) AS note")
+			publish()
 			root = raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 		}
 		t.Cleanup(func() { testHookRowsWritten = nil })
@@ -363,6 +340,9 @@ func TestSQLDropDuringTempCreateTableAs(t *testing.T) {
 	h := newSQLHarness(t)
 	h.setupStaleRows()
 	raw := h.rawClient()
+	publish := h.stagePublication("", "CREATE TEMP TABLE it_sr_tmp (id BIGINT,note VARCHAR)",
+		"DROP TABLE pg_temp.it_sr_tmp", "CREATE TEMP TABLE it_sr_tmp (id BIGINT,note VARCHAR)",
+		"INSERT INTO pg_temp.it_sr_tmp VALUES (999999,'replacement')")
 	r := h.raceNativeRows(raw, "it_sr_tmp", func(meta *tableMeta) {
 		if !isTempSchema(meta.Schema) {
 			t.Fatal("temporary output has no private owner")
@@ -370,10 +350,7 @@ func TestSQLDropDuringTempCreateTableAs(t *testing.T) {
 		if _, err := h.conn.GetTableSchema(h.ctx, nil, nil, "it_sr_tmp"); !isStatus(err, adbc.StatusNotFound) {
 			t.Fatal("private temporary CTAS became visible", err)
 		}
-		h.exec("CREATE TEMP TABLE it_sr_tmp (id BIGINT,note VARCHAR)")
-		h.exec("DROP TABLE pg_temp.it_sr_tmp")
-		h.exec("CREATE TEMP TABLE it_sr_tmp (id BIGINT,note VARCHAR)")
-		h.exec("INSERT INTO pg_temp.it_sr_tmp VALUES (999999,'replacement')")
+		publish()
 	})
 	_, err := tryExec(h.ctx, h.conn, "CREATE TEMP TABLE it_sr_tmp AS SELECT id,note FROM it_sr_src")
 	h.expectNativeRowRefusal(raw, r, err)
@@ -444,9 +421,26 @@ func TestSQLKeyPrefixesNotReused(t *testing.T) {
 	}
 	create()
 	prefix, index := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names")
-	h.exec("ALTER TABLE it_sr_names RENAME TO it_sr_names2")
-	if p, i := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names2"); p != prefix || i != index {
-		t.Fatal("metadata-only rename changed physical identity")
+	if h.isFlex() {
+		// Flex mode renames only with rename_rekey, which moves the rows to
+		// a fresh physical identity: that one must not be reused either.
+		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		h.exec("ALTER TABLE it_sr_names RENAME TO it_sr_names2")
+		if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+			t.Fatal(err)
+		}
+		p, i := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names2")
+		if seen[p] || seen[i] {
+			t.Fatal("rekeying rename reused physical identity")
+		}
+		seen[p], seen[i] = true, true
+	} else {
+		h.exec("ALTER TABLE it_sr_names RENAME TO it_sr_names2")
+		if p, i := h.rekeyNativeLayout(raw, defaultSchema, "it_sr_names2"); p != prefix || i != index {
+			t.Fatal("metadata-only rename changed physical identity")
+		}
 	}
 	create()
 	h.expectRows("SELECT COUNT(*) FROM it_sr_names", "0")

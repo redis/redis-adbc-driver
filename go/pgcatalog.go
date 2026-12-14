@@ -101,7 +101,11 @@ func intArray(nums []int64) Value {
 }
 func quoteSQLName(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 func qualifiedName(schema, name string) string {
-	return quoteSQLName(schema) + "." + quoteSQLName(name)
+	catalog, logical := splitCatalogSchema(schema)
+	if catalog != catalogName {
+		return quoteSQLName(catalog) + "." + quoteSQLName(displaySchema(logical)) + "." + quoteSQLName(name)
+	}
+	return quoteSQLName(displaySchema(schema)) + "." + quoteSQLName(name)
 }
 
 func (e *executor) catalog(ctx context.Context) (*catalogSnapshot, error) {
@@ -118,7 +122,14 @@ func (e *executor) catalog(ctx context.Context) (*catalogSnapshot, error) {
 			return nil, err
 		}
 	}
-	if e.store != nil && e.store.hasTempObjects() {
+	filtered := schemas[:0]
+	for _, schema := range schemas {
+		if schemaCatalog(schema) == e.currentCatalog() {
+			filtered = append(filtered, schema)
+		}
+	}
+	schemas = filtered
+	if e.currentCatalog() == catalogName && e.store != nil && e.store.hasTempObjects() {
 		schemas = append(schemas, e.store.tempSchema())
 	}
 	for _, schema := range append(slices.Clone(schemas), pgCatalog, infoSchema) {
@@ -130,9 +141,12 @@ func (e *executor) catalog(ctx context.Context) (*catalogSnapshot, error) {
 				return nil, wrapRedis(err, "failed to read namespace OID")
 			}
 		}
-		c.add("pg_namespace", map[string]Value{"oid": oidValue(c.namespaceOID(schema)), "nspname": str(schema), "nspowner": oidValue(10)})
+		c.add("pg_namespace", map[string]Value{"oid": oidValue(c.namespaceOID(schema)), "nspname": str(displaySchema(schema)), "nspowner": oidValue(10)})
 	}
 	for _, schema := range schemas {
+		if schemaCatalog(schema) != e.currentCatalog() && !isTempSchema(schema) {
+			continue
+		}
 		if e.store == nil {
 			continue
 		}
@@ -181,7 +195,7 @@ func (e *executor) catalog(ctx context.Context) (*catalogSnapshot, error) {
 				c.add("pg_constraint", map[string]Value{"oid": oidValue(cid), "conname": str(ck.Name), "connamespace": oidValue(c.namespaceOID(schema)), "contype": str("c"), "conrelid": oidValue(id), "contypid": oidValue(0), "conindid": oidValue(0), "confrelid": oidValue(0), "convalidated": boolValue(true), "conislocal": boolValue(true), "conbin": str(ck.Expr)})
 			}
 		}
-		seqNames, err := e.store.redis(ctx).SMembers(ctx, sequencesKey(schema)).Result()
+		seqNames, err := scanSet(ctx, e.store.redis(ctx), sequencesKey(schema)).Result()
 		if err != nil {
 			return nil, err
 		}
@@ -244,7 +258,7 @@ func (e *executor) catalog(ctx context.Context) (*catalogSnapshot, error) {
 	}
 	c.add("pg_am", map[string]Value{"oid": oidValue(4096), "amname": str("redis_search"), "amtype": str("i")})
 	c.add("pg_opclass", map[string]Value{"oid": oidValue(10001), "opcmethod": oidValue(4096), "opcname": str("redis_ops"), "opcnamespace": oidValue(11), "opcdefault": boolValue(true)})
-	c.add("pg_database", map[string]Value{"oid": oidValue(5), "datname": str(catalogName), "datdba": oidValue(10), "encoding": oidValue(6), "datlocprovider": str("c"), "datistemplate": boolValue(false), "datallowconn": boolValue(true), "datconnlimit": oidValue(-1), "datcollate": str("C"), "datctype": str("C")})
+	c.add("pg_database", map[string]Value{"oid": oidValue(5), "datname": str(e.currentCatalog()), "datdba": oidValue(10), "encoding": oidValue(6), "datlocprovider": str("c"), "datistemplate": boolValue(false), "datallowconn": boolValue(true), "datconnlimit": oidValue(-1), "datcollate": str("C"), "datctype": str("C")})
 	c.add("pg_roles", map[string]Value{"oid": oidValue(10), "rolname": str(e.catalogUser()), "rolsuper": boolValue(false), "rolinherit": boolValue(true), "rolcanlogin": boolValue(true), "rolconnlimit": oidValue(-1), "rolpassword": str("********")})
 	c.add("pg_user", map[string]Value{"usesysid": oidValue(10), "usename": str(e.catalogUser()), "usesuper": boolValue(false), "usecreatedb": boolValue(false), "userepl": boolValue(false), "usebypassrls": boolValue(false), "passwd": str("********")})
 	sess := e.sess
@@ -378,13 +392,9 @@ func (e *executor) pgCatalogTable(ctx context.Context, name string) (*tableMeta,
 	}
 	if name == "pg_stat_user_tables" && c.rows[name] == nil {
 		for id, m := range c.tables {
-			n, err := e.store.aggregate(ctx, &aggRequest{index: m.index(), query: "*", rowFilter: m.rowFilter(), groupBy: []any{"GROUPBY", 0, "REDUCE", "COUNT", 0, "AS", "n"}})
+			count, err := e.statUserTableRows(ctx, m)
 			if err != nil {
 				return nil, err
-			}
-			count := int64(0)
-			if len(n) > 0 {
-				count, _ = strconv.ParseInt(n[0]["n"], 10, 64)
 			}
 			c.add(name, map[string]Value{"relid": oidValue(id), "schemaname": str(displaySchema(m.Schema)), "relname": str(m.Name), "n_live_tup": oidValue(count)})
 		}
@@ -405,4 +415,53 @@ func (e *executor) pgCatalogTable(ctx context.Context, name string) (*tableMeta,
 		rows = append(rows, row)
 	}
 	return memTable(name, cols, rows, nil)
+}
+
+// statUserTableRows is a table's n_live_tup in pg_stat_user_tables. A managed
+// table's rows are counted from the statement's pinned snapshot directories, as
+// relation sizes measure them, in both modes: Flex mode refuses the index
+// aggregate, and the table's own index holds only its newest segment's rows,
+// tombstones included. Flex mode never aggregates in the index (#830), so there
+// every other table counts the rows its SELECT count(*) reads. For an unmanaged
+// registration those are the SCAN candidates that the application index's
+// singleton INKEYS counts confirm. For a live table they are the HASHes
+// directly under its prefix that its SCAN returns. On RAM, unmanaged, live and
+// other tables keep the index count.
+func (e *executor) statUserTableRows(ctx context.Context, m *tableMeta) (int64, error) {
+	if snapshotRelation(m) {
+		return e.store.snapshotVisibleRows(ctx, m)
+	}
+	if e.store.flexEnabled() {
+		return e.scanRowCount(ctx, m)
+	}
+	n, err := e.store.aggregate(ctx, &aggRequest{index: m.index(), query: "*", rowFilter: m.rowFilter(), groupBy: []any{"GROUPBY", 0, "REDUCE", "COUNT", 0, "AS", "n"}})
+	if err != nil {
+		return 0, err
+	}
+	count := int64(0)
+	if len(n) > 0 {
+		count, _ = strconv.ParseInt(n[0]["n"], 10, 64)
+	}
+	return count, nil
+}
+
+// scanRowCount counts a table's rows by reading the pages that SELECT count(*)
+// FROM it reads when the driver counts them (driverAggregate): the scan for its
+// unfiltered WHERE plan, which an unmanaged table in Flex mode resolves through
+// SCAN and singleton INKEYS membership (flexUnmanagedScan). A row that vanishes
+// before its HASH is read isn't counted, as count(*) doesn't count it.
+func (e *executor) scanRowCount(ctx context.Context, m *tableMeta) (int64, error) {
+	wp, err := e.planWhere(ctx, nil, m, nil)
+	if err != nil {
+		return 0, err
+	}
+	total := int64(0)
+	err = e.scanPages(ctx, scanRequest{meta: m, where: wp, need: map[string]bool{}}, nil, func(rows []map[string]Value) error {
+		total += int64(len(rows))
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return total, nil
 }

@@ -15,10 +15,18 @@ import (
 func TestSQLCompactIntegerTuples(t *testing.T) {
 	h := newSQLHarness(t)
 	const table = "it_compact_integer"
+	flex := h.isFlex()
 	h.dropTables(table)
 	defs := []string{"g INTEGER", "u BIGINT", "a SMALLINT", "w SMALLINT DEFAULT 11"}
 	for i := range 61 {
 		defs = append(defs, fmt.Sprintf("p%d INTEGER DEFAULT 0", i))
+	}
+	if flex {
+		// Flex mode refuses ALTER TABLE: d, which default mode adds after
+		// the INSERT, is created with the table, and the INSERT writes its
+		// DEFAULT 11, as that ALTER materializes it. Flex mode doesn't cover
+		// rows written before d existed.
+		defs = append(defs, "d SMALLINT DEFAULT 11")
 	}
 	h.exec("CREATE TABLE " + table + " (" + strings.Join(defs, ",") + ")")
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
@@ -53,7 +61,9 @@ func TestSQLCompactIntegerTuples(t *testing.T) {
 		}
 	}
 	h.exec("INSERT INTO " + table + " (g,u,a) VALUES " + strings.Join(rows, ","))
-	h.exec("ALTER TABLE " + table + " ADD COLUMN d SMALLINT DEFAULT 11")
+	if !flex {
+		h.exec("ALTER TABLE " + table + " ADD COLUMN d SMALLINT DEFAULT 11")
+	}
 	h.exec("UPDATE " + table + " SET w=NULL WHERE __rowid IN (3,5003)")
 	h.exec("DELETE FROM " + table + " WHERE __rowid IN (4,5004)")
 	h.expectRows("SELECT COUNT(*),MIN(d),MAX(d) FROM "+table, "9998|11|11")
@@ -81,7 +91,14 @@ func TestSQLCompactIntegerTuples(t *testing.T) {
 			if !ok || !compactIntegerTupleShape(plan.meta, p, wp) {
 				t.Fatal("shape not eligible")
 			}
-			if _, visible, err := e.snapshotIndexQueries(h.ctx, plan.meta); err != nil || !visible || !p.server {
+			if flex {
+				// Flex mode has no Search visibility for server tuples:
+				// every partition below reads its exact row-ID directory
+				// range in the driver, compact or not (docs/redis-flex.md).
+				if _, visible, err := e.snapshotIndexQueries(h.ctx, plan.meta); err != nil || visible {
+					t.Fatalf("Flex mode planned server tuple visibility: %v %v", visible, err)
+				}
+			} else if _, visible, err := e.snapshotIndexQueries(h.ctx, plan.meta); err != nil || !visible || !p.server {
 				t.Fatalf("server tuple visibility unavailable: %v %v", visible, err)
 			}
 			want, err := e.serialDriverAggregate(h.ctx, plan, wp, plan.aggregateCalls(), nil)
@@ -204,5 +221,44 @@ func TestSQLCompactTupleProbeOwnership(t *testing.T) {
 	cancel()
 	if selected, _ := e.compactIntegerTupleRTT(ctx); selected {
 		t.Fatal("cancelled probe selected HASH source")
+	}
+}
+
+// go-redis v9.24.0 clients returned by WithTimeout keep their parent's hooks.
+// The RTT probes stay outside the statement's command diagnostics and
+// execution accounting, as with v9.23.0: a probe that times out keeps the
+// established source without discarding the execution pool.
+func TestCompactTupleProbeOutsideExecution(t *testing.T) {
+	for _, cluster := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cluster=%v", cluster), func(t *testing.T) {
+			c, server := executionPoolFixture(t, cluster)
+			d := &executionDiagnostics{}
+			ctx, transport := c.executionContext(context.WithValue(context.Background(), diagnosticsContextKey{}, d))
+			defer transport.finish()
+			// Selection depends on loopback latency (2ms); the PINGs do not.
+			(&executor{store: c.store}).compactIntegerTupleRTT(ctx)
+			if server.count("PING") == 0 {
+				t.Fatal("probe PINGs not sent")
+			}
+			if n := d.commands.Load(); n != 0 {
+				t.Fatalf("planner probes counted as %d statement commands", n)
+			}
+			if err := c.store.redis(ctx).Ping(ctx).Err(); err != nil || d.commands.Load() != 1 {
+				t.Fatal("statement PING not counted", err, d.commands.Load())
+			}
+		})
+		t.Run(fmt.Sprintf("cluster=%v/timeout", cluster), func(t *testing.T) {
+			c, _ := executionPoolFixture(t, cluster, "PING")
+			ctx, transport := c.executionContext(context.Background())
+			if selected, _ := (&executor{store: c.store}).compactIntegerTupleRTT(ctx); selected {
+				t.Fatal("timed-out probe selected HASH source")
+			}
+			transport.finish()
+			_, next := c.executionContext(context.Background())
+			defer next.finish()
+			if next.pool != transport.pool {
+				t.Fatal("timed-out planner probe discarded the execution pool")
+			}
+		})
 	}
 }

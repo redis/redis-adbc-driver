@@ -1,0 +1,68 @@
+{
+  "tpcds": {
+    "baseline_median_totals_ms": {
+      "postgresql": 35434.96231800032,
+      "redis": 40416.74096500054
+    },
+    "baseline_threshold_met": 18,
+    "benchmark_harness_hashes_match": true,
+    "candidate_at_or_below_postgresql": 15,
+    "candidate_median_totals_ms": {
+      "postgresql": 35309.12357599942,
+      "redis": 38819.031425999696
+    },
+    "candidate_suite_threshold_met": false,
+    "candidate_threshold_met": 18,
+    "driver_revisions": [
+      "34701123bc877103b89a2702c9cf658c8df18840",
+      "57760e225952096d0e5eeb32fec9c54f4688c297"
+    ],
+    "module_binary_hash_matches": false,
+    "module_revisions": [
+      "791603b1a5eb74742acaeb697abcc13cfabf9449",
+      "cc894e9bc639ba82e910e96e98c678f01310aa1c"
+    ],
+    "queries": 99,
+    "query_manifest_sha256": "55cc2ea1163e6bf9aec8cb081ebadec6256805940f5d2006bfcacb32362ce001",
+    "same_engine_result_hashes_matching": {
+      "clickhouse": 392,
+      "duckdb": 396,
+      "postgresql": 396,
+      "redis": 396
+    },
+    "same_engine_result_hashes_per_engine": 396
+  },
+  "tpch": {
+    "baseline_median_totals_ms": {
+      "postgresql": 1156.1886480001249,
+      "redis": 2815.333166999835
+    },
+    "baseline_threshold_met": 7,
+    "benchmark_harness_hashes_match": true,
+    "candidate_at_or_below_postgresql": 7,
+    "candidate_median_totals_ms": {
+      "postgresql": 1132.4733539999556,
+      "redis": 1897.3235489997364
+    },
+    "candidate_suite_threshold_met": false,
+    "candidate_threshold_met": 7,
+    "driver_revisions": [
+      "34701123bc877103b89a2702c9cf658c8df18840",
+      "57760e225952096d0e5eeb32fec9c54f4688c297"
+    ],
+    "module_binary_hash_matches": false,
+    "module_revisions": [
+      "791603b1a5eb74742acaeb697abcc13cfabf9449",
+      "cc894e9bc639ba82e910e96e98c678f01310aa1c"
+    ],
+    "queries": 22,
+    "query_manifest_sha256": "f762aa32156c5c689f76192e3acbe1a30ed562ea63debe5e7c83a6177fead111",
+    "same_engine_result_hashes_matching": {
+      "clickhouse": 88,
+      "duckdb": 88,
+      "postgresql": 88,
+      "redis": 88
+    },
+    "same_engine_result_hashes_per_engine": 88
+  }
+}

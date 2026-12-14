@@ -1,0 +1,11 @@
+{
+  "driver_source_commit": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c",
+  "scope": "One decimal multiplication; existing binaryOp versus worker scratch. Excludes DAG traversal, decoding, Redis, grouping and Arrow. Allocation evidence; do not extrapolate these timings to full queries.",
+  "client_os": "macOS ARM64",
+  "go_version": "go version go1.27.4 darwin/arm64",
+  "command": "env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -run ^$ -bench ^BenchmarkPartialDecimalScratch$ -benchtime=1s -count=3 -p 1 .",
+  "generic_bytes_per_op": 80,
+  "generic_allocations_per_op": 2,
+  "scratch_bytes_per_op": 0,
+  "scratch_allocations_per_op": 0
+}

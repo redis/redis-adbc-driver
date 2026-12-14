@@ -1,0 +1,1 @@
+{"client_os": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.39", "python": "3.12.3", "pyarrow": "26.0.1", "adbc_driver_manager": "1.13.0", "uri_host": "localhost:12000", "cpu_affinity": [12, 13, 14, 15], "driver_version": "v0.0.34-issue677long.5"}

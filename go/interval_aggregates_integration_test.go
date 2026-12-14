@@ -77,7 +77,7 @@ func TestSQLIntervalAggregates(t *testing.T) {
 				t.Errorf("%s: %s runs in FT.AGGREGATE", mode, agg)
 			}
 		}
-		if _, _, indexAgg := h.planIn(`SELECT g, COUNT(*) FROM it_ivagg GROUP BY g`, mode); indexAgg != (mode != PushdownNone) {
+		if _, _, indexAgg := h.planIn(`SELECT g, COUNT(*) FROM it_ivagg GROUP BY g`, mode); indexAgg != h.indexAggregates(mode) {
 			t.Errorf("%s: COUNT(*) GROUP BY g in FT.AGGREGATE: %v", mode, indexAgg)
 		}
 	})

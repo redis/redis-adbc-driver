@@ -51,8 +51,9 @@ func retainedSourceIdentity(meta *tableMeta, info indexInfo) string {
 	for i, column := range meta.Columns {
 		columns[i] = []any{[]byte(column.Name), []byte(column.Field), []byte(column.Encoding), []byte(column.TextFormat)}
 	}
+	// Identifier semantics are fixed; preserve this canonical identity position.
 	data, _ := json.Marshal([]any{[]byte(meta.prefix()), []byte(meta.index()), columns, meta.Schema, meta.Name, meta.OID, meta.IndexOID, partitionTarget(meta),
-		meta.Adopted, meta.KeyRows, meta.AppIndex, meta.Foreign, meta.FoldedIdentifiers, meta.PendingCleanup, meta.RekeyTo,
+		meta.Adopted, meta.KeyRows, meta.AppIndex, meta.Foreign, true, meta.PendingCleanup, meta.RekeyTo,
 		[]byte(info.keyType), prefixes, []byte(info.filter), attrs})
 	return retainedSHA(data)
 }
@@ -83,6 +84,9 @@ func (c *retainedCapture) index(ctx context.Context, meta *tableMeta) (indexInfo
 }
 
 func (c *retainedCapture) table(ctx context.Context, meta *tableMeta) (*tableMeta, error) {
+	if meta.Live {
+		return nil, errorf(adbc.StatusNotImplemented, "live tables are not supported by retained execution")
+	}
 	if c.budget == nil || c.maxRows < 1 || c.maxKeys < 1 || len(meta.Columns) > 1024 {
 		return nil, errorf(adbc.StatusInvalidArgument, "invalid retained source capture limits")
 	}
@@ -209,7 +213,7 @@ func (c *retainedCapture) table(ctx context.Context, meta *tableMeta) (*tableMet
 	snapshot := *meta
 	snapshot.isMem = true
 	snapshot.retainedSource = true
-	snapshot.mem = rows
+	snapshot.setMem(rows)
 	return &snapshot, nil
 }
 func (c *retainedCapture) check(ctx context.Context, source retainedCapturedSource) error {
@@ -279,6 +283,7 @@ func (c *retainedCapture) members(ctx context.Context, meta *tableMeta, keys []s
 	}
 	var members []string
 	for first := 0; first < len(keys); first += 128 {
+		var misses []string
 		batch := keys[first:min(first+128, len(keys))]
 		pipe := source.Pipeline()
 		commands := make([]*goredis.Cmd, len(batch))
@@ -298,12 +303,19 @@ func (c *retainedCapture) members(ctx context.Context, meta *tableMeta, keys []s
 				return nil, err
 			}
 			if count == 0 {
+				misses = append(misses, batch[i])
 				continue
 			}
 			if count != 1 {
 				return nil, errorf(adbc.StatusInvalidData, "invalid retained source membership count")
 			}
 			members = append(members, batch[i])
+		}
+		// Search on Flex INKEYS can miss a HASH over 8 MiB (see flexInkeysMisses).
+		if c.store.flexEnabled() {
+			if err := c.store.flexInkeysMisses(ctx, misses); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return members, nil

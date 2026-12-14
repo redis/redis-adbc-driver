@@ -28,7 +28,7 @@ func TestSnapshotAlterCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.exec("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7 NOT NULL")
+	h.execOrSkipFlex("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7 NOT NULL", "ALTER TABLE")
 	h.expectRows("SELECT * FROM t ORDER BY id", "1|10|7", "2|30|7")
 	h.exec("ALTER TABLE t ALTER COLUMN v TYPE VARCHAR USING 'v=' || v")
 	h.expectRows("SELECT * FROM t ORDER BY id", "1|v=10|7", "2|v=30|7")
@@ -90,9 +90,8 @@ func TestSnapshotExternalCopyCompatibility(t *testing.T) {
 	if err := raw.Do(h.ctx, "FT.CREATE", "app_index", "ON", "HASH", "PREFIX", 1, "app:", "SCHEMA", "v", "NUMERIC").Err(); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringForeignIndexes, "true"); err != nil {
-		t.Fatal(err)
-	}
+	// Flex mode refuses foreign indexes: assert that, and skip the rest.
+	skipFlexRefusal(t, h.isFlex(), h.conn.(adbc.GetSetOptionsWithContext).SetOption(h.ctx, OptionStringForeignIndexes, "true"), "foreign indexes")
 	h.expectRows("SELECT v FROM redis_foreign.app_index ORDER BY v", "20", "99")
 	h.expectRows("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='redis_foreign' AND table_name='app_index' AND key_prefix LIKE '%~redis_foreign:{meta}:snapshot:17:rows:%'", "1")
 	if err := raw.HSet(h.ctx, "app:2", "v", "77").Err(); err != nil {
@@ -284,7 +283,7 @@ func TestSnapshotTemporaryCompatibility(t *testing.T) {
 	h2 := &sqlHarness{t: t, ctx: h.ctx, conn: other}
 	h2.expectRows("SELECT * FROM t", "1")
 	h2.expectError("SELECT * FROM pg_temp.t", "does not exist")
-	h.exec("ALTER TABLE pg_temp.t ADD COLUMN x INTEGER DEFAULT 3")
+	h.execOrSkipFlex("ALTER TABLE pg_temp.t ADD COLUMN x INTEGER DEFAULT 3", "ALTER TABLE")
 	h.expectRows("SELECT * FROM t", "2|3")
 	h.exec("DROP VIEW pg_temp.tv")
 	h.exec("DROP TABLE pg_temp.t")

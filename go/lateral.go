@@ -184,6 +184,17 @@ func renameColumns(meta *tableMeta, alias string, cols []string) (*tableMeta, er
 			seen[c.Name] = true
 		}
 	}
+	if m.view != nil && m.view.unionDemand {
+		// Deferred UNION rows have not been materialized under their old
+		// names. Map the lazy output by position too, without mutating the
+		// cached/shared view referenced by another alias.
+		lv := *m.view
+		lv.names = make([]string, len(m.Columns))
+		for i, c := range m.Columns {
+			lv.names[i] = c.Name
+		}
+		m.view = &lv
+	}
 	if len(meta.planConstants) > 0 {
 		m.planConstants = map[string]Value{}
 		for k, v := range meta.planConstants {
@@ -194,16 +205,24 @@ func renameColumns(meta *tableMeta, alias string, cols []string) (*tableMeta, er
 		}
 	}
 	if m.isMem {
-		m.mem = make([]map[string]Value, len(meta.mem))
-		for r, row := range meta.mem {
-			out := make(map[string]Value, len(row))
-			for k, v := range row {
-				if n, ok := rename[k]; ok {
-					k = n
+		// Rows still held by position are renamed by their names alone.
+		if m.memPos != nil {
+			m.memPos = m.memPos.renamed(rename)
+		}
+		if m.memPos == nil {
+			source := meta.memRows()
+			mem := make([]map[string]Value, len(source))
+			for r, row := range source {
+				out := make(map[string]Value, len(row))
+				for k, v := range row {
+					if n, ok := rename[k]; ok {
+						k = n
+					}
+					out[k] = v
 				}
-				out[k] = v
+				mem[r] = out
 			}
-			m.mem[r] = out
+			m.setMem(mem)
 		}
 	}
 	return &m, nil
@@ -314,7 +333,7 @@ func (e *executor) lateralRows(env *evalEnv, it *joinItem, wp wherePlan, memo ma
 	// The correlated argument row is a stable memo key, including wrapper
 	// functions whose arguments are themselves calls.
 	key := ""
-	for _, c := range sortedRowNames(env.row) {
+	for _, c := range sortedKeys(env.row) {
 		key += c + rowKey([]Value{env.row[c]})
 	}
 	if rows, ok := memo[key]; ok {

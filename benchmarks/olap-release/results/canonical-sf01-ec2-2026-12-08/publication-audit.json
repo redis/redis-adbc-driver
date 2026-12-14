@@ -1,0 +1,12 @@
+{
+  "publication_files_checked": 455,
+  "json_and_jsonl_files_parsed": 28,
+  "private_value_and_key_scan_passed": true,
+  "local_markdown_file_links_checked": true,
+  "production_go_sources_match_measured_revision": true,
+  "driver_source_commit": "dd3fbd250505535aef617e840359c76d06d51542",
+  "native_validated_executions": 2144,
+  "verified_native_dependency_proofs": 3,
+  "all_result_statuses_ok": true,
+  "owned_instances_verified_terminated": 3
+}

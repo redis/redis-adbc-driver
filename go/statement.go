@@ -33,6 +33,7 @@ import (
 func asAdbc(err error, target *adbc.Error) bool { return errors.As(err, target) }
 
 type statementImpl struct {
+	statementTimeout                 *time.Duration
 	operationAction, operationHandle string
 	operationRetention               time.Duration
 	executionBackend                 string
@@ -54,22 +55,35 @@ type statementImpl struct {
 	// indexable columns).
 	indexColumns    map[string]bool
 	unmanagedSource *unmanagedIngestSource
+	liveSource      *unmanagedIngestSource
 	// aggPushdown overrides the connection's aggregate pushdown mode.
 	aggPushdown     string
 	diagnosticsFile string
+	// diagnosticsSet records an explicit statement value, which replaces the
+	// connection's diagnostics directory; "" then turns diagnostics off.
+	diagnosticsSet bool
+	// diagOpts are the opt-in diagnostics aids (#760), from the connection
+	// unless set here.
+	diagOpts diagnosticsOptions
 	// stream is adbc.redis.stream_results and stream_batch_rows, from the
 	// connection unless set here.
 	stream streamSettings
 	// streams are the statement's results being streamed, which Cancel
 	// closes.
-	streams streams
-	ipc     ipcSettings
+	streams         streams
+	ipc             ipcSettings
+	arrowSearch     *arrowSearchTable
+	scanWithArrow   bool
+	arrowCompute    bool
+	arrowComputeSet bool // an explicit false also disables automatic Arrow read optimizations
+	scanMetrics     *arrowHashScanMetrics
 
 	// Bound parameters (or ingest data).
 	params                  array.RecordReader
 	closed                  bool
 	partitionSnapshotID     string
 	partitionCount          int
+	partitionSourceMode     string
 	partitionStrategyName   string
 	incremental             bool
 	partitionScanCap        int64
@@ -93,6 +107,17 @@ func (s *statementImpl) GetOption(ctx context.Context, key string) (string, erro
 		return s.operationOption(ctx, key)
 	}
 	switch key {
+	case OptionStringStatementTimeout:
+		if s.statementTimeout != nil {
+			return formatTimeout(*s.statementTimeout), nil
+		}
+		return formatTimeout(s.conn.sess.statementTimeout()), nil
+	case OptionStringIngestLiveSource:
+		if s.liveSource == nil {
+			return "", nil
+		}
+		b, err := json.Marshal(s.liveSource)
+		return string(b), err
 	case OptionStringIngestUnmanagedSource:
 		if s.unmanagedSource == nil {
 			return "", nil
@@ -121,12 +146,25 @@ func (s *statementImpl) GetOption(ctx context.Context, key string) (string, erro
 			return "{}", nil
 		}
 		return string(b), nil
+	case OptionStringArrowScanMetrics:
+		return s.scanMetrics.json(), nil
+	case OptionStringArrowCompute:
+		return strconv.FormatBool(s.arrowCompute), nil
+	case OptionStringScanTransport:
+		if s.scanWithArrow || s.conn.directArrowBackend() {
+			return "arrow", nil
+		}
+		return "native", nil
+	case OptionStringArrowSearchTable:
+		return s.arrowSearch.option(), nil
 	case OptionStringIPCInput, OptionStringIPCOutput, OptionStringIPCFormat:
 		return s.ipc.get(key), nil
 	case OptionStringPartitionSnapshotID:
 		return s.partitionSnapshotID, nil
 	case OptionStringPartitionResultMode:
 		return s.resultMode(), nil
+	case OptionStringPartitionSourceMode:
+		return s.sourcePartitionMode(), nil
 	case OptionIntPartitionResultTTL:
 		return strconv.FormatInt(int64(s.resultTTL()/time.Second), 10), nil
 	case OptionStringPartitionExecutionLimits:
@@ -158,6 +196,9 @@ func (s *statementImpl) GetOption(ctx context.Context, key string) (string, erro
 		return s.conn.pushdown, nil
 	case OptionStringExecutionDiagnosticsFile:
 		return s.diagnosticsFile, nil
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		v, _ := s.diagOpts.get(key)
+		return v, nil
 	case OptionStringStreamResults, OptionIntStreamBatchRows, OptionIntStreamBatchBytes:
 		return s.stream.get(key), nil
 	}
@@ -187,6 +228,9 @@ func (s *statementImpl) GetOptionInt(ctx context.Context, key string) (int64, er
 	if key == OptionIntStreamBatchRows {
 		return int64(s.stream.rows()), nil
 	}
+	if key == OptionIntExecutionDiagnosticsStages {
+		return int64(s.diagOpts.stages), nil
+	}
 	return s.StatementImplBase.GetOptionInt(ctx, key)
 }
 
@@ -204,7 +248,8 @@ func (s *statementImpl) SetOptionInt(ctx context.Context, key string, value int6
 	if key == OptionIntCUDADevice {
 		return s.SetOption(ctx, key, strconv.FormatInt(value, 10))
 	}
-	if key == OptionIntPartitionCount || key == OptionIntPartitionScanCap || key == OptionIntPartitionResultTTL {
+	if key == OptionIntPartitionCount || key == OptionIntPartitionScanCap || key == OptionIntPartitionResultTTL ||
+		key == OptionIntExecutionDiagnosticsStages {
 		return s.SetOption(ctx, key, strconv.FormatInt(value, 10))
 	}
 	if key == OptionIntStreamBatchRows || key == OptionIntStreamBatchBytes {
@@ -274,6 +319,43 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		return err
 	}
 	switch key {
+	case OptionStringArrowCompute:
+		if val != "true" && val != "false" {
+			return errorf(adbc.StatusInvalidArgument, "%s must be true or false", key)
+		}
+		s.arrowCompute, s.arrowComputeSet = val == "true", true
+		return nil
+	case OptionStringScanTransport:
+		if val != "native" && val != "arrow" {
+			return errorf(adbc.StatusInvalidArgument, "scan_transport must be native or arrow")
+		}
+		if val == "native" && s.conn.directArrowBackend() {
+			return errorf(adbc.StatusInvalidArgument, "native scan transport requires the native database backend")
+		}
+		s.scanWithArrow = val == "arrow"
+		return nil
+	case OptionStringArrowSearchTable:
+		table, err := parseArrowSearchTable(val)
+		if err != nil {
+			return err
+		}
+		s.arrowSearch = table
+		s.parsed, s.partitionExecution = nil, nil
+		return nil
+	case OptionStringStatementTimeout:
+		d, err := parseTimeout(key, val)
+		if err != nil {
+			return err
+		}
+		s.statementTimeout = &d
+		return nil
+	case OptionStringIngestLiveSource:
+		cfg, err := parseLiveIngestSource(val)
+		if err != nil {
+			return err
+		}
+		s.liveSource = cfg
+		return nil
 	case OptionStringIngestUnmanagedSource:
 		cfg, err := parseUnmanagedIngestSource(val)
 		if err != nil {
@@ -346,6 +428,13 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		s.retainedMode = val
 		s.partitionExecution = nil
 		return nil
+	case OptionStringPartitionSourceMode:
+		if val != "managed" && val != "unmanaged" && val != "live_hash" {
+			return errorf(adbc.StatusInvalidArgument, "%s must be managed, unmanaged or live_hash", key)
+		}
+		s.partitionSourceMode = val
+		s.partitionExecution = nil
+		return nil
 	case OptionIntPartitionResultTTL:
 		seconds, err := strconv.ParseInt(val, 10, 64)
 		if err != nil || seconds < 1 || seconds > 86400 {
@@ -388,9 +477,9 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		s.partitionExecution = nil
 		return nil
 	case OptionIntPartitionCount:
-		n, err := strconv.Atoi(val)
-		if err != nil || n < 1 || n > maxPartitionCount {
-			return errorf(adbc.StatusInvalidArgument, "%s must be between 1 and %d", key, maxPartitionCount)
+		n, err := parsePartitionCount(val)
+		if err != nil {
+			return err
 		}
 		s.partitionExecution = nil
 		s.partitionCount = n
@@ -424,8 +513,11 @@ func (s *statementImpl) SetOption(ctx context.Context, key, val string) error {
 		s.aggPushdown = val
 		return nil
 	case OptionStringExecutionDiagnosticsFile:
-		s.diagnosticsFile = val
+		s.diagnosticsFile, s.diagnosticsSet = val, true
 		return nil
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		_, err := s.diagOpts.set(key, val)
+		return err
 	case OptionStringStreamResults, OptionIntStreamBatchRows, OptionIntStreamBatchBytes:
 		return s.stream.set(key, val)
 	}
@@ -444,9 +536,14 @@ func (s *statementImpl) SetSqlQuery(ctx context.Context, query string) error {
 		return err
 	}
 	s.partitionExecution = nil
+	// DBAPI clients may set the same SQL text before every execution. Reuse
+	// only its syntax tree; catalog binding, types and plans are still resolved
+	// under the execution's fresh snapshot. Parameters must still be cleared.
+	if s.query != query || s.substrait != nil {
+		s.parsed = nil
+	}
 	s.query = query
 	s.substrait = nil
-	s.parsed = nil
 	s.ingest.TableName = ""
 	s.clearParams()
 	return nil
@@ -469,6 +566,10 @@ func (s *statementImpl) parse() ([]ParsedStmt, error) {
 
 func (s *statementImpl) Prepare(ctx context.Context) error {
 	if err := s.checkExecution(); err != nil {
+		return err
+	}
+	if s.arrowSearch != nil {
+		_, _, err := s.arrowSearchSelect()
 		return err
 	}
 	if s.ingest.TableName != "" {
@@ -523,14 +624,17 @@ func (s *statementImpl) Bind(ctx context.Context, values arrow.RecordBatch) erro
 
 func (s *statementImpl) BindStream(ctx context.Context, stream array.RecordReader) error {
 	if s.substrait != nil {
-		stream.Release()
 		return subUnsupported("parameters")
 	}
 	if err := s.checkOpen(); err != nil {
-		stream.Release()
 		return err
 	}
 	s.partitionExecution = nil
+	// Keep the caller's reference independent, including when rebinding the
+	// same reader. A nil stream unbinds parameters per the Go ADBC contract.
+	if stream != nil {
+		stream.Retain()
+	}
 	s.clearParams()
 	s.params = stream
 	return nil
@@ -540,25 +644,40 @@ func (s *statementImpl) BindStream(ctx context.Context, stream array.RecordReade
 // $2, … and ? numbered as they appear. A parameter's type is the one it is
 // used as (see params.go), or NULL if it can't be told; names are empty.
 func (s *statementImpl) GetParameterSchema(ctx context.Context) (*arrow.Schema, error) {
-	if s.substrait != nil {
+	if s.arrowSearch == nil && s.substrait != nil {
 		return arrow.NewSchema(nil, nil), s.checkOpen()
 	}
 	if err := s.checkExecution(); err != nil {
 		return nil, err
 	}
-	ctx, pin, snapshotErr := s.conn.store.acquireSnapshot(ctx)
-	if snapshotErr != nil {
-		return nil, snapshotErr
+	var e *executor
+	var parsed []ParsedStmt
+	if s.arrowSearch != nil {
+		executor, ps, err := s.arrowSearchSelect()
+		if err != nil {
+			return nil, err
+		}
+		e, parsed = executor, []ParsedStmt{ps}
+	} else {
+		if err := s.registerForeignReferences(ctx); err != nil {
+			return nil, err
+		}
+		snapshotCtx, pin, err := s.conn.store.acquireSnapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer pin.release()
+		ctx = snapshotCtx
+		if s.ingest.TableName != "" {
+			return nil, errorf(adbc.StatusInvalidState, "a bulk ingest has no parameters")
+		}
+		parsed, err = s.parse()
+		if err != nil {
+			return nil, err
+		}
+		e = s.executor()
 	}
-	defer pin.release()
-	if s.ingest.TableName != "" {
-		return nil, errorf(adbc.StatusInvalidState, "a bulk ingest has no parameters")
-	}
-	parsed, err := s.parse()
-	if err != nil {
-		return nil, err
-	}
-	types, err := s.executor().parameterTypes(ctx, parsed)
+	types, err := e.parameterTypes(ctx, parsed)
 	if err != nil {
 		return nil, err
 	}
@@ -642,8 +761,35 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 	// Preserve a Close cause on context-canceled command failures without
 	// replacing unknown-outcome errors or downgrading a successful publication.
 	defer func() { resultErr = executionCloseError(ctx, resultErr) }()
+	ctx = s.statementTimeoutContext(ctx)
 	parsed, err := s.parse()
 	if err != nil {
+		return execResult{}, err
+	}
+	var selectStatement bool
+	if len(parsed) == 1 {
+		_, selectStatement = parsed[0].Stmt.(*SelectStmt)
+	}
+	if s.scanWithArrow && !selectStatement {
+		return execResult{}, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires one SQL SELECT")
+	}
+	if s.scanWithArrow || (selectStatement && s.conn.directArrowBackend() && !s.conn.store.hasSharedReadView()) {
+		s.scanMetrics = &arrowHashScanMetrics{}
+		ctx = context.WithValue(ctx, arrowHashScanKey{}, s.conn)
+		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, s.scanMetrics)
+		if s.arrowCompute || s.conn.directArrowBackend() && !s.arrowComputeSet {
+			ctx = context.WithValue(ctx, arrowReadDefaultsKey{}, true)
+			ctx = withSegmentFusion(ctx)
+		}
+		if s.arrowCompute {
+			ctx = context.WithValue(ctx, arrowComputeKey{}, true)
+			ctx = context.WithValue(ctx, arrowHashWindowKey{}, &arrowHashWindow{
+				ctx: ctx, queues: make(map[arrowWindowGroup][]arrowWindowJob),
+			})
+		}
+	}
+
+	if err := s.registerForeignReferences(ctx); err != nil {
 		return execResult{}, err
 	}
 	s.gpuMetrics = nil
@@ -673,7 +819,7 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 		exec.diagnostics = &executionDiagnostics{metricsOnly: true}
 	}
 	s.conn.workerGrant.Store(0)
-	finishDiagnostics := exec.startDiagnostics(s.diagnosticsFile, s.conn.clientCfg)
+	finishDiagnostics := exec.startDiagnostics(statementDiagnosticsPath(s, time.Now()), s.conn.clientCfg, s.diagOpts)
 	defer func() { finishDiagnostics(resultErr) }()
 	if op != nil {
 		op.diagnostics, op.metrics = exec.diagnostics, exec.aggregateMetrics
@@ -726,6 +872,8 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 			if err != nil {
 				return execResult{}, err
 			}
+			// As each execution declares them (declareNumericResult).
+			cols, _ = exec.declareNumericColumns(cols)
 			combined.isQuery = true
 			combined.cols = append([]resultColumn(nil), cols...)
 			if so != nil {
@@ -805,8 +953,24 @@ func (s *statementImpl) ExecuteQuery(ctx context.Context) (reader array.RecordRe
 }
 
 func (s *statementImpl) executeQuery(ctx context.Context) (array.RecordReader, int64, error) {
+	s.scanMetrics = nil
 	if err := s.checkExecution(); err != nil {
 		return nil, -1, err
+	}
+	if s.scanWithArrow && (s.arrowSearch != nil || s.substrait != nil || s.ingest.TableName != "" || s.conn.flex || s.executionBackend == "cuda") {
+		return nil, -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires managed SQL on a RAM database")
+	}
+	if s.scanWithArrow && (!s.conn.arrowSearchSingleEndpoint() || s.conn.store.hasSharedReadView()) {
+		return nil, -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires a single Redis database endpoint without a shared read view")
+	}
+
+	if s.arrowSearch != nil {
+		reader, count, err := s.executeArrowSearch(ctx)
+		if err != nil {
+			return nil, -1, err
+		}
+		reader, err = s.resultLayouts.wrap(ctx, s.conn.Alloc, reader)
+		return reader, count, err
 	}
 	if s.substrait != nil {
 		return s.subQuery(ctx)
@@ -843,6 +1007,9 @@ func (s *statementImpl) executeQuery(ctx context.Context) (array.RecordReader, i
 }
 
 func (s *statementImpl) ExecuteUpdate(ctx context.Context) (count int64, resultErr error) {
+	if s.scanWithArrow {
+		return -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires ExecuteQuery")
+	}
 	op := s.startUsage()
 	if op != nil {
 		ctx = context.WithValue(ctx, usageOperationContextKey{}, op)
@@ -855,6 +1022,9 @@ func (s *statementImpl) ExecuteUpdate(ctx context.Context) (count int64, resultE
 	}()
 	if err := s.checkExecution(); err != nil {
 		return -1, err
+	}
+	if s.arrowSearch != nil {
+		return -1, errorf(adbc.StatusInvalidState, "ARROW.SEARCH requires ExecuteQuery")
 	}
 	if s.operationAction != "" && s.operationAction != "prepare" {
 		return s.executeOperationAction(ctx)
@@ -898,6 +1068,21 @@ func (s *statementImpl) ExecuteSchema(ctx context.Context) (*arrow.Schema, error
 	if err := s.checkExecution(); err != nil {
 		return nil, err
 	}
+	if s.arrowSearch != nil {
+		e, ps, err := s.arrowSearchSelect()
+		if err != nil {
+			return nil, err
+		}
+		defer e.planningOnly(true)()
+		p, err := e.planSelect(ctx, ps.Stmt.(*SelectStmt), nil)
+		if err != nil {
+			return nil, err
+		}
+		return s.resultLayouts.schema(resultSchema(p.columns()))
+	}
+	if err := s.registerForeignReferences(ctx); err != nil {
+		return nil, err
+	}
 	ctx, pin, snapshotErr := s.conn.store.acquireSnapshot(ctx)
 	if snapshotErr != nil {
 		return nil, snapshotErr
@@ -926,12 +1111,24 @@ func (s *statementImpl) ExecuteSchema(ctx context.Context) (*arrow.Schema, error
 			paramTypes = append(paramTypes, t)
 		}
 	}
-	cols, ok, err := s.executor().resultColumns(ctx, parsed[len(parsed)-1].Stmt, paramTypes)
+	e := s.executor()
+	cols, ok, noRows, err := e.resultShape(ctx, parsed[len(parsed)-1].Stmt, paramTypes)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return arrow.NewSchema(nil, nil), nil
+	}
+	// adbc.redis.unconstrained_numeric gives such columns a declared type,
+	// as execution does (declareNumericResult, declareNumericRows).
+	cols, _ = e.declareNumericColumns(cols)
+	// Execution gives such a column the precision and scale of its values
+	// (fitResult), and only a result without rows its declared fallback.
+	// Report the fallback only when it is what execution returns, so that a
+	// caller can plan from the schema: refusing tells it to read the schema
+	// from the result stream, or to cast.
+	if c, dependent := valueDependentColumn(cols); dependent && !noRows {
+		return nil, stateErrorf(stateFeatureNotSupported, "ExecuteSchema can't describe result column %q: an unconstrained NUMERIC takes its Arrow precision and scale from the values it returns; read the schema from the executed result, or CAST the column to NUMERIC(p,s)", c.Name)
 	}
 	return s.resultLayouts.schema(resultSchema(cols))
 }

@@ -49,11 +49,22 @@ type evalEnv struct {
 }
 
 func isAggregate(e Expr) bool {
+	return exprContains(e, func(x Expr) bool {
+		f, ok := x.(*Func)
+		return ok && aggregateFuncs[f.Name]
+	})
+}
+
+// exprContains reports whether pred holds for e or any expression walkExpr
+// visits under it. It stops walking at the first match; pred must not have
+// side effects.
+func exprContains(e Expr, pred func(Expr) bool) bool {
 	found := false
-	walkExpr(e, func(x Expr) {
-		if f, ok := x.(*Func); ok && aggregateFuncs[f.Name] {
+	walkExprPruned(e, func(x Expr) bool {
+		if !found && pred(x) {
 			found = true
 		}
+		return !found
 	})
 	return found
 }
@@ -686,6 +697,9 @@ func (env *evalEnv) evalFunc(f *Func) (Value, error) {
 		}
 		args[i] = v
 	}
+	if randomFunction(f.Name) {
+		return env.evalRandom(f, args)
+	}
 	if d.impl == implPostgres {
 		return pg18Scalar(f, args, env.zone())
 	}
@@ -744,9 +758,9 @@ func (env *evalEnv) evalFunc(f *Func) (Value, error) {
 	}
 	switch f.Name {
 	case "VERSION":
-		return stringValue("PostgreSQL 16.0 (Redis ADBC driver)"), nil
+		return stringValue("PostgreSQL " + postgresCompatibilityVersion + " (Redis ADBC driver)"), nil
 	case "CURRENT_DATABASE":
-		return stringValue(catalogName), nil
+		return stringValue(env.exec.currentCatalog()), nil
 	case "CURRENT_SCHEMA":
 		if env.exec == nil || env.exec.sess == nil {
 			return stringValue(defaultSchema), nil
@@ -1020,12 +1034,21 @@ func binaryOp(op string, l, r Value, z tzZone) (Value, error) {
 		bd, bs, _ := asDecimal(r)
 		switch op {
 		case "+", "-":
+			// Operands at the result scale are only read, so they need no
+			// copy; the sum goes to a fresh value (#652).
 			s := max(as, bs)
-			x, y := rescaleDecimal(ad, as, s), rescaleDecimal(bd, bs, s)
-			if op == "+" {
-				return decimalValue(x.Add(x, y), rt.Precision, s), nil
+			x, y := ad, bd
+			if as != s {
+				x = rescaleDecimal(ad, as, s)
 			}
-			return decimalValue(x.Sub(x, y), rt.Precision, s), nil
+			if bs != s {
+				y = rescaleDecimal(bd, bs, s)
+			}
+			z := new(big.Int)
+			if op == "+" {
+				return decimalValue(z.Add(x, y), rt.Precision, s), nil
+			}
+			return decimalValue(z.Sub(x, y), rt.Precision, s), nil
 		case "*":
 			return decimalValue(new(big.Int).Mul(ad, bd), rt.Precision, as+bs), nil
 		case "/":
@@ -1111,6 +1134,20 @@ func numericShape(t ColType) (int32, int32) {
 		return 19, 0
 	}
 	return 1, 0
+}
+
+// avgNumericType is AVG's NUMERIC type for an integer or decimal input t:
+// scale at least 16, as exactSum.meanValue computes it, and the integer
+// digits of t. A mean is never larger in magnitude than the largest input,
+// which is representable at the result scale, so rounding to that scale
+// can't pass it. An unconstrained input keeps the widest precision.
+func avgNumericType(t ColType) ColType {
+	scale := max(16, t.Scale)
+	if t.Kind == KindDecimal && t.Precision == 0 {
+		return decimalType(76, scale)
+	}
+	p, s := numericShape(t)
+	return decimalType(min(int32(76), max(int32(1), p-s+scale)), scale)
 }
 
 // inferFuncType is the result type of a call: without a type modifier,
@@ -1205,7 +1242,7 @@ func funcType(f *Func, args []ColType) ColType {
 				return typeInterval
 			}
 			if args[0].Kind.isInteger() || args[0].Kind == KindDecimal {
-				return decimalType(76, max(16, args[0].Scale))
+				return avgNumericType(args[0])
 			}
 		}
 		return typeFloat64
@@ -1213,7 +1250,9 @@ func funcType(f *Func, args []ColType) ColType {
 		if len(args) == 1 {
 			switch {
 			case args[0].Kind == KindInt64:
-				return decimalType(76, 0)
+				// Fewer than 2^63 values of at most 2^63 in magnitude sum to
+				// less than 2^126 < 10^38: the decimal rule below for 19 digits.
+				return decimalType(38, 0)
 			case args[0].Kind == KindFloat32:
 				return typeFloat32
 			case args[0].Kind.isInteger() || args[0].Kind == KindBool:
@@ -1261,6 +1300,9 @@ func inferType(e Expr, cols map[string]ColType, params []ColType) (ColType, erro
 		}
 		return ColType{}, fmt.Errorf("unknown column %q", x.Name)
 	case *Cast:
+		if from, err := inferType(x.X, cols, params); err == nil && from.Alias == "void" && (x.T.Kind != KindString || x.T.Alias != "") {
+			return ColType{}, stateErr(stateCannotCoerce, "cannot cast type void to %s", x.T.SQLName())
+		}
 		if x.T.Kind == KindRecord {
 			// CAST(r AS RECORD) keeps r's fields.
 			if t, err := inferType(x.X, cols, params); err == nil && t.Kind == KindRecord {
@@ -1362,6 +1404,25 @@ func inferType(e Expr, cols map[string]ColType, params []ColType) (ColType, erro
 				return ColType{}, err
 			}
 			args[i] = t
+		}
+		if gcdLCMFunction(x.Name) {
+			t, _, err := gcdLCMTypes(x, args)
+			return t, err
+		}
+		if err := voidCallError(x, args); err != nil {
+			return ColType{}, err
+		}
+		if err := randomCallError(x, args); err != nil {
+			return ColType{}, err
+		}
+		if err := unicodeCallError(x, args); err != nil {
+			return ColType{}, err
+		}
+		if err := factorialCallError(x, args); err != nil {
+			return ColType{}, err
+		}
+		if err := minScaleCallError(x, args); err != nil {
+			return ColType{}, err
 		}
 		if err := temporalInputCallError(x, args); err != nil {
 			return ColType{}, err
@@ -1477,6 +1538,12 @@ func commonType(a, b ColType) ColType {
 // ok is false for types that have none, such as an INTEGER and a VARCHAR,
 // or a DATE and an INTERVAL, which Postgres doesn't match either.
 func matchTypes(a, b ColType) (ColType, bool) {
+	if a.Alias == "void" || b.Alias == "void" {
+		if a.Kind == KindNull || b.Kind == KindNull || a.Alias == b.Alias {
+			return typeVoid, true
+		}
+		return ColType{}, false
+	}
 	switch {
 	case a.Kind == KindArray && b.Kind == KindArray:
 		t, ok := matchTypes(a.element(), b.element())

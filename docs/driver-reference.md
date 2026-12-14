@@ -15,6 +15,10 @@ managed imports. Imports default to private copies; explicit
 [unmanaged mode](unmanaged-tables.md) provides live SQL reads and source writes.
 The snapshot contract below applies to managed data.
 
+A third [live HASH mode](live-hash-tables.md) keeps the HASHes application-owned
+while the driver creates and manages its indexes. SQL and Redis clients read
+and write the same data; this mode is included in v0.0.30 and later.
+
 ## Managed-table snapshot format
 
 Managed tables now have [always-on statement snapshots](snapshots.md). The linked
@@ -87,6 +91,12 @@ support and compatibility-testing scope of this project.
   Redis Software with Search enabled. Redis Cloud and Redis 8.x Open Source
   with Search are also supported; older versions need Redis Stack. The driver
   runs `FT._LIST` when it connects and refuses to connect if search isn't available.
+- **The `noeviction` eviction policy on every primary.** In every table mode,
+  the driver refuses to connect otherwise, with `snapshot catalogs require
+  maxmemory-policy noeviction`. Redis Cloud databases start with
+  `volatile-lru`: change the database's data eviction policy to `noeviction`.
+  On Redis Software, set the database's eviction policy (`eviction_policy` in
+  the REST API) to `noeviction`. Verified on Redis Cloud Pro with Redis 8.8.
 - **A standalone server, Redis Cloud / Redis Software, or a Redis Cluster.**
   The driver picks its client automatically (`adbc.redis.cluster=auto`):
   - If the server reports `cluster_enabled:1` (OSS Cluster API), it uses a
@@ -98,8 +108,9 @@ support and compatibility-testing scope of this project.
   Driver metadata shares one hash slot (`adbc:{meta}:…`), so the driver's
   multi-key transactions never cross slots. A cluster only has database 0;
   on standalone servers only database 0 has been tested.
-- **ACL permissions,** if the database has ACL users: the commands and keys
-  under [ACL users](#acl-users) below.
+- **Explicit ACL credentials and permissions:** a nonempty username/password
+  pair and the commands and keys under [ACL users](#acl-users) below. Anonymous
+  and password-only connections are unsupported.
 
 ### Driver-managed setup
 
@@ -136,6 +147,43 @@ setting:
 ```text
 [redis] FT.AGGREGATE failed: read tcp 127.0.0.1:57705->127.0.0.1:7103: i/o timeout (Redis did not reply within the read timeout, 5m0s: raise adbc.redis.read_timeout, or set it to 0 for no timeout)
 ```
+
+`adbc.redis.statement_timeout` is a separate total SQL (`ExecuteQuery`/
+`ExecuteUpdate`) and Arrow operation deadline,
+including admission, input consumption, execution and streamed result consumption.
+It applies in all three ownership modes: driver-owned data/indexes,
+application-owned data/indexes, and application-owned data with driver-owned
+indexes. The default is **15 minutes**. Set a database, connection or statement
+string option to a duration (`30s`, `2h`, `1h30m`) or a number of seconds;
+`0` means no driver-imposed operation deadline. Negative/invalid values are
+rejected. For example, set `adbc.redis.statement_timeout=2h` on the database
+before opening a connection for a long atomic managed Arrow append.
+
+Precedence, highest first:
+
+1. A statement's `adbc.redis.statement_timeout` override (including explicit `0`).
+2. SQL session `SET statement_timeout`, including `SET LOCAL` while active.
+3. The connection's default, inherited from the database when opened.
+4. The built-in 15-minute default.
+
+The connection option sets a new session default and clears previous SQL
+session/local overrides. `RESET statement_timeout` and `RESET ALL` restore that
+connection default. `SHOW statement_timeout`/`pg_settings` report the session
+value; statement `GetOption` reports the effective value including its override.
+SQL values use milliseconds when unitless (`SET statement_timeout = 5000`),
+or PostgreSQL units such as `'30min'`; native option unitless values use seconds.
+SQL changes in a script apply to subsequent statements. Each SQL statement gets
+its own deadline; one Arrow call has one deadline over its entire stream.
+
+Earlier caller deadlines and cancellation always win, even with `0`. A blocked
+application-provided Arrow `Next()` must return before the driver can observe
+cancellation. This setting does not change socket read/write timeouts, renewable
+snapshot leases, fencing, bounded writes, or cleanup budgets. Timed-out managed
+writes publish no partial generation. Application-owned writes can retain
+acknowledged rows and report their existing partial-write counts; input and
+uncertain mutations are never automatically replayed. Shared-snapshot retention,
+partition APIs, native-reader calls and standalone maintenance/operation-control APIs keep their
+separate lifetime limits.
 
 | Setting | Default | What it limits |
 |-|-|-|
@@ -174,8 +222,13 @@ error.
   `pool_fifo`, `pool_size`, `pool_timeout`, `min_idle_conns`,
   `max_idle_conns`, `max_active_conns`, `max_concurrent_dials`,
   `conn_max_idle_time`, `conn_max_lifetime`, `conn_max_lifetime_jitter`,
-  `skip_verify` with `rediss://`, and `db` (as the path; a cluster only has
-  database 0).
+  `conn_max_lifetime_reap_interval`, `skip_verify` with `rediss://`, and
+  `db` (as the path; a cluster only has database 0).
+- **`max_active_conns`** is a hard cap. When a pool has that many
+  connections open or being dialed, a command that needs another fails at
+  once with `redis: connection pool exhausted`; go-redis counts dials in
+  progress since v9.24.0. `pool_size` limits how many commands use the
+  pool at once, and the others wait up to `pool_timeout`.
 - **On a cluster,** every node's client gets them. `pool_size` and
   `max_active_conns` are per node. `max_retries` is per node too: a node's
   client sends a command again that many times (by default none), and the
@@ -189,7 +242,9 @@ error.
   set to true is an error. They send reads to replicas, which may not have
   the driver's latest writes yet.
 - **The driver's settings win:** the `username` and `password` options,
-  no `CLIENT SETINFO`, and the timeout options (see [Timeouts](#timeouts)).
+  no `CLIENT SETINFO` (`disable_identity` and `identity_suffix` have no
+  effect), context deadlines on socket I/O (`context_timeout_enabled` has no
+  effect), and the timeout options (see [Timeouts](#timeouts)).
   RESP3 is required; `protocol=3` may be set explicitly. Other protocol
   values, including `protocol=2`, are rejected. Every cluster node must
   negotiate RESP3; failed negotiation is an error.
@@ -235,6 +290,17 @@ with CANCELLED:
   caller deadline.
 - **SQLSTATE** `57014` (query_canceled) in both cases, as Postgres reports a
   cancel and a statement timeout (see [Error handling](#error-handling)).
+- **Package-level functions and connection open** (`Open`,
+  `OpenNativeReader`, HASH copy, adoption and inspection, the live
+  administration functions, `SweepReleased`, `RefreshForeignIndexes` and the
+  operation functions) fail the same way when their context is cancelled or
+  its deadline passes. A stopped live or unmanaged Arrow create or replace
+  keeps its phase and acknowledged-row details and the steps it completed.
+  Through the C API, a context error the driver did not map itself is still
+  CANCELLED or TIMEOUT with `57014`, never UNKNOWN. This holds in Flex mode,
+  including the capability probe at connection open. A stop that races a
+  managed publication also fails this way when the stop's lease release made
+  the server refuse it: nothing was published.
 - **Earlier versions** (v0.0.11 and before) noticed a cancel only at the
   statement's next Redis command, which then failed with IO.
 
@@ -279,6 +345,7 @@ the Python exception:
 | A syntax error; a column name that several columns have (`column reference "x" is ambiguous`); a table definition Postgres refuses (two primary keys, `DROP NOT NULL` of a key column, a column of type record); a type that never converts (`DATE` to `BOOLEAN`); a record where another type is needed (`argument of WHERE must be type boolean, not type record`); values without a common type (`CASE`, `COALESCE`, `UNION`, …; see "Quoted string literals"); an operator of a quoted literal that could be one of several (`d + '1'`, `'1' + '1'`) | `42601`; `42702`; `42P16`; `42846` in a cast, `42804` written to a column or by `ALTER COLUMN … TYPE`; `42804`; `42804`; `42725` | `InvalidArgument` | `ProgrammingError` |
 | What Postgres doesn't support either (`DATE_BIN` by months, `EXTRACT(day FROM time)`, `ALTER COLUMN … TYPE` of a column a view reads) | `0A000` | `NotImplemented` | `NotSupportedError` |
 | A cancel, or a Go deadline | `57014` | `Cancelled`, `Timeout` | `OperationalError` |
+| Search on disk (Redis Flex) refuses a new index at the shard's disk-index cap (`SEARCH_DISK_CREATION`; see [Redis Flex](redis-flex.md#capabilities-and-scope)) | `53000` | `IO` | `OperationalError` |
 
 - **Data exceptions** have Postgres's code for each case: `22P02` for text
   that isn't a number, boolean, JSON or array; `22003` for a number out of
@@ -347,7 +414,7 @@ update recovery](sql-rbac.md).
 ### ACL users
 
 Format 16 stores row HASHes under
-`<table-access-id>~<escaped-schema>:{meta}:snapshot:16:rows:<generation-id>:`.
+`<table-access-id>~<escaped-schema>:{meta}:snapshot:17:rows:<generation-id>:`.
 The access identity survives DML, TRUNCATE and rewrites; DROP/recreate allocates
 a new identity. Schema `adbc` is escaped as `%61dbc`. Existing storage formats
 are refused without migration. See [snapshots](snapshots.md).
@@ -355,19 +422,46 @@ are refused without migration. See [snapshots](snapshots.md).
 The command profile for trusted writers is:
 
 ```text
-+ping +info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +smembers +sismember +multi +exec +watch +unwatch +eval +evalsha +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
++ping +info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
 # Cluster API clients also need
-+cluster|slots +command
++cluster|shards +cluster|slots +command
 ```
 
-`+evalsha` permits cached control-script execution without ACL audit refusals.
-Existing EVAL-only writers remain compatible through the explicit command-refusal
-fallback, which can record an EVALSHA denial before selecting EVAL.
+go-redis (since v9.24.0) loads a cluster's topology with `CLUSTER SHARDS` and
+falls back to `CLUSTER SLOTS` when it is refused. A profile without
+`+cluster|shards` still connects, but every topology load is refused once and
+adds an ACL log entry.
 
-Writers need `~adbc:*` for metadata, `~adbc_snapshot16_{meta}_*` for
+Connections require an explicit ACL username and password (the explicitly named
+`default` ACL user is allowed); anonymous, password-only and empty-password
+connections are rejected before
+network access. RESP3 and Redis Functions are required. Atomic driver operations
+use `FCALL`; EVAL/EVALSHA and script-cache fallbacks are unsupported. Entry
+points that cannot write (the connection probe, point and reader-namespace
+reads, operation status, Search admission and ACL capability probes) are
+registered with `flags={'no-writes'}` and invoked with `FCALL_RO`. They keep
+answering while the server is over `maxmemory`, Redis refuses any write they
+attempt, and their declared keys need only read permission. This also holds
+on a Redis Software Flex database at its logical memory limit; the Flex RAM-part
+(`bigredis-max-ram`) refusal is unverified. Every other entry point writes and
+stays on `FCALL`, which Redis denies under memory pressure.
+
+On each new socket the driver probes its versioned function library. If missing,
+it installs the library with `FUNCTION LOAD`, requiring `+function|load` on that
+initializer. A trusted administrator can initialize the database first so other
+roles need only `+fcall`, `+fcall_ro` and the commands/key permissions required
+by their operations. Without `+fcall_ro`, a new connection fails its probe with
+`Redis Functions are required: NOPERM`. Library and function names include the
+complete driver function-set version and each entry point's flags; installation
+never replaces another version. A missing function, ACL
+refusal or uncertain operation reply fails without replay. Reconnect after an
+administrator removes function libraries. Metadata set enumeration uses `SSCAN`;
+it deduplicates pages and does not persist cursors.
+
+Writers need `~adbc:*` for metadata, `~adbc_snapshot17_{meta}_*` for
 their versioned Search index namespace, and
-`~*~<escaped-schema>:{meta}:snapshot:16:rows:*` for each permitted schema.
-Temporary tables use `~*~pg_temp_*:{meta}:snapshot:16:rows:*`. Keep external HASH
+`~*~<escaped-schema>:{meta}:snapshot:17:rows:*` for each permitted schema.
+Temporary tables use `~*~pg_temp_*:{meta}:snapshot:17:rows:*`. Keep external HASH
 patterns separate. Writers are trusted to mutate the internal catalog. Atomic
 scripts and their hash/set/sorted-set commands support publication, retention
 and bounded reclamation. Snapshot `rename_rekey` uses the same writer profile;
@@ -376,7 +470,7 @@ the old mutable recipe's `INCR`, `DUMP` and `RESTORE` are no longer required.
 For example, a trusted writer for `public` and temporary tables uses:
 
 ```text
-ACL SETUSER dbt on >password resetchannels ~adbc:* ~adbc_snapshot16_{meta}_* ~*~public:{meta}:snapshot:16:rows:* ~*~pg_temp_*:{meta}:snapshot:16:rows:* +ping +info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +smembers +sismember +multi +exec +watch +unwatch +eval +evalsha +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
+ACL SETUSER dbt on >password resetchannels ~adbc:* ~adbc_snapshot17_{meta}_* ~*~public:{meta}:snapshot:17:rows:* ~*~pg_temp_*:{meta}:snapshot:17:rows:* +ping +info +ft._list +ft.create +ft.alter +ft.info +ft.dropindex +ft.aggregate +ft.cursor +ft.search +ft.profile +get +set +del +exists +incrby +hset +hget +hmget +hgetall +hdel +hincrby +hexists +sadd +srem +sscan +sismember +multi +exec +watch +unwatch +fcall +fcall_ro +copy +dbsize +time +type +unlink +pexpireat +hlen +hstrlen +hscan +scard +memory|usage +zadd +zrem +zcard +zrange +zrangebylex +zrangebyscore +zremrangebyscore +zscore +zmscore +zlexcount
 ```
 
 `HELLO` and `AUTH` are always allowed. Add `+select` for a nonzero URI database,
@@ -402,14 +496,21 @@ would expose import journals containing row values.
 The ordinary query command profile alongside these lease controls is:
 
 ```text
-+ping +info +ft._list +ft.info +ft.aggregate +ft.cursor +ft.search +ft.profile +get +exists +hget +hmget +hgetall +smembers +sismember +zmscore
++ping +info +ft._list +ft.info +ft.aggregate +ft.cursor +ft.search +ft.profile +get +exists +hget +hmget +hgetall +sscan +sismember +zmscore
 ```
 
 Add `%R~<table-access-id>~*` per SELECT-authorized logical table, or deliberately
-grant a whole schema with `%R~*~<escaped-schema>:{meta}:snapshot:16:rows:*`.
+grant a whole schema with `%R~*~<escaped-schema>:{meta}:snapshot:17:rows:*`.
 Managed copies need permission on their private rows, separate from external
-source grants needed for import/refresh. Cluster clients also need
-`+cluster|slots +command`.
+source grants needed for import/refresh. For live HASH tables, generate the
+policy with `reader-acl -live-tables`, which adds read access to their
+definitions, and add the application's source pattern and `+scan`; see
+[live table permissions](live-hash-tables.md#permissions). Keep the default
+policy for an [SQL RBAC](sql-rbac.md) dedicated ACL: grant writers refuse one
+with the live grants, and GRANT doesn't apply to live tables. The generated policy also grants
+`+cluster|shards +cluster|slots +command`, which a Cluster API client needs to
+load the topology; a policy printed by an older `reader-acl` lacks them (see
+[SQL RBAC](sql-rbac.md)).
 
 Queries, views, `information_schema`, `GetObjects` and `GetTableSchema` use
 immutable metadata and the caller's row grants. Broad snapshot reads need
@@ -471,30 +572,30 @@ table refuses `INSERT` and `TRUNCATE`. The driver doesn't touch
 indexes it didn't create, even one with the name a new table's index would
 take (see "Indexes the driver didn't create are left alone" below).
 
-#### Redis Flex experimental stopgap
-
-On this always-on statement-snapshot branch, managed Flex source execution is
-currently rejected. The upstream stopgap below does not yet implement the
-snapshot index/publication contract. Its integration remains a feature-parity
-gate; independent reader-only retained-result replay is separate.
-
-Use `adbc.redis.flex=true` for the [experimental bounded-reader stopgap](redis-flex-stopgap.md).
-The following compatibility discussion describes default mode and historical
-probes; it does not describe the opt-in stopgap.
-
+#### Redis Flex
 
 [Redis Flex](https://redis.io/docs/latest/operate/rs/flex/) (formerly Auto
-Tiering) keeps most of a database on SSD, for datasets of a terabyte and
-more. Search on Flex can't index tables the way the driver needs. Every
-table's index has a `NUMERIC SORTABLE` row-ID field, and every query reads
-rows through `FT.AGGREGATE` cursors. Older Flex builds with Search enabled
-fail with `Redis Flex databases are not supported`, before writing anything.
-Software 8.2.6-25 / Redis 8.8 passes the connection guard and writes metadata,
-but table creation fails because `SORTABLE` is unsupported.
-A database without Search fails earlier with an error that the Redis server
-does not provide the search (RediSearch) module.
+Tiering) keeps most of a database on SSD, for datasets of a terabyte and more.
+On a Flex v2 database with Search on disk (Search on Flex), the driver runs
+managed tables in its [Flex mode](redis-flex.md), with
+statement snapshots. Flex mode uses plain indexes, reads exact row directories
+and evaluates SQL in the driver. It still refuses some operations, such as
+general ALTER TABLE, CREATE INDEX, materialized views, managed foreign indexes
+and live tables.
 
-| Flex database | Search on Flex | Missing for the driver |
+The driver detects Search on Flex when a connection opens, so no option is
+needed (`adbc.redis.flex=auto`); `true` and `false` force a mode. See
+[selecting the mode](redis-flex.md#selecting-the-mode). Default mode
+can't run there: every table's index has a `NUMERIC SORTABLE` row-ID field,
+and Search on Flex refuses SORTABLE fields, aggregate cursors, `FT.ALTER` and
+`FT.DROPINDEX … DD`. Older Flex builds are unsupported. A database without
+Search fails with an error that the Redis server does not provide the search
+(RediSearch) module.
+
+Earlier tests of Flex databases, before Flex mode, recorded what default mode
+lacks:
+
+| Flex database | Search on Flex | Missing for default mode |
 |-|-|-|
 | Redis Cloud Essentials | Not available | Search itself (the driver reports that search is missing) |
 | Redis Cloud Pro without Search enabled, Redis 8.6 | Unavailable on the newly created test database | `FT._LIST`, `FT.CREATE`, `FT.SEARCH`, and `FT.AGGREGATE` were not registered. The driver reports that search is missing. |
@@ -505,10 +606,9 @@ does not provide the search (RediSearch) module.
 A 2026-11-04 retest of Redis Software **8.2.6-25**, Redis **8.8.0**, and
 Search **8.8.8** confirmed `NUMERIC`, `GEO`, basic `FT.AGGREGATE`, and field
 retrieval now work. `SORTABLE`, aggregate cursors, `FT.ALTER`, and
-`FT.DROPINDEX ... DD` remain unsupported. The connection guard now passes
-and writes metadata, but table creation fails on `SORTABLE`. Consequently
-`TestFlexRefused` fails on this release: connecting does not establish driver
-compatibility. See the report for exact commands and results.
+`FT.DROPINDEX ... DD` remain unsupported. Default mode's connection guard
+passed and wrote metadata, but table creation failed on `SORTABLE`. See the
+report for exact commands and results.
 
 The historical local and Cloud tests ran on 2026-10-06 against commit `40da0bf`.
 See the [compatibility report](redis-flex-compatibility.md) or its
@@ -527,8 +627,8 @@ and says what is missing:
 - **Copy.** `redis-adbc copy` reads the HASHes and bulk-ingests them into a
   new driver table, through the driver. The originals are left as they
   are. The table is a snapshot: copy again with `-mode replace` to refresh
-  it. It needs the Query Engine, a database that isn't Redis Flex, and
-  memory for a second copy of the data.
+  it. It needs the Query Engine and memory for a second copy of the data.
+  On Search on Flex it runs in Flex mode, like any other connection.
 - **Adopt.** `redis-adbc adopt` makes the HASHes themselves a driver table:
   SQL reads what the application writes, including HASHes it writes later,
   without a copy. It writes nothing into the HASHes, and reads them through
@@ -560,7 +660,8 @@ with `xattr -d com.apple.quarantine redis-adbc`.
 
 `redis-adbc` links the driver as a Go library, so it needs neither cgo nor
 the shared library. It connects with `-uri`, else `$REDIS_URI`, else
-`redis://localhost:6379/0`. Set a password in `$REDIS_URI` rather than in
+`redis://localhost:6379/0`, which requires both credential options; prefer
+an explicit username/password URI in `$REDIS_URI`. Set credentials there rather than in
 `-uri`, where other users of the machine can see it in the process list.
 `-option key=value` (repeatable) sets a database option, such as
 `-option adbc.redis.read_timeout=30m`. Flags go before anything else.
@@ -601,9 +702,9 @@ Items are `ok`, `warn`, `missing` (the suggested command provides it), or
 `blocker`. `check` exits successfully whenever inspection completes, including
 when a checklist is blocked. It does not change application data, initialize a
 catalog or publish metadata; reading an existing catalog uses a metadata pin.
-`-json` returns the same report. The existing `sql_in_place` checklist identifier
-and `in_place_type` JSON field remain for API compatibility; their current
-meaning is managed import. Text output labels the type column `IMPORT TYPE`.
+`-json` returns the same report. The `source_type` column field reports the
+native type used by managed import. The checklist identifier is `sql_in_place`;
+text output labels the type column `IMPORT TYPE`.
 
 - **Copy** checks Search availability, source keys and inferred columns,
   sampled conversion errors, destination collisions, indexable column names,
@@ -894,9 +995,9 @@ commands:
 
 ```text
 +ping +info +scan +hkeys +hmget +ft._list +ft.info +ft.aggregate +memory|usage
-+get +exists +smembers +sismember +hget +hexists +hgetall
++get +exists +sscan +sismember +hget +hexists +hgetall
 # A cluster (OSS Cluster API) also
-+cluster|slots +command
++cluster|shards +cluster|slots +command
 ```
 
 `check` leaves out the search indexes on keys the user may not read (Redis
@@ -922,7 +1023,7 @@ inserts, updates or deletes its rows needs the driver's rules, write access to
 the keys (`~user:*`), and the row scripts' permissions:
 
 ```text
-+hlen +eval +evalsha +script|load
++hlen +fcall +function|load
 ```
 
 ### Sweep leftover rows
@@ -1053,6 +1154,35 @@ Deleted 13 HASHes under 2 prefixes.
   `TAG SEPARATOR "\x1f" CASESENSITIVE INDEXEMPTY SORTABLE UNF`. Binary,
   `INTERVAL` and `TIME WITH TIME ZONE` columns, and columns declared
   `NOINDEX`, are stored in the HASH only.
+- **Integer key mirrors**: a managed table's new index also indexes each
+  indexed `SMALLINT`, `INTEGER` and `BIGINT` column a second time, as the TAG
+  attribute `__adbc_ktag_<column>` on the same HASH field, as with
+  [Flex](redis-flex.md). Mirrors are added in column order while the index has
+  at most 90 attributes. A union of keys on a mirrored column (literal `IN`
+  lists and OR-ed equalities, `IN` subqueries and semi-joins, index lookup
+  joins, row `IN`) is then one TAG union of the keys' decimal text,
+  `@__adbc_ktag_c:{1|7|42}`, instead of a NUMERIC union
+  `(@c:[1 1] | @c:[7 7] | @c:[42 42])`. Long runs of consecutive keys stay
+  NUMERIC ranges, and every row is still checked against the whole
+  predicate. A union holds at most 1,000 values, except on RAM for a literal
+  `IN` list, an `IN` subquery or a row `IN` on a mirrored column: there it
+  may hold one key per 8 row images of the table, at most 16,384, when a
+  complete candidate read can take its matching rows (on a segment of more
+  than 131,072 rows, Search counts them first). On 1 million rows,
+  `id IN (…)` with 10,000 keys took 0.25–0.27 s instead of 9.5–9.8 s
+  ([record](sdlc/changes/ram-long-key-unions-677/validation.md)). The mirror adds no field to the
+  row HASHes and doesn't change the storage protocol. A table uses it only
+  when every index of its segments has it, so a table written by an earlier
+  driver keeps NUMERIC unions until compaction or a rewrite has replaced each
+  of its older indexes. Live, unmanaged and adopted tables have no mirrors.
+  On Redis Software 8.2.6 (Redis 8.8, 3 shards, 4x QPF) with 1 million rows,
+  `id IN (…)` with 1,000 keys took 66 ms instead of 126 ms, and a 1,000-key
+  `IN` on a column with 4 rows per key took 112 ms instead of 364 ms. Each
+  mirrored column cost about 123 bytes of index memory per distinct value:
+  mirroring `id` and `cust` grew that table's index by 49%, and its load took
+  about 10% longer. Single-row `INSERT` and `UPDATE` latency didn't change
+  ([record](sdlc/changes/ram-key-tag-mirror-677/validation.md)). Declare
+  `NOINDEX` on integer columns that are never filtered or joined on.
 - **Strings in the index**: a TAG doesn't hold every string as it is.
   RediSearch cuts a value at its first NUL byte, splits it at the separator,
   trims ASCII whitespace (space, `\t`, `\n`, `\v`, `\f`, `\r`) from both
@@ -1187,6 +1317,33 @@ TRUNCATE, ALTER and DROP cannot change these tables or their indexes. Readers
 need the documented read-only ACL commands plus `+ft.info` and access to the
 application key prefixes. An index the ACL user cannot inspect is omitted.
 Unbounded foreign-index queries require an unrestricted aggregate result cap.
+
+#### When indexes are registered
+
+`adbc.redis.foreign_indexes_discovery` (database or connection) chooses when a
+connection with `adbc.redis.foreign_indexes=true` registers (unmanaged mode) or
+imports (managed mode) an application index that has no `redis_foreign`
+registration yet:
+
+| Value | Behavior |
+|---|---|
+| `open` (default) | Every new application index, when a connection opens or enables `foreign_indexes`. Opening lists all Search indexes. |
+| `reference` | Only the `redis_foreign` tables that a statement, `GetTableSchema` or an Arrow append names, just before it runs. Opening lists no indexes. Unqualified names count when the current schema is `redis_foreign`; `WITH` query names and `DROP` targets do not. |
+| `existing` | None. The connection reads existing registrations only and writes no foreign metadata. |
+
+`information_schema` and ADBC metadata list registered tables only, so with
+`reference` or `existing` an index appears there after something registers it.
+Explicit `adbc.redis.foreign_indexes_refresh=true` (or `RefreshForeignIndexes`)
+still registers and refreshes every index in any of these modes. A restricted
+reader, whose ACL user cannot write the snapshot catalog, skips registration at
+open and before statements, whatever the value.
+
+Discovery never registers the driver's own indexes, including the short-lived
+`adbc:flex-probe:<uuid>` index that each connection's Flex detection creates and
+drops. An index dropped between discovery's listing and its registration is
+skipped; explicit refresh removes its old registration. A registration in the
+other ownership mode does not fail a connection open: discovery leaves it as it
+is, and only statements that name it fail with `ownership mode differs`.
 
 ### Metadata and key naming
 
@@ -1338,10 +1495,10 @@ The driver executes SQL as follows:
 | `COUNT(*)`, `GROUP BY` + `COUNT/SUM/AVG/MIN/MAX`, `BOOL_OR/BOOL_AND/EVERY` of a boolean column | `FT.AGGREGATE … APPLY exists(@c) … GROUPBY … REDUCE …` over SORTABLE fields, HASHes never opened (`BOOL_OR` / `BOOL_AND` are `MAX` / `MIN` of the stored 0 and 1). On a cluster, a shard whose rows of a group all lack the value sends NaN as its partial `SUM`, which made the group's `SUM` and `AVG` NaN up to v0.0.7 (`AVG` of an integer column also in the default mode). So when a `SUM` comes back NaN for a group that has values, the driver runs the command again with `case(exists(@c), @c, 0)` in place of `@c` (about 2.5 times as long; a real NaN, from adding +Infinity and -Infinity, stays NaN), and a server without `case()` aggregates the query in the driver. An amd64 server writes that NaN `-nan`, which up to v0.0.9 the driver didn't read, so it aggregated such queries itself |
 | `COUNT(DISTINCT col[, …])` | Eligible queries use exact server-side tuple deduplication, then count tuples in the driver; NULL tuples are excluded. See Aggregate pushdown below |
 | Other aggregates (`STRING_AGG`, `STDDEV`, percentiles, `ANY_VALUE`, …), other `DISTINCT` aggregates and `FILTER (WHERE …)` | Reduced by the driver over the rows fetched from the HASHes (the index still filters them). An aggregate's `FILTER` is evaluated before its arguments, so `SUM(1 / x) FILTER (WHERE x <> 0)` never divides by zero. Ordered-set aggregates keep each group's values and sort them once |
-| `GROUP BY ROLLUP` / `CUBE` / `GROUPING SETS` | Each grouping set runs as its own grouped query: an `FT.AGGREGATE … GROUPBY` when a plain `GROUP BY` of its columns would be one, otherwise in the driver, where the sets share one read of the rows. The driver combines the groups of all sets (`UNION ALL`, NULL for the columns a set doesn't group), then applies HAVING, window functions, QUALIFY, DISTINCT, ORDER BY and LIMIT to the combined rows |
+| `GROUP BY ROLLUP` / `CUBE` / `GROUPING SETS` | Each grouping set runs as its own grouped query: an `FT.AGGREGATE … GROUPBY` when a plain `GROUP BY` of its columns would be one, otherwise in the driver, where the sets share one read of the rows (in Flex mode, which never aggregates in the index, every set is the driver's: [#830](https://github.com/redis/redis-adbc-driver/issues/830)). The driver combines the groups of all sets (`UNION ALL`, NULL for the columns a set doesn't group), then applies HAVING, window functions, QUALIFY, DISTINCT, ORDER BY and LIMIT to the combined rows |
 | `col LIKE 'abc%'` on an indexed string column | TAG prefix query `@c:{abc*}` on the prefix's tag, re-checked by the driver (other patterns are checked by the driver alone). RediSearch expands a prefix into at most `search-max-prefix-expansions` tags (200 by default, per shard) and silently ignores the rest, so the driver first runs the prefix query under `FT.PROFILE … LIMIT 0 1` (one more round trip, about 0.3 ms) and, unless every shard's profile reports no warning, checks the prefix on every row the rest of the WHERE clause selects instead. The server's configuration is never changed |
-| `col IN (…)`, `col IN (SELECT …)`, `col = a OR col = b` on an indexed column | Index union query (`(@c:[a a] \| @c:[b b])` or `@c:{a \| b}`), for up to 1,000 values. Above that (or on an unindexed column) the driver checks each row against a hash set of the values, built once per statement: always for `IN (SELECT …)`, and for a literal list of 16 or more constants when the column's type can't fail to compare with them (otherwise value by value, as `=` would) |
-| Subqueries | Uncorrelated: run once per statement, results reused. Correlated `[NOT] EXISTS` / `[NOT] IN` over one table, CTE or derived table, whose only references to the outer query are `inner = outer` conditions in its WHERE: a hash semi-join (anti-join for `NOT`), which runs the subquery once without those conditions. A small inner side (≤ 1,000 rows, counted by the index) is read first, and then `EXISTS` / `IN` also filter the outer table in its index (nothing matches if the subquery has no rows; a union of ≤ 1,000 keys on an indexed outer column); a larger one is read only once running per outer row has cost about as much. Other correlated subqueries: run per outer row with the outer values as constants (so they still use the index), memoised |
+| `col IN (…)`, `col IN (SELECT …)`, `col = a OR col = b` on an indexed column | Index union query (`(@c:[a a] \| @c:[b b])` or `@c:{a \| b}`), for up to 1,000 values (on RAM, up to 16,384 on an integer key mirror; see [rows and indexes](#rows-and-indexes)). Above that (or on an unindexed column) the driver checks each row against a hash set of the values, built once per statement: always for `IN (SELECT …)`, and for a literal list of 16 or more constants when the column's type can't fail to compare with them (otherwise value by value, as `=` would) |
+| Subqueries | Uncorrelated: run once per statement, results reused. Correlated `[NOT] EXISTS` / `[NOT] IN` over one table, CTE or derived table, whose only references to the outer query are `inner = outer` conditions in its WHERE: a hash semi-join (anti-join for `NOT`), which runs the subquery once without those conditions. A small inner side (≤ 1,000 rows, counted by the index) is read first, and then `EXISTS` / `IN` also filter the outer table in its index (nothing matches if the subquery has no rows; a union of ≤ 1,000 keys on an indexed outer column); a larger one is read only once running per outer row has cost about as much. `[NOT] EXISTS` may also compare an inner and an outer column of one class with `<>`, `<`, `<=`, `>` or `>=`; each key then keeps only the inner values that can decide those comparisons (two distinct values for one `<>`, the least or greatest for one ordering comparison, each distinct tuple otherwise). When the inner side is read whole and is a plain scan of one table, it is read a page at a time, so only the groups stay in memory. Such conditions of one WHERE clause whose inner sides are plain scans of the same table, each read whole before the outer rows, are read in one scan of it, each applying its own WHERE conditions (TPC-H Q21's `EXISTS` and `NOT EXISTS` over lineitem); an inner side that fails on a row falls back alone. With Flex, when such conditions filter a join's rows, their first inner key is an indexed integer column, and the join's distinct keys for that column are few enough (with six or more workers, under one per 22 inner rows; with one, one per 131), only those keys' inner rows are read: their complete Search candidates, 256 keys per evaluation, on up to 8 workers, once for every such condition over the table (TPC-H Q21). Each condition still applies its whole WHERE clause; keys it did not read run per outer row. A correlated scalar subquery whose body aggregates one stored table (one aggregate item, no GROUP BY, HAVING, ORDER BY, LIMIT or DISTINCT) and reads the outer query only in `inner = outer` WHERE conditions on integer or date columns, one of them indexed, is answered for many outer rows at once. One grouped run of the body takes a union of ≤ 256 values of an indexed inner column. Those are the values of an uncorrelated `outer IN (subquery)` condition of the same WHERE (≤ 16,384, read up front on parallel workers), or else each scanned page's. Its aggregates must not depend on row order: COUNT, SUM/AVG of integers or decimals, and MIN/MAX of integers, booleans, dates, non-CHAR text or declared-precision decimal columns. Other correlated subqueries, and outer keys no such run answered: run per outer row with the outer values as constants (so they still use the index), memoised |
 | `(a, b) [NOT] IN (SELECT …)` (and `= ANY`, `<> ALL`) | The subquery runs once, and each row is checked against a hash set of its rows, built once per statement. Telling NULL from false (for `NOT IN`) costs one lookup per pattern of NULLs among the subquery's rows. If the subquery has no row without a NULL, `IN` reads no row. For each indexed column among the items with ≤ 1,000 distinct values in the subquery's rows, an index union fetches only the rows with those values. Correlated, with only `inner = outer` conditions: the hash semi-join below, with a set of rows per key. A literal list, `(a, b) IN ((1, 'x'), (2, 'y'))`, is an `OR` of `AND`s; each indexed column that every row of the list sets gets an index union (for up to 1,000 rows). A list of 16 or more rows of constants is checked against a hash set of its rows, as `IN (SELECT …)` is, when the items' types can't fail to compare with the values in their position (otherwise row by row, as the `=`s would) |
 | `(a, b) > (x, y)`, `>=`, `<`, `<=`, and row `BETWEEN` | When `a` is an indexed numeric, date or time column, the index takes the bound the comparison implies on it, `a >= x` (`a <= x` for `<` and `<=`), and the driver checks the whole comparison on the rows the index finds. So keyset pagination, `WHERE (ts, id) > (?, ?) ORDER BY ts, id LIMIT n`, reads the rows from the last page's `ts` on, not every row before them too. Strings are only looked up by equality, so a string `a` is checked on every row |
 | `x op ANY / ALL (SELECT …)` | `= ANY` is `IN` and `<> ALL` is `NOT IN`, with the same index unions, hash sets and semi-joins. Other operators: an uncorrelated subquery runs once, and `<`, `<=`, `>`, `>=` compare with its smallest or largest value (when all the values are of one type class); otherwise each row is compared with every value |
@@ -1353,9 +1510,9 @@ The driver executes SQL as follows:
 | Window functions | Computed by the driver once the rows are known: after WHERE, GROUP BY and HAVING (which still run in the index when they can), before QUALIFY, ORDER BY and LIMIT. Rows are hashed into partitions and each partition is sorted once per distinct PARTITION BY / ORDER BY; frame aggregates add and remove rows as the frame slides (O(1) amortized per row; sums, averages and variances add and subtract exact sums, also of doubles). With `EXCLUDE CURRENT ROW / GROUP / TIES` the frame has a hole, so each row's frame is aggregated afresh (O(frame) per row), as PostgreSQL does; `FIRST_VALUE` / `LAST_VALUE` / `NTH_VALUE` stay O(1), also with `IGNORE NULLS`. A query with window functions never pushes its LIMIT into the index |
 | `CREATE TEMP TABLE` / `VIEW` | Same as a permanent table or view, in the connection's `pg_temp_<id>` schema. Unqualified names are looked up there first (in memory, no extra round trip) |
 | `TRUNCATE` | Like `DROP TABLE` and `CREATE TABLE` with the same metadata: reserves a new key prefix and index name and runs `FT.CREATE` for each table, switches the metadata of every table of the statement to the new names in one `WATCH`/`MULTI` (which also releases the old names), then runs `FT.DROPINDEX <old> DD`, which deletes every row the old index knows about. Statements still writing to the table find out and fail (see "Key prefixes are never reused") |
-| `ALTER TABLE` | Metadata only (optimistic `WATCH`/`MULTI` on the table's metadata, one for all the actions of a statement), plus `FT.INFO` and one `FT.ALTER` for the added columns, waiting for Search backfill before metadata publication, and a background `HDEL` pass for `DROP COLUMN`. `ADD COLUMN … DEFAULT` records a missing value instead of writing the rows. Adding a `CHECK` (`ADD COLUMN … CHECK`, `ADD CONSTRAINT … CHECK`) or a `NOT NULL` (`ALTER COLUMN … SET NOT NULL`, `ADD COLUMN … NOT NULL` without a default, and the columns of `ADD PRIMARY KEY`) first reads the columns they use from every row, with one `FT.AGGREGATE` cursor scan for all the statement's new constraints, to check them, and when it commits, the rows inserted since (by `__rowid`). With `adbc.redis.rename_rekey`, `RENAME TO` also creates the new name's index, copies every row the old index lists with pipelined `DUMP` / `RESTORE … REPLACE` (a cursor page at a time; one key per command, so it works on a cluster), switches the metadata in one transaction, then runs `FT.DROPINDEX <old> DD`. `ALTER COLUMN … TYPE` that converts values does the same under the table's own name: `FT.CREATE` of the new names' index with the new attributes, pipelined `HGETALL` of every row the old index lists and `HSET` of each converted row to its new key, one transaction to switch the metadata, then `FT.DROPINDEX <old> DD`; it also scans the views (`SMEMBERS` and `GET` of each one) to find those that read the column |
+| `ALTER TABLE` | Metadata only (optimistic `WATCH`/`MULTI` on the table's metadata, one for all the actions of a statement), plus `FT.INFO` and one `FT.ALTER` for the added columns, waiting for Search backfill before metadata publication, and a background `HDEL` pass for `DROP COLUMN`. `ADD COLUMN … DEFAULT` records a missing value instead of writing the rows. Adding a `CHECK` (`ADD COLUMN … CHECK`, `ADD CONSTRAINT … CHECK`) or a `NOT NULL` (`ALTER COLUMN … SET NOT NULL`, `ADD COLUMN … NOT NULL` without a default, and the columns of `ADD PRIMARY KEY`) first reads the columns they use from every row, with one `FT.AGGREGATE` cursor scan for all the statement's new constraints, to check them, and when it commits, the rows inserted since (by `__rowid`). With `adbc.redis.rename_rekey`, `RENAME TO` also creates the new name's index, copies every row the old index lists with pipelined `DUMP` / `RESTORE … REPLACE` (a cursor page at a time; one key per command, so it works on a cluster), switches the metadata in one transaction, then runs `FT.DROPINDEX <old> DD`. `ALTER COLUMN … TYPE` that converts values does the same under the table's own name: `FT.CREATE` of the new names' index with the new attributes, pipelined `HGETALL` of every row the old index lists and `HSET` of each converted row to its new key, one transaction to switch the metadata, then `FT.DROPINDEX <old> DD`; it also scans the views (`SSCAN` and `GET` of each one) to find those that read the column |
 | Views | `CREATE VIEW` plans the body without running it, which checks its tables, columns and function calls. Single-table views without GROUP BY/aggregates/window functions/LIMIT are expanded in place: the outer query's filters are rewritten over the base table and run in its index. Other views are computed once per query, like a derived table |
-| Joins | Each table's own WHERE/ON filters run in its index (except on the NULL-supplying side of an outer join). Inner joins are reordered to start from the table with the fewest matches (counted by the index). Equality conditions drive a hash join; when the next table's key is indexed and there are ≤ 1,000 distinct keys, only matching rows are fetched with an index union. The joined rows are then grouped/sorted in memory. `NATURAL JOIN` is an equality join on the common columns, like `USING`. An item whose `ON` can never be true (`ON false`), or that has no rows, isn't read when that settles the result: an inner join is then empty and reads no item, a `LEFT JOIN` keeps the left rows with NULLs for the item, and a `RIGHT JOIN` returns the item's rows without reading the items before it. A FROM-list item after a comma that has a `RIGHT` or `FULL` join is joined on its own, then cross joined with the rows of the items before the comma (see "Commas"), and `WHERE` conditions that read both are applied after that. An `ON` condition with a correlated subquery waits until every item it may read is joined (up to v0.0.12, in an inner join of three or more items it could run before, and `from a join b on true join c on exists (select … where … = c.x)` returned no rows) |
+| Joins | Each table's own WHERE/ON filters run in its index (except on the NULL-supplying side of an outer join). Inner joins are reordered to start from the table with the fewest matches (counted by the index). Equality conditions drive a hash join; when the next table's key is indexed and there are ≤ 1,000 distinct keys, only matching rows are fetched with an index union. On RAM, a join streamed from its largest table (a star or snowflake shape) reads that table first when its own filters pick its rows by an equality or `IN` list on an indexed column and the index counts few enough of them: ≤ 4,096 when the joined tables' columns admit 1,000 keys, and proportionally more, up to about 67,000, when a TAG key mirror admits up to 16,384. Each joined table whose indexed integer or date join column then sees few enough distinct keys fetches only those keys' rows instead of all its rows: ≤ 1,000 keys, or on a TAG key mirror as many as a long `IN` list on that table may hold (one per 8 rows, ≤ 16,384), in one mirror union. The joined rows are then grouped/sorted in memory. `NATURAL JOIN` is an equality join on the common columns, like `USING`. An item whose `ON` can never be true (`ON false`), or that has no rows, isn't read when that settles the result: an inner join is then empty and reads no item, a `LEFT JOIN` keeps the left rows with NULLs for the item, and a `RIGHT JOIN` returns the item's rows without reading the items before it. A FROM-list item after a comma that has a `RIGHT` or `FULL` join is joined on its own, then cross joined with the rows of the items before the comma (see "Commas"), and `WHERE` conditions that read both are applied after that. An `ON` condition with a correlated subquery waits until every item it may read is joined (up to v0.0.12, in an inner join of three or more items it could run before, and `from a join b on true join c on exists (select … where … = c.x)` returned no rows) |
 | `UPDATE … FROM`, `DELETE … USING`, `MERGE` | The target is joined with the other items as above: its own filters (in WHERE, or in MERGE's ON) run in its index, and an equality on an indexed target column is an index lookup join, also through a no-op cast like dbt's `s.id::text = t.id::text`. `MERGE` is source `LEFT JOIN` target, or `FULL JOIN` with `WHEN NOT MATCHED BY SOURCE` clauses (which need every target row); `ON FALSE` reads the target only for those. Changes are then written by row key with pipelined `HSET`/`HDEL`/`DEL`, and new rows like `INSERT` does |
 | Anything the index can't answer exactly | Evaluated by the driver on rows fetched from the HASHes |
 
@@ -1406,6 +1563,16 @@ results are built whole before `ExecuteQuery` returns.
   `LIMIT` and `OFFSET` that can't run in the index (because the driver
   re-checks part of the WHERE clause) are applied as the rows stream, and
   the cursor is deleted once the limit is reached.
+- **Live HASH collections.** Eligible unordered single-table SELECTs stream
+  SCAN-discovered keys and authoritative HASH images, with row-local projection,
+  residual predicates and LIMIT/OFFSET. `stream_required=true` admits this subset.
+  These reads remain live: edits/expiry can interleave and buffered values can
+  precede later edits. Memory includes one SCAN response (COUNT is advisory),
+  O(observed keys) deduplication, application-sized HASH replies and one fetched
+  page's output overshoot. Fetch requests cap at 128 keys/1 MiB target, with a
+  64 MiB single-key ceiling. Definition/index identity and readiness are checked
+  before emitted batches; abandoned readers must be released or canceled.
+  These scans have no Search cursor. See [live HASH limits](live-hash-tables.md).
 - **UNION ALL.** Trees without `ORDER BY` stream when every nonempty leaf is
   an eligible row-local scan of a permanent managed table through its index,
   in insertion order. The driver opens one child scan at a time, preserves
@@ -1419,7 +1586,8 @@ results are built whole before `ExecuteQuery` returns.
   can overshoot those output limits. See the [measurements and limits](../benchmarks/union-stream/2026-10-22/README.md).
 - **Row count.** `ExecuteQuery` reads the first batch before it returns, so
   a result confirmed complete during that fill is returned whole, with its row
-  count. Other results are streams, whose row count is -1.
+  count. Live collection streams retain their definition checks and report -1
+  even when the first fill exhausts the source. Other streams also report -1.
 - **Errors.** One in the first batch comes from `ExecuteQuery`. A later one
   (division by zero on row 100,000, say) ends the stream: `Next` returns
   false, and `Err` reports it.
@@ -1629,8 +1797,8 @@ Planning returns an Arrow schema and disjoint internal row-ID ranges without
 fetching result rows; workers use their own authenticated connections and stream
 Arrow batches after the planning statement and connection have closed.
 
-Set the statement option `adbc.redis.partition_count` to request up to 1–1024
-partitions (default 8). This limits splits, not worker concurrency or rows per
+Set `adbc.redis.partition_count` as a statement override or inherited
+database/connection default to request up to 1–1024 partitions (default 8). This limits splits, not worker concurrency or rows per
 partition; gaps and deletes can produce empty or uneven ranges. Supported SQL
 includes one typed bound parameter row, arithmetic, casts, CASE and allowlisted
 row-local functions. Joins, aggregates, ORDER BY, LIMIT, views, temporary tables
@@ -1682,6 +1850,59 @@ schema. An empty result uses the declared fallback Decimal256(76,16). Cast the
 expression to `NUMERIC(p,s)` for a fixed schema, including empty results, and to
 allow otherwise streamable queries to stream.
 
+These expressions are divisions involving `NUMERIC`, `EXTRACT`, the variances
+and standard deviations of integers and decimals, and arithmetic, `SUM`, `MIN`,
+`MAX` and `ABS` over them. Since `ExecuteSchema` doesn't run the statement, it
+can't know such a column's type, so it fails with `ADBC_STATUS_NOT_IMPLEMENTED`
+(SQLSTATE `0A000`) naming the column, rather than report the fallback that the
+executed batches don't use. A caller then reads the schema from the executed
+result, or casts the column. A statement that can't return rows, which planning
+alone shows (`LIMIT 0`, `FETCH FIRST 0 ROWS ONLY`, a `HAVING` or `QUALIFY`
+that is never true, or a `WHERE` that is never true in a query without
+aggregates, or grouped by `GROUP BY` columns: dbt's `select * from (…) as
+__dbt_sbq where false limit 0`), executes with the fallback, and `ExecuteSchema`
+reports it. Up to v0.0.32, `ExecuteSchema` reported the fallback for every such
+column ([#824](https://github.com/redis/redis-adbc-driver/issues/824)). A view's
+`GetTableSchema` still reports the fallback for such a column, since the
+catalog describes the view without running it.
+
+A caller that must know these types before it executes, and accepts the
+rounding, can set `adbc.redis.unconstrained_numeric` (database or connection;
+unset by default) to a `NUMERIC(p,s)`. Every top-level column of
+unconstrained `NUMERIC` type then has that type, as if the outermost select
+list cast it: values round to scale `s` as `CAST` rounds them (half away from
+zero), and a value with more than `p` digits fails with SQLSTATE `22003`.
+`ExecuteSchema` reports the type instead of refusing, the executed batches and
+empty results use it, and a query streams where the cast would let it. For
+example, with `NUMERIC(38,16)`, `SELECT 1.0 / 3` returns 0.3333333333333333
+(`decimal128(38,16)`) instead of 0.33333333333333333333, and a value with more
+than 22 integer digits fails. Only the returned column is converted: derived
+tables, CTEs, views and `WHERE` see exact values, and `GROUP BY`, `ORDER BY`
+and `DISTINCT ON` references to output names or positions keep the exact
+expression, while `SELECT DISTINCT`, `UNION`, `INTERSECT` and `EXCEPT` compare
+the converted values. `RETURNING` lists and `GetTableSchema` of a view (or
+table) with such a column use the type too. Live partition descriptors record
+it, so `ReadPartition` returns the schema `ExecutePartitions` reported whatever
+the reading connection's option; drivers without the option refuse those
+descriptors. Retained partitions store the converted values. Nested fields keep
+the fallback described below, and stored tables, views, `CREATE TABLE … AS`,
+`INSERT … SELECT`, `GetObjects` and the SQL catalogs are unchanged
+([#857](https://github.com/redis/redis-adbc-driver/issues/857)).
+
+Only top-level `ExecuteQuery` columns and retained partitions take these types
+from their values. A nested field (an `ARRAY`, `ROW` or `array_agg` element)
+and a live partition's column, whose schema the planner returns before any row
+is read, keep the fallback Decimal256(76,16), which `ExecuteSchema` and
+`ExecutePartitions` report. Each value is rescaled exactly to it: `ARRAY[v /
+3.0]` with `v` = 2^62 holds 1537228672809129301.3000000000000000. A value with
+more than 16 nonzero fractional digits, such as `1.0 / 3`, or more than 60
+integer digits doesn't fit without rounding, so the query fails with
+`ADBC_STATUS_INVALID_DATA` (SQLSTATE `22003`) naming the value and suggesting
+a `CAST`: cast such elements to `NUMERIC(p,s)`, for example `ARRAY[CAST(1.0 /
+3 AS NUMERIC(40,20))]`. Up to v0.0.32 these values were written into the
+fallback at their own scale, so they came back mis-scaled (1537.2286728091293013
+for that array element).
+
 ### Schema objects and DDL
 
 - `CREATE TABLE [IF NOT EXISTS] t (col TYPE [column_constraint …] [NOINDEX] [COMMENT 'text'], …
@@ -1694,7 +1915,18 @@ allow otherwise streamable queries to stream.
   `CREATE TABLE [IF NOT EXISTS] t AS SELECT …` (column names and types come
   from the query; every indexable column is indexed),
   `DROP TABLE [IF EXISTS] t [, …] [CASCADE | RESTRICT]`,
-  `CREATE SCHEMA [IF NOT EXISTS] s`,
+  `CREATE SCHEMA [IF NOT EXISTS] s` (as in PostgreSQL, a name beginning with
+  lower-case `pg_`, including `pg_catalog` and `pg_temp`, is refused with
+  SQLSTATE `42939` even with `IF NOT EXISTS`, and so is a `CREATE TABLE`, `CREATE
+  TABLE … AS`, view, sequence or Arrow ingestion that would add such a schema; a
+  `pg_` schema created by an earlier release stays readable, writable and
+  droppable; `redis_live` and `redis_foreign` are reserved and read-only, though
+  with `adbc.redis.live_tables=true` `redis_live` exists and `IF NOT EXISTS`
+  accepts it; `information_schema` always exists; managed tables, views and sequences cannot
+  be created in `redis_live`; live schemas also support
+  `ALTER SCHEMA s RENAME TO n`; live tables support `CREATE TABLE … [WITH (prefix
+  = '…')]` and `CREATE TABLE … AS SELECT`, `DROP TABLE` as unregister and
+  `ALTER TABLE … RENAME TO`; see [live schemas](live-hash-tables.md#live-schemas-and-sql-ddl)),
   `CREATE [OR REPLACE] VIEW [IF NOT EXISTS] v [(cols)] AS SELECT …`,
   `DROP VIEW [IF EXISTS] v [, …] [CASCADE | RESTRICT]`,
   `ALTER VIEW [IF EXISTS] v RENAME TO w` (`ALTER TABLE v RENAME TO w` also
@@ -2088,8 +2320,7 @@ allow otherwise streamable queries to stream.
     name] PRIMARY KEY (cols)` and `ADD COLUMN … PRIMARY KEY` make the key's
     columns `NOT NULL`, checking every row first as `SET NOT NULL` does
     (see "Primary keys" under Constraints below). `DROP CONSTRAINT` removes
-    a `CHECK` or the primary key; `UNIQUE` and `FOREIGN KEY` constraints
-    aren't kept, so it can't name them.
+    a `CHECK`, primary key, `UNIQUE` or `FOREIGN KEY` declaration.
 - `COMMENT ON {TABLE | VIEW | COLUMN} name IS 'text' | NULL`, as in
   Postgres (dbt's `persist_docs` runs it). A column is named `t.col`,
   `schema.t.col` or `redis.schema.t.col`, and names resolve as elsewhere
@@ -2160,10 +2391,17 @@ allow otherwise streamable queries to stream.
   - The default is checked when it is defined: it may not read columns or
     use subqueries, parameters, aggregates, `GROUPING` or window functions,
     its function calls are checked as in a query (`DEFAULT nosuchfunc(NULL)`
-    is `function nosuchfunc(unknown) does not exist`), and it must convert
-    to the column's type and fit its length (`INTEGER DEFAULT 'abc'` and
-    `VARCHAR(3) DEFAULT 'abcd'` are errors then).
-    `DEFAULT NULL` is the same as no default.
+    is `function nosuchfunc(unknown) does not exist`), and its result type
+    must be assignable to the column. Unknown string literals and explicit
+    typed literals are parsed then (`INTEGER DEFAULT 'abc'` is an error).
+    Computed value errors, numeric precision/width and string-length checks
+    are deferred: `INTEGER DEFAULT 1/0` and `VARCHAR(3) DEFAULT 'abcd'` can be
+    defined and fail when their default is used. Explicit values or NULLs
+    bypass that default. SQL planning checks referenced immutable constants,
+    so an omitted default can still fail for `INSERT … SELECT … WHERE FALSE`.
+    `ADD COLUMN … DEFAULT` evaluates/materializes its default immediately.
+    `DEFAULT NULL` is the same as no default; nontrivial typed NULL
+    conversion expressions retain their stored SQL/type identity.
   - It is computed once per statement (or bulk ingest), so all the rows of
     a statement get the same `CURRENT_TIMESTAMP` / `NOW()` /
     `CURRENT_DATE`, the statement's time. A volatile default (`RANDOM()`)
@@ -2171,7 +2409,9 @@ allow otherwise streamable queries to stream.
   - `information_schema.columns.column_default` and `GetObjects`'
     `xdbc_column_def` show the default as written, except that a local-time
     literal is stored as its instant (see Session time zone). `CREATE TABLE
-    … AS` copies values, not defaults
+    … AS` copies values, not defaults. Retained-default literal typing
+    during some `ALTER COLUMN … TYPE` conversions remains tracked in
+    [#484](https://github.com/redis/redis-adbc-driver/issues/484)
 - String lengths, as in Postgres:
   - **Types:** `VARCHAR(n)` (also `CHARACTER VARYING(n)`, `CHAR VARYING(n)`
     and `NVARCHAR(n)`) holds at most `n` characters. `CHAR(n)` (also
@@ -2248,10 +2488,26 @@ allow otherwise streamable queries to stream.
     (cols)`, `WITH (…)`, `USING INDEX TABLESPACE name`) and `DEFERRABLE` /
     `INITIALLY DEFERRED` are accepted and mean nothing.
   - **Not enforced:** `UNIQUE` and `FOREIGN KEY` / `REFERENCES` are
-    accepted and ignored. Nothing is kept, so duplicate values and rows
-    without a parent are inserted, the referenced table needn't exist, and
-    `GetObjects` doesn't list them. Nor is the uniqueness of a `PRIMARY KEY`
-    enforced (see "Primary keys" below).
+    retained as declaration metadata in ADBC `GetObjects`, with ordered local
+    columns and ordered referenced-column usage when resolvable. Duplicate
+    values and rows without a parent are inserted; referential actions and
+    deferral clauses have no effect. The referenced table needn't exist.
+    References bind the target identity and column fields when resolvable,
+    follow table/column renames and managed rekeying, and never retarget a
+    replacement table or column that reuses a name, including same-name columns
+    supplied by Arrow replacement. Arrow append preserves declarations; Arrow
+    replacement defines a fresh schema and removes its own old declarations.
+    Missing targets, missing
+    referenced columns, and declarations whose target was dropped have NULL
+    referenced-column usage. Unresolved references stay unresolved until the
+    constraint is recreated. Dropping a local column removes its declarations;
+    `DROP CONSTRAINT` removes them by name; `TRUNCATE` keeps them. Existing
+    metadata predating declaration retention cannot recover declarations
+    previously discarded: recreate those constraints. These declarations do
+    not create unique indexes and are not yet listed in SQL
+    `information_schema`/`pg_constraint`. Nor is the uniqueness of a
+    `PRIMARY KEY` enforced. Integrity enforcement remains tracked in
+    [#114](https://github.com/redis/redis-adbc-driver/issues/114).
   - **`CHECK`, when written:** the expression is checked as in Postgres. It
     may read the table's columns (`col`, `t.col` or `schema.t.col`, see
     "Names" below) but not `__rowid` or another table, may not use
@@ -2983,10 +3239,30 @@ allow otherwise streamable queries to stream.
     summing doubles in that order used to give a different last digit from
     one run to the next. Postgres also adds doubles one by one, in its plan's
     order.
-    - `SUM` of integers is `BIGINT` and fails (`integer overflow in SUM`)
-      only if the total doesn't fit, and `SUM` of decimals is exact at
-      their scale. `AVG` (`DOUBLE PRECISION`) is the exact mean, rounded
-      once, also for integers beyond 2^53 and for decimals
+    - `SUM` of `SMALLINT` and `INTEGER` is `BIGINT` and fails (`integer
+      overflow in SUM`) only if the total doesn't fit. `SUM` of `BIGINT` is
+      `NUMERIC(38,0)`: fewer than 2^63 values sum to less than 2^126, below
+      10^38. `SUM` of `NUMERIC(p,s)` is exact at its scale, `NUMERIC(min(76,
+      max(38, p + 19)), s)`. `AVG` of integers and decimals is the exact
+      mean, rounded once to scale S = max(16, s), as `NUMERIC(d + S, S)`
+      (at most 76 digits), where d is the input's integer digits: 5, 10 and
+      19 for `SMALLINT`, `INTEGER` and `BIGINT`, and p - s for
+      `NUMERIC(p,s)`. A mean is never larger than the largest input, so it
+      fits. These are Arrow decimal128 up to 38 digits: `SUM(BIGINT)`, `AVG`
+      of integers, and `AVG(NUMERIC(p,s))` with d + S ≤ 38 (p - s ≤ 22 when
+      s ≤ 16). `AVG` of doubles
+      is `DOUBLE PRECISION`. `SUM` and `AVG` of an unconstrained decimal
+      expression (such as a division) are `NUMERIC` and `NUMERIC(76,16)`
+    - **Upgrading from v0.0.32 and earlier:** `SUM(BIGINT)` was
+      `NUMERIC(76,0)` and `AVG` of integers and decimals `NUMERIC(76,s)`,
+      both Arrow decimal256, which readers whose decimals stop at 128 bits
+      (DuckDB) can't import. Only the declared precision is narrower; values
+      and scales are the same ([#823](https://github.com/redis/redis-adbc-driver/issues/823)).
+      Tables created with `CREATE TABLE … AS` keep the types they were
+      created with. Views keep the column types they stored, which
+      `GetTableSchema`, `GetObjects` and `information_schema.columns`
+      report, while queries over them use the narrower types; `CREATE OR
+      REPLACE VIEW` stores the new ones
     - Doubles: a NaN, or both infinities, make `SUM` and `AVG` NaN, and one
       infinity makes them that infinity, as adding them in any order would;
       the variances are then NaN, as in Postgres. A finite sum beyond the
@@ -3093,9 +3369,9 @@ allow otherwise streamable queries to stream.
   - `QUALIFY` filters on window results and may use output aliases
     (`QUALIFY ROW_NUMBER() OVER (PARTITION BY k ORDER BY ts DESC) = 1`)
   - Result types: `BIGINT` for `ROW_NUMBER`, `RANK`, `DENSE_RANK`, `NTILE` and
-    `COUNT`; `DOUBLE PRECISION` for `PERCENT_RANK`, `CUME_DIST` and `AVG`
-    (`INTERVAL` for intervals); the argument's type for `MIN`, `MAX` and the
-    offset functions; the other aggregates as with `GROUP BY`
+    `COUNT`; `DOUBLE PRECISION` for `PERCENT_RANK` and `CUME_DIST`; the
+    argument's type for `MIN`, `MAX` and the offset functions; `SUM`, `AVG`
+    and the other aggregates as with `GROUP BY`
   - As in `ORDER BY`, NULLs sort last with `ASC` and first with `DESC`. Rows that tie on the window's
     `ORDER BY` keep their input order
 - Dates, times and timestamps become text (`CAST(x AS VARCHAR)`, `||`,
@@ -3255,6 +3531,39 @@ allow otherwise streamable queries to stream.
   negative: `ROUND(1250, -2)` is 1300), `FLOOR`, `CEIL` / `CEILING`, `MOD` / `%`,
   `POWER` / `POW`, `SQRT`, `CBRT`, `LN`, `LOG(x)` (base 10) / `LOG(b, x)`,
   `LOG10`, `EXP`, `SIGN`, `ABS`, `PI()`, `RANDOM()`
+  - `SETSEED(double precision)` sets the current connection's pseudorandom
+    stream from a finite seed in `[-1,1]`; an invalid seed gives `22023` and a
+    NULL seed leaves the stream unchanged. Its logical result is PostgreSQL
+    `void`, represented as a non-NULL empty Arrow string (or NULL for a NULL
+    input). `PG_TYPEOF` reports `void`; the pseudo-type cannot be stored as a
+    table/view column. Explicit text conversion is available.
+  - `RANDOM_NORMAL([mean double precision [, stddev double precision]])`
+    samples a normal distribution, with defaults 0 and 1. The `mean` and
+    `stddev` named arguments also work. Both it and `RANDOM()` consume the same
+    session stream; repeating a seed and the same ordered calls repeats that
+    stream. Negative standard deviations and IEEE special-value arithmetic
+    follow PostgreSQL. NULL arguments return NULL without drawing. These are
+    pseudorandom functions, not cryptographic random generators.
+  - Seeded uniform draws follow PostgreSQL 18's generator exactly. Normal draws
+    use its Box-Muller algorithm; final floating-point bits may vary between
+    Go math and the server's platform C library. Range-taking PostgreSQL
+    `RANDOM` overloads remain part of the wider
+    [#110](https://github.com/redis/redis-adbc-driver/issues/110) scope.
+  - `FACTORIAL(bigint)` returns an exact `NUMERIC(76,0)` (Arrow decimal256).
+    Smallint/integer inputs widen to bigint; unknown quoted literals use bigint
+    input syntax. Typed numeric, floating and text arguments give `42883`, even
+    when NULL. Integer NULL gives numeric NULL. Values 0 through 56 are exact;
+    negatives give `22003`. Results above 56! exceed this driver's 76-digit
+    numeric representation and give `22003`: PostgreSQL accepts through 32177!,
+    so this remains an explicit compatibility limit under
+    [#110](https://github.com/redis/redis-adbc-driver/issues/110).
+  - `MIN_SCALE(numeric)` returns the minimum fractional digits needed to
+    represent a finite value, as an `INTEGER` (Arrow int32):
+    `MIN_SCALE(1.23000)` is 2, and zero/integer values return 0. Integer
+    arguments convert implicitly; unknown numeric string literals are parsed
+    exactly. Typed text and floating arguments give `42883`, including typed
+    NULLs; a numeric NULL gives NULL. Numeric NaN/infinity remain unsupported
+    ([#362](https://github.com/redis/redis-adbc-driver/issues/362)).
   - `ROUND(x)` rounds floating inputs half to even, preserving negative
     zero; floating-to-integer casts use the same rule. Integer and `NUMERIC`
     rounding remains half away from zero. The two-argument floating
@@ -3300,6 +3609,28 @@ allow otherwise streamable queries to stream.
     [, fill])`, `REPLACE`, `REVERSE`, `REPEAT`, `INITCAP`, `MD5`,
     `STARTS_WITH`, `SPLIT_PART(s, delim, n)` (a negative `n` counts from
     the end)
+  - `NORMALIZE(text [, NFC | NFD | NFKC | NFKD])` applies Unicode 16
+    normalization, matching PostgreSQL 18; the default is NFC. The form is a
+    bare keyword. Use `pg_catalog.normalize(text, form_text)` for a dynamic text
+    form; form names are case-insensitive. Long combining sequences preserve
+    their characters without inserting stream-safe separators.
+  - `text IS [NOT] [NFC | NFD | NFKC | NFKD] NORMALIZED` tests Unicode 16
+    normalization and returns BOOLEAN (Arrow boolean). NFC is the default;
+    NOT negates the result while preserving NULL. The ordinary function
+    `IS_NORMALIZED(text [, form_text])` accepts case-insensitive form names,
+    including a dynamic text form. It shares NORMALIZE's text signatures,
+    fixed CHAR coercion and Unicode version/long-sequence behavior.
+  - `UNISTR(text)` decodes `\XXXX`, `\+XXXXXX`, `\uXXXX` and `\UXXXXXXXX`
+    Unicode escapes, adjacent UTF-16 surrogate pairs and `\\` for a literal
+    backslash. It leaves ordinary Unicode characters intact and does not
+    rescan decoded characters. Malformed escapes/pairs give `42601`;
+    zero/out-of-range code points give `22023`.
+  - `NORMALIZE` and `UNISTR` return text (Arrow string), preserve NULL and take
+    fixed CHAR values without trailing padding. Incompatible typed arguments,
+    including typed NULLs, give `42883`; invalid normalization forms give
+    `22023`. Unreachable CASE value errors stay unevaluated. DEFAULT
+    definitions validate types without executing these functions; value errors
+    occur when the default is used (see Column defaults above).
   - `REGEXP_REPLACE(s, pattern, replacement [, start [, n]] [, flags])`
     replaces the first match, or all of them with flag `g`; with Postgres
     16's `start` and `n`, the `n`-th match from `start` (all of them if `n`
@@ -4119,12 +4450,14 @@ allow otherwise streamable queries to stream.
     | `client_encoding` | Only `UTF8` (`UTF-8`, `UNICODE`) | `UTF8` |
     | `application_name` | Any; not used | `''` |
     | `standard_conforming_strings` | Only `on`: `'…'` strings don't treat backslashes as escapes | `on` |
-    | `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout` | Milliseconds, or a number with a unit (`us`, `ms`, `s`, `min`, `h`, `d`), shown as Postgres shows them (`5s`, `1500ms`). Not enforced: there is no statement timeout (and there are no locks or transactions) | `0` |
+    | `statement_timeout` | Total SQL/Arrow deadline. Milliseconds when unitless, or units `us`, `ms`, `s`, `min`, `h`, `d`; `0` is unlimited. See [Timeouts](#timeouts) for option precedence | Connection default, initially `15min` |
+    | `lock_timeout`, `idle_in_transaction_session_timeout` | Same SQL duration syntax. Accepted and shown; there are no locks or transactions | `0` |
     | `extra_float_digits` | -15 to 3; no effect, as results are Arrow values, not text | `1` |
     | `DateStyle` | Only the `ISO` style, with an order `MDY`, `DMY` or `YMD`, which has no effect (only ISO dates are read) | `ISO, MDY` |
     | `IntervalStyle` | Only `postgres`, the format of intervals cast to text | `postgres` |
 
     The same settings through ADBC options are not supported, other than
+    `statement_timeout` (see [Timeouts](#timeouts)),
     the current schema and the time zone (`adbc.redis.time_zone`).
 - One-dimensional `ARRAY[...]` expressions, `ARRAY_AGG` (including ORDER BY),
   `ANY` / `SOME` / `ALL` comparisons against arrays, `ARRAY_LENGTH` and
@@ -4302,7 +4635,19 @@ settings, the current database/role, functions, access methods and collations.
 `pg_tables`, `pg_views`, `pg_matviews`, `pg_indexes` and `pg_stat_user_tables`
 are also available. Unsupported domains, enums, inheritance,
 dependencies and rewrite rules have empty typed catalogs. `pg_stat_user_tables`
-reports live indexed row counts; cumulative PostgreSQL statistics are unavailable.
+reports each table's live row count in `n_live_tup`; cumulative PostgreSQL
+statistics are unavailable. For a managed table it counts the statement's
+visible rows from its pinned snapshot directories, the rows relation sizes
+measure: the newest version of each row, without deleted rows. One published
+segment without an overlay returns the row count its directory was validated
+against, without reading rows. This holds in Flex mode too. On RAM, unmanaged,
+live and temporary tables keep the count of their index's documents, one
+FT.AGGREGATE each; for a temporary table that count can differ from
+`count(*)`. Flex mode refuses that aggregate, so there every other table counts
+the rows its `SELECT count(*)` reads. For an unmanaged table that is a SCAN of
+its prefixes, singleton INKEYS membership and a read of each member HASH, with
+that count's cost and permissions. For a live table it is a SCAN of its prefix
+and a read of each HASH directly under it.
 Catalog names are searched implicitly before the current schema.
 
 OID aliases (`oid`, `regclass`, `regtype`, `regproc`, `regnamespace`) support
@@ -4314,7 +4659,11 @@ Privilege compatibility functions return true; Redis ACLs still authorize each
 operation. `pg_get_serial_sequence` returns the owned sequence name, or NULL without one.
 Relation-size functions measure Redis HASH memory (requiring `+memory|usage`);
 `pg_total_relation_size` includes the search-index memory reported by FT.INFO.
-These are Redis bytes rather than PostgreSQL disk pages. Physical search indexes use the access-method
+These are Redis bytes rather than PostgreSQL disk pages. For a managed table
+they sum the HASHes of the statement's visible rows, read from its pinned
+snapshot directories: the newest version of each row, without deleted rows or
+older versions, and each segment's index once. This holds in Flex mode too
+([#828](https://github.com/redis/redis-adbc-driver/issues/828)). Physical search indexes use the access-method
 name `redis_search`; primary-key metadata retains the documented unenforced
 uniqueness semantics.
 
@@ -4323,12 +4672,12 @@ library with `go/validation/check_catalog_reflection.py`: schemas, tables,
 views, columns, defaults, comments, composite primary keys, indexes and CHECKs.
 
 `pg_catalog.f(...)` resolves built-in calls. `version()` returns
-`PostgreSQL 16.0 (Redis ADBC driver)`, `current_database()` returns `redis`,
+`PostgreSQL 18.0 (Redis ADBC driver)`, `current_database()` returns `redis`,
 `current_schema()` returns the connection's selected schema, and `current_user`,
 `session_user`, `user` and `current_role` return its configured Redis ACL user
 (or `default`). `pg_typeof` reports the PostgreSQL type name.
 `current_setting` and `set_config` use the same settings as SET/SHOW. Read-only
-values are `server_version=16.0`, `server_version_num=160000`,
+values are `server_version=18.0`, `server_version_num=180000`,
 `transaction_isolation=read committed`, `max_identifier_length=63`,
 `server_encoding=UTF8`, `integer_datetimes=on`, and `is_superuser=off`.
 These are client compatibility values; the driver remains autocommit-only.
@@ -4343,37 +4692,51 @@ before opting in; unsupported CUDA operations return errors without fallback.
 
 | Option | Level | Meaning |
 |-|-|-|
+| `adbc.redis.flex` | database (connection: read-only) | `auto` (default) detects Search on Flex when each connection opens and uses [Flex mode](redis-flex.md#selecting-the-mode) there, default mode elsewhere; a definitive result is kept for the database handle. `true` forces Flex mode and `false` default mode, without detection. A connection reports the mode it uses, `true` or `false`. |
+| `adbc.redis.live_tables` | database, connection | `false` by default. Enables registered live HASH tables in `redis_live`, including SQL SELECT/INSERT/UPDATE/DELETE/MERGE and Arrow append/create-or-append over original keys. Creation and dedicated replacement require explicit `ingest.live_source` configuration and replacement consent. See [live HASH tables](live-hash-tables.md). |
+| `adbc.redis.schema_ownership` | database, connection | `managed` by default. `live` makes SQL `CREATE SCHEMA` create a [live schema](live-hash-tables.md#live-schemas-and-sql-ddl) for live registrations; it requires `adbc.redis.live_tables=true` and the `redis` catalog. Existing schemas keep their ownership. |
+| `adbc.redis.ingest.live_source` | statement | JSON application prefix and optional field encodings for live Arrow creation. Dedicated replacement also requires exact current index identity and schema/table, exclusive quiescence, TTL-loss and index-reset consent. Persists until cleared. See [live ingestion](live-hash-tables.md#write-arrow-data-to-live-hashes). |
 | `adbc.redis.statement_snapshots` | database, connection | Always `true` for managed tables. Explicit `true` is accepted; `false` is rejected. See [snapshots](snapshots.md). |
 | `adbc.redis.read_snapshot_action` | connection, write-only | `acquire` binds one read-only managed catalog view across metadata and sequential SELECTs; `release` unbinds while existing readers retain their view. Native connection only. See [shared read snapshots](shared-read-snapshots.md). |
 | `adbc.redis.read_snapshot_status` | connection, read-only | JSON `state`, `generation` and `deadline` while valid, or `state=unbound`. Unavailable bound views return an error. No attachment capability is exported. |
 | `adbc.redis.read_snapshot_retention_ms` | connection | String or int64 milliseconds, 120000–3600000; default 900000. Set while unbound; fixed lifetime includes discovery and active reads. |
 | `adbc.redis.foreign_indexes_refresh` | connection, write-only | Set `true` to refresh managed copies or unmanaged schema registrations, per selected mode and index. Does not modify source HASHes/indexes. |
-| `adbc.redis.stream_required` | statement | `false` (default) permits existing materializing fallback. `true` requires an unordered incremental managed-table/key-source SELECT or UNION ALL, rejecting blocking plans and fallback before execution. See [policy and limits](arrow-interoperability.md#streaming-inventory). |
+| `adbc.redis.stream_required` | statement | `false` (default) permits existing materializing fallback. `true` requires an eligible unordered incremental managed/live-table SELECT, bounded managed DISTINCT, or managed UNION ALL, rejecting blocking plans and fallback before execution. See [policy and limits](arrow-interoperability.md#streaming-inventory). |
 | `adbc.redis.extension_policy` | statement | `reject` (default) or explicit `storage` normalization for top-level allowlisted `arrow.uuid`/`arrow.json` fields. Canonical SQL schemas persist; unknown/nested semantics reject. See [extension policy](arrow-interoperability.md#explicit-extension-storage-normalization). |
 | `adbc.redis.result_layouts` | statement | JSON map of exact result names to explicit physical Arrow layouts; SQL/table schemas remain canonical. See [layout contract](arrow-interoperability.md#explicit-result-layouts). |
-| `uri` | database | `redis://[user:pass@]host:port/db`, or `rediss://…` for TLS, with go-redis's query parameters (see [URI parameters](#uri-parameters)) |
+| `uri` | database | `redis://user:pass@host:port/db` (or set both credential options), or `rediss://…` for TLS, with go-redis's query parameters (see [URI parameters](#uri-parameters)) |
 | `adbc.redis.tls_ca_file` | database | PEM file supplying exclusive TLS trust roots for new `rediss://` connections, including cluster nodes. Empty (default) uses system roots. Requires certificate verification; each partition worker supplies its own local path. |
-| `username`, `password` | database | Credentials (override the URI) |
+| `username`, `password` | database | Explicit ACL username and password required; credentials override the URI |
 | `adbc.redis.address`, `adbc.redis.db` | database | Used when no URI is given |
 | `adbc.redis.cluster` | database | `auto` (default) / `true` / `false`: OSS Cluster API client or single endpoint |
 | `adbc.redis.default_schema` | database | Schema for unqualified names (default `public`). `SET search_path` and the ADBC current schema change it for one connection; `RESET search_path` goes back to it |
+| `adbc.redis.hash_batch_reads` | database (connection readback) | `false` (default) retains per-row `HMGET` pipelines. `true` opts into bounded `FCALL_RO` projected reads for pinned, published managed RAM rows. The EC2 experiment regressed broad reads, so batching is experimental and opt-in. External rows, Flex, writers and maintenance retain the existing reader. See [bounded HASH reads](hash-batch-reads.md). |
 | `adbc.redis.aggregate_pushdown` | database, statement | `exact` / `all` / `none` |
-| `adbc.redis.query_workers` | database | Per-query ceiling: `auto` (default) permits measured exploration up to `min(32, 2 × GOMAXPROCS)`; explicit values are 1 through 32. Eligible ungrouped COUNT/SUM/AVG/MIN/MAX over direct columns on driver-owned tables scan disjoint row-ID ranges. The shared worker budget may grant fewer workers. DISTINCT, FILTER, grouped queries, complex expressions and small tables retain the serial path. Exact SUM/AVG results are preserved. Each worker owns a cursor and bounded pages. |
-| `adbc.redis.query_worker_budget` | database | Maximum active eligible aggregate scan/reduce workers across connections opened from this database handle. `auto` (default) starts at `min(32, GOMAXPROCS)` workers and adapts from completed scan measurements; a positive integer sets an explicit budget. A lone query can use the learned budget up to its ceiling. Explicit budgets remain fixed shared limits; automatic per-query grants still learn within them. Setting both options explicitly selects fixed allocation. FIFO admission assigns available tokens fairly to queued queries; no query starts without at least one token. Grants last until the query's workers finish, including error/cancellation cleanup. Lowering capacity constrains future grants without preempting running workers. |
+| `adbc.redis.query_workers` | database | Per-query ceiling: `auto` (default) permits measured exploration up to `min(32, 2 × GOMAXPROCS)`; explicit values are 1 through 32. In Flex mode (detected, or `adbc.redis.flex=true`) the unset default is 32 ([Flex](redis-flex.md#statement-snapshot-implementation)). Eligible ungrouped COUNT/SUM/AVG/MIN/MAX over direct columns on driver-owned tables scan disjoint row-ID ranges. Native managed Flex/nonindexable/high-ID layouts use exact immutable directory ranges with full predicate rechecks and newest-version/tombstone resolution, or on Flex a Search filter's complete candidates when they fit the shared candidate budget, with the same rechecks; Search-safe layouts retain their existing path. The shared worker budget may grant fewer workers. DISTINCT, FILTER, grouped queries, complex expressions and small tables retain the serial path. Exact SUM/AVG results are preserved. Each worker owns a cursor and bounded pages. |
+| `adbc.redis.query_worker_budget` | database | Maximum active eligible aggregate scan/reduce workers across connections opened from this database handle. `auto` (default) starts at `min(32, GOMAXPROCS)` workers and adapts from completed scan measurements; a positive integer sets an explicit budget. In Flex mode (detected, or `adbc.redis.flex=true`) the unset default is a fixed budget of 32. A lone query can use the learned budget up to its ceiling. Explicit budgets remain fixed shared limits; automatic per-query grants still learn within them. Setting both options explicitly selects fixed allocation. FIFO admission assigns available tokens fairly to queued queries; no query starts without at least one token. Grants last until the query's workers finish, including error/cancellation cleanup. Lowering capacity constrains future grants without preempting running workers. |
 | `adbc.redis.query_workers_active`, `adbc.redis.query_workers_queued` | database or connection, read-only | Current shared active worker grants and number of queries waiting for admission. `query_worker_budget` also reads the currently resolved budget on either handle. |
 | `adbc.redis.query_workers_last_grant` | connection, read-only | Worker grant for this connection's most recently admitted eligible aggregate, or 0 before its first admission. `query_workers` reads the per-query ceiling, which can be larger than the grant. |
 | `adbc.redis.query_worker_tuning` | database or connection, read-only | JSON snapshot: effective shared budget, target and retained workers, latest candidate, comparison phase, cached models, exploration ceiling, completed observations, last measured signals, and reason for the most recent allocation decision. See [worker autotuning](../docs/worker-autotuning.md). |
 | `adbc.redis.rename_rekey` | database, connection | `false` (default): `RENAME TO` only changes metadata. `true`: it also moves the rows and index to the new name's keys, in time proportional to the number of rows, and the table refuses changes meanwhile (see `ALTER TABLE`). The connection option overrides the database's |
+| `adbc.redis.unconstrained_numeric` | database, connection | Empty (default), or a `NUMERIC(p,s)` (also `DECIMAL`/`DEC`, with an explicit precision from 1 to 76) that top-level result columns of unconstrained `NUMERIC` type get, as if cast to it: `ExecuteSchema` describes them, batches and partitions use it, values round to its scale, and more than `p` digits fail with `22003`. Reading it gives `NUMERIC(p,s)`. The connection option overrides the database's; see [Supported SQL](#supported-sql) |
+| `adbc.redis.statement_timeout` | database, connection, statement | Total SQL/Arrow deadline in every ownership mode. Durations or seconds; `0` unlimited; default `15m`. Statement override > SQL session > connection/database default. See [Timeouts](#timeouts) |
 | `adbc.redis.read_timeout` | database, connection | How long the client waits for each reply: `30s`, `10m`, … or a number of seconds; `0` for no timeout. Default `5m`, or the URI's `read_timeout` (see [Timeouts](#timeouts)). The connection option overrides the database's |
 | `adbc.redis.write_timeout` | database, connection | How long the client waits to send each command, in the same format. Default: the read timeout, or the URI's `write_timeout` |
 | `adbc.redis.ingest.index_columns` | statement | Comma-separated columns to index on bulk ingest (`*` = all indexable) |
+| `adbc.redis.ingest.unmanaged_source` | statement | JSON application prefix/index and optional encodings for unmanaged creation; dedicated `replace` requires [explicit destructive consent](unmanaged-arrow-replace.md). Empty clears. |
 | `adbc.redis.stream_results` | database, statement | `true` (default): [stream](#streamed-results) the results of queries that can be. `false`: build every result whole before `ExecuteQuery` returns. The statement option overrides the database's |
 | `adbc.redis.stream_batch_rows` | database, statement | Rows per record batch of a streamed result (default 65,536). A result that fits in the first batch is returned whole. Also an integer option on the statement |
+| `adbc.redis.backend` | database | `native` (default, go-redis) or `arrow` (direct RESP3 with module-backed HASH scans for managed, live, and unmanaged tables). See [Arrow database backend](sdlc/changes/arrow-backed-scans/spec.md#database-backend). |
+| `adbc.redis.arrow_compute` | statement | Omit to let eligible managed segment reductions and indexed candidate pruning run automatically on the Arrow backend. Use `true` to also enable broader module compute and coalesced reads. An explicit `false` disables both. |
+| `adbc.redis.scan_transport` | statement | `native` (default on the native backend) or `arrow` for module-backed HASH reads used by eligible SQL SELECT statements. See [Arrow-backed scans](sdlc/changes/arrow-backed-scans/spec.md). |
+| `adbc.redis.arrow_scan_metrics` | statement, read-only | JSON counters for Arrow pages, rows, IPC bytes, cumulative request nanoseconds, and decode nanoseconds for the latest SELECT. Read after the final fetch. |
+| `adbc.redis.arrow_search_table` | statement | JSON binding for an application-owned HASH or JSON index. SELECT uses direct RESP3 and returns Arrow batches. Empty disables it. See [SQL reads through ARROW.SEARCH](arrow-search-select.md). |
 | `adbc.redis.ipc.input` | statement | Absolute local regular-file path for native Arrow IPC ingestion; empty disables. Requires an ingest target and ExecuteUpdate (C ExecuteQuery with NULL output). See [IPC contract](../docs/arrow-ipc.md). |
 | `adbc.redis.ipc.output` | statement | Absolute new local file path for native SELECT-to-IPC export; empty disables. Existing files are not replaced. See [IPC contract](../docs/arrow-ipc.md). |
 | `adbc.redis.ipc.format` | statement | `stream` (default) or `file`, for native IPC input/output. |
 | `adbc.redis.stream_batch_bytes` | database, statement | Optional accounted-byte ceiling per streamed batch (default 0: disabled); complements the row ceiling. One oversized row progresses; cursor-page overshoot and allocator/consumer memory are outside this budget. See streaming accounting above. Also an integer option on the statement |
-| `adbc.redis.partition_count` | statement | Maximum partitions returned by `ExecutePartitions`: integer or string from 1 to 1024 (default 8). Splits allocated internal row-ID ranges; does not set concurrency or guarantee equal row counts. See [ADBC partitioned reads](#adbc-partitioned-reads). |
+| `adbc.redis.partition_source_mode` | statement | `managed` (default), `live_hash`, or `unmanaged`. The explicit external-source modes select bounded raw-key hash buckets while source HASH values remain live and ownership is unchanged. Every worker repeats discovery. See [live HASH partitions](live-hash-tables.md#partitioned-reads-of-live-hashes) and [unmanaged partitions](unmanaged-partitions.md). Retained external-source mode combinations are rejected; Flex supports both external-source paths ([live HASH tables on Flex](redis-flex.md#live-hash-tables)). |
+| `adbc.redis.partition_count` | database, connection, statement | Maximum partitions returned by `ExecutePartitions`: integer or string from 1 to 1024 (default 8). Database defaults are copied into new connections; connection defaults into new statements; explicit statement overrides win. Later parent changes leave existing children/discovery/descriptors unchanged. Splits allocated internal row-ID ranges; does not set concurrency or guarantee equal row counts. See [ADBC partitioned reads](#adbc-partitioned-reads). |
 | `adbc.redis.partition_result_mode` | statement | `live` (default) or `retained`: bounded global execution and immutable final Arrow replay. See [retained results](../docs/retained-partition-results.md). |
 | `adbc.redis.partition_result_namespace` | database | Explicit tenant namespace for retained publication/replay; 1–64 ASCII letters/digits/underscores/hyphens. |
 | `adbc.redis.partition_reader_only` | database | `true` bypasses source bootstrap and refuses SQL/ingestion; requires a result namespace. Default `false`. |
@@ -4388,7 +4751,191 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.time_zone` | database, connection | The session time zone, with the values `SET TIME ZONE` takes (default `UTC`; see Session time zone), and what `RESET timezone` and `SET TIME ZONE DEFAULT` go back to. The connection option overrides the database's and replaces a `SET`'s value; reading it gives the current value, as `SHOW timezone` does |
 | `adbc.redis.temporary_objects` | connection, read-only | `true` while the connection owns at least one temporary table or view, otherwise `false`. The value is read from connection-local state without a Redis round trip, so a Flight server can decide whether it is safe to move a scan to another pooled connection. |
 | `adbc.redis.foreign_indexes` | database, connection | `false` (default); `true` imports application HASH indexes into `redis_foreign`, using the selected ownership mode. |
-| `adbc.redis.foreign_indexes_mode` | database, connection | `managed` (default) creates read-only copies; `unmanaged` registers live source HASHes with SQL INSERT/UPDATE/DELETE. Set before enabling discovery. Existing registrations cannot silently change modes. |
+| `adbc.redis.foreign_indexes_mode` | database, connection | `managed` (default) creates read-only copies; `unmanaged` registers live source HASHes with SQL INSERT/UPDATE/DELETE. Set before enabling discovery. Existing registrations cannot silently change modes; statements that name one in the other mode fail. |
+| `adbc.redis.foreign_indexes_discovery` | database, connection | When new application indexes are registered or imported: `open` (default) at connection open or when enabling `foreign_indexes`; `reference` only for the `redis_foreign` tables a statement, `GetTableSchema` or Arrow append names; `existing` never. See [when indexes are registered](#when-indexes-are-registered). |
+
+Eligible star joins and CTE reductions on the Arrow backend use compatible
+segment projections already published for the managed snapshot. The driver publishes
+projections only for tables configured by `REDIS_ARROW_SEGMENT_PROJECTION`.
+A projection lists fields as `schema.table:field1,field2,...`. The driver uses
+`ARROW.SEGMENT.PUT` for 2 to 16 fields. With a module that advertises
+`ARROW.SEGMENT.PUT.V2`, the same setting accepts up to 24 fields and uses V2
+for pages with more than 16. Before downgrading to a module with only the
+legacy writer, retire snapshot generations containing wide segments and
+recreate their projections with up to 16 fields. Put the
+integer or DATE ordering field first. Put an integer measure or key second
+when using the legacy scalar reducer. Join projections can use a string,
+DATE value, or decimal in that position. Projected fields support exact decimals up to
+precision 34 and scale 18. String group keys can use a dictionary within each
+page. Add a `:text` suffix to a string field in the projection specification
+for text with many distinct values, such as `public.orders:o_custkey,o_orderkey,o_comment:text`.
+These values may contain up to 128 UTF-8 bytes. Page size accounts for the
+worst-case size of this dictionary. Fresh Arrow ingest collects these fields from the
+validated rows, then publishes up to 256 ordered pages with the managed
+snapshot.
+The module can preaggregate the projected right side of an eligible LEFT
+equijoin with COUNT(column) and a LIKE or NOT LIKE filter. Supported patterns
+use ASCII literal characters and the percent wildcard. The driver merges
+partial counts and preserves unmatched left rows with zero counts.
+Set `REDIS_ARROW_SEGMENT_GROUP_COUNT=0` to disable this module path.
+An unfiltered correlated `EXISTS` or `NOT EXISTS` with a single integer
+equality can use `ARROW.SEGMENT.KEYSET` on a pinned projected table.
+When enough outer keys would require index probes, the driver builds an
+exact bitmap from bounded module batches and uses it for the rest of the
+statement. Set `REDIS_ARROW_SEGMENT_KEYSET=0` to disable bitmap builds.
+A flat inner join with a read-only CTE can check selective managed indexes
+before evaluating the CTE. A zero candidate count proves the join has no
+input rows, while an aggregate such as COUNT(*) still produces its result.
+Set `REDIS_ARROW_EARLY_EMPTY_JOIN=0` to disable this check.
+Compatible scalar fixed-point expressions and comparisons can be reduced
+directly on a published fact projection, including eligible grouped reductions.
+Large reductions can split projected pages across two module workers and merge
+the partial states before returning one Arrow result. The module setting
+`arrow.segment-parallel` controls this behavior and defaults to enabled.
+Compatible sibling scalar
+aggregates can share the same segment scan. Set
+`REDIS_ARROW_SEGMENT_FIXED_AGGREGATE=0` to disable the fact-only fixed-point
+path or `REDIS_ARROW_SEGMENT_COHORT=0` to disable shared scalar scans.
+Set `REDIS_ARROW_MANAGED_SEGMENTS=0` to disable segment reductions for the process.
+Set `REDIS_ARROW_SEGMENT_STAR_JOIN=0` to disable module-side star joins outside
+the CTE reductions. Set `REDIS_ARROW_SEGMENT_CTE=0` to disable just the CTE reductions.
+Compatible date-scoped reductions can share a segment scan when a deferred
+average is pending in the same statement. Set `REDIS_ARROW_SEGMENT_CTE_FUSION=0`
+to use separate scans. Set `REDIS_ARROW_STAR_RANGE_DEMAND=0` to disable
+automatic exact date-key range pruning for eligible Arrow star joins.
+Eligible equijoins can build and probe bounded hash tables for up to six
+projected relations on one shard. Six-relation plans require
+`ARROW.SEGMENT.TABLEJOIN.PLAN.V3`. The driver costs connected inner join
+orders with projected row counts, widths, distinct counts and skew. Supported
+LEFT joins keep their SQL order and preserve composite keys and NULL extension.
+The module intersects exact fact-facing inner join memberships before
+decoding probe measures. Sorted build keys can prune probe pages with
+verified single-column date or integer bounds. Bound filters on the leading
+field can also prune INNER build pages.
+Set `REDIS_ARROW_SEGMENT_MULTI_JOIN=0` to disable the multiway path,
+`REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING=0` to disable join page pruning, or
+`REDIS_ARROW_SEGMENT_SPARSE_PROBE=0` to keep only min/max pruning.
+
+The Arrow module can look up exact row positions for sparse integer-key joins,
+cache repeated join lookups for each dimension, and reduce independent probe
+pages across two workers. On modules advertising
+`ARROW.SEGMENT.TABLEJOIN.PLAN.V2`, the driver requests all three optimizations
+by default. Set `REDIS_ARROW_INDEXED_PROBE=0`, `REDIS_ARROW_JOIN_MEMOIZE=0`,
+or `REDIS_ARROW_PARALLEL_JOIN=0` to disable individual optimizations for
+comparison. The module uses its shared `arrow.segment-parallel` budget for
+parallel joins.
+For compatible multiway joins, the V2 program can also filter a projected
+string column by a bounded set of equality values.
+
+The V4 program can filter projected text with bounded `LIKE` and `NOT LIKE`
+patterns that use percent wildcards. Supported joins can group by up to
+eight fields, including exact fixed-point decimals. The planner can fold
+compatible derived projections so the module groups by Gregorian year and
+sums supported fixed-point expressions before returning the groups.
+
+For compatible two-table inner joins, V5 compares projected integer or date
+columns within each input and computes dictionary-backed conditional sums.
+SQL NULL conditions take the CASE ELSE branch. To disable this pushdown,
+set `REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS=0`. Probe page pruning also uses
+constant predicates against known page bounds. Set
+`REDIS_ARROW_SEGMENT_JOIN_PROBE_PREDICATES=0` to disable that pruning.
+
+For eligible correlated EXISTS and NOT EXISTS predicates, the module can
+compute the minimum and maximum witness values for the keys used by the
+outer rows in one batched projection scan. Compatible sibling subqueries share
+the scan. Set `REDIS_ARROW_SEGMENT_KEY_WITNESS=0` for comparison.
+
+Eligible grouped membership queries can reuse a typed per-key SUM as their
+join input. Set `REDIS_ARROW_REUSE_GROUPED_JOIN=0` to disable this rewrite.
+Eligible COUNT queries can preaggregate duplicate build keys or filtered
+LEFT join counts before probing. Set `REDIS_ARROW_SEGMENT_PREAGGREGATE=0` to
+disable those paths. Set `REDIS_ARROW_COLUMNAR_PROBE=0` to disable the serial
+typed probe for transient join consumers.
+Compatible grouped UNION ALL branches can reduce before concatenation.
+For an eligible UNION ALL of projected joins, the module computes partial
+COUNT and SUM groups per branch and the driver merges the groups across
+branches. Set `REDIS_ARROW_SEGMENT_TABLE_JOIN=0` or
+`REDIS_ARROW_SEGMENT_UNION_GROUPS=0` to disable those paths.
+
+The module can supply groups to windows over projected joins. Eligible
+two-table joins with integer or date group keys merge up to 65,536 groups
+and 131,072 aggregate states before the driver evaluates the windows.
+For inner joins feeding grouped windows, the driver can choose the build
+side using page bounds for applicable integer and date predicates.
+Managed snapshot statistics help choose the build side
+and identify selective indexed scans. Newly published projections also record
+frequencies of up to 16 common values for low-cardinality columns, so the
+planner can distinguish common equality predicates from rare ones.
+Set `REDIS_ARROW_PLAN_COST=0` to use the existing rule-based choices.
+Multiway joins also estimate bounded same-column literal `IN`/`OR` sets from
+recorded exact frequencies, counting duplicate alternatives once. Missing tail
+frequencies retain the earlier estimate. Set `REDIS_ARROW_SET_COST_STATS=0` to
+disable these set estimates; `set_cost_stats_enabled`, `order` and
+`estimated_rows_by_step` in execution diagnostics show the selected plan.
+Optional `managed_join_early_probes` metrics count execution membership checks
+reported by newer Arrow modules; older modules omit that receipt.
+
+Three further advisory join-cost switches use only complete bounded immutable
+distributions: `REDIS_ARROW_RANGE_COST_STATS` combines same-field integer/date
+bounds, `REDIS_ARROW_OR_COST_STATS` costs a two-column equality OR by union minus
+overlap, and `REDIS_ARROW_SET_PAIR_COST_STATS` costs correlated scalar/IN or
+IN/IN conjunctions. They follow the default-on optimization convention; `0`
+retains the prior estimate. `REDIS_ARROW_PLAN_COST` remains the master, and
+`REDIS_ARROW_PAIR_COST_STATS` also gates both multivariate extensions, while
+`REDIS_ARROW_SET_COST_STATS` additionally gates set pairs. Missing,
+truncated, inconsistent or unsupported statistics/expressions fall back. Separate
+factors are not an exact global cardinality model, and never filter rows or
+relax build/probe limits. Plan diagnostics expose `range_cost_filters`,
+`or_cost_filters` and `set_pair_cost_pairs`. Optional native diagnostics expose
+`managed_join_typed_group_memo_hits` and `managed_join_numeric_slot_reads` when
+supported by the module; old/malformed optional counters do not affect execution.
+
+Partitioned aggregate tuples prepare fixed source positions once. Set
+`REDIS_AGGREGATE_PREPARED_TUPLES=0` to retain per-row setup; diagnostics expose
+`prepared_tuple_layout`, `prepared_aggregate_tuples` and
+`reused_aggregate_group_keys`. Direct group-column reads retain the existing
+row evaluator during retained execution.
+
+Eligible prefix rollups can use exact interned IDs for up to eight integer,
+boolean, date, text or binary group columns. Each column dictionary holds at
+most 65,536 entries; unsupported types or a capacity/type fallback retain exact
+legacy keys and existing accumulated states. Set `REDIS_ROLLUP_INTERNED_KEYS=0`
+to disable it. `rollup_interned_rows`, `rollup_interned_merges` and
+`rollup_key_fallbacks` describe activation. A separate
+`REDIS_ROLLUP_PREPARED_INPUTS=0` switch disables prepared pure column products
+and optional zero-COALESCE inputs; `rollup_prepared_input_rows` counts successful
+prepared input evaluations. Both paths retain original numeric arithmetic,
+NULL behavior, group representatives and error order; retained execution keeps
+its existing evaluator and accounting. These optimizations apply to raw-row
+driver rollups. Native deepest-group reductions use their separate path and
+retain legacy finishing keys when dictionary IDs were not initialized.
+
+Optional companion-module metrics `managed_join_bloom_checks`,
+`managed_join_bloom_rejections` and `managed_join_broad_semijoin_rows_pruned`
+report membership work and exact build pruning. The build-pruning count describes
+logical rows once per prepared handle, including cache hits; it is not a count
+of repeated physical work. Old modules may omit these diagnostics. In the
+companion module, `arrow.segment-join-bloom-filter` defaults to yes and
+`arrow.segment-join-broad-semijoin` is opt-in (default no). Existing exact dense
+or sparse membership paths take precedence over Bloom filters.
+The [audited EC2 results](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/88f1556033a5df18ae9e10407156f30ee2f4f6ff/docs/performance/results/prepared-analytics-ec2-2026-12-13/README.md)
+separate targeted controls from essentially unchanged full-suite totals; prepared
+tuples activated only in the synthetic control under the tested TPC profile.
+
+Modules advertising `ARROW.SEGMENT.TABLEJOIN.PLAN.V7` can evaluate bounded
+cross-column text equality disjunctions inside eligible multiway aggregate
+joins (three to six relations). Each OR group must belong to one INNER
+relation; multiple groups combine with AND, with at most 16 total text leaves
+and 128 bytes per literal. NULL source values do not make a leaf true, while
+another true leaf still admits the row. Existing same-column IN uses its
+established path. Set `REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY=0` to retain ordinary
+execution; older module capabilities, unsafe shapes and missing explicit
+projection columns also retain fallback. The `managed_join_text_any_plans` scan
+metric and `text_any_groups` plan diagnostic identify the V7 path. This does
+not automatically publish columns missing from an existing projection.
+Eligible Arrow `IS NULL` predicates can use an existing verified missing-value
+index for fields in `REDIS_ARROW_NULL_INDEX_FIELDS`.
+Set `REDIS_ARROW_NULL_CANDIDATES=0` to disable these candidate reads.
 
 Aggregate worker tokens control concurrency; a token does not reserve a
 physical CPU. Connections should reuse one ADBC database handle to share
@@ -4655,6 +5202,14 @@ bound to localhost. The database is in RAM, with no replica or persistence.
 `SOFTWARE_API_PORT` (default 19443) and `SOFTWARE_DB_PORT` (default 6379)
 override host ports; set `REDIS_URI` for tests when changing the database port.
 The default Redis Software setup enables and verifies 4× QPF.
+`SOFTWARE_OSS_CLUSTER=1` creates the database with the OSS Cluster API instead,
+also with 4× QPF verified. Its single Software node advertises every slot at
+`127.0.0.1:<SOFTWARE_DB_PORT>`, so the driver and tests use a Cluster API
+client. The database listens on its published port, so `SOFTWARE_DB_PORT`
+defaults to 12000 in this mode and must be within 10000–19999. Run
+`make redis-down` before switching modes. Tests listed in
+[`cluster_api_known_failures.txt`](../scripts/cluster_api_known_failures.txt)
+fail on this fixture.
 
 ### Validation suite
 
@@ -4760,27 +5315,103 @@ It pulls the latest Software image and defaults to 1,024 MB total with 256 MB
 in RAM (25%); `FLEX_REDIS_VERSION` overrides the version for a new database.
 The cluster uses about 1.5 GB of memory and the image's trial license. Its
 "flash" is a directory inside the container, and its admin API (port 9443)
-listens on localhost only, with fixed test credentials.
+listens on localhost only, with fixed test credentials. Setup installs the
+fixture's test CA certificate for both the database proxy and the admin API, as
+`software-setup.sh` does, and checks the API with it before continuing. The ACL
+tests create users through that API. To run them against this database (named
+by `REDIS_URI`), also set `REDIS_SOFTWARE_API=https://localhost:<FLEX_API_PORT>`,
+`REDIS_SOFTWARE_CONTAINER` to the container's name and
+`SOFTWARE_ADMIN_PASSWORD=adbc-flex-test`.
 
 ```bash
 ./flex-setup.sh
 ```
 
-Flex remains unsupported (see [Server requirements](#server-requirements)).
-`TestFlexRefused` checks the older builds' refusal before writing metadata.
-On Software 8.2.6-25 / Redis 8.8 this test fails because the connection now
-succeeds; table creation still fails on unsupported `SORTABLE` fields. The test is skipped unless
-`REDIS_FLEX_URI` is set:
+Flex mode is the supported path on this database; default mode can't create
+tables there. `flex-setup.sh` writes the TLS, ACL-user URI to
+`build/flex-test.env`. The Flex tests are skipped unless `REDIS_FLEX_URI` is
+set, and they modify the database:
 
 ```bash
-REDIS_FLEX_URI=redis://localhost:12000/0 go test -count=1 -run TestFlex -v ./...
+source build/flex-test.env
+go test -count=1 -p 1 -race -run '^TestFlex' -v .
 ```
 
 Remove the cluster with `docker compose --profile flex down redis-flex`.
 Name the service: without it, `down` also removes the `redis` container.
 
-#### Verified local result
+#### The ordinary suite in Flex mode
 
+The `TestFlex*` tests cover Flex-specific paths only. On this database,
+`adbc.redis.flex=auto` puts every connection of the ordinary `REDIS_URI` suite
+in Flex mode, so that suite also checks that its default-mode plan assertions,
+refusals and fixtures hold there. `make test-flex-uri` (from `go`) runs it:
+
+```bash
+make test-flex-uri
+GO_TEST_RUN='^TestSQLTag' make test-flex-uri   # a selection
+```
+
+[`flex-uri-suite.sh`](../go/flex-uri-suite.sh) starts or reuses the fixture with
+`flex-setup.sh`, which installs the management API certificate, and verifies
+through the API that the database is Flex v2 (`bigstore_version` 2) with
+`search_on_bigstore`, noeviction and active 4x QPF. It then runs
+`go test -count=1` for the root package with `REDIS_URI`, `SSL_CERT_FILE`,
+`REDIS_SOFTWARE_API`, `REDIS_SOFTWARE_CONTAINER`, the admin credentials and
+`REDIS_RETAINED_CONTROL_PERSISTENCE=guaranteed`, and with `REDIS_FLEX_URI` and
+the snapshot URIs unset. The suite modifies the database.
+
+A new fixture for the suite gets 2 GiB with 512 MiB in RAM, and the runner
+refuses a reused one with less RAM. Search on disk reserves a write buffer for
+each index (3 MB) within 60% of the database's RAM, so `flex-setup.sh`'s default
+256 MiB fits about 51 live indexes. The suite reached that count while the
+indexes of dropped tables were still being reclaimed, and index creation failed
+for the tests that ran then. To use the suite's size for an existing fixture,
+remove it with `docker compose --profile flex down redis-flex` first: the sizes
+apply only when the database is created.
+
+The `TestSQLFlexPartitionedAggregate*` tests each read a 196,608-row table
+several times. Their time depends on the storage as well as on RAM. When the
+table doesn't fit the database's RAM for values (`max_ram_by_data_ratio`, which
+follows the data size), every read goes to flash at the storage's IOPS. More RAM
+alone doesn't avoid that on a mostly empty database. A run that takes tens of
+minutes there is slow, not hung: check the shard's `prefetch_keys` and
+`ram_evictions` counters before suspecting the driver
+([change record](sdlc/changes/flex-read-thrash-slowdown/validation.md)).
+
+The run passes only if its failures are exactly the tests listed in
+[`flex_uri_known_failures.txt`](../scripts/flex_uri_known_failures.txt), each
+with its open bug. Those tests run; they are not skipped. A listed test that
+passes, is skipped or doesn't run fails the run as well, so remove it in the
+change that fixes it. `GO_TEST_RUN` and `GO_TEST_SKIP` select tests; with
+either, listed tests that didn't run are ignored. The results are in
+`build/flex-uri-suite/`: `summary.md`, `results.json` (names, outcomes and
+timings), the database's API facts, the raw `run.json` log, and `test.env` for
+rerunning one test on the fixture.
+
+The [Flex REDIS_URI suite](../.github/workflows/flex-uri-suite.yml) workflow
+runs it nightly on `main`, on pull requests that change its own files, and
+before each release's assets are uploaded (Release binaries). A change that
+adds or changes plan assertions, refusals or test fixtures can run it on its
+branch with `gh workflow run flex-uri-suite.yml --ref BRANCH`.
+
+The container is named `redis-adbc-flex` by default, and container names are
+global to the Docker daemon, even for a stopped container. For a second checkout
+on the same daemon, select a dedicated Compose project, container name and ports;
+`flex-setup.sh` refuses a fixture that another checkout or Compose project owns:
+
+```bash
+COMPOSE_PROJECT_NAME=adbc-flex-b FLEX_CONTAINER_NAME=redis-adbc-flex-b \
+  FLEX_API_PORT=9444 FLEX_DB_PORT=12100 ./flex-setup.sh
+```
+
+Pass the same variables to later `docker compose --profile flex` commands for that
+fixture, and use `--network container:<FLEX_CONTAINER_NAME>` for clients in the
+server's network namespace.
+
+#### Historical local results
+
+These predate Flex mode, and `TestFlexRefused` no longer exists.
 On 2026-11-04, the latest Software 8.2.6-25 image with Redis 8.8.0 and
 Search 8.8.8 passed the basic aggregate, numeric, geo, and field retrieval
 probes. `TestFlexRefused` failed because connection now succeeds;
@@ -4797,7 +5428,8 @@ removed.
 
 #### Redis Cloud Pro Flex
 
-Run the same test from `go` using an authenticated database URI. The Redis
+Historical: this run predates Flex mode. Run the Flex tests from `go` using an
+authenticated database URI. The Redis
 Cloud account and user API keys authenticate the management API; use the
 database password for the Redis connection. Keep the URI in an environment
 variable and out of source control. For example, in a shell with history
@@ -4916,8 +5548,12 @@ Release wheels are also attached to GitHub releases. Source checkout installatio
 loading, TLS aliases, option enums and driver discovery are covered in
 [Python integrations](../docs/python-integrations.md).
 
-The C FFI shim in `go/pkg` was generated with driverbase-go's `ffitemplate`
-(`go run main.go -prefix Redis -driver <path>/go`).
+The C FFI shim `go/pkg/driver.go` is driverbase-go's `ffitemplate` output
+(`go run main.go -prefix Redis -driver <path>/go`) at the `go/go.mod` pin plus
+the documented local additions in `go/pkg/driver_local.patch`. Do not regenerate
+it over those additions. `cd go && go run ./internal/cmd/ffitemplate` checks the
+file (CI runs it); after an intended edit, rerun it with `-update`. See
+[the driverbase FFI follow-ups](sdlc/changes/driverbase-ffi-655/spec.md).
 
 ### ADBC driver manifests
 
@@ -4930,8 +5566,12 @@ installer if it moves. See [manifest installation](../docs/python-integrations.m
 ### SQLAlchemy and Superset
 
 The wheel's `sqlalchemy` extra registers `redis+adbc://` and `rediss+adbc://`,
-with PostgreSQL SQL compilation and catalog reflection. Use the separate
-`superset` extra in its Python 3.12 compatibility environment. Superset engine
+with PostgreSQL SQL compilation and catalog reflection.
+
+Superset 6.1 is unsupported on Python 3.14+. The adapter moved to the
+[redis-adbc-integrations guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/superset.md);
+[#471](https://github.com/redis/redis-adbc-driver/issues/471) is closed, and no
+Superset 7.x run is recorded in this repository. Superset engine
 specs support schema/table browsing, datasets, SQL Lab, and PostgreSQL `DATE_TRUNC`
 time grains. This is an autocommit analytics connector; SQLAlchemy rollback
 cannot undo writes. See [setup and limitations](../docs/python-integrations.md#sqlalchemy-and-superset).
@@ -4972,17 +5612,22 @@ SELECT * FROM redis_adbc_scan(
 );
 ```
 
-Build from source and load the resulting extension with unsigned extensions
-enabled in the matching DuckDB engine. Community-registry installation remains
-pending acceptance and deployment. SQL inside `redis_adbc_scan` runs through the
+Build from source, or use a checksummed release binary, and load it with
+unsigned extensions enabled in the matching DuckDB engine. The DuckDB community
+registry also builds it (`INSTALL redis_adbc FROM community; LOAD redis_adbc;`)
+and can trail the latest extension release. On 2026-12-07 it served extension
+0.0.34 for DuckDB 2.0.1, whose Linux builds installed but failed to load with
+`cannot allocate memory in static TLS block`; see
+[DuckDB setup](../docs/duckdb.md) for the registry's current status. SQL inside `redis_adbc_scan` runs through the
 Redis driver; surrounding DuckDB filters, projections, joins and aggregates run
-locally. The scanner accepts exactly one SELECT and provides no ATTACH, writes
-or ingestion API. See the [native build and behavior guide](../duckdb-extension/README.md).
+locally. `redis_adbc_scan` accepts exactly one SELECT; the extension provides no
+ATTACH, writes or ingestion API. See the [native build and behavior guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md).
 
-Use the community `adbc_scanner` extension for attached catalogs and Arrow
-bulk loading. Current builds support attached-table autocommit writes; explicit
+Use Query.Farm's separate `adbc_scanner` extension, which loads this driver at
+runtime, for attached catalogs and Arrow bulk loading. Current builds support attached-table autocommit writes; explicit
 transactions remain unsupported. Use `r.public.t` for schema-qualified access.
-See [tested examples, telemetry opt-out, filter behavior and version caveats](../docs/duckdb.md).
+See [tested examples, telemetry opt-out, filter behavior and version caveats](../docs/duckdb.md),
+and [Choose an extension](../docs/duckdb.md#choose-an-extension) for how the two differ.
 Columnar's separate `adbc` extension remains untested.
 
 ### PostgreSQL compatibility upgrade notes
@@ -5029,3 +5674,8 @@ retain complete HASH scans and driver-side sorting to avoid truncation.
 See [Arrow interoperability](arrow-interoperability.md) for the `adbc.redis.result_layouts`
 statement option, full-range uint64 ingestion, recursive arrays, stored named
 structs, extension rejection, ownership, and partition restrictions.
+
+## Managed catalogs
+
+The default catalog is `redis`. Additional managed catalogs have independent
+schemas and tables; create and select them as described in [catalogs](catalogs.md).

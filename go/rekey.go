@@ -168,12 +168,6 @@ func (j *rekeyJob) mayAct() error {
 	return nil
 }
 
-// testHookRekeyStep, when set by a test, runs at two steps of a re-key that
-// rekeyTable runs: "copy" before each page of rows is copied, and
-// "switched" once the metadata names the new keys. ctx is the move's, which
-// Close cancels.
-var testHookRekeyStep func(ctx context.Context, step string)
-
 // rekeyTable renames a table and moves its rows and index to the new name's.
 func (e *executor) rekeyTable(ctx context.Context, meta *tableMeta, to string) error {
 	s := e.store
@@ -205,9 +199,6 @@ func (e *executor) rekeyTable(ctx context.Context, meta *tableMeta, to string) e
 	var next *tableMeta
 	if err == nil {
 		next, err = s.switchRekey(mctx, job, start)
-	}
-	if err == nil && testHookRekeyStep != nil {
-		testHookRekeyStep(mctx, "switched")
 	}
 	bg := context.WithoutCancel(ctx)
 	if err != nil {
@@ -274,7 +265,7 @@ func (s *store) beginMove(ctx context.Context, schema, from, to string, rewrite 
 		var moving *tableMeta
 		var busy string
 		sent := time.Now()
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			cur, err := s.getTableWith(ctx, tx, schema, from)
 			if err != nil {
 				return err
@@ -574,7 +565,7 @@ func (s *store) moveRows(ctx context.Context, job *rekeyJob, start *tableMeta, f
 	// (freeNames skips names whose index isn't one, see foreignIndex).
 	_ = s.dropOwnedIndex(ctx, job.IndexName, job.KeyPrefix, job.PlainIndex)
 	if err := s.searchDo(ctx, job.IndexName, indexCreateArgs(&target)...).Err(); err != nil {
-		return wrapRedis(err, "failed to create the new search index")
+		return s.indexCreateError(ctx, err, "failed to create the new search index")
 	}
 	select {
 	case <-ctx.Done():
@@ -583,9 +574,6 @@ func (s *store) moveRows(ctx context.Context, job *rekeyJob, start *tableMeta, f
 	}
 	if job.PlainIndex {
 		return s.walkFlexKeys(ctx, start, func(keys []string) error {
-			if testHookRekeyStep != nil {
-				testHookRekeyStep(ctx, "copy")
-			}
 			return s.copyRows(ctx, job, keys)
 		})
 	}
@@ -608,9 +596,6 @@ func (s *store) moveRows(ctx context.Context, job *rekeyJob, start *tableMeta, f
 			if k, ok := r["__key"]; ok && strings.HasPrefix(k, job.OldPrefix) {
 				keys = append(keys, k)
 			}
-		}
-		if testHookRekeyStep != nil {
-			testHookRekeyStep(ctx, "copy")
 		}
 		if err := s.copyRows(ctx, job, keys); err != nil {
 			if cursor != 0 {
@@ -682,7 +667,7 @@ func (s *store) switchRekey(ctx context.Context, job *rekeyJob, start *tableMeta
 	}
 	for attempt := 0; attempt < 20; attempt++ {
 		var next tableMeta
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if _, err := ownRekey(ctx, tx, job); err != nil {
 				return err
 			}
@@ -834,7 +819,7 @@ func (s *store) endRekey(ctx context.Context, job *rekeyJob) error {
 	}
 	oldKey := metaKey(job.Schema, job.From)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if _, err := ownRekey(ctx, tx, job); err != nil {
 				return err
 			}
@@ -877,7 +862,7 @@ func (s *store) endRekey(ctx context.Context, job *rekeyJob) error {
 
 // ownRekey reads a job inside a transaction and checks that it still has
 // the given owner.
-func ownRekey(ctx context.Context, tx *goredis.Tx, job *rekeyJob) (*rekeyJob, error) {
+func ownRekey(ctx context.Context, tx redisWatchTx, job *rekeyJob) (*rekeyJob, error) {
 	raw, err := tx.HGet(ctx, rekeyKey, job.OldPrefix).Result()
 	if errors.Is(err, goredis.Nil) {
 		return nil, errLostRekey
@@ -1069,7 +1054,7 @@ func (s *store) takeOver(ctx context.Context, job *rekeyJob) (*rekeyJob, error) 
 	owner := strconv.FormatInt(n, 10)
 	var taken *rekeyJob
 	sent := time.Now()
-	err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+	err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 		cur, err := ownRekey(ctx, tx, job)
 		if err != nil {
 			return err
@@ -1129,6 +1114,12 @@ func (s *store) checkWritable(ctx context.Context, meta *tableMeta) error {
 			return unmanagedUnsupported("schema changes or nested/staged writes")
 		}
 		return s.checkKeys(ctx, meta, true)
+	}
+	if meta.Live {
+		if !s.liveExecution {
+			return errorf(adbc.StatusNotImplemented, "live writes require the live SQL executor")
+		}
+		return s.checkLiveIdentity(ctx, meta)
 	}
 	if meta.MaterializedSQL != "" {
 		return matViewWriteError(meta)
@@ -1296,6 +1287,9 @@ func (s *store) checkReads(ctx context.Context, metas []*tableMeta) error {
 // to readers once it has switched). Otherwise the metadata counts as read
 // again now.
 func (s *store) checkKeys(ctx context.Context, meta *tableMeta, writing bool) error {
+	if meta.Live {
+		return s.checkLiveIdentity(ctx, meta)
+	}
 	if s.snapshots {
 		scope := snapshotOf(ctx)
 		if scope == nil || scope.pin == nil {

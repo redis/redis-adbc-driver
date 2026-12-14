@@ -132,8 +132,10 @@ func (h *sqlHarness) sparseSnapshotTable(table string, last int64, moves map[int
 func (h *sqlHarness) inspectionSnapshot(raw goredis.UniversalClient, writing ...bool) (*store, context.Context, *snapshotPin) {
 	h.t.Helper()
 	// rawClient installs hooks before the client is shared with other test
-	// goroutines; inspection must not mutate a live client's hook chain.
-	s := &store{client: raw, snapshots: true}
+	// goroutines; inspection must not mutate a live client's hook chain. It
+	// plans and reads in the harness connection's mode, so Flex tables
+	// (plain indexes, no aggregate cursors) stay readable.
+	s := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	ctx, pin, err := s.acquireSnapshotMode(h.ctx, false, writing...)
 	if err != nil {
 		h.t.Fatal(err)

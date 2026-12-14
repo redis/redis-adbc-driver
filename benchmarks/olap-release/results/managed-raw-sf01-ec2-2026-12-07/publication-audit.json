@@ -1,0 +1,15 @@
+{
+  "publication_files_checked": 1523,
+  "json_and_jsonl_files_parsed": 101,
+  "private_value_scan_passed": true,
+  "local_markdown_file_links_checked": true,
+  "production_go_sources_match_measured_final_revision": true,
+  "native_validated_executions": 6432,
+  "additional_selected_control_validated_executions": 560,
+  "total_native_validated_executions": 6992,
+  "go_profile_executions": 42,
+  "software_top_level_passes": 1796,
+  "software_top_level_skips": 464,
+  "software_failures": 0,
+  "owned_instances_verified_terminated": 3
+}

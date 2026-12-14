@@ -1,0 +1,39 @@
+File: query.test
+Build ID: d4771860361501df32d868efb7de8156951f60e6
+Type: cpu
+Time: 2026-12-08 00:04:26 UTC
+Duration: 25.68s, Total samples = 30.24s (117.74%)
+Showing nodes accounting for 20.22s, 66.87% of 30.24s total
+Dropped 514 nodes (cum <= 0.15s)
+Showing top 30 nodes out of 262
+      flat  flat%   sum%        cum   cum%
+     3.38s 11.18% 11.18%      7.71s 25.50%  runtime.pcvalue
+     2.47s  8.17% 19.35%      3.17s 10.48%  runtime.tryDeferToSpanScan
+     2.24s  7.41% 26.75%      2.91s  9.62%  runtime.step
+     1.45s  4.79% 31.55%      2.81s  9.29%  runtime.scanObjectsSmall
+     0.92s  3.04% 34.59%      8.66s 28.64%  github.com/adbc-drivers/redis/go.decodeRowCapacity
+     0.91s  3.01% 37.60%      0.91s  3.01%  runtime.(*moduledata).textAddr
+     0.84s  2.78% 40.38%      0.84s  2.78%  internal/runtime/syscall/linux.Syscall6
+     0.78s  2.58% 42.96%      1.06s  3.51%  internal/runtime/maps.(*Map).getWithoutKeySmallFastStr
+     0.67s  2.22% 45.17%      0.67s  2.22%  runtime.readvarint (inline)
+     0.54s  1.79% 46.96%      0.55s  1.82%  runtime.findfunc
+     0.51s  1.69% 48.64%      1.20s  3.97%  runtime.scanObjectSmall
+     0.49s  1.62% 50.26%      0.49s  1.62%  internal/bytealg.IndexByteString
+     0.41s  1.36% 51.62%      0.41s  1.36%  runtime.memmove
+     0.39s  1.29% 52.91%      0.39s  1.29%  runtime.markBits.setMarked (inline)
+     0.37s  1.22% 54.13%      3.24s 10.71%  runtime.(*unwinder).resolveInternal
+     0.37s  1.22% 55.36%      1.28s  4.23%  runtime.funcInfo.entry (inline)
+     0.35s  1.16% 56.51%      0.35s  1.16%  runtime.(*spanScanOwnership).or (inline)
+     0.32s  1.06% 57.57%      0.32s  1.06%  runtime.memclrNoHeapPointers
+     0.31s  1.03% 58.60%      0.31s  1.03%  internal/runtime/maps.memHashAES
+     0.28s  0.93% 59.52%      0.37s  1.22%  runtime.unlock2
+     0.26s  0.86% 60.38%      0.26s  0.86%  runtime.acquirem (inline)
+     0.25s  0.83% 61.21%      0.49s  1.62%  github.com/adbc-drivers/redis/go.(*keyRESP).line
+     0.25s  0.83% 62.04%      0.65s  2.15%  runtime.mallocgcSmallScanNoHeaderSC2
+     0.24s  0.79% 62.83%      0.67s  2.22%  github.com/redis/go-redis/v9/internal/proto.(*Writer).bytes
+     0.23s  0.76% 63.59%      9.40s 31.08%  runtime.tracebackPCs
+     0.21s  0.69% 64.29%      9.11s 30.13%  runtime.mallocgcSmallScanNoHeader
+     0.21s  0.69% 64.98%      0.21s  0.69%  runtime.spanSetScans
+     0.19s  0.63% 65.61%      0.19s  0.63%  runtime.(*fixalloc).alloc
+     0.19s  0.63% 66.24%      0.25s  0.83%  runtime.(*mspan).writeHeapBitsSmall
+     0.19s  0.63% 66.87%      0.84s  2.78%  runtime.(*sweepLocked).sweep

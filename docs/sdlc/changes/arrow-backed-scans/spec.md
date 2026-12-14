@@ -1,0 +1,136 @@
+# Specification
+
+## Scan transport
+
+`adbc.redis.scan_transport` is a statement option. `native` uses the standard
+driver path and is the default. `arrow` sends eligible HASH payload reads
+directly over the authenticated RESP3 connection to the module. Engines other
+than the Redis ADBC driver retain their original transports.
+
+- Managed reads keep pinned snapshot visibility, selected physical keys,
+  row-ID and tombstone checks. The module returns raw positional fields in
+  `ARROW.HMGET` IPC pages. Null and empty binary values remain distinct.
+- Live and unmanaged reads keep existing source selection and validation.
+  `ARROW.HGETALL` returns a complete image per selected key. An absent HASH
+  contributes no row. The command routes one application key at a time.
+- Module commands preserve native HASH command ACLs. Malformed IPC and
+  unavailable module commands fail affected scans. The driver splits a
+  managed read only after a direct response-budget refusal. It preserves the
+  statement pin across each resulting slice.
+
+## Database backend
+
+Set `adbc.redis.backend=arrow` when creating the ADBC database to use
+direct RESP3 for the entire connection. Managed, live, and unmanaged
+tables use the Apache Arrow Redis module for eligible SQL HASH scans. The
+driver also sends catalog, discovery, Redis Search, snapshot, transaction,
+and write commands over its own RESP3 sockets. Those commands keep their
+existing Redis data formats and publication semantics. They use RESP3
+command replies rather than Arrow IPC.
+
+The Arrow backend requires an authenticated single Redis Software or Redis
+Cloud RAM database endpoint, with Redis Search and an Apache Arrow Redis
+module providing `ARROW.HMGET` and `ARROW.HGETALL`. The account must permit
+`COMMAND INFO` at connection setup and the module and underlying HASH
+commands used by its SQL workloads. Redis OSS Cluster API routing and Flex
+are unsupported. Query plans can use Redis Search pushdown without fetching
+HASH payloads. Shared snapshot read views use the direct RESP3 HASH path.
+
+The default `adbc.redis.backend=native` uses go-redis, and can connect to a
+database without the Arrow module. A native connection may still select
+`adbc.redis.scan_transport=arrow` on an individual SELECT. The driver binary
+includes go-redis for the native backend and uses its command result types
+internally in both paths. An Arrow connection creates and uses only the
+driver's direct Redis clients.
+
+## Managed module compute
+
+Arrow module version 0.6 adds bounded, opt-in SQL execution for supported
+managed integer scans. Set the statement option
+`adbc.redis.arrow_compute=true` alongside the Arrow database backend or
+Arrow statement scan transport. It enables pipeline coalescing across
+independent same-projection HASH reads under one snapshot pin and lets
+eligible plans use `ARROW.HASHCOMPUTE` for these operations:
+
+- Typed integer projections and conjunctions of integer comparisons and
+  NULL tests.
+- Partial `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX` on an ungrouped
+  managed scan. The driver merges widened integer states before SQL result
+  conversion.
+- A two-table inner integer equijoin with at most 256 rows on the right.
+  The driver reads the bounded dimension and the module probes it with
+  already-resolved managed fact pages. Duplicate dimension keys and
+  unsupported shapes keep the ordinary SQL join path.
+
+The driver retains snapshot visibility, planner eligibility and query
+ordering. HASH compute checks expected row IDs, suppresses tombstones and
+enforces native HASH permissions before working on inputs. It currently
+covers managed integer inputs without legacy missing-value defaults. The
+module returns positions with projected rows so the caller can validate
+ordering and associate each row with its source key.
+
+HASH IPC is now decoded directly from a length-limited RESP reply. The
+driver still verifies END framing, the declared response length, and native
+errors before reusing the socket. New statement counters are
+`compute_pages`, `compute_input_rows`, and `compute_rows`.
+
+## Measurement
+
+Run the existing SF 0.1 suites on independent Redis Software hosts at
+verified 4× QPF, and disable Redis aggregate pushdown for the module scan
+measurements. Every accepted execution must record decoded Arrow pages and
+pass the harness's independent result check. Store the actual module binary
+digest alongside the driver patch digest. The first EC2 run used timed
+diagnostics to verify page use. The statement metrics option lets later runs
+collect byte counts and request/decode times without sampling or writing
+diagnostics sidecars during timing. `wire_batches` counts flushed Arrow HASH
+command groups, with up to eight commands per group and a 1 MiB request
+budget. `columnar_pages` counts `ARROW.HMGET` IPC batches that eligible
+projections and reductions consume directly without building intermediate SQL
+rows.
+
+See [intent](intent.md) and [implementation plan](plan.md).
+
+## Benchmark query coverage
+
+The RAM star-join planner may expand exact dimension key demand up to 4,096
+terms for a large managed fact. Contiguous integer keys share a Search range.
+The join still enforces exact matching, compound key correlation and duplicates.
+
+A shared CTE can use weaker integer predicates in individual UNION ALL branches
+when output types match across the set operation. The original consumer
+predicates remain active. Conditions on an aggregate result stay after grouping.
+
+Arrow module 0.7 exposes ARROW.HASHAGGREGATE for pinned managed scans with
+bounded exact decimal arithmetic, conjunctive filters and partial scalar or
+grouped reductions. The driver merges unscaled states at their bound scales
+and uses its normal SQL result conversion. A module precision budget refusal
+discards partial state and resumes through the usual driver aggregate.
+
+For a shared UNION ALL CTE, dropping an unsupported conjunct leaves only the
+remaining safe conjuncts. A disjunction still requires a safe predicate in
+every arm. In TPC-DS Q4 this leaves a year restriction in each sales branch
+while retaining the original channel and aggregate comparisons at each
+consumer. The statement's Arrow metrics count accepted shared UNION pushes.
+
+A driver that detects `ARROW.HASHAGGREGATE.BULK` can use up to 1,024 keys per
+grouped compute page. Older modules use the existing page size. For a broad
+filter over a single immutable generation, the driver can enumerate the exact
+row directory and apply the original predicate in the module. Shared Arrow
+scalar cohorts fetch up to 2,048 keys per pinned snapshot window. The statement
+metrics attribute time to directory enumeration, request, IPC decode, merge,
+and shared-scan evaluation.
+
+Arrow 0.9 can filter immutable managed HASH pages after exact visibility
+resolution, preserving row identity, ACL checks, and tombstones across all
+keys. Exact integer tuple membership is a necessary join condition. The
+driver retains the full SQL join and its duplicate and outer-row semantics
+for this path. A separate grouped path accepts bounded, unique inner-star
+lookups and merges partial COUNT, SUM, MIN, MAX, and AVG states in the
+driver. Bounded or unsupported plans may use the ordinary executor.
+
+Eligible parallel fact scans use 4,096-key windows for sparse filtering.
+Each request stays within the module's 1,024-key limit, and the driver
+pipelines the requests within its existing byte and page limits. The
+snapshot still bounds every worker's row-ID range, and the driver splits
+only a read explicitly refused by the reply byte limit.

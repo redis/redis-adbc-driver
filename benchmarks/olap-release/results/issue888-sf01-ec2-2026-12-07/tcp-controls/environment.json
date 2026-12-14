@@ -1,0 +1,47 @@
+{
+  "platform": "Linux EC2",
+  "instance_type": "m7g.2xlarge",
+  "client_cpu_set": "4-7",
+  "client_memory_limit_bytes": 8589934592,
+  "gomaxprocs": 4,
+  "network": "fresh Docker client with network none; loopback peer and driver in same process",
+  "sources": {
+    "control": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+    "candidate": "45c90d9653922968ec2638e6293af791e4172a79"
+  },
+  "test_and_runner_sha256": {
+    "managed_raw_transport_bench_test.go": "90ae7a20514eebbffe86c96abb58ee11149b54c138b45f0df912e3bc60c370c9",
+    "managed_raw_streaming_bench_test.go": "5ec91d0e54d232b627659845b25b24a193eccfb013b2bbf9bc313b6a82d6624e",
+    "managed_raw_streaming_memory_test.go": "6cfe66e39210828055056d2e3920fac33f4fc89ee6fb4ffaf13e3c13921c4e83",
+    "managed_streaming_report.py": "7ff6ea0bfacaa9dd67312e7bfb1b46820232ab6c34ceeeaae4b1cada4c9d7cc2"
+  },
+  "runner_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+  "retained_software_fixture_idle": true,
+  "instrumentation": {
+    "control": {
+      "tracked_test_overlays": [
+        "go/managed_raw_transport_bench_test.go"
+      ],
+      "untracked_test_overlays": [
+        "go/managed_raw_streaming_bench_test.go",
+        "go/managed_raw_streaming_memory_test.go"
+      ],
+      "test_source_sha256": {
+        "managed_raw_transport_bench_test.go": "90ae7a20514eebbffe86c96abb58ee11149b54c138b45f0df912e3bc60c370c9",
+        "managed_raw_streaming_bench_test.go": "5ec91d0e54d232b627659845b25b24a193eccfb013b2bbf9bc313b6a82d6624e",
+        "managed_raw_streaming_memory_test.go": "6cfe66e39210828055056d2e3920fac33f4fc89ee6fb4ffaf13e3c13921c4e83"
+      },
+      "production_files_overlaid": false
+    },
+    "candidate": {
+      "tracked_test_overlays": [],
+      "untracked_test_overlays": [],
+      "test_source_sha256": {
+        "managed_raw_transport_bench_test.go": "90ae7a20514eebbffe86c96abb58ee11149b54c138b45f0df912e3bc60c370c9",
+        "managed_raw_streaming_bench_test.go": "5ec91d0e54d232b627659845b25b24a193eccfb013b2bbf9bc313b6a82d6624e",
+        "managed_raw_streaming_memory_test.go": "6cfe66e39210828055056d2e3920fac33f4fc89ee6fb4ffaf13e3c13921c4e83"
+      },
+      "production_files_overlaid": false
+    }
+  }
+}

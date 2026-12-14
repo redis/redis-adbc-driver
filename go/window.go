@@ -43,6 +43,7 @@ package redis
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"sort"
@@ -307,13 +308,10 @@ func errWindowPlacement() error {
 }
 
 func containsWindow(e Expr) bool {
-	found := false
-	walkExpr(e, func(x Expr) {
-		if _, ok := x.(*WindowFunc); ok {
-			found = true
-		}
+	return exprContains(e, func(x Expr) bool {
+		_, ok := x.(*WindowFunc)
+		return ok
 	})
-	return found
 }
 
 // ---- planning ----
@@ -525,6 +523,11 @@ func windowType(w *WindowFunc, cols map[string]ColType, params []ColType) (ColTy
 // the rows that remain.
 func (e *executor) applyWindows(env *evalEnv, plan *selectPlan, n int, setRow func(int)) ([]int, error) {
 	env.win = make(map[*WindowFunc][]Value, len(plan.windows))
+	if plan.boundedRank != nil {
+		if kept, handled, err := plan.boundedRank.ranks(env, n, setRow); handled {
+			return kept, err
+		}
+	}
 	for _, g := range groupWindows(plan.windows) {
 		if err := computeWindowGroup(env, g, n, setRow); err != nil {
 			return nil, invalidArg(err)
@@ -713,17 +716,184 @@ func compareKeys(a, b []Value, order []planOrder) int {
 // partitions are contiguous, each sorted by the ORDER BY keys. Positions
 // index perm; rows are the caller's row numbers.
 type windowSet struct {
-	perm       []int // row at each position
-	parts      []int // partition boundaries: partition p is [parts[p], parts[p+1])
-	grp        []int // peer group of each position (numbered across partitions)
-	groupStart []int // first position of each peer group; groupStart[g+1] ends group g
-	okeys      []Value
-	no         int // number of ORDER BY keys
-	order      []planOrder
-	zone       tzZone // the session time zone, for RANGE offsets
+	perm                                                 []int // row at each position
+	parts                                                []int // partition boundaries: partition p is [parts[p], parts[p+1])
+	grp                                                  []int // peer group of each position (numbered across partitions)
+	groupStart                                           []int // first position of each peer group; groupStart[g+1] ends group g
+	okeys                                                []Value
+	no                                                   int // number of ORDER BY keys
+	order                                                []planOrder
+	zone                                                 tzZone // the session time zone, for RANGE offsets
+	radixSort                                            bool
+	radixPartitions                                      int
+	fixedWidthSort                                       bool
+	fixedWidthSortPartitions                             int
+	skipPeers                                            bool
+	runningExtrema                                       bool
+	runningExtremaRows                                   int64
+	prefixAggregates, compactPrefixSum, sharedFrames     bool
+	prefixAggregateRows, compactSumRows, sharedFrameRows int64
+	frameKey                                             windowFrameKeys
+	frameLo, frameHi                                     []int
+
+	partitionDecimalAverageRows, partitionDecimalAverageResults int64
 }
 
 func (ws *windowSet) okey(row int) []Value { return ws.okeys[row*ws.no : (row+1)*ws.no] }
+
+// sortRange retains the input row number as the final tie-breaker. A run
+// whose leading key is constant only needs to compare its remaining keys.
+func (ws *windowSet) sortRange(ctx context.Context, start, end, keysFrom int) error {
+	rows := ws.perm[start:end]
+	return sortSliceUnstable(ctx, rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if c := compareKeys(ws.okey(a)[keysFrom:], ws.okey(b)[keysFrom:], ws.order[keysFrom:]); c != 0 {
+			return c < 0
+		}
+		return cmp.Compare(a, b) < 0
+	})
+}
+
+// Order reuse needs a total order. Restrict the proof to non-NULL keys
+// with compatible, non-failing comparison domains throughout the partition.
+func windowOrderDomains(domains []Kind, keys []Value) bool {
+	for i, value := range keys {
+		if value.Null {
+			continue
+		}
+		kind := value.T.Kind
+		switch {
+		case kind.isInteger():
+			kind = KindInt64
+		case kind == KindDate, kind == KindBool, plainScanText(value.T):
+		default:
+			return false
+		}
+		if domains[i] != KindNull && domains[i] != kind {
+			return false
+		}
+		domains[i] = kind
+	}
+	return true
+}
+
+// If proving order, write the peer layout during the check. A descending
+// pair invalidates the speculative boundaries before the normal sort.
+func (ws *windowSet) markPeers(ctx context.Context, start, end int, proveOrder bool) (bool, error) {
+	if ws.skipPeers && !proveOrder {
+		return true, nil
+	}
+	before := len(ws.groupStart)
+	var domains [8]Kind
+	for i := start; i < end; i++ {
+		if (i-start)&1023 == 0 {
+			if err := cancelled(ctx); err != nil {
+				return false, err
+			}
+		}
+		if proveOrder && !windowOrderDomains(domains[:ws.no], ws.okey(ws.perm[i])) {
+			ws.groupStart = ws.groupStart[:before]
+			return false, nil
+		}
+		if i == start {
+			if !ws.skipPeers {
+				ws.groupStart = append(ws.groupStart, i)
+			}
+		} else {
+			order := compareKeys(ws.okey(ws.perm[i-1]), ws.okey(ws.perm[i]), ws.order)
+			if proveOrder && order > 0 {
+				ws.groupStart = ws.groupStart[:before]
+				return false, nil
+			}
+			if order != 0 && !ws.skipPeers {
+				ws.groupStart = append(ws.groupStart, i)
+			}
+		}
+		if !ws.skipPeers {
+			ws.grp[i] = len(ws.groupStart) - 1
+		}
+	}
+	return true, nil
+}
+
+func (ws *windowSet) orderedPrefixRuns(ctx context.Context, start, end int) (bool, error) {
+	first := func(i, j int) int {
+		return compareKeys(ws.okey(ws.perm[i])[:1], ws.okey(ws.perm[j])[:1], ws.order[:1])
+	}
+	var domains [8]Kind
+	for i := start; i < end; i++ {
+		if (i-start)&1023 == 0 {
+			if err := cancelled(ctx); err != nil {
+				return false, err
+			}
+		}
+		if i > start && first(i-1, i) > 0 || !windowOrderDomains(domains[:ws.no], ws.okey(ws.perm[i])) {
+			return false, nil
+		}
+	}
+	for lo, hi := start, start+1; lo < end; hi++ {
+		if (hi-start)&1023 == 0 {
+			if err := cancelled(ctx); err != nil {
+				return false, err
+			}
+		}
+		if hi < end && first(hi-1, hi) == 0 {
+			continue
+		}
+		if hi-lo > 1 {
+			if err := ws.sortRange(ctx, lo, hi, 1); err != nil {
+				return false, err
+			}
+		}
+		lo = hi
+	}
+	return true, nil
+}
+
+func (ws *windowSet) orderAndMarkPartition(ctx context.Context, start, end int, reuseOrder bool) (bool, error) {
+	reused := false
+	if reuseOrder && ws.no > 0 && ws.no <= 8 && end-start >= 64 {
+		sorted, err := ws.markPeers(ctx, start, end, true)
+		if sorted || err != nil {
+			return sorted, err
+		}
+		if ws.no > 1 {
+			reused, err = ws.orderedPrefixRuns(ctx, start, end)
+			if err != nil {
+				return false, err
+			}
+		}
+	}
+	if !reused && ws.no > 0 {
+		radix := false
+		if ws.radixSort {
+			var err error
+			radix, err = ws.sortRadixPartition(ctx, start, end)
+			if err != nil {
+				return false, err
+			}
+		}
+		if radix {
+			ws.radixPartitions++
+		} else {
+			sorted := false
+			if ws.fixedWidthSort {
+				var err error
+				sorted, err = ws.sortFixedWidthPartition(ctx, start, end)
+				if err != nil {
+					return false, err
+				}
+			}
+			if sorted {
+				ws.fixedWidthSortPartitions++
+			} else if err := ws.sortRange(ctx, start, end, 0); err != nil {
+				return false, err
+			}
+		}
+	}
+	_, err := ws.markPeers(ctx, start, end, false)
+	return reused, err
+}
 
 func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) error {
 	np, no := len(g.spec.PartitionBy), len(g.spec.OrderBy)
@@ -809,9 +979,23 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 
 	// Partition (NULLs equal, 1 = 1.0) with a counting sort that keeps the
 	// input order, then sort each partition; ties keep the input order.
+	var metrics *arrowHashScanMetrics
+	if env.ctx != nil {
+		metrics, _ = env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	}
 	part := make([]int, n)
 	nparts := 0
-	if np > 0 {
+	if np == 1 && n >= 1024 && arrowReadOptimizationEnabled("REDIS_WINDOW_INTEGER_PARTITIONS") {
+		var err error
+		nparts, err = integerWindowPartitionIDs(env.ctx, pkeys, part)
+		if err != nil {
+			return err
+		}
+		if nparts > 0 && metrics != nil {
+			metrics.windowIntegerPartitionRows.Add(int64(n))
+		}
+	}
+	if nparts == 0 && np > 0 {
 		ids := map[string]int{}
 		for i := 0; i < n; i++ {
 			k := rowKey(pkeys[i*np : (i+1)*np])
@@ -823,7 +1007,7 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 			part[i] = id
 		}
 		nparts = len(ids)
-	} else if n > 0 {
+	} else if np == 0 && n > 0 {
 		nparts = 1
 	}
 	ws.parts = make([]int, nparts+1)
@@ -839,31 +1023,38 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 		ws.perm[fill[p]] = i
 		fill[p]++
 	}
-	ws.grp = make([]int, n)
+	ws.skipPeers = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_SKIP_PREFIX_PEERS") && peerFreePrefixWindows(g.calls)
+	if !ws.skipPeers {
+		ws.grp = make([]int, n)
+	}
+	ws.fixedWidthSort = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_FIXED_WIDTH_SORT")
+	reuseOrder := arrowReadOptimizationEnabled("REDIS_WINDOW_ORDER_REUSE")
+	ws.radixSort = arrowReadOptimizationEnabled("REDIS_WINDOW_RADIX_SORT")
+	ws.runningExtrema = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_RUNNING_EXTREMA")
+	ws.prefixAggregates = n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_PREFIX_AGGREGATES")
+	ws.compactPrefixSum = ws.prefixAggregates && arrowReadOptimizationEnabled("REDIS_WINDOW_COMPACT_PREFIX_SUM")
+	ws.sharedFrames = len(g.calls) > 1 && n >= 128 && arrowReadOptimizationEnabled("REDIS_WINDOW_SHARED_FRAME")
 	for p := 0; p < nparts; p++ {
-		if err := cancelled(env.ctx); err != nil {
+		reused, err := ws.orderAndMarkPartition(env.ctx, ws.parts[p], ws.parts[p+1], reuseOrder)
+		if err != nil {
 			return err
 		}
-		ps, pe := ws.parts[p], ws.parts[p+1]
-		if no > 0 {
-			if err := sortSliceUnstable(env.ctx, ws.perm[ps:pe], func(i, j int) bool {
-				a, b := ws.perm[ps+i], ws.perm[ps+j]
-				if c := compareKeys(ws.okey(a), ws.okey(b), ws.order); c != 0 {
-					return c < 0
-				}
-				return cmp.Compare(a, b) < 0
-			}); err != nil {
-				return err
-			}
-		}
-		for i := ps; i < pe; i++ {
-			if i == ps || compareKeys(ws.okey(ws.perm[i-1]), ws.okey(ws.perm[i]), ws.order) != 0 {
-				ws.groupStart = append(ws.groupStart, i)
-			}
-			ws.grp[i] = len(ws.groupStart) - 1
+		if reused && metrics != nil {
+			metrics.windowOrderReusePartitions.Add(1)
 		}
 	}
-	ws.groupStart = append(ws.groupStart, n)
+	if metrics != nil && ws.radixPartitions > 0 {
+		metrics.windowRadixSortPartitions.Add(int64(ws.radixPartitions))
+	}
+	if metrics != nil {
+		metrics.windowFixedWidthSortPartitions.Add(int64(ws.fixedWidthSortPartitions))
+		if ws.skipPeers {
+			metrics.windowPeerLayoutSkippedRows.Add(int64(n))
+		}
+	}
+	if !ws.skipPeers {
+		ws.groupStart = append(ws.groupStart, n)
+	}
 
 	for j, c := range g.calls {
 		vals := make([]Value, n)
@@ -871,6 +1062,14 @@ func computeWindowGroup(env *evalEnv, g *windowGroup, n int, setRow func(int)) e
 			return err
 		}
 		env.win[c.fn] = vals
+	}
+	if metrics != nil {
+		metrics.windowRunningExtremaRows.Add(ws.runningExtremaRows)
+		metrics.windowPrefixAggregateRows.Add(ws.prefixAggregateRows)
+		metrics.windowCompactSumRows.Add(ws.compactSumRows)
+		metrics.windowSharedFrameRows.Add(ws.sharedFrameRows)
+		metrics.windowPartitionDecimalAverageRows.Add(ws.partitionDecimalAverageRows)
+		metrics.windowPartitionDecimalAverageResults.Add(ws.partitionDecimalAverageResults)
 	}
 	return nil
 }
@@ -915,6 +1114,30 @@ func (ws *windowSet) compute(env *evalEnv, c windowCall, args [][]Value, keep []
 		return ws.ntile(args[0], vals)
 	case "LAG", "LEAD":
 		return ws.lagLead(c, args, vals)
+	}
+
+	fr := c.fn.Over.Frame
+	prefix := isPrefixRowsFrame(fr)
+	if ws.prefixAggregates && prefix && (f.Name == "SUM" || f.Name == "AVG" || f.Name == "COUNT") {
+		if err := ws.prefixWindowAggregate(env, c, args, keep, vals); err != nil {
+			return err
+		}
+		ws.prefixAggregateRows += int64(len(vals))
+		return nil
+	}
+	if ws.runningExtrema && prefix && (f.Name == "MIN" || f.Name == "MAX") {
+		used, err := ws.runningWindowExtremum(env.ctx, f.Name, c.typ, args[0], vals)
+		if used {
+			ws.runningExtremaRows += int64(len(vals))
+		}
+		if used || err != nil {
+			return err
+		}
+	}
+
+	if ws.wholePartitionDecimalAverage(c, args, keep) {
+		agg := newFrameAgg(f, false, c.typ, args[0], ws.zone)
+		return ws.partitionDecimalAverage(env.ctx, agg, vals)
 	}
 
 	lo, hi, err := ws.frame(env, c.fn)
@@ -1230,6 +1453,12 @@ func (ws *windowSet) frame(env *evalEnv, w *WindowFunc) ([]int, []int, error) {
 	if fr == nil {
 		fr = &WindowFrame{Unit: FrameRange, Start: FrameBound{Kind: BoundUnboundedPreceding}, End: FrameBound{Kind: BoundCurrentRow}}
 	}
+	share := ws.sharedFrames && fr.Start.Offset == nil && fr.End.Offset == nil
+	key := windowFrameKeys{fr.Unit, fr.Start.Kind, fr.End.Kind}
+	if share && ws.frameLo != nil && ws.frameKey == key {
+		ws.sharedFrameRows += int64(len(ws.perm))
+		return ws.frameLo, ws.frameHi, nil
+	}
 	startOff, err := ws.frameOffset(env, fr, fr.Start, "starting")
 	if err != nil {
 		return nil, nil, err
@@ -1246,6 +1475,10 @@ func (ws *windowSet) frame(env *evalEnv, w *WindowFunc) ([]int, []int, error) {
 			lo[i] = ws.bound(fr.Unit, fr.Start, startOff, i, ps, pe, true)
 			hi[i] = max(ws.bound(fr.Unit, fr.End, endOff, i, ps, pe, false), lo[i])
 		}
+	}
+	if share {
+		ws.frameKey = key
+		ws.frameLo, ws.frameHi = lo, hi
 	}
 	return lo, hi, nil
 }

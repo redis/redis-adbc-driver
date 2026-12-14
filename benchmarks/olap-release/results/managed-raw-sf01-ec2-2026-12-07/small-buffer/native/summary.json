@@ -1,0 +1,50 @@
+{
+  "ssb": {
+    "queries": 13,
+    "statuses": {
+      "duckdb": {
+        "ok": 13
+      },
+      "redis": {
+        "ok": 13
+      },
+      "postgresql": {
+        "ok": 13
+      },
+      "clickhouse": {
+        "ok": 13
+      }
+    },
+    "common_validated_queries": 13,
+    "common_sum_of_query_medians_seconds": {
+      "duckdb": 0.06901366999954917,
+      "redis": 4.081571608000104,
+      "postgresql": 0.2658684749999338,
+      "clickhouse": 0.23573643199961225
+    }
+  },
+  "tpch": {
+    "queries": 22,
+    "statuses": {
+      "duckdb": {
+        "ok": 22
+      },
+      "redis": {
+        "ok": 22
+      },
+      "postgresql": {
+        "ok": 22
+      },
+      "clickhouse": {
+        "ok": 22
+      }
+    },
+    "common_validated_queries": 22,
+    "common_sum_of_query_medians_seconds": {
+      "duckdb": 0.20652443900075923,
+      "redis": 30.257420289999573,
+      "postgresql": 1.1525187549998464,
+      "clickhouse": 0.6009257329997126
+    }
+  }
+}

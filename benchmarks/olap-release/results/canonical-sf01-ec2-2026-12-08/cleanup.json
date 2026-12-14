@@ -1,0 +1,15 @@
+{
+  "instances_created": 3,
+  "instances_verified_terminated": 3,
+  "owned_temporary_security_groups_deleted": 1,
+  "owned_root_volumes_remaining": 0,
+  "root_delete_on_termination_requested": true,
+  "verified_utc": "2026-12-08T17:43:25.886847+00:00",
+  "aggregate_runtime_seconds_upper_estimate": 4029,
+  "on_demand_compute_usd_per_instance_hour": 0.3264,
+  "estimated_compute_usd": 0.3653,
+  "price_quote_utc": "2026-12-08T17:26:56.580994+00:00",
+  "price_source": "AWS Price List API",
+  "cost_scope": "Upper estimate from launch to verified termination inventory; excludes storage, network/transfer, credits and billing adjustments.",
+  "private_operational_receipts_retained": true
+}

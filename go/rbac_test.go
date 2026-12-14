@@ -10,7 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,8 +39,175 @@ func testRBAC(t *testing.T, handler http.HandlerFunc) (*rbacManager, string) {
 	return manager, string(raw)
 }
 
+// A Cluster API client loads the topology with CLUSTER SHARDS (falling back to
+// CLUSTER SLOTS) and reads command metadata with COMMAND before any statement.
+// A user provisioned from the reader policy must be able to run them, or it
+// can't connect to an OSS Cluster API database (#883).
+func TestRBACReaderACLClusterTopology(t *testing.T) {
+	policy := SnapshotReaderPermissions(rbacACLName(1, 7))
+	for name, acl := range map[string]string{"SQL RBAC baseline": rbacReaderACL(rbacACLName(1, 7)), "reader-acl policy": policy.ACL} {
+		var missing []string
+		for _, command := range []string{"+cluster|shards", "+cluster|slots", "+command"} {
+			if !slices.Contains(strings.Fields(acl), command) {
+				missing = append(missing, command)
+			}
+		}
+		if len(missing) > 0 {
+			t.Errorf("%s lacks %v", name, missing)
+		}
+	}
+	if policy.ACL != rbacReaderACL(rbacACLName(1, 7)) {
+		t.Fatal("reader-acl and SQL RBAC provisioning disagree")
+	}
+}
+
+// aclReads reports whether an ACL's root permissions let a read command such
+// as HGET access key. Parenthesized selectors grant keys only to their own
+// commands (FCALL, the lease HASH writes), so they don't count.
+func aclReads(acl, key string) bool {
+	for _, token := range regexp.MustCompile(`\([^)]*\)|\S+`).FindAllString(acl, -1) {
+		pattern, ok := strings.CutPrefix(token, "%R~")
+		if !ok {
+			pattern, ok = strings.CutPrefix(token, "~")
+		}
+		// Redis glob and path.Match agree on these patterns: no key here has a '/'.
+		if ok && !strings.Contains(key, "/") {
+			if match, err := path.Match(pattern, key); err == nil && match {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A reader resolves a live table through its registration in the live control
+// namespace, and a table in a named live schema also through the live schema
+// name map, a snapshot metadata object. On Redis Software 8.8 a reader with the
+// generated policy failed every live statement with `failed to read live
+// registration: NOPERM`, and named live schemas with `snapshot metadata object
+// unavailable: NOPERM`. The live option grants exactly those reads; the default
+// policy and the SQL RBAC baselines stay as they were.
+func TestSnapshotReaderLiveTables(t *testing.T) {
+	domain := "acl-fixture:live"
+	def := SnapshotReaderPermissions(domain)
+	live := SnapshotReaderPermissionsFor(domain, SnapshotReaderOptions{LiveTables: true})
+	if def != SnapshotReaderPermissionsFor(domain, SnapshotReaderOptions{}) || def.ACL != rbacReaderACL(domain) {
+		t.Fatal("the default reader policy changed")
+	}
+	if live.Format != def.Format || live.Namespace != def.Namespace || live.Registry != def.Registry {
+		t.Fatalf("the live option changed the lease domain: %+v", live)
+	}
+
+	owner, schemaID := snapshotID(), snapshotID()
+	ref := liveRef{schema: "app", id: schemaID}
+	// The keys the live read path reads. The live schema map is resolved to
+	// the immutable value of the workspace that published it.
+	liveKeys := []string{liveRegistry, ref.registry(), ref.stateKey(), liveCreationClaims,
+		snapshotWorkspace(owner) + strings.TrimPrefix(liveSchemasKey, metaPrefix)}
+	for _, key := range liveKeys {
+		if !aclReads(live.ACL, key) {
+			t.Errorf("the live reader policy cannot read %s", key)
+		}
+		if aclReads(def.ACL, key) {
+			t.Errorf("the default reader policy reads %s", key)
+		}
+	}
+
+	// Nothing else becomes readable: not captured import values, managed or
+	// source rows, other workspace values or other metadata.
+	for _, key := range []string{
+		snapshotWorkspace(owner) + "import:rows:" + owner,
+		snapshotWorkspace(owner) + "import:keys:" + owner,
+		snapshotWorkspace(owner) + "matview:readers:x",
+		snapshotWorkspace(owner) + "schemas",
+		snapshotWorkspace(owner) + "table:public:t",
+		metaPrefix + "live_schemas",
+		metaPrefix + "rekey",
+		metaPrefix + "rbac:lock",
+		snapshotPrefix + "rbac:lock",
+		"0123456789abcdef0123456789abcdef~public" + snapshotRowMarker + owner + ":1",
+		"app:users:1",
+		"adbc:schemas",
+	} {
+		if aclReads(live.ACL, key) != aclReads(def.ACL, key) {
+			t.Errorf("the live option changes access to %s", key)
+		}
+	}
+
+	// The live policy is the default policy followed by read-only key
+	// patterns: the command profile and both selectors are unchanged.
+	added, ok := strings.CutPrefix(live.ACL, def.ACL+" ")
+	if !ok {
+		t.Fatalf("the live policy is not the default policy plus grants:\n%s", live.ACL)
+	}
+	for _, token := range strings.Fields(added) {
+		if !strings.HasPrefix(token, "%R~") {
+			t.Errorf("the live option adds %q, not a read-only key pattern", token)
+		}
+	}
+
+	// SQL RBAC grant writers keep refusing it as a dedicated ACL: it has rules
+	// they do not own, and GRANT cannot add the source patterns a live read needs.
+	if _, base, err := rbacReaderPrefixes(live.ACL, domain); err == nil {
+		t.Errorf("grant writers accepted the live policy with baseline %q", base)
+	}
+
+	// The permissions guide lists the grants this option prints.
+	if raw, err := os.ReadFile("../docs/live-hash-tables.md"); err == nil {
+		for _, token := range strings.Fields(added) {
+			if !strings.Contains(string(raw), "`"+token+"`") {
+				t.Errorf("docs/live-hash-tables.md does not list %s", token)
+			}
+		}
+	}
+}
+
+// Dedicated ACLs provisioned before #883 lack the topology commands. They
+// still serve proxy endpoints, so grant writers accept them and keep their
+// form; a GRANT never changes the command profile. Each ACL parses with
+// exactly one baseline, and a topology command elsewhere is an unmanaged rule.
+func TestRBACReaderBaselines(t *testing.T) {
+	domain := rbacACLName(1, 7)
+	current, legacy := rbacReaderACL(domain), rbacLegacyReaderACL(domain)
+	if current == legacy || strings.HasPrefix(current, legacy) || strings.HasPrefix(legacy, current) {
+		t.Fatal("one reader baseline is a prefix of the other")
+	}
+	for _, base := range []string{current, legacy} {
+		for _, prefixes := range [][]string{nil, {"0123456789abcdef0123456789abcdef~"}, {"b~", "a~"}} {
+			acl := rbacACLString(prefixes, base)
+			got, matched, err := rbacReaderPrefixes(acl, domain)
+			if err != nil || matched != base {
+				t.Fatalf("%q: baseline %q, %v", acl, matched, err)
+			}
+			if rbacACLString(got, matched) != acl {
+				t.Fatalf("%q does not round-trip: %v", acl, got)
+			}
+			// The other baseline never claims this ACL.
+			other := legacy
+			if base == legacy {
+				other = current
+			}
+			if _, err := rbacPrefixes(acl, other); err == nil {
+				t.Fatalf("%q also parses with the other baseline", acl)
+			}
+		}
+	}
+	for _, acl := range []string{
+		legacy + rbacClusterTopologyACL,
+		legacy + " %R~a~*" + rbacClusterTopologyACL,
+		current + rbacClusterTopologyACL,
+		current + " +@all",
+		rbacReaderACL(rbacACLName(1, 8)),
+		rbacLegacyReaderACL(rbacACLName(1, 8)),
+	} {
+		if _, base, err := rbacReaderPrefixes(acl, domain); err == nil {
+			t.Errorf("accepted %q with baseline %q", acl, base)
+		}
+	}
+}
+
 func TestRBACManagementBoundaries(t *testing.T) {
-	for _, mode := range []string{"valid", "shared-role", "shared-database", "missing-binding", "wrong-role", "wrong-acl-name", "extra-rule", "multiple-roles", "http-error"} {
+	for _, mode := range []string{"valid", "legacy-baseline", "shared-role", "shared-database", "missing-binding", "wrong-role", "wrong-acl-name", "extra-rule", "multiple-roles", "http-error"} {
 		t.Run(mode, func(t *testing.T) {
 			manager, _ := testRBAC(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != "GET" {
@@ -88,15 +258,29 @@ func TestRBACManagementBoundaries(t *testing.T) {
 					if mode == "extra-rule" {
 						acl += " +@all"
 					}
+					if mode == "legacy-baseline" {
+						acl = rbacLegacyReaderACL(rbacACLName(1, 7)) + " %R~a~*"
+					}
 					out = rbacACL{UID: 9, Name: name, ACL: acl}
 				default:
 					t.Errorf("unexpected path %s", r.URL.Path)
 				}
 				json.NewEncoder(w).Encode(out)
 			})
-			_, _, err := manager.readRole(context.Background(), "analyst")
-			if (err == nil) != (mode == "valid") {
+			acl, prefixes, err := manager.readRole(context.Background(), "analyst")
+			valid := mode == "valid" || mode == "legacy-baseline"
+			if (err == nil) != valid {
 				t.Fatal(err)
+			}
+			if valid {
+				want, wantPrefixes := rbacReaderACL(rbacACLName(1, 7)), []string(nil)
+				if mode == "legacy-baseline" {
+					want, wantPrefixes = rbacLegacyReaderACL(rbacACLName(1, 7)), []string{"a~"}
+				}
+				// Grant writers rebuild the ACL from this baseline.
+				if acl.Base != want || !slices.Equal(prefixes, wantPrefixes) || rbacACLString(prefixes, acl.Base) != acl.ACL {
+					t.Fatalf("baseline %q, prefixes %v", acl.Base, prefixes)
+				}
 			}
 			if err != nil && strings.Contains(err.Error(), "management-secret") {
 				t.Fatal("leaked management secret")

@@ -1,0 +1,17 @@
+{"event": "prepared", "suite": "ssb", "scale_factor": 0.1, "queries": 13}
+{"event": "load_done", "table": "customer", "rows": 3000, "ingest_returned_rows": null, "seconds": 0.015046119999851726}
+{"event": "load_done", "table": "date_", "rows": 2557, "ingest_returned_rows": null, "seconds": 0.005992698999989443}
+{"event": "load_done", "table": "lineorder", "rows": 600597, "ingest_returned_rows": null, "seconds": 0.03211997900007191}
+{"event": "load_done", "table": "part", "rows": 20000, "ingest_returned_rows": null, "seconds": 0.006832346999999572}
+{"event": "load_done", "table": "supplier", "rows": 200, "ingest_returned_rows": null, "seconds": 0.00542610100001184}
+{"event": "comparison_load", "engine": "postgresql", "table": "customer", "rows": 3000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "customer", "rows": 3000}
+{"event": "comparison_load", "engine": "postgresql", "table": "date_", "rows": 2557}
+{"event": "comparison_load", "engine": "clickhouse", "table": "date_", "rows": 2557}
+{"event": "comparison_load", "engine": "postgresql", "table": "lineorder", "rows": 600597}
+{"event": "comparison_load", "engine": "clickhouse", "table": "lineorder", "rows": 600597}
+{"event": "comparison_load", "engine": "postgresql", "table": "part", "rows": 20000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "part", "rows": 20000}
+{"event": "comparison_load", "engine": "postgresql", "table": "supplier", "rows": 200}
+{"event": "comparison_load", "engine": "clickhouse", "table": "supplier", "rows": 200}
+{"event": "complete", "suite": "ssb"}

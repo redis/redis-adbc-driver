@@ -22,6 +22,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -83,7 +84,8 @@ func dbtEmpty(sql string) string {
 }
 
 // schemaText renders a schema: each field's name, Arrow type, nullability
-// and metadata.
+// and metadata other than descriptive TYPE_NAME (covered by the declaration
+// metadata regressions). Keep these physical-shape oracles independent of it.
 func schemaText(s *arrow.Schema) string {
 	parts := make([]string, s.NumFields())
 	for i, f := range s.Fields() {
@@ -91,8 +93,15 @@ func schemaText(s *arrow.Schema) string {
 		if !f.Nullable {
 			parts[i] += " NOT NULL"
 		}
-		if f.HasMetadata() {
-			parts[i] += " " + f.Metadata.String()
+		var keys, values []string
+		for j, key := range f.Metadata.Keys() {
+			if key != typeNameKey {
+				keys = append(keys, key)
+				values = append(values, f.Metadata.Values()[j])
+			}
+		}
+		if len(keys) > 0 {
+			parts[i] += " " + arrow.NewMetadata(keys, values).String()
 		}
 	}
 	return strings.Join(parts, ", ")
@@ -557,6 +566,11 @@ func TestSQLEmptySchema(t *testing.T) {
 			expected := declaredWant
 			if sql != q {
 				expected = wrappedWant
+			} else if q == emptyDateTimeShape {
+				// The full query's y takes its type from the rows: ExecuteSchema
+				// refuses it rather than report the empty forms' fallback (#824).
+				h.expectValueDependentSchema(sql, "y")
+				continue
 			}
 			schema, err := h.executeSchema(sql)
 			if err != nil {
@@ -711,6 +725,19 @@ func (*rowReadHook) record(ctx context.Context, cmd goredis.Cmder) {
 	// These fixed-key reads prove immutable metadata presence/reference counts;
 	// they contain no table row values. Do not exempt other HMGET keys.
 	args := cmd.Args()
+	if name == "fcall_ro" && len(args) > 3 && fmt.Sprint(args[1]) == hashBatchRead.Name() {
+		// Count submitted physical rows, preserving the existing no-read and
+		// candidate-bound assertions when HMGET runs inside the batch function.
+		// This is a conservative upper bound if its reply budget truncates.
+		n, err := strconv.ParseInt(fmt.Sprint(args[2]), 10, 64)
+		if err != nil || n < 1 || n > hashReadBatchRows {
+			panic("invalid HASH read test command")
+		}
+		counts.mu.Lock()
+		counts.calls["hmget"] += n
+		counts.mu.Unlock()
+		return
+	}
 	if name == "hmget" && len(args) > 1 && fmt.Sprint(args[1]) == snapshotMetadataGraph {
 		return
 	}
@@ -809,9 +836,18 @@ func TestSQLEmptyReadsNothing(t *testing.T) {
 	h.exec("INSERT INTO it_empty_w VALUES (1, 'one')")
 	h.exec("DROP VIEW IF EXISTS it_empty_rv")
 	t.Cleanup(func() { h.exec("DROP VIEW IF EXISTS it_empty_rv") })
-	// The check sees a query that reads.
-	if got := h.rowReads(func() { h.query("SELECT * FROM it_empty_t") }); got["ft.aggregate"] == 0 {
-		t.Fatalf("a full scan read %v, want FT.AGGREGATE", got)
+	// Positive controls cover both managed-directory HASH reads and Search.
+	if got := h.rowReads(func() { h.query("SELECT * FROM it_empty_t") }); got["hmget"] == 0 {
+		t.Fatalf("a directory scan read %v, want HMGET", got)
+	}
+	// Flex mode sorts in the driver: its ordered scan reads the directory
+	// with HMGET and sends no FT.AGGREGATE.
+	if got := h.rowReads(func() { h.query("SELECT * FROM it_empty_t ORDER BY __rowid") }); h.isFlex() {
+		if got["hmget"] == 0 || got["ft.aggregate"] != 0 {
+			t.Fatalf("a Flex mode ordered scan read %v, want HMGET and no FT.AGGREGATE", got)
+		}
+	} else if got["ft.aggregate"] == 0 {
+		t.Fatalf("an ordered scan read %v, want FT.AGGREGATE", got)
 	}
 	if got := h.rowReads(func() { h.query("SELECT * FROM it_empty_t WHERE __rowid = 1") }); got["hmget"] == 0 {
 		t.Fatalf("a row id lookup read %v, want HMGET", got)

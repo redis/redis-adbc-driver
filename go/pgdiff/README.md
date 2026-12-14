@@ -110,6 +110,52 @@ is not the complete PostgreSQL optimizer or general recursive streaming.
 Thirty-four separate edge cases pass outside the scored denominator. Corpus SQL
 and allowlists are unchanged.
 
+## Context and peer comparison follow-up (2026-11-17)
+
+The [#364 follow-up](../../docs/sdlc/changes/pgdiff-context-364/validation.md)
+measured **605/645 dialect passes (93.80%)**, **40 failures**, five verified
+endpoint-context cases, one verified interval-syntax extension, two existing
+allowed extensions, two exclusions and zero infrastructure errors (655 total).
+The denominator changed because the five identities and one extension are now
+reported separately; this is not six newly implemented dialect cases.
+
+`comparison_policies.py` binds all seven policies to exact file/case/SQL. It
+checks endpoint usernames and versions independently, including the reference
+connection's startup version and the driver's PostgreSQL 18 compatibility
+advertisement (`18.0` / `180000`). Raw reference and driver identities remain
+in the private report. PostgreSQL's full build text stays distinct from the
+Redis driver identity. The advertised dialect target does not assert full
+PostgreSQL compatibility or Core conformance.
+
+The single window case compares multisets only within adjacent equal-rank
+peer groups, preserving ordering between distinct ranks, duplicates, types and
+every field value. Other ordered cases remain strictly ordered. The exact
+unquoted-INTERVAL case requires PostgreSQL 42601 and the independently checked
+Redis UTC timestamp result; it is an `extension`, never a dialect pass.
+Corpus SQL, provenance, oracle and allowlist are unchanged. The #359 audit
+revalidates these explicit dispositions without treating them as dialect passes.
+
+## Finite numeric GCD/LCM follow-up (2026-11-17)
+
+The [finite decimal subset](../../docs/sdlc/changes/numeric-gcd-lcm/validation.md)
+adds exact fractional GCD/LCM with decimal256 output, preserving maximum input
+scale and rejecting results beyond 76 digits with 22003. A separate retained
+regression corpus reports 67 passes and one explicit Arrow-range exclusion,
+without changing the curated corpus denominator. Its final full comparison
+retains the 605/645 dialect passes and forty failures above. Broader overload
+resolution remains tracked in #475 and the wider function surface in #110.
+
+## GCD/LCM overload resolution follow-up (2026-11-17)
+
+The [#475 correction](../../docs/sdlc/changes/gcd-lcm-overloads-475/validation.md)
+resolves integer/bigint/numeric candidates before NULL short circuit or row
+reads. A separate generated 426-case type/literal matrix records 425 matches
+and one documented decimal-range exclusion, with zero unexpected failures.
+It includes empty inputs, wrappers, DEFAULTs and overflow controls. Generate it
+with `python3 go/pgdiff/gcd_lcm_overloads.py /private/test-output`, then use that
+directory with `--corpus`. The curated corpus still records 605/645 dialect
+passes and forty failures; this follow-up does not change its denominator.
+
 ## Historical PostgreSQL 16 baseline
 
 The results below are historical PostgreSQL 16 comparisons. The retained
@@ -220,8 +266,9 @@ error rather than a dialect score.
 
 Rows compare as multisets, preserving duplicates, unless an outer `ORDER BY`
 constrains output order. Subquery, window and aggregate ordering don't order the
-result. `ordered: true/false` can override detection. Choose total outer ordering
-when ties matter; the window subset adds a documented empno tie-breaker. Avoid
+result. `ordered: true/false` can override detection. Use total outer ordering
+when ties matter. One source-bound window policy compares only equal-rank peers;
+the other adapted window case retains its documented empno tie-breaker. Avoid
 unordered LIMIT samples except explicitly deterministic recursive generators.
 The script scanner handles PostgreSQL E/dollar quoting, nested comments and psql
 commands without discarding intentionally invalid Unicode/error-test literals.
@@ -282,3 +329,79 @@ fixture/infrastructure problems. CI is optional and doesn't run on every PR.
 ```sh
 make pgdiff PGDIFF_ARGS='--corpus /path/to/corpus --report build/other-report.json'
 ```
+
+## DEFAULT definition/use comparison (#479)
+
+Generate the independent lifecycle corpus outside the curated sources:
+
+```sh
+python3 go/pgdiff/default_timing.py /private/default-corpus
+```
+
+Pass it to pgdiff with `--corpus`. The 52 scenarios contain 170 ordered steps,
+with exact expected PostgreSQL error phases/SQLSTATEs, later row checks and
+metadata checks. They cover deferred CREATE/SET/retained TYPE defaults,
+assignment versus explicit casts, UUID/array/JSON identity, interval inputs,
+typed NULLs, typmods, empty SQL sources, MERGE, volatile effects and sequence
+consumption. No curated SQL, expected result or allowlist changes.
+[Verification and review](../../docs/sdlc/changes/default-timing-479/validation.md)
+record the additional native binding/race coverage and separate remaining
+retained-literal ALTER TYPE defect (#484).
+
+## Unicode function comparison (#110)
+
+Generate an independent corpus outside the curated source tree:
+
+```sh
+python3 go/pgdiff/unicode_functions.py /private/unicode-corpus
+```
+
+Pass that directory to pgdiff with `--corpus`. The 404-case matrix covers all
+four normalization forms, PostgreSQL 18's Unicode 16 behavior (including the
+35 normalization-relevant Unicode 17 additions), long combining sequences,
+escapes/surrogate pairs, strict NULLs, signatures/argument counts, lazy branches,
+empty input and parser distinctions. It changes no curated SQL, expected results
+or allowlist. [Verification and Unicode source provenance](../../docs/sdlc/changes/unicode-functions-110/validation.md)
+also record the full Unicode 16 conformance-vector run. General DEFAULT value
+error timing is a separate known issue, [#479](https://github.com/redis/redis-adbc-driver/issues/479).
+
+## Normalization predicate comparison (#110)
+
+`python3 go/pgdiff/is_normalized.py /private/normalized-corpus` creates an
+independent 453-case corpus for `IS [NOT] [form] NORMALIZED` and
+`is_normalized(text [, form_text])`. Compare it with pgdiff's `--corpus` option.
+It covers all four forms, strict NULLs, typed arguments, empty relations,
+operator precedence, lazy expressions, fixed CHAR, long combining sequences
+and Unicode16/17 boundaries. No curated SQL, comparison policy or allowlist is
+changed. [Validation and scope](../../docs/sdlc/changes/is-normalized-110/validation.md)
+retain the separately discovered generic DEFAULT grammar issue #481.
+
+## FACTORIAL comparison (#110)
+
+`python3 go/pgdiff/factorial.py /private/factorial-corpus` creates a separate
+130-case corpus for `--corpus`: all exact values 0!..56!, integer widening,
+unknown literals, NULLs/signatures, argument counts, empty/lazy planning and
+PostgreSQL overflow. Four 57!/100! comparisons (ordinary and empty queries)
+explicitly verify the existing Arrow decimal256 precision76 rejection while
+PostgreSQL can represent the value. These are unsupported range cases, not
+passes. The curated SQL/oracles/allowlist remain unchanged. See
+[verification and range scope](../../docs/sdlc/changes/factorial-110/validation.md).
+
+## Seeded random functions (#110)
+
+`python3 go/pgdiff/random_functions.py /private/random-corpus` generates a
+separate stateful matrix for `SETSEED`, `RANDOM_NORMAL` and existing `RANDOM()`.
+Pass that directory to `--corpus`. Uniform doubles compare exact binary values;
+normal results are explicitly rounded to nine fractional digits in the SQL,
+because Go math and the PostgreSQL server's C library can differ by a few ULP.
+No global float tolerance, oracle expectations or allowlist are changed.
+The matrix covers seeds, interleaving, reseeding/session isolation, named
+arguments, strict NULLs, signatures, empty input and logical void results.
+See [validation and source provenance](../../docs/sdlc/changes/random-functions-110/validation.md).
+
+The matrix also retains the selected-volatile CASE planning regression as three
+ordinary cases. Before the shared CASE purity correction (coordinated with
+[#479](https://github.com/redis/redis-adbc-driver/issues/479)), the CASE and its
+continuation failed (214/216 overall). With the correction, all 216 cases pass;
+none was excluded or relabeled. DEFAULT definition-time evaluation remains
+tracked separately in #479.

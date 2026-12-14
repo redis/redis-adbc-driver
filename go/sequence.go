@@ -299,11 +299,14 @@ func (e *executor) runSequence(ctx context.Context, st *SequenceStmt) error {
 	if err != nil {
 		return err
 	}
-	if err = e.store.checkWritableSchema(schema); err != nil {
+	if err = e.store.checkWritableSchema(ctx, schema); err != nil {
 		return err
 	}
 	key := sequenceKey(schema, name)
 	if st.Action == "CREATE" {
+		if err := e.store.refuseImplicitSystemSchema(ctx, schema); err != nil {
+			return err
+		}
 		for _, check := range []func(context.Context, string, string) (bool, error){e.store.tableExists, e.store.viewExists} {
 			exists, err := check(ctx, schema, name)
 			if err != nil {
@@ -330,7 +333,7 @@ func (e *executor) runSequence(ctx context.Context, st *SequenceStmt) error {
 			}
 		}
 		raw, _ := json.Marshal(m)
-		return e.store.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		return watchRedis(ctx, e.store.redis(ctx), func(tx redisWatchTx) error {
 			n, err := tx.Exists(ctx, key, metaKey(schema, name), viewKey(schema, name), sqlIndexKey(schema, name)).Result()
 			if err != nil {
 				return err
@@ -374,7 +377,7 @@ func (e *executor) runSequence(ctx context.Context, st *SequenceStmt) error {
 func (e *executor) mutateSequence(ctx context.Context, schema, name string, fn func(*sequenceMeta) error, drop, ifExists bool) error {
 	key := sequenceKey(schema, name)
 	for attempt := 0; attempt < 100; attempt++ {
-		err := e.store.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, e.store.redis(ctx), func(tx redisWatchTx) error {
 			raw, err := tx.Get(ctx, key).Bytes()
 			if errors.Is(err, goredis.Nil) {
 				if ifExists {
@@ -690,9 +693,9 @@ func identityValueError(name string) error {
 	return stateErrorf("428C9", "cannot insert a non-DEFAULT value into column %q", name)
 }
 func (s *store) ownedSequences(ctx context.Context, schema, table string, ids ...int64) ([]*sequenceMeta, error) {
-	names, err := s.redis(ctx).SMembers(ctx, sequencesKey(schema)).Result()
+	names, err := scanSet(ctx, s.redis(ctx), sequencesKey(schema)).Result()
 	if err != nil {
-		return nil, err
+		return nil, wrapRedis(err, "failed to list owned sequences")
 	}
 	var out []*sequenceMeta
 	for _, name := range names {
@@ -746,7 +749,7 @@ func (e *executor) restartOwnedSequences(ctx context.Context, metas []*tableMeta
 }
 
 func (e *executor) sequenceRows(ctx context.Context, schema string) ([][]Value, error) {
-	names, err := e.store.redis(ctx).SMembers(ctx, sequencesKey(schema)).Result()
+	names, err := scanSet(ctx, e.store.redis(ctx), sequencesKey(schema)).Result()
 	if err != nil {
 		return nil, err
 	}
@@ -756,7 +759,7 @@ func (e *executor) sequenceRows(ctx context.Context, schema string) ([][]Value, 
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, []Value{str(catalogName), str(displaySchema(schema)), str(name), str(strings.ToLower(ColType{Kind: m.Kind}.SQLName())), intValue(typeInt64, map[Kind]int64{KindInt16: 16, KindInt32: 32, KindInt64: 64}[m.Kind]), intValue(typeInt64, 2), intValue(typeInt64, 0), str(strconv.FormatInt(m.Start, 10)), str(strconv.FormatInt(m.Min, 10)), str(strconv.FormatInt(m.Max, 10)), str(strconv.FormatInt(m.Increment, 10)), yesNo(m.Cycle)})
+		rows = append(rows, []Value{str(schemaCatalog(schema)), str(displaySchema(schema)), str(name), str(strings.ToLower(ColType{Kind: m.Kind}.SQLName())), intValue(typeInt64, map[Kind]int64{KindInt16: 16, KindInt32: 32, KindInt64: 64}[m.Kind]), intValue(typeInt64, 2), intValue(typeInt64, 0), str(strconv.FormatInt(m.Start, 10)), str(strconv.FormatInt(m.Min, 10)), str(strconv.FormatInt(m.Max, 10)), str(strconv.FormatInt(m.Increment, 10)), yesNo(m.Cycle)})
 	}
 	return rows, nil
 }

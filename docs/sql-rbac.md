@@ -71,7 +71,7 @@ management API and OSS `ACL SETUSER` are not implemented by this feature.
    ACLs, and permission to update ACLs. Redis Software's `user_manager` or
    `admin` management role supplies these API permissions. Query credentials
    need ordinary driver permissions plus `GET`, `SET` (including `NX`) and
-   `DEL` on `adbc:{meta}:snapshot:16:rbac:*`, and control access to
+   `DEL` on `adbc:{meta}:snapshot:17:rbac:*`, and control access to
    the reader-domain registry. Keep management credentials on trusted
    administrative handles; ordinary readers need only their Redis credentials.
    Reading this driver option never returns its secret configuration.
@@ -90,6 +90,25 @@ for provisioning. The dedicated ACL contains only additive permissions; resettin
 permissions is outside its ownership.
 SQL never creates users, changes their memberships, changes
 `roles_permissions`, or rewrites other ACL objects.
+
+The baseline grants `+fcall_ro` beside `+fcall` in its Functions selector.
+The driver's read-only Functions, including the probe every new connection
+runs, use `FCALL_RO`. A dedicated ACL provisioned from an older `reader-acl`
+lacks it: its readers fail to connect, and grant writers refuse it as
+containing unmanaged rules. The ACL is not migrated automatically. With grant
+writers stopped, replace it with the current `reader-acl` baseline followed by
+the ledger's sorted ` %R~<prefix>*` tokens, as in the recovery procedure below,
+and upgrade every grant writer before resuming.
+
+The baseline also grants `+cluster|shards +cluster|slots +command`. An OSS
+Cluster API client runs them to load the database topology and command
+metadata before any statement, so without them a provisioned user fails to
+connect with `NOPERM this user has no permissions to run the 'cluster|shards'
+command`. They access no keys. A dedicated ACL provisioned from an older
+`reader-acl`, without them, still serves a proxy endpoint: grant writers accept
+it and keep its form, and GRANT and REVOKE change only its row prefixes. To use
+such a role through the Cluster API, replace its ACL with the current baseline
+and the ledger's prefix tokens, with grant writers stopped, as above.
 
 ## Behavior
 
@@ -148,10 +167,10 @@ grant writers and reconcile API state before resuming. Never expire or manually
 modify reserved RBAC keys while writers are active.
 
 All driver grant writers sharing a Redis database serialize through the durable
-key `adbc:{meta}:snapshot:16:rbac:lock`. A second writer fails while it exists. There is no
+key `adbc:{meta}:snapshot:17:rbac:lock`. A second writer fails while it exists. There is no
 lease expiry: a delayed API request must not overwrite a newer writer after
 its lock expires. No atomic transaction spans Redis metadata and the management
-API. The ledger at `adbc:{meta}:snapshot:16:rbac:grants:<DATABASE_UID>:<ACL_UID>` is committed
+API. The ledger at `adbc:{meta}:snapshot:17:rbac:grants:<DATABASE_UID>:<ACL_UID>` is committed
 after verifying the API update. An uncertain API write, failed verification or
 failed ledger commit leaves the lock in place and returns an error.
 

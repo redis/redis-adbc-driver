@@ -28,7 +28,8 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// indexAttrs lists the attributes of a table's search index, in order.
+// indexAttrs lists the attributes of a table's search index, in order,
+// without Flex TAG key mirrors (keyTagAttr).
 func (h *sqlHarness) indexAttrs(raw goredis.UniversalClient, schema, table string) string {
 	h.t.Helper()
 	st, ctx, pin := h.inspectionSnapshot(raw)
@@ -43,6 +44,9 @@ func (h *sqlHarness) indexAttrs(raw goredis.UniversalClient, schema, table strin
 	}
 	var names []string
 	for _, attr := range indexInfoOf(reply).attrs {
+		if strings.HasPrefix(attr.name, keyTagPrefix) {
+			continue // a Flex index's TAG key mirror of an integer column it lists
+		}
 		names = append(names, attr.identifier)
 	}
 	return strings.Join(names, " ")
@@ -65,7 +69,7 @@ func TestSQLAlterMultiDbt(t *testing.T) {
 	h.exec(`INSERT INTO it_am_s.osc VALUES (1, 'a'), (2, 'b')`)
 
 	// Two added columns (append_new_columns), dbt's exact SQL.
-	h.exec(`alter table it_am_s.osc add column "extra" character varying(256), add column "extra2" BIGINT`)
+	h.execOrSkipFlex(`alter table it_am_s.osc add column "extra" character varying(256), add column "extra2" BIGINT`, "ALTER TABLE")
 	h.expectRows(`SELECT column_name, driver_data_type FROM information_schema.columns
 		WHERE table_schema = 'it_am_s' AND table_name = 'osc' ORDER BY ordinal_position`,
 		"id|INTEGER", "g|VARCHAR", "extra|VARCHAR(256)", "extra2|BIGINT")
@@ -109,7 +113,7 @@ func TestSQLAlterMultiMixed(t *testing.T) {
 	h.exec(`INSERT INTO it_am_mix VALUES (1, 10), (2, NULL)`)
 
 	// A column, then a CHECK on it, which the rows pass with its default.
-	h.exec(`ALTER TABLE it_am_mix ADD COLUMN w integer DEFAULT 5, ADD CONSTRAINT w_pos CHECK (w > 0)`)
+	h.execOrSkipFlex(`ALTER TABLE it_am_mix ADD COLUMN w integer DEFAULT 5, ADD CONSTRAINT w_pos CHECK (w > 0)`, "ALTER TABLE")
 	h.expectRows(`SELECT id, v, w FROM it_am_mix ORDER BY id`, "1|10|5", "2|NULL|5")
 	h.expectChecks(raw, "it_am_mix", "w_pos: w > 0")
 
@@ -195,7 +199,7 @@ func TestSQLAlterMultiAtomic(t *testing.T) {
 	raw := h.rawClient()
 	h.exec(`CREATE TABLE it_am_atom (id integer, v integer, s varchar)`)
 	h.exec(`INSERT INTO it_am_atom VALUES (1, 10, 'a'), (2, -5, 'b')`)
-	h.exec(`ALTER TABLE it_am_atom ADD CONSTRAINT id_pos CHECK (id > 0)`)
+	h.execOrSkipFlex(`ALTER TABLE it_am_atom ADD CONSTRAINT id_pos CHECK (id > 0)`, "ALTER TABLE")
 	meta, attrs := h.rawMeta(raw, defaultSchema, "it_am_atom"), h.indexAttrs(raw, defaultSchema, "it_am_atom")
 
 	for _, c := range []struct{ sql, want string }{
@@ -214,12 +218,12 @@ func TestSQLAlterMultiAtomic(t *testing.T) {
 			`column "n1" of relation "it_am_atom" already exists`},
 		{`ALTER TABLE it_am_atom DROP COLUMN s, ADD COLUMN n1 integer DEFAULT 'abc'`,
 			`column "n1": invalid input syntax for type integer: "abc"`},
-		// String lengths: a DEFAULT too long for the added column, and a
-		// new DEFAULT too long for a column added before it.
+		// ADD materializes its default; SET DEFAULT defers value errors.
+		// A later CHECK failure still rolls back both actions.
 		{`ALTER TABLE it_am_atom ADD COLUMN n1 integer, ADD COLUMN n2 varchar(3) DEFAULT 'toolong'`,
 			`value too long for type character varying(3)`},
-		{`ALTER TABLE it_am_atom ADD COLUMN n2 char(3) DEFAULT 'abc', ALTER COLUMN n2 SET DEFAULT 'abcd'`,
-			`value too long for type character(3)`},
+		{`ALTER TABLE it_am_atom ADD COLUMN n2 char(3) DEFAULT 'abc', ALTER COLUMN n2 SET DEFAULT 'abcd', ADD CONSTRAINT n2_default_check CHECK (v > 0)`,
+			`check constraint "n2_default_check" of relation "it_am_atom" is violated by some row`},
 		{`ALTER TABLE it_am_atom ADD COLUMN n1 integer, ALTER COLUMN nope SET DEFAULT 1`,
 			`column "nope" of relation "it_am_atom" does not exist`},
 		{`ALTER TABLE it_am_atom ADD COLUMN n1 integer, ALTER COLUMN nope SET NOT NULL`,
@@ -293,6 +297,11 @@ func TestSQLAlterMultiErrors(t *testing.T) {
 	h.dropTables("it_am_err")
 	h.exec(`CREATE TABLE it_am_err (id integer, v integer)`)
 	h.exec(`CREATE VIEW it_am_errv AS SELECT id FROM it_am_err`)
+	// Flex mode reports syntax and view errors as default mode does, and
+	// refuses the one valid action on the table.
+	flexWant := map[string]string{
+		`ALTER TABLE it_am_err ADD COLUMN x integer, ALTER COLUMN id TYPE bigint`: "Flex mode does not support ALTER TABLE",
+	}
 	for _, c := range []struct{ sql, want string }{
 		{`ALTER TABLE it_am_err RENAME TO it_am_err2, ADD COLUMN x integer`, `syntax error at or near ","`},
 		{`ALTER TABLE it_am_err RENAME COLUMN v TO w, ADD COLUMN x integer`, `syntax error at or near ","`},
@@ -315,12 +324,15 @@ func TestSQLAlterMultiErrors(t *testing.T) {
 		{`ALTER VIEW it_am_errv ADD COLUMN x integer, ADD COLUMN y integer`, `ALTER VIEW supports only RENAME TO`},
 		{`ALTER VIEW it_am_errv RENAME COLUMN id TO k`, `ALTER VIEW supports only RENAME TO`},
 	} {
+		if want, ok := flexWant[c.sql]; ok && h.isFlex() {
+			c.want = want
+		}
 		h.expectErrorText(c.sql, c.want)
 	}
 	h.expectColumns(`SELECT * FROM it_am_err`, "id|v")
 	h.expectColumns(`SELECT * FROM it_am_errv`, "id")
 	// RENAME alone still works, for the table and the view.
-	h.exec(`ALTER TABLE it_am_err RENAME COLUMN v TO w`)
+	h.execOrSkipFlex(`ALTER TABLE it_am_err RENAME COLUMN v TO w`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_am_errv RENAME TO it_am_errv2`)
 	h.exec(`ALTER VIEW it_am_errv2 RENAME TO it_am_errv`)
 	h.expectColumns(`SELECT * FROM it_am_err`, "id|w")
@@ -342,6 +354,7 @@ func TestSQLAlterLeftoverAttribute(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := h.rawMeta(raw, defaultSchema, "it_am_left")
+	h.skipFlexStatement("ALTER TABLE it_am_left ADD COLUMN extra integer, ADD COLUMN more varchar", "ALTER TABLE")
 	wctx, pin, work := snapshotStageSQL(t, st, h.ctx, "", "ALTER TABLE it_am_left ADD COLUMN extra integer, ADD COLUMN more varchar")
 	private, err := st.getTable(wctx, defaultSchema, "it_am_left")
 	if err != nil {
@@ -356,7 +369,9 @@ func TestSQLAlterLeftoverAttribute(t *testing.T) {
 		t.Fatal("late failure did not leave a real private index", err)
 	}
 	info := indexInfoOf(reply)
-	if info.keyType != "HASH" || !slices.Equal(info.prefixes, []string{private.prefix()}) || len(info.attrs) != 5 {
+	// __rowid, the deletion marker, id, extra and more, and the TAG key
+	// mirrors of the integers id and extra (#677).
+	if info.keyType != "HASH" || !slices.Equal(info.prefixes, []string{private.prefix()}) || len(info.attrs) != 7 {
 		t.Fatal("late index does not belong to staged ALTER output")
 	}
 	st.abortSnapshot(pin, work)
@@ -386,7 +401,8 @@ func TestSQLAlterLeftoverAttribute(t *testing.T) {
 		t.Fatalf("private ALTER changed pinned source: %v %v", rows, err)
 	}
 	reply, err = st.searchDo(oldCtx, old.index(), "FT.INFO", old.index()).Result()
-	if err != nil || len(indexInfoOf(reply).attrs) != 3 {
+	// __rowid, the deletion marker, id and id's TAG key mirror (#677).
+	if err != nil || len(indexInfoOf(reply).attrs) != 4 {
 		t.Fatal("pinned source index changed", err)
 	}
 	snapshotReapTest(st, h.ctx)
@@ -412,6 +428,7 @@ func TestSQLAlterMultiConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.skipFlexStatement("ALTER TABLE it_am_conc ADD COLUMN a integer", "ALTER TABLE")
 	const conns, each = 3, 6
 	type outcome struct {
 		c, i int

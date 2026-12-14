@@ -7,6 +7,7 @@ docs_dir: build/docs-source
 site_dir: build/docs-site
 theme:
   name: mkdocs
+  custom_dir: site-docs/theme
   color_mode: auto
   navigation_depth: 3
 plugins:
@@ -64,7 +65,7 @@ nav:
       - Ray: docs/integrations/ray.md
       - SQLAlchemy: docs/integrations/sqlalchemy.md
       - Superset: docs/integrations/superset.md
-  - Performance and partitioning:
+  - Performance:
       - Prefetch: docs/prefetch.md
       - Worker autotuning: docs/worker-autotuning.md
       - Partitioned reads: docs/partitioned-reads.md

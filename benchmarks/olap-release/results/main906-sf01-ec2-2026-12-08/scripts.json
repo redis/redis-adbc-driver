@@ -1,0 +1,31 @@
+{
+  "measured_driver_source_commit": "e2080bcfe232b1a494bda2c31792abe4518f2903",
+  "sha256": {
+    "benchmarks/olap-release/audit_ec2_results.py": "2e54674d00e5f193b5eb13572a19cbaec7b524bd1bbf2f8b6d06c82c03ab039b",
+    "benchmarks/olap-release/comparison_adapters.py": "80fa64eebc3162330f717d2c8868f43f34f0fc71c5111bee0463942607874120",
+    "benchmarks/olap-release/diagnostics.py": "bd81f4f64f6de67e4e256a437340079e5594fa675bc36fd95b418a0190827323",
+    "benchmarks/olap-release/ec2/Dockerfile.client": "0069c0f441fceb7e59513e1053510b5a4106dd93614d5fc156fab0f4d0083b3c",
+    "benchmarks/olap-release/ec2/audit_native_query_control.py": "39c89a1252889a3775264848ddabf5d96d8e28bfe4e6e30e6f8956bc0d0a6e74",
+    "benchmarks/olap-release/ec2/bind_native_query_control.py": "2b1aab0f5d2b1aeb7bffd229e24cb158320bf66e36b511bbf9387c4ec4c5ceae",
+    "benchmarks/olap-release/ec2/config.example.json": "7b89be4f21363b566f423ed77dbb1aa63b589c1da585fcab686051d528e42882",
+    "benchmarks/olap-release/ec2/controller-requirements.txt": "0c9ba3988df70b96e56dc074454750398e3bc7244c4511266285b3513c909288",
+    "benchmarks/olap-release/ec2/dependency_proof.py": "f8f235ff4d41c142131000345f365e5028eb6d693546e914de7284e5508ea6e9",
+    "benchmarks/olap-release/ec2/export.py": "2fcc094574a33bfa245e89392f3b25936e8cbd1a8d3fbf315ebec83797ecc044",
+    "benchmarks/olap-release/ec2/index_mirror_proof.py": "0c9ee87a3138c3809f11e58a97b436d0ef6bc1e06273f67da0193ad9196a16af",
+    "benchmarks/olap-release/ec2/memory_control.py": "fa6949a2e01c0d405860c5da732b2084d6145af6f8ed7613df93d25dd8f74e31",
+    "benchmarks/olap-release/ec2/native_query_control.py": "cee49fd84d0651ad7f5e7b26d7b09404fa5c64d1dd74f9d460e15056694cd734",
+    "benchmarks/olap-release/ec2/prepare.sh": "a7049ed667d66c32fb909ced25ebddcfc2a29f5b1c07f15db94c3e2fd9a8bf4a",
+    "benchmarks/olap-release/ec2/profile_comparison.py": "1ec2e372f2b13d0ccc4eff054036e8fb8a25bfebafc9610c5201caf8c75e50af",
+    "benchmarks/olap-release/ec2/profile_report.py": "d010c4b77bb58d8a43edf5278d9a56c47db836c7ed87ec2deb550d9eef0bbdb8",
+    "benchmarks/olap-release/ec2/repeat.py": "4d309b13782b4ca10c9104c1b1cc62568ad1950b5741f0a93e6dfeec5b384f4a",
+    "benchmarks/olap-release/ec2/requirements.txt": "30ca8a159f9cc9d97311a7b07e7d7009e7ef4e285dc56ffbc1d44b411f32743a",
+    "benchmarks/olap-release/ec2/revision_profile_comparison.py": "77347fbdb1c6dfad81ed1c750602a70e6249ee38579e8714369e9a0d994c3f04",
+    "benchmarks/olap-release/ec2/runner.py": "6d4be62d556edfad694fb0f05cae6b5449314f2ec8650b00546aab3a8c3294e8",
+    "benchmarks/olap-release/flex_compaction.py": "e4ddf0b171f07483d5ab1f496b059a77a92b673a7910367692b2e282bf770cf8",
+    "benchmarks/olap-release/historical_report.py": "fea929a23f2991881f9235a985719c1b4e887dd8c68f9e6c53c3f27582ace6eb",
+    "benchmarks/olap-release/isolation.py": "d25b51901bab9d2e2f4535185deb0c77b7b0686d6b653d3ebdf54734632ef808",
+    "benchmarks/olap-release/run.py": "500f71248c4dcdfbe0f874040f806aaa20d10303be2562ab0d8c1418dcae1316",
+    "benchmarks/olap-release/supervise.py": "4b9a3de93bfd9617ba3ac2dfd555562d16f47481dc6b767bac1d1b6fe8a431a6",
+    "benchmarks/olap-release/test_index_mirror_proof.py": "0f775f1407926d9bf4a0c672d7e2b70f27621f3e32670d62a291ad81a47239ec"
+  }
+}

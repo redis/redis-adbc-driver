@@ -1,0 +1,74 @@
+{"event": "prepared", "suite": "tpcds", "scale_factor": 0.1, "queries": 99}
+{"event": "load_done", "table": "call_center", "rows": 1, "ingest_returned_rows": null, "seconds": 0.013079343000072186}
+{"event": "load_done", "table": "catalog_page", "rows": 11718, "ingest_returned_rows": null, "seconds": 0.00549719500008905}
+{"event": "load_done", "table": "catalog_returns", "rows": 14416, "ingest_returned_rows": null, "seconds": 0.005408345999967423}
+{"event": "load_done", "table": "catalog_sales", "rows": 143657, "ingest_returned_rows": null, "seconds": 0.01175559299986162}
+{"event": "load_done", "table": "customer", "rows": 10000, "ingest_returned_rows": null, "seconds": 0.005631387999983417}
+{"event": "load_done", "table": "customer_address", "rows": 5000, "ingest_returned_rows": null, "seconds": 0.0048925879998478194}
+{"event": "load_done", "table": "customer_demographics", "rows": 192080, "ingest_returned_rows": null, "seconds": 0.012519778999831033}
+{"event": "load_done", "table": "date_dim", "rows": 73049, "ingest_returned_rows": null, "seconds": 0.008791292999831057}
+{"event": "load_done", "table": "household_demographics", "rows": 7200, "ingest_returned_rows": null, "seconds": 0.004767511000181912}
+{"event": "load_done", "table": "income_band", "rows": 20, "ingest_returned_rows": null, "seconds": 0.0042228519998843694}
+{"event": "load_done", "table": "inventory", "rows": 234900, "ingest_returned_rows": null, "seconds": 0.014175664000049437}
+{"event": "load_done", "table": "item", "rows": 1800, "ingest_returned_rows": null, "seconds": 0.005113317999985156}
+{"event": "load_done", "table": "promotion", "rows": 30, "ingest_returned_rows": null, "seconds": 0.004594113999928595}
+{"event": "load_done", "table": "reason", "rows": 7, "ingest_returned_rows": null, "seconds": 0.004311815999926694}
+{"event": "load_done", "table": "ship_mode", "rows": 20, "ingest_returned_rows": null, "seconds": 0.004084377000026507}
+{"event": "load_done", "table": "store", "rows": 1, "ingest_returned_rows": null, "seconds": 0.004683307000050263}
+{"event": "load_done", "table": "store_returns", "rows": 28704, "ingest_returned_rows": null, "seconds": 0.005708849000029659}
+{"event": "load_done", "table": "store_sales", "rows": 288464, "ingest_returned_rows": null, "seconds": 0.016877063999800157}
+{"event": "load_done", "table": "time_dim", "rows": 86400, "ingest_returned_rows": null, "seconds": 0.009679790000063804}
+{"event": "load_done", "table": "warehouse", "rows": 1, "ingest_returned_rows": null, "seconds": 0.005090047000066988}
+{"event": "load_done", "table": "web_page", "rows": 6, "ingest_returned_rows": null, "seconds": 0.0048478599999270955}
+{"event": "load_done", "table": "web_returns", "rows": 7061, "ingest_returned_rows": null, "seconds": 0.005620829999998023}
+{"event": "load_done", "table": "web_sales", "rows": 71632, "ingest_returned_rows": null, "seconds": 0.010190504999854966}
+{"event": "load_done", "table": "web_site", "rows": 3, "ingest_returned_rows": null, "seconds": 0.006829078999999183}
+{"event": "comparison_load", "engine": "postgresql", "table": "call_center", "rows": 1}
+{"event": "comparison_load", "engine": "clickhouse", "table": "call_center", "rows": 1}
+{"event": "comparison_load", "engine": "postgresql", "table": "catalog_page", "rows": 11718}
+{"event": "comparison_load", "engine": "clickhouse", "table": "catalog_page", "rows": 11718}
+{"event": "comparison_load", "engine": "postgresql", "table": "catalog_returns", "rows": 14416}
+{"event": "comparison_load", "engine": "clickhouse", "table": "catalog_returns", "rows": 14416}
+{"event": "comparison_load", "engine": "postgresql", "table": "catalog_sales", "rows": 143657}
+{"event": "comparison_load", "engine": "clickhouse", "table": "catalog_sales", "rows": 143657}
+{"event": "comparison_load", "engine": "postgresql", "table": "customer", "rows": 10000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "customer", "rows": 10000}
+{"event": "comparison_load", "engine": "postgresql", "table": "customer_address", "rows": 5000}
+{"event": "comparison_load", "engine": "clickhouse", "table": "customer_address", "rows": 5000}
+{"event": "comparison_load", "engine": "postgresql", "table": "customer_demographics", "rows": 192080}
+{"event": "comparison_load", "engine": "clickhouse", "table": "customer_demographics", "rows": 192080}
+{"event": "comparison_load", "engine": "postgresql", "table": "date_dim", "rows": 73049}
+{"event": "comparison_load", "engine": "clickhouse", "table": "date_dim", "rows": 73049}
+{"event": "comparison_load", "engine": "postgresql", "table": "household_demographics", "rows": 7200}
+{"event": "comparison_load", "engine": "clickhouse", "table": "household_demographics", "rows": 7200}
+{"event": "comparison_load", "engine": "postgresql", "table": "income_band", "rows": 20}
+{"event": "comparison_load", "engine": "clickhouse", "table": "income_band", "rows": 20}
+{"event": "comparison_load", "engine": "postgresql", "table": "inventory", "rows": 234900}
+{"event": "comparison_load", "engine": "clickhouse", "table": "inventory", "rows": 234900}
+{"event": "comparison_load", "engine": "postgresql", "table": "item", "rows": 1800}
+{"event": "comparison_load", "engine": "clickhouse", "table": "item", "rows": 1800}
+{"event": "comparison_load", "engine": "postgresql", "table": "promotion", "rows": 30}
+{"event": "comparison_load", "engine": "clickhouse", "table": "promotion", "rows": 30}
+{"event": "comparison_load", "engine": "postgresql", "table": "reason", "rows": 7}
+{"event": "comparison_load", "engine": "clickhouse", "table": "reason", "rows": 7}
+{"event": "comparison_load", "engine": "postgresql", "table": "ship_mode", "rows": 20}
+{"event": "comparison_load", "engine": "clickhouse", "table": "ship_mode", "rows": 20}
+{"event": "comparison_load", "engine": "postgresql", "table": "store", "rows": 1}
+{"event": "comparison_load", "engine": "clickhouse", "table": "store", "rows": 1}
+{"event": "comparison_load", "engine": "postgresql", "table": "store_returns", "rows": 28704}
+{"event": "comparison_load", "engine": "clickhouse", "table": "store_returns", "rows": 28704}
+{"event": "comparison_load", "engine": "postgresql", "table": "store_sales", "rows": 288464}
+{"event": "comparison_load", "engine": "clickhouse", "table": "store_sales", "rows": 288464}
+{"event": "comparison_load", "engine": "postgresql", "table": "time_dim", "rows": 86400}
+{"event": "comparison_load", "engine": "clickhouse", "table": "time_dim", "rows": 86400}
+{"event": "comparison_load", "engine": "postgresql", "table": "warehouse", "rows": 1}
+{"event": "comparison_load", "engine": "clickhouse", "table": "warehouse", "rows": 1}
+{"event": "comparison_load", "engine": "postgresql", "table": "web_page", "rows": 6}
+{"event": "comparison_load", "engine": "clickhouse", "table": "web_page", "rows": 6}
+{"event": "comparison_load", "engine": "postgresql", "table": "web_returns", "rows": 7061}
+{"event": "comparison_load", "engine": "clickhouse", "table": "web_returns", "rows": 7061}
+{"event": "comparison_load", "engine": "postgresql", "table": "web_sales", "rows": 71632}
+{"event": "comparison_load", "engine": "clickhouse", "table": "web_sales", "rows": 71632}
+{"event": "comparison_load", "engine": "postgresql", "table": "web_site", "rows": 3}
+{"event": "comparison_load", "engine": "clickhouse", "table": "web_site", "rows": 3}
+{"event": "complete", "suite": "tpcds"}

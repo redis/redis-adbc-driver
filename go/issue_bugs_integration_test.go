@@ -36,7 +36,7 @@ func TestSQLIssue232RepeatedGrouping(t *testing.T) {
 				`SELECT state, state FROM it_bug232 GROUP BY state ORDER BY state`,
 			} {
 				h.expectRows(sql, "CT|CT", "NY|NY")
-				if _, _, pushed := h.planIn(sql, mode); pushed != (mode != PushdownNone) {
+				if _, _, pushed := h.planIn(sql, mode); pushed != h.indexAggregates(mode) {
 					t.Errorf("%s: index aggregation = %v in mode %s", sql, pushed, mode)
 				}
 			}

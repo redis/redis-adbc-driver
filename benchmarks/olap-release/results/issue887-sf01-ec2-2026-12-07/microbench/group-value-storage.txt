@@ -1,0 +1,36 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/adbc-drivers/redis/go
+cpu: Apple M4
+BenchmarkGroupValueStorage/low-cardinality/owning-10  	 1565356	       351.6 ns/op	     544 B/op	       9 allocs/op
+BenchmarkGroupValueStorage/low-cardinality/owning-10  	 1733017	       417.8 ns/op	     544 B/op	       9 allocs/op
+BenchmarkGroupValueStorage/low-cardinality/owning-10  	 1585346	       507.9 ns/op	     544 B/op	       9 allocs/op
+BenchmarkGroupValueStorage/low-cardinality/reused-10  	 1981686	       259.0 ns/op	      64 B/op	       7 allocs/op
+BenchmarkGroupValueStorage/low-cardinality/reused-10  	 2486860	       288.8 ns/op	      64 B/op	       7 allocs/op
+BenchmarkGroupValueStorage/low-cardinality/reused-10  	 2464006	       278.6 ns/op	      64 B/op	       7 allocs/op
+BenchmarkGroupValueStorage/high-cardinality/owning-10 	 1580385	       363.9 ns/op	     580 B/op	      10 allocs/op
+BenchmarkGroupValueStorage/high-cardinality/owning-10 	 1518646	       521.4 ns/op	     580 B/op	      10 allocs/op
+BenchmarkGroupValueStorage/high-cardinality/owning-10 	 1000000	       550.2 ns/op	     580 B/op	      10 allocs/op
+BenchmarkGroupValueStorage/high-cardinality/reused-10 	 2217871	       270.2 ns/op	     100 B/op	       8 allocs/op
+BenchmarkGroupValueStorage/high-cardinality/reused-10 	 2222001	       304.1 ns/op	     100 B/op	       8 allocs/op
+BenchmarkGroupValueStorage/high-cardinality/reused-10 	 1000000	       629.6 ns/op	     100 B/op	       8 allocs/op
+BenchmarkGroupValueStorage/zero-keys/owning-10        	31550647	        18.87 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGroupValueStorage/zero-keys/owning-10        	31922746	        18.69 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGroupValueStorage/zero-keys/owning-10        	32118910	        24.09 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGroupValueStorage/zero-keys/reused-10        	31423827	        22.77 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGroupValueStorage/zero-keys/reused-10        	28929836	        21.73 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGroupValueStorage/zero-keys/reused-10        	28998405	        21.47 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGroupValueStorage/multiple-expressions/owning-10         	  631930	      1317 ns/op	    1216 B/op	      12 allocs/op
+BenchmarkGroupValueStorage/multiple-expressions/owning-10         	  845301	       719.2 ns/op	    1216 B/op	      12 allocs/op
+BenchmarkGroupValueStorage/multiple-expressions/owning-10         	  870890	      1025 ns/op	    1216 B/op	      12 allocs/op
+BenchmarkGroupValueStorage/multiple-expressions/reused-10         	 1259194	       557.0 ns/op	      96 B/op	       9 allocs/op
+BenchmarkGroupValueStorage/multiple-expressions/reused-10         	 1000000	       647.8 ns/op	      96 B/op	       9 allocs/op
+BenchmarkGroupValueStorage/multiple-expressions/reused-10         	 1075634	       615.4 ns/op	      96 B/op	       9 allocs/op
+BenchmarkGroupValueStorage/null-keys/owning-10                    	 1418684	       584.6 ns/op	     538 B/op	       8 allocs/op
+BenchmarkGroupValueStorage/null-keys/owning-10                    	 1642340	       344.9 ns/op	     538 B/op	       8 allocs/op
+BenchmarkGroupValueStorage/null-keys/owning-10                    	 1731096	       335.1 ns/op	     538 B/op	       8 allocs/op
+BenchmarkGroupValueStorage/null-keys/reused-10                    	 2368746	       279.1 ns/op	      58 B/op	       6 allocs/op
+BenchmarkGroupValueStorage/null-keys/reused-10                    	 1861794	       275.4 ns/op	      58 B/op	       6 allocs/op
+BenchmarkGroupValueStorage/null-keys/reused-10                    	 2423533	       248.4 ns/op	      58 B/op	       6 allocs/op
+PASS
+ok  	github.com/adbc-drivers/redis/go	30.207s

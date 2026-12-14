@@ -1,0 +1,242 @@
+{
+  "canonical_tables": 24,
+  "collector_sha256": "1ed895fe42f2ca3e070179f8e01b18b45397c650cc9e17f9555dbc41bb0e8454",
+  "controller_sha256": "3230ace0e46f65c3733d2054d394bbb75fa78f17e25f35ec76b2b1f9a30bb298",
+  "driver": "b1d9a9b26763ac115ca48058e092a6f0e010e9c9",
+  "focused_go_tests": {
+    "TestJoinOrderDiagnosticsActualQ8CountsAndSelection": true,
+    "TestJoinOrderDiagnosticsOptInBeforeAssembly": true
+  },
+  "module": "3c75d3c008e4a78bfcaedb38b4114a79cc83afa0",
+  "official_queries": {
+    "10": {
+      "median_seconds": {
+        "clickhouse": 0.04693776300001673,
+        "duckdb": 0.017242333000012877,
+        "postgresql": 0.007884346000025744,
+        "redis": 0.11310747200002425
+      },
+      "rows": 2
+    },
+    "35": {
+      "median_seconds": {
+        "clickhouse": 0.055257351000022936,
+        "duckdb": 0.014252042999999048,
+        "postgresql": 0.10145717899996498,
+        "redis": 0.21197915300001569
+      },
+      "rows": 100
+    },
+    "69": {
+      "median_seconds": {
+        "clickhouse": 0.04453759699998727,
+        "duckdb": 0.011983870999983992,
+        "postgresql": 0.02357306400000425,
+        "redis": 0.12653738000000203
+      },
+      "rows": 72
+    }
+  },
+  "owned_cleanup": {
+    "elapsed_instance_minutes_upper_bound": 11.06,
+    "residual_root_volume_states": [
+      "deleting"
+    ],
+    "verified_at_utc": "2026-12-14T07:12:03.742483+00:00",
+    "verified_residual_network_interfaces": 0,
+    "verified_residual_root_volumes": 1,
+    "verified_terminated_instances": 1
+  },
+  "profile_sha256": "392c08e2f8de67c3ef8c426bc0a80a47ccfa5a9861775872dc7aaf945ce1a461",
+  "queries": {
+    "10": {
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "diagnostic_stages_dropped": 0,
+      "diagnostic_stages_retained": 4,
+      "exact_postgresql": true,
+      "lookup_join_orders": [
+        {
+          "inputs": [
+            {
+              "candidate_rows": 10000,
+              "input": 0,
+              "source_rows": 10000
+            },
+            {
+              "candidate_rows": 55,
+              "input": 1,
+              "source_rows": 5000
+            }
+          ],
+          "order": [
+            1,
+            0
+          ],
+          "scope": {
+            "maintenance": false,
+            "operation": false,
+            "partition_executor": false,
+            "pin": true,
+            "retained": false,
+            "shared_pin": false,
+            "snapshot": true,
+            "store_match": true,
+            "write": false
+          },
+          "stage": 2
+        }
+      ],
+      "lookup_trace_status": "observed",
+      "observed_path_markers": [
+        {
+          "dimension_count": 1,
+          "path": "streaming_snowflake_join",
+          "stage": 1
+        },
+        {
+          "dimension_rows": [
+            2
+          ],
+          "fact": 2,
+          "outer_dimensions": 0,
+          "parallel_dimensions": 0,
+          "path": "streaming_snowflake_join",
+          "stage": 3
+        }
+      ],
+      "postgresql_query_sha256": "4e1ac650191234db4ba7c9eff4f99034842ab935d55ded859c294cd917c1b354",
+      "query": "10",
+      "query_sha256": "d4199508dbc233b3d7b877001645beeafb4699677b6efc1d7d464d653662d42b",
+      "result_sha256": "d5293ba53d2bdf94bb2ead80c9c60f8a25edeafb1a5116f59c74881b82e714b0",
+      "rows": 2,
+      "same_order_as_postgresql": true
+    },
+    "35": {
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "diagnostic_stages_dropped": 0,
+      "diagnostic_stages_retained": 3,
+      "exact_postgresql": true,
+      "lookup_join_orders": [
+        {
+          "inputs": [
+            {
+              "candidate_rows": 10000,
+              "input": 0,
+              "source_rows": 10000
+            },
+            {
+              "candidate_rows": 5000,
+              "input": 1,
+              "source_rows": 5000
+            }
+          ],
+          "order": [
+            1,
+            0
+          ],
+          "scope": {
+            "maintenance": false,
+            "operation": false,
+            "partition_executor": false,
+            "pin": true,
+            "retained": false,
+            "shared_pin": false,
+            "snapshot": true,
+            "store_match": true,
+            "write": false
+          },
+          "stage": 2
+        }
+      ],
+      "lookup_trace_status": "observed",
+      "observed_path_markers": [
+        {
+          "dimension_count": 1,
+          "path": "streaming_snowflake_join",
+          "stage": 1
+        },
+        {
+          "dimension_rows": [
+            505
+          ],
+          "fact": 2,
+          "outer_dimensions": 0,
+          "parallel_dimensions": 0,
+          "path": "streaming_snowflake_join",
+          "stage": 3
+        }
+      ],
+      "postgresql_query_sha256": "5163c3888329386b6c0412e61dbda4e5b085c58de1857f5c10e0cb08a1ef342e",
+      "query": "35",
+      "query_sha256": "0ea20c6c2e25c56d1b256aaa531318661b907d839d2925d2bb48d3345346065d",
+      "result_sha256": "d3b57102aaa8431bcdd038237bbed2e181897a019fc10808ce627d55ef359bae",
+      "rows": 100,
+      "same_order_as_postgresql": true
+    },
+    "69": {
+      "baseline_four_engine_validation": true,
+      "diagnostic_only": true,
+      "diagnostic_stages_dropped": 0,
+      "diagnostic_stages_retained": 3,
+      "exact_postgresql": true,
+      "lookup_join_orders": [
+        {
+          "inputs": [
+            {
+              "candidate_rows": 10000,
+              "input": 0,
+              "source_rows": 10000
+            },
+            {
+              "candidate_rows": 517,
+              "input": 1,
+              "source_rows": 5000
+            }
+          ],
+          "order": [
+            1,
+            0
+          ],
+          "scope": {
+            "maintenance": false,
+            "operation": false,
+            "partition_executor": false,
+            "pin": true,
+            "retained": false,
+            "shared_pin": false,
+            "snapshot": true,
+            "store_match": true,
+            "write": false
+          },
+          "stage": 2
+        }
+      ],
+      "lookup_trace_status": "observed",
+      "observed_path_markers": [
+        {
+          "dimension_count": 1,
+          "path": "streaming_snowflake_join",
+          "stage": 1
+        },
+        {
+          "dimension_rows": [
+            78
+          ],
+          "fact": 2,
+          "outer_dimensions": 0,
+          "parallel_dimensions": 0,
+          "path": "streaming_snowflake_join",
+          "stage": 3
+        }
+      ],
+      "postgresql_query_sha256": "5bfd04e65d1cf954d0745ce3acc4d2a9462bb4ae4d24de8d4d976f474a151754",
+      "query": "69",
+      "query_sha256": "70bf7fd5017ef9f43ee754f1da336c9fa5795c25b136efd937ec54d729ff06fb",
+      "result_sha256": "e54f34ba769f3b935dfa8f0821b7da1964617da39b897f7cd0a4fdd46a7bbb0d",
+      "rows": 72,
+      "same_order_as_postgresql": true
+    }
+  }
+}

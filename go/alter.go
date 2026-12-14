@@ -77,7 +77,7 @@ import (
 func cleanupMember(schema, table string) string { return schema + "\x00" + table }
 
 func (e *executor) runAlter(ctx context.Context, st *AlterTableStmt) error {
-	schema, name, err := e.resolveTable(st.Table)
+	schema, name, err := e.resolveCatalogTable(ctx, st.Table)
 	if err != nil {
 		return err
 	}
@@ -163,10 +163,10 @@ func checkColumnName(name string) error {
 var testHookRenaming func()
 
 func (e *executor) renameTable(ctx context.Context, meta *tableMeta, to TableName) error {
-	if to.Catalog != "" && to.Catalog != catalogName {
+	if to.Catalog != "" && to.Catalog != schemaCatalog(meta.Schema) {
 		return errorf(adbc.StatusInvalidArgument, "catalog %q does not exist", to.Catalog)
 	}
-	sameSchema := to.Schema == "" || to.Schema == meta.Schema || (isTempAlias(to.Schema) && isTempSchema(meta.Schema))
+	sameSchema := to.Schema == "" || to.Schema == displaySchema(meta.Schema) || (isTempAlias(to.Schema) && isTempSchema(meta.Schema))
 	if !sameSchema {
 		return errorf(adbc.StatusNotImplemented, "RENAME TO cannot move a table to another schema")
 	}
@@ -197,7 +197,7 @@ func (e *executor) renameTable(ctx context.Context, meta *tableMeta, to TableNam
 	// All keys are in the {meta} hash slot, so this is one transaction even
 	// on a cluster.
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			cur, err := s.getTableWith(ctx, tx, meta.Schema, meta.Name)
 			if err != nil {
 				return err
@@ -375,6 +375,7 @@ func cloneMeta(m *tableMeta) *tableMeta {
 	c.RetiredFields = slices.Clone(m.RetiredFields)
 	c.PendingCleanup = slices.Clone(m.PendingCleanup)
 	c.Checks = slices.Clone(m.Checks)
+	c.Declarations = cloneDeclarations(m.Declarations)
 	if m.PrimaryKey != nil {
 		key := *m.PrimaryKey
 		key.Fields = slices.Clone(key.Fields)
@@ -387,15 +388,13 @@ func cloneMeta(m *tableMeta) *tableMeta {
 // runs. taken are index attributes that new columns must not use as their
 // field (see alterTable). views has, for each column (lower case) that ALTER
 // COLUMN … TYPE names and a view reads, Postgres's detail naming the view
-// (see viewDependencies). A nil *alterInputs has neither.
+// (see viewDependencies). references contains target metadata resolved before
+// planning; replay must not read a newer metadata root. A nil input is empty.
 type alterInputs struct {
-	taken map[string]bool
-	views map[string]string
+	references map[TableName]*tableMeta
+	taken      map[string]bool
+	views      map[string]string
 }
-
-// testHookAltered, when set by a test, runs once alterTable has changed the
-// index (step 3), before it commits.
-var testHookAltered func(meta *tableMeta)
 
 // alterTable runs the actions of an ALTER TABLE other than RENAME, one or
 // several, as one change of the table's metadata:
@@ -437,6 +436,11 @@ func (e *executor) alterTable(ctx context.Context, meta *tableMeta, cmds []Alter
 	// Index attributes that no column uses (left by a commit that failed)
 	// can't be added again, so new columns don't take their names.
 	in := &alterInputs{}
+	var refErr error
+	in.references, refErr = e.alterDeclarationReferences(ctx, meta, cmds)
+	if refErr != nil {
+		return refErr
+	}
 	if slices.ContainsFunc(cmds, func(c AlterCmd) bool { return c.Action == AlterAddColumn }) {
 		var err error
 		if in.taken, err = e.store.indexAttributes(ctx, meta.index()); err != nil {
@@ -509,9 +513,6 @@ func (e *executor) alterTable(ctx context.Context, meta *tableMeta, cmds []Alter
 		if err := e.store.awaitIndexReady(ctx, meta.index()); err != nil {
 			return err
 		}
-	}
-	if testHookAltered != nil {
-		testHookAltered(meta)
 	}
 	// The rows that exist when a column with a missing value is added, those
 	// with ids up to the last one allocated, read it (see defaults.go).
@@ -659,7 +660,7 @@ func alterOrder(cmds []AlterCmd) []alterStep {
 			}
 		case AlterAddColumn:
 			rank = rankAddColumn
-			if len(c.Def.Checks) > 0 {
+			if len(c.Def.Checks) > 0 || len(c.Def.Declarations) > 0 {
 				steps = append(steps, alterStep{cmd: c, checks: true, rank: rankColumnChecks})
 			}
 			if len(c.Def.PrimaryKeys) > 0 {
@@ -704,6 +705,9 @@ func (e *executor) applyAlter(ctx context.Context, m *tableMeta, cmds []AlterCmd
 		case step.checks:
 			if !skipped[cmd] {
 				err = e.alterColumnChecks(ctx, m, cmd.Def, res)
+				if err == nil {
+					err = addDeclarations(m, cmd.Def.Declarations, in.references, res)
+				}
 			}
 		case step.key:
 			if !skipped[cmd] {
@@ -725,6 +729,8 @@ func (e *executor) applyAlter(ctx context.Context, m *tableMeta, cmds []AlterCmd
 			err = alterNotNull(m, *cmd, res)
 		case cmd.Action == AlterAddConstraint && cmd.Key != nil:
 			err = alterAddKey(m, *cmd.Key, res)
+		case cmd.Action == AlterAddConstraint && cmd.Declaration != nil:
+			err = addDeclarations(m, []DeclarationDef{*cmd.Declaration}, in.references, res)
 		case cmd.Action == AlterAddConstraint:
 			err = e.alterAddConstraint(ctx, m, cmd.Check, res)
 		case cmd.Action == AlterDropConstraint:
@@ -792,11 +798,15 @@ func (e *executor) alterAddColumn(ctx context.Context, m *tableMeta, cmd AlterCm
 		if hasVolatile(def.Default) {
 			return false, errorf(adbc.StatusNotImplemented, "ADD COLUMN with a volatile DEFAULT is not supported: existing rows would each need their own value")
 		}
-		text, v, err := e.checkDefault(ctx, def)
+		text, err := e.checkDefault(ctx, def)
 		if err != nil {
 			return false, err
 		}
 		col.Default = text
+		v, err := e.addedDefaultValue(ctx, def)
+		if err != nil {
+			return false, err
+		}
 		if !v.Null {
 			col.Missing, missing = encodeStored(v), true
 		}
@@ -868,6 +878,13 @@ func alterDropColumn(m *tableMeta, cmd AlterCmd, res *alterResult) error {
 		res.dropped = true
 	}
 	var gone []string
+	m.Declarations = slices.DeleteFunc(m.Declarations, func(d declarationMeta) bool {
+		if slices.Contains(d.Fields, f) {
+			gone = append(gone, d.Name)
+			return true
+		}
+		return false
+	})
 	m.Checks = slices.DeleteFunc(m.Checks, func(k checkMeta) bool {
 		if !checkReads(k.Expr, c.Name) {
 			return false
@@ -911,7 +928,7 @@ func (e *executor) alterDefault(ctx context.Context, m *tableMeta, cmd AlterCmd,
 		def := cmd.Def
 		def.Name, def.Type = col.Name, col.Type
 		var err error
-		if text, _, err = e.checkDefault(ctx, def); err != nil {
+		if text, err = e.checkDefault(ctx, def); err != nil {
 			return err
 		}
 	}
@@ -948,9 +965,8 @@ func alterNotNull(m *tableMeta, cmd AlterCmd, res *alterResult) error {
 	return nil
 }
 
-// alterAddConstraint applies ADD CONSTRAINT … CHECK (PRIMARY KEY is
-// alterAddKey). chk is nil for the UNIQUE and FOREIGN KEY constraints, which
-// are accepted and ignored.
+// alterAddConstraint applies ADD CONSTRAINT … CHECK; primary keys and
+// declaration-only constraints have their own paths. A nil CHECK is EXCLUDE.
 func (e *executor) alterAddConstraint(ctx context.Context, m *tableMeta, chk *CheckDef, res *alterResult) error {
 	if chk == nil {
 		res.log("constraint ignored")
@@ -964,10 +980,14 @@ func (e *executor) alterAddConstraint(ctx context.Context, m *tableMeta, chk *Ch
 	return nil
 }
 
-// alterDropConstraint applies DROP CONSTRAINT, for CHECK constraints and the
-// primary key (the only ones kept). The key's columns stay NOT NULL, as in
-// Postgres.
+// alterDropConstraint drops CHECK, primary key and declaration-only constraints.
+// The primary key's columns stay NOT NULL, as in Postgres.
 func alterDropConstraint(m *tableMeta, cmd AlterCmd, res *alterResult) error {
+	if i := slices.IndexFunc(m.Declarations, func(d declarationMeta) bool { return d.Name == cmd.Constraint }); i >= 0 {
+		m.Declarations = slices.Delete(m.Declarations, i, i+1)
+		res.log("drop constraint %q", cmd.Constraint)
+		return nil
+	}
 	if k := m.PrimaryKey; k != nil && (k.Name == cmd.Constraint) {
 		m.PrimaryKey = nil
 		res.log("drop constraint %q", k.Name)
@@ -1054,20 +1074,6 @@ func (s *store) startCleanup(schema, table string) {
 	}()
 }
 
-// resumeCleanups restarts the cleanups recorded by earlier connections.
-func (s *store) resumeCleanups(ctx context.Context) error {
-	members, err := s.redis(ctx).SMembers(ctx, cleanupKey).Result()
-	if err != nil {
-		return wrapRedis(err, "failed to read pending cleanups")
-	}
-	for _, m := range members {
-		if schema, table, ok := strings.Cut(m, "\x00"); ok {
-			s.startCleanup(schema, table)
-		}
-	}
-	return nil
-}
-
 func (s *store) runCleanup(ctx context.Context, schema, table string) error {
 	meta, err := s.getTable(ctx, schema, table)
 	if err != nil {
@@ -1144,7 +1150,7 @@ func marshalMeta(m *tableMeta) ([]byte, error) {
 }
 
 // getTableWith reads table metadata inside a WATCH transaction.
-func (s *store) getTableWith(ctx context.Context, tx *goredis.Tx, schema, table string) (*tableMeta, error) {
+func (s *store) getTableWith(ctx context.Context, tx redisWatchTx, schema, table string) (*tableMeta, error) {
 	raw, err := tx.Get(ctx, metaKey(schema, table)).Result()
 	if err == goredis.Nil {
 		return nil, tableNotFound(schema, table)

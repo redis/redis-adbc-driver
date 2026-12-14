@@ -89,10 +89,10 @@ func rekeyChild(args string) int {
 	execCtx, transport := impl.conn.executionContext(ctx, &impl.streams, &impl.conn.streams)
 	ready := make(chan context.Context, 1)
 	if os.Getenv("ADBC_REDIS_REKEY_PHASE") == "committed" {
-		impl.conn.store.client.AddHook(&rekeyCommittedReply{ready: ready, resume: make(chan struct{})})
+		addTestHook(impl.conn.store.client, &rekeyCommittedReply{ready: ready, resume: make(chan struct{})})
 	} else {
 		prefix := os.Getenv("ADBC_REDIS_REKEY_ACCESS") + "~" + snapshotSchemaPart(defaultSchema) + snapshotRowMarker
-		transport.client.AddHook(&snapshotAlterReadBarrier{prefix: prefix, ready: ready, resume: make(chan struct{})})
+		addTestHook(transport.client, &snapshotAlterReadBarrier{prefix: prefix, ready: ready, resume: make(chan struct{})})
 	}
 	go func() {
 		scope := snapshotOf(<-ready)
@@ -113,15 +113,6 @@ func rekeyChild(args string) int {
 	_, err = stmt.ExecuteUpdate(execCtx)
 	fmt.Fprintln(os.Stderr, "the rename ended before the process was killed:", err)
 	return 3
-}
-
-// expectErrorExact runs a statement and checks its whole error message.
-func (h *sqlHarness) expectErrorExact(sql, want string) {
-	h.t.Helper()
-	_, err := tryExec(h.ctx, h.conn, sql)
-	if err == nil || err.Error() != want {
-		h.t.Errorf("%s:\n got: %v\nwant: %s", sql, err, want)
-	}
 }
 
 // Issue #87: SIGKILL before publication rolls private output back, while
@@ -165,6 +156,21 @@ func TestSQLRekeyKilled(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// A liveness bound only: a child that never reaches its boundary
+			// fails here rather than at the package timeout. Nothing after the
+			// boundary depends on how long the child took: the parent's pin, and
+			// the child's pin and workspace while it stages, renew every
+			// snapshotLease/4, and the child's statement keeps the 15-minute
+			// default timeout. On a Flex fixture (one shard, 1 GiB
+			// with 256 MiB in RAM, m7i.4xlarge, 2026-12-04; see
+			// docs/sdlc/changes/flex-read-shortcuts-828-831/validation.md), the
+			// committed child's 50,000-row rekey took 35.5-44.8 s and twice
+			// exceeded 45 s. Flex mode allows four times the longest of those.
+			boundaryWait := 45 * time.Second
+			if h.isFlex() {
+				boundaryWait = 3 * time.Minute
+			}
+			started := time.Now()
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
@@ -197,8 +203,9 @@ func TestSQLRekeyKilled(t *testing.T) {
 					t.Fatal(got.err)
 				}
 				boundary = got.boundary
-			case <-time.After(45 * time.Second):
-				t.Fatal("child never reached native crash boundary")
+				t.Logf("child reached its %s boundary after %v", phase, time.Since(started).Round(100*time.Millisecond))
+			case <-time.After(boundaryWait):
+				t.Fatalf("child never reached native crash boundary within %v", boundaryWait)
 			}
 			if boundary.ID == "" || boundary.Token == "" || boundary.Root == "" || len(boundary.Data) != 1 {
 				t.Fatal("incomplete child boundary")
@@ -332,7 +339,7 @@ type rekeyGCBarrier struct {
 
 func (b *rekeyGCBarrier) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		args := cmd.Args()
+		args := snapshotObservedControlArgs(cmd)
 		if len(args) > 6 && strings.EqualFold(fmt.Sprint(args[0]), "EVAL") && args[1] == snapshotGCRowBatchLua &&
 			strings.HasPrefix(fmt.Sprint(args[6]), b.prefix) && b.paused.CompareAndSwap(false, true) {
 			close(b.ready)
@@ -352,6 +359,18 @@ func (b *rekeyGCBarrier) ProcessHook(next goredis.ProcessHook) goredis.ProcessHo
 func TestSQLRekeyTakeoverWait(t *testing.T) {
 	const from, to = "it_rk_tw", "it_rk_tw2"
 	h := newSQLHarness(t)
+	// This test controls the first collector through rekeyGCBarrier. Join the
+	// fixture connection's automatic collector before making output reclaimable;
+	// otherwise it can delete a batch before the controlled collector pauses.
+	// The independent connection opened below still exercises real takeover.
+	statement, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statement.(*statementImpl).conn.store.stopSnapshotCompactor()
+	if err := statement.Close(h.ctx); err != nil {
+		t.Fatal(err)
+	}
 	h.dropTables(from, to)
 	h.exec("CREATE TABLE " + from + " (id INTEGER)")
 	h.exec("INSERT INTO " + from + " SELECT i FROM generate_series(1,600) AS g(i)")
@@ -359,7 +378,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 	abandoned := stageRekeySnapshot(t, h, raw, from, to)
 	prefix := abandoned.target.prefix()
 	barrier := &rekeyGCBarrier{prefix: prefix, ready: make(chan struct{}), resume: make(chan struct{})}
-	collector := &store{client: h.rawClient(barrier), snapshots: true}
+	collector := &store{client: h.rawClient(barrier), snapshots: true, flex: h.isFlex()}
 	abandoned.pin.release()
 	expireRekeyControl(t, h, raw, "w:"+abandoned.id)
 	ctx, cancel := context.WithTimeout(h.ctx, 15*time.Second)
@@ -443,7 +462,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 	expectRekeyExactRows(t, h, to, 601)
 	h.expectRows("SELECT id FROM "+from, "900")
 	expectStagedRekeyReleased(t, h, raw, abandoned)
-	assertSnapshotDataReferences(t, h, &store{client: raw, snapshots: true})
+	assertSnapshotDataReferences(t, h, &store{client: raw, snapshots: true, flex: h.isFlex()})
 }
 
 // A private rewrite of a dropped incarnation cannot publish over a recreated
@@ -519,13 +538,13 @@ func TestSQLRekeyAbandonedMessages(t *testing.T) {
 	expectStagedRekeyReleased(t, h, raw, abandoned)
 	// Stage a real write, then change the schema through SQL. Its publication
 	// reports 40001; a fresh request revalidates against the new schema.
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	ctx, pin, id := snapshotStageSQL(t, st, h.ctx, from, "INSERT INTO "+from+" VALUES (2)")
 	private, err := st.getTable(ctx, defaultSchema, from)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened.exec("ALTER TABLE " + from + " ADD COLUMN v INTEGER")
+	reopened.execOrSkipFlex("ALTER TABLE "+from+" ADD COLUMN v INTEGER", "ALTER TABLE")
 	root = raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	err = st.publishSnapshot(ctx, pin, id)
 	if !isStatus(err, adbc.StatusIO) || sqlState(err) != "40001" {
@@ -605,5 +624,5 @@ func TestSQLRekeyDropAbandoned(t *testing.T) {
 	for _, seg := range abandoned.source.snapshotSegments() {
 		h.expectSnapshotReleased(raw, seg.Prefix, seg.Index)
 	}
-	assertSnapshotDataReferences(t, h, &store{client: raw, snapshots: true})
+	assertSnapshotDataReferences(t, h, &store{client: raw, snapshots: true, flex: h.isFlex()})
 }

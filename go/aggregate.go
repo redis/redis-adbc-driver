@@ -15,6 +15,7 @@
 package redis
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +25,6 @@ import (
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
-	goredis "github.com/redis/go-redis/v9"
 )
 
 // aggRequest describes one FT.AGGREGATE pipeline:
@@ -39,10 +39,13 @@ import (
 // The fields are loaded last, so only the rows that survive sorting and
 // limiting are read.
 type aggRequest struct {
-	meta       *tableMeta
-	visibility []snapshotIndexQuery
-	index      string
-	query      string
+	inputs          *managedInputLayout // private typed aggregate projection; no join-row change
+	aggregateInputs bool                // direct unmanaged scalar inputs, bounded by fetched width
+	unmanagedKeys   bool                // exact key-only scalar discovery; owned raw RESP frame
+	meta            *tableMeta
+	visibility      []snapshotIndexQuery
+	index           string
+	query           string
 	// rowFilter keeps the documents that are rows (tableMeta.rowFilter).
 	rowFilter string
 	groupBy   []any     // raw APPLY/GROUPBY/REDUCE arguments
@@ -61,9 +64,19 @@ type aggRequest struct {
 // pageRows returns the cursor page size.
 func (r *aggRequest) pageRows() int {
 	if r.hashFetch {
+		if r.aggregateInputs && r.meta != nil && r.meta.Unmanaged {
+			return unmanagedAggregatePageRows(r.width - 1)
+		}
 		return wideFetchChunk
 	}
 	return max(1000, min(cursorCount, pageValues/max(r.width, 1)))
+}
+
+// Key discovery amortizes cursor/lease checks without retaining unbounded
+// source values. Native fetches still use 1,000-command/1MiB request chunks;
+// fetched field count keeps the page near the existing value-count target.
+func unmanagedAggregatePageRows(fields int) int {
+	return min(32*pipelineChunk, max(1, pageValues/max(fields+1, 1)))
 }
 
 type sortKey struct {
@@ -175,15 +188,22 @@ func (s *store) aggregate(ctx context.Context, req *aggRequest) ([]aggRow, error
 // read through the same connection. Redis deletes a cursor left unread for
 // its idle time (300 seconds by default).
 type aggCursor struct {
-	sources  []aggRequest
-	child    *aggCursor
-	source   int
-	snapshot bool
-	store    *store
-	node     searchConn
-	index    string
-	count    int
-	bounded  *rangeReader
+	inputs     *managedInputLayout
+	inputPage  *managedInputPage
+	inputCells []managedInputCell
+	rawManaged bool
+	rawFrame   *bytes.Buffer
+	keyOnly    bool
+	firstKeys  []string
+	sources    []aggRequest
+	child      *aggCursor
+	source     int
+	snapshot   bool
+	store      *store
+	node       searchConn
+	index      string
+	count      int
+	bounded    *rangeReader
 	// first is the page the pipeline returned, until next returns it.
 	first   []aggRow
 	pending bool
@@ -202,7 +222,7 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 			copy.index, copy.query, copy.rowFilter = query.segment.Index, andSnapshotQuery(req.query, query.query), query.rowFilter
 			sources = append(sources, copy)
 		}
-		return &aggCursor{store: s, sources: sources}, nil
+		return &aggCursor{store: s, sources: sources, inputs: req.inputs}, nil
 	}
 	if s.flex {
 		return s.openRangeReader(ctx, req)
@@ -226,6 +246,50 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 	if err != nil {
 		return nil, err
 	}
+	if req.unmanagedKeys {
+		raw, err := node.raw(ctx, req.args(maxRows)...)
+		if err != nil {
+			return nil, wrapRedis(err, "FT.AGGREGATE failed")
+		}
+		c := &aggCursor{store: s, snapshot: s.snapshots, node: node, index: req.index, count: req.pageRows(), pending: true, keyOnly: true}
+		var warning bool
+		c.firstKeys, c.cursor, warning, err = parseUnmanagedKeyCursor(raw)
+		if err == nil && c.snapshot && warning {
+			err = errorf(adbc.StatusIO, "snapshot aggregation returned a partial-result warning")
+		}
+		if err != nil {
+			c.close(ctx)
+			return nil, err
+		}
+		return c, nil
+	}
+	if req.managedRawReply() {
+		c := &aggCursor{store: s, snapshot: s.snapshots, node: node, index: req.index, count: req.pageRows(), pending: true, rawManaged: true, listLengths: req.listLengths, inputs: req.inputs}
+		defer c.releaseRawFrame()
+		raw, err := c.readRawFrame(ctx, req.args(maxRows)...)
+		if err != nil {
+			c.close(ctx)
+			return nil, wrapRedis(err, "FT.AGGREGATE failed")
+		}
+
+		var warning bool
+		if c.inputs != nil {
+			c.inputPage, c.cursor, warning, err = parseManagedInputCursor(raw, c.inputs, nil)
+			if c.inputPage != nil {
+				c.inputPage.owner = c
+			}
+		} else {
+			c.first, c.cursor, warning, err = parseManagedRawCursor(raw, c.listLengths)
+		}
+		if err == nil && c.snapshot && warning {
+			err = errorf(adbc.StatusIO, "snapshot aggregation returned a partial-result warning")
+		}
+		if err != nil {
+			c.close(ctx)
+			return nil, err
+		}
+		return c, nil
+	}
 	reply, err := node.Do(ctx, req.args(maxRows)...).Result()
 	if err != nil {
 		return nil, wrapRedis(err, "FT.AGGREGATE failed")
@@ -245,6 +309,12 @@ func (s *store) openAggregate(ctx context.Context, req *aggRequest) (*aggCursor,
 // next returns the next page of rows, or io.EOF after the last one. The
 // cursor is deleted when next fails.
 func (c *aggCursor) next(ctx context.Context) ([]aggRow, error) {
+	if c.inputs != nil {
+		return nil, errorf(adbc.StatusInvalidState, "typed cursor requires aggregate input consumption")
+	}
+	if c.keyOnly {
+		return nil, errorf(adbc.StatusInvalidState, "key-only cursor requires native key consumption")
+	}
 	if c.sources != nil {
 		for c.source < len(c.sources) {
 			if err := cancelled(ctx); err != nil {
@@ -284,6 +354,9 @@ func (c *aggCursor) next(ctx context.Context) ([]aggRow, error) {
 	}
 	if c.cursor == 0 {
 		return nil, io.EOF
+	}
+	if c.rawManaged {
+		return c.nextManagedRaw(ctx)
 	}
 	reply, err := c.node.Do(ctx, "FT.CURSOR", "READ", c.index, c.cursor, "COUNT", c.count).Result()
 	if err != nil {
@@ -333,11 +406,10 @@ func (c *aggCursor) close(ctx context.Context) {
 			// independent maintenance pool for deletion, never replay READ.
 			cleanup = context.WithValue(cleanup, transportContextKey{}, (*executionTransport)(nil))
 			if maintenance, err := c.store.search(cleanup, c.index); err == nil {
-				original, originalOK := c.node.c.(*goredis.Client)
-				replacement, replacementOK := maintenance.c.(*goredis.Client)
+				original, replacement := c.node.endpoint(), maintenance.endpoint()
 				// Cursor IDs belong to their original coordinator. A routing
 				// change must not delete an unrelated cursor on another node.
-				if originalOK && replacementOK && original.Options().Addr == replacement.Options().Addr {
+				if original != "" && original == replacement {
 					node = maintenance
 				}
 			}
@@ -346,6 +418,9 @@ func (c *aggCursor) close(ctx context.Context) {
 		c.cursor = 0
 	}
 	c.pending, c.first = false, nil
+	c.firstKeys = nil
+	c.inputPage, c.inputCells = nil, nil
+	c.rawFrame = nil
 }
 
 // parseCursorReply parses a WITHCURSOR reply. The outer reply is

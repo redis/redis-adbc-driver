@@ -80,7 +80,7 @@ func (s *store) pinMatview(ctx context.Context, m *tableMeta) (*tableMeta, error
 	}
 	for attempt := 0; attempt < 32; attempt++ {
 		var pinned *tableMeta
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			cur, err := s.getTableWith(ctx, tx, m.Schema, m.Name)
 			if err != nil {
 				return err
@@ -213,7 +213,7 @@ func (s *store) collectMatviewGeneration(ctx context.Context, prefix string) err
 	return matviewReleaseScript.Run(ctx, s.redis(ctx), []string{matviewRetiredKey, prefixesKey, indexesKey, releasedKey, readers}, prefix, m.index()).Err()
 }
 
-var matviewReleaseScript = goredis.NewScript(`
+var matviewReleaseScript = newRedisFunction(`
 if redis.call('HDEL', KEYS[1], ARGV[1]) == 1 then
   redis.call('SREM', KEYS[2], ARGV[1])
   redis.call('SREM', KEYS[3], ARGV[2])

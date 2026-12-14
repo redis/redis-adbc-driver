@@ -1,0 +1,9 @@
+# Measurement contract
+
+Date: 2026-12-08 America/Los_Angeles. Requestor: Albert Wong. Status: all benchmarks, validation and cleanup complete; publication CI and maintainer review are tracked in the associated PR.
+
+Three dedicated EC2 m7g.2xlarge ARM64 hosts, one per suite. Existing pinned server images and package requirements; servers CPUs 0-3, client CPUs 4-7 with 8 GiB, four workers, HASH batching disabled. Software RAM has one primary, active 4x QPF, six Search workers, mnp routing, 32 connections, noeviction and authenticated TLS/RESP3. Verify settings before timing and after completion.
+
+Run all four engines: native DuckDB, Redis ADBC, PostgreSQL ADBC and ClickHouse Arrow. Each of 134 queries uses one warm-up and three timed full fetches; validate all 2,144 outputs with duplicate-preserving independent multiset comparison, relative numeric tolerance 1e-7 and absolute 1e-6. Ordering and exact Arrow physical types are outside this harness contract. Record source/query hashes, exact driver/module/build identity, CPU/memory limits, actual software versions and failures/skips.
+
+Comparison with the previous candidate is a historical cross-run comparison on fresh hosts, not a same-host randomized causal study. Merged source includes other intervening query/Flex fixes and a wider upstream update; it does not isolate the canonical dependency alone. The result directory records the changed production files and intervening mainline commits. Report all environmental differences and every per-query regression; never alter historical provenance or bypass a strict paired audit to hide differences. Keep identifiers, credentials, keys, license material and operational logs private. Terminate all owned hosts and remove the task-owned security group. See [intent](intent.md) and [plan](plan.md).

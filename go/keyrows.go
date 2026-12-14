@@ -76,6 +76,9 @@ func errAdoptedByRowID(meta *tableMeta) error {
 // A key that doesn't exist, or isn't a HASH, is no row. The rows hold their
 // keys under __key, as rows read through the index do.
 func (s *store) fetchKeyRows(ctx context.Context, keys []string, _ []string) ([]aggRow, error) {
+	if conn, _ := ctx.Value(arrowHashScanKey{}).(*connectionImpl); conn != nil {
+		return conn.readFullArrowHashes(ctx, keys, true)
+	}
 	out := make([]aggRow, len(keys))
 	for start := 0; start < len(keys); start += pipelineChunk {
 		end := min(start+pipelineChunk, len(keys))
@@ -116,7 +119,11 @@ func (s *store) fetchKeyRows(ctx context.Context, keys []string, _ []string) ([]
 // since the scan isn't made again: 0. A change that would delete the HASH's
 // last field is refused, and changes nothing: -1 (Redis deletes an empty
 // HASH, and with it the row). Otherwise it applies the change: 1.
-const keyRowUpdateLua = `
+const keyRowUpdateLua = keyRowUpdateHead + keyRowUpdateApply
+
+// keyRowUpdateHead and keyRowUpdateApply are keyRowUpdateLua's checks and its
+// writes, so flexKeyRowUpdateLua can check sizes between them.
+const keyRowUpdateHead = `
 if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
 local n = tonumber(ARGV[1])
 local del = {}
@@ -126,12 +133,14 @@ if n == 0 then
   for _, f in ipairs(del) do left = left - redis.call('HEXISTS', KEYS[1], f) end
   if left <= 0 then return -1 end
 end
-if n > 0 then redis.call('HSET', KEYS[1], unpack(ARGV, 2, 1 + 2 * n)) end
+`
+
+const keyRowUpdateApply = `if n > 0 then redis.call('HSET', KEYS[1], unpack(ARGV, 2, 1 + 2 * n)) end
 if #del > 0 then redis.call('HDEL', KEYS[1], unpack(del)) end
 return 1
 `
 
-var keyRowUpdateScript = goredis.NewScript(keyRowUpdateLua)
+var keyRowUpdateScript = newRedisFunction(keyRowUpdateLua)
 
 // keyRowArgs is keyRowUpdateScript's ARGV for a change.
 func keyRowArgs(ch rowChange) []any {
@@ -171,7 +180,7 @@ func (s *store) checkKeyRowsKept(ctx context.Context, meta *tableMeta, changes [
 			lens[i] = pipe.HLen(ctx, ch.key)
 			vals[i] = pipe.HMGet(ctx, ch.key, ch.del...)
 		}
-		if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		if _, err := pipe.Exec(ctx); err != nil && (meta.Live || !errors.Is(err, goredis.Nil)) {
 			return wrapRedis(err, "failed to read rows")
 		}
 		for i, ch := range chunk {
@@ -198,17 +207,19 @@ func (s *store) updateKeyRows(ctx context.Context, meta *tableMeta, changes []ro
 	pipe := s.redis(ctx).Pipeline()
 	cmds := make([]*goredis.Cmd, len(changes))
 	for i, ch := range changes {
-		cmds[i] = keyRowUpdateScript.EvalSha(ctx, pipe, []string{ch.key}, keyRowArgs(ch)...)
+		cmds[i] = keyRowUpdateScript.Run(ctx, pipe, []string{ch.key}, keyRowArgs(ch)...)
 	}
-	_, _ = pipe.Exec(ctx) // each command's error is checked below
+	if _, err := pipe.Exec(ctx); err != nil {
+		return wrapRedis(err, "failed to update rows")
+	}
 	for i, cmd := range cmds {
 		n, err := cmd.Int64()
-		if err != nil && strings.HasPrefix(err.Error(), "NOSCRIPT") {
-			// A shard that lost its scripts (a failover, say).
-			n, err = keyRowUpdateScript.Eval(ctx, s.redis(ctx), []string{changes[i].key}, keyRowArgs(changes[i])...).Int64()
-		}
+
 		if err != nil {
 			return wrapRedis(err, "failed to update rows")
+		}
+		if n == 0 && meta.Live {
+			return stateErrorf("40001", "live row disappeared during UPDATE; earlier row changes may have applied")
 		}
 		if n == -1 {
 			return errEmptiesRow(meta, changes[i].key)

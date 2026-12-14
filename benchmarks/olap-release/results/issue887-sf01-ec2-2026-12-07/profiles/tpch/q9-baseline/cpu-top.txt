@@ -1,0 +1,39 @@
+File: query.test
+Build ID: 97159881343e1d822e12c8dd081ef81483e18792
+Type: cpu
+Time: 2026-12-08 00:59:24 UTC
+Duration: 15.60s, Total samples = 37.72s (241.78%)
+Showing nodes accounting for 20.15s, 53.42% of 37.72s total
+Dropped 639 nodes (cum <= 0.19s)
+Showing top 30 nodes out of 294
+      flat  flat%   sum%        cum   cum%
+     2.95s  7.82%  7.82%      3.67s  9.73%  runtime.tryDeferToSpanScan
+     2.35s  6.23% 14.05%      4.77s 12.65%  runtime.pcvalue
+     1.27s  3.37% 17.42%      2.47s  6.55%  runtime.scanObjectsSmall
+     1.13s  3.00% 20.41%      1.13s  3.00%  internal/runtime/syscall/linux.Syscall6
+     1.09s  2.89% 23.30%      1.45s  3.84%  runtime.step
+     0.98s  2.60% 25.90%     11.80s 31.28%  github.com/adbc-drivers/redis/go.decodeRowCapacity
+     0.76s  2.01% 27.92%      1.69s  4.48%  github.com/adbc-drivers/redis/go.walkExprResolved
+     0.73s  1.94% 29.85%      0.73s  1.94%  runtime.markBits.setMarked (inline)
+     0.64s  1.70% 31.55%      0.79s  2.09%  internal/runtime/maps.(*Map).getWithoutKeySmallFastStr
+     0.60s  1.59% 33.14%      0.62s  1.64%  runtime.findfunc
+     0.58s  1.54% 34.68%      1.73s  4.59%  runtime.mapaccess2_faststr
+     0.54s  1.43% 36.11%      0.54s  1.43%  runtime.(*moduledata).textAddr
+     0.50s  1.33% 37.43%      0.54s  1.43%  runtime.lock2
+     0.49s  1.30% 38.73%      1.42s  3.76%  runtime.scanObjectSmall
+     0.47s  1.25% 39.98%      0.47s  1.25%  runtime.memclrNoHeapPointers
+     0.41s  1.09% 41.07%      6.40s 16.97%  runtime.tracebackPCs
+     0.39s  1.03% 42.10%      0.39s  1.03%  internal/bytealg.IndexByteString
+     0.39s  1.03% 43.13%      0.39s  1.03%  runtime.memmove
+     0.37s  0.98% 44.11%      1.30s  3.45%  runtime.mallocgcTinySC2
+     0.36s  0.95% 45.07%      3.19s  8.46%  github.com/adbc-drivers/redis/go.(*evalEnv).evalUnbudgeted
+     0.36s  0.95% 46.02%      0.36s  0.95%  runtime.readvarint (inline)
+     0.35s  0.93% 46.95%      0.35s  0.93%  runtime.memequal
+     0.33s  0.87% 47.83%      0.87s  2.31%  runtime.funcInfo.entry (inline)
+     0.31s  0.82% 48.65%      0.98s  2.60%  github.com/redis/go-redis/v9/internal/proto.(*Writer).bytes
+     0.31s  0.82% 49.47%      0.36s  0.95%  runtime.unlock2
+     0.30s   0.8% 50.27%      3.30s  8.75%  github.com/adbc-drivers/redis/go.(*evalEnv).eval
+     0.30s   0.8% 51.06%      1.72s  4.56%  github.com/adbc-drivers/redis/go.decodeStored
+     0.30s   0.8% 51.86%      0.37s  0.98%  runtime.(*mspan).writeHeapBitsSmall
+     0.30s   0.8% 52.65%      0.30s   0.8%  runtime.extractHeapBitsSmall
+     0.29s  0.77% 53.42%      0.91s  2.41%  github.com/adbc-drivers/redis/go.walkExpr.func1

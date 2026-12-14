@@ -73,16 +73,19 @@ func TestSnapshotExplicitOrderHiddenAggregateCap(t *testing.T) {
 	h, raw, _ := newSnapshotHarnessMode(t, false, false)
 	h.exec("CREATE TABLE t(id INTEGER NOT NULL,exact BIGINT,payload VARCHAR,spare VARCHAR)")
 	h.exec("INSERT INTO t SELECT i,9007199254740993+i%3,'row-'||i,NULL FROM generate_series(1,300) AS g(i)")
+	// Flex mode sorts in the driver: it sends no FT.AGGREGATE, so no probe
+	// or capped data query. The ordered results are checked in both modes.
+	flex := h.isFlex()
 	t.Run("native empty probe", func(t *testing.T) {
 		s := snapshotTestStore(t, raw)
 		s.searchCapsOnce.Do(func() { s.searchCaps = [2]int64{1_000_000, 1 << 31} })
 		guard := &snapshotSortCapHook{native: true}
-		s.client.AddHook(guard)
+		addTestHook(s.client, guard)
 		res := snapshotExecuteTest(t, s, h.ctx, "SELECT id FROM t ORDER BY id DESC LIMIT 10")
 		if got := snapshotResultStrings(res.rows); !slices.Equal(got, []string{"300", "299", "298", "297", "296", "295", "294", "293", "292", "291"}) {
 			t.Fatal(got)
 		}
-		if guard.probes != 1 || guard.data == 0 {
+		if flex && (guard.probes != 0 || guard.data != 0) || !flex && (guard.probes != 1 || guard.data == 0) {
 			t.Fatalf("probes=%d data=%d", guard.probes, guard.data)
 		}
 	})
@@ -90,7 +93,7 @@ func TestSnapshotExplicitOrderHiddenAggregateCap(t *testing.T) {
 		s := snapshotTestStore(t, raw)
 		s.searchCapsOnce.Do(func() { s.searchCaps = [2]int64{1_000_000, 1 << 31} })
 		if os.Getenv("REDIS_TEST_NATIVE_HIDDEN_CAP") != "137" {
-			s.client.AddHook(&snapshotSortCapHook{})
+			addTestHook(s.client, &snapshotSortCapHook{})
 		}
 		res := snapshotExecuteTest(t, s, h.ctx, "SELECT id FROM t ORDER BY id DESC")
 		var want []string
@@ -135,7 +138,7 @@ func TestSnapshotExplicitOrderHiddenAggregateCap(t *testing.T) {
 			s.searchCapsOnce.Do(func() { s.searchCaps = [2]int64{1_000_000, 1 << 31} })
 			guard := &snapshotSortCapHook{}
 			if os.Getenv("REDIS_TEST_NATIVE_HIDDEN_CAP") != "137" {
-				s.client.AddHook(guard)
+				addTestHook(s.client, guard)
 			}
 			res := snapshotExecuteTest(t, s, h.ctx, "SELECT id,exact,payload,spare FROM t "+tc.clause)
 			var ids []int
@@ -168,10 +171,13 @@ func TestSnapshotExplicitOrderHiddenAggregateCap(t *testing.T) {
 			if got := snapshotResultStrings(res.rows); !slices.Equal(got, want) {
 				t.Fatalf("ordered exact/visible rows differ: got=%d want=%d", len(got), len(want))
 			}
-			if os.Getenv("REDIS_TEST_NATIVE_HIDDEN_CAP") != "137" && (guard.probes != 1 || guard.refusedData != 0) {
+			if flex && (guard.probes != 0 || guard.data != 0) {
+				t.Fatalf("Flex mode sent FT.AGGREGATE: probes=%d data=%d", guard.probes, guard.data)
+			}
+			if !flex && os.Getenv("REDIS_TEST_NATIVE_HIDDEN_CAP") != "137" && (guard.probes != 1 || guard.refusedData != 0) {
 				t.Fatalf("probes=%d refused data queries=%d", guard.probes, guard.refusedData)
 			}
-			if tc.name == "small bounded" && os.Getenv("REDIS_TEST_NATIVE_HIDDEN_CAP") != "137" && guard.data == 0 {
+			if !flex && tc.name == "small bounded" && os.Getenv("REDIS_TEST_NATIVE_HIDDEN_CAP") != "137" && guard.data == 0 {
 				t.Fatal("small bounded order lost its index path")
 			}
 		})
@@ -180,7 +186,7 @@ func TestSnapshotExplicitOrderHiddenAggregateCap(t *testing.T) {
 		s := snapshotTestStore(t, raw)
 		s.searchCapsOnce.Do(func() { s.searchCaps = [2]int64{1_000_000, 1 << 31} })
 		if os.Getenv("REDIS_TEST_NATIVE_HIDDEN_CAP") != "137" {
-			s.client.AddHook(&snapshotSortCapHook{})
+			addTestHook(s.client, &snapshotSortCapHook{})
 		}
 		res := snapshotExecuteTest(t, s, h.ctx, "SELECT id FROM t WHERE nextval('calls')>0 ORDER BY id DESC LIMIT 10")
 		if got := snapshotResultStrings(res.rows); !slices.Equal(got, []string{"300", "299", "298", "297", "296", "295", "294", "293", "292", "291"}) {
@@ -193,13 +199,13 @@ func TestSnapshotExplicitOrderHiddenAggregateCap(t *testing.T) {
 		s := snapshotTestStore(t, raw)
 		s.searchCapsOnce.Do(func() { s.searchCaps = [2]int64{1_000_000, 1 << 31} })
 		guard := &snapshotSortCapHook{legacy: true}
-		s.client.AddHook(guard)
+		addTestHook(s.client, guard)
 		res := snapshotExecuteTest(t, s, h.ctx, "SELECT id FROM t WHERE nextval('calls')>0 ORDER BY id DESC LIMIT 10")
 		if got := snapshotResultStrings(res.rows); !slices.Equal(got, []string{"300", "299", "298", "297", "296", "295", "294", "293", "292", "291"}) {
 			t.Fatal(got)
 		}
-		if guard.probes != 1 || guard.refusedData != 0 {
-			t.Fatalf("probes=%d refused data queries=%d", guard.probes, guard.refusedData)
+		if flex && (guard.probes != 0 || guard.data != 0) || !flex && (guard.probes != 1 || guard.refusedData != 0) {
+			t.Fatalf("probes=%d data=%d refused data queries=%d", guard.probes, guard.data, guard.refusedData)
 		}
 		h.expectRows("SELECT nextval('calls')", "300") // 299 visible rows, evaluated once.
 	})
@@ -208,7 +214,7 @@ func TestSnapshotExplicitOrderHiddenAggregateCap(t *testing.T) {
 		s := snapshotTestStore(t, raw)
 		s.searchCapsOnce.Do(func() { s.searchCaps = [2]int64{1_000_000, 1 << 31} })
 		if os.Getenv("REDIS_TEST_NATIVE_HIDDEN_CAP") != "137" {
-			s.client.AddHook(&snapshotSortCapHook{})
+			addTestHook(s.client, &snapshotSortCapHook{})
 		}
 		e := &executor{store: s, sess: newSession("public"), schema: "public", pushdown: "exact"}
 		ps, err := ParseScript("SELECT id FROM t WHERE nextval('calls')>0 ORDER BY id DESC")
@@ -262,6 +268,18 @@ func TestSnapshotSortCapacityUnknownStopsBeforeSQL(t *testing.T) {
 	h.exec("CREATE SEQUENCE calls CACHE 1")
 	native := controlScriptNativeError("SEARCH_LIMIT_OVER LIMIT exceeds maximum of 137")
 	legacy := controlScriptNativeError("LIMIT exceeds maximum of 137")
+	if h.isFlex() {
+		// Flex mode sorts in the driver and sends no sort-capacity probe, so
+		// there is no unknown probe outcome to stop on. Check that and skip.
+		s := snapshotTestStore(t, raw)
+		guard := &snapshotSortCapErrorHook{err: native}
+		addTestHook(s.client, guard)
+		res := snapshotExecuteTest(t, s, h.ctx, "SELECT id FROM t WHERE nextval('calls')>0 ORDER BY id DESC")
+		if len(res.rows) != 300 || res.rows[0][0].I != 300 || guard.probes != 0 || guard.data != 0 {
+			t.Fatalf("Flex mode's driver sort: rows=%d probes=%d data=%d", len(res.rows), guard.probes, guard.data)
+		}
+		skipFlexPlan(t, true, "sort-capacity probes (FT.AGGREGATE ... FILTER 0)")
+	}
 	for _, tc := range []struct {
 		name   string
 		err    error
@@ -287,7 +305,7 @@ func TestSnapshotSortCapacityUnknownStopsBeforeSQL(t *testing.T) {
 			if tc.cancel {
 				guard.cancel = cancel
 			}
-			s.client.AddHook(guard)
+			addTestHook(s.client, guard)
 			e := &executor{store: s, sess: newSession("public"), schema: "public", pushdown: "exact"}
 			ps, err := ParseScript("SELECT id FROM t WHERE nextval('calls')>0 ORDER BY id DESC")
 			if err != nil {

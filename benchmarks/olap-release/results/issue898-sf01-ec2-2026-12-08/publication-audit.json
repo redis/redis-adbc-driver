@@ -1,0 +1,14 @@
+{
+  "publication_files_checked": 934,
+  "json_and_jsonl_files_parsed": 73,
+  "private_value_and_key_scan_passed": true,
+  "local_markdown_links_checked": true,
+  "production_go_tree_matches_measured_revision": "6f27b32aa407e4e1107d07e6115a85fff9bb7281",
+  "historical_studies_unchanged": true,
+  "native_validated_executions": 4288,
+  "profile_validations": 24,
+  "supplemental_memory_validations": 24,
+  "balanced_native_control_validations": 64,
+  "verified_native_dependency_proofs": 6,
+  "owned_instances_terminated": 3
+}

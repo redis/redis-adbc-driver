@@ -1,0 +1,44 @@
+{
+  "verified_native_dependency_proofs": 6,
+  "canonical_go_redis_version": "v9.24.2-0.20261208160805-fb01e370b508",
+  "no_temporary_replacements": true,
+  "actual_measured_native_library_hash_bound_to_each_receipt": true,
+  "proofs": [
+    {
+      "phase": "baseline",
+      "suite": "ssb",
+      "driver_source_commit": "88e23655e408a7787c80beeebc13021c69f15d3b",
+      "native_library_sha256": "51249e929ca7da869795ec494821e22f999989fa5c7f30feb64b04a67811372f"
+    },
+    {
+      "phase": "baseline",
+      "suite": "tpch",
+      "driver_source_commit": "88e23655e408a7787c80beeebc13021c69f15d3b",
+      "native_library_sha256": "51249e929ca7da869795ec494821e22f999989fa5c7f30feb64b04a67811372f"
+    },
+    {
+      "phase": "baseline",
+      "suite": "tpcds",
+      "driver_source_commit": "88e23655e408a7787c80beeebc13021c69f15d3b",
+      "native_library_sha256": "51249e929ca7da869795ec494821e22f999989fa5c7f30feb64b04a67811372f"
+    },
+    {
+      "phase": "changed",
+      "suite": "ssb",
+      "driver_source_commit": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c",
+      "native_library_sha256": "9f2eaddcd52a01225b15e1278ca35c40af570b5a98ec6727b69be320efdaf06e"
+    },
+    {
+      "phase": "changed",
+      "suite": "tpch",
+      "driver_source_commit": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c",
+      "native_library_sha256": "9f2eaddcd52a01225b15e1278ca35c40af570b5a98ec6727b69be320efdaf06e"
+    },
+    {
+      "phase": "changed",
+      "suite": "tpcds",
+      "driver_source_commit": "3510a074d2a9e2ebf7b99b8bf55d50e2a1aa359c",
+      "native_library_sha256": "9f2eaddcd52a01225b15e1278ca35c40af570b5a98ec6727b69be320efdaf06e"
+    }
+  ]
+}

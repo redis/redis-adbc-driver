@@ -122,6 +122,9 @@ func (c *connectionImpl) setReadSnapshotOption(ctx context.Context, key, value s
 // Reserve local acquisition without keeping the mutex through server admission.
 // Background compaction can need a fresh pin while foreground acquisition waits.
 func (c *connectionImpl) prepareReadSnapshotBinding(key, value string) (time.Duration, error) {
+	if c.sess.currentCatalog() != catalogName {
+		return 0, namedCatalogExecutionUnsupported()
+	}
 	s := c.store
 	s.sharedMu.Lock()
 	defer s.sharedMu.Unlock()
@@ -190,6 +193,14 @@ func sharedSnapshotScope(ctx context.Context) bool {
 	return scope != nil && scope.pin != nil && scope.pin.shared != nil
 }
 
+// Set only by store.describeTable, for the one getTableMetadata call it makes.
+type catalogDescriptorKey struct{}
+
+func catalogDescriptorOnly(ctx context.Context) bool {
+	only, _ := ctx.Value(catalogDescriptorKey{}).(bool)
+	return only
+}
+
 // Loss is terminal for the binding, including a transient failure to establish
 // whether its authority is still valid. Only an explicit new attempt can bind
 // another generation; a successful later network request cannot revive it.
@@ -213,12 +224,18 @@ func (v *sharedReadView) valid(ctx context.Context) error {
 }
 
 func (c *connectionImpl) SetOptionInt(ctx context.Context, key string, value int64) error {
+	if key == OptionIntPartitionCount {
+		return c.SetOption(ctx, key, strconv.FormatInt(value, 10))
+	}
 	if key == OptionIntReadSnapshotRetention {
 		return c.setReadSnapshotOption(ctx, key, strconv.FormatInt(value, 10))
 	}
 	return c.ConnectionImplBase.SetOptionInt(ctx, key, value)
 }
 func (c *connectionImpl) GetOptionInt(ctx context.Context, key string) (int64, error) {
+	if key == OptionIntPartitionCount {
+		return int64(effectivePartitionCount(c.partitionCount)), nil
+	}
 	if key == OptionIntReadSnapshotRetention {
 		value, err := c.readSnapshotOption(ctx, key)
 		if err != nil {

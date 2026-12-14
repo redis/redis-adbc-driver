@@ -157,10 +157,6 @@ func (b *workerBudget) dispatch() {
 	}
 }
 
-func (b *workerBudget) acquire(ctx context.Context, ceiling int) (int, error) {
-	return b.acquireBounded(ctx, ceiling, 0)
-}
-
 func (b *workerBudget) acquireBounded(ctx context.Context, ceiling, partitions int) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -192,6 +188,32 @@ func (b *workerBudget) acquireBounded(ctx context.Context, ceiling, partitions i
 		return 0, err
 	}
 	return r.grant, nil
+}
+
+// tryAcquireBounded grants what acquireBounded would admit from the capacity
+// free now, without waiting or queueing: 0 when none is free or another
+// request is already queued. A caller that may run inside a worker of its own
+// statement (a semi-join build evaluated under a parallel reader) can then
+// never wait for workers that it holds itself.
+func (b *workerBudget) tryAcquireBounded(ceiling, partitions int) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.queue) > 0 {
+		return 0
+	}
+	n := effectiveQueryWorkers(ceiling)
+	if partitions > 0 {
+		n = min(n, partitions)
+	}
+	if ceiling == 0 {
+		n = min(n, b.tuner.capacity(b.upper()))
+	}
+	n = min(n, b.limit()-b.active)
+	if n <= 0 {
+		return 0
+	}
+	b.active += n
+	return n
 }
 
 func (b *workerBudget) release(grant int) {

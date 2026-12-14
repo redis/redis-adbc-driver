@@ -109,7 +109,9 @@ func (s *statementImpl) executeRetainedPartitions(ctx context.Context) (*arrow.S
 	}
 	defer s.streams.remove(owner)
 	defer s.conn.streams.remove(owner)
-	ctx, exec, execution, close, err := newRetainedExecutor(ctx, s.executor(), s.conn.clientCfg, s.conn.timeouts, s.executionLimits())
+	planner := s.executor()
+	ctx = adoptDiagnostics(ctx, planner)
+	ctx, exec, execution, close, err := newRetainedExecutor(ctx, planner, s.conn.clientCfg, s.conn.timeouts, s.executionLimits())
 	if err != nil {
 		return fail(err)
 	}

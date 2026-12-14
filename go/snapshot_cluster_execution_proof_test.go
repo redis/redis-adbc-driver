@@ -88,7 +88,7 @@ func (*snapshotClusterExecutionProofFault) DialHook(next goredis.DialHook) gored
 func (f *snapshotClusterExecutionProofFault) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
 		if transport, _ := ctx.Value(transportContextKey{}).(*executionTransport); transport != nil && f.attached.CompareAndSwap(false, true) {
-			transport.client.AddHook(&f.fault)
+			addTestHook(transport.client, &f.fault)
 		}
 		return next(ctx, cmd)
 	}

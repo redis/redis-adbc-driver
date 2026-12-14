@@ -35,7 +35,7 @@ func TestSnapshotIndexAggregatesMergeVisibleGroups(t *testing.T) {
 	h.exec("INSERT INTO t VALUES (7,'a',15,false),(8,'c',NULL,NULL)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	res := snapshotExecuteTest(t, s, h.ctx, "SELECT g,COUNT(*),COUNT(v),SUM(v),AVG(v),MIN(v),MAX(v),BOOL_OR(p),BOOL_AND(p) FROM t GROUP BY g ORDER BY g NULLS LAST")
 	// Integer AVG follows the exact NUMERIC contract, including its scale,
 	// across both the merged index result and the public Arrow boundary.
@@ -44,11 +44,12 @@ func TestSnapshotIndexAggregatesMergeVisibleGroups(t *testing.T) {
 		t.Fatalf("visible groups: %v", got)
 	}
 	for _, row := range res.rows {
-		if got := row[4].T; got.Kind != KindDecimal || got.Precision != 76 || got.Scale != 16 {
+		if got := row[4].T; got.Kind != KindDecimal || got.Precision != 26 || got.Scale != 16 {
 			t.Fatalf("integer AVG type: %v", got)
 		}
 	}
-	if guard.rows.Load() != 0 {
+	// Flex mode aggregates in the driver from exact row directories.
+	if !h.isFlex() && guard.rows.Load() != 0 {
 		t.Fatalf("index aggregates fetched %d HASH row images", guard.rows.Load())
 	}
 	h.expectRows("SELECT COUNT(*),COUNT(v),SUM(v),AVG(v),MIN(v),MAX(v) FROM t", "7|4|185|46.2500000000000000|15|100")
@@ -73,7 +74,7 @@ func TestSnapshotContiguousMasksAvoidIDEnumeration(t *testing.T) {
 	h.exec("DELETE FROM t WHERE id<=5000")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -83,16 +84,21 @@ func TestSnapshotContiguousMasksAvoidIDEnumeration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &executor{store: s}
-	queries, ok, err := e.snapshotIndexQueries(ctx, meta)
-	if err != nil || !ok || len(queries) != 2 {
-		t.Fatalf("large contiguous tombstones lost bounded index masks: %d %v %v", len(queries), ok, err)
+	// Flex mode reads exact row directories rather than index masks; the
+	// results are checked in both modes.
+	flex := h.isFlex()
+	if !flex {
+		e := &executor{store: s}
+		queries, ok, err := e.snapshotIndexQueries(ctx, meta)
+		if err != nil || !ok || len(queries) != 2 {
+			t.Fatalf("large contiguous tombstones lost bounded index masks: %d %v %v", len(queries), ok, err)
+		}
 	}
 	res := snapshotExecuteTest(t, s, ctx, "SELECT COUNT(*),SUM(id) FROM t")
 	if got := snapshotResultStrings(res.rows); !slices.Equal(got, []string{"1001|5506501"}) {
 		t.Fatal("contiguous tombstones resurrected old rows", got)
 	}
-	if guard.rows.Load() != 0 || guard.masks.Load() != 0 {
+	if !flex && (guard.rows.Load() != 0 || guard.masks.Load() != 0) {
 		t.Fatalf("contiguous proof enumerated IDs or fetched HASHes: %d %d", guard.masks.Load(), guard.rows.Load())
 	}
 	// Adjacent/overlapping masks from later replacements and tombstones must
@@ -118,7 +124,7 @@ func TestSnapshotContiguousMasksAvoidIDEnumeration(t *testing.T) {
 	if got := snapshotResultStrings(res.rows); !slices.Equal(got, []string{"1001|5506501"}) {
 		t.Fatal("later masks changed pinned aggregates", got)
 	}
-	if guard.rows.Load() != 0 || guard.masks.Load() != 0 {
+	if !flex && (guard.rows.Load() != 0 || guard.masks.Load() != 0) {
 		t.Fatal("pinned contiguous proof lost its bounded index path")
 	}
 }
@@ -132,12 +138,12 @@ func TestSnapshotIndexDistinctUnionsVisibleTuples(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(6,'a',20),(7,'c',30),(8,'c',40)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	res := snapshotExecuteTest(t, s, h.ctx, "SELECT g,COUNT(DISTINCT v) FROM t GROUP BY g ORDER BY g")
 	if got := snapshotResultStrings(res.rows); !slices.Equal(got, []string{"a|1", "b|1", "c|2"}) {
 		t.Fatal("cross-segment DISTINCT duplicated values", got)
 	}
-	if guard.rows.Load() != 0 {
+	if !h.isFlex() && guard.rows.Load() != 0 {
 		t.Fatal("server DISTINCT transferred row images", guard.rows.Load())
 	}
 	h.expectRows("SELECT COUNT(DISTINCT g),COUNT(DISTINCT v) FROM t", "3|3")

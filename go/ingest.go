@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,7 +29,7 @@ import (
 
 // metaFromArrow derives table metadata from an Arrow schema.
 func metaFromArrow(schemaName, table string, schema *arrow.Schema) (*tableMeta, error) {
-	meta := &tableMeta{Schema: schemaName, Name: table}
+	meta := &tableMeta{DeclarationEpoch: snapshotID(), Schema: schemaName, Name: table}
 	for _, f := range schema.Fields() {
 		t, err := colTypeFromField(f)
 		if err != nil {
@@ -45,8 +46,15 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 	if transport != nil {
 		defer transport.finish()
 	}
+	ctx, cancel := statementOperationContext(s.statementTimeoutContext(ctx), s.conn.sess)
+	defer cancel()
 	if s.params == nil {
 		return -1, errorf(adbc.StatusInvalidState, "bulk ingest requires data to be bound")
+	}
+	if live, err := s.isLiveIngest(ctx); err != nil {
+		return -1, err
+	} else if s.liveSource != nil || live {
+		return s.executeLiveIngest(ctx)
 	}
 	if s.unmanagedSource != nil {
 		if scope := snapshotOf(ctx); scope == nil {
@@ -56,14 +64,16 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		}
 	}
 	if s.conn.store.snapshots && snapshotOf(ctx) == nil {
-		ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
-		defer cancel()
+		if err := s.registerIngestForeign(ctx); err != nil {
+			return -1, err
+		}
 		var target *tableMeta
-		sctx, pin, err := s.conn.store.acquireIngestSnapshot(ctx, func(c context.Context) (*tableMeta, error) {
+		parallel := (s.ingest.Mode == adbc.OptionValueIngestModeAppend || s.ingest.Mode == adbc.OptionValueIngestModeCreateAppend) && snapshotOperationRequestOf(ctx) == nil
+		sctx, pin, err := s.conn.store.acquireTableWriteSnapshotMode(ctx, func(c context.Context) (*tableMeta, error) {
 			var err error
 			target, err = s.snapshotIngestTarget(c)
 			return target, err
-		})
+		}, parallel)
 		if err != nil {
 			return -1, err
 		}
@@ -90,7 +100,11 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		if err != nil {
 			return -1, err
 		}
-		defer s.conn.store.abortSnapshot(pin, id)
+		defer func(writePin *snapshotPin, workID string) {
+			if !published {
+				s.conn.store.abortSnapshot(writePin, workID)
+			}
+		}(pin, id)
 		n, err := s.executeIngest(wctx)
 		if err != nil {
 			return -1, err
@@ -109,11 +123,18 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 	}
 	opts := s.ingest
 	defer s.clearParams()
-	if err := s.prepareExtensionInput(); err != nil {
+	catalog, catErr := s.conn.executor().targetCatalog(ctx, opts.CatalogName)
+	if catErr != nil {
+		return -1, catErr
+	}
+	if err := validateLogicalSchema(opts.SchemaName); err != nil {
 		return -1, err
 	}
-	if opts.CatalogName != "" && opts.CatalogName != catalogName {
-		return -1, errorf(adbc.StatusNotFound, "catalog %q does not exist", opts.CatalogName)
+	if catalog != catalogName && (opts.Temporary || isTempAlias(opts.SchemaName) || opts.SchemaName == liveSchema || opts.SchemaName == foreignSchema) {
+		return -1, errorf(adbc.StatusNotImplemented, "temporary, live and foreign ingestion require the redis catalog")
+	}
+	if err := s.prepareExtensionInput(); err != nil {
+		return -1, err
 	}
 	st := s.conn.store
 	// adbc.ingest.temporary (or schema pg_temp) targets the connection's
@@ -137,6 +158,9 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		return -1, stateErrorf(stateUndefinedSchema, "schema %q does not exist", schemaName)
 	case schemaName == "":
 		schemaName = s.conn.sess.currentSchema()
+	}
+	if !isTempSchema(schemaName) {
+		schemaName = catalogSchema(catalog, schemaName)
 	}
 	var total int64
 	if exists, err := st.tableExists(ctx, schemaName, opts.TableName); err != nil {
@@ -177,12 +201,13 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		return -1, errorf(adbc.StatusInvalidArgument, "__key ingestion requires append or create_append mode")
 	}
 	var meta *tableMeta
+	fresh := false
 	switch opts.Mode {
 	case adbc.OptionValueIngestModeCreate:
 		if _, err := st.createTable(ctx, wanted, false); err != nil {
 			return -1, err
 		}
-		meta = wanted
+		meta, fresh = wanted, true
 	case adbc.OptionValueIngestModeReplace:
 		exists, err := st.tableExists(ctx, schemaName, opts.TableName)
 		if err != nil {
@@ -210,7 +235,7 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		if _, err := st.createTable(ctx, wanted, false); err != nil {
 			return -1, err
 		}
-		meta = wanted
+		meta, fresh = wanted, true
 	case adbc.OptionValueIngestModeAppend:
 		meta, err = st.getTable(ctx, schemaName, opts.TableName)
 		if err != nil {
@@ -235,7 +260,7 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 			return -1, err
 		}
 		if created {
-			meta = wanted
+			meta, fresh = wanted, true
 		} else if meta, err = st.getTable(ctx, schemaName, opts.TableName); err != nil {
 			return -1, err
 		}
@@ -306,7 +331,18 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 	if err != nil {
 		return -1, err
 	}
+	if err := st.prepareSnapshotAppendIndex(ctx, meta, opts.Mode); err != nil {
+		return -1, err
+	}
 
+	var projection *arrowProjectionBuffer
+	if scope := snapshotOf(ctx); fresh && scope != nil && scope.write && snapshotOwns(ctx, meta.prefix()) {
+		projection, err = st.newArrowProjection(meta)
+		if err != nil {
+			return -1, err
+		}
+		scope.ingestProjection = projection
+	}
 	writeRecord := func(rec arrow.RecordBatch) (int64, error) {
 		n := int(rec.NumRows())
 		rows := make([][]Value, n)
@@ -333,7 +369,11 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 				return -1, err
 			}
 		}
-		return st.insertRows(ctx, meta, rows)
+		written, err := st.insertRows(ctx, meta, rows)
+		if err == nil && projection != nil && written == int64(n) {
+			projection.capture(rows)
+		}
+		return written, err
 	}
 	for {
 		if meta.Unmanaged && ctx.Err() != nil {
@@ -380,13 +420,25 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 // Acknowledged rows are a lower bound: an unknown reply can hide an applied
 // submitted batch. Preserve the original status/SQLSTATE; never replay writes.
 func unmanagedIngestError(acknowledged int64, err error) error {
+	return sourceIngestError("unmanaged", acknowledged, err)
+}
+
+// Arrow ingestion failures carry public error details named under
+// ingestDetailPrefix (see docs/unmanaged-arrow-replace.md).
+const (
+	ingestDetailPrefix           = "adbc.redis.ingest."
+	ingestDetailAcknowledgedRows = ingestDetailPrefix + "acknowledged_rows"
+)
+
+func sourceIngestError(mode string, acknowledged int64, err error) error {
 	var ae adbc.Error
 	if !errors.As(err, &ae) {
-		ae = adbc.Error{Code: adbc.StatusIO, Msg: err.Error()}
+		// IO, or CANCELLED/TIMEOUT with SQLSTATE 57014 for a stopped caller.
+		_ = errors.As(wrapErr(adbc.StatusIO, err, ""), &ae)
 	}
-	ae.Msg = "unmanaged Arrow write stopped after " + strconv.FormatInt(acknowledged, 10) +
+	ae.Msg = mode + " Arrow write stopped after " + strconv.FormatInt(acknowledged, 10) +
 		" acknowledged rows; source writes may be partially applied; inspect source state before retrying: " + ae.Msg
-	ae.Details = append(ae.Details, &adbc.TextErrorDetail{Name: "adbc.redis.ingest.acknowledged_rows", Detail: strconv.FormatInt(acknowledged, 10)})
+	ae.Details = append(slices.Clone(ae.Details), &adbc.TextErrorDetail{Name: ingestDetailAcknowledgedRows, Detail: strconv.FormatInt(acknowledged, 10)})
 	return ae
 }
 
@@ -397,18 +449,47 @@ func ingestColumn(arr arrow.Array, target ColType, zone tzZone, rows [][]Value, 
 	if err := validateInputArray(arr); err != nil {
 		return errorf(adbc.StatusInvalidArgument, "invalid Arrow input: %v", err)
 	}
+	if target == typeString && len(rows) >= 2 {
+		switch a := arr.(type) {
+		case *array.String:
+			if ingestStringArena(a, rows, column) {
+				return nil
+			}
+		case *array.LargeString:
+			if ingestStringArena(a, rows, column) {
+				return nil
+			}
+		}
+	}
 	var read func(int) Value
+	exactInteger := false
 	switch a := arr.(type) {
 	case *array.Int16:
 		read = func(i int) Value { return intValue(typeInt16, int64(a.Value(i))) }
+		exactInteger = target == typeInt16
 	case *array.Int32:
 		read = func(i int) Value { return intValue(typeInt32, int64(a.Value(i))) }
+		exactInteger = target == typeInt32
 	case *array.Int64:
 		read = func(i int) Value { return intValue(typeInt64, a.Value(i)) }
+		exactInteger = target == typeInt64
 	case *array.String:
 		read = func(i int) Value { return stringValue(strings.Clone(a.Value(i))) }
 	case *array.LargeString:
 		read = func(i int) Value { return stringValue(strings.Clone(a.Value(i))) }
+	}
+	// A validated signed integer array already has the complete target type
+	// and range. Bind that fact once per column; aliases, narrowing, other
+	// conversions and every non-integer layout retain coerceIn below.
+	if exactInteger {
+		for i := range rows {
+			if arr.IsNull(i) {
+				rows[i][column] = nullValue(target)
+			} else {
+				rows[i][column] = read(i)
+			}
+		}
+		return nil
 	}
 	for i := range rows {
 		var v Value

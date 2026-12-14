@@ -112,8 +112,21 @@ func TestBalancedPartitionReads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(vals) != 625 {
-			t.Fatalf("descriptor %d has %d rows, expected 625", i, len(vals))
+		want := 625
+		if h.isFlex() {
+			// Flex mode sends no segment counts when balancing (#786): it
+			// keeps equal row-ID spans, so all 2,500 surviving rows (row IDs
+			// 22501..25000) fall in the last descriptor.
+			if span := equalPartitionSpans(1, 25000, 4)[i]; d.Lo != span.lo || d.Hi != span.hi {
+				t.Fatalf("Flex balanced descriptor %d is not an equal span: %+v", i, d)
+			}
+			want = 0
+			if i == 3 {
+				want = 2500
+			}
+		}
+		if len(vals) != want {
+			t.Fatalf("descriptor %d has %d rows, expected %d", i, len(vals), want)
 		}
 		actual = append(actual, vals...)
 	}
@@ -151,7 +164,7 @@ func TestSnapshotBalancedPartitionCountBudget(t *testing.T) {
 	h.sparseSnapshotTable("t", last, nil)
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +178,9 @@ func TestSnapshotBalancedPartitionCountBudget(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(spans, equalPartitionSpans(1, last, partitions)) {
 		t.Fatalf("partial count budget did not discard quantiles: %v %v", spans, err)
 	}
-	if requests := guard.search.Load(); requests < 1 || requests > partitionBalanceRequests {
+	// Flex mode has no index masks to count segments with, so balancing
+	// keeps equal spans and sends no counts.
+	if requests := guard.search.Load(); h.isFlex() && requests != 0 || !h.isFlex() && (requests < 1 || requests > partitionBalanceRequests) {
 		t.Fatalf("segmented counts escaped the shared request budget: %d", requests)
 	}
 	if guard.rows.Load() != 0 || guard.masks.Load() != 0 {

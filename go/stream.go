@@ -50,6 +50,11 @@ import (
 // leaves qualify for insertion-order index scans (see union_stream.go).
 // They preserve pairwise coercions and open one child cursor at a time.
 //
+// Eligible unordered live HASH collection SELECTs instead discover keys with
+// SCAN and fetch authoritative HASH images incrementally. They retain one SCAN
+// reply plus O(observed keys) deduplication, not a source snapshot. Definition
+// and index readiness are checked before every emitted batch (live_scan.go).
+//
 // Other queries are read whole, as before. LIMIT and OFFSET apply as the
 // rows stream when they can't run in the index.
 //
@@ -170,9 +175,11 @@ func (p *selectPlan) hasCorrelated() bool {
 
 // incrementalScan permits a prepared key list without a global sort. The
 // existing scan iterator fetches those HASHes in bounded pipeline chunks.
-// General HASH discovery still needs a global insertion-order sort.
+// Managed HASH fallback discovery still needs a global insertion-order sort.
+// Live collections have no insertion-order contract and can emit SCAN pages.
 func incrementalScan(plan *selectPlan, sc selectScan) bool {
-	return !sc.req.hashScan && (sc.indexSort || sc.req.where.keys != nil && len(plan.order) == 0)
+	return sc.req.meta.Live && sc.req.hashScan && len(plan.order) == 0 ||
+		!sc.req.hashScan && (sc.indexSort || sc.req.where.keys != nil && len(plan.order) == 0)
 }
 
 // streamSelect runs a query whose plan is streamable. It reads the first
@@ -215,6 +222,14 @@ func (e *executor) streamSelect(ctx context.Context, plan *selectPlan, params []
 	if sc.req.where.none || !incrementalScan(plan, sc) {
 		rows, handled, err := e.selectTopK(ctx, plan, sc, params)
 		if !handled {
+			// A global sort larger than its memory budget streams from spilled
+			// runs (#654); smaller ones return their rows as below.
+			var sorted *streamReader
+			if rows, sorted, handled, err = e.sortSpillSelect(ctx, plan, sc, params, so); sorted != nil {
+				return execResult{isQuery: true, cols: sorted.cols, stream: sorted, affected: -1}, nil
+			}
+		}
+		if !handled {
 			rows, err = e.selectScanned(ctx, plan, sc, params)
 		}
 		if err != nil {
@@ -239,7 +254,7 @@ func (e *executor) streamSelect(ctx context.Context, plan *selectPlan, params []
 		r.closeLocked()
 		return execResult{}, err
 	}
-	if r.exhausted && (r.arrow != nil || r.batchBytes == 0 || r.pendingBytes <= r.batchBytes || len(r.pending) <= 1) {
+	if r.it.liveScan == nil && r.exhausted && (r.arrow != nil || r.batchBytes == 0 || r.pendingBytes <= r.batchBytes || len(r.pending) <= 1) {
 		if r.arrow != nil {
 			// As for the materialized small-result path, finish metadata checks
 			// before returning a detached reader and its known row count.
@@ -290,17 +305,18 @@ type streamReader struct {
 	cache    *execCache // the statement's, for checkReads
 	owners   []*streams
 	it       *scanIter
-	union    *unionRows
+	union    streamRowSource // a UNION ALL tree or a spilled sort instead of a scan
 	distinct *streamDistinct
 	items    []planItem
 	env      *evalEnv
 	zone     tzZone
 
-	cols       []resultColumn
-	schema     *arrow.Schema
-	mem        memory.Allocator
-	batchRows  int
-	batchBytes int64
+	cols        []resultColumn
+	schema      *arrow.Schema
+	mem         memory.Allocator
+	batchRows   int
+	batchBytes  int64
+	sourceCheck func(context.Context) error // optional live source identity fence, including buffered batches
 	// skip is the OFFSET still to skip and left the LIMIT still to return
 	// (-1: none), when they don't run in the index.
 	skip, left int64
@@ -315,6 +331,13 @@ type streamReader struct {
 	cur          arrow.RecordBatch
 	err          error
 	closed       bool
+}
+
+// streamRowSource is a stream's source of finished rows other than a scan: a
+// UNION ALL tree (union_stream.go) or a spilled sort's merge (sort_spill.go).
+type streamRowSource interface {
+	next(context.Context) ([]Value, error)
+	close()
 }
 
 // fill reads pages until a batch of rows is pending, or the rows end.
@@ -432,7 +455,8 @@ func (r *streamReader) Next() (ok bool) {
 	defer r.mu.Unlock()
 	defer func() {
 		if ok {
-			if err := r.snapshot.valid(r.ctx); err != nil {
+			err := r.validateSourceLocked()
+			if err != nil {
 				if r.cur != nil {
 					r.cur.Release()
 					r.cur = nil
@@ -533,6 +557,44 @@ func (r *streamReader) Err() error {
 	return r.err
 }
 
+// Called only for an additional layout slice of a previously returned source
+// batch. Fresh source.Next already performs this proof once, so ordinary first
+// slices keep their existing command budget.
+func (r *streamReader) validateBufferedResult() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err != nil {
+		return r.err
+	}
+	if r.closed {
+		return errorf(adbc.StatusInvalidState, "buffered result source is closed")
+	}
+	if err := cancelled(r.ctx); err != nil {
+		r.fail(err)
+		return r.err
+	}
+	if err := r.validateSourceLocked(); err != nil {
+		r.fail(err)
+		return r.err
+	}
+	return nil
+}
+
+func (r *streamReader) validateSourceLocked() error {
+	if err := r.snapshot.valid(r.ctx); err != nil {
+		return err
+	}
+	if r.it != nil && r.it.liveScan != nil {
+		if err := r.it.liveScan.validate(r.ctx); err != nil {
+			return err
+		}
+	}
+	if r.sourceCheck != nil {
+		return r.sourceCheck(r.ctx)
+	}
+	return nil
+}
+
 // fail ends the stream with err, or why its context ended.
 func (r *streamReader) fail(err error) {
 	if r.ctx.Err() != nil {
@@ -581,7 +643,7 @@ func (r *streamReader) closeLocked() {
 		o.remove(r)
 	}
 	if r.transport != nil {
-		r.transport.finish()
+		r.transport.finishWith(r.err)
 	}
 }
 

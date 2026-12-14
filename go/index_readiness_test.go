@@ -46,6 +46,12 @@ func TestWaitIndexReady(t *testing.T) {
 	if !isStatus(err, adbc.StatusTimeout) {
 		t.Fatal(err)
 	}
+	// Cluster topology discovery can return a context error before FT.INFO.
+	err = waitIndexReady(context.Background(), func(context.Context) error { return context.DeadlineExceeded })
+	var reported adbc.Error
+	if !errors.As(err, &reported) || reported.Code != adbc.StatusTimeout || string(reported.SqlState[:]) != stateQueryCanceled {
+		t.Fatal("wrong status for readiness probe deadline", err)
+	}
 }
 
 func TestInconsistentIndexState(t *testing.T) {

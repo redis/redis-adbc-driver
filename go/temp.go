@@ -102,6 +102,7 @@ func reservedSchema(schema string) bool { return isTempAlias(schema) || isTempSc
 // displaySchema is the name a schema is reported as: pg_temp for a temporary
 // schema.
 func displaySchema(schema string) string {
+	schema = logicalSchema(schema)
 	if isTempSchema(schema) {
 		return tempAlias
 	}
@@ -198,17 +199,27 @@ func (s *store) ownTempSchema(schema string) bool {
 	return s.temp.id != "" && schema == tempSchemaBase+s.temp.id
 }
 
-// checkWritableSchema rejects creating objects in a reserved schema other
-// than this connection's own temporary schema.
-func (s *store) checkWritableSchema(schema string) error {
+// checkWritableSchema rejects creating managed objects in a reserved schema
+// other than this connection's own temporary schema, or in a live schema.
+// Under a statement scope the live check is a publication dependency.
+func (s *store) checkWritableSchema(ctx context.Context, schema string) error {
 	if schema == foreignSchema || schema == pgCatalog {
 		return virtualReadOnly(schema)
+	}
+	if schema == liveSchema {
+		// CREATE TABLE works here (as a live table); name the real restriction.
+		return liveSchemaHoldsLiveTables(schema)
 	}
 	if isInfoSchema(schema) {
 		return infoSchemaReadOnly()
 	}
 	if reservedSchema(schema) && !s.ownTempSchema(schema) {
 		return errorf(adbc.StatusInvalidArgument, "schema name %q is reserved for temporary tables and views", schema)
+	}
+	if live, err := s.isLiveSchemaName(ctx, schema); err != nil {
+		return err
+	} else if live {
+		return liveSchemaHoldsLiveTables(schema)
 	}
 	return nil
 }
@@ -357,7 +368,7 @@ func (s *store) dropTempObjects(ctx context.Context, schema string, stillDead fu
 // without closing (their alive key has expired). It is best effort: errors
 // are ignored and the next connection tries again.
 func (s *store) sweepTemp(ctx context.Context) {
-	ids, err := s.redis(ctx).SMembers(ctx, tempOwnersKey).Result()
+	ids, err := scanSet(ctx, s.redis(ctx), tempOwnersKey).Result()
 	if err != nil || len(ids) == 0 {
 		return
 	}
@@ -388,7 +399,7 @@ func (s *store) sweepTempOwner(ctx context.Context, id string) error {
 		}
 	}
 	// Remove the owner entry unless the owner came back meanwhile.
-	err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+	err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 		n, err := tx.Exists(ctx, key).Result()
 		if err != nil || n > 0 {
 			return err

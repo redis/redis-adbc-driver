@@ -152,3 +152,7 @@ func TestAggregateGroupLimitClassification(t *testing.T) {
 		}
 	}
 }
+
+func mergeSpillRuns(ctx context.Context, paths []string, visit func(spillTuple) error) error {
+	return mergeSpillRunsWith(ctx, paths, visit, nil, nil)
+}

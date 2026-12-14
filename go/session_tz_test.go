@@ -28,14 +28,6 @@ import (
 // in Kolkata.
 var zoneTestNow = time.Date(2024, 1, 10, 5, 0, 0, 0, time.UTC)
 
-// evalInZone types and evaluates a constant expression as evalTestExpr
-// does, in a session whose TimeZone is zone, and renders the result as text
-// in that zone.
-func evalInZone(t *testing.T, zone, expr string) (string, string, error) {
-	t.Helper()
-	return evalInZoneAt(t, zone, zoneTestNow, expr)
-}
-
 // evalInZoneAt is evalInZone with the current time now.
 func evalInZoneAt(t *testing.T, zone string, now time.Time, expr string) (string, string, error) {
 	t.Helper()

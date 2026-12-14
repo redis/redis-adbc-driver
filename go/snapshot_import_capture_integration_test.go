@@ -130,7 +130,7 @@ type lostImportCompletionReply struct {
 
 func (h *lostImportCompletionReply) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		a := cmd.Args()
+		a := snapshotObservedControlArgs(cmd)
 		complete := len(a) > 10 && a[0] == "EVAL" && a[1] == snapshotImportCaptureLua && a[10] == "complete"
 		if complete {
 			h.completeCalls.Add(1)
@@ -146,7 +146,7 @@ func (h *lostImportCompletionReply) ProcessHook(next goredis.ProcessHook) goredi
 func TestSnapshotClusterImportCaptureLostCompletionReplyDoesNotReplay(t *testing.T) {
 	h, s, ctx, meta, p := snapshotClusterCaptureFixture(t, 2)
 	observer := &lostImportCompletionReply{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := p.complete(ctx); err == nil || !strings.Contains(err.Error(), "injected lost input-completion reply") {
 		t.Fatal("unknown completion unexpectedly succeeded", err)
 	}

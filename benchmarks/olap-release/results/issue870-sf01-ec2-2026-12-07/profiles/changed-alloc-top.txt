@@ -1,0 +1,38 @@
+File: query.test
+Build ID: 5e88d2aab385df2cd86902293063e8e58ab8abce
+Type: alloc_space
+Time: 2026-12-07 19:52:44 UTC
+Showing nodes accounting for 2109209.34kB, 98.48% of 2141840.67kB total
+Dropped 767 nodes (cum <= 10709.20kB)
+Showing top 30 nodes out of 90
+      flat  flat%   sum%        cum   cum%
+388339.98kB 18.13% 18.13% 622482.04kB 29.06%  github.com/redis/go-redis/v9/internal/proto.(*Reader).readMap
+277487.23kB 12.96% 31.09% 277487.23kB 12.96%  github.com/adbc-drivers/redis/go.(*tupleAggregatePlan).groupValues
+223057.24kB 10.41% 41.50% 223057.24kB 10.41%  math/big.nat.make (inline)
+198229.76kB  9.26% 50.76% 504641.97kB 23.56%  github.com/adbc-drivers/redis/go.(*store).fetchRowsChunk
+169011.32kB  7.89% 58.65% 695139.80kB 32.46%  github.com/redis/go-redis/v9/internal/proto.(*Reader).ReadReply
+166477.94kB  7.77% 66.42% 166477.94kB  7.77%  github.com/adbc-drivers/redis/go.setAggregateField
+128155.90kB  5.98% 72.40% 128275.90kB  5.99%  github.com/redis/go-redis/v9/internal/proto.(*Reader).readStringReply
+82875.88kB  3.87% 76.27% 82875.88kB  3.87%  github.com/redis/go-redis/v9.NewSliceCmd (inline)
+79129.31kB  3.69% 79.97% 182679.16kB  8.53%  github.com/adbc-drivers/redis/go.queueHashFetchCommands
+74289.44kB  3.47% 83.44% 91907.80kB  4.29%  github.com/adbc-drivers/redis/go.parseSmallDecimal
+73634.89kB  3.44% 86.87% 399760.72kB 18.66%  github.com/adbc-drivers/redis/go.binaryOp
+55355.31kB  2.58% 89.46% 740987.41kB 34.60%  github.com/redis/go-redis/v9/internal/proto.(*Reader).readSlice
+46394.75kB  2.17% 91.62% 46394.75kB  2.17%  math/big.NewInt (inline)
+37662.74kB  1.76% 93.38% 194859.78kB  9.10%  github.com/adbc-drivers/redis/go.rescaleDecimal
+36863.62kB  1.72% 95.10% 101709.12kB  4.75%  github.com/adbc-drivers/redis/go.pow10
+27641.33kB  1.29% 96.39% 194119.27kB  9.06%  github.com/adbc-drivers/redis/go.parseAggregateRow
+20673.97kB  0.97% 97.36% 20673.97kB  0.97%  github.com/redis/go-redis/v9.(*Pipeline).BatchProcess
+ 9482.27kB  0.44% 97.80% 792741.03kB 37.01%  github.com/adbc-drivers/redis/go.(*scanIter).keep
+ 9482.27kB  0.44% 98.24% 1988712.43kB 92.85%  github.com/adbc-drivers/redis/go.(*scanIter).nextPage
+ 4760.02kB  0.22% 98.47% 198879.29kB  9.29%  github.com/adbc-drivers/redis/go.parseCursorReplyLists
+  140.47kB 0.0066% 98.47% 691350.96kB 32.28%  github.com/adbc-drivers/redis/go.(*typedPartialGroups).add
+   29.57kB 0.0014% 98.47% 2128741.86kB 99.39%  github.com/adbc-drivers/redis/go.(*executor).scanTypedPartialGroups
+   13.07kB 0.00061% 98.48% 2128467.90kB 99.38%  github.com/adbc-drivers/redis/go.(*executor).scanAggregateProjection
+   12.74kB 0.00059% 98.48% 2128754.60kB 99.39%  github.com/adbc-drivers/redis/go.(*executor).aggregateTupleSource.func2
+    4.32kB 0.0002% 98.48% 2129876.82kB 99.44%  github.com/adbc-drivers/redis/go.(*executor).partitionedAggregate.func5
+    4.02kB 0.00019% 98.48% 139655.52kB  6.52%  github.com/adbc-drivers/redis/go.(*executor).openScan
+         0     0% 98.48% 681847.17kB 31.83%  github.com/adbc-drivers/redis/go.(*aggCursor).next
+         0     0% 98.48% 622590.86kB 29.07%  github.com/adbc-drivers/redis/go.(*executionPool).ProcessHook.func1
+         0     0% 98.48% 120566.07kB  5.63%  github.com/adbc-drivers/redis/go.(*executionPool).ProcessPipelineHook.func1
+         0     0% 98.48% 2128792.25kB 99.39%  github.com/adbc-drivers/redis/go.(*executor).aggregateTupleSource

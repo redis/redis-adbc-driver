@@ -1,5 +1,92 @@
 # Release and recovery runbook
 
+## Latest only with assets (2026-12-07)
+
+See the [change record](changes/release-latest-868/intent.md) (#868). A stable
+release (`vX.Y.Z`) becomes `releases/latest` only once Release binaries has
+attached its assets. Before, it was latest for the 26 to 45 minutes the gates
+took, with no assets, and `install_driver.py`, the dbc registry entry and
+downstream CI that resolve `releases/latest` found nothing to download.
+
+- **Publish it as a prerelease**, which `releases/latest` skips:
+  `gh release create vX.Y.Z --prerelease ...` (or tick "Set as a
+  pre-release" in the web form). A stable release published as a full release
+  still works: the workflow's first job, `hold`, makes it a prerelease, but it
+  is latest until that job starts, usually within a minute.
+- **The upload job** attaches the assets, then makes the release a full release.
+  It is marked latest unless a newer stable release exists, so rebuilding an
+  older tag never takes "latest" from a newer one. Only then does it record the
+  release for PyPI publication, which skips prereleases.
+- **A failed gate** leaves a prerelease without assets; `releases/latest` stays
+  on the previous release. Rerun the failed jobs, or run the workflow by hand
+  for the tag; either one makes it a full release after uploading.
+- Stable tags always end as full releases; use a prerelease tag such as
+  `v0.1.0-rc.1` for a release that should stay a prerelease. Tags that aren't
+  stable are left exactly as published, as before.
+
+## Flex REDIS_URI suite gate (2026-12-05)
+
+See the [change record](changes/flex-uri-suite-ci/intent.md) (#841). Release
+binaries now calls the [Flex REDIS_URI suite](../../.github/workflows/flex-uri-suite.yml)
+at the release tag, and uploads the release's assets only if it passes. The
+suite runs the root package's ordinary `REDIS_URI` tests in Flex mode on a
+single-node Software Flex database (Flex v2, Search on disk, verified 4x QPF).
+It passes only if its failures are exactly those in
+[`flex_uri_known_failures.txt`](../../scripts/flex_uri_known_failures.txt). A
+run by hand with `skip` passes the same pattern to this suite; tags without the
+suite skip it. The workflow also runs nightly on `main`, so a regression shows
+up before a release.
+
+## Driver-matched integration releases (2026-11-26)
+
+See the [change record](changes/integration-release-matching/intent.md). The two
+destination repositories still own their builds, tests and releases, and driver
+releases still do not wait for them. They now follow each driver release:
+
+- **Trigger.** After `publish-pypi.yml` publishes `adbc-driver-redis` X.Y.Z, the
+  daily `Driver release` workflow in each repository picks up that latest PyPI
+  version. PyPI is the last step of a driver release, so only releases that
+  passed this repository's gates are picked up.
+- **[redis-adbc-duckdb](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb)**
+  builds and tests the extension with driver tag `vX.Y.Z` on Linux amd64/arm64
+  and macOS arm64. Only if every platform passes does it move its `driver`
+  pin and publish extension release `vX.Y.Z`. The release commits its version
+  into the extension source together with the pin. DuckDB users receive that
+  driver through `INSTALL redis_adbc FROM community` only after a separate
+  community-registry `ref` update.
+- **[redis-adbc-integrations](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations)**
+  runs every framework suite against the X.Y.Z wheel from PyPI. Only if they all
+  pass does it publish GitHub release `vX.Y.Z` and the same files to PyPI as
+  `redis-adbc-integrations` X.Y.Z, requiring `adbc-driver-redis[dbapi]==X.Y.Z.*`.
+  PyPI authorizes its `driver-release.yml` workflow and `pypi` environment through
+  a Trusted Publisher under the account that owns `adbc-driver-redis`.
+- **Nightly.** Both repositories also test this repository's `main` every night,
+  so a driver change that breaks them shows up before it is released.
+
+A failed downstream release does not undo the driver release. Treat it as a
+compatibility regression: fix it here or in the destination repository, then
+publish the next driver release (or rerun the destination workflow after a
+destination-only fix).
+
+First matched releases, for driver v0.0.31, ran by manual dispatch on 2026-11-26:
+
+- [redis-adbc-integrations 0.0.31](https://pypi.org/project/redis-adbc-integrations/0.0.31/)
+  ([run](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/actions/runs/45894168051)).
+  Its PyPI files are byte-identical to the GitHub release assets.
+- [redis-adbc-duckdb v0.0.31](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/releases/tag/v0.0.31)
+  ([run](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/actions/runs/45894304221)).
+  It predates committing the version into the source, so its tagged source
+  still declares `v0.1.0`. Its registry update is
+  [duckdb/community-extensions#3815](https://github.com/duckdb/community-extensions/pull/3815).
+
+## Independent integrations (2026-11-18)
+
+The [native DuckDB extension](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb) and
+[Python framework adapters](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations) own their build, tests and releases.
+Driver releases no longer wait for or publish their artifacts. The publication
+validator checks the core wheel without requiring framework modules or extras.
+The dated workflow descriptions below describe the pipeline before extraction.
+
 ## Automatic integration distributions (2026-11-01)
 
 See the [50-tool installation matrix](../integration-installation.md) and

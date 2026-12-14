@@ -5,10 +5,12 @@ The standard way to integrate your application with Redis is to use the
 for your programming language. Redis ADBC is another option for workflows that
 benefit from SQL and Apache Arrow, including the data-tool integrations described here.
 
-Start here to install Redis ADBC. The driver requires a Redis RAM database with
+Start here to install Redis ADBC. The driver requires a Redis database with
 Search (Query Engine). Redis Software is the default development target; Redis
-Cloud and supported Redis Open Source deployments also work. Flex, Valkey and
-Redis 7.2 derivatives are unsupported. See [server requirements](driver-reference.md#server-requirements)
+Cloud and supported Redis Open Source deployments also work. Redis Flex v2 with
+Search on disk runs in [Flex mode](redis-flex.md), which excludes live HASH
+tables. Older Flex builds, Valkey and Redis 7.2 derivatives are unsupported.
+See [server requirements](driver-reference.md#server-requirements)
 for versions and ACL permissions. Set QPF to 4× where supported, with sufficient
 server CPU capacity, for concurrent query performance. Connections use autocommit; transactions are
 unsupported. Managed tables are the default for SQL/Arrow workflows. Compare
@@ -25,8 +27,7 @@ For native clients such as DuckDB, use the [managed native installer](native-ins
 for automatic downloads, checksum verification, stable library paths, upgrades
 and uninstall. The Python wheel path below remains the simplest Python setup.
 
-Use Python 3.14 for current integrations; Python 3.12+ remains installable for
-the separate Superset compatibility environment. Wheels include the native library for Linux x86-64/ARM64
+Python 3.14 or newer is required for the package and integrations. Wheels include the native library for Linux x86-64/ARM64
 (glibc 2.28+) and macOS ARM64 (macOS 15+). Windows, macOS Intel and musl Linux
 have no published wheels. Installing a driver does not start a Redis server.
 
@@ -36,15 +37,36 @@ python -m adbc_driver_redis doctor --offline
 ```
 
 Set `REDIS_URI` in your application's environment or secret manager. Examples
-below read it rather than embedding credentials. Use `redis://host:port/0` for
-plaintext or `rediss://host:port/0` for verified TLS; credentials use
-`redis[s]://username:password@host:port/0` with URI-encoded reserved characters.
+below read it rather than embedding credentials. An explicit ACL username and
+nonempty password are required, along with RESP3 and Redis Functions. Use
+`redis://username:password@host:port/0` for plaintext or
+`rediss://username:password@host:port/0` for verified TLS, URI-encoding reserved
+characters. Replace the example credentials with your configured ACL credentials.
+See [function initialization and ACL permissions](driver-reference.md#acl-users).
 Use the deployment's endpoint and port, rather than assuming 6379.
 
 ```sh
-export REDIS_URI='redis://localhost:6379/0'
+export REDIS_URI='redis://app:YOUR_URL_ENCODED_PASSWORD@localhost:6379/0'
 python -m adbc_driver_redis doctor
 ```
+
+### Automatic Functions setup
+
+The driver bundles its Functions library and installs it automatically when it
+first connects to a server where that version is missing. No Lua files or manual
+`FUNCTION LOAD` command are needed. Supply an explicit ACL username and password;
+the connecting user needs its normal application permissions, `+fcall`,
+`+fcall_ro`, and `+function|load` when installation is needed. The online `doctor` command above
+exercises this same setup path.
+
+For restricted application users, run `doctor` first using a trusted setup user's
+credentials supplied through the environment or secret manager. After it succeeds,
+applications can connect with their own ACL credentials, `+fcall` and
+`+fcall_ro` without `+function|load`. Repeat the setup with the new driver before deploying an upgrade
+that changes its bundled library, and initialize new Cluster nodes before restricted
+clients use them. Existing libraries coexist. See the
+[ACL reference](driver-reference.md#acl-users) for the full application grants;
+FCALL and FCALL_RO alone do not authorize SQL data access.
 
 `doctor` returns 0 when requested checks pass, 1 on a diagnostic failure and 2
 for invalid arguments. Without a URI it runs offline. `--offline` ignores
@@ -59,6 +81,42 @@ check TLS, leaving certificate verification enabled.
 For a private CA, add `--ca-file /path/to/ca.pem`; it applies the driver's explicit
 trust-bundle option to the direct connection and both manifest discovery checks.
 
+By default `doctor` checks the connection that managed tables use. Add `--mode`
+to check the connection options another [table mode](managed-vs-unmanaged-tables.md)
+sets; it applies to the direct connection and both manifest discovery checks:
+
+- `--mode live` sets `adbc.redis.live_tables=true`, as [live HASH table](live-hash-tables.md)
+  clients do. Flex mode refuses it.
+- `--mode unmanaged` sets `adbc.redis.foreign_indexes=true` with mode `unmanaged`,
+  as [unmanaged foreign-index](unmanaged-tables.md#register-foreign-indexes) clients
+  do. It uses discovery `existing`, so `doctor` registers no application indexes.
+  Tables from unmanaged HASH adoption need no connection option; the default
+  check covers them.
+
+On a database whose application Search indexes exist before the driver's catalog,
+managed setup refuses the connection; live and unmanaged modes create the catalog
+next to those indexes (in Flex mode, unmanaged only). Run `doctor` with the mode
+your application uses.
+
+`--mode live` also fails on a [managed schema named `redis_live`](live-hash-tables.md#a-managed-schema-named-redis_live)
+left by driver releases v0.0.23 to v0.0.29, and names the fix.
+
+Every mode fails unless the database's eviction policy is `noeviction`, and
+`doctor` says so. Redis Cloud databases start with `volatile-lru`; see the
+[server requirements](driver-reference.md#prerequisites).
+
+`doctor` checks connection setup, not table grants, so a pass does not prove that
+a user can read or write a given table. For example, live tables also need the
+source key pattern, `+scan` and, for registration, `+hkeys`; see
+[live table permissions](live-hash-tables.md#permissions). On the Cluster API, a
+user without `+cluster|shards +cluster|slots +command` cannot connect in any mode;
+`doctor` fails and names those commands. On Redis Flex, the option's default
+`adbc.redis.flex=auto` picks Flex mode only when the user may run Flex detection.
+A user without those permissions, such as the read-only user, gets the non-Flex
+default mode, so `doctor` passes in every mode, `--mode live` included. Such a
+user must set `adbc.redis.flex=true` to read Flex tables; see
+[selecting the mode](redis-flex.md#selecting-the-mode).
+
 See [driver installation for all 50 integrations](integration-installation.md) for
 the complete package/placement matrix and automated release distributions.
 
@@ -68,9 +126,9 @@ the complete package/placement matrix and automated release distributions.
 |---|---|---|
 | pandas / Polars | Install the `pandas` or `polars` extra; use the bundled driver | [pandas](integrations/pandas.md), [Polars](integrations/polars.md) |
 | SQLAlchemy | Install the `sqlalchemy` extra; use `redis+adbc://` or `rediss+adbc://` | [SQLAlchemy](integrations/sqlalchemy.md) |
-| Superset | Install the `superset` extra in a separate compatible environment on every web and SQL Lab worker | [Superset](integrations/superset.md) |
+| Superset 6.1 | Unsupported on Python 3.14+; the adapter moved to redis-adbc-integrations | [Superset](integrations/superset.md) |
 | Dagster | Install the `dagster` extra; use RedisADBCIOManager or the documented ADBCResource path | [Dagster](integrations/dagster.md) |
-| DuckDB | Choose the embedded read-only extension or adbc_scanner for catalogs/writes | [DuckDB](duckdb.md) |
+| DuckDB | Choose `redis_adbc`, which has the driver built in and reads only, or `adbc_scanner` with this driver for catalogs and writes | [DuckDB](duckdb.md) |
 | Airflow | Install the `airflow` extra in every task environment; use RedisAdbcHook | [Airflow](integrations/airflow.md) |
 | Prefect / dlt | Install the corresponding extra and configure the task/destination | [Prefect](integrations/prefect.md), [dlt](integrations/dlt.md) |
 | Ray Data / Dask | Install the corresponding extra in every worker environment | [Ray](integrations/ray.md), [Dask](integrations/dask.md) |
@@ -142,12 +200,9 @@ finally:
     engine.dispose()
 ```
 
-In Superset, select the Redis ADBC database type registered by the installed
-package. Enter `redis+adbc://host:port/0` or `rediss+adbc://host:port/0`, including
-the deployment's credentials using Superset's connection/secret controls. Test
-the connection, then select a schema/table and create a dataset. Install in the
-application's environment, rather than a separate host Python environment.
-See [version compatibility and limitations](python-integrations.md#sqlalchemy-and-superset).
+Superset 6.1 is unsupported on Python 3.14+. For Superset, use the
+[moved guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/superset.md);
+restoration issue [#471](https://github.com/redis/redis-adbc-driver/issues/471) is closed.
 
 ## DuckDB and other native ADBC clients
 
@@ -185,22 +240,22 @@ CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
   WITH PREFIX 'https://duckdb-extensions.query.farm';
 INSTALL adbc_scanner FROM query_farm;
 LOAD adbc_scanner FROM query_farm;
-ATTACH 'redis://localhost:6379/0' AS r (TYPE adbc, driver 'redis', READ_ONLY);
+ATTACH 'redis://app:YOUR_URL_ENCODED_PASSWORD@localhost:6379/0' AS r (TYPE adbc, driver 'redis', READ_ONLY);
 SELECT * FROM adbc_scan('r', 'SELECT 1 AS one');
 DETACH r;
 ```
 
-Use your client’s parameter support for credentials. See [DuckDB setup](duckdb.md)
-for telemetry settings, writes, schema names and version limits. The standalone
-[`redis_adbc` extension](../duckdb-extension/README.md) embeds the driver and needs
-no manifest, and supports SELECT only. Its registry submission has merged; consult the
-extension guide for the current DuckDB version and build/distribution requirements.
-Do not assume its commands are interchangeable with `adbc_scanner`.
+This uses `adbc_scanner`. Use your client’s parameter support for
+credentials. See [DuckDB setup](duckdb.md) for telemetry settings, writes,
+schema names and version limits. If you only read, the separate
+[`redis_adbc` extension](https://github.com/Redislabs-Solution-Architects/redis-adbc-duckdb/blob/main/README.md) has the driver built in, so it needs no
+manifest, and has its own SQL; [Choose an extension](duckdb.md#choose-an-extension)
+compares the two and gives its registry status.
 
 For native-only installations, download the matching archive and checksum from
 [GitHub releases](https://github.com/redis/redis-adbc-driver/releases), verify
 the SHA-256, extract into a stable directory, then run `./install.sh --user` there.
-The native installer requires Python 3.12+ without additional Python packages.
+The native installer requires Python 3.14+ without additional Python packages.
 The Python `doctor` command requires the Python package; it is not in native tarballs.
 
 For a managed installation, use [install, upgrade and uninstall](native-installation.md)
@@ -213,3 +268,6 @@ Use the package's `RedisAdbcHook` and the [dedicated Airflow guide](integrations
 which covers provider compatibility, autocommit handling, worker installation,
 connection extras and a runnable TaskFlow DAG. Generic AdbcHook defaults need
 special care; use the Redis helper for the documented get_records() behavior.
+The generic-hook limitation is reported upstream as
+[apache/airflow#76273](https://github.com/apache/airflow/issues/76273) (open,
+needs-triage when checked on 2026-11-24).

@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -53,6 +54,7 @@ func aggregateSpillShard(key string) int {
 }
 
 type tupleAggregatePlan struct {
+	preparedLayout  *aggregateTupleLayout
 	visibilityReady bool
 	visibility      []snapshotIndexQuery
 	cols, distinct  []columnMeta
@@ -67,6 +69,95 @@ type tupleAggregatePlan struct {
 	partialGroups   bool
 	functions       []*Func
 	groupKeyMask    []bool
+	// decimalSums marks SUM/AVG partial states carried as exact unscaled
+	// decimals with an explicit scale (see decimalPartial).
+	decimalSums []bool
+}
+
+// exactDecimalSumInput admits decimal SUM/AVG inputs whose exact value the
+// driver computes itself: decimal/integer columns and non-NULL literals
+// combined with +, - and *. Their evaluation errors (such as precision
+// overflow) still surface: partitioned errors rerun the serial aggregate.
+func exactDecimalSumInput(x Expr, types map[string]ColType) bool {
+	switch v := x.(type) {
+	case *ColumnRef:
+		t, ok := types[v.Name]
+		return ok && v.Outer == 0 && v.whole == nil && (t.Kind == KindDecimal || t.Kind.isInteger())
+	case *Literal:
+		return !v.Unknown && !v.V.Null && (v.V.T.Kind == KindDecimal || v.V.T.Kind.isInteger())
+	case *Binary:
+		if v.Op != "+" && v.Op != "-" && v.Op != "*" {
+			return false
+		}
+		if !exactDecimalSumInput(v.L, types) || !exactDecimalSumInput(v.R, types) {
+			return false
+		}
+		t, err := inferType(x, types, nil)
+		return err == nil && (t.Kind == KindDecimal || t.Kind.isInteger())
+	}
+	return false
+}
+
+// partialInputColumn is distinctColumn, plus decimal columns for exact
+// decimal partial sums. Those are only read by client partition scans, never
+// from rounded Search sorting vectors.
+func partialInputColumn(meta *tableMeta, x Expr, decimal bool) (columnMeta, bool) {
+	if c, ok := distinctColumn(meta, x); ok || !decimal {
+		return c, ok
+	}
+	c, ok := x.(*ColumnRef)
+	if !ok || c.Outer != 0 || isSystemColumn(c.Name) {
+		return columnMeta{}, false
+	}
+	col, ok := meta.column(c.Name)
+	if !ok || !col.Indexed || !simpleName(col.field()) || col.MissingThrough > 0 || col.Type.Kind != KindDecimal {
+		return columnMeta{}, false
+	}
+	return col, true
+}
+
+func (p *tupleAggregatePlan) decimalSum(i int) bool {
+	return i < len(p.decimalSums) && p.decimalSums[i]
+}
+
+// decimalPartial encodes an exact decimal partial sum as "unscaled:scale".
+func decimalPartial(unscaled *big.Int, scale int32) string {
+	return unscaled.String() + ":" + strconv.FormatInt(int64(scale), 10)
+}
+
+func parseDecimalPartial(s string) (*big.Int, int32, error) {
+	digits, scaleText, found := strings.Cut(s, ":")
+	scale := int64(0)
+	if found {
+		var err error
+		if scale, err = strconv.ParseInt(scaleText, 10, 32); err != nil {
+			return nil, 0, fmt.Errorf("invalid partial decimal scale")
+		}
+	}
+	n, ok := new(big.Int).SetString(digits, 10)
+	if !ok {
+		return nil, 0, fmt.Errorf("invalid partial decimal sum")
+	}
+	return n, int32(scale), nil
+}
+
+// addDecimalPartials adds two exact partial sums at the larger scale.
+func addDecimalPartials(a, b string) (string, error) {
+	x, xs, err := parseDecimalPartial(a)
+	if err != nil {
+		return "", err
+	}
+	y, ys, err := parseDecimalPartial(b)
+	if err != nil {
+		return "", err
+	}
+	if xs < ys {
+		x, xs, y, ys = y, ys, x, xs
+	}
+	if xs > ys {
+		y.Mul(y, pow10(xs-ys))
+	}
+	return decimalPartial(x.Add(x, y), xs), nil
 }
 
 func tupleAggregateShape(plan *selectPlan, aggs []*Func) (*tupleAggregatePlan, bool) {
@@ -163,6 +254,7 @@ func tupleAggregateShape(plan *selectPlan, aggs []*Func) (*tupleAggregatePlan, b
 			}
 		}
 	}
+	decimalSums := make([]bool, len(aggs))
 	for _, f := range aggs {
 		switch f.Name {
 		case "COUNT", "SUM", "AVG", "MIN", "MAX":
@@ -179,14 +271,22 @@ func tupleAggregateShape(plan *selectPlan, aggs []*Func) (*tupleAggregatePlan, b
 				return nil, false
 			}
 			x := f.Args[0]
-			if !tupleInputExpr(x, meta.types()) {
-				return nil, false
-			}
 			typ, err := inferType(x, meta.types(), nil)
-			if err != nil || ((f.Name == "SUM" || f.Name == "AVG") && !typ.Kind.isInteger()) {
+			if err != nil {
 				return nil, false
 			}
-			if c, ok := distinctColumn(meta, x); ok {
+			decimal := (f.Name == "SUM" || f.Name == "AVG") && typ.Kind == KindDecimal
+			if decimal {
+				// Exact decimal state exists only as client partial groups,
+				// which read source values through the exact row reader.
+				if !exactDecimalSumInput(x, meta.types()) {
+					return nil, false
+				}
+			} else if !tupleInputExpr(x, meta.types()) || ((f.Name == "SUM" || f.Name == "AVG") && !typ.Kind.isInteger()) {
+				return nil, false
+			}
+			decimalSums[len(p.args)] = decimal
+			if c, ok := partialInputColumn(meta, x, decimal); ok {
 				arg = add(c)
 			} else {
 				p.argExprs[len(p.args)] = x
@@ -194,7 +294,7 @@ func tupleAggregateShape(plan *selectPlan, aggs []*Func) (*tupleAggregatePlan, b
 				columnRefs(x, need)
 				for _, c := range meta.Columns {
 					if need[c.Name] {
-						if _, ok := distinctColumn(meta, &ColumnRef{Name: c.Name}); !ok {
+						if _, ok := partialInputColumn(meta, &ColumnRef{Name: c.Name}, decimal); !ok {
 							return nil, false
 						}
 						add(c)
@@ -259,15 +359,24 @@ func tupleAggregateShape(plan *selectPlan, aggs []*Func) (*tupleAggregatePlan, b
 	// final SQL key. Reading just their inputs avoids LOAD * and source-tuple
 	// TOLIST/existence checks on wide tables (including ClickBench Q32/Q33).
 	p.partialGroups = !p.countGroups && len(p.distinct) == 0 && len(p.groupExprs) > 0
-	for _, f := range aggs {
+	anyDecimal := false
+	for i, f := range aggs {
 		if f.Star {
 			p.partialGroups = p.partialGroups && f.Name == "COUNT"
 			continue
 		}
+		anyDecimal = anyDecimal || decimalSums[i]
 		typ, err := inferType(f.Args[0], meta.types(), nil)
 		p.partialGroups = p.partialGroups && err == nil &&
-			((f.Name == "SUM" || f.Name == "AVG") && typ.Kind.isInteger() ||
+			((f.Name == "SUM" || f.Name == "AVG") && (typ.Kind.isInteger() || decimalSums[i]) ||
 				(f.Name == "MIN" || f.Name == "MAX") && (typ.Kind.isInteger() || typ.Kind == KindString))
+	}
+	if anyDecimal {
+		if !p.partialGroups {
+			// Server tuples and weighted integer merges cannot carry decimals.
+			return nil, false
+		}
+		p.decimalSums = decimalSums
 	}
 	if p.partialGroups {
 		p.server = false
@@ -286,6 +395,7 @@ func tupleAggregateShape(plan *selectPlan, aggs []*Func) (*tupleAggregatePlan, b
 		}
 		p.countAlias += "_"
 	}
+	p.prepareTupleLayout()
 	return p, true
 }
 
@@ -293,6 +403,19 @@ func aggregateGroupLimit(err error) bool {
 	// Only the documented cardinality failure is retryable; authentication,
 	// timeouts, protocol errors and cancellation must remain visible.
 	return err != nil && strings.Contains(err.Error(), "MAX_AGGREGATE_GROUPS") && strings.Contains(err.Error(), "GROUPBY")
+}
+
+// flexDirectoryWhere is wp for an exact-directory read with Flex: no Search
+// query, and the complete original predicate as the residual.
+// A plan without its original predicate keeps its Search query.
+func flexDirectoryWhere(wp wherePlan) wherePlan {
+	if wp.original == nil {
+		if wp.query != "*" {
+			return wp
+		}
+		return wherePlan{query: "*", residual: wp.residual, none: wp.none}
+	}
+	return wherePlan{query: "*", residual: wp.original, original: wp.original, none: wp.none}
 }
 
 func partitionWhere(wp wherePlan, lo, hi int64, tail bool) wherePlan {
@@ -312,10 +435,25 @@ func partitionWhere(wp wherePlan, lo, hi int64, tail bool) wherePlan {
 // Source values remain in the record so final projection uses a representative
 // row with the driver's timestamp, string and NULL semantics.
 func (p *tupleAggregatePlan) tuple(env *evalEnv, vals []Value, count int64) (spillTuple, error) {
-	env.row = p.row(vals)
-	keys, err := p.groupValues(env)
-	if err != nil {
-		return spillTuple{}, err
+	var keys []Value
+	var err error
+	layout := p.preparedLayout
+	if layout != nil && layout.directGroups && (env.exec == nil || env.exec.retained == nil) {
+		if env.ctx != nil {
+			if err := cancelled(env.ctx); err != nil {
+				return spillTuple{}, err
+			}
+		}
+		keys = make([]Value, len(layout.groupSlots))
+		for i, index := range layout.groupSlots {
+			keys[i] = vals[index]
+		}
+	} else {
+		env.row = p.row(vals)
+		keys, err = p.groupValues(env)
+		if err != nil {
+			return spillTuple{}, err
+		}
 	}
 	groupKey := rowKey(keys)
 	if len(p.groupKeyMask) > 0 {
@@ -327,24 +465,48 @@ func (p *tupleAggregatePlan) tuple(env *evalEnv, vals []Value, count int64) (spi
 		}
 		keys = compact
 	}
-	prefixCols := map[string]bool{}
-	for _, x := range p.groupExprs {
-		if c, ok := x.(*ColumnRef); ok {
-			prefixCols[c.Name] = true
+	key := ""
+	if layout := p.preparedLayout; layout != nil {
+		for _, index := range layout.distinctSlots {
+			keys = append(keys, vals[index])
 		}
-	}
-	for _, c := range p.distinct {
-		keys = append(keys, env.row[c.Name])
-		prefixCols[c.Name] = true
-	}
-	if !p.countGroups && !p.partialGroups {
-		for i, c := range p.cols {
-			if !prefixCols[c.Name] {
-				keys = append(keys, vals[i])
+		for _, index := range layout.suffixSlots {
+			keys = append(keys, vals[index])
+		}
+		if layout.reuseGroupKey {
+			key = groupKey
+		} else {
+			key = rowKey(keys)
+		}
+		if env.ctx != nil {
+			if metrics, _ := env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+				metrics.preparedAggregateTuples.Add(1)
+				if layout.reuseGroupKey {
+					metrics.reusedAggregateGroupKeys.Add(1)
+				}
 			}
 		}
+	} else {
+		prefixCols := map[string]bool{}
+		for _, x := range p.groupExprs {
+			if c, ok := x.(*ColumnRef); ok {
+				prefixCols[c.Name] = true
+			}
+		}
+		for _, c := range p.distinct {
+			keys = append(keys, env.row[c.Name])
+			prefixCols[c.Name] = true
+		}
+		if !p.countGroups && !p.partialGroups {
+			for i, c := range p.cols {
+				if !prefixCols[c.Name] {
+					keys = append(keys, vals[i])
+				}
+			}
+		}
+		key = rowKey(keys)
 	}
-	row := spillTuple{key: rowKey(keys), groupKey: groupKey, raw: make([]string, len(vals)), null: make([]bool, len(vals)), count: count}
+	row := spillTuple{key: key, groupKey: groupKey, raw: make([]string, len(vals)), null: make([]bool, len(vals)), count: count}
 	for i, v := range vals {
 		row.null[i] = v.Null
 		if !v.Null {
@@ -368,7 +530,15 @@ func (p *tupleAggregatePlan) tuple(env *evalEnv, vals []Value, count int64) (spi
 			n, sum := int64(0), "0"
 			if !v.Null {
 				n = count
-				if f.Name == "SUM" || f.Name == "AVG" {
+				if p.decimalSum(i) {
+					unscaled, scale := big.NewInt(v.I), int32(0)
+					if v.T.Kind == KindDecimal {
+						unscaled, scale = new(big.Int).Set(v.D), v.T.Scale
+					} else if !v.T.Kind.isInteger() {
+						return spillTuple{}, fmt.Errorf("unexpected %v decimal aggregate input", v.T.Kind)
+					}
+					sum = decimalPartial(unscaled.Mul(unscaled, big.NewInt(n)), scale)
+				} else if f.Name == "SUM" || f.Name == "AVG" {
 					sum = new(big.Int).Mul(big.NewInt(v.I), big.NewInt(n)).String()
 				} else {
 					sum = encodeStored(v)
@@ -412,7 +582,13 @@ func (p *tupleAggregatePlan) combine(dst *spillTuple, src spillTuple) error {
 			if err != nil || otherErr != nil {
 				return fmt.Errorf("invalid partial aggregate state")
 			}
-			if f.Name == "SUM" || f.Name == "AVG" {
+			if p.decimalSum(fn) {
+				sum, err := addDecimalPartials(dst.raw[i+1], src.raw[i+1])
+				if err != nil {
+					return err
+				}
+				dst.raw[i+1] = sum
+			} else if f.Name == "SUM" || f.Name == "AVG" {
 				var a, b big.Int
 				_, aok := a.SetString(dst.raw[i+1], 10)
 				_, bok := b.SetString(src.raw[i+1], 10)
@@ -446,11 +622,23 @@ func (p *tupleAggregatePlan) combine(dst *spillTuple, src spillTuple) error {
 	return nil
 }
 func (p *tupleAggregatePlan) groupValues(env *evalEnv) ([]Value, error) {
-	var vals []Value
+	vals, err := p.groupValuesInto(env, nil)
+	if err != nil {
+		return nil, err
+	}
+	return vals, nil
+}
+
+// groupValuesInto evaluates in the same order as groupValues, but lets a
+// short-lived consumer reuse its own storage. On failure, return the partial
+// values too so that owner can clear references before retaining the buffer.
+// Callers that retain/append/compact group values keep using groupValues.
+func (p *tupleAggregatePlan) groupValuesInto(env *evalEnv, vals []Value) ([]Value, error) {
+	vals = vals[:0]
 	for _, x := range p.groupExprs {
 		v, err := env.eval(x)
 		if err != nil {
-			return nil, invalidArg(err)
+			return vals, invalidArg(err)
 		}
 		vals = append(vals, v)
 	}
@@ -481,6 +669,85 @@ func tupleInputExpr(x Expr, types map[string]ColType) bool {
 	}
 	return false
 }
+
+// havingSubqueryValues copies a HAVING that tupleHavingExpr admits, with each
+// uncorrelated scalar subquery replaced by its value. Aggregates keep their
+// nodes, which the merge's groups map to their results.
+func (e *executor) havingSubqueryValues(ctx context.Context, x Expr, types map[string]ColType, params []Value) (Expr, error) {
+	switch x := x.(type) {
+	case *Binary:
+		l, err := e.havingSubqueryValues(ctx, x.L, types, params)
+		if err != nil {
+			return nil, err
+		}
+		r, err := e.havingSubqueryValues(ctx, x.R, types, params)
+		if err != nil {
+			return nil, err
+		}
+		c := *x
+		c.L, c.R = l, r
+		return &c, nil
+	case *Unary:
+		inner, err := e.havingSubqueryValues(ctx, x.X, types, params)
+		if err != nil {
+			return nil, err
+		}
+		c := *x
+		c.X = inner
+		return &c, nil
+	case *Subquery:
+		v, err := e.newEnv(ctx, types, params).eval(x)
+		if err != nil {
+			return nil, err
+		}
+		return &Literal{V: v}, nil
+	}
+	return x, nil
+}
+
+// flexAggregateCandidateRows is a partitioned aggregate's candidate chunk:
+// TPC-DS Q44's 480k candidates in store_sales make about 117 chunks for its
+// 32 workers.
+const flexAggregateCandidateRows = 4096
+
+// flexAggregateCandidates returns, with Flex, the complete Search candidates
+// of a partitioned or parallel (ungrouped) aggregate's filter and their row-ID
+// chunks, when they fit the table's shared candidate budget (flexSharedFor):
+// the partitions then read only those rows, where exact directory partitions
+// read every row of the table (TPC-DS Q44's ss_store_sk = 4, a sixth of
+// store_sales; ClickBench Q2's AdvEngineID <> 0, 2% of hits). The filter is
+// counted first, so
+// one that selects most of a large table costs a count, not a refused fetch
+// of the budget's rows. Row-ID windows of the count may prove the refusal
+// first (flexCandidatesOverBudget): TPC-H Q1's count of 5.9M lineitem rows
+// took 21.5 s. nil keeps the directory partitions: no filter, no plain index,
+// a count Search refuses, or a set over the budget. windows is the windowed
+// count's outcome, for diagnostics; last bounds the table's row IDs.
+func (e *executor) flexAggregateCandidates(ctx context.Context, meta *tableMeta, query string, last int64) (cands *snapshotCandidateScan, bounds [][2]string, windows flexWindowOutcome, err error) {
+	if query == "" || query == "*" {
+		return nil, nil, windows, nil
+	}
+	budget := flexSharedFor(meta)
+	if windows, err = e.store.flexCandidatesOverBudget(ctx, meta, query, budget, last); err != nil || windows.over {
+		return nil, nil, windows, err
+	}
+	counts, err := e.store.completeFlexCandidateCounts(ctx, meta, query)
+	if err != nil || counts == nil || counts.refused(budget) {
+		return nil, nil, windows, err
+	}
+	if cands, err = openFlexSnapshotCandidatesCounted(ctx, e.store, meta, query, nil, nil, budget, counts); err != nil || cands == nil {
+		return nil, nil, windows, err
+	}
+	return cands, cands.chunkBounds(flexAggregateCandidateRows), windows, nil
+}
+
+// tupleHavingExpr reports whether HAVING may filter merged groups: it holds
+// only the plan's aggregates, constants, comparisons, logic and arithmetic,
+// and uncorrelated scalar subqueries. The merge evaluates it once per final
+// group, as the serial aggregate does, and a statement evaluates an
+// uncorrelated subquery once (TPC-DS Q44's `avg(ss_net_profit) > 0.9 *
+// (SELECT avg(ss_net_profit) …)`). An evaluation error re-runs the serial
+// aggregate, which reports it in scan order.
 func tupleHavingExpr(x Expr, aggs []*Func) bool {
 	if x == nil {
 		return true
@@ -495,9 +762,13 @@ func tupleHavingExpr(x Expr, aggs []*Func) bool {
 		return true
 	case *Binary:
 		switch x.Op {
-		case "AND", "OR", "=", "!=", "<>", "<", "<=", ">", ">=":
+		case "AND", "OR", "=", "!=", "<>", "<", "<=", ">", ">=", "+", "-", "*", "/":
 			return tupleHavingExpr(x.L, aggs) && tupleHavingExpr(x.R, aggs)
 		}
+	case *Unary:
+		return (x.Op == "-" || x.Op == "+" || x.Op == "NOT") && tupleHavingExpr(x.X, aggs)
+	case *Subquery:
+		return x.Kind == SubqueryScalar && !x.correlated && x.semi == nil && !x.Not
 	}
 	return false
 }
@@ -538,11 +809,105 @@ func (e *executor) prepareTupleVisibility(ctx context.Context, meta *tableMeta, 
 	return nil
 }
 
+// flexPartitionGroups bounds the groups one Flex partition combines in
+// memory before handing them to its spill shards.
+const flexPartitionGroups = 4096
+
+// partialGroupCombiner combines a partition's partial tuples by key, with the
+// plan's exact combine, before they reach the spill: each group is passed on
+// once instead of one tuple per row. At most limit groups are held; adding a
+// new key beyond that first hands the held groups on.
+type partialGroupCombiner struct {
+	combine func(*spillTuple, spillTuple) error
+	limit   int
+	groups  map[string]*spillTuple
+	order   []string
+}
+
+func newPartialGroupCombiner(combine func(*spillTuple, spillTuple) error, limit int) *partialGroupCombiner {
+	return &partialGroupCombiner{combine: combine, limit: max(1, limit), groups: make(map[string]*spillTuple)}
+}
+
+func (c *partialGroupCombiner) add(tuple spillTuple, visit func(spillTuple) error) error {
+	if group := c.groups[tuple.key]; group != nil {
+		return combineSpillTuple(c.combine, group, tuple)
+	}
+	if len(c.groups) >= c.limit {
+		if err := c.flush(visit); err != nil {
+			return err
+		}
+	}
+	c.groups[tuple.key] = &tuple
+	c.order = append(c.order, tuple.key)
+	return nil
+}
+
+// flush passes every held group on, in first-seen order, and empties.
+func (c *partialGroupCombiner) flush(visit func(spillTuple) error) error {
+	for _, key := range c.order {
+		if err := visit(*c.groups[key]); err != nil {
+			return err
+		}
+	}
+	clear(c.groups)
+	c.order = c.order[:0]
+	return nil
+}
+
+// scanFlexPartialGroups is a Flex partition's row scan for partial groups.
+// Q1's four groups no longer fill the spill buffers with one tuple per row
+// that are later sorted and combined. Metrics count the same rows and value
+// bytes, reusing the tuple's encoded values instead of encoding them again.
+func (e *executor) scanFlexPartialGroups(ctx context.Context, req scanRequest, params []Value, p *tupleAggregatePlan, env *evalEnv, visit func(spillTuple) error) error {
+	groups := newPartialGroupCombiner(p.combine, flexPartitionGroups)
+	vals := make([]Value, len(p.cols)) // the tuple keeps encoded copies only
+	err := e.scanPages(ctx, req, params, func(rows []map[string]Value) error {
+		for _, row := range rows {
+			for i, c := range p.cols {
+				v, ok := row[c.Name]
+				if !ok {
+					v = nullValue(c.Type)
+				}
+				vals[i] = v
+			}
+			tuple, err := p.tuple(env, vals, 1)
+			if err != nil {
+				return err
+			}
+			if e.aggregateMetrics != nil {
+				e.aggregateMetrics.tuples.Add(1)
+				for i := range p.cols {
+					if !tuple.null[i] {
+						e.aggregateMetrics.valueBytes.Add(int64(len(p.cols[i].field()) + len(tuple.raw[i])))
+					}
+				}
+			}
+			if err := groups.add(tuple, visit); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return groups.flush(visit)
+}
+
 // Read an entire partition before accepting it. A group-limit error can
 // occur on a later cursor page: discard that attempt before splitting or
 // scanning, otherwise partial rows would be counted twice.
 func (e *executor) aggregateTuplePartition(ctx context.Context, plan *selectPlan, p *tupleAggregatePlan, wp wherePlan, params []Value, lo, hi int64, tail bool, visit func(spillTuple) error) error {
-	if plan.meta.SnapshotOverlay && !p.visibilityReady {
+	return e.aggregateTupleSource(ctx, plan, p, wp, params, lo, hi, tail, nil, visit)
+}
+
+// aggregateTupleSource is aggregateTuplePartition. With Flex, a non-nil cands
+// replaces the exact directory range with that slice of the query's complete
+// Search candidates (partitionedAggregate), each still checked against the
+// complete predicate with the same newest-version visibility.
+func (e *executor) aggregateTupleSource(ctx context.Context, plan *selectPlan, p *tupleAggregatePlan, wp wherePlan, params []Value, lo, hi int64, tail bool, cands *snapshotCandidateScan, visit func(spillTuple) error) error {
+	flex := e.store.flexSnapshotTable(plan.meta)
+	if plan.meta.SnapshotOverlay && !p.visibilityReady && !flex {
 		// Coordinators prepare once before starting workers. Independently
 		// invoked partitions must establish the same proof, without mutating a
 		// shape that another worker may share.
@@ -587,8 +952,23 @@ func (e *executor) aggregateTuplePartition(ctx context.Context, plan *selectPlan
 			defer func() { e.telemetry.fetch.Add(stats.fetch.Load()) }()
 		}
 		req := scanRequest{meta: plan.meta, where: part, need: need}
-		if plan.meta.SnapshotOverlay {
+		if flex {
+			// Exact directory range, or a candidate slice, and the complete
+			// predicate on every row.
+			req.where = flexDirectoryWhere(wp)
+			if cands != nil {
+				req.flexCandidates = cands
+			} else {
+				req.ranges = &rowIDRangeScan{lo: lo, hi: boundHi}
+			}
+		} else if plan.meta.SnapshotOverlay {
 			req.ranges = &rowIDRangeScan{lo: lo, hi: boundHi}
+		}
+		if !flex && p.partialGroups && len(p.distinct) == 0 {
+			return local.scanTypedPartialGroups(ctx, req, params, p, env, visit)
+		}
+		if flex && p.partialGroups && len(p.distinct) == 0 {
+			return local.scanFlexPartialGroups(ctx, req, params, p, env, visit)
 		}
 		return local.scanPages(ctx, req, params, func(rows []map[string]Value) error {
 			for _, row := range rows {
@@ -614,6 +994,9 @@ func (e *executor) aggregateTuplePartition(ctx context.Context, plan *selectPlan
 			}
 			return nil
 		})
+	}
+	if flex {
+		return scan()
 	}
 	if p.compactRows {
 		return e.compactIntegerTuplePartition(ctx, plan, p, part, params, lo, boundHi, emit)
@@ -723,7 +1106,10 @@ func addWeightedInteger(a *accumulator, v Value, n int64) {
 }
 
 func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, force bool) (groups []aggGroup, handled bool, resultErr error) {
-	if e.store.flexEnabled() || e.gpu != nil {
+	// With Flex, managed partitions read exact directories (see
+	// aggregateTuplePartition); other Flex sources keep the serial aggregate.
+	flex := e.store.flexSnapshotTable(plan.meta)
+	if e.store.flexEnabled() && !flex || e.gpu != nil {
 		return nil, false, nil
 	}
 	if len(plan.meta.PendingCleanup) > 0 {
@@ -732,6 +1118,13 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 	p, ok := tupleAggregateShape(plan, aggs)
 	if !ok || wp.none || wp.keys != nil {
 		return nil, false, nil
+	}
+	query := wp.query
+	if flex {
+		if wp.original == nil && wp.query != "*" {
+			return nil, false, nil
+		}
+		wp = flexDirectoryWhere(wp)
 	}
 	parentCtx, original := ctx, e
 	defer func() {
@@ -743,26 +1136,30 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 			groups, resultErr = original.serialDriverAggregate(parentCtx, plan, wp, aggs, params)
 		}
 	}()
-	// Residual-only inputs must be retained in the server tuple before filtering.
-	need := map[string]bool{}
-	columnRefs(wp.residual, need)
-	for _, c := range plan.meta.Columns {
-		if !need[c.Name] {
-			continue
-		}
-		found := false
-		for _, old := range p.cols {
-			found = found || old.Name == c.Name
-		}
-		if !found {
-			if _, ok := distinctColumn(plan.meta, &ColumnRef{Name: c.Name}); !ok {
-				return nil, false, nil
+	// Residual-only inputs must be retained in the server tuple before
+	// filtering. With Flex there are no server tuples: each partition's row
+	// scan checks the complete predicate on the row itself.
+	if !flex {
+		need := map[string]bool{}
+		columnRefs(wp.residual, need)
+		for _, c := range plan.meta.Columns {
+			if !need[c.Name] {
+				continue
 			}
-			p.cols = append(p.cols, c)
+			found := false
+			for _, old := range p.cols {
+				found = found || old.Name == c.Name
+			}
+			if !found {
+				if _, ok := distinctColumn(plan.meta, &ColumnRef{Name: c.Name}); !ok {
+					return nil, false, nil
+				}
+				p.cols = append(p.cols, c)
+			}
 		}
-	}
-	if !distinctResidual(wp.residual, p.cols, nil) {
-		return nil, false, nil
+		if !distinctResidual(wp.residual, p.cols, nil) {
+			return nil, false, nil
+		}
 	}
 	last, err := e.store.rowSequence(ctx, plan.meta)
 	if errors.Is(err, goredis.Nil) {
@@ -774,7 +1171,19 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 	if (!force && last < aggregatePartitionRows) || last >= exactDoubleLimit {
 		return nil, false, nil
 	}
-	if err := e.prepareTupleVisibility(ctx, plan.meta, p); err != nil {
+	var cands *snapshotCandidateScan
+	var candBounds [][2]string
+	var windows flexWindowOutcome
+	if flex {
+		// No Search tuples, compact probes or visibility queries: exact
+		// directories resolve visibility in every partition.
+		p.server, p.visibilityReady = false, true
+		cands, candBounds, windows, err = e.flexAggregateCandidates(ctx, plan.meta, query, last)
+		e.diagnostics.addWindows(windows)
+		if err != nil {
+			return nil, true, err
+		}
+	} else if err := e.prepareTupleVisibility(ctx, plan.meta, p); err != nil {
 		return nil, true, err
 	}
 	if e.pushdown == PushdownNone {
@@ -787,7 +1196,7 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 		}
 	}
 	var compactRTT time.Duration
-	if (!plan.meta.SnapshotOverlay || e.snapshotIndexable(ctx, plan.meta)) && compactIntegerTupleShape(plan.meta, p, wp) {
+	if !flex && (!plan.meta.SnapshotOverlay || e.snapshotIndexable(ctx, plan.meta)) && compactIntegerTupleShape(plan.meta, p, wp) {
 		p.compactRows, compactRTT = e.compactIntegerTupleRTT(ctx)
 		if p.compactRows {
 			p.server = false
@@ -798,14 +1207,24 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 		return nil, true, wrapRedis(err, "creating aggregate spill directory failed")
 	}
 	defer os.RemoveAll(dir)
+	// releaseWorkers returns the worker grant once the partitions are read:
+	// the merge runs on this goroutine, and a HAVING subquery it evaluates
+	// may need workers of its own (a partitioned aggregate of its own).
+	releaseWorkers := func() {}
 	workers := min(effectiveQueryWorkers(e.queryWorkers), int((last+aggregatePartitionRows-1)/aggregatePartitionRows))
+	if cands != nil {
+		workers = max(1, min(effectiveQueryWorkers(e.queryWorkers), len(candBounds)))
+	}
 	if e.workerBudget != nil {
 		grant, err := e.workerBudget.acquireBounded(ctx, e.queryWorkers, workers)
 		if err != nil {
 			return nil, true, cancelled(ctx)
 		}
 		workers = grant
-		defer e.workerBudget.release(grant)
+		budget := e.workerBudget
+		var once sync.Once
+		releaseWorkers = func() { once.Do(func() { budget.release(grant) }) }
+		defer releaseWorkers()
 	}
 	if e.workerGrant != nil {
 		e.workerGrant.Store(int64(workers))
@@ -818,8 +1237,10 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 	e.diagnostics.setPlan(map[string]any{"kind": "partitioned_exact", "server_source_tuples": p.server,
 		"client_compact_tuples": p.compactRows, "compact_probe_max_seconds": compactRTT.Seconds(),
 		"partial_groups": p.partialGroups, "count_groups": p.countGroups, "group_expressions": p.groupExprs,
-		"encoded_group_key_mask": p.groupKeyMask,
-		"input_columns":          p.cols, "residual": wp.residual, "search_query": wp.query, "partition_rows": aggregatePartitionRows})
+		"encoded_group_key_mask": p.groupKeyMask, "prepared_tuple_layout": p.preparedLayout != nil,
+		"input_columns": p.cols, "residual": wp.residual, "search_query": wp.query, "partition_rows": aggregatePartitionRows,
+		"complete_flex_candidates": cands != nil, "candidate_chunks": len(candBounds),
+		"candidate_window_counts": windows.counted, "candidate_windows_over_budget": windows.over})
 	if e.workerBudget != nil && (e.queryWorkers == 0 || e.workerBudget.automatic()) {
 		stats := &scanTelemetry{}
 		local := *e
@@ -837,6 +1258,7 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	var tuples atomic.Int64
 	jobs := make(chan int64)
 	spills := make([][]tupleSpill, workers)
 	errs := make([]error, workers)
@@ -854,14 +1276,20 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 			local.cache = newExecCache()
 			for lo := range jobs {
 				hi := min(last, lo+aggregatePartitionRows-1)
+				var slice *snapshotCandidateScan
+				if cands != nil {
+					// lo is a candidate chunk's position.
+					slice, lo, hi = cands.split(candBounds[lo][0], candBounds[lo][1], nil), 0, 0
+				}
 				started := time.Now()
-				errs[w] = local.aggregateTuplePartition(ctx, plan, p, wp, params, lo, hi, hi == last, func(row spillTuple) error {
+				errs[w] = local.aggregateTupleSource(ctx, plan, p, wp, params, lo, hi, cands == nil && hi == last, slice, func(row spillTuple) error {
 					if local.telemetry != nil {
 						local.telemetry.rows.Add(row.count)
 					}
 					if local.aggregateMetrics != nil {
 						local.aggregateMetrics.rows.Add(row.count)
 					}
+					tuples.Add(1)
 					return spills[w][aggregateSpillShard(row.groupKey)].add(ctx, row)
 				})
 				if local.aggregateMetrics != nil {
@@ -881,8 +1309,12 @@ func (e *executor) partitionedAggregate(ctx context.Context, plan *selectPlan, w
 			}
 		}(w)
 	}
+	first, step, end := int64(1), aggregatePartitionRows, last
+	if cands != nil {
+		first, step, end = 0, 1, int64(len(candBounds))-1
+	}
 dispatch:
-	for lo := int64(1); lo <= last; lo += aggregatePartitionRows {
+	for lo := first; lo <= end; lo += step {
 		select {
 		case jobs <- lo:
 		case <-ctx.Done():
@@ -891,6 +1323,16 @@ dispatch:
 	}
 	close(jobs)
 	wg.Wait()
+	releaseWorkers()
+	if cands != nil && ctx.Err() == nil {
+		// Candidate slices resolve visibility under the statement's pin, as
+		// a streamed join's do (scanParallelStarCandidates).
+		if scope := snapshotOf(ctx); scope != nil && scope.pin != nil {
+			if err := scope.pin.valid(ctx); err != nil {
+				return nil, true, err
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		cause := context.Cause(ctx)
 		if cause != ctx.Err() {
@@ -898,34 +1340,28 @@ dispatch:
 		}
 		return nil, true, cancelled(ctx)
 	}
+	// The merge shards evaluate HAVING concurrently, each with a statement
+	// cache of its own (mergeAggregateShards): its uncorrelated subqueries are
+	// evaluated here once, on this statement's cache, as values, when the
+	// serial aggregate would evaluate HAVING at all (a group exists). Shards
+	// have runs only when a tuple was spilled, so they see no subquery.
+	mergePlan := plan
+	if containsSubquery(plan.having) && (len(plan.sel.GroupBy) == 0 || tuples.Load() > 0) {
+		having, err := e.havingSubqueryValues(ctx, plan.having, plan.meta.types(), params)
+		if err != nil {
+			return nil, true, err
+		}
+		copy := *plan
+		copy.having = having
+		mergePlan = &copy
+	}
 	started := time.Now()
 	e.diagnostics.setPhase("aggregate_merge")
 	var endMerge func()
 	if e.aggregateMetrics != nil {
 		endMerge = e.aggregateMetrics.merge.start()
 	}
-	shardGroups := make([][]aggGroup, aggregateMergeShards)
-	shardErrs := make([]error, aggregateMergeShards)
-	var mergeWG sync.WaitGroup
-	for shard := range aggregateMergeShards {
-		mergeWG.Add(1)
-		go func(shard int) {
-			defer mergeWG.Done()
-			combined := tupleSpill{dir: dir, prefix: fmt.Sprintf("merge-%d", shard), metrics: e.aggregateMetrics,
-				combine: p.combine, fanIn: aggregateSpillFanIn}
-			for w := range spills {
-				combined.runs = append(combined.runs, spills[w][shard].runs...)
-			}
-			if len(combined.runs) == 0 {
-				return
-			}
-			shardGroups[shard], shardErrs[shard] = e.reduceTupleRuns(ctx, plan, p, aggs, params, &combined)
-			if shardErrs[shard] != nil {
-				cancel(shardErrs[shard])
-			}
-		}(shard)
-	}
-	mergeWG.Wait()
+	shardGroups, shardErrs := e.mergeAggregateShards(ctx, cancel, mergePlan, p, aggs, params, dir, spills)
 	if endMerge != nil {
 		endMerge()
 	}
@@ -987,6 +1423,53 @@ dispatch:
 		}
 	}
 	return out, true, nil
+}
+
+// mergeAggregateShards reduces each merge shard's runs (spills[worker][shard])
+// on a goroutine of its own, and returns each shard's groups and error. A
+// shard's error cancels the others.
+//
+// Each shard reduces with a copy of e that has a statement cache of its own,
+// as each partition worker reads with; the copies are made here, before the
+// shards start. HAVING fills the cache as it is evaluated: every OR chain is recorded in
+// inLists on first use (with a long list's hash set and type checks built
+// lazily), and an untyped literal operand of arithmetic in literalTypes.
+// Shards sharing e's cache wrote those maps at once ("concurrent map
+// writes"), and a shard could drop groups by reading a half-built hash set.
+// The copy holds nothing else the merge needs from the cache: plan.having's
+// uncorrelated subqueries are values by then (havingSubqueryValues), and
+// tupleHavingExpr, tupleInputExpr and the simple output expressions admit no
+// other subquery, CASE or relation.
+func (e *executor) mergeAggregateShards(ctx context.Context, cancel context.CancelCauseFunc, plan *selectPlan, p *tupleAggregatePlan, aggs []*Func, params []Value, dir string, spills [][]tupleSpill) ([][]aggGroup, []error) {
+	shardGroups := make([][]aggGroup, aggregateMergeShards)
+	shardErrs := make([]error, aggregateMergeShards)
+	locals := make([]*executor, aggregateMergeShards)
+	for shard := range locals {
+		local := *e
+		local.cache = newExecCache()
+		locals[shard] = &local
+	}
+	var mergeWG sync.WaitGroup
+	for shard := range aggregateMergeShards {
+		mergeWG.Add(1)
+		go func(shard int) {
+			defer mergeWG.Done()
+			combined := tupleSpill{dir: dir, prefix: fmt.Sprintf("merge-%d", shard), metrics: e.aggregateMetrics,
+				combine: p.combine, fanIn: aggregateSpillFanIn}
+			for w := range spills {
+				combined.runs = append(combined.runs, spills[w][shard].runs...)
+			}
+			if len(combined.runs) == 0 {
+				return
+			}
+			shardGroups[shard], shardErrs[shard] = locals[shard].reduceTupleRuns(ctx, plan, p, aggs, params, &combined)
+			if shardErrs[shard] != nil {
+				cancel(shardErrs[shard])
+			}
+		}(shard)
+	}
+	mergeWG.Wait()
+	return shardGroups, shardErrs
 }
 
 func (e *executor) reduceTupleRuns(ctx context.Context, plan *selectPlan, p *tupleAggregatePlan, aggs []*Func, params []Value, spill *tupleSpill) ([]aggGroup, error) {
@@ -1118,7 +1601,19 @@ func (e *executor) reduceTupleRuns(ctx context.Context, plan *selectPlan, p *tup
 					if err != nil {
 						return fmt.Errorf("invalid partial aggregate state")
 					}
-					if f.Name == "SUM" || f.Name == "AVG" {
+					if p.decimalSum(i) {
+						unscaled, scale, err := parseDecimalPartial(row.raw[offset+1])
+						if err != nil {
+							return err
+						}
+						accs[i].count += n
+						if n > 0 {
+							// One exact decimal value carries the partial sum
+							// through the serial accumulator's own rounding.
+							accs[i].sum.add(decimalValue(unscaled, 0, scale))
+							accs[i].sum.n += n - 1
+						}
+					} else if f.Name == "SUM" || f.Name == "AVG" {
 						var sum big.Int
 						if _, ok := sum.SetString(row.raw[offset+1], 10); !ok {
 							return fmt.Errorf("invalid partial sum")

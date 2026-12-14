@@ -1,0 +1,21 @@
+{
+  "upstream_pull_request": "https://github.com/redis/go-redis/pull/4512",
+  "upstream_base_version": "v9.24.1",
+  "upstream_base_commit": "c05142b97cd6a9b06b634149820e8e14837f619d",
+  "contribution_commit": "9705f6c02587c7ea2ef69e0bafc6b5f10dfbe2aa",
+  "reader_go_sha256": "32030f04affbbcf63567eaa2d29d4316d708ff3a8182e94a097af06c9eed9579",
+  "patch_sha256": "1a01971ffffc8bab91402b2ab449ba2297fb789f541445fbb86c462a273b2301",
+  "current_master_reproduction_commit": "3368b303967b57576e6b653e4a855ae48408fedd",
+  "canonical_module_resolution": "unmerged PR-only commit rejected as unknown revision by public proxy and direct resolution",
+  "review_only_temporary_replacement": {
+    "required_path": "github.com/redis/go-redis/v9",
+    "required_version": "v9.24.1",
+    "replacement_path": "github.com/alberttwong/go-redis/v9",
+    "replacement_version": "v9.0.0-20261208021352-9705f6c02587",
+    "replacement_sum": "h1:PYUIreTIDqengfb7UCt2iwuog28jU/83Bla8L6UCk4g="
+  },
+  "merge_prerequisite": "upstream acceptance and removal of temporary replacement; driver PR remains draft",
+  "production_dependency_diff_scope": [
+    "internal/proto/reader.go"
+  ]
+}

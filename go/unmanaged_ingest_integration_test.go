@@ -90,7 +90,6 @@ func unmanagedArrowInput(t *testing.T, h *sqlHarness, schema, mode string, keys 
 	}
 	counted := &ingestAdmissionReader{RecordReader: reader}
 	t.Cleanup(counted.Release)
-	counted.Retain() // BindStream takes ownership; the test retains its observer.
 	if err := st.BindStream(h.ctx, counted); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +258,7 @@ func TestUnmanagedArrowUnknownReplyDoesNotReplay(t *testing.T) {
 	}
 	st, input := unmanagedArrowInput(t, h, schema, adbc.OptionValueIngestModeAppend, keys, values)
 	hook := &unmanagedLostReply{t: t}
-	st.(*statementImpl).conn.store.client.AddHook(hook)
+	addTestHook(st.(*statementImpl).conn.store.client, hook)
 	n, err := st.ExecuteUpdate(h.ctx)
 	if err == nil || n != 1 || hook.calls != 1 {
 		t.Fatalf("uncertain mutation replayed/count wrong: n=%d calls=%d err=%v", n, hook.calls, err)
@@ -290,7 +289,6 @@ func (r *unmanagedArrowReaderFailure) Err() error {
 func TestUnmanagedArrowReaderFailure(t *testing.T) {
 	h, raw, schema := unmanagedIngestFixture(t, false)
 	st, input := unmanagedArrowInput(t, h, schema, adbc.OptionValueIngestModeAppend, []string{"app:one"}, []int64{9})
-	input.Retain()
 	if err := st.BindStream(h.ctx, &unmanagedArrowReaderFailure{RecordReader: input}); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +311,7 @@ type unmanagedArrowCancelHook struct {
 func (h *unmanagedArrowCancelHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
 		err := next(ctx, cmd)
-		if err == nil && strings.EqualFold(cmd.Name(), "eval") && len(cmd.Args()) > 3 && cmd.Args()[3] == "app:first" {
+		if err == nil && strings.EqualFold(snapshotObservedControlName(cmd), "eval") && len(cmd.Args()) > 3 && cmd.Args()[3] == "app:first" {
 			h.calls++
 			h.cancel()
 		}
@@ -324,7 +322,7 @@ func (h *unmanagedArrowCancelHook) ProcessPipelineHook(next goredis.ProcessPipel
 	return func(ctx context.Context, cmds []goredis.Cmder) error {
 		err := next(ctx, cmds)
 		for _, cmd := range cmds {
-			if err == nil && cmd.Name() == "eval" && len(cmd.Args()) > 3 && cmd.Args()[3] == "app:first" {
+			if err == nil && snapshotObservedControlName(cmd) == "eval" && len(cmd.Args()) > 3 && cmd.Args()[3] == "app:first" {
 				h.calls++
 				h.cancel()
 				break
@@ -345,7 +343,7 @@ func TestUnmanagedArrowCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
 	hook := &unmanagedArrowCancelHook{cancel: cancel}
-	st.(*statementImpl).conn.store.client.AddHook(hook)
+	addTestHook(st.(*statementImpl).conn.store.client, hook)
 	n, err := st.ExecuteUpdate(ctx)
 	if n != unmanagedInsertPipelineRows || err == nil || hook.calls != 1 {
 		t.Fatalf("n=%d calls=%d err=%v", n, hook.calls, err)
@@ -372,7 +370,6 @@ func bindUnmanagedCustom(t *testing.T, h *sqlHarness, st adbc.StatementWithConte
 	}
 	counted := &ingestAdmissionReader{RecordReader: reader}
 	t.Cleanup(counted.Release)
-	counted.Retain()
 	if err := st.BindStream(h.ctx, counted); err != nil {
 		t.Fatal(err)
 	}
@@ -570,7 +567,6 @@ func TestUnmanagedArrowChangedStreamSchema(t *testing.T) {
 	as := arrow.NewSchema([]arrow.Field{{Name: "different", Type: arrow.BinaryTypes.String}}, nil)
 	rec := array.NewRecordBatch(as, []arrow.Array{a}, 1)
 	defer rec.Release()
-	input.Retain()
 	if err := st.BindStream(h.ctx, &unmanagedArrowChangedSchema{RecordReader: input, batch: rec}); err != nil {
 		t.Fatal(err)
 	}

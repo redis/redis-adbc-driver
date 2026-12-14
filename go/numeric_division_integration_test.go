@@ -34,11 +34,16 @@ func TestSQLDecimalDivisionSchema(t *testing.T) {
 	if got := schema.Field(0).Type; !arrow.TypeEqual(got, &arrow.Decimal128Type{Precision: 29, Scale: 20}) {
 		t.Fatalf("resolved division schema: %s", got)
 	}
-	empty, err := h.executeSchema("SELECT n / d FROM it_numeric_division")
+	// The resolved type depends on the values, so ExecuteSchema refuses a
+	// statement that can return rows (#824); one that can't executes with
+	// the fallback, which ExecuteSchema reports.
+	h.expectValueDependentSchema("SELECT n / d FROM it_numeric_division", "?column?")
+	const none = "SELECT n / d FROM it_numeric_division WHERE false"
+	empty, err := h.executeSchema(none)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.expectNoRows("SELECT n / d FROM it_numeric_division WHERE false", schemaText(empty))
+	h.expectNoRows(none, schemaText(empty))
 }
 
 func TestSQLBoundDecimalDivisionScales(t *testing.T) {

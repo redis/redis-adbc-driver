@@ -20,8 +20,11 @@ one request. The returned Arrow data is materialized before the pin releases.
 
 With `approximate=true`, native counts use immutable per-segment Search queries
 with exact visibility masks: shadowed versions and tombstones never contribute.
-This path requires FT.INFO readiness and FT.SEARCH access. Inexact numeric IDs or
-excessive mask work fall back to authoritative directories. With
+This path requires FT.INFO readiness and FT.SEARCH access. Inexact numeric IDs,
+excessive mask work or a nonempty unsettled private segment fall back to
+authoritative directories. It also applies to Redis Flex databases, whose
+snapshot reads never use the sorted Search candidate path
+([Flex mode](redis-flex.md#statement-snapshot-implementation)). With
 `approximate=false`, counts merge ordered row-ID directories and read winning
 HASH identities and tombstones; they do not consult Search document counts.
 Directory reads use bounded pages and require ZRANGE/HMGET plus normal snapshot
@@ -51,9 +54,11 @@ follow the [ordinary transport contract](driver-reference.md#cancelling-a-statem
 
 Object discovery continues to report stored PRIMARY KEY and CHECK names and
 columns. PRIMARY KEY metadata describes declared key columns; it is not a claim
-of enforced uniqueness. UNIQUE and FOREIGN KEY declarations/enforcement are
-tracked by [#114](https://github.com/redis/redis-adbc-driver/issues/114), so
-no UNIQUE, FOREIGN KEY or referenced-column usage metadata is invented here.
+of enforced uniqueness. Stored UNIQUE and FOREIGN KEY declarations are also
+reported by GetObjects, including ordered FK usage for resolvable targets.
+They do not enforce uniqueness, parent existence or referential actions;
+SQL information_schema/pg_constraint coverage is separate. Enforcement remains
+tracked by [#114](https://github.com/redis/redis-adbc-driver/issues/114).
 Constraint enforcement remains outside this metadata change.
 
 The [2026-10-30 validation](sdlc/changes/210-212/validation.md) exercises native

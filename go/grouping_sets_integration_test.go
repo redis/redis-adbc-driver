@@ -392,6 +392,10 @@ func TestSQLGroupingSetsPushdown(t *testing.T) {
 		{"SELECT r.name, COUNT(*) FROM it_gs_sales s JOIN it_gs_regions r ON r.code = s.region GROUP BY CUBE (r.name)",
 			[]bool{false, false}},
 	} {
+		if h.isFlex() {
+			// Flex mode aggregates every grouping set in the driver.
+			c.want = make([]bool, len(c.want))
+		}
 		if got := h.gsSetPushdown(c.sql); !slices.Equal(got, c.want) {
 			t.Errorf("%s\n pushed down %v, want %v", c.sql, got, c.want)
 		}

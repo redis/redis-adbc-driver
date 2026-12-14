@@ -4,6 +4,8 @@
 package redis
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -22,19 +24,25 @@ import (
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// Requires an explicitly disposable Software database and its management API.
-// The test provisions and deletes its own ACL, role and user; preserves all
-// existing database role bindings. The local TLS proxy trusts the disposable
-// Software API's self-signed certificate; production clients verify TLS.
+// Requires an explicitly disposable Software database and its management API:
+// REDIS_RBAC_TEST_API, or the owned fixture's REDIS_SOFTWARE_API that
+// software-setup.sh writes. The test provisions and deletes its own ACL, role
+// and user; preserves all existing database role bindings. The local TLS proxy
+// trusts the disposable Software API's self-signed certificate; production
+// clients verify TLS.
 func TestSQLRBACSelect(t *testing.T) {
 	api := os.Getenv("REDIS_RBAC_TEST_API")
 	if api == "" {
-		t.Skip("set REDIS_RBAC_TEST_API and REDIS_URI for disposable Software RBAC tests")
+		api = os.Getenv("REDIS_SOFTWARE_API")
+	}
+	if api == "" {
+		t.Skip("set REDIS_RBAC_TEST_API (or REDIS_SOFTWARE_API) and REDIS_URI for disposable Software RBAC tests")
 	}
 	if os.Getenv("REDIS_URI") == "" {
 		t.Skip("set REDIS_URI")
@@ -62,7 +70,7 @@ func TestSQLRBACSelect(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := rbacConfig{APIURL: server.URL, Username: os.Getenv("REDIS_RBAC_TEST_USER"), Password: os.Getenv("REDIS_RBAC_TEST_PASSWORD"), CAFile: ca, DatabaseUID: 1, Roles: map[string]rbacBinding{"placeholder": {1, 1}}}
+	cfg := rbacConfig{APIURL: server.URL, Username: cmp.Or(os.Getenv("REDIS_RBAC_TEST_USER"), os.Getenv("SOFTWARE_ADMIN_USER")), Password: cmp.Or(os.Getenv("REDIS_RBAC_TEST_PASSWORD"), os.Getenv("SOFTWARE_ADMIN_PASSWORD")), CAFile: ca, DatabaseUID: 1, Roles: map[string]rbacBinding{"placeholder": {1, 1}}}
 	if cfg.Username == "" {
 		cfg.Username = "admin@example.com"
 	}
@@ -87,6 +95,17 @@ func TestSQLRBACSelect(t *testing.T) {
 		t.Fatal("RBAC test requires an isolated, single-database Software instance")
 	}
 	cfg.DatabaseUID = dbs[0].UID
+	// A reader that may not create the detection index must set Flex mode on
+	// a Flex database (docs/redis-flex.md). The management API says which.
+	var bdb struct {
+		Bigstore         bool `json:"bigstore"`
+		SearchOnBigstore bool `json:"search_on_bigstore"`
+	}
+	call("GET", "bdbs/"+strconv.Itoa(cfg.DatabaseUID), nil, &bdb)
+	readerOptions := map[string]string{}
+	if bdb.Bigstore && bdb.SearchOnBigstore {
+		readerOptions[OptionStringFlex] = "true"
+	}
 	roleName := "adbc_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	var role struct {
 		UID int `json:"uid"`
@@ -109,9 +128,14 @@ func TestSQLRBACSelect(t *testing.T) {
 	defer fixtureRBACRequest(manager, ctx, "DELETE", "users/"+strconv.Itoa(created.UID), nil, nil)
 	cfg.Roles = map[string]rbacBinding{roleName: {role.UID, acl.UID}}
 	raw, _ = json.Marshal(cfg)
-	open := func(uri, rbac string) *sqlHarness {
+	// options are extra database options: readerOptions for a restricted
+	// reader, which is empty in default mode.
+	open := func(uri, rbac string, options map[string]string) *sqlHarness {
 		t.Helper()
 		opts := map[string]string{adbc.OptionKeyURI: uri}
+		for k, v := range options {
+			opts[k] = v
+		}
 		if rbac != "" {
 			opts[OptionStringRBAC] = rbac
 		}
@@ -131,7 +155,7 @@ func TestSQLRBACSelect(t *testing.T) {
 		t.Cleanup(func() { conn.Close(ctx); db.Close(ctx) })
 		return &sqlHarness{t: t, ctx: ctx, conn: conn}
 	}
-	admin := open(os.Getenv("REDIS_URI"), string(raw))
+	admin := open(os.Getenv("REDIS_URI"), string(raw), nil)
 	admin.dropTables("it_rbac_allowed", "it_rbac_denied", "it_rbac_renamed")
 	admin.exec(`CREATE TABLE it_rbac_allowed (id integer)`)
 	admin.exec(`INSERT INTO it_rbac_allowed VALUES (42)`)
@@ -146,7 +170,11 @@ func TestSQLRBACSelect(t *testing.T) {
 	// User provisioning is propagated asynchronously to the data proxy.
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		db, e := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{adbc.OptionKeyURI: uri.String()})
+		opts := map[string]string{adbc.OptionKeyURI: uri.String()}
+		for k, v := range readerOptions {
+			opts[k] = v
+		}
+		db, e := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, opts)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -182,8 +210,99 @@ func TestSQLRBACSelect(t *testing.T) {
 		if err := objects.Err(); err != nil || !seen {
 			t.Fatal("metadata enumeration failed", err)
 		}
+		for _, filter := range [][]string{nil, {}, {"TABLE"}, {"VIEW", "TABLE"}, {"VIEW"}, {"MATERIALIZED VIEW"}, {"UNKNOWN"}} {
+			objects, err := reader.conn.GetObjects(ctx, adbc.ObjectDepthTables, ptr("redis"), ptr("public"), ptr("it_rbac_allowed"), nil, filter)
+			if err != nil {
+				t.Fatal("restricted filtered metadata failed", filter, err)
+			}
+			var names []string
+			for objects.Next() {
+				// Inspect actual nested tables: an empty table list can still
+				// produce a catalog record batch.
+				catalogSchemas := objects.RecordBatch().Column(1).(*array.List)
+				schemas := catalogSchemas.ListValues().(*array.Struct)
+				schemaTables := schemas.Field(1).(*array.List)
+				tables := schemaTables.ListValues().(*array.Struct)
+				tableNames := tables.Field(0).(*array.String)
+				for i := 0; i < tableNames.Len(); i++ {
+					names = append(names, tableNames.Value(i))
+				}
+			}
+			err = objects.Err()
+			objects.Release()
+			if err != nil {
+				t.Fatal("restricted filtered metadata stream failed", filter, err)
+			}
+			wantTable := len(filter) == 0 || slices.Contains(filter, "TABLE")
+			if wantTable && !slices.Equal(names, []string{"it_rbac_allowed"}) || !wantTable && len(names) != 0 {
+				t.Fatalf("filter %v: unexpected restricted tables %v", filter, names)
+			}
+		}
 		if aclWrites.Load() != writesBefore {
 			t.Fatal("metadata discovery mutated management ACLs")
+		}
+	})
+	t.Run("named_catalog_metadata_preserves_reader_acl", func(t *testing.T) {
+		catalog := "it_rbac_catalog_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+		schemaName, tableName := "public", "metadata_target"
+		admin.exec("CREATE DATABASE " + quoteSQLName(catalog))
+		defer admin.exec("DROP DATABASE " + quoteSQLName(catalog) + " CASCADE")
+		admin.exec("CREATE TABLE " + quoteSQLName(catalog) + ".public.metadata_target(id BIGINT,note TEXT)")
+		writesBefore := aclWrites.Load()
+		schema, err := reader.conn.GetTableSchema(ctx, &catalog, &schemaName, tableName)
+		if err != nil {
+			t.Fatal("named catalog restricted schema metadata failed", err)
+		}
+		if len(schema.Fields()) != 2 || schema.Field(0).Name != "id" || schema.Field(0).Type.String() != "int64" || schema.Field(1).Name != "note" {
+			t.Fatalf("unexpected named catalog Arrow schema: %s", schema)
+		}
+		objects, err := reader.conn.GetObjects(ctx, adbc.ObjectDepthAll, &catalog, &schemaName, &tableName, nil, nil)
+		if err != nil {
+			t.Fatal("named catalog restricted discovery failed", err)
+		}
+		defer objects.Release()
+		var paths []string
+		for objects.Next() {
+			var buf bytes.Buffer
+			if err := array.RecordToJSON(objects.RecordBatch(), &buf); err != nil {
+				t.Fatal(err)
+			}
+			dec := json.NewDecoder(&buf)
+			for dec.More() {
+				var row struct {
+					Name    string `json:"catalog_name"`
+					Schemas []struct {
+						Name   string `json:"db_schema_name"`
+						Tables []struct {
+							Name    string `json:"table_name"`
+							Type    string `json:"table_type"`
+							Columns []struct {
+								Name string `json:"column_name"`
+							} `json:"table_columns"`
+						} `json:"db_schema_tables"`
+					} `json:"catalog_db_schemas"`
+				}
+				if err := dec.Decode(&row); err != nil {
+					t.Fatal(err)
+				}
+				if row.Name != catalog || len(row.Schemas) != 1 || row.Schemas[0].Name != schemaName || len(row.Schemas[0].Tables) != 1 {
+					t.Fatalf("unexpected logical catalog/schema metadata: %+v", row)
+				}
+				table := row.Schemas[0].Tables[0]
+				if table.Name != tableName || table.Type != "TABLE" || len(table.Columns) != 2 || table.Columns[0].Name != "id" || table.Columns[1].Name != "note" {
+					t.Fatalf("unexpected logical table metadata: %+v", table)
+				}
+				paths = append(paths, row.Name+"."+row.Schemas[0].Name+"."+table.Name)
+			}
+		}
+		if err := objects.Err(); err != nil {
+			t.Fatal("named catalog metadata stream failed", err)
+		}
+		if len(paths) != 1 || paths[0] != catalog+".public.metadata_target" {
+			t.Fatalf("unexpected named catalog metadata paths: %v", paths)
+		}
+		if aclWrites.Load() != writesBefore {
+			t.Fatal("named catalog metadata discovery mutated management ACLs")
 		}
 	})
 	reader.expectError(`SELECT * FROM it_rbac_allowed`, "NOPERM")
@@ -199,39 +318,16 @@ func TestSQLRBACSelect(t *testing.T) {
 	// A complete fetched result is required, including after proxy propagation.
 	waitRows := func(sql, want string) {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
-		for {
-			st, _ := reader.conn.NewStatement(ctx)
-			st.SetSqlQuery(ctx, sql)
-			rr, _, e := st.ExecuteQuery(ctx)
-			var got []string
-			if e == nil {
-				for rr.Next() {
-					batch := rr.RecordBatch()
-					for row := 0; row < int(batch.NumRows()); row++ {
-						got = append(got, batch.Column(0).ValueStr(row))
-					}
-				}
-				e = rr.Err()
-				rr.Release()
-			}
-			st.Close(ctx)
-			if e == nil {
-				// Assert the fetched result that passed the propagation wait.
-				// A second query can reach a proxy/shard still applying the ACL.
-				if strings.Join(got, "\n") != want {
-					t.Fatalf("%s: got %q, want %q", sql, got, want)
-				}
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatal(e)
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
+		waitRBACRows(t, reader, sql, want)
 	}
 	waitRows(`SELECT id FROM it_rbac_allowed`, "42")
 	t.Run("grants_survive_dml_ddl_and_compaction", func(t *testing.T) { checkSnapshotGrantedGenerations(t, admin, reader) })
+	if admin.isFlex() {
+		// In Flex mode that subtest can end at the refusal of its ALTER
+		// TABLE, after it set id to 43 and before it set it back to 42.
+		admin.exec(`UPDATE it_rbac_allowed SET id=42`)
+		waitRows(`SELECT id FROM it_rbac_allowed`, "42")
+	}
 	reader.expectError(`SELECT * FROM it_rbac_denied`, "NOPERM")
 	if err := reader.execErr(`INSERT INTO it_rbac_allowed VALUES (7)`); err == nil {
 		t.Fatal("reader could write")
@@ -239,7 +335,19 @@ func TestSQLRBACSelect(t *testing.T) {
 	for _, view := range []string{"role_table_grants", "table_privileges"} {
 		admin.expectRows(`SELECT grantee, privilege_type FROM information_schema.`+view+` WHERE table_schema='public' AND table_name='it_rbac_allowed'`, roleName+"|SELECT")
 	}
-	admin.exec(`ALTER TABLE it_rbac_allowed RENAME TO it_rbac_renamed`)
+	if admin.isFlex() {
+		// Flex mode renames only with rename_rekey, which moves the rows to
+		// new keys; the grant must follow the table there too.
+		if err := admin.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		admin.exec(`ALTER TABLE it_rbac_allowed RENAME TO it_rbac_renamed`)
+		if err := admin.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		admin.exec(`ALTER TABLE it_rbac_allowed RENAME TO it_rbac_renamed`)
+	}
 	waitRows(`SELECT id FROM it_rbac_renamed`, "42")
 	// A long-lived read view retains data, never SQL grant authority. The old
 	// generation remains readable after DML and is refused after REVOKE below.
@@ -372,10 +480,10 @@ func TestSQLRBACSelect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.SRem(ctx, snapshotReaderDomains, snapshotReaderNamespace(roleName+"_independent"))
-	peer := open(peerURI.String(), "")
+	peer := open(peerURI.String(), "", readerOptions)
 	admin.exec(`GRANT SELECT ON it_rbac_renamed TO ` + roleName)
 	waitRows(`SELECT id FROM it_rbac_renamed`, "84")
-	t.Run("two_restricted_principals", func(t *testing.T) { checkSnapshotRestrictedPeers(t, reader, peer) })
+	t.Run("two_restricted_principals", func(t *testing.T) { checkSnapshotRestrictedPeers(t, reader, peer, client) })
 	t.Run("peer_captured_payload_is_private", func(t *testing.T) { checkSnapshotImportPayloadACL(t, peerURI.String()) })
 	admin.exec(`REVOKE SELECT ON it_rbac_renamed FROM ` + roleName)
 	// Users sharing one backend role share its lease authorization domain.
@@ -388,7 +496,7 @@ func TestSQLRBACSelect(t *testing.T) {
 	defer fixtureRBACRequest(manager, ctx, "DELETE", "users/"+strconv.Itoa(sameRole.UID), nil, nil)
 	sameURI := *uri
 	sameURI.User = url.UserPassword(sameEmail, password)
-	same := open(sameURI.String(), "")
+	same := open(sameURI.String(), "", readerOptions)
 	same.expectError(`SELECT id FROM it_rbac_renamed`, "NOPERM")
 	admin.exec(`GRANT SELECT ON it_rbac_renamed TO ` + roleName)
 	waitRows(`SELECT id FROM it_rbac_renamed`, "84")
@@ -442,6 +550,50 @@ func TestSQLRBACSelect(t *testing.T) {
 			t.Fatal("DROP/recreate reused a logical access identity")
 		}
 		rc.expectError("SELECT id FROM it_rbac_renamed", "NOPERM")
+	})
+	// An ACL provisioned from a reader-acl that predates the Cluster API
+	// topology commands (#883) still serves proxy endpoints. Grant writers
+	// accept it and keep its form: SQL changes only its row prefixes.
+	t.Run("legacy_baseline_keeps_its_form", func(t *testing.T) {
+		ac := *admin
+		ac.t = t
+		domain := rbacACLName(cfg.DatabaseUID, role.UID)
+		path := "redis_acls/" + strconv.Itoa(acl.UID)
+		get := func() string {
+			t.Helper()
+			var got rbacACL
+			if err := fixtureRBACRequest(manager, ctx, "GET", path, nil, &got); err != nil {
+				t.Fatal(err)
+			}
+			return got.ACL
+		}
+		current := get()
+		committed, err := rbacPrefixes(current, rbacReaderACL(domain))
+		if err != nil {
+			t.Fatal("dedicated ACL does not use the current baseline:", err)
+		}
+		legacy := rbacACLString(committed, rbacLegacyReaderACL(domain))
+		if err := fixtureRBACRequest(manager, ctx, "PUT", path, map[string]string{"acl": legacy}, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := fixtureRBACRequest(manager, ctx, "PUT", path, map[string]string{"acl": current}, nil); err != nil {
+				t.Error("restoring the current baseline:", err)
+			}
+		}()
+		if get() != legacy {
+			t.Fatal("management API did not store the legacy baseline verbatim")
+		}
+		ac.exec(`GRANT SELECT ON it_rbac_renamed TO ` + roleName)
+		granted := get()
+		prefixes, err := rbacPrefixes(granted, rbacLegacyReaderACL(domain))
+		if err != nil || len(prefixes) != len(committed)+1 {
+			t.Fatalf("GRANT changed the legacy baseline: %q %v", granted, err)
+		}
+		ac.exec(`REVOKE SELECT ON it_rbac_renamed FROM ` + roleName)
+		if got := get(); got != legacy {
+			t.Fatalf("REVOKE did not restore the legacy ACL: %q", got)
+		}
 	})
 }
 

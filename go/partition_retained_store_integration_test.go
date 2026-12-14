@@ -53,26 +53,9 @@ func retainedFixture(t *testing.T, cleanupClient goredis.UniversalClient, limits
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		clear := func(ctx context.Context, client *goredis.Client) error {
-			iter := client.Scan(ctx, 0, s.prefix+"*", 100).Iterator()
-			for iter.Next(ctx) {
-				if err := client.Del(ctx, iter.Val()).Err(); err != nil {
-					return err
-				}
-			}
-			return iter.Err()
-		}
-		if cc, ok := cleanupClient.(*goredis.ClusterClient); ok {
-			if err := cc.ForEachMaster(ctx, clear); err != nil {
-				t.Error(err)
-			}
-		} else if err := clear(ctx, cleanupClient.(*goredis.Client)); err != nil {
-			t.Error(err)
-		}
-	})
+	// The SCAN visits every key in the database, so its deadline scales with
+	// the keyspace rather than this store's keys (#653).
+	t.Cleanup(func() { clearPrefix(t, cleanupClient, s.prefix) })
 	return s
 }
 
@@ -569,18 +552,18 @@ func TestRetainedPartitionIndependentACL(t *testing.T) {
 	user := "it_retained_" + s.namespace[3:15]
 	rules := []string{"+ping", "+time", "+getrange", "%R~" + s.prefix + "*"}
 	if a.cluster {
-		rules = append(rules, "+cluster|slots", "+command", "+asking")
+		rules = append(rules, "+cluster|shards", "+cluster|slots", "+command", "+asking")
 	}
 	a.user(user, rules...)
 	var client goredis.UniversalClient
 	if cc, ok := s.client.(*goredis.ClusterClient); ok {
 		opts := *cc.Options()
-		opts.Username, opts.Password = user, aclPassword
+		opts.Username, opts.Password = a.username(user), aclPassword
 		opts.PushNotificationProcessor = nil
 		client = goredis.NewClusterClient(&opts)
 	} else {
 		opts := *s.client.(*goredis.Client).Options()
-		opts.Username, opts.Password = user, aclPassword
+		opts.Username, opts.Password = a.username(user), aclPassword
 		opts.PushNotificationProcessor = nil
 		client = goredis.NewClient(&opts)
 	}

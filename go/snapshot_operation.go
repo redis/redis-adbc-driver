@@ -220,7 +220,7 @@ func (s *store) operationControl(ctx context.Context, op, id, token, base string
 		cmd.SetErr(errorf(adbc.StatusInvalidArgument, "invalid operation identity, permissions or plan"))
 		return cmd
 	}
-	return once(ctx, s.client, "EVAL", snapshotOperationLua, 5, snapshotCatalogKey, snapshotOperationRegistry, snapshotOperationKey(id), snapshotMetadataMap(id), snapshotMetadataGraph, op, id, token, base, retention.Milliseconds(), string(raw), kind, affected)
+	return once(ctx, s.client, "FCALL", redisFunctionName(snapshotOperationLua), 5, snapshotCatalogKey, snapshotOperationRegistry, snapshotOperationKey(id), snapshotMetadataMap(id), snapshotMetadataGraph, op, id, token, base, retention.Milliseconds(), string(raw), kind, affected)
 }
 
 func captureSnapshotOperationPlan(ctx context.Context, kind string, affected int64, importMeta *tableMeta) (*snapshotOperationPlan, error) {
@@ -321,7 +321,7 @@ func (s *store) snapshotOperationStatus(ctx context.Context, id string) (*Snapsh
 	if !snapshotMetadataID(id) {
 		return nil, errorf(adbc.StatusInvalidArgument, "invalid operation handle")
 	}
-	raw, err := once(ctx, s.client, "EVAL", snapshotOperationStatusLua, 2, snapshotCatalogKey, snapshotOperationKey(id), id).Text()
+	raw, err := once(ctx, s.client, append(newReadOnlyRedisFunction(snapshotOperationStatusLua).Args(2), snapshotCatalogKey, snapshotOperationKey(id), id)...).Text()
 	if err == goredis.Nil {
 		return nil, errorf(adbc.StatusNotFound, "operation not found or retention expired")
 	}
@@ -329,21 +329,6 @@ func (s *store) snapshotOperationStatus(ctx context.Context, id string) (*Snapsh
 		return nil, wrapRedis(err, "operation status unavailable")
 	}
 	return decodeSnapshotOperationStatus(id, raw)
-}
-
-func (s *store) retainSnapshotOperation(ctx context.Context, plan *snapshotOperationPlan, retention time.Duration) (string, error) {
-	scope := snapshotOf(ctx)
-	if scope == nil || scope.pin == nil || plan == nil {
-		return "", errorf(adbc.StatusInvalidState, "operation has no private checkpoint")
-	}
-	// The caller learns the fixed identity even after an unknown retention reply.
-	// Its status can be inspected explicitly; capture/SQL is never replayed here.
-	id := scope.id
-	_, err := s.operationControl(ctx, "create", id, scope.pin.token, scope.pin.root, retention, plan).Int64()
-	if err != nil {
-		return id, wrapRedis(err, "operation retention outcome unavailable; inspect the handle before further action")
-	}
-	return id, nil
 }
 
 type snapshotOperationOwner struct {
@@ -399,7 +384,9 @@ func (s *store) takeSnapshotOperation(ctx context.Context, id string) (*snapshot
 	// while the original semantic read set must survive the resolver reload.
 	for key := range plan.Changed {
 		if _, err := resolveSnapshotMetadata(work, key, false); err != nil {
-			return fail(err)
+			// A stopped caller is CANCELLED/TIMEOUT; the takeover still fails
+			// and releases its token as before.
+			return fail(wrapRedis(err, "failed to reload retained operation metadata"))
 		}
 	}
 	for slot, owner := range scope.metadata.roots {
@@ -436,7 +423,7 @@ func chargeSnapshotOperation(ctx context.Context, amount int64) error {
 	if scope == nil || !scope.operation {
 		return nil
 	}
-	_, err := once(ctx, scope.store.client, "EVAL", snapshotOperationChargeLua, 1, snapshotCatalogKey, scope.id, scope.pin.token, amount).Int()
+	_, err := once(ctx, scope.store.client, "FCALL", redisFunctionName(snapshotOperationChargeLua), 1, snapshotCatalogKey, scope.id, scope.pin.token, amount).Int()
 	return wrapRedis(err, "operation control admission failed; protected command was not sent")
 }
 

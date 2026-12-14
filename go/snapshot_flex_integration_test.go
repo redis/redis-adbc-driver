@@ -50,7 +50,7 @@ func TestSnapshotFlexLifecycle(t *testing.T) {
 }
 
 // Reuse the existing correctness/fault oracles in explicit Flex mode. These
-// tests deliberately exclude ALTER, adoption and other stopgap exclusions.
+// tests deliberately exclude ALTER, adoption and other Flex mode exclusions.
 func TestSnapshotFlexContracts(t *testing.T) {
 	t.Setenv("REDIS_SNAPSHOT_FLEX", "true")
 	for _, tc := range []struct {
@@ -85,8 +85,8 @@ func TestSnapshotFlexPublicationProofFailures(t *testing.T) {
 			work, pin, id := snapshotStageSQL(t, s, h.ctx, "t", "UPDATE t SET v=2")
 			observer := &snapshotIndexNotifyObserver{proofDenied: mode == "permission", proofTransport: mode == "transport", proofWarning: mode == "warning"}
 			scans := &snapshotFullIndexScanCounter{}
-			s.client.AddHook(observer)
-			s.client.AddHook(scans)
+			addTestHook(s.client, observer)
+			addTestHook(s.client, scans)
 			root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 			err := s.publishSnapshot(work, pin, id)
 			if err == nil || scans.full.Load() != 0 || observer.proofCalls.Load() != 1 {
@@ -147,7 +147,7 @@ func TestSnapshotFlexCompactionMissingIndexRecovery(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			h, raw, s, job, _ := compactionAtomicFixture(t)
 			observer := &compactionDirectoryIndexObserver{}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			if phase == "uncheckpointed" {
 				wctx := s.compactionWriteContext(h.ctx, job)
 				if err := s.redis(wctx).HSet(wctx, job.Prefix+"1", rowIDField, "1", "id", "1", "v", "4").Err(); err != nil {
@@ -211,7 +211,10 @@ func (*snapshotFlexCommandGuard) check(cmd goredis.Cmder) error {
 			return fmt.Errorf("Flex selected unsupported %s argument %s", name, arg)
 		}
 	}
-	if name == "ft.create" && !skip {
+	// A live index is the exception: it indexes application HASHes, and
+	// registration needs its initial scan of the existing ones. Arrow
+	// creation and replacement check that the prefix is still empty after it.
+	if name == "ft.create" && !skip && !strings.HasPrefix(fmt.Sprint(a[1]), liveIndexPrefix) {
 		return fmt.Errorf("Flex attempted initial index scan")
 	}
 	return nil

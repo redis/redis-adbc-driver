@@ -149,14 +149,17 @@ func TestSQLRowValuePushdown(t *testing.T) {
 	h := newSQLHarness(t)
 	h.setupRowValues()
 	c := h.rawClient()
+	// A union of integer keys is matched on the managed column's TAG key
+	// mirror (keyUnionQuery, #677), with Flex and on RAM; a single key and
+	// the other terms are not.
 	for _, tc := range []struct {
 		where, query string
 		residual     bool
 	}{
 		{"(k1, k2) = (1, 'a')", "@k1:[1 1] @k2:{a}", false},
-		{"(k1, k2) IN ((1, 'b'), (3, 'c'))", "(@k1:[1 1] | @k1:[3 3]) @k2:{b | c}", true},
-		{"(k1, k2) IN (SELECT k1, k2 FROM it_rv_s)", "(@k1:[1 1] | @k1:[3 3] | @k1:[9 9]) @k2:{a | c | z}", true},
-		{"(k1, v) IN (SELECT k1, 10 FROM it_rv_s)", "(@k1:[1 1] | @k1:[2 2] | @k1:[3 3] | @k1:[9 9]) (@v:[10 10])", true},
+		{"(k1, k2) IN ((1, 'b'), (3, 'c'))", "@__adbc_ktag_k1:{1|3} @k2:{b | c}", true},
+		{"(k1, k2) IN (SELECT k1, k2 FROM it_rv_s)", "@__adbc_ktag_k1:{1|3|9} @k2:{a | c | z}", true},
+		{"(k1, v) IN (SELECT k1, 10 FROM it_rv_s)", "@__adbc_ktag_k1:{1|2|3|9} @__adbc_ktag_v:{10}", true},
 		{"(k1, k2) IN (SELECT k1, k2 FROM it_rv_s WHERE k2 IS NULL)", noMatchQuery, true},
 		{"(k1, k2) IN (SELECT k1, k2 FROM it_rv_s WHERE false)", noMatchQuery, true},
 		{"(k1 + 0, k2) IN (SELECT k1, k2 FROM it_rv_s)", "@k2:{a | c | z}", true},
@@ -169,8 +172,8 @@ func TestSQLRowValuePushdown(t *testing.T) {
 		{"(k1, k2) <= (1, 'b')", "@k1:[-inf 1]", true},
 		{"(1, 'a') < (k1, k2)", "@k1:[1 +inf]", true},
 		{"(v, k1, k2) > (20, 1, 'a')", "@v:[20 +inf]", true},
-		{"(k1, k2) BETWEEN (1, 'b') AND (2, 'a')", "@k1:[1 +inf] @k1:[-inf 2]", true},
-		{"(k1, k2) > (1, 'a') AND (k1, k2) < (3, 'a') AND k2 = 'a'", "@k1:[1 +inf] @k1:[-inf 3] @k2:{a}", true},
+		{"(k1, k2) BETWEEN (1, 'b') AND (2, 'a')", "@k1:[1 2]", true},
+		{"(k1, k2) > (1, 'a') AND (k1, k2) < (3, 'a') AND k2 = 'a'", "@k1:[1 3] @k2:{a}", true},
 		{"(k1, k2) > (1.5, 'a')", "@k1:[2 +inf]", true}, // inclusive at the rounded value
 		{"(k1, k2) > (CAST(1 AS DOUBLE PRECISION), 'a')", "@k1:[1 +inf]", true},
 		{"(k1, k2) > (CAST(NULL AS INTEGER), 'a')", "*", true},
@@ -207,8 +210,9 @@ func TestSQLRowValuePushdown(t *testing.T) {
 		list = append(list, fmt.Sprintf("(%d, 'x%d')", 10+i, i))
 	}
 	inList := "(k1, k2) IN (" + strings.Join(list, ", ") + ")"
-	if q, residual := h.pushedWhere(c, "SELECT id FROM it_rv_t WHERE "+inList); !strings.HasPrefix(q, "(@k1:[1 1] | @k1:[2 2] | @k1:[10 10] | ") ||
-		!strings.Contains(q, ") @k2:{a | a | x0 | x1 | ") || !residual {
+	k1Union, k2Union := "@__adbc_ktag_k1:{1|2|10|11|", "} @k2:{a | a | x0 | x1 | "
+	if q, residual := h.pushedWhere(c, "SELECT id FROM it_rv_t WHERE "+inList); !strings.HasPrefix(q, k1Union) ||
+		!strings.Contains(q, k2Union) || !residual {
 		t.Errorf("long row IN list: pushed %q (residual %v)", q, residual)
 	}
 	before := subqueryStats.inLists.Load()
@@ -271,8 +275,21 @@ func TestSQLRowValueKeysetBound(t *testing.T) {
 		defs = append(defs, c.name+" "+c.typ)
 		plain = append(plain, c.name+" "+c.typ+" NOINDEX")
 	}
-	h.exec("CREATE TABLE it_rv_ks (id INTEGER, " + strings.Join(defs, ", ") + ")")
-	h.exec("CREATE TABLE it_rv_ksn (id INTEGER NOINDEX, " + strings.Join(plain, ", ") + ")")
+	flex := h.isFlex()
+	if flex {
+		// Flex mode refuses ALTER TABLE: m, which default mode adds after
+		// the first 30 rows, is created with the tables, and one INSERT
+		// writes those rows, with its DEFAULT 5, and the four later ones. A
+		// second INSERT would make the tables overlays, which Flex mode
+		// reads with the whole WHERE as the residual (docs/redis-flex.md):
+		// no bound would be pushed. Flex mode doesn't cover rows written
+		// before m existed.
+		h.exec("CREATE TABLE it_rv_ks (id INTEGER, " + strings.Join(defs, ", ") + ", m INTEGER DEFAULT 5)")
+		h.exec("CREATE TABLE it_rv_ksn (id INTEGER NOINDEX, " + strings.Join(plain, ", ") + ", m INTEGER DEFAULT 5 NOINDEX)")
+	} else {
+		h.exec("CREATE TABLE it_rv_ks (id INTEGER, " + strings.Join(defs, ", ") + ")")
+		h.exec("CREATE TABLE it_rv_ksn (id INTEGER NOINDEX, " + strings.Join(plain, ", ") + ")")
+	}
 	var rows []string
 	for id := 1; id <= 30; id++ {
 		row := []string{strconv.Itoa(id)}
@@ -285,6 +302,16 @@ func TestSQLRowValueKeysetBound(t *testing.T) {
 	}
 	// m reads its DEFAULT, 5, in the rows from before it was added.
 	for _, tbl := range []string{"it_rv_ks", "it_rv_ksn"} {
+		if flex {
+			all := make([]string, 0, len(rows)+4)
+			for _, row := range rows {
+				all = append(all, strings.TrimSuffix(row, ")")+", DEFAULT)")
+			}
+			all = append(all, "(31, 1, NULL, NULL, NULL, NULL, 4)", "(32, 2, NULL, NULL, NULL, NULL, 6)",
+				"(33, 3, NULL, NULL, NULL, NULL, NULL)", "(34, 4, NULL, NULL, NULL, NULL, 5)")
+			h.exec("INSERT INTO " + tbl + " VALUES " + strings.Join(all, ", "))
+			continue
+		}
 		h.exec("INSERT INTO " + tbl + " VALUES " + strings.Join(rows, ", "))
 		typ := "INTEGER DEFAULT 5"
 		if tbl == "it_rv_ksn" {
@@ -661,13 +688,20 @@ func TestSQLRowValueScale(t *testing.T) {
 	// Literal row IN lists of scattered keys: 2,000 rows, more than the
 	// index takes as a union, so every row is read and probes the list's
 	// hash set; and 1,000, which the index answers as a union of each
-	// column's values, the rows it finds probing the hash set.
+	// column's values, the rows it finds probing the hash set. On RAM a table
+	// of at least 16,000 rows (keyUnionLimit) answers the 2,000 rows as a
+	// union of k1 on its TAG key mirror (#677): only the ten rows of each of
+	// its k1 values probe the hash set.
 	var list []string
-	distinct := map[int]bool{}
+	distinct, k1s := map[int]bool{}, map[int]bool{}
 	for j := 0; j < 2*maxUnionTerms; j++ {
 		g := j * 7919 % n
-		distinct[g] = true
+		distinct[g], k1s[g/10] = true, true
 		list = append(list, fmt.Sprintf("(%d, 'k%d')", g/10, g%1009))
+	}
+	longProbes := n
+	if !h.isFlex() && len(list) <= keyTagUnionLimit(int64(n)) {
+		longProbes = 10 * len(k1s)
 	}
 	timedList := func(what, sql string, want, probes int) {
 		t.Helper()
@@ -682,7 +716,7 @@ func TestSQLRowValueScale(t *testing.T) {
 		}
 	}
 	long := "(k1, k2) IN (" + strings.Join(list, ", ") + ")"
-	timedList("count … literal row IN list of 2,000 rows", "SELECT COUNT(*) FROM it_rv_big WHERE "+long, len(distinct), n)
+	timedList("count … literal row IN list of 2,000 rows", "SELECT COUNT(*) FROM it_rv_big WHERE "+long, len(distinct), longProbes)
 	timedList("count … literal row NOT IN list of 2,000 rows", "SELECT COUNT(*) FROM it_rv_big WHERE NOT "+long, n-len(distinct), n)
 	distinct = map[int]bool{}
 	for j := 0; j < maxUnionTerms; j++ {

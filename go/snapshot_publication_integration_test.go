@@ -254,7 +254,7 @@ func TestSnapshotIndependentPublicationRetriesOnlyMetadataCAS(t *testing.T) {
 		t.Fatal(err)
 	}
 	observer := &snapshotMergePublicationHook{before: func() { h.exec("UPDATE c SET v=v+1") }}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := s.publishSnapshot(w2, p2, id2); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestSnapshotIndependentPublicationResolvesLostMergeReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	observer := &snapshotMergePublicationHook{lose: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := s.publishSnapshot(w2, p2, id2); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestSnapshotIndependentPublicationRequiresBothPins(t *testing.T) {
 					t.Fatal(err)
 				}
 			}}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			if err := s.publishSnapshot(w2, p2, id2); err == nil {
 				t.Fatal("merge committed without " + which + " pin")
 			}

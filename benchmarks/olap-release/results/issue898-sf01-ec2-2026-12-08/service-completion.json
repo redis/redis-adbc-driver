@@ -1,0 +1,86 @@
+{
+  "baseline": [
+    {
+      "suite": "ssb",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 13,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpch",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 22,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpcds",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 99,
+      "nonpassing": 0
+    }
+  ],
+  "changed": [
+    {
+      "suite": "ssb",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 13,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpch",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 22,
+      "nonpassing": 0
+    },
+    {
+      "suite": "tpcds",
+      "prepare": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "run": {
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "queries": 99,
+      "nonpassing": 0
+    }
+  ],
+  "profiles_completed_and_validated": 24,
+  "memory_trials_completed_and_validated": 24
+}

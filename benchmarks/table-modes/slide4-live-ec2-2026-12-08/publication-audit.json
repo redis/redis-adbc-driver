@@ -1,0 +1,19 @@
+{
+  "files_checked": 29,
+  "json_files_parsed": 11,
+  "private_values_and_infrastructure_identifiers_absent": true,
+  "local_markdown_file_links_checked": true,
+  "native_trials_validated": 60,
+  "warmup_trials": 12,
+  "measured_trials": 48,
+  "point_results_checked": 512,
+  "all_four_modes_and_three_cases_complete": true,
+  "exact_values_and_arrow_types_validated": true,
+  "actual_runtime_harness_hashes_match_saved_scripts": true,
+  "compiled_source_and_library_identity_verified": true,
+  "canonical_dependency_has_no_replacement": true,
+  "Software_RAM_active_4x_QPF_pre_and_postflight": true,
+  "production_go_tree_unchanged_from_measured_source": "47040563dd51f3c4b7f18a0b032516d58333ff04",
+  "historical_results_unchanged": true,
+  "owned_instance_root_and_temporary_security_group_verified_deleted": true
+}

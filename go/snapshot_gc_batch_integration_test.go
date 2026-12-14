@@ -31,7 +31,7 @@ func (h *snapshotGCPageObserver) ProcessHook(next goredis.ProcessHook) goredis.P
 		if err != nil {
 			return err
 		}
-		args := cmd.Args()
+		args := snapshotObservedControlArgs(cmd)
 		var rows []any
 		if len(args) > 1 && strings.EqualFold(fmt.Sprint(args[0]), "DEL") && strings.HasPrefix(fmt.Sprint(args[1]), h.prefix) {
 			rows = args[1:]
@@ -68,7 +68,7 @@ func TestSnapshotGCBatchProgressSurvivesLostReply(t *testing.T) {
 	s := snapshotTestStore(t, raw)
 	meta, _ := snapshotSweepGarbageRows(t, h, s, true, 600)
 	observer := &snapshotGCPageObserver{prefix: meta.prefix(), interrupt: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	result, err := s.reapSnapshotStep(h.ctx)
 	if err == nil || !strings.Contains(err.Error(), "injected interruption after GC batch reply") || observer.batches.Load() != 1 || result.deleted != 0 {
 		t.Fatalf("lost reply not exercised once: %+v %v batches=%d", result, err, observer.batches.Load())
@@ -83,7 +83,7 @@ func TestSnapshotGCBatchProgressSurvivesLostReply(t *testing.T) {
 	// A fresh client/process sees the remaining work, without an in-memory cursor.
 	restarted := snapshotTestStore(t, raw)
 	resumedObserver := &snapshotGCPageObserver{prefix: meta.prefix()}
-	restarted.client.AddHook(resumedObserver)
+	addTestHook(restarted.client, resumedObserver)
 	result, err = restarted.reapSnapshotStep(h.ctx)
 	if err != nil || result.deleted != 344 || resumedObserver.minimum.Load() != 257 || resumedObserver.maximum.Load() > 256 || resumedObserver.batches.Load() != 2 {
 		t.Fatalf("resumed GC rescanned/replayed work: %+v %v min=%d max=%d batches=%d", result, err, resumedObserver.minimum.Load(), resumedObserver.maximum.Load(), resumedObserver.batches.Load())
@@ -122,7 +122,7 @@ func TestSnapshotGCBatchAdmission(t *testing.T) {
 			}
 			var err error
 			if mode == "wrong_key" {
-				err = raw.Eval(h.ctx, snapshotGCRowBatchLua,
+				err = newRedisFunction(snapshotGCRowBatchLua).Run(h.ctx, raw,
 					[]string{snapshotMetadataGraph, snapshotDataQueue, directory, prefix + "1", prefix + "3"},
 					id, prefix, members[0], members[1]).Err()
 			} else {
@@ -189,7 +189,7 @@ func TestSnapshotGCBatchRepeatedInterruptions(t *testing.T) {
 	for batch, remaining := range []int64{344, 88, 0} {
 		restarted := snapshotTestStore(t, raw)
 		observer := &snapshotGCPageObserver{prefix: meta.prefix(), interrupt: true}
-		restarted.client.AddHook(observer)
+		addTestHook(restarted.client, observer)
 		result, err := restarted.reapSnapshotStep(h.ctx)
 		if err == nil || !strings.Contains(err.Error(), "injected interruption") || result.deleted != 0 || observer.batches.Load() != 1 || observer.minimum.Load() != int64(batch*256+1) {
 			t.Fatalf("interruption %d: %+v %v min=%d batches=%d", batch, result, err, observer.minimum.Load(), observer.batches.Load())
@@ -226,7 +226,7 @@ func TestSnapshotGCBatchPermissionPreflight(t *testing.T) {
 	directory := snapshotMembers(snapshotDataID(meta.prefix()))
 	member := fmt.Sprintf("%020d", 1)
 	// Verify the tested ACL difference rather than accepting any authentication
-	// or EVAL denial as evidence that the atomic preflight works.
+	// or FCALL denial as evidence that the atomic preflight works.
 	probe := meta.prefix() + "acl-probe"
 	if err := raw.Set(h.ctx, probe, "probe", 0).Err(); err != nil {
 		t.Fatal(err)

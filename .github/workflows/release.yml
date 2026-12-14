@@ -28,10 +28,26 @@
 # the selected ref includes python/, installs native driver manifests on request
 # via the tarball installer, and attaches wheels alongside the tarballs.
 # Pull requests affecting packaging or partition compatibility run the builds
-# and tests without publishing release assets.
+# and tests without publishing release assets, but skip the distribution
+# installs. A nightly run of main installs on every distribution, without the
+# Go suite (Test runs it nightly) and without publishing.
+#
+# A release's assets are uploaded only after the root package's REDIS_URI
+# suite passes at its tag on a Software Flex database, with exactly the known
+# failures (flex-uri-suite.yml, #841). Tags without that suite skip it.
+#
+# A stable release (vX.Y.Z) becomes releases/latest only once its assets are
+# attached (#868). Publish it as a prerelease, which releases/latest skips; a
+# stable release published as a full release is made a prerelease by the hold
+# job within seconds. Once the assets are attached, upload makes the
+# release a full release again, marked latest unless a newer stable release
+# exists. A failed gate leaves a prerelease with no assets; rerunning the
+# failed jobs, or a run by hand for its tag, finishes it.
 name: Release binaries
 
 on:
+  schedule:
+    - cron: '47 9 * * *'
   release:
     types: [published]
   workflow_dispatch:
@@ -46,8 +62,6 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/workflows/wheel-client.yml
-      - scripts/ci_test_matrix.py
-      - scripts/test_ci_test_matrix.py
       - go/build-linux.sh
       # Native validation changes must exercise the installed-wheel layout.
       - go/validation/**
@@ -64,6 +78,8 @@ on:
       - go/aggregate.go
       - go/connection.go
       - go/rekey.go
+      # Collector scheduling regressions also need the native macOS test job.
+      - go/rekey*_test.go
       - python/pyproject.toml
       - python/adbc_driver_redis/**
       - scripts/build_python_wheel.py
@@ -72,13 +88,6 @@ on:
       - scripts/test_distribution.py
       - scripts/test_ci_apt_retries.py
       - .github/workflows/publish-pypi.yml
-      - .github/workflows/duckdb-extension.yml
-      - .github/actions/duckdb-build-cache/**
-      - duckdb-extension/**
-      - CMakeLists.txt
-      - extension_config.cmake
-      - duckdb
-      - extension-ci-tools
       - scripts/build_dbc_package.py
       - scripts/test_dbc_package.py
       - scripts/install*
@@ -106,45 +115,40 @@ env:
   REDIS_PARTITION_SCAN_CAP: "2147483648"
 
 jobs:
+  # Keeps a newly published stable release out of releases/latest until upload
+  # has attached its assets (#868). Consumers that resolve releases/latest
+  # meanwhile get the previous release, which has its assets.
+  hold:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Make a stable full release a prerelease until its assets are attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$VERSION is not a stable tag; left as published"
+            exit 0
+          fi
+          prerelease=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)
+          if [ "$prerelease" = true ]; then
+            echo "$VERSION is already a prerelease"
+          else
+            gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --prerelease
+          fi
+
   distribution:
     runs-on: ubuntu-24.04
-    outputs:
-      duckdb: ${{ steps.features.outputs.duckdb }}
-      platforms: ${{ steps.platforms.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
           fetch-depth: 0
-      - name: Select distribution compatibility coverage
-        id: platforms
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ -f scripts/ci_test_matrix.py ] && grep -q select_release_matrix scripts/ci_test_matrix.py; then
-            matrix=$(python3 scripts/ci_test_matrix.py --suite release --event "$EVENT" --base "$BASE" --head "$HEAD")
-          else
-            # Historical tags without the selector retain every distribution.
-            matrix='{"arch":["amd64","arm64"],"image":["ubuntu:20.04","ubuntu:22.04","almalinux:8","almalinux:9","amazonlinux:2023"]}'
-          fi
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-          echo "$matrix" >> "$GITHUB_STEP_SUMMARY"
-      - id: features
-        run: echo "duckdb=${{ hashFiles('duckdb-extension/redis_adbc_extension.cpp') != '' }}" >> "$GITHUB_OUTPUT"
       - name: Test publication validation
         if: hashFiles('scripts/test_distribution.py') != ''
         run: python3 -m unittest discover -s scripts -p test_distribution.py -v
-
-  duckdb:
-    needs: distribution
-    # PR extension checks run in the standalone DuckDB workflow.
-    if: github.event_name != 'pull_request' && needs.distribution.outputs.duckdb == 'true'
-    uses: ./.github/workflows/duckdb-extension.yml
-    with:
-      ref: ${{ github.event.release.tag_name || inputs.tag || github.sha }}
-      version: ${{ github.event.release.tag_name || inputs.tag || 'v0.0.0-dev' }}
 
   linux:
     name: linux-${{ matrix.arch }}
@@ -241,7 +245,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       # redis-adbc needs no cgo, so it is statically linked and runs on any
       # Linux of its architecture.
@@ -262,7 +266,7 @@ jobs:
           if [ "$ARCH" = arm64 ]; then platform=manylinux_2_28_aarch64; fi
           # Use this source ref's build requirements even when uv has cached older tools.
           python3 -c 'import pathlib, tomllib; print("\n".join(tomllib.loads(pathlib.Path("python/pyproject.toml").read_text())["build-system"]["requires"]))' > "$RUNNER_TEMP/python-build-requirements.txt"
-          uv run --no-project --with build --with packaging --with-requirements "$RUNNER_TEMP/python-build-requirements.txt" python scripts/build_python_wheel.py \
+          uv run --no-project --python 3.14 --with build --with packaging --with-requirements "$RUNNER_TEMP/python-build-requirements.txt" python scripts/build_python_wheel.py \
             --library go/build/libadbc_driver_redis.so --platform "$platform" --version "$VERSION" --out dist
           for wheel in dist/*.whl; do sha256sum "$wheel" > "$wheel.sha256"; done
 
@@ -273,9 +277,9 @@ jobs:
       # -p 1: the packages' integration tests share the server, and a
       # connection opened by one rolls back the abandoned moves another set
       # up (see the Makefile's test target).
-      # Test owns PR source-suite coverage; release/manual runs retain it here.
+      # Test owns PR and nightly source-suite coverage; release/manual runs retain it here.
       - name: Test (Redis Software)
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         working-directory: go
         env:
           # The preceding owned setup verifies noeviction through its API.
@@ -388,14 +392,19 @@ jobs:
           path: dist/
 
   # The release tarball, tested on each Linux that Redis Software supports
-  # (the linux job above already ran it on the Ubuntu 24.04 runner).
+  # (the linux job above already ran it on the Ubuntu 24.04 runner). Nightly,
+  # release and manual runs only; pull requests skip it.
   platforms:
     name: ${{ matrix.image }} (${{ matrix.arch }})
     needs: [linux, distribution]
+    if: github.event_name != 'pull_request'
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.distribution.outputs.platforms) }}
+      matrix:
+        arch: [amd64, arm64]
+        # AlmaLinux 8 exercises the oldest supported glibc on both architectures.
+        image: ['ubuntu:20.04', 'ubuntu:22.04', 'almalinux:8', 'almalinux:9', 'amazonlinux:2023']
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
@@ -405,7 +414,7 @@ jobs:
         with:
           name: linux-${{ matrix.arch }}
           path: dist
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Start Redis Software
         timeout-minutes: 5
@@ -548,7 +557,7 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Build
         working-directory: go
@@ -559,14 +568,14 @@ jobs:
         run: |
           # Use this source ref's build requirements even when uv has cached older tools.
           python3 -c 'import pathlib, tomllib; print("\n".join(tomllib.loads(pathlib.Path("python/pyproject.toml").read_text())["build-system"]["requires"]))' > "$RUNNER_TEMP/python-build-requirements.txt"
-          uv run --no-project --with build --with packaging --with-requirements "$RUNNER_TEMP/python-build-requirements.txt" python scripts/build_python_wheel.py \
+          uv run --no-project --python 3.14 --with build --with packaging --with-requirements "$RUNNER_TEMP/python-build-requirements.txt" python scripts/build_python_wheel.py \
             --library go/build/libadbc_driver_redis.dylib --platform macosx_15_0_arm64 --version "$VERSION" --out dist
           for wheel in dist/*.whl; do shasum -a 256 "$wheel" > "$wheel.sha256"; done
           uv venv --python 3.14 /tmp/redis-wheel-smoke
           uv pip install --python /tmp/redis-wheel-smoke/bin/python dist/*.whl
           /tmp/redis-wheel-smoke/bin/python -c "import ctypes; from adbc_driver_redis import _driver_path; ctypes.CDLL(_driver_path()).AdbcDriverInit"
           if [ -f scripts/check_native_install.py ]; then
-            python3 scripts/check_native_install.py --library go/build/libadbc_driver_redis.dylib
+            /tmp/redis-wheel-smoke/bin/python scripts/check_native_install.py --library go/build/libadbc_driver_redis.dylib
           fi
 
       - name: Start authenticated TLS native macOS Redis with Search
@@ -641,7 +650,7 @@ jobs:
         run: |
           export REDIS_ADBC_LIBRARY="$(/tmp/redis-wheel-smoke/bin/python -c 'from adbc_driver_redis import _driver_path; print(_driver_path())')"
           cd go/validation
-          uv run --with adbc-driver-manager==1.12.0 pytest -q -ra --junitxml=macos-minimum-client-validation.xml tests/test_partitions.py tests/test_partitions_retained.py
+          uv run --with adbc-driver-manager==1.13.0 pytest -q -ra --junitxml=macos-minimum-client-validation.xml tests/test_partitions.py tests/test_partitions_retained.py
           python3 ../../scripts/check_partition_junit.py macos-minimum-client-validation.xml
 
       - name: Verified TLS on the installed macOS wheel
@@ -657,7 +666,7 @@ jobs:
           env -u REDIS_ADBC_LIBRARY /tmp/redis-wheel-smoke/bin/python scripts/check_partition_tls.py --require-wheel \
             --output "$RUNNER_TEMP/macos-partition-tls-result.json"
           # The private fixture CA must not replace PyPI's public trust roots.
-          env -u SSL_CERT_FILE uv pip install --python /tmp/redis-wheel-smoke/bin/python 'adbc-driver-manager==1.12.0'
+          env -u SSL_CERT_FILE uv pip install --python /tmp/redis-wheel-smoke/bin/python 'adbc-driver-manager==1.13.0'
           env -u REDIS_ADBC_LIBRARY /tmp/redis-wheel-smoke/bin/python scripts/check_partition_tls.py --require-wheel \
             --output "$RUNNER_TEMP/macos-partition-tls-minimum-client.json"
 
@@ -773,14 +782,25 @@ jobs:
       artifact: darwin-arm64
       runner: macos-15
 
+  # Flex mode's plans differ from the default mode's, and only this suite runs
+  # the ordinary tests in Flex mode. Its own nightly run covers main.
+  flex-uri-suite:
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/flex-uri-suite.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+      skip: ${{ inputs.skip }}
+
   upload:
     if: >-
-      !cancelled() && github.event_name != 'pull_request' &&
+      !cancelled() && (github.event_name == 'release' || github.event_name == 'workflow_dispatch') &&
       needs.distribution.result == 'success' && needs.linux.result == 'success' &&
       needs.platforms.result == 'success' && needs.macos.result == 'success' &&
       needs.linux-wheel-clients.result == 'success' && needs.macos-wheel-clients.result == 'success' &&
-      (needs.duckdb.result == 'success' || needs.duckdb.result == 'skipped')
-    needs: [distribution, linux, platforms, macos, linux-wheel-clients, macos-wheel-clients, duckdb]
+      needs.flex-uri-suite.result == 'success'
+    # After hold, so it cannot make the release a prerelease again; a failed
+    # hold doesn't stop the assets from being attached.
+    needs: [hold, distribution, linux, platforms, macos, linux-wheel-clients, macos-wheel-clients, flex-uri-suite]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -795,12 +815,6 @@ jobs:
         with:
           name: darwin-arm64
           path: dist
-      - uses: actions/download-artifact@v8
-        if: needs.duckdb.result == 'success'
-        with:
-          pattern: duckdb-*
-          path: dist
-          merge-multiple: true
       - name: Package managed native installer
         run: |
           cp scripts/install_driver.py dist/
@@ -814,6 +828,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$VERSION" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+
+      # Before the record below, which PyPI publication reads: it skips
+      # prereleases (#868).
+      - name: Make a held stable release a full release now that its assets are attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$VERSION is not a stable tag; left as published"
+            exit 0
+          fi
+          prerelease=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)
+          if [ "$prerelease" = false ]; then
+            echo "$VERSION is already a full release"
+            exit 0
+          fi
+          # Each command substitution fails the step on its own (bash -e, no pipefail).
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1000 \
+            --json tagName --jq '.[].tagName')
+          latest=$(python3 scripts/release_latest.py "$VERSION" <<< "$tags")
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest="$latest"
+          echo "$VERSION is a full release (latest: $latest)"
 
       - name: Record completed release for automatic PyPI publication
         env:

@@ -151,9 +151,11 @@ func (e *executor) alterType(ctx context.Context, m, orig *tableMeta, cmd AlterC
 		res.altered = slices.Delete(res.altered, k, k+1)
 	}
 	if col.Default != "" {
-		if err := e.alterTypeDefault(ctx, *col, to); err != nil {
+		text, err := e.alterTypeDefault(ctx, *col, to)
+		if err != nil {
 			return err
 		}
+		col.Default = text
 	}
 	if d, ok := in.views[col.Name]; ok {
 		return stateErrorf(stateFeatureNotSupported, "cannot alter type of a column used by a view or rule; %s", d)
@@ -189,11 +191,11 @@ func (e *executor) alterType(ctx context.Context, m, orig *tableMeta, cmd AlterC
 // alterTypeDefault checks that the DEFAULT of a column whose type becomes
 // to converts, as Postgres does: the expression's type must be assignable to
 // to (a string literal has the column's type, as Postgres stores it), and
-// the value is checked as for a new DEFAULT (see checkDefault).
-func (e *executor) alterTypeDefault(ctx context.Context, col columnMeta, to ColType) error {
+// the expression is validated as for a new DEFAULT, without evaluation.
+func (e *executor) alterTypeDefault(ctx context.Context, col columnMeta, to ColType) (string, error) {
 	x, err := parseExprText(col.Default)
 	if err != nil {
-		return errorf(adbc.StatusInternal, "invalid DEFAULT %q of column %q: %v", col.Default, col.Name, err)
+		return "", errorf(adbc.StatusInternal, "invalid DEFAULT %q of column %q: %v", col.Default, col.Name, err)
 	}
 	t := col.Type
 	if !unknownOrNull(x) {
@@ -201,11 +203,37 @@ func (e *executor) alterTypeDefault(ctx context.Context, col columnMeta, to ColT
 			t = it
 		}
 	}
-	if !assignable(t, to) {
-		return stateErrorf(stateDatatypeMismatch, "default for column %q cannot be cast automatically to type %s", col.Name, pgTypeName(to, false))
+	if !defaultAssignable(t, to) {
+		return "", stateErrorf(stateDatatypeMismatch, "default for column %q cannot be cast automatically to type %s", col.Name, pgTypeName(to, false))
 	}
-	_, _, err = e.checkDefault(ctx, ColumnDef{Name: col.Name, Type: to, Default: x, DefaultText: col.Default})
-	return err
+	text := col.Default
+	if unknownLiteral(x) {
+		// Parse analysis already resolved this literal to the old input type.
+		// Preserve that identity, without the old assignment typmod: numeric
+		// scale and varchar length belong to assignment at use time, and ALTER
+		// removes that assignment before adding the new one.
+		text = "(" + text + ")::" + defaultInputTypeName(col.Type)
+		x, err = parseExprText(text)
+		if err != nil {
+			return "", err
+		}
+	}
+	return e.checkDefault(ctx, ColumnDef{Name: col.Name, Type: to, Default: x, DefaultText: text})
+}
+
+// Retain logical input identity without reapplying assignment typmods. BPCHAR
+// is the unbounded input type; bare CHARACTER would introduce a length of one.
+func defaultInputTypeName(t ColType) string {
+	if t.Kind == KindArray {
+		return defaultInputTypeName(t.element()) + "[]"
+	}
+	if t.Alias != "" {
+		return t.Alias
+	}
+	if t.isChar() {
+		return "bpchar"
+	}
+	return pgTypeName(t, false)
 }
 
 // alterOldChecks binds the CHECK constraints that read a column whose type
@@ -505,12 +533,6 @@ func (e *executor) viewReads(ctx context.Context, v *viewMeta, meta *tableMeta) 
 
 // ---- the rewrite ----
 
-// testHookRewriteStep, when set by a test, runs at two steps of a rewrite:
-// "copy" before each page of rows is copied, and "switched" once the
-// metadata names the new keys. ctx is the rewrite's, which a cancel or
-// Close cancels.
-var testHookRewriteStep func(ctx context.Context, step string)
-
 var (
 	// errLostRewrite means that this connection may no longer own the
 	// rewrite: it could not renew the lease in time.
@@ -570,9 +592,6 @@ func (e *executor) rewriteTable(ctx context.Context, meta *tableMeta, cmds []Alt
 	err = e.copyRewritten(mctx, job, rw, fence)
 	if err == nil {
 		err = e.switchRewrite(mctx, job, rw)
-	}
-	if err == nil && testHookRewriteStep != nil {
-		testHookRewriteStep(mctx, "switched")
 	}
 	bg := context.WithoutCancel(ctx)
 	if err != nil {
@@ -811,7 +830,7 @@ func (e *executor) copyRewritten(ctx context.Context, job *rekeyJob, rw *rewrite
 	// is left over from an interrupted CREATE/DROP (see foreignIndex).
 	_ = s.searchDo(ctx, job.IndexName, "FT.DROPINDEX", job.IndexName, "DD").Err()
 	if err := s.searchDo(ctx, job.IndexName, indexCreateArgs(rw.target)...).Err(); err != nil {
-		return wrapRedis(err, "failed to create the new search index")
+		return s.indexCreateError(ctx, err, "failed to create the new search index")
 	}
 	if err := rw.prepare(ctx, e); err != nil {
 		return err
@@ -876,9 +895,6 @@ func (e *executor) copyRewrittenPageScan(ctx context.Context, job *rekeyJob, rw 
 			if k, ok := r["__key"]; ok && strings.HasPrefix(k, job.OldPrefix) {
 				keys = append(keys, k)
 			}
-		}
-		if testHookRewriteStep != nil {
-			testHookRewriteStep(ctx, "copy")
 		}
 		if retry {
 			keys, err = s.missingRewriteKeys(ctx, job, keys)
@@ -973,7 +989,7 @@ func (e *executor) switchRewrite(ctx context.Context, job *rekeyJob, rw *rewrite
 	schema, name := job.Schema, job.From
 	key := metaKey(schema, name)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if _, err := ownRekey(ctx, tx, job); err != nil {
 				return err
 			}

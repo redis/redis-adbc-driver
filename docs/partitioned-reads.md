@@ -1,8 +1,13 @@
 # ADBC partitioned reads
 
-This page describes the default `partition_result_mode=live` path. Opt-in
+This page describes the default `partition_result_mode=live` path. Here, “live”
+means deferred managed-table partitions; it is not the application-owned
+[live HASH table mode](live-hash-tables.md). Opt-in
 [retained results](retained-partition-results.md) add bounded global SQL,
 additional source layouts and immutable replay through the same public APIs.
+An explicit [unmanaged source path](unmanaged-partitions.md) adds bounded raw-key
+hash buckets for application-owned HASHes and indexes; it does not add source
+snapshot isolation or widen the managed query subset.
 The [coverage comparison](partition-coverage.md) records remaining gaps and
 the source-consistency design boundaries.
 
@@ -18,8 +23,9 @@ source to use changes made after that release, including bounded cursor cleanup.
 
 ## Current managed snapshot contract
 
-Rebuild from PR #284 to use the current storage format. Managed live descriptors
-are version 3: the entire set retains the producer's committed generation.
+Use a build containing the current managed snapshot implementation (catalog
+format 17); the historical wheel evidence above does not establish support for
+newer source changes. Managed live descriptors are version 3: the entire set retains the producer's committed generation.
 Workers see the original schema and values despite later DML, ALTER, TRUNCATE,
 DROP/recreation, compaction or producer close. Expired or explicitly released
 sets fail on new reads rather than silently acquiring the latest generation.
@@ -79,11 +85,21 @@ user-dependent and other session-dependent functions remain rejected. Captured
 time zone is the only supported session setting used by expressions. Temporary
 tables, live external HASH/index layouts and legacy tables without persistent
 managed row IDs are unsupported. Managed application/foreign copies use the native
-partition path described above. Flex remains unsupported. See the
+partition path described above. Compatible Redis Software Flex deployments also
+support this managed snapshot path in Flex mode; workers use exact
+row-ID directories and HASH reads, without Search aggregate cursors or SORTABLE.
+The same query-shape and below-2^53 descriptor admission limits still apply. See
+[current Flex validation](sdlc/changes/flex-snapshots/validation.md) and the
 [retained runtime contract](retained-partition-results.md) for global SQL,
-additional layouts and stable replay in the opt-in mode.
+additional layouts and stable replay in Flex mode.
 
-Broad reads use Search cursors over disjoint numeric subranges. Each subrange spans
+Current managed version-3 workers, including Flex workers, use the exact
+snapshot directory path in [snapshot_partitions.go](../go/snapshot_partitions.go).
+The Search cursor/cap discussion below describes the Search-backed and historical
+range route; it does not impose aggregate-cursor requirements on managed Flex
+snapshot workers.
+
+Search-backed broad reads use cursors over disjoint numeric subranges. Each subrange spans
 at most the guaranteed aggregate cap's number of allocated IDs, so it cannot
 match more rows than that cap. Empty/sparse ranges and residual filters are
 handled without truncation, page replay, or whole-partition HASH scans. At most
@@ -109,8 +125,16 @@ Planning/releasing descriptors does not change server configuration or table dat
 
 ## Planning and worker execution
 
-The statement option `adbc.redis.partition_count` accepts an integer or string
-from 1 to 1024 (default 8). It limits the number of ranges, rather than choosing
+`adbc.redis.partition_count` accepts an integer or string from 1 to 1024
+(default 8). A database value is copied into newly opened connections, and a
+connection value is copied into newly created statements. An explicit statement
+value overrides that copy. Later database/connection changes do not alter existing
+children, returned descriptors or statement incremental-discovery state.
+For generic consumers that forward database options (for example an ADBC catalog
+scanner), set the database default to request more splits without a Redis-specific
+statement API. The consumer still chooses actual concurrency independently.
+
+It limits the number of ranges, rather than choosing
 concurrency or guaranteeing equally sized partitions. Ranges divide allocated
 internal row IDs, not row counts; deletes and sequence gaps can leave empty or
 uneven partitions. The row sequence must be below 2^53, where Search numeric
@@ -301,7 +325,12 @@ Missing objects and denied commands retain ordinary driver errors. Validation
 does not echo descriptor contents.
 
 The planner captures the resolved schema and time zone, so workers do not
-depend on the planner's session or inherit its credentials. Other session
+depend on the planner's session or inherit its credentials. A live partition's
+schema is fixed before any row is read, so an unconstrained `NUMERIC` column
+(a division, for example) is the fallback Decimal256(76,16), unlike the
+value-dependent type `ExecuteQuery` and retained partitions give it. Values are
+rescaled to it exactly, and one that would need rounding fails the read; cast
+such columns to `NUMERIC(p,s)` (see [the driver reference](driver-reference.md#supported-sql)). Other session
 dependent expressions are excluded by the query subset above.
 
 ## Python example
@@ -381,7 +410,10 @@ the built library. Release validation uses installed Linux and macOS wheels.
 The macOS job starts an owned native TLS-only Redis and checks default/minimum
 ADBC clients with 15 TLS checks, including native CA and hostname rejection.
 Local macOS packaged validation passed on 2026-10-21; hosted results are separate
-evidence. Cloud/proxy TLS and remaining compatibility gaps stay tracked in [#170](https://github.com/redis/redis-adbc-driver/issues/170).
+evidence. Cloud/proxy TLS evidence and the remaining compatibility gaps are
+listed in [partition validation](partition-validation.md).
+[#170](https://github.com/redis/redis-adbc-driver/issues/170) closed on
+2026-10-26, and no open issue tracks those gaps.
 
 
 Redis Software proxy TLS uses `scripts/software_partition_tls.py` after the
@@ -400,8 +432,10 @@ non-TLS suites; Linux release jobs also validate the installed wheel through a
 single-shard TLS proxy. Local macOS single/three-shard and Linux arm64 packaged
 runs passed all 16 Software checks. Each three-shard deployment uses one Software
 node, so this establishes proxy/shard routing coverage, not multi-node failover.
-See [verification](sdlc/changes/software-proxy-tls-400/plan.md). Cloud TLS and
-remaining performance evidence are still open in [#170](https://github.com/redis/redis-adbc-driver/issues/170).
+See [verification](sdlc/changes/software-proxy-tls-400/plan.md). Cloud Pro TLS
+evidence and its limits are in [partition validation](partition-validation.md).
+Remaining performance evidence has no open tracker since
+[#170](https://github.com/redis/redis-adbc-driver/issues/170) closed on 2026-10-26.
 
 ### Explicit layouts and byte lengths (#302/#304)
 

@@ -9,10 +9,13 @@ See [loading-improvements.md](loading-improvements.md) for the loading changes,
 local pilot measurements and validation. Operational deployment records and
 live benchmark artifacts are kept outside the reusable harness.
 
+The [November 18 live-mode preparation record](live-2026-11-18/README.md)
+was cancelled during registration; no ClickBench queries ran.
+
 ## Deployment and placement
 
 The default target for **100-million-row repeat query runs is Redis Software
-Flex stopgap (`adbc.redis.flex=true`) with verified 4× QPF**, per the November 12, 2026 user request. This is a
+Flex in Flex mode (`adbc.redis.flex=true`) with verified 4× QPF**, per the November 12, 2026 user request. This is a
 deployment preference, not a declaration of driver compatibility. The v0.0.25
 managed-table snapshot driver rejects Flex execution. A rerun therefore requires
 a driver that supports the actual Flex target and a verified compatible
@@ -69,7 +72,7 @@ verification; the script itself cannot independently attest infrastructure
 placement. Include instance shape, RAM, shards, QPF, replication, TLS, and
 network path in `--machine` and save the control-plane configuration with the
 results. Use a dedicated benchmark database with Search and the selected storage
-mode. The CLI selects `flex-stopgap` at 99,997,497 rows and `ram` for smaller
+mode. The CLI selects `flex` at 99,997,497 rows and `ram` for smaller
 fixtures; `--storage` overrides that intent explicitly. The same selection is
 passed to isolated statement and partition readers and recorded in results.
 It selects driver options; it does not provision or verify a Flex database.
@@ -148,6 +151,75 @@ before index/count verification and query timing. More workers can hurt a
 single-shard server or an indexing-bound workload, so measure before increasing
 the count. The driver retains its 1,000-command pipeline limit.
 
+For managed tables, select `--load-strategy managed-streams --load-workers 4`
+to use one long Arrow append per writer. The coordinator creates the schema and
+table first; workers own separate connections and disjoint, exhaustive row-group
+slices of the requested source prefix. Between one and four streams are allowed.
+`--load-workers 1` also exercises this bounded source policy serially. This mode
+has no producer queue, rejects `--load-prefetch` and `--resume-result`, and never
+replays a failed or uncertain operation. The default `batches` strategy is retained.
+Managed stream validation also requires DuckDB (`--with duckdb` with uv).
+
+Each stream reuses immutable Parquet metadata and opens only its current row
+group with `pre_buffer=False`, `memory_map=False`, `buffer_size=0`, and decoding
+threads disabled. Readers close at row-group transitions and on failure; exported
+Arrow buffers retain ownership independently. Memory still includes the current
+row group's compressed pages, conversion buffers, and native-driver buffers;
+small Arrow batches do not impose a hard RSS cap. No per-batch GC or allocator
+purge is used.
+
+Stream progress records input rows yielded separately from append-acknowledged
+published rows. Private staging counts and index sealing phases are explicitly
+unavailable through public ADBC; source EOF does not prove publication. Successful
+append return includes the driver's ordinary sealing/readiness/publication proofs,
+so this mode does not look for a legacy fixed-name Search index. It validates
+membership by streaming only native row IDs into rotating temporary Parquet files.
+Strict adjacent-ID checks use a linear fast path for sorted output. SQL output may
+be unordered: that case uses DuckDB external ID sorting and the same exact check,
+without a table-sized DISTINCT hash. Row counts must match exactly; gaps are valid.
+Destination logical-ID samples use native point lookups; an independent DuckDB
+`typed_source` SQL oracle checks all canonical values against the source prefix.
+No source offset is inferred from a logical ID, and Redis never scans all 105
+columns repeatedly to find a WatchID. Sample values are a separate check from
+exact membership; they are not a full-scale all-value proof.
+
+Validation defaults to 256 MiB DuckDB memory, 4096 MiB temporary disk and 1200
+seconds. Configure `--load-validation-memory-mib`, `--load-validation-temp-mib`,
+`--load-validation-timeout`, and `--load-validation-temp-directory` as needed.
+The disk budget covers ID spools and DuckDB spill; checks can overshoot by one
+bounded output batch. Files are removed on success and failure. Parquet files
+rotate every roughly one million IDs to bound in-memory footer metadata too.
+DuckDB memory limits are separate from Arrow/Python buffers and process RSS.
+
+Deadlines, sibling failures and caller interruption actively cancel all worker
+statements through public ADBC cancellation, including after source EOF during
+index sealing. Every worker and cancellation thread joins before the error is
+returned; source/Arrow/cursor cleanup stays with its owner. Startup is gated so
+a partial thread-start failure cannot leave an append running. Standard main-thread
+Ctrl-C is deferred during ownership cleanup; custom/ignored signal handlers retain
+their behavior. Native sample result column names/order and physical Arrow types
+must match the canonical schema before values are compared; query nullability
+metadata is allowed to widen. Known successful
+acknowledgments remain recorded even if cancellation races publication. Every
+unresolved worker publication outcome, including a lost append reply without any
+cancel error, preserves owned data and suppresses optional DDL cleanup. This
+relies on the Redis driver's cooperative cancel contract: a hard process limit
+against a broken/noncooperative native driver requires an external process
+supervisor. The harness never abandons native Arrow threads or promises such a
+hard in-process limit.
+Normal maintenance remains enabled; its internal state is not exposed. The
+harness does not create/verify backups and always reports `backup_ready=false`.
+
+Results include reader policy, worker phases, client OS, network route from
+`placement.runner.network_route` (otherwise marked unverified), schema SHA-256,
+and file-stat/row-group source identity. Use `--hash-source` for a content SHA-256;
+it performs an additional complete source read before the load timer. Progress
+reports process peak RSS separately from Arrow live/pool peak bytes. Go heap and
+container file-cache measurements are explicitly unavailable and require a
+separate profiler. No full-scale memory plateau or throughput improvement is
+claimed by the synthetic tests. Use verified Redis Software Flex and active QPF4
+for integration measurements, and record server resources and actual route.
+
 Parallel loads allocate unique row IDs in execution order. Their row IDs no
 longer identify source offsets, so `--resume-result` rejects parallel runs.
 Interrupted parallel loads require a fresh generated schema. Results record the
@@ -203,6 +275,24 @@ pilot timings must not be ranked against full-data leaderboard entries.
 
 The default Cloud mode continues to require `REDIS_CLOUD_URI` and an allowed
 Cloud hostname; self-hosted mode does not silently change that default.
+
+### Redis Software on the runner host
+
+`--deployment software` uses the same local `REDIS_URI` rule as self-hosted
+mode and also reads the database back through the Redis Software management
+API (`REDIS_SOFTWARE_API`, `REDIS_SOFTWARE_API_USER`,
+`REDIS_SOFTWARE_API_PASSWORD`, `REDIS_SOFTWARE_BDB_UID`; the API certificate
+is verified with `REDIS_SOFTWARE_API_CA` or `SSL_CERT_FILE`). It requires
+active 4× QPF (6 Search workers, `mnp`, 32 connections), noeviction and TLS
+before loading, again before timing, and records a final readback. `--storage
+flex` also requires Flex v2 with Search on disk. Trials inherit only the
+`SSL_CERT_FILE`/`SSL_CERT_DIR` trust paths, never credentials.
+`--skip-repeats-after-timeout` records trials 2 and 3 as skipped when trial 1
+reaches `--query-timeout`. `--reuse-published-result <run.json>` skips
+ingestion: it times the retained table of an untimed `managed-streams`
+result whose load published every row. The identity checks must pass and
+the full load validation must succeed again first. See
+[flex-ec2](flex-ec2/README.md) for the EC2 Flex procedure.
 
 ### Compare statement and public partition APIs
 

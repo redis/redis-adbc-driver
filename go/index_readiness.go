@@ -25,7 +25,7 @@ func waitIndexReady(ctx context.Context, check func(context.Context) error) erro
 		if err := cancelled(ctx); err != nil {
 			return err
 		}
-		err := check(ctx)
+		err := callerStopped(check(ctx), "checking search index readiness failed")
 		var ae adbc.Error
 		if !errors.As(err, &ae) || ae.Code != adbc.StatusInvalidState {
 			return err // nil or an actual capability/permission/transport failure

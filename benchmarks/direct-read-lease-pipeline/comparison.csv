@@ -1,0 +1,17 @@
+route,set,case,runs_each,plain_samples_each,baseline_round_trips,candidate_round_trips,baseline_run_p50_median_ms,candidate_run_p50_median_ms,delta_ms,delta_pct,baseline_run_p50_range_ms,candidate_run_p50_range_ms,baseline_pooled_p50_ms,candidate_pooled_p50_ms,baseline_pooled_p95_ms,candidate_pooled_p95_ms
+linux_netns,planned,single_segment_hit,3,60,11,9,0.767,0.680,-0.087,-11.3,0.725-0.922,0.661-0.707,0.785,0.692,1.129,0.985
+linux_netns,planned,single_segment_absent,3,60,12,11,0.744,0.751,0.006,0.9,0.721-0.907,0.727-0.941,0.767,0.765,1.192,1.368
+linux_netns,planned,overlay_newest,3,60,11,9,0.871,0.802,-0.070,-8.0,0.799-0.890,0.783-0.971,0.835,0.844,1.632,1.463
+linux_netns,planned,overlay_oldest,3,60,15,14,0.976,1.001,0.025,2.6,0.960-1.270,0.984-1.157,1.011,1.061,1.587,1.623
+linux_netns,extension,single_segment_hit,10,200,11,9,0.734,0.705,-0.029,-3.9,0.617-0.983,0.597-0.877,0.736,0.712,1.069,1.117
+linux_netns,extension,single_segment_absent,10,200,12,11,0.745,0.750,0.005,0.7,0.639-0.931,0.657-1.036,0.745,0.768,1.245,1.394
+linux_netns,extension,overlay_newest,10,200,11,9,0.845,0.815,-0.030,-3.5,0.706-1.098,0.774-1.001,0.841,0.826,1.415,1.401
+linux_netns,extension,overlay_oldest,10,200,15,14,0.974,0.969,-0.004,-0.4,0.874-1.247,0.899-1.281,0.992,0.995,1.508,1.857
+linux_netns,all,single_segment_hit,13,260,11,9,0.737,0.705,-0.032,-4.3,0.617-0.983,0.597-0.877,0.749,0.706,1.110,1.117
+linux_netns,all,single_segment_absent,13,260,12,11,0.744,0.751,0.006,0.8,0.639-0.931,0.657-1.036,0.746,0.768,1.245,1.394
+linux_netns,all,overlay_newest,13,260,11,9,0.856,0.810,-0.045,-5.3,0.706-1.098,0.774-1.001,0.838,0.833,1.469,1.402
+linux_netns,all,overlay_oldest,13,260,15,14,0.974,0.984,0.009,1.0,0.874-1.270,0.899-1.281,0.995,0.998,1.569,1.847
+macos_published_port,planned,single_segment_hit,1,20,11,9,2.159,2.043,-0.116,-5.4,2.159-2.159,2.043-2.043,2.159,2.043,2.696,2.332
+macos_published_port,planned,single_segment_absent,1,20,12,11,2.173,2.100,-0.073,-3.4,2.173-2.173,2.100-2.100,2.173,2.100,2.300,2.392
+macos_published_port,planned,overlay_newest,1,20,11,9,22.736,14.370,-8.365,-36.8,22.736-22.736,14.370-14.370,22.736,14.370,25.085,24.646
+macos_published_port,planned,overlay_oldest,1,20,15,14,24.096,23.980,-0.116,-0.5,24.096-24.096,23.980-23.980,24.096,23.980,25.548,25.735

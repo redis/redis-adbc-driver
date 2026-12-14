@@ -1,0 +1,51 @@
+{
+  "verified_native_libraries": 6,
+  "driver_revisions": {
+    "baseline": "b3157cec1fe863556c072615564bd542c308b072",
+    "changed": "6f27b32aa407e4e1107d07e6115a85fff9bb7281"
+  },
+  "phases": {
+    "baseline": {
+      "ssb": {
+        "native_library_sha256": "3923586e95096dd3bec3b8ba8a38f37967816cd4b46cc1d0be9246918c5b0bbc",
+        "canonical_module_version": "v9.24.2-0.20261208160805-fb01e370b508",
+        "native_metadata_hash_matched": true,
+        "replacement_absent": true
+      },
+      "tpch": {
+        "native_library_sha256": "3923586e95096dd3bec3b8ba8a38f37967816cd4b46cc1d0be9246918c5b0bbc",
+        "canonical_module_version": "v9.24.2-0.20261208160805-fb01e370b508",
+        "native_metadata_hash_matched": true,
+        "replacement_absent": true
+      },
+      "tpcds": {
+        "native_library_sha256": "3923586e95096dd3bec3b8ba8a38f37967816cd4b46cc1d0be9246918c5b0bbc",
+        "canonical_module_version": "v9.24.2-0.20261208160805-fb01e370b508",
+        "native_metadata_hash_matched": true,
+        "replacement_absent": true
+      }
+    },
+    "changed": {
+      "ssb": {
+        "native_library_sha256": "a88799764caf9115feee65174062177eec79c0d2dea563c9e3cb5c682e65f3f1",
+        "canonical_module_version": "v9.24.2-0.20261208160805-fb01e370b508",
+        "native_metadata_hash_matched": true,
+        "replacement_absent": true
+      },
+      "tpch": {
+        "native_library_sha256": "a88799764caf9115feee65174062177eec79c0d2dea563c9e3cb5c682e65f3f1",
+        "canonical_module_version": "v9.24.2-0.20261208160805-fb01e370b508",
+        "native_metadata_hash_matched": true,
+        "replacement_absent": true
+      },
+      "tpcds": {
+        "native_library_sha256": "a88799764caf9115feee65174062177eec79c0d2dea563c9e3cb5c682e65f3f1",
+        "canonical_module_version": "v9.24.2-0.20261208160805-fb01e370b508",
+        "native_metadata_hash_matched": true,
+        "replacement_absent": true
+      }
+    }
+  },
+  "go_redis_version": "v9.24.2-0.20261208160805-fb01e370b508",
+  "same_canonical_dependency_in_both_phases": true
+}

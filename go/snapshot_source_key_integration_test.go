@@ -76,7 +76,7 @@ func TestSnapshotImportedSourceKeyIdentity(t *testing.T) {
 		}
 	}
 	r.Release()
-	h.exec("ALTER TABLE copied ADD COLUMN n BIGINT DEFAULT 9007199254740993")
+	h.execOrSkipFlex("ALTER TABLE copied ADD COLUMN n BIGINT DEFAULT 9007199254740993", "ALTER TABLE")
 	h.exec("ALTER TABLE copied ALTER COLUMN v TYPE BIGINT")
 	h.expectRows("SELECT __key,v,n FROM copied WHERE __key='app:alice'", "app:alice|110|9007199254740993")
 	if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
@@ -134,6 +134,7 @@ func TestSnapshotImportedSourceKeyLateProjection(t *testing.T) {
 	if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Prefix: "app:", Table: "copied", Apply: true, OwnIndex: true}); err != nil {
 		t.Fatal(err)
 	}
+	h.expectRows("SELECT __key FROM copied WHERE v%2=1 ORDER BY a LIMIT 1", "app:origin")
 	s := snapshotTestStore(t, raw)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
@@ -154,11 +155,11 @@ func TestSnapshotImportedSourceKeyLateProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if scan.req.late == nil {
+		skipFlexPlan(t, h.isFlex(), "late projection")
 		t.Fatal("test did not select late projection")
 	}
 	rows, err := e.selectScanned(ctx, plan, scan, nil)
 	if err != nil || len(rows) != 1 || rows[0][0].Null || rows[0][0].S != "app:origin" {
 		t.Fatalf("late projection lost the original key: %v %v", rows, err)
 	}
-	h.expectRows("SELECT __key FROM copied WHERE v%2=1 ORDER BY a LIMIT 1", "app:origin")
 }

@@ -1,0 +1,30 @@
+{
+  "native_control_cases": 8,
+  "validated_executions": 64,
+  "redis_validated_executions": 32,
+  "reference_validated_executions": 32,
+  "actual_worker_resources_and_library_hashes_checked": true,
+  "all_worker_exits_successful_without_oom": true,
+  "Software_RAM_4x_QPF_TLS_RESP3_verified_before_after": true,
+  "shared_reference_result_artifact_sha256": [
+    "3b181d933ccc1d8a6f5a1cfc2456376954a80022e4dd504a1fc3177275525e48"
+  ],
+  "driver_revisions": {
+    "baseline": "b3157cec1fe863556c072615564bd542c308b072",
+    "changed": "6f27b32aa407e4e1107d07e6115a85fff9bb7281"
+  },
+  "native_library_sha256": {
+    "baseline": "3923586e95096dd3bec3b8ba8a38f37967816cd4b46cc1d0be9246918c5b0bbc",
+    "changed": "a88799764caf9115feee65174062177eec79c0d2dea563c9e3cb5c682e65f3f1"
+  },
+  "raw_record_sha256": {
+    "0-baseline.json": "be4949f281d55ec255a88673d043de7c7428c306529212bedf3b4c6a59a37803",
+    "1-changed.json": "9f426afe894561fbc14ae21a72966a02d127d642a003c72d5f8c740bf949ea1c",
+    "2-changed.json": "56f4eeb3d62b3e431e72d9659420b12d4ce568e53efdbfaf2802f733767ca83f",
+    "3-baseline.json": "25e5137f31f3aee5ecc88b46894ee156c77301ae752c0b72fb9215fe7e93e3c0",
+    "4-baseline.json": "50fbb9f454774081da9440c0494043ff183fcd710ba5dc6ac2734de7c505c854",
+    "5-changed.json": "07325919c20a4b5f625fa54480bcf1129faf1b6b20100823a42e98999835652c",
+    "6-changed.json": "d5ad267a673545152cf5667ca20125b5259c8d09fa1fa417ea0e64b08dbfca0d",
+    "7-baseline.json": "e81d312e5cdfd9f65ab4efbbec7c1b0e696156b479289f29c8dd81a771366a2c"
+  }
+}

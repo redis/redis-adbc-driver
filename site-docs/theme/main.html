@@ -1,0 +1,40 @@
+{#- Redis styling for MkDocs' built-in theme; see site-docs/publishing.md. -#}
+{% extends "base.html" %}
+
+{%- block extrahead %}
+        <meta name="theme-color" content="#091a23">
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+        <link href="{{ 'css/redis.css'|url }}" rel="stylesheet">
+{%- endblock %}
+
+{%- block site_name %}
+                {%- set brand = config.site_name.split(' ', 1) %}
+                <a class="navbar-brand" href="{{ nav.homepage.url|url }}">
+                    {%- if brand|length == 2 and brand[0] == 'Redis' -%}
+                    <span class="brand-redis">Redis</span> {{ brand[1] }}
+                    {%- else -%}
+                    {{ config.site_name }}
+                    {%- endif -%}
+                </a>
+{%- endblock %}
+
+{%- block content %}
+                    <div class="col-md-3 docs-sidebar">{% include "toc.html" %}</div>
+                    <div class="col-md-9 docs-main" role="main">{% include "content.html" %}</div>
+{%- endblock %}
+
+{#- The built-in block, with scrollspy-ids.js between Bootstrap and base.js. -#}
+{%- block scripts %}
+        <script src="{{ 'js/bootstrap.bundle.min.js'|url }}"></script>
+        <script src="{{ 'js/scrollspy-ids.js'|url }}"></script>
+        <script>
+            var base_url = {{ base_url|tojson }},
+                shortcuts = {{ config.theme.shortcuts|tojson }};
+        </script>
+        <script src="{{ 'js/base.js'|url }}"></script>
+        {%- for script in config.extra_javascript %}
+        {{ script|script_tag }}
+        {%- endfor %}
+{%- endblock %}

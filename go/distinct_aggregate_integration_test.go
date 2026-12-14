@@ -72,12 +72,20 @@ func TestSQLExactCountDistinct(t *testing.T) {
 		{"SELECT g,COUNT(DISTINCT v) AS n FROM it_distinct_exact GROUP BY g HAVING COUNT(DISTINCT v)>1 ORDER BY n DESC,g LIMIT 1 OFFSET 1", []string{"b|2"}},
 		{"SELECT COUNT(DISTINCT s) FROM it_distinct_exact WHERE enabled=1", []string{"2"}},
 	}
+	// Flex mode counts distinct values in the driver: every result is still
+	// checked, and the Search reducer path is not.
+	flex, reduced := h.isFlex(), false
 	for _, q := range queries {
 		h.expectRows(q.sql, q.rows...)
 		e, plan, wp := distinctTestPlan(t, h, q.sql)
-		if _, ok, err := e.indexCountDistinct(h.ctx, plan, wp, plan.aggregateCalls(), nil); err != nil || !ok {
+		_, ok, err := e.indexCountDistinct(h.ctx, plan, wp, plan.aggregateCalls(), nil)
+		if err != nil || (!ok && !flex) {
 			t.Fatalf("%s: ok=%v err=%v", q.sql, ok, err)
 		}
+		reduced = reduced || ok
+	}
+	if !reduced {
+		skipFlexPlan(t, flex, "Search COUNT(DISTINCT) reducers")
 	}
 	// Normalization, empty strings, and NUL bytes must never collapse values.
 	h.exec("INSERT INTO it_distinct_exact VALUES ('nul\x00a',1,'ab\x00x',1),('nul\x00b',1,'ab\x00y',1),('nul\x00a',1,'ab',1),('a',1,' X ',1),('a',1,'X',1),('nul\x00a',1,'\x00lead',1),('nul\x00a',1,'ab\x00',1)")
@@ -152,6 +160,9 @@ func TestSQLDistinctPagesAndShards(t *testing.T) {
 	e, p, w := distinctTestPlan(t, h, sql)
 	st, meta := e.store, p.meta
 	if _, ok, err := e.indexCountDistinct(h.ctx, p, w, p.aggregateCalls(), nil); err != nil || !ok {
+		if err == nil {
+			skipFlexPlan(t, h.isFlex(), "Search COUNT(DISTINCT) reducers")
+		}
 		t.Fatalf("page strategy: %v %v", ok, err)
 	}
 	ctx, cancel := context.WithCancel(h.ctx)
@@ -200,6 +211,9 @@ func TestSQLDistinctTupleResidual(t *testing.T) {
 		aggs := p.aggregateCalls()
 		got, ok, err := e.indexCountDistinct(h.ctx, p, w, aggs, nil)
 		if !ok || err != nil {
+			if err == nil {
+				skipFlexPlan(t, h.isFlex(), "Search COUNT(DISTINCT) reducers")
+			}
 			t.Fatalf("%s: %v %v", sql, ok, err)
 		}
 		want, err := e.driverAggregate(h.ctx, p, w, aggs, nil)
@@ -276,9 +290,9 @@ func TestSQLDistinctCollisionVerification(t *testing.T) {
 		}
 		req.groupBy = append(req.groupBy, "REDUCE", "FIRST_VALUE", 1, "@v", "AS", "v", "REDUCE", "FIRST_VALUE", 1, "@s", "AS", "s")
 		cur, err := e.store.openAggregate(h.ctx, req)
-		if err != nil {
-			t.Fatal(err)
-		}
+		// Flex mode opens no aggregate cursor: it counts distinct values in
+		// the driver.
+		skipFlexRefusal(t, h.isFlex(), err, "unbounded server pipelines or adopted indexes")
 		page, err := cur.next(h.ctx)
 		cur.close(h.ctx)
 		if err != nil || len(page) != 1 {

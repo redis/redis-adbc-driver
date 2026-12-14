@@ -28,6 +28,7 @@ package redis
 //     fetched from the HASHes.
 
 import (
+	"cmp"
 	"container/heap"
 	"context"
 	"errors"
@@ -35,9 +36,12 @@ import (
 	"io"
 	"maps"
 	"math"
+	"math/big"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -50,9 +54,10 @@ const exactDoubleLimit = 1 << 53
 // wherePlan is the part of a WHERE clause answered by the index plus the
 // residual predicate evaluated by the driver on fetched rows.
 type wherePlan struct {
-	original Expr // full overlay predicate for authoritative-directory fallback
-	query    string
-	residual Expr
+	starRange bool // query includes a prepared inner dimension range
+	original  Expr // full overlay predicate for authoritative-directory fallback
+	query     string
+	residual  Expr
 	// keys is set for a direct lookup (WHERE __rowid = N): the rows are read
 	// straight from their HASHes without consulting the index.
 	keys []string
@@ -156,12 +161,22 @@ func comparison(c Expr) (*ColumnRef, string, Expr, bool) {
 // missing value (widenMissing). A row ordering comparison pushes down the
 // bound it implies on its first item (keysetBound) and stays in the
 // residual.
-func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, params []Value) (wherePlan, error) {
+func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, params []Value) (wp wherePlan, err error) {
+	// Mutable source values can change after index matching. Live indexes
+	// supply candidates; evaluate the full predicate on the fetched image.
+	defer func() {
+		if meta.Live && !wp.none {
+			wp.residual = where
+		}
+	}()
 	if e.gpu != nil {
 		return wherePlan{query: "*", residual: where}, nil
 	}
-	wp := wherePlan{query: "*"}
-	if meta.SnapshotOverlay || e.store.flexSnapshotTable(meta) || e.store.flexEnabled() && meta.Unmanaged {
+	wp = wherePlan{query: "*"}
+	if meta.SnapshotOverlay || e.store.flexSnapshotTable(meta) || e.store.flexEnabled() && meta.Unmanaged ||
+		snapshotOf(ctx) != nil && managedRowIDTable(meta) && snapshotDataID(meta.prefix()) != "" {
+		// Native baselines can also switch to authoritative directories when
+		// exact int64 IDs make numeric Search ranges unsafe.
 		wp.original = where
 	}
 	if where == nil {
@@ -180,6 +195,17 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 	}
 	env := e.newEnv(ctx, nil, params)
 	parts := conjuncts(where, nil)
+	// An IN set that can't match settles the scan before any lookup, whether
+	// or not the table's reads use Search terms (snapshot overlays in Flex
+	// mode don't) or the column is indexed (#829; see empty.go).
+	for _, c := range parts {
+		if never, err := e.inSetNeverMatches(ctx, c, env); err != nil {
+			return wp, err
+		} else if never {
+			wp.query, wp.none, wp.residual = noMatchQuery, true, where
+			return wp, nil
+		}
+	}
 	var residual []Expr
 	addResidual := func(e Expr) { residual = append(residual, e) }
 
@@ -235,6 +261,31 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 	}
 	var terms []string
 	for _, c := range parts {
+		// A bounded relation-local OR can preserve each arm's ranges and
+		// nested IN lists. Try it before unionTerm, which may select only
+		// a shared equality column and discard the other candidate filters.
+		if b, ok := c.(*Binary); ok && b.localJoinDisjunction {
+			if term, ok := e.disjunctionTerm(c, meta, env); ok {
+				terms = append(terms, term)
+				addResidual(c)
+				continue
+			}
+		}
+		if term := e.arrowNullCandidateTerm(ctx, meta, c); term != "" {
+			terms = append(terms, term)
+			addResidual(c)
+			continue
+		}
+		if b, ok := c.(*Binary); ok && b.localJoinDisjunction {
+			// The ordinary union may find a condition on just one column.
+			// Try the complete bounded arms first, keeping the broader union
+			// available if an arm cannot be expressed in the index.
+			if term, ok := e.disjunctionTerm(c, meta, env); ok {
+				terms = append(terms, term)
+				addResidual(c)
+				continue
+			}
+		}
 		// col IN (SELECT …) / col IN (a, b, …) / col = a OR col = b:
 		// an index union query. The predicate is re-checked on fetched rows
 		// (it also carries SQL's NULL semantics).
@@ -267,19 +318,30 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 			addResidual(c)
 			continue
 		}
+		if term, ok := e.disjunctionTerm(c, meta, env); ok {
+			// An OR across columns: the union of its disjuncts' terms,
+			// re-checked exactly on the fetched rows. After keysetBound,
+			// since a row comparison is written as such an OR.
+			terms = append(terms, term)
+			addResidual(c)
+			continue
+		}
 		term, recheck, ok, err := e.comparisonTerm(c, meta, env)
 		if err != nil {
 			return wp, err
 		}
 		if ok {
 			terms = append(terms, term)
+			if bound, binary := c.(*Binary); binary && bound.starRangeDemand {
+				wp.starRange = true
+			}
 		}
 		if !ok || recheck {
 			addResidual(c)
 		}
 	}
 	if len(terms) > 0 {
-		wp.query = strings.Join(terms, " ")
+		wp.query = strings.Join(mergeRangeTerms(terms), " ")
 	}
 	wp.residual = andAll(residual)
 	if meta.Unmanaged {
@@ -287,6 +349,164 @@ func (e *executor) planWhere(ctx context.Context, where Expr, meta *tableMeta, p
 	}
 	wp.none = slices.Contains(terms, noMatchQuery)
 	return wp, nil
+}
+
+// disjunctionTerm is the index union of an OR whose every disjunct is a
+// conjunction of comparisons the index answers (comparisonTerm), over any
+// columns, such as TPC-DS Q28's `ss_list_price BETWEEN … OR ss_coupon_amt
+// BETWEEN … OR ss_wholesale_cost BETWEEN …`. Each disjunct's terms are
+// intersected and the disjuncts united. Every term matches a superset of
+// its comparison's rows, so the union matches one of the OR's, and the
+// caller re-checks the OR on the fetched rows. ok is false when any part is
+// not such a comparison, matches nothing (noMatchQuery), or fails to
+// evaluate: the OR is then a residual, as before. A same-column OR of
+// equalities is unionTerm's.
+func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (string, bool) {
+	b, ok := c.(*Binary)
+	if !ok || b.Op != "OR" || b.nested || b.keyDemand {
+		return "", false
+	}
+	disjuncts := orDisjuncts(c, nil)
+	if len(disjuncts) > maxUnionTerms {
+		// As in unionTerm: a longer list (a literal row IN list) is read
+		// whole, its rows probing the list's hash set (inlist.go), unless
+		// unionTerm pushed a TAG key mirror's union (longKeyUnionQuery).
+		return "", false
+	}
+	localUnions := b.localJoinDisjunction && len(disjuncts) <= localJoinDisjunctionBound
+	var parts []string
+	for _, d := range disjuncts {
+		var ands []string
+		for _, x := range conjuncts(d, nil) {
+			if b, binary := x.(*Binary); localUnions && binary && b.Op == "OR" {
+				if _, list := literalDisjunctionColumn(x); list && len(orDisjuncts(x, nil)) <= localJoinDisjunctionBound {
+					if term, ok, err := e.unionTerm(env.ctx, x, meta, env); err == nil && ok && term != noMatchQuery {
+						ands = append(ands, term)
+						continue
+					}
+				}
+			}
+			term, _, ok, err := e.comparisonTerm(x, meta, env)
+			if err != nil || !ok || term == "" || term == "*" || term == noMatchQuery {
+				return "", false
+			}
+			ands = append(ands, term)
+		}
+		parts = append(parts, "("+strings.Join(mergeRangeTerms(ands), " ")+")")
+	}
+	return "(" + strings.Join(parts, " | ") + ")", true
+}
+
+// orDisjuncts appends the disjuncts of a tree of ORs to out.
+func orDisjuncts(x Expr, out []Expr) []Expr {
+	if b, ok := x.(*Binary); ok && b.Op == "OR" && !b.nested && !b.keyDemand {
+		return orDisjuncts(b.R, orDisjuncts(b.L, out))
+	}
+	return append(out, x)
+}
+
+// rangeTermPattern is a plain numeric range term, @field:[lo hi], each
+// bound optionally exclusive, as comparisonTerm writes them.
+var rangeTermPattern = regexp.MustCompile(`^@([A-Za-z_][A-Za-z0-9_]*):\[(\(?)([^\s\[\]()]+) (\(?)([^\s\[\]()]+)\]$`)
+
+// rangeBound is one bound of a range term: a finite decimal value, or inf
+// (-1 for -inf, +1 for +inf), with its exclusivity and its written text.
+type rangeBound struct {
+	v    *big.Rat
+	inf  int
+	excl bool
+	text string
+}
+
+func parseRangeBound(s string, excl bool) (rangeBound, bool) {
+	b := rangeBound{excl: excl, text: s}
+	switch s {
+	case "+inf", "inf":
+		b.inf = 1
+		return b, true
+	case "-inf":
+		b.inf = -1
+		return b, true
+	}
+	r, ok := new(big.Rat).SetString(s)
+	if !ok {
+		return b, false
+	}
+	b.v = r
+	return b, true
+}
+
+// cmp compares two bounds' values, not their exclusivity.
+func (b rangeBound) cmp(o rangeBound) int {
+	if b.inf != 0 || o.inf != 0 {
+		return cmp.Compare(b.inf, o.inf)
+	}
+	return b.v.Cmp(o.v)
+}
+
+func (b rangeBound) String() string {
+	if b.excl {
+		return "(" + b.text
+	}
+	return b.text
+}
+
+// mergeRangeTerms replaces a conjunction's plain range terms of the same
+// field by their intersection, one closed range, at the first one's place.
+// A BETWEEN is the AND of two half-open ranges, and on a Flex disk index each
+// walks most of its field's entries before they are intersected: TPC-DS
+// Q28's union took 12 s of Search per subquery, 1.5 s merged. Bounds compare
+// exactly, as decimals; at equal values, an exclusive bound wins. A field
+// whose ranges do not intersect keeps its terms, which Search answers as
+// before, and so does any term that is not a plain range.
+func mergeRangeTerms(terms []string) []string {
+	type merged struct {
+		lo, hi rangeBound
+		first  int
+		count  int
+	}
+	fields := map[string]*merged{}
+	parsed := make([]string, len(terms)) // the field of each plain range term
+	for i, t := range terms {
+		m := rangeTermPattern.FindStringSubmatch(t)
+		if m == nil {
+			continue
+		}
+		lo, ok1 := parseRangeBound(m[3], m[2] == "(")
+		hi, ok2 := parseRangeBound(m[5], m[4] == "(")
+		if !ok1 || !ok2 {
+			continue
+		}
+		parsed[i] = m[1]
+		f, ok := fields[m[1]]
+		if !ok {
+			fields[m[1]] = &merged{lo: lo, hi: hi, first: i, count: 1}
+			continue
+		}
+		f.count++
+		if c := lo.cmp(f.lo); c > 0 || c == 0 && lo.excl {
+			f.lo = lo
+		}
+		if c := hi.cmp(f.hi); c < 0 || c == 0 && hi.excl {
+			f.hi = hi
+		}
+	}
+	out := make([]string, 0, len(terms))
+	for i, t := range terms {
+		f := fields[parsed[i]]
+		if parsed[i] == "" || f.count < 2 {
+			out = append(out, t)
+			continue
+		}
+		if c := f.lo.cmp(f.hi); c > 0 || c == 0 && (f.lo.excl || f.hi.excl) {
+			out = append(out, t) // empty: keep the terms as written
+			continue
+		}
+		if i == f.first {
+			out = append(out, "@"+parsed[i]+":["+f.lo.String()+" "+f.hi.String()+"]")
+		}
+	}
+	return out
 }
 
 // comparisonTerm returns the index term for a comparison `col op constant`
@@ -468,18 +688,48 @@ func andAll(exprs []Expr) Expr {
 
 // decodeRow converts a fetched HASH into values keyed by column name.
 func decodeRow(meta *tableMeta, row aggRow, only map[string]bool) (map[string]Value, error) {
-	if meta.Unmanaged && !unmanagedSourceKey(row[keyField]) {
-		return nil, errorf(adbc.StatusInvalidArgument, "unmanaged index contains a key overlapping driver storage")
+	return decodeRowCapacity(meta, row, only, 0)
+}
+
+const maxOwnedFactRowCapacity = 64
+
+func decodedRowCapacity(only map[string]bool, hint int) int {
+	capacity := len(only) + 1
+	if hint > capacity && hint <= maxOwnedFactRowCapacity {
+		capacity = hint
 	}
-	out := make(map[string]Value, len(only)+1)
+	return capacity
+}
+
+// Only the direct native owned-fact reader supplies a bounded complete-leaf
+// capacity. The ordinary decoder keeps its exact historical allocation policy.
+func decodeRowCapacity(meta *tableMeta, row aggRow, only map[string]bool, hint int) (map[string]Value, error) {
+	out := make(map[string]Value, decodedRowCapacity(only, hint))
+	if err := decodeRowInto(meta, row, only, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// decodeRowInto writes decodeRowCapacity's entries into out: an empty map,
+// or one a residual rejected for an earlier row of the same scan
+// (scanIter.rowMap). Every entry but __rowid is written for every row, so
+// overwriting such a map leaves nothing of the earlier row once a row
+// without __rowid deletes it.
+func decodeRowInto(meta *tableMeta, row aggRow, only map[string]bool, out map[string]Value) error {
+	if meta.Unmanaged && !unmanagedSourceKey(row[keyField]) {
+		return errorf(adbc.StatusInvalidArgument, "unmanaged index contains a key overlapping driver storage")
+	}
 	if meta.KeyRows {
 		out[keyField] = stringValue(row["__key"])
 	} else if raw, ok := row[rowIDField]; ok {
 		v, err := decodeStored(raw, typeInt64)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out[rowIDField] = v
+	} else {
+		delete(out, rowIDField)
 	}
 	for _, c := range meta.Columns {
 		if only != nil && !only[c.Name] {
@@ -489,14 +739,14 @@ func decodeRow(meta *tableMeta, row aggRow, only map[string]bool) (map[string]Va
 		if !ok {
 			v, err := c.missingValue(row)
 			if err != nil {
-				return nil, errorf(adbc.StatusInternal, "column %q: %v", c.Name, err)
+				return errorf(adbc.StatusInternal, "column %q: %v", c.Name, err)
 			}
 			out[c.Name] = v
 			continue
 		}
 		v, err := c.decode(raw)
 		if err != nil {
-			return nil, errorf(adbc.StatusInternal, "column %q: %v", c.Name, err)
+			return errorf(adbc.StatusInternal, "column %q: %v", c.Name, err)
 		}
 		out[c.Name] = v
 	}
@@ -508,25 +758,53 @@ func decodeRow(meta *tableMeta, row aggRow, only map[string]bool) (map[string]Va
 			out[keyField] = nullValue(typeString)
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // scanRequest describes an index lookup followed by a row fetch.
 type scanRequest struct {
-	dependencies  map[string]bool      // transitive outer-column inputs for correlated predicates
-	visibility    []snapshotIndexQuery // immutable per-segment visibility for ordered merge
-	authoritative bool                 // private exact integer tuple source: fetch every needed HASH field
-	ranges        *rowIDRangeScan      // optional bounded numeric range source
-	hashScan      bool                 // lowered aggregate cap requires HASH pagination
-	meta          *tableMeta
-	where         wherePlan
-	sortBy        []sortKey
-	limit         *[2]int64
-	need          map[string]bool // columns to read from the row HASHes
+	aggregateProjection []planItem // private scan-to-aggregate consumer only
+	// flexCandidates is a coordinator's complete Flex candidate scan, already
+	// discovered once and split to this worker's row IDs (split); its fields
+	// are this request's. Coordinator-only; never inherit.
+	flexCandidates     *snapshotCandidateScan
+	rowCapacity        int   // source-only bounded owned-fact allocation hint; never inherit
+	streamJoin         bool  // exact grouped reduction may consume a bounded star-join stream
+	ownedRows          *bool // coordinator-only callback marker; never inherit in source requests
+	livePartition      *livePartitionScan
+	unmanagedPartition *unmanagedPartitionBucket
+	aggregateInputs    bool                 // direct scalar inputs: bounded larger unmanaged key pages
+	dependencies       map[string]bool      // transitive outer-column inputs for correlated predicates
+	visibility         []snapshotIndexQuery // immutable per-segment visibility for ordered merge
+	authoritative      bool                 // private exact integer tuple source: fetch every needed HASH field
+	ranges             *rowIDRangeScan      // optional bounded numeric range source
+	joinIndexRange     bool                 // parallel snowflake worker retains Search narrowing
+	hashScan           bool                 // lowered aggregate cap requires HASH pagination
+	meta               *tableMeta
+	where              wherePlan
+	sortBy             []sortKey
+	limit              *[2]int64
+	need               map[string]bool // columns to read from the row HASHes
 	// ties re-sorts the rows that tie in the index's sort, when sortBy has
 	// keys whose values the index may round (see ties.go).
 	ties *tieSort
 	late *lateProjection
+	// rowPool lets scanPages's own cursor loop hand out row maps that are
+	// valid only until visit returns: later pages, and later scans with the
+	// same pool, are decoded into them (scanRowPool). For consumers that copy
+	// every row they keep and change none. scanPages clears it for every
+	// other path; never inherit.
+	rowPool *scanRowPool
+}
+
+// scanRowPool holds row maps that a consumer of transient pages is done
+// with. It belongs to one goroutine and serves scans of one table and set of
+// decoded columns (its first scan's, usePool): a map is always reused for
+// rows with the same entries, all of which each decode writes.
+type scanRowPool struct {
+	meta *tableMeta
+	need map[string]bool
+	free []map[string]Value
 }
 
 // scan finds the matching rows through the index (or directly by key), reads
@@ -540,7 +818,7 @@ func (e *executor) scan(ctx context.Context, req scanRequest, params []Value) ([
 	if req.meta.isMem {
 		return e.scanMem(ctx, req, params)
 	}
-	if req.hashScan || len(req.meta.PendingCleanup) > 0 && req.where.keys == nil {
+	if req.hashScan || (req.meta.Live || len(req.meta.PendingCleanup) > 0) && req.where.keys == nil {
 		return e.scanBeyondCap(ctx, req, params)
 	}
 	if req.where.keys != nil && !req.meta.SnapshotOverlay && !(e.store.flexEnabled() && req.meta.Unmanaged) {
@@ -551,7 +829,9 @@ func (e *executor) scan(ctx context.Context, req scanRequest, params []Value) ([
 		}
 		var fetched []aggRow
 		var err error
-		if snapshotOf(ctx) != nil && snapshotDataID(req.meta.prefix()) != "" {
+		if read := newUnmanagedPointRead(e.store, req.meta, it.need); read != nil {
+			fetched, err = read.read(ctx, req.where.keys)
+		} else if snapshotOf(ctx) != nil && snapshotDataID(req.meta.prefix()) != "" {
 			fetched, err = e.store.fetchSnapshotVisible(ctx, req.meta, req.where.keys, fields)
 		} else {
 			fetched, err = fetch(ctx, req.where.keys, fields)
@@ -583,6 +863,11 @@ func (e *executor) scan(ctx context.Context, req scanRequest, params []Value) ([
 // scanIter reads the rows of a scan: decodes them and applies the residual
 // predicate, a cursor page at a time for a scan through the index.
 type scanIter struct {
+	hashFilter    *arrowHashFilterScan
+	hashCursor    *arrowHashCursor
+	rowCapacity   int
+	livePartition *livePartitionScan
+	liveScan      *liveCollectionScan
 	flexUnmanaged *flexUnmanagedScan
 	ordered       *snapshotOrderedScan
 	candidates    *snapshotCandidateScan
@@ -599,8 +884,14 @@ type scanIter struct {
 	meta          *tableMeta
 	need          map[string]bool
 	residual      Expr
-	env           *evalEnv
-	cur           *aggCursor
+	// semiProbes are the residual's decorrelated subqueries (probeSemiJoin)
+	// and scalarSites its batched correlated aggregates (probeScalar).
+	semiProbes      []*Subquery
+	scalarSites     []*scalarProbeSite
+	semiProbesReady bool
+	reuseSemiKeyset bool
+	env             *evalEnv
+	cur             *aggCursor
 
 	// fetch holds fields LOAD cannot return exactly. Managed rows can read
 	// these from their HASHes in bounded pipelines after each cursor page.
@@ -610,6 +901,8 @@ type scanIter struct {
 	// wide HASH replies instead of copying each user field into a second map.
 	hashFetch          bool
 	unmanagedHashFetch bool // Search owns membership; live HASHes own values/existence
+	unmanagedRead      *unmanagedProjectionRead
+	unmanagedRowPrefix string // client equivalent of the single-prefix rowKeyFilter
 	// ties is set for a scan with a tieSort, which also records the page
 	// keep last saw (raw) and which of its rows it kept.
 	ties       *tieScan
@@ -617,6 +910,45 @@ type scanIter struct {
 	kept       []int
 	late       *lateProjection
 	skip, left int64
+	// rejected is the last decoded row map the residual rejected, which
+	// nothing else holds; the next decoded row is written into it (rowMap).
+	// replyLayout decodes positional HMGET pages (keepReplies).
+	rejected    map[string]Value
+	replyLayout *hashReplyLayout
+	// pool (scanRequest.rowPool) takes back the row maps keep and
+	// keepReplies lent with the previous page (lent), which rowMap reuses:
+	// the caller is done with a page when it asks for the next, or closes.
+	pool *scanRowPool
+	lent []map[string]Value
+}
+
+// transientEligible reports whether the scan's pages come straight from keep
+// or keepReplies' ordinary decoding, which recycles lent rows; the live,
+// unmanaged and ordered readers keep fresh rows.
+func (it *scanIter) transientEligible() bool {
+	return it.livePartition == nil && it.liveScan == nil && it.flexUnmanaged == nil && it.ordered == nil &&
+		it.late == nil && it.ties == nil && it.gpu == nil && it.projection == nil
+}
+
+// usePool attaches a transient scan's row pool, when the scan is eligible
+// and decodes the same table and columns as the pool's earlier scans.
+func (it *scanIter) usePool(p *scanRowPool) {
+	if p == nil || !it.transientEligible() {
+		return
+	}
+	if p.meta == nil {
+		p.meta, p.need = it.meta, maps.Clone(it.need)
+	} else if p.meta != it.meta || !maps.Equal(p.need, it.need) {
+		return
+	}
+	it.pool = p
+}
+
+// recycle returns the rows lent with the previous page to the pool.
+func (it *scanIter) recycle() {
+	it.pool.free = append(it.pool.free, it.lent...)
+	clear(it.lent)
+	it.lent = it.lent[:0]
 }
 
 // newScanIter returns a scanIter for req without a cursor, and the HASH
@@ -644,7 +976,7 @@ func (e *executor) newScanIter(ctx context.Context, req scanRequest, params []Va
 			}
 		}
 	}
-	it = &scanIter{meta: meta, need: need, residual: req.where.residual, env: e.newEnv(ctx, meta.types(), params), diagnostics: e.diagnostics}
+	it = &scanIter{meta: meta, rowCapacity: req.rowCapacity, need: need, residual: req.where.residual, env: e.newEnv(ctx, meta.types(), params), diagnostics: e.diagnostics}
 	if ctx != nil {
 		it.subBudget, _ = ctx.Value(subBudgetKey{}).(*subWork)
 	}
@@ -655,11 +987,43 @@ func (e *executor) newScanIter(ctx context.Context, req scanRequest, params []Va
 // openScan starts a scan through the index (req.where.keys nil) and reads
 // its first page.
 func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value) (*scanIter, error) {
-	if e.store.flexEnabled() && req.meta.Unmanaged {
+	if req.livePartition != nil {
+		req.where.residual = req.where.original
+		it, _, _ := e.newScanIter(ctx, req, params)
+		it.livePartition = req.livePartition
+		return it, nil
+	}
+	if req.meta.Live && req.where.keys == nil {
+		it, _, _ := e.newScanIter(ctx, req, params)
+		scan, err := (&hashConn{client: e.store.redis(ctx)}).scanKeys(ctx, req.meta.prefix(), "hash")
+		if err != nil {
+			return nil, err
+		}
+		it.liveScan = &liveCollectionScan{store: e.store, meta: req.meta, scan: scan, query: req.where.query, seen: map[string]bool{}}
+		return it, nil
+	}
+	if (e.store.flexEnabled() && req.meta.Unmanaged) || req.unmanagedPartition != nil {
 		req.where.residual = req.where.original
 		it, _, _ := e.newScanIter(ctx, req, params)
 		it.flexUnmanaged = &flexUnmanagedScan{store: e.store, meta: req.meta, direct: req.where.keys != nil, pending: req.where.keys, seen: map[string]bool{}}
+		it.flexUnmanaged.partition = req.unmanagedPartition
 		return it, nil
+	}
+	// Keep the optional anti filter on this scan's binding context. The
+	// residual may itself read this table, and that read needs its own plan.
+	filterCtx := e.arrowAntiHashFilter(ctx, req)
+	factFilter, _ := filterCtx.Value(arrowFactFilterKey{}).(arrowFactFilter)
+	// A single immutable managed generation has an exact row directory
+	// too. Promote only matching requests so legacy scan selection is intact.
+	if !req.meta.SnapshotOverlay && (factFilter.anti || e.arrowFilterAvailable(ctx)) && managedRowIDTable(req.meta) &&
+		req.meta.SnapshotRows != nil && len(req.meta.SnapshotSegments) == 0 && snapshotDataID(req.meta.prefix()) != "" &&
+		(len(req.sortBy) == 0 || factFilter.anti && arrowAntiHashSortSupported(req.sortBy)) && req.ties == nil && req.limit == nil {
+		_, fields, _ := e.newScanIter(ctx, req, params)
+		if e.bindArrowHashFilter(filterCtx, req, fields) != nil {
+			view := *req.meta
+			view.SnapshotOverlay = true
+			req.meta = &view
+		}
 	}
 	// Flex's plain-index contract excludes sorted candidates and aggregate
 	// cursors. Resolve even single-segment snapshots through exact directories.
@@ -695,12 +1059,45 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		if req.where.keys != nil {
 			it.directKeys = req.where.keys
 		} else if indexed {
-			it.candidates = newSnapshotCandidateScan(ctx, e.store, req.meta, req.where.query, fields)
+			page := snapshotDeltaPage
+			// Match the existing single-directory HASH fetch ceiling for an
+			// eligible immutable single source. Multi-segment and private
+			// sources retain their smaller visibility-merge pages.
+			if snapshotHashFetch(req) && len(req.meta.snapshotSegments()) == 1 &&
+				!snapshotOwns(ctx, req.meta.prefix()) && req.meta.SnapshotRows != nil {
+				page = wideFetchChunk
+			}
+			if bounds := req.ranges; (req.where.starRange || req.joinIndexRange) && bounds != nil {
+				// Discover candidates for a bounded chunk in larger index
+				// pages. The HASH compute path still slices those IDs.
+				page = max(page, int(min(int64(arrowFilterWindow), bounds.hi-bounds.lo+1)))
+			}
+			it.candidates = newSnapshotCandidateScan(ctx, e.store, req.meta, req.where.query, fields, page)
+			if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
+				if req.where.starRange {
+					m.starRangeIndexScans.Add(1)
+				}
+				if req.joinIndexRange {
+					m.parallelSnowflakeCandidateChunks.Add(1)
+				}
+			}
+			if bounds := req.ranges; bounds != nil && (req.where.starRange || req.joinIndexRange) {
+				it.candidates.restrictRange(bounds.lo, bounds.hi)
+			}
+		} else if req.flexCandidates != nil {
+			it.candidates = req.flexCandidates.split("", "~", fields)
 		} else {
-			it.delta = newSnapshotDeltaScan(e.store, req.meta, fields)
-			if req.ranges != nil {
-				if err := it.delta.seek(ctx, req.ranges.lo, req.ranges.hi); err != nil {
-					return nil, err
+			candidates, err := openFlexSnapshotCandidates(ctx, e.store, req.meta, req.where.query, fields, req.ranges)
+			if err != nil {
+				return nil, err
+			}
+			it.candidates = candidates
+			if candidates == nil {
+				it.delta = newSnapshotDeltaScan(e.store, req.meta, fields)
+				if req.ranges != nil {
+					if err := it.delta.seek(ctx, req.ranges.lo, req.ranges.hi); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}
@@ -716,11 +1113,35 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 				it.delta.pageRows, it.delta.directoryPageRows = wideFetchChunk, wideFetchChunk
 			}
 		}
+		// An internal exact-range caller may bound directory overfetch as well
+		// as output pages. This changes only batching: visibility, identity,
+		// pin and source checks stay in the existing exact-directory iterator.
+		if req.ranges != nil && req.ranges.cap > 0 && it.delta != nil {
+			page := int(min(req.ranges.cap, int64(snapshotDeltaPage)))
+			it.delta.pageRows, it.delta.directoryPageRows = page, page
+		}
+		it.hashFilter = e.bindArrowHashFilter(filterCtx, req, fields)
+		if it.hashFilter != nil {
+			if it.delta != nil && len(it.delta.sources) == 1 {
+				limit := arrowFilterWindow
+				if req.ranges != nil && req.ranges.cap > 0 {
+					limit = int(min(int64(limit), req.ranges.cap))
+				}
+				it.delta.pageRows, it.delta.directoryPageRows = limit, limit
+			}
+			if it.candidates != nil && len(it.candidates.sources) == 1 && req.ranges == nil {
+				it.candidates.page = max(it.candidates.page, arrowFilterWindow)
+			}
+		}
+		if it.hashFilter != nil || req.need == nil {
+			it.hashCursor = e.openArrowHashCursor(ctx, it, req)
+		}
 		return it, nil
 	}
 	if req.where.keys != nil {
 		it, fields, _ := e.newScanIter(ctx, req, params)
 		it.store, it.fetch, it.directKeys = e.store, fields, req.where.keys
+		it.unmanagedRead = newUnmanagedPointRead(e.store, req.meta, it.need)
 		return it, nil
 	}
 
@@ -735,6 +1156,9 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 	}
 	it, fields, exactly := e.newScanIter(ctx, req, params)
 	meta := req.meta
+	arrowSelected := ctx.Value(arrowHashScanKey{}) != nil
+	arrowManaged := arrowSelected && managedRowIDTable(meta) && snapshotOf(ctx) != nil &&
+		snapshotDataID(meta.prefix()) != "" && req.ties == nil
 	ar := &aggRequest{
 		meta:      meta,
 		index:     meta.index(),
@@ -753,7 +1177,7 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		it.cur = cur
 		return it, nil
 	}
-	if !meta.KeyRows && !exactly && len(it.need)*2 <= len(meta.Columns) {
+	if !arrowManaged && !meta.KeyRows && !exactly && len(it.need)*2 <= len(meta.Columns) {
 		// Keep narrow projections narrow even when a SORTABLE value rounds
 		// in the index. Require at least half the columns to be omitted to
 		// justify the extra pipeline round trips. Wider projections and
@@ -787,13 +1211,31 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 			ar.width++
 		}
 	}
-	// Keep full scans on LOAD *: small-fixture measurements favor its single
-	// retrieval stage. Filtered scans fetch live HASHes after index discovery.
-	if meta.Unmanaged && req.where.query != "*" && len(req.sortBy) == 0 && req.ties == nil && req.late == nil {
+	// Wide application HASHes must not ship every field for a narrow full
+	// scan. Search still owns membership; native projected reads retain exact
+	// live values, existence and the all-NULL/ACL fallback. Keep the one-stage
+	// source for broad projections and small schemas.
+	narrowUnmanaged := len(meta.Columns) >= 64 && len(it.need)*2 <= len(meta.Columns)
+	if meta.Unmanaged && (arrowSelected || req.where.query != "*" || narrowUnmanaged) && len(req.sortBy) == 0 && req.ties == nil && req.late == nil {
 		it.store, it.unmanagedHashFetch = e.store, true
+		it.unmanagedRead = newUnmanagedProjectionRead(e.store, meta, it.need)
+		if arrowSelected && it.unmanagedRead == nil {
+			it.unmanagedRead = &unmanagedProjectionRead{store: e.store}
+		}
 		ar.load, ar.loadAll, ar.hashFetch = []string{"__key"}, false, true
+		if req.aggregateInputs && it.unmanagedRead != nil && len(it.unmanagedRead.fields) > 0 {
+			ar.aggregateInputs = true
+			ar.unmanagedKeys = true
+			ar.width = len(it.unmanagedRead.fields) + 1
+			// Only an exact single-prefix source can move this key predicate.
+			// NUL prefixes retain Search matching and its legacy prefix behavior.
+			if len(meta.UnmanagedPrefixes) == 1 && meta.UnmanagedPrefixes[0] == meta.prefix() && !strings.ContainsRune(meta.prefix(), 0) && ar.rowFilter == rowKeyFilter(meta.prefix()) {
+				it.unmanagedRowPrefix = meta.prefix()
+				ar.rowFilter = ""
+			}
+		}
 	}
-	if req.authoritative {
+	if req.authoritative || arrowManaged {
 		it.store, it.fetch, it.hashFetch = e.store, append(fields, it.fetch...), true
 		ar.load, ar.loadAll, ar.hashFetch = []string{"__key", rowIDField}, false, true
 	}
@@ -805,6 +1247,12 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 		it.ties = &tieScan{tieSort: req.ties, store: e.store, ar: ar}
 		if ar.limit != nil {
 			ar.limit = it.ties.windowLimit(*ar.limit)
+		}
+	}
+	if !arrowSelected && len(req.aggregateProjection) > 0 && len(req.sortBy) == 0 && req.limit == nil && !e.store.flexEnabled() && ar.managedRawReply() && len(ar.listLengths) == 0 {
+		ar.inputs = newManagedInputLayout(it, req.aggregateProjection)
+		if ar.inputs != nil && len(ar.inputs.fields) > managedInputMaxCells/ar.pageRows() {
+			ar.inputs = nil
 		}
 	}
 	cur, err := e.store.openAggregate(ctx, ar)
@@ -847,10 +1295,11 @@ func (it *scanIter) next(ctx context.Context) ([]string, []map[string]Value, err
 		if openErr != nil {
 			return nil, nil, openErr
 		}
-		projection, allowPrefetch := it.projection, it.allowPrefetch
+		projection, allowPrefetch, pool := it.projection, it.allowPrefetch, it.pool
 		*it = *next
 		it.projection = projection
 		it.allowPrefetch = allowPrefetch
+		it.usePool(pool)
 		// Return an empty page; the caller's iteration loop advances again without
 		// recursion even across arbitrarily sparse/empty ranges.
 		return nil, nil, nil
@@ -882,6 +1331,20 @@ func (it *scanIter) checkReadiness(ctx context.Context) error {
 
 // nextPage is next in the index's order.
 func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value, error) {
+	if it.livePartition != nil {
+		keys, rows, err := it.livePartition.next(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return it.keep(keys, rows)
+	}
+	if it.liveScan != nil {
+		keys, rows, err := it.liveScan.next(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return it.keep(keys, rows)
+	}
 	if it.flexUnmanaged != nil {
 		keys, rows, err := it.flexUnmanaged.next(ctx)
 		if err != nil {
@@ -901,6 +1364,28 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		it.hasHashLookahead() {
 		return it.nextPrefetchedHash(ctx)
 	}
+	if it.hashCursor != nil && it.hashFilter != nil && it.projection == nil {
+		keys, rows, err := it.hashCursor.filter(ctx, it)
+		if err == nil || it.hashCursor.begun || !arrowCursorUnavailable(err) {
+			return keys, rows, err
+		}
+		it.hashCursor = nil
+	}
+	if it.hashFilter != nil && it.projection == nil && (it.delta != nil || it.candidates != nil) {
+		next := it.delta.nextKeys
+		if it.candidates != nil {
+			next = it.candidates.nextKeys
+		}
+		logical, physical, err := next(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		keys, values, err := it.hashFilter.fetch(ctx, logical, physical, it.meta.prefix())
+		if err != nil {
+			return nil, nil, err
+		}
+		return it.keepReplies(keys, it.hashFilter.fields, values)
+	}
 	if it.candidates != nil {
 		if it.hashFetch && it.projection != nil && it.projection.consumeHash != nil {
 			keys, physical, err := it.candidates.nextKeys(ctx)
@@ -908,6 +1393,13 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 				return nil, nil, err
 			}
 			return it.nextSnapshotHashValues(ctx, keys, physical)
+		}
+		if it.candidates.fields != nil {
+			keys, fields, values, err := it.candidates.nextReplies(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			return it.keepReplies(keys, fields, values)
 		}
 		keys, rows, err := it.candidates.next(ctx)
 		if err != nil {
@@ -923,6 +1415,13 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 			}
 			return it.nextSnapshotHashValues(ctx, keys, physical)
 		}
+		if it.delta.fields != nil {
+			keys, fields, values, err := it.delta.nextReplies(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			return it.keepReplies(keys, fields, values)
+		}
 		keys, rows, err := it.delta.next(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -933,18 +1432,29 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		if it.directOffset == len(it.directKeys) {
 			return nil, nil, io.EOF
 		}
-		if err := it.store.checkKeys(ctx, it.meta, false); err != nil {
-			return nil, nil, err
-		}
 		end := min(it.directOffset+pipelineChunk, len(it.directKeys))
 		keys := it.directKeys[it.directOffset:end]
+		// An eligible managed read sends both lease checks in its row-read
+		// pipeline (fetchSnapshotVisibleLeased); every other read checks
+		// before and after, as the read itself may not.
+		pipelined := it.unmanagedRead == nil && it.store.arrowHashConnection(ctx, keys) == nil && it.store.directReadLeasePipelined(ctx, it.meta, keys, it.fetch)
+		if !pipelined {
+			if err := it.store.checkKeys(ctx, it.meta, false); err != nil {
+				return nil, nil, err
+			}
+		}
 		fetch := it.store.fetchRows
 		if it.meta.KeyRows {
 			fetch = it.store.fetchKeyRows
 		}
 		var rows []aggRow
 		var err error
-		if snapshotOf(ctx) != nil && snapshotDataID(it.meta.prefix()) != "" {
+		proven := false
+		if it.unmanagedRead != nil {
+			rows, err = it.unmanagedRead.read(ctx, keys)
+		} else if pipelined {
+			rows, proven, err = it.store.fetchSnapshotVisibleLeased(ctx, it.meta, keys, it.fetch)
+		} else if snapshotOf(ctx) != nil && snapshotDataID(it.meta.prefix()) != "" {
 			rows, err = it.store.fetchSnapshotVisible(ctx, it.meta, keys, it.fetch)
 		} else {
 			rows, err = fetch(ctx, keys, it.fetch)
@@ -952,17 +1462,30 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := it.store.checkKeys(ctx, it.meta, false); err != nil {
-			return nil, nil, err
+		if !proven {
+			if err := it.store.checkKeys(ctx, it.meta, false); err != nil {
+				return nil, nil, err
+			}
 		}
 		it.directOffset = end
 		return it.keep(keys, rows)
 	}
 
+	if it.cur != nil && it.cur.inputs != nil {
+		return it.nextManagedInputs(ctx)
+	}
+
 	if err := it.checkReadiness(ctx); err != nil {
 		return nil, nil, err
 	}
-	page, err := it.cur.next(ctx)
+	var page []aggRow
+	var keys []string
+	var err error
+	if it.cur.keyOnly {
+		keys, err = it.cur.nextKeys(ctx)
+	} else {
+		page, err = it.cur.next(ctx)
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, nil, err
 	}
@@ -972,7 +1495,9 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 	if err != nil {
 		return nil, nil, err
 	}
-	keys := make([]string, len(page))
+	if !it.cur.keyOnly {
+		keys = make([]string, len(page))
+	}
 	for i, r := range page {
 		if !it.unmanagedHashFetch && !it.exists(r) {
 			page[i] = nil // deleted after the index matched it
@@ -984,7 +1509,56 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 		}
 	}
 	if it.unmanagedHashFetch {
-		fetched, err := it.store.fetchKeyRows(ctx, keys, nil)
+		if it.unmanagedRowPrefix != "" {
+			kept := keys[:0]
+			for _, key := range keys {
+				if !strings.HasPrefix(key, it.unmanagedRowPrefix) {
+					return nil, nil, errorf(adbc.StatusInvalidState, "unmanaged source index returned a key outside its registered prefix")
+				}
+				if unmanagedSearchRowKey(it.unmanagedRowPrefix, key) {
+					kept = append(kept, key)
+				}
+			}
+			keys = kept
+		}
+		if it.unmanagedRead != nil && it.projection != nil && it.projection.consumeUnmanaged != nil {
+			inputs, err := it.unmanagedRead.readInputs(ctx, keys)
+			if err != nil {
+				return nil, nil, err
+			}
+			if it.diagnostics != nil {
+				it.diagnostics.processed.Add(int64(len(inputs)))
+			}
+			var matched int64
+			for i, input := range inputs {
+				if input.values == nil && input.row == nil {
+					continue
+				}
+				if err := cancelled(ctx); err != nil {
+					return nil, nil, err
+				}
+				if input.values != nil {
+					err = it.projection.consumeUnmanaged(keys[i], input.values)
+				} else {
+					err = it.projection.consume(input.row)
+				}
+				if err != nil {
+					return nil, nil, err
+				}
+				matched++
+			}
+			if it.diagnostics != nil {
+				it.diagnostics.matched.Add(matched)
+			}
+			return nil, nil, nil
+		}
+		var fetched []aggRow
+		var err error
+		if it.unmanagedRead != nil {
+			fetched, err = it.unmanagedRead.read(ctx, keys)
+		} else {
+			fetched, err = it.store.fetchKeyRows(ctx, keys, nil)
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -993,7 +1567,7 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
 	if it.projection != nil && it.projection.consumeHash != nil && (it.hashFetch || it.projection.hashExclusive) {
 		return it.nextHashValues(ctx, keys)
 	}
-	if len(it.fetch) > 0 {
+	if len(it.fetch) > 0 || it.hashFetch {
 		// fetchRows includes __rowid, so a row deleted between the cursor
 		// lookup and HMGET is skipped, including rows with all NULL values.
 		chunk := pipelineChunk
@@ -1073,6 +1647,12 @@ func (it *scanIter) exists(r aggRow) bool {
 
 // close deletes the scan's cursor, if it is still open.
 func (it *scanIter) close(ctx context.Context) {
+	if it.livePartition != nil {
+		it.livePartition.close()
+	}
+	if it.liveScan != nil {
+		it.liveScan.close()
+	}
 	if it.flexUnmanaged != nil {
 		it.flexUnmanaged.close()
 	}
@@ -1082,6 +1662,12 @@ func (it *scanIter) close(ctx context.Context) {
 	}
 	it.delta = nil
 	it.candidates = nil
+	it.rejected = nil
+	if it.pool != nil {
+		it.recycle()
+		it.pool = nil
+	}
+	it.lent = nil
 	if it.prefetch != nil {
 		it.prefetch.close()
 		it.prefetch = nil
@@ -1109,9 +1695,42 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 	if it.ties != nil {
 		it.raw, it.kept = fetched, it.kept[:0]
 	}
+	// Decorrelated EXISTS / IN conjuncts of the residual read the inner
+	// groups of the whole page at once (probeSemiJoin), and correlated
+	// scalar aggregates the groups of its keys (probeScalar), before rows
+	// are kept.
+	var decoded []map[string]Value
+	lend := false
+	if it.pageProbes() {
+		decoded = make([]map[string]Value, len(fetched))
+		page := make([]map[string]Value, 0, len(fetched))
+		for i, raw := range fetched {
+			if raw == nil {
+				continue
+			}
+			vals, err := decodeRowCapacity(it.meta, raw, it.need, it.rowCapacity)
+			if err != nil {
+				return nil, nil, err
+			}
+			decoded[i] = vals
+			page = append(page, vals)
+		}
+		for _, sq := range it.semiProbes {
+			it.env.exec.probeSemiJoin(it.env.ctx, sq, page, it.env.types)
+		}
+		for _, site := range it.scalarSites {
+			it.env.exec.probeScalar(it.env.ctx, site, page, it.env)
+		}
+	} else {
+		it.recordSemiKeysetPage(len(fetched), false)
+		if it.pool != nil && it.transientEligible() {
+			lend = true
+			it.recycle()
+		}
+	}
 	for i, raw := range fetched {
 		if raw == nil {
-			if !it.meta.Unmanaged && snapshotOf(it.env.ctx) != nil && it.cur != nil {
+			if !it.meta.Unmanaged && !it.meta.Live && snapshotOf(it.env.ctx) != nil && it.cur != nil {
 				return nil, nil, errorf(adbc.StatusIO, "a row from the published snapshot cursor disappeared")
 			}
 			continue
@@ -1120,6 +1739,31 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 			return nil, nil, err
 		}
 		if it.projection != nil {
+			if it.projection.predicate != nil {
+				p := it.projection
+				if p.predicateRow == nil {
+					p.predicateRow = make([]Value, p.width)
+				}
+				if err := p.decodeInto(raw, p.predicateRow); err != nil {
+					return nil, nil, err
+				}
+				matched, err := p.predicate.matches()
+				if err != nil {
+					return nil, nil, invalidArg(err)
+				}
+				if !matched {
+					continue
+				}
+				if p.consumeMatched != nil {
+					if err := p.consumeMatched(); err != nil {
+						return nil, nil, err
+					}
+				} else {
+					p.rows = append(p.rows, append([]Value(nil), p.predicateRow...))
+				}
+				outKeys = append(outKeys, keys[i])
+				continue
+			}
 			if consume := it.projection.consume; consume != nil {
 				if err := consume(raw); err != nil {
 					return nil, nil, err
@@ -1140,9 +1784,14 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 				return nil, nil, err
 			}
 		}
-		vals, err := decodeRow(it.meta, raw, it.need)
-		if err != nil {
-			return nil, nil, err
+		var vals map[string]Value
+		if decoded != nil {
+			vals = decoded[i]
+		} else {
+			vals = it.rowMap()
+			if err := decodeRowInto(it.meta, raw, it.need, vals); err != nil {
+				return nil, nil, err
+			}
 		}
 		if it.residual != nil {
 			it.env.row = vals
@@ -1151,6 +1800,10 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 				return nil, nil, invalidArg(err)
 			}
 			if b, valid := truthy(ok); !valid || !b {
+				if decoded == nil {
+					// Only this loop saw the map: the next row reuses it.
+					it.rejected = vals
+				}
 				continue
 			}
 		}
@@ -1159,6 +1812,9 @@ func (it *scanIter) keep(keys []string, fetched []aggRow) ([]string, []map[strin
 		if it.ties != nil {
 			it.kept = append(it.kept, i)
 		}
+	}
+	if lend {
+		it.lent = append(it.lent, rows...)
 	}
 	if it.diagnostics != nil {
 		it.diagnostics.matched.Add(int64(len(outKeys)))
@@ -1193,7 +1849,7 @@ func loadsExactly(c columnMeta) bool {
 
 // scanMem filters an in-memory relation.
 func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value) ([]string, []map[string]Value, error) {
-	source := req.meta.mem
+	source := req.meta.memRows()
 	if req.meta.group != nil {
 		rows, err := e.groupedRows(ctx, req.meta.group, params)
 		if err != nil {
@@ -1227,6 +1883,7 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		source = rows
 	}
 	if req.meta.join != nil {
+		ctx = e.withProjectedJoinedExistsDemand(ctx, req.meta, req.where.residual)
 		need := maps.Clone(req.need)
 		if need == nil {
 			need = map[string]bool{}
@@ -1234,9 +1891,17 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		if req.where.residual != nil {
 			columnRefs(req.where.residual, need)
 		}
-		joined, err := e.runJoin(ctx, req.meta.join, need, params)
+		// A large snowflake streams its fact instead of materializing every
+		// intermediate join (TPC-H Q7/Q8/Q9 derived tables). The residual
+		// below is re-checked on its rows as on runJoin's.
+		joined, streamed, err := e.snowflakeJoinRows(ctx, req.meta.join, need, params)
 		if err != nil {
 			return nil, nil, err
+		}
+		if !streamed {
+			if joined, err = e.runJoin(ctx, req.meta.join, need, params); err != nil {
+				return nil, nil, err
+			}
 		}
 		source = joined
 	}
@@ -1244,11 +1909,45 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 		return req.meta.sourceKeys, source, nil
 	}
 	env := e.newEnv(ctx, req.meta.types(), params)
+	// Decorrelated EXISTS / IN conjuncts read the inner groups of a page of
+	// rows at once (probeSemiJoin), as scanned pages do (scanIter.keep). A
+	// join's rows are filtered here (TPC-H Q21).
+	probes := semiProbeSubqueries(req.where.residual)
+	sites := scalarProbeSites(req.where.residual)
+	reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env)
+	if reused == nil {
+		reused = e.reuseJoinedScalarMinimum(ctx, req.meta.join, req.where.residual, source, env)
+	}
+	if reused != nil && len(sites) == 1 && sites[0].sq == reused {
+		sites = nil
+	}
+	// Every outer key is known here. With Flex, a semi-join built whole for
+	// Flex alone reads only these keys' inner rows when that costs less
+	// (semijoin_flex_keyed.go, TPC-H Q21). Otherwise, one with more distinct
+	// keys than probing pays for is built once instead (#662).
+	projected := e.projectedSemiWitnesses(ctx, probes, source)
+	e.flexKeyedSemiJoins(ctx, probes, source, env.types)
+	for _, sq := range probes {
+		if !projected[sq] {
+			e.wholeBuildByCost(ctx, sq, source, env.types)
+		}
+	}
 	var keys []string
 	var rows []map[string]Value
 	for i, r := range source {
 		if err := cancelled(ctx); err != nil {
 			return nil, nil, err
+		}
+		if (len(probes) > 0 || len(sites) > 0) && i%semiProbePage == 0 {
+			page := source[i:min(i+semiProbePage, len(source))]
+			for _, sq := range probes {
+				if !projected[sq] {
+					e.probeSemiJoin(ctx, sq, page, env.types)
+				}
+			}
+			for _, site := range sites {
+				e.probeScalar(ctx, site, page, env)
+			}
 		}
 		env.row = r
 		ok, err := env.eval(req.where.residual)
@@ -1285,8 +1984,9 @@ func (e *executor) runSelect(ctx context.Context, plan *selectPlan, params []Val
 		if err != nil {
 			return nil, err
 		}
-		rows := make([][]Value, len(meta.mem))
-		for r, m := range meta.mem {
+		mem := meta.memRows()
+		rows := make([][]Value, len(mem))
+		for r, m := range mem {
 			rows[r] = make([]Value, len(meta.Columns))
 			for i, c := range meta.Columns {
 				rows[r][i] = m[c.Name]
@@ -1312,6 +2012,9 @@ func (e *executor) runSelect(ctx context.Context, plan *selectPlan, params []Val
 	}
 	if plan.aggregate {
 		return e.selectAggregate(ctx, plan, params)
+	}
+	if rows, handled, err := e.selectOrderedPrefix(ctx, plan, params); handled {
+		return rows, err
 	}
 	sc, err := e.prepareScan(ctx, plan, params)
 	if err != nil {
@@ -1346,7 +2049,10 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 	// guarantees as an overlay. Reuse that reader for ordinary row-local scans,
 	// avoiding bounded Search cursors and repeated capability/readiness probes.
 	// Only the request's copy changes; persisted descriptors and plans stay intact.
-	if snapshotOf(ctx) != nil && meta.SnapshotRows != nil && !meta.SnapshotOverlay &&
+	// Flex mode already reads such a baseline through exact directories, and an
+	// overlay there drops its Search terms (snapshotIndexable), so a filtered
+	// scan would read every row instead of its complete candidates (#831).
+	if snapshotOf(ctx) != nil && !e.store.flexEnabled() && meta.SnapshotRows != nil && !meta.SnapshotOverlay &&
 		len(meta.SnapshotSegments) == 0 && managedRowIDTable(meta) && !snapshotOwns(ctx, meta.prefix()) &&
 		len(meta.PendingCleanup) == 0 && plan.streamable() && len(plan.order) == 0 && plan.sel.Limit == nil {
 		copy := *meta
@@ -1371,7 +2077,7 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 	if plan.qualify != nil {
 		columnRefs(plan.qualify, req.need)
 	}
-	if len(meta.PendingCleanup) > 0 && wp.keys == nil && !meta.isMem {
+	if (meta.Live || len(meta.PendingCleanup) > 0) && wp.keys == nil && !meta.isMem {
 		for _, o := range plan.order {
 			columnRefs(o.expr, req.need)
 		}
@@ -1391,6 +2097,9 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 	// ORDER BY on indexed columns sorts inside the index; anything else is
 	// sorted by the driver after fetching.
 	indexSort := wp.keys == nil && !meta.isMem && !e.store.flexEnabled()
+	if meta.Live && len(plan.order) > 0 {
+		indexSort = false
+	}
 	var orderVisibility []snapshotIndexQuery
 	var nullOrderCols []columnMeta
 	var sortCols []columnMeta
@@ -1638,39 +2347,145 @@ func (e *executor) prepareScan(ctx context.Context, plan *selectPlan, params []V
 // selectScanned reads the rows prepareScan planned, then computes windows,
 // sorts, limits and evaluates the select list.
 func (e *executor) selectScanned(ctx context.Context, plan *selectPlan, sc selectScan, params []Value) ([][]Value, error) {
-	meta, sel, indexSort, pushLimit := plan.meta, plan.sel, sc.indexSort, sc.pushLimit
+	if rows, used, err := e.selectSharedCTERankNeighbors(ctx, plan, sc.req, params); used || err != nil {
+		return rows, err
+	}
+	if rows, handled, err := e.tryArrowFilteredSelect(ctx, plan, sc, params); handled {
+		return rows, err
+	}
+	if rows, used, err := e.arrowCandidateKeyCountRows(ctx, plan, sc.req.where, params); used || err != nil {
+		if err != nil {
+			return nil, err
+		}
+		sc.indexSort, sc.pushLimit = false, false
+		return e.selectRows(ctx, plan, sc, rows, nil, params)
+	}
+	if rows, handled, err := e.selectStreamedJoin(ctx, plan, sc, params); handled {
+		return rows, err
+	}
+	if rows, handled, err := e.selectPositional(ctx, plan, sc, params); handled {
+		return rows, err
+	}
 	_, rows, err := e.scan(ctx, sc.req, params)
 	if err != nil {
 		return nil, err
 	}
+	return e.selectRows(ctx, plan, sc, rows, nil, params)
+}
+
+// visitSelectRows calls visit with each row of plan's result, in the order
+// runSelect would return them. A plain SELECT on one stored table (see
+// streamable, with no ORDER BY, LIMIT or OFFSET) reads its index scan a
+// cursor page at a time and keeps no rows, so a large result costs only what
+// visit keeps: a semi-join's whole build of TPC-H Q21's 6M lineitem rows held
+// every decoded row first and needed more than 8 GB. Any other plan runs as
+// runSelect.
+func (e *executor) visitSelectRows(ctx context.Context, plan *selectPlan, params []Value, visit func([]Value) error) error {
+	sel := plan.sel
+	if !plan.streamable() || e.gpuRequested || plan.recursive != nil || len(plan.order) > 0 || sel.Limit != nil || sel.Offset != nil ||
+		sel.LimitExpr != nil || sel.OffsetExpr != nil || ctx.Value(retainedAllocationKey{}) != nil {
+		return visitRows(e.runSelect(ctx, plan, params))(visit)
+	}
+	if err := cancelled(ctx); err != nil {
+		return err
+	}
+	sc, err := e.prepareScan(ctx, plan, params)
+	if err != nil {
+		return err
+	}
+	req := sc.req
+	// The cases scan reads otherwise than through a cursor keep its path.
+	if req.where.none || req.meta.isMem || req.hashScan || req.meta.Live || len(req.meta.PendingCleanup) > 0 || req.where.keys != nil || req.late != nil {
+		return visitRows(e.selectScanned(ctx, plan, sc, params))(visit)
+	}
+	if handled, err := e.visitFlexParallelRows(ctx, plan, req, params, visit); handled {
+		return err
+	}
+	it, err := e.openScan(ctx, req, params)
+	if err != nil {
+		return err
+	}
+	defer it.close(ctx)
+	env := e.newEnv(ctx, plan.meta.types(), params)
+	for {
+		_, rows, err := it.next(ctx)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			env.row = r
+			vals, err := evalItems(env, plan.items)
+			if err != nil {
+				return err
+			}
+			if err := visit(vals); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// visitRows adapts a materialized result to visitSelectRows.
+func visitRows(rows [][]Value, err error) func(func([]Value) error) error {
+	return func(visit func([]Value) error) error {
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if err := visit(r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// selectRows is selectScanned after its scan: windows, sort, limit and the
+// select list over rows. keys, if set, are the rows' ORDER BY keys, already
+// evaluated in order (sortSpillSelect evaluates them while buffering).
+func (e *executor) selectRows(ctx context.Context, plan *selectPlan, sc selectScan, rows []map[string]Value, keys [][]Value, params []Value) ([][]Value, error) {
+	return e.selectRowSource(ctx, plan, sc, len(rows), func(i int) map[string]Value { return rows[i] }, keys, params)
+}
+
+// selectRowSource is the shared SELECT finishing pass. read is an indexed row
+// source and may reuse its row map while the evaluator consumes each value.
+func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc selectScan, n int,
+	read func(int) map[string]Value, keys [][]Value, params []Value) ([][]Value, error) {
+	meta, sel, indexSort, pushLimit := plan.meta, plan.sel, sc.indexSort, sc.pushLimit
+	var err error
 	env := e.newEnv(ctx, meta.types(), params)
-	if err := retainedAllocate(ctx, int64(len(rows)), int64(len(plan.order))*512+64); err != nil {
+	if err := retainedAllocate(ctx, int64(n), int64(len(plan.order))*512+64); err != nil {
 		return nil, err
 	}
 	// idx lists the rows to return, in order.
-	idx := make([]int, len(rows))
+	idx := make([]int, n)
 	for i := range idx {
 		idx[i] = i
 	}
-	setRow := func(i int) { env.row, env.winRow = rows[i], i }
+	setRow := func(i int) { env.row, env.winRow = read(i), i }
 	if plan.windowed() {
-		if idx, err = e.applyWindows(env, plan, len(rows), setRow); err != nil {
+		if idx, err = e.applyWindows(env, plan, n, setRow); err != nil {
 			return nil, err
 		}
 	}
 	if !indexSort && len(plan.order) > 0 {
-		keys := make([][]Value, len(rows))
-		for _, i := range idx {
-			if err := cancelled(ctx); err != nil {
-				return nil, err
-			}
-			setRow(i)
-			for _, o := range plan.order {
-				k, err := env.eval(o.expr)
-				if err != nil {
-					return nil, invalidArg(err)
+		if keys == nil {
+			keys = make([][]Value, n)
+			for _, i := range idx {
+				if err := cancelled(ctx); err != nil {
+					return nil, err
 				}
-				keys[i] = append(keys[i], k)
+				setRow(i)
+				for _, o := range plan.order {
+					k, err := env.eval(o.expr)
+					if err != nil {
+						return nil, invalidArg(err)
+					}
+					keys[i] = append(keys[i], k)
+				}
 			}
 		}
 		if err := sortSlice(ctx, idx, func(a, b int) bool { return lessKeys(keys[idx[a]], keys[idx[b]], plan.order) }); err != nil {
@@ -1744,15 +2559,17 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 		return nil, err
 	}
 	seen := map[string]bool{}
+	keyFor := setKeyEncoder()
 	out := make([][]Value, 0, len(rows))
 	for _, r := range rows {
 		if err := cancelled(ctx); err != nil {
 			return nil, err
 		}
-		key := rowKey(r[n:])
-		if len(plan.distinctOn) == 0 {
-			key = rowKey(r)
+		keyValues := r
+		if len(plan.distinctOn) != 0 {
+			keyValues = r[n:]
 		}
+		key := keyFor(keyValues)
 		if seen[key] {
 			continue
 		}
@@ -1765,18 +2582,87 @@ func (e *executor) runDistinct(ctx context.Context, plan *selectPlan, params []V
 // ---- aggregates ----
 
 func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
+	if rows, used, err := e.arrowCompactItemHaving(ctx, plan, params); used || err != nil {
+		return rows, err
+	}
+	if rows, used, err := e.arrowLeftJoinCounts(ctx, plan, params); used || err != nil {
+		return rows, err
+	}
+	if rows, used, err := e.reuseArrowJoinGroupedMembership(ctx, plan, params); used || err != nil {
+		return rows, err
+	}
 	meta := plan.meta
 	wp, err := e.planWhere(ctx, plan.sel.Where, meta, params)
 	if err != nil {
 		return nil, err
 	}
 	aggs := plan.aggregateCalls()
+	if len(aggs) == 0 {
+		if rows, used, err := e.compactJoinedSet(ctx, plan, params); used || err != nil {
+			return rows, err
+		}
+	}
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.partitionedAggregate(ctx, plan, wp, aggs, params, false)
+	groups, ok, err := e.compactFullJoinNullSums(ctx, plan, aggs)
+	if !ok && err == nil {
+		groups, ok, err = e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.arrowGroupedProjectedExists(ctx, plan, aggs, params)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.segmentUnionAverage(ctx, plan, wp, aggs, env, params)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.segmentUnionGroupedAggregate(ctx, plan, wp, aggs, params)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.segmentUnionJoinReduce(ctx, plan, wp, aggs, params)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.arrowSegmentRangeAggregate(ctx, plan, wp, aggs, params)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.managedSegmentPrefixMean(ctx, plan, aggs, env)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.managedSegmentPrefixAnti(ctx, plan, aggs, env)
+	}
+	if !ok && err == nil {
+		groups, ok, err = e.managedArrowAggregate(ctx, plan, wp, aggs, params)
+	}
 	if err != nil {
 		return nil, err
+	}
+	// Give eligible grouped Arrow reductions a chance before the client
+	// partitioner consumes the same scan. Unsupported plans still spill
+	// and merge through partitionedAggregate as before.
+	if !ok && len(plan.sel.GroupBy) != 0 {
+		groups, ok, err = e.arrowFixedAggregate(ctx, plan, wp, aggs, params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !ok && meta.join != nil {
+		var windowRows [][]Value
+		groups, ok, err = e.arrowStarAggregate(ctx, plan, wp, aggs, params, &windowRows)
+		capture := compactCapture(ctx, plan)
+		pairs := compactFullJoinCaptureFor(ctx, plan)
+		if err != nil || windowRows != nil || capture != nil && capture.result != nil || pairs != nil && pairs.result != nil {
+			return windowRows, err
+		}
+	}
+
+	if !ok {
+		groups, ok, err = e.partitionedAggregate(ctx, plan, wp, aggs, params, false)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if !ok {
 		groups, ok, err = e.indexAggregate(ctx, plan, wp, aggs)
@@ -1796,10 +2682,19 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	if err != nil {
 		return nil, err
 	}
+	var distinctFinish *compactDistinctAntiFinish
 	if !ok {
-		groups, err = e.driverAggregate(ctx, plan, wp, aggs, params)
+		driverCtx := ctx
+		distinctFinish = e.bindCompactDistinctAntiFinish(ctx, plan, aggs)
+		if distinctFinish != nil {
+			driverCtx = context.WithValue(ctx, compactDistinctAntiFinishKey{}, distinctFinish)
+		}
+		groups, err = e.driverAggregate(driverCtx, plan, wp, aggs, params)
 		if err != nil {
 			return nil, err
+		}
+		if distinctFinish != nil && distinctFinish.rows != nil {
+			return distinctFinish.rows, nil
 		}
 	}
 	if len(plan.outerAggs) > 0 {
@@ -1814,8 +2709,28 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		}
 	}
 
+	var distinctOutputStart time.Time
+	if distinctFinish != nil && distinctFinish.legacyUsed {
+		distinctOutputStart = time.Now()
+	}
 	kept := groups
+	var phase *arrowHashScanMetrics
+	var started time.Time
+	if meta.join != nil && plan.having != nil {
+		phase = nativeGroupPhaseMetrics(ctx)
+		if phase != nil && phase.nativeGroupMergeNanos.Load() == 0 {
+			phase = nil
+		}
+	}
 	if plan.having != nil {
+		if phase != nil {
+			started = time.Now()
+		}
+		e.reuseGroupedHavingSubtotal(ctx, plan, groups, params)
+		if phase != nil {
+			phase.nativeGroupSubtotalNanos.Add(time.Since(started).Nanoseconds())
+			started = time.Now()
+		}
 		kept = make([]aggGroup, 0, len(groups))
 		for _, g := range groups {
 			if err := cancelled(ctx); err != nil {
@@ -1829,6 +2744,10 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 			if b, ok := truthy(keep); ok && b {
 				kept = append(kept, g)
 			}
+		}
+		if phase != nil {
+			phase.nativeGroupHavingNanos.Add(time.Since(started).Nanoseconds())
+			started = time.Now()
 		}
 	}
 	// Window functions see one row per group, after HAVING.
@@ -1846,8 +2765,11 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	var out []aggregateOutput
 	top := aggregateTopK{order: plan.order}
 	k := aggregateTopLimit(plan, len(idx))
+	var scratch aggregateOutput
 	if k > 0 {
 		top.rows = make([]aggregateOutput, 0, k)
+		scratch.vals = make([]Value, 0, len(plan.items))
+		scratch.keys = make([]Value, 0, len(plan.order))
 	} else {
 		out = make([]aggregateOutput, 0, len(idx))
 	}
@@ -1856,7 +2778,7 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 			return nil, err
 		}
 		setRow(i)
-		row := aggregateOutput{ordinal: ordinal}
+		row := aggregateOutput{ordinal: ordinal, vals: scratch.vals[:0], keys: scratch.keys[:0]}
 		for _, it := range plan.items {
 			v, err := env.eval(it.expr)
 			if err != nil {
@@ -1874,9 +2796,13 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		if k == 0 {
 			out = append(out, row)
 		} else if len(top.rows) < k {
-			heap.Push(&top, row)
+			heap.Push(&top, aggregateOutput{ordinal: row.ordinal, vals: slices.Clone(row.vals), keys: slices.Clone(row.keys)})
 		} else if top.better(row, top.rows[0]) {
-			top.rows[0] = row
+			// The existing root owns these slices. Reuse them on replacement
+			// and keep the rejected candidate in scratch for the next group.
+			copy(top.rows[0].vals, row.vals)
+			copy(top.rows[0].keys, row.keys)
+			top.rows[0].ordinal = row.ordinal
 			heap.Fix(&top, 0)
 		}
 	}
@@ -1890,6 +2816,13 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	rows := make([][]Value, len(out))
 	for i, r := range out {
 		rows[i] = r.vals
+	}
+	if phase != nil {
+		phase.nativeGroupOutputNanos.Add(time.Since(started).Nanoseconds())
+	}
+	if distinctFinish != nil && distinctFinish.legacyUsed {
+		distinctFinish.metrics.compactDistinctAntiOutputNanos.Add(
+			(distinctFinish.legacyMaterialized + time.Since(distinctOutputStart)).Nanoseconds())
 	}
 	return rows, nil
 }
@@ -2009,10 +2942,25 @@ var indexReducers = map[string]string{
 	"BOOL_OR": "MAX", "BOOL_AND": "MIN", "EVERY": "MIN",
 }
 
+// Immutable managed BIGINT values may use the existing runtime exactness proofs:
+// every returned group/MIN/MAX must lie strictly inside (-2^53,2^53), and SUM
+// also requires non-NULL count times maximum magnitude below 2^53. Rounded groups
+// and sums fall back before any result escapes. Keep the general pushableType
+// contract unchanged: other callers lack these complete result checks, and live
+// unmanaged/application indexes have no immutable reducer proof.
+func runtimeExactBigIntAggregate(meta *tableMeta, col columnMeta, mode string) bool {
+	return mode == PushdownExact && managedRowIDTable(meta) && !meta.Unmanaged &&
+		col.Type.Kind == KindInt64 && col.Indexed && col.MissingThrough == 0 &&
+		!col.NaNs && col.inPipeline()
+}
+
 // indexAggregate computes GROUP BY / aggregates with FT.AGGREGATE over the
 // SORTABLE index fields. ok is false when the query cannot be answered
 // exactly by the index; the caller then aggregates in the driver.
 func (e *executor) indexAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func) ([]aggGroup, bool, error) {
+	if plan.meta.Live {
+		return nil, false, nil
+	}
 	if plan.meta.SnapshotOverlay {
 		return e.snapshotIndexAggregate(ctx, plan, wp, aggs)
 	}
@@ -2020,6 +2968,7 @@ func (e *executor) indexAggregate(ctx context.Context, plan *selectPlan, wp wher
 	if e.store.flexEnabled() || e.pushdown == PushdownNone || len(meta.PendingCleanup) > 0 || wp.residual != nil || wp.keys != nil || wp.none || meta.SnapshotOverlay || meta.isMem || len(plan.extraNeed) > 0 {
 		return nil, false, nil
 	}
+	runtimeBigIntProof := false
 	groupCols := make([]columnMeta, 0, len(plan.sel.GroupBy))
 	groupNames := map[string]bool{}
 	for _, g := range plan.sel.GroupBy {
@@ -2035,7 +2984,10 @@ func (e *executor) indexAggregate(ctx context.Context, plan *selectPlan, wp wher
 			return nil, false, nil
 		}
 		if !col.groupable(e.pushdown) {
-			return nil, false, nil
+			if !runtimeExactBigIntAggregate(meta, col, e.pushdown) {
+				return nil, false, nil
+			}
+			runtimeBigIntProof = true
 		}
 		// Postgres treats a repeated GROUP BY expression as one grouping key.
 		// SELECT DISTINCT is planned as GROUP BY its output expressions, so this
@@ -2100,7 +3052,10 @@ func (e *executor) indexAggregate(ctx context.Context, plan *selectPlan, wp wher
 			return nil, false, nil
 		}
 		if f.Name != "COUNT" && !col.pushable(e.pushdown) {
-			return nil, false, nil
+			if !runtimeExactBigIntAggregate(meta, col, e.pushdown) {
+				return nil, false, nil
+			}
+			runtimeBigIntProof = true
 		}
 		if (f.Name == "BOOL_OR" || f.Name == "BOOL_AND" || f.Name == "EVERY") && col.Type.Kind != KindBool {
 			return nil, false, nil
@@ -2157,6 +3112,12 @@ func (e *executor) indexAggregate(ctx context.Context, plan *selectPlan, wp wher
 	}
 	raw, err := e.store.aggregate(ctx, &aggRequest{index: meta.index(), query: wp.query, rowFilter: meta.rowFilter(), groupBy: pipeline(false)})
 	if err != nil {
+		// This optional BIGINT path used to aggregate in the driver. A server
+		// group cap must not turn an otherwise supported query into an error,
+		// including output casts outside the bounded tuple-plan subset.
+		if runtimeBigIntProof && aggregateGroupLimit(err) {
+			return nil, false, nil
+		}
 		return nil, false, err
 	}
 	// On a cluster, a shard whose rows of a group all lack the value sends
@@ -2179,7 +3140,7 @@ func (e *executor) indexAggregate(ctx context.Context, plan *selectPlan, wp wher
 	if lost {
 		raw, err = e.store.aggregate(ctx, &aggRequest{index: meta.index(), query: wp.query, rowFilter: meta.rowFilter(), groupBy: pipeline(true)})
 		if err != nil {
-			if strings.Contains(err.Error(), "Unknown function name 'case'") {
+			if runtimeBigIntProof && aggregateGroupLimit(err) || strings.Contains(err.Error(), "Unknown function name 'case'") {
 				return nil, false, nil
 			}
 			return nil, false, err
@@ -2291,8 +3252,31 @@ func (e *executor) indexAggregate(ctx context.Context, plan *selectPlan, wp wher
 // driverAggregate fetches the needed columns from the row HASHes and reduces
 // them in the driver.
 func (e *executor) driverAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, error) {
+	if groups, handled, err := e.unmanagedCountDistinct(ctx, plan, wp, aggs, params); handled {
+		return groups, err
+	}
+	if groups, handled, err := e.streamJoinedDistinctAnti(ctx, plan, aggs, params); handled {
+		return groups, err
+	}
 	if e.gpu != nil {
 		return e.serialDriverAggregate(ctx, plan, wp, aggs, params)
+	}
+	if groups, used, err := e.arrowGroupedMembership(ctx, plan, wp, aggs, params); used || err != nil {
+		return groups, err
+	}
+	if groups, handled, err := e.snapshotMetadataCount(ctx, plan, wp, aggs); handled {
+		return groups, err
+	}
+	if len(plan.sel.GroupBy) == 0 {
+		if groups, handled, err := e.arrowFixedAggregate(ctx, plan, wp, aggs, params); handled || err != nil {
+			return groups, err
+		}
+	}
+	if ctx.Value(arrowComputeKey{}) != nil && len(plan.sel.GroupBy) == 0 &&
+		len(aggregateRepresentativeNeed(plan, aggs)) == 0 && parallelAggregates(aggs, plan.meta.types()) {
+		if _, ok := bindArrowScalarPlan(plan.meta, wp, params, aggs); ok {
+			return e.serialDriverAggregate(ctx, plan, wp, aggs, params)
+		}
 	}
 	if groups, handled, err := e.parallelAggregate(ctx, plan, wp, aggs, params); handled {
 		return groups, err
@@ -2304,6 +3288,11 @@ func (e *executor) serialDriverAggregate(ctx context.Context, plan *selectPlan, 
 	e.diagnostics.setPhase("serial_aggregate")
 	meta := plan.meta
 	req := scanRequest{meta: meta, where: wp, need: maps.Clone(plan.extraNeed)}
+	req.streamJoin = streamingStarAggregate(plan, aggs)
+	streamRowsOwned := false
+	if req.streamJoin {
+		req.ownedRows = &streamRowsOwned
+	}
 	if req.need == nil {
 		req.need = map[string]bool{}
 	}
@@ -2358,63 +3347,101 @@ func (e *executor) serialDriverAggregate(ctx context.Context, plan *selectPlan, 
 
 	handled := false
 	if len(plan.sel.GroupBy) == 0 && len(repNeed) == 0 && parallelAggregates(aggs, types) {
-		handled, err = e.scanScalarAggregateValues(ctx, req, params, aggs, func(values []Value) error {
+		handled, err = e.arrowScalarAggregate(ctx, req, params, aggs, groups[""].accs)
+		if err != nil {
+			return nil, err
+		}
+		if !handled {
+			handled, err = e.scanScalarAggregateValues(ctx, req, params, aggs, func(values []Value) error {
+				if err := cancelled(ctx); err != nil {
+					return err
+				}
+				for i, acc := range groups[""].accs {
+					acc.add(values[i])
+				}
+				return nil
+			})
+		}
+	}
+	if !handled && len(plan.sel.GroupBy) > 0 {
+		handled, err = e.scanGroupedAggregateValues(ctx, req, params, plan.sel.GroupBy, aggs, repNeed, func(values []Value) error {
 			if err := cancelled(ctx); err != nil {
 				return err
 			}
-			for i, acc := range groups[""].accs {
-				acc.add(values[i])
+			n := len(plan.sel.GroupBy)
+			key := rowKey(values[:n])
+			g := groups[key]
+			if g == nil {
+				rep := make(map[string]Value, n)
+				for i, expr := range plan.sel.GroupBy {
+					rep[expr.(*ColumnRef).Name] = values[i]
+				}
+				g = newGroup(rep)
+				groups[key] = g
+				order = append(order, key)
+			}
+			for i, acc := range g.accs {
+				acc.add(values[n+i])
 			}
 			return nil
 		})
 	}
+	// addRow adds one row to its group. A transient row (transientAggregate)
+	// is valid only during the call, so a new group's representative is a
+	// copy of the entries it needs.
+	addRow := func(vals map[string]Value, transient bool) error {
+		if err := cancelled(ctx); err != nil {
+			return err
+		}
+		env.row = vals
+		// Values that compare equal are one group, as in Postgres ('1 mon'
+		// and '30 days', 0.0 and -0.0), and its first row represents it.
+		var key strings.Builder
+		for _, gexpr := range plan.sel.GroupBy {
+			v, err := env.eval(gexpr)
+			if err != nil {
+				return invalidArg(err)
+			}
+			writeKey(&key, v)
+		}
+		g, ok := groups[key.String()]
+		if !ok {
+			g = newGroup(vals)
+			groups[key.String()] = g
+			order = append(order, key.String())
+		}
+		inputs.nextRow()
+		for i, acc := range g.accs {
+			if root := inputs.roots[i]; root >= 0 {
+				v, err := inputs.value(root, vals)
+				if err != nil {
+					return invalidArg(err)
+				}
+				acc.add(v)
+			} else if err := acc.addRow(env); err != nil {
+				return invalidArg(err)
+			}
+		}
+		if !ok {
+			if transient {
+				g.rep = aggregateRepresentativeCopy(vals, repNeed)
+			} else {
+				// Native rows and proven stream callbacks own their maps.
+				// Prune only after all aggregate inputs; unmarked memory
+				// rows retain their original clone-before-prune behavior.
+				g.rep = aggregateRepresentativeRow(vals, repNeed, meta.isMem && !streamRowsOwned)
+			}
+		}
+		return nil
+	}
+	if !handled {
+		handled, err = e.transientAggregate(ctx, plan, aggs, &req, params, func(row map[string]Value) error { return addRow(row, true) })
+	}
 	if !handled {
 		err = e.scanPages(ctx, req, params, func(rows []map[string]Value) error {
 			for _, vals := range rows {
-				if err := cancelled(ctx); err != nil {
+				if err := addRow(vals, false); err != nil {
 					return err
-				}
-				env.row = vals
-				// Values that compare equal are one group, as in Postgres ('1 mon'
-				// and '30 days', 0.0 and -0.0), and its first row represents it.
-				var key strings.Builder
-				for _, gexpr := range plan.sel.GroupBy {
-					v, err := env.eval(gexpr)
-					if err != nil {
-						return invalidArg(err)
-					}
-					writeKey(&key, v)
-				}
-				g, ok := groups[key.String()]
-				if !ok {
-					g = newGroup(vals)
-					groups[key.String()] = g
-					order = append(order, key.String())
-				}
-				inputs.nextRow()
-				for i, acc := range g.accs {
-					if root := inputs.roots[i]; root >= 0 {
-						v, err := inputs.value(root, vals)
-						if err != nil {
-							return invalidArg(err)
-						}
-						acc.add(v)
-					} else if err := acc.addRow(env); err != nil {
-						return invalidArg(err)
-					}
-				}
-				if !ok {
-					// Redis scans own their freshly decoded maps. Prune only
-					// after aggregate inputs have been consumed; shared memory
-					// relations must keep their original rows for other scans.
-					if meta.isMem {
-						g.rep = maps.Clone(vals)
-					}
-					for name := range g.rep {
-						if !repNeed[name] {
-							delete(g.rep, name)
-						}
-					}
 				}
 			}
 			return nil
@@ -2472,23 +3499,81 @@ func (e *executor) matchRows(ctx context.Context, meta *tableMeta, alias string,
 	return e.scan(ctx, scanRequest{meta: meta, where: wp, need: need}, params)
 }
 
-// maxUnionTerms caps the number of values pushed down as an index union.
+// maxUnionTerms caps the number of values pushed down as an index union. On
+// RAM a union on a TAG key mirror may hold more (keyUnionLimit).
 const maxUnionTerms = 1000
+
+// flexDemandTerms caps a streamed join's fact key demand with Flex. There a
+// fact that Search cannot narrow is read whole from flash, which costs far
+// more than a larger union's per-term Search cost (#631), so the demand of
+// a selective dimension (TPC-H Q8's 1,333 parts) may still be pushed down.
+// Other unions, and every union without Flex, keep maxUnionTerms.
+const flexDemandTerms = 4096
+
+// demandTermLimit is the largest fact key demand starFactDimensionDemand
+// builds and unionTerm pushes down. A correlated subquery's streamed join
+// (outer set) keeps maxUnionTerms even with Flex: it runs once per distinct
+// set of outer values (subqueryRows), so its union's cost repeats for each.
+// TPC-H Q2's minimum supply cost runs for each of 747 parts; at SF1 on Flex
+// its 1,987-supplier demand made each run's Search calls take about 32 ms,
+// about 80 s in all, where each run's own part key selects four rows.
+func (e *executor) demandTermLimit() int {
+	if e.largeFactDemand() {
+		return flexDemandTerms
+	}
+	return maxUnionTerms
+}
+
+// largeFactDemand reports whether a streamed join's fact key demand may
+// exceed flexDemandTerms for a large fact (flexFactDemandLimit): with Flex,
+// outside a correlated subquery's streamed join (demandTermLimit).
+func (e *executor) largeFactDemand() bool {
+	return e.store != nil && e.store.flexEnabled() && e.outer == nil
+}
+
+// flexDemandTermsMax bounds a large fact's key demand with Flex. On the
+// TPC-DS SF1 Flex shard a union of n numeric point terms took about 0.2-0.3
+// ms of Search per term to count or fetch (16,384 terms: 3.6-4.2 s), while
+// customer_demographics' 1.92M rows took 9.7 s to read warm and far longer
+// from flash (TPC-DS Q18, which needs 7,062 of them).
+const flexDemandTermsMax = 16384
+
+// flexDemandRowsPerTerm is the fact rows a demand term must spare: one term
+// costs about as much Search time as reading 50-60 fact rows warm from the
+// RAM tier, and much less than reading them from flash.
+const flexDemandRowsPerTerm = 64
+
+// flexFactDemandLimit is the key demand a fact of factRows rows accepts from
+// a dimension of dimRows rows with Flex: above flexDemandTerms, up to
+// flexDemandTermsMax and factRows/flexDemandRowsPerTerm terms, while the
+// demand's expected candidates, a fact row per term for each dimension row
+// the fact has (factRows/dimRows, rounded up), fit the shared candidate
+// budget. A demand that selects more candidates than expected only costs its
+// Search evaluation before the fact is read whole, as without it.
+func flexFactDemandLimit(factRows, dimRows int64) int {
+	if factRows <= 0 || dimRows <= 0 {
+		return flexDemandTerms
+	}
+	fanout := factRows/dimRows + min(1, factRows%dimRows)
+	limit := min(int64(flexDemandTermsMax), factRows/flexDemandRowsPerTerm, flexSharedCandidates.rows/fanout)
+	return int(max(int64(flexDemandTerms), limit))
+}
 
 // unionTerm turns a membership predicate on an indexed column into a
 // RediSearch union query: numeric `(@c:[v v] | @c:[w w])` or TAG `@c:{a | b}`.
 // A semi-join (correlated EXISTS / IN) becomes one on its outer column, and
 // a row IN one per indexed column (rowInTerm). An OR whose every operand
 // requires `c = constant` (an IN list, also of rows: `(a = 1 AND b = 2) OR
-// (a = 3 AND b = 4)`) becomes a union for each such indexed column c.
+// (a = 3 AND b = 4)`) becomes a union for each such indexed column c. A
+// union holds at most maxUnionTerms values, or more on a TAG key mirror
+// (longKeyUnionQuery).
 func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *evalEnv) (string, bool, error) {
 	var col *ColumnRef
 	var values []Value
 	switch x := c.(type) {
 	case *Subquery:
 		if x.semi != nil && !x.Not {
-			q, ok := e.semiJoinTerm(ctx, x, meta)
-			return q, ok, nil
+			return e.semiJoinTerm(ctx, x, meta)
 		}
 		if x.Kind != SubqueryIn || x.Not || x.correlated {
 			return "", false, nil
@@ -2504,7 +3589,7 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 		if err != nil {
 			return "", false, err
 		}
-		if len(rows) > maxUnionTerms {
+		if len(rows) > keyTagUnionTermsMax {
 			return "", false, nil
 		}
 		col = ref
@@ -2526,10 +3611,48 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 			leaves = append(leaves, n)
 		}
 		flatten(x)
-		if len(leaves) > maxUnionTerms {
-			return "", false, nil
+		limit := maxUnionTerms
+		ranges := false
+		var tag keyTagDemand
+		if x.keyDemand {
+			// starFactDimensionDemand already applied each dimension's limit.
+			limit = e.demandTermLimit()
+			if e.largeFactDemand() {
+				limit = flexDemandTermsMax
+			}
+			ram := x.ramFactDemand && e.ramFactDemand(meta)
+			if ram {
+				limit = ramDemandTerms
+			}
+			ranges = ram || e.store != nil && e.store.flexEnabled()
+			if name := demandColumn(leaves); ranges && name != "" {
+				// With Flex, a demand on a column with a TAG key mirror is a
+				// TAG union (keyTagUnionQuery), and a large fact's may hold up
+				// to flexKeyTagTermsMax keys.
+				if cm, ok := meta.column(name); ok {
+					attr, tagged, err := e.store.keyTagIndexed(ctx, meta, cm)
+					if err != nil {
+						return "", false, err
+					}
+					if tagged {
+						tag = keyTagDemand{col: name, attr: attr, numeric: len(leaves) <= limit}
+						if e.largeFactDemand() {
+							limit = max(limit, flexKeyTagTermsMax)
+						}
+					}
+				}
+			}
 		}
-		return e.orUnionTerms(leaves, meta, env)
+		long := false
+		if len(leaves) > limit {
+			// A longer literal IN list may still be a union on a TAG key
+			// mirror (longKeyUnionQuery); a key demand may not.
+			if x.keyDemand || len(leaves) > keyTagUnionTermsMax {
+				return "", false, nil
+			}
+			long = true
+		}
+		return e.orUnionTerms(ctx, leaves, meta, env, ranges, tag, long)
 	default:
 		return "", false, nil
 	}
@@ -2537,14 +3660,21 @@ func (e *executor) unionTerm(ctx context.Context, c Expr, meta *tableMeta, env *
 	if !ok || !cm.Indexed || !simpleName(cm.field()) {
 		return "", false, nil
 	}
-	q, ok := unionQuery(cm, values, e.zone())
-	return q, ok, nil
+	if len(values) > maxUnionTerms {
+		return e.longKeyUnionQuery(ctx, meta, cm, values)
+	}
+	q, ok, _, err := e.keyUnionQuery(ctx, meta, cm, values)
+	return q, ok, err
 }
 
 // orUnionTerms is unionTerm for the operands of an OR: the columns c with a
 // conjunct `c = constant` in every operand, in the first operand's order,
-// each give a union of their constants if c is indexed.
-func (e *executor) orUnionTerms(leaves []Expr, meta *tableMeta, env *evalEnv) (string, bool, error) {
+// each give a union of their constants if c is indexed (keyUnionQuery, on a
+// managed column's TAG key mirror). ranges builds an integer column's union from runs
+// of consecutive keys (integerRunUnionQuery), or tag's column's on its TAG key
+// mirror (keyTagUnionQuery). long (more than maxUnionTerms leaves) builds only
+// the unions on TAG key mirrors that longKeyUnionQuery accepts.
+func (e *executor) orUnionTerms(ctx context.Context, leaves []Expr, meta *tableMeta, env *evalEnv, ranges bool, tag keyTagDemand, long bool) (string, bool, error) {
 	var cols []string
 	eqs := make([]map[string]Expr, len(leaves))
 	for j, leaf := range leaves {
@@ -2581,7 +3711,39 @@ func (e *executor) orUnionTerms(leaves []Expr, meta *tableMeta, env *evalEnv) (s
 			}
 			values[j] = v
 		}
-		if q, ok := unionQuery(cm, values, e.zone()); ok {
+		if long {
+			q, ok, err := e.longKeyUnionQuery(ctx, meta, cm, values)
+			if err != nil {
+				return "", false, err
+			}
+			if ok {
+				terms = append(terms, q)
+			}
+			continue
+		}
+		if !ranges {
+			q, ok, _, err := e.keyUnionQuery(ctx, meta, cm, values)
+			if err != nil {
+				return "", false, err
+			}
+			if ok {
+				terms = append(terms, q)
+			}
+			continue
+		}
+		build := integerRunUnionQuery
+		if tag.attr != "" && name == tag.col {
+			build = func(cm columnMeta, values []Value, z tzZone) (string, bool) {
+				if q, ok := keyTagUnionQuery(cm, tag.attr, values, z); ok {
+					return q, true
+				}
+				if !tag.numeric {
+					return "", false
+				}
+				return integerRunUnionQuery(cm, values, z)
+			}
+		}
+		if q, ok := build(cm, values, e.zone()); ok {
 			terms = append(terms, q)
 		}
 	}
@@ -2634,7 +3796,14 @@ func unionQuery(cm columnMeta, values []Value, z tzZone) (string, bool) {
 		q = fmt.Sprintf("@%s:{%s}", cm.field(), strings.Join(parts, " | "))
 	}
 	// Callers re-check the predicate on the rows, so the query may be wider.
-	q, _ = widenMissing(q, cm, func(m Value) bool {
+	q, _ = widenMissing(q, cm, equalsAny(values, z))
+	return q, true
+}
+
+// equalsAny reports whether a column's missing value m may equal one of
+// values (see widenMissing).
+func equalsAny(values []Value, z tzZone) func(Value) bool {
+	return func(m Value) bool {
 		for _, v := range values {
 			r, err := binaryOp("=", m, v, z)
 			if b, _ := truthy(r); err != nil || b {
@@ -2642,7 +3811,47 @@ func unionQuery(cm columnMeta, values []Value, z tzZone) (string, bool) {
 			}
 		}
 		return false
-	})
+	}
+}
+
+// integerRunUnionQuery is unionQuery for a streamed join's fact key demand
+// with Flex (unionTerm): on an integer column, each run of consecutive keys
+// becomes one range term `@c:[lo hi]`. On Flex a union costs about the same
+// per term, point or range, whatever the term matches: on SSB SF1 lineorder
+// about 0.55 s, so 1993's 365 dates take 7.5 s as 12 monthly ranges against
+// about 200 s as single keys. The ranges hold exactly the keys, so the query
+// matches the same rows, and the demand is still re-checked on every row.
+// Other columns, or keys that are not of the column's own type, keep
+// unionQuery's terms.
+func integerRunUnionQuery(cm columnMeta, values []Value, z tzZone) (string, bool) {
+	if !cm.Type.Kind.isInteger() {
+		return unionQuery(cm, values, z)
+	}
+	keys := make([]int64, 0, len(values))
+	for _, v := range values {
+		if v.Null {
+			continue
+		}
+		if v.T != cm.Type {
+			return unionQuery(cm, values, z)
+		}
+		keys = append(keys, v.I)
+	}
+	if len(keys) == 0 {
+		return unionQuery(cm, values, z)
+	}
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	var parts []string
+	for i := 0; i < len(keys); {
+		j := i
+		for j+1 < len(keys) && keys[j+1] == keys[j]+1 {
+			j++
+		}
+		parts = append(parts, fmt.Sprintf("@%s:[%d %d]", cm.field(), keys[i], keys[j]))
+		i = j + 1
+	}
+	q, _ := widenMissing("("+strings.Join(parts, " | ")+")", cm, equalsAny(values, z))
 	return q, true
 }
 

@@ -1,0 +1,20 @@
+{
+  "measured_driver_source_commit": "47040563dd51f3c4b7f18a0b032516d58333ff04",
+  "sha256": {
+    "benchmarks/table-modes/ec2-slide4/Dockerfile.client": "7ad7e462aa65f5ae491accd643b853b170f32cec21eae60af087ae7c2f4987e5",
+    "benchmarks/table-modes/ec2-slide4/config.example.json": "4bdf2f9eadffefb80cb433c0a9c893f6968e53f9e082c9a43837d5d922e6a5fd",
+    "benchmarks/table-modes/ec2-slide4/controller.py": "b9ea86d3419284295471637975da509584b86f172d789b1d58a5a687d8532334",
+    "benchmarks/table-modes/ec2-slide4/export.py": "b30c3f2c16f2dd8dc7ff137608a63cc61ea2832911c75212437476c336cfce14",
+    "benchmarks/table-modes/ec2-slide4/prepare.sh": "a1c7ad85a9343b61fecec5d722e0bff4fd24748dad7fc810c27a6e4b43b0e33b",
+    "benchmarks/table-modes/ec2-slide4/requirements.txt": "59a18cdcc592430b95fa2270bc6b67e03a0d59f7a5911a78f34e1e06ffe79d99",
+    "benchmarks/table-modes/ec2-slide4/run.sh": "8e1526c3dd60bd4d21ccb81a229c2f9efeb8f6a881012f76d17aedb78eb1d0f9",
+    "benchmarks/table-modes/run.py": "316af52b3fd603a714a07606c5acd5fa3c175b1bd17de01aae91fce36319e642",
+    "benchmarks/table-modes/scenarios.py": "792dd8d0a96ef530a146da610b02b3d19ec9c7714badae57df2243282eaabdf6",
+    "benchmarks/table-modes/slide4_live.py": "c93811750915b32d2d76ed6f22306c2a12219b5268f16a8754378c4eba5c0cc8",
+    "benchmarks/table-modes/slide4_live_report.py": "878e25c0f80f5027cfc5a8586e1e21156d11dae3c89c5dc573f0c2bb2848a838",
+    "benchmarks/table-modes/test_slide4_ec2.py": "fa5cfa892f80c534706a1fdc01b5645df7e65e4603ae9de065afb54db7f869af",
+    "benchmarks/table-modes/test_slide4_live_report.py": "10fa1c0ab3de6aa3014019036e6d741bd5448b815fbf7692fd13714874f98446",
+    "benchmarks/olap-release/ec2/runner.py": "6d4be62d556edfad694fb0f05cae6b5449314f2ec8650b00546aab3a8c3294e8",
+    "benchmarks/olap-release/ec2/dependency_proof.py": "f8f235ff4d41c142131000345f365e5028eb6d693546e914de7284e5508ea6e9"
+  }
+}

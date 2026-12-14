@@ -99,12 +99,15 @@ func (s *store) viewExists(ctx context.Context, schema, name string) (bool, erro
 // putView creates a view, or replaces one (CREATE OR REPLACE VIEW), which
 // keeps the comments of the view it replaces (see keepComments).
 func (s *store) putView(ctx context.Context, v *viewMeta) error {
-	if err := s.checkWritableSchema(v.Schema); err != nil {
+	if err := s.checkWritableSchema(ctx, v.Schema); err != nil {
+		return err
+	}
+	if err := s.refuseImplicitSystemSchema(ctx, v.Schema); err != nil {
 		return err
 	}
 	key := viewKey(v.Schema, v.Name)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if n, err := tx.Exists(ctx, metaKey(v.Schema, v.Name), sequenceKey(v.Schema, v.Name), sqlIndexKey(v.Schema, v.Name)).Result(); err != nil {
 				return err
 			} else if n > 0 {
@@ -159,7 +162,7 @@ func (s *store) putView(ctx context.Context, v *viewMeta) error {
 func (s *store) updateView(ctx context.Context, schema, name string, fn func(*viewMeta) error) error {
 	key := viewKey(schema, name)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			raw, err := tx.Get(ctx, key).Result()
 			if errors.Is(err, goredis.Nil) {
 				return viewNotFound(schema, name)
@@ -218,10 +221,10 @@ func (s *store) dropView(ctx context.Context, schema, name string, ifExists bool
 // do when a table is renamed. All keys are in the {meta} hash slot, so the
 // check and the rename are one transaction even on a cluster.
 func (s *store) renameView(ctx context.Context, schema, name string, to TableName) error {
-	if to.Catalog != "" && to.Catalog != catalogName {
+	if to.Catalog != "" && to.Catalog != schemaCatalog(schema) {
 		return errorf(adbc.StatusInvalidArgument, "catalog %q does not exist", to.Catalog)
 	}
-	if to.Schema != "" && to.Schema != schema && !(isTempAlias(to.Schema) && isTempSchema(schema)) {
+	if to.Schema != "" && to.Schema != displaySchema(schema) && !(isTempAlias(to.Schema) && isTempSchema(schema)) {
 		return errorf(adbc.StatusNotImplemented, "RENAME TO cannot move a view to another schema")
 	}
 	newName := to.Name
@@ -230,7 +233,7 @@ func (s *store) renameView(ctx context.Context, schema, name string, to TableNam
 	}
 	oldKey, newKey, tableKey := viewKey(schema, name), viewKey(schema, newName), metaKey(schema, newName)
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			raw, err := tx.Get(ctx, oldKey).Result()
 			if errors.Is(err, goredis.Nil) {
 				return viewNotFound(schema, name)
@@ -285,7 +288,7 @@ func (s *store) listViews(ctx context.Context, schema string) ([]string, error) 
 	if schema == foreignSchema {
 		return nil, nil
 	}
-	members, err := s.redis(ctx).SMembers(ctx, viewsKey(schema)).Result()
+	members, err := scanSet(ctx, s.redis(ctx), viewsKey(schema)).Result()
 	if err != nil {
 		return nil, wrapRedis(err, "failed to list views")
 	}
@@ -387,6 +390,9 @@ func (e *executor) runCreateView(ctx context.Context, st *CreateViewStmt, numPar
 		if st.Columns != nil {
 			n = st.Columns[i]
 		}
+		if c.Type.Alias == "void" {
+			return stateErrorf(stateTableDefinition, "column %q has pseudo-type void", n)
+		}
 		if c.Type.Kind == KindRecord && !c.Type.namedRecord() {
 			return pseudoTypeError(n)
 		}
@@ -406,8 +412,14 @@ func (e *executor) runCreateView(ctx context.Context, st *CreateViewStmt, numPar
 // lazyView is a simple view evaluated at scan time, with outer predicates
 // pushed into its base table.
 type lazyView struct {
-	plan  *selectPlan // the view body, bound to its base table
-	names []string    // view column names, one per plan item
+	plan        *selectPlan // the view body, bound to its base table
+	names       []string    // view column names, one per plan item
+	unionDemand bool        // guarded single-consumer UNION ALL projection tree
+	// streamOnly marks a derived UNION ALL that one aggregate reads: its
+	// branches stream as written, with no predicate pushed (streamedUnion).
+	streamOnly bool
+	// arrowJoinedUnionFourSums offers the guarded view to the native aggregate.
+	arrowJoinedUnionFourSums bool
 }
 
 // viewRelation plans a view referenced in FROM.
@@ -571,6 +583,27 @@ func substitute(e Expr, repl map[string]Expr) (Expr, bool) {
 // runView scans a lazy view: the view's WHERE plus every outer predicate
 // that can be rewritten over the base table run in the base table's index.
 func (e *executor) runView(ctx context.Context, lv *lazyView, outerWhere Expr, need map[string]bool, params []Value) ([]map[string]Value, error) {
+	if lv.streamOnly {
+		// Every row, as the materialized UNION held them; the caller
+		// re-checks its residual.
+		var out []map[string]Value
+		err := e.streamUnionRows(ctx, lv, params, func(rows []map[string]Value) error {
+			if err := retainedAllocate(ctx, int64(len(rows)), int64(len(lv.names))*512+128); err != nil {
+				return err
+			}
+			out = append(out, rows...)
+			return nil
+		})
+		return out, err
+	}
+	if lv.unionDemand {
+		// Only total, typed constraints cross this materialization boundary.
+		// The caller retains the complete original residual.
+		outerWhere = deferredUnionPredicate(lv, outerWhere)
+	}
+	if lv.unionDemand && lv.plan.setop != nil {
+		return e.runDeferredUnion(ctx, lv, outerWhere, need, params)
+	}
 	base := lv.plan.meta
 	repl := make(map[string]Expr, len(lv.names))
 	for i, it := range lv.plan.items {
@@ -587,6 +620,9 @@ func (e *executor) runView(ctx context.Context, lv *lazyView, outerWhere Expr, n
 				}
 			}
 		}
+	}
+	if lv.unionDemand && e.deferredLeftJoinSafe(ctx, lv.plan) {
+		base = deferredLeftJoinDemand(base, where)
 	}
 	wp, err := e.planWhere(ctx, where, base, params)
 	if err != nil {

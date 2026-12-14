@@ -61,7 +61,7 @@ func TestSnapshotWriteAdmissionWaitsForCompactionPublication(t *testing.T) {
 		}
 	}
 	observed := &snapshotAdmissionObserved{ready: make(chan struct{})}
-	s.client.AddHook(observed)
+	addTestHook(s.client, observed)
 	ctx, cancel := context.WithTimeout(h.ctx, 2*time.Second)
 	defer cancel()
 	type answer struct {
@@ -130,7 +130,7 @@ func TestSnapshotSQLAdmissionWaitsForFullLineageWithoutReplay(t *testing.T) {
 	}
 	s := snapshotTestStore(t, raw)
 	counter := &snapshotDeltaWrites{prefixes: map[string]bool{}, indexes: map[string]bool{}}
-	s.client.AddHook(counter)
+	addTestHook(s.client, counter)
 	s.startSnapshotCompactor(newClientConfig(raw.Options()), timeouts{read: 5 * time.Second, write: 5 * time.Second, dial: 5 * time.Second})
 	defer s.stopSnapshotCompactor()
 	parsed, err := ParseScript("UPDATE t SET v=v+1 WHERE id=1")
@@ -186,7 +186,7 @@ func TestSnapshotAdmissionSocketTimeoutClassification(t *testing.T) {
 			h, raw, _ := newSnapshotHarness(t)
 			s := snapshotTestStore(t, raw)
 			hook := &snapshotAdmissionSocketTimeout{deadline: deadline}
-			s.client.AddHook(hook)
+			addTestHook(s.client, hook)
 			ctx, cancel := context.WithTimeout(h.ctx, 2*time.Second)
 			defer cancel()
 			_, pin, err := s.acquireSnapshot(ctx, true)

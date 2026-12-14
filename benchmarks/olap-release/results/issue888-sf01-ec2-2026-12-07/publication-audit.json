@@ -1,0 +1,25 @@
+{
+  "publication_files_checked": 1387,
+  "json_and_jsonl_files_parsed": 97,
+  "private_value_scan_passed": true,
+  "local_markdown_file_links_checked": true,
+  "production_go_sources_match_measured_revision": true,
+  "driver_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+  "native_validated_executions": 6432,
+  "primary_native_validated_executions": 4288,
+  "pre_upgrade_native_validated_executions": 2144,
+  "verified_native_dependency_proofs": 9,
+  "actual_tcp_timed_trials": 72,
+  "actual_tcp_fresh_memory_trials": 72,
+  "go_profile_executions": 36,
+  "primary_go_profile_executions": 24,
+  "pre_upgrade_go_profile_executions": 12,
+  "supplemental_memory_executions": 24,
+  "memory_test_sha256": "759c6444f9bcd840af6256fdf93a50cc287dca669778d2d53238919830690f22",
+  "software_top_level_tests": {
+    "PASS": 1816,
+    "SKIP": 467,
+    "FAIL": 0
+  },
+  "owned_instances_verified_terminated": 3
+}

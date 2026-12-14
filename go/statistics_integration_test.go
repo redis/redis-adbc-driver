@@ -113,7 +113,7 @@ func TestStatisticsReadOnlyPermissions(t *testing.T) {
 	t.Cleanup(func() { a.exec("DROP TABLE IF EXISTS " + table) })
 	const user = "it_acl_statistics"
 	a.user(user, append(a.readOnlyCommands(), "+ft.info", "%R~adbc:*", "%R~public:*")...)
-	worker := a.connect(user, nil)
+	worker := a.connectReader(user, nil)
 	stats := worker.conn.(adbc.ConnectionGetStatistics)
 	filter := table
 	r, err := stats.GetStatistics(a.ctx, nil, nil, &filter, true)
@@ -126,11 +126,7 @@ func TestStatisticsReadOnlyPermissions(t *testing.T) {
 		t.Fatal(r.Err())
 	}
 	r.Release()
-	if err := a.eachNode(func(n *goredis.Client) error {
-		return n.Do(a.ctx, "ACL", "SETUSER", user, "-ft.search").Err()
-	}); err != nil {
-		t.Fatal(err)
-	}
+	a.setRules(user, "-ft.search")
 	// Redis command denials use the shared I/O wrapper, preserving NOPERM.
 	// Require that denial, not just any error, and never accept a result reader.
 	r, err = stats.GetStatistics(a.ctx, nil, nil, &filter, true)
@@ -232,7 +228,13 @@ func (h *statisticsReadHook) matches(cmd goredis.Cmder) bool {
 	if h.approximate {
 		return cmd.Name() == "ft.search" && h.indexes[fmt.Sprint(args[1])]
 	}
-	return cmd.Name() == "hmget" && h.prefixes[snapshotRowPrefix(fmt.Sprint(args[1]))]
+	keys, _ := hashReadTestSelectors(cmd)
+	for _, key := range keys {
+		if h.prefixes[snapshotRowPrefix(key)] {
+			return true
+		}
+	}
+	return false
 }
 func (h *statisticsReadHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
@@ -297,9 +299,9 @@ func statisticsHookedTransport(t *testing.T, h *sqlHarness, hook goredis.Hook) (
 	}
 	// Search uses the maintenance client; row fetches use the execution client.
 	// The background compactor owns a separate pool.
-	impl.store.client.AddHook(hook)
+	addTestHook(impl.store.client, hook)
 	ctx, transport := impl.executionContext(h.ctx, &impl.streams)
-	transport.client.AddHook(hook)
+	addTestHook(transport.client, hook)
 	t.Cleanup(transport.finish)
 	return ctx, impl
 }

@@ -1,0 +1,8 @@
+duckdb==2.0.1
+pyarrow==26.0.1
+adbc-driver-manager==1.13.0
+adbc-driver-postgresql==1.13.0
+clickhouse-connect==1.14.0
+sqlglot==30.38.0
+psycopg[binary]==3.3.9
+redis==8.2.0

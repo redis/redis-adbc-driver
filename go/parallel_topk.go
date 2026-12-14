@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -73,10 +74,14 @@ func (e *executor) parallelSelectTopK(ctx context.Context, plan *selectPlan, sc 
 	if e.workerGrant != nil {
 		e.workerGrant.Store(int64(workers))
 	}
+	late := sc.req.late
+	// The pinned published row set cannot change between ranking and fetch.
+	// Mutable inputs still check existence before consuming any heap slot.
+	deferProjection := late != nil && e.publishedJoinSource(ctx, meta)
 	e.diagnostics.setPhase("parallel_select_topk")
 	e.diagnostics.setPlan(map[string]any{"kind": "parallel_select_topk", "workers": workers,
 		"partition_rows": aggregatePartitionRows, "residual": sc.req.where.residual, "sql_limit": plan.sel.Limit,
-		"sql_offset": plan.sel.Offset})
+		"sql_offset": plan.sel.Offset, "batched_projection": deferProjection})
 	// prepareScan may have reduced req.need to residual inputs for late
 	// projection. Workers need the sort inputs while scanning, but fetch late
 	// output fields only when a row can enter the heap. A wide SELECT * must
@@ -89,6 +94,7 @@ func (e *executor) parallelSelectTopK(ctx context.Context, plan *selectPlan, sc 
 		columnRefs(o.expr, need)
 	}
 
+	statement := ctx
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	jobs := make(chan int64)
@@ -103,6 +109,7 @@ func (e *executor) parallelSelectTopK(ctx context.Context, plan *selectPlan, sc 
 			local.cache = newExecCache()
 			env := local.newEnv(ctx, meta.types(), params)
 			ordinal := 0
+			keys := make([]Value, len(plan.order))
 			for lo := range jobs {
 				hi := min(last, lo+aggregatePartitionRows-1)
 				where := partitionWhere(sc.req.where, lo, hi, hi == last)
@@ -116,19 +123,24 @@ func (e *executor) parallelSelectTopK(ctx context.Context, plan *selectPlan, sc 
 							return err
 						}
 						env.row = vals
-						row := aggregateOutput{ordinal: ordinal}
+						row := aggregateOutput{ordinal: ordinal, keys: keys}
 						ordinal++
-						for _, o := range plan.order {
+						for i, o := range plan.order {
 							v, err := env.eval(o.expr)
 							if err != nil {
 								return invalidArg(err)
 							}
-							row.keys = append(row.keys, v)
+							keys[i] = v
 						}
 						if len(tops[w].rows) == k && !tops[w].better(row, tops[w].rows[0]) {
 							continue
 						}
-						if late := sc.req.late; late != nil {
+						if deferProjection {
+							row.vals = []Value{vals[rowIDField]}
+							retainTopKKeys(&tops[w], row, k)
+							continue
+						}
+						if late != nil {
 							key := meta.prefix() + strconv.FormatInt(vals[rowIDField].I, 10)
 							fetch := local.store.fetchRows
 							if meta.SnapshotOverlay {
@@ -154,7 +166,7 @@ func (e *executor) parallelSelectTopK(ctx context.Context, plan *selectPlan, sc 
 							return evalErr
 						}
 						row.vals = values
-						retainTopK(&tops[w], row, k)
+						retainTopKKeys(&tops[w], row, k)
 					}
 					return nil
 				})
@@ -175,8 +187,8 @@ dispatch:
 	}
 	close(jobs)
 	wg.Wait()
-	if cause := context.Cause(ctx); cause != nil {
-		return nil, true, cause
+	if err := poolErr(statement, ctx); err != nil {
+		return nil, true, err
 	}
 
 	merged := aggregateTopK{order: plan.order}
@@ -192,9 +204,49 @@ dispatch:
 		return nil, true, err
 	}
 	kept := applyLimit(merged.rows, plan.sel.Offset, plan.sel.Limit)
+	if deferProjection && len(kept) != 0 {
+		out, err := e.projectTopKWinners(ctx, plan, meta, late, kept, params)
+		return out, true, err
+	}
 	out = make([][]Value, len(kept))
 	for i, row := range kept {
 		out[i] = row.vals
 	}
 	return out, true, nil
+}
+
+func (e *executor) projectTopKWinners(ctx context.Context, plan *selectPlan, meta *tableMeta, late *lateProjection, rows []aggregateOutput, params []Value) ([][]Value, error) {
+	keys := make([]string, len(rows))
+	for i, row := range rows {
+		keys[i] = meta.prefix() + strconv.FormatInt(row.vals[0].I, 10)
+	}
+	var fetched []aggRow
+	var err error
+	if meta.SnapshotOverlay {
+		fetched, err = e.store.fetchSnapshotVisible(ctx, meta, keys, late.fields)
+	} else {
+		fetched, err = e.store.fetchRows(ctx, keys, late.fields)
+	}
+	if err != nil {
+		return nil, err
+	}
+	env := e.newEnv(ctx, meta.types(), params)
+	out := make([][]Value, len(rows))
+	for i, raw := range fetched {
+		if raw == nil {
+			return nil, errorf(adbc.StatusIO, "published result row is missing during top-N projection")
+		}
+		if err := cancelled(ctx); err != nil {
+			return nil, err
+		}
+		env.row, err = decodeRow(meta, raw, late.need)
+		if err != nil {
+			return nil, err
+		}
+		out[i], err = evalItems(env, plan.items)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

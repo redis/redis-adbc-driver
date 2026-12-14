@@ -1,0 +1,125 @@
+{
+  "driver_source_commit": "47040563dd51f3c4b7f18a0b032516d58333ff04",
+  "cases": {
+    "point_read": {
+      "managed": {
+        "value": 2.9890404999999998,
+        "unit": "ms",
+        "measured_trials": 3,
+        "observations": 96,
+        "min": 2.668686,
+        "max": 9.565871,
+        "p95": 3.872358
+      },
+      "unmanaged": {
+        "value": 2.87234,
+        "unit": "ms",
+        "measured_trials": 3,
+        "observations": 96,
+        "min": 2.528135,
+        "max": 9.852684,
+        "p95": 3.132304
+      },
+      "live": {
+        "value": 2.6869705,
+        "unit": "ms",
+        "measured_trials": 3,
+        "observations": 96,
+        "min": 2.379289,
+        "max": 8.153402,
+        "p95": 3.410734
+      },
+      "redis_py": {
+        "value": 0.199602,
+        "unit": "ms",
+        "measured_trials": 3,
+        "observations": 96,
+        "min": 0.177808,
+        "max": 3.730426,
+        "p95": 0.237082
+      }
+    },
+    "full_scan": {
+      "managed": {
+        "value": 5.912136212999997,
+        "unit": "s",
+        "measured_trials": 6,
+        "observations": 6,
+        "min": 5.897045245999834,
+        "max": 5.967595901000095,
+        "p95": 5.967595901000095
+      },
+      "unmanaged": {
+        "value": 11.661224958500043,
+        "unit": "s",
+        "measured_trials": 6,
+        "observations": 6,
+        "min": 11.633850567000081,
+        "max": 11.72246679300008,
+        "p95": 11.72246679300008
+      },
+      "live": {
+        "value": 13.082648595999899,
+        "unit": "s",
+        "measured_trials": 6,
+        "observations": 6,
+        "min": 13.061273243999949,
+        "max": 13.123453202000064,
+        "p95": 13.123453202000064
+      },
+      "redis_py": {
+        "value": 18.716261638499986,
+        "unit": "s",
+        "measured_trials": 6,
+        "observations": 6,
+        "min": 18.658549303999962,
+        "max": 18.749076509999895,
+        "p95": 18.749076509999895
+      }
+    },
+    "sql_insert": {
+      "managed": {
+        "value": 7.656239090999861,
+        "unit": "s",
+        "measured_trials": 3,
+        "observations": 3,
+        "min": 7.615002237999988,
+        "max": 7.783645505999857,
+        "p95": 7.783645505999857
+      },
+      "unmanaged": {
+        "value": 6.106869071999881,
+        "unit": "s",
+        "measured_trials": 3,
+        "observations": 3,
+        "min": 6.10397435699997,
+        "max": 6.1167321769999035,
+        "p95": 6.1167321769999035
+      },
+      "live": {
+        "value": 11.607988080000041,
+        "unit": "s",
+        "measured_trials": 3,
+        "observations": 3,
+        "min": 11.595862035999971,
+        "max": 11.632161562999954,
+        "p95": 11.632161562999954
+      },
+      "redis_py": {
+        "value": 4.774552689000075,
+        "unit": "s",
+        "measured_trials": 3,
+        "observations": 3,
+        "min": 4.772640995000074,
+        "max": 4.812385833999997,
+        "p95": 4.812385833999997
+      }
+    }
+  },
+  "validated_trials": 60,
+  "warmup_trials": 12,
+  "measured_trials": 48,
+  "point_results_validated": 512,
+  "caller_retries": 0,
+  "exact_arrow_types_and_complete_values_checked": true
+}

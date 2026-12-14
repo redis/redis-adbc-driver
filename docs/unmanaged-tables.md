@@ -44,6 +44,21 @@ The mode option is also available on a connection; set it before enabling
 index names. Quote punctuation, for example `redis_foreign."idx:users"`.
 Multiple source prefixes and index FILTER membership are respected.
 
+By default, opening the connection registers every application index that has
+no registration yet. A caller that reads one index can add
+`"adbc.redis.foreign_indexes_discovery": "reference"` to register only the
+`redis_foreign` tables its statements name, when they first run, or `"existing"`
+to read existing registrations and write nothing. See
+[when indexes are registered](driver-reference.md#when-indexes-are-registered).
+
+Native filtered indexes on tested Software RAM and Flex builds can omit
+application keys containing a zero byte, including after TTL notifications.
+The HASH can still exist and satisfy the FILTER. Complete filtered-index
+inclusion is not guaranteed for these keys; use NUL-free application key names
+when that inclusion is required. Reads follow native membership and do not
+repair the application index. See the
+[native controls and affected configurations](sdlc/changes/defaults-and-binary-membership/validation.md#native-search-investigation-559).
+
 Foreign column inference samples up to 128 source HASHes and includes indexed
 attributes. Incompatible values outside the sample can fail a query. Explicit
 `adbc.redis.foreign_indexes_refresh=true` refreshes registered schema and source
@@ -54,7 +69,9 @@ Changing the registered source identity (its index name or primary prefix)
 requires dropping the old registration first.
 
 Existing tables cannot silently switch modes. DROP the old table/registration
-first or choose another destination. Managed foreign imports remain read-only;
+first or choose another destination. Discovery leaves a foreign registration in
+the other mode as it is instead of failing the connection; statements that name
+it fail with `ownership mode differs`. Managed foreign imports remain read-only;
 unmanaged foreign registrations permit source DML.
 
 ## Read and write the original keys
@@ -62,14 +79,20 @@ unmanaged foreign registrations permit source DML.
 ```sql
 SELECT __key, name, age FROM users;
 INSERT INTO users (__key, name, age) VALUES ('app:user:42', 'Ada', 37);
+INSERT INTO users (name, age) VALUES ('Grace', 38) RETURNING __key;
 UPDATE users SET age = age + 1 WHERE __key = 'app:user:42';
 DELETE FROM users WHERE __key = 'app:user:42';
 DROP TABLE users;
 ```
 
 `__key` identifies the original Redis key and is excluded from `SELECT *`.
-INSERT requires a new explicit key in the registered source prefixes; an
-existing key is refused. UPDATE preserves unrelated HASH fields and supported
+SQL INSERT generates a fresh key using
+`<registered-prefix> || GEN_RANDOM_UUID()::TEXT` per row when `__key` is omitted
+or supplied as DEFAULT, including INSERT SELECT. Foreign indexes with multiple
+prefixes use the registration's primary prefix. Explicit keys must be new and
+within the registered source prefixes; explicit NULL and existing keys are
+refused. Use `RETURNING __key` to retrieve generated keys. Arrow ingestion still
+requires explicit keys. UPDATE preserves unrelated HASH fields and supported
 text encodings; it does not recreate an expired/deleted HASH. Setting a HASH's
 last field to NULL is refused because Redis would delete the row. DELETE
 removes the source HASH, including its unmodeled fields, and skips a key that
@@ -79,7 +102,17 @@ For foreign indexes, INSERT is supported only without an index FILTER. UPDATE
 and DELETE use the source index's membership, including filters and multiple
 prefixes. Writes can change index membership according to the application
 index's normal behavior. Native Redis ACLs must permit the required source
-reads/writes and scripts; registration does not grant source-key access.
+reads/writes and scripts; registration does not grant source-key access. In
+[Flex mode](#redis-software-flex), UPDATE's size check also needs HEXISTS,
+HSCAN and HSTRLEN (with FCALL_RO for the check before writing).
+
+Outside Flex mode, the driver's [writer profile](driver-reference.md#acl-users)
+plus the source key pattern (for example `~app:*`) is enough for INSERT, UPDATE
+and DELETE on adopted and foreign tables, including UPDATE by a predicate:
+rows are found through the application's index, so `+scan` is not needed. A
+[read-only user](driver-reference.md#acl-users) is refused with
+`restricted snapshot reader cannot acquire a writer lease`, and the source
+HASHes stay unchanged. Verified on Redis Software 8.8 without the Cluster API.
 
 DROP removes only the table registration. Source HASHes, TTLs and Search indexes
 remain application-owned and survive managed sweep/compaction. Foreign indexes
@@ -110,7 +143,7 @@ There is no unmanaged publication step: each accepted row becomes visible as it
 is written.
 It does not create managed generations, acquire the managed Arrow append gate,
 or freeze application data. Existing HASHes, unrelated fields and TTLs are not
-overwritten. INSERT through filtered foreign indexes, Arrow `replace`, shared
+overwritten. INSERT through filtered foreign indexes, shared
 read snapshots and retained/staged writes are unsupported.
 Schema-level refusals occur before consuming the stream; row values and keys
 are validated as each conversion slice is reached.
@@ -123,7 +156,10 @@ Go ExecuteUpdate/ExecuteQuery also return that count with the error. This is a
 **lower bound**, since a lost reply can hide applied rows in a submitted pipeline.
 The count includes all acknowledged successes and need not describe a contiguous
 prefix of input. INSERT uses pipelines of at most 128 single-key scripts with a
-1 MiB request target and a 64 MiB single-row ceiling. After a conflict,
+1 MiB request target and a 64 MiB single-row ceiling
+(24 MiB in [Flex mode](redis-flex.md#capabilities-and-scope), which also
+refuses a row whose HASH would reach 8 MiB; see [below](#redis-software-flex)).
+After a conflict,
 cancellation or lost reply, already-submitted rows may still apply; no further
 pipeline is submitted. The original ADBC status and SQLSTATE are retained. Failures before target resolution or
 unsupported-operation admission may have the usual unknown count instead of a
@@ -158,8 +194,9 @@ with conn.cursor() as cursor:
 `create` requires an unused table name, an empty prefix across all key types
 (including nested keys), and an unused index name. The Arrow schema defines the
 public fields and SQL types; `__key` is input-only. The driver creates a minimal
-application-owned Search index for row discovery: one `TAG NOINDEX` attribute,
-no hidden row-ID fields, and no field indexes for predicate pushdown. Creation
+application-owned Search index for row discovery: one `TAG NOINDEX` attribute
+(in Flex mode, a `TAG` attribute on `__adbc_membership`, a field that no row
+has, since Search on Flex refuses `NOINDEX`), no hidden row-ID fields, and no field indexes for predicate pushdown. Creation
 uses `SKIPINITIALSCAN` and rechecks prefix emptiness after index creation, so a
 concurrent row that might have missed indexing causes refusal before registration
 or input consumption. SQL
@@ -186,8 +223,25 @@ creation; the empty-prefix check does not freeze application activity.
 The statement option persists until cleared. Set it to the empty string before
 reusing the statement to create a managed table. With no source option, new Arrow
 tables use the managed default. Temporary/virtual targets, retained preparation
-and staged writes are unsupported. Arrow `replace` remains deferred in
-[issue #399](https://github.com/redis/redis-adbc-driver/issues/399).
+and staged writes are unsupported. Destructive `replace` requires the separate
+[dedicated replacement contract](unmanaged-arrow-replace.md); registration alone
+never authorizes replacement.
+
+### Replace a dedicated unmanaged collection
+
+For a dedicated prefix/index with all application and SQL writers stopped, an
+explicit `unmanaged_source.replace` consent can replace both public schema and
+source rows. It deletes old HASHes (including unmodeled fields), discards their
+TTLs, resets only the named Search index to a membership index and streams new
+complete persistent HASHes with explicit `__key` values. Shared/nested scopes,
+foreign registrations, FILTERs and multi-prefix indexes are refused. The initial
+and final inventories each have a 100,000-key / 64 MiB bound. Input key tracking
+has the same bounds; exceeding a limit stops the call.
+
+This is a direct destructive operation with partial visibility and failure, with
+no rollback or automatic replay. Managed replacement instead publishes schema
+and data atomically. Read the [option example, phases, error details and recovery
+procedure](unmanaged-arrow-replace.md) before selecting unmanaged replacement.
 
 ## Consistency and supported operations
 
@@ -199,9 +253,15 @@ and SQL rechecks the complete predicate against current HASH values. Other
 attribute types and text encodings retain client evaluation. Source indexing lag
 can affect predicate candidate discovery as well as membership. Vanished/non-HASH
 keys are skipped when fetching live HASHes after discovery.
-Unfiltered full scans retain `LOAD *`; filtered unordered scans can fetch live
-HASHes after Search key discovery. Sorting and value aggregates do not trust
-mutable index values.
+Filtered unordered scans fetch live HASHes after Search key discovery. Narrow
+unordered full scans do the same when the table has at least 64 columns and
+needs at most half of them; broader projections and smaller schemas retain
+`LOAD *`. Sorting and value aggregates do not trust mutable index values.
+Single-column `COUNT(DISTINCT column)` can stream exact equality keys through a
+bounded external merge. Set `TMPDIR` to storage with enough free space; disk
+errors fail the query. This path omits NULLs and preserves exact BIGINT and
+binary-safe string equality without a cardinality-sized distinct set. See
+[the change contract and validation](sdlc/changes/unmanaged-wide-aggregates/spec.md).
 A query mixing managed and unmanaged tables retains managed generations but
 does not acquire a common point-in-time view of all data.
 
@@ -214,8 +274,13 @@ The driver never automatically replays an uncertain source mutation. After an
 error, inspect source state before retrying a write.
 
 Unmanaged tables reject ALTER, TRUNCATE (including `truncate_adopted=true`),
-managed index changes, Arrow replace, retained write
-preparation, shared read snapshots, native row-ID reads and live partition reads.
+managed index changes, replacement without dedicated-source consent, retained write
+preparation, row reads in shared read snapshots and native row-ID reads. A bound
+[shared read snapshot](shared-read-snapshots.md#live-and-unmanaged-tables) still
+lists and describes the registration. Default managed row-range
+partitions remain unsupported; explicit
+[unmanaged deferred partitions](unmanaged-partitions.md) use disjoint raw-key
+hash buckets and preserve live-source semantics.
 Data-changing WITH statements cannot stage unmanaged writes inside managed publication. The
 always-on managed snapshot option applies to managed tables only.
 
@@ -223,35 +288,70 @@ Choose a [managed copy](snapshots.md) when typed immutable generations,
 statement snapshots or atomic SQL/Arrow publication are needed. See the
 [ownership comparison](managed-vs-unmanaged-tables.md) for tradeoffs.
 
-## Experimental Software Flex stopgap
+## Redis Software Flex
 
-Unmanaged registrations work with `adbc.redis.flex=true` on compatible Redis
-Software Flex deployments. Both entry paths are supported: unmanaged HASH
+Unmanaged registrations work in Flex mode, which the driver detects, on
+compatible Redis Software Flex deployments. Both entry paths are supported: unmanaged HASH
 adoption and foreign indexes with `adbc.redis.foreign_indexes_mode=unmanaged`.
-For example:
+Unmanaged Arrow `create`, `create_append` and
+[dedicated replacement](unmanaged-arrow-replace.md) also work; the membership
+index they build has a `TAG` attribute on `__adbc_membership`, a field that no
+row has, because Search on Flex refuses `NOINDEX`. For example:
 
 ```sh
 redis-adbc adopt -prefix app:user: -table users -index idx_users \
-  -mode unmanaged -option adbc.redis.flex=true -apply
+  -mode unmanaged -apply
 ```
 
-Use the normal URI/TLS connection flags. For foreign discovery, set the Flex,
+Use the normal URI/TLS connection flags. For foreign discovery, set the
 foreign-index and unmanaged-mode database options before Open, or set unmanaged
 mode on the connection before enabling foreign indexes. Managed-copy foreign
 imports remain unsupported on Flex; an enabled Flex connection cannot switch
 foreign discovery to managed mode.
 
-The application must supply a ready, compatible HASH Search index. The driver
-never creates, repairs, reindexes or takes ownership of that index. Registration
+For adoption and foreign discovery, the application must supply a ready,
+compatible HASH Search index. The driver never creates, repairs, reindexes or
+takes ownership of that index. Registration
 verifies singleton `FT.SEARCH ... INKEYS` support. Reads enumerate source HASHes
 using `SCAN`, check each candidate's index membership, and fetch authoritative
 HASH values. Even direct `__key` lookups check membership. This preserves index
 FILTERs, multiple/overlapping prefixes and adopted collections' nested-key
 exclusions; HASHes omitted by the application index remain invisible. Source
 indexing lag, application changes and expiry retain ordinary live semantics.
+In Flex mode `pg_stat_user_tables` counts an unmanaged table's `n_live_tup` with
+the same read as `SELECT count(*)`, so each query of that view scans every
+source key and reads each member HASH.
+
+The exception is a HASH over 8 MiB. Search on Flex can leave such a HASH out of
+`FT.SEARCH ... INKEYS` while still indexing it
+([#796](https://github.com/redis/redis-adbc-driver/issues/796); see
+[Flex](redis-flex.md#unmanaged-application-tables) for what counts toward the
+size). So when INKEYS doesn't match a key, the driver measures it with a bounded
+read-only Redis Function that returns no values: one more pipelined call per such
+key, or more for a HASH with over about 1,000 fields. Keys an index FILTER or
+prefix excludes therefore cost an extra round trip per membership batch. A key
+that is no longer a HASH,
+or a HASH certainly under 8 MiB, stays excluded. Otherwise the statement fails
+with NotImplemented and names the key: a read never silently omits a HASH that
+Search may have missed. Scans fail when they reach such a key; only a single
+`__key = '...'` equality is a direct lookup. A HASH that INKEYS matches is read
+at any size. A legitimately excluded HASH over 8 MiB (for example, one an index
+FILTER rejects) also fails reads that reach it, because the two cases can't be
+told apart. In Flex mode, unmanaged INSERT refuses a row whose HASH would reach
+8 MiB before sending it, so the driver doesn't write a row its reads can't find.
+UPDATE likewise refuses a change that would grow a HASH to 8 MiB or more: a
+read-only check of every changed row runs before any row is written, and each
+row's update checks again atomically, so a concurrent application write can
+still make the statement fail after earlier rows changed. The check costs one
+more pipelined call per changed row. Changes that don't grow a HASH are applied
+without measuring it; growing ones measure the HASH's unchanged fields in both
+calls. A growing change to a HASH with more than about 8,000 fields fails with
+NotImplemented, because one atomic call can't measure it. An application write
+can still take a HASH over 8 MiB.
 
 Enumeration requires SCAN permission; reads also require FT.INFO, FT.SEARCH and
-HASH read permissions. The stopgap's normal temporary capability-probe
+HASH read permissions, and FCALL_RO with TYPE, HLEN, HSCAN and HSTRLEN for keys
+INKEYS doesn't match. Flex mode's normal temporary capability-probe
 permissions also apply. Membership checks use pipelines of at most 128 singleton
 queries, with a 1 MiB request target and a 64 MiB single-key ceiling. Each query
 returns a count, so data enumeration does not depend on Search result caps,
@@ -263,3 +363,21 @@ DROP/GC ownership rules above remain in force, as do the unmanaged operation
 exclusions.
 
 See [implementation and live validation](sdlc/changes/flex-unmanaged/validation.md).
+
+Filtered reads and narrow full scans of wide schemas can fetch only required
+HASH fields with native HMGET after Search discovers keys. A non-NULL selected
+value, including an empty string, proves the
+HASH existed at that atomic native read. If every selected field is NULL, a
+fresh HGETALL supplies the complete later live image or omits a now missing or
+non-HASH key. This does not mix fields from two observations or provide a
+statement snapshot; SQL still rechecks its existing residual predicate.
+
+Typed aggregate scans may fetch disjoint chunks of a discovered page concurrently,
+within the shared query worker budget. All fetches finish before the scan returns
+or releases its grant; reduction retains source-page order. HMGET permission enables
+selected-field acceleration; an exact native command/key-permission refusal retains
+the existing HGETALL path. These fetches need no TYPE/HSTRLEN or Lua
+permissions, and large source values avoid an extra Lua copy. Requests retain bounded field and
+pipeline sizes. Unknown command/pipeline outcomes fail without replay; application
+HASHes/indexes are not modified, and permissions/values are not cached across
+statements. See [the current concurrency work](sdlc/changes/unmanaged-concurrency-20261114/validation.md).

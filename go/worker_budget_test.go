@@ -18,11 +18,13 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 )
 
@@ -254,5 +256,90 @@ func TestWorkerBudgetDeadline(t *testing.T) {
 	b.release(n)
 	if b.option(OptionIntQueryWorkersQueued) != "0" || b.option(OptionIntQueryWorkersActive) != "0" {
 		t.Fatal("deadline leaked capacity")
+	}
+}
+
+// With Flex, worker options left unset take flexQueryWorkers: readers wait on
+// server replies, so a CPU-sized pool would leave the shard idle. Explicit
+// options, including auto, keep their values, and other databases keep auto.
+func TestFlexQueryWorkerDefaults(t *testing.T) {
+	ctx := context.Background()
+	open := func(opts map[string]string) *databaseImpl {
+		t.Helper()
+		opts[adbc.OptionKeyURI] = "redis://default:unused@unused.invalid:1/0"
+		d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		flex, _ := d.flexMode()
+		d.applyFlexWorkers(flex) // as openConnection does before dialing
+		return d
+	}
+	auto := strconv.Itoa(effectiveQueryWorkers(0))
+	for _, tc := range []struct {
+		name           string
+		opts           map[string]string
+		workers, limit string
+	}{
+		{"flex", map[string]string{OptionStringFlex: "true"}, "32", "32"},
+		{"flex explicit workers", map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "4"}, "4", "32"},
+		{"flex explicit auto", map[string]string{OptionStringFlex: "true", OptionStringQueryWorkers: "auto", OptionStringQueryWorkerBudget: "auto"}, auto, (&workerBudget{}).option(OptionStringQueryWorkerBudget)},
+		{"flex explicit budget", map[string]string{OptionStringFlex: "true", OptionStringQueryWorkerBudget: "3"}, "32", "3"},
+		{"ram", map[string]string{}, auto, (&workerBudget{}).option(OptionStringQueryWorkerBudget)},
+	} {
+		d := open(tc.opts)
+		workers, _ := d.GetOption(ctx, OptionStringQueryWorkers)
+		limit, _ := d.GetOption(ctx, OptionStringQueryWorkerBudget)
+		if workers != tc.workers || limit != tc.limit {
+			t.Errorf("%s: query_workers %s budget %s, want %s and %s", tc.name, workers, limit, tc.workers, tc.limit)
+		}
+	}
+}
+
+func (b *workerBudget) acquire(ctx context.Context, ceiling int) (int, error) {
+	return b.acquireBounded(ctx, ceiling, 0)
+}
+
+// tryAcquireBounded never waits: it grants from the capacity free now, up to
+// the ceiling and partitions, and nothing while the budget is used up or
+// another request is queued, so a nested build cannot wait for workers its
+// own statement holds.
+func TestWorkerBudgetTryAcquire(t *testing.T) {
+	b := &workerBudget{configured: 4}
+	if n := b.tryAcquireBounded(32, 3); n != 3 {
+		t.Fatalf("partitions bound the grant: %d", n)
+	}
+	if n := b.tryAcquireBounded(32, 0); n != 1 {
+		t.Fatalf("only the free capacity is granted: %d", n)
+	}
+	if n := b.tryAcquireBounded(32, 0); n != 0 {
+		t.Fatalf("a used-up budget grants nothing: %d", n)
+	}
+	// A queued request keeps its place: the try grants nothing, even once
+	// capacity is free.
+	queued := make(chan int, 1)
+	go func() {
+		n, err := b.acquire(context.Background(), 4)
+		if err != nil {
+			t.Error(err)
+		}
+		queued <- n
+	}()
+	waitQueued(t, b, 1)
+	b.mu.Lock()
+	b.active-- // free one token without dispatching the queue
+	b.mu.Unlock()
+	if n := b.tryAcquireBounded(1, 0); n != 0 {
+		t.Fatalf("a try passed a queued request: %d", n)
+	}
+	b.release(3)
+	n := <-queued
+	b.release(n)
+	if n := b.tryAcquireBounded(2, 0); n != 2 {
+		t.Fatalf("the ceiling bounds the grant: %d", n)
+	}
+	b.release(2)
+	if got := b.option(OptionIntQueryWorkersActive); got != "0" {
+		t.Fatalf("leaked grants: %s active", got)
 	}
 }

@@ -14,7 +14,7 @@ abandoned moves. Never target an application database for convenience.
 | Unit pass without Redis | `cd go && env -u REDIS_URI go test -count=1 -p 1 ./...` | Exit 0; Redis integration tests skip |
 | Start default Software | `make -C go redis-up` | Disposable RAM database with Search; Docker Compose/curl/jq required |
 | Go including default Software integration | `make -C go test-software` | Verifies effective 4x QPF and noeviction before carrying the retained policy declaration; exit 0, inspect skips, retain `-count=1 -p 1` |
-| ADBC validation | `make -C go validate` | Exit 0, no failures; uv and Python >=3.13 |
+| ADBC validation | `make -C go validate` | Exit 0, no failures; uv and Python >=3.14 |
 | pgdiff harness | `make -C go pgdiff-test` | Exit 0; no compatibility claim from harness tests alone |
 | PostgreSQL comparison | `make -C go pgdiff` | Inspect report and underlying runner status; known dialect differences are expected |
 | Controlled gate tooling | `python3 -m unittest discover -s benchmarks/worker-autotune/controlled -v` | Exit 0; tests measurement tools, not tuner readiness |
@@ -33,6 +33,8 @@ Check the runner without a live server with
 For catalog changes, CI also runs `uv run --with 'sqlalchemy>=2.1' python
 check_catalog_reflection.py` from `go/validation`, with `REDIS_ADBC_LIBRARY` pointing
 to the built library. Format changed Go files with `gofmt`; no `make lint` exists.
+The Test workflow's bridge job fails on any `gofmt -l` output and on any `go vet ./...`
+or `go vet -tags driverlib ./pkg` finding ([#759](https://github.com/redis/redis-adbc-driver/issues/759)).
 
 ## Choose checks by change
 
@@ -53,38 +55,58 @@ to the built library. Format changed Go files with `gofmt`; no `make lint` exist
 
 ## CI facts
 
-[Test](../../.github/workflows/test.yml) runs on PRs matching its path filters:
-driver files, selected benchmark directories and that workflow. Root guide-only
-edits do not match those filters. Routine PRs run Go, ADBC validation and
-reflection on amd64 Software single shard and OSS three-shard Cluster API.
-Python analytics integrations, Superset, partition smoke and the standalone TLS
-fixture run on Software single shard for these PRs. Helper checks run once in
-a separate job rather than repeating in each environment.
+[Test](../../.github/workflows/test.yml) runs on matching PRs and nightly,
+release and manual events. PRs run arm64 only, whatever they change; non-PR
+events run amd64 and arm64, so an amd64-only failure shows up in the next nightly
+run at the latest ([change record](changes/ci-pr-arm64-only/intent.md)).
+Each architecture runs three ordinary Go shards, four snapshot race shards,
+C bridge ownership checks, native ADBC/RBAC/TLS validation and core Python
+integrations independently. Every mutating job owns a separate Software fixture
+and verifies active 4x QPF before tests. Packages remain sequential within a shard.
 
-[The coverage selector](../../scripts/ci_test_matrix.py) examines the complete
-PR base-to-head diff. Connection, storage, clustering, partition, TLS, ACL,
-timeout, dependency and test-infrastructure changes expand to all eight
-combinations: amd64/arm64 with Software single/three-shard and OSS
-single/three-shard, all with Search. In the full matrix, the integration checks
-use OSS single shard as before. Diff errors fail selection rather than silently
-reducing coverage. Add new sensitive files to the selector when introducing them.
+[The shard runner](../../scripts/ci_go_suites.py) discovers current test names
+using Go and distributes them with historical timing hints. New tests are always
+included. Ordinary shards preserve the full previous suite. Snapshot shards run,
+with `-race`, every test named `Snapshot` and every test whose declarations reach
+a read of `REDIS_SNAPSHOT_URI`, found by scanning each package's Go source
+([#753](https://github.com/redis/redis-adbc-driver/issues/753)). The runner retains `-count=1`, `-p 1` and
+30-minute package timeouts. Each original Linux aggregate check requires every
+job to pass and verifies complete disjoint shard reports. It also fails when a
+test that skipped for `REDIS_SNAPSHOT_URI` on an ordinary shard is not selected
+by any snapshot shard. Skips are reported;
+they do not establish compatibility. See the [scheduling record](changes/core-ci-shards/validation.md)
+for baseline timings and actual measurements.
 
-The full matrix also runs nightly at 09:17 UTC, on published releases and on
-manual dispatch. To validate a release candidate before publication, manually
-run Test and DuckDB extension against its branch or tag and wait for both to
-pass. Publication triggers checks; it does not wait for them as an approval gate.
+Nightly, release and manual runs also run the same three ordinary and four
+snapshot shards per architecture on a Redis Software OSS Cluster API database
+(`SOFTWARE_OSS_CLUSTER=1`), gated by `linux-<arch>-software-oss-cluster`
+([#675](https://github.com/redis/redis-adbc-driver/issues/675)). Pull requests
+don't run these jobs. Its single Software node serves every slot, so these
+jobs exercise `ClusterClient` routing and node hooks, but not several distinct
+nodes. The tests listed in
+[`cluster_api_known_failures.txt`](../../scripts/cluster_api_known_failures.txt)
+must fail wherever they run, with the
+[Flex list's](../../scripts/flex_uri_known_failures.txt) rules: another failure,
+a listed test that passes or is skipped, or one that no shard runs fails the
+gate ([change record](changes/cluster-api-ci-675/intent.md)).
 
-[DuckDB extension](../../.github/workflows/duckdb-extension.yml) runs on PRs
-changing the extension, SQL tests, native ADBC wrapper, dependencies or build
-configuration. It compiles on Linux amd64 for PRs and on Linux amd64/arm64 and
-macOS arm64 nightly at 09:47 UTC, on published releases and on manual dispatch.
-Ordinary Go driver changes are covered by driver tests and the Python DuckDB
-ADBC scanner integration; they no longer rebuild this separate native extension.
+A single slow runner can fail a timing bound such as `TestSQLCancel`'s 1 s
+cancel lag. Before treating that as a regression, compare the job's test
+timings with its sibling jobs and re-run the same commit; keep the bound
+unchanged ([2026-12-04 record](changes/ci-cancel-lag-slow-runner-20261204/plan.md)).
 
-[Release binaries](../../.github/workflows/release.yml) retains its full build
-and platform validation for releases, manual rebuilds and PRs changing release
-builds, packaging, installers or runtime Python package files. Python test-only
-and partition-validation-script-only PRs no longer trigger release builds.
+The native DuckDB extension and Python framework adapters have independent
+repositories and release pipelines; this workflow retains the upstream
+`adbc_scanner` integration. To validate a driver release candidate, manually
+run Test against its branch or tag. A published release triggers checks rather
+than waiting for them as an approval gate.
+
+[Release binaries](../../.github/workflows/release.yml) builds and tests the
+binaries on PRs that change release builds, packaging, installers or runtime
+Python package files. Python test-only and partition-validation-script-only PRs
+don't trigger it. The installs on five Linux distributions × two architectures
+run only nightly, on releases and on manual rebuilds. The nightly run of `main`
+neither publishes nor repeats the Go suite, which Test runs nightly.
 
 Nightly workflows run on the default branch once these changes are merged.
 A configured job is not evidence that its latest run passed or is required by

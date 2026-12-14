@@ -1,0 +1,13 @@
+{
+  "driver_source_commit": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+  "binary_sha256": "7378ea590212278069436ab406f6bcb4441c83e5de51cfc1cd8d4f13f40c2dcc",
+  "go_redis_build_entries": [
+    [
+      "dep",
+      "github.com/redis/go-redis/v9",
+      "v9.24.1",
+      "h1:WZ9a1QO2mkLFLYyQ1IPFvS4xBuCuZy9eXtIxppdj/Z0="
+    ]
+  ],
+  "go_version": "go1.27.4"
+}

@@ -58,11 +58,14 @@ class DatabaseOptions(str, enum.Enum):
     WRITE_TIMEOUT = "adbc.redis.write_timeout"
     TIME_ZONE = "adbc.redis.time_zone"
     AGGREGATE_PUSHDOWN = "adbc.redis.aggregate_pushdown"
+    HASH_BATCH_READS = "adbc.redis.hash_batch_reads"
     QUERY_WORKERS = "adbc.redis.query_workers"
     QUERY_WORKER_BUDGET = "adbc.redis.query_worker_budget"
     RENAME_REKEY = "adbc.redis.rename_rekey"
+    UNCONSTRAINED_NUMERIC = "adbc.redis.unconstrained_numeric"
     FOREIGN_INDEXES = "adbc.redis.foreign_indexes"
     FOREIGN_INDEXES_MODE = "adbc.redis.foreign_indexes_mode"
+    FOREIGN_INDEXES_DISCOVERY = "adbc.redis.foreign_indexes_discovery"
     STREAM_RESULTS = "adbc.redis.stream_results"
     STREAM_BATCH_ROWS = "adbc.redis.stream_batch_rows"
     PARTITION_RESULT_NAMESPACE = "adbc.redis.partition_result_namespace"
@@ -72,6 +75,8 @@ class DatabaseOptions(str, enum.Enum):
 
 
 class StatementOptions(str, enum.Enum):
+    SCAN_TRANSPORT = "adbc.redis.scan_transport"
+    ARROW_SCAN_METRICS = "adbc.redis.arrow_scan_metrics"
     IPC_INPUT = "adbc.redis.ipc.input"
     IPC_OUTPUT = "adbc.redis.ipc.output"
     IPC_FORMAT = "adbc.redis.ipc.format"
@@ -84,3 +89,5 @@ class StatementOptions(str, enum.Enum):
     STREAM_RESULTS = "adbc.redis.stream_results"
     STREAM_BATCH_ROWS = "adbc.redis.stream_batch_rows"
     EXECUTION_DIAGNOSTICS_FILE = "adbc.redis.execution_diagnostics_file"
+    EXECUTION_DIAGNOSTICS_STAGES = "adbc.redis.execution_diagnostics_stages"
+    EXECUTION_HEAP_PROFILE_DIR = "adbc.redis.execution_heap_profile_dir"

@@ -31,13 +31,61 @@ import (
 
 func (s *store) flexEnabled() bool { return s != nil && s.flex }
 
+// flexRowCallBytes is the Flex ceiling for one row-carrying Redis Function
+// call's keys and arguments. Search on Flex refuses a call whose keys and
+// arguments, plus the Lua heap already in use, exceed about 57.5 MiB ("keys and
+// arguments would exceed Lua memory limit"); RAM databases accept 64 MiB. The
+// heap can still hold the previous call's arguments (back-to-back 30 MiB calls
+// were refused), so two calls at the ceiling must fit together, with margin.
+const flexRowCallBytes = 24 << 20
+
+// rowCallBytes is the largest single-row Redis Function call this mode sends.
+// Flex mode refuses a larger call before sending it, so a row is either within
+// the ceiling or never reaches Redis; there is no uncertain outcome to resolve.
+func (s *store) rowCallBytes() int {
+	if s.flexEnabled() {
+		return flexRowCallBytes
+	}
+	return snapshotMaxBytes
+}
+
+// functionArgBytes counts a Redis Function call's keys and arguments as the
+// server does: the bytes of each value, without RESP framing.
+func functionArgBytes(values []any) int {
+	n := 0
+	for _, value := range values {
+		switch v := value.(type) {
+		case string:
+			n += len(v)
+		case []byte:
+			n += len(v)
+		default:
+			n += len(fmt.Sprint(v))
+		}
+	}
+	return n
+}
+
 // Published Flex snapshots use exact directories even for a single baseline.
 func (s *store) flexSnapshotTable(meta *tableMeta) bool {
 	return s.flexEnabled() && s.snapshots && snapshotDataID(meta.prefix()) != ""
 }
 
+// flexUnsupported is Flex mode's refusal of operation: NotImplemented with
+// SQLSTATE 0A000 (feature_not_supported), like the driver's other
+// unsupported features, so that a client can branch on the SQLSTATE.
 func flexUnsupported(operation string) error {
-	return errorf(adbc.StatusNotImplemented, "experimental Flex mode does not support %s", operation)
+	return stateErrorf(stateFeatureNotSupported, "Flex mode does not support %s", operation)
+}
+
+// flexTableRequired refuses a plain-index table, which only Flex mode
+// creates, on a connection in default mode.
+func (s *store) flexTableRequired(meta *tableMeta) error {
+	hint := ""
+	if s.flexUndecided {
+		hint = "; this connection's Flex detection was inconclusive, so it uses default mode (a user who may not create and drop the detection index must set the option)"
+	}
+	return errorf(adbc.StatusNotImplemented, "table %s was created in Flex mode: plain-index tables require adbc.redis.flex=true%s", qualifiedName(meta.Schema, meta.Name), hint)
 }
 
 // Resource, permission and transport errors are not evidence that a feature
@@ -51,59 +99,190 @@ func flexProbeError(err error, capability string) error {
 	return wrapRedis(err, "Flex capability probe failed")
 }
 
-// configureSearch probes the exact plain schema used by the opt-in stopgap.
-// Probe objects have unique names and are removed before metadata initialization.
-func (s *store) configureSearch(ctx context.Context, flex bool) (resultErr error) {
-	if !flex {
-		return s.refuseFlex(ctx)
+// flexDetection is the outcome of one detectSearchOnFlex probe.
+type flexDetection int
+
+const (
+	// flexUndecided: the server refused the probe for another reason, such
+	// as a permission. The connection keeps default mode; nothing is cached.
+	flexUndecided flexDetection = iota
+	flexNotDetected
+	flexDetected
+)
+
+// flexDiskRefusal is in Search on Flex's reply to a SORTABLE field.
+const flexDiskRefusal = "Disk index does not support"
+
+// flexProbeName is a new probe index name; the probe's key prefix is the
+// name followed by ":". Both are under adbc:, which the documented driver
+// user's key pattern covers, and outside every driver storage namespace.
+func flexProbeName() string { return flexProbePrefix + uuid.NewString() }
+
+// flexProbePermissionLua reports whether the caller may create the detection
+// index and drop it again, without running either command or writing the ACL
+// log. The user must also be able to read the probe's keys, so it checks
+// read access to the prefix.
+const flexProbePermissionLua = `return (redis.acl_check_cmd('FT.CREATE',ARGV[1],'ON','HASH','PREFIX','1',ARGV[2],'SCHEMA','n','NUMERIC','SORTABLE') and redis.acl_check_cmd('FT.DROPINDEX',ARGV[1]) and redis.acl_check_cmd('HGETALL',ARGV[2])) and 1 or 0`
+
+// detectSearchOnFlex tells Search on Flex (disk indexes) from RAM Search for
+// adbc.redis.flex=auto. Read-only commands reply identically on both, so it
+// creates an empty, uniquely named index with a SORTABLE field, which only
+// disk indexes refuse. At the shard's disk-index cap Search on disk refuses
+// every new index with SEARCH_DISK_CREATION instead, which only disk-index
+// creation returns, so that reply detects Flex too (#862). A caller without
+// permission to create and drop that index keeps default mode, and nothing
+// is sent that its ACL would refuse. The command is sent once and never
+// replayed. Only a direct native reply decides; an index that was or may
+// have been created is dropped. It does not detect Flex storage itself: a
+// Flex database whose Search keeps RAM indexes accepts the field and keeps
+// default mode.
+func (s *store) detectSearchOnFlex(ctx context.Context) (flexDetection, error) {
+	name := flexProbeName()
+	prefix := name + ":"
+	permitted, err := s.searchDo(ctx, name, append(newReadOnlyRedisFunction(flexProbePermissionLua).Args(0), name, prefix)...).Int()
+	if err != nil {
+		// Nothing was created, and the check is not resent.
+		return flexUndecided, errorf(adbc.StatusIO, "Flex detection permission check for %s failed: %v", name, err)
 	}
-	name := "adbc-flex-probe:" + uuid.NewString()
+	if permitted != 1 {
+		return flexUndecided, nil
+	}
+	err = s.searchDo(ctx, name, "FT.CREATE", name, "ON", "HASH", "PREFIX", 1, prefix, "SCHEMA", "n", "NUMERIC", "SORTABLE").Err()
+	drop := func() error {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return s.searchDo(cleanup, name, "FT.DROPINDEX", name).Err()
+	}
+	if err == nil {
+		if dropErr := drop(); dropErr != nil {
+			return flexUndecided, errorf(adbc.StatusIO, "dropping the Flex detection index %s failed: %v", name, dropErr)
+		}
+		return flexNotDetected, nil
+	}
+	native, ok := err.(interface {
+		error
+		RedisError()
+	})
+	if !ok {
+		// A wrapped or joined reply, or a transport or context error: the
+		// index may exist. Drop it once; never resend the FT.CREATE.
+		dropErr := drop()
+		return flexUndecided, errorf(adbc.StatusIO, "Flex detection (FT.CREATE %s) had an unknown outcome: %v; dropping the index: %v", name, err, dropErr)
+	}
+	if strings.Contains(native.Error(), flexDiskRefusal) || isSearchDiskCreation(err) {
+		return flexDetected, nil
+	}
+	return flexUndecided, nil
+}
+
+// flexCapabilityPermissionLua reports whether the caller may run Flex mode's
+// capability probe, without running any of its commands or writing the ACL
+// log. ARGV holds the probe index, its key prefix, its one key, and then the
+// FT.CREATE arguments after the command name.
+const flexCapabilityPermissionLua = `local c=redis.acl_check_cmd;return (c('FT.CREATE',unpack(ARGV,4)) and c('HSET',ARGV[3],'n','10') and c('FT.SEARCH',ARGV[1],'@n:[10 10]') and c('HMGET',ARGV[3],'n') and c('DEL',ARGV[3]) and c('FT.DROPINDEX',ARGV[1]) and c('HGETALL',ARGV[2])) and 1 or 0`
+
+// flexProbe is the outcome of configureSearch's capability probe.
+type flexProbe int
+
+const (
+	// flexProbeNone: default mode, which has no probe.
+	flexProbeNone flexProbe = iota
+	// flexProbePassed: Flex mode; the probe ran and passed.
+	flexProbePassed
+	// flexProbeNotPermitted: Flex mode without the probe, which this user
+	// may not run.
+	flexProbeNotPermitted
+	// flexProbeIndexCap: Flex mode without the probe, because Search on disk
+	// refused its index with a direct SEARCH_DISK_CREATION reply: the shard
+	// is at its disk-index cap (#862). The connection can still drop tables
+	// and reclaim indexes to free room.
+	flexProbeIndexCap
+)
+
+// configureSearch selects Flex mode when flex is set. It first probes the
+// exact plain schema that Flex mode uses: it creates a plain index, writes,
+// searches, reads and deletes one HASH, and drops the index. Probe objects
+// have unique names and are removed before metadata initialization. A user
+// who may not run the probe, such as a read-only user, gets Flex mode without
+// it, and nothing is sent that its ACL would refuse. So does a connection
+// whose probe index Search on disk refuses at the shard's disk-index cap:
+// that direct reply already shows Search on disk, and nothing was created.
+func (s *store) configureSearch(ctx context.Context, flex bool) (flexProbe, error) {
+	if !flex {
+		return flexProbeNone, nil
+	}
+	name := flexProbeName()
 	meta := &tableMeta{IndexName: name, KeyPrefix: name + ":", PlainIndex: true,
 		Columns: []columnMeta{{Name: "n", Type: typeInt64, Indexed: true, PlainIndex: true}, {Name: "s", Type: typeString, Indexed: true, PlainIndex: true}}}
-	if err := s.searchDo(ctx, name, indexCreateArgs(meta)...).Err(); err != nil {
-		return flexProbeError(err, "plain NUMERIC and TAG indexes")
+	key := meta.prefix() + "1"
+	create := indexCreateArgs(meta)
+	check := append(newReadOnlyRedisFunction(flexCapabilityPermissionLua).Args(0), name, meta.prefix(), key)
+	permitted, err := s.searchDo(ctx, name, append(check, create[1:]...)...).Int()
+	if err != nil {
+		// Nothing was created, and the check is not resent. A stopped caller
+		// gets the stop (CANCELLED/TIMEOUT, 57014).
+		if _, stopped := ctxStatus(err); stopped {
+			return flexProbeNone, wrapRedis(err, "Flex capability probe permission check for "+name+" stopped")
+		}
+		return flexProbeNone, errorf(adbc.StatusIO, "Flex capability probe permission check for %s failed: %v", name, err)
+	}
+	if permitted != 1 {
+		s.flex = true
+		return flexProbeNotPermitted, nil
+	}
+	return s.probeFlexCapabilities(ctx, meta, key, create)
+}
+
+// probeFlexCapabilities runs configureSearch's probe once.
+func (s *store) probeFlexCapabilities(ctx context.Context, meta *tableMeta, key string, create []any) (probe flexProbe, resultErr error) {
+	name := meta.index()
+	if err := s.searchDo(ctx, name, create...).Err(); err != nil {
+		if isSearchDiskCreation(err) {
+			s.flex = true
+			return flexProbeIndexCap, nil
+		}
+		return flexProbeNone, flexProbeError(err, "plain NUMERIC and TAG indexes")
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		delErr := s.redis(cleanup).Del(cleanup, meta.prefix()+"1").Err()
+		delErr := s.redis(cleanup).Del(cleanup, key).Err()
 		dropErr := s.searchDo(cleanup, name, "FT.DROPINDEX", name).Err()
 		if resultErr == nil && (delErr != nil || dropErr != nil) {
 			resultErr = errorf(adbc.StatusIO, "Flex probe cleanup failed: %v", errors.Join(delErr, dropErr))
 		}
 	}()
-	key := meta.prefix() + "1"
 	if err := s.redis(ctx).HSet(ctx, key, rowIDField, "1", "n", "10", "s", "hello").Err(); err != nil {
-		return wrapRedis(err, "Flex capability probe write failed")
+		return flexProbeNone, wrapRedis(err, "Flex capability probe write failed")
 	}
 	// Index visibility can lag a write. Do not pass a connection on an empty reply.
 	for attempt := 0; attempt < 100; attempt++ {
 		reply, err := s.searchDo(ctx, name, "FT.SEARCH", name, "@n:[10 10]", "NOCONTENT", "LIMIT", 0, 2, "TIMEOUT", 0, "DIALECT", 2).Result()
 		if err != nil {
-			return flexProbeError(err, "bounded numeric Search reads")
+			return flexProbeNone, flexProbeError(err, "bounded numeric Search reads")
 		}
 		count, keys, err := parseBoundedSearch(reply)
 		if err != nil {
-			return err
+			return flexProbeNone, err
 		}
 		if count == 1 && len(keys) == 1 && keys[0] == key {
 			rows, err := s.fetchRows(ctx, keys, []string{"n", "s"})
 			if err != nil {
-				return err
+				return flexProbeNone, err
 			}
 			if len(rows) != 1 || rows[0]["n"] != "10" || rows[0]["s"] != "hello" {
-				return flexUnsupported("HASH field retrieval on this deployment")
+				return flexProbeNone, flexUnsupported("HASH field retrieval on this deployment")
 			}
 			s.flex = true
-			return nil
+			return flexProbePassed, nil
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return flexProbeNone, ctx.Err()
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	return errorf(adbc.StatusIO, "Flex capability probe did not become visible in Search")
+	return flexProbeNone, errorf(adbc.StatusIO, "Flex capability probe did not become visible in Search")
 }
 
 func (s *store) dropEmptyIndex(ctx context.Context, index string) error {
@@ -347,7 +526,7 @@ return {last, metadata}
 `
 
 func (s *store) allocateFlexRowIDs(ctx context.Context, meta *tableMeta, n int) (int64, string, error) {
-	reply, err := s.redis(ctx).Eval(ctx, flexAllocateRowIDs, []string{seqKey(meta.Schema, meta.Name), metaKey(meta.Schema, meta.Name)}, n, exactDoubleLimit).Slice()
+	reply, err := newRedisFunction(flexAllocateRowIDs).Run(ctx, s.redis(ctx), []string{seqKey(meta.Schema, meta.Name), metaKey(meta.Schema, meta.Name)}, n, exactDoubleLimit).Slice()
 	if err != nil {
 		if strings.Contains(err.Error(), "ADBC_FLEX_ROW_ID_LIMIT") {
 			return 0, "", flexUnsupported("row IDs beyond 2^53")

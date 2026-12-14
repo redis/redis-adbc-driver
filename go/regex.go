@@ -41,10 +41,8 @@ type regexpSearch struct {
 	are      *arePattern
 	shortest bool
 	// prefix holds the flags, such as (?is), and body the pattern as RE2
-	// syntax; from is compiled from them on first use, to search from a
-	// later position (see at).
+	// syntax; at compiles them as an ARE to search from a later position.
 	prefix, body string
-	from         *regexp.Regexp
 }
 
 // compilePattern compiles a pattern with its flags. name starts the error
@@ -178,26 +176,6 @@ func (rs *regexpSearch) allContext(ctx context.Context, s string, pos, limit int
 		}
 	}
 	return out, nil
-}
-
-// closeQuote ends a \Q quote left open at the end of a pattern, so that the
-// pattern can be followed by more syntax.
-func closeQuote(body string) string {
-	for i := 0; i+1 < len(body); i++ {
-		if body[i] != '\\' {
-			continue
-		}
-		if body[i+1] != 'Q' {
-			i++ // an escaped character
-			continue
-		}
-		end := strings.Index(body[i+2:], `\E`)
-		if end < 0 {
-			return body + `\E`
-		}
-		i += 2 + end + 1
-	}
-	return body
 }
 
 // charOffset returns the byte offset of the character at 1-based position

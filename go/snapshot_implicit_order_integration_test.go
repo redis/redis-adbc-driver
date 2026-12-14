@@ -72,7 +72,7 @@ func TestSnapshotImplicitOrderUsesExactVisibilityWithoutReducers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := snapshotTestStore(t, raw)
 			guard := &snapshotImplicitReadHook{}
-			s.client.AddHook(guard)
+			addTestHook(s.client, guard)
 			result := snapshotExecuteTest(t, s, h.ctx, "SELECT id,exact,payload,spare FROM t"+tc.where)
 			var want []string
 			for i := 1; i <= 301; i++ {

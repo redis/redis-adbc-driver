@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -21,8 +22,8 @@ type unmanagedPerformanceHook struct {
 
 func (h *unmanagedPerformanceHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		args := cmd.Args()
-		if cmd.Name() == "eval" && len(args) > 1 && args[1] == keyRowInsertLua {
+		args := snapshotObservedControlArgs(cmd)
+		if snapshotObservedControlName(cmd) == "eval" && len(args) > 1 && args[1] == keyRowInsertLua {
 			h.inserts++
 		}
 		return next(ctx, cmd)
@@ -32,8 +33,8 @@ func (h *unmanagedPerformanceHook) ProcessPipelineHook(next goredis.ProcessPipel
 	return func(ctx context.Context, cmds []goredis.Cmder) error {
 		writes, bytes := 0, 0
 		for _, cmd := range cmds {
-			args := cmd.Args()
-			if cmd.Name() == "eval" && len(args) > 1 && args[1] == keyRowInsertLua {
+			args := snapshotObservedControlArgs(cmd)
+			if snapshotObservedControlName(cmd) == "eval" && len(args) > 1 && args[1] == keyRowInsertLua {
 				writes++
 				bytes += 32
 				for _, arg := range args {
@@ -85,7 +86,7 @@ func TestUnmanagedInsertUsesBoundedPipelines(t *testing.T) {
 		rows[i][ni] = intValue(typeInt64, int64(i))
 	}
 	hook := &unmanagedPerformanceHook{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	n, err := s.insertRows(ctx, meta, rows)
 	if err != nil || n != int64(len(rows)) {
 		t.Fatalf("n=%d err=%v", n, err)
@@ -155,7 +156,15 @@ func TestUnmanagedCandidateRechecksLiveHASH(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer it.close(ctx)
-			if !it.unmanagedHashFetch {
+			// Flex mode reads unmanaged tables through SCAN and INKEYS, not
+			// Search candidates, and checks the whole predicate on each HASH
+			// as it reads it. Here that read follows the mutation, so Flex
+			// mode checks only that no stale or non-HASH row comes back.
+			flex := h.isFlex()
+			if flex && it.flexUnmanaged == nil {
+				t.Fatal("Flex mode did not choose its SCAN read")
+			}
+			if !flex && !it.unmanagedHashFetch {
 				t.Fatal("scan still loads full Search documents")
 			}
 			switch change {
@@ -170,6 +179,18 @@ func TestUnmanagedCandidateRechecksLiveHASH(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if flex {
+				for {
+					keys, rows, err := it.next(ctx)
+					if errors.Is(err, io.EOF) {
+						break
+					}
+					if err != nil || len(keys) != 0 || len(rows) != 0 {
+						t.Fatalf("stale/non-HASH row survived Flex mode's recheck: keys=%v err=%v", keys, err)
+					}
+				}
+				return
 			}
 			keys, rows, err := it.nextPage(ctx)
 			if err != nil {
@@ -213,7 +234,7 @@ type unmanagedInsertRaceHook struct {
 func (h *unmanagedInsertRaceHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
 	return func(ctx context.Context, cmds []goredis.Cmder) error {
 		for _, cmd := range cmds {
-			if cmd.Name() == "eval" && len(cmd.Args()) > 1 && cmd.Args()[1] == keyRowInsertLua {
+			if snapshotObservedControlName(cmd) == "eval" && len(snapshotObservedControlArgs(cmd)) > 1 && snapshotObservedControlArgs(cmd)[1] == keyRowInsertLua {
 				h.batches++
 				if h.batches == 1 {
 					if err := h.raw.HSet(ctx, h.key, "n", "999").Err(); err != nil {
@@ -235,7 +256,7 @@ func TestUnmanagedInsertRaceCountsAllAcknowledgments(t *testing.T) {
 	}
 	st, _ := unmanagedArrowInput(t, h, schema, adbc.OptionValueIngestModeAppend, keys, values)
 	hook := &unmanagedInsertRaceHook{raw: raw, key: keys[1]}
-	st.(*statementImpl).conn.store.client.AddHook(hook)
+	addTestHook(st.(*statementImpl).conn.store.client, hook)
 	n, err := st.ExecuteUpdate(h.ctx)
 	if n != unmanagedInsertPipelineRows-1 || err == nil || !strings.Contains(err.Error(), "already exists") || hook.batches != 1 {
 		t.Fatalf("n=%d batches=%d err=%v", n, hook.batches, err)
@@ -285,7 +306,7 @@ func TestUnmanagedInsertPipelineByteBound(t *testing.T) {
 		}
 	}
 	hook := &unmanagedPerformanceHook{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	n, err := s.insertRows(ctx, meta, rows)
 	if n != 3 || err != nil || hook.pipelines != 3 {
 		t.Fatalf("n=%d pipelines=%d err=%v", n, hook.pipelines, err)
@@ -331,7 +352,9 @@ func TestUnmanagedRangePrunesCandidates(t *testing.T) {
 	}
 	defer it.close(ctx)
 	keys, rows, err := it.nextPage(ctx)
-	if err != nil || len(keys) != 2 || len(rows) != 2 || e.diagnostics.processed.Load() != 2 {
+	// Flex mode reads unmanaged tables through SCAN and INKEYS, so it
+	// processes every HASH under the prefix; Search prunes the others.
+	if err != nil || len(keys) != 2 || len(rows) != 2 || !h.isFlex() && e.diagnostics.processed.Load() != 2 {
 		t.Fatalf("keys=%d rows=%d processed=%d err=%v", len(keys), len(rows), e.diagnostics.processed.Load(), err)
 	}
 }

@@ -1,0 +1,18 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/adbc-drivers/redis/go
+cpu: Apple M4
+BenchmarkManagedReplyTransport/rows=10000/columns=3/raw-10         	      56	   6305078 ns/op	 241.08 MB/s	   1520051 frame-B	12877867 B/op	  100055 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=3/raw-10         	      55	   6243481 ns/op	 243.46 MB/s	   1520051 frame-B	12877966 B/op	  100055 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=3/raw-10         	      56	   6457379 ns/op	 235.40 MB/s	   1520051 frame-B	12877865 B/op	  100055 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=3/stream-retain16MiB-10         	      45	   7122869 ns/op	 213.40 MB/s	   2621440 buffer-cap-B	   1520051 frame-B	 6518881 B/op	  180023 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=3/stream-retain16MiB-10         	      48	   7046857 ns/op	 215.71 MB/s	   2621440 buffer-cap-B	   1520051 frame-B	 6511601 B/op	  180023 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=3/stream-retain16MiB-10         	      48	   7025104 ns/op	 216.37 MB/s	   2621440 buffer-cap-B	   1520051 frame-B	 6511599 B/op	  180023 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=16/raw-10                       	      16	  21729714 ns/op	 282.56 MB/s	   6140051 frame-B	50220956 B/op	  380061 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=16/raw-10                       	      15	  21695156 ns/op	 283.01 MB/s	   6140051 frame-B	50220625 B/op	  380061 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=16/raw-10                       	      16	  21646740 ns/op	 283.65 MB/s	   6140051 frame-B	50220625 B/op	  380061 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=16/stream-retain16MiB-10        	      13	  25494189 ns/op	 240.84 MB/s	  10485760 buffer-cap-B	   6140051 frame-B	26735482 B/op	  720024 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=16/stream-retain16MiB-10        	      13	  25004407 ns/op	 245.56 MB/s	  10485760 buffer-cap-B	   6140051 frame-B	26735476 B/op	  720024 allocs/op
+BenchmarkManagedReplyTransport/rows=10000/columns=16/stream-retain16MiB-10        	      13	  26574740 ns/op	 231.05 MB/s	  10485760 buffer-cap-B	   6140051 frame-B	26735493 B/op	  720024 allocs/op
+PASS
+ok  	github.com/adbc-drivers/redis/go	4.958s

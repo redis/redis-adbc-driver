@@ -67,7 +67,8 @@ package redis
 // the driver profiles the prefix query (reading one row) and checks the
 // prefix itself on fetched rows instead unless every shard's profile says
 // there was no warning: one extra round trip per LIKE prefix per statement.
-// The server's configuration is left alone.
+// The server's configuration is left alone. Flex mode pushes no prefix down
+// and sends no profile: Search on Flex refuses TAG prefix queries (#840).
 //
 // Concurrency: a statement that read a table's metadata before another
 // connection raised a column's level, and that queries the index after that
@@ -168,7 +169,13 @@ func tagLookup(col columnMeta, v string) (lit string, exact, ok bool) {
 			tag, ok = t, true
 		}
 	}
-	if tag == "" && col.App != nil && !col.App.indexEmpty {
+	indexEmpty := !col.PlainIndex
+	if col.App != nil {
+		// Application-owned indexes advertise their own physical attributes;
+		// the managed plain-index policy must not replace that declaration.
+		indexEmpty = col.App.indexEmpty
+	}
+	if tag == "" && !indexEmpty {
 		// A TAG without INDEXEMPTY holds no empty tag, and refuses to
 		// look one up.
 		return "", false, false
@@ -451,7 +458,7 @@ func (s *store) runTagCheck(ctx context.Context, schema, table string) error {
 		if err != nil || levels == nil {
 			return err
 		}
-		err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			cur, err := tx.Get(ctx, key).Result()
 			if err != nil {
 				return err
@@ -533,7 +540,15 @@ func (s *store) scanTagLevels(ctx context.Context, meta *tableMeta) (map[string]
 // one row, and reports a warning for each shard that reached the expansion
 // limit. Each query is profiled once per statement; a profile that can't be
 // read (or planning without a server) counts as incomplete.
+//
+// In Flex mode nothing is sent and no prefix is complete: Search on Flex
+// refuses every TAG prefix, suffix and infix query
+// (SEARCH_FLEX_UNSUPPORTED_QUERY), so the profile could only fail (#840),
+// and the prefix is checked on the rows.
 func (e *executor) prefixComplete(ctx context.Context, meta *tableMeta, query string) bool {
+	if e.store.flexEnabled() {
+		return false
+	}
 	if meta.SnapshotOverlay {
 		for _, seg := range meta.snapshotSegments() {
 			if snapshotOwns(ctx, seg.Prefix) {

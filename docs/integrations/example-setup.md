@@ -1,7 +1,7 @@
 # Shared setup for the integration examples
 
 These instructions support the additional guides linked from the README. Use
-Python 3.12 for the recorded model, Spark and orchestration environments; choose
+Python 3.14 for the recorded model, Spark and orchestration environments; choose
 a tool-compatible interpreter when installing another release. Keep each tool's
 dependencies in a separate environment (especially Airflow, Prefect and Superset).
 Choose a different virtual-environment path for each tool instead of reusing
@@ -16,7 +16,7 @@ verifies Search and active 4x QPF, including when reusing an existing fixture.
 
 ```sh
 export REDIS_ADBC_REPO="$PWD"
-python3.12 -m venv /tmp/redis-guide-venv
+python3.14 -m venv /tmp/redis-guide-venv
 . /tmp/redis-guide-venv/bin/activate
 python -m pip install -e './python' pyarrow
 make -C go build
@@ -84,9 +84,11 @@ reserved for that helper's internal ordering column.
 
 The guide examples use this finite-data sink for predictions, transformed rows,
 chart data and workflow summaries. They do not store model binaries or turn the
-tool into a native Redis backend. Distributed readers such as Dask still need a
-separately designed worker-local sink for outputs too large for caller memory;
-[#273](https://github.com/redis/redis-adbc-driver/issues/273) tracks that gap.
+tool into a native Redis backend. For Dask outputs too large for caller memory,
+use the worker-local `write_dataframe` sink in the
+[moved Dask guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/dask.md#write-computed-results);
+it closed [#273](https://github.com/redis/redis-adbc-driver/issues/273) through
+PR #477.
 All writes autocommit. Partial failure and retries need an application policy;
 these examples make no transaction or exactly-once guarantee.
 

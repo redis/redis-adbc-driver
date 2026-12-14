@@ -77,7 +77,7 @@ func TestSnapshotDirtyDescriptorReusePreservesHydrationAndFreshness(t *testing.T
 	}
 	save()
 	fault := &dirtyDescriptorReadFault{key: key, failAt: 2, err: errors.New("redundant descriptor fetch refused")}
-	s.client.AddHook(fault)
+	addTestHook(s.client, fault)
 	for _, comment := range []string{"first pass", "updated for validation pass"} {
 		meta.Comment = comment
 		save()
@@ -134,7 +134,7 @@ func TestSnapshotDirtyDescriptorReuseRetainsRefusals(t *testing.T) {
 			switch kind {
 			case "first_get_error":
 				f := &dirtyDescriptorReadFault{key: key, failAt: 1, err: errors.New("descriptor read denied")}
-				s.client.AddHook(f)
+				addTestHook(s.client, f)
 				want = "descriptor read denied"
 			case "malformed_json":
 				b = []byte("{")
@@ -144,6 +144,12 @@ func TestSnapshotDirtyDescriptorReuseRetainsRefusals(t *testing.T) {
 				meta.SnapshotAccessID = "bad"
 				want = "invalid snapshot table access identity"
 			case "plain_index":
+				if h.isFlex() {
+					if !meta.PlainIndex {
+						t.Fatal("Flex mode created a table without a plain index")
+					}
+					t.Skip("Flex mode creates plain-index tables, so this descriptor is valid there")
+				}
 				meta.PlainIndex = true
 				want = "plain-index tables require"
 			case "missing":

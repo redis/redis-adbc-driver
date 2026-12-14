@@ -13,7 +13,7 @@ import (
 )
 
 // Cluster pipelines pass through both coordinator and node hooks. Fenced
-// commands are EVAL by then and already-scoped keys are left unchanged. Direct
+// commands are FCALL by then and already-scoped keys are left unchanged. Direct
 // Search/WATCH calls must also have fences, including on newly discovered nodes.
 // The returned function attaches to nodes discovered before installation.
 func addSnapshotHooks(client goredis.UniversalClient) func(context.Context) error {
@@ -63,7 +63,15 @@ func (s *store) checkSnapshotDeployment(ctx context.Context, requireEmpty bool) 
 				return err
 			}
 			if n != 0 {
-				return errorf(adbc.StatusInvalidState, "managed-table snapshots require a fresh empty database; existing storage is not upgraded or modified")
+				// Route the anchor read through the catalog client: in Cluster
+				// API mode it need not live on the node checked by DBSIZE.
+				initialized, err := s.snapshotCatalogInitialized(ctx)
+				if err != nil {
+					return err
+				}
+				if !initialized {
+					return errorf(adbc.StatusInvalidState, "managed-table snapshots require a fresh empty database; existing storage is not upgraded or modified")
+				}
 			}
 		}
 		return nil

@@ -3,7 +3,7 @@
 Go implementation of SQL and Arrow bulk ingestion over Redis HASHes and Search,
 built on driverbase-go. Read [the SDLC index](docs/sdlc/README.md) and the relevant
 feature documentation before changing behavior. The module is in `go/`, not the
-repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.3).
+repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.5).
 
 ## Commands (from the repository root)
 
@@ -13,19 +13,29 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.3).
 - Unit-only pass: `cd go && env -u REDIS_URI go test -count=1 -p 1 ./...`;
   integration skips are expected and do not prove Redis compatibility.
 - Disposable Redis Software with Search: `make -C go redis-up` (Docker Compose,
-  curl, jq). Use a dedicated test database; suites modify data.
+  curl, jq). Use a dedicated test database; suites modify data. Setup refuses
+  fixtures labeled as another checkout's; select a dedicated Compose project
+  and ports before setup in a concurrent worktree.
 - Full default Software suite: `make -C go test-software`. It verifies QPF and
   noeviction through the management API before passing the retained-control
   policy declaration. Full package runs have a 30-minute budget (override with
   `GO_TEST_TIMEOUT`); individual statement/cancellation deadlines stay bounded.
   Use a dedicated Compose project/ports for concurrent work.
+- OSS Cluster API fixture: `SOFTWARE_OSS_CLUSTER=1 make -C go redis-up` (one
+  Software node serving every slot; `make redis-down` before switching modes).
+  CI runs its shards nightly; `scripts/cluster_api_known_failures.txt` lists
+  the tests that must fail there (prune a fixed one in its fix).
+- Flex mode: `make -C go test-flex-uri` runs the root package's REDIS_URI suite
+  on the `flex-setup.sh` fixture; it passes only with exactly the failures in
+  `scripts/flex_uri_known_failures.txt` (prune a fixed one in its fix).
 - Other verified endpoints: `REDIS_URI=... make -C go test`; Software requires
   `REDIS_RETAINED_CONTROL_PERSISTENCE=guaranteed` only after API policy verification.
 - ADBC validation: `REDIS_URI=redis://localhost:6379/0 make -C go validate`
-  (uv, Python >=3.13). Success is zero failures; report skips explicitly.
+  (uv, Python >=3.14). Success is zero failures; report skips explicitly.
 - Differential harness tests: `make -C go pgdiff-test`. Full comparison:
   `REDIS_URI=redis://localhost:6379/0 make -C go pgdiff` (Docker, uv).
-- Format changed Go files with `gofmt`; there is no Makefile lint target.
+- Format changed Go files with `gofmt`; there is no Makefile lint target. CI
+  fails on `gofmt -l` output and `go vet` findings.
 
 ## Architecture and invariants
 
@@ -40,10 +50,28 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.3).
 - The 2026-11-02 user request authorizes managed-table statement snapshots and
   supersedes the earlier consistency-feature scope restriction. Multi-statement
   transactions remain outside this change.
-- Autocommit only; Search is required. Flex requires the explicit experimental
-  stopgap with exact-directory managed reads or SCAN/INKEYS unmanaged reads;
-  see [Flex scope](docs/redis-flex-stopgap.md). Do not imply full
+- Autocommit only; Search is required. "Flex" means Flex v2 with Search on disk
+  (`search_on_bigstore`). Connections detect it with a one-shot SORTABLE probe
+  (`adbc.redis.flex=auto`; `true`/`false` force a mode) and use Flex mode, the
+  supported mode there, with exact-directory managed reads or SCAN/INKEYS
+  unmanaged reads; older Flex builds are unsupported. Only a direct native
+  refusal decides; never resend the probe. See [Flex scope](docs/redis-flex.md). Do not imply full
   PostgreSQL compatibility or support for Valkey / Redis 7.2 derivatives.
+- Opt-in live HASH tables (`adbc.redis.live_tables`, `redis_live`) are a separate
+  application-owned mode; see [live tables](docs/live-hash-tables.md). Their
+  driver-owned indexes/definitions use a separate control namespace. SQL DML
+  updates original HASHes per row, without managed publication. Never register
+  their prefixes with managed row GC or compaction, add internal row fields,
+  or drop their indexes with DD. Preserve original binary row keys, full
+  predicate rechecks, TTLs, unknown fields, insert collisions and vanished-row
+  checks. Keep managed/live writes and shared read snapshots isolated.
+  Live Arrow append uses an existing registration; create/create_append creation
+  requires explicit live_source with an empty application prefix. Dedicated
+  replace requires exact target/index, exclusive quiescence, TTL-loss and
+  index-reset consent, bounded guarded deletion and final key verification. Use bounded
+  non-replaying source INSERT pipelines, and reports every positive submitted
+  acknowledgment even on failure. Never send it through managed publication or
+  automatically replay input after an uncertain reply. See live Arrow tests.
 - Managed-table statement snapshots are always enabled, using immutable
   generations in one hash slot; see [snapshots](docs/snapshots.md). Storage
   protocol version 17 rejects earlier draft formats; there is no disable switch
@@ -78,7 +106,12 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.3).
   source HASHes directly without managed row publication or replay. Keep those
   writes out of metadata-slot mutation fences and reject unmanaged staging,
   shared snapshots, native row-ID reads, ALTER, TRUNCATE and Arrow ingestion modes
-  other than append/create/create_append. New unmanaged creation requires explicit
+  other than append/create/create_append or explicitly authorized dedicated
+  replacement (see docs/unmanaged-arrow-replace.md). Replacement requires exact
+  schema/table/prefix/index consent, exclusive quiescent writers, TTL loss and
+  index-reset consent; retain bounded inventories, guarded deletes, separate
+  acknowledged delete/write counts and non-replayed uncertain outcomes.
+  New unmanaged creation requires explicit
   application prefix/index configuration, an empty prefix and unused index name.
   Create a membership-only application index without hidden fields; never delete
   it on failure or let create-only registration refresh an intervening table.
@@ -140,11 +173,19 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.3).
   Tuple partitions establish visibility even when invoked independently of their
   coordinator. Compact authoritative scans carry exact row-ID bounds, including
   tails; a pushed Search range alone does not restrict a snapshot directory scan.
-  Ordinary private outputs stay unindexed until final sealing; staging SQL reads exact
-  directories. Build one empty final index for ordinary outputs, populate it from
-  exact directories with bounded lease/ownership/identity/permission-checked
-  unchanged row-ID notifications, then require readiness, zero failures, exact
-  prefix/cardinality and a warning-free indexed-row-ID count before publication.
+  Ordinary private outputs defer indexing until final sealing; staging SQL reads
+  exact directories. Eligible schema-stable managed Arrow append/create_append
+  outputs with all public columns NOINDEX and no imported source-key TAG create
+  their owned empty final index before the first input Next; original bounded
+  row-image writes populate it. Retained operations and other ordinary outputs
+  keep the deferred create/notification path. Both paths require readiness, zero
+  failures, exact prefix/cardinality and the existing warning-free indexed-row-ID
+  proof before publication; do not backfill or retry an uncertain early create.
+  On Flex, outputs of at least 1M rows run that proof only after one more
+  completed disk GC cycle (bounded wait, then recheck readiness): a cycle during
+  a query merges nothing (#809). The proof itself stays unchanged and decisive.
+  Deferred outputs populate their final index from exact directories with bounded
+  lease/ownership/identity/permission-checked unchanged row-ID notifications.
   Unknown notification replies abort without replay; never recreate a missing HASH.
   A typed native query-permission refusal retains write-only compatibility by
   constructing a new private index with the original initial-scan proof. Never
@@ -152,8 +193,12 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.3).
   Background compaction creates an empty final index before its first atomic
   complete-image copy batch, gated on an empty declared output directory and
   unchanged copy checkpoint. Existing copy outcomes/repair populate that index;
-  keep the separate native readiness phase. Legacy already populated unindexed
-  outputs retain their initial-scan recovery path. No new job format is needed.
+  keep the separate native readiness phase. Large selected sources may amortize
+  catalog checks across at most four existing atomic 64-row copy batches per
+  bounded maintenance step; check cancellation, original token and current root
+  between copies. Durable outcomes and per-batch fences remain unchanged, and
+  root changes return to full validation. Populated private outputs without their required index are retired and rebuilt
+  from retained sources; never backfill an older worker's output. No new job format is needed.
   Track private tombstones when restoring a baseline's published overlay flag.
   No-op UPDATE/DELETE do not publish empty generations or build indexes.
   SQL/Arrow row writes and ALTER/rekey use bounded atomic batches (256 rows, 1 MiB target,
@@ -184,8 +229,8 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.3).
   across expired worker leases. Selective jobs preserve a much larger older
   prefix and retain winning tombstones; only full oldest-prefix merges discard
   them. Keep the exact source position/ordered identities immutable, and retain
-  candidate eligibility until publication so older workers can decline a range
-  job without stranding writers. Current-generation matching includes lineage. Compaction commits bounded complete images,
+  candidate eligibility until publication so retiring broken private output
+  cannot strand writers. Current-generation matching includes lineage. Compaction commits bounded complete images,
   directory registration and checkpoint together; incomplete batches retain a
   durable marker until repair and cannot advance through metadata checkpoints.
   Resolve unknown replies from durable progress without resending mutations;
@@ -239,7 +284,7 @@ from another distribution are not Redis Software performance evidence.
 
 For explicitly requested Redis Cloud deployments, use Redis Cloud Pro.
 Redis Software with 4x QPF remains the development default. The 2026-11-12
-user request makes Redis Software Flex stopgap (`adbc.redis.flex=true`) with verified 4x QPF the default for
+user request makes Redis Software Flex in Flex mode (`adbc.redis.flex=true`) with verified 4x QPF the default for
 100-million-row ClickBench reruns. Verify the selected driver's Flex support and
 full-scale backup compatibility before provisioning or timing. The v0.0.25
 managed-table snapshot driver rejects Flex; record that blocker instead of
@@ -248,8 +293,31 @@ Use a dedicated non-production database, record deployment cost and ownership,
 and clean up temporary resources after validation. Keep the existing OSS and
 Redis Software compatibility checks.
 
+Before provisioning AWS EC2 instances or related resources, consult and follow
+the current company naming and ownership-tagging policy. Apply required tags
+in the creation request. If the policy cannot be verified, stop before
+provisioning. Keep the internal policy reference, owner values and approval
+records private.
+
 Require RESP3 for single-endpoint and Cluster API clients. Do not support RESP2
 or offer `protocol=2` as a compatibility option. Reject failed RESP3 negotiation.
+Connections must provide an ACL username and password (explicit `default` is allowed).
+Reject anonymous/password-only connections. Require Redis Functions and execute
+atomic driver operations through FCALL; declare bodies that cannot write with
+`newReadOnlyRedisFunction` (registered `no-writes`, invoked with FCALL_RO, so
+they run over maxmemory). Never restore EVAL/EVALSHA or SCRIPT
+fallbacks. Use SCAN-family enumeration rather than KEYS/SMEMBERS. After adding
+server functions, run `cd go && go generate .` and verify the inventory with
+`go run ./internal/cmd/genfunctions -check`. See the
+[modern Redis contract](docs/sdlc/changes/modern-redis-contract/spec.md).
+
+Benchmark provenance must include the client OS and network route, including
+whether it uses a Docker published port or the server's Linux network namespace.
+The [2026-11-14 transport controls](benchmarks/point-valid-isolation/README.md)
+found a large-reply delay on the macOS published-port route that disappeared with
+the unchanged Software endpoint and a Linux client. Check standalone transport
+and topology controls before changing driver proofs; keep historical results
+labeled with their actual environment.
 
 Keep Go packages sequential (`-p 1`) against a shared Redis: opening a connection
 can recover another package's abandoned move. Disable test caching (`-count=1`).
@@ -262,6 +330,24 @@ Build validation libraries with `make build` or preserve its version linker flag
 upstream GetInfo validation rejects a bare build's development version string.
 Finish Arrow fetch and validate results before claiming query success or speedup.
 Preserve cursor cleanup, cancellation, Arrow ownership and worker-token release.
+When merging additions to Arrow COMMAND INFO probes, preserve every command
+and give each capability its own matching reply position. Verify independent
+presence and truncated replies with the name-based hook in
+`go/arrow_module_capabilities_test.go` (`TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent`).
+Go BindStream retains its own reader reference; callers release theirs. The C
+bridge releases its imported reference after binding, including errors. Retain
+before clearing an old binding, including the same reader; refusals must not
+consume caller ownership. See `go/bind_stream_ownership_test.go`.
+For missing-row or safe-fallback proofs, accept only a direct `goredis.Nil` or
+a direct native refusal. A wrapped/joined error can also contain reply loss;
+check the pipeline error and every reply before repair or fallback. See the
+[composed-error regressions](go/unmanaged_projection_read_test.go).
+For NUL/zero-byte coverage, construct bytes explicitly (for example,
+`string([]byte{'a', 0, 'b'})`) and assert the fixture contains a zero byte.
+A Go literal `"\\x00"` contains printable backslash text and does not prove NUL
+handling. Label test-only follow-ups separately from frozen benchmark sources;
+never relabel historical measurements with new coverage.
+
 Use [REVIEW.md](REVIEW.md); record change-specific intent/spec/plan and evidence as
 described in [the workflow](docs/sdlc/README.md). Historical measurements are not
 current validation. Markdown instructions are advisory, not installed hooks.

@@ -174,7 +174,7 @@ func TestSnapshotDirectProofDoesNotAuthorizeIndexScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := &snapshotPartitionNoInfo{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	if err := s.validateSnapshotDirectTable(ctx, meta); err != nil {
 		t.Fatal(err)
 	}

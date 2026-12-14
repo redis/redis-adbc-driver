@@ -142,7 +142,7 @@ func TestSnapshotManifestProofRejectsPipelineErrorWithHealthyValues(t *testing.T
 	}
 	defer pin.release()
 	fault := &snapshotManifestPipelineReplyLoss{}
-	s.client.AddHook(fault)
+	addTestHook(s.client, fault)
 	err = s.validateSnapshotMetadata(ctx, snapshotOf(ctx).id)
 	if !fault.hit.Load() {
 		t.Fatal("test did not inject the pipeline-only error")

@@ -1,0 +1,127 @@
+# Copyright (c) 2026 ADBC Drivers Contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Runs the root package's ordinary REDIS_URI suite on a single-node Redis
+# Software Flex database (Flex v2 with Search on disk, verified 4x QPF), where
+# adbc.redis.flex=auto puts every harness connection in Flex mode (#841).
+# go/flex-uri-suite.sh does the setup, the API checks and the run; the run
+# passes only when its failures are exactly scripts/flex_uri_known_failures.txt.
+#
+# Runs nightly on main, for pull requests changing the suite's own files, by
+# hand (any branch: gh workflow run flex-uri-suite.yml --ref BRANCH), and from
+# Release binaries before a release's assets are uploaded.
+name: Flex REDIS_URI suite
+
+on:
+  schedule:
+    - cron: '27 10 * * *'
+  workflow_dispatch:
+    inputs:
+      skip:
+        description: Go tests to skip (a go test -skip pattern)
+        default: ""
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit or tag to test
+        required: true
+        type: string
+      skip:
+        description: Go tests to skip (a go test -skip pattern)
+        default: ""
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/flex-uri-suite.yml
+      - go/flex-uri-suite.sh
+      - go/flex-setup.sh
+      - go/software-qpf.sh
+      - go/compose.yaml
+      - go/flex_harness_test.go
+      - scripts/flex_uri_suite.py
+      - scripts/flex_uri_known_failures.txt
+      - scripts/test_flex_uri_suite.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flex-uri-suite-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REDIS_ADBC_TELEMETRY_DISABLED: "true"
+
+jobs:
+  flex-uri-suite:
+    # amd64, the architecture of the suite's validation runs (EC2 m7i, x86_64).
+    name: linux-amd64-software-flex-go
+    runs-on: ubuntu-24.04
+    # The test binary's own timeout is 150 minutes; setup and logs need more.
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Detect the suite at the selected ref
+        id: capability
+        run: |
+          # Releases tagged before the suite existed keep their other gates.
+          if [ -f go/flex-uri-suite.sh ] && [ -f scripts/flex_uri_suite.py ]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::go/flex-uri-suite.sh is not at this ref; nothing to run'
+          fi
+      - uses: actions/setup-go@v7
+        if: steps.capability.outputs.enabled == 'true'
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Check the known-failures checker
+        if: steps.capability.outputs.enabled == 'true'
+        run: python3 -m unittest discover -s scripts -p test_flex_uri_suite.py -v
+      - name: Run the REDIS_URI suite on Software Flex
+        if: steps.capability.outputs.enabled == 'true'
+        working-directory: go
+        env:
+          GO_TEST_SKIP: ${{ inputs.skip }}
+        run: bash flex-uri-suite.sh build/flex-uri-suite
+      - name: Summary
+        if: always() && steps.capability.outputs.enabled == 'true'
+        working-directory: go
+        run: |
+          if [ -f build/flex-uri-suite/summary.md ]; then
+            cat build/flex-uri-suite/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Names, outcomes, timings and the deployment's API facts; never test
+      # output, credentials or the test binary.
+      - name: Upload sanitized results
+        if: always() && steps.capability.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: flex-uri-suite-amd64
+          path: |
+            go/build/flex-uri-suite/results.json
+            go/build/flex-uri-suite/database.json
+            go/build/flex-uri-suite/nodes.json
+          overwrite: true
+          if-no-files-found: warn
+      - name: Redis logs on failure
+        if: failure() && steps.capability.outputs.enabled == 'true'
+        working-directory: go
+        run: docker compose --profile flex logs --no-color --tail 500 redis-flex
+      - name: Stop test Redis
+        if: always() && steps.capability.outputs.enabled == 'true'
+        working-directory: go
+        run: docker compose --profile flex down redis-flex

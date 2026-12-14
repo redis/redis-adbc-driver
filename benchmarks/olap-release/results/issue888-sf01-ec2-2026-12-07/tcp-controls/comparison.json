@@ -1,0 +1,3528 @@
+{
+  "verification": "paired public TCP evidence audit; actual full field validation ran inside each measured Go control",
+  "sources": {
+    "control": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+    "candidate": "45c90d9653922968ec2638e6293af791e4172a79"
+  },
+  "repeats": 3,
+  "benchmark_duration": "300ms",
+  "conditions_count": 12,
+  "timed_trials": 72,
+  "fresh_memory_trials": 72,
+  "validated_trials": 144,
+  "environment": {
+    "platform": "Linux EC2",
+    "instance_type": "m7g.2xlarge",
+    "client_cpu_set": "4-7",
+    "client_memory_limit_bytes": 8589934592,
+    "gomaxprocs": 4,
+    "network": "fresh Docker client with network none; loopback peer and driver in same process",
+    "retained_software_fixture_idle": true,
+    "sources": {
+      "control": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+      "candidate": "45c90d9653922968ec2638e6293af791e4172a79"
+    },
+    "runner_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+    "test_and_runner_sha256": {
+      "managed_raw_transport_bench_test.go": "90ae7a20514eebbffe86c96abb58ee11149b54c138b45f0df912e3bc60c370c9",
+      "managed_raw_streaming_bench_test.go": "5ec91d0e54d232b627659845b25b24a193eccfb013b2bbf9bc313b6a82d6624e",
+      "managed_raw_streaming_memory_test.go": "6cfe66e39210828055056d2e3920fac33f4fc89ee6fb4ffaf13e3c13921c4e83",
+      "managed_streaming_report.py": "7ff6ea0bfacaa9dd67312e7bfb1b46820232ab6c34ceeeaae4b1cada4c9d7cc2"
+    },
+    "instrumentation": {
+      "control": {
+        "tracked_test_overlays": [
+          "go/managed_raw_transport_bench_test.go"
+        ],
+        "untracked_test_overlays": [
+          "go/managed_raw_streaming_bench_test.go",
+          "go/managed_raw_streaming_memory_test.go"
+        ],
+        "production_files_overlaid": false,
+        "test_source_sha256": {
+          "managed_raw_transport_bench_test.go": "90ae7a20514eebbffe86c96abb58ee11149b54c138b45f0df912e3bc60c370c9",
+          "managed_raw_streaming_bench_test.go": "5ec91d0e54d232b627659845b25b24a193eccfb013b2bbf9bc313b6a82d6624e",
+          "managed_raw_streaming_memory_test.go": "6cfe66e39210828055056d2e3920fac33f4fc89ee6fb4ffaf13e3c13921c4e83"
+        }
+      },
+      "candidate": {
+        "tracked_test_overlays": [],
+        "untracked_test_overlays": [],
+        "production_files_overlaid": false,
+        "test_source_sha256": {
+          "managed_raw_transport_bench_test.go": "90ae7a20514eebbffe86c96abb58ee11149b54c138b45f0df912e3bc60c370c9",
+          "managed_raw_streaming_bench_test.go": "5ec91d0e54d232b627659845b25b24a193eccfb013b2bbf9bc313b6a82d6624e",
+          "managed_raw_streaming_memory_test.go": "6cfe66e39210828055056d2e3920fac33f4fc89ee6fb4ffaf13e3c13921c4e83"
+        }
+      }
+    }
+  },
+  "dependency_proofs": {
+    "control": {
+      "driver_source_commit": "1564f8edeed3f424fe06e02ebb08afcb8e0800b0",
+      "binary_sha256": "7378ea590212278069436ab406f6bcb4441c83e5de51cfc1cd8d4f13f40c2dcc",
+      "go_redis_build_entries": [
+        [
+          "dep",
+          "github.com/redis/go-redis/v9",
+          "v9.24.1",
+          "h1:WZ9a1QO2mkLFLYyQ1IPFvS4xBuCuZy9eXtIxppdj/Z0="
+        ]
+      ],
+      "go_version": "go1.27.4"
+    },
+    "candidate": {
+      "driver_source_commit": "45c90d9653922968ec2638e6293af791e4172a79",
+      "binary_sha256": "dcd0399a075067ca768ddea09dfff8e9ed5a67075202b2c28da186ba7fdc4c09",
+      "go_redis_build_entries": [
+        [
+          "dep",
+          "github.com/redis/go-redis/v9",
+          "v9.24.1"
+        ],
+        [
+          "=>",
+          "github.com/alberttwong/go-redis/v9",
+          "v9.0.0-20261208021352-9705f6c02587",
+          "h1:PYUIreTIDqengfb7UCt2iwuog28jU/83Bla8L6UCk4g="
+        ]
+      ],
+      "go_version": "go1.27.4"
+    }
+  },
+  "modules": {
+    "control": {
+      "Path": "github.com/redis/go-redis/v9",
+      "Version": "v9.24.1",
+      "Sum": "h1:WZ9a1QO2mkLFLYyQ1IPFvS4xBuCuZy9eXtIxppdj/Z0="
+    },
+    "candidate": {
+      "Path": "github.com/redis/go-redis/v9",
+      "Version": "v9.24.1",
+      "Replace": {
+        "Path": "github.com/alberttwong/go-redis/v9",
+        "Version": "v9.0.0-20261208021352-9705f6c02587",
+        "Sum": "h1:PYUIreTIDqengfb7UCt2iwuog28jU/83Bla8L6UCk4g="
+      }
+    }
+  },
+  "limits": [
+    "Control runs precede candidate runs on one host, with three repetitions per condition. These ordered samples establish no statistical significance or universal improvement.",
+    "Actual TCP, full row/key/value validation, allocation counts and capacities use identical test payloads. RawCmd is a separate control; its unchanged reader can still exhibit timing or memory noise.",
+    "Both loopback peer and client share the CPU/memory allocation; these are not Redis server or native C Arrow query measurements.",
+    "Timed benchmark trials and fresh-process memory trials are separate. CPU includes both endpoints and full validation.",
+    "Sampled heap peak is a 1 ms lower bound including uncollected garbage and both endpoints. Post-GC heap retains the peer frame, first/last decoded page, connection and allowed cursor buffer.",
+    "Lifetime ru_maxrss includes construction and warm-up. Reusable cursor-buffer capacity excludes RawCmd temporary frames; those frames still contribute to heap/RSS. Retention is capped at 16 MiB, not total process memory.",
+    "Positive percentage changes mean increases, negative changes mean decreases. All increases and every trial are preserved; a lower allocated-byte count does not imply lower retained/peak memory."
+  ],
+  "conditions": [
+    {
+      "case": "narrow-page",
+      "mode": "raw",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 13002984.0,
+          "candidate_median": 13392472.0,
+          "delta": 389488.0,
+          "change_percent": 2.9953739849253065,
+          "control_trials": [
+            12993923.0,
+            13002984.0,
+            13039093.0
+          ],
+          "candidate_trials": [
+            13392472.0,
+            13265341.0,
+            13506275.0
+          ]
+        },
+        "B/op": {
+          "control_median": 11024854,
+          "candidate_median": 11024859,
+          "delta": 5,
+          "change_percent": 4.5352074503662356e-05,
+          "control_trials": [
+            11025077,
+            11024849,
+            11024854
+          ],
+          "candidate_trials": [
+            11024866,
+            11024859,
+            11024851
+          ]
+        },
+        "allocs/op": {
+          "control_median": 90058,
+          "candidate_median": 90058,
+          "delta": 0,
+          "change_percent": 0.0,
+          "control_trials": [
+            90058,
+            90058,
+            90058
+          ],
+          "candidate_trials": [
+            90058,
+            90058,
+            90058
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.013677064,
+          "candidate_median": 0.014216003,
+          "delta": 0.0005389390000000004,
+          "change_percent": 3.940458273793268,
+          "control_trials": [
+            0.014051829,
+            0.013677064,
+            0.013604316
+          ],
+          "candidate_trials": [
+            0.014275116,
+            0.013838127,
+            0.014216003
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 11026272,
+          "candidate_median": 11026480,
+          "delta": 208,
+          "change_percent": 0.0018864036729730593,
+          "control_trials": [
+            11026272,
+            11026272,
+            11026544
+          ],
+          "candidate_trials": [
+            11026080,
+            11026544,
+            11026480
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 90072,
+          "candidate_median": 90073,
+          "delta": 1,
+          "change_percent": 0.001110222932764899,
+          "control_trials": [
+            90072,
+            90071,
+            90075
+          ],
+          "candidate_trials": [
+            90072,
+            90074,
+            90073
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.014392000000000002,
+          "candidate_median": 0.017303999999999993,
+          "delta": 0.002911999999999991,
+          "change_percent": 20.23346303501939,
+          "control_trials": [
+            0.014392000000000002,
+            0.017079000000000004,
+            0.011848000000000004
+          ],
+          "candidate_trials": [
+            0.018137,
+            0.016963,
+            0.017303999999999993
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.004213999999999999,
+          "candidate_median": 0.0017930000000000012,
+          "delta": -0.002420999999999998,
+          "change_percent": -57.45135263407685,
+          "control_trials": [
+            0.004213999999999999,
+            0.0013690000000000004,
+            0.006448
+          ],
+          "candidate_trials": [
+            0.0004070000000000011,
+            0.0018639999999999993,
+            0.0017930000000000012
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 3638464,
+          "candidate_median": 3643944,
+          "delta": 5480,
+          "change_percent": 0.1506130059277761,
+          "control_trials": [
+            3638464,
+            3643576,
+            3638448
+          ],
+          "candidate_trials": [
+            3638304,
+            3643944,
+            3644344
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 9356968,
+          "candidate_median": 9355544,
+          "delta": -1424,
+          "change_percent": -0.015218605001107196,
+          "control_trials": [
+            9348952,
+            9361696,
+            9356968
+          ],
+          "candidate_trials": [
+            9355544,
+            9354272,
+            9356352
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 7866496,
+          "candidate_median": 7867368,
+          "delta": 872,
+          "change_percent": 0.011084986250549165,
+          "control_trials": [
+            7861384,
+            7866496,
+            7867200
+          ],
+          "candidate_trials": [
+            7866640,
+            7867368,
+            7867488
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 9356968,
+          "candidate_median": 9356352,
+          "delta": -616,
+          "change_percent": -0.006583329129692439,
+          "control_trials": [
+            9348952,
+            9361696,
+            9356968
+          ],
+          "candidate_trials": [
+            9355544,
+            9404904,
+            9356352
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 125059072,
+          "candidate_median": 125030400,
+          "delta": -28672,
+          "change_percent": -0.022926765360932792,
+          "control_trials": [
+            125059072,
+            125059072,
+            125059072
+          ],
+          "candidate_trials": [
+            125030400,
+            125030400,
+            125030400
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "case": "narrow-page",
+      "mode": "stream-retain16MiB",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 14961134.0,
+          "candidate_median": 12767599.0,
+          "delta": -2193535.0,
+          "change_percent": -14.661555735013135,
+          "control_trials": [
+            15115792.0,
+            14956180.0,
+            14961134.0
+          ],
+          "candidate_trials": [
+            12767599.0,
+            12700464.0,
+            12848834.0
+          ]
+        },
+        "B/op": {
+          "control_median": 6312057,
+          "candidate_median": 4550204,
+          "delta": -1761853,
+          "change_percent": -27.912501423862302,
+          "control_trials": [
+            6324545,
+            6300725,
+            6312057
+          ],
+          "candidate_trials": [
+            4550205,
+            4550203,
+            4550204
+          ]
+        },
+        "allocs/op": {
+          "control_median": 160027,
+          "candidate_median": 90025,
+          "delta": -70002,
+          "change_percent": -43.743868222237495,
+          "control_trials": [
+            160027,
+            160027,
+            160027
+          ],
+          "candidate_trials": [
+            90025,
+            90025,
+            90025
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 2621440,
+          "candidate_median": 2097152,
+          "delta": -524288,
+          "change_percent": -20.0,
+          "control_trials": [
+            2621440,
+            2621440,
+            2621440
+          ],
+          "candidate_trials": [
+            2097152,
+            2097152,
+            2097152
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 2621440,
+          "candidate_median": 2097152,
+          "delta": -524288,
+          "change_percent": -20.0,
+          "control_trials": [
+            2621440,
+            2621440,
+            2621440
+          ],
+          "candidate_trials": [
+            2097152,
+            2097152,
+            2097152
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.015486196,
+          "candidate_median": 0.01273054,
+          "delta": -0.0027556560000000004,
+          "change_percent": -17.794273041617195,
+          "control_trials": [
+            0.01598691,
+            0.015486196,
+            0.015449707
+          ],
+          "candidate_trials": [
+            0.01273054,
+            0.012675411,
+            0.012866765
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 6064016,
+          "candidate_median": 4383392,
+          "delta": -1680624,
+          "change_percent": -27.71470259972929,
+          "control_trials": [
+            6064016,
+            6064160,
+            6063456
+          ],
+          "candidate_trials": [
+            4383664,
+            4383392,
+            4383264
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 160042,
+          "candidate_median": 90036,
+          "delta": -70006,
+          "change_percent": -43.74226765474063,
+          "control_trials": [
+            160042,
+            160043,
+            160039
+          ],
+          "candidate_trials": [
+            90036,
+            90038,
+            90036
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.016266999999999997,
+          "candidate_median": 0.012464999999999997,
+          "delta": -0.003802,
+          "change_percent": -23.372471875576323,
+          "control_trials": [
+            0.016266999999999997,
+            0.016929999999999994,
+            0.015210000000000001
+          ],
+          "candidate_trials": [
+            0.012464999999999997,
+            0.012194999999999998,
+            0.013621000000000001
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.001328000000000001,
+          "candidate_median": 0.0010550000000000004,
+          "delta": -0.00027300000000000067,
+          "change_percent": -20.557228915662684,
+          "control_trials": [
+            0.002853999999999999,
+            0.001328000000000001,
+            0.0010290000000000004
+          ],
+          "candidate_trials": [
+            0.0010550000000000004,
+            0.001226999999999999,
+            0
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 6259424,
+          "candidate_median": 5735744,
+          "delta": -523680,
+          "change_percent": -8.366265010965865,
+          "control_trials": [
+            6265144,
+            6259408,
+            6259424
+          ],
+          "candidate_trials": [
+            5735888,
+            5735744,
+            5735024
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 12323568,
+          "candidate_median": 10119136,
+          "delta": -2204432,
+          "change_percent": -17.887936350900972,
+          "control_trials": [
+            12329160,
+            12323568,
+            12322880
+          ],
+          "candidate_trials": [
+            10119552,
+            10119136,
+            10118288
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 10487736,
+          "candidate_median": 9964040,
+          "delta": -523696,
+          "change_percent": -4.993413259067543,
+          "control_trials": [
+            10488144,
+            10482728,
+            10487736
+          ],
+          "candidate_trials": [
+            9964224,
+            9964040,
+            9957648
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 12323568,
+          "candidate_median": 10119136,
+          "delta": -2204432,
+          "change_percent": -17.887936350900972,
+          "control_trials": [
+            12329160,
+            12323568,
+            12322880
+          ],
+          "candidate_trials": [
+            10119552,
+            10119136,
+            10118288
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 125059072,
+          "candidate_median": 125030400,
+          "delta": -28672,
+          "change_percent": -0.022926765360932792,
+          "control_trials": [
+            125059072,
+            125059072,
+            125059072
+          ],
+          "candidate_trials": [
+            125030400,
+            125030400,
+            125030400
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 2621440,
+          "candidate_median": 2097152,
+          "delta": -524288,
+          "change_percent": -20.0,
+          "control_trials": [
+            2621440,
+            2621440,
+            2621440
+          ],
+          "candidate_trials": [
+            2097152,
+            2097152,
+            2097152
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 2621440,
+          "candidate_median": 2097152,
+          "delta": -524288,
+          "change_percent": -20.0,
+          "control_trials": [
+            2621440,
+            2621440,
+            2621440
+          ],
+          "candidate_trials": [
+            2097152,
+            2097152,
+            2097152
+          ]
+        }
+      }
+    },
+    {
+      "case": "wide-values-page",
+      "mode": "raw",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 17328329.0,
+          "candidate_median": 17760889.0,
+          "delta": 432560.0,
+          "change_percent": 2.4962591603610482,
+          "control_trials": [
+            17328329.0,
+            16994818.0,
+            17378957.0
+          ],
+          "candidate_trials": [
+            18241498.0,
+            17373224.0,
+            17760889.0
+          ]
+        },
+        "B/op": {
+          "control_median": 34010457,
+          "candidate_median": 34010452,
+          "delta": -5,
+          "change_percent": -1.4701360819703189e-05,
+          "control_trials": [
+            34010446,
+            34010457,
+            34010457
+          ],
+          "candidate_trials": [
+            34010452,
+            34010460,
+            34010452
+          ]
+        },
+        "allocs/op": {
+          "control_median": 90064,
+          "candidate_median": 90064,
+          "delta": 0,
+          "change_percent": 0.0,
+          "control_trials": [
+            90064,
+            90064,
+            90064
+          ],
+          "candidate_trials": [
+            90064,
+            90064,
+            90064
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.019716084,
+          "candidate_median": 0.019826534,
+          "delta": 0.00011045000000000152,
+          "change_percent": 0.5602025229756655,
+          "control_trials": [
+            0.019413422,
+            0.019909436,
+            0.019716084
+          ],
+          "candidate_trials": [
+            0.019252376,
+            0.019826534,
+            0.020068046
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 34011984,
+          "candidate_median": 34011840,
+          "delta": -144,
+          "change_percent": -0.00042338018270266154,
+          "control_trials": [
+            34011856,
+            34011984,
+            34012096
+          ],
+          "candidate_trials": [
+            34012096,
+            34011680,
+            34011840
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 90079,
+          "candidate_median": 90077,
+          "delta": -2,
+          "change_percent": -0.002220273315645156,
+          "control_trials": [
+            90077,
+            90079,
+            90079
+          ],
+          "candidate_trials": [
+            90079,
+            90076,
+            90077
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.02185999999999999,
+          "candidate_median": 0.021183,
+          "delta": -0.0006769999999999901,
+          "change_percent": -3.0969807868252075,
+          "control_trials": [
+            0.021247000000000002,
+            0.022733000000000003,
+            0.02185999999999999
+          ],
+          "candidate_trials": [
+            0.021183,
+            0.02197800000000001,
+            0.018853999999999996
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.008328000000000002,
+          "candidate_median": 0.007607000000000001,
+          "delta": -0.0007210000000000012,
+          "change_percent": -8.657540826128734,
+          "control_trials": [
+            0.008392999999999998,
+            0.005932,
+            0.008328000000000002
+          ],
+          "candidate_trials": [
+            0.007100000000000002,
+            0.007607000000000001,
+            0.009564
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 6907720,
+          "candidate_median": 6912720,
+          "delta": 5000,
+          "change_percent": 0.07238278332069048,
+          "control_trials": [
+            6907720,
+            6906456,
+            6912464
+          ],
+          "candidate_trials": [
+            6906760,
+            6912720,
+            6913136
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 19697096,
+          "candidate_median": 19725112,
+          "delta": 28016,
+          "change_percent": 0.14223416487384738,
+          "control_trials": [
+            19687744,
+            19722224,
+            19697096
+          ],
+          "candidate_trials": [
+            19683344,
+            19814600,
+            19725112
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 14255504,
+          "candidate_median": 14255392,
+          "delta": -112,
+          "change_percent": -0.0007856614539899817,
+          "control_trials": [
+            14256096,
+            14255176,
+            14255504
+          ],
+          "candidate_trials": [
+            14255392,
+            14255376,
+            14256184
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 22677288,
+          "candidate_median": 22782392,
+          "delta": 105104,
+          "change_percent": 0.4634769378066725,
+          "control_trials": [
+            22651424,
+            22775776,
+            22677288
+          ],
+          "candidate_trials": [
+            22938640,
+            20078536,
+            22782392
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 125059072,
+          "candidate_median": 125030400,
+          "delta": -28672,
+          "change_percent": -0.022926765360932792,
+          "control_trials": [
+            125059072,
+            125059072,
+            125059072
+          ],
+          "candidate_trials": [
+            125030400,
+            125030400,
+            125030400
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "case": "wide-values-page",
+      "mode": "stream-retain16MiB",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 16718680.0,
+          "candidate_median": 14167968.0,
+          "delta": -2550712.0,
+          "change_percent": -15.256659018534958,
+          "control_trials": [
+            16747196.0,
+            16718680.0,
+            16632850.0
+          ],
+          "candidate_trials": [
+            14185495.0,
+            14143589.0,
+            14167968.0
+          ]
+        },
+        "B/op": {
+          "control_median": 9734269,
+          "candidate_median": 8201482,
+          "delta": -1532787,
+          "change_percent": -15.74629795005665,
+          "control_trials": [
+            9734269,
+            9706679,
+            9734274
+          ],
+          "candidate_trials": [
+            8173519,
+            8201482,
+            8265034
+          ]
+        },
+        "allocs/op": {
+          "control_median": 160027,
+          "candidate_median": 90025,
+          "delta": -70002,
+          "change_percent": -43.743868222237495,
+          "control_trials": [
+            160027,
+            160027,
+            160027
+          ],
+          "candidate_trials": [
+            90025,
+            90025,
+            90025
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 5242880,
+          "candidate_median": 8388608,
+          "delta": 3145728,
+          "change_percent": 60.0,
+          "control_trials": [
+            5242880,
+            5242880,
+            5242880
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 5242880,
+          "candidate_median": 8388608,
+          "delta": 3145728,
+          "change_percent": 60.0,
+          "control_trials": [
+            5242880,
+            5242880,
+            5242880
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.016604612,
+          "candidate_median": 0.013871098,
+          "delta": -0.002733514000000001,
+          "change_percent": -16.46237804291965,
+          "control_trials": [
+            0.01724436,
+            0.01652805,
+            0.016604612
+          ],
+          "candidate_trials": [
+            0.013847988,
+            0.014669751,
+            0.013871098
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 9183792,
+          "candidate_median": 7503872,
+          "delta": -1679920,
+          "change_percent": -18.292226130556962,
+          "control_trials": [
+            9183936,
+            9183696,
+            9183792
+          ],
+          "candidate_trials": [
+            7503824,
+            7503872,
+            7503904
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 160039,
+          "candidate_median": 90038,
+          "delta": -70001,
+          "change_percent": -43.739963383925165,
+          "control_trials": [
+            160041,
+            160039,
+            160039
+          ],
+          "candidate_trials": [
+            90038,
+            90038,
+            90039
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.015289000000000004,
+          "candidate_median": 0.013946,
+          "delta": -0.001343000000000004,
+          "change_percent": -8.784093138858026,
+          "control_trials": [
+            0.015646999999999994,
+            0.015289000000000004,
+            0.015117999999999993
+          ],
+          "candidate_trials": [
+            0.013440000000000007,
+            0.014101000000000002,
+            0.013946
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.0029790000000000025,
+          "candidate_median": 0.002525999999999997,
+          "delta": -0.0004530000000000055,
+          "change_percent": -15.206445115810846,
+          "control_trials": [
+            0.0031449999999999985,
+            0.002755999999999998,
+            0.0029790000000000025
+          ],
+          "candidate_trials": [
+            0.002525999999999997,
+            0.003082999999999999,
+            0.0017680000000000022
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 12155504,
+          "candidate_median": 15301008,
+          "delta": 3145504,
+          "change_percent": 25.87719933291125,
+          "control_trials": [
+            12155104,
+            12155504,
+            12155808
+          ],
+          "candidate_trials": [
+            15301008,
+            15301424,
+            15300912
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 21339200,
+          "candidate_median": 22804832,
+          "delta": 1465632,
+          "change_percent": 6.868261228162255,
+          "control_trials": [
+            21339040,
+            21339200,
+            21339600
+          ],
+          "candidate_trials": [
+            22804832,
+            22805296,
+            22804816
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 19498144,
+          "candidate_median": 22643992,
+          "delta": 3145848,
+          "change_percent": 16.134089480516707,
+          "control_trials": [
+            19497968,
+            19498144,
+            19498544
+          ],
+          "candidate_trials": [
+            22643792,
+            22644536,
+            22643992
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 21339200,
+          "candidate_median": 22804832,
+          "delta": 1465632,
+          "change_percent": 6.868261228162255,
+          "control_trials": [
+            21339040,
+            21339200,
+            21339600
+          ],
+          "candidate_trials": [
+            22804832,
+            22805296,
+            22804816
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 125059072,
+          "candidate_median": 125030400,
+          "delta": -28672,
+          "change_percent": -0.022926765360932792,
+          "control_trials": [
+            125059072,
+            125059072,
+            125059072
+          ],
+          "candidate_trials": [
+            125030400,
+            125030400,
+            125030400
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 5242880,
+          "candidate_median": 8388608,
+          "delta": 3145728,
+          "change_percent": 60.0,
+          "control_trials": [
+            5242880,
+            5242880,
+            5242880
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 5242880,
+          "candidate_median": 8388608,
+          "delta": 3145728,
+          "change_percent": 60.0,
+          "control_trials": [
+            5242880,
+            5242880,
+            5242880
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        }
+      }
+    },
+    {
+      "case": "wide-columns-page",
+      "mode": "raw",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 53857340.0,
+          "candidate_median": 53555268.0,
+          "delta": -302072.0,
+          "change_percent": -0.5608743395050703,
+          "control_trials": [
+            54099368.0,
+            53857340.0,
+            52708694.0
+          ],
+          "candidate_trials": [
+            53916683.0,
+            53555268.0,
+            52696478.0
+          ]
+        },
+        "B/op": {
+          "control_median": 50140653,
+          "candidate_median": 50140653,
+          "delta": 0,
+          "change_percent": 0.0,
+          "control_trials": [
+            50140653,
+            50140656,
+            50140650
+          ],
+          "candidate_trials": [
+            50140650,
+            50140653,
+            50140656
+          ]
+        },
+        "allocs/op": {
+          "control_median": 370065,
+          "candidate_median": 370065,
+          "delta": 0,
+          "change_percent": 0.0,
+          "control_trials": [
+            370065,
+            370065,
+            370065
+          ],
+          "candidate_trials": [
+            370065,
+            370065,
+            370065
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.055777239,
+          "candidate_median": 0.057384462,
+          "delta": 0.001607222999999998,
+          "change_percent": 2.8815033314933314,
+          "control_trials": [
+            0.056978128,
+            0.055777239,
+            0.052429651
+          ],
+          "candidate_trials": [
+            0.054092882,
+            0.057623042,
+            0.057384462
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 50142272,
+          "candidate_median": 50142416,
+          "delta": 144,
+          "change_percent": 0.00028718283846412065,
+          "control_trials": [
+            50142000,
+            50142496,
+            50142272
+          ],
+          "candidate_trials": [
+            50141712,
+            50142528,
+            50142416
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 370080,
+          "candidate_median": 370080,
+          "delta": 0,
+          "change_percent": 0.0,
+          "control_trials": [
+            370080,
+            370082,
+            370079
+          ],
+          "candidate_trials": [
+            370077,
+            370080,
+            370081
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.060782,
+          "candidate_median": 0.06339999999999998,
+          "delta": 0.0026179999999999815,
+          "change_percent": 4.307196209404069,
+          "control_trials": [
+            0.06052200000000002,
+            0.06495500000000001,
+            0.060782
+          ],
+          "candidate_trials": [
+            0.061222,
+            0.065001,
+            0.06339999999999998
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.011485000000000002,
+          "candidate_median": 0.013127,
+          "delta": 0.0016419999999999976,
+          "change_percent": 14.296909011754439,
+          "control_trials": [
+            0.015165000000000001,
+            0.011485000000000002,
+            0.009548999999999998
+          ],
+          "candidate_trials": [
+            0.014240999999999997,
+            0.011333999999999997,
+            0.013127
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 8256216,
+          "candidate_median": 8256376,
+          "delta": 160,
+          "change_percent": 0.0019379337943677831,
+          "control_trials": [
+            8256424,
+            8250544,
+            8256216
+          ],
+          "candidate_trials": [
+            8256472,
+            8256376,
+            8256280
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 31736248,
+          "candidate_median": 31744480,
+          "delta": 8232,
+          "change_percent": 0.025938794025052992,
+          "control_trials": [
+            31736256,
+            31736248,
+            31734784
+          ],
+          "candidate_trials": [
+            31734944,
+            31744480,
+            31749152
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 24979104,
+          "candidate_median": 24979496,
+          "delta": 392,
+          "change_percent": 0.0015693116934858834,
+          "control_trials": [
+            24979008,
+            24979448,
+            24979104
+          ],
+          "candidate_trials": [
+            24979064,
+            24979752,
+            24979496
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 31882952,
+          "candidate_median": 31749152,
+          "delta": -133800,
+          "change_percent": -0.41966001140672293,
+          "control_trials": [
+            31736256,
+            31882952,
+            31885584
+          ],
+          "candidate_trials": [
+            31885808,
+            31744480,
+            31749152
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 125059072,
+          "candidate_median": 125030400,
+          "delta": -28672,
+          "change_percent": -0.022926765360932792,
+          "control_trials": [
+            125059072,
+            125059072,
+            125059072
+          ],
+          "candidate_trials": [
+            125030400,
+            125030400,
+            125030400
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "case": "wide-columns-page",
+      "mode": "stream-retain16MiB",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 62880157.0,
+          "candidate_median": 50315452.0,
+          "delta": -12564705.0,
+          "change_percent": -19.98198732232809,
+          "control_trials": [
+            62880157.0,
+            63126238.0,
+            62376804.0
+          ],
+          "candidate_trials": [
+            50650458.0,
+            50208751.0,
+            50315452.0
+          ]
+        },
+        "B/op": {
+          "control_median": 28996433,
+          "candidate_median": 19678629,
+          "delta": -9317804,
+          "change_percent": -32.134311140959994,
+          "control_trials": [
+            28996433,
+            28996462,
+            28996433
+          ],
+          "candidate_trials": [
+            19678629,
+            19678632,
+            19678629
+          ]
+        },
+        "allocs/op": {
+          "control_median": 700030,
+          "candidate_median": 370028,
+          "delta": -330002,
+          "change_percent": -47.141122523320426,
+          "control_trials": [
+            700030,
+            700030,
+            700030
+          ],
+          "candidate_trials": [
+            370028,
+            370028,
+            370028
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 10485760,
+          "candidate_median": 8388608,
+          "delta": -2097152,
+          "change_percent": -20.0,
+          "control_trials": [
+            10485760,
+            10485760,
+            10485760
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 10485760,
+          "candidate_median": 8388608,
+          "delta": -2097152,
+          "change_percent": -20.0,
+          "control_trials": [
+            10485760,
+            10485760,
+            10485760
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.063533145,
+          "candidate_median": 0.05193276,
+          "delta": -0.011600384999999998,
+          "change_percent": -18.258792320134628,
+          "control_trials": [
+            0.063050324,
+            0.063533145,
+            0.064233255
+          ],
+          "candidate_trials": [
+            0.05193276,
+            0.049254029,
+            0.051940817
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 24804240,
+          "candidate_median": 16883936,
+          "delta": -7920304,
+          "change_percent": -31.931250463630413,
+          "control_trials": [
+            24804048,
+            24804240,
+            24809624
+          ],
+          "candidate_trials": [
+            16883952,
+            16883936,
+            16883904
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 700042,
+          "candidate_median": 370039,
+          "delta": -330003,
+          "change_percent": -47.1404572868485,
+          "control_trials": [
+            700041,
+            700042,
+            700046
+          ],
+          "candidate_trials": [
+            370038,
+            370039,
+            370039
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.066747,
+          "candidate_median": 0.05669500000000002,
+          "delta": -0.010051999999999978,
+          "change_percent": -15.05985287728284,
+          "control_trials": [
+            0.064496,
+            0.07025899999999999,
+            0.066747
+          ],
+          "candidate_trials": [
+            0.05581900000000001,
+            0.05669500000000002,
+            0.057564000000000004
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.0074699999999999975,
+          "candidate_median": 0.005465999999999999,
+          "delta": -0.002003999999999999,
+          "change_percent": -26.827309236947784,
+          "control_trials": [
+            0.008550000000000002,
+            0.0034870000000000005,
+            0.0074699999999999975
+          ],
+          "candidate_trials": [
+            0.006767999999999996,
+            0.005180000000000001,
+            0.005465999999999999
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 18742008,
+          "candidate_median": 16644904,
+          "delta": -2097104,
+          "change_percent": -11.189324004130187,
+          "control_trials": [
+            18742232,
+            18742008,
+            18736928
+          ],
+          "candidate_trials": [
+            16644680,
+            16645032,
+            16644904
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 35528864,
+          "candidate_median": 33373408,
+          "delta": -2155456,
+          "change_percent": -6.066774327487645,
+          "control_trials": [
+            35528864,
+            35528848,
+            35529168
+          ],
+          "candidate_trials": [
+            33373264,
+            33373600,
+            33373408
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 35465040,
+          "candidate_median": 33367760,
+          "delta": -2097280,
+          "change_percent": -5.9136546864179484,
+          "control_trials": [
+            35465040,
+            35465008,
+            35465576
+          ],
+          "candidate_trials": [
+            33367704,
+            33367760,
+            33367848
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 37858776,
+          "candidate_median": 33373408,
+          "delta": -4485368,
+          "change_percent": -11.847630784471216,
+          "control_trials": [
+            37766736,
+            37858776,
+            38196984
+          ],
+          "candidate_trials": [
+            33373264,
+            33528848,
+            33373408
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 125059072,
+          "candidate_median": 125030400,
+          "delta": -28672,
+          "change_percent": -0.022926765360932792,
+          "control_trials": [
+            125059072,
+            125059072,
+            125059072
+          ],
+          "candidate_trials": [
+            125030400,
+            125030400,
+            125030400
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 10485760,
+          "candidate_median": 8388608,
+          "delta": -2097152,
+          "change_percent": -20.0,
+          "control_trials": [
+            10485760,
+            10485760,
+            10485760
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 10485760,
+          "candidate_median": 8388608,
+          "delta": -2097152,
+          "change_percent": -20.0,
+          "control_trials": [
+            10485760,
+            10485760,
+            10485760
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        }
+      }
+    },
+    {
+      "case": "oversized-frame",
+      "mode": "raw",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 75208781.0,
+          "candidate_median": 71081276.0,
+          "delta": -4127505.0,
+          "change_percent": -5.488062623964082,
+          "control_trials": [
+            78627592.0,
+            72383424.0,
+            75208781.0
+          ],
+          "candidate_trials": [
+            72680660.0,
+            71081276.0,
+            69322564.0
+          ]
+        },
+        "B/op": {
+          "control_median": 161979884,
+          "candidate_median": 161979880,
+          "delta": -4,
+          "change_percent": -2.469442440148926e-06,
+          "control_trials": [
+            161979884,
+            161979883,
+            161979888
+          ],
+          "candidate_trials": [
+            161979880,
+            161979876,
+            161979880
+          ]
+        },
+        "allocs/op": {
+          "control_median": 370071,
+          "candidate_median": 370071,
+          "delta": 0,
+          "change_percent": 0.0,
+          "control_trials": [
+            370071,
+            370071,
+            370071
+          ],
+          "candidate_trials": [
+            370071,
+            370071,
+            370071
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.08815203,
+          "candidate_median": 0.083752575,
+          "delta": -0.0043994550000000104,
+          "change_percent": -4.9907585792408975,
+          "control_trials": [
+            0.083893439,
+            0.08815203,
+            0.088841037
+          ],
+          "candidate_trials": [
+            0.090686581,
+            0.083752575,
+            0.079063701
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 161981520,
+          "candidate_median": 161981552,
+          "delta": 32,
+          "change_percent": 1.9755339991870676e-05,
+          "control_trials": [
+            161981520,
+            161986824,
+            161981328
+          ],
+          "candidate_trials": [
+            161981456,
+            161981552,
+            161986728
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 370086,
+          "candidate_median": 370085,
+          "delta": -1,
+          "change_percent": -0.0002702074652918511,
+          "control_trials": [
+            370086,
+            370093,
+            370083
+          ],
+          "candidate_trials": [
+            370084,
+            370085,
+            370094
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.063532,
+          "candidate_median": 0.07016899999999998,
+          "delta": 0.006636999999999976,
+          "change_percent": 10.446704023169389,
+          "control_trials": [
+            0.063532,
+            0.07865799999999998,
+            0.061136000000000024
+          ],
+          "candidate_trials": [
+            0.07563399999999998,
+            0.06722700000000004,
+            0.07016899999999998
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.04277700000000001,
+          "candidate_median": 0.043214,
+          "delta": 0.00043699999999999295,
+          "change_percent": 1.0215770156859827,
+          "control_trials": [
+            0.042509000000000005,
+            0.04277700000000001,
+            0.04894399999999999
+          ],
+          "candidate_trials": [
+            0.04423200000000001,
+            0.043214,
+            0.03680499999999999
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 25692472,
+          "candidate_median": 25691976,
+          "delta": -496,
+          "change_percent": -0.0019305265760336335,
+          "control_trials": [
+            25692472,
+            25691384,
+            25697504
+          ],
+          "candidate_trials": [
+            25697008,
+            25691976,
+            25691288
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 85041592,
+          "candidate_median": 85041368,
+          "delta": -224,
+          "change_percent": -0.0002634005252394617,
+          "control_trials": [
+            85037360,
+            85041592,
+            85042232
+          ],
+          "candidate_trials": [
+            85041864,
+            85036912,
+            85041368
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 59060096,
+          "candidate_median": 59059216,
+          "delta": -880,
+          "change_percent": -0.0014900077372038136,
+          "control_trials": [
+            59060800,
+            59059424,
+            59060096
+          ],
+          "candidate_trials": [
+            59059728,
+            59054792,
+            59059216
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 101887872,
+          "candidate_median": 101891848,
+          "delta": 3976,
+          "change_percent": 0.0039023290230264106,
+          "control_trials": [
+            101887872,
+            101886384,
+            101892520
+          ],
+          "candidate_trials": [
+            101892136,
+            101887344,
+            101891848
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 206110720,
+          "candidate_median": 201519104,
+          "delta": -4591616,
+          "change_percent": -2.227742448330684,
+          "control_trials": [
+            193007616,
+            210157568,
+            206110720
+          ],
+          "candidate_trials": [
+            206319616,
+            194445312,
+            201519104
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "case": "oversized-frame",
+      "mode": "stream-retain16MiB",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 78396758.0,
+          "candidate_median": 61770307.0,
+          "delta": -16626451.0,
+          "change_percent": -21.208084905755925,
+          "control_trials": [
+            84697043.0,
+            78396758.0,
+            73795295.0
+          ],
+          "candidate_trials": [
+            63249259.0,
+            61770307.0,
+            61073372.0
+          ]
+        },
+        "B/op": {
+          "control_median": 125326817,
+          "candidate_median": 100631281,
+          "delta": -24695536,
+          "change_percent": -19.704909604462387,
+          "control_trials": [
+            125326828,
+            125326816,
+            125326817
+          ],
+          "candidate_trials": [
+            100631281,
+            100631284,
+            100631278
+          ]
+        },
+        "allocs/op": {
+          "control_median": 700046,
+          "candidate_median": 370046,
+          "delta": -330000,
+          "change_percent": -47.13975938724027,
+          "control_trials": [
+            700046,
+            700046,
+            700046
+          ],
+          "candidate_trials": [
+            370046,
+            370046,
+            370046
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 41943040,
+          "candidate_median": 33554432,
+          "delta": -8388608,
+          "change_percent": -20.0,
+          "control_trials": [
+            41943040,
+            41943040,
+            41943040
+          ],
+          "candidate_trials": [
+            33554432,
+            33554432,
+            33554432
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.08209322,
+          "candidate_median": 0.067591932,
+          "delta": -0.014501288000000001,
+          "change_percent": -17.664416135705242,
+          "control_trials": [
+            0.076447883,
+            0.084631792,
+            0.08209322
+          ],
+          "candidate_trials": [
+            0.066198552,
+            0.076976759,
+            0.067591932
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 125328256,
+          "candidate_median": 100632832,
+          "delta": -24695424,
+          "change_percent": -19.7045939903608,
+          "control_trials": [
+            125328256,
+            125328064,
+            125328416
+          ],
+          "candidate_trials": [
+            100633136,
+            100632832,
+            100632576
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 700059,
+          "candidate_median": 370061,
+          "delta": -329998,
+          "change_percent": -47.13859831814175,
+          "control_trials": [
+            700058,
+            700061,
+            700059
+          ],
+          "candidate_trials": [
+            370062,
+            370061,
+            370060
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.076124,
+          "candidate_median": 0.07042900000000002,
+          "delta": -0.005694999999999978,
+          "change_percent": -7.481214859965291,
+          "control_trials": [
+            0.072931,
+            0.076124,
+            0.085754
+          ],
+          "candidate_trials": [
+            0.07042900000000002,
+            0.06978299999999998,
+            0.07167899999999999
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.017844,
+          "candidate_median": 0.015532000000000004,
+          "delta": -0.0023119999999999946,
+          "change_percent": -12.95673615781212,
+          "control_trials": [
+            0.01693499999999999,
+            0.023480999999999995,
+            0.017844
+          ],
+          "candidate_trials": [
+            0.015532000000000004,
+            0.02358500000000001,
+            0.013238
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 25697440,
+          "candidate_median": 25697120,
+          "delta": -320,
+          "change_percent": -0.0012452602282562,
+          "control_trials": [
+            25697440,
+            25697632,
+            25696960
+          ],
+          "candidate_trials": [
+            25697120,
+            25697808,
+            25696928
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 101122264,
+          "candidate_median": 92701688,
+          "delta": -8420576,
+          "change_percent": -8.327123688607289,
+          "control_trials": [
+            101122472,
+            101122264,
+            101122056
+          ],
+          "candidate_trials": [
+            92701688,
+            92702072,
+            92700920
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 59060000,
+          "candidate_median": 59060112,
+          "delta": 112,
+          "change_percent": 0.00018963765662038606,
+          "control_trials": [
+            59060016,
+            59060000,
+            59059712
+          ],
+          "candidate_trials": [
+            59060112,
+            59060480,
+            59059328
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 113295384,
+          "candidate_median": 101637232,
+          "delta": -11658152,
+          "change_percent": -10.290050298960105,
+          "control_trials": [
+            113295384,
+            113304872,
+            112237496
+          ],
+          "candidate_trials": [
+            101637232,
+            100124744,
+            103260528
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 204595200,
+          "candidate_median": 190996480,
+          "delta": -13598720,
+          "change_percent": -6.646646646646646,
+          "control_trials": [
+            198782976,
+            208310272,
+            204595200
+          ],
+          "candidate_trials": [
+            187658240,
+            206430208,
+            190996480
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 41943040,
+          "candidate_median": 33554432,
+          "delta": -8388608,
+          "change_percent": -20.0,
+          "control_trials": [
+            41943040,
+            41943040,
+            41943040
+          ],
+          "candidate_trials": [
+            33554432,
+            33554432,
+            33554432
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "case": "oversized-bulk",
+      "mode": "raw",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 7319086.0,
+          "candidate_median": 7104615.0,
+          "delta": -214471.0,
+          "change_percent": -2.930297580872803,
+          "control_trials": [
+            7623479.0,
+            7319086.0,
+            6955871.0
+          ],
+          "candidate_trials": [
+            7399644.0,
+            7104615.0,
+            7025501.0
+          ]
+        },
+        "B/op": {
+          "control_median": 41952334,
+          "candidate_median": 41952328,
+          "delta": -6,
+          "change_percent": -1.4301945631916451e-05,
+          "control_trials": [
+            41952437,
+            41952334,
+            41952332
+          ],
+          "candidate_trials": [
+            41952430,
+            41952328,
+            41952328
+          ]
+        },
+        "allocs/op": {
+          "control_median": 35,
+          "candidate_median": 35,
+          "delta": 0,
+          "change_percent": 0.0,
+          "control_trials": [
+            35,
+            35,
+            35
+          ],
+          "candidate_trials": [
+            35,
+            35,
+            35
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.00702336,
+          "candidate_median": 0.00691367,
+          "delta": -0.00010968999999999996,
+          "change_percent": -1.5617880900309817,
+          "control_trials": [
+            0.00702336,
+            0.007475476,
+            0.00697315
+          ],
+          "candidate_trials": [
+            0.006868179,
+            0.00691367,
+            0.00701399
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 41953592,
+          "candidate_median": 41953256,
+          "delta": -336,
+          "change_percent": -0.0008008849397210136,
+          "control_trials": [
+            41953352,
+            41953592,
+            41953720
+          ],
+          "candidate_trials": [
+            41953128,
+            41953320,
+            41953256
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 48,
+          "candidate_median": 47,
+          "delta": -1,
+          "change_percent": -2.083333333333333,
+          "control_trials": [
+            48,
+            47,
+            48
+          ],
+          "candidate_trials": [
+            46,
+            48,
+            47
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.0030900000000000025,
+          "candidate_median": 0.0023950000000000013,
+          "delta": -0.0006950000000000012,
+          "change_percent": -22.49190938511329,
+          "control_trials": [
+            0.0024419999999999997,
+            0.0030900000000000025,
+            0.0031100000000000017
+          ],
+          "candidate_trials": [
+            0.003706999999999995,
+            0.0021709999999999993,
+            0.0023950000000000013
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.008327999999999995,
+          "candidate_median": 0.009396000000000009,
+          "delta": 0.0010680000000000134,
+          "change_percent": 12.824207492795558,
+          "control_trials": [
+            0.008925000000000002,
+            0.008195999999999995,
+            0.008327999999999995
+          ],
+          "candidate_trials": [
+            0.006560000000000003,
+            0.009410000000000009,
+            0.009396000000000009
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 44222224,
+          "candidate_median": 44227656,
+          "delta": 5432,
+          "change_percent": 0.012283416591621445,
+          "control_trials": [
+            44221968,
+            44227640,
+            44222224
+          ],
+          "candidate_trials": [
+            44222384,
+            44227928,
+            44227656
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 86175944,
+          "candidate_median": 86180912,
+          "delta": 4968,
+          "change_percent": 0.0057649499029566766,
+          "control_trials": [
+            86175320,
+            86181232,
+            86175944
+          ],
+          "candidate_trials": [
+            86175512,
+            86181248,
+            86180912
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 44227768,
+          "candidate_median": 44227896,
+          "delta": 128,
+          "change_percent": 0.0002894109420127192,
+          "control_trials": [
+            44227768,
+            44228200,
+            44222944
+          ],
+          "candidate_trials": [
+            44222480,
+            44228312,
+            44227896
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 86175944,
+          "candidate_median": 86180912,
+          "delta": 4968,
+          "change_percent": 0.0057649499029566766,
+          "control_trials": [
+            86175320,
+            86181232,
+            86175944
+          ],
+          "candidate_trials": [
+            86175512,
+            86181248,
+            86180912
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 203272192,
+          "candidate_median": 203161600,
+          "delta": -110592,
+          "change_percent": -0.054405867773590987,
+          "control_trials": [
+            203415552,
+            203268096,
+            203272192
+          ],
+          "candidate_trials": [
+            203161600,
+            203296768,
+            203026432
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "case": "oversized-bulk",
+      "mode": "stream-retain16MiB",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 10967779.0,
+          "candidate_median": 9477583.0,
+          "delta": -1490196.0,
+          "change_percent": -13.587035260283784,
+          "control_trials": [
+            12237460.0,
+            10854869.0,
+            10967779.0
+          ],
+          "candidate_trials": [
+            10428081.0,
+            9448790.0,
+            9477583.0
+          ]
+        },
+        "B/op": {
+          "control_median": 104856854,
+          "candidate_median": 88048734,
+          "delta": -16808120,
+          "change_percent": -16.02958639213036,
+          "control_trials": [
+            104857070,
+            104856854,
+            104856852
+          ],
+          "candidate_trials": [
+            88048733,
+            88048734,
+            88048734
+          ]
+        },
+        "allocs/op": {
+          "control_median": 54,
+          "candidate_median": 44,
+          "delta": -10,
+          "change_percent": -18.51851851851852,
+          "control_trials": [
+            54,
+            54,
+            54
+          ],
+          "candidate_trials": [
+            44,
+            44,
+            44
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 41943040,
+          "candidate_median": 33554432,
+          "delta": -8388608,
+          "change_percent": -20.0,
+          "control_trials": [
+            41943040,
+            41943040,
+            41943040
+          ],
+          "candidate_trials": [
+            33554432,
+            33554432,
+            33554432
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.009270945,
+          "candidate_median": 0.013389584,
+          "delta": 0.004118639,
+          "change_percent": 44.42523388931765,
+          "control_trials": [
+            0.009069628,
+            0.019645964,
+            0.009270945
+          ],
+          "candidate_trials": [
+            0.01434669,
+            0.013300143,
+            0.013389584
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 104858128,
+          "candidate_median": 88050120,
+          "delta": -16808008,
+          "change_percent": -16.02928482568371,
+          "control_trials": [
+            104858112,
+            104858304,
+            104858128
+          ],
+          "candidate_trials": [
+            88050376,
+            88050120,
+            88050056
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 66,
+          "candidate_median": 59,
+          "delta": -7,
+          "change_percent": -10.606060606060606,
+          "control_trials": [
+            66,
+            68,
+            66
+          ],
+          "candidate_trials": [
+            60,
+            59,
+            57
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.007855000000000001,
+          "candidate_median": 0.006605999999999994,
+          "delta": -0.001249000000000007,
+          "change_percent": -15.90070019096126,
+          "control_trials": [
+            0.007608999999999998,
+            0.007855000000000001,
+            0.011340000000000003
+          ],
+          "candidate_trials": [
+            0.008007999999999994,
+            0.0056830000000000075,
+            0.006605999999999994
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.007457000000000005,
+          "candidate_median": 0.012814999999999993,
+          "delta": 0.005357999999999988,
+          "change_percent": 71.85195118680413,
+          "control_trials": [
+            0.007457000000000005,
+            0.018792000000000003,
+            0.006379000000000003
+          ],
+          "candidate_trials": [
+            0.012902000000000004,
+            0.012814999999999993,
+            0.010979000000000003
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 44226448,
+          "candidate_median": 44222152,
+          "delta": -4296,
+          "change_percent": -0.009713644649916267,
+          "control_trials": [
+            44220920,
+            44226768,
+            44226448
+          ],
+          "candidate_trials": [
+            44221000,
+            44227248,
+            44222152
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 128114488,
+          "candidate_median": 115527288,
+          "delta": -12587200,
+          "change_percent": -9.82496218538531,
+          "control_trials": [
+            128108648,
+            128114640,
+            128114488
+          ],
+          "candidate_trials": [
+            115526424,
+            115532416,
+            115527288
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 44227800,
+          "candidate_median": 44223472,
+          "delta": -4328,
+          "change_percent": -0.009785700396583144,
+          "control_trials": [
+            44227800,
+            44228216,
+            44227752
+          ],
+          "candidate_trials": [
+            44222640,
+            44228600,
+            44223472
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 128114488,
+          "candidate_median": 115527288,
+          "delta": -12587200,
+          "change_percent": -9.82496218538531,
+          "control_trials": [
+            128108648,
+            128121288,
+            128114488
+          ],
+          "candidate_trials": [
+            115526424,
+            115532416,
+            115527288
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 224366592,
+          "candidate_median": 223621120,
+          "delta": -745472,
+          "change_percent": -0.33225623893239864,
+          "control_trials": [
+            224366592,
+            240783360,
+            223637504
+          ],
+          "candidate_trials": [
+            223621120,
+            223584256,
+            224075776
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 41943040,
+          "candidate_median": 33554432,
+          "delta": -8388608,
+          "change_percent": -20.0,
+          "control_trials": [
+            41943040,
+            41943040,
+            41943040
+          ],
+          "candidate_trials": [
+            33554432,
+            33554432,
+            33554432
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "case": "four-cursor-pages",
+      "mode": "raw",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 214746300.0,
+          "candidate_median": 218370130.0,
+          "delta": 3623830.0,
+          "change_percent": 1.6874935679916256,
+          "control_trials": [
+            204521482.0,
+            215838932.0,
+            214746300.0
+          ],
+          "candidate_trials": [
+            203012277.0,
+            218566304.0,
+            218370130.0
+          ]
+        },
+        "B/op": {
+          "control_median": 200562648,
+          "candidate_median": 200562624,
+          "delta": -24,
+          "change_percent": -1.1966335825402545e-05,
+          "control_trials": [
+            200562664,
+            200562648,
+            200562648
+          ],
+          "candidate_trials": [
+            200562624,
+            200562624,
+            200562672
+          ]
+        },
+        "allocs/op": {
+          "control_median": 1480260,
+          "candidate_median": 1480260,
+          "delta": 0,
+          "change_percent": 0.0,
+          "control_trials": [
+            1480260,
+            1480260,
+            1480260
+          ],
+          "candidate_trials": [
+            1480260,
+            1480260,
+            1480260
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.221038598,
+          "candidate_median": 0.22434143,
+          "delta": 0.0033028320000000055,
+          "change_percent": 1.4942331474614245,
+          "control_trials": [
+            0.221038598,
+            0.222624512,
+            0.218875316
+          ],
+          "candidate_trials": [
+            0.227108449,
+            0.22434143,
+            0.222332713
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 200565240,
+          "candidate_median": 200564888,
+          "delta": -352,
+          "change_percent": -0.00017550399062170492,
+          "control_trials": [
+            200571264,
+            200564776,
+            200565240
+          ],
+          "candidate_trials": [
+            200564824,
+            200565064,
+            200564888
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 1480280,
+          "candidate_median": 1480278,
+          "delta": -2,
+          "change_percent": -0.00013510957386440403,
+          "control_trials": [
+            1480292,
+            1480280,
+            1480280
+          ],
+          "candidate_trials": [
+            1480275,
+            1480278,
+            1480278
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.264337,
+          "candidate_median": 0.26647999999999994,
+          "delta": 0.0021429999999999505,
+          "change_percent": 0.8107075437793235,
+          "control_trials": [
+            0.260713,
+            0.264337,
+            0.270273
+          ],
+          "candidate_trials": [
+            0.26647999999999994,
+            0.28111300000000006,
+            0.25815299999999997
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.043429999999999996,
+          "candidate_median": 0.045796,
+          "delta": 0.002366000000000007,
+          "change_percent": 5.447847110292441,
+          "control_trials": [
+            0.04715,
+            0.043429999999999996,
+            0.043177999999999994
+          ],
+          "candidate_trials": [
+            0.045796,
+            0.03813299999999999,
+            0.047322
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 8256680,
+          "candidate_median": 8256248,
+          "delta": -432,
+          "change_percent": -0.005232127198825679,
+          "control_trials": [
+            8250656,
+            8256680,
+            8256696
+          ],
+          "candidate_trials": [
+            8256248,
+            8256040,
+            8256328
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 48580656,
+          "candidate_median": 48565600,
+          "delta": -15056,
+          "change_percent": -0.030991759353764182,
+          "control_trials": [
+            48580656,
+            48600416,
+            48464128
+          ],
+          "candidate_trials": [
+            48600000,
+            48461424,
+            48565600
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 41702192,
+          "candidate_median": 41701392,
+          "delta": -800,
+          "change_percent": -0.0019183643871765782,
+          "control_trials": [
+            41702408,
+            41702056,
+            41702192
+          ],
+          "candidate_trials": [
+            41701392,
+            41701392,
+            41701440
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 75055688,
+          "candidate_median": 75053016,
+          "delta": -2672,
+          "change_percent": -0.0035600233256139094,
+          "control_trials": [
+            59248032,
+            83940880,
+            75055688
+          ],
+          "candidate_trials": [
+            83755056,
+            75053016,
+            65376472
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 151269376,
+          "candidate_median": 151568384,
+          "delta": 299008,
+          "change_percent": 0.19766591752186513,
+          "control_trials": [
+            142139392,
+            160165888,
+            151269376
+          ],
+          "candidate_trials": [
+            160772096,
+            151568384,
+            143949824
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 0,
+          "candidate_median": 0,
+          "delta": 0,
+          "change_percent": null,
+          "control_trials": [
+            0,
+            0,
+            0
+          ],
+          "candidate_trials": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "case": "four-cursor-pages",
+      "mode": "stream-retain16MiB",
+      "trial_files": {
+        "control": "control/summary.json",
+        "candidate": "candidate/summary.json"
+      },
+      "benchmarks": {
+        "ns/op": {
+          "control_median": 250086051.0,
+          "candidate_median": 198817856.0,
+          "delta": -51268195.0,
+          "change_percent": -20.500221741675627,
+          "control_trials": [
+            250248580.0,
+            245920508.0,
+            250086051.0
+          ],
+          "candidate_trials": [
+            202017806.0,
+            196722346.0,
+            198817856.0
+          ]
+        },
+        "B/op": {
+          "control_median": 109694816,
+          "candidate_median": 75918304,
+          "delta": -33776512,
+          "change_percent": -30.791347514544356,
+          "control_trials": [
+            109694792,
+            109694816,
+            109694832
+          ],
+          "candidate_trials": [
+            75918296,
+            75918312,
+            75918304
+          ]
+        },
+        "allocs/op": {
+          "control_median": 2800116,
+          "candidate_median": 1480109,
+          "delta": -1320007,
+          "change_percent": -47.14115415218512,
+          "control_trials": [
+            2800116,
+            2800116,
+            2800116
+          ],
+          "candidate_trials": [
+            1480109,
+            1480109,
+            1480109
+          ]
+        },
+        "peak-buffer-cap-B": {
+          "control_median": 10485760,
+          "candidate_median": 8388608,
+          "delta": -2097152,
+          "change_percent": -20.0,
+          "control_trials": [
+            10485760,
+            10485760,
+            10485760
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        },
+        "retained-buffer-cap-B": {
+          "control_median": 10485760,
+          "candidate_median": 8388608,
+          "delta": -2097152,
+          "change_percent": -20.0,
+          "control_trials": [
+            10485760,
+            10485760,
+            10485760
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        }
+      },
+      "memory": {
+        "elapsed_seconds_instrumented": {
+          "control_median": 0.270958078,
+          "candidate_median": 0.207567508,
+          "delta": -0.06339056999999998,
+          "change_percent": -23.394973299153673,
+          "control_trials": [
+            0.272860825,
+            0.270958078,
+            0.268846681
+          ],
+          "candidate_trials": [
+            0.209050153,
+            0.204241182,
+            0.207567508
+          ]
+        },
+        "allocated_bytes": {
+          "control_median": 99212168,
+          "candidate_median": 67531768,
+          "delta": -31680400,
+          "change_percent": -31.931970280097094,
+          "control_trials": [
+            99212168,
+            99212056,
+            99217664
+          ],
+          "candidate_trials": [
+            67531768,
+            67531944,
+            67531608
+          ]
+        },
+        "allocated_objects": {
+          "control_median": 2800124,
+          "candidate_median": 1480114,
+          "delta": -1320010,
+          "change_percent": -47.14112660725025,
+          "control_trials": [
+            2800124,
+            2800123,
+            2800133
+          ],
+          "candidate_trials": [
+            1480114,
+            1480115,
+            1480114
+          ]
+        },
+        "process_cpu_user_seconds": {
+          "control_median": 0.27973400000000004,
+          "candidate_median": 0.21263600000000002,
+          "delta": -0.06709800000000002,
+          "change_percent": -23.986358469117093,
+          "control_trials": [
+            0.291686,
+            0.270801,
+            0.27973400000000004
+          ],
+          "candidate_trials": [
+            0.21263600000000002,
+            0.220776,
+            0.21131199999999997
+          ]
+        },
+        "process_cpu_system_seconds": {
+          "control_median": 0.044607,
+          "candidate_median": 0.035632,
+          "delta": -0.008975000000000004,
+          "change_percent": -20.120160512923988,
+          "control_trials": [
+            0.034678,
+            0.052029000000000006,
+            0.044607
+          ],
+          "candidate_trials": [
+            0.03633600000000001,
+            0.021335,
+            0.035632
+          ]
+        },
+        "heap_alloc_before_bytes": {
+          "control_median": 18741656,
+          "candidate_median": 16644952,
+          "delta": -2096704,
+          "change_percent": -11.187399875443237,
+          "control_trials": [
+            18742360,
+            18741656,
+            18736672
+          ],
+          "candidate_trials": [
+            16644616,
+            16645208,
+            16644952
+          ]
+        },
+        "heap_alloc_after_fetch_bytes": {
+          "control_median": 52249184,
+          "candidate_median": 66991576,
+          "delta": 14742392,
+          "change_percent": 28.215544954730774,
+          "control_trials": [
+            52249184,
+            52273248,
+            52242928
+          ],
+          "candidate_trials": [
+            66990776,
+            66991576,
+            66992664
+          ]
+        },
+        "heap_alloc_post_gc_bytes": {
+          "control_median": 52187200,
+          "candidate_median": 50089680,
+          "delta": -2097520,
+          "change_percent": -4.01922310451605,
+          "control_trials": [
+            52187408,
+            52186856,
+            52187200
+          ],
+          "candidate_trials": [
+            50089488,
+            50090488,
+            50089680
+          ]
+        },
+        "sampled_heap_alloc_peak_bytes": {
+          "control_median": 96694560,
+          "candidate_median": 67138432,
+          "delta": -29556128,
+          "change_percent": -30.5664848156918,
+          "control_trials": [
+            96694560,
+            93922208,
+            98165648
+          ],
+          "candidate_trials": [
+            67138432,
+            66991576,
+            67138464
+          ]
+        },
+        "process_lifetime_rusage_peak_rss_bytes": {
+          "control_median": 175296512,
+          "candidate_median": 143683584,
+          "delta": -31612928,
+          "change_percent": -18.03397434399607,
+          "control_trials": [
+            175296512,
+            172556288,
+            176513024
+          ],
+          "candidate_trials": [
+            143364096,
+            143683584,
+            144035840
+          ]
+        },
+        "peak_buffer_capacity_bytes": {
+          "control_median": 10485760,
+          "candidate_median": 8388608,
+          "delta": -2097152,
+          "change_percent": -20.0,
+          "control_trials": [
+            10485760,
+            10485760,
+            10485760
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        },
+        "retained_buffer_capacity_bytes": {
+          "control_median": 10485760,
+          "candidate_median": 8388608,
+          "delta": -2097152,
+          "change_percent": -20.0,
+          "control_trials": [
+            10485760,
+            10485760,
+            10485760
+          ],
+          "candidate_trials": [
+            8388608,
+            8388608,
+            8388608
+          ]
+        }
+      }
+    }
+  ]
+}

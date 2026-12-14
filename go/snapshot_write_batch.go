@@ -182,6 +182,8 @@ type snapshotInsertRow struct {
 	fields      []any
 }
 
+var snapshotWriteBatchDigest = newRedisFunction(snapshotWriteBatchLua).Name()
+
 func (s *store) insertSnapshotBatch(ctx context.Context, prefix string, rows []snapshotInsertRow) error {
 	return s.snapshotRowBatch(ctx, prefix, rows, false)
 }
@@ -207,7 +209,7 @@ func (s *store) snapshotRowBatch(ctx context.Context, prefix string, rows []snap
 	if journal != nil {
 		keyCount += 3
 	}
-	args := []any{"EVAL", snapshotWriteBatchLua, keyCount, snapshotCatalogKey, snapshotMetadataGraph, snapshotMembers(data)}
+	args := []any{"FCALL", redisFunctionName(snapshotWriteBatchLua), keyCount, snapshotCatalogKey, snapshotMetadataGraph, snapshotMembers(data)}
 	for _, row := range rows {
 		args = append(args, row.key)
 	}
@@ -227,7 +229,14 @@ func (s *store) snapshotRowBatch(ctx context.Context, prefix string, rows []snap
 		args = append(args, row.member, len(row.fields))
 		args = append(args, row.fields...)
 	}
-	n, err := once(ctx, s.client, args...).Int64()
+	// The function applies the 64 MiB ceiling itself. Flex accepts less, so
+	// refuse a larger call here: nothing is sent and no outcome needs reading.
+	if s.flexEnabled() {
+		if bytes := functionArgBytes(args[3:]); bytes > flexRowCallBytes {
+			return errorf(adbc.StatusInvalidArgument, "snapshot insert batch byte limit exceeded: %d bytes of keys and arguments; Flex mode sends at most %d MiB per call", bytes, flexRowCallBytes>>20)
+		}
+	}
+	n, err := s.rowBatchScript.runScript(ctx, s.client, snapshotWriteBatchDigest, args).Int64()
 	if err == nil {
 		if n != int64(len(rows)) {
 			return errorf(adbc.StatusIO, "invalid snapshot insert batch outcome")

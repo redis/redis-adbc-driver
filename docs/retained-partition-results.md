@@ -7,7 +7,7 @@ over contiguous chunk ordinals.
 `ExecuteQuery` remains the ordinary SQL API. Live row-range partitions remain the
 default and let workers read the producer’s shared committed generation without
 storing a separate final result. This implementation addresses the runtime work in [#166](https://github.com/redis/redis-adbc-driver/issues/166), [#167](https://github.com/redis/redis-adbc-driver/issues/167)
-and [#169](https://github.com/redis/redis-adbc-driver/issues/169); the deployment/performance matrix in [#170](https://github.com/redis/redis-adbc-driver/issues/170) is tracked separately.
+and [#169](https://github.com/redis/redis-adbc-driver/issues/169); the deployment/performance matrix was tracked separately in [#170](https://github.com/redis/redis-adbc-driver/issues/170), closed on 2026-10-26.
 
 ## Configure and use
 
@@ -70,6 +70,8 @@ cutsets must be bounded literals; ROUND/TRUNC precision must be a literal in
 | Adopted HASHes and application indexes | Private managed copy with original source-key provenance; explicit refresh recaptures application changes |
 | Foreign HASH Search index | Private managed copy of captured membership/schema; explicit refresh; ordinary foreign discovery options still apply |
 | Producer-owned temporary tables/views | Capture under the coordinator snapshot; readers replay committed output after producer closure |
+| Explicit unmanaged/keyed application layouts | Existing external-key capture branch, with live-source consistency; current deployment coverage requires qualification in the [read matrix](partition-coverage.md#parallel-reads-by-data-and-index-ownership) |
+| Live HASH registrations | Explicitly rejected before source capture |
 | Legacy storage and unowned temporary relations | Unsupported; no migration |
 
 Capture reads relevant source rows/columns before evaluating predicates. It does
@@ -78,13 +80,22 @@ duplicates. For non-UTF-8 application keys project `CAST(__key AS BYTEA)`;
 invalid UTF-8 typed TEXT output is rejected. Native input preserves exact physical
 ID order; application keys do not imply SQL order.
 
-The coordinator pins a committed catalog generation. Concurrent SQL DML, schema
+For managed sources, the coordinator pins a committed catalog generation. Concurrent SQL DML, schema
 changes, view replacement, rekey and source replacement do not change its captured
 rows or definitions. An application-owned HASH/index is represented by its managed
 copy; external edits appear only after explicit refresh. Import and retained
 capture do not transfer ownership of application HASHes or index definitions.
 Publisher Open requires the current snapshot storage format, with no migration;
 reader-only retained replay bypasses ordinary catalog access.
+
+An explicit unmanaged registration is different from a managed import: its
+registration metadata is pinned, but external-key capture observes live source
+HASHes. Source writes or TTL expiry can interleave with that capture. Completed
+retained output is immutable after publication, without changing source ownership
+or making the earlier application reads atomic. Live HASH registrations are
+rejected by the retained capture implementation. See the current
+[ownership/deployment matrix](partition-coverage.md#parallel-reads-by-data-and-index-ownership)
+for implementation and validation boundaries.
 
 The frozen object is the **completed query output** evaluated from that coordinator
 snapshot. Replay reads immutable Arrow chunks and never reruns SQL or consults
@@ -120,7 +131,9 @@ Statement `adbc.redis.partition_execution_limits` accepts a partial JSON object:
 
 Dedicated source pools validate RESP headers before go-redis allocates decoded
 collections/bulk payloads: 1 MiB bulk, 4,096 collection entries, depth 32 and
-4,096-byte headers. All connections/nodes share the transport credit. Known-field
+4,096-byte headers. go-redis itself does not bound declared bulk lengths
+([redis/go-redis#4324](https://github.com/redis/go-redis/issues/4324), open when
+checked on 2026-11-24). All connections/nodes share the transport credit. Known-field
 HASH and membership reads use bounded pipelines. The coordinator has a one-minute
 execution deadline; cancellation closes its source sockets. Scalar values are
 limited to 64 KiB, schema columns to 1,024, nested type depth to 32, expression
@@ -177,12 +190,16 @@ closed. Cleanup never deletes source data. Small namespace control keys persist
 until operator cleanup after all jobs expire.
 
 Descriptors contain no credentials, endpoint, SQL or arbitrary Redis keys and
-are not bearer authorization. A minimal worker needs `+ping +time +getrange`
-and `%R~adbc:{retained:TENANT}:*`; Cluster additionally needs `+cluster|slots
-+command +asking`. Publishers need existing SQL/source privileges, source SCAN,
+are not bearer authorization. A minimal worker needs `+ping +fcall_ro +time +getrange`
+and `%R~adbc:{retained:TENANT}:*`; Cluster additionally needs `+cluster|shards
++cluster|slots +command +asking`. Publishers need existing SQL/source privileges, source SCAN,
 known-field reads and index membership, topology checks when clustered, plus
-namespace EVAL and the scripts' declared String/ZSET operations. Publishers are
-trusted within their namespace. Give separate tenant credentials/namespace
+namespace FCALL and the functions' declared String/ZSET operations. All driver
+connections probe the preinstalled Functions library with the no-writes probe
+through FCALL_RO; workers need no FCALL, and restricted readers do not need
+FUNCTION LOAD. See
+[function initialization](driver-reference.md#acl-users). Publishers are trusted
+within their namespace. Give separate tenant credentials/namespace
 policies; key ACLs remain the authorization boundary.
 
 Retained mode adds a complete coordinator read, serialization/upload, stored

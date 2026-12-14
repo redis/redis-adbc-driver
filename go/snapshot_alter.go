@@ -19,6 +19,11 @@ import (
 // Ordinary DML continues to append deltas without copying existing rows.
 func (e *executor) alterSnapshotTable(ctx context.Context, source *tableMeta, cmds []AlterCmd) error {
 	in := &alterInputs{}
+	var refErr error
+	in.references, refErr = e.alterDeclarationReferences(ctx, source, cmds)
+	if refErr != nil {
+		return refErr
+	}
 	if err := e.viewDependencies(ctx, source, cmds, in); err != nil {
 		return err
 	}
@@ -111,7 +116,9 @@ func (e *executor) alterSnapshotTable(ctx context.Context, source *tableMeta, cm
 		pipe.Del(ctx, sqlIndexKey(source.Schema, name))
 	}
 	if _, err = pipe.Exec(ctx); err != nil {
-		return err
+		// Includes the private metadata copy that resolving the key runs. A
+		// stopped caller is CANCELLED/TIMEOUT; the private workspace is aborted.
+		return wrapRedis(err, "failed to stage the altered table descriptor")
 	}
 	for _, ref := range res.droppedSequences {
 		seq, err := e.store.getSequence(ctx, ref.Schema, ref.Name)

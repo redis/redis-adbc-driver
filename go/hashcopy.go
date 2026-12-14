@@ -99,7 +99,9 @@ const (
 //
 // SCAN may return a key more than once, so the copy remembers every key it
 // has read: about the size of the keys in memory.
-func CopyHashes(ctx context.Context, options map[string]string, o HashCopyOptions) (*HashCopy, error) {
+func CopyHashes(ctx context.Context, options map[string]string, o HashCopyOptions) (_ *HashCopy, err error) {
+	// A stopped caller is CANCELLED/TIMEOUT with SQLSTATE 57014.
+	defer func() { err = callerStopped(err, "hash copy stopped") }()
 	s, err := scanHashes(ctx, options, o)
 	if err != nil {
 		return nil, err
@@ -146,8 +148,7 @@ func CopyHashes(ctx context.Context, options map[string]string, o HashCopyOption
 			return nil, err
 		}
 	}
-	// The statement releases the reader it is given.
-	s.Retain()
+	// BindStream retains its own reference; the copy keeps its caller reference.
 	if err := st.BindStream(ctx, s); err != nil {
 		return nil, err
 	}

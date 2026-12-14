@@ -58,9 +58,7 @@ func TestSQLForeignIndexDiscovery(t *testing.T) {
 	f.appIndex("it_foreign_idx", "FILTER", "@n > 1", "SCHEMA", "name", "TEXT", "active", "TAG", "n", "NUMERIC")
 	f.appIndex("it_foreign_idx2", "SCHEMA", "name", "TEXT", "n", "NUMERIC")
 	h.expectError(`SELECT * FROM redis_foreign.it_foreign_idx`, "does not exist")
-	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
-		t.Fatal(err)
-	}
+	skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
 	h.expectRows(`SELECT name,active FROM redis_foreign.it_foreign_idx ORDER BY n`, "Alice|true", "Nested|true")
 	h.expectRows(`SELECT COUNT(*) FROM redis_foreign.it_foreign_idx WHERE __key='it:foreign:bob'`, "0")
 	h.expectRows(`SELECT table_name FROM information_schema.tables WHERE table_schema='redis_foreign' AND table_name='it_foreign_idx'`, "it_foreign_idx")

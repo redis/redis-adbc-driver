@@ -279,9 +279,10 @@ func TestRetainedPartitionAPIIndependentProcessAndMinimalACL(t *testing.T) {
 		t.Fatal(err)
 	}
 	user := "it_retained_public_" + storage.namespace[3:15]
-	rules := []string{"+ping", "+time", "+getrange", "%R~" + storage.prefix + "*"}
+	// The worker's only Function is the no-writes connection probe: FCALL_RO.
+	rules := []string{"+ping", "+fcall_ro", "+time", "+getrange", "%R~" + storage.prefix + "*"}
 	if a.cluster {
-		rules = append(rules, "+cluster|slots", "+command", "+asking")
+		rules = append(rules, "+cluster|shards", "+cluster|slots", "+command", "+asking")
 	}
 	a.user(user, rules...)
 	expected := []int64{-1, 1<<53 + 1, 1<<63 - 1}
@@ -317,10 +318,25 @@ func TestRetainedPartitionAPIControlPolicyAdmission(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	// Snapshot catalogs verify noeviction when a connection opens, so open the
+	// publisher first: a policy changed afterwards must still be refused when
+	// a retained result is admitted.
+	publisher := retainedAPIConnection(t, storage.namespace, false)
 	if err := client.ConfigSet(h.ctx, "maxmemory-policy", "allkeys-lru").Err(); err != nil {
 		t.Skip("requires CONFIG policy control")
 	}
-	publisher := retainedAPIConnection(t, storage.namespace, false)
+	database, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, retainedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringPartitionResultNamespace: storage.namespace}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close(h.ctx)
+	if late, err := database.Open(h.ctx); !isStatus(err, adbc.StatusInvalidState) || !strings.Contains(err.Error(), "snapshot catalogs require maxmemory-policy noeviction") {
+		if late != nil {
+			_ = late.Close(h.ctx)
+		}
+		t.Fatal("a connection opened on an evicting server", err)
+	}
 	statement, err := publisher.NewStatement(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -385,7 +401,7 @@ func TestRetainedPartitionAPIPrepublicationSnapshotLifetime(t *testing.T) {
 				case "cardinality":
 					h.exec("INSERT INTO " + table + " VALUES (4)")
 				case "schema":
-					h.exec("ALTER TABLE " + table + " ADD COLUMN added TEXT")
+					h.execOrSkipFlex("ALTER TABLE "+table+" ADD COLUMN added TEXT", "ALTER TABLE")
 				case "replace":
 					// Same schema/cardinality, different physical table identity.
 					h.exec("DROP TABLE " + table)
@@ -619,7 +635,7 @@ func TestRetainedPartitionAPICloseBeforeReaderRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed := make(chan error, 1)
-	readStore.client.AddHook(&retainedCloseReadHook{close: func() {
+	addTestHook(readStore.client, &retainedCloseReadHook{close: func() {
 		// Close runs on the caller's goroutine, not inside a Redis process hook:
 		// it joins this execution after the interrupted read has unwound.
 		go func() { closed <- worker.Close(h.ctx) }()

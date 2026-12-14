@@ -17,6 +17,7 @@ import (
 type scanArrow struct {
 	builder *array.RecordBuilder
 	typed   []typedArrowColumn
+	input   []func(*Value) error // explicit unmanaged output only
 	scratch []Value
 	rows    int
 	bytes   int64
@@ -34,6 +35,7 @@ func (a *scanArrow) release() {
 	a.ready = nil
 	a.scratch = nil
 	a.typed = nil
+	a.input = nil
 }
 
 func (r *streamReader) fillArrow() error {
@@ -43,10 +45,18 @@ func (r *streamReader) fillArrow() error {
 	}
 	p := r.it.projection
 	p.consume = r.appendArrow
+	if p.predicate != nil {
+		p.predicateRow = a.scratch
+		p.consumeMatched = r.appendDecodedArrow
+	}
 	if p.hashFields != nil {
 		p.consumeHash = r.appendArrowHash
+		p.consumeArrowHash = r.appendArrowHashProjection
 	}
-	defer func() { p.consume = nil; p.consumeHash = nil }()
+	defer func() {
+		p.consume, p.consumeHash, p.consumeArrowHash = nil, nil, nil
+		p.consumeMatched, p.predicateRow = nil, nil
+	}()
 	for !r.exhausted && len(a.ready) == 0 {
 		_, _, err := r.it.next(r.ctx)
 		if errors.Is(err, io.EOF) {
@@ -86,12 +96,25 @@ func (r *streamReader) appendArrowHash(vals []any) error {
 	return r.appendDecodedArrow()
 }
 
+func (r *streamReader) appendArrowHashProjection(input hashProjectionRow) error {
+	if err := r.it.projection.decodeHashProjection(input, r.arrow.scratch); err != nil {
+		return err
+	}
+	return r.appendDecodedArrow()
+}
+
 func (r *streamReader) appendDecodedArrow() error {
 	a := r.arrow
 	if a.typed == nil && len(r.cols) >= 64 {
 		a.typed = make([]typedArrowColumn, len(r.cols))
 		for j, c := range r.cols {
 			a.typed[j] = bindArrowColumn(a.builder.Field(j), c.Type)
+		}
+		if r.it != nil && r.it.meta != nil && r.it.meta.Unmanaged && r.batchBytes == 0 {
+			a.input = make([]func(*Value) error, len(r.cols))
+			for j, c := range r.cols {
+				a.input[j] = bindUnmanagedArrowInput(a.builder.Field(j), c.Type, a.typed[j])
+			}
 		}
 	}
 	if r.skip > 0 {
@@ -143,6 +166,18 @@ func (r *streamReader) appendDecodedArrow() error {
 				err = appendValue(a.builder.Field(j), c.Type, a.scratch[j])
 			} else {
 				err = a.typed[j].append(a.scratch[j])
+			}
+			if err != nil {
+				return invalidArg(err)
+			}
+		}
+	} else if a.input != nil {
+		for j := range r.cols {
+			var err error
+			if input := a.input[j]; input != nil {
+				err = input(&a.scratch[j])
+			} else {
+				err = appendArrowInputFallback(a.typed[j], &a.scratch[j])
 			}
 			if err != nil {
 				return invalidArg(err)

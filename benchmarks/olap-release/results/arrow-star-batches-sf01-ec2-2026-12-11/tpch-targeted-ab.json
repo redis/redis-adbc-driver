@@ -1,0 +1,453 @@
+{
+  "suite": "tpch",
+  "scope": "untimed by original harness, same host and loaded database",
+  "queries": {
+    "1": {
+      "rows": 4,
+      "profiles": {
+        "native": {
+          "median_seconds": 2.8690018854999266,
+          "runs": [
+            {
+              "seconds": 2.8096700879999617,
+              "metrics": {},
+              "warmup": true
+            },
+            {
+              "seconds": 2.930927780999923,
+              "metrics": {},
+              "warmup": false
+            },
+            {
+              "seconds": 2.8070759899999302,
+              "metrics": {},
+              "warmup": false
+            }
+          ]
+        },
+        "arrow_scan": {
+          "median_seconds": 3.0604690549999987,
+          "runs": [
+            {
+              "seconds": 3.0595437229999334,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 0,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 294,
+                "ipc_bytes": 100572464,
+                "request_ns": 3500497212,
+                "decode_ns": 335625988
+              },
+              "warmup": true
+            },
+            {
+              "seconds": 3.027162943999997,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 0,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 294,
+                "ipc_bytes": 100572464,
+                "request_ns": 3356659735,
+                "decode_ns": 301862962
+              },
+              "warmup": false
+            },
+            {
+              "seconds": 3.0937751660000004,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 0,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 294,
+                "ipc_bytes": 100572464,
+                "request_ns": 3646798025,
+                "decode_ns": 297367011
+              },
+              "warmup": false
+            }
+          ]
+        },
+        "arrow_compute": {
+          "median_seconds": 2.8123474945000453,
+          "runs": [
+            {
+              "seconds": 2.8296491840000044,
+              "metrics": {
+                "compute_bulk_pages": 587,
+                "compute_grouped_pages": 587,
+                "compute_pages": 587,
+                "compute_directory_scans": 1,
+                "compute_directory_ns": 322087010,
+                "compute_merge_ns": 9391740,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 294,
+                "ipc_bytes": 1995800,
+                "request_ns": 2093802475,
+                "decode_ns": 25228481
+              },
+              "warmup": true
+            },
+            {
+              "seconds": 2.8122003260000383,
+              "metrics": {
+                "compute_bulk_pages": 587,
+                "compute_grouped_pages": 587,
+                "compute_pages": 587,
+                "compute_directory_scans": 1,
+                "compute_directory_ns": 319860715,
+                "compute_merge_ns": 9485198,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 294,
+                "ipc_bytes": 1995800,
+                "request_ns": 2078989721,
+                "decode_ns": 23692457
+              },
+              "warmup": false
+            },
+            {
+              "seconds": 2.8124946630000522,
+              "metrics": {
+                "compute_bulk_pages": 587,
+                "compute_grouped_pages": 587,
+                "compute_pages": 587,
+                "compute_directory_scans": 1,
+                "compute_directory_ns": 320772147,
+                "compute_merge_ns": 9000947,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 294,
+                "ipc_bytes": 1995800,
+                "request_ns": 2078689973,
+                "decode_ns": 24209447
+              },
+              "warmup": false
+            }
+          ]
+        }
+      }
+    },
+    "6": {
+      "rows": 1,
+      "profiles": {
+        "native": {
+          "median_seconds": 0.1603779080000436,
+          "runs": [
+            {
+              "seconds": 0.15791251199993894,
+              "metrics": {},
+              "warmup": true
+            },
+            {
+              "seconds": 0.16075150000006033,
+              "metrics": {},
+              "warmup": false
+            },
+            {
+              "seconds": 0.16000431600002685,
+              "metrics": {},
+              "warmup": false
+            }
+          ]
+        },
+        "arrow_scan": {
+          "median_seconds": 0.17074784549998867,
+          "runs": [
+            {
+              "seconds": 0.17065087500009213,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 0,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 6,
+                "ipc_bytes": 1626224,
+                "request_ns": 28545313,
+                "decode_ns": 2919208
+              },
+              "warmup": true
+            },
+            {
+              "seconds": 0.16974831100003485,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 0,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 6,
+                "ipc_bytes": 1626224,
+                "request_ns": 28059348,
+                "decode_ns": 3251163
+              },
+              "warmup": false
+            },
+            {
+              "seconds": 0.1717473799999425,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 0,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 6,
+                "ipc_bytes": 1626224,
+                "request_ns": 28741531,
+                "decode_ns": 2860573
+              },
+              "warmup": false
+            }
+          ]
+        },
+        "arrow_compute": {
+          "median_seconds": 0.14002636899999743,
+          "runs": [
+            {
+              "seconds": 0.1406639819999782,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 46,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 88946228,
+                "compute_merge_ns": 93786,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 6,
+                "ipc_bytes": 26864,
+                "request_ns": 38152470,
+                "decode_ns": 521304
+              },
+              "warmup": true
+            },
+            {
+              "seconds": 0.14111562599998706,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 46,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 88553916,
+                "compute_merge_ns": 85450,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 6,
+                "ipc_bytes": 26864,
+                "request_ns": 38900530,
+                "decode_ns": 489750
+              },
+              "warmup": false
+            },
+            {
+              "seconds": 0.1389371120000078,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 46,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 87749141,
+                "compute_merge_ns": 86714,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 6,
+                "ipc_bytes": 26864,
+                "request_ns": 37844045,
+                "decode_ns": 483442
+              },
+              "warmup": false
+            }
+          ]
+        }
+      }
+    },
+    "9": {
+      "rows": 175,
+      "profiles": {
+        "native": {
+          "median_seconds": 1.6502997945000288,
+          "runs": [
+            {
+              "seconds": 1.6591533989999334,
+              "metrics": {},
+              "warmup": true
+            },
+            {
+              "seconds": 1.6550098260000823,
+              "metrics": {},
+              "warmup": false
+            },
+            {
+              "seconds": 1.6455897629999754,
+              "metrics": {},
+              "warmup": false
+            }
+          ]
+        },
+        "arrow_scan": {
+          "median_seconds": 1.8455991390000008,
+          "runs": [
+            {
+              "seconds": 1.8241030640000417,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 0,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 927,
+                "ipc_bytes": 42315368,
+                "request_ns": 1258912813,
+                "decode_ns": 88678077
+              },
+              "warmup": true
+            },
+            {
+              "seconds": 1.842166372999941,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 0,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 927,
+                "ipc_bytes": 42315368,
+                "request_ns": 1310582751,
+                "decode_ns": 91284575
+              },
+              "warmup": false
+            },
+            {
+              "seconds": 1.8490319050000608,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 0,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 927,
+                "ipc_bytes": 42315368,
+                "request_ns": 1340167956,
+                "decode_ns": 97234469
+              },
+              "warmup": false
+            }
+          ]
+        },
+        "arrow_compute": {
+          "median_seconds": 1.9581331479999449,
+          "runs": [
+            {
+              "seconds": 1.9738741920000393,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 32,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 519,
+                "ipc_bytes": 42310584,
+                "request_ns": 754765539,
+                "decode_ns": 77131956
+              },
+              "warmup": true
+            },
+            {
+              "seconds": 1.9711773899999798,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 32,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 498,
+                "ipc_bytes": 42311352,
+                "request_ns": 744436475,
+                "decode_ns": 82208655
+              },
+              "warmup": false
+            },
+            {
+              "seconds": 1.94508890599991,
+              "metrics": {
+                "compute_bulk_pages": 0,
+                "compute_grouped_pages": 0,
+                "compute_pages": 32,
+                "compute_directory_scans": 0,
+                "compute_directory_ns": 0,
+                "compute_merge_ns": 0,
+                "cohort_source_ns": 0,
+                "cohort_eval_ns": 0,
+                "scalar_cohort_scans": 0,
+                "wire_batches": 516,
+                "ipc_bytes": 42310264,
+                "request_ns": 742755989,
+                "decode_ns": 79803291
+              },
+              "warmup": false
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -66,7 +66,7 @@ func TestSnapshotValidationBatchesPublishedGenerations(t *testing.T) {
 	}
 	defer pin.release()
 	tracker := &snapshotValidationBatchTracker{}
-	s.client.AddHook(tracker)
+	addTestHook(s.client, tracker)
 	m := snapshotTableTest(t, s, ctx, "batch_validation")
 	if len(m.snapshotSegments()) != 3 {
 		t.Fatalf("wanted three published sources, got %d", len(m.snapshotSegments()))

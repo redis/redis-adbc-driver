@@ -125,6 +125,10 @@ type columnMeta struct {
 	// after RENAME COLUMN (the data keeps its original field), and in join
 	// views (which name columns alias.column).
 	Field string `json:"field,omitempty"`
+	// SearchAlias binds a quoted HASH field to an expression-safe Search
+	// attribute. It is independent of the public SQL name and survives renames,
+	// refreshes and private generation rebuilds. HASH reads still use field().
+	SearchAlias string `json:"search_alias,omitempty"`
 	// Default is the SQL text of the column's DEFAULT expression, evaluated
 	// for inserted rows that give the column no value.
 	Default string `json:"default,omitempty"`
@@ -208,6 +212,21 @@ func (t *tableMeta) applyIndexPolicy(only map[string]bool, noIndex map[string]bo
 }
 
 type tableMeta struct {
+	SnapshotArrow *arrowSegmentProjection `json:"snapshot_arrow,omitempty"`
+	// DeclarationEpoch distinguishes fresh SQL/Arrow column declarations even
+	// when replacement preserves the public table OID. Empty legacy epochs
+	// remain empty through clones/rewrites; only fresh constructors assign one.
+	DeclarationEpoch string            `json:"declaration_epoch,omitempty"`
+	Declarations     []declarationMeta `json:"declarations,omitempty"`
+	// Live descriptors own indexes and metadata, but never application HASHes.
+	Live bool `json:"live,omitempty"`
+	// LiveVersion changes with Arrow replacement, including identical schemas.
+	// Unlike columns, it survives query projection/aliasing unchanged.
+	LiveVersion string `json:"live_version,omitempty"`
+	// LiveSchemaID identifies a named live schema's registry. Stored records
+	// keep an empty Schema; readers restore the current logical schema name.
+	// Empty for redis_live, whose records keep their original schema field.
+	LiveSchemaID string `json:"live_schema_id,omitempty"`
 	// Unmanaged descriptors own only catalog metadata, never source rows or
 	// indexes. Their schema is pinned but source values remain live.
 	Unmanaged         bool     `json:"unmanaged,omitempty"`
@@ -235,11 +254,6 @@ type tableMeta struct {
 	Schema               string            `json:"schema"`
 	Name                 string            `json:"name"`
 	Columns              []columnMeta      `json:"columns"`
-	// FoldedIdentifiers is set on metadata created after unquoted SQL
-	// identifiers began following PostgreSQL's lower-case folding rules.
-	// Older metadata did not record whether a mixed-case column was quoted,
-	// so it keeps the driver's original case-insensitive fallback.
-	FoldedIdentifiers bool `json:"folded_identifiers,omitempty"`
 
 	// KeyPrefix and IndexName are fixed when the table is created, so that
 	// RENAME TO only rewrites metadata. Empty for tables created before they
@@ -266,7 +280,7 @@ type tableMeta struct {
 	// PrimaryKey is the table's PRIMARY KEY, nil without one (see pkey.go).
 	PrimaryKey *keyMeta `json:"primary_key,omitempty"`
 	// Adopted is set for a table whose rows are HASHes that something else
-	// (an application) wrote, adopted in place with AdoptHashes (adopt.go).
+	// (an application) wrote, registered without copying (unmanaged.go or live.go).
 	// The driver doesn't own their keys: inserts require __key, wholesale
 	// deletion requires explicit opt-in, and re-keying is refused.
 	Adopted bool `json:"adopted,omitempty"`
@@ -287,13 +301,21 @@ type tableMeta struct {
 	// deleted if the table turns out to have been dropped (discardWritten).
 	wrote rowLog
 
+	compactWindow *compactWindowGroupResult // completed grouped inputs, expanded on demand
+
 	// In-memory relations (CTEs, derived tables) hold their rows here and
-	// have no index or HASHes.
+	// have no index or HASHes. Read them with memRows and memLen, and set
+	// them with setMem: a derived table's or WITH query's rows are held by
+	// position (memPos) until a reader needs maps (mem_rows.go).
 	sourceKeys     []string
 	isMem          bool
 	retainedSource bool // immutable captured physical rows retain explicit system columns
 	mem            []map[string]Value
+	memPos         *memPositional
 	planConstants  map[string]Value // query-only immutable facts, never persisted
+
+	orderedPrefix  *orderedPrefixWindow // prepared for a derived window with an ordered limit
+	fullProjection *fullJoinProjection  // optional positional input to such a window
 	// dups are the names (in lower case) that more than one column of an
 	// in-memory relation has (see nameColumns).
 	dups map[string]bool
@@ -308,19 +330,10 @@ type tableMeta struct {
 	lazy *lazyRelation
 }
 
-// resolve finds a column by name. Metadata created with PostgreSQL identifier
-// folding uses exact names; legacy metadata falls back to case-insensitive
-// matching because it did not record whether mixed-case names were quoted.
+// resolve uses stored SQL identifier spelling. The parser folds unquoted names;
+// quoted identifiers retain their exact spelling.
 func (t *tableMeta) resolve(name string) (int, bool) {
-	if i, ok := resolveColumn(t.Columns, name); ok || t.FoldedIdentifiers {
-		return i, ok
-	}
-	for i, c := range t.Columns {
-		if strings.EqualFold(c.Name, name) {
-			return i, true
-		}
-	}
-	return -1, false
+	return resolveColumn(t.Columns, name)
 }
 
 // resolveColumn is resolve for a list of columns (a table's or a view's).
@@ -444,19 +457,83 @@ func (t *tableMeta) prefix() string {
 	return rowPrefix(t.Schema, t.Name)
 }
 
+// keyTagPrefix starts the name of an integer column's TAG key mirror in a
+// managed index (keyTagAttr).
+const keyTagPrefix = "__adbc_ktag_"
+
+// keyTagMirrors: new managed indexes have TAG key mirrors, on Flex and on
+// RAM (keyTagMirrorBudget). Tests clear it to create indexes as drivers
+// before the mirror did.
+var keyTagMirrors = true
+
+// keyTagAttr is the TAG attribute that mirrors an integer column of a
+// managed index (#677): the column's own HASH field indexed a second time, as
+// the exact decimal text the driver stores. A NUMERIC point term reads a
+// whole range of entries: about 45 us on RAM, and about 2-30 ms on SF1
+// lineitem with Search on disk. A TAG term is one lookup, about 1.4 us and
+// 40 us, so a key union is a union of TAG terms (keyTagUnionQuery). The
+// mirror adds no HASH field and no column. On RAM (Search 8.8) it costs
+// about 123 bytes of index memory per distinct value and about 10% more load
+// time for two mirrored columns; single-row writes were unchanged. Columns
+// with a Search alias or an unsafe field name keep NUMERIC alone.
+func keyTagAttr(c columnMeta) (string, bool) {
+	if !c.Type.Kind.isInteger() || c.SearchAlias != "" || c.Encoding != "" || c.App != nil ||
+		!simpleName(c.field()) || strings.HasPrefix(c.field(), "__") {
+		return "", false
+	}
+	return keyTagPrefix + c.field(), true
+}
+
+// flexIndexFieldBudget is the most attributes a new managed index gets from
+// TAG key mirrors (#862), with Flex and on RAM, so that a table mirrors the
+// same columns in both modes (#677). Mirrors are added in column order while
+// the index stays within it; a column without one keeps its NUMERIC attribute
+// and the NUMERIC key union. On Redis Software 8.2.6-58 (Search 8.8.8, Search on
+// disk, one shard with 256 MiB of RAM), a 64-row HSET pipe into one index
+// took about 0.1 s up to 94 attributes, some took 0.4-0.9 s from 97 to 102,
+// and most took 0.9-1.9 s from 104. About nine 129-attribute indexes (a
+// 64-column table of integers, each mirrored) with 512 rows each hung the
+// shard in a write-buffer stall. 90 leaves room below that onset. A table
+// with more indexed columns than the budget gets no mirrors and still passes
+// it; declare NOINDEX on columns that are never filtered or joined on.
+const flexIndexFieldBudget = 90
+
 // indexAttrArgs returns the FT.CREATE / FT.ALTER attribute definition of an
-// indexed column.
-func indexAttrArgs(c columnMeta) []any {
+// indexed column: with a Flex plain index, an integer column's NUMERIC
+// attribute is followed by its TAG key mirror (keyTagAttr). Other indexes
+// built from it (live tables, adoption, FT.ALTER on RAM) get no mirror; a
+// new managed layout, Flex or RAM, gets its mirrors from indexCreateArgs,
+// which limits the mirrors of a new index to flexIndexFieldBudget.
+func indexAttrArgs(c columnMeta) []any { return indexAttrArgsMirror(c, c.PlainIndex) }
+
+// indexAttrArgsMirror is indexAttrArgs, without a TAG key mirror unless
+// mirror is set.
+func indexAttrArgsMirror(c columnMeta, mirror bool) []any {
+	attr := []any{c.field()}
+	if c.SearchAlias != "" {
+		attr = append(attr, "AS", c.SearchAlias)
+	}
 	if c.PlainIndex {
 		if c.Type.Kind == KindString {
-			return []any{c.field(), "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE", "INDEXEMPTY"}
+			// Flex reads managed values through exact directories. Keep empty
+			// values in their HASHes without creating native empty-term postings.
+			return append(attr, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
 		}
-		return []any{c.field(), "NUMERIC"}
+		return keyTagMirrorArgs(append(attr, "NUMERIC"), c, mirror)
 	}
 	if c.Type.Kind == KindString {
-		return []any{c.field(), "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE", "INDEXEMPTY", "SORTABLE", "UNF"}
+		return append(attr, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE", "INDEXEMPTY", "SORTABLE", "UNF")
 	}
-	return []any{c.field(), "NUMERIC", "SORTABLE"}
+	return keyTagMirrorArgs(append(attr, "NUMERIC", "SORTABLE"), c, mirror)
+}
+
+// keyTagMirrorArgs appends c's TAG key mirror (keyTagAttr) to its attribute
+// definition attr when mirror is set and c has one.
+func keyTagMirrorArgs(attr []any, c columnMeta, mirror bool) []any {
+	if tag, ok := keyTagAttr(c); ok && keyTagMirrors && mirror {
+		attr = append(attr, c.field(), "AS", tag, "TAG", "SEPARATOR", tagSeparator, "CASESENSITIVE")
+	}
+	return attr
 }
 
 // Registry of key prefixes and index names in use. A renamed table keeps its
@@ -464,11 +541,10 @@ func indexAttrArgs(c columnMeta) []any {
 // namesNextKey holds, for each table name (its plain key prefix), the last N
 // its prefixes were given.
 const (
-	prefixesKey    = metaPrefix + "prefixes"
-	indexesKey     = metaPrefix + "indexes"
-	registryMarker = metaPrefix + "registry"
-	cleanupKey     = metaPrefix + "cleanup"
-	namesNextKey   = metaPrefix + "names:next"
+	prefixesKey  = metaPrefix + "prefixes"
+	indexesKey   = metaPrefix + "indexes"
+	cleanupKey   = metaPrefix + "cleanup"
+	namesNextKey = metaPrefix + "names:next"
 	// adoptedKey (SET) lists the key prefixes of adopted tables, which no
 	// new table's prefix may overlap (see adoptedOverlap).
 	adoptedKey = metaPrefix + "adopted"
@@ -501,7 +577,9 @@ func namesFor(schema, table string, n int64) tableNames {
 
 // lastNames returns the N of the last names handed out for a table name.
 // The counter only saves probing: every candidate is still checked.
-func (s *store) lastNames(ctx context.Context, c goredis.Cmdable, schema, table string) (int64, error) {
+func (s *store) lastNames(ctx context.Context, c interface {
+	HGet(context.Context, string, string) *goredis.StringCmd
+}, schema, table string) (int64, error) {
 	if isTempSchema(schema) {
 		return s.tempLastNames(rowPrefix(schema, table)), nil
 	}
@@ -550,10 +628,14 @@ func (s *store) claimNames(ctx context.Context, schema, table string, access ...
 			released = pipe.HExists(ctx, releasedKey, nm.prefix)
 			pipe.HSet(ctx, namesNextKey, nm.base, n)
 		}
-		adopted := pipe.SMembers(ctx, adoptedKey)
 		if _, err := pipe.Exec(ctx); err != nil {
 			return tableNames{}, wrapRedis(err, "failed to reserve a key prefix")
 		}
+		adopted := scanSet(ctx, s.redis(ctx), adoptedKey)
+		if err := adopted.Err(); err != nil {
+			return tableNames{}, err
+		}
+
 		gotP, _ := addP.Int64()
 		var foreign bool
 		var ferr error
@@ -588,7 +670,7 @@ func (s *store) claimNames(ctx context.Context, schema, table string, access ...
 // freeNames is claimNames inside a transaction that watches prefixesKey,
 // indexesKey and releasedKey: it only reads, and the caller reserves the
 // names it returns in the transaction (reserveNames).
-func (s *store) freeNames(ctx context.Context, tx *goredis.Tx, schema, table string) (tableNames, error) {
+func (s *store) freeNames(ctx context.Context, tx redisWatchTx, schema, table string) (tableNames, error) {
 	last, err := s.lastNames(ctx, tx, schema, table)
 	if err != nil {
 		return tableNames{}, err
@@ -606,7 +688,10 @@ func (s *store) freeNames(ctx context.Context, tx *goredis.Tx, schema, table str
 			if !nm.temp {
 				released = p.HExists(ctx, releasedKey, nm.prefix)
 			}
-			adopted = p.SMembers(ctx, adoptedKey)
+			adopted = scanSet(ctx, tx, adoptedKey)
+			if err := adopted.Err(); err != nil {
+				return err
+			}
 			return nil
 		}); err != nil {
 			return tableNames{}, err
@@ -714,6 +799,10 @@ type indexInfo struct {
 	// attrs are the attributes: each one's identifier, attribute name, type
 	// and options (SORTABLE, SEPARATOR ",", …).
 	attrs []indexAttr
+	// gcCycles is gc_stats.total_cycles, the completed GC cycles, when the
+	// reply has it (gcKnown).
+	gcCycles int64
+	gcKnown  bool
 }
 
 type indexAttr struct {
@@ -814,6 +903,11 @@ func indexInfoOf(reply any) indexInfo {
 			errs, _ := redisReplyFields(value)
 			info.lastError = fmt.Sprint(errs["last indexing error"])
 			info.lastErrorKey = fmt.Sprint(errs["last indexing error key"])
+		case "gc_stats":
+			gc, _ := redisReplyFields(value)
+			if n, err := strconv.ParseInt(fmt.Sprint(gc["total_cycles"]), 10, 64); err == nil && gc["total_cycles"] != nil {
+				info.gcCycles, info.gcKnown = n, true
+			}
 		case "attributes":
 			attrs, _ := value.([]any)
 			for _, a := range attrs {
@@ -863,41 +957,6 @@ func indexAttrOf(reply any) indexAttr {
 	return at
 }
 
-// ensureRegistry records the prefixes and indexes of tables created before
-// the registry existed (once per database).
-func (s *store) ensureRegistry(ctx context.Context) error {
-	n, err := s.redis(ctx).Exists(ctx, registryMarker).Result()
-	if err != nil || n > 0 {
-		return wrapRedis(err, "failed to check the table registry")
-	}
-	schemas, err := s.listSchemas(ctx)
-	if err != nil {
-		return err
-	}
-	for _, schema := range schemas {
-		tables, err := s.listTables(ctx, schema)
-		if err != nil {
-			return err
-		}
-		for _, t := range tables {
-			meta, err := s.getTable(ctx, schema, t)
-			if err != nil {
-				continue
-			}
-			if err := s.redis(ctx).SAdd(ctx, prefixesKey, meta.prefix()).Err(); err != nil {
-				return wrapRedis(err, "failed to build the table registry")
-			}
-			if meta.AppIndex {
-				continue // the application's index isn't the driver's to name
-			}
-			if err := s.redis(ctx).SAdd(ctx, indexesKey, meta.index()).Err(); err != nil {
-				return wrapRedis(err, "failed to build the table registry")
-			}
-		}
-	}
-	return wrapRedis(s.redis(ctx).Set(ctx, registryMarker, "1", 0).Err(), "failed to build the table registry")
-}
-
 // updateTable applies fn to a table's metadata with optimistic locking
 // (WATCH/MULTI); extra adds commands to the same transaction.
 func (s *store) updateTable(ctx context.Context, schema, table string, fn func(*tableMeta) error,
@@ -917,7 +976,7 @@ func (s *store) updateTableTx(ctx context.Context, schema, table string, atRowID
 		watch = append(watch, seq)
 	}
 	for attempt := 0; attempt < 20; attempt++ {
-		err := s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err := watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			m, err := s.getTableWith(ctx, tx, schema, table)
 			if err != nil {
 				return err
@@ -984,23 +1043,39 @@ func wrapRedis(err error, context string) error {
 // ---- store ----
 
 type store struct {
-	sharedMu           sync.Mutex
-	sharedAcquiring    bool
-	sharedView         *sharedReadView
-	readerNamespace    string
-	restrictedReader   bool
-	readerKeys         snapshotReaderKeyCache
-	controlScript      snapshotControlExecutor
-	snapshots          bool
-	compactor          *snapshotCompactor
-	flex               bool
-	foreignIndexes     bool
-	foreignIndexesMode string
-	searchCapsOnce     sync.Once
-	searchCaps         [2]int64
+	liveTables    bool
+	liveExecution bool // isolated executor for live DML
+	// liveResolve resolves named live schemas for the isolated live executor,
+	// which has no catalog access of its own.
+	liveResolve func(context.Context, string) (liveRef, bool, error)
+	// schemaOwnershipLive makes SQL CREATE SCHEMA create live schemas.
+	schemaOwnershipLive    bool
+	writerDomain           [32]byte // scheduling hint only, never a Redis proof
+	sharedMu               sync.Mutex
+	sharedAcquiring        bool
+	sharedView             *sharedReadView
+	readerNamespace        string
+	restrictedReader       bool
+	readerKeys             snapshotReaderKeyCache
+	controlScript          snapshotControlExecutor
+	rowBatchScript         snapshotControlExecutor
+	indexNotifyScript      snapshotControlExecutor
+	pointReadScript        snapshotControlExecutor
+	hashBatchReadsDisabled bool
+	compactionScript       snapshotControlExecutor
+	snapshots              bool
+	compactor              *snapshotCompactor
+	flex                   bool
+	flexUndecided          bool // auto detection didn't decide; default mode (see resolveFlex)
+	keyTags                keyTagCache
+	foreignIndexes         bool
+	foreignIndexesMode     string
+	foreignDiscovery       string // foreign_indexes_discovery: "" or "open", "reference", "existing"
+	searchCapsOnce         sync.Once
+	searchCaps             [2]int64
 
 	searchAggregateCapKnown bool // initialized with searchCapsOnce
-	// client is a *goredis.Client, or a *goredis.ClusterClient when the
+	// A native client is a *goredis.Client, or a *goredis.ClusterClient when the
 	// server exposes the OSS Cluster API.
 	client goredis.UniversalClient
 
@@ -1022,9 +1097,10 @@ type store struct {
 	// rekeys are the re-keys this connection is running or settling, which
 	// Close stops (see stopRekeys); closed is set once Close has begun. The
 	// client stays set after Close, closed.
-	rekeys     map[*rekeyRun]struct{}
-	executions map[*executionTransport]struct{} // operation cleanup may outlive socket interruption
-	closed     bool
+	rekeys        map[*rekeyRun]struct{}
+	executions    map[*executionTransport]struct{} // operation cleanup may outlive socket interruption
+	idleExecution *executionPool                   // at most one fully drained, exclusively reusable pool
+	closed        bool
 }
 
 // onceCmd is a command that go-redis must not send again when it fails.
@@ -1064,6 +1140,17 @@ func (n searchConn) Do(ctx context.Context, args ...any) *goredis.Cmd { return o
 // search command for an index (including FT.CURSOR READ, whose cursor lives
 // on the node that created it) goes to the same node, which coordinates the
 // query across shards.
+func (c searchConn) endpoint() string {
+	switch client := c.c.(type) {
+	case *goredis.Client:
+		return client.Options().Addr
+	case *directRedisClient:
+		return client.cfg.single.Addr
+	default:
+		return ""
+	}
+}
+
 func (s *store) search(ctx context.Context, index string) (searchConn, error) {
 	cc, ok := s.redis(ctx).(*goredis.ClusterClient)
 	if !ok {
@@ -1087,72 +1174,19 @@ func (s *store) searchDo(ctx context.Context, index string, args ...any) *goredi
 	return node.Do(ctx, args...)
 }
 
-// migrateLegacyMetadata moves metadata written by v0.0.1 (adbc:meta:*,
-// adbc:seq:*, adbc:tables:*, adbc:schemas) to the hash-tagged key names.
-// New keys are written before old ones are removed, so an interrupted
-// migration is simply redone on the next connection.
-func (s *store) migrateLegacyMetadata(ctx context.Context) error {
-	const legacySchemas = "adbc:schemas"
-	n, err := s.redis(ctx).Exists(ctx, legacySchemas).Result()
-	if err != nil || n == 0 {
-		return wrapRedis(err, "failed to check for legacy metadata")
-	}
-	schemas, err := s.redis(ctx).SMembers(ctx, legacySchemas).Result()
-	if err != nil {
-		return wrapRedis(err, "failed to read legacy metadata")
-	}
-	if !slices.Contains(schemas, defaultSchema) {
-		schemas = append(schemas, defaultSchema)
-	}
-	for _, schema := range schemas {
-		oldTables := "adbc:tables:" + escapeKeyPart(schema)
-		tables, err := s.redis(ctx).SMembers(ctx, oldTables).Result()
-		if err != nil {
-			return wrapRedis(err, "failed to read legacy metadata")
-		}
-		for _, table := range tables {
-			suffix := tableKeySuffix(schema, table)
-			for _, kv := range [][2]string{
-				{"adbc:meta:" + suffix, metaKey(schema, table)},
-				{"adbc:seq:" + suffix, seqKey(schema, table)},
-			} {
-				v, err := s.redis(ctx).Get(ctx, kv[0]).Result()
-				if errors.Is(err, goredis.Nil) {
-					continue
-				}
-				if err != nil {
-					return wrapRedis(err, "failed to read legacy metadata")
-				}
-				if err := s.redis(ctx).Set(ctx, kv[1], v, 0).Err(); err != nil {
-					return wrapRedis(err, "failed to migrate metadata")
-				}
-			}
-			if err := s.redis(ctx).SAdd(ctx, tablesKey(schema), table).Err(); err != nil {
-				return wrapRedis(err, "failed to migrate metadata")
-			}
-			for _, k := range []string{"adbc:meta:" + suffix, "adbc:seq:" + suffix} {
-				if err := s.redis(ctx).Del(ctx, k).Err(); err != nil {
-					return wrapRedis(err, "failed to remove legacy metadata")
-				}
-			}
-		}
-		if err := s.redis(ctx).SAdd(ctx, schemasKey, schema).Err(); err != nil {
-			return wrapRedis(err, "failed to migrate metadata")
-		}
-		if err := s.redis(ctx).Del(ctx, oldTables).Err(); err != nil {
-			return wrapRedis(err, "failed to remove legacy metadata")
-		}
-	}
-	return wrapRedis(s.redis(ctx).Del(ctx, legacySchemas).Err(), "failed to remove legacy metadata")
-}
-
 func (s *store) getTable(ctx context.Context, schema, table string) (*tableMeta, error) {
+	if schema == liveSchema && s.liveTables {
+		return s.liveTable(ctx, liveRef{schema: liveSchema}, table)
+	}
 	if schema == foreignSchema && !s.snapshots {
 		return s.foreignTable(ctx, table)
 	}
 	meta, err := s.getTableMetadata(ctx, schema, table)
 	if err != nil {
 		return nil, err
+	}
+	if meta.Live {
+		return meta, nil
 	}
 	if err := s.validateSnapshotTable(ctx, meta); err != nil {
 		return nil, err
@@ -1162,6 +1196,17 @@ func (s *store) getTable(ctx context.Context, schema, table string) (*tableMeta,
 
 // Metadata/reference publication does not need to open unrelated row indexes.
 func (s *store) getTableMetadata(ctx context.Context, schema, table string) (*tableMeta, error) {
+	if schema == liveSchema && s.liveTables {
+		return s.liveTable(ctx, liveRef{schema: liveSchema}, table)
+	}
+	if s.liveExecution {
+		if ref, ok, err := s.liveSchemaRef(ctx, schema); err != nil {
+			return nil, err
+		} else if ok {
+			return s.liveTable(ctx, ref, table)
+		}
+		return nil, errLiveManagedSource()
+	}
 	if sharedSnapshotScope(ctx) && (isTempSchema(schema) || isTempAlias(schema)) {
 		return nil, sharedSnapshotUnsupported()
 	}
@@ -1169,8 +1214,17 @@ func (s *store) getTableMetadata(ctx context.Context, schema, table string) (*ta
 		return s.foreignTable(ctx, table)
 	}
 	readAt := time.Now()
-	raw, err := s.redis(ctx).Get(ctx, metaKey(schema, table)).Result()
+	raw, err := s.readSnapshotMetadataString(ctx, metaKey(schema, table))
 	if errors.Is(err, goredis.Nil) {
+		// Live schemas never hold managed tables. Consult the live name map
+		// only after a managed miss, so managed lookups keep their reads.
+		if s.liveTables {
+			if ref, ok, err := s.liveSchemaRef(ctx, schema); err != nil {
+				return nil, err
+			} else if ok {
+				return s.liveTable(ctx, ref, table)
+			}
+		}
 		return nil, tableNotFound(schema, table)
 	}
 	if err != nil {
@@ -1186,12 +1240,26 @@ func (s *store) getTableMetadata(ctx context.Context, schema, table string) (*ta
 	return &meta, nil
 }
 
+// describeTable loads a table descriptor for catalog discovery, which reads
+// metadata and never rows. An unmanaged registration's descriptor is catalog
+// metadata in the pinned generation, so a shared read view describes it here;
+// statements that plan or read its source rows use getTable, which still
+// refuses (#814). Live tables keep liveTable's refusal.
+func (s *store) describeTable(ctx context.Context, schema, table string) (*tableMeta, error) {
+	meta, err := s.getTableMetadata(context.WithValue(ctx, catalogDescriptorKey{}, true), schema, table)
+	if err == nil && !meta.Live {
+		err = validateSnapshotDescriptor(ctx, meta)
+	}
+	return meta, err
+}
+
 // Apply the same local metadata policy to ordinary loads and already-decoded
 // private descriptors. This does not open an index or replace snapshot proofs.
 func (s *store) hydrateTableMetadata(ctx context.Context, meta *tableMeta, readAt time.Time) error {
 	if meta.Unmanaged {
 		meta.Foreign = meta.UnmanagedForeign
-		if sharedSnapshotScope(ctx) {
+		// The registration is pinned catalog metadata; its source rows are not.
+		if sharedSnapshotScope(ctx) && !catalogDescriptorOnly(ctx) {
 			return unmanagedUnsupported("shared read snapshots")
 		}
 	}
@@ -1205,7 +1273,7 @@ func (s *store) hydrateTableMetadata(ctx context.Context, meta *tableMeta, readA
 		return flexUnsupported("materialized views")
 	}
 	if meta.PlainIndex && !s.flex {
-		return flexUnsupported("plain-index tables require adbc.redis.flex=true")
+		return s.flexTableRequired(meta)
 	}
 	meta.readAt = readAt
 	hydrateCatalogOIDs(meta)
@@ -1223,13 +1291,15 @@ func (s *store) tableExists(ctx context.Context, schema, table string) (bool, er
 // createTable registers the table metadata and creates its search index.
 // It returns false (and no error) if the table exists and ifNotExists is set.
 func (s *store) createTable(ctx context.Context, meta *tableMeta, ifNotExists bool) (bool, error) {
-	if err := s.checkWritableSchema(meta.Schema); err != nil && !(meta.Schema == foreignSchema && snapshotImporting(ctx)) {
+	if err := s.checkWritableSchema(ctx, meta.Schema); err != nil && !(meta.Schema == foreignSchema && snapshotImporting(ctx)) {
+		return false, err
+	}
+	if err := s.refuseImplicitSystemSchema(ctx, meta.Schema); err != nil {
 		return false, err
 	}
 	if len(meta.Columns) == 0 {
 		return false, errorf(adbc.StatusInvalidArgument, "table %q must have at least one column", meta.Name)
 	}
-	meta.FoldedIdentifiers = true
 	meta.PlainIndex = s.flex
 	for i := range meta.Columns {
 		meta.Columns[i].PlainIndex = s.flex
@@ -1313,7 +1383,7 @@ func (s *store) createTable(ctx context.Context, meta *tableMeta, ifNotExists bo
 
 		if err := s.searchDo(ctx, meta.index(), indexCreateArgs(meta)...).Err(); err != nil {
 			release()
-			return false, wrapRedis(err, "failed to create search index")
+			return false, s.indexCreateError(ctx, err, "failed to create search index")
 		}
 		created = true
 	}
@@ -1321,7 +1391,7 @@ func (s *store) createTable(ctx context.Context, meta *tableMeta, ifNotExists bo
 	// transaction, unless the table was created meanwhile.
 	won := false
 	for attempt := 0; attempt < 20 && !won; attempt++ {
-		err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			if n, err := tx.Exists(ctx, key, viewKey(meta.Schema, meta.Name), sequenceKey(meta.Schema, meta.Name), sqlIndexKey(meta.Schema, meta.Name)).Result(); err != nil || n > 0 {
 				return err
 			}
@@ -1364,15 +1434,62 @@ func indexCreateArgs(meta *tableMeta) []any {
 		args = append(args, snapshotDeletedField, "NUMERIC")
 	}
 	if meta.SnapshotSourceKey {
-		args = append(args, indexAttrArgs(snapshotSourceKeyColumn())...)
+		column := snapshotSourceKeyColumn()
+		column.PlainIndex = meta.PlainIndex
+		args = append(args, indexAttrArgs(column)...)
 	}
+	mirrors := keyTagMirrorBudget(meta)
 	for _, c := range meta.Columns {
 		if c.Indexed {
 			c.PlainIndex = meta.PlainIndex
-			args = append(args, indexAttrArgs(c)...)
+			_, eligible := keyTagAttr(c)
+			mirror := eligible && mirrors > 0
+			if mirror {
+				mirrors--
+			}
+			if !meta.PlainIndex && ramKeyTagMirrored(meta) && snapshotDataID(meta.prefix()) != "" && arrowNullIndexField(c) {
+				args = append(args, keyTagMirrorArgs([]any{c.field(), "NUMERIC", "INDEXMISSING", "SORTABLE"}, c, mirror)...)
+			} else {
+				args = append(args, indexAttrArgsMirror(c, mirror)...)
+			}
 		}
 	}
 	return args
+}
+
+// keyTagMirrorBudget is how many TAG key mirrors indexCreateArgs gives a new
+// index of meta: the room flexIndexFieldBudget leaves after one attribute for
+// __rowid, the deletion marker, the imported source key and each indexed
+// column. It depends only on the table's columns, so every layout of a table
+// (segments, compaction and rekey outputs) mirrors the same leading eligible
+// integer columns, which keyTagIndexed requires before it uses a mirror.
+func keyTagMirrorBudget(meta *tableMeta) int {
+	if !meta.PlainIndex && !ramKeyTagMirrored(meta) {
+		return 0
+	}
+	fields := 1 // __rowid
+	if snapshotDataID(meta.prefix()) != "" {
+		fields++
+	}
+	if meta.SnapshotSourceKey {
+		fields++
+	}
+	for _, c := range meta.Columns {
+		if c.Indexed {
+			fields++
+		}
+	}
+	return max(0, flexIndexFieldBudget-fields)
+}
+
+// ramKeyTagMirrored reports whether a new RAM index of meta gets TAG key
+// mirrors: a managed table's layouts do, whose integer fields hold only the
+// canonical decimal text the driver writes (encodeStored), also in managed
+// copies of application HASHes. Live, unmanaged, adopted, key-row, foreign
+// and application-index tables keep NUMERIC alone (keyTagIndexed uses no
+// mirror of theirs either).
+func ramKeyTagMirrored(meta *tableMeta) bool {
+	return !meta.Live && !meta.Unmanaged && !meta.Adopted && !meta.KeyRows && !meta.Foreign && !meta.AppIndex
 }
 
 // truncation is one table that a TRUNCATE empties.
@@ -1387,10 +1504,6 @@ type truncation struct {
 	// The names the table had when it switched, released then.
 	oldPrefix, oldIndex string
 }
-
-// testHookTruncating, when set by a test, runs once truncateTables has
-// created the new indexes, before it switches the tables to them.
-var testHookTruncating func()
 
 // truncateTables empties tables, all of them or none. Each table moves to a
 // key prefix and index name that no table has had (claimNames), as if it
@@ -1452,7 +1565,7 @@ func (s *store) truncateTables(ctx context.Context, metas []*tableMeta, restartI
 			_ = s.dropEmptyIndex(ctx, nm.index)
 			if err := s.searchDo(ctx, nm.index, indexCreateArgs(&next)...).Err(); err != nil {
 				release()
-				return wrapRedis(err, "failed to create search index")
+				return s.indexCreateError(ctx, err, "failed to create search index")
 			}
 			t.created = true
 		}
@@ -1463,10 +1576,6 @@ func (s *store) truncateTables(ctx context.Context, metas []*tableMeta, restartI
 			}
 		}
 	}
-	if testHookTruncating != nil {
-		testHookTruncating()
-	}
-
 	keys := make([]string, len(ts))
 	for i, t := range ts {
 		keys[i] = metaKey(t.meta.Schema, t.meta.Name)
@@ -1475,7 +1584,7 @@ func (s *store) truncateTables(ctx context.Context, metas []*tableMeta, restartI
 	sent := false
 	for attempt := 0; attempt < 20; attempt++ {
 		sent = false
-		err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			raws := make([][]byte, len(ts))
 			for i, t := range ts {
 				cur, err := s.getTableWith(ctx, tx, t.meta.Schema, t.meta.Name)
@@ -1690,7 +1799,7 @@ func (s *store) dropTable(ctx context.Context, schema, table string, ifExists bo
 		if testHookDropping != nil {
 			testHookDropping()
 		}
-		err = s.redis(ctx).Watch(ctx, func(tx *goredis.Tx) error {
+		err = watchRedis(ctx, s.redis(ctx), func(tx redisWatchTx) error {
 			raw, err := tx.Get(ctx, key).Result()
 			if err != nil && !errors.Is(err, goredis.Nil) {
 				return err
@@ -1743,7 +1852,10 @@ func (t *tableMeta) sameKeysAs(o *tableMeta) bool {
 func (s *store) renamedTo(ctx context.Context, meta *tableMeta) (string, error) {
 	pipe := s.redis(ctx).Pipeline()
 	kept := pipe.SIsMember(ctx, prefixesKey, meta.prefix())
-	listed := pipe.SMembers(ctx, tablesKey(meta.Schema))
+	listed := scanSet(ctx, s.redis(ctx), tablesKey(meta.Schema))
+	if err := listed.Err(); err != nil {
+		return "", err
+	}
 	if _, err := pipe.Exec(ctx); err != nil {
 		return "", wrapRedis(err, "failed to drop table")
 	}
@@ -1775,7 +1887,7 @@ func isUnknownIndex(err error) bool {
 }
 
 func (s *store) listSchemas(ctx context.Context) ([]string, error) {
-	members, err := s.redis(ctx).SMembers(ctx, schemasKey).Result()
+	members, err := scanSet(ctx, s.redis(ctx), schemasKey).Result()
 	if err != nil {
 		return nil, wrapRedis(err, "failed to list schemas")
 	}
@@ -1783,8 +1895,14 @@ func (s *store) listSchemas(ctx context.Context) ([]string, error) {
 	members = slices.DeleteFunc(members, func(schema string) bool {
 		return reservedSchema(schema) || schema == foreignSchema && !s.foreignIndexes
 	})
+	// Named live schemas are ordinary members of the schema set. Listing them
+	// never reads the live name map, which restricted SQL readers cannot read;
+	// without live_tables they simply list no tables.
 	if !slices.Contains(members, defaultSchema) {
 		members = append(members, defaultSchema)
+	}
+	if s.liveTables && !slices.Contains(members, liveSchema) {
+		members = append(members, liveSchema)
 	}
 	if s.foreignIndexes && !slices.Contains(members, foreignSchema) {
 		members = append(members, foreignSchema)
@@ -1794,6 +1912,9 @@ func (s *store) listSchemas(ctx context.Context) ([]string, error) {
 }
 
 func (s *store) schemaExists(ctx context.Context, schema string) (bool, error) {
+	if schema == liveSchema && s.liveTables {
+		return true, nil
+	}
 	if schema == foreignSchema {
 		return s.foreignIndexes, nil
 	}
@@ -1811,7 +1932,13 @@ func (s *store) schemaExists(ctx context.Context, schema string) (bool, error) {
 }
 
 func (s *store) createSchema(ctx context.Context, schema string, ifNotExists bool) error {
-	if schema == foreignSchema || schema == pgCatalog {
+	// As in PostgreSQL, the reserved prefix is checked before an existing
+	// schema, so IF NOT EXISTS does not accept pg_catalog, pg_temp or a pg_
+	// schema that an earlier release created.
+	if err := refuseSystemSchemaName(schema); err != nil {
+		return err
+	}
+	if schema == foreignSchema || schema == liveSchema {
 		return virtualReadOnly(schema)
 	}
 	if schema == "" {
@@ -1821,17 +1948,22 @@ func (s *store) createSchema(ctx context.Context, schema string, ifNotExists boo
 		if ifNotExists {
 			return nil
 		}
-		return stateErrorf(stateDuplicateSchema, "schema %q already exists", schema)
+		return stateErrorf(stateDuplicateSchema, "schema %q already exists", displaySchema(schema))
 	}
-	if reservedSchema(schema) {
-		return errorf(adbc.StatusInvalidArgument, "schema name %q is reserved for temporary tables and views", schema)
+	if live, err := s.isLiveSchemaName(ctx, schema); err != nil {
+		return err
+	} else if live {
+		if ifNotExists {
+			return nil
+		}
+		return stateErrorf(stateDuplicateSchema, "schema %q already exists", displaySchema(schema))
 	}
 	n, err := once(ctx, s.redis(ctx), "SADD", schemasKey, schema).Int64()
 	if err != nil {
 		return wrapRedis(err, "failed to create schema")
 	}
 	if (n == 0 || schema == defaultSchema) && !ifNotExists {
-		return stateErrorf(stateDuplicateSchema, "schema %q already exists", schema)
+		return stateErrorf(stateDuplicateSchema, "schema %q already exists", displaySchema(schema))
 	}
 	return s.ensureNamespaceOID(ctx, schema)
 }
@@ -1840,7 +1972,7 @@ func (s *store) createSchema(ctx context.Context, schema string, ifNotExists boo
 // first. Views are dropped before tables; views in other schemas that read
 // these tables are not dropped (dependencies aren't tracked).
 func (s *store) dropSchema(ctx context.Context, schema string, ifExists, cascade bool) error {
-	if schema == foreignSchema || schema == pgCatalog {
+	if schema == foreignSchema || schema == pgCatalog || schema == liveSchema && s.liveTables {
 		return virtualReadOnly(schema)
 	}
 	exists, err := s.schemaExists(ctx, schema)
@@ -1851,7 +1983,12 @@ func (s *store) dropSchema(ctx context.Context, schema string, ifExists, cascade
 		if ifExists {
 			return nil
 		}
-		return stateErrorf(stateUndefinedSchema, "schema %q does not exist", schema)
+		return stateErrorf(stateUndefinedSchema, "schema %q does not exist", displaySchema(schema))
+	}
+	if live, err := s.isLiveSchemaName(ctx, schema); err != nil {
+		return err
+	} else if live {
+		return errorf(adbc.StatusInvalidState, "schema %q holds live tables; drop it with %s=true (source HASHes are kept)", displaySchema(schema), OptionStringLiveTables)
 	}
 	tables, err := s.listTables(ctx, schema)
 	if err != nil {
@@ -1861,18 +1998,18 @@ func (s *store) dropSchema(ctx context.Context, schema string, ifExists, cascade
 	if err != nil {
 		return err
 	}
-	sequences, err := s.redis(ctx).SMembers(ctx, sequencesKey(schema)).Result()
+	sequences, err := scanSet(ctx, s.redis(ctx), sequencesKey(schema)).Result()
 	if err != nil {
 		return err
 	}
 	if len(sequences) > 0 && !cascade {
-		return stateErrorf("2BP01", "schema %q is not empty; use CASCADE", schema)
+		return stateErrorf("2BP01", "schema %q is not empty; use CASCADE", displaySchema(schema))
 	}
 	if len(tables)+len(views) > 0 {
 		if !cascade {
 			return errorf(adbc.StatusInvalidState,
 				"schema %q is not empty (%d tables, %d views); use DROP SCHEMA … CASCADE to drop them too",
-				schema, len(tables), len(views))
+				displaySchema(schema), len(tables), len(views))
 		}
 		for _, v := range views {
 			if err := s.dropView(ctx, schema, v, true); err != nil {
@@ -1903,10 +2040,20 @@ func (s *store) dropSchema(ctx context.Context, schema string, ifExists, cascade
 }
 
 func (s *store) listTables(ctx context.Context, schema string) ([]string, error) {
+	if ref, ok, err := s.liveRefFor(ctx, schema); err != nil {
+		return nil, err
+	} else if ok {
+		// Live registrations are application state outside the pinned managed
+		// generation, so a shared read view lists none of them.
+		if sharedSnapshotScope(ctx) {
+			return nil, nil
+		}
+		return s.liveNames(ctx, ref)
+	}
 	if schema == foreignSchema && !s.snapshots {
 		return s.foreignNames(ctx)
 	}
-	members, err := s.redis(ctx).SMembers(ctx, tablesKey(schema)).Result()
+	members, err := scanSet(ctx, s.redis(ctx), tablesKey(schema)).Result()
 	if err != nil {
 		return nil, wrapRedis(err, "failed to list tables")
 	}
@@ -1960,7 +2107,20 @@ func (s *store) allocRows(ctx context.Context, meta *tableMeta, rows [][]Value) 
 	// meta was read: these rows get their missing values (see defaults.go).
 	var last int64
 	var currentMetadata string
-	if s.flex && !s.snapshots {
+	if scope := snapshotOf(ctx); scope != nil && scope.write && scope.pin != nil && scope.pin.appendTarget != nil {
+		var err error
+		last, err = s.allocateSnapshotAppendRows(ctx, meta, len(rows))
+		if err != nil {
+			return rowAlloc{}, err
+		}
+		tx := s.redis(ctx).TxPipeline()
+		tx.Set(ctx, seqKey(meta.Schema, meta.Name), last, 0)
+		cur := tx.Get(ctx, metaKey(meta.Schema, meta.Name))
+		if _, err := tx.Exec(ctx); err != nil {
+			return rowAlloc{}, wrapRedis(err, "failed to record private append row ids")
+		}
+		currentMetadata = cur.Val()
+	} else if s.flex && !s.snapshots {
 		var err error
 		last, currentMetadata, err = s.allocateFlexRowIDs(ctx, meta, len(rows))
 		if err != nil {
@@ -2190,34 +2350,30 @@ func (s *store) fetchRows(ctx context.Context, keys []string, fields []string) (
 
 func (s *store) fetchRowsChunk(ctx context.Context, keys []string, fields []string, chunk int) ([]aggRow, error) {
 	fields = append([]string{rowIDField}, fields...)
+	if s.arrowHashConnection(ctx, keys) != nil {
+		chunk = max(chunk, arrowHashPipelinePages*arrowHashScanRows)
+	}
 	out := make([]aggRow, len(keys))
 	for start := 0; start < len(keys); start += chunk {
 		end := min(start+chunk, len(keys))
-		cmds, err := s.fetchHashCommands(ctx, keys[start:end], fields)
+		values, err := s.fetchHashValues(ctx, keys[start:end], fields)
 		if err != nil {
 			return nil, err
 		}
-		for i, cmd := range cmds {
-			if cmd == nil {
-				continue
-			}
-			vals, err := cmd.Result()
-			if err != nil {
-				return nil, wrapRedis(err, "failed to read rows")
-			}
-			if vals[0] == nil {
-				continue // row vanished
-			}
-			row := make(aggRow, len(fields))
-			for j, v := range vals {
-				if sv, ok := v.(string); ok {
-					row[fields[j]] = sv
-				}
-			}
-			out[start+i] = row
+		for i, vals := range values {
+			out[start+i] = hashValueRow(fields, vals)
 		}
 	}
 	return out, nil
+}
+
+// hashValueRow is an HMGET reply whose first field is rowIDField, or nil when
+// there was no reply or the row vanished (its row ID is absent).
+func hashValueRow(fields []string, vals []any) aggRow {
+	if vals == nil || vals[0] == nil {
+		return nil
+	}
+	return hashReplyRow(fields, vals)
 }
 
 // fetchHashCommands queues independent HMGET commands. Both map and positional
@@ -2227,18 +2383,34 @@ func (s *store) fetchHashCommands(ctx context.Context, keys []string, fields []s
 		return nil, err
 	}
 	pipe := s.redis(ctx).Pipeline()
+	cmds := queueHashFetchCommands(ctx, pipe, keys, fields)
+	if _, err := pipe.Exec(ctx); err != nil && err != goredis.Nil {
+		return nil, wrapRedis(err, "failed to read rows")
+	}
+	return cmds, nil
+}
+
+func queueHashFetchCommands(ctx context.Context, pipe goredis.Pipeliner, keys, fields []string) []*goredis.SliceCmd {
+	// Box immutable field names once per batch. Each command still owns fresh
+	// argument slots so hooks, routing, retries and replies remain independent.
+	boxed := make([]any, len(fields))
+	for i, field := range fields {
+		boxed[i] = field
+	}
 	cmds := make([]*goredis.SliceCmd, 0, len(keys))
 	for _, key := range keys {
 		if key == "" {
 			cmds = append(cmds, nil)
 			continue
 		}
-		cmds = append(cmds, pipe.HMGet(ctx, key, fields...))
+		args := make([]any, 2+len(boxed))
+		args[0], args[1] = "hmget", key
+		copy(args[2:], boxed)
+		cmd := goredis.NewSliceCmd(ctx, args...)
+		_ = pipe.Process(ctx, cmd) // same queuing path used by HMGet
+		cmds = append(cmds, cmd)
 	}
-	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
-		return nil, wrapRedis(err, "failed to read rows")
-	}
-	return cmds, nil
+	return cmds
 }
 
 func (s *store) serverVersion(ctx context.Context) (string, error) {

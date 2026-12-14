@@ -4,8 +4,8 @@ package redis
 
 import "context"
 
-// Inspect immutable constant expressions while planning CASE. The AST stays
-// unchanged: row-dependent expressions and volatile functions still run per row.
+// Inspect immutable constant expressions while planning CASE and selected calls.
+// The AST stays unchanged: row-dependent expressions and volatile functions still run per row.
 // Constant facts come from literal query inputs, never from observed table rows.
 type casePlanner struct {
 	env   *evalEnv
@@ -13,13 +13,16 @@ type casePlanner struct {
 }
 
 func (e *executor) checkCaseConstants(ctx context.Context, expr Expr) error {
-	hasCase := false
+	needsCheck := false
 	walkExpr(expr, func(x Expr) {
+		if f, ok := x.(*Func); ok && (unicodeFunction(f.Name) || f.Name == "FACTORIAL") {
+			needsCheck = true
+		}
 		if _, ok := x.(*Case); ok {
-			hasCase = true
+			needsCheck = true
 		}
 	})
-	if !hasCase {
+	if !needsCheck {
 		return nil
 	}
 	known := map[string]Value{}
@@ -78,10 +81,11 @@ func (p *casePlanner) fold(expr Expr) (Value, bool, error) {
 				if !yes {
 					continue
 				}
-				if _, _, err = p.fold(w.Then); err != nil {
+				_, resultKnown, err := p.fold(w.Then)
+				if err != nil {
 					return Value{}, false, err
 				}
-				if !uncertain {
+				if !uncertain && resultKnown {
 					return eval()
 				}
 				return Value{}, false, nil
@@ -91,10 +95,11 @@ func (p *casePlanner) fold(expr Expr) (Value, bool, error) {
 				return Value{}, false, err
 			}
 		}
-		if _, _, err = p.fold(x.Else); err != nil {
+		_, elseKnown, err := p.fold(x.Else)
+		if err != nil {
 			return Value{}, false, err
 		}
-		if !uncertain && (x.Operand == nil || operandKnown) {
+		if !uncertain && (elseKnown || x.Else == nil) && (x.Operand == nil || operandKnown) {
 			return eval()
 		}
 		return Value{}, false, nil
@@ -178,7 +183,7 @@ func (p *casePlanner) fold(expr Expr) (Value, bool, error) {
 		pure = true
 	case *Func:
 		switch x.Name {
-		case "ABS", "MOD", "NULLIF", "GREATEST", "LEAST", "__ARRAY":
+		case "ABS", "MOD", "NULLIF", "GREATEST", "LEAST", "__ARRAY", "__JSON", "__JSONB", "NORMALIZE", "UNISTR", "IS_NORMALIZED", "FACTORIAL":
 			pure = true
 		}
 	}
@@ -253,6 +258,12 @@ func (e *executor) noteInlineFacts(sel *SelectStmt) {
 			}
 		}
 		e.cache.inlineFacts[def] = probe.refs == 1 && def.Statement == nil && !def.Recursive
+		if probe.refs > 0 && probe.setRefs == probe.refs && def.Statement == nil && !def.Recursive {
+			if e.cache.setOnly == nil {
+				e.cache.setOnly = map[*CTE]bool{}
+			}
+			e.cache.setOnly[def] = true
+		}
 	}
 }
 func (e *executor) cteAllowsFacts(key any) bool {

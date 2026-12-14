@@ -21,9 +21,9 @@ package redis
 // making them a driver table needs:
 //
 //   - Copying (CopyHashes, hashcopy.go): a bulk ingest makes a new table.
-//     That needs what every table needs (the Query Engine, a database that
-//     isn't Redis Flex), an available logical target, and memory for a second
-//     copy of the data. Physical storage uses a fresh private generation.
+//     That needs what every table needs (the Query Engine), an available
+//     logical target, and memory for a second copy of the data. Physical
+//     storage uses a fresh private generation.
 //   - Importing a managed copy (AdoptHashes, adopt.go; see inplace.go).
 //
 // Application HASHes are unchanged. Existing snapshot catalogs use control
@@ -32,6 +32,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -94,7 +95,9 @@ type HashServer struct {
 	// SearchError why not.
 	Search      bool   `json:"search"`
 	SearchError string `json:"search_error,omitempty"`
-	Flex        bool   `json:"flex"`
+	// Flex is whether the inspecting connection runs in Flex mode: Search on
+	// Flex was detected, or adbc.redis.flex=true.
+	Flex bool `json:"flex"`
 }
 
 // HashColumn is a guessed column.
@@ -105,9 +108,8 @@ type HashColumn struct {
 	Field string `json:"field,omitempty"`
 	// Type is the column's SQL type in a copy.
 	Type string `json:"type"`
-	// InPlaceType is the source type used by a managed import. The field name
-	// is retained for JSON/API compatibility with the former in-place report.
-	InPlaceType string `json:"in_place_type,omitempty"`
+	// SourceType is the source type used by a managed import.
+	SourceType string `json:"source_type,omitempty"`
 	// Present is how many sampled HASHes have the field.
 	Present int      `json:"present"`
 	Notes   []string `json:"notes,omitempty"`
@@ -185,7 +187,8 @@ const discoverKeys = 10000
 // o.Prefix is empty. The options are the driver's database options (the
 // URI, credentials, timeouts, adbc.redis.cluster, …). It does not modify
 // application data; existing snapshot catalogs require metadata pin writes.
-func InspectHashes(ctx context.Context, options map[string]string, o HashInspectOptions) (*HashReport, error) {
+func InspectHashes(ctx context.Context, options map[string]string, o HashInspectOptions) (_ *HashReport, err error) {
+	defer func() { err = callerStopped(err, "hash inspection stopped") }()
 	c, err := dialHashes(ctx, options)
 	if err != nil {
 		return nil, err
@@ -278,7 +281,7 @@ func InspectHashes(ctx context.Context, options map[string]string, o HashInspect
 	for _, col := range cols {
 		hc := HashColumn{Name: col.name, Field: col.field, Type: col.t.SQLName(), Notes: col.notes, Encoding: col.encoding}
 		if col.field != "" {
-			hc.InPlaceType = col.inPlace.SQLName()
+			hc.SourceType = col.inPlace.SQLName()
 		}
 		if col.guess != nil {
 			hc.Present = col.guess.present
@@ -318,7 +321,7 @@ func (c *hashConn) server(ctx context.Context, s *HashServer) {
 		return
 	}
 	s.Search = true
-	s.Flex = c.st.refuseFlex(ctx) != nil
+	s.Flex = c.st.flexEnabled() // resolved when the connection was dialed
 }
 
 // infoField returns a field of an INFO reply.
@@ -522,8 +525,7 @@ func (c *hashConn) checkCopy(ctx context.Context, r *HashReport, cols []*guessed
 	return cl, nil
 }
 
-// checkServer checks for the Query Engine, and that the database isn't
-// Redis Flex.
+// checkServer checks for the Query Engine.
 func (c *hashConn) checkServer(cl *Checklist, r *HashReport) {
 	if !r.Server.Search {
 		cl.add(CheckBlocker, "the server has no Query Engine (RediSearch): "+r.Server.SearchError,
@@ -531,10 +533,6 @@ func (c *hashConn) checkServer(cl *Checklist, r *HashReport) {
 		return
 	}
 	cl.add(CheckOK, "the Query Engine (RediSearch) is available", "")
-	if r.Server.Flex {
-		cl.add(CheckBlocker, "this is a Redis Flex database, whose search has no FT.AGGREGATE or NUMERIC fields",
-			"use a database that isn't Flex")
-	}
 }
 
 // checkColumnNames checks which columns a table can index.
@@ -726,11 +724,6 @@ func copyCommand(o HashInspectOptions, schema, table, defaultSchema string) stri
 	return strings.Join(args, " ")
 }
 
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
+func sortedKeys[V any](m map[string]V) []string {
+	return slices.Sorted(maps.Keys(m))
 }

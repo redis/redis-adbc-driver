@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,7 +66,7 @@ func newSQLHarness(t *testing.T) *sqlHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stmt.(*statementImpl).conn.store.client.AddHook(pinOriginHook(t, "sql"))
+	addTestHook(stmt.(*statementImpl).conn.store.client, pinOriginHook(t, "sql"))
 	if err := stmt.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -646,7 +647,7 @@ func TestSQLSemiJoins(t *testing.T) {
 	// Shapes that keep running per outer row, with the same results as ever:
 	// non-equality or OR correlation, an aggregate, LIMIT in IN, an outer
 	// column in the select list or in a nested subquery, keys of different
-	// types, a join in the subquery, RANDOM().
+	// types, RANDOM().
 	perRow(h.expectWork(`SELECT id FROM it_sj_o o WHERE EXISTS (SELECT 1 FROM it_sj_i i WHERE i.k > o.k) ORDER BY id`,
 		"1", "2", "3", "4", "6", "7"), "non-equality")
 	perRow(h.expectWork(`SELECT COUNT(*) FROM it_sj_o o WHERE EXISTS (SELECT 1 FROM it_sj_i i WHERE i.k = o.k OR i.v = o.x)`,
@@ -662,9 +663,10 @@ func TestSQLSemiJoins(t *testing.T) {
 		"1", "2", "6"), "nested correlation")
 	perRow(h.expectWork(`SELECT id FROM it_sj_o o WHERE EXISTS (SELECT 1 FROM it_sj_i i WHERE CAST(i.k AS DOUBLE) = o.k) ORDER BY id`,
 		"1", "2", "3", "4", "6"), "double = integer")
-	perRow(h.expectWork(`SELECT id FROM it_sj_o o
+	// A join in the subquery is decorrelated as well (#649), with the same rows.
+	semi(h.expectWork(`SELECT id FROM it_sj_o o
 			WHERE EXISTS (SELECT 1 FROM it_sj_i i JOIN it_sj_i j ON j.k = i.k WHERE j.v IS NULL AND i.k = o.k) ORDER BY id`,
-		"2", "3"), "join in the subquery")
+		"2", "3"), "join in the subquery", 1)
 	perRow(h.expectWork(`SELECT id FROM it_sj_o o WHERE EXISTS (SELECT 1 FROM it_sj_i i WHERE i.k = o.k AND RANDOM() >= 0) ORDER BY id`,
 		"1", "2", "3", "4", "6"), "volatile function")
 	// The inner query fails on a row (10 / 0) that no outer row matches:
@@ -691,15 +693,64 @@ func TestSQLSemiJoins(t *testing.T) {
 		mo = append(mo, fmt.Sprintf("(%d, %d)", id, id*25))
 	}
 	h.exec("INSERT INTO it_sj_mo VALUES " + strings.Join(mo, ", "))
+	// Scanned outer pages instead probe the large inner side once per page
+	// (probeSemiJoin): one body run with a key union, never per outer row
+	// and never the whole inner side (TPC-H Q4).
 	if w := h.expectWork(`SELECT COUNT(*) FROM it_sj_mo o WHERE EXISTS (SELECT 1 FROM it_sj_big b WHERE b.k = o.k)`,
-		"80"); w.runs != 2000/rowsPerRun || w.semiJoins != 1 {
-		t.Errorf("large inner side: %+v, want %d per-row runs, then 1 semi-join", w, 2000/rowsPerRun)
+		"80"); w.runs != 0 || w.semiJoins != 1 {
+		t.Errorf("large inner side: %+v, want 1 page probe and no per-row runs", w)
 	}
 	h.expectRows(`SELECT COUNT(*) FROM it_sj_mo o WHERE NOT EXISTS (SELECT 1 FROM it_sj_big b WHERE b.k = o.k)`, "20")
 	if w := h.expectWork(`SELECT COUNT(*) FROM it_sj_mo o WHERE o.id <= 5 AND EXISTS (SELECT 1 FROM it_sj_big b WHERE b.k = o.k)`,
-		"5"); w.runs != 5 || w.semiJoins != 0 {
-		t.Errorf("large inner side, 5 outer rows: %+v, want 5 per-row runs", w)
+		"5"); w.runs != 0 || w.semiJoins != 1 {
+		t.Errorf("large inner side, 5 outer rows: %+v, want 1 page probe", w)
 	}
+	// More distinct outer keys than one union: several bounded probes, NULL
+	// keys and keys without inner rows, and IN / NOT IN three-valued logic.
+	var many []string
+	for id := 1; id <= 2500; id++ {
+		k := fmt.Sprint(id)
+		switch {
+		case id%250 == 0:
+			k = "NULL"
+		case id%7 == 0:
+			k = fmt.Sprint(5000 + id) // no inner row
+		}
+		many = append(many, fmt.Sprintf("(%d, %s)", id, k))
+	}
+	h.exec("DROP TABLE IF EXISTS it_sj_many")
+	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_sj_many") })
+	h.exec("CREATE TABLE it_sj_many (id INTEGER, k BIGINT)")
+	h.exec("INSERT INTO it_sj_many VALUES " + strings.Join(many, ", "))
+	// ids ≤ 2000 with a non-NULL key that is not a multiple of 7.
+	want := 0
+	for id := 1; id <= 2500; id++ {
+		if id <= 2000 && id%250 != 0 && id%7 != 0 {
+			want++
+		}
+	}
+	w = h.expectWork(`SELECT COUNT(*) FROM it_sj_many o WHERE EXISTS (SELECT 1 FROM it_sj_big b WHERE b.k = o.k)`, fmt.Sprint(want))
+	// Flex mode builds the inner side whole instead (flexSemiWholeBuilds);
+	// TestSQLFlexSemiJoinBuildsInnerOnce covers the same shape.
+	if h.isFlex() {
+		if !flexSemiWholeBuilds(w.runs, w.semiJoins, 1) {
+			t.Errorf("2,500 outer keys (Flex mode): %+v, want one whole build and no per-row runs", w)
+		}
+	} else if w.runs != 0 || w.semiJoins < 3 {
+		t.Errorf("probes over 2,500 outer keys: %+v, want bounded page probes and no per-row runs", w)
+	}
+	h.expectRows(`SELECT COUNT(*) FROM it_sj_many o WHERE NOT EXISTS (SELECT 1 FROM it_sj_big b WHERE b.k = o.k)`,
+		fmt.Sprint(2500-want))
+	h.expectRows(`SELECT COUNT(*) FROM it_sj_many o WHERE o.k IN (SELECT b.k FROM it_sj_big b WHERE b.k = o.k AND b.k % 2 = 0)`,
+		fmt.Sprint(func() int {
+			n := 0
+			for id := 2; id <= 2000; id += 2 {
+				if id%250 != 0 && id%7 != 0 {
+					n++
+				}
+			}
+			return n
+		}()))
 
 	// UPDATE and DELETE.
 	if n := h.exec(`UPDATE it_sj_o SET x = 0 WHERE EXISTS (SELECT 1 FROM it_sj_i i WHERE i.k = it_sj_o.k AND i.g = it_sj_o.g)`); n != 2 {
@@ -874,34 +925,151 @@ func adminURI() string {
 	return os.Getenv("REDIS_URI")
 }
 
-// rawClient connects to adminURI directly (cluster-aware) so tests can
-// inspect row HASHes.
+// rawClient connects directly (cluster-aware) to the harness's database (see
+// inspectionURI) so tests can inspect row HASHes. The given hooks see every
+// command once, before the snapshot hook, on a single endpoint and on a
+// cluster alike.
 func (h *sqlHarness) rawClient(hooks ...goredis.Hook) goredis.UniversalClient {
 	h.t.Helper()
-	opts, err := goredis.ParseURL(adminURI())
+	opts, err := goredis.ParseURL(h.inspectionURI())
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	if err := configureTLSRoots(opts, os.Getenv("REDIS_RETAINED_TLS_CA_FILE")); err != nil {
 		h.t.Fatal(err)
 	}
+	// Frozen-plan inspections execute real queries too. Resolve the driver's
+	// socket defaults instead of inheriting go-redis's five-second limit,
+	// including when constructing Cluster API node clients below.
+	timeouts, _ := (timeoutSettings{}).resolve(opts)
+	opts.ReadTimeout, opts.WriteTimeout = timeouts.goRedis()
 	// Inspection and driver connections both use RESP3. Search replies are
 	// normalized by the same map/list-aware helpers as ordinary execution.
 	opts.Protocol = 3
+	testHooks := append([]goredis.Hook{pinOriginHook(h.t, "inspection")}, hooks...)
 	var c goredis.UniversalClient = goredis.NewClient(opts)
 	if info, err := c.Info(h.ctx, "cluster").Result(); err == nil && strings.Contains(info, "cluster_enabled:1") {
 		_ = c.Close()
-		c = goredis.NewClusterClient(&goredis.ClusterOptions{Addrs: []string{opts.Addr}, Password: opts.Password,
+		cluster := goredis.NewClusterClient(&goredis.ClusterOptions{Addrs: []string{opts.Addr}, Password: opts.Password,
 			Username: opts.Username, TLSConfig: opts.TLSConfig, Protocol: 3,
 			ReadTimeout: opts.ReadTimeout, WriteTimeout: opts.WriteTimeout})
+		// Search commands and WATCH … EXEC go to a node's client directly,
+		// past the cluster client's hooks (see newClient), so the nodes have
+		// the test hooks too. Added before addSnapshotHooks adds its own, they
+		// run before the snapshot hook on a node as on the cluster client.
+		cluster.OnNewNode(func(node *goredis.Client) {
+			for _, hook := range testHooks {
+				node.AddHook(nodeTestHook{hook})
+			}
+		})
+		cluster.AddHook(clusterHooked{})
+		// Multi-key EXISTS/DEL in tests span slots (#675).
+		cluster.AddHook(perKeyHook{})
+		c = cluster
 	}
-	c.AddHook(pinOriginHook(h.t, "inspection"))
-	for _, hook := range hooks {
+	for _, hook := range testHooks {
 		c.AddHook(hook)
 	}
 	addSnapshotHooks(c)
 	h.t.Cleanup(func() { _ = c.Close() })
 	return c
+}
+
+// clusterHookedKey marks the context of a command that went through the
+// cluster client's hooks.
+type clusterHookedKey struct{}
+
+// clusterHooked is a cluster client's first hook. It marks each command, so
+// that nodeTestHook doesn't run a test hook on it a second time when the
+// cluster client sends it on to a node.
+type clusterHooked struct{}
+
+func (clusterHooked) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (clusterHooked) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		return next(context.WithValue(ctx, clusterHookedKey{}, true), cmd)
+	}
+}
+
+func (clusterHooked) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []goredis.Cmder) error {
+		return next(context.WithValue(ctx, clusterHookedKey{}, true), cmds)
+	}
+}
+
+// nodeTestHook runs a test hook on a cluster node's client for the commands
+// that don't go through the cluster client's hooks (see clusterHooked). It
+// keeps the hook's DialHook: a cluster client doesn't dial, its nodes do.
+type nodeTestHook struct{ goredis.Hook }
+
+func (h nodeTestHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	hooked := h.Hook.ProcessHook(next)
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		if ctx.Value(clusterHookedKey{}) != nil {
+			return next(ctx, cmd)
+		}
+		return hooked(ctx, cmd)
+	}
+}
+
+func (h nodeTestHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	hooked := h.Hook.ProcessPipelineHook(next)
+	return func(ctx context.Context, cmds []goredis.Cmder) error {
+		if ctx.Value(clusterHookedKey{}) != nil {
+			return next(ctx, cmds)
+		}
+		return hooked(ctx, cmds)
+	}
+}
+
+// cloneStoreClient opens a client with the options of a driver store's client:
+// a *goredis.Client, or a *goredis.ClusterClient on an OSS Cluster API
+// endpoint. Add test hooks with addTestHook before its first command, so that
+// they reach the node clients it creates.
+func cloneStoreClient(t testing.TB, client goredis.UniversalClient) goredis.UniversalClient {
+	t.Helper()
+	switch c := client.(type) {
+	case *goredis.Client:
+		opts := *c.Options()
+		return goredis.NewClient(&opts)
+	case *goredis.ClusterClient:
+		opts := *c.Options()
+		// go-redis appends the nodes it learns of to the seeds.
+		opts.Addrs = slices.Clone(opts.Addrs)
+		cluster := goredis.NewClusterClient(&opts)
+		cluster.AddHook(clusterHooked{})
+		return cluster
+	}
+	t.Fatalf("unsupported store client %T", client)
+	return nil
+}
+
+// addTestHook adds a test hook to a driver client, as rawClient adds its
+// hooks: on a Cluster API client, Search commands and WATCH … EXEC go to a
+// node's client directly, past the cluster client's hooks (see newClient), so
+// every node, current and newly discovered, gets the hook too (#675).
+// clusterHooked keeps a node from running it again on commands that came
+// through the cluster client. It works on a client from cloneStoreClient and
+// on one that has already sent commands.
+func addTestHook(c goredis.UniversalClient, hook goredis.Hook) {
+	c.AddHook(hook)
+	cluster, ok := c.(*goredis.ClusterClient)
+	if !ok {
+		return
+	}
+	cluster.AddHook(clusterHooked{})
+	var seen sync.Map
+	add := func(node *goredis.Client) {
+		if _, loaded := seen.LoadOrStore(node, true); !loaded {
+			node.AddHook(nodeTestHook{hook})
+		}
+	}
+	cluster.OnNewNode(add)
+	_ = cluster.ForEachShard(context.Background(), func(_ context.Context, node *goredis.Client) error {
+		add(node)
+		return nil
+	})
 }
 
 // rowFields counts physical fields in the newest visible HASH images, retaining
@@ -959,7 +1127,7 @@ func TestSQLAlterTable(t *testing.T) {
 	h.exec(`INSERT INTO it_alter VALUES (1, 'a', 10), (2, 'b', 20), (3, 'c', NULL)`)
 
 	// RENAME COLUMN: SQL name changes, data and index attribute stay.
-	h.exec(`ALTER TABLE it_alter RENAME COLUMN name TO label`)
+	h.execOrSkipFlex(`ALTER TABLE it_alter RENAME COLUMN name TO label`, "ALTER TABLE")
 	h.expectRows(`SELECT id, label FROM it_alter WHERE label = 'b'`, "2|b")
 	h.expectError(`SELECT name FROM it_alter`, "does not exist")
 	if f := h.rowFields(raw, "public", "it_alter"); f["name"] != 3 || f["label"] != 0 {
@@ -1027,7 +1195,14 @@ func TestSQLAlterCleanupResumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.exec("ALTER TABLE " + table + " DROP COLUMN ghost")
+	if h.isFlex() {
+		// Flex mode refuses the ALTER and the test ends there, before the
+		// reopened connection below registers the final DROP. h is still
+		// open then; later it is closed on purpose, so this cleanup is
+		// registered only on that path.
+		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	}
+	h.execOrSkipFlex("ALTER TABLE "+table+" DROP COLUMN ghost", "ALTER TABLE")
 	if n := h.rowFields(raw, defaultSchema, table)["ghost"]; n != 0 {
 		t.Fatal("dropped field remains in current output", n)
 	}
@@ -1073,10 +1248,24 @@ func TestSQLAlterCleanupResumes(t *testing.T) {
 	// HASH fields or needs a persisted SCAN cursor/legacy cleanup marker.
 	reopened := newSQLHarness(t)
 	t.Cleanup(func() { reopened.exec("DROP TABLE IF EXISTS " + table) })
+	stmt, err := reopened.conn.NewStatement(reopened.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maintenance := stmt.(*statementImpl).conn.store
+	if err := stmt.Close(reopened.ctx); err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, "new connection resumed ALTER reclamation", func() bool {
 		n, err := raw.Exists(h.ctx, directory).Result()
 		if err != nil {
 			t.Fatal(err)
+		}
+		// Keep the actual reopened worker scheduled while it drains retirement
+		// left by earlier tests. Its idle backoff is not a cleanup deadline.
+		// Do not collect inline: this assertion still requires worker recovery.
+		if n != 0 {
+			maintenance.wakeSnapshotCompactor()
 		}
 		return n == 0
 	})
@@ -1133,9 +1322,17 @@ func TestSQLInformationSchema(t *testing.T) {
 		"BASE TABLE|5", "VIEW|2")
 
 	// It reflects ALTER TABLE.
-	h.exec(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`)
-	h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
-		"id", "full_name", "country")
+	if h.isFlex() {
+		// Flex mode refuses RENAME COLUMN, and the columns stay as they were.
+		// The read-only checks below don't depend on the rename.
+		checkFlexRefusal(t, "RENAME COLUMN", h.execErr(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`), "ALTER TABLE")
+		h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
+			"id", "name", "country")
+	} else {
+		h.exec(`ALTER TABLE it_customers RENAME COLUMN name TO full_name`)
+		h.expectRows(`SELECT column_name FROM information_schema.columns WHERE table_name = 'it_customers' ORDER BY ordinal_position`,
+			"id", "full_name", "country")
+	}
 
 	// Read-only.
 	h.expectError(`CREATE TABLE information_schema.x (a INT)`, "read-only")
@@ -1619,25 +1816,32 @@ func (h *sqlHarness) tablePrefix(c goredis.UniversalClient, schema, table string
 // a cluster), independently of any index.
 func (h *sqlHarness) prefixKeyCount(c goredis.UniversalClient, prefix string) int {
 	h.t.Helper()
+	return len(h.prefixKeys(c, prefix))
+}
+
+// prefixKeys returns what KEYS <prefix>* replies on every master, unsorted
+// and without removing duplicates, so a failure can show what was counted.
+func (h *sqlHarness) prefixKeys(c goredis.UniversalClient, prefix string) []string {
+	h.t.Helper()
 	var mu sync.Mutex
-	total := 0
-	count := func(ctx context.Context, n *goredis.Client) error {
+	var all []string
+	list := func(ctx context.Context, n *goredis.Client) error {
 		keys, err := n.Keys(ctx, prefix+"*").Result()
 		mu.Lock()
-		total += len(keys)
+		all = append(all, keys...)
 		mu.Unlock()
 		return err
 	}
 	var err error
 	if cc, ok := c.(*goredis.ClusterClient); ok {
-		err = cc.ForEachMaster(h.ctx, count)
+		err = cc.ForEachMaster(h.ctx, list)
 	} else {
-		err = count(h.ctx, c.(*goredis.Client))
+		err = list(h.ctx, c.(*goredis.Client))
 	}
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return total
+	return all
 }
 
 func TestSQLInsertParenthesizedQuery(t *testing.T) {
@@ -1679,12 +1883,22 @@ func TestSQLTruncate(t *testing.T) {
 	t.Cleanup(drop)
 	raw := h.rawClient()
 
-	h.exec("CREATE TABLE it_trunc (id BIGINT NOT NULL, name VARCHAR, note VARCHAR NOINDEX)")
-	h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x'), (2, 'b', NULL), (3, 'c', 'z')")
-	// The index is rebuilt from metadata, so columns added or renamed by
-	// ALTER TABLE must still be indexed afterwards.
-	h.exec("ALTER TABLE it_trunc ADD COLUMN qty INTEGER")
-	h.exec("ALTER TABLE it_trunc RENAME COLUMN name TO label")
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so the table starts with its final
+		// columns, and the first rows get the NULL qty that ADD COLUMN gives
+		// them in default mode. Flex mode doesn't cover what the ALTERs make:
+		// rows written before qty existed, label stored in its original
+		// field (name), and the index rebuilt with those columns.
+		h.exec("CREATE TABLE it_trunc (id BIGINT NOT NULL, label VARCHAR, note VARCHAR NOINDEX, qty INTEGER)")
+		h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x', NULL), (2, 'b', NULL, NULL), (3, 'c', 'z', NULL)")
+	} else {
+		h.exec("CREATE TABLE it_trunc (id BIGINT NOT NULL, name VARCHAR, note VARCHAR NOINDEX)")
+		h.exec("INSERT INTO it_trunc VALUES (1, 'a', 'x'), (2, 'b', NULL), (3, 'c', 'z')")
+		// The index is rebuilt from metadata, so columns added or renamed by
+		// ALTER TABLE must still be indexed afterwards.
+		h.exec("ALTER TABLE it_trunc ADD COLUMN qty INTEGER")
+		h.exec("ALTER TABLE it_trunc RENAME COLUMN name TO label")
+	}
 	h.exec("INSERT INTO it_trunc (id, label, qty) VALUES (4, 'd', 7)")
 	h.exec("CREATE TABLE it_trunc2 (k VARCHAR)")
 	h.exec("INSERT INTO it_trunc2 VALUES ('p'), ('q')")
@@ -1742,7 +1956,7 @@ func TestSQLTruncate(t *testing.T) {
 
 	// Multi-table publication is atomic even when only one input changed.
 	// The private restart cannot change either public table or row sequence.
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	staged, pin, work := snapshotStageSQL(t, st, h.ctx, "", "TRUNCATE it_trunc,it_trunc2 RESTART IDENTITY")
 	var private []*tableMeta
 	for _, name := range []string{"it_trunc", "it_trunc2"} {
@@ -1900,8 +2114,15 @@ func TestSQLDropBehaviorKeywords(t *testing.T) {
 	// CASCADE; the keywords are accepted (dependencies aren't tracked).
 	h.exec("CREATE TABLE it_dropkw (a BIGINT, b VARCHAR)")
 	h.exec("CREATE VIEW it_dropkw_v AS SELECT a FROM it_dropkw")
-	h.exec("ALTER TABLE it_dropkw DROP COLUMN b CASCADE")
-	h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw'", "a")
+	if h.isFlex() {
+		// Flex mode refuses DROP COLUMN, after parsing CASCADE, and keeps
+		// the column. The DROP VIEW and DROP TABLE keywords don't depend on it.
+		checkFlexRefusal(t, "DROP COLUMN … CASCADE", h.execErr("ALTER TABLE it_dropkw DROP COLUMN b CASCADE"), "ALTER TABLE")
+		h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw' ORDER BY ordinal_position", "a", "b")
+	} else {
+		h.exec("ALTER TABLE it_dropkw DROP COLUMN b CASCADE")
+		h.expectRows("SELECT column_name FROM information_schema.columns WHERE table_name = 'it_dropkw'", "a")
+	}
 	h.exec("DROP VIEW IF EXISTS it_dropkw_v RESTRICT")
 	h.exec("DROP TABLE IF EXISTS it_dropkw CASCADE")
 	h.expectRows("SELECT COUNT(*) FROM information_schema.tables WHERE table_name LIKE 'it_dropkw%'", "0")
@@ -1953,7 +2174,21 @@ func TestSQLAlterViewRename(t *testing.T) {
 	// Tables and views share one namespace.
 	h.expectError("ALTER VIEW it_av_m RENAME TO it_av_other", `view "public"."it_av_other" already exists`)
 	h.expectError("ALTER VIEW it_av_m RENAME TO it_av_table", "already exists as a table")
-	h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
+	if h.isFlex() {
+		// Flex mode refuses a plain RENAME TO of a table before it looks at
+		// the new name. With rename_rekey, the rename Flex mode supports, the
+		// shared namespace refuses it.
+		checkFlexRefusal(t, "plain RENAME TO", h.execErr("ALTER TABLE it_av_table RENAME TO it_av_other"), "ALTER TABLE")
+		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
+		if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		h.expectError("ALTER TABLE it_av_table RENAME TO it_av_other", "already exists as a view")
+	}
 	h.expectError("ALTER VIEW it_av_m RENAME TO secondary.it_av_m", "cannot move a view to another schema")
 
 	// Missing objects, wrong object kinds, and unsupported ALTER VIEW actions.
@@ -2103,7 +2338,7 @@ func TestSQLScalarFunctions(t *testing.T) {
 	}{
 		{`SELECT id FROM it_fn WHERE n > ROUND(1000.4) ORDER BY id`, "@n:[(1000 +inf]", false, []string{"1"}},
 		{`SELECT id FROM it_fn WHERE code = LOWER('AB-12-X') ORDER BY id`, `@code:{ab\-12\-x}`, false, []string{"1"}},
-		{`SELECT id FROM it_fn WHERE amt BETWEEN LEAST(-3, 0) AND ABS(-3) ORDER BY id`, "@amt:[-3.000 +inf] @amt:[-inf 3.000]", false, []string{"1", "2"}},
+		{`SELECT id FROM it_fn WHERE amt BETWEEN LEAST(-3, 0) AND ABS(-3) ORDER BY id`, "@amt:[-3.000 3.000]", false, []string{"1", "2"}},
 		{`SELECT id FROM it_fn WHERE ROUND(amt) = 2 ORDER BY id`, "*", true, []string{"1"}},
 		{`SELECT id FROM it_fn WHERE STARTS_WITH(code, 'cd') ORDER BY id`, "*", true, []string{"2"}},
 		{`SELECT id FROM it_fn WHERE id < 3 AND SPLIT_PART(code, '-', 3) = 'y' ORDER BY id`, "@id:[-inf (3]", true, []string{"2"}},
@@ -2126,8 +2361,9 @@ func TestSQLScalarFunctions(t *testing.T) {
 		{`SELECT SPLIT_PART(code, '-', 1) AS prefix, COUNT(*) FROM it_fn GROUP BY prefix ORDER BY prefix`, false, []string{"ab|1", "cd|1", "ef|1", "NULL|1"}},
 		{`SELECT SUM(ROUND(amt)), MAX(LENGTH(s)) FROM it_fn`, false, []string{"10|15"}},
 	} {
-		if _, _, indexAgg := h.planOf(c.sql); indexAgg != c.indexAgg {
-			t.Errorf("%s: aggregated in the index = %v, want %v", c.sql, indexAgg, c.indexAgg)
+		// Flex mode aggregates in the driver.
+		if _, _, indexAgg := h.planOf(c.sql); indexAgg != (c.indexAgg && h.indexAggregates(PushdownExact)) {
+			t.Errorf("%s: aggregated in the index = %v, want %v", c.sql, indexAgg, !indexAgg)
 		}
 		h.expectRows(c.sql, c.rows...)
 	}
@@ -2840,7 +3076,7 @@ func TestSQLWindowAggregates(t *testing.T) {
 	if got, want := fieldNames(schema), "id|sum|avg|sum|min|max|sum|count"; got != want {
 		t.Errorf("window aggregate names = %s, want %s", got, want)
 	}
-	for i, want := range []string{"int32", "decimal(38, 2)", "decimal256(76, 16)", "float64", "date32", "utf8", "int64", "int64"} {
+	for i, want := range []string{"int32", "decimal(38, 2)", "decimal(22, 16)", "float64", "date32", "utf8", "int64", "int64"} {
 		if got := schema.Field(i).Type.String(); got != want {
 			t.Errorf("window aggregate %d type = %s, want %s", i, got, want)
 		}
@@ -3045,7 +3281,7 @@ func TestSQLWindowQueries(t *testing.T) {
 		FROM it_win`)
 	h.expectRows(`SELECT column_name, driver_data_type FROM information_schema.columns WHERE table_name = 'it_win_ctas'
 		ORDER BY ordinal_position`,
-		"id|INTEGER", "rn|BIGINT", "pr|DOUBLE PRECISION", "gsum|NUMERIC(38,2)", "prev_v|INTEGER", "av|NUMERIC(76,16)")
+		"id|INTEGER", "rn|BIGINT", "pr|DOUBLE PRECISION", "gsum|NUMERIC(38,2)", "prev_v|INTEGER", "av|NUMERIC(26,16)")
 	h.expectRows(`SELECT id, gsum, prev_v FROM it_win_ctas WHERE rn = 1 ORDER BY id`, "1|13.75|NULL", "5|8.75|8", "8|1.00|2")
 	h.exec(`CREATE TABLE it_win_ins (id INTEGER, rnk BIGINT)`)
 	if n := h.exec(`INSERT INTO it_win_ins SELECT id, RANK() OVER (ORDER BY k DESC) FROM it_win WHERE g = 'a'`); n != 4 {
@@ -3193,8 +3429,9 @@ func TestSQLSelectDistinct(t *testing.T) {
 
 	// Over indexed columns DISTINCT is computed in the index (GROUPBY);
 	// NOINDEX columns, stars and expressions are de-duplicated by the driver.
-	if _, _, indexAgg := h.planOf("SELECT DISTINCT g, v FROM it_dist"); !indexAgg {
-		t.Error("SELECT DISTINCT g, v should run as an index GROUPBY")
+	// Flex mode de-duplicates every DISTINCT in the driver.
+	if _, _, indexAgg := h.planOf("SELECT DISTINCT g, v FROM it_dist"); indexAgg != h.indexAggregates(PushdownExact) {
+		t.Errorf("SELECT DISTINCT g, v should run as an index GROUPBY (Flex mode: in the driver); index %v", indexAgg)
 	}
 	if _, _, indexAgg := h.planOf("SELECT DISTINCT g, s FROM it_dist"); indexAgg {
 		t.Error("SELECT DISTINCT over a NOINDEX column can't run in the index")
@@ -3384,7 +3621,16 @@ func TestSQLInexactConstantPushdown(t *testing.T) {
 		"SELECT n FROM it_inexact WHERE n = 1.25", "SELECT s FROM it_inexact WHERE s = 'a'",
 		"SELECT d FROM it_inexact WHERE d >= TIMESTAMP '2024-01-02 00:00:00'",
 	} {
-		if query, residual, _ := h.planOf(q); query == "" || residual {
+		query, residual, _ := h.planOf(q)
+		if h.isFlex() {
+			// Flex mode reads a managed table's exact row-ID directories
+			// and checks the whole predicate on the rows.
+			if query != "*" || !residual {
+				t.Errorf("%s: query %q, residual %v; want Flex mode's directory read with the predicate as a residual", q, query, residual)
+			}
+			continue
+		}
+		if query == "" || residual {
 			t.Errorf("%s: query %q, residual %v; want an index query only", q, query, residual)
 		}
 	}

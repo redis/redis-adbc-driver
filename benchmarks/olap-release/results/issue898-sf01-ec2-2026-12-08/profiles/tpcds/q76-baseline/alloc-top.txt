@@ -1,0 +1,38 @@
+File: query.test
+Build ID: 9304b546bbc74a486b759ba62f02f8857bb02678
+Type: alloc_space
+Time: 2026-12-08 18:24:36 UTC
+Showing nodes accounting for 3493.20MB, 96.97% of 3602.23MB total
+Dropped 1059 nodes (cum <= 18.01MB)
+Showing top 30 nodes out of 112
+      flat  flat%   sum%        cum   cum%
+  584.77MB 16.23% 16.23%   584.77MB 16.23%  github.com/adbc-drivers/redis/go.readManagedField
+  492.93MB 13.68% 29.92%   492.93MB 13.68%  github.com/adbc-drivers/redis/go.(*hashReplyLayout).decodeInto
+  491.30MB 13.64% 43.56%   491.30MB 13.64%  github.com/adbc-drivers/redis/go.hashReplyRow (inline)
+  299.36MB  8.31% 51.87%   299.36MB  8.31%  github.com/redis/go-redis/v9.NewSliceCmd (inline)
+     283MB  7.86% 59.72%   656.55MB 18.23%  github.com/adbc-drivers/redis/go.queueHashFetchCommands
+     164MB  4.55% 64.28%   399.85MB 11.10%  github.com/redis/go-redis/v9/internal/proto.(*Reader).readSlice
+  155.38MB  4.31% 68.59%   235.96MB  6.55%  github.com/redis/go-redis/v9/internal/proto.(*Reader).ReadReply
+  115.91MB  3.22% 71.81%   141.62MB  3.93%  github.com/adbc-drivers/redis/go.(*executor).streamJoinPages.func6
+   95.14MB  2.64% 74.45%    95.14MB  2.64%  github.com/redis/go-redis/v9/internal/proto.(*Reader).readBulkBody
+   88.24MB  2.45% 76.90%    88.24MB  2.45%  github.com/adbc-drivers/redis/go.mergeRows (inline)
+   74.32MB  2.06% 78.96%    74.32MB  2.06%  github.com/redis/go-redis/v9.(*Pipeline).BatchProcess
+   70.28MB  1.95% 80.91%    70.28MB  1.95%  github.com/adbc-drivers/redis/go.snapshotKeyPair (inline)
+   68.80MB  1.91% 82.82%   676.77MB 18.79%  github.com/adbc-drivers/redis/go.readManagedFields
+   68.77MB  1.91% 84.73%    68.77MB  1.91%  github.com/adbc-drivers/redis/go.(*keyRESP).text
+   51.19MB  1.42% 86.15%  1121.20MB 31.13%  github.com/adbc-drivers/redis/go.(*store).legacyHashValues
+   46.56MB  1.29% 87.44%   102.77MB  2.85%  github.com/adbc-drivers/redis/go.decodeRowInto
+   45.71MB  1.27% 88.71%    45.71MB  1.27%  bytes.growSlice
+   45.58MB  1.27% 89.98%      146MB  4.05%  github.com/adbc-drivers/redis/go.(*snapshotDeltaScan).nextDirectoryKeys
+   45.32MB  1.26% 91.24%    56.21MB  1.56%  github.com/adbc-drivers/redis/go.parseSmallDecimal
+   35.87MB     1% 92.23%   141.27MB  3.92%  github.com/adbc-drivers/redis/go.(*scanIter).keep
+   32.95MB  0.91% 93.15%    32.95MB  0.91%  github.com/adbc-drivers/redis/go.(*scanIter).rowMap (inline)
+   23.91MB  0.66% 93.81%  3181.39MB 88.32%  github.com/adbc-drivers/redis/go.(*scanIter).nextPage
+   22.59MB  0.63% 94.44%    29.16MB  0.81%  github.com/adbc-drivers/redis/go.(*executor).streamUnionRows.func2
+   18.53MB  0.51% 94.95%    18.53MB  0.51%  strings.(*Builder).WriteString (inline)
+   16.05MB  0.45% 95.40%   546.02MB 15.16%  github.com/adbc-drivers/redis/go.(*scanIter).keepReplies
+   15.75MB  0.44% 95.83%   344.89MB  9.57%  github.com/adbc-drivers/redis/go.(*store).fetchRowSlices
+   11.99MB  0.33% 96.17%  1295.35MB 35.96%  github.com/adbc-drivers/redis/go.(*store).fetchRowsChunk
+   11.97MB  0.33% 96.50%   734.31MB 20.38%  github.com/adbc-drivers/redis/go.readManagedResults
+   11.84MB  0.33% 96.83%    26.80MB  0.74%  github.com/redis/go-redis/v9.(*StringSliceCmd).readReply
+    5.21MB  0.14% 96.97%  2515.25MB 69.82%  github.com/adbc-drivers/redis/go.(*executor).selectAggregate

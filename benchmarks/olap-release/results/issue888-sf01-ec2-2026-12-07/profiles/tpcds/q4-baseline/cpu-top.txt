@@ -1,0 +1,39 @@
+File: query.test
+Build ID: 2e4ee22dbdc12fb72c2bb76a0be190be625a513c
+Type: cpu
+Time: 2026-12-08 02:42:25 UTC
+Duration: 25.50s, Total samples = 51.57s (202.27%)
+Showing nodes accounting for 28.93s, 56.10% of 51.57s total
+Dropped 662 nodes (cum <= 0.26s)
+Showing top 30 nodes out of 336
+      flat  flat%   sum%        cum   cum%
+     4.97s  9.64%  9.64%     11.60s 22.49%  runtime.pcvalue
+     3.50s  6.79% 16.42%      4.40s  8.53%  runtime.step
+     2.77s  5.37% 21.80%      3.52s  6.83%  runtime.tryDeferToSpanScan
+     1.35s  2.62% 24.41%      2.64s  5.12%  runtime.scanObjectsSmall
+     1.30s  2.52% 26.93%      1.30s  2.52%  runtime.(*moduledata).textAddr
+     1.29s  2.50% 29.44%      9.58s 18.58%  github.com/adbc-drivers/redis/go.(*evalEnv).evalUnbudgeted
+     1.15s  2.23% 31.67%      1.26s  2.44%  runtime.findfunc
+     0.93s  1.80% 33.47%      0.93s  1.80%  internal/runtime/syscall/linux.Syscall6
+     0.90s  1.75% 35.21%      0.90s  1.75%  runtime.readvarint (inline)
+     0.81s  1.57% 36.78%      0.81s  1.57%  runtime.memmove
+     0.71s  1.38% 38.16%      0.71s  1.38%  runtime.memclrNoHeapPointers
+     0.65s  1.26% 39.42%      1.95s  3.78%  runtime.funcInfo.entry (inline)
+     0.64s  1.24% 40.66%      5.63s 10.92%  runtime.(*unwinder).resolveInternal
+     0.63s  1.22% 41.88%      0.63s  1.22%  runtime.markBits.setMarked (inline)
+     0.62s  1.20% 43.09%      5.53s 10.72%  github.com/adbc-drivers/redis/go.(*hashReplyLayout).decodeInto
+     0.61s  1.18% 44.27%      2.83s  5.49%  runtime.mallocgcTinySC2
+     0.57s  1.11% 45.38%     15.24s 29.55%  runtime.tracebackPCs
+     0.56s  1.09% 46.46%      0.56s  1.09%  internal/bytealg.IndexByteString
+     0.52s  1.01% 47.47%      0.52s  1.01%  runtime.acquirem (inline)
+     0.52s  1.01% 48.48%      2.29s  4.44%  runtime.scanObject
+     0.47s  0.91% 49.39%      0.47s  0.91%  internal/runtime/maps.memHashAES
+     0.44s  0.85% 50.24%      0.65s  1.26%  internal/runtime/maps.(*Iter).Next
+     0.41s   0.8% 51.04%      0.42s  0.81%  runtime.lock2
+     0.40s  0.78% 51.81%      1.24s  2.40%  runtime.(*sweepLocked).sweep
+     0.40s  0.78% 52.59%      0.52s  1.01%  runtime.markrootSpans
+     0.38s  0.74% 53.33%     21.36s 41.42%  runtime.mallocgc
+     0.38s  0.74% 54.06%      0.42s  0.81%  runtime.unlock2
+     0.35s  0.68% 54.74%      0.35s  0.68%  internal/runtime/maps.ctrlGroupMatchH2 (inline)
+     0.35s  0.68% 55.42%      0.35s  0.68%  runtime.(*fixalloc).alloc
+     0.35s  0.68% 56.10%      0.89s  1.73%  runtime.scanObjectSmall

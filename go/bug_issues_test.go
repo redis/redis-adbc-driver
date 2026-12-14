@@ -16,7 +16,6 @@ package redis
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"strings"
@@ -70,7 +69,7 @@ func TestBugIssueScalarRegressions(t *testing.T) {
 		{`"date_add"(date '2024-01-01', interval '1 day')`, "2024-01-02 00:00:00+00", "TIMESTAMP(6) WITH TIME ZONE"},
 		{`date_subtract(timestamptz '2024-01-01 00:00+00', interval '1 day')`, "2023-12-31 00:00:00+00", "TIMESTAMP(6) WITH TIME ZONE"},
 		{`date_add(timestamptz '2024-03-09 12:00-05', interval '1 day', 'America/New_York')`, "2024-03-10 16:00:00+00", "TIMESTAMP(6) WITH TIME ZONE"},
-		{`version()`, "PostgreSQL 16.0 (Redis ADBC driver)", "VARCHAR"},
+		{`version()`, "PostgreSQL 18.0 (Redis ADBC driver)", "VARCHAR"},
 		{`pg_catalog.lower('A')`, "a", "VARCHAR"},
 		{`current_database()`, "redis", "VARCHAR"},
 		{`current_schema()`, "public", "VARCHAR"},
@@ -178,22 +177,10 @@ func TestSQLBugIssues(t *testing.T) {
 	h.exec(`create table it_bug_fixes.quoted ("Id" integer,"id" integer)`)
 	h.exec(`insert into it_bug_fixes.quoted values(1,2)`)
 	h.expectRows(`select "Id",id from it_bug_fixes.quoted`, "1|2")
-	h.exec(`create table it_bug_fixes.legacy_case ("AdvEngineID" integer)`)
-	h.exec(`insert into it_bug_fixes.legacy_case values(7)`)
-	raw := h.rawClient()
-	stored := h.storedTableJSON(raw, "it_bug_fixes", "legacy_case")
-	var legacy map[string]any
-	if err := json.Unmarshal([]byte(stored), &legacy); err != nil {
-		t.Fatal(err)
-	}
-	delete(legacy, "folded_identifiers")
-	b, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stored = string(b)
-	h.writeTableJSON(raw, "it_bug_fixes", "legacy_case", stored)
-	h.expectRows(`select advengineid from it_bug_fixes.legacy_case`, "7")
+	h.exec(`create table it_bug_fixes.exact_case ("AdvEngineID" integer)`)
+	h.exec(`insert into it_bug_fixes.exact_case values(7)`)
+	h.expectRows(`select "AdvEngineID" from it_bug_fixes.exact_case`, "7")
+	h.expectError(`select advengineid from it_bug_fixes.exact_case`, "does not exist")
 	h.expectRows(`select id from it_bug_fixes.foo order by score desc limit 1`, "2")
 	h.expectRows(`select id,name from it_bug_fixes.foo group by id order by id`, "1|a", "2|b", "3|c")
 	h.expectError(`select score,name from it_bug_fixes.foo group by score`, "must appear in the GROUP BY")

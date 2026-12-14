@@ -242,10 +242,6 @@ func (h *spillHeap) Pop() any {
 	return x
 }
 
-func mergeSpillRuns(ctx context.Context, paths []string, visit func(spillTuple) error) error {
-	return mergeSpillRunsWith(ctx, paths, visit, nil, nil)
-}
-
 func combineSpillTuple(combine func(*spillTuple, spillTuple) error, dst *spillTuple, src spillTuple) error {
 	if combine != nil {
 		return combine(dst, src)

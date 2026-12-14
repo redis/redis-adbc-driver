@@ -45,6 +45,8 @@ type connectionImpl struct {
 	sess             *session
 	pushdown         string
 	queryWorkers     int
+	flex             bool // the mode adbc.redis.flex selected or detected
+	partitionCount   int  // default copied into new statements
 	workerBudget     *workerBudget
 	workerGrant      atomic.Int64
 	aggregateMetrics atomic.Pointer[partitionMetrics]
@@ -52,10 +54,21 @@ type connectionImpl struct {
 	// rekey is adbc.redis.rename_rekey (from the database unless set on the
 	// connection).
 	rekey bool
+	// numericResult is adbc.redis.unconstrained_numeric (see
+	// unconstrained_numeric.go), from the database unless set here.
+	numericResult ColType
+	// diagnosticsDir is adbc.redis.execution_diagnostics_file as a directory
+	// (from the database unless set on the connection; see
+	// execution_diagnostics_dir.go).
+	diagnosticsDir string
+	// diagOpts are the opt-in diagnostics aids (#760), from the database
+	// unless set here, and copied to statements.
+	diagOpts diagnosticsOptions
 	// stream is adbc.redis.stream_results and stream_batch_rows, from the
 	// database; streams are the results being streamed (see stream.go).
-	stream  streamSettings
-	streams streams
+	stream          streamSettings
+	streams         streams
+	arrowSearchPool arrowSearchPool
 
 	// clientCfg is what the client was made from, and timeouts its
 	// timeouts (see timeout.go). writeFollows is set while the write
@@ -65,13 +78,27 @@ type connectionImpl struct {
 	writeFollows bool
 }
 
+func (c *connectionImpl) directArrowBackend() bool {
+	return c != nil && c.clientCfg != nil && c.clientCfg.direct
+}
+
+func (c *connectionImpl) arrowSearchSingleEndpoint() bool {
+	c.store.mu.Lock()
+	defer c.store.mu.Unlock()
+	_, cluster := c.store.client.(*goredis.ClusterClient)
+	return !cluster
+}
+
 func (c *connectionImpl) executor() *executor {
 	metrics := &partitionMetrics{}
 	c.aggregateMetrics.Store(metrics)
-	return &executor{store: c.store, rbac: c.rbac, partitionNamespace: c.retainedNamespace, sess: c.sess, schema: c.sess.currentSchema(), pushdown: c.pushdown, queryWorkers: c.queryWorkers, workerBudget: c.workerBudget, workerGrant: &c.workerGrant, aggregateMetrics: metrics, rekey: c.rekey}
+	return &executor{store: c.store, rbac: c.rbac, partitionNamespace: c.retainedNamespace, sess: c.sess, schema: catalogSchema(c.sess.currentCatalog(), c.sess.currentSchema()), pushdown: c.pushdown, queryWorkers: c.queryWorkers, workerBudget: c.workerBudget, workerGrant: &c.workerGrant, aggregateMetrics: metrics, rekey: c.rekey, numericResult: c.numericResult}
 }
 
 func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, error) {
+	if key == OptionStringBackend {
+		return backendName(c.directArrowBackend()), nil
+	}
 	if key == OptionStringTelemetrySnapshot {
 		if c.usage == nil {
 			return "{}", nil
@@ -83,26 +110,47 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 		return c.readSnapshotOption(ctx, key)
 	case OptionStringStatementSnapshots:
 		return strconv.FormatBool(c.store != nil && c.store.snapshots), nil
+	case OptionStringFlex:
+		return strconv.FormatBool(c.flex), nil
 	case OptionStringPartitionResultNamespace:
 		return c.retainedNamespace, nil
 	case OptionStringPartitionReaderOnly:
 		return strconv.FormatBool(c.readerOnly), nil
 	case OptionStringPartitionResultLimits:
 		return retainedJSON(c.retainedLimits), nil
+	case OptionStringLiveTables:
+		return strconv.FormatBool(c.store.liveTables), nil
+	case OptionStringSchemaOwnership:
+		return schemaOwnershipValue(c.store.schemaOwnershipLive), nil
 	case OptionStringForeignIndexes:
 		return strconv.FormatBool(c.store.foreignIndexes), nil
 	case OptionStringForeignIndexesMode:
 		return parseTableMode(c.store.foreignIndexesMode)
+	case OptionStringForeignIndexesDiscovery:
+		return parseForeignDiscovery(c.store.foreignDiscovery)
 	case OptionStringAggregateMetrics:
 		return c.aggregateMetrics.Load().json(), nil
 	case OptionIntQueryWorkersLastGrant:
 		return strconv.FormatInt(c.workerGrant.Load(), 10), nil
 	case OptionStringQueryWorkerBudget, OptionIntQueryWorkersActive, OptionIntQueryWorkersQueued, OptionStringQueryWorkerTuning:
 		return c.workerBudget.option(key), nil
+	case OptionIntPartitionCount:
+		return strconv.Itoa(effectivePartitionCount(c.partitionCount)), nil
 	case OptionStringQueryWorkers:
 		return strconv.Itoa(effectiveQueryWorkers(c.queryWorkers)), nil
 	case OptionStringRenameRekey:
 		return strconv.FormatBool(c.rekey), nil
+	case OptionStringUnconstrainedNumeric:
+		return formatUnconstrainedNumeric(c.numericResult), nil
+	case OptionStringExecutionDiagnosticsFile:
+		return c.diagnosticsDir, nil
+	case OptionStringHashBatchReads:
+		return strconv.FormatBool(!c.store.hashBatchReadsDisabled), nil
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		v, _ := c.diagOpts.get(key)
+		return v, nil
+	case OptionStringStatementTimeout:
+		return formatTimeout(c.sess.statementTimeout()), nil
 	case OptionStringReadTimeout:
 		return formatTimeout(c.timeouts.read), nil
 	case OptionStringWriteTimeout:
@@ -123,6 +171,13 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		return snapshotUnsupported()
 	}
 	switch key {
+	case OptionIntPartitionCount:
+		n, err := parsePartitionCount(value)
+		if err != nil {
+			return err
+		}
+		c.partitionCount = n
+		return nil
 	case OptionStringForeignIndexesMode:
 		if c.store.hasSharedReadView() {
 			return sharedSnapshotUnsupported()
@@ -136,8 +191,39 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		}
 		c.store.foreignIndexesMode = mode
 		return nil
+	case OptionStringForeignIndexesDiscovery:
+		if c.store.hasSharedReadView() {
+			return sharedSnapshotUnsupported()
+		}
+		discovery, err := parseForeignDiscovery(value)
+		if err != nil {
+			return err
+		}
+		c.store.foreignDiscovery = discovery
+		return nil
 	case OptionStringReadSnapshotAction, OptionStringReadSnapshotStatus, OptionIntReadSnapshotRetention:
 		return c.setReadSnapshotOption(ctx, key, value)
+	case OptionStringLiveTables:
+		if c.store.hasSharedReadView() {
+			return sharedSnapshotUnsupported()
+		}
+		if value != "true" && value != "false" {
+			return errorf(adbc.StatusInvalidArgument, "live_tables must be true or false")
+		}
+		if value == "true" {
+			if err := c.store.checkLiveNamespace(ctx); err != nil {
+				return err
+			}
+		}
+		c.store.liveTables = value == "true"
+		return nil
+	case OptionStringSchemaOwnership:
+		live, err := parseSchemaOwnership(value)
+		if err != nil {
+			return err
+		}
+		c.store.schemaOwnershipLive = live
+		return nil
 	case OptionStringForeignIndexesRefresh:
 		if c.store.hasSharedReadView() {
 			return sharedSnapshotUnsupported()
@@ -163,7 +249,7 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 		if err != nil {
 			return err
 		}
-		if v && c.store.snapshots {
+		if v && c.store.snapshots && c.store.discoversAtOpen() {
 			if err := c.store.refreshSnapshotForeign(ctx, false); err != nil {
 				return err
 			}
@@ -185,6 +271,31 @@ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error
 			return err
 		}
 		c.rekey = rekey
+		return nil
+	case OptionStringUnconstrainedNumeric:
+		t, err := parseUnconstrainedNumeric(value)
+		if err != nil {
+			return err
+		}
+		c.numericResult = t
+		return nil
+	case OptionStringExecutionDiagnosticsFile:
+		if err := checkDiagnosticsDirectory(key, value); err != nil {
+			return err
+		}
+		c.diagnosticsDir = value
+		return nil
+	case OptionIntExecutionDiagnosticsStages, OptionStringExecutionHeapProfileDir:
+		_, err := c.diagOpts.set(key, value)
+		return err
+	case OptionStringStatementTimeout:
+		d, err := parseTimeout(key, value)
+		if err != nil {
+			return err
+		}
+		c.sess.defaultStatementTimeout = &d
+		delete(c.sess.vals, "statement_timeout")
+		delete(c.sess.local, "statement_timeout")
 		return nil
 	case OptionStringReadTimeout, OptionStringWriteTimeout:
 		d, err := parseTimeout(key, value)
@@ -242,9 +353,9 @@ func (c *connectionImpl) setTimeouts(ctx context.Context, t timeouts) error {
 	c.store.mu.Lock()
 	c.store.retired = append(c.store.retired, c.store.client)
 	c.retainedClient = nil
-	c.store.mu.Unlock()
 	c.store.client = client
 	c.timeouts = t
+	c.store.mu.Unlock()
 	return nil
 }
 
@@ -257,9 +368,11 @@ func (c *connectionImpl) Close(ctx context.Context) error {
 	if c.store == nil || !c.store.setClosed() {
 		return nil
 	}
+	c.arrowSearchPool.close()
 	// Renames running on other goroutines stop, and are rolled back, while
 	// the client is open (see rekey.go).
-	c.store.stopSnapshotCompactor()
+	c.store.closeIdleExecutionPool()
+	c.store.closeSnapshotCompactor()
 	c.store.stopRekeys(ctx)
 	executions := c.store.activeExecutions()
 	reason := errorf(adbc.StatusInvalidState, "the connection was closed while its result was being read")
@@ -330,17 +443,20 @@ func (c *connectionImpl) NewStatement(ctx context.Context) (adbc.StatementWithCo
 		conn:              c,
 		ingest:            driverbase.NewBulkIngestOptions(),
 		stream:            c.stream,
+		diagOpts:          c.diagOpts,
+		partitionCount:    c.partitionCount,
 	}
-	// Not driverbase.NewStatement(st): its wrapper embeds the StatementImpl
-	// interface, which hides Cancel from AdbcStatementCancel (it looks for
-	// driverbase.StatementCanceler).
+	// Not driverbase.NewStatement(st): its wrapper adds no behavior and
+	// exposes only the StatementImpl method set. Before driverbase-go#253 put
+	// StatementCanceler in that set, it hid Cancel from AdbcStatementCancel;
+	// it would still hide the concrete type and any optional interface outside it.
 	return st, nil
 }
 
 // ---- CurrentNamespacer ----
 
 func (c *connectionImpl) GetCurrentCatalog(ctx context.Context) (string, error) {
-	return catalogName, nil
+	return c.sess.currentCatalog(), nil
 }
 
 func (c *connectionImpl) GetCurrentDbSchema(ctx context.Context) (string, error) {
@@ -348,9 +464,20 @@ func (c *connectionImpl) GetCurrentDbSchema(ctx context.Context) (string, error)
 }
 
 func (c *connectionImpl) SetCurrentCatalog(ctx context.Context, catalog string) error {
-	if catalog != catalogName {
-		return errorf(adbc.StatusNotFound, "catalog %q does not exist", catalog)
+	if catalog != catalogName && c.store.hasSharedReadView() {
+		return namedCatalogExecutionUnsupported()
 	}
+	ctx, pin, err := c.store.acquireSnapshot(ctx)
+	if err != nil {
+		return err
+	}
+	defer pin.release()
+	id, err := c.store.catalogIdentity(ctx, catalog)
+	if err != nil {
+		return err
+	}
+	c.sess.catalog, c.sess.catalogID = catalog, id
+	c.sess.setSchema(defaultSchema)
 	return nil
 }
 
@@ -360,7 +487,13 @@ func (c *connectionImpl) SetCurrentDbSchema(ctx context.Context, schema string) 
 		return snapshotErr
 	}
 	defer pin.release()
-	ok, err := c.store.schemaExists(ctx, schema)
+	if err := validateLogicalSchema(schema); err != nil {
+		return err
+	}
+	if err := c.executor().validateCurrentCatalog(ctx); err != nil {
+		return err
+	}
+	ok, err := c.store.schemaExists(ctx, catalogSchema(c.sess.currentCatalog(), schema))
 	if err != nil {
 		return err
 	}
@@ -378,11 +511,6 @@ func (c *connectionImpl) ListTableTypes(ctx context.Context) ([]string, error) {
 }
 
 func (c *connectionImpl) GetTableSchema(ctx context.Context, catalog *string, dbSchema *string, tableName string) (*arrow.Schema, error) {
-	ctx, pin, snapshotErr := c.store.acquireSnapshot(ctx)
-	if snapshotErr != nil {
-		return nil, snapshotErr
-	}
-	defer pin.release()
 	name := TableName{Name: tableName}
 	if catalog != nil {
 		name.Catalog = *catalog
@@ -390,16 +518,33 @@ func (c *connectionImpl) GetTableSchema(ctx context.Context, catalog *string, db
 	if dbSchema != nil {
 		name.Schema = *dbSchema
 	}
+	if c.store.foreignDiscovery == foreignDiscoveryReference {
+		if err := c.store.registerReferencedForeign(ctx, c.resolver().foreignReference(name)); err != nil {
+			return nil, err
+		}
+	}
+	ctx, pin, snapshotErr := c.store.acquireSnapshot(ctx)
+	if snapshotErr != nil {
+		return nil, snapshotErr
+	}
+	defer pin.release()
+	if catalog == nil || *catalog == "" {
+		if err := c.executor().validateCurrentCatalog(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if catalog != nil && *catalog != "" {
+		if _, err := c.store.catalogIdentity(ctx, *catalog); err != nil {
+			return nil, err
+		}
+	}
 	// Without a schema, a temporary table or view comes first.
 	schema, _, err := c.executor().resolveTable(name)
 	if err != nil {
 		return nil, err
 	}
 	// Schema discovery uses immutable metadata, not row/index permissions.
-	meta, err := c.store.getTableMetadata(ctx, schema, tableName)
-	if err == nil {
-		err = validateSnapshotDescriptor(ctx, meta)
-	}
+	meta, err := c.store.describeTable(ctx, schema, tableName)
 	if err != nil {
 		v, verr := c.store.getView(ctx, schema, tableName)
 		if verr != nil {
@@ -409,7 +554,13 @@ func (c *connectionImpl) GetTableSchema(ctx context.Context, catalog *string, db
 	}
 	fields := make([]arrow.Field, len(meta.Columns))
 	for i, col := range meta.Columns {
-		fields[i] = arrowField(col.Name, col.Type, col.Nullable)
+		t := col.Type
+		if valueDependentType(t) && c.numericResult.Kind == KindDecimal {
+			// A view's value-dependent column: the type SELECT * returns with
+			// adbc.redis.unconstrained_numeric (unconstrained_numeric.go).
+			t = c.numericResult
+		}
+		fields[i] = arrowField(col.Name, t, col.Nullable)
 		if col.Comment != "" {
 			md := fields[i].Metadata
 			keys := append(slices.Clone(md.Keys()), remarksKey)
@@ -445,10 +596,22 @@ func matchPattern(value string, pattern *string) bool {
 }
 
 func (c *connectionImpl) GetCatalogs(ctx context.Context, catalogFilter *string) ([]string, error) {
-	if !matchPattern(catalogName, catalogFilter) {
-		return nil, nil
+	ctx, pin, err := c.store.acquireSnapshot(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return []string{catalogName}, nil
+	defer pin.release()
+	all, err := c.store.listCatalogs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, name := range all {
+		if matchPattern(name, catalogFilter) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
 }
 
 func (c *connectionImpl) GetDBSchemasForCatalog(ctx context.Context, catalog string, schemaFilter *string) ([]string, error) {
@@ -457,7 +620,9 @@ func (c *connectionImpl) GetDBSchemasForCatalog(ctx context.Context, catalog str
 		return nil, snapshotErr
 	}
 	defer pin.release()
-	if catalog != catalogName {
+	if ok, err := c.store.catalogExists(ctx, catalog); err != nil {
+		return nil, err
+	} else if !ok {
 		return nil, nil
 	}
 	all, err := c.store.listSchemas(ctx)
@@ -465,12 +630,16 @@ func (c *connectionImpl) GetDBSchemasForCatalog(ctx context.Context, catalog str
 		return nil, err
 	}
 	// The connection's own temporary objects are listed under pg_temp.
-	if c.store.hasTempObjects() {
+	if catalog == catalogName && c.store.hasTempObjects() {
 		all = append(all, tempAlias)
 		slices.Sort(all)
 	}
 	var out []string
 	for _, s := range all {
+		if schemaCatalog(s) != catalog {
+			continue
+		}
+		s = displaySchema(s)
 		if matchPattern(s, schemaFilter) {
 			out = append(out, s)
 		}
@@ -478,13 +647,26 @@ func (c *connectionImpl) GetDBSchemasForCatalog(ctx context.Context, catalog str
 	return out, nil
 }
 
-func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog string, schema string, tableFilter *string, columnFilter *string, includeColumns bool) ([]driverbase.TableInfo, error) {
+// GetTablesForDBSchema lists the schema's relations. A nonempty tableTypes
+// keeps only those exact kinds ("TABLE", "MATERIALIZED VIEW", "VIEW"), the
+// same match driverbase's GetObjects post-filter applies, so pushing it down
+// changes no result: it skips listing and describing unrequested kinds.
+func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog string, schema string, tableFilter *string, columnFilter *string, tableTypes []string, includeColumns bool) ([]driverbase.TableInfo, error) {
+	wantKind := func(kind string) bool { return len(tableTypes) == 0 || slices.Contains(tableTypes, kind) }
 	ctx, pin, snapshotErr := c.store.acquireSnapshot(ctx)
 	if snapshotErr != nil {
 		return nil, snapshotErr
 	}
 	defer pin.release()
-	if catalog != catalogName {
+	if ok, err := c.store.catalogExists(ctx, catalog); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, nil
+	}
+	if err := validateLogicalSchema(schema); err != nil {
+		return nil, err
+	}
+	if catalog != catalogName && (isTempAlias(schema) || isTempSchema(schema)) {
 		return nil, nil
 	}
 	if isTempAlias(schema) {
@@ -492,13 +674,21 @@ func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog strin
 	} else if isTempSchema(schema) {
 		return []driverbase.TableInfo{}, nil
 	}
-	tables, err := c.store.listTables(ctx, schema)
-	if err != nil {
-		return nil, err
+	if !isTempSchema(schema) {
+		schema = catalogSchema(catalog, schema)
 	}
-	views, err := c.store.listViews(ctx, schema)
-	if err != nil {
-		return nil, err
+	var tables, views []string
+	var err error
+	// Table metadata decides TABLE versus MATERIALIZED VIEW.
+	if wantKind("TABLE") || wantKind("MATERIALIZED VIEW") {
+		if tables, err = c.store.listTables(ctx, schema); err != nil {
+			return nil, err
+		}
+	}
+	if wantKind("VIEW") {
+		if views, err = c.store.listViews(ctx, schema); err != nil {
+			return nil, err
+		}
 	}
 	type entry struct{ name, kind string }
 	var entries []entry
@@ -506,12 +696,21 @@ func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog strin
 	if err != nil {
 		return nil, err
 	}
+	var declarationTargets map[string]*tableMeta
+	if includeColumns {
+		declarationTargets, err = c.store.declarationTargets(ctx, metas)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for i, n := range tables {
 		kind := "TABLE"
 		if metas[i] != nil && metas[i].MaterializedSQL != "" {
 			kind = "MATERIALIZED VIEW"
 		}
-		entries = append(entries, entry{n, kind})
+		if wantKind(kind) {
+			entries = append(entries, entry{n, kind})
+		}
 	}
 	for _, n := range views {
 		entries = append(entries, entry{n, "VIEW"})
@@ -533,11 +732,8 @@ func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog strin
 				if v, err = c.store.getView(ctx, schema, ent.name); err == nil {
 					cols = v.Columns
 				}
-			} else if meta, err = c.store.getTableMetadata(ctx, schema, ent.name); err == nil {
-				err = validateSnapshotDescriptor(ctx, meta)
-				if err == nil {
-					cols = meta.Columns
-				}
+			} else if meta, err = c.store.describeTable(ctx, schema, ent.name); err == nil {
+				cols = meta.Columns
 			}
 			if err != nil {
 				var ae adbc.Error
@@ -586,10 +782,13 @@ func (c *connectionImpl) GetTablesForDBSchema(ctx context.Context, catalog strin
 				}
 				info.TableColumns = append(info.TableColumns, ci)
 			}
-			// The primary key (its columns in key order, see pkey.go) and
-			// the CHECK constraints are the only ones kept (see check.go).
+			// Report persisted constraint declarations. UNIQUE/FK metadata
+			// describes no enforcement or unique indexes (see declaration.go).
 			info.TableConstraints = []driverbase.ConstraintInfo{}
 			if meta != nil {
+				for _, d := range meta.Declarations {
+					info.TableConstraints = append(info.TableConstraints, declarationInfo(meta, d, declarationTargets))
+				}
 				if k := meta.PrimaryKey; k != nil {
 					name := k.Name
 					info.TableConstraints = append(info.TableConstraints, driverbase.ConstraintInfo{

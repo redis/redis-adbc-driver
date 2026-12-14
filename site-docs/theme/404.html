@@ -1,0 +1,10 @@
+{#- Same page as the built-in theme's 404, with the Redis styling from main.html. -#}
+{% extends "main.html" %}
+
+{% block content %}
+                    <div class="col-12 docs-main docs-not-found" role="main">
+                        <h1>404</h1>
+                        <p><strong>{% trans %}Page not found{% endtrans %}</strong></p>
+                        <p><a href="{{ nav.homepage.url|url }}">{{ config.site_name }}</a></p>
+                    </div>
+{% endblock %}

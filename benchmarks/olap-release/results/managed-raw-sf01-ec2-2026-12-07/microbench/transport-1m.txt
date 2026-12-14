@@ -1,0 +1,12 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/adbc-drivers/redis/go
+cpu: Apple M4
+BenchmarkManagedReplyTransport/columns=3/generic-10         	     514	   1286352 ns/op	 118.20 MB/s	 1305507 B/op	   23029 allocs/op
+BenchmarkManagedReplyTransport/columns=3/raw-10             	     726	    819298 ns/op	 185.59 MB/s	 1135460 B/op	   10045 allocs/op
+BenchmarkManagedReplyTransport/columns=3/stream-reused-10   	     692	    832174 ns/op	 182.71 MB/s	  641152 B/op	   18023 allocs/op
+BenchmarkManagedReplyTransport/columns=16/generic-10        	     232	   2546407 ns/op	 241.14 MB/s	 3897511 B/op	   79029 allocs/op
+BenchmarkManagedReplyTransport/columns=16/raw-10            	     181	   3063814 ns/op	 200.42 MB/s	 4939380 B/op	   38051 allocs/op
+BenchmarkManagedReplyTransport/columns=16/stream-reused-10  	     200	   2863737 ns/op	 214.42 MB/s	 2519234 B/op	   72023 allocs/op
+PASS
+ok  	github.com/adbc-drivers/redis/go	4.354s

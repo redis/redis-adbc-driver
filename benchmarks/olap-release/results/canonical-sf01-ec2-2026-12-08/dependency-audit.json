@@ -1,0 +1,37 @@
+{
+  "status": "complete",
+  "expected_driver_source": "dd3fbd250505535aef617e840359c76d06d51542",
+  "canonical_module": "github.com/redis/go-redis/v9",
+  "canonical_version": "v9.24.2-0.20261208160805-fb01e370b508",
+  "module_sum": "h1:LIjofh92g7OLYdPwbHTGvkNFcNXVyxZPzHVIGujFFaQ=",
+  "go_mod_sum": "h1:WU4uHLLdqUzXUfayWjyVwkWwWq0SCdXWZyJw3xh2OWs=",
+  "upstream_merge_commit": "fb01e370b5085782ef778e5566a18af3175f0157",
+  "verified_native_libraries": 3,
+  "suites": {
+    "ssb": {
+      "native_library_sha256": "dcd0ec6355799ee23dda9ebcca76ff8310b09a298a0fbfbfcb593ad4b3e1e439",
+      "proof": "current/ssb/dependency-proof.json",
+      "compiled_version": "v9.24.2-0.20261208160805-fb01e370b508",
+      "native_metadata_hash_matched": true,
+      "replacement_absent": true,
+      "reader_hash_matched": true
+    },
+    "tpch": {
+      "native_library_sha256": "dcd0ec6355799ee23dda9ebcca76ff8310b09a298a0fbfbfcb593ad4b3e1e439",
+      "proof": "current/tpch/dependency-proof.json",
+      "compiled_version": "v9.24.2-0.20261208160805-fb01e370b508",
+      "native_metadata_hash_matched": true,
+      "replacement_absent": true,
+      "reader_hash_matched": true
+    },
+    "tpcds": {
+      "native_library_sha256": "dcd0ec6355799ee23dda9ebcca76ff8310b09a298a0fbfbfcb593ad4b3e1e439",
+      "proof": "current/tpcds/dependency-proof.json",
+      "compiled_version": "v9.24.2-0.20261208160805-fb01e370b508",
+      "native_metadata_hash_matched": true,
+      "replacement_absent": true,
+      "reader_hash_matched": true
+    }
+  },
+  "identical_native_library_across_suites": true
+}

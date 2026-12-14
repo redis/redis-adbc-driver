@@ -68,6 +68,8 @@ func TestPrefetchDetectsDropAfterProducerEOF(t *testing.T) {
 	}
 	defer it.close(ctx)
 	if !it.hashFetch || it.rowIDRanges == nil {
+		// Flex mode's bounded range reader fetches each range's HASHes itself.
+		skipFlexPlan(t, h.isFlex(), "wide HASH page prefetch")
 		t.Fatal("expected bounded wide HASH scan")
 	}
 	worker := *it
@@ -100,7 +102,7 @@ func prefetchMutableSource(t *testing.T, h *sqlHarness, table string, count int)
 	meta.IndexName = "it_prefetch_external_" + snapshotID()
 	meta.SnapshotOverlay, meta.SnapshotSegments, meta.SnapshotRows = false, nil, nil
 	meta.SnapshotLineage = ""
-	st := &store{client: raw}
+	st := &store{client: raw, flex: h.isFlex()}
 	keys := make([]string, count)
 	t.Cleanup(func() {
 		_ = st.searchDo(h.ctx, meta.index(), "FT.DROPINDEX", meta.index()).Err()
@@ -129,6 +131,10 @@ func prefetchMutableSource(t *testing.T, h *sqlHarness, table string, count int)
 // authoritative at fetch time; this pipeline does not provide a snapshot.
 func TestPrefetchUpdateDeleteAfterDiscovery(t *testing.T) {
 	h := newSQLHarness(t)
+	// The test drives the default mode's FT.AGGREGATE cursor-page discovery
+	// directly, outside a statement snapshot. Flex mode has no aggregate
+	// cursors (docs/redis-flex.md).
+	skipFlexPlan(t, h.isFlex(), "wide HASH page discovery (FT.AGGREGATE cursor pages)")
 	const table = "it_prefetch_mutation"
 	h.dropTables(table)
 	defs := []string{}
@@ -153,6 +159,8 @@ func TestPrefetchUpdateDeleteAfterDiscovery(t *testing.T) {
 	}
 	defer it.close(h.ctx)
 	if !it.hashFetch || !it.cur.pending {
+		// Flex mode's range reader discovers and fetches each range together.
+		skipFlexPlan(t, h.isFlex(), "wide HASH page discovery (FT.AGGREGATE cursor pages)")
 		t.Fatal("expected discovered wide HASH page")
 	}
 	// Commands run after FT.AGGREGATE's first reply and before its HMGETs.

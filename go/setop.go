@@ -26,6 +26,7 @@ package redis
 
 import (
 	"context"
+	"os"
 	"strconv"
 	"strings"
 
@@ -189,21 +190,45 @@ func writeKey(b *strings.Builder, v Value) {
 	b.WriteString(k)
 }
 
+// setOpDistinctBranches lets tests compare set operations with and without
+// streaming each branch's distinct rows (runSetOp).
+var setOpDistinctBranches = true
+
 func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, error) {
 	sp := plan.setop
-	branch := func(p *selectPlan) ([][]Value, error) {
-		rows, err := e.runSelect(ctx, p, params)
-		if err != nil {
-			return nil, err
+	if !sp.all && (sp.op == "INTERSECT" || sp.op == "EXCEPT") &&
+		ctx.Value(compactJoinedSetKey{}) == nil && os.Getenv("REDIS_ARROW_COMPACT_JOINED_SET") == "1" {
+		ctx = context.WithValue(ctx, compactJoinedSetKey{}, &compactJoinedSetCache{})
+	}
+	if sp.op == "UNION" && !sp.all && !e.gpuRequested && setOpDistinctBranches &&
+		arrowReadOptimizationEnabled("REDIS_ARROW_SHARED_UNION_DISTINCT") {
+		if leaves := sharedUnionDistinctLeaves(plan); len(leaves) >= 3 {
+			return e.runSharedUnionDistinct(ctx, plan, leaves, params)
 		}
-		for _, row := range rows {
-			if err := cancelled(ctx); err != nil {
+	}
+	branch := func(p *selectPlan) ([][]Value, error) {
+		var rows [][]Value
+		handled := false
+		var err error
+		if !sp.all && setOpDistinctBranches {
+			// UNION, INTERSECT and EXCEPT read each branch as a set: keep its
+			// distinct rows as they stream (TPC-DS Q14's cross_items
+			// intersects three years of each channel's joined rows, a few
+			// thousand distinct tuples). Exact duplicates convert alike, and
+			// the combined rows are still made distinct after conversion.
+			rows, handled, err = e.distinctSetRows(ctx, p, params)
+			if err != nil {
 				return nil, err
 			}
-			for i := range row {
-				if row[i], err = coerceIn(row[i], plan.items[i].typ, e.zone()); err != nil {
-					return nil, invalidArg(err)
-				}
+		}
+		if !handled {
+			if rows, err = e.runSelect(ctx, p, params); err != nil {
+				return nil, err
+			}
+		}
+		for _, row := range rows {
+			if err := e.coerceSetRow(ctx, row, plan.items); err != nil {
+				return nil, err
 			}
 		}
 		return rows, nil
@@ -219,8 +244,9 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 
 	var out [][]Value
 	seen := map[string]bool{}
-	distinct := func(row []Value) {
-		if k := rowKey(row); !seen[k] {
+	keyFor := setKeyEncoder()
+	distinct := func(k string, row []Value) {
+		if !seen[k] {
 			seen[k] = true
 			out = append(out, row)
 		}
@@ -228,7 +254,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 	counts := func(rows [][]Value) map[string]int {
 		m := make(map[string]int, len(rows))
 		for _, r := range rows {
-			m[rowKey(r)]++
+			m[keyFor(r)]++
 		}
 		return m
 	}
@@ -241,13 +267,13 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 				if err := cancelled(ctx); err != nil {
 					return nil, err
 				}
-				distinct(r)
+				distinct(keyFor(r), r)
 			}
 			for _, r := range right {
 				if err := cancelled(ctx); err != nil {
 					return nil, err
 				}
-				distinct(r)
+				distinct(keyFor(r), r)
 			}
 		}
 	case "INTERSECT":
@@ -256,7 +282,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 			if err := cancelled(ctx); err != nil {
 				return nil, err
 			}
-			k := rowKey(r)
+			k := keyFor(r)
 			if inRight[k] == 0 {
 				continue
 			}
@@ -264,7 +290,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 				inRight[k]--
 				out = append(out, r)
 			} else {
-				distinct(r)
+				distinct(k, r)
 			}
 		}
 	case "EXCEPT":
@@ -273,7 +299,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 			if err := cancelled(ctx); err != nil {
 				return nil, err
 			}
-			k := rowKey(r)
+			k := keyFor(r)
 			if inRight[k] > 0 {
 				if sp.all {
 					inRight[k]--
@@ -283,7 +309,7 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 			if sp.all {
 				out = append(out, r)
 			} else {
-				distinct(r)
+				distinct(k, r)
 			}
 		}
 	default:
@@ -318,4 +344,18 @@ func (e *executor) runSetOp(ctx context.Context, plan *selectPlan, params []Valu
 		out = sorted
 	}
 	return applyLimit(out, plan.sel.Offset, plan.sel.Limit), nil
+}
+
+func (e *executor) coerceSetRow(ctx context.Context, row []Value, items []planItem) error {
+	if err := cancelled(ctx); err != nil {
+		return err
+	}
+	for i, value := range row {
+		converted, err := coerceIn(value, items[i].typ, e.zone())
+		if err != nil {
+			return invalidArg(err)
+		}
+		row[i] = converted
+	}
+	return nil
 }

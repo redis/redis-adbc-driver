@@ -117,8 +117,13 @@ func (s *store) registerUnmanaged(ctx context.Context, meta *tableMeta) error {
 }
 
 func (s *store) registerUnmanagedMode(ctx context.Context, meta *tableMeta, createOnly bool) error {
+	return s.registerUnmanagedExpected(ctx, meta, createOnly, nil)
+}
+
+// Replacement may update only the exact registration admitted before source DDL.
+func (s *store) registerUnmanagedExpected(ctx context.Context, meta *tableMeta, createOnly bool, expected *tableMeta) error {
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
-	ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
+	ctx, cancel := statementOperationContext(ctx, nil)
 	defer cancel()
 	if err := s.initializeSnapshotImport(ctx); err != nil {
 		return err
@@ -134,7 +139,10 @@ func (s *store) registerUnmanagedMode(ctx context.Context, meta *tableMeta, crea
 	}
 	defer s.abortSnapshot(pin, id)
 	if meta.Schema != foreignSchema {
-		if err := s.checkWritableSchema(meta.Schema); err != nil {
+		if err := s.checkWritableSchema(wctx, meta.Schema); err != nil {
+			return err
+		}
+		if err := s.refuseImplicitSystemSchema(wctx, meta.Schema); err != nil {
 			return err
 		}
 	}
@@ -151,11 +159,17 @@ func (s *store) registerUnmanagedMode(ctx context.Context, meta *tableMeta, crea
 		if err != nil {
 			return err
 		}
+		if expected != nil && !sameUnmanagedRegistration(old, expected) {
+			return stateErrorf("40001", "unmanaged registration changed during replacement")
+		}
 		if !old.Unmanaged || old.index() != meta.index() || old.prefix() != meta.prefix() || old.UnmanagedForeign != meta.UnmanagedForeign {
 			return errorf(adbc.StatusInvalidState, "destination ownership mode or source differs; choose another table or explicitly DROP its registration first")
 		}
 		meta.SnapshotAccessID, meta.OID, meta.IndexOID = old.SnapshotAccessID, old.OID, old.IndexOID
 	} else {
+		if expected != nil {
+			return stateErrorf("40001", "unmanaged registration disappeared during replacement")
+		}
 		for _, key := range []string{viewKey(meta.Schema, meta.Name), sequenceKey(meta.Schema, meta.Name), sqlIndexKey(meta.Schema, meta.Name)} {
 			if n, err := s.redis(wctx).Exists(wctx, key).Result(); err != nil {
 				return err
@@ -202,9 +216,11 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	if !unmanagedSourceKey(a.o.Prefix) || prefixesOverlap(a.o.Prefix, metaPrefix) {
 		return nil, errorf(adbc.StatusInvalidArgument, "unmanaged source overlaps driver storage")
 	}
+	probe := flexProbeNone
 	if a.c.st.flexEnabled() {
-		probe := context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
-		if err := a.c.st.configureSearch(probe, true); err != nil {
+		probeCtx := context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
+		var err error
+		if probe, err = a.c.st.configureSearch(probeCtx, true); err != nil {
 			return nil, err
 		}
 	}
@@ -225,8 +241,12 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	}
 	choice := chooseAppIndex(indexes, a.cols, a.o.Prefix, a.stats.keys, a.o.Index, false)
 	cl := Checklist{Name: ChecklistSQLInPlace, Title: "SQL, unmanaged live HASHes"}
-	if a.c.st.flexEnabled() {
-		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN and FT.SEARCH INKEYS", "")
+	if probe == flexProbePassed {
+		cl.add(CheckOK, "plain-index Flex probe passed; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
+	} else if probe == flexProbeIndexCap {
+		cl.add(CheckWarn, "plain-index Flex probe skipped: Search on disk refused its index (SEARCH_DISK_CREATION), so the shard is at its disk-index cap; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
+	} else if a.c.st.flexEnabled() {
+		cl.add(CheckWarn, "plain-index Flex probe skipped: this user may not create, write and drop its objects under adbc:flex-probe:*; source reads also require SCAN, FT.SEARCH INKEYS, and a read-only Redis Function with TYPE, HLEN, HSCAN and HSTRLEN for keys INKEYS does not match", "")
 	} else {
 		a.c.checkServer(&cl, a.res.Report)
 	}
@@ -246,7 +266,7 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	if choice.index == nil || choice.blocker != "" {
 		cl.add(CheckBlocker, "a compatible application-owned HASH Search index is required", "create an index on exactly this prefix without a FILTER; select it with -index")
 	}
-	cl.add(CheckWarn, "SQL writes change source HASHes; reads and multi-row writes have no statement snapshot or rollback", "INSERT requires __key; application writers and expiry remain independent")
+	cl.add(CheckWarn, "SQL writes change source HASHes; reads and multi-row writes have no statement snapshot or rollback", "SQL INSERT generates omitted __key values; application writers and expiry remain independent")
 	command := adoptCommand(a.o.Prefix, a.schema, a.table, a.c.db.schema, a.o.Types, a.o.Renames)
 	for _, name := range sortedKeys(a.o.Encodings) {
 		command += " -encoding " + shellQuote(name+"="+a.o.Encodings[name])
@@ -271,7 +291,7 @@ func (a *adopter) unmanagedAdopt(ctx context.Context) (*HashAdoption, error) {
 	if err != nil {
 		return a.res, err
 	}
-	meta.Unmanaged, meta.FoldedIdentifiers = true, true
+	meta.Unmanaged = true
 	meta.UnmanagedPrefixes = slices.Clone(a.app.prefixes)
 	meta.UnmanagedFilter = a.app.filter
 	a.res.Steps = steps
@@ -335,19 +355,35 @@ func (s *store) updateUnmanagedRows(ctx context.Context, meta *tableMeta, change
 	if err := s.checkKeyRowsKept(ctx, meta, changes); err != nil {
 		return err
 	}
-	for _, change := range changes {
+	// Search on Flex INKEYS could miss a HASH that an UPDATE grows to 8 MiB,
+	// and Flex reads would then fail on it (see flexKeyRowUpdateLua).
+	update := keyRowUpdateScript
+	if s.flexEnabled() {
+		if err := s.checkFlexKeyRowSizes(ctx, changes); err != nil {
+			return err
+		}
+		update = flexKeyRowUpdateScript
+	}
+	for i, change := range changes {
 		rowCtx, err := unmanagedRowContext(ctx, meta, []string{change.key})
 		if err != nil {
 			return err
 		}
-		args := []any{"EVAL", keyRowUpdateLua, 1, change.key}
+		args := append(update.Args(1), change.key)
 		args = append(args, keyRowArgs(change)...)
-		n, err := once(rowCtx, s.client, args...).Int()
+		n, err := once(rowCtx, s.client, args...).Int64()
 		if err != nil {
 			return wrapRedis(err, "unmanaged UPDATE failed; source writes may be partially applied")
 		}
-		if n == -1 {
+		switch n {
+		case 0, 1:
+		case -1:
 			return errEmptiesRow(meta, change.key)
+		default:
+			if s.flexEnabled() {
+				return flexKeyRowSizeError(change.key, n, i > 0)
+			}
+			return errorf(adbc.StatusIO, "unexpected unmanaged UPDATE acknowledgment")
 		}
 	}
 	return s.checkKeys(ctx, meta, true)
@@ -367,7 +403,7 @@ func (s *store) deleteUnmanagedRows(ctx context.Context, meta *tableMeta, keys [
 		if err != nil {
 			return err
 		}
-		if err := once(rowCtx, s.client, "EVAL", unmanagedDeleteLua, 1, key).Err(); err != nil {
+		if err := once(rowCtx, s.client, "FCALL", redisFunctionName(unmanagedDeleteLua), 1, key).Err(); err != nil {
 			return wrapRedis(err, "unmanaged DELETE failed; source writes may be partially applied")
 		}
 	}

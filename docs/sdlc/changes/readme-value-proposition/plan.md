@@ -17,3 +17,9 @@ Follow-up: rewrote each bullet around a user benefit and concrete workflow,
 retaining the same evidence and ownership boundaries. Rechecked links,
 percentage arithmetic and whitespace; reviewed every bullet for an explicit
 answer to why the feature is valuable.
+
+2026-12-14 merge resolution: retained the current three-mode ownership and
+snapshot section alongside the value proposition; refreshed native-client release
+availability and live-table ownership wording. All local README targets and
+heading anchors and percentage arithmetic passed; `git diff --check` passed.
+Runtime tests and benchmarks were not run for this documentation-only merge.

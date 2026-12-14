@@ -107,6 +107,7 @@ func checkCanonicalStorage(t *testing.T, cases []layoutInventoryCase, prefix str
 						t.Fatal(e)
 					}
 					err = st.BindStream(h.ctx, reader)
+					reader.Release()
 				}
 				rec.Release()
 				if err == nil {
@@ -170,7 +171,7 @@ func checkCanonicalStorage(t *testing.T, cases []layoutInventoryCase, prefix str
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := inventoryRecord(wantArray)
+			want := inventoryResultRecord(t, wantArray)
 			wantArray.Release()
 			defer want.Release()
 			schema, err := worker.conn.GetTableSchema(h.ctx, nil, nil, table)
@@ -385,6 +386,7 @@ func TestArrowLayoutExpansionRejectedBeforeRows(t *testing.T) {
 					t.Fatal(err)
 				}
 				err = st.BindStream(h.ctx, r)
+				r.Release()
 			} else {
 				err = st.Bind(h.ctx, rec)
 			}
@@ -419,4 +421,18 @@ func TestArrowLayoutExpansionRejectedBeforeRows(t *testing.T) {
 			}
 		}
 	}
+}
+
+func containsTaggedNested(dt arrow.DataType) bool {
+	if dt.ID() == arrow.MAP || dt.ID() == arrow.DENSE_UNION || dt.ID() == arrow.SPARSE_UNION {
+		return true
+	}
+	if n, ok := dt.(arrow.NestedType); ok {
+		for _, f := range n.Fields() {
+			if containsTaggedNested(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
 }

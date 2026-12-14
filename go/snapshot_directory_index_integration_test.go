@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type snapshotFullIndexScanCounter struct{ full atomic.Int64 }
@@ -44,7 +46,7 @@ func TestSnapshotFinalIndexAvoidsUnrelatedDatabaseScan(t *testing.T) {
 	h.exec("INSERT INTO unrelated SELECT i FROM generate_series(1,2000) AS g(i)")
 	s := snapshotTestStore(t, raw)
 	observer := &snapshotFullIndexScanCounter{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t SET v=999 WHERE __rowid=1")
 	if n := observer.full.Load(); n != 0 {
 		t.Fatalf("one-row output launched %d database-wide initial scans", n)
@@ -73,8 +75,8 @@ func (*snapshotIndexNotifyObserver) ProcessPipelineHook(next goredis.ProcessPipe
 }
 func (h *snapshotIndexNotifyObserver) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		args := cmd.Args()
-		notify := cmd.Name() == "eval" && len(args) > 2 && args[1] == snapshotIndexNotifyLua
+		args := snapshotObservedControlArgs(cmd)
+		notify := snapshotObservedControlName(cmd) == "eval" && len(args) > 2 && args[1] == snapshotIndexNotifyLua
 		if notify {
 			if once, ok := cmd.(interface{ NoRetry() bool }); !ok || !once.NoRetry() {
 				return fmt.Errorf("notification lost no-retry wrapper")
@@ -106,6 +108,11 @@ func (h *snapshotIndexNotifyObserver) ProcessHook(next goredis.ProcessHook) gore
 		}
 
 		err := next(ctx, cmd)
+		if missing, denied := snapshotControlScriptRefusal(err); notify && (missing || denied) {
+			h.calls.Add(-1)
+			h.rows.Add(-int64(args[2].(int) - 3))
+			return err
+		}
 		if notify && err == nil {
 			if h.cancel != nil {
 				h.cancel()
@@ -124,7 +131,7 @@ func TestSnapshotIndexNotificationBatchesPreserveValues(t *testing.T) {
 	h.exec("INSERT INTO t SELECT i,9007199254740993,'before' FROM generate_series(1,513) AS g(i)")
 	s := snapshotTestStore(t, raw)
 	observer := &snapshotIndexNotifyObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t SET v=v+1,payload=CASE WHEN id%2=0 THEN NULL ELSE 'Redis → value' END")
 	if observer.rows.Load() != 513 || observer.calls.Load() != 3 || observer.maxRows.Load() > 256 {
 		t.Fatal("unbounded/incomplete notification batches", observer.calls.Load(), observer.rows.Load(), observer.maxRows.Load())
@@ -161,7 +168,7 @@ func TestSnapshotIndexNotificationUnknownReplyAndCancellation(t *testing.T) {
 			if mode == "cancel" {
 				observer.cancel = cancel
 			}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			publishErr := s.publishSnapshot(ctx, pin, id)
 			if publishErr == nil {
 				t.Fatal("incomplete/unknown index population published")
@@ -284,8 +291,8 @@ func TestSnapshotIndexProofPermissionFallback(t *testing.T) {
 			work, pin, id := snapshotStageSQL(t, s, h.ctx, "t", "UPDATE t SET v=2")
 			observer := &snapshotIndexNotifyObserver{proofDenied: !transport, proofTransport: transport}
 			scans := &snapshotFullIndexScanCounter{}
-			s.client.AddHook(observer)
-			s.client.AddHook(scans)
+			addTestHook(s.client, observer)
+			addTestHook(s.client, scans)
 			err := s.publishSnapshot(work, pin, id)
 			if observer.proofCalls.Load() != 1 || observer.calls.Load() != 1 {
 				t.Fatal("proof or notification replayed", observer.proofCalls.Load(), observer.calls.Load())
@@ -293,6 +300,14 @@ func TestSnapshotIndexProofPermissionFallback(t *testing.T) {
 			if transport {
 				if err == nil || scans.full.Load() != 0 {
 					t.Fatal("unknown query outcome selected compatibility replay", err, scans.full.Load())
+				}
+				h.expectRows("SELECT v FROM t", "1")
+			} else if h.isFlex() {
+				// Flex mode has no initial-scan index to rebuild (Search on
+				// Flex lacks it), so a typed permission refusal stops
+				// publication and nothing is replayed.
+				if !isStatus(err, adbc.StatusUnauthorized) || !strings.Contains(err.Error(), "Flex snapshot publication requires FT.SEARCH permission") || scans.full.Load() != 0 {
+					t.Fatal("Flex mode's typed permission refusal", err, scans.full.Load())
 				}
 				h.expectRows("SELECT v FROM t", "1")
 			} else {
@@ -313,10 +328,102 @@ func TestSnapshotIndexNotificationsBoundLongKeys(t *testing.T) {
 	h.exec("INSERT INTO " + schema + ".t SELECT i,1 FROM generate_series(1,256) AS g(i)")
 	s := snapshotTestStore(t, raw)
 	observer := &snapshotIndexNotifyObserver{}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE "+schema+".t SET v=2")
 	if observer.rows.Load() != 256 || observer.calls.Load() < 2 || observer.maxBytes.Load() > snapshotWriteBatchBytes {
 		t.Fatal("long row keys exceeded bounded notification arguments", observer.rows.Load(), observer.calls.Load(), observer.maxBytes.Load())
 	}
 	h.expectRows("SELECT COUNT(*),MIN(v),MAX(v) FROM "+schema+".t", "256|2|2")
+}
+
+// Rewrites gc_stats.total_cycles in private final-index FT.INFO replies that
+// show readiness for `rows` documents: the server's count for the first
+// `advanceAfter` of them, one more afterwards, as if a disk GC cycle completed
+// then. Records the replies and the proof order.
+type snapshotIndexGCObserver struct {
+	rows         int64
+	advanceAfter int
+	infos        int
+	events       []string
+}
+
+func (*snapshotIndexGCObserver) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+func (*snapshotIndexGCObserver) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
+func (h *snapshotIndexGCObserver) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		args := cmd.Args()
+		private := len(args) > 1 && strings.HasPrefix(fmt.Sprint(args[1]), "adbc_snapshot17_")
+		if private && cmd.Name() == "ft.search" && len(args) > 2 && args[2] == "@"+rowIDField+":[1 +inf]" {
+			h.events = append(h.events, "proof")
+		}
+		err := next(ctx, cmd)
+		if err != nil || !private || cmd.Name() != "ft.info" {
+			return err
+		}
+		reply, ok := cmd.(interface{ Val() any })
+		if !ok {
+			return err
+		}
+		fields, _ := redisReplyFields(reply.Val())
+		gc, ok := fields["gc_stats"].(map[any]any)
+		if !ok {
+			h.events = append(h.events, "info:no-gc")
+			return err
+		}
+		info := indexInfoOf(reply.Val())
+		if info.indexing || info.percent < 1 || info.numDocs != h.rows {
+			h.events = append(h.events, "info:pending")
+			return err
+		}
+		h.infos++
+		n := info.gcCycles
+		if h.infos > h.advanceAfter {
+			n++
+			gc["total_cycles"] = n
+		}
+		h.events = append(h.events, fmt.Sprintf("info:%d", n))
+		return err
+	}
+}
+
+// #809: on Flex, publication waits for the large fresh final index's next GC
+// cycle before its indexed-row-ID proof, so the proof's query snapshot cannot
+// overlap that cycle. The proof still runs once and decides publication.
+func TestSnapshotFlexIndexProofFollowsGCCycle(t *testing.T) {
+	h, raw, _ := newSnapshotHarnessMode(t, false, false)
+	h.exec("CREATE TABLE t(v INTEGER)")
+	h.exec("INSERT INTO t VALUES(1),(2),(3)")
+	s := snapshotTestStore(t, raw)
+	rows, poll := flexIndexGCWaitRows, flexIndexGCPoll
+	flexIndexGCWaitRows, flexIndexGCPoll = 1, 10*time.Millisecond
+	t.Cleanup(func() { flexIndexGCWaitRows, flexIndexGCPoll = rows, poll })
+	work, pin, id := snapshotStageSQL(t, s, h.ctx, "t", "UPDATE t SET v=v+1")
+	observer := &snapshotIndexGCObserver{rows: 3, advanceAfter: 4}
+	if !s.flexEnabled() {
+		observer.advanceAfter = 1 << 30
+	}
+	addTestHook(s.client, observer)
+	if err := s.publishSnapshot(work, pin, id); err != nil {
+		t.Fatal(err)
+	}
+	proof := slices.Index(observer.events, "proof")
+	if proof < 0 || slices.Index(observer.events[proof+1:], "proof") >= 0 {
+		t.Fatalf("events %v; want exactly one indexed-row-ID proof", observer.events)
+	}
+	before := slices.DeleteFunc(slices.Clone(observer.events[:proof]), func(e string) bool { return e == "info:pending" })
+	if len(before) == 0 || slices.Contains(before, "info:no-gc") {
+		t.Fatalf("events %v; want gc_stats in every readiness reply", observer.events)
+	}
+	base := before[0]
+	if s.flexEnabled() {
+		// Readiness, wait polls until the injected cycle, then a readiness recheck.
+		if len(before) != observer.advanceAfter+2 || before[len(before)-1] == base || before[len(before)-2] == base {
+			t.Fatalf("events %v; want the proof only after a completed cycle and a readiness recheck", observer.events)
+		}
+	} else if len(before) != 1 {
+		t.Fatalf("events %v; RAM mode must not wait for a disk GC cycle", observer.events)
+	}
+	h.expectRows("SELECT v FROM t ORDER BY v", "2", "3", "4")
 }

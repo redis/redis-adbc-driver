@@ -1,0 +1,36 @@
+{
+  "driver_source_commit": "2942f9d2ac614a45517fcff6c04d299628d7cf24",
+  "platform": "Linux ARM64 EC2",
+  "command": "make -C go redis-up; make -C go test-software",
+  "go_test_timeout": "40m",
+  "service_success": true,
+  "top_level_tests": {
+    "PASS": 1796,
+    "SKIP": 464,
+    "FAIL": 0
+  },
+  "subtests_included_in_top_level_counts": false,
+  "skip_scope": "capability and explicit opt-in tests; no assertions weakened",
+  "software": {
+    "distribution": "Redis Software",
+    "version": "8.8.0",
+    "mode": "RAM",
+    "active_primary_shards": 3,
+    "status": "active",
+    "qpf": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "search_workers": 6,
+    "sched_policy": "mnp",
+    "conns": 32,
+    "tls_certificate_verification": true,
+    "resp_version": 3,
+    "preflight": "software-setup effective configuration gate before go test",
+    "postflight_verified": true
+  },
+  "isolated_fixture": true,
+  "started_after_all_ssb_native_timings_and_exports": true,
+  "private_log_sha256": "f4f966722cafa8bf8aef72dfc6ae6b38f18b0038b4fdc97abe7cbba8f8d33933",
+  "captured_utc": "2026-12-08T00:21:56.394828+00:00"
+}

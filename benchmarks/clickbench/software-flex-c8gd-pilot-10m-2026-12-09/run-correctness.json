@@ -1,0 +1,705 @@
+{
+  "checks": [
+    {
+      "query": 1,
+      "trial": 1,
+      "status": "valid",
+      "raw_sha256": "64aafe5ed34a94adf3ed4a914901228385876960bd1ef44fb1a704c4c66148f7",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 1,
+      "trial": 2,
+      "status": "valid",
+      "raw_sha256": "19787be86a9465f667b287aebfc03390146b093f56c95c23917c827d8268cc5e",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 1,
+      "trial": 3,
+      "status": "valid",
+      "raw_sha256": "606738680d0a2fb872c0305093e65aa031ab5154f5b86c53213e9a5b556f6003",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 2,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 2,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 2,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 3,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 3,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 3,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 4,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 4,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 4,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 5,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 5,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 5,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 6,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 6,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 6,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 7,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 7,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 7,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 8,
+      "trial": 1,
+      "status": "valid",
+      "raw_sha256": "2473dcf19669da5ef325cd655762adfd6b87314aa99561f26080672fa1dfea40",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 8,
+      "trial": 2,
+      "status": "valid",
+      "raw_sha256": "33e7fe8d68d225ac5131b25ec28816b7a84986f6459c67b78330ffc656ffe2e5",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 8,
+      "trial": 3,
+      "status": "valid",
+      "raw_sha256": "d0c506156f106e5f81195ea62e0918cb9fc4cb27a7347dc2a4b1cfbc9e8930a2",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 9,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 9,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 9,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 10,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 10,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 10,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 11,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 11,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 11,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 12,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 12,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 12,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 13,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 13,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 13,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 14,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 14,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 14,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 15,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 15,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 15,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 16,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 16,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 16,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 17,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 17,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 17,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 18,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 18,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 18,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 19,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 19,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 19,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 20,
+      "trial": 1,
+      "status": "valid",
+      "raw_sha256": "a3484a7bfe560833bb64621f01fb10a294e9439b3c46eb6e1e805b4155e975d8",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 20,
+      "trial": 2,
+      "status": "valid",
+      "raw_sha256": "d58587bf7f3c32d6dd81a73121ef9306f0fadbfb111141cf613d06ba41bb5b9b",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 20,
+      "trial": 3,
+      "status": "valid",
+      "raw_sha256": "6e8eaffe9c2248c4439ccfe33bf357f10030a59729ae6b31850509c978f87eaa",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 21,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 21,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 21,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 22,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 22,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 22,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 23,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 23,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 23,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 24,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 24,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 24,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 25,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 25,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 25,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 26,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 26,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 26,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 27,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 27,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 27,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 28,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 28,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 28,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 29,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 29,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 29,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 30,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 30,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 30,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 31,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 31,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 31,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 32,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 32,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 32,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 33,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 33,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 33,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 34,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 34,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 34,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 35,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 35,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 35,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 36,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 36,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 36,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 37,
+      "trial": 1,
+      "status": "valid",
+      "raw_sha256": "cc2496ed1928e69d624ebfd9b38e9200772c0ba2787a41a6ca85542f1d0c4a71",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 37,
+      "trial": 2,
+      "status": "valid",
+      "raw_sha256": "a5ff201f4057e0d23aa83893ee15b734aa5d6e3191e7d2e756d3e850335f9da9",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 37,
+      "trial": 3,
+      "status": "valid",
+      "raw_sha256": "bc646359cccba0b90fdca443bbf23ca283730af65f84486bc92286e09def7880",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 38,
+      "trial": 1,
+      "status": "valid",
+      "raw_sha256": "f18025981a913bad8713280e67d5539504267ed3010c17d91823935177a2cd7f",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 38,
+      "trial": 2,
+      "status": "valid",
+      "raw_sha256": "2e2ce7276ea27b875bfa840212a11e88139e1308bf9c1b7d9d689b78ac8443ed",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 38,
+      "trial": 3,
+      "status": "valid",
+      "raw_sha256": "3878372a2b6250c3635bc9c356f6a4c4002783a230c19a5996f2e282af6ecb14",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 39,
+      "trial": 1,
+      "status": "valid",
+      "raw_sha256": "43197148d265c0dec28e05224ea3f2f7f2b9f6a1b8f613b5247f90b3ce0384f7",
+      "validation_method": "independent_limit_membership_and_ranks"
+    },
+    {
+      "query": 39,
+      "trial": 2,
+      "status": "valid",
+      "raw_sha256": "a0828d6f46244f6655c785fcc20dae0b5be5fd620ca4fad95569c6c45fc4a662",
+      "validation_method": "independent_limit_membership_and_ranks"
+    },
+    {
+      "query": 39,
+      "trial": 3,
+      "status": "valid",
+      "raw_sha256": "eb1a0b8cec7532aa5468812bf72ce0f8a4d6b91e8b88332304f67894c1cdcf9a",
+      "validation_method": "independent_limit_membership_and_ranks"
+    },
+    {
+      "query": 40,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 40,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 40,
+      "trial": 3,
+      "status": "failed"
+    },
+    {
+      "query": 41,
+      "trial": 1,
+      "status": "valid",
+      "raw_sha256": "dc522aa14109eefd38e6f5f26642af3d51bdcbbb90f622babe03cc58df9aa0dd",
+      "validation_method": "independent_limit_membership_and_ranks"
+    },
+    {
+      "query": 41,
+      "trial": 2,
+      "status": "valid",
+      "raw_sha256": "1c09fd57c4adc1529f25bbb41e2e18a40d720e1725b1614398f9650f0a5891dd",
+      "validation_method": "independent_limit_membership_and_ranks"
+    },
+    {
+      "query": 41,
+      "trial": 3,
+      "status": "valid",
+      "raw_sha256": "7860de7bbac6b0e61ff0adc9d6f37b6971f013bf8ffb4db021025ce53f891883",
+      "validation_method": "independent_limit_membership_and_ranks"
+    },
+    {
+      "query": 42,
+      "trial": 1,
+      "status": "valid",
+      "raw_sha256": "2758868e8cdcaad892677f5b1199206bef23be4b850f6660af1d5a51638e584c",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 42,
+      "trial": 2,
+      "status": "valid",
+      "raw_sha256": "c48bd33933916c07e8f43636cf9ba88cd84b21259cc46c801e62ba3c1e071502",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 42,
+      "trial": 3,
+      "status": "valid",
+      "raw_sha256": "560e92b849dfa2a07e17cb532aec060080667991eae95c0d0b9aa45c4f22c76d",
+      "validation_method": "reference_rows"
+    },
+    {
+      "query": 43,
+      "trial": 1,
+      "status": "failed"
+    },
+    {
+      "query": 43,
+      "trial": 2,
+      "status": "failed"
+    },
+    {
+      "query": 43,
+      "trial": 3,
+      "status": "failed"
+    }
+  ],
+  "reference_engine": "DuckDB",
+  "reference_engine_version": "1.5.6",
+  "reference_metadata": {
+    "loaded_rows": 10000000,
+    "source": "Arrow-decoded prefix"
+  },
+  "float_relative_tolerance": 1e-10,
+  "float_absolute_tolerance": 1e-08
+}

@@ -1,0 +1,22 @@
+{
+  "previous_measured_driver": "45c90d9653922968ec2638e6293af791e4172a79",
+  "current_measured_driver": "dd3fbd250505535aef617e840359c76d06d51542",
+  "changed_non_test_go_files": [
+    "go/database.go",
+    "go/flex_key_tags.go",
+    "go/native_join_lookup.go",
+    "go/pkg/duckdb.go",
+    "go/query.go",
+    "go/rowvalue.go",
+    "go/semijoin.go",
+    "go/semijoin_flex_keyed.go"
+  ],
+  "intervening_mainline_commits": [
+    "dd3fbd250505535aef617e840359c76d06d51542 Merge pull request #892 from redis/albert/raw-streaming-888",
+    "5f7f018e5be114e3cdda11f48df1cd69eefd294c Merge pull request #895 from redis/claude/duckdb-guide-two-extensions",
+    "b62726321df7ad1bacf2e7c2b5503dec5661ac7f Merge pull request #894 from redis/claude/duckdb-tag-fmterr",
+    "6061abd315e1a63bd80ff1e8500ac65c8516e567 Merge pull request #886 from redis/claude/issues-675-677-679-757-3568f8",
+    "fa41b637247a122f373be65473fd166b95db16b6 Merge pull request #893 from redis/claude/flex-hash-batch-test"
+  ],
+  "interpretation": "Merged-source historical comparison includes other merged query/Flex changes and a wider upstream client update; it does not isolate the canonical dependency alone."
+}

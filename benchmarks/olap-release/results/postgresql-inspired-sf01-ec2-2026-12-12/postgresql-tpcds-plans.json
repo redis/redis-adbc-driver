@@ -1,0 +1,568 @@
+{
+  "suite": "tpcds",
+  "server": "18.7 (Debian 18.7-1.pgdg13+5)",
+  "queries": {
+    "64": {
+      "default": {
+        "execution_ms": 38.579,
+        "planning_ms": 113.974,
+        "workers": 2,
+        "nodes": {
+          "Incremental Sort": 1,
+          "Aggregate": 2,
+          "Sort": 2,
+          "Nested Loop": 18,
+          "Gather Merge": 1,
+          "Hash Join": 1,
+          "Seq Scan": 2,
+          "Hash": 1,
+          "Index Scan": 13,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1,
+          "Index Only Scan": 3,
+          "CTE Scan": 2
+        },
+        "operators": [
+          {
+            "Node Type": "Incremental Sort",
+            "Actual Rows": 0.0,
+            "Actual Loops": 1,
+            "Plan Rows": 2,
+            "Actual Total Time": 38.085
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 0.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 38.038
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 0.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 38.037
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 1712.0,
+            "Actual Loops": 1,
+            "Plan Rows": 26,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 35.167
+          },
+          {
+            "Node Type": "Gather Merge",
+            "Actual Rows": 14416.0,
+            "Actual Loops": 1,
+            "Plan Rows": 78,
+            "Workers Launched": 2,
+            "Actual Total Time": 29.567
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 4805.33,
+            "Actual Loops": 3,
+            "Plan Rows": 32,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 23.437
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "item_i_item_sk_idx",
+            "Relation Name": "item",
+            "Actual Rows": 0.0,
+            "Actual Loops": 1712,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "store_returns_sr_item_sk_idx",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 16,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "store_sales_ss_item_sk_idx",
+            "Relation Name": "store_sales",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "household_demographics_hd_demo_sk_idx",
+            "Relation Name": "household_demographics",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "customer_address_ca_address_sk_idx",
+            "Relation Name": "customer_address",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date_dim_d_date_sk_idx",
+            "Relation Name": "date_dim",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "customer_demographics_cd_demo_sk_idx",
+            "Relation Name": "customer_demographics",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "store_s_store_sk_idx",
+            "Relation Name": "store",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "customer_c_customer_sk_idx",
+            "Relation Name": "customer",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 55.546,
+        "planning_ms": 81.104,
+        "workers": 0,
+        "nodes": {
+          "Incremental Sort": 1,
+          "Aggregate": 2,
+          "Sort": 2,
+          "Nested Loop": 18,
+          "Hash Join": 1,
+          "Seq Scan": 2,
+          "Hash": 1,
+          "Index Scan": 13,
+          "Bitmap Heap Scan": 1,
+          "Bitmap Index Scan": 1,
+          "Index Only Scan": 3,
+          "CTE Scan": 2
+        },
+        "operators": [
+          {
+            "Node Type": "Incremental Sort",
+            "Actual Rows": 0.0,
+            "Actual Loops": 1,
+            "Plan Rows": 2,
+            "Actual Total Time": 55.248
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 0.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 55.228
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 0.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 55.227
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 1712.0,
+            "Actual Loops": 1,
+            "Plan Rows": 26,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 52.639
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 14416.0,
+            "Actual Loops": 1,
+            "Plan Rows": 78,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 46.819
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "item_i_item_sk_idx",
+            "Relation Name": "item",
+            "Actual Rows": 0.0,
+            "Actual Loops": 1712,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001
+          },
+          {
+            "Node Type": "Bitmap Index Scan",
+            "Index Name": "store_returns_sr_item_sk_idx",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 16,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "store_sales_ss_item_sk_idx",
+            "Relation Name": "store_sales",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "household_demographics_hd_demo_sk_idx",
+            "Relation Name": "household_demographics",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "customer_address_ca_address_sk_idx",
+            "Relation Name": "customer_address",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date_dim_d_date_sk_idx",
+            "Relation Name": "date_dim",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "customer_demographics_cd_demo_sk_idx",
+            "Relation Name": "customer_demographics",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "store_s_store_sk_idx",
+            "Relation Name": "store",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "customer_c_customer_sk_idx",
+            "Relation Name": "customer",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date_dim_d_date_sk_idx",
+            "Relation Name": "date_dim",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.0
+          }
+        ]
+      }
+    },
+    "72": {
+      "default": {
+        "execution_ms": 102.975,
+        "planning_ms": 37.785,
+        "workers": 1,
+        "nodes": {
+          "Limit": 1,
+          "Sort": 2,
+          "Aggregate": 1,
+          "Nested Loop": 10,
+          "Gather Merge": 1,
+          "Seq Scan": 2,
+          "Index Scan": 9,
+          "Memoize": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 49.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 102.813
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 49.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 102.748
+          },
+          {
+            "Node Type": "Gather Merge",
+            "Actual Rows": 53.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Workers Launched": 1,
+            "Actual Total Time": 101.791
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 26.5,
+            "Actual Loops": 2,
+            "Plan Rows": 1,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 96.878
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "catalog_sales_cs_sold_date_sk_idx",
+            "Relation Name": "catalog_sales",
+            "Actual Rows": 78.16,
+            "Actual Loops": 365,
+            "Plan Rows": 78,
+            "Actual Total Time": 0.017
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "household_demographics_hd_demo_sk_idx",
+            "Relation Name": "household_demographics",
+            "Actual Rows": 0.18,
+            "Actual Loops": 28527,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "customer_demographics_cd_demo_sk_idx",
+            "Relation Name": "customer_demographics",
+            "Actual Rows": 0.22,
+            "Actual Loops": 5017,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "inventory_inv_item_sk_idx",
+            "Relation Name": "inventory",
+            "Actual Rows": 8.68,
+            "Actual Loops": 1123,
+            "Plan Rows": 44,
+            "Actual Total Time": 0.104
+          },
+          {
+            "Node Type": "Memoize",
+            "Actual Rows": 1.0,
+            "Actual Loops": 9747,
+            "Plan Rows": 1,
+            "Cache Hits": 4734,
+            "Cache Misses": 261,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date_dim_d_date_sk_idx",
+            "Relation Name": "date_dim",
+            "Actual Rows": 1.0,
+            "Actual Loops": 522,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "warehouse_w_warehouse_sk_idx",
+            "Relation Name": "warehouse",
+            "Actual Rows": 1.0,
+            "Actual Loops": 53,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "item_i_item_sk_idx",
+            "Relation Name": "item",
+            "Actual Rows": 1.0,
+            "Actual Loops": 53,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.004
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date_dim_d_date_sk_idx",
+            "Relation Name": "date_dim",
+            "Actual Rows": 1.0,
+            "Actual Loops": 53,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "catalog_returns_cr_item_sk_idx",
+            "Relation Name": "catalog_returns",
+            "Actual Rows": 0.16,
+            "Actual Loops": 50,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.01
+          }
+        ]
+      },
+      "serial": {
+        "execution_ms": 177.925,
+        "planning_ms": 27.709,
+        "workers": 0,
+        "nodes": {
+          "Limit": 1,
+          "Sort": 2,
+          "Aggregate": 1,
+          "Nested Loop": 10,
+          "Seq Scan": 3,
+          "Index Scan": 8,
+          "Memoize": 1
+        },
+        "operators": [
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 49.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 177.77
+          },
+          {
+            "Node Type": "Aggregate",
+            "Actual Rows": 49.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Partial Mode": "Simple",
+            "Actual Total Time": 177.704
+          },
+          {
+            "Node Type": "Sort",
+            "Actual Rows": 50.0,
+            "Actual Loops": 1,
+            "Plan Rows": 1,
+            "Sort Method": "quicksort",
+            "Actual Total Time": 177.671
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "catalog_sales_cs_sold_date_sk_idx",
+            "Relation Name": "catalog_sales",
+            "Actual Rows": 78.16,
+            "Actual Loops": 365,
+            "Plan Rows": 78,
+            "Actual Total Time": 0.015
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "household_demographics_hd_demo_sk_idx",
+            "Relation Name": "household_demographics",
+            "Actual Rows": 0.18,
+            "Actual Loops": 28527,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.001
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "customer_demographics_cd_demo_sk_idx",
+            "Relation Name": "customer_demographics",
+            "Actual Rows": 0.22,
+            "Actual Loops": 5017,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "inventory_inv_item_sk_idx",
+            "Relation Name": "inventory",
+            "Actual Rows": 8.68,
+            "Actual Loops": 1123,
+            "Plan Rows": 44,
+            "Actual Total Time": 0.093
+          },
+          {
+            "Node Type": "Memoize",
+            "Actual Rows": 1.0,
+            "Actual Loops": 9747,
+            "Plan Rows": 1,
+            "Cache Hits": 9486,
+            "Cache Misses": 261,
+            "Actual Total Time": 0.0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date_dim_d_date_sk_idx",
+            "Relation Name": "date_dim",
+            "Actual Rows": 1.0,
+            "Actual Loops": 261,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.002
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "item_i_item_sk_idx",
+            "Relation Name": "item",
+            "Actual Rows": 1.0,
+            "Actual Loops": 53,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.003
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "date_dim_d_date_sk_idx",
+            "Relation Name": "date_dim",
+            "Actual Rows": 1.0,
+            "Actual Loops": 53,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.003
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "catalog_returns_cr_item_sk_idx",
+            "Relation Name": "catalog_returns",
+            "Actual Rows": 0.16,
+            "Actual Loops": 50,
+            "Plan Rows": 1,
+            "Actual Total Time": 0.016
+          }
+        ]
+      }
+    }
+  }
+}

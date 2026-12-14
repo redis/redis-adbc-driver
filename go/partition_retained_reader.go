@@ -178,7 +178,7 @@ func (r *retainedReader) closeLocked() {
 	r.manifest = nil
 	r.store = nil
 	if r.transport != nil {
-		r.transport.finish()
+		r.transport.finishWith(r.err)
 	}
 }
 func (r *retainedReader) closeWith(err error) {

@@ -122,7 +122,7 @@ func (p *snapshotImportSpool) mutate(ctx context.Context, command, key string, a
 	for _, arg := range args {
 		bytes += len(fmt.Sprint(arg))
 	}
-	if bytes > snapshotMaxBytes || len(args) > 2 && bytes > snapshotWriteBatchBytes {
+	if bytes > p.store.rowCallBytes() || len(args) > 2 && bytes > snapshotWriteBatchBytes {
 		return errorf(adbc.StatusIO, "import journal page exceeds byte limit")
 	}
 	physical, err := resolveSnapshotMetadata(ctx, key[len(metaPrefix):], true, command)
@@ -215,7 +215,11 @@ func (p *snapshotImportSpool) apply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if n, err := p.store.client.ZCard(ctx, directory).Result(); err != nil || n != count {
+	n, err := p.store.client.ZCard(ctx, directory).Result()
+	if err != nil {
+		return wrapRedis(err, "failed to read the import journal directory")
+	}
+	if n != count {
 		return errorf(adbc.StatusIO, "import journal directory is incomplete")
 	}
 	min := "-"

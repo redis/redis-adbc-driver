@@ -39,8 +39,8 @@ func TestSnapshotForegroundPublicationStageProfile(t *testing.T) {
 				t.Fatal(err)
 			}
 			profile := &compactionPhaseProfile{phases: map[string]*compactionProfilePhase{}}
-			s.client.AddHook(profile)
-			s.client.AddHook(guard)
+			addTestHook(s.client, profile)
+			addTestHook(s.client, guard)
 			phase := func(name string, run func()) {
 				t.Helper()
 				profile.mu.Lock()

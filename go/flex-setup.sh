@@ -24,8 +24,46 @@
 #
 #   ./flex-setup.sh; source build/flex-test.env
 #   docker compose --profile flex down redis-flex  # removes the cluster
+#
+# A second checkout on the same Docker daemon selects its own fixture with
+# COMPOSE_PROJECT_NAME, FLEX_CONTAINER_NAME and FLEX_API_PORT/FLEX_DB_PORT; setup
+# refuses a fixture that another checkout or Compose project owns.
 set -euo pipefail
 cd "$(dirname "$0")"
+for tool in docker curl jq openssl python3; do
+    command -v "$tool" >/dev/null || { echo "Required tool not found: $tool" >&2; exit 1; }
+done
+
+# Compose's default project name is just "go" across all repository worktrees,
+# and the container name is global to the Docker daemon, even for a stopped
+# container. Refuse another checkout's (or another Compose project's) fixture
+# before generating/replacing trust material or changing its database. Labels
+# are read-only ownership evidence.
+container_name=${FLEX_CONTAINER_NAME:-redis-adbc-flex}
+project=$(docker compose --profile flex config --format json | jq -er .name)
+refuse_fixture() {
+    echo "Refusing Redis Flex container $1: it is owned by another checkout or Compose project, or its ownership is unverifiable. Select a dedicated COMPOSE_PROJECT_NAME, FLEX_CONTAINER_NAME and FLEX_API_PORT/FLEX_DB_PORT." >&2
+    exit 1
+}
+owned_fixture() { # container
+    local labels
+    labels=$(docker inspect --format '{{json .Config.Labels}}' "$1") || return 1
+    python3 - "$PWD" "$project" "$labels" <<'PYOWNER'
+from pathlib import Path
+import json, sys
+here, project, labels = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]) or {}
+owner = labels.get("com.docker.compose.project.working_dir", "")
+sys.exit(0 if owner and Path(here).resolve() == Path(owner).resolve()
+         and labels.get("com.docker.compose.project") == project
+         and labels.get("com.docker.compose.service") == "redis-flex" else 1)
+PYOWNER
+}
+for fixture_id in $(docker compose --profile flex ps --all --quiet redis-flex); do
+    owned_fixture "$fixture_id" || refuse_fixture "$fixture_id"
+done
+if docker container inspect "$container_name" >/dev/null 2>&1; then
+    owned_fixture "$container_name" || refuse_fixture "$container_name"
+fi
 
 api_port=${FLEX_API_PORT:-9443}
 db_port=${FLEX_DB_PORT:-12000}
@@ -68,45 +106,69 @@ wait_for() { # what, command...
 	exit 1
 }
 
-FLEX_API_PORT=$api_port FLEX_DB_PORT=$db_port docker compose --profile flex up --detach --wait redis-flex >&2
+FLEX_CONTAINER_NAME=$container_name FLEX_API_PORT=$api_port FLEX_DB_PORT=$db_port docker compose --profile flex up --detach --wait redis-flex >&2
 
 # Before the cluster exists the API rejects credentials; afterwards it may
 # require them.
 state() {
-	{ curl -sSk "$api/bootstrap" | jq -er .bootstrap_status.state 2>/dev/null; } ||
-		call "$api/bootstrap" | jq -r .bootstrap_status.state
+	{ curl -sSk --connect-timeout 5 --max-time 10 "$api/bootstrap" | jq -er '.bootstrap_status.state // empty' 2>/dev/null; } ||
+		call --connect-timeout 5 --max-time 10 -f "$api/bootstrap" | jq -er '.bootstrap_status.state // empty'
 }
-if [ "$(state)" = idle ]; then
-	echo "creating the cluster (flash in /var/opt/redislabs/flash)" >&2
-	jq -n --arg user "$admin_user" --arg pass "$admin_pass" '{
-		action: "create_cluster",
-		cluster: {name: "cluster.local"},
-		node: {
-			bigstore_enabled: true,
-			paths: {
-				persistent_path: "/var/opt/redislabs/persist",
-				ephemeral_path: "/var/opt/redislabs/tmp",
-				bigstore_path: "/var/opt/redislabs/flash"
-			}
-		},
-		credentials: {username: $user, password: $pass}
-	}' | curl -sSkf -H 'Content-Type: application/json' -X POST "$api/bootstrap/create_cluster" -d @- >/dev/null
-fi
+# The container is healthy before its API answers (the healthcheck accepts
+# any HTTP reply, a 503 included), so the state is read until it can be, and
+# an idle node is asked to create the cluster then, as software-setup.sh does,
+# rather than once before the API is up.
+requested=
 bootstrapped() {
 	local s
-	s=$(state)
-	if [ "$s" = failed ]; then
+	s=$(state) || return 1
+	case $s in
+	completed) call -f -o /dev/null "$api/cluster" ;;
+	failed)
 		call "$api/bootstrap" | jq .bootstrap_status >&2
 		exit 1
-	fi
-	[ "$s" = completed ] && call -f -o /dev/null "$api/cluster"
+		;;
+	idle)
+		if [ -z "$requested" ]; then
+			echo "creating the cluster (flash in /var/opt/redislabs/flash)" >&2
+			jq -n --arg user "$admin_user" --arg pass "$admin_pass" '{
+				action: "create_cluster",
+				cluster: {name: "cluster.local"},
+				node: {
+					bigstore_enabled: true,
+					paths: {
+						persistent_path: "/var/opt/redislabs/persist",
+						ephemeral_path: "/var/opt/redislabs/tmp",
+						bigstore_path: "/var/opt/redislabs/flash"
+					}
+				},
+				credentials: {username: $user, password: $pass}
+			}' | curl -sSkf -H 'Content-Type: application/json' -X POST "$api/bootstrap/create_cluster" -d @- >/dev/null &&
+				requested=1
+		fi
+		return 1
+		;;
+	*) return 1 ;;
+	esac
 }
 wait_for "the cluster" bootstrapped
-# Use a locally trusted proxy certificate, with hostname verification enabled.
-jq -n --rawfile cert "$tls_dir/ca.pem" --rawfile key "$tls_dir/server.key" \
-    '{certificates: [{name: "proxy", certificate: $cert, key: $key}]}' | \
-    call -f -X PUT "$api/cluster/certificates" -d @- >/dev/null
-
+# Use a locally trusted proxy and management API certificate, with hostname
+# verification enabled: the ACL tests create users through the API when
+# REDIS_SOFTWARE_API names this fixture, as software-setup.sh's does. A reused
+# fixture already has the desired public certificates. Avoid an unnecessary
+# reload (and a management response that can hang during it): only the PUT,
+# which is idempotent, is retried. Never print the certificate response: it
+# also contains private key material.
+if ! call -f "$api/cluster/certificates" | jq -e --rawfile cert "$tls_dir/ca.pem" \
+    '[.proxy_cert, .api_cert] | all((. // "" | gsub("\\s"; "")) == ($cert | gsub("\\s"; "")))' >/dev/null; then
+    jq -n --rawfile cert "$tls_dir/ca.pem" --rawfile key "$tls_dir/server.key" \
+        '{certificates: [{name: "proxy", certificate: $cert, key: $key}, {name: "api", certificate: $cert, key: $key}]}' | \
+        call -f --connect-timeout 5 --max-time 10 --retry 5 --retry-delay 1 --retry-max-time 30 --retry-all-errors \
+            -X PUT "$api/cluster/certificates" -d @- >/dev/null
+fi
+# Prove the API trust before continuing, for a reused fixture too.
+verified_api() { curl -s --connect-timeout 5 --max-time 10 --cacert "$tls_dir/ca.pem" -u "$admin_user:$admin_pass" -o /dev/null -f "$api/cluster"; }
+wait_for 'management API certificate' verified_api
 
 uid=$(call -f "$api/bdbs" | jq --arg name "$db_name" '[.[] | select(.name == $name) | .uid][0] // empty')
 if [ -z "$uid" ]; then

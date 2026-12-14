@@ -1,0 +1,1 @@
+{"driver": "/opt/adbc/repo/go/build/libadbc_driver_redis.so", "namespace": "clickbench_b8a142fb836c", "sql": "SELECT 1, URL, COUNT(*) AS c FROM hits GROUP BY 1, URL ORDER BY c DESC LIMIT 10;", "storage": "flex", "query_workers": null, "output": "/mnt/nvme/work/results/run-raw/q35-1.json"}

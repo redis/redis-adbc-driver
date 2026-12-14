@@ -20,7 +20,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Test harness
         run: make -C go pgdiff-test
       - name: Start test Redis
@@ -44,7 +44,7 @@ jobs:
           fi
       - name: Publish comparison report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: pgdiff-report
           path: |

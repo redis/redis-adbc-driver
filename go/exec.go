@@ -16,6 +16,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -28,15 +29,19 @@ import (
 
 // executor runs parsed statements against a store.
 type executor struct {
-	rbac               *rbacManager
-	gpuRequested       bool
-	cudaDevice         int
-	gpuMetrics         *gpuMetrics
-	gpu                *cudaPredicate
-	dmlSnapshots       map[string]*tableMeta
-	dmlRunning         map[*CTE]bool
-	identityOverride   string
-	store              *store
+	arrowSearchTable *tableMeta // statement-local application index binding
+	rbac             *rbacManager
+	gpuRequested     bool
+	cudaDevice       int
+	gpuMetrics       *gpuMetrics
+	gpu              *cudaPredicate
+	dmlSnapshots     map[string]*tableMeta
+	dmlRunning       map[*CTE]bool
+	identityOverride string
+	store            *store
+	// liveSources reads the managed and temporary FROM items of a live write
+	// (set only on the isolated live executor; see liveManagedSources).
+	liveSources        *liveManagedSources
 	retained           *retainedExecution
 	partitionNamespace string
 	// A validated live capability resolves its one captured foreign copy
@@ -58,6 +63,10 @@ type executor struct {
 	diagnostics      *executionDiagnostics
 	truncateAdopted  bool
 	rekey            bool // RENAME TO also moves the rows (see rekey.go)
+	// numericResult is adbc.redis.unconstrained_numeric: the type of
+	// top-level unconstrained NUMERIC result columns, or unset (see
+	// unconstrained_numeric.go).
+	numericResult ColType
 
 	// Per-statement state (see bind.go).
 	cache      *execCache
@@ -70,10 +79,21 @@ type executor struct {
 	// cteLevel[i] is the number of scopes when ctes[i] was pushed: the
 	// level of its query, whose enclosing scopes its CTEs see.
 	cteLevel []int
-	now      time.Time // CURRENT_TIMESTAMP etc., fixed per statement
+	// ctePush holds, while a SELECT's FROM items are resolved, the WHERE
+	// conjuncts each CTE reference among them can evaluate (cte_pushdown.go).
+	ctePush map[*TableName]*ctePushdown
+	// unionAggregateFrom is the derived UNION ALL that the SELECT being planned
+	// aggregates over as its only FROM item (streamedUnion).
+	unionAggregateFrom       *SelectStmt
+	arrowJoinAggregateFrom   *SelectStmt
+	arrowPrefixAggregateFrom *SelectStmt
+	now                      time.Time // CURRENT_TIMESTAMP etc., fixed per statement
 	// noTemp stops unqualified names from resolving to temporary objects
 	// (inside permanent views).
-	noTemp bool
+	noTemp             bool
+	orderedPrefixFrom  *SelectStmt // derived window that may serve a small ordered limit
+	orderedPrefixInput *SelectStmt // optional projected FULL join supplying that window
+	compactPrefixArms  [2]*CTE     // single-use grouped SUM arms of that FULL join
 	// returning is the RETURNING list of the INSERT, UPDATE, DELETE or
 	// MERGE being run (see returning.go).
 	returning *returning
@@ -119,46 +139,55 @@ func invalidArg(err error) error {
 // always the temporary one.
 func (e *executor) resolveTable(t TableName) (string, string, error) {
 
-	if (t.Schema == foreignSchema || t.Schema == "" && e.schema == foreignSchema) && !e.store.foreignIndexes &&
-		(e.partitionForeignTable == "" || t.Name != e.partitionForeignTable) {
-		return "", "", tableNotFound(foreignSchema, t.Name)
+	catalog := t.Catalog
+	if catalog == "" {
+		catalog = e.currentCatalog()
+	}
+	if err := validateCatalogName(catalog); err != nil {
+		return "", "", err
+	}
+	if err := validateLogicalSchema(t.Schema); err != nil {
+		return "", "", err
 	}
 	schema := t.Schema
-	if t.Catalog != "" && t.Catalog != catalogName {
-		if schema == "" {
-			schema = e.schema
-		}
-		return "", "", tableNotFound(schema, t.Name)
+	if schema == "" {
+		schema = logicalSchema(e.schema)
 	}
-	switch {
-	case schema == "":
-		if !e.noTemp && e.store.isTempObject(t.Name) {
+	if catalog != catalogName && (isTempAlias(schema) || isTempSchema(schema) || schema == liveSchema || schema == foreignSchema) {
+		return "", "", errorf(adbc.StatusNotImplemented, "temporary, live and foreign schemas require the redis catalog")
+	}
+	if catalog == catalogName {
+		if (schema == foreignSchema) && !e.store.foreignIndexes && (e.partitionForeignTable == "" || t.Name != e.partitionForeignTable) {
+			return "", "", tableNotFound(schema, t.Name)
+		}
+		if t.Schema == "" && !e.noTemp && e.store.isTempObject(t.Name) {
 			e.markTemp()
 			return e.store.tempSchema(), t.Name, nil
 		}
-		return e.schema, t.Name, nil
-	case isTempAlias(schema):
-		e.markTemp()
-		return e.store.tempSchema(), t.Name, nil
-	case isTempSchema(schema):
-		// Temporary schemas are only reachable as pg_temp by their owner.
-		return "", "", stateErrorf(stateUndefinedTable, "table %q.%q does not exist", schema, t.Name)
+		if isTempAlias(schema) {
+			e.markTemp()
+			return e.store.tempSchema(), t.Name, nil
+		}
+		if isTempSchema(schema) {
+			return "", "", tableNotFound(schema, t.Name)
+		}
 	}
-	return schema, t.Name, nil
+	return catalogSchema(catalog, schema), t.Name, nil
 }
-
-// resolveCreate returns the schema and name of a table or view being
-// created: the connection's temporary schema (created on first use) for
-// CREATE TEMP and for pg_temp.<name>, otherwise the given or current schema.
-// Unlike resolveTable, an unqualified name never means a temporary object.
 func (e *executor) resolveCreate(ctx context.Context, t TableName, temporary bool) (string, string, error) {
-	if t.Catalog != "" && t.Catalog != catalogName {
-		return "", "", errorf(adbc.StatusNotFound, "catalog %q does not exist", t.Catalog)
+	catalog, err := e.targetCatalog(ctx, t.Catalog)
+	if err != nil {
+		return "", "", err
+	}
+	if err := validateLogicalSchema(t.Schema); err != nil {
+		return "", "", err
 	}
 	if temporary || isTempAlias(t.Schema) {
+		if catalog != catalogName {
+			return "", "", errorf(adbc.StatusNotImplemented, "temporary objects require the redis catalog")
+		}
 		if t.Schema != "" && !isTempAlias(t.Schema) {
-			return "", "", errorf(adbc.StatusInvalidArgument,
-				"cannot create a temporary table or view in schema %q (temporary objects are in pg_temp)", t.Schema)
+			return "", "", errorf(adbc.StatusInvalidArgument, "cannot create a temporary table or view in schema %q (temporary objects are in pg_temp)", t.Schema)
 		}
 		schema, err := e.store.ensureTempSchema(ctx)
 		return schema, t.Name, err
@@ -168,9 +197,12 @@ func (e *executor) resolveCreate(ctx context.Context, t TableName, temporary boo
 	}
 	schema := t.Schema
 	if schema == "" {
-		schema = e.schema
+		schema = logicalSchema(e.schema)
 	}
-	return schema, t.Name, nil
+	if catalog != catalogName && (schema == liveSchema || schema == foreignSchema) {
+		return "", "", errorf(adbc.StatusNotImplemented, "live and foreign objects require the redis catalog")
+	}
+	return catalogSchema(catalog, schema), t.Name, nil
 }
 
 // markTemp records that the statement being planned refers to a temporary
@@ -182,7 +214,7 @@ func (e *executor) markTemp() {
 }
 
 func (e *executor) loadTable(ctx context.Context, t TableName) (*tableMeta, error) {
-	schema, name, err := e.resolveTable(t)
+	schema, name, err := e.resolveCatalogTable(ctx, t)
 	if err != nil {
 		return nil, err
 	}
@@ -205,13 +237,29 @@ func (e *executor) loadTable(ctx context.Context, t TableName) (*tableMeta, erro
 		}
 	}
 	meta, err := e.store.getTable(ctx, schema, name)
+	if _, managed := err.(liveManagedSourceError); managed && e.liveSources != nil {
+		// A live write's managed or temporary source, read under its own
+		// read snapshot by the parent executor (see liveManagedSources).
+		return e.liveSources.load(ctx, t)
+	}
 	if err == nil {
 		meta, err = e.store.pinMatview(ctx, meta)
 	}
 	if err == nil && meta.Adopted && !meta.KeyRows {
 		return nil, errAdoptedByRowID(meta)
 	}
-	if err == nil && meta.AppIndex {
+	if err == nil {
+		// Discovery leaves a registration in the other ownership mode alone;
+		// only the statements that name it fail (#811).
+		if modeErr := e.store.foreignModeError(meta); modeErr != nil {
+			return nil, modeErr
+		}
+	}
+	if err == nil && meta.AppIndex && !(meta.Unmanaged && snapshotOf(ctx) != nil) {
+		// getTable just checked the live unmanaged index definition and applied
+		// its attributes under this catalog pin. Do not repeat that same
+		// FT.INFO before execution. Every new statement still validates it;
+		// no application-owned definition or values are cached across pins.
 		if err := e.store.loadAppIndex(ctx, meta); err != nil {
 			return nil, err
 		}
@@ -241,7 +289,22 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 	}
 
 	if e.store != nil && e.store.snapshots && snapshotOf(ctx) == nil {
-		return e.executeSnapshot(ctx, ps, params, paramTypes, so)
+		if handled, result, err := e.tryLiveDDL(ctx, ps); handled {
+			return result, err
+		}
+		if handled, result, err := e.tryLiveWrite(ctx, ps, params, paramTypes); handled {
+			return result, err
+		}
+		result, err := e.executeSnapshot(ctx, ps, params, paramTypes, so)
+		if errors.As(err, new(liveWriteRoute)) {
+			// The managed write target is a table in a named live schema.
+			// Nothing was planned or executed under the released managed pin.
+			return e.runLiveWrite(ctx, ps, params, paramTypes)
+		}
+		return result, err
+	}
+	if err := e.validateCurrentCatalog(ctx); err != nil {
+		return execResult{}, err
 	}
 	if e.retained != nil {
 		if _, ok := ps.Stmt.(*SelectStmt); !ok {
@@ -308,6 +371,7 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 		if err != nil {
 			return execResult{}, err
 		}
+		e.declareNumericResult(plan)
 		if so != nil && (plan.streamable() || so.required && plan.distinctStreamable()) {
 			return e.streamSelect(ctx, plan, params, so)
 		}
@@ -343,6 +407,9 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 	case *DropIndexStmt:
 		return execResult{affected: -1}, e.runDropIndex(ctx, st)
 	case *CreateTableStmt:
+		if len(st.Options) > 0 {
+			return execResult{}, stateErrorf(stateFeatureNotSupported, "CREATE TABLE … WITH (…) storage parameters are supported only for live tables")
+		}
 		if st.AsSelect != nil {
 			n, err := e.runCreateTableAs(ctx, st)
 			return execResult{affected: n}, err
@@ -370,10 +437,32 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 		return execResult{affected: -1}, e.runCreateView(ctx, st, ps.NumParams)
 	case *DropViewStmt:
 		return execResult{affected: -1}, e.runDropObjects(ctx, append([]TableName{st.Name}, st.Names...), st.IfExists, true)
+	case *CreateCatalogStmt:
+		return execResult{affected: -1}, e.store.createCatalog(ctx, st.Name, st.IfNotExists)
+	case *DropCatalogStmt:
+		if st.Name == e.currentCatalog() {
+			return execResult{}, errorf(adbc.StatusInvalidState, "cannot drop the current catalog")
+		}
+		return execResult{affected: -1}, e.store.dropCatalog(ctx, st.Name, st.IfExists, st.Cascade)
 	case *CreateSchemaStmt:
-		return execResult{affected: -1}, e.store.createSchema(ctx, st.Name, st.IfNotExists)
+		if e.store.schemaOwnershipLive {
+			return execResult{}, errorf(adbc.StatusNotImplemented, "%s=live requires %s=true on a statement-snapshot connection in the redis catalog", OptionStringSchemaOwnership, OptionStringLiveTables)
+		}
+		// createSchema refuses pg_ names, including pg_catalog and pg_temp.
+		if e.currentCatalog() != catalogName && (st.Name == liveSchema || st.Name == foreignSchema || st.Name == infoSchema) {
+			return execResult{}, errorf(adbc.StatusInvalidArgument, "reserved schema name")
+		}
+		if err := validateLogicalSchema(st.Name); err != nil {
+			return execResult{}, err
+		}
+		return execResult{affected: -1}, e.store.createSchema(ctx, catalogSchema(e.currentCatalog(), st.Name), st.IfNotExists)
 	case *DropSchemaStmt:
-		return execResult{affected: -1}, e.store.dropSchema(ctx, st.Name, st.IfExists, st.Cascade)
+		if err := validateLogicalSchema(st.Name); err != nil {
+			return execResult{}, err
+		}
+		return execResult{affected: -1}, e.store.dropSchema(ctx, catalogSchema(e.currentCatalog(), st.Name), st.IfExists, st.Cascade)
+	case *AlterSchemaStmt:
+		return execResult{}, e.alterSchemaUnsupported(ctx, st)
 	case *TruncateStmt:
 		return execResult{affected: -1}, e.runTruncate(ctx, st)
 	case *CommentStmt:
@@ -394,6 +483,11 @@ func (e *executor) execute(ctx context.Context, ps ParsedStmt, params []Value, p
 func (e *executor) fitResult(res execResult, err error) (execResult, error) {
 	if err != nil || !res.isQuery {
 		return res, err
+	}
+	// RETURNING columns with adbc.redis.unconstrained_numeric; a SELECT's
+	// plan already has the declared type.
+	if err := e.declareNumericRows(&res); err != nil {
+		return execResult{}, err
 	}
 	// A cached plan retains declared types; resolving one execution's values
 	// must not freeze its scale for another bound parameter row.
@@ -454,7 +548,7 @@ func (e *executor) runTruncate(ctx context.Context, st *TruncateStmt) error {
 	var metas []*tableMeta
 	seen := map[string]bool{}
 	for _, t := range st.Tables {
-		schema, name, err := e.resolveTable(t)
+		schema, name, err := e.resolveCatalogTable(ctx, t)
 		if err != nil {
 			return err
 		}
@@ -531,12 +625,12 @@ func (e *executor) runCreateTable(ctx context.Context, st *CreateTableStmt) erro
 	if err != nil {
 		return err
 	}
-	meta := &tableMeta{Schema: schema, Name: name, Comment: st.Comment}
+	meta := &tableMeta{DeclarationEpoch: snapshotID(), Schema: schema, Name: name, Comment: st.Comment}
 	noIndex := map[string]bool{}
 	for _, c := range defs {
 		col := columnMeta{Identity: c.Identity, Sequence: c.Sequence, Name: c.Name, Type: c.Type, Nullable: !c.NotNull, Comment: c.Comment}
 		if c.Default != nil {
-			if col.Default, _, err = e.checkDefault(ctx, c); err != nil {
+			if col.Default, err = e.checkDefault(ctx, c); err != nil {
 				return err
 			}
 		}
@@ -553,6 +647,13 @@ func (e *executor) runCreateTable(ctx context.Context, st *CreateTableStmt) erro
 		return err
 	})
 	if err != nil {
+		return err
+	}
+	refs, err := e.declarationReferences(ctx, meta, st.Declarations)
+	if err != nil {
+		return err
+	}
+	if err = addDeclarations(meta, st.Declarations, refs, nil); err != nil {
 		return err
 	}
 	keep, err = e.store.createTable(ctx, meta, st.IfNotExists)
@@ -593,7 +694,7 @@ func (e *executor) runCreateTableAs(ctx context.Context, st *CreateTableStmt) (i
 	if err != nil {
 		return 0, err
 	}
-	meta := &tableMeta{Schema: schema, Name: name}
+	meta := &tableMeta{DeclarationEpoch: snapshotID(), Schema: schema, Name: name}
 	cols := plan.columns()
 	resolveNumericColumns(cols, rows)
 	for j, c := range cols {
@@ -763,6 +864,9 @@ func (e *executor) runInsert(ctx context.Context, st *InsertStmt, params []Value
 				return 0, err
 			}
 		}
+		if err := defs.planInsert(targets, exprs, false, st.Override); err != nil {
+			return 0, err
+		}
 		row, err := insertRow(env, meta, defs, checks, targets, exprs)
 		if err != nil {
 			return 0, err
@@ -872,11 +976,14 @@ func (e *executor) insertSelect(ctx context.Context, st *InsertStmt, meta *table
 			return 0, err
 		}
 	}
+	defs := e.columnDefaults(ctx, meta)
+	if err := defs.planInsert(targets, nil, true, st.Override); err != nil {
+		return 0, err
+	}
 	results, err := e.runSelect(ctx, plan, e.params)
 	if err != nil {
 		return 0, err
 	}
-	defs := e.columnDefaults(ctx, meta)
 	checks, err := e.tableChecks(ctx, meta)
 	if err != nil {
 		return 0, err
@@ -951,8 +1058,9 @@ type selectPlan struct {
 	setop *setOpPlan
 	// windows are the window function calls (SELECT list, ORDER BY,
 	// QUALIFY); qualify is the QUALIFY predicate with aliases resolved.
-	windows []windowCall
-	qualify Expr
+	windows     []windowCall
+	qualify     Expr
+	boundedRank *boundedRankPlan
 	// distinct removes duplicate output rows (SELECT DISTINCT). With
 	// distinctOn, rows are kept per DISTINCT ON key instead: the first row
 	// of each key in ORDER BY order (see runDistinct).
@@ -978,17 +1086,6 @@ type selectPlan struct {
 // windowed reports whether the query computes window functions (or
 // filters with QUALIFY) before its ORDER BY and LIMIT.
 func (p *selectPlan) windowed() bool { return len(p.windows) > 0 || p.qualify != nil }
-
-// withoutFrom reports whether the query has no FROM clause.
-func (p *selectPlan) withoutFrom() bool {
-	switch {
-	case p.setop != nil:
-		return false
-	case p.grouping != nil:
-		return p.grouping.base.meta == nil
-	}
-	return p.meta == nil
-}
 
 func (p *selectPlan) columns() []resultColumn {
 	cols := make([]resultColumn, len(p.items))
@@ -1018,6 +1115,9 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		return nil, err
 	}
 	defer pop()
+	savedPush := e.ctePush
+	e.ctePush = ctePushdowns(sel)
+	defer func() { e.ctePush = savedPush }()
 	if err := e.resolvePagination(ctx, sel); err != nil {
 		return nil, err
 	}
@@ -1043,6 +1143,15 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		}
 	}
 	noInput := e.neverTrue(ctx, sel.Where)
+	emptyJoin := false
+	if !noInput {
+		var err error
+		emptyJoin, err = e.earlyEmptyJoin(ctx, sel)
+		if err != nil {
+			return nil, err
+		}
+		noInput = emptyJoin
+	}
 	fromOnly := e.planningOnly(noInput)
 	var types map[string]ColType
 	var rels []relation
@@ -1050,14 +1159,32 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 	if len(sel.Joins) > 0 || sel.FromGroup != nil || sel.FromFunc != nil || sel.FromLateral || sel.FromColumns != nil {
 		// Table functions, LATERAL items and column aliases are handled by
 		// the join executor, even for a single FROM item.
-		joined, jrels, plan2, err := e.planJoin(ctx, sel)
+		savedArrowJoin := e.arrowJoinAggregateFrom
+		if sel.FromColumns != nil && arrowLeftHistogramFromShape(sel) {
+			e.arrowJoinAggregateFrom = e.arrowDerivedJoinFrom(ctx, sel)
+		}
+		joinCtx := e.markCompactFullJoinArms(ctx, sel)
+		joined, jrels, plan2, err := e.planJoin(joinCtx, sel)
+		e.arrowJoinAggregateFrom = savedArrowJoin
 		if err != nil {
 			return nil, err
 		}
 		plan.meta, rels, jp = joined, jrels, plan2
 		types = joined.types()
 	} else {
-		rel, err := e.fromRelation(e.recursiveConsumerContext(ctx, sel), sel)
+		savedUnion := e.unionAggregateFrom
+		e.unionAggregateFrom = nil
+		if unionAggregateConsumer(sel) {
+			e.unionAggregateFrom = sel.FromSelect
+		}
+		savedArrowJoin := e.arrowJoinAggregateFrom
+		e.arrowJoinAggregateFrom = e.arrowDerivedJoinFrom(ctx, sel)
+		savedPrefix := e.arrowPrefixAggregateFrom
+		e.arrowPrefixAggregateFrom = e.segmentPrefixAggregateFrom(ctx, sel)
+		rel, err := e.fromRelation(e.derivedRankDemand(e.recursiveConsumerContext(ctx, sel), sel), sel)
+		e.arrowPrefixAggregateFrom = savedPrefix
+		e.arrowJoinAggregateFrom = savedArrowJoin
+		e.unionAggregateFrom = savedUnion
 		if err != nil {
 			return nil, err
 		}
@@ -1212,7 +1339,12 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		}
 		restore := e.planningOnly(noInput)
 		sc.aggClause = "WHERE"
-		err := e.bind(ctx, sel.Where)
+		bindCtx := ctx
+		rank := e.arrowRankMembershipProof(ctx, plan)
+		if rank != nil {
+			bindCtx = context.WithValue(ctx, arrowRankMembershipContextKey{}, rank)
+		}
+		err := e.bind(bindCtx, sel.Where)
 		sc.aggClause = ""
 		restore()
 		if err == nil {
@@ -1221,8 +1353,24 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 		if err != nil {
 			return nil, err
 		}
+		if rank != nil && rank.deferred {
+			sel.Where = rank.replacement()
+			if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+				metrics.managedIdenticalRankMemberships.Add(1)
+			}
+		}
+		linkSemiSiblings(sel.Where)
+	}
+	if emptyJoin {
+		// Bind the original predicates above so an empty input still has the
+		// statement's normal schema and reports invalid references and types.
+		sel.Where = &Literal{V: boolValue(false)}
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.earlyEmptyJoins.Add(1)
+		}
 	}
 	if jp != nil {
+		jp.reduceOuterJoins(sel.Where)
 		jp.planPushdown(sel.Where)
 	}
 	for _, o := range sel.OrderBy {
@@ -1308,6 +1456,7 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 			return nil, err
 		}
 	}
+	e.registerScalarCohorts(ctx, plan)
 	return plan, nil
 }
 
@@ -1405,7 +1554,7 @@ func distinctAsGroupBy(sel *SelectStmt) (*SelectStmt, bool) {
 	g := *sel
 	g.Distinct, g.With, g.GroupBy = false, nil, nil
 	for _, it := range sel.Items {
-		if it.Star || isAggregate(it.Expr) || containsWindow(it.Expr) || hasVolatile(it.Expr) || hasSubquery(it.Expr) {
+		if it.Star || isAggregate(it.Expr) || containsWindow(it.Expr) || hasVolatile(it.Expr) || containsSubquery(it.Expr) {
 			return nil, false
 		}
 		g.GroupBy = append(g.GroupBy, it.Expr)
@@ -1416,16 +1565,6 @@ func distinctAsGroupBy(sel *SelectStmt) (*SelectStmt, bool) {
 		}
 	}
 	return &g, true
-}
-
-func hasSubquery(e Expr) bool {
-	found := false
-	walkExpr(e, func(x Expr) {
-		if _, ok := x.(*Subquery); ok {
-			found = true
-		}
-	})
-	return found
 }
 
 // checkDistinctOrder enforces Postgres's rule that with SELECT DISTINCT
@@ -1927,6 +2066,9 @@ func (e *executor) writeUpdates(ctx context.Context, meta *tableMeta, changes []
 	if meta.Unmanaged {
 		return e.store.updateUnmanagedRows(ctx, meta, changes)
 	}
+	if meta.Live {
+		return e.store.updateLiveRows(ctx, meta, changes)
+	}
 	if meta.SnapshotOverlay {
 		return e.writeSnapshotUpdates(ctx, meta, changes)
 	}
@@ -1934,9 +2076,7 @@ func (e *executor) writeUpdates(ctx context.Context, meta *tableMeta, changes []
 		if err := e.store.checkKeyRowsKept(ctx, meta, changes); err != nil {
 			return err
 		}
-		if err := keyRowUpdateScript.Load(ctx, e.store.redis(ctx)).Err(); err != nil {
-			return wrapRedis(err, "failed to load the update script")
-		}
+
 	}
 	for start := 0; start < len(changes); start += pipelineChunk {
 		if start > 0 {
@@ -1985,6 +2125,9 @@ func (e *executor) deleteKeys(ctx context.Context, meta *tableMeta, keys []strin
 	}
 	if meta.Unmanaged {
 		return e.store.deleteUnmanagedRows(ctx, meta, keys)
+	}
+	if meta.Live {
+		return e.store.deleteLiveKeys(ctx, meta, keys)
 	}
 	if meta.SnapshotOverlay {
 		return e.writeSnapshotDeletes(ctx, meta, keys)

@@ -148,7 +148,10 @@ func TestSQLOrderByRoundedValues(t *testing.T) {
 	}
 
 	// The driver sorts the three runs that tie, and reads more rows only
-	// when one goes on past LIMIT and OFFSET.
+	// when one goes on past LIMIT and OFFSET. Flex mode sorts every ORDER BY
+	// in the driver, on exact values (docs/redis-flex.md): with no index
+	// sort, no runs tie, and the rows are still checked.
+	flex := h.isFlex()
 	for _, c := range []struct {
 		sql  string
 		want string
@@ -172,8 +175,12 @@ func TestSQLOrderByRoundedValues(t *testing.T) {
 		// Without values from 2^53 on, nothing is sorted again.
 		{"SELECT id FROM it_ties WHERE b BETWEEN -9007199254740991 AND 9007199254740991 ORDER BY b LIMIT 1", "5", tieWork{}},
 	} {
-		if work := tieWorkOf(func() { h.expectRows(c.sql, strings.Split(c.want, ",")...) }); work != c.work {
-			t.Errorf("%s: %+v, want %+v", c.sql, work, c.work)
+		want := c.work
+		if flex {
+			want = tieWork{}
+		}
+		if work := tieWorkOf(func() { h.expectRows(c.sql, strings.Split(c.want, ",")...) }); work != want {
+			t.Errorf("%s: %+v, want %+v", c.sql, work, want)
 		}
 	}
 
@@ -225,6 +232,14 @@ func testSQLOrderByRoundedRuns(t *testing.T, segmented bool) {
 		// exact global merge. A global OFFSET cannot be applied to each
 		// source: its local top offset+limit includes all 500 rows here.
 		wholeWork, limitWork = tieWork{12, 0, 0}, tieWork{12, 0, 0}
+	}
+	widerWork := tieWork{1, 3, 0}
+	flex := h.isFlex()
+	if flex {
+		// Flex mode sorts in the driver, on exact values, and ORDER BY
+		// without LIMIT materializes its rows (docs/redis-flex.md): with no
+		// index sort, no runs tie. The rows are still checked.
+		wholeWork, limitWork, widerWork = tieWork{}, tieWork{}, tieWork{}
 	}
 	var values []string
 	for i := range n {
@@ -284,8 +299,8 @@ func testSQLOrderByRoundedRuns(t *testing.T, segmented bool) {
 	h.exec("CREATE TABLE it_ties_runs_g AS SELECT 'x' AS g, k, b FROM it_ties_runs")
 	if work := tieWorkOf(func() {
 		h.expectRows("SELECT k FROM it_ties_runs_g ORDER BY g, b LIMIT 5 OFFSET 600", ks(600, 605)...)
-	}); work != (tieWork{1, 3, 0}) {
-		t.Errorf("ORDER BY g, b LIMIT 5 OFFSET 600: %+v, want 1 run sorted after reading wider 3 times", work)
+	}); work != widerWork {
+		t.Errorf("ORDER BY g, b LIMIT 5 OFFSET 600: %+v, want %+v (default mode: 1 run sorted after reading wider 3 times)", work, widerWork)
 	}
 	h.expectRows("SELECT k FROM it_ties_runs WHERE s <> 'x' ORDER BY b LIMIT 4 OFFSET 1100", ks(1100, 1104)...)
 
@@ -314,7 +329,14 @@ func testSQLOrderByRoundedRuns(t *testing.T, segmented bool) {
 		if want := ks(c.from, c.to); !slices.Equal(gotS, want) {
 			t.Errorf("%s: %d rows, %v…, want %d from %d", c.sql, len(got), gotS[:min(5, len(gotS))], len(want), c.from)
 		}
-		if c.streamed && (count != -1 || len(batches) != n/100) {
+		switch {
+		case !c.streamed:
+		case flex:
+			// Materialized whole, with its row count.
+			if count != int64(n) {
+				t.Errorf("%s: row count %d, %d batches; want the %d rows materialized", c.sql, count, len(batches), n)
+			}
+		case count != -1 || len(batches) != n/100:
 			t.Errorf("%s: row count %d, %d batches; want a stream of %d", c.sql, count, len(batches), n/100)
 		}
 	}
@@ -352,10 +374,18 @@ func TestSQLOrderByRoundedAdopted(t *testing.T) {
 	}
 	h.expectRows("SELECT name FROM it_ties_ev ORDER BY id", names(0, n)...)
 	h.expectRows("SELECT name FROM it_ties_ev ORDER BY id DESC NULLS LAST", names(n-1, -1)...)
-	if work := tieWorkOf(func() {
+	work := tieWorkOf(func() {
 		h.expectRows("SELECT name FROM it_ties_ev ORDER BY id LIMIT 3 OFFSET 100", names(100, 103)...)
 		h.expectRows("SELECT id - 1152921504606846976, name FROM it_ties_ev ORDER BY id DESC NULLS LAST LIMIT 2", "2093|e299", "2086|e298")
-	}); work.runsRead == 0 || work.widened != 0 {
+	})
+	switch {
+	case h.isFlex():
+		// Flex mode sorts in the driver, on exact values (docs/redis-flex.md):
+		// with no index sort, no runs tie.
+		if work != (tieWork{}) {
+			t.Errorf("%+v, want no tie work in Flex mode", work)
+		}
+	case work.runsRead == 0 || work.widened != 0:
 		t.Errorf("%+v, want runs read by value", work)
 	}
 	h.expectRows("SELECT name FROM it_ties_ev WHERE name <> 'x' ORDER BY id LIMIT 3 OFFSET 200", names(200, 203)...)

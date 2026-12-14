@@ -37,8 +37,73 @@ func newSnapshotHarness(t *testing.T) (*sqlHarness, *goredis.Client, adbc.Databa
 // Protocol tests drive the same durable worker in explicit bounded steps so
 // races with deliberately corrupted indexes/leases remain deterministic. The
 // background integration/native tests use automatic production workers.
+// clusterEndpoint reports whether c's endpoint is a Cluster API endpoint.
+func clusterEndpoint(ctx context.Context, c goredis.UniversalClient) bool {
+	info, err := c.Info(ctx, "cluster").Result()
+	return err == nil && strings.Contains(info, "cluster_enabled:1")
+}
+
+// testStoreClient is the client of a store a test builds directly on opts'
+// endpoint: a cluster client on a Cluster API endpoint, which refuses a
+// single-endpoint store (#675), else a plain one. It closes with the test.
+func testStoreClient(t *testing.T, opts *goredis.Options) goredis.UniversalClient {
+	t.Helper()
+	var c goredis.UniversalClient = goredis.NewClient(opts)
+	if clusterEndpoint(context.Background(), c) {
+		_ = c.Close()
+		c = goredis.NewClusterClient(&goredis.ClusterOptions{Addrs: []string{opts.Addr}, Username: opts.Username, Password: opts.Password,
+			TLSConfig: opts.TLSConfig, Protocol: opts.Protocol, DisableIdentity: opts.DisableIdentity})
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+// perKeyHook sends a multi-key EXISTS, DEL, UNLINK or TOUCH as one command
+// per key and sums their replies, for a test's inspection client on a Cluster
+// API endpoint, where keys in different slots fail with CROSSSLOT (#675). It
+// leaves pipelines and other commands unchanged.
+type perKeyHook struct{}
+
+func (perKeyHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
+
+func (perKeyHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		ic, ok := cmd.(*goredis.IntCmd)
+		args := cmd.Args()
+		switch cmd.Name() {
+		case "exists", "del", "unlink", "touch":
+		default:
+			ok = false
+		}
+		if !ok || len(args) <= 2 {
+			return next(ctx, cmd)
+		}
+		var total int64
+		for _, key := range args[1:] {
+			one := goredis.NewIntCmd(ctx, args[0], key)
+			if err := next(ctx, one); err != nil {
+				cmd.SetErr(err)
+				return err
+			}
+			total += one.Val()
+		}
+		ic.SetVal(total)
+		return nil
+	}
+}
+
+func (perKeyHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
+	return next
+}
+
 func newSnapshotHarnessMode(t *testing.T, background, drain bool) (*sqlHarness, *goredis.Client, adbc.DatabaseWithContext) {
-	return newSnapshotHarnessOptions(t, background, drain, map[string]string{OptionStringFlex: fmt.Sprint(os.Getenv("REDIS_SNAPSHOT_FLEX") == "true")})
+	options := map[string]string{OptionStringFlex: fmt.Sprint(os.Getenv("REDIS_SNAPSHOT_FLEX") == "true")}
+	// Explicit test-only switch exercises unchanged SQL/Arrow safety suites with
+	// the public opt-in; absent means the production default remains false.
+	if value := os.Getenv("REDIS_SNAPSHOT_WRITER_QUEUE"); value != "" {
+		options[OptionStringWriterAdmissionQueue] = value
+	}
+	return newSnapshotHarnessOptions(t, background, drain, options)
 }
 
 func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map[string]string) (*sqlHarness, *goredis.Client, adbc.DatabaseWithContext) {
@@ -60,6 +125,9 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 	}
 	raw := goredis.NewClient(opts)
 	ctx := context.Background()
+	if clusterEndpoint(ctx, raw) {
+		raw.AddHook(perKeyHook{})
+	}
 	if err := raw.FlushDB(ctx).Err(); err != nil {
 		t.Fatal(err)
 	}
@@ -95,18 +163,19 @@ func newSnapshotHarnessOptions(t *testing.T, background, drain bool, options map
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close(ctx); _ = db.Close(ctx) })
-	if impl.flex {
+	flex, _ := impl.flexMode() // as this connection resolved it
+	if flex {
 		stmt, err := conn.NewStatement(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		stmt.(*statementImpl).conn.store.client.AddHook(&snapshotFlexCommandGuard{})
+		addTestHook(stmt.(*statementImpl).conn.store.client, &snapshotFlexCommandGuard{})
 		_ = stmt.Close(ctx)
 	}
 	h := &sqlHarness{t: t, ctx: ctx, conn: conn}
 	if drain {
 		maintenance := snapshotTestStore(t, raw)
-		maintenance.flex = impl.flex
+		maintenance.flex = flex
 		h.afterExec = func() { snapshotDrainCompactionTest(t, maintenance) }
 	}
 	return h, raw, db
@@ -283,7 +352,7 @@ func TestSnapshotLostPublicationReply(t *testing.T) {
 	h.exec("CREATE TABLE t(v INTEGER)")
 	s := snapshotTestStore(t, raw)
 	hook := &snapshotLostReply{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -310,6 +379,76 @@ func TestSnapshotLostPublicationReply(t *testing.T) {
 		t.Fatal("lost-reply hook not exercised")
 	}
 	h.expectRows("SELECT v FROM t", "7")
+}
+
+// snapshotStopAtPublish stops the caller at the publication command and holds
+// that command until the pin heartbeat has exited, which releases the write
+// lease. The command is still sent, as one already on the socket would be.
+type snapshotStopAtPublish struct {
+	snapshotHook
+	stop  context.CancelFunc
+	done  <-chan struct{}
+	fired atomic.Bool
+}
+
+func (h *snapshotStopAtPublish) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+	return func(ctx context.Context, cmd goredis.Cmder) error {
+		args := snapshotObservedControlArgs(cmd)
+		op := -1
+		if len(args) > 2 && fmt.Sprint(args[0]) == "EVAL" && args[1] == snapshotControl {
+			if n, e := strconv.Atoi(fmt.Sprint(args[2])); e == nil {
+				op = 3 + n
+			}
+		}
+		if op >= 0 && op < len(args) && args[op] == "publish" && h.fired.CompareAndSwap(false, true) {
+			h.stop()
+			<-h.done
+			return next(context.WithoutCancel(ctx), cmd)
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// A caller stop racing publication: the heartbeat releases the write lease,
+// so the server refuses the publication. That outcome is definite and nothing
+// was published, so the caller gets the stop (CANCELLED, 57014), not an I/O
+// lease error (found by the Flex caller-stop sweep of AdoptHashes).
+func TestSnapshotPublicationAfterCallerStop(t *testing.T) {
+	h, raw, _ := newSnapshotHarness(t)
+	h.exec("CREATE TABLE t(v INTEGER)")
+	s := snapshotTestStore(t, raw)
+	stopCtx, stop := context.WithCancel(h.ctx)
+	defer stop()
+	ctx, pin, err := s.acquireSnapshot(stopCtx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pin.release()
+	hook := &snapshotStopAtPublish{stop: stop, done: pin.done}
+	addTestHook(s.client, hook)
+	wctx, id, err := s.beginSnapshotWrite(ctx, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.prepareSnapshotTable(wctx, "public", "t"); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := s.getTable(wctx, "public", "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.insertRows(wctx, meta, [][]Value{{intValue(typeInt32, 7)}}); err != nil {
+		t.Fatal(err)
+	}
+	err = s.publishSnapshot(wctx, pin, id)
+	if !hook.fired.Load() {
+		t.Fatalf("publication hook not exercised: %v", err)
+	}
+	var ae adbc.Error
+	if !errors.As(err, &ae) || ae.Code != adbc.StatusCancelled || string(ae.SqlState[:]) != stateQueryCanceled {
+		t.Fatalf("want Cancelled/57014 after the released lease refused publication, got %v", err)
+	}
+	h.expectRows("SELECT v FROM t")
 }
 
 type snapshotPendingIndex struct {
@@ -343,7 +482,7 @@ func TestSnapshotPrivateReadsAndSealedIndexReadiness(t *testing.T) {
 	h.exec("INSERT INTO t VALUES(7)")
 	s := snapshotTestStore(t, raw)
 	hook := &snapshotPendingIndex{}
-	s.client.AddHook(hook)
+	addTestHook(s.client, hook)
 	ctx, pin, err := s.acquireSnapshot(h.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -480,8 +619,10 @@ func TestSnapshotArrowIngestAtomicity(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := st.BindStream(h.ctx, reader); err != nil {
+			reader.Release()
 			t.Fatal(err)
 		}
+		reader.Release()
 		before := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 		n, err := st.ExecuteUpdate(h.ctx)
 		_ = st.Close(h.ctx)
@@ -538,8 +679,10 @@ func TestSnapshotArrowIngestModes(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := st.BindStream(h.ctx, reader); err != nil {
+			reader.Release()
 			t.Fatal(err)
 		}
+		reader.Release()
 		before := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 		n, err := st.ExecuteUpdate(h.ctx)
 		if fail {
@@ -781,7 +924,7 @@ func TestSnapshotNestedReadsShareRoot(t *testing.T) {
 			h.exec("UPDATE b SET v=20")
 			s := snapshotTestStore(t, raw)
 			barrier := &snapshotReadBarrier{command: test.command, ready: make(chan struct{}), proceed: make(chan struct{})}
-			s.client.AddHook(barrier)
+			addTestHook(s.client, barrier)
 			parsed, err := ParseScript(test.query)
 			if err != nil {
 				t.Fatal(err)

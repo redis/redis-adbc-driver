@@ -33,7 +33,9 @@ func (f *hashFixture) appIndex(name string, def ...any) {
 	if err := st.searchDo(f.h.ctx, name, args...).Err(); err != nil {
 		f.h.t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); ; {
+	// The initial scan visits every key in the database, not only the
+	// prefix's, so the wait scales with the keyspace (#653).
+	for deadline := time.Now().Add(keyspaceWait(f.h.ctx, f.raw, 10*time.Second)); ; {
 		reply, err := st.searchDo(f.h.ctx, name, "FT.INFO", name).Result()
 		if err != nil {
 			f.h.t.Fatal(err)
@@ -80,8 +82,8 @@ func TestAdoptAppIndex(t *testing.T) {
 	// Another collection's HASH, which the index holds too.
 	f.hset("it:ad:app:1:prefs", "city", "Rome", "age", 99)
 	const idx = "it_ad_app_idx"
-	def := []any{"SCHEMA", "name", "TEXT", "city", "TAG", "age", "NUMERIC", "SORTABLE", "score", "NUMERIC",
-		"code", "TAG", "SEPARATOR", "|", "CASESENSITIVE"}
+	def := f.h.appIndexDef("SCHEMA", "name", "TEXT", "city", "TAG", "age", "NUMERIC", "SORTABLE", "score", "NUMERIC",
+		"code", "TAG", "SEPARATOR", "|", "CASESENSITIVE")
 	f.appIndex(idx, def...)
 
 	res := f.adopt(HashAdoptOptions{Table: "it_ad_app"})
@@ -237,16 +239,16 @@ func TestACLAppIndexReader(t *testing.T) {
 	f.dropAdopted("it_ad_apr")
 	t.Cleanup(func() { f.dropAdopted("it_ad_apr") })
 	f.users(5)
-	f.appIndex("it_ad_apr_idx", "SCHEMA", "name", "TAG", "balance", "NUMERIC", "SORTABLE")
+	f.appIndex("it_ad_apr_idx", f.h.appIndexDef("SCHEMA", "name", "TAG", "balance", "NUMERIC", "SORTABLE")...)
 	if res := f.adopt(HashAdoptOptions{Table: "it_ad_apr", Apply: true}); !res.Applied || !res.ManagedCopy || res.AppIndex || res.SourceIndex != "it_ad_apr_idx" {
 		t.Fatalf("%+v", res)
 	}
 	copyMeta := a.inspectTable(a.raw, defaultSchema, "it_ad_apr")
 	keys = append(keys, "%R~"+snapshotAccessPrefix(copyMeta)+"*")
 	a.user("it_ad_apr_r", slices.Concat(a.readOnlyCommands(), keys)...)
-	reader := a.connect("it_ad_apr_r", nil)
+	reader := a.connectReader("it_ad_apr_r", nil)
 	reader.expectRows(`SELECT name FROM it_ad_apr WHERE balance > 4.5`, "User 5")
 	a.expectNoDenials("it_ad_apr_r")
 	a.user("it_ad_apr_n", slices.Concat(a.readOnlyCommands(), []string{"-ft.info"}, keys)...)
-	a.connect("it_ad_apr_n", nil).expectError(`SELECT COUNT(*) FROM it_ad_apr`, "NOPERM")
+	a.connectReader("it_ad_apr_n", nil).expectError(`SELECT COUNT(*) FROM it_ad_apr`, "NOPERM")
 }

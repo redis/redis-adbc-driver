@@ -86,14 +86,24 @@ func TestTimestampTextOffsetSQL(t *testing.T) {
 		h.expectRows(`SELECT id FROM it_tso WHERE `+c.where+` ORDER BY id`, c.want...)
 	}
 	// The index query has the local time: 2024-01-05 10:00 is
-	// 1704448800000000 microseconds, 15:00 1704466800000000.
+	// 1704448800000000 microseconds, 15:00 1704466800000000. it_tso was
+	// written by five INSERTs, so it is an overlay; Flex mode reads an
+	// overlay from its exact directories with the whole WHERE clause as the
+	// residual (docs/redis-flex.md, snapshotIndexable), with no index query.
+	flexOverlay := h.isFlex() && h.inspectTable(h.rawClient(), defaultSchema, "it_tso").SnapshotOverlay
 	for where, want := range map[string]string{
 		`ts = '2024-01-05 10:00:00-05'`:           "@ts:[1704448800000000 1704448800000000]",
 		`ts > '2024-01-05 10:00:00+09'`:           "@ts:[(1704448800000000 +inf]",
 		`ts = TIMESTAMP '2024-01-05 15:00:00+03'`: "@ts:[1704466800000000 1704466800000000]",
 		`tz = '2024-01-05 10:00:00-05'`:           "@tz:[1704466800000000 1704466800000000]",
 	} {
-		if q, residual, _ := h.planOf(`SELECT id FROM it_tso WHERE ` + where); residual || !strings.Contains(q, want) {
+		q, residual, _ := h.planOf(`SELECT id FROM it_tso WHERE ` + where)
+		switch {
+		case flexOverlay:
+			if q != "*" || !residual {
+				t.Errorf("%s: query %q (residual %v), want Flex mode's overlay plan \"*\" with the WHERE clause as residual", where, q, residual)
+			}
+		case residual || !strings.Contains(q, want):
 			t.Errorf("%s: query %q (residual %v), want %s", where, q, residual, want)
 		}
 	}
@@ -118,8 +128,15 @@ func TestTimestampTextOffsetSQL(t *testing.T) {
 	// A text column changed to TIMESTAMP, and rows written from a query.
 	h.exec(`CREATE TABLE it_tso_alt (id INTEGER, s VARCHAR(40))`)
 	h.exec(`INSERT INTO it_tso_alt VALUES (1, '2024-01-05 10:00:00-05'), (2, '2024-01-05 10:00:00 Europe/Paris')`)
-	h.exec(`ALTER TABLE it_tso_alt ALTER COLUMN s TYPE TIMESTAMP USING CAST(s AS TIMESTAMP)`)
-	h.expectRows(`SELECT id, CAST(s AS VARCHAR) FROM it_tso_alt ORDER BY id`, "1|2024-01-05 10:00:00", "2|2024-01-05 10:00:00")
+	alter := `ALTER TABLE it_tso_alt ALTER COLUMN s TYPE TIMESTAMP USING CAST(s AS TIMESTAMP)`
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE schema changes (docs/redis-flex.md);
+		// the checks after this one still run.
+		checkFlexRefusal(t, alter, h.execErr(alter), "ALTER TABLE")
+	} else {
+		h.exec(alter)
+		h.expectRows(`SELECT id, CAST(s AS VARCHAR) FROM it_tso_alt ORDER BY id`, "1|2024-01-05 10:00:00", "2|2024-01-05 10:00:00")
+	}
 	h.exec(`CREATE TABLE it_tso_copy AS SELECT id, CAST(s AS TIMESTAMP) AS ts FROM it_tso WHERE id <= 3`)
 	h.exec(`INSERT INTO it_tso_copy SELECT 9, '2024-03-01 12:00:00-03'`)
 	h.expectRows(`INSERT INTO it_tso_copy (id, ts) VALUES (10, '2024-03-01 12:00:00-03') RETURNING id, CAST(ts AS VARCHAR)`,

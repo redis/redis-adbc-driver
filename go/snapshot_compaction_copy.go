@@ -106,9 +106,11 @@ redis.call('HSET',catalog,'compaction',completed,'w:'..workspace,renewed)
 return #rows
 `
 
+var snapshotCompactionCopyDigest = newRedisFunction(snapshotCompactionCopyLua).Name()
+
 func (s *store) commitSnapshotCompactionCopy(ctx context.Context, j *snapshotCompactionJob, after string, rows []snapshotInsertRow) error {
 	operation := snapshotID()
-	args := []any{"EVAL", snapshotCompactionCopyLua, 3 + len(rows), snapshotCatalogKey, snapshotMetadataGraph, snapshotMembers(j.Data)}
+	args := []any{"FCALL", redisFunctionName(snapshotCompactionCopyLua), 3 + len(rows), snapshotCatalogKey, snapshotMetadataGraph, snapshotMembers(j.Data)}
 	for _, row := range rows {
 		args = append(args, row.key)
 	}
@@ -117,7 +119,7 @@ func (s *store) commitSnapshotCompactionCopy(ctx context.Context, j *snapshotCom
 		args = append(args, row.member, len(row.fields))
 		args = append(args, row.fields...)
 	}
-	n, err := once(ctx, s.client, args...).Int64()
+	n, err := s.compactionScript.runScript(ctx, s.client, snapshotCompactionCopyDigest, args).Int64()
 	if err == nil {
 		if n != int64(len(rows)) {
 			return errorf(adbc.StatusIO, "invalid compaction copy outcome")

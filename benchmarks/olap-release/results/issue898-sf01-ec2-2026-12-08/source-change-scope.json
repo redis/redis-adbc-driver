@@ -1,0 +1,17 @@
+{
+  "baseline_driver": "b3157cec1fe863556c072615564bd542c308b072",
+  "changed_driver": "6f27b32aa407e4e1107d07e6115a85fff9bb7281",
+  "changed_go_files": [
+    "go/aggregate.go",
+    "go/managed_input_cursor.go",
+    "go/managed_input_cursor_integration_test.go",
+    "go/managed_input_cursor_test.go",
+    "go/managed_raw_cursor.go",
+    "go/query.go",
+    "go/scalar_aggregate_scan.go",
+    "go/scan_projection.go"
+  ],
+  "join_row_layout_and_decimal_arithmetic_unchanged": true,
+  "issue679_not_included": true,
+  "baseline_go_sources_match_previous_canonical_run": true
+}

@@ -1,0 +1,39 @@
+File: query.test
+Build ID: d4771860361501df32d868efb7de8156951f60e6
+Type: cpu
+Time: 2026-12-07 23:40:00 UTC
+Duration: 16.04s, Total samples = 38.67s (241.13%)
+Showing nodes accounting for 19.99s, 51.69% of 38.67s total
+Dropped 622 nodes (cum <= 0.19s)
+Showing top 30 nodes out of 284
+      flat  flat%   sum%        cum   cum%
+     2.93s  7.58%  7.58%      3.80s  9.83%  runtime.tryDeferToSpanScan
+     1.92s  4.97% 12.54%      4.20s 10.86%  runtime.pcvalue
+     1.30s  3.36% 15.90%      2.51s  6.49%  runtime.scanObjectsSmall
+     1.25s  3.23% 19.14%      1.25s  3.23%  internal/runtime/syscall/linux.Syscall6
+     1.14s  2.95% 22.08%      1.39s  3.59%  runtime.step
+     0.87s  2.25% 24.33%     11.48s 29.69%  github.com/adbc-drivers/redis/go.decodeRowCapacity
+     0.71s  1.84% 26.17%      1.52s  3.93%  github.com/adbc-drivers/redis/go.walkExprResolved
+     0.68s  1.76% 27.93%      1.89s  4.89%  runtime.mapaccess2_faststr
+     0.68s  1.76% 29.69%      0.68s  1.76%  runtime.markBits.setMarked (inline)
+     0.63s  1.63% 31.32%      0.63s  1.63%  runtime.memmove
+     0.63s  1.63% 32.95%      1.56s  4.03%  runtime.scanObjectSmall
+     0.59s  1.53% 34.47%      0.77s  1.99%  internal/runtime/maps.(*Map).getWithoutKeySmallFastStr
+     0.59s  1.53% 36.00%      0.59s  1.53%  runtime.findfunc
+     0.52s  1.34% 37.34%      0.52s  1.34%  runtime.(*moduledata).textAddr
+     0.44s  1.14% 38.48%      2.20s  5.69%  runtime.(*unwinder).resolveInternal
+     0.44s  1.14% 39.62%      0.44s  1.14%  runtime.memclrNoHeapPointers
+     0.43s  1.11% 40.73%      0.52s  1.34%  runtime.lock2
+     0.43s  1.11% 41.84%      0.43s  1.11%  runtime.memequal
+     0.38s  0.98% 42.82%      3.55s  9.18%  github.com/adbc-drivers/redis/go.(*evalEnv).evalUnbudgeted
+     0.37s  0.96% 43.78%      1.01s  2.61%  runtime.(*sweepLocked).sweep
+     0.37s  0.96% 44.74%      1.21s  3.13%  runtime.mallocgcTinySC2
+     0.33s  0.85% 45.59%      1.84s  4.76%  github.com/adbc-drivers/redis/go.decodeStored
+     0.33s  0.85% 46.44%      6.44s 16.65%  runtime.tracebackPCs
+     0.31s   0.8% 47.25%      0.36s  0.93%  runtime.unlock2
+     0.30s  0.78% 48.02%      0.30s  0.78%  internal/bytealg.IndexByteString
+     0.30s  0.78% 48.80%      0.30s  0.78%  runtime.spanClass.sizeclass (inline)
+     0.29s  0.75% 49.55%      0.29s  0.75%  internal/runtime/maps.memHashAES
+     0.28s  0.72% 50.27%      0.28s  0.72%  internal/runtime/atomic.(*Uint64).Add (inline)
+     0.28s  0.72% 51.00%      0.28s  0.72%  internal/strconv.ParseUint
+     0.27s   0.7% 51.69%      0.27s   0.7%  runtime.acquirem (inline)

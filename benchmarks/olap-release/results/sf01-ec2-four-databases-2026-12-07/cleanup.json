@@ -1,0 +1,9 @@
+{
+  "instances_terminated": 3,
+  "owned_temporary_security_groups_deleted": 1,
+  "root_volume_delete_on_termination": true,
+  "estimated_instance_hours": 2.6035,
+  "on_demand_instance_hour_usd": 0.3264,
+  "estimated_compute_usd": 0.8498,
+  "cost_basis": "Ownership duration through termination request/confirmation at verified on-demand compute rate; includes setup, diagnostic reruns and workflow smoke. Excludes storage, data transfer, taxes and credits."
+}

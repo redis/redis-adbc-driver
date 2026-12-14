@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-09 local (US Pacific); runs 05:46:08-05:47:13 UTC on 2026-12-10",
+  "purpose": "test whether the both-checks form's oldest-overlay p95 cost reproduces, and whether sending only the first lease check in the row-read pipeline avoids it",
+  "variants": {
+    "baseline": {
+      "commit": "51afd10e",
+      "binaries": "the round-1 baseline binaries, reused unchanged (same hashes as ../provenance.json)"
+    },
+    "both": {
+      "commit": "2883d9ad",
+      "source": "git archive 2883d9ad go, built outside the worktree; production files identical to the round-1 candidate",
+      "production_sha256": {
+        "go/query.go": "e1f261a26392899cb8e44cb46fb3d9e1d142931883222a48d0ca18a2f9cf1a05",
+        "go/snapshot_delta.go": "6bdb64fd6060b399985d0b221af0310ca468378c2ac3fb44f5d525b03deeff7f"
+      }
+    },
+    "first": {
+      "base_commit": "2883d9ad",
+      "source": "2883d9ad plus first-check.patch (production files), with matching test-only edits to go/snapshot_direct_lease_pipeline_test.go and comments; not committed",
+      "production_sha256": {
+        "go/query.go": "fabbcbd9e64017a433b426ebd0ee64c9967e26ca0fc3cc23646a310b20183d0a",
+        "go/snapshot_delta.go": "3db845f8741665e9a88c1d02456bb7e1ef12edb57f0643d1440331a3226a3220"
+      },
+      "patch_check": "first-check.patch applied to git archive 2883d9ad reproduces both production hashes"
+    }
+  },
+  "diagnostic": {
+    "test": "TestSnapshotPointStageProfile",
+    "source_sha256": "7ad9feb4b835cd155243c2e63661ffa770b82fbff5ed4f17e6b990e7207aceab",
+    "source_identical_in_all_builds": true,
+    "samples_per_case": 40,
+    "attributed_samples_per_case": 20,
+    "plain_samples_per_case": 20,
+    "binaries_sha256": {
+      "baseline-linux.test": "2fd4d71c1376ae09fb9d934e5e47ac63fb920326941dd5e9a7c2f91e9bdbcfb0",
+      "both-linux.test": "5e9f36b37ecd6e26f78db6c1ddfef2473d8bbba1bff0db43a60d95bb91af6555",
+      "first-linux.test": "e557ab4335f9352e8bb5504e58c1dda258f3d4a61c072fa18fc39e7a5815967b",
+      "baseline-darwin.test": "4dd805b23fceb65f5ae78a9372064555604db0e2e4f5befdd52dd709dfc29438",
+      "both-darwin.test": "a7d60894fd6597adb2ef3d00b0b32717e76096ac431984a954bc96d9c951ad85",
+      "first-darwin.test": "98aacc39d0cf7bbbb25bfde0df6b5d9f839e908f1f6dde987412af8bf7f3dd90"
+    },
+    "build": "go test -c with Go 1.27.5 (go/go.mod toolchain); Linux binaries GOOS=linux GOARCH=arm64 CGO_ENABLED=0"
+  },
+  "order": {
+    "declared": "written to order.txt before the first run (sha256 d1bc907ee92b6c7a77c13c063d408cdb85c93d1aba6934ecbae84869e47a543e): on the Linux route, five repetitions of all six orders of baseline, both, first (itertools.permutations order), 30 runs each; then macOS baseline, both, first and first, both, baseline",
+    "reproduced_by": "compare.py declared_order()",
+    "linux_utc": "05:46:08-05:46:57",
+    "macos_utc": "05:46:57-05:47:13"
+  },
+  "fixture": {
+    "product": "Redis Software",
+    "software_version": "8.2.6-58",
+    "database_redis_version": "8.8.0",
+    "image": "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
+    "setup": "a new fixture with the round-1 configuration: dedicated COMPOSE_PROJECT_NAME and ports; SOFTWARE_SHARDS=1 bash go/software-setup.sh; memory raised to 4 GiB through the management API",
+    "verification": "management API re-read after the memory change: status active, 4 GiB, noeviction, 1 shard, QPF active x4, 6 Search workers, mnp, 32 connections, TLS enabled, Redis 8.8.0",
+    "exclusive": "no other running containers",
+    "docker_engine": "29.10.1 (Docker Desktop)",
+    "cleanup": "docker compose down --volumes after the last run"
+  },
+  "routes": {
+    "linux_netns": {
+      "client_os": "ubuntu:24.04 arm64 container (image sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391) on the same Docker Desktop VM",
+      "network": "docker run --network container:<fixture>; the client shares the server container's network namespace and connects to the database's internal port"
+    },
+    "macos_published_port": {
+      "client_os": "macOS 26.7.3 (Darwin 25.6.0), arm64",
+      "network": "host client to the Docker published localhost port of the database endpoint"
+    }
+  },
+  "runtime_environment": {
+    "GOMAXPROCS": 4,
+    "GOTELEMETRY": "off",
+    "host_memory": "macOS compressor pages recorded before every run: 393375 at the start, 386874 at the end (steady, falling slightly)"
+  },
+  "checks": {
+    "runs": 96,
+    "pass": 96,
+    "fail": 0,
+    "skip": 0,
+    "every_result_fetched_and_checked": true,
+    "privacy_scan": "scan for URI schemes, the metadata key prefix, account names and private keys: 0 hits in every file"
+  },
+  "analysis": {
+    "planned": "the round-1 statistics, chosen before the runs: pooled unhooked median and p95 per variant, with run-level bootstrap intervals for every pair (10000 draws; seed 20261210 set when compare.py was written, after the runs)",
+    "post_hoc": "within-block paired differences of run medians (compare.py paired), added after reading the pooled results"
+  }
+}

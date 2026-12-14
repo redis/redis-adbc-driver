@@ -168,8 +168,12 @@ func TestSQLAliasScopeSubqueryPaths(t *testing.T) {
 	semi(h.expectWork(`SELECT id FROM it_sc.e WHERE (k, v) IN (SELECT x.k, x.v - 10 FROM it_sc.e x WHERE x.id - 1 = e.id)
 		ORDER BY id`, "1", "2", "4"), "row IN")
 
-	// x.v > e.v keeps it per row: once per distinct (k, v) of the outer rows.
-	w := h.expectWork(`SELECT id FROM it_sc.e WHERE EXISTS (SELECT 1 FROM it_sc.e x WHERE x.k = e.k AND x.v > e.v) ORDER BY id`,
+	// x.v > e.v compares an inner column with an outer one of the same class:
+	// the semi-join evaluates it on the group of x.k = e.k (semiResidual).
+	semi(h.expectWork(`SELECT id FROM it_sc.e WHERE EXISTS (SELECT 1 FROM it_sc.e x WHERE x.k = e.k AND x.v > e.v) ORDER BY id`,
+		"1", "2", "4"), "EXISTS with a residual comparison")
+	// x.v > e.v + 0 keeps it per row: once per distinct (k, v) of the outer rows.
+	w := h.expectWork(`SELECT id FROM it_sc.e WHERE EXISTS (SELECT 1 FROM it_sc.e x WHERE x.k = e.k AND x.v > e.v + 0) ORDER BY id`,
 		"1", "2", "4")
 	if w.semiJoins != 0 || w.runs != 5 {
 		t.Errorf("per-row EXISTS: %+v, want 5 runs and no semi-join", w)
@@ -720,7 +724,17 @@ func TestSQLSchemaScopeChecks(t *testing.T) {
 	h.setupSchemas()
 	h.exec(`CREATE TABLE it_sc1.c (a INTEGER CHECK (it_sc1.c.a > 0), b INTEGER CHECK (redis.it_sc1.c.b > 0),
 		CHECK (c.a < it_sc1.c.b))`)
-	h.exec(`ALTER TABLE it_sc1.c ADD CHECK (it_sc1.c.b < 100)`)
+	addCheck := `ALTER TABLE it_sc1.c ADD CHECK (it_sc1.c.b < 100)`
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE, so it checks the schema-qualified
+		// names of ADD CHECK only for that refusal, and ends with it. The
+		// table is created again with that CHECK.
+		h.exec(`DROP TABLE it_sc1.c`)
+		h.exec(`CREATE TABLE it_sc1.c (a INTEGER CHECK (it_sc1.c.a > 0), b INTEGER CHECK (redis.it_sc1.c.b > 0),
+			CHECK (c.a < it_sc1.c.b), CHECK (it_sc1.c.b < 100))`)
+	} else {
+		h.exec(addCheck)
+	}
 	raw := h.rawClient()
 	got := h.storedChecks(raw, "it_sc1", "c")
 	want := []string{"c_a_check: a > 0", "c_b_check: b > 0", "c_check: a < b", "c_b_check1: b < 100"}
@@ -732,14 +746,15 @@ func TestSQLSchemaScopeChecks(t *testing.T) {
 	h.expectScopeError(`INSERT INTO it_sc1.c VALUES (2, 1)`, `violates check constraint "c_check"`, true)
 	h.expectScopeError(`INSERT INTO it_sc1.c VALUES (1, 100)`, `violates check constraint "c_b_check1"`, true)
 
-	h.expectScopeError(`ALTER TABLE it_sc1.c ADD CHECK (it_sc2.c.b < 100)`, invalidEntry("c", "c"), true)
-	h.expectScopeError(`ALTER TABLE it_sc1.c ADD CHECK (public.c.b < 100)`, invalidEntry("c", "c"), true)
+	h.expectScopeError(`ALTER TABLE it_sc1.c ADD CHECK (it_sc2.c.b < 100)`, h.flexRefusalOr("ALTER TABLE", invalidEntry("c", "c")), true)
+	h.expectScopeError(`ALTER TABLE it_sc1.c ADD CHECK (public.c.b < 100)`, h.flexRefusalOr("ALTER TABLE", invalidEntry("c", "c")), true)
 	h.expectScopeError(`CREATE TABLE it_sc1.c2 (a INTEGER CHECK (it_sc2.c2.a > 0))`, invalidEntry("c2", "c2"), true)
 	h.expectScopeError(`CREATE TABLE it_sc1.c3 (a INTEGER CHECK (other.it_sc1.c3.a > 0))`,
-		`cross-database references are not implemented: other.it_sc1.c3.a`, true)
+		`missing FROM-clause entry for table "c3"`, true)
 	h.expectScopeError(`CREATE TABLE it_sc1.c4 (a INTEGER CHECK (a.b.it_sc1.c4.a > 0))`,
 		`improper qualified name (too many dotted names): a.b.it_sc1.c4.a`, true)
 	h.expectRows(`SELECT a, b FROM it_sc1.c`, "1|2")
+	h.skipFlexStatement(addCheck, "ALTER TABLE")
 }
 
 // Postgres's errors.
@@ -784,8 +799,8 @@ func TestSQLSchemaScopeErrors(t *testing.T) {
 	h.expectScopeError(`select 1 from it_sc1.t, (select 1) t`, `table name "t" specified more than once`, false)
 
 	// Other catalogs, and too many names.
-	h.expectScopeError(`select other.it_sc1.t.v from it_sc1.t`, `cross-database references are not implemented: other.it_sc1.t.v`, false)
-	h.expectScopeError(`select other.it_sc1.t.* from it_sc1.t`, `cross-database references are not implemented: other.it_sc1.t.*`, false)
+	h.expectScopeError(`select other.it_sc1.t.v from it_sc1.t`, `missing FROM-clause entry for table "t"`, false)
+	h.expectScopeError(`select other.it_sc1.t.* from it_sc1.t`, `missing FROM-clause entry for table "t"`, false)
 	h.expectScopeError(`select a.b.it_sc1.t.v from it_sc1.t`, `improper qualified name (too many dotted names): a.b.it_sc1.t.v`, false)
 	h.expectScopeError(`select a.b.c.d.* from it_sc1.t`, `improper qualified name (too many dotted names): a.b.c.d.*`, false)
 }

@@ -24,6 +24,21 @@ The staging step copies only those Markdown files. It does not copy development
 records, logs, license files, deployment configuration or benchmark artifacts.
 Review every new page for public suitability before adding it.
 
+## Styling
+
+The site uses MkDocs' built-in theme with Redis styling from `site-docs/theme/`:
+`main.html` adds the fonts and stylesheet, and `css/redis.css` holds the colors,
+layout and table styles. Light and dark modes follow the reader's system setting.
+The build hook in `scripts/docs_hooks.py` wraps every Markdown table in a
+`table-wrapper` element, so a wide table scrolls sideways within the page.
+It also gives text-heavy columns a wider minimum width. `js/scrollspy-ids.js`
+lets the sidebar's section highlighting handle heading IDs that start with a
+digit, such as the README's `#1-build-and-install`. The bundled Bootstrap would
+otherwise stop the theme's script on that page. `check_docs.py` fails if a page
+is missing the stylesheet, contains an unwrapped table, or has such a heading
+without that script loading before the theme's `base.js`. After changing the
+theme, check narrow and wide windows in both color modes.
+
 ## Publish on GitHub Pages
 
 1. In repository **Settings → Pages → Build and deployment**, select

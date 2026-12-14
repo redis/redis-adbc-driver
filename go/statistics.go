@@ -43,6 +43,12 @@ func (c *connectionImpl) GetStatisticNames(ctx context.Context) (array.RecordRea
 	return array.NewRecordReader(adbc.GetStatisticNamesSchema, nil)
 }
 
+// Adopted, application/foreign-index, moving and cleanup-pending tables
+// have no statistics.
+func statisticsOmitted(meta *tableMeta) bool {
+	return meta.Adopted || meta.AppIndex || meta.Foreign || meta.RekeyTo != "" || len(meta.PendingCleanup) > 0
+}
+
 // GetStatistics exposes pinned row counts and authoritative column NULL counts
 // for permanent managed tables. Other quantities/layouts are omitted.
 func (c *connectionImpl) GetStatistics(ctx context.Context, catalog, dbSchema, tableName *string, approximate bool) (array.RecordReader, error) {
@@ -60,7 +66,11 @@ func (c *connectionImpl) GetStatistics(ctx context.Context, catalog, dbSchema, t
 	defer pin.release()
 	b := array.NewRecordBuilder(c.Alloc, adbc.GetStatisticsSchema)
 	defer b.Release()
-	if matchPattern(catalogName, catalog) {
+	catalogs, err := c.GetCatalogs(ctx, catalog)
+	if err != nil {
+		return nil, err
+	}
+	for _, catalogName := range catalogs {
 		schemas, err := c.GetDBSchemasForCatalog(ctx, catalogName, dbSchema)
 		if err != nil {
 			return nil, err
@@ -73,7 +83,7 @@ func (c *connectionImpl) GetStatistics(ctx context.Context, catalog, dbSchema, t
 			if isTempAlias(name) || isTempSchema(name) {
 				continue
 			}
-			tables, err := c.store.listTables(ctx, name)
+			tables, err := c.store.listTables(ctx, catalogSchema(catalogName, name))
 			if err != nil {
 				return nil, err
 			}
@@ -86,11 +96,22 @@ func (c *connectionImpl) GetStatistics(ctx context.Context, catalog, dbSchema, t
 				if !matchPattern(table, tableName) {
 					continue
 				}
-				meta, err := c.store.getTable(ctx, name, table)
+				if sharedSnapshotScope(ctx) {
+					// A shared read view refuses to open unmanaged sources, and
+					// they are omitted anyway: decide from the descriptor (#814).
+					desc, err := c.store.describeTable(ctx, catalogSchema(catalogName, name), table)
+					if err != nil {
+						return nil, err
+					}
+					if statisticsOmitted(desc) {
+						continue
+					}
+				}
+				meta, err := c.store.getTable(ctx, catalogSchema(catalogName, name), table)
 				if err != nil {
 					return nil, err
 				}
-				if meta.Adopted || meta.AppIndex || meta.Foreign || meta.RekeyTo != "" || len(meta.PendingCleanup) > 0 {
+				if statisticsOmitted(meta) {
 					continue
 				}
 				var n int64
@@ -157,7 +178,7 @@ func (c *connectionImpl) snapshotStatisticRowCount(ctx context.Context, meta *ta
 		// its normal scan flag need not force statistics into a row-by-row scan.
 		indexed := *meta
 		indexed.SnapshotOverlay = true
-		queries, ok, err := (&executor{store: c.store}).snapshotIndexQueries(ctx, &indexed)
+		queries, ok, err := (&executor{store: c.store}).snapshotCountQueries(ctx, &indexed)
 		if err != nil {
 			return 0, err
 		}

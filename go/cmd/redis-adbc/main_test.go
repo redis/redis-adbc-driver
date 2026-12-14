@@ -303,6 +303,34 @@ func TestAdoptCommand(t *testing.T) {
 	}
 }
 
+// reader-acl prints the driver's policy; -live-tables adds the live table
+// grants, and the default output stays the SQL RBAC baseline.
+func TestReaderACLCommand(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want redis.SnapshotReaderPolicy
+	}{
+		{[]string{"-domain", "d"}, redis.SnapshotReaderPermissions("d")},
+		{[]string{"-domain", "d", "-live-tables"}, redis.SnapshotReaderPermissionsFor("d", redis.SnapshotReaderOptions{LiveTables: true})},
+	} {
+		var out bytes.Buffer
+		if err := run(context.Background(), append([]string{"reader-acl"}, c.args...), &out, io.Discard); err != nil {
+			t.Fatalf("%v: %v", c.args, err)
+		}
+		var got redis.SnapshotReaderPolicy
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil || got != c.want {
+			t.Errorf("%v printed %s (%v), want %+v", c.args, out.String(), err, c.want)
+		}
+	}
+	def, live := redis.SnapshotReaderPermissions("d"), redis.SnapshotReaderPermissionsFor("d", redis.SnapshotReaderOptions{LiveTables: true})
+	if !strings.Contains(live.ACL, "%R~adbc:{meta}:live:1:*") || strings.Contains(def.ACL, "live") {
+		t.Errorf("-live-tables does not select the live grants:\n%s\n%s", def.ACL, live.ACL)
+	}
+	if err := run(context.Background(), []string{"reader-acl", "-domain", "d", "extra"}, io.Discard, io.Discard); err == nil {
+		t.Error("reader-acl accepted an extra argument")
+	}
+}
+
 func TestMain(m *testing.M) {
 	// Keep ordinary test and subprocess traffic out of hosted product metrics.
 	os.Setenv("REDIS_ADBC_TELEMETRY_DISABLED", "true")

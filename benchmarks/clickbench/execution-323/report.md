@@ -117,7 +117,9 @@ duplicate groups, lower-ranked rows, wrong order and incomplete output.
 - [Environment and source manifest](manifest.json). The fixture hashes are in
   the validation files; the deterministic fixture generator is committed.
 
-Reproduce using fresh output directories:
+Reproduce using fresh output directories. `TestClickBenchExecutionProfile`
+was removed on 2026-12-03 ([driver house cleaning](../../../docs/sdlc/changes/driver-house-cleaning/intent.md)),
+so run these commands from a checkout that still contains it:
 
 ```sh
 cd go

@@ -18,7 +18,9 @@ package redis
 // documents ("ACL permissions"), a read-only user, the errors of commands
 // refused inside MULTI, and what key patterns don't cover. The tests create
 // users it_acl_* (on every master of a cluster) and delete them afterwards,
-// so the user at adminURI needs the ACL command.
+// so the user at adminURI needs the ACL command. Redis Software refuses ACL
+// SETUSER on the data path; there the tests create the same users through its
+// management API instead (see acl_software_integration_test.go).
 //
 // To run the whole suite as a user with only the driver's commands, set
 // REDIS_URI to that user and REDIS_ADMIN_URI to one that can do everything
@@ -49,17 +51,17 @@ var (
 		"+ft._list", "+ft.create", "+ft.alter", "+ft.info", "+ft.dropindex", "+ft.aggregate", "+ft.cursor", "+ft.search", "+ft.profile",
 		"+get", "+set", "+del", "+exists", "+incrby",
 		"+hset", "+hget", "+hmget", "+hgetall", "+hdel", "+hincrby", "+hexists",
-		"+sadd", "+srem", "+smembers", "+sismember",
+		"+sadd", "+srem", "+sscan", "+sismember",
 		"+multi", "+exec", "+watch", "+unwatch",
-		"+eval", "+evalsha", "+copy", "+dbsize", "+time", "+type", "+unlink", "+pexpireat",
+		"+fcall", "+fcall_ro", "+copy", "+dbsize", "+time", "+type", "+unlink", "+pexpireat",
 		"+hlen", "+hstrlen", "+hscan", "+scard", "+memory|usage",
 		"+zadd", "+zrem", "+zcard", "+zrange", "+zrangebylex", "+zrangebyscore", "+zremrangebyscore", "+zscore", "+zmscore", "+zlexcount",
 	}
-	aclClusterCommands = []string{"+cluster|slots", "+command"}
+	aclClusterCommands = []string{"+cluster|shards", "+cluster|slots", "+command"}
 	aclReadOnly        = []string{
 		"+ping", "+info",
 		"+ft._list", "+ft.info", "+ft.aggregate", "+ft.cursor", "+ft.search", "+ft.profile",
-		"+get", "+exists", "+hget", "+hmget", "+hgetall", "+smembers", "+sismember", "+zmscore",
+		"+get", "+exists", "+hget", "+hmget", "+hgetall", "+sscan", "+sismember", "+zmscore",
 	}
 )
 
@@ -70,6 +72,10 @@ type aclHarness struct {
 	*sqlHarness
 	raw     goredis.UniversalClient
 	cluster bool
+	// software creates the users through the Redis Software management API,
+	// once the server refused ACL SETUSER; people maps test names to them.
+	software *softwareACLs
+	people   map[string]*softwarePrincipal
 }
 
 func newACLHarness(t *testing.T) *aclHarness {
@@ -82,6 +88,14 @@ func newACLHarness(t *testing.T) *aclHarness {
 		t.Skipf("the user at adminURI can't manage ACL users: %v", err)
 	}
 	return a
+}
+
+// searchOnFlex reports whether the server is a Flex database with Search on
+// disk. Call it after a.user: only Redis Software has Flex, and its proxy
+// refuses ACL SETUSER, so a.software is set there; Redis Open Source has none.
+func (a *aclHarness) searchOnFlex() bool {
+	a.t.Helper()
+	return a.software != nil && a.software.searchOnFlex()
 }
 
 // eachNode runs fn on the server, or on every master of a cluster (ACL
@@ -101,32 +115,95 @@ func (a *aclHarness) user(name string, rules ...string) {
 	args := append([]any{"ACL", "SETUSER", name, "reset", "on", ">" + aclPassword, "resetchannels"}, anySlice(rules)...)
 	// Also clean partial node setup or a failed domain registration.
 	a.t.Cleanup(func() {
-		_ = a.eachNode(func(n *goredis.Client) error { return n.Do(context.Background(), "ACL", "DELUSER", name).Err() })
+		if a.software == nil {
+			_ = a.eachNode(func(n *goredis.Client) error { return n.Do(context.Background(), "ACL", "DELUSER", name).Err() })
+		}
 		if namespace != "" {
 			_ = a.raw.SRem(context.Background(), snapshotReaderDomains, namespace).Err()
 			_ = a.raw.SRem(context.Background(), snapshotReaderDirectory, namespace).Err()
 			_ = a.raw.Del(context.Background(), snapshotReaderPrefix+namespace).Err()
 		}
 	})
-	err := a.eachNode(func(n *goredis.Client) error {
-		if err := n.Do(a.ctx, args...).Err(); err != nil {
-			return err
+	var err error
+	if a.software == nil {
+		err = a.eachNode(func(n *goredis.Client) error {
+			if err := n.Do(a.ctx, args...).Err(); err != nil {
+				return err
+			}
+			return n.Do(a.ctx, "ACL", "LOG", "RESET").Err()
+		})
+	}
+	// Redis Software manages users through its management API. WHOAMI is
+	// available there, but the proxy refuses SETUSER. Keep other permission
+	// errors as failures: they need REDIS_ADMIN_URI.
+	if err != nil && strings.Contains(err.Error(), "command 'acl|setuser' is not allowed") {
+		if a.software, err = newSoftwareACLs(a.t, a.ctx); err != nil {
+			a.t.Fatalf("the server refuses ACL SETUSER and its management API is not configured: %v", err)
 		}
-		return n.Do(a.ctx, "ACL", "LOG", "RESET").Err()
-	})
+	}
 	if err != nil {
-		// Redis Software manages users through its management API. WHOAMI
-		// is available there, but SETUSER is explicitly blocked by the proxy.
-		// Keep other permission errors as failures: they need REDIS_ADMIN_URI.
-		if strings.Contains(err.Error(), "command 'acl|setuser' is not allowed") {
-			a.t.Skipf("server manages ACL users outside the Redis protocol: %v", err)
-		}
 		a.t.Fatal(err)
+	}
+	if a.software != nil {
+		a.softwareUser(name, rules)
 	}
 	if namespace != "" {
 		if err := a.raw.SAdd(a.ctx, snapshotReaderDomains, namespace).Err(); err != nil {
 			a.t.Fatal(err)
 		}
+	}
+}
+
+// softwareUser creates the user through the management API with the same
+// rules as ACL SETUSER … reset on >password resetchannels, waits until the
+// proxy accepts its password and every primary knows it, and clears the
+// shards' ACL LOGs. Redefining a name creates a new principal: connections
+// opened before keep the old rules, so change a connected user's rules with
+// setRules instead.
+func (a *aclHarness) softwareUser(name string, rules []string) {
+	a.t.Helper()
+	p := a.software.create(name, append([]string{"resetchannels"}, rules...), aclPassword)
+	if a.people == nil {
+		a.people = map[string]*softwarePrincipal{}
+	}
+	a.people[name] = p
+	opts, err := goredis.ParseURL(a.userURI(name))
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	opts.Protocol, opts.DisableIdentity, opts.MaxRetries = 3, true, -1
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		c := goredis.NewClient(opts)
+		err := c.Ping(a.ctx).Err()
+		_ = c.Close()
+		if err == nil {
+			break
+		}
+		// Only an authentication refusal means the user has not arrived yet.
+		if !strings.HasPrefix(err.Error(), "WRONGPASS") || time.Now().After(deadline) {
+			a.t.Fatalf("connect as new Software user %s: %v", name, err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	a.software.waitKnown(p)
+	a.software.resetLog()
+}
+
+// setRules appends rules to an existing user, on every node.
+func (a *aclHarness) setRules(name string, rules ...string) {
+	a.t.Helper()
+	if a.software != nil {
+		p := a.people[name]
+		if p == nil {
+			a.t.Fatalf("no Software ACL user %s", name)
+		}
+		a.software.setRules(p, rules...)
+		return
+	}
+	args := append([]any{"ACL", "SETUSER", name}, anySlice(rules)...)
+	if err := a.eachNode(func(n *goredis.Client) error { return n.Do(a.ctx, args...).Err() }); err != nil {
+		a.t.Fatal(err)
 	}
 }
 
@@ -144,9 +221,11 @@ func aclSnapshotRules(name string, rules []string) ([]string, string) {
 	if metadata && !writer {
 		policy := SnapshotReaderPermissions("acl-fixture:" + name)
 		namespace = policy.Namespace
-		// Base query commands remain exactly those requested by the fixture.
-		// Lease-control commands and positive metadata keys are canonical.
-		base := strings.Fields(rbacBaseACL)
+		// Base query and Cluster API topology commands remain exactly those
+		// requested by the fixture (readOnlyCommands adds topology on a
+		// cluster). Lease-control commands and positive metadata keys are
+		// canonical.
+		base := append(strings.Fields(rbacBaseACL), aclClusterCommands...)
 		for _, token := range regexp.MustCompile(`\([^)]*\)|\S+`).FindAllString(policy.ACL, -1) {
 			if strings.HasPrefix(token, "+") && slices.Contains(base, token) {
 				continue
@@ -222,8 +301,17 @@ func (a *aclHarness) userURI(name string) string {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	u.User = url.UserPassword(name, aclPassword)
+	u.User = url.UserPassword(a.username(name), aclPassword)
 	return u.String()
+}
+
+// username is the name an ACL user authenticates with: on Redis Software,
+// the email of the principal created for it.
+func (a *aclHarness) username(name string) string {
+	if p := a.people[name]; p != nil {
+		return p.email
+	}
+	return name
 }
 
 // connect opens a driver connection as an ACL user.
@@ -232,9 +320,42 @@ func (a *aclHarness) connect(name string, opts map[string]string) *sqlHarness {
 	return openWith(a.t, a.userURI(name), opts)
 }
 
+// connectReader opens a driver connection as a user who may not create and
+// drop the Flex detection index, such as the documented read-only user. On a
+// Flex database such a user must set adbc.redis.flex=true
+// (docs/redis-flex.md#selecting-the-mode); with auto it stays in default
+// mode, which refuses the Flex tables the harness created. The management
+// API decides, not the driver's detection, so a detection regression can't
+// choose the mode this asserts in. TestACLFlexReadOnlyUser covers the auto
+// path. Call it after a.user.
+func (a *aclHarness) connectReader(name string, opts map[string]string) *sqlHarness {
+	a.t.Helper()
+	if !a.searchOnFlex() {
+		return a.connect(name, opts)
+	}
+	all := map[string]string{OptionStringFlex: "true"}
+	for k, v := range opts {
+		all[k] = v
+	}
+	u := a.connect(name, all)
+	if got := u.getConnOption(OptionStringFlex); got != "true" {
+		a.t.Fatalf("%s: connection flex %q, want true", name, got)
+	}
+	return u
+}
+
 // denials returns what the ACL log recorded for a user: "reason object".
 func (a *aclHarness) denials(name string) []string {
 	a.t.Helper()
+	if a.software != nil {
+		p := a.people[name]
+		if p == nil {
+			a.t.Fatalf("no Software ACL user %s", name)
+		}
+		out := a.software.denials(p)
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
 	var out []string
 	err := a.eachNode(func(n *goredis.Client) error {
 		entries, err := n.ACLLog(a.ctx, 1000).Result()
@@ -292,7 +413,7 @@ func TestACLDriverUser(t *testing.T) {
 	a.user("it_acl_rekey", append(a.driverCommands(), keys...)...)
 
 	u := a.connect("it_acl_base", map[string]string{OptionStringReadTimeout: "60s"})
-	for _, sql := range []string{
+	statements := []string{
 		`CREATE SCHEMA it_acl_s`,
 		`CREATE TABLE it_acl_s.t (id INTEGER NOT NULL, label VARCHAR, amount NUMERIC(10,2), note VARCHAR NOINDEX)`,
 		`INSERT INTO it_acl_s.t VALUES (1, 'apple', 1.50, 'n1'), (2, 'banana', NULL, NULL), (3, 'avocado', 3.25, 'n3')`,
@@ -312,7 +433,41 @@ func TestACLDriverUser(t *testing.T) {
 		`ALTER TABLE it_acl_d RENAME TO it_acl_d2`,
 		`CREATE TEMP TABLE it_acl_tmp (id INTEGER, label VARCHAR)`,
 		`INSERT INTO it_acl_tmp SELECT id, label FROM it_acl_s.t`,
-	} {
+	}
+	flex := u.isFlex()
+	if flex {
+		// Flex mode refuses ALTER TABLE except a rename with rename_rekey.
+		// The table starts with its final columns, default and constraint,
+		// so the checks below run with the same commands. Flex mode doesn't
+		// cover ADD, DROP and RENAME COLUMN, ADD CONSTRAINT and the type
+		// rewrite under these ACLs.
+		statements = []string{
+			`CREATE SCHEMA it_acl_s`,
+			`CREATE TABLE it_acl_s.t (id INTEGER NOT NULL, label VARCHAR, amount NUMERIC(12,2), quantity BIGINT DEFAULT 7, CONSTRAINT pos CHECK (id > 0))`,
+			`INSERT INTO it_acl_s.t (id, label, amount) VALUES (1, 'apple', 1.50), (2, 'banana', NULL), (3, 'avocado', 3.25)`,
+			`UPDATE it_acl_s.t SET amount = 2.00 WHERE id = 2`,
+			`DELETE FROM it_acl_s.t WHERE id = 3`,
+			`INSERT INTO it_acl_s.t (id, label) VALUES (4, 'apricot')`,
+			`COMMENT ON TABLE it_acl_s.t IS 'fruit'`,
+			`CREATE VIEW it_acl_s.v AS SELECT id, label FROM it_acl_s.t WHERE label LIKE 'a%'`,
+			`CREATE TABLE it_acl_d AS SELECT id, label FROM it_acl_s.t`,
+			`MERGE INTO it_acl_d d USING it_acl_s.t s ON d.id = s.id WHEN MATCHED THEN UPDATE SET label = s.label || '!'`,
+			`ALTER TABLE it_acl_d RENAME TO it_acl_d2`,
+			`CREATE TEMP TABLE it_acl_tmp (id INTEGER, label VARCHAR)`,
+			`INSERT INTO it_acl_tmp SELECT id, label FROM it_acl_s.t`,
+		}
+	}
+	for _, sql := range statements {
+		if flex && strings.HasPrefix(sql, "ALTER TABLE") {
+			if err := u.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+				t.Fatal(err)
+			}
+			u.exec(sql)
+			if err := u.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		u.exec(sql)
 	}
 	u.expectRows(`SELECT id, label, amount, quantity FROM it_acl_s.t ORDER BY id`, "1|apple|1.50|7", "2|banana|2.00|7", "4|apricot|NULL|7")
@@ -394,6 +549,12 @@ func TestACLClientName(t *testing.T) {
 	}
 	_, err = db.Open(a.ctx)
 	want := "I/O: [redis] failed to connect to Redis: NOPERM User it_acl_noname has no permissions to run the 'client|setname' command"
+	if a.software != nil {
+		// The Software proxy answers CLIENT SETNAME itself, in its own words
+		// and without the user's name. Its refusals don't reach the shards'
+		// ACL LOGs, which expectNoDenials reads there.
+		want = "I/O: [redis] failed to connect to Redis: NOPERM this user has no permissions to run the 'client|setname' command or its sub-commands"
+	}
 	if err == nil || err.Error() != want {
 		t.Errorf("without +client|setname: %v\nwant: %s", err, want)
 	}
@@ -418,7 +579,7 @@ func TestACLReadOnlyUser(t *testing.T) {
 	a.exec(`CREATE VIEW it_acl_rov AS SELECT id FROM it_acl_ro WHERE label LIKE 'a%'`)
 	a.user("it_acl_ro", append(a.readOnlyCommands(), "%R~adbc:*", "%R~public:*")...)
 
-	u := a.connect("it_acl_ro", map[string]string{OptionStringReadTimeout: "60s"})
+	u := a.connectReader("it_acl_ro", map[string]string{OptionStringReadTimeout: "60s"})
 	u.expectRows(`SELECT id, label FROM it_acl_ro WHERE label LIKE 'a%' ORDER BY id`, "1|a", "2|ab")
 	u.expectRows(`SELECT COUNT(*), SUM(id) FROM it_acl_ro WHERE id > 1`, "2|5")
 	u.expectRows(`SELECT label, COUNT(*) FROM it_acl_ro GROUP BY label ORDER BY label`, "a|1", "ab|1", "b|1")
@@ -535,7 +696,7 @@ func TestACLSearchCommandsAndKeys(t *testing.T) {
 	// schema's index, through the driver or directly.
 	a.user("it_acl_schema", append(a.readOnlyCommands(), "%R~adbc:*", "%R~public:*")...)
 	const refused = "NOPERM User does not have the required permissions to query the index"
-	u := a.connect("it_acl_schema", map[string]string{OptionStringReadTimeout: "60s"})
+	u := a.connectReader("it_acl_schema", map[string]string{OptionStringReadTimeout: "60s"})
 	u.expectError(`SELECT id FROM it_acl_other.t`, "NOPERM")
 	if err := rawAs("it_acl_schema").searchDo(a.ctx, otherIndex, "FT.SEARCH", otherIndex, "*", "NOCONTENT").Err(); err == nil || err.Error() != refused {
 		t.Fatalf("FT.SEARCH on another schema's index: %v", err)
@@ -560,11 +721,24 @@ func TestACLSearchCommandsAndKeys(t *testing.T) {
 		dropper = append(dropper, aclClusterCommands...)
 	}
 	a.user("it_acl_dropper", dropper...)
-	if err := rawAs("it_acl_dropper").searchDo(a.ctx, index, "FT.DROPINDEX", index, "DD").Err(); err != nil {
+	err = rawAs("it_acl_dropper").searchDo(a.ctx, index, "FT.DROPINDEX", index, "DD").Err()
+	switch {
+	case a.searchOnFlex():
+		// Search on Flex rejects DD itself, not only for this user
+		// (docs/redis-flex.md), so nothing is deleted: the index and its
+		// rows stay.
+		if err == nil || !strings.Contains(err.Error(), "DD is not supported") {
+			t.Fatalf("FT.DROPINDEX … DD on Flex: %v, want Search on Flex's DD refusal", err)
+		}
+		if n := a.prefixKeyCount(a.raw, prefix); n == 0 {
+			t.Error("rows deleted by a refused FT.DROPINDEX … DD")
+		}
+	case err != nil:
 		t.Fatalf("FT.DROPINDEX … DD as a read-only user: %v", err)
-	}
-	if n := a.prefixKeyCount(a.raw, prefix); n != 0 {
-		t.Errorf("%d rows left after FT.DROPINDEX … DD", n)
+	default:
+		if n := a.prefixKeyCount(a.raw, prefix); n != 0 {
+			t.Errorf("%d rows left after FT.DROPINDEX … DD", n)
+		}
 	}
 	a.expectNoDenials("it_acl_dropper")
 	a.expectRows(`SELECT COUNT(*) FROM it_acl_victim`, "3")
@@ -600,10 +774,13 @@ func TestSQLSnapshotCleanupDeniedRecovery(t *testing.T) {
 	h.exec("CREATE TABLE it_cleanup_live(v BIGINT)")
 	h.exec("INSERT INTO it_cleanup_live VALUES(9007199254740993)")
 	raw := h.rawClient()
-	s := &store{client: raw, snapshots: true}
+	// The stores take the connection's mode: on a Flex database (Flex mode
+	// with adbc.redis.flex=auto) a default-mode store would build SORTABLE
+	// indexes, which disk indexes refuse.
+	s := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	meta, _ := snapshotSweepGarbage(t, h, s, false)
 	denied := &snapshotCleanupDenied{index: meta.index()}
-	limited := &store{client: h.rawClient(denied), snapshots: true}
+	limited := &store{client: h.rawClient(denied), snapshots: true, flex: s.flex}
 	snapshotCheckCleanupRecovery(t, h, s, limited, raw, meta)
 	if denied.calls.Load() != 1 {
 		t.Fatalf("denied cleanup replayed: %d calls", denied.calls.Load())

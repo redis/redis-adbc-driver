@@ -13,9 +13,10 @@ import (
 )
 
 type unmanagedIngestSource struct {
-	Prefix    string            `json:"prefix"`
-	Index     string            `json:"index"`
-	Encodings map[string]string `json:"encodings,omitempty"`
+	Prefix    string                   `json:"prefix"`
+	Index     string                   `json:"index"`
+	Encodings map[string]string        `json:"encodings,omitempty"`
+	Replace   *unmanagedReplaceConsent `json:"replace,omitempty"`
 }
 
 func parseUnmanagedIngestSource(value string) (*unmanagedIngestSource, error) {
@@ -70,12 +71,18 @@ func (cfg *unmanagedIngestSource) matches(meta *tableMeta) error {
 }
 
 func (s *statementImpl) newUnmanagedIngestMeta(schema string) (*tableMeta, error) {
+	return s.newSourceIngestMeta(schema, s.unmanagedSource, false)
+}
+
+func (s *statementImpl) newSourceIngestMeta(schema string, cfg *unmanagedIngestSource, live bool) (*tableMeta, error) {
+	if s.params.Schema() == nil {
+		return nil, errorf(adbc.StatusInvalidArgument, "Arrow input has no schema")
+	}
 	wanted, err := metaFromArrow(schema, s.ingest.TableName, s.params.Schema())
 	if err != nil {
 		return nil, err
 	}
-	cfg := s.unmanagedSource
-	meta := &tableMeta{Schema: schema, Name: s.ingest.TableName, KeyPrefix: cfg.Prefix, IndexName: cfg.Index, Adopted: true, KeyRows: true, AppIndex: true, Unmanaged: true, UnmanagedPrefixes: []string{cfg.Prefix}, FoldedIdentifiers: true}
+	meta := &tableMeta{Schema: schema, Name: s.ingest.TableName, KeyPrefix: cfg.Prefix, IndexName: cfg.Index, Adopted: true, KeyRows: true, AppIndex: true, Unmanaged: true, UnmanagedPrefixes: []string{cfg.Prefix}}
 	seen := map[string]bool{}
 	hasKey := false
 	for _, c := range wanted.Columns {
@@ -95,7 +102,7 @@ func (s *statementImpl) newUnmanagedIngestMeta(schema string) (*tableMeta, error
 		}
 		meta.Columns = append(meta.Columns, c)
 	}
-	if !hasKey || len(meta.Columns) == 0 {
+	if (!hasKey && !live) || len(meta.Columns) == 0 {
 		return nil, errorf(adbc.StatusInvalidArgument, "unmanaged creation requires __key and at least one public data column")
 	}
 	for name, encoding := range cfg.Encodings {
@@ -109,6 +116,26 @@ func (s *statementImpl) newUnmanagedIngestMeta(schema string) (*tableMeta, error
 			}
 			meta.Columns[i].Encoding = "text"
 		}
+	}
+	if live {
+		meta.Live, meta.Unmanaged, meta.AppIndex = true, false, false
+		meta.LiveVersion = snapshotID()
+		meta.UnmanagedPrefixes = nil
+		// Text-encoded temporal/boolean fields and UUIDs cannot use the
+		// numeric/native attribute layout. Match ordinary live adoption, even
+		// when an explicit policy names one of these fields.
+		only := s.indexColumns
+		if only != nil {
+			for name := range only {
+				if _, ok := meta.resolve(name); !ok {
+					return nil, errorf(adbc.StatusInvalidArgument, "index column %q does not exist", name)
+				}
+			}
+		}
+		if err := finishLiveMeta(meta, only, nil); err != nil {
+			return nil, err
+		}
+		return meta, nil
 	}
 	if s.indexColumns != nil {
 		return nil, errorf(adbc.StatusInvalidArgument, "unmanaged creation builds a membership index; application column indexes must be configured separately")
@@ -136,6 +163,13 @@ func (s *store) requireEmptyUnmanagedPrefix(ctx context.Context, prefix string) 
 }
 
 func (s *statementImpl) executeUnmanagedSourceIngest(ctx context.Context) (int64, error) {
+	if s.ingest.Mode == adbc.OptionValueIngestModeReplace && s.unmanagedSource.Replace != nil {
+		return s.executeUnmanagedReplace(ctx)
+	}
+	if s.unmanagedSource.Replace != nil {
+		defer s.clearParams()
+		return -1, errorf(adbc.StatusInvalidArgument, "unmanaged_source.replace requires replace mode")
+	}
 	fail := func(err error) (int64, error) { return 0, unmanagedIngestError(0, err) }
 	entered := false
 	defer func() {
@@ -155,7 +189,7 @@ func (s *statementImpl) executeUnmanagedSourceIngest(ctx context.Context) (int64
 	if opts.Mode != adbc.OptionValueIngestModeCreate && opts.Mode != adbc.OptionValueIngestModeCreateAppend && opts.Mode != adbc.OptionValueIngestModeAppend {
 		return fail(unmanagedUnsupported("Arrow replace"))
 	}
-	if opts.CatalogName != "" && opts.CatalogName != catalogName {
+	if opts.CatalogName != "" && opts.CatalogName != catalogName || opts.CatalogName == "" && s.conn.sess.currentCatalog() != catalogName {
 		return fail(errorf(adbc.StatusNotFound, "catalog %q does not exist", opts.CatalogName))
 	}
 	schema := opts.SchemaName
@@ -165,10 +199,10 @@ func (s *statementImpl) executeUnmanagedSourceIngest(ctx context.Context) (int64
 	if opts.Temporary || isTempAlias(schema) || isTempSchema(schema) {
 		return fail(unmanagedUnsupported("temporary creation"))
 	}
-	if err := st.checkWritableSchema(schema); err != nil {
+	if err := st.checkWritableSchema(ctx, schema); err != nil {
 		return fail(err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
+	ctx, cancel := statementOperationContext(ctx, s.conn.sess)
 	defer cancel()
 	var existing *tableMeta
 	readCtx, pin, err := st.acquireIngestSnapshot(ctx, func(c context.Context) (*tableMeta, error) {
@@ -237,19 +271,22 @@ func (s *statementImpl) executeUnmanagedSourceIngest(ctx context.Context) (int64
 		if err := pin.valid(readCtx); err != nil {
 			return fail(err)
 		}
-		// NOINDEX retains matching HASHes in Search's document table, including
-		// rows whose first field is NULL. No hidden row-ID fields are required.
-		args := []any{"FT.CREATE", cfg.Index, "ON", "HASH", "PREFIX", 1, cfg.Prefix, "SKIPINITIALSCAN", "SCHEMA", meta.Columns[0].field(), "TAG", "NOINDEX"}
+		// A membership index retains matching HASHes in Search's document table,
+		// including rows whose first field is NULL, without indexing their
+		// values (see unmanagedMembershipSchema). No hidden row-ID fields are
+		// required.
+		args := append([]any{"FT.CREATE", cfg.Index, "ON", "HASH", "PREFIX", 1, cfg.Prefix, "SKIPINITIALSCAN", "SCHEMA"}, st.unmanagedMembershipSchema(meta)...)
 		attempted := func(err error) (int64, error) {
 			var ae adbc.Error
 			if !errors.As(err, &ae) {
-				ae = adbc.Error{Code: adbc.StatusIO, Msg: err.Error()}
+				// IO, or CANCELLED/TIMEOUT with SQLSTATE 57014 for a stopped caller.
+				_ = errors.As(wrapErr(adbc.StatusIO, err, ""), &ae)
 			}
 			ae.Msg = "unmanaged creation may have left an application index or registration; inspect before retrying: " + ae.Msg
 			return fail(ae)
 		}
 		if err := st.searchDo(ctx, cfg.Index, args...).Err(); err != nil {
-			return attempted(wrapRedis(err, "application index creation failed; command was not replayed"))
+			return attempted(st.indexCreateError(ctx, err, "application index creation failed; command was not replayed"))
 		}
 		// A key introduced between the first empty check and FT.CREATE could
 		// have missed indexing. Refuse before registration/input rather than

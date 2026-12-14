@@ -1,0 +1,39 @@
+File: query.test
+Build ID: ef25b7bdf4fd07ce788d520cbc8cd558ddaca615
+Type: cpu
+Time: 2026-12-07 22:20:05 UTC
+Duration: 17.58s, Total samples = 28s (159.26%)
+Showing nodes accounting for 15.41s, 55.04% of 28s total
+Dropped 505 nodes (cum <= 0.14s)
+Showing top 30 nodes out of 254
+      flat  flat%   sum%        cum   cum%
+     2.25s  8.04%  8.04%      4.85s 17.32%  runtime.pcvalue
+     1.62s  5.79% 13.82%      1.95s  6.96%  runtime.tryDeferToSpanScan
+     1.25s  4.46% 18.29%      1.60s  5.71%  runtime.step
+     0.79s  2.82% 21.11%      0.79s  2.82%  internal/bytealg.IndexByteString
+     0.66s  2.36% 23.46%      2.73s  9.75%  github.com/adbc-drivers/redis/go.(*scanProjection).decodeInto
+     0.63s  2.25% 25.71%      4.26s 15.21%  github.com/adbc-drivers/redis/go.(*partialExpressions).value
+     0.59s  2.11% 27.82%      0.69s  2.46%  runtime.findfunc
+     0.55s  1.96% 29.79%      0.55s  1.96%  runtime.(*moduledata).textAddr
+     0.50s  1.79% 31.57%      1.93s  6.89%  runtime.scanObjectsSmall
+     0.49s  1.75% 33.32%      7.59s 27.11%  github.com/adbc-drivers/redis/go.(*typedPartialGroups).add
+     0.47s  1.68% 35.00%      0.47s  1.68%  runtime.markBits.setMarked (inline)
+     0.39s  1.39% 36.39%      0.43s  1.54%  runtime.lock2
+     0.35s  1.25% 37.64%      2.83s 10.11%  runtime.(*unwinder).resolveInternal
+     0.35s  1.25% 38.89%      0.35s  1.25%  runtime.acquirem (inline)
+     0.35s  1.25% 40.14%      0.35s  1.25%  runtime.memmove
+     0.35s  1.25% 41.39%      0.35s  1.25%  runtime.readvarint (inline)
+     0.34s  1.21% 42.61%      0.34s  1.21%  internal/runtime/syscall/linux.Syscall6
+     0.33s  1.18% 43.79%      0.88s  3.14%  runtime.funcInfo.entry (inline)
+     0.31s  1.11% 44.89%      1.30s  4.64%  runtime.mallocgcSmallScanNoHeaderSC2
+     0.31s  1.11% 46.00%      6.94s 24.79%  runtime.tracebackPCs
+     0.30s  1.07% 47.07%      0.47s  1.68%  internal/runtime/maps.(*Map).getWithoutKeySmallFastStr
+     0.30s  1.07% 48.14%      1.48s  5.29%  runtime.mallocgcTinySC2
+     0.29s  1.04% 49.18%      1.44s  5.14%  runtime.mallocgcSmallScanNoHeaderSC4
+     0.28s  1.00% 50.18%      0.28s  1.00%  internal/runtime/atomic.(*Uint64).Add (inline)
+     0.28s  1.00% 51.18%      0.30s  1.07%  runtime.unlock2
+     0.23s  0.82% 52.00%      0.65s  2.32%  bufio.(*Reader).ReadSlice
+     0.23s  0.82% 52.82%     10.84s 38.71%  runtime.mallocgc
+     0.22s  0.79% 53.61%      3.47s 12.39%  github.com/adbc-drivers/redis/go.binaryOp
+     0.20s  0.71% 54.32%      0.44s  1.57%  bufio.(*Reader).Read
+     0.20s  0.71% 55.04%      0.20s  0.71%  runtime.memclrNoHeapPointers

@@ -157,7 +157,7 @@ func TestSnapshotCompactionBackpressureDoesNoRowWork(t *testing.T) {
 	}
 	s := snapshotTestStore(t, raw)
 	counter := &snapshotDeltaWrites{prefixes: map[string]bool{}, indexes: map[string]bool{}}
-	s.client.AddHook(counter)
+	addTestHook(s.client, counter)
 	root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 	parsed, err := ParseScript("UPDATE t SET v=99 WHERE __rowid=1")
 	if err != nil {
@@ -222,7 +222,7 @@ func TestSnapshotCompactionResumeFencesOldOwnerAndGraftsTail(t *testing.T) {
 	if err != nil || job == nil {
 		t.Fatal(err)
 	}
-	if job.After == "" || raw.ZCard(h.ctx, snapshotMembers(job.Data)).Val() != snapshotCompactionBatchRows {
+	if job.After == "" || raw.ZCard(h.ctx, snapshotMembers(job.Data)).Val() != snapshotCompactionBatchRows*snapshotCompactionCopyBatchesPerStep {
 		t.Fatal("first batch was not checkpointed/bounded")
 	}
 	oldJob := *job
@@ -239,7 +239,7 @@ func TestSnapshotCompactionResumeFencesOldOwnerAndGraftsTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshotReapTest(s, h.ctx)
-	if raw.ZCard(h.ctx, snapshotMembers(job.Data)).Val() != snapshotCompactionBatchRows {
+	if raw.ZCard(h.ctx, snapshotMembers(job.Data)).Val() != snapshotCompactionBatchRows*snapshotCompactionCopyBatchesPerStep {
 		t.Fatal("expired durable output reclaimed")
 	}
 	resumed := snapshotTestStore(t, raw)
@@ -348,8 +348,13 @@ type snapshotCompactionBatchTracker struct {
 
 func (h *snapshotCompactionBatchTracker) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		a := cmd.Args()
-		if len(a) > 2 && cmd.Name() == "eval" && strings.Contains(fmt.Sprint(a[1]), "snapshot atomic compaction copy batch") {
+		err := next(ctx, cmd)
+		missing, denied := snapshotControlScriptRefusal(err)
+		if missing || denied {
+			return err
+		}
+		a := snapshotObservedControlArgs(cmd)
+		if len(a) > 2 && snapshotObservedControlName(cmd) == "eval" && strings.Contains(fmt.Sprint(a[1]), "snapshot atomic compaction copy batch") {
 			var keys int
 			fmt.Sscan(fmt.Sprint(a[2]), &keys)
 			rows, bytes := keys-3, 0
@@ -363,7 +368,7 @@ func (h *snapshotCompactionBatchTracker) ProcessHook(next goredis.ProcessHook) g
 			h.maxRows = max(h.maxRows, rows)
 			h.maxBytes = max(h.maxBytes, bytes)
 		}
-		return next(ctx, cmd)
+		return err
 	}
 }
 func (h *snapshotCompactionBatchTracker) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
@@ -373,7 +378,7 @@ func (h *snapshotCompactionBatchTracker) ProcessPipelineHook(next goredis.Proces
 			if wrapped, ok := cmd.(snapshotFencedCommand); ok {
 				cmd = wrapped.Cmder
 			}
-			a := cmd.Args()
+			a := snapshotObservedControlArgs(cmd)
 			if len(a) > 1 && strings.EqualFold(fmt.Sprint(a[0]), "HSET") && snapshotRowPrefix(fmt.Sprint(a[1])) != "" {
 				rows++
 				for _, arg := range a[1:] {
@@ -396,7 +401,7 @@ func TestSnapshotCompactionBatchesBoundBytes(t *testing.T) {
 	}
 	s := snapshotTestStore(t, raw)
 	tracker := &snapshotCompactionBatchTracker{}
-	s.client.AddHook(tracker)
+	addTestHook(s.client, tracker)
 	snapshotDrainCompactionTest(t, s)
 	if tracker.totalRows != 100 || tracker.maxRows > snapshotCompactionBatchRows || tracker.maxBytes > snapshotCompactionBatchBytes {
 		t.Fatalf("unbounded copy batches: %+v", tracker)
@@ -413,7 +418,7 @@ func TestSnapshotCompactionExceedsStatementRowBudgetInBatches(t *testing.T) {
 	h.exec("UPDATE t SET v=CASE WHEN __rowid=1 THEN 12 ELSE 10 END")
 	s := snapshotTestStore(t, raw)
 	tracker := &snapshotCompactionBatchTracker{}
-	s.client.AddHook(tracker)
+	addTestHook(s.client, tracker)
 	token := snapshotID()
 	ctx, cancel := context.WithTimeout(h.ctx, 2*time.Minute)
 	defer cancel()
@@ -466,7 +471,7 @@ func (h *snapshotPauseCompaction) ProcessPipelineHook(next goredis.ProcessPipeli
 			if wrapped, ok := cmd.(snapshotFencedCommand); ok {
 				cmd = wrapped.Cmder
 			}
-			a := cmd.Args()
+			a := snapshotObservedControlArgs(cmd)
 			if len(a) > 1 && strings.EqualFold(fmt.Sprint(a[0]), "HSET") && snapshotRowPrefix(fmt.Sprint(a[1])) != "" {
 				h.once.Do(func() { close(h.reached) })
 				<-ctx.Done()

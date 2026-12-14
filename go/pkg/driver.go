@@ -90,7 +90,29 @@ const errPrefix = "[redis] "
 const logLevelEnvVar = "ADBC_DRIVER_REDIS_LOG_LEVEL"
 const logSinkEnvVar = "ADBC_DRIVER_REDIS_LOG_SINK"
 
-func setErr(err *C.struct_AdbcError, format string, vals ...interface{}) {
+func setErr(err *C.struct_AdbcError, format string) {
+	if err == nil {
+		return
+	}
+
+	if err.release != nil {
+		C.RediserrRelease(err)
+	}
+
+	var msg string
+	if strings.HasPrefix(format, errPrefix) {
+		// If the error message already starts with the prefix, we don't
+		// want to add it again.
+		msg = format
+	} else {
+		// Otherwise, we prepend the prefix to the error message.
+		msg = errPrefix + format
+	}
+	err.message = C.CString(msg)
+	err.release = (*[0]byte)(C.Redis_release_error)
+}
+
+func fmtErr(err *C.struct_AdbcError, format string, vals ...interface{}) {
 	if err == nil {
 		return
 	}
@@ -192,6 +214,21 @@ func errToAdbcErr(adbcerr *C.struct_AdbcError, err error) adbc.Status {
 		return adbcError.Code
 	}
 
+	// A context error the driver did not map is the caller's cancellation
+	// or deadline: report it as the driver does, CANCELLED or TIMEOUT with
+	// SQLSTATE 57014 (query_canceled), rather than UNKNOWN.
+	stopped := adbc.Error{Msg: errPrefix + err.Error(), SqlState: [5]byte{'5', '7', '0', '1', '4'}}
+	switch {
+	case errors.Is(err, context.Canceled):
+		stopped.Code = adbc.StatusCancelled
+	case errors.Is(err, context.DeadlineExceeded):
+		stopped.Code = adbc.StatusTimeout
+	}
+	if stopped.Code != adbc.StatusOK {
+		setErrWithDetails(adbcerr, stopped)
+		return stopped.Code
+	}
+
 	setErr(adbcerr, err.Error())
 	return adbc.StatusUnknown
 }
@@ -204,7 +241,7 @@ func poison(err *C.struct_AdbcError, fname string, e interface{}) C.AdbcStatusCo
 		length := runtime.Stack(buf, true)
 		fmt.Fprintf(os.Stderr, "redis driver panicked, stack traces:\n%s", buf[:length])
 	}
-	setErr(err, "%s: Go panic in redis driver (see stderr): %#v", fname, e)
+	fmtErr(err, "%s: Go panic in redis driver (see stderr): %#v", fname, e)
 	return C.ADBC_STATUS_INTERNAL
 }
 
@@ -216,8 +253,7 @@ func initLoggingFromEnv(db adbc.DatabaseLogging) {
 		logLevel = slog.LevelDebug
 	case "info":
 		logLevel = slog.LevelInfo
-	case "warn":
-	case "warning":
+	case "warn", "warning":
 		logLevel = slog.LevelWarn
 	case "error":
 		logLevel = slog.LevelError
@@ -252,18 +288,27 @@ func initLoggingFromEnv(db adbc.DatabaseLogging) {
 	db.SetLogger(logger)
 }
 
-// cgo.Handle is a uintptr integer (not a pointer). Packing it directly into
-// a void* field is safe: the CGO checker only rejects Go heap pointers, and
-// handle values (small non-zero integers from a global counter) never alias
-// Go-allocated memory. The GC does not scan C-managed memory, so it will
-// never misinterpret the stored integer as a live pointer. No C allocation
-// is needed — the handle value itself fits in the pointer-sized field.
+// cgo.Handle is an integer, not an address. C retains private_data after the
+// call returns, so keep that integer in C memory instead of manufacturing an
+// unsafe.Pointer or retaining a pointer into an unpinned Go allocation.
 func createHandle(hndl cgo.Handle) unsafe.Pointer {
-	return unsafe.Pointer(uintptr(hndl))
+	ptr := (*C.uintptr_t)(C.malloc(C.sizeof_uintptr_t))
+	*ptr = C.uintptr_t(hndl)
+	return unsafe.Pointer(ptr)
 }
 
 func handleFromPtr(ptr unsafe.Pointer) cgo.Handle {
-	return cgo.Handle(uintptr(ptr))
+	return cgo.Handle(*(*C.uintptr_t)(ptr))
+}
+
+// The caller clears its public private_data/release fields before taking the
+// owner, so reentrant cleanup cannot release the registry entry or holder twice.
+func takeHandle(ptr unsafe.Pointer) any {
+	h := handleFromPtr(ptr)
+	value := h.Value()
+	h.Delete()
+	C.free(ptr)
+	return value
 }
 
 func getFromHandle[T any](ptr unsafe.Pointer) *T {
@@ -294,15 +339,15 @@ func exportBytesOption(val []byte, out *C.uint8_t, length *C.size_t) C.AdbcStatu
 
 func checkDBAlloc(db *C.struct_AdbcDatabase, err *C.struct_AdbcError, fname string) bool {
 	if globalPoison.Load() {
-		setErr(err, "%s: Go panicked, driver is in unknown state", fname)
+		fmtErr(err, "%s: Go panicked, driver is in unknown state", fname)
 		return false
 	}
 	if db == nil {
-		setErr(err, "%s: database not allocated", fname)
+		fmtErr(err, "%s: database not allocated", fname)
 		return false
 	}
 	if db.private_data == nil {
-		setErr(err, "%s: database not allocated", fname)
+		fmtErr(err, "%s: database not allocated", fname)
 		return false
 	}
 	return true
@@ -314,7 +359,7 @@ func checkDBInit(db *C.struct_AdbcDatabase, err *C.struct_AdbcError, fname strin
 	}
 	cdb := getFromHandle[cDatabase](db.private_data)
 	if cdb.db == nil {
-		setErr(err, "%s: database not initialized", fname)
+		fmtErr(err, "%s: database not initialized", fname)
 		return nil
 	}
 
@@ -422,12 +467,11 @@ func RedisArrayStreamRelease(stream *C.struct_ArrowArrayStream) {
 	if stream == nil || stream.release != (*[0]byte)(C.RedisArrayStreamRelease) || stream.private_data == nil {
 		return
 	}
-	h := handleFromPtr(stream.private_data)
+	private := stream.private_data
 	stream.private_data = nil
 	stream.release = nil
 
-	cStream := h.Value().(*cArrayStream)
-	h.Delete()
+	cStream := takeHandle(private).(*cArrayStream)
 	cStream.rdr.Release()
 	if cStream.adbcErr != nil {
 		C.RediserrRelease(cStream.adbcErr)
@@ -638,11 +682,10 @@ func RedisDatabaseRelease(db *C.struct_AdbcDatabase, err *C.struct_AdbcError) (c
 	if !checkDBAlloc(db, err, "AdbcDatabaseRelease") {
 		return C.ADBC_STATUS_INVALID_STATE
 	}
-	h := handleFromPtr(db.private_data)
+	private := db.private_data
 	db.private_data = nil
 
-	cdb := h.Value().(*cDatabase)
-	h.Delete()
+	cdb := takeHandle(private).(*cDatabase)
 	if cdb.db != nil {
 		cdb.db.Close(cdb.NewContext())
 		cdb.db = nil
@@ -761,15 +804,15 @@ type cConn struct {
 
 func checkConnAlloc(cnxn *C.struct_AdbcConnection, err *C.struct_AdbcError, fname string) bool {
 	if globalPoison.Load() {
-		setErr(err, "%s: Go panicked, driver is in unknown state", fname)
+		fmtErr(err, "%s: Go panicked, driver is in unknown state", fname)
 		return false
 	}
 	if cnxn == nil {
-		setErr(err, "%s: connection not allocated", fname)
+		fmtErr(err, "%s: connection not allocated", fname)
 		return false
 	}
 	if cnxn.private_data == nil {
-		setErr(err, "%s: connection not allocated", fname)
+		fmtErr(err, "%s: connection not allocated", fname)
 		return false
 	}
 	return true
@@ -781,7 +824,7 @@ func checkConnInit(cnxn *C.struct_AdbcConnection, err *C.struct_AdbcError, fname
 	}
 	conn := getFromHandle[cConn](cnxn.private_data)
 	if conn.cnxn == nil {
-		setErr(err, "%s: connection not initialized", fname)
+		fmtErr(err, "%s: connection not initialized", fname)
 		return nil
 	}
 
@@ -1010,11 +1053,10 @@ func RedisConnectionRelease(cnxn *C.struct_AdbcConnection, err *C.struct_AdbcErr
 	if !checkConnAlloc(cnxn, err, "AdbcConnectionRelease") {
 		return C.ADBC_STATUS_INVALID_STATE
 	}
-	h := handleFromPtr(cnxn.private_data)
+	private := cnxn.private_data
 	cnxn.private_data = nil
 
-	conn := h.Value().(*cConn)
-	h.Delete()
+	conn := takeHandle(private).(*cConn)
 	defer func() {
 		conn.CancelContext()
 		conn.cnxn = nil
@@ -1044,7 +1086,7 @@ func fromCArr[T, CType any](ptr *CType, sz int) []T {
 
 func checkLengthToInt(length C.size_t, err *C.struct_AdbcError) (int, C.AdbcStatusCode) {
 	if length > C.size_t(math.MaxInt) {
-		setErr(err, "Length %d exceeds max Go int %d", length, math.MaxInt)
+		fmtErr(err, "Length %d exceeds max Go int %d", length, math.MaxInt)
 		return 0, C.ADBC_STATUS_INVALID_ARGUMENT
 	}
 	return int(length), C.ADBC_STATUS_OK
@@ -1314,15 +1356,15 @@ type cStmt struct {
 
 func checkStmtAlloc(stmt *C.struct_AdbcStatement, err *C.struct_AdbcError, fname string) bool {
 	if globalPoison.Load() {
-		setErr(err, "%s: Go panicked, driver is in unknown state", fname)
+		fmtErr(err, "%s: Go panicked, driver is in unknown state", fname)
 		return false
 	}
 	if stmt == nil {
-		setErr(err, "%s: statement not allocated", fname)
+		fmtErr(err, "%s: statement not allocated", fname)
 		return false
 	}
 	if stmt.private_data == nil {
-		setErr(err, "%s: statement not allocated", fname)
+		fmtErr(err, "%s: statement not allocated", fname)
 		return false
 	}
 	return true
@@ -1334,7 +1376,7 @@ func checkStmtInit(stmt *C.struct_AdbcStatement, err *C.struct_AdbcError, fname 
 	}
 	cStmt := getFromHandle[cStmt](stmt.private_data)
 	if cStmt.stmt == nil {
-		setErr(err, "%s: statement not allocated", fname)
+		fmtErr(err, "%s: statement not allocated", fname)
 		return nil
 	}
 	return cStmt
@@ -1479,11 +1521,10 @@ func RedisStatementRelease(stmt *C.struct_AdbcStatement, err *C.struct_AdbcError
 	if !checkStmtAlloc(stmt, err, "AdbcStatementRelease") {
 		return C.ADBC_STATUS_INVALID_STATE
 	}
-	h := handleFromPtr(stmt.private_data)
+	private := stmt.private_data
 	stmt.private_data = nil
 
-	st := h.Value().(*cStmt)
-	h.Delete()
+	st := takeHandle(private).(*cStmt)
 	defer func() {
 		st.CancelContext()
 		st.executionContext.CancelContext()
@@ -1679,7 +1720,7 @@ func RedisStatementBind(stmt *C.struct_AdbcStatement, values *C.struct_ArrowArra
 	}
 
 	if message := C.RedisInputPreflight(values, schema); message != nil {
-		setErr(err, "%s", C.GoString(message))
+		setErr(err, C.GoString(message))
 		cdata.ReleaseCArrowArray(toCdataArray(values))
 		return C.ADBC_STATUS_INVALID_ARGUMENT
 	}
@@ -1714,7 +1755,9 @@ func RedisStatementBindStream(stmt *C.struct_AdbcStatement, stream *C.struct_Arr
 	if e != nil {
 		return C.AdbcStatusCode(errToAdbcErr(err, e))
 	}
-	e = st.stmt.BindStream(st.NewContext(), rdr.(array.RecordReader))
+	reader := rdr.(array.RecordReader)
+	defer reader.Release()
+	e = st.stmt.BindStream(st.NewContext(), reader)
 	return C.AdbcStatusCode(errToAdbcErr(err, e))
 }
 
@@ -1912,7 +1955,7 @@ func AdbcDriverRedisInit(version C.int, rawDriver *C.void, err *C.struct_AdbcErr
 		sink := fromCArr[byte]((*byte)(unsafe.Pointer(driver)), C.ADBC_DRIVER_1_1_0_SIZE)
 		memory.Set(sink, 0)
 	default:
-		setErr(err, "Only version 1.0.0/1.1.0 supported, got %d", int(version))
+		fmtErr(err, "Only version 1.0.0/1.1.0 supported, got %d", int(version))
 		return C.ADBC_STATUS_NOT_IMPLEMENTED
 	}
 

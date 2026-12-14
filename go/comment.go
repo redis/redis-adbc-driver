@@ -53,10 +53,7 @@ import (
 const remarksKey = "ARROW:FLIGHT:SQL:REMARKS"
 
 func (e *executor) runComment(ctx context.Context, st *CommentStmt) error {
-	if st.Table.Catalog != "" && st.Table.Catalog != catalogName {
-		return errorf(adbc.StatusNotImplemented, "cross-database references are not implemented: %s", st.name())
-	}
-	schema, name, err := e.resolveTable(st.Table)
+	schema, name, err := e.resolveCatalogTable(ctx, st.Table)
 	if err != nil {
 		return relationNotFound(st.Table)
 	}
@@ -99,14 +96,6 @@ func (e *executor) runComment(ctx context.Context, st *CommentStmt) error {
 		}
 	}
 	return relationNotFound(st.Table)
-}
-
-// name is the object's name as written.
-func (st *CommentStmt) name() string {
-	if st.Object == CommentOnColumn {
-		return st.Table.String() + "." + st.Column
-	}
-	return st.Table.String()
 }
 
 // relationNotFound is Postgres's error for a COMMENT ON a table or view that

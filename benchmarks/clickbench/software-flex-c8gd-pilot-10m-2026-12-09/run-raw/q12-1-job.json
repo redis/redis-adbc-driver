@@ -1,0 +1,1 @@
+{"driver": "/opt/adbc/repo/go/build/libadbc_driver_redis.so", "namespace": "clickbench_b8a142fb836c", "sql": "SELECT MobilePhone, MobilePhoneModel, COUNT(DISTINCT UserID) AS u FROM hits WHERE MobilePhoneModel <> '' GROUP BY MobilePhone, MobilePhoneModel ORDER BY u DESC LIMIT 10;", "storage": "flex", "query_workers": null, "output": "/mnt/nvme/work/results/run-raw/q12-1.json"}

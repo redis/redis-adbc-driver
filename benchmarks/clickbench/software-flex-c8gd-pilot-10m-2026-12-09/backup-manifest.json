@@ -1,0 +1,35 @@
+{
+  "created_utc": "2026-12-09T09:21:15Z",
+  "software_versions": [
+    "8.2.6-58"
+  ],
+  "database_version": "8.8.0",
+  "modules": [
+    {
+      "module_name": "search",
+      "semantic_version": "8.8.8"
+    },
+    {
+      "module_name": "bf",
+      "semantic_version": "8.8.1"
+    },
+    {
+      "module_name": "ReJSON",
+      "semantic_version": "8.8.2"
+    }
+  ],
+  "bigstore_version": 2,
+  "search_on_bigstore": true,
+  "memory_size": 68719476736,
+  "bigstore_ram_size": 8589934592,
+  "shards_count": 1,
+  "clickbench_namespace": "clickbench_b8a142fb836c",
+  "loaded_rows": 10000000,
+  "total_bytes": 3991008568,
+  "files": [
+    {
+      "sha256": "3f4efd33e9fb2a04be493dbf9ef8391a36c199c01325b029c94615c6e8c528f6",
+      "name": "bk20261209-081925-2-adbc-flex-1_of_1-1-0-16383.rdb.gz"
+    }
+  ]
+}

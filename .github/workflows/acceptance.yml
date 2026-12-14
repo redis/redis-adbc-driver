@@ -30,7 +30,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Check acceptance runner
         run: python3 -m unittest discover -s scripts -p test_acceptance_runner.py -v
       - name: Install R and DBI contract dependencies

@@ -71,7 +71,7 @@ func snapshotPausedAlter(t *testing.T, h *sqlHarness, sql, prefix string, timeou
 	base, cancel := context.WithTimeout(h.ctx, limit)
 	ctx, transport := impl.conn.executionContext(base, &impl.streams, &impl.conn.streams)
 	barrier := &snapshotAlterReadBarrier{prefix: prefix, ready: make(chan context.Context, 1), resume: make(chan struct{})}
-	transport.client.AddHook(barrier) // before the execution starts using its client
+	addTestHook(transport.client, barrier) // before the execution starts using its client
 	t.Cleanup(func() { cancel(); transport.finish(); _ = stmt.Close(h.ctx) })
 	return stmt, ctx, cancel, transport, barrier
 }
@@ -170,7 +170,7 @@ func snapshotCountedAlter(t *testing.T, h *sqlHarness, sql, prefix string) (int6
 	ctx, transport := impl.conn.executionContext(h.ctx, &impl.streams, &impl.conn.streams)
 	defer transport.finish()
 	counter := &snapshotAlterReadCounter{prefix: prefix}
-	transport.client.AddHook(counter)
+	addTestHook(transport.client, counter)
 	if _, err := stmt.ExecuteUpdate(ctx); err != nil {
 		t.Fatal(err)
 	}

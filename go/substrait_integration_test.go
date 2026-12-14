@@ -179,7 +179,15 @@ func TestSubstraitIntegrationExact(t *testing.T) {
 	if err := st.SetSubstraitPlan(h.ctx, subBytes(t, p)); err != nil {
 		t.Fatal(err)
 	}
-	h.exec(`ALTER TABLE it_sub_exact ADD COLUMN extra INT`)
+	if h.isFlex() {
+		// Flex mode refuses ALTER TABLE: replace the table with one that
+		// has the extra column, which changes the plan's base schema too.
+		// Flex mode doesn't cover a column added to the same table.
+		h.exec(`DROP TABLE it_sub_exact`)
+		h.exec(`CREATE TABLE it_sub_exact(id BIGINT NOT NULL, value TEXT, d DECIMAL(38,9), ts TIMESTAMP(9), tz TIMESTAMPTZ(9), bytes BYTEA, flag BOOLEAN, extra INT)`)
+	} else {
+		h.exec(`ALTER TABLE it_sub_exact ADD COLUMN extra INT`)
+	}
 	if _, err := st.(*statementImpl).ExecuteSchema(h.ctx); !isStatus(err, adbc.StatusInvalidArgument) {
 		t.Fatal(err)
 	}
@@ -227,6 +235,7 @@ func TestSubstraitIntegrationStateAndOwnership(t *testing.T) {
 	if err := st.BindStream(h.ctx, source); !isStatus(err, adbc.StatusNotImplemented) {
 		t.Fatal(err)
 	}
+	source.Release()
 	mem.AssertSize(t, 0)
 	r, _, err := st.ExecuteQuery(h.ctx)
 	if err != nil {

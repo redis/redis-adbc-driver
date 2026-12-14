@@ -241,6 +241,11 @@ var funcDefs = []funcDef{
 	{name: "GCD", min: 2, max: 2, impl: implPostgres},
 	{name: "LCM", min: 2, max: 2, impl: implPostgres},
 	{name: "SCALE", min: 1, max: 1, impl: implPostgres},
+	{name: "NORMALIZE", min: 1, max: 2, impl: implPostgres},
+	{name: "IS_NORMALIZED", min: 1, max: 2, impl: implPostgres},
+	{name: "UNISTR", min: 1, max: 1, impl: implPostgres},
+	{name: "FACTORIAL", min: 1, max: 1, impl: implPostgres},
+	{name: "MIN_SCALE", min: 1, max: 1, impl: implPostgres},
 	{name: "TRIM_SCALE", min: 1, max: 1, impl: implPostgres},
 	{name: "MAKE_INTERVAL", min: 7, max: 7, impl: implPostgres},
 	{name: "__OVERLAPS", min: 4, max: 4, impl: implPostgres, internal: true},
@@ -268,7 +273,7 @@ var funcDefs = []funcDef{
 	{name: "CURRENT_USER", aliases: []string{"SESSION_USER", "CURRENT_ROLE", "USER"}, min: 0, max: 0},
 	{name: "PG_TYPEOF", min: 1, max: 1},
 	{name: "CURRENT_SETTING", min: 1, max: 2},
-	{name: "SET_CONFIG", min: 3, max: 3},
+	{name: "SET_CONFIG", min: 3, max: 3, volatile: true},
 	{name: "FORMAT_TYPE", min: 2, max: 2},
 	{name: "OBJ_DESCRIPTION", min: 1, max: 2},
 	{name: "TO_REGCLASS", min: 1, max: 1},
@@ -311,6 +316,8 @@ var funcDefs = []funcDef{
 	{name: "LASTVAL", min: 0, max: 0, volatile: true},
 	{name: "GEN_RANDOM_UUID", min: 0, max: 0, impl: implScalar, volatile: true},
 	{name: "RANDOM", min: 0, max: 0, impl: implScalar, volatile: true},
+	{name: "SETSEED", min: 1, max: 1, impl: implScalar, volatile: true},
+	{name: "RANDOM_NORMAL", min: 0, max: 2, impl: implScalar, volatile: true},
 	{name: "ABS", min: 1, max: 1},
 	{name: "PI", min: 0, max: 0, impl: implScalar},
 	// Trigonometric functions, in radians and (the …D ones) in degrees.
@@ -651,6 +658,9 @@ func (d *funcDef) argsError(f *Func) error {
 	if n >= d.min && (d.max == many || n <= d.max) {
 		return nil
 	}
+	if unicodeFunction(f.Name) || f.Name == "FACTORIAL" || f.Name == "SETSEED" || f.Name == "RANDOM_NORMAL" {
+		return noSuchFunction(f.Name, false, inferArgTypes(f.Args, nil, nil))
+	}
 	if d.star && n == 0 {
 		return errorf(adbc.StatusInvalidArgument, "%s(*) must be used to call a parameterless aggregate function", f.Name)
 	}
@@ -723,6 +733,9 @@ func checkPrecisionArg(f *Func) error {
 // does: in lower case, without a precision or scale, and "unknown" for NULL
 // or a parameter whose type isn't known.
 func sigTypeName(t ColType) string {
+	if t.Alias == "void" {
+		return "void"
+	}
 	if t.Alias == "uuid" {
 		return "uuid"
 	}
@@ -812,6 +825,21 @@ func checkCalls(x Expr) error {
 			return
 		}
 		cerr := resolveCall(f, w != nil)
+		if cerr == nil && randomFunction(f.Name) {
+			cerr = invalidArg(randomCallError(f, inferArgTypes(f.Args, nil, nil)))
+		}
+		if cerr == nil && unicodeFunction(f.Name) {
+			cerr = invalidArg(unicodeCallError(f, inferArgTypes(f.Args, nil, nil)))
+		}
+		if cerr == nil && f.Name == "FACTORIAL" {
+			cerr = invalidArg(factorialCallError(f, inferArgTypes(f.Args, nil, nil)))
+		}
+		if cerr == nil && gcdLCMFunction(f.Name) {
+			_, _, cerr = gcdLCMTypes(f, inferArgTypes(f.Args, nil, nil))
+			if cerr != nil {
+				cerr = invalidArg(cerr)
+			}
+		}
 		if cerr == nil {
 			return
 		}
@@ -835,7 +863,7 @@ func checkCalls(x Expr) error {
 // function that isn't an aggregate) or TABLE, and max_arguments is NULL
 // for no maximum. As in Postgres, the built-in functions are in pg_catalog,
 // though a call can't name the schema.
-func routineRows() [][]Value {
+func routineRows(catalog string) [][]Value {
 	kinds := map[funcKind]string{scalarKind: "SCALAR", aggregateKind: "AGGREGATE", windowKind: "WINDOW", tableKind: "TABLE"}
 	var rows [][]Value
 	for i := range funcDefs {
@@ -852,7 +880,7 @@ func routineRows() [][]Value {
 			if j > 0 {
 				aliasOf = stringValue(strings.ToLower(d.name))
 			}
-			rows = append(rows, []Value{stringValue(catalogName), stringValue("pg_catalog"), stringValue(strings.ToLower(n)),
+			rows = append(rows, []Value{stringValue(catalog), stringValue("pg_catalog"), stringValue(strings.ToLower(n)),
 				stringValue("FUNCTION"), stringValue(kinds[d.kind]), intValue(typeInt32, int64(d.min)), maxArgs, aliasOf})
 		}
 	}

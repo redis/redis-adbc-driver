@@ -49,11 +49,12 @@ type rbacManager struct {
 // Keep rules additive; resetting command/key permissions is outside our ownership.
 // Import capture journals contain row values. Keep metadata grants positive:
 // a wildcard over workspace values would reveal unpublished captured payloads.
-const rbacBaseACL = "+ping +info +ft._list +ft.info +ft.aggregate +ft.cursor +ft.search +ft.profile +get +exists +hget +hmget +hgetall +smembers +sismember +zmscore" +
+const rbacBaseACL = "+ping +info +ft._list +ft.info +ft.aggregate +ft.cursor +ft.search +ft.profile +get +exists +hget +hmget +hgetall +sscan +sismember +zmscore" +
 	" %R~adbc:schemas %R~" + snapshotCatalogKey + " %R~" + snapshotPrefix + "metadata:*" +
 	" %R~" + snapshotPrefix + "absent:*" +
 	" %R~" + snapshotPrefix + "workspace:*:__keys" +
 	" %R~" + snapshotPrefix + "workspace:*:schemas" +
+	" %R~" + snapshotPrefix + "workspace:*:catalogs" +
 	" %R~" + snapshotPrefix + "workspace:*:namespace:*" +
 	" %R~" + snapshotPrefix + "workspace:*:tables:*" +
 	" %R~" + snapshotPrefix + "workspace:*:table:*" +
@@ -65,14 +66,47 @@ const rbacBaseACL = "+ping +info +ft._list +ft.info +ft.aggregate +ft.cursor +ft
 	" %R~" + snapshotPrefix + "workspace:*:seq:*" +
 	" %R~" + snapshotPrefix + "workspace:*:sequence-state:*"
 
-// ACL selectors keep EVAL's declared-key envelope separate from commands a
-// script may execute. Only this backend role/ACL domain HASH is writable; SADD registers
+// A Cluster API client loads the topology with CLUSTER SHARDS, falling back to
+// CLUSTER SLOTS, and reads command metadata with COMMAND. Without them a reader
+// can't connect to an OSS Cluster API database (#883). They read topology and
+// command metadata, never keys. Every reader baseline grants them, also for a
+// proxy endpoint: the policy is generated without contacting Redis, and one
+// database can be reached both ways.
+const rbacClusterTopologyACL = " +cluster|shards +cluster|slots +command"
+
+// ACL selectors keep FCALL's declared-key envelope separate from commands a
+// script may execute. FCALL_RO shares that selector: no-writes entry points
+// (the connection probe, namespace reads, capability probes) keep the same
+// envelope. Only this backend role/ACL domain HASH is writable; SADD registers
 // retention but cannot remove another principal's namespace.
 func rbacReaderACL(domain string) string {
+	return rbacReaderACLWith(domain, rbacClusterTopologyACL)
+}
+
+// rbacLegacyReaderACL is the baseline that reader-acl printed before the
+// Cluster API topology commands. Dedicated ACLs provisioned from it still
+// serve proxy endpoints, so grant writers accept it and keep its form.
+func rbacLegacyReaderACL(domain string) string { return rbacReaderACLWith(domain, "") }
+
+func rbacReaderACLWith(domain, topology string) string {
 	own := snapshotReaderPrefix + snapshotReaderNamespace(domain)
-	return rbacBaseACL + " +time +scard +hlen +hstrlen +zcard +zrange +zrangebylex +zscore +zlexcount +memory|usage %R~" + snapshotReaderDirectory + " %R~" + snapshotReaderDomains + " %R~" + snapshotReaderPrefix + "* %R~" + snapshotPrefix + "members:*" +
-		" (+eval ~" + snapshotCatalogKey + " ~" + snapshotPrefix + "*)" +
+	return rbacBaseACL + " +time +scard +hlen +hstrlen +zcard +zrange +zrangebylex +zscore +zlexcount +memory|usage" + topology + " %R~" + snapshotReaderDirectory + " %R~" + snapshotReaderDomains + " %R~" + snapshotReaderPrefix + "* %R~" + snapshotPrefix + "members:*" +
+		" (+fcall +fcall_ro ~" + snapshotCatalogKey + " ~" + snapshotPrefix + "*)" +
 		" (+hset +hdel ~" + own + ") (+sadd ~" + snapshotReaderDirectory + ")"
+}
+
+// rbacReaderPrefixes parses a dedicated ACL with the current baseline or the
+// legacy one, and returns the baseline it uses. A GRANT or REVOKE changes only
+// row prefixes: it never widens or narrows the command profile an
+// administrator provisioned. Neither baseline is a prefix of the other, so an
+// ACL matches at most one.
+func rbacReaderPrefixes(acl, domain string) ([]string, string, error) {
+	for _, base := range []string{rbacReaderACL(domain), rbacLegacyReaderACL(domain)} {
+		if prefixes, err := rbacPrefixes(acl, base); err == nil {
+			return prefixes, base, nil
+		}
+	}
+	return nil, "", errorf(adbc.StatusInvalidArgument, "RBAC ACL contains unmanaged rules")
 }
 
 // SnapshotReaderPolicy describes the baseline permissions and registration for
@@ -84,11 +118,37 @@ type SnapshotReaderPolicy struct {
 	Registry  string `json:"registry"`
 }
 
+// rbacLiveReaderACL lets a reader resolve live HASH tables: their registrations
+// in the separate live control namespace, and the live schema name map, which
+// is snapshot metadata read from the workspace value that published it. Both
+// hold definitions (prefixes, columns, index names, schema IDs), never row
+// values. The policy can't know an application's source pattern, so a live read
+// still needs that pattern and +scan, which also reveals every key name; the
+// administrator adds both. SQL RBAC dedicated ACLs never use these grants:
+// GRANT manages only driver-owned tables, and the source rules a live read
+// needs would make the ACL unmanaged.
+const rbacLiveReaderACL = " %R~" + livePrefix + "*" + " %R~" + snapshotPrefix + "workspace:*:live_schemas"
+
+// SnapshotReaderOptions selects optional grants of a reader policy.
+type SnapshotReaderOptions struct {
+	// LiveTables grants read access to live HASH table definitions.
+	LiveTables bool
+}
+
 // SnapshotReaderPermissions constructs a policy without contacting Redis.
 // SQL RBAC uses its dedicated ACL name as domain. Users sharing the ACL share
 // this trust boundary; row SELECT grants are added separately.
 func SnapshotReaderPermissions(domain string) SnapshotReaderPolicy {
-	return SnapshotReaderPolicy{17, snapshotReaderNamespace(domain), rbacReaderACL(domain), snapshotReaderDomains}
+	return SnapshotReaderPermissionsFor(domain, SnapshotReaderOptions{})
+}
+
+// SnapshotReaderPermissionsFor is SnapshotReaderPermissions with optional grants.
+func SnapshotReaderPermissionsFor(domain string, o SnapshotReaderOptions) SnapshotReaderPolicy {
+	acl := rbacReaderACL(domain)
+	if o.LiveTables {
+		acl += rbacLiveReaderACL
+	}
+	return SnapshotReaderPolicy{17, snapshotReaderNamespace(domain), acl, snapshotReaderDomains}
 }
 
 func newRBAC(raw string) (*rbacManager, error) {
@@ -166,9 +226,11 @@ func (r *rbacManager) request(ctx context.Context, method, path string, body, ou
 
 type rbacACL struct {
 	Domain string `json:"-"`
-	UID    int    `json:"uid"`
-	Name   string `json:"name"`
-	ACL    string `json:"acl"`
+	// Base is the reader baseline the ACL was provisioned with, current or legacy.
+	Base string `json:"-"`
+	UID  int    `json:"uid"`
+	Name string `json:"name"`
+	ACL  string `json:"acl"`
 }
 type rbacPermission struct {
 	RoleUID int `json:"role_uid"`
@@ -241,7 +303,8 @@ func (r *rbacManager) readRole(ctx context.Context, role string) (rbacACL, []str
 		return acl, nil, errorf(adbc.StatusInvalidArgument, "RBAC ACL is not dedicated to this binding")
 	}
 	acl.Domain = domain
-	prefixes, err := rbacPrefixes(acl.ACL, rbacReaderACL(domain))
+	prefixes, base, err := rbacReaderPrefixes(acl.ACL, domain)
+	acl.Base = base
 	return acl, prefixes, err
 }
 
@@ -310,7 +373,7 @@ func (e *executor) runPrivilege(ctx context.Context, st *PrivilegeStmt) error {
 	if e.rbac == nil {
 		return errorf(adbc.StatusNotImplemented, "SQL GRANT/REVOKE requires administrator-configured adbc.redis.rbac")
 	}
-	schema, name, err := e.resolveTable(st.Table)
+	schema, name, err := e.resolveCatalogTable(ctx, st.Table)
 	if err != nil {
 		return err
 	}
@@ -349,7 +412,7 @@ func (e *executor) runPrivilege(ctx context.Context, st *PrivilegeStmt) error {
 			defer cancel()
 			// Only this process removes its lock; administrators must quiesce all
 			// grant writers before manually recovering an abandoned lock.
-			_ = once(cleanup, e.store.client, "EVAL", `if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`, 1, lock, token).Err()
+			_ = once(cleanup, e.store.client, "FCALL", redisFunctionName(`if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`), 1, lock, token).Err()
 		}
 	}()
 	acl, _, err := e.rbac.readRole(ctx, st.Role)
@@ -369,7 +432,7 @@ func (e *executor) runPrivilege(ctx context.Context, st *PrivilegeStmt) error {
 	for _, grant := range grants {
 		recorded = append(recorded, grant.Prefix)
 	}
-	if rbacACLString(recorded, rbacReaderACL(acl.Domain)) != acl.ACL {
+	if rbacACLString(recorded, acl.Base) != acl.ACL {
 		return errorf(adbc.StatusInvalidState, "RBAC ACL and grant ledger differ; administrator reconciliation required")
 	}
 	grants = slices.DeleteFunc(grants, func(g rbacGrant) bool { return g.TableOID == tableOID(m) })
@@ -380,7 +443,7 @@ func (e *executor) runPrivilege(ctx context.Context, st *PrivilegeStmt) error {
 	for _, grant := range grants {
 		prefixes = append(prefixes, grant.Prefix)
 	}
-	next := rbacACLString(prefixes, rbacReaderACL(acl.Domain))
+	next := rbacACLString(prefixes, acl.Base)
 	if next == acl.ACL {
 		return nil
 	}
@@ -432,6 +495,9 @@ func (e *executor) rbacGrantTable(ctx context.Context, name string, cols []resul
 			return nil, err
 		}
 		for _, schema := range schemas {
+			if schemaCatalog(schema) != e.currentCatalog() {
+				continue
+			}
 			names, err := e.store.listTables(ctx, schema)
 			if err != nil {
 				return nil, err
@@ -442,7 +508,7 @@ func (e *executor) rbacGrantTable(ctx context.Context, name string, cols []resul
 			}
 			for _, m := range metas {
 				if m != nil && slices.Contains(prefixes, e.store.rbacTablePrefix(m)) {
-					rows = append(rows, []Value{str("redis_rbac"), str(role), str(catalogName), str(schema), str(m.Name), str("SELECT"), str("NO"), str("NO")})
+					rows = append(rows, []Value{str("redis_rbac"), str(role), str(schemaCatalog(schema)), str(displaySchema(schema)), str(m.Name), str("SELECT"), str("NO"), str("NO")})
 				}
 			}
 		}

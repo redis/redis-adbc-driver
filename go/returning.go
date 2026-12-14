@@ -226,24 +226,60 @@ func hasReturning(st Stmt) bool {
 // resultColumns plans the result columns of a statement without running it:
 // a query's, or the RETURNING list's. ok is false if it has no result set.
 func (e *executor) resultColumns(ctx context.Context, st Stmt, paramTypes []ColType) (cols []resultColumn, ok bool, err error) {
+	cols, ok, _, err = e.resultShape(ctx, st, paramTypes)
+	return cols, ok, err
+}
+
+// resultShape is resultColumns, and whether the statement returns no rows
+// whatever the tables hold (noRows), which planning alone can tell.
+func (e *executor) resultShape(ctx context.Context, st Stmt, paramTypes []ColType) (cols []resultColumn, ok, noRows bool, err error) {
 	// The statement is only planned: no derived table, CTE or view is run
 	// (see empty.go).
 	defer e.planningOnly(true)()
 	if sel, isSelect := st.(*SelectStmt); isSelect {
 		plan, err := e.planSelect(ctx, sel, paramTypes)
 		if err != nil {
-			return nil, false, err
+			return nil, false, false, err
 		}
-		return plan.columns(), true, nil
+		return plan.columns(), true, e.returnsNoRows(ctx, plan), nil
 	}
 	if show, isShow := st.(*ShowStmt); isShow {
 		cols, err := showColumns(show)
-		return cols, err == nil, err
+		return cols, err == nil, false, err
 	}
 	if paramTypes != nil {
 		e.paramTypes = paramTypes
 	}
-	return e.returningColumns(ctx, st)
+	cols, ok, err = e.returningColumns(ctx, st)
+	return cols, ok, false, err
+}
+
+// returnsNoRows reports whether a planned query returns no rows whatever
+// the tables hold: selectPlan.noRows, or a WHERE that is never true (see
+// empty.go) under a query that can't make a row of no input rows. Only an
+// aggregate without GROUP BY, a grouping set (the empty one) or a set
+// operation's other operand can.
+func (e *executor) returnsNoRows(ctx context.Context, p *selectPlan) bool {
+	if p.noRows {
+		return true
+	}
+	if p.setop != nil || p.grouping != nil || p.having != nil || p.recursive != nil || p.sel == nil ||
+		p.aggregate && len(p.sel.GroupBy) == 0 {
+		return false
+	}
+	return e.neverTrue(ctx, p.sel.Where)
+}
+
+// valueDependentColumn returns the first result column whose Arrow type
+// only the returned values settle: an unconstrained NUMERIC, whose precision
+// and scale fitResult (resolveNumericColumns) takes from the rows.
+func valueDependentColumn(cols []resultColumn) (resultColumn, bool) {
+	for _, c := range cols {
+		if c.Type.Kind == KindDecimal && c.Type.Precision == 0 {
+			return c, true
+		}
+	}
+	return resultColumn{}, false
 }
 
 // returningColumns plans the RETURNING list of an INSERT, UPDATE, DELETE or

@@ -117,6 +117,7 @@ func TestSQLAlterNotNull(t *testing.T) {
 	// A column that some row has NULL in: Postgres's error, and the table
 	// stays as it was.
 	meta := h.rawMeta(raw, defaultSchema, "it_nn")
+	h.skipFlexStatement(`ALTER TABLE it_nn ALTER COLUMN v SET NOT NULL`, "ALTER TABLE")
 	h.expectQueryError(`ALTER TABLE it_nn ALTER COLUMN v SET NOT NULL`, adbc.StatusIntegrity,
 		`column "v" of relation "it_nn" contains null values`)
 	h.expectQueryError(`ALTER TABLE it_nn ALTER s SET NOT NULL, ALTER v SET NOT NULL`, adbc.StatusIntegrity,
@@ -198,7 +199,7 @@ func TestSQLAlterNotNullMissing(t *testing.T) {
 	raw := h.rawClient()
 	h.exec(`CREATE TABLE it_nn_miss (id integer)`)
 	h.exec(`INSERT INTO it_nn_miss VALUES (1), (2)`)
-	h.exec(`ALTER TABLE it_nn_miss ADD COLUMN d integer DEFAULT 5`)
+	h.execOrSkipFlex(`ALTER TABLE it_nn_miss ADD COLUMN d integer DEFAULT 5`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_nn_miss ALTER COLUMN d SET NOT NULL`)
 	h.expectNullable("it_nn_miss", "id=YES", "d=NO")
 	if f := h.rowFields(raw, defaultSchema, "it_nn_miss"); f["d"] != 2 {
@@ -234,7 +235,7 @@ func TestSQLAlterNotNullConcurrent(t *testing.T) {
 	h := newSQLHarness(t)
 	h.dropTables("it_nn_race", "it_nn_race2")
 	raw := h.rawClient()
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	h.exec("CREATE TABLE it_nn_race(id integer,v integer)")
 	h.exec("INSERT INTO it_nn_race VALUES(1,1)")
 	conflict := func(ctx context.Context, pin *snapshotPin, work string) {
@@ -247,6 +248,7 @@ func TestSQLAlterNotNullConcurrent(t *testing.T) {
 		st.abortSnapshot(pin, work)
 		pin.release()
 	}
+	h.skipFlexStatement("ALTER TABLE it_nn_race ALTER COLUMN v SET NOT NULL", "ALTER TABLE")
 	ctx, pin, work := snapshotStageSQL(t, st, h.ctx, "", "ALTER TABLE it_nn_race ALTER COLUMN v SET NOT NULL")
 	h.exec("INSERT INTO it_nn_race VALUES(2,NULL)")
 	conflict(ctx, pin, work)

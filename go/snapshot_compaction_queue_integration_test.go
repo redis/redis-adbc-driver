@@ -23,7 +23,7 @@ func TestSnapshotCompactionIdleDoesNotReadTableDescriptors(t *testing.T) {
 		guard.suffixes = append(guard.suffixes, strings.TrimPrefix(metaKey("public", name), metaPrefix))
 	}
 	s := snapshotTestStore(t, raw)
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	if started, err := s.startSnapshotCompaction(h.ctx, snapshotID()); err != nil || started {
 		t.Fatal("idle worker unexpectedly started", started, err)
 	}
@@ -114,7 +114,7 @@ func TestSnapshotCompactionQueueClaimsOnlyTargetAndRecoversLease(t *testing.T) {
 	}
 	key := snapshotQueuedTable(t, h, "target")
 	s := snapshotTestStore(t, raw)
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	token := snapshotID()
 	if started, err := s.startSnapshotCompaction(h.ctx, token); err != nil || !started {
 		t.Fatal("queued job did not start", started, err)
@@ -126,8 +126,8 @@ func TestSnapshotCompactionQueueClaimsOnlyTargetAndRecoversLease(t *testing.T) {
 	if err != nil || job == nil || job.QueueKey != key {
 		t.Fatal("wrong durable job", job, err)
 	}
-	if raw.HExists(h.ctx, snapshotCompactionCandidates, key).Val() || raw.ZCard(h.ctx, snapshotCompactionQueue).Val() != 0 {
-		t.Fatal("claim did not consume candidate")
+	if !raw.HExists(h.ctx, snapshotCompactionCandidates, key).Val() || raw.ZCard(h.ctx, snapshotCompactionQueue).Val() != 1 {
+		t.Fatal("claim lost durable candidate eligibility")
 	}
 	if err := s.releaseSnapshotCompaction(h.ctx, token); err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestSnapshotCompactionQueueStalePeekCannotRemoveRecreatedTable(t *testing.T
 	previous := raw.HGet(h.ctx, snapshotCompactionCandidates, key).Val()
 	s := snapshotTestStore(t, raw)
 	race := &snapshotQueuePeekRace{beforePin: func() { h.exec("DROP TABLE t"); snapshotQueuedTable(t, h, "t") }}
-	s.client.AddHook(race)
+	addTestHook(s.client, race)
 	if started, err := s.startSnapshotCompaction(h.ctx, snapshotID()); err != nil || started {
 		t.Fatal("stale peek started a job", started, err)
 	}
@@ -265,7 +265,7 @@ func TestSnapshotCompactionQueueClaimsPrefixAcrossConcurrentAppend(t *testing.T)
 	snapshotQueuedTable(t, h, "t")
 	s := snapshotTestStore(t, raw)
 	race := &snapshotQueuePeekRace{op: "compact_start", beforePin: func() { h.exec("UPDATE t SET v=5") }}
-	s.client.AddHook(race)
+	addTestHook(s.client, race)
 	if started, err := s.startSnapshotCompaction(h.ctx, snapshotID()); err != nil || !started {
 		t.Fatal("new tail postponed an eligible source prefix", started, err)
 	}

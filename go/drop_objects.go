@@ -15,7 +15,7 @@ func (e *executor) runDropObjects(ctx context.Context, names []TableName, ifExis
 	var targets []TableName
 	seen := map[TableName]bool{}
 	for _, n := range names {
-		schema, name, err := e.resolveTable(n)
+		schema, name, err := e.resolveCatalogTable(ctx, n)
 		if err != nil {
 			return err
 		}
@@ -24,7 +24,7 @@ func (e *executor) runDropObjects(ctx context.Context, names []TableName, ifExis
 			continue
 		}
 		seen[resolved] = true
-		if isPgCatalog(schema) || isInfoSchema(schema) || schema == foreignSchema && view {
+		if schema == liveSchema && e.store.liveTables || isPgCatalog(schema) || isInfoSchema(schema) || schema == foreignSchema && view {
 			return virtualReadOnly(schema)
 		}
 		if view {

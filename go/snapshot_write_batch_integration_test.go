@@ -21,7 +21,7 @@ import (
 )
 
 func snapshotInsertBatchRowKeys(cmd goredis.Cmder) []any {
-	a := cmd.Args()
+	a := snapshotObservedControlArgs(cmd)
 	if len(a) < 7 || !strings.EqualFold(fmt.Sprint(a[0]), "EVAL") || !strings.Contains(fmt.Sprint(a[1]), "snapshot insert row batch") {
 		return nil
 	}
@@ -95,8 +95,10 @@ func TestSnapshotLargeArrowRecordAtomicity(t *testing.T) {
 				}
 			}
 			if err := st.BindStream(h.ctx, input); err != nil {
+				input.Release()
 				t.Fatal(err)
 			}
+			input.Release()
 			root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 			n, err := st.ExecuteUpdate(h.ctx)
 			if input.next != 2 || input.records != 1 {
@@ -137,6 +139,10 @@ func (h *snapshotInsertBatchInterruption) ProcessHook(next goredis.ProcessHook) 
 			return cmd.Err()
 		}
 		if err := next(ctx, cmd); err != nil {
+			if missing, denied := snapshotControlScriptRefusal(err); missing || denied {
+				h.calls--
+				h.rows -= len(keys)
+			}
 			return err
 		}
 		if h.calls == 2 && h.after {
@@ -187,7 +193,7 @@ func TestSnapshotInsertBatchOutcomesAndAtomicity(t *testing.T) {
 				rows[i] = []Value{intValue(typeInt64, int64(i+2))}
 			}
 			observer := &snapshotInsertBatchInterruption{after: after}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			n, err := s.insertRows(wctx, meta, rows)
 			h.expectRows("SELECT COUNT(*),SUM(id) FROM t", "1|1")
 			if !after {

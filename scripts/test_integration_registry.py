@@ -34,7 +34,7 @@ class InventoryTests(unittest.TestCase):
         guides = [g for profile in registry.PROFILES.values() for g in profile.guides]
         self.assertEqual(len(guides), len(set(guides)))
         documented = {p.stem for p in (ROOT / "docs/integrations").glob("*.md")}
-        documented -= {"README", "acceptance", "example-setup"}
+        documented -= {"README", "acceptance", "example-setup", *registry.UNSUPPORTED_GUIDES}
         # DuckDB keeps its linked workflow outside docs/integrations.
         self.assertTrue((ROOT / "docs/duckdb.md").is_file())
         documented.add("duckdb")
@@ -50,7 +50,7 @@ class InventoryTests(unittest.TestCase):
         extras = tomllib.loads((ROOT / "python/pyproject.toml").read_text())["project"]["optional-dependencies"]
         for p in registry.PROFILES.values():
             self.assertLessEqual(set(p.extras.split(",")), set(extras))
-        self.assertEqual(set(guides) - registry.READ_WRITE_GUIDES, {"fivetran", "superset"})
+        self.assertEqual(set(guides) - registry.READ_WRITE_GUIDES, {"fivetran"})
 
     def test_selectors_exist_and_tls_has_no_plaintext_selectors(self):
         for tool, selectors in registry.CANDIDATES.items():
@@ -62,8 +62,7 @@ class InventoryTests(unittest.TestCase):
                     self.assertEqual(len(function), 1)
                     self.assertIn(function[0], {n.name for n in tree.body
                                                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))})
-        self.assertEqual(registry.PROFILES["ray-tls"].guides, ())
-        self.assertEqual(registry.CANDIDATES["ray-tls"], ())
+        self.assertNotIn("ray-tls", registry.CANDIDATES)
 
     def test_distinct_aliases_and_environments_remain_explicit(self):
         for profile, guide, alias in (("workflows", "huggingface-datasets", "datasets"),
@@ -74,9 +73,24 @@ class InventoryTests(unittest.TestCase):
             self.assertIn(alias, registry.PROFILES[profile].candidates)
             self.assertNotIn(guide, registry.CANDIDATES)
         self.assertIn("rstudio", registry.PROFILES["documents"].guides)
-        self.assertEqual(registry.PROFILES["airflow"].python, "3.14")
+        self.assertIn("airflow", registry.MOVED_GUIDES)
         self.assertEqual(registry.PROFILES["dbt"].python, "3.14")
-        self.assertEqual(registry.PROFILES["superset"].extras, "superset,test-runner")
+        self.assertNotIn("superset", registry.PROFILES)
+        self.assertEqual(registry.UNSUPPORTED_GUIDES["superset"],
+                         f"superset moved to {registry.MOVED_GUIDES['superset']}")
+        self.assertTrue(all(p.python == "3.14" for p in registry.PROFILES.values()))
+
+    def test_moved_superset_reports_destination_before_running(self):
+        for script, args in (
+            ("integration_registry.py", ["profile", "superset"]),
+            ("check_integration_guide.py", ["superset"]),
+            ("run-integration-guides.py", ["--env-root", "/unused", "--results", "/unused", "--tools", "superset"]),
+        ):
+            with self.subTest(script=script):
+                result = subprocess.run([sys.executable, str(SCRIPTS / script), *args], text=True, capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(f"superset moved to {registry.MOVED_GUIDES['superset']}", result.stderr)
+                self.assertNotIn("issues/471", result.stderr)
 
     def test_help_and_cli_selection_use_registry(self):
         result = subprocess.run([str(SCRIPTS / "run-candidate-tests.sh"), "--help"],
@@ -124,7 +138,17 @@ class RunnerTests(unittest.TestCase):
                     "CANDIDATE_RESULTS_DIR": str(self.results),
                     "CANDIDATE_PROFILES": "", "R_LIBS_USER": str(self.root / "r-library"),
                     "RSCRIPT": str(self.bin / "Rscript"), "QUARTO": str(self.bin / "quarto")}
-        self.write_command(self.bin / "make", '#!/bin/bash\necho "make $*" >> "$EVENTS"\n')
+        # Like software-setup.sh, redis-up publishes the TLS fixture's
+        # authenticated URI and CA in go/build/test.env.
+        self.fixture_uri = "rediss://default:fixture%20secret@localhost:26379/0"
+        self.fixture_ca = str(self.repo / "go/build/test-tls/ca.pem")
+        self.write_command(self.bin / "make", f'''#!/bin/bash
+echo "make $*" >> "$EVENTS"
+if [[ "$3" == redis-up ]]; then
+  mkdir -p "$2/build"
+  printf '%s\\n' "export REDIS_URI='{self.fixture_uri}'" "export SSL_CERT_FILE='{self.fixture_ca}'" > "$2/build/test.env"
+fi
+''')
         self.write_command(self.bin / "Rscript", '#!/bin/bash\necho Rscript >> "$EVENTS"\n')
         self.write_command(self.bin / "quarto", '#!/bin/bash\nexit 0\n')
         self.python = self.bin / "candidate-python"
@@ -133,6 +157,7 @@ import json, os, sys
 from pathlib import Path
 with open(os.environ["EVENTS"], "a") as out:
     out.write(json.dumps({"pytest": sys.argv[1:], "python": sys.argv[0],
+                          "uri": os.environ.get("REDIS_URI"),
                           "ssl": os.environ.get("SSL_CERT_FILE")}) + "\\n")
 xml = os.environ.get("CANDIDATE_JUNIT_XML")
 if xml:
@@ -183,8 +208,9 @@ echo '<testsuite><testcase/></testsuite>' > "$CANDIDATE_JUNIT_XML"
         self.assertEqual(self.read_events(), [])
         self.assertFalse(self.results.exists())
 
-    def test_every_profile_preserves_environment_selectors_and_special_hooks(self):
-        result = self.run_script("run-all-native-candidates.sh", SSL_CERT_FILE="unchanged")
+    def test_every_profile_uses_fixture_tls_environment_and_special_hooks(self):
+        result = self.run_script("run-all-native-candidates.sh", REDIS_URI="redis://stale:6379/0",
+                                 SSL_CERT_FILE="caller-ca.pem")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         events = self.read_events()
         invocations = [json.loads(e) for e in events if e.startswith("{")]
@@ -192,7 +218,7 @@ echo '<testsuite><testcase/></testsuite>' > "$CANDIDATE_JUNIT_XML"
         self.assertEqual([Path(v[-1]).name for v in venvs], list(registry.PROFILES))
         self.assertEqual([v[3] for v in venvs], [p.python for p in registry.PROFILES.values()])
         pytest = [e for e in invocations if "pytest" in e]
-        self.assertEqual(len(pytest), len(registry.PROFILES) - 1)
+        self.assertEqual(len(pytest), len(registry.PROFILES))
         for i, line in enumerate(events):
             if line.startswith("{") and "pytest" in json.loads(line):
                 self.assertTrue(events[i - 2].endswith("redis-up"))
@@ -202,7 +228,10 @@ echo '<testsuite><testcase/></testsuite>' > "$CANDIDATE_JUNIT_XML"
             expected = [str(self.repo / "python/tests" / t) for tool in registry.PROFILES[profile].candidates
                         for t in registry.CANDIDATES[tool]]
             self.assertEqual(event["pytest"][-len(expected):], expected)
-            self.assertEqual(event["ssl"], "unchanged")
+            # Tests reach the runner's own verified TLS fixture, never a
+            # plaintext endpoint or a caller's unrelated URI or CA.
+            self.assertEqual(event["uri"], self.fixture_uri)
+            self.assertEqual(event["ssl"], self.fixture_ca)
         installs = [e["uv"] for e in invocations if "uv" in e and e["uv"][0] == "pip"]
         for name, p in registry.PROFILES.items():
             self.assertTrue(any(f"{self.repo}/python[{p.extras}]" in args
@@ -210,7 +239,7 @@ echo '<testsuite><testcase/></testsuite>' > "$CANDIDATE_JUNIT_XML"
         self.assertTrue(any("redis-dbt-adapter.git@" in " ".join(args) for args in installs))
         self.assertIn("Rscript", events)
         self.assertIn("kestra-prepare", events)
-        self.assertEqual(events.count("ray-tls-owned"), 1)
+        self.assertEqual(events.count("ray-tls-owned"), 0)
         self.assertEqual(sum(e.endswith("redis-up") for e in events), len(pytest))
         summary = json.loads((self.results / "summary.json").read_text())
         self.assertEqual(list(summary), list(registry.PROFILES))

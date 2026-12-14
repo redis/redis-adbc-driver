@@ -34,7 +34,9 @@ import (
 )
 
 const (
-	// OptionStringFlex enables the experimental plain-index, bounded-range reader.
+	// OptionStringFlex selects Flex mode, the plain-index, bounded-range reader for
+	// Redis Flex v2 with Search: auto (the default) detects it, true and false force
+	// a mode.
 	OptionStringFlex = "adbc.redis.flex"
 	// OptionStringDefaultSchema sets the schema (key namespace) used for
 	// unqualified table names. Defaults to "public".
@@ -49,7 +51,8 @@ const (
 	// indexes every numeric, temporal, boolean and string column.
 	OptionStringIngestIndexColumns = "adbc.redis.ingest.index_columns"
 	// OptionStringIngestUnmanagedSource (statement) selects application-owned
-	// creation with explicit JSON prefix, index and optional column encodings.
+	// creation with explicit JSON prefix, index and optional column encodings,
+	// or dedicated replacement with an explicit replace consent object.
 	OptionStringIngestUnmanagedSource = "adbc.redis.ingest.unmanaged_source"
 	// OptionStringAggregatePushdown (database or statement) controls which
 	// aggregates run inside RediSearch (GROUPBY/REDUCE over SORTABLE fields):
@@ -63,6 +66,9 @@ const (
 
 	// OptionStringQueryWorkers is the per-query ceiling (auto = bounded CPU headroom).
 	OptionStringQueryWorkers = "adbc.redis.query_workers"
+	// OptionStringWriterAdmissionQueue (database) opts managed writes into a
+	// bounded best-effort process-local FIFO turn queue. Defaults to false.
+	OptionStringWriterAdmissionQueue = "adbc.redis.writer_admission_queue"
 	// OptionStringQueryWorkerBudget (database) caps active eligible aggregate
 	// workers across its connections. Auto learns within runtime CPU bounds.
 	OptionStringQueryWorkerBudget = "adbc.redis.query_worker_budget"
@@ -77,6 +83,10 @@ const (
 	OptionStringAggregateMetrics = "adbc.redis.aggregate_metrics"
 	// Opt-in statement sidecar, refreshed during execute and on return.
 	OptionStringExecutionDiagnosticsFile = "adbc.redis.execution_diagnostics_file"
+	// OptionStringHashBatchReads (database) permits bounded FCALL_RO projected
+	// reads of published managed RAM rows. Defaults to false: the EC2
+	// experiment regressed broad reads; enable only for measured comparisons.
+	OptionStringHashBatchReads = "adbc.redis.hash_batch_reads"
 
 	// OptionStringCluster (database) selects the client: "auto" (default)
 	// uses the OSS Cluster API client when the server reports
@@ -84,6 +94,8 @@ const (
 	// Redis, or Redis Cloud / Redis Software through their proxy); "true"
 	// forces the cluster client; "false" forces the single-endpoint client.
 	OptionStringCluster = "adbc.redis.cluster"
+	// OptionStringBackend selects native or direct RESP3 with Arrow scans.
+	OptionStringBackend = "adbc.redis.backend"
 
 	// OptionStringTLSCAFile (database) selects a PEM trust bundle for rediss.
 	// Empty uses system roots; a nonempty file supplies the exclusive trust roots.
@@ -99,6 +111,11 @@ const (
 	// OptionStringTruncateAdopted (statement only) permits deleting an adopted
 	// collection's row HASHes in place. Defaults to false.
 	OptionStringTruncateAdopted = "adbc.redis.truncate_adopted"
+
+	// OptionStringStatementTimeout configures the total managed SQL/Arrow deadline.
+	// Database/connection defaults are overridden by SQL SET, then statement options.
+	// Durations or seconds; 0 means unlimited. Default: 15 minutes.
+	OptionStringStatementTimeout = "adbc.redis.statement_timeout"
 
 	// OptionStringReadTimeout (database or connection) is how long the
 	// client waits for each reply: a duration such as "30s" or "10m", or a
@@ -223,13 +240,13 @@ func (d *driverImpl) newDatabaseImpl(ctx context.Context, opts map[string]string
 		return nil, err
 	}
 	db := &databaseImpl{
-		snapshots:        true,
-		DatabaseImplBase: dbBase,
-		address:          DefaultAddress,
-		schema:           defaultSchema,
-		pushdown:         PushdownExact,
-		cluster:          "auto",
-		workerBudget:     &workerBudget{},
+		DatabaseImplBase:       dbBase,
+		hashBatchReadsDisabled: true,
+		address:                DefaultAddress,
+		schema:                 defaultSchema,
+		pushdown:               PushdownExact,
+		cluster:                "auto",
+		workerBudget:           &workerBudget{},
 	}
 	if err := db.SetOptions(ctx, opts); err != nil {
 		return nil, err

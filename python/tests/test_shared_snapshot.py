@@ -18,6 +18,9 @@ def test_shared_read_snapshot_full_refresh(uri):
             cur.execute(f"INSERT INTO \"{items}\" VALUES(1,'old'),(1,'old')")
         try:
             native = reader.adbc_connection
+            # Flex mode (detected or forced) refuses ALTER TABLE (#839); the
+            # pinned view is still checked there (#775).
+            flex = native.get_option("adbc.redis.flex") == "true"
             native.set_options(**{"adbc.redis.read_snapshot_retention_ms": "120000"})
             native.set_options(**{"adbc.redis.read_snapshot_action": "acquire"})
             try:
@@ -40,7 +43,12 @@ def test_shared_read_snapshot_full_refresh(uri):
                     {"id": 1, "value": None},
                 ]
                 with writer.cursor() as cur:
-                    cur.execute(f'ALTER TABLE "{items}" ADD COLUMN extra INTEGER')
+                    if flex:
+                        with pytest.raises(manager.Error, match="Flex mode does not support ALTER TABLE"):
+                            cur.execute(f'ALTER TABLE "{items}" ADD COLUMN extra INTEGER')
+                    else:
+                        cur.execute(f'ALTER TABLE "{items}" ADD COLUMN extra INTEGER')
+                with writer.cursor() as cur:
                     cur.execute(f'TRUNCATE "{items}"')
                     cur.execute(f'DROP TABLE "{orders}"')
                 assert schemas[items] == reader.adbc_get_table_schema(

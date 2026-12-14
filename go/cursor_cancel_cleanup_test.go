@@ -18,10 +18,13 @@ import (
 // A canceled READ must also return when its best-effort DEL gets no reply.
 // The command-only interruption matrix doesn't exercise this cleanup boundary.
 func TestCursorCancelBoundsCleanup(t *testing.T) {
-	for _, clustered := range []bool{false, true} {
+	for _, transportCase := range []struct {
+		clustered, rawManaged bool
+	}{{false, false}, {false, true}, {true, false}, {true, true}} {
+		clustered, rawManaged := transportCase.clustered, transportCase.rawManaged
 		for _, timeout := range []time.Duration{0, time.Minute} {
 			for _, mode := range []string{"context", "owner", "deadline"} {
-				t.Run(fmt.Sprintf("cluster=%t/read=%s/cancel=%s", clustered, timeout, mode), func(t *testing.T) {
+				t.Run(fmt.Sprintf("raw=%t/cluster=%t/read=%s/cancel=%s", rawManaged, clustered, timeout, mode), func(t *testing.T) {
 					server := newFakeRedis(t, "FT.CURSOR")
 					cfg := newClientConfig(&goredis.Options{Addr: server.addr, Protocol: 3, DisableIdentity: true})
 					cfg.cluster.ClusterSlots = func(context.Context) ([]goredis.ClusterSlot, error) {
@@ -43,7 +46,7 @@ func TestCursorCancelBoundsCleanup(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					cursor := &aggCursor{store: c.store, node: node, index: "idx", cursor: 42, count: 10}
+					cursor := &aggCursor{store: c.store, node: node, index: "idx", cursor: 42, count: 10, rawManaged: rawManaged}
 					mem := memory.NewCheckedAllocator(memory.DefaultAllocator)
 					defer mem.AssertSize(t, 0)
 					cols := []resultColumn{{Name: "id", Type: typeInt64}}

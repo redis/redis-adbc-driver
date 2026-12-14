@@ -82,15 +82,13 @@ func TestSnapshotPartialResultWarnings(t *testing.T) {
 }
 
 func TestSnapshotContextDeadlines(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		d := &databaseImpl{snapshots: enabled, address: "localhost:6379"}
-		cfg, err := d.clientConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cfg.single.ContextTimeoutEnabled != enabled || cfg.cluster.ContextTimeoutEnabled != enabled {
-			t.Fatalf("context deadline enforcement=%v; want snapshot mode %v", cfg.single.ContextTimeoutEnabled, enabled)
-		}
+	d := &databaseImpl{address: "localhost:6379"}
+	cfg, err := d.clientConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.single.ContextTimeoutEnabled || !cfg.cluster.ContextTimeoutEnabled {
+		t.Fatalf("context deadline enforcement=%v/%v; snapshots are always enabled", cfg.single.ContextTimeoutEnabled, cfg.cluster.ContextTimeoutEnabled)
 	}
 }
 
@@ -101,17 +99,14 @@ func TestSnapshotAlwaysEnabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close(ctx)
-	if !db.snapshots {
-		t.Fatal("managed-table snapshots were not enabled automatically")
-	}
 	if got, err := db.GetOption(ctx, OptionStringStatementSnapshots); err != nil || got != "true" {
 		t.Fatalf("snapshot capability: %q %v", got, err)
 	}
 	if err := db.SetOption(ctx, OptionStringStatementSnapshots, "false"); err == nil {
 		t.Fatal("managed-table snapshots could be disabled")
 	}
-	if !db.snapshots {
-		t.Fatal("rejected disable changed snapshot state")
+	if got, err := db.GetOption(ctx, OptionStringStatementSnapshots); err != nil || got != "true" {
+		t.Fatalf("rejected disable changed snapshot state: %q %v", got, err)
 	}
 }
 

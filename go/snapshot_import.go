@@ -54,7 +54,7 @@ func (s *store) initializeSnapshotImport(ctx context.Context) error {
 	if s.snapshots {
 		return nil
 	}
-	return s.openSnapshotCatalog(ctx, true, true)
+	return s.openSnapshotCatalog(ctx, true)
 }
 
 // External scans freeze the rows observed during refresh; concurrent application
@@ -62,7 +62,7 @@ func (s *store) initializeSnapshotImport(ctx context.Context) error {
 // copy has exactly the same immutable storage and atomic reads as any SQL table.
 func (s *store) importSnapshotTable(ctx context.Context, source *tableMeta, schema, name string, replace bool, only map[string]bool, next func(context.Context) ([]map[string]Value, bool, error)) error {
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
-	ctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
+	ctx, cancel := statementOperationContext(ctx, nil)
 	defer cancel()
 	sctx, pin, err := s.acquireSnapshot(ctx, true)
 	if err != nil {
@@ -98,7 +98,7 @@ func (s *store) importSnapshotTable(ctx context.Context, source *tableMeta, sche
 			return err
 		}
 	}
-	target := &tableMeta{Schema: schema, Name: name, SnapshotAccessID: access, OID: oid, SnapshotImportSource: snapshotImportIdentity(source), SnapshotSourceKey: source.KeyRows || source.SnapshotSourceKey}
+	target := &tableMeta{DeclarationEpoch: snapshotID(), Schema: schema, Name: name, SnapshotAccessID: access, OID: oid, SnapshotImportSource: snapshotImportIdentity(source), SnapshotSourceKey: source.KeyRows || source.SnapshotSourceKey}
 	for _, col := range source.Columns {
 		col.Field, col.Encoding, col.TextFormat = "", "", ""
 		col.Missing, col.MissingThrough = "", 0
@@ -149,7 +149,8 @@ func (s *store) importSnapshotTable(ctx context.Context, source *tableMeta, sche
 // index. It never alters the source HASHes or Search definitions. Enabling
 // foreign_indexes imports missing copies; call this API (or the connection
 // refresh option) explicitly to observe subsequent application changes.
-func RefreshForeignIndexes(ctx context.Context, options map[string]string) error {
+func RefreshForeignIndexes(ctx context.Context, options map[string]string) (err error) {
+	defer func() { err = callerStopped(err, "foreign index refresh stopped") }()
 	c, err := dialHashes(ctx, options)
 	if err != nil {
 		return err
@@ -167,7 +168,7 @@ func (s *store) refreshSnapshotForeign(ctx context.Context, replace bool) error 
 	if s.flexEnabled() && s.foreignIndexesMode != "unmanaged" {
 		return flexUnsupported("managed foreign indexes")
 	}
-	source := &store{client: s.client, foreignIndexes: true, flex: s.flex}
+	source := s.foreignSource()
 	ctx = context.WithValue(ctx, snapshotContextKey{}, (*snapshotScope)(nil))
 	// Discovery needs the managed index registry, so pin it even though source
 	// index/HASH reads themselves remain outside the managed snapshot contract.
@@ -182,53 +183,19 @@ func (s *store) refreshSnapshotForeign(ctx context.Context, replace bool) error 
 	}
 	present := map[string]bool{}
 	for _, name := range names {
-		present[name] = true
-		if snapshotDataID(name) != "" {
-			continue
-		}
-		if !replace {
-			exists, err := s.tableExists(sctx, foreignSchema, name)
+		if replace {
+			// An index dropped since it was listed is no longer present, so
+			// its old registration is removed below.
+			registered, err := s.registerForeign(ctx, sctx, source, name)
 			if err != nil {
 				return err
 			}
-			if exists {
-				old, err := s.getTableMetadata(sctx, foreignSchema, name)
-				if err != nil {
-					return err
-				}
-				if old.Unmanaged != (s.foreignIndexesMode == "unmanaged") {
-					return errorf(adbc.StatusInvalidState, "foreign table ownership mode differs; explicitly DROP its registration before changing modes")
-				}
-				continue
-			}
-		}
-		meta, err := source.foreignTable(sctx, name)
-		if err != nil {
-			return err
-		}
-		reply, err := source.searchDo(sctx, name, "FT.INFO", name).Result()
-		if err != nil {
-			return err
-		}
-		info := indexInfoOf(reply)
-		for _, prefix := range info.prefixes {
-			if prefixesOverlap(prefix, metaPrefix) {
-				return errorf(adbc.StatusInvalidArgument, "source index overlaps driver control storage")
-			}
-		}
-		if s.foreignIndexesMode == "unmanaged" {
-			meta.Unmanaged, meta.UnmanagedForeign = true, true
-			meta.UnmanagedPrefixes, meta.UnmanagedFilter = info.prefixes, info.filter
-			if err := s.registerUnmanaged(ctx, meta); err != nil {
-				return err
-			}
+			present[name] = registered
 			continue
 		}
-		reader, err := s.snapshotForeignImportReader(sctx, source, meta)
-		if err != nil {
-			return err
-		}
-		if err := s.importSnapshotTable(ctx, meta, foreignSchema, name, true, nil, reader); err != nil {
+		// Discovery adds registrations only. One in the other ownership mode
+		// stays as it is; only statements that name it fail (#811).
+		if err := s.ensureForeign(ctx, sctx, source, name); err != nil {
 			return err
 		}
 	}
@@ -425,6 +392,11 @@ func (a *adopter) snapshotAdoptionChecklist(ctx context.Context, source *tableMe
 		}
 		if !schema {
 			cl.add(CheckBlocker, "the destination schema does not exist", "create the schema before importing")
+		}
+		if live, err := a.c.st.isLiveSchemaName(ctx, a.schema); err != nil {
+			return cl, err
+		} else if live {
+			cl.add(CheckBlocker, "the destination schema holds live tables", "import into a managed schema, or register the collection with redis-adbc live register")
 		}
 		view, err := a.c.st.viewExists(ctx, a.schema, a.table)
 		if err != nil {

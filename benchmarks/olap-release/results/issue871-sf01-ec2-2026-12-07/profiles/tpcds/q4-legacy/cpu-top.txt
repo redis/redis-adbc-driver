@@ -1,0 +1,39 @@
+File: query.test
+Build ID: ef25b7bdf4fd07ce788d520cbc8cd558ddaca615
+Type: cpu
+Time: 2026-12-07 22:41:41 UTC
+Duration: 26.77s, Total samples = 55.92s (208.88%)
+Showing nodes accounting for 31.54s, 56.40% of 55.92s total
+Dropped 638 nodes (cum <= 0.28s)
+Showing top 30 nodes out of 328
+      flat  flat%   sum%        cum   cum%
+     5.81s 10.39% 10.39%     12.88s 23.03%  runtime.pcvalue
+     3.41s  6.10% 16.49%      4.44s  7.94%  runtime.step
+     2.81s  5.03% 21.51%      3.55s  6.35%  runtime.tryDeferToSpanScan
+     1.67s  2.99% 24.50%      1.67s  2.99%  runtime.(*moduledata).textAddr
+     1.46s  2.61% 27.11%      2.93s  5.24%  runtime.scanObjectsSmall
+     1.28s  2.29% 29.40%      1.32s  2.36%  runtime.findfunc
+     1.19s  2.13% 31.53%      1.49s  2.66%  internal/runtime/maps.(*Map).getWithoutKeySmallFastStr
+     1.05s  1.88% 33.40%      9.42s 16.85%  github.com/adbc-drivers/redis/go.(*evalEnv).evalUnbudgeted
+     1.03s  1.84% 35.25%      1.03s  1.84%  runtime.readvarint (inline)
+     0.94s  1.68% 36.93%     11.11s 19.87%  github.com/adbc-drivers/redis/go.decodeRowCapacity
+     0.87s  1.56% 38.48%      0.87s  1.56%  internal/runtime/syscall/linux.Syscall6
+     0.68s  1.22% 39.70%      0.68s  1.22%  runtime.markBits.setMarked (inline)
+     0.68s  1.22% 40.92%     17.01s 30.42%  runtime.tracebackPCs
+     0.67s  1.20% 42.11%      2.34s  4.18%  runtime.funcInfo.entry (inline)
+     0.64s  1.14% 43.26%      6.15s 11.00%  runtime.(*unwinder).resolveInternal
+     0.62s  1.11% 44.37%      0.62s  1.11%  runtime.memclrNoHeapPointers
+     0.59s  1.06% 45.42%      2.78s  4.97%  runtime.mallocgcTinySC2
+     0.57s  1.02% 46.44%      0.57s  1.02%  internal/bytealg.IndexByteString
+     0.57s  1.02% 47.46%      0.57s  1.02%  runtime.acquirem (inline)
+     0.56s  1.00% 48.46%      0.56s  1.00%  internal/runtime/maps.memHashAES
+     0.50s  0.89% 49.36%      0.60s  1.07%  runtime.markrootSpans
+     0.49s  0.88% 50.23%      2.43s  4.35%  runtime.scanObject
+     0.47s  0.84% 51.07%      1.69s  3.02%  runtime.(*sweepLocked).sweep
+     0.47s  0.84% 51.91%      0.47s  0.84%  runtime.memmove
+     0.45s   0.8% 52.72%      5.50s  9.84%  github.com/adbc-drivers/redis/go.(*starRowProbe).ownedRow
+     0.43s  0.77% 53.49%      2.11s  3.77%  runtime.mapaccess2_faststr
+     0.43s  0.77% 54.26%      0.50s  0.89%  runtime.unlock2
+     0.41s  0.73% 54.99%      9.54s 17.06%  runtime.mapassign
+     0.40s  0.72% 55.70%      0.43s  0.77%  runtime.lock2
+     0.39s   0.7% 56.40%      9.65s 17.26%  github.com/adbc-drivers/redis/go.(*evalEnv).eval

@@ -106,7 +106,7 @@ func TestSnapshotSharesUnchangedTablesAndReclaimsReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := &snapshotSharedGuard{prefix: b.prefix(), index: b.index()}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE a SET v=11")
 	if guard.touches != 0 {
 		t.Fatalf("unmodified table copied or rebuilt: %d physical commands", guard.touches)
@@ -196,7 +196,7 @@ func TestSnapshotMetadataAndTruncateReuseUnchangedData(t *testing.T) {
 	defer pin.release()
 	a, b := snapshotTableTest(t, s, old, "a"), snapshotTableTest(t, s, old, "b")
 	guard := &snapshotSharedGuard{prefix: b.prefix(), index: b.index()}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	snapshotExecuteTest(t, s, h.ctx, "COMMENT ON TABLE b IS 'shared metadata only'")
 	snapshotExecuteTest(t, s, h.ctx, "TRUNCATE a")
 	if guard.touches != 0 {

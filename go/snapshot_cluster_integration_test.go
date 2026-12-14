@@ -38,7 +38,7 @@ func snapshotClusterClient(t *testing.T) *goredis.ClusterClient {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Protocol, opts.OnConnect, opts.DisableIdentity = 3, requireRESP3, true
+	opts.Protocol, opts.OnConnect, opts.DisableIdentity = 3, requireModernConnection, true
 	if opts.TLSConfig != nil {
 		opts.TLSConfig.RootCAs, err = tlstrust.Roots()
 		if err != nil {
@@ -199,8 +199,15 @@ func TestSnapshotClusterManagedStatements(t *testing.T) {
 	h.exec("UPDATE t SET v=42 WHERE id=2")
 	h.exec("DELETE FROM t WHERE id=3")
 	h.expectRows("SELECT id,v FROM t ORDER BY id", "1|9007199254740993", "2|42")
+	// Direct row-ID reads over three segments on the Cluster API: a newest
+	// tombstone, a newer image and the oldest image, with their lease checks
+	// in the row-read pipeline (docs/sdlc/changes/direct-read-lease-pipeline).
+	h.expectRows("SELECT id,v FROM t WHERE __rowid=3")
+	h.expectRows("SELECT id,v FROM t WHERE __rowid=2", "2|42")
+	h.expectRows("SELECT id,v FROM t WHERE __rowid=1", "1|9007199254740993")
 	h.exec("ALTER TABLE t ADD COLUMN n INTEGER DEFAULT 7")
 	h.expectRows("SELECT id,v,n FROM t ORDER BY id", "1|9007199254740993|7", "2|42|7")
+	h.expectRows("SELECT id,v,n FROM t WHERE __rowid=2", "2|42|7")
 	h.exec("CREATE TEMP TABLE temp_t(v INTEGER)")
 	h.exec("INSERT INTO temp_t VALUES (99)")
 	other, err := db.Open(h.ctx)
@@ -480,7 +487,7 @@ func TestSnapshotClusterRecovery(t *testing.T) {
 	defer stmt.Close(h.ctx)
 	s := stmt.(*statementImpl).conn.store
 	observer := &snapshotClusterProofObserver{logf: t.Logf, directory: os.Getenv("REDIS_SNAPSHOT_CHAOS_DIR")}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	defer func() {
 		t.Logf("proof pipeline diagnostic: matched=%d execution=%d mismatches=%d", observer.recognized.Load(), observer.executionProofs.Load(), observer.captured.Load())
 	}()
@@ -695,7 +702,7 @@ func TestSnapshotClusterRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	freshStatement.(*statementImpl).conn.store.client.AddHook(observer)
+	addTestHook(freshStatement.(*statementImpl).conn.store.client, observer)
 	if err := freshStatement.Close(h.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +723,7 @@ func TestSnapshotClusterRowBatchOutcomes(t *testing.T) {
 	defer stmt.Close(h.ctx)
 	s := stmt.(*statementImpl).conn.store
 	observer := &snapshotInsertBatchInterruption{after: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	for _, test := range []struct{ sql, want string }{
 		{"INSERT INTO t SELECT i FROM generate_series(1,600) AS g(i)", "600|1|600"},
 		{"UPDATE t SET v=v+1", "600|2|601"},

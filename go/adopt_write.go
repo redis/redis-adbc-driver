@@ -17,6 +17,7 @@ package redis
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -32,7 +33,14 @@ func insertMeta(meta *tableMeta) *tableMeta {
 		return meta
 	}
 	m := *meta
-	m.Columns = append(slices.Clone(meta.Columns), columnMeta{Name: keyField, Type: typeString})
+	key := columnMeta{Name: keyField, Type: typeString}
+	if meta.Live || meta.Unmanaged {
+		// Use the normal SQL default evaluator: GEN_RANDOM_UUID is volatile,
+		// so VALUES and INSERT SELECT each receive a fresh key for every row.
+		// Explicit keys (including NULL) bypass the default as usual.
+		key.Default = "'" + strings.ReplaceAll(meta.prefix(), "'", "''") + "' || GEN_RANDOM_UUID()::TEXT"
+	}
+	m.Columns = append(slices.Clone(meta.Columns), key)
 	return &m
 }
 
@@ -115,7 +123,7 @@ redis.call('HSET', KEYS[1], unpack(ARGV))
 return 1
 `
 
-var keyRowInsertScript = goredis.NewScript(keyRowInsertLua)
+var keyRowInsertScript = newRedisFunction(keyRowInsertLua)
 
 func (s *store) writeKeyRows(ctx context.Context, meta *tableMeta, rows [][]Value) (int64, error) {
 	if len(rows) == 0 {
@@ -128,17 +136,24 @@ func (s *store) writeKeyRows(ctx context.Context, meta *tableMeta, rows [][]Valu
 		return s.writeUnmanagedKeyRows(ctx, meta, rows)
 	}
 	ki, _ := meta.resolve(keyField)
+	// Flex mode bounds one row's Redis Function call (rowCallBytes), as the
+	// shared source writer does for live Arrow append. Check every live row
+	// before writing any.
+	if meta.Live && s.flexEnabled() {
+		limit := s.rowCallBytes()
+		for _, row := range rows {
+			command := append([]any{"FCALL", redisFunctionName(keyRowInsertLua), 1, row[ki].S}, keyRowInsertFields(meta, ki, row)...)
+			if rowCallSize(command) > limit {
+				return 0, errorf(adbc.StatusInvalidArgument, "live INSERT row exceeds %d MiB", limit>>20)
+			}
+		}
+	}
 	var written int64
 	for _, row := range rows {
 		if err := s.checkWritten(ctx, meta); err != nil {
 			return written, err
 		}
-		fields := make([]any, 0, 2*(len(meta.Columns)-1))
-		for i, c := range meta.Columns {
-			if i != ki && !row[i].Null {
-				fields = append(fields, c.field(), c.encode(row[i], c.TextFormat))
-			}
-		}
+		fields := keyRowInsertFields(meta, ki, row)
 		n, err := keyRowInsertScript.Run(ctx, s.client, []string{row[ki].S}, fields...).Int()
 		if err != nil {
 			return written, wrapRedis(err, "failed to insert adopted row")
@@ -151,8 +166,20 @@ func (s *store) writeKeyRows(ctx context.Context, meta *tableMeta, rows [][]Valu
 	return written, s.checkKeys(ctx, meta, true)
 }
 
+// keyRowInsertFields is the HSET field list keyRowInsertScript writes for row:
+// every non-NULL column except the key at ki.
+func keyRowInsertFields(meta *tableMeta, ki int, row []Value) []any {
+	fields := make([]any, 0, 2*(len(meta.Columns)-1))
+	for i, c := range meta.Columns {
+		if i != ki && !row[i].Null {
+			fields = append(fields, c.field(), c.encode(row[i], c.TextFormat))
+		}
+	}
+	return fields
+}
+
 // Check the type at deletion time: a key can change since SCAN TYPE hash.
-var truncateKeyRowScript = goredis.NewScript(`
+var truncateKeyRowScript = newRedisFunction(`
 if redis.call('TYPE', KEYS[1]).ok == 'hash' then return redis.call('UNLINK', KEYS[1]) end
 return 0
 `)

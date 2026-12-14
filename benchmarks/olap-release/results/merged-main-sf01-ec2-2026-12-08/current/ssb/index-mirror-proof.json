@@ -1,0 +1,82 @@
+{
+  "indexes_checked": 5,
+  "indexes_with_integer_key_tag_mirrors": 5,
+  "total_integer_key_tag_mirrors": 30,
+  "indexes": [
+    {
+      "index_ordinal": 0,
+      "indexed_documents": 200,
+      "attribute_count": 10,
+      "numeric_attributes": 3,
+      "integer_key_tag_mirror_columns": [
+        "s_suppkey"
+      ]
+    },
+    {
+      "index_ordinal": 1,
+      "indexed_documents": 20000,
+      "attribute_count": 13,
+      "numeric_attributes": 4,
+      "integer_key_tag_mirror_columns": [
+        "p_partkey",
+        "p_size"
+      ]
+    },
+    {
+      "index_ordinal": 2,
+      "indexed_documents": 3000,
+      "attribute_count": 11,
+      "numeric_attributes": 3,
+      "integer_key_tag_mirror_columns": [
+        "c_custkey"
+      ]
+    },
+    {
+      "index_ordinal": 3,
+      "indexed_documents": 2557,
+      "attribute_count": 31,
+      "numeric_attributes": 14,
+      "integer_key_tag_mirror_columns": [
+        "d_datekey",
+        "d_daynuminmonth",
+        "d_daynuminweek",
+        "d_daynuminyear",
+        "d_holidayfl",
+        "d_lastdayinmonthfl",
+        "d_lastdayinweekfl",
+        "d_monthnuminyear",
+        "d_weekdayfl",
+        "d_weeknuminyear",
+        "d_year",
+        "d_yearmonthnum"
+      ]
+    },
+    {
+      "index_ordinal": 4,
+      "indexed_documents": 600597,
+      "attribute_count": 33,
+      "numeric_attributes": 16,
+      "integer_key_tag_mirror_columns": [
+        "lo_commitdate",
+        "lo_custkey",
+        "lo_discount",
+        "lo_extendedprice",
+        "lo_linenumber",
+        "lo_orderdate",
+        "lo_orderkey",
+        "lo_ordtotalprice",
+        "lo_partkey",
+        "lo_quantity",
+        "lo_revenue",
+        "lo_suppkey",
+        "lo_supplycost",
+        "lo_tax"
+      ]
+    }
+  ],
+  "suite": "ssb",
+  "captured_utc": "2026-12-08T21:03:03.779458+00:00",
+  "driver_source_commit": "4b924c4ddbdc1ba3db09a0a0cca6af12cb2d8584",
+  "evidence": "FT.INFO attribute/identifier/type readback; physical index names omitted",
+  "limits": "Schema availability proof; it does not assert that every query selected a mirrored key demand."
+}

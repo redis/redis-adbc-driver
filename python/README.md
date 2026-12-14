@@ -8,8 +8,7 @@ benefit from SQL and Apache Arrow, including the data-tool integrations describe
 SQL queries and Arrow bulk ingestion over Redis through the Arrow Database
 Connectivity (ADBC) API. This community driver bundles its native library in
 platform wheels for Linux x86_64/arm64 (glibc 2.28+) and macOS arm64 (macOS 15+).
-Use Python 3.14 for the current integrations. Python 3.12+ remains installable
-for the separate Superset compatibility environment. Windows and macOS Intel wheels are not provided.
+Python 3.14 or newer is required for this package and its integrations. Windows and macOS Intel wheels are not provided.
 
 For installation and diagnostics, see [Choose your tool and connect](https://github.com/redis/redis-adbc-driver/blob/main/docs/setup.md).
 
@@ -27,7 +26,8 @@ for configuration and CPU sizing guidance.
 
 Set `REDIS_URI` and run `python -m adbc_driver_redis doctor` to check connectivity,
 Search and a fetched `SELECT 1`. Add `--check-manifests` after registration for
-native clients that load drivers by name.
+native clients that load drivers by name, and `--mode live` or `--mode unmanaged`
+to check the connection options those table modes use.
 
 With Redis and Search running:
 
@@ -57,36 +57,11 @@ Use `rediss://` for TLS. Search is required; writes autocommit and transactions
 are unsupported. SQL support comes from this driver. Installing the package
 does not install or start a Redis server.
 
-The `airflow` extra enables the registered Redis ADBC Airflow provider. Use a
-`redis_adbc` connection with `SQLExecuteQueryOperator(autocommit=True)` or import
-`adbc_driver_redis.airflow.RedisAdbcHook` directly. See the
-[Airflow guide](../docs/integrations/airflow.md).
-
-Optional extras: `sqlalchemy` for current SQLAlchemy, `superset` for the isolated
-Superset 6.1 / SQLAlchemy 1.4 compatibility environment,
-`dagster` for the Redis ADBC IO manager, and `dask` for partitioned DataFrame
-reads with `adbc_driver_redis.dask.read_query`. The source build's `ray` extra
-pins Ray 2.59.0 and supplies worker-side Arrow reads through
-`adbc_driver_redis.ray.read_query`; see the
-[Ray guide](https://github.com/redis/redis-adbc-driver/blob/main/docs/python-integrations.md#ray-data)
-for installation on every worker and live-read consistency limits.
-
-The `dlt` extra provides the append-only dlt destination:
-
-```python
-import dlt
-from adbc_driver_redis.dlt import redis_adbc
-
-pipeline = dlt.pipeline(
-    pipeline_name="redis_orders",
-    destination=redis_adbc(uri="redis://localhost:6379/0", schema_name="analytics"),
-)
-pipeline.run([{"id": 1, "amount": 10.5}], table_name="orders")
-```
-
-Install with `python -m pip install 'adbc-driver-redis[dlt]'`. Loads use Arrow
-batches through ADBC. Only append is supported; retries can duplicate partially
-written batches. Keep the local dlt pipeline directory for checkpoints.
+Airflow, Dagster, Dask, Ray, Prefect, dlt and Superset integrations now live in
+[redis-adbc-integrations](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations). They are installed separately and use the
+`redis_adbc_integrations` namespace. See its README for source installation,
+framework extras, compatibility limits and tests. The core package continues
+to provide DBAPI, Arrow, native reads, manifests and SQLAlchemy.
 
 See the [installation and integration guide](https://github.com/redis/redis-adbc-driver/blob/main/docs/python-integrations.md)
 and [server requirements](https://github.com/redis/redis-adbc-driver/blob/main/docs/driver-reference.md#server-requirements)
@@ -115,7 +90,7 @@ Java 25 or newer for Kestra 2.0.7,
 R with a working package compiler, and Quarto CLI. On macOS, the Java/R/OpenMP
 dependencies can be installed with `brew install openjdk@21 r libomp`.
 Use the official Quarto installation for the document test. The script creates
-Python 3.12/3.14 environments using uv and installs R DBI/ADBC packages in an
+Python 3.14 environments using uv and installs R DBI/ADBC packages in an
 isolated library. The native dbt adapter is installed from its recorded immutable
 source revision; set `CANDIDATE_DBT_ADAPTER` to use another source requirement.
 DuckDB and Fivetran's local SDK tester may download official runtime artifacts.
@@ -125,38 +100,35 @@ Set `KESTRA_JAR` and `KESTRA_PLUGINS_PATH` to reuse a prepared matching runtime.
 Its server runs only for the test, on a loopback endpoint with generated local
 authentication and temporary storage; it is stopped after the tests.
 
-The profiles remain separate because Airflow/Prefect have incompatible FastAPI
-requirements and Superset uses an older SQLAlchemy/PyArrow stack:
+The remaining profiles use separate dependency-compatible environments.
+Framework adapter profiles run in redis-adbc-integrations:
 
 | Profile | Python | Dependency extras / tools |
 |---|---|---|
-| core | 3.12 | `test,candidate-tests`: pandas, Polars, NumPy/scikit-learn, SQLAlchemy, Arrow, DuckDB, Dask, Dagster, Prefect, dlt, Ray |
-| workflows | 3.12 | `workflow-tests`: Jupyter, HF Datasets, Streamlit, SciPy |
-| models | 3.12 | `plotting-tests,model-tests`: Plotly, Matplotlib, XGBoost, PyTorch, TensorFlow, Keras, Transformers |
-| orchestrators | 3.12 | `orchestrator-tests`: local Kubeflow, Metaflow, Fivetran SDK |
-| spark | 3.12 | `spark-tests`: fetched Arrow results into local Spark; Java required |
-| airflow | 3.14 | `airflow-tests`: packaged hook and TaskFlow |
-| superset | 3.12 | `superset,test-runner`: dataset/chart SQL and SQL Lab |
+| core | 3.14 | `test,candidate-tests`: pandas, Polars, NumPy/scikit-learn, SQLAlchemy, Arrow, DuckDB |
+| workflows | 3.14 | `workflow-tests`: Jupyter, HF Datasets, Streamlit, SciPy |
+| models | 3.14 | `plotting-tests,model-tests`: Plotly, Matplotlib, XGBoost, PyTorch, TensorFlow, Keras, Transformers |
+| orchestrators | 3.14 | `orchestrator-tests`: local Kubeflow, Metaflow, Fivetran SDK |
+| spark | 3.14 | `spark-tests`: fetched Arrow results into local Spark; Java required |
 | dbt | 3.14 | `dbt-tests` plus native adapter: build, model tests, catalog |
-| documents | 3.12 | `workflow-tests` plus R/Quarto: DBI reads/binding check and HTML render |
-| analysis | 3.12 | `analysis-tests`: Ibis expressions and MLflow dataset tracking; PyArrow below 26 |
-| beam | 3.12 | `beam-tests`: native ADBC reads inside local FnApi worker subprocesses |
-| mage | 3.12 | `mage-tests`: real local loader/transformer pipeline |
-| kestra | 3.12 | `kestra-tests`: native Python Script tasks, file handoff, checked task outputs; Java 25+ |
-| ray-tls | 3.12 | `ray-tests`: owned private-CA Software fixture, remote worker reads and trust rejection |
+| documents | 3.14 | `workflow-tests` plus R/Quarto: DBI reads/binding check and HTML render |
+| analysis | 3.14 | `analysis-tests`: Ibis expressions and MLflow dataset tracking; PyArrow 26 |
+| beam | 3.14 | `beam-tests`: native ADBC reads inside local FnApi worker subprocesses |
+| mage | 3.14 | `mage-tests`: real local loader/transformer pipeline |
+| kestra | 3.14 | `kestra-tests`: native Python Script tasks, file handoff, checked task outputs; Java 25+ |
 
 Ibis, MLflow, Beam, Mage, and Kestra each cover populated and empty results.
 These are custom native ADBC/Arrow/Python workflows. They do not establish an
 Ibis Redis backend, an MLflow Redis tracking store, a packaged Beam I/O connector,
-or hosted application support. MLflow 3.17.2's automatic digest fails on pandas
-3.1.0 empty string columns; the empty workflow uses its public explicit-digest
-option, while the exact default-path failure is retained as a strict expected
-failure ([upstream bug](https://github.com/mlflow/mlflow/issues/27358)).
+or hosted application support. The analysis profile requires MLflow 3.18.0,
+whose automatic digest handles empty pandas string columns
+([upstream fix](https://github.com/mlflow/mlflow/pull/27359)). Its empty
+workflow checks both the default digest and the public explicit-digest option.
 
-MLflow and Beam's released dependency caps require PyArrow below 26. Their
-profiles retain compatible versions. MLflow's PyArrow 26 update already merged
-in [#27216](https://github.com/mlflow/mlflow/pull/27216); Beam's request is
-[#40919](https://github.com/apache/beam/issues/40919).
+Beam's released dependency cap requires PyArrow below 26, so its profile retains
+a compatible version. Beam's PyArrow 26 support
+([#40927](https://github.com/apache/beam/pull/40927)) is merged but not yet in a
+release.
 
 Run just this follow-up batch with the same saved launcher and isolated profiles:
 
@@ -190,9 +162,10 @@ names or passing `all` delegates to the isolated all-native runner. The runner
 leaves Redis Software available; remove it with
 `COMPOSE_PROJECT_NAME=redis-adbc-candidates make -C go redis-down`.
 `SOFTWARE_DB_PORT`, `SOFTWARE_API_PORT` (default `29443`), and
-`CANDIDATE_COMPOSE_PROJECT` select another fixture. `REDIS_URI` is set to the
-verified fixture. Flight SQL paths are excluded. Hosted deployment, GPU/model
-scale, and browser UI coverage are not implied by these local tests.
+`CANDIDATE_COMPOSE_PROJECT` select another fixture. `REDIS_URI` and
+`SSL_CERT_FILE` come from the verified TLS fixture's `go/build/test.env`.
+Flight SQL paths are excluded. Hosted deployment, GPU/model scale, and browser
+UI coverage are not implied by these local tests.
 
 ### Ray workers with a private CA
 
@@ -244,7 +217,7 @@ ADBC manager binding. See the [device adapter contract and example](https://gith
 for explicit device IDs, ownership, cancellation, supported versions and CUDA
 availability. Importing CPU clients does not require CUDA Python packages.
 
-## Native HASH reads (experimental source implementation)
+## Native HASH reads (experimental)
 
 `adbc_driver_redis.native.NativeClient` exposes HASH-style methods over managed
 tables through a shared native snapshot reader, without SQL translation. Bind
@@ -252,5 +225,12 @@ an exact table with `client.table("customers")`, then call `hgetall(1)`,
 `hmget(1, ["name", "country"])`, `hget`, `hexists`, `hlen`, or `exists`.
 The row argument is the internal `__rowid`, not an application primary key.
 Use `with client.snapshot() as view:` for a dedicated shared read view.
-Build the current native library; see the [contract and examples](../docs/native-client.md)
+The wrapper and native-read ABI are included in the v0.0.29 Python wheel;
+a source build is optional. See the [contract and examples](../docs/native-client.md)
 for installation, raw-byte/NULL semantics, ownership, and current limitations.
+
+Superset 6.1 is unsupported with the Python 3.14 minimum because its older
+PyArrow dependency blocks supported wheels. The adapter moved to the
+[redis-adbc-integrations guide](https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/superset.md);
+[#471](https://github.com/redis/redis-adbc-driver/issues/471) is closed, and no
+Superset 7.x run is recorded in this repository.

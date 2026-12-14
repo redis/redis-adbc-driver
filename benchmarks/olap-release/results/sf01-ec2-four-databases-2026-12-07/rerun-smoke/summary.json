@@ -1,0 +1,26 @@
+{
+  "ssb": {
+    "queries": 13,
+    "statuses": {
+      "duckdb": {
+        "ok": 13
+      },
+      "redis": {
+        "ok": 13
+      },
+      "postgresql": {
+        "ok": 13
+      },
+      "clickhouse": {
+        "ok": 13
+      }
+    },
+    "common_validated_queries": 13,
+    "common_sum_of_query_medians_seconds": {
+      "duckdb": 0.08032636199914123,
+      "redis": 4.206986441999561,
+      "postgresql": 0.31131008099964674,
+      "clickhouse": 0.278746080000019
+    }
+  }
+}

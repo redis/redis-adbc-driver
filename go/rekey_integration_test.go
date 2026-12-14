@@ -81,34 +81,6 @@ func (h *sqlHarness) rekeyNativeLayout(raw goredis.UniversalClient, schema, tabl
 	return meta.prefix(), meta.index()
 }
 
-// expectReleased checks that a prefix and index name are free in the
-// registry, and that neither keys nor an index use them.
-func (h *sqlHarness) expectReleased(raw goredis.UniversalClient, prefix, index string) {
-	h.t.Helper()
-	if ok, err := raw.SIsMember(h.ctx, prefixesKey, prefix).Result(); err != nil || ok {
-		h.t.Errorf("prefix %q still reserved (%v)", prefix, err)
-	}
-	if ok, err := raw.SIsMember(h.ctx, indexesKey, index).Result(); err != nil || ok {
-		h.t.Errorf("index name %q still reserved (%v)", index, err)
-	}
-	if n := h.prefixKeyCount(raw, prefix); n != 0 {
-		h.t.Errorf("%d keys left under %q", n, prefix)
-	}
-	if h.indexExists(raw, index) {
-		h.t.Errorf("index %q still exists", index)
-	}
-}
-
-// rekeyPending reports whether a re-key of the old prefix is recorded.
-func (h *sqlHarness) rekeyPending(raw goredis.UniversalClient, oldPrefix string) bool {
-	h.t.Helper()
-	ok, err := raw.HExists(h.ctx, rekeyKey, oldPrefix).Result()
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return ok
-}
-
 // dbt's table materialization: build <name>__dbt_tmp, drop <name>, rename.
 func TestSQLRekeyDbtPattern(t *testing.T) {
 	h := newRekeyHarness(t, map[string]string{OptionStringRenameRekey: "true"})
@@ -191,6 +163,11 @@ func TestSQLRekeyDbtPattern(t *testing.T) {
 		h.expectError(`SELECT * FROM it_rk_model__dbt_tmp`, "does not exist")
 
 		// Row IDs continue; new deltas leave the immutable renamed base unchanged.
+		// The base and these three deltas are four segments, which background
+		// compaction can merge and then reclaim at any time. A pin on the
+		// renamed generation keeps the base's rows for the count below.
+		_, _, basePin := h.inspectionSnapshot(raw)
+		t.Cleanup(basePin.release)
 		h.exec(`INSERT INTO it_rk_model (id, label) VALUES (5, 'e')`)
 		h.exec(`UPDATE it_rk_model SET label = 'B' WHERE id = 2`)
 		h.exec(`DELETE FROM it_rk_model WHERE id = 3`)
@@ -199,6 +176,7 @@ func TestSQLRekeyDbtPattern(t *testing.T) {
 		if n := h.prefixKeyCount(raw, prefix); n != 4 {
 			t.Errorf("run %d: %d keys under %q after writes, want 4", run, n, prefix)
 		}
+		basePin.release()
 	}
 
 	// Views are renamed in the metadata, as before.
@@ -212,10 +190,20 @@ func TestSQLRekeyDbtPattern(t *testing.T) {
 	h.expectError(`ALTER TABLE it_rk_model RENAME TO it_rk_model__dbt_tmp`, "already exists")
 	h.expectError(`ALTER TABLE it_rk_model RENAME TO it_rk_view`, "already exists as a view")
 	h.expectError(`ALTER TABLE it_rk_model RENAME TO secondary.x`, "another schema")
-	before, _ := h.tableNames(raw, "public", "it_rk_model")
+	// Renaming to the same name keeps every segment's rows and index. Background
+	// compaction replaces the segments of a table that has four (here the base
+	// and three deltas), including the newest, whose prefix tableNames reports.
+	// Stop this connection's worker and finish compaction first, so only the
+	// rename could change them.
+	stopMatviewTestMaintenance(t, h)
+	snapshotDrainCompactionTest(t, &store{client: raw, snapshots: true, flex: h.isFlex()})
+	before := h.inspectTable(raw, defaultSchema, "it_rk_model").snapshotSegments()
+	if len(before) >= snapshotCompactionTrigger {
+		t.Fatalf("draining compaction left %d segments, want fewer than %d", len(before), snapshotCompactionTrigger)
+	}
 	h.exec(`ALTER TABLE it_rk_model RENAME TO it_rk_model`)
-	if prefix, _ := h.tableNames(raw, "public", "it_rk_model"); prefix != before {
-		t.Errorf("renaming to the same name moved the rows from %q to %q", before, prefix)
+	if after := h.inspectTable(raw, defaultSchema, "it_rk_model").snapshotSegments(); !reflect.DeepEqual(after, before) {
+		t.Errorf("renaming to the same name moved the rows from %v to %v", before, after)
 	}
 }
 
@@ -270,7 +258,7 @@ func TestSQLRekeyDefaultOff(t *testing.T) {
 	h.exec(`CREATE TABLE it_rk_off (id INTEGER)`)
 	h.exec(`INSERT INTO it_rk_off VALUES (1), (2)`)
 	oldPrefix, oldIndex := h.tableNames(raw, "public", "it_rk_off")
-	h.exec(`ALTER TABLE it_rk_off RENAME TO it_rk_off2`)
+	h.execOrSkipFlex(`ALTER TABLE it_rk_off RENAME TO it_rk_off2`, "ALTER TABLE")
 	prefix, index := h.tableNames(raw, "public", "it_rk_off2")
 	if prefix != oldPrefix || index != oldIndex {
 		t.Errorf("names after a plain rename: %q, %q, want %q, %q", prefix, index, oldPrefix, oldIndex)
@@ -308,7 +296,7 @@ func TestSQLRekeyConnectionOption(t *testing.T) {
 	if err := other.setConnOption(OptionStringRenameRekey, "false"); err != nil {
 		t.Fatal(err)
 	}
-	other.exec(`ALTER TABLE it_rk_conn2 RENAME TO it_rk_conn3`)
+	other.execOrSkipFlex(`ALTER TABLE it_rk_conn2 RENAME TO it_rk_conn3`, "ALTER TABLE")
 	if prefix, _ := h.tableNames(raw, "public", "it_rk_conn3"); prefix != movedPrefix {
 		t.Errorf("connection option off: prefix %q, want %q", prefix, movedPrefix)
 	}
@@ -368,7 +356,7 @@ func TestSQLRekeyFieldsAndCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.exec(`ALTER TABLE it_rk_fields DROP COLUMN kept`)
+	h.execOrSkipFlex(`ALTER TABLE it_rk_fields DROP COLUMN kept`, "ALTER TABLE")
 	h.exec(`ALTER TABLE it_rk_fields RENAME TO it_rk_fields2`)
 	if f := h.rowFields(raw, defaultSchema, "it_rk_fields2"); f[rowIDField] != 3 || f["id"] != 3 || f["v"] != 3 || f["ghost"] != 3 || f["kept"] != 0 {
 		t.Fatal("fields after first drop/rekey", f)
@@ -409,7 +397,7 @@ type stagedRekeySnapshot struct {
 
 func stageRekeySnapshot(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, from, to string) *stagedRekeySnapshot {
 	t.Helper()
-	st := &store{client: raw, snapshots: true}
+	st := &store{client: raw, snapshots: true, flex: h.isFlex()}
 	base, pin, err := st.acquireSnapshot(h.ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -694,7 +682,7 @@ func TestSQLRekeyInformationSchema(t *testing.T) {
 	h.expectRows(q, "it_rk_is|BASE TABLE|"+names("it_rk_is"), "it_rk_isv|VIEW|NULL|NULL")
 
 	// A plain rename keeps the names; a re-keying one changes them.
-	h.exec(`ALTER TABLE it_rk_is RENAME TO it_rk_is2`)
+	h.execOrSkipFlex(`ALTER TABLE it_rk_is RENAME TO it_rk_is2`, "ALTER TABLE")
 	if names("it_rk_is2") != original {
 		t.Fatal("plain rename changed physical identity")
 	}
@@ -723,11 +711,19 @@ func tryExec(ctx context.Context, conn adbc.ConnectionWithContext, sql string) (
 }
 
 // Detect actual admission conditions rather than require unbounded writes past
-// the segment limit or the compactor's short installation gate.
-func rekeyWriterBackpressure(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, table string) bool {
+// the segment limit or the compactor's short installation gate. catalogPin is
+// the paused rekey's own writer pin.
+func rekeyWriterBackpressure(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, table, catalogPin string) bool {
 	t.Helper()
 	current := h.inspectTable(raw, defaultSchema, table)
 	if len(current.snapshotSegments()) >= snapshotMaxSegments {
+		return true
+	}
+	now, err := raw.Time(h.ctx).Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rekeyCatalogAdmissionHeld(t, h, raw, current, catalogPin, now.UnixMilli()) {
 		return true
 	}
 	payload, err := raw.HGet(h.ctx, snapshotCatalogKey, "compaction").Bytes()
@@ -759,17 +755,68 @@ func rekeyWriterBackpressure(t *testing.T, h *sqlHarness, raw goredis.UniversalC
 	if err := json.Unmarshal(payload, &work); err != nil {
 		t.Fatal(err)
 	}
-	now, err := raw.Time(h.ctx).Result()
+	return work.State == "compacting" && work.Expires > now.UnixMilli() && work.PublishUntil > now.UnixMilli()
+}
+
+// admit_ingest refuses every table writer while another live writing pin holds
+// catalog admission. Require that exact pin, and prove that no writer holds
+// ingest admission for this table, so a pending DML statement is still waiting.
+func rekeyCatalogAdmissionHeld(t *testing.T, h *sqlHarness, raw goredis.UniversalClient, meta *tableMeta, catalogPin string, now int64) bool {
+	t.Helper()
+	type writerPin struct {
+		Writing      bool   `json:"writing"`
+		Catalog      bool   `json:"catalog"`
+		IngestTarget string `json:"ingest_target"`
+		Expires      int64  `json:"expires"`
+	}
+	payload, err := raw.HGet(h.ctx, snapshotCatalogKey, "p:"+catalogPin).Bytes()
+	if err == goredis.Nil {
+		return false
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return work.State == "compacting" && work.Expires > now.UnixMilli() && work.PublishUntil > now.UnixMilli()
+	var pin writerPin
+	if err := json.Unmarshal(payload, &pin); err != nil {
+		t.Fatal(err)
+	}
+	if !pin.Writing || !pin.Catalog || pin.Expires <= now {
+		return false
+	}
+	target := snapshotIngestAdmissionTarget(meta)
+	var cursor uint64
+	for {
+		fields, next, err := raw.HScan(h.ctx, snapshotCatalogKey, cursor, "p:*", 256).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i+1 < len(fields); i += 2 {
+			var other writerPin
+			if err := json.Unmarshal([]byte(fields[i+1]), &other); err != nil {
+				t.Fatal(err)
+			}
+			if other.Writing && other.Expires > now && other.IngestTarget == target {
+				return false
+			}
+		}
+		if cursor = next; cursor == 0 {
+			return true
+		}
+	}
 }
 
 // Continuous writers overlap a real paused copy. Changed input must conflict;
 // bounded admission may wait for that copy to finish. No acknowledged write may
 // disappear, and no rejected INSERT may reach the renamed table.
 func TestSQLRekeyConcurrentWriters(t *testing.T) {
+	// Background compaction may still be copying when the rekey pauses.
+	t.Run("overlapping_compaction", func(t *testing.T) { testSQLRekeyConcurrentWriters(t, false) })
+	// No compaction is in flight, so only the paused rekey's own catalog
+	// admission can hold the writer. Hosted arm64 runs reached this state.
+	t.Run("no_compaction_in_flight", func(t *testing.T) { testSQLRekeyConcurrentWriters(t, true) })
+}
+
+func testSQLRekeyConcurrentWriters(t *testing.T, quiesce bool) {
 	const from, to = "it_rk_cw", "it_rk_cw2"
 	h := newRekeyHarness(t, map[string]string{OptionStringRenameRekey: "true"})
 	h.dropTables(from, to)
@@ -812,12 +859,20 @@ func TestSQLRekeyConcurrentWriters(t *testing.T) {
 		}
 		return isStatus(err, adbc.StatusNotFound)
 	}
+	// The writer accepts a hold only between statements, when it has no pin.
+	park := make(chan chan struct{})
 	go func() {
 		defer close(stopped)
 		for i := int64(1); ; i++ {
 			select {
 			case <-stop:
 				return
+			case release := <-park:
+				select {
+				case <-release:
+				case <-stop:
+					return
+				}
 			default:
 			}
 			value := 100000 + i
@@ -847,6 +902,23 @@ func TestSQLRekeyConcurrentWriters(t *testing.T) {
 		}
 	}()
 	waitFor(t, "writer progress", func() bool { return progress.Load() >= 5 })
+	release := make(chan struct{})
+	if quiesce {
+		select {
+		case park <- release:
+		case <-time.After(5 * time.Second):
+			t.Fatal("writer did not reach a statement boundary")
+		}
+		stopMatviewTestMaintenance(t, h)
+		stopMatviewTestMaintenance(t, writer)
+		snapshotDrainCompactionTest(t, &store{client: raw, snapshots: true, flex: h.isFlex()})
+		if exists, err := raw.HExists(h.ctx, snapshotCatalogKey, "compaction").Result(); err != nil || exists {
+			t.Fatal("compaction remained in flight", err)
+		}
+		if n := len(h.inspectTable(raw, defaultSchema, from).snapshotSegments()); n >= snapshotMaxSegments {
+			t.Fatal("drained source still at the segment limit", n)
+		}
+	}
 	// The source can span changing segment UUIDs; match its native schema prefix.
 	sourceMeta := h.inspectTable(raw, defaultSchema, from)
 	prefix := sourceMeta.SnapshotAccessID + "~" + snapshotSchemaPart(defaultSchema) + snapshotRowMarker
@@ -862,13 +934,16 @@ func TestSQLRekeyConcurrentWriters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if quiesce {
+		close(release) // The writer's next statement now overlaps the paused copy.
+	}
 	sourceChanged, backpressure := false, false
 	waitFor(t, "intervening source change or verified writer admission", func() bool {
 		if h.storedTableJSON(raw, defaultSchema, from) != input {
 			sourceChanged = true
 			return true
 		}
-		if pending.Load() && rekeyWriterBackpressure(t, h, raw, from) {
+		if pending.Load() && rekeyWriterBackpressure(t, h, raw, from, scope.pin.token) {
 			backpressure = true
 			return true
 		}
@@ -968,7 +1043,7 @@ func TestSQLRekeyConcurrentWriters(t *testing.T) {
 	}
 	for _, seg := range old.snapshotSegments() {
 		waitFor(t, "retired source reclamation", func() bool {
-			snapshotReapTest(&store{client: raw, snapshots: true}, h.ctx)
+			snapshotReapTest(&store{client: raw, snapshots: true, flex: h.isFlex()}, h.ctx)
 			return h.prefixKeyCount(raw, seg.Prefix) == 0
 		})
 		h.expectSnapshotReleased(raw, seg.Prefix, seg.Index)

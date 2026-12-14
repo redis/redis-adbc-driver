@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -221,7 +222,7 @@ func TestSnapshotImportOutputConsumesCaptureAtomic(t *testing.T) {
 			h, raw, _ := newSnapshotHarnessMode(t, false, false)
 			s := snapshotTestStore(t, raw)
 			observer := &snapshotImportOutputObserver{raw: raw, lostReply: lost}
-			s.client.AddHook(observer)
+			addTestHook(s.client, observer)
 			source := &tableMeta{Name: "source", KeyPrefix: "app:atomic:", KeyRows: true, Columns: []columnMeta{{Name: "n", Type: typeInt64}}}
 			calls := 0
 			next := func(context.Context) ([]map[string]Value, bool, error) {
@@ -257,7 +258,7 @@ func TestSnapshotImportOutputSplitsWideCapturePage(t *testing.T) {
 		}, true, nil
 	}
 	observer := &snapshotInsertBatchInterruption{after: true}
-	s.client.AddHook(observer)
+	addTestHook(s.client, observer)
 	if err := s.importSnapshotTable(h.ctx, source, "public", "wide_copy", false, nil, next); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +273,7 @@ func TestSnapshotImportOutputSplitsWideCapturePage(t *testing.T) {
 
 func (h *snapshotImportJournalInterruption) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		a := cmd.Args()
+		a := snapshotObservedControlArgs(cmd)
 		if len(a) < 3 || !strings.EqualFold(fmt.Sprint(a[0]), "eval") {
 			return next(ctx, cmd)
 		}
@@ -304,7 +305,7 @@ func TestSnapshotImportJournalInterruptedMutation(t *testing.T) {
 				h.exec("INSERT INTO preserved VALUES(42)")
 				s := snapshotTestStore(t, raw)
 				observer := &snapshotImportJournalInterruption{command: command, after: after}
-				s.client.AddHook(observer)
+				addTestHook(s.client, observer)
 				root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()
 				source := &tableMeta{Name: "source", KeyPrefix: "app:interrupted:", KeyRows: true, Columns: []columnMeta{{Name: "n", Type: typeInt32}}}
 				var work string
@@ -348,13 +349,31 @@ func TestSnapshotForeignImportBeyondCaptureQuota(t *testing.T) {
 	if err := raw.Do(h.ctx, "FT.CREATE", "large_foreign_source", "ON", "HASH", "PREFIX", 1, prefix, "SCHEMA", "n", "NUMERIC").Err(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "source index ready", func() bool {
-		r, err := raw.Do(h.ctx, "FT.INFO", "large_foreign_source").Result()
-		return err == nil && indexInfoOf(r).numDocs == 100001 && !indexInfoOf(r).indexing
-	})
-	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
-		t.Fatal(err)
+	// This initial scan indexes more than 100K existing HASHes. The shared
+	// five-second waitFor budget is for small fixtures and can expire under
+	// race-enabled CI. Wait only for indexing progress; native command errors
+	// and indexing failures remain terminal, and the exact count stays required.
+	readyCtx, cancelReady := context.WithTimeout(h.ctx, time.Minute)
+	defer cancelReady()
+	var sourceInfo indexInfo
+	if err := waitIndexReady(readyCtx, func(ctx context.Context) error {
+		r, err := raw.Do(ctx, "FT.INFO", "large_foreign_source").Result()
+		if err != nil {
+			return err
+		}
+		sourceInfo = indexInfoOf(r)
+		if sourceInfo.failures != 0 {
+			return fmt.Errorf("source index has %d indexing failures", sourceInfo.failures)
+		}
+		if sourceInfo.numDocs != 100001 || sourceInfo.indexing {
+			return errorf(adbc.StatusInvalidState, "source index still building")
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("source index readiness: docs=%d want=100001 indexing=%t failures=%d: %v", sourceInfo.numDocs, sourceInfo.indexing, sourceInfo.failures, err)
 	}
+	// Flex mode refuses foreign indexes: assert that, and skip the rest.
+	skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
 	h.expectRows("SELECT COUNT(*),MIN(n),MAX(n) FROM redis_foreign.large_foreign_source", "100001|1|100001")
 	if raw.HGet(h.ctx, prefix+"100001", "n").Val() != "100001" {
 		t.Fatal("import changed application source")
@@ -398,9 +417,8 @@ func TestSnapshotForeignCaptureOverlappingPrefixes(t *testing.T) {
 		r, err := raw.Do(h.ctx, "FT.INFO", "overlap_source").Result()
 		return err == nil && indexInfoOf(r).numDocs == 2 && !indexInfoOf(r).indexing
 	})
-	if err := h.setConnOption(OptionStringForeignIndexes, "true"); err != nil {
-		t.Fatal(err)
-	}
+	// Flex mode refuses foreign indexes: assert that, and skip the rest.
+	skipFlexRefusal(t, h.isFlex(), h.setConnOption(OptionStringForeignIndexes, "true"), "foreign indexes")
 	h.expectRows("SELECT __key,n FROM redis_foreign.overlap_source ORDER BY n", "app:prefixes:a|1", "app:prefixes:sub:b|2")
 }
 

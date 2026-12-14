@@ -1,10 +1,13 @@
 # Statement snapshots for managed tables
 
+[Live HASH tables](live-hash-tables.md) are a separate opt-in ownership mode and
+do not participate in managed statement snapshots.
+
 Statement snapshots are **always enabled for managed tables**, including temporary
 managed tables and imported copies of application data. No option is required.
-The experimental [Software Flex stopgap](redis-flex-stopgap.md) requires
-`adbc.redis.flex=true` and reads exact row directories with client-side SQL
-evaluation; its narrower feature and permission scope still applies.
+The [Software Flex mode](redis-flex.md), which the driver
+selects when it detects Search on Flex, reads exact row directories with
+client-side SQL evaluation; its narrower feature and permission scope still applies.
 
 Explicit [unmanaged registrations](unmanaged-tables.md) expose live source
 HASHes without managed row snapshots. They own only catalog metadata, never
@@ -17,7 +20,7 @@ and can partially succeed, including within an already-submitted pipeline.
 ingestion. Read through SQL/ADBC or the experimental
 [native client wrapper](native-client.md).** The wrapper provides supported
 HASH-style methods through the shared native snapshot reader, without SQL
-translation. It currently requires a source build and uses internal `__rowid`
+translation. It is included in v0.0.29 and uses internal `__rowid`
 values; application-key lookup and `FT.SEARCH` are not implemented. Ordinary
 Redis client reads of physical HASHes or indexes do not automatically resolve
 managed-table snapshots, row versions or tombstones. Direct writes to managed
@@ -65,6 +68,58 @@ unnecessary.
 For an explicit read view reused across native connection metadata and SELECTs,
 see [connection-scoped shared read snapshots](shared-read-snapshots.md).
 
+## Concurrent catalog writes
+
+Catalog-changing SQL statements (including CTAS) and Arrow creation/replacement
+coordinate on a database-wide admission held by their renewable writer pin.
+Waiters release their old pin and acquire a fresh snapshot before execution or
+Arrow consumption. This serializes catalog work, including shared membership
+sets, registries and OID allocation, so independent dbt models do not require
+caller SQL retries. Ordinary existing-table DML and Arrow append keep per-table
+admission, but wait while catalog work is admitted. Catalog admission also waits
+for admitted table writes, protecting catalog dependencies in DML planning.
+Disjoint table writers can still run concurrently. Reads and publication
+dependency checks are unchanged.
+
+Cancellation interrupts waiting; unknown admission replies fail without replay.
+There is no fairness guarantee, and long CTAS operations can delay other catalog
+writes. Retained prepared operations still validate dependencies when resumed.
+Older clients do not participate in catalog admission; the concurrency guarantee
+requires all concurrent catalog writers to use a driver with this support.
+See the [issue #448 change record](sdlc/changes/issue-448-catalog-admission/intent.md).
+
+## Optional process-local writer scheduling
+
+Managed writes use the existing native server admission by default. A database
+may opt newly opened connections into `adbc.redis.writer_admission_queue=true`
+(the default is `false`; only those exact boolean strings are accepted). This is
+an option within managed mode, not another table mode. It does not affect live
+unmanaged writes.
+
+Parallel existing-table Arrow appends bypass this local exclusive queue and use
+native bounded peer admission. The option adds bounded, best-effort FIFO turns
+among other eligible managed writers
+in the same loaded driver process, including independent database handles with
+matching static routing, credentials and TLS trust. It can improve contended
+whole-workload completion and high-percentile latency while increasing typical
+per-operation latency. The [measured candidate tradeoff](https://github.com/redis/redis-adbc-driver/blob/main/benchmarks/managed-writer-handoff/report.md)
+includes separately labeled macOS Go and normal Linux native evidence; no general speedup
+or fairness guarantee follows from enabling it.
+
+Every turn still needs fresh catalog, target, lease and native admission proofs.
+Waiters release their snapshot pins before waiting. Cancellation/Close releases
+local coordination without authorizing a subsequent writer to bypass an existing
+server owner. There is no cached authorization or SQL/Arrow replay. Other
+processes, identity aliases, custom/dynamic identities and bounded overflow use
+native server coordination; strict/global FIFO is not promised. The queue is
+bounded to 256 target entries and 1,024 requests. An active cancellation callback
+can retain its parent operation context; it is detached and cleared on release.
+These are cardinality limits, not bounds on caller-owned context memory.
+
+Changing the database option affects future connections only. Existing
+connections retain their selection. Custom credential providers/dialers and
+unrepresentable custom TLS behavior conservatively bypass the local queue.
+
 ## Explicit retained operations
 
 Ordinary statements still publish synchronously. An application may explicitly
@@ -94,7 +149,10 @@ In the native Go API, `PrepareCopyHashes`, `PrepareAdoptHashes` and
 `PrepareForeignIndexRefresh` return a `SnapshotOperationStatus` with a handle.
 Use `GetOperationStatus`, `ResumeOperation` and `AbortOperation` with that handle
 and normal connection options in a new process. `SnapshotOperationError.Handle`
-and the ADBC error message preserve the handle after uncertain replies. A native
+and the ADBC error message preserve the handle after uncertain replies. A cancelled
+context or a passed deadline fails these functions, and `CopyHashes` and
+`AdoptHashes`, with CANCELLED or TIMEOUT and SQLSTATE `57014`, as it fails a
+statement; an error keeps the handle of an operation already registered. A native
 retention of zero uses the default hour. Capture failures before durable
 registration return no resumable operation; do not automatically rerun their input.
 
@@ -226,6 +284,9 @@ an incompatible declared result schema change between executions returns an erro
   indexes block Apply with a complete report and preserve the previous copy.
 - `adbc.redis.foreign_indexes=true` imports missing managed copies into the
   read-only `redis_foreign` schema. Existing copies are reused on later Open.
+  With `adbc.redis.foreign_indexes_discovery=reference`, only the tables that
+  statements name are imported, before they run; `existing` imports none. See
+  [when indexes are registered](driver-reference.md#when-indexes-are-registered).
   Set the connection option `adbc.redis.foreign_indexes_refresh=true`, or call
   the Go `RefreshForeignIndexes` API, to refresh existing copies explicitly.
   Each index refresh publishes separately; explicit refresh also removes copies
@@ -310,8 +371,8 @@ checkpoint batches populate it directly, avoiding a database initial scan or a
 second notification journal. Each image comes from the immutable source, with
 canonical row identity checked before its first insertion; repair restores the
 same complete image. Native readiness, failure, prefix and cardinality checks
-still precede installation. Legacy already populated unindexed jobs retain their
-initial-scan recovery path. CREATE/CTAS, ordinary DML, ALTER rewrites and TRUNCATE build no
+still precede installation. Populated private outputs without their required index are retired; retained
+candidate eligibility lets a current worker rebuild fresh indexed output. CREATE/CTAS, ordinary DML, ALTER rewrites and TRUNCATE build no
 temporary working index. UPDATE/DELETE statements that write no row images or tombstones
 return without publishing a new empty segment or building an index.
 
@@ -384,7 +445,11 @@ explicit ORDER BY or LIMIT. Single-directory positional reads use at most 4,096
 identities per page; multi-segment and compaction bounds stay unchanged. The newest
 version wins, including deletion markers, **before** SQL predicates, grouping,
 aggregates, ordering, OFFSET or LIMIT. Direct row-ID lookups search newest to
-oldest. Unbounded implicit insertion-order reads use that exact ascending merge
+oldest. In a read-only statement with its own pin, the lease checks before and
+after such a lookup travel in the newest segment's HMGET pipeline, in that order,
+rather than as separate round trips; a lookup that needs a missing-row proof or
+an older segment checks the lease once more after its last read
+([change record](sdlc/changes/direct-read-lease-pipeline/spec.md)). Unbounded implicit insertion-order reads use that exact ascending merge
 at every projection width, without redundant per-segment Search sorting or
 visibility masks. Unordered results remain streamed with bounded pages; explicit sorting
 may materialize. Segmented reads can use Search candidates, resolving newer exact-directory
@@ -407,8 +472,11 @@ Eligible simple Arrow projections over snapshot directories/candidates fetch
 positional HASH fields at every projection width, only after
 resolving the newest physical versions. They validate row identity and deletion
 markers before projection and reject missing referenced HASHes. Ascending row-ID
-merges preserve order without a separate ordered reduction. Live partition
-directory bounds are enforced exactly; the caller's predicate remains active.
+merges preserve order without a separate ordered reduction. A live partition
+whose predicate adds index terms reads Search candidates restricted to its exact
+row-ID span, with the same visibility checks as an unpartitioned filtered scan.
+Other partitions, and inexact spans or unusable indexes, read exact directories
+with enforced bounds. The caller's predicate remains active either way.
 Residual predicates, inexact boundaries, pushed LIMIT and descending order retain
 their existing fallbacks.
 Contiguous directory runs use exact immutable cardinality and endpoint proofs,
@@ -429,18 +497,18 @@ those tails. Failed candidate checks are deferred so other due work can progress
 Discovery considers at most 16 due candidates per pass. It starts at four
 segments and copies an immutable contiguous range in resumable batches of at most
 64 merged row IDs, targeting 1 MiB of write data per batch. One oversized row may
-exceed that target within the 64 MiB single-row packet ceiling. Source fetches
+exceed that target within the single-row packet ceiling (64 MiB; 24 MiB in
+[Flex mode](redis-flex.md#capabilities-and-scope)). Source fetches
 remain bounded by row count, rather than the soft write-byte target. The complete
 job uses per-copy-batch limits rather than a whole-job row/byte quota or the
-15-minute statement limit.
+configured statement deadline (15 minutes by default).
 When a much larger older prefix can be preserved, selection consolidates at
 least two smaller newer segments. Partial merges retain tombstones to keep
 older base versions hidden. Balanced/ambiguous size estimates use a full merge.
 The exact source range, older prefix and newer publications remain protected.
-Selective jobs retain queue eligibility until publication. The older-worker
-decline/full-merge behavior was verified historically within protocol 15;
-protocol 17 requires matching clients and does not interoperate with that older
-storage format. Selective compaction introduces no new user option. Normal writes
+All compaction jobs retain queue eligibility until publication, including when
+a private output must be discarded and rebuilt. Protocol 17 requires matching
+current clients and does not interoperate with older workers or storage formats. Selective compaction introduces no new user option. Normal writes
 allocate deltas and never perform compaction row copies.
 
 A table still has a hard eight-segment bound. Writable managed connections wait
@@ -451,12 +519,14 @@ gate also waits before execution, with bounded polling and the statement's
 cancellation/deadline. Existing immutable-index proofs are shared with the private
 workspace. No SQL or Arrow input is replayed. Reads remain available.
 
-Managed-table top-level SQL INSERT, UPDATE, DELETE and MERGE share table admission
-with append and create-append Arrow ingestion. They wait for another participating
-writer targeting the same logical table before executing SQL or consuming Arrow
-input. Waiting releases the provisional pin and reacquires a current generation,
-so SQL evaluates against the state published by the preceding writer. Independent targets
-remain concurrent. This admission uses the existing leased writer pin, including
+Managed-table top-level SQL INSERT, UPDATE, DELETE and MERGE use exclusive table
+admission. Streamed Arrow append and create-append into an existing managed table
+allow up to four concurrent inputs, including across independent client processes.
+They reserve segment capacity before consuming input and publish complete appends
+atomically. SQL writers wait for admitted appends, and appends wait for SQL or
+catalog writers. Waiting releases the provisional pin and reacquires a current
+generation, so SQL evaluates against preceding successful publications.
+Independent targets remain concurrent. This admission uses the existing leased writer pin, including
 for a table first created by create-append; it introduces no storage version or
 ownership change. Cancellation and uncertain admission replies terminate before
 execution/input consumption. DDL, additional targets in data-changing WITH
@@ -464,8 +534,44 @@ statements, older SQL clients without this admission, and changed managed read
 dependencies can still cause a publication conflict; input is never automatically
 replayed. This gate coordinates statements, not multi-statement transactions,
 and does not guarantee fairness or conflict-free arbitrary SQL.
+
+Parallel appends work in standard managed mode and in
+[Flex mode](redis-flex.md). Initial creation and replacement remain
+exclusive, as do retained prepared-operation ingests. The optional process-local
+writer queue is bypassed for parallel append inputs; native coordination still
+applies. Unmanaged and live tables keep their own direct-write contracts.
+
+Each stream's IDs increase in input order; converted slices have contiguous IDs,
+but different streams can interleave ranges. ID order does not imply publication
+order, and failed streams can leave gaps. Each append contributes its own final
+immutable segment/index. Capacity includes admitted peers and stays within eight
+segments; maintenance and retained readers can apply backpressure. A failed stream
+never rolls back a completed peer, and input is never automatically replayed.
+
+Catalog format 17 is unchanged. Participating older drivers remain exclusive;
+parallel staging requires the new driver. Older writers without table/catalog
+admission remain outside the concurrency guarantee. See the
+[issue #547 contract and evidence](sdlc/changes/issue-547-parallel-appends/spec.md).
+
 Unmanaged Arrow append bypasses this gate and writes application HASHes directly;
 see its [partial-write contract](unmanaged-tables.md#write-arrow-data-to-source-hashes).
+
+For managed ingestion, the publication unit is an `adbc_ingest` call, not each
+Arrow record batch within its input. Multiple small record batches can share one
+call through a RecordBatchReader:
+
+```python
+# table contains the application's chosen publication unit; events already exists.
+reader = table.to_reader(max_chunksize=1000)
+cursor.adbc_ingest("events", reader, mode="append", db_schema_name="public")
+```
+
+Larger calls amortize publication/index setup and reduce segment churn. They also
+increase the atomic publication unit and the time competing same-table writers
+may wait. Internal conversion slices and atomic row batches retain their bounds;
+the driver does not automatically combine separate calls. See the
+[managed follow-up measurements](../benchmarks/table-modes/managed-followup-2026-11-12/report.md)
+for the separate fixed-call and larger-call observations.
 
 Direct/internal stores without a background worker retain explicit SQLSTATE
 `40001` backpressure at the hard segment limit. Concurrent publication conflicts
@@ -487,7 +593,9 @@ only the durable error field, preserving any progress committed before a lost re
 An uncertain copy reply is resolved by reading the durable checkpoint, without
 resending the mutation. Another managed connection resumes after cooperative
 release or crash-lease expiration; it can repair registered incomplete images from
-the retained immutable source. These optional job outcome fields retain storage
+the retained immutable source. In Flex mode it retires an output with an
+incomplete batch instead, and a new job copies the retained sources into a fresh
+output ([Flex](redis-flex.md)). These optional job outcome fields retain storage
 protocol 17. Background recovery does not resume public SQL plans or unread Arrow input;
 explicit retained operations have the separate contract above.
 Connection close stops its worker and releases ownership when reachable. With all
@@ -520,14 +628,22 @@ read instead of exposing an older replacement or a partial successful result.
 | 16 catalog manifests | Includes current, retained, staging and pending manifest cleanup; physical table generations have separate lifetimes and can outlive their creator manifests |
 | Eight segments per table | Soft compaction trigger at four; writes return retryable backpressure at eight instead of compacting synchronously |
 | One compaction job per catalog | Durable, resumable; holds a work record and protected source/output references |
-| 64 merged IDs / 1 MiB target per copy batch | One oversized row may exceed the byte target, within the 64 MiB single-row packet ceiling |
+| 64 merged IDs / 1 MiB target per copy batch | One oversized row may exceed the byte target, within the single-row packet ceiling (64 MiB; 24 MiB in Flex mode) |
 | 128 active pins | Includes readers, writer base snapshots and metadata operations |
-| 256 row images / 1 MiB target per atomic write batch | INSERT/UPDATE/DELETE, Arrow ingestion and ALTER/rekey stage complete images or tombstones plus exact directory registration; a single wide row may exceed the target up to 64 MiB of command arguments |
+| 256 row images / 1 MiB target per atomic write batch | INSERT/UPDATE/DELETE, Arrow ingestion and ALTER/rekey stage complete images or tombstones plus exact directory registration; a single wide row may exceed the target up to 64 MiB of command arguments (24 MiB in [Flex mode](redis-flex.md#capabilities-and-scope)) |
 | 4,096 converted Arrow rows per slice | Bounds the driver's additional row conversion; the caller's original Arrow record remains retained while consumed |
 | 64 MiB cumulative metadata/control-command data per writer | Includes private metadata and row-ID allocation commands. Native row images and capture/copy batches have independent packet limits; not a Redis memory estimate or an unlimited-size operation guarantee |
-| 128 captured rows / 1 MiB target per import apply group | Payload lengths are inspected before fetching; a single payload may exceed the target within the 64 MiB ceiling. Source capture/decode is page-bounded, not a whole-process memory guarantee |
-| 15 minutes per statement/ingest | Includes complete streamed consumption |
+| 128 captured rows / 1 MiB target per import apply group | Payload lengths are inspected before fetching; a single payload may exceed the target within the 64 MiB ceiling (24 MiB in Flex mode). Source capture/decode is page-bounded, not a whole-process memory guarantee |
+| Configurable statement/ingest deadline; default 15 minutes | `adbc.redis.statement_timeout` at database/connection/statement scope or SQL session `statement_timeout`; `0` unlimited. Includes admission and complete streamed consumption. Earlier caller cancellation/deadlines win; leases and cleanup remain independently bounded. See [precedence](driver-reference.md#timeouts) |
 | Two-minute lease, renewed every 30 seconds | Ownership loss fails the operation; expired pins cannot be resurrected |
+
+A late or lost heartbeat reply is an uncertain renewal outcome, not proof that
+the lease expired. Foreground reads and writes still require their server-side
+lease proofs. At the next scheduled heartbeat, an uncertain pin must pass a
+fresh server validation before a new renewal is sent. A native refusal or a
+confirmed expired/missing pin fails the operation; neither validation nor renewal
+can revive an expired token. Each control attempt retains its ten-second bound
+and no-replay transport marker; cancellation and release retain bounded cleanup.
 
 Supported HASH copy/adoption/foreign refresh and SQL maintenance already use the
 bounded native row-image paths, so the old 100,000-HSET guard is not a public
@@ -584,12 +700,24 @@ This is not a claim of uninterrupted query availability or a proven fix.
 Unavailable/inconsistent views must fail explicitly rather than return mixed
 results, switch to live data or replay uncertain SQL/input.
 
-In addition to ordinary Search/HASH/metadata commands, the mode requires `EVAL`,
-`TIME`, `DBSIZE`, `DUMP`, `RESTORE`, `SCAN`, `ZRANGE`, `ZLEXCOUNT`, `ZCARD`, `ZSCORE` and
+In addition to ordinary Search/HASH/metadata commands, the mode requires `FCALL`,
+`FCALL_RO`, `TIME`, `DBSIZE`, `DUMP`, `RESTORE`, `SCAN`, `ZRANGE`, `ZLEXCOUNT`, `ZCARD`, `ZSCORE` and
 `ZRANGEBYLEX` and `INFO`, plus namespace access. Lua directory registration also
 requires `ZADD` and `ZREM`.
 Lua fences invoke the underlying write commands, which also need ACL permission.
 Read-only SQL clients still need control-hash write permission for reader pins.
+
+Atomic control, row-image, index-notification and compaction-copy operations use
+versioned Redis Functions through `FCALL`. Point reads, reader namespace reads,
+operation status, Search admission checks and capability probes cannot write;
+they are registered `no-writes` and use `FCALL_RO`, so they keep answering while
+the server is over `maxmemory`. Writes, including reader lease control, are
+still refused there. The driver never uses EVAL/EVALSHA or
+script-cache recovery. A trusted initializer needs `FUNCTION LOAD` when the
+library is absent; other roles can use the installed library with `FCALL`,
+`FCALL_RO` and the underlying command/key grants. Each new socket verifies the function library.
+Lost operation replies retain the existing durable outcome checks; they never
+trigger replay or a legacy fallback. See [ACL users](driver-reference.md#acl-users).
 
 ## Validation
 

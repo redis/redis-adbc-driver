@@ -19,7 +19,7 @@ func TestSnapshotSortCapacityPrivateOutputHasNoIndex(t *testing.T) {
 		t.Fatal("private output index was not deferred")
 	}
 	guard := &snapshotSortCapHook{native: true}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	res := snapshotExecuteTest(t, s, work, "SELECT id FROM private_rows ORDER BY id DESC")
 	if got := snapshotResultStrings(res.rows); !slices.Equal(got, []string{"3", "2", "1"}) {
 		t.Fatal(got)

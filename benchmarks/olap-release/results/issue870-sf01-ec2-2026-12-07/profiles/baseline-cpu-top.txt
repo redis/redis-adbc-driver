@@ -1,0 +1,39 @@
+File: query.test
+Build ID: 000df20d6770090d2dc6f88ef715c305d9aa4d15
+Type: cpu
+Time: 2026-12-07 19:39:04 UTC
+Duration: 8.14s, Total samples = 24.23s (297.54%)
+Showing nodes accounting for 12.83s, 52.95% of 24.23s total
+Dropped 344 nodes (cum <= 0.12s)
+Showing top 30 nodes out of 275
+      flat  flat%   sum%        cum   cum%
+     1.66s  6.85%  6.85%      3.54s 14.61%  runtime.pcvalue
+     1.39s  5.74% 12.59%      1.63s  6.73%  runtime.tryDeferToSpanScan
+     0.84s  3.47% 16.05%      1.06s  4.37%  runtime.step
+     0.62s  2.56% 18.61%      0.62s  2.56%  runtime.(*moduledata).textAddr
+     0.60s  2.48% 21.09%      2.05s  8.46%  runtime.mallocgcTinySC2
+     0.59s  2.43% 23.52%      4.15s 17.13%  runtime.makeslice
+     0.57s  2.35% 25.88%      0.57s  2.35%  runtime.markBits.setMarked (inline)
+     0.51s  2.10% 27.98%      1.57s  6.48%  runtime.scanObjectsSmall
+     0.47s  1.94% 29.92%      0.50s  2.06%  runtime.findfunc
+     0.40s  1.65% 31.57%      1.12s  4.62%  math/big.nat.scan
+     0.39s  1.61% 33.18%      0.43s  1.77%  runtime.unlock2
+     0.38s  1.57% 34.75%      0.40s  1.65%  runtime.lock2
+     0.35s  1.44% 36.19%     13.58s 56.05%  github.com/adbc-drivers/redis/go.(*executor).aggregateTupleSource.func2.2
+     0.32s  1.32% 37.52%      0.32s  1.32%  strings.(*Reader).ReadByte
+     0.29s  1.20% 38.71%      2.32s  9.57%  github.com/adbc-drivers/redis/go.decodeRowCapacity
+     0.26s  1.07% 39.79%      2.90s 11.97%  github.com/adbc-drivers/redis/go.(*evalEnv).evalUnbudgeted
+     0.26s  1.07% 40.86%      0.26s  1.07%  internal/bytealg.IndexByteString
+     0.25s  1.03% 41.89%      0.25s  1.03%  runtime.acquirem (inline)
+     0.24s  0.99% 42.88%      0.90s  3.71%  runtime.concatstrings
+     0.23s  0.95% 43.83%      7.88s 32.52%  github.com/adbc-drivers/redis/go.(*tupleAggregatePlan).tuple
+     0.23s  0.95% 44.78%      0.23s  0.95%  math/big.maxPow (inline)
+     0.23s  0.95% 45.73%      0.40s  1.65%  math/big.nat.convertWords
+     0.23s  0.95% 46.68%      1.75s  7.22%  runtime.(*unwinder).resolveInternal
+     0.23s  0.95% 47.63%      9.53s 39.33%  runtime.mallocgc
+     0.23s  0.95% 48.58%      0.23s  0.95%  runtime.memmove
+     0.22s  0.91% 49.48%      1.06s  4.37%  runtime.(*sweepLocked).sweep
+     0.22s  0.91% 50.39%      0.22s  0.91%  runtime.readvarint (inline)
+     0.21s  0.87% 51.26%      0.27s  1.11%  internal/runtime/maps.(*Map).getWithoutKeySmallFastStr
+     0.21s  0.87% 52.13%      1.77s  7.30%  runtime.mallocgcSmallScanNoHeaderSC4
+     0.20s  0.83% 52.95%      0.82s  3.38%  runtime.funcInfo.entry (inline)

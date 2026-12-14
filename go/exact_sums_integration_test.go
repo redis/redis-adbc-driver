@@ -255,7 +255,13 @@ func TestSQLExactSums(t *testing.T) {
 	// which lose the small values (or not) depending on the order.
 	ah := hs[PushdownAll]
 	ah.expectRows("SELECT g, sum(x), avg(x) FROM it_xs_tenths GROUP BY g ORDER BY g", "0|500|0.1", "1|3500|0.7")
-	ah.expectRows("SELECT sum(x), avg(x) FROM it_xs_frac", "0.47619047619|0.238095238095")
+	// Flex mode aggregates in the driver in every pushdown mode, so `all`
+	// returns the exact sum too.
+	if ah.isFlex() {
+		ah.expectRows("SELECT sum(x), avg(x) FROM it_xs_frac", "0.47619047619047616|0.23809523809523808")
+	} else {
+		ah.expectRows("SELECT sum(x), avg(x) FROM it_xs_frac", "0.47619047619|0.238095238095")
+	}
 	ah.expectRows("SELECT sum(x), stddev(x) IS NOT NULL FROM it_xs_frac", "0.47619047619047616|true") // STDDEV runs in the driver
 	got, _ := ah.query("SELECT sum(x) FROM it_xs_cancel WHERE g = 0")
 	if len(got) != 1 {
@@ -390,8 +396,8 @@ func TestSQLPushdownSumNulls(t *testing.T) {
 	wantAvg = append(wantAvg, "20|NULL", "21|1.5000000000000000")
 	byGroup := "SELECT g, sum(x), avg(x), count(x), sum(i), avg(i) FROM it_xs_nulls GROUP BY g ORDER BY g"
 	avgInt := "SELECT g, avg(i) FROM it_xs_nulls GROUP BY g ORDER BY g"
-	if _, _, indexAgg := h.planOf(avgInt); !indexAgg {
-		t.Fatalf("%s should run in the index", avgInt)
+	if _, _, indexAgg := h.planOf(avgInt); indexAgg != h.indexAggregates(PushdownExact) {
+		t.Fatalf("%s should run in the index (Flex mode: in the driver); index %v", avgInt, indexAgg)
 	}
 	forModes(t, hs, func(_ string, mh *sqlHarness) {
 		for range 3 {

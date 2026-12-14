@@ -42,7 +42,7 @@ type restrictedAcquireFault struct {
 
 func (h *restrictedAcquireFault) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		args := cmd.Args()
+		args := snapshotObservedControlArgs(cmd)
 		if len(args) < 4 || args[0] != "EVAL" || args[1] != snapshotReaderControl {
 			return next(ctx, cmd)
 		}
@@ -86,11 +86,10 @@ func checkSnapshotRestrictedTransport(t *testing.T, admin, reader *sqlHarness) {
 		t.Run(mode, func(t *testing.T) {
 			requestCtx, cancel := context.WithCancel(reader.ctx)
 			defer cancel()
-			opts := *base.client.(*goredis.Client).Options()
-			client := goredis.NewClient(&opts)
+			client := cloneStoreClient(t, base.client)
 			defer client.Close()
 			hook := &restrictedAcquireFault{}
-			client.AddHook(hook)
+			addTestHook(client, hook)
 			s := &store{client: client, snapshots: true, restrictedReader: true, readerNamespace: base.readerNamespace}
 			root := a.client.HGet(admin.ctx, snapshotCatalogKey, "root").Val()
 			if mode != "lost_reply" {
@@ -107,7 +106,7 @@ func checkSnapshotRestrictedTransport(t *testing.T, admin, reader *sqlHarness) {
 					if mode == "cancel_after_refusal" {
 						cancel()
 					}
-					args := cmd.Args()
+					args := snapshotObservedControlArgs(cmd)
 					n, _ := strconv.Atoi(fmt.Sprint(args[2]))
 					token := fmt.Sprint(args[3+n+2])
 					if a.client.HExists(admin.ctx, snapshotReaderPrefix+s.readerNamespace, token).Val() {

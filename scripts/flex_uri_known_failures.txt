@@ -1,0 +1,7 @@
+# Known failures of the root package's REDIS_URI suite on a Redis Software
+# Flex database (Flex v2 with Search on disk), checked by flex_uri_suite.py
+# (#841). One leaf test per line, by its full go test name, then the reason
+# with its open bug. These tests run and must fail: a listed test that passes,
+# is skipped or doesn't run fails the check. Remove its line in the change
+# that fixes it. Never list a test bug: fix the test.
+TestSQLTagLongValues Search on Flex fails to index a TAG value whose 4,096-byte cut splits a UTF-8 character (upstream)

@@ -42,9 +42,11 @@ package redis
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 )
@@ -117,15 +119,23 @@ type unseenRel struct {
 type execCache struct {
 	catalog       *catalogSnapshot
 	sub           map[*Subquery][][]Value
+	scalarCohorts map[*Subquery]*scalarCohort
 	inSets        map[*Subquery]*inSet
 	rowSets       map[*Subquery]*rowSet
 	inLists       map[*Binary]*inList // nil: evaluate the OR chain as written
 	memo          map[*Subquery]map[string][][]Value
 	semi          map[*Subquery]*semiResult
-	ctes          map[*CTE]*tableMeta
-	inlineFacts   map[*CTE]bool
-	derived       map[*SelectStmt]*tableMeta
-	materializing map[any]bool
+	// scalarProbes are the batched correlated aggregates' states
+	// (scalar_probe.go), made on first use.
+	scalarProbes map[*Subquery]*scalarProbeState
+	ctes         map[*CTE]*tableMeta
+	inlineFacts  map[*CTE]bool
+	// setOnly marks the WITH queries that every reference reads as a set
+	// (noteInlineFacts): they are materialized without duplicate rows.
+	setOnly        map[*CTE]bool
+	derived        map[*SelectStmt]*tableMeta
+	groupedDerived []groupedDerivedMaterialization
+	materializing  map[any]bool
 	// working is the working table of each recursive CTE being evaluated.
 	working map[*CTE]*tableMeta
 	// extremes are the bounds of uncorrelated ANY / ALL subqueries.
@@ -682,7 +692,7 @@ func (e *executor) correlate(name string, depth int) {
 		sq.correlated = true
 		sq.outerUses++
 		ref := outerRef{name: name, up: depth - k - 1}
-		if !containsRef(sq.outerRefs, ref) {
+		if !slices.Contains(sq.outerRefs, ref) {
 			sq.outerRefs = append(sq.outerRefs, ref)
 		}
 	}
@@ -711,10 +721,10 @@ func (q qualName) String() string {
 // checkCatalog is Postgres's error for a qualifier naming another catalog;
 // last is the rest of the reference (its column, or "*").
 func (q qualName) checkCatalog(last string) error {
-	if q.catalog == "" || (q.catalog == catalogName) {
-		return nil
+	if q.catalog != "" {
+		return validateCatalogName(q.catalog)
 	}
-	return errorf(adbc.StatusNotImplemented, "cross-database references are not implemented: %s.%s", q, last)
+	return nil
 }
 
 // names reports whether a qualifier names rel, as Postgres's
@@ -724,6 +734,9 @@ func (q qualName) checkCatalog(last string) error {
 func (e *executor) names(q qualName, rel relation) bool {
 	if q.item != "" {
 		return rel.prefix == q.item
+	}
+	if q.catalog != "" && q.catalog != schemaCatalog(rel.schema) {
+		return false
 	}
 	if !(rel.name == q.name) {
 		return false
@@ -738,13 +751,16 @@ func (e *executor) inSchema(rel relation, schema string) bool {
 	if isTempAlias(schema) {
 		schema = e.store.tempSchema()
 	}
-	return rel.schema != "" && (rel.schema == schema)
+	return rel.schema != "" && (displaySchema(rel.schema) == schema || rel.schema == schema)
 }
 
 // readsTable reports whether rel is the table or view q names, under any
 // alias. Without a schema, that is any table, view or CTE of that name
 // (Postgres: the table the search path finds, or the CTE).
 func (e *executor) readsTable(q qualName, rel relation) bool {
+	if q.catalog != "" && q.catalog != schemaCatalog(rel.schema) {
+		return false
+	}
 	if rel.meta == nil || !(rel.meta.Name == q.name) {
 		return false
 	}
@@ -786,15 +802,15 @@ func (e *executor) lateralColumn(name string) string {
 	return detail
 }
 
-// Managed source keys are logical provenance, so joined relations may read
-// them without exposing physical row IDs or adding them to public star columns.
+// Managed provenance and live application keys are logical values, so joined
+// relations may read them without exposing internal row IDs or star columns.
 func (rel relation) hidesSystemColumn(name string) bool {
 	// A derived relation can explicitly project a system column; it is then
 	// part of that relation's public output, rather than a storage intrinsic.
 	if rel.meta.isMem && !rel.meta.retainedSource {
 		return false
 	}
-	return rel.prefix != "" && isSystemColumn(name) && !(rel.meta.SnapshotSourceKey && name == keyField)
+	return rel.prefix != "" && isSystemColumn(name) && !((rel.meta.SnapshotSourceKey || rel.meta.Live && rel.meta.KeyRows) && name == keyField)
 }
 
 // hasColumn reports whether an unqualified reference to the column name
@@ -825,6 +841,9 @@ func (e *executor) fromColumns(name string) int {
 // mentions reports whether q names rel, or the table rel reads (under an
 // alias): the items Postgres's errorMissingRTE looks for.
 func (e *executor) mentions(q qualName, rel relation) bool {
+	if q.catalog != "" && q.catalog != schemaCatalog(rel.schema) {
+		return false
+	}
 	return rel.name != "" && ((rel.name == q.name) || e.readsTable(q, rel))
 }
 
@@ -938,15 +957,6 @@ func (e *executor) visibleAt(i, j int) bool {
 	return false
 }
 
-func containsRef(refs []outerRef, r outerRef) bool {
-	for _, x := range refs {
-		if x == r {
-			return true
-		}
-	}
-	return false
-}
-
 // planSubquery plans the body of a subquery in a nested scope.
 func (e *executor) planSubquery(ctx context.Context, sq *Subquery) error {
 	width := 1 // of the operand
@@ -967,7 +977,7 @@ func (e *executor) planSubquery(ctx context.Context, sq *Subquery) error {
 	}
 	// Planned again (a shared node, a cached statement), it finds its outer
 	// references again.
-	sq.outerUses, sq.semi, sq.outerRefs, sq.correlated = 0, nil, nil, false
+	sq.outerUses, sq.semi, sq.scalar, sq.outerRefs, sq.correlated = 0, nil, nil, nil, false
 	e.pendingSq = sq
 	plan, err := e.planSelect(ctx, sq.Select, e.paramTypes)
 	e.pendingSq = nil
@@ -996,6 +1006,7 @@ func (e *executor) planSubquery(ctx context.Context, sq *Subquery) error {
 	}
 	sq.plan = plan
 	e.planSemiJoin(ctx, sq)
+	e.planScalarProbe(ctx, sq)
 	return nil
 }
 
@@ -1004,6 +1015,28 @@ func (e *executor) planSubquery(ctx context.Context, sq *Subquery) error {
 // memTable builds a relation from query results. Its columns may share a
 // name (see nameColumns).
 func memTable(name string, cols []resultColumn, rows [][]Value, rename []string) (*tableMeta, error) {
+	meta, err := memTableColumns(name, cols, rename)
+	if err != nil {
+		return nil, err
+	}
+	meta.mem = memRowMaps(meta.memNames(), rows)
+	return meta, nil
+}
+
+// heldMemTable is memTable for rows that become the relation's: the caller
+// must not keep or change them. They are held by position until a reader
+// needs maps (mem_rows.go).
+func heldMemTable(name string, cols []resultColumn, rows [][]Value, rename []string) (*tableMeta, error) {
+	meta, err := memTableColumns(name, cols, rename)
+	if err != nil {
+		return nil, err
+	}
+	meta.memPos = newMemPositional(meta.memNames(), rows)
+	return meta, nil
+}
+
+// memTableColumns is memTable's relation without rows.
+func memTableColumns(name string, cols []resultColumn, rename []string) (*tableMeta, error) {
 	if rename != nil && len(rename) != len(cols) {
 		return nil, errorf(adbc.StatusInvalidArgument, "%q has %d columns but %d column names were given", name, len(cols), len(rename))
 	}
@@ -1017,15 +1050,16 @@ func memTable(name string, cols []resultColumn, rows [][]Value, rename []string)
 		meta.Columns = append(meta.Columns, columnMeta{Type: c.Type, Nullable: true})
 	}
 	meta.nameColumns(names)
-	meta.mem = make([]map[string]Value, len(rows))
-	for r, row := range rows {
-		m := make(map[string]Value, len(row))
-		for i, v := range row {
-			m[meta.Columns[i].Name] = v
-		}
-		meta.mem[r] = m
-	}
 	return meta, nil
+}
+
+// memNames is the names memTable holds its columns' values under.
+func (t *tableMeta) memNames() []string {
+	names := make([]string, len(t.Columns))
+	for i, c := range t.Columns {
+		names[i] = c.Name
+	}
+	return names
 }
 
 // nameColumns names the columns of an in-memory relation. As in Postgres,
@@ -1072,19 +1106,20 @@ func errAmbiguousColumn(name string) error {
 	return stateErrorf(stateAmbiguousColumn, "column reference %q is ambiguous", name)
 }
 
-// lazyRelation is a derived table or WITH query that reads an enclosing
-// query: its rows are computed when the query that reads it is scanned
-// (see lazyRows), for the enclosing rows it is scanned for. sq is its
-// query, planned as a correlated subquery whose body is that of the derived
-// table or WITH query (the queries around it are its enclosing scopes), so
-// that it runs once per distinct set of outer values (see subqueryRows). up
+// lazyRelation defers a derived table or WITH query until its reader scans
+// it (see lazyRows). Its query runs once per statement, or once per distinct
+// set of enclosing values for a correlated query (see subqueryRows). up
 // is the number of levels between the query that reads it and the level
 // whose FROM or WITH list it is in, where sq is evaluated: 0 for a derived
 // table. scopes are the scopes around that level, as it was planned.
 type lazyRelation struct {
-	sq     *Subquery
-	up     int
-	scopes []*scope
+	sq                   *Subquery
+	up                   int
+	scopes               []*scope
+	begin                func()
+	arrowJoinedUnion     bool
+	arrowJoinProjection  bool
+	arrowPrefixAggregate bool
 }
 
 // materialize plans the query of a derived table or WITH query, as level's
@@ -1101,10 +1136,20 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 	}
 	e.cache.materializing[key] = true
 	defer delete(e.cache.materializing, key)
+	streamUnion := sel != nil && sel == e.unionAggregateFrom
 	sq := &Subquery{Select: sel, Kind: SubqueryLateral}
+	input, arms := e.orderedPrefixInput, e.compactPrefixArms
+	if sel != nil && sel == input && arrowReadOptimizationEnabled("REDIS_ORDERED_PREFIX_ARM_SUMS") {
+		e.compactPrefixArms = e.bindCompactPrefixArms(sel)
+	}
+	if sel != nil && sel == e.orderedPrefixFrom && arrowReadOptimizationEnabled("REDIS_POSITIONAL_FULL_JOIN") &&
+		arrowReadOptimizationEnabled("REDIS_ORDERED_PREFIX_FULL_JOIN") {
+		e.orderedPrefixInput = sel.FromSelect
+	}
 	restore := e.fromQuery(level, sq)
 	plan, err := e.planSelect(ctx, sel, e.paramTypes)
 	restore()
+	e.orderedPrefixInput, e.compactPrefixArms = input, arms
 	if err != nil {
 		return nil, err
 	}
@@ -1129,13 +1174,169 @@ func (e *executor) materialize(ctx context.Context, key any, name string, sel *S
 		}
 		return meta, err
 	}
-	rows, err := e.runSelect(ctx, plan, e.params)
-	if err != nil {
-		return nil, err
+	if rank, _ := ctx.Value(arrowRankMembershipContextKey{}).(*arrowRankMembership); rank != nil &&
+		key == rank.ranked && sel == rank.ranked && rank.proves(ctx, e, plan) {
+		// The exact IN consumer will discard this input after binding. A
+		// real lazy relation retains normal behavior if something reads it
+		// during planning and cannot be cached as an empty materialization.
+		if meta, err := e.retainedMemTable(ctx, name, cols, nil, rename); err == nil {
+			sq.plan = plan
+			meta.lazy = &lazyRelation{sq: sq, scopes: slices.Clone(e.scopes)}
+			rank.deferred = true
+			return meta, nil
+		}
+	}
+	target, _ := ctx.Value(arrowJoinedUnionSourceKey{}).(*SelectStmt)
+	joinedUnion := target != nil && target == sel && key == sel
+	if joinedUnion && e.canDeferJoinedUnionSum(ctx, plan) {
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			sq.plan = plan
+			meta.lazy = &lazyRelation{sq: sq, scopes: slices.Clone(e.scopes), arrowJoinedUnion: true}
+		}
+		return meta, err
+	}
+	// Only a single consumer may constrain this deferred relation. Shared
+	// WITH definitions retain their once-only, complete materialization.
+	if e.cteAllowsFacts(key) && containsDeferredUnion(plan) && e.deferredUnionSafe(ctx, plan) {
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			names := make([]string, len(meta.Columns))
+			for i, c := range meta.Columns {
+				names[i] = c.Name
+			}
+			meta.view = &lazyView{plan: plan, names: names, unionDemand: true}
+			// Four-SUM native admission is optional. Keep the ordinary
+			// bounded union demand path available to its grouped consumer.
+			if joinedUnion && len(plan.items) == joinedUnionFourSumSlots && os.Getenv(joinedUnionFourSumOption) == "1" {
+				_, meta.view.arrowJoinedUnionFourSums = e.joinedUnionFourSumLeaves(ctx, plan)
+			}
+		}
+		return meta, err
+	}
+	if streamUnion && e.cteAllowsFacts(key) && streamedUnionSafe(plan) {
+		// An aggregate reads it once: its branches stream into the
+		// aggregate as written (streamedUnion).
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			names := make([]string, len(meta.Columns))
+			for i, c := range meta.Columns {
+				names[i] = c.Name
+			}
+			meta.view = &lazyView{plan: plan, names: names, streamOnly: true}
+		}
+		return meta, err
+	}
+	if sel == e.arrowPrefixAggregateFrom && isSimpleView(plan) && e.segmentPrefixSource(ctx, plan.meta) {
+		sq.plan = plan
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			meta.lazy = &lazyRelation{sq: sq, arrowPrefixAggregate: true}
+		}
+		return meta, err
+	}
+	if sel == e.arrowJoinAggregateFrom && (arrowDerivedJoinSource(plan) ||
+		plan.aggregate && plan.meta != nil && e.bindArrowLeftCountSource(ctx, plan) != nil) {
+		sq.plan = plan
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			meta.lazy = &lazyRelation{sq: sq, arrowJoinProjection: true}
+		}
+		return meta, err
+	}
+	if sel == e.orderedPrefixInput {
+		if projection, ok := bindFullJoinProjection(plan); ok {
+			sq.plan = plan
+			meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+			if err == nil {
+				meta.lazy = &lazyRelation{sq: sq}
+				meta.fullProjection = projection
+			}
+			return meta, err
+		}
+	}
+	if sel == e.orderedPrefixFrom {
+		if prefix, ok := bindOrderedPrefixWindow(plan); ok {
+			sq.plan = plan
+			meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+			if err == nil {
+				meta.lazy = &lazyRelation{sq: sq}
+				meta.orderedPrefix = prefix
+			}
+			return meta, err
+		}
+	}
+	if _, ok := key.(*CTE); ok && e.deferSegmentAverage(ctx, plan) {
+		sq.plan = plan
+		meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+		if err == nil {
+			meta.lazy = &lazyRelation{sq: sq, begin: ctx.Value(segmentFusionKey{}).(*segmentFusionCache).registerAverage()}
+		}
+		return meta, err
+	}
+	reuseGrouped := e.canReuseGroupedDerived(ctx, key, plan, rename)
+	if reuseGrouped {
+		if meta := e.reusedGroupedDerived(ctx, name, plan); meta != nil {
+			return meta, nil
+		}
+	}
+	var rows [][]Value
+	handled := false
+	if sub, ok := key.(*SelectStmt); ok {
+		rows, handled, err = e.derivedDecimalCohort(ctx, sub, plan)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if def, ok := key.(*CTE); ok && e.cache.setOnly[def] {
+		rows, handled, err = e.distinctSetRows(ctx, plan, e.params)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !handled {
+		runCtx := ctx
+		if reuseGrouped {
+			runCtx = compactSharedDecimalGroupsContext(runCtx, plan)
+		}
+		pairs := captureCompactFullJoinArm(ctx, key, plan)
+		if pairs != nil {
+			runCtx = context.WithValue(runCtx, compactFullJoinCaptureKey{}, pairs)
+		}
+		var capture *compactWindowCapture
+		if def, ok := key.(*CTE); ok && slices.Contains(arms[:], def) {
+			capture = &compactWindowCapture{plan: plan}
+			runCtx = context.WithValue(runCtx, compactWindowCaptureKey{}, capture)
+		}
+		if key == sel {
+			plan.boundedRank = bindBoundedWindowRank(ctx, sel, plan)
+		}
+		if rows, err = e.runSelect(runCtx, plan, e.params); err != nil {
+			return nil, err
+		}
+		if pairs != nil && pairs.result != nil {
+			meta, err := memTableColumns(name, cols, rename)
+			if err == nil {
+				meta.memPos = &memPositional{n: len(pairs.result.order), names: meta.memNames(), pairs: pairs.result}
+			}
+			return meta, err
+		}
+		if capture != nil && capture.result != nil {
+			sq.plan = plan
+			meta, err := e.retainedMemTable(ctx, name, cols, nil, rename)
+			if err == nil {
+				meta.lazy = &lazyRelation{sq: sq}
+				meta.compactWindow = capture.result
+			}
+			return meta, err
+		}
 	}
 	meta, err := e.retainedMemTable(ctx, name, cols, rows, rename)
 	if err == nil && e.cteAllowsFacts(key) {
 		e.projectedConstants(ctx, plan, meta)
+	}
+	if err == nil && reuseGrouped && len(e.cache.groupedDerived) < groupedDerivedReuseLimit {
+		e.cache.groupedDerived = append(e.cache.groupedDerived, groupedDerivedMaterialization{snapshotOf(ctx).pin, plan, meta})
 	}
 	return meta, err
 }
@@ -1203,7 +1404,7 @@ func (e *executor) cteRelation(ctx context.Context, def *CTE, list int) (*tableM
 	if bounded {
 		ok = false
 	}
-	if ok && m.lazy != nil && !slices.Equal(m.lazy.scopes, e.scopes[:level]) {
+	if ok && m.lazy != nil && m.lazy.sq.correlated && !slices.Equal(m.lazy.scopes, e.scopes[:level]) {
 		ok = false
 	}
 	if !ok {
@@ -1215,7 +1416,7 @@ func (e *executor) cteRelation(ctx context.Context, def *CTE, list int) (*tableM
 			e.cache.ctes[def] = m
 		}
 	}
-	if m.lazy == nil {
+	if m.lazy == nil || !m.lazy.sq.correlated {
 		return m, nil
 	}
 	lz := *m.lazy
@@ -1249,7 +1450,15 @@ func (e *executor) fromRelation(ctx context.Context, sel *SelectStmt) (relation,
 		meta, err := e.valuesRelation(ctx, sel.Values)
 		return relation{meta: meta}, err
 	}
-	return e.resolveFromItem(ctx, sel.From, sel.FromSelect, sel.FromAlias, nil)
+	saved := e.orderedPrefixFrom
+	e.orderedPrefixFrom = nil
+	if e.retained == nil && !e.gpuRequested && ctx.Value(retainedAllocationKey{}) == nil &&
+		arrowReadOptimizationEnabled("REDIS_ORDERED_PREFIX_WINDOW_LIMIT") && orderedPrefixConsumer(sel) {
+		e.orderedPrefixFrom = sel.FromSelect
+	}
+	rel, err := e.resolveFromItem(ctx, sel.From, sel.FromSelect, sel.FromAlias, nil)
+	e.orderedPrefixFrom = saved
+	return rel, err
 }
 
 // resolveFromItem resolves one FROM item: a table, a view, a CTE, or a
@@ -1280,17 +1489,31 @@ func (e *executor) resolveFromItem(ctx context.Context, table *TableName, sub *S
 		rel.meta = m
 		return rel, nil
 	case table != nil:
+		if table.Catalog != "" && table.Catalog != e.currentCatalog() && (isInfoSchema(table.Schema) || isPgCatalog(table.Schema)) {
+			if _, err := e.targetCatalog(ctx, table.Catalog); err != nil {
+				return rel, err
+			}
+			return rel, errorf(adbc.StatusNotImplemented, "cross-catalog virtual schemas require you to select that catalog first")
+		}
 		if alias == "" {
 			rel.name = table.Name
 		}
-		if isInfoSchema(table.Schema) && (table.Catalog == "" || table.Catalog == catalogName) {
+		if meta := e.arrowSearchTable; meta != nil {
+			if table.Name != meta.Name || (table.Schema != "" && table.Schema != meta.Schema) ||
+				(table.Catalog != "" && table.Catalog != e.currentCatalog()) {
+				return relation{}, errorf(adbc.StatusNotFound, "table %q is outside the ARROW.SEARCH binding", table.String())
+			}
+			rel.meta, rel.schema = meta, catalogSchema(e.currentCatalog(), meta.Schema)
+			return rel, nil
+		}
+		if isInfoSchema(table.Schema) && (table.Catalog == "" || table.Catalog == e.currentCatalog()) {
 			meta, err := e.infoSchemaTable(ctx, table.Name)
-			rel.meta, rel.schema = meta, infoSchema
+			rel.meta, rel.schema = meta, catalogSchema(e.currentCatalog(), infoSchema)
 			return rel, err
 		}
-		if isPgCatalog(table.Schema) && (table.Catalog == "" || table.Catalog == catalogName) {
+		if isPgCatalog(table.Schema) && (table.Catalog == "" || table.Catalog == e.currentCatalog()) {
 			meta, err := e.pgCatalogTable(ctx, table.Name)
-			rel.meta, rel.schema = meta, pgCatalog
+			rel.meta, rel.schema = meta, catalogSchema(e.currentCatalog(), pgCatalog)
 			return rel, err
 		}
 		if table.Schema == "" && table.Catalog == "" {
@@ -1299,6 +1522,24 @@ func (e *executor) resolveFromItem(ctx context.Context, table *TableName, sub *S
 					// The recursive reference of a recursive CTE.
 					rel.meta = m
 					return rel, nil
+				}
+				if push := e.ctePush[table]; push != nil {
+					// One evaluation for the CTE's references in this FROM
+					// list, with the OR of their WHERE conjuncts pushed in.
+					if !push.done {
+						push.done = true
+						m, ok, err := e.pushedCTERelation(ctx, def, list, []Expr{push.pred})
+						if err != nil {
+							return relation{}, err
+						}
+						if ok {
+							push.meta = m
+						}
+					}
+					if push.meta != nil {
+						rel.meta = push.meta
+						return rel, nil
+					}
 				}
 				m, err := e.cteRelation(ctx, def, list)
 				if err != nil {
@@ -1309,11 +1550,13 @@ func (e *executor) resolveFromItem(ctx context.Context, table *TableName, sub *S
 			}
 			if pgCatalogRelation(table.Name) {
 				meta, err := e.pgCatalogTable(ctx, table.Name)
-				rel.meta, rel.schema = meta, pgCatalog
+				rel.meta, rel.schema = meta, catalogSchema(e.currentCatalog(), pgCatalog)
 				return rel, err
 			}
 		}
-		meta, err := e.loadTable(ctx, *table)
+		// A FROM item is a read source, so a managed write may read a live
+		// table here (see liveSourceRead).
+		meta, err := e.loadTable(liveSourceRead(ctx), *table)
 		var ae adbc.Error
 		if err != nil && asAdbc(err, &ae) && ae.Code == adbc.StatusNotFound {
 			// Not a table: maybe a view.
@@ -1349,24 +1592,30 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 	e.ensureCache()
 	key := ""
 	if sq.correlated {
-		var b strings.Builder
-		for _, ref := range sq.outerRefs {
-			v, err := env.lookupUp(ref.name, ref.up)
-			if err != nil {
-				return nil, err
-			}
-			if v.Null {
-				b.WriteString("N\x00")
-			} else {
-				fmt.Fprintf(&b, "V%s\x00", v.Text())
-			}
+		var err error
+		key, err = subqueryMemoKey(sq, func(ref outerRef) (Value, error) { return env.lookupUp(ref.name, ref.up) })
+		if err != nil {
+			return nil, err
 		}
-		key = b.String()
 		if rows, ok := e.cache.memo[sq][key]; ok {
 			return rows, nil
 		}
 	} else if rows, ok := e.cache.sub[sq]; ok {
 		return rows, nil
+	}
+	if !sq.correlated {
+		if rows, handled, err := e.projectedMembershipRows(ctx, sq); handled {
+			if err == nil {
+				e.cache.sub[sq] = rows
+			}
+			return rows, err
+		}
+		if rows, handled, err := e.scalarCohortRows(ctx, sq); handled {
+			if err == nil {
+				e.cache.sub[sq] = rows
+			}
+			return rows, err
+		}
 	}
 	child := *e
 	child.scopes, child.pendingSq = nil, nil
@@ -1374,7 +1623,12 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 		child.outer = env
 	}
 	subqueryStats.runs.Add(1)
+	start := time.Now()
 	rows, err := child.runSelect(ctx, sq.plan, e.params)
+	if sq.semi != nil && sq.semi.joined {
+		// A joined body is built once its per-row runs cost about as much.
+		e.semiJoinState(ctx, sq).runTime += time.Since(start)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1389,11 +1643,33 @@ func (e *executor) subqueryRows(ctx context.Context, sq *Subquery, env *evalEnv)
 	return rows, nil
 }
 
+// subqueryMemoKey is the memo key of a correlated subquery's run: its outer
+// values, in outerRefs order, read by lookup. Scalar probes (scalar_probe.go)
+// memoize runs under the same keys.
+func subqueryMemoKey(sq *Subquery, lookup func(outerRef) (Value, error)) (string, error) {
+	var b strings.Builder
+	for _, ref := range sq.outerRefs {
+		v, err := lookup(ref)
+		if err != nil {
+			return "", err
+		}
+		if v.Null {
+			b.WriteString("N\x00")
+		} else {
+			fmt.Fprintf(&b, "V%s\x00", v.Text())
+		}
+	}
+	return b.String(), nil
+}
+
 // lazyRows computes the rows of a lazy relation (see lazyRelation), with
 // meta's column names: its query's rows for the enclosing rows the
 // executor runs for.
 func (e *executor) lazyRows(ctx context.Context, meta *tableMeta, params []Value) ([]map[string]Value, error) {
 	lz := meta.lazy
+	if lz.begin != nil {
+		lz.begin()
+	}
 	env := e.newEnv(ctx, nil, params)
 	for i := 0; i < lz.up; i++ {
 		if env.outer == nil {
@@ -1401,7 +1677,17 @@ func (e *executor) lazyRows(ctx context.Context, meta *tableMeta, params []Value
 		}
 		env = env.outer
 	}
-	rows, err := e.subqueryRows(ctx, lz.sq, env)
+	var rows [][]Value
+	var err error
+	if w := meta.compactWindow; w != nil {
+		var wide int64
+		rows, wide, err = w.layout.rows(ctx, w.groups)
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); err == nil && metrics != nil {
+			metrics.compactFixedWindowWideSums.Add(wide)
+		}
+	} else {
+		rows, err = e.subqueryRows(ctx, lz.sq, env)
+	}
 	if err != nil {
 		return nil, err
 	}

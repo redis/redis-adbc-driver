@@ -1,0 +1,78 @@
+{
+  "date": "2026-12-09",
+  "baseline": {
+    "commit": "51afd10e",
+    "source": "git archive 51afd10e go, built outside the worktree"
+  },
+  "candidate": {
+    "base_commit": "51afd10e",
+    "source": "this change's working tree; the binary was rebuilt from the final production files (with the later test-only cluster assertion edit reverted) and matched byte for byte",
+    "production_sha256": {
+      "go/query.go": "e1f261a26392899cb8e44cb46fb3d9e1d142931883222a48d0ca18a2f9cf1a05",
+      "go/snapshot_delta.go": "6bdb64fd6060b399985d0b221af0310ca468378c2ac3fb44f5d525b03deeff7f",
+      "go/hash_batch_read.go": "4fa137e1029ddc77f7831ecab8d11c1e7855eea70d78142185d037e658f93b0f",
+      "go/store.go": "0ff942229c920b31d38076bcf5bf0d39836926fa415493d93b52ccda3cf7f2e3"
+    }
+  },
+  "diagnostic": {
+    "test": "TestSnapshotPointStageProfile",
+    "source": "go/snapshot_point_stage_profile_test.go",
+    "source_sha256": "7ad9feb4b835cd155243c2e63661ffa770b82fbff5ed4f17e6b990e7207aceab",
+    "source_identical_in_both_builds": true,
+    "samples_per_case": 40,
+    "attributed_samples_per_case": 20,
+    "plain_samples_per_case": 20,
+    "warmups_per_case": 8,
+    "cases": ["single_segment_hit", "single_segment_absent", "overlay_newest", "overlay_oldest"],
+    "binaries_sha256": {
+      "baseline-linux.test": "2fd4d71c1376ae09fb9d934e5e47ac63fb920326941dd5e9a7c2f91e9bdbcfb0",
+      "candidate-linux.test": "061caef1a25bfe23ccbd5b6804a15f8dfe256870fdf8053f0f821fc779357e8e",
+      "baseline-darwin.test": "4dd805b23fceb65f5ae78a9372064555604db0e2e4f5befdd52dd709dfc29438",
+      "candidate-darwin.test": "a2971053db0fca57b79bb637793b14ed69b9c0f8d3392f0b29a05692454349a5"
+    },
+    "build": "go test -c with Go 1.27.5 (go/go.mod toolchain); Linux binaries GOOS=linux GOARCH=arm64 CGO_ENABLED=0"
+  },
+  "order": {
+    "planned": "Linux network namespace: baseline 1, candidate 1, candidate 2, baseline 2, baseline 3, candidate 3; then macOS published port: baseline, candidate",
+    "extension": "declared after the planned runs and before reading their extension data: five more baseline, candidate, candidate, baseline blocks on the Linux route (runs 4-13 of each variant)",
+    "planned_utc": "05:28:41-05:28:53",
+    "extension_utc": "05:29:36-05:29:47"
+  },
+  "fixture": {
+    "product": "Redis Software",
+    "software_version": "8.2.6-58",
+    "database_redis_version": "8.8.0",
+    "image": "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
+    "image_architecture": "arm64",
+    "setup": "dedicated COMPOSE_PROJECT_NAME and ports; SOFTWARE_SHARDS=1 bash go/software-setup.sh; memory raised to 4 GiB through the management API",
+    "verification": "management API re-read after the memory change: status active, 4 GiB, noeviction, 1 shard, QPF active x4, 6 Search workers, mnp, 32 connections, TLS enabled, Redis 8.8.0",
+    "same_configuration_as": "../point-stage-attribution/provenance.json",
+    "exclusive": "no other running containers; four stopped containers from other projects were left untouched",
+    "docker_engine": "29.10.1 (Docker Desktop)",
+    "cleanup": "docker compose down --volumes after the last run"
+  },
+  "routes": {
+    "linux_netns": {
+      "client_os": "ubuntu:24.04 arm64 container (image sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391) on the same Docker Desktop VM",
+      "network": "docker run --network container:<fixture>; the client shares the server container's network namespace and connects to the database's internal port"
+    },
+    "macos_published_port": {
+      "client_os": "macOS 26.7.3 (Darwin 25.6.0), arm64",
+      "network": "host client to the Docker published localhost port of the database endpoint"
+    }
+  },
+  "runtime_environment": {
+    "GOMAXPROCS": 4,
+    "GOTELEMETRY": "off",
+    "background_compaction": "production worker enabled on its own unhooked pool",
+    "host_memory": "macOS compressor pages recorded before and after every run: 514487 to 511399 during the planned runs, 504108-504127 during the extension (steady)"
+  },
+  "checks": {
+    "runs": 28,
+    "pass": 28,
+    "fail": 0,
+    "skip": 0,
+    "every_result_fetched_and_checked": true,
+    "privacy_scan": "test payload check plus a scan for URI schemes and the metadata key prefix: 0 hits in every file"
+  }
+}

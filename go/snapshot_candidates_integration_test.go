@@ -20,6 +20,9 @@ import (
 type snapshotCandidateReads struct {
 	snapshotHook
 	search, rows, info, masks atomic.Int64
+	// tails counts the open-ended `@__rowid:[(after +inf]` Search pages
+	// among search.
+	tails atomic.Int64
 }
 
 func (h *snapshotCandidateReads) record(c goredis.Cmder) {
@@ -27,18 +30,24 @@ func (h *snapshotCandidateReads) record(c goredis.Cmder) {
 	if len(a) < 2 {
 		return
 	}
-	name, key := strings.ToLower(fmt.Sprint(a[0])), fmt.Sprint(a[1])
+	name := strings.ToLower(fmt.Sprint(a[0]))
 	if name == "ft.info" {
 		h.info.Add(1)
 	}
 	if name == "ft.search" {
 		h.search.Add(1)
+		if len(a) > 2 && strings.Contains(fmt.Sprint(a[2]), "@"+rowIDField+":[(") && strings.HasSuffix(fmt.Sprint(a[2]), " +inf]") {
+			h.tails.Add(1)
+		}
 	}
 	if name == "zrangebylex" {
 		h.masks.Add(1)
 	}
-	if (name == "hgetall" || name == "hmget") && snapshotRowPrefix(key) != "" {
-		h.rows.Add(1)
+	keys, _ := hashReadTestSelectors(c)
+	for _, key := range keys {
+		if snapshotRowPrefix(key) != "" {
+			h.rows.Add(1)
+		}
 	}
 }
 func (h *snapshotCandidateReads) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
@@ -61,12 +70,15 @@ func TestSnapshotCandidatesFilterBeforeHashFetch(t *testing.T) {
 	h.exec("INSERT INTO t VALUES (4098,100,9007199254740993)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	result := snapshotExecuteTest(t, s, h.ctx, "SELECT id,exact FROM t WHERE v=100")
 	if len(result.rows) != 1 || result.rows[0][0].I != 4098 || result.rows[0][1].I != 9007199254740993 {
 		t.Fatal("old matching version resurfaced", result.rows)
 	}
-	if guard.search.Load() == 0 || guard.rows.Load() > 8 {
+	// Flex mode has no sorted index candidates: it reads exact row
+	// directories. Its results are checked; only the read counts are skipped.
+	flex := h.isFlex()
+	if !flex && (guard.search.Load() == 0 || guard.rows.Load() > 8) {
 		t.Fatalf("selective query did not use bounded index candidates: searches=%d fetched=%d", guard.search.Load(), guard.rows.Load())
 	}
 	// Match several keyset pages and reduce with exact scalar accumulators.
@@ -96,7 +108,7 @@ func TestSnapshotCandidatesFilterBeforeHashFetch(t *testing.T) {
 	guard.search.Store(0)
 	guard.rows.Store(0)
 	snapshotExecuteTest(t, s, h.ctx, "UPDATE t SET exact=42 WHERE v=100")
-	if guard.search.Load() == 0 || guard.rows.Load() > 16 {
+	if !flex && (guard.search.Load() == 0 || guard.rows.Load() > 16) {
 		t.Fatalf("selective UPDATE scanned the table: searches=%d fetched=%d", guard.search.Load(), guard.rows.Load())
 	}
 	h.expectRows("SELECT id,exact FROM t WHERE v=100", "4098|42")
@@ -130,6 +142,7 @@ func TestSnapshotCandidatesRejectMissingShadowingVersion(t *testing.T) {
 	}
 	defer it.close(ctx)
 	if it.candidates == nil {
+		skipFlexPlan(t, h.isFlex(), "sorted index candidates")
 		t.Fatal("test did not exercise candidate visibility")
 	}
 	if _, _, err := it.next(ctx); err == nil {
@@ -147,12 +160,14 @@ func TestSnapshotLookupJoinUsesVisibleCandidates(t *testing.T) {
 	h.exec("INSERT INTO right_t VALUES(4098,100)")
 	s := snapshotTestStore(t, raw)
 	guard := &snapshotCandidateReads{}
-	s.client.AddHook(guard)
+	addTestHook(s.client, guard)
 	result := snapshotExecuteTest(t, s, h.ctx, "SELECT b.id FROM left_t a JOIN right_t b ON a.k=b.v")
 	if len(result.rows) != 1 || result.rows[0][0].I != 4098 {
 		t.Fatal("lookup join used a superseded value", result.rows)
 	}
-	if guard.rows.Load() > 16 {
+	// Flex mode has no sorted index candidates, so the lookup reads the
+	// table's exact row directory.
+	if !h.isFlex() && guard.rows.Load() > 16 {
 		t.Fatal("lookup join fetched unrelated row images", guard.rows.Load())
 	}
 	h.expectRows("SELECT id FROM right_t r WHERE EXISTS(SELECT 1 FROM left_t l WHERE l.k=r.v) ORDER BY id", "4098")

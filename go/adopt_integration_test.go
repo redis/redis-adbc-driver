@@ -62,8 +62,8 @@ func TestAdoptHashes(t *testing.T) {
 	expectItem(t, cl, CheckOK, "31 HASHes under it:ad:user: are rows")
 	expectItem(t, cl, CheckWarn, "1 key (such as it:ad:user:7:prefs) has another ':' after it:ad:user:, and stays out of the table")
 	for _, c := range res.Report.Columns {
-		if c.Name == "active" && c.InPlaceType != "BOOLEAN" {
-			t.Fatalf("active type: %s", c.InPlaceType)
+		if c.Name == "active" && c.SourceType != "BOOLEAN" {
+			t.Fatalf("active type: %s", c.SourceType)
 		}
 	}
 	if n, _ := f.raw.Exists(f.h.ctx, metaKey("public", "it_ad_users")).Result(); n != 0 {
@@ -159,7 +159,16 @@ func TestAdoptHashes(t *testing.T) {
 	// Managed copies support normal writes/DDL while preserving source data.
 	h.exec(`INSERT INTO it_ad_users (name) VALUES ('private only')`)
 	h.expectRows(`SELECT name FROM it_ad_users WHERE __key IS NULL`, "private only")
-	h.exec(`ALTER TABLE it_ad_users ADD COLUMN private_note VARCHAR`)
+	// Flex mode refuses ALTER TABLE except a rename with rename_rekey: it
+	// checks the refusals of the others, renames back with rename_rekey too,
+	// and keeps zip. The source checks, TRUNCATE, DROP and re-import below
+	// don't depend on the column changes.
+	flex := h.isFlex()
+	if flex {
+		checkFlexRefusal(t, "ADD COLUMN", h.execErr(`ALTER TABLE it_ad_users ADD COLUMN private_note VARCHAR`), "ALTER TABLE")
+	} else {
+		h.exec(`ALTER TABLE it_ad_users ADD COLUMN private_note VARCHAR`)
+	}
 	if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
 		t.Fatal(err)
 	}
@@ -168,8 +177,21 @@ func TestAdoptHashes(t *testing.T) {
 	if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
 		t.Fatal(err)
 	}
-	h.exec(`ALTER TABLE it_ad_users_r RENAME TO it_ad_users`)
-	h.exec(`ALTER TABLE it_ad_users DROP COLUMN zip`)
+	if flex {
+		checkFlexRefusal(t, "plain RENAME TO", h.execErr(`ALTER TABLE it_ad_users_r RENAME TO it_ad_users`), "ALTER TABLE")
+		if err := h.setConnOption(OptionStringRenameRekey, "true"); err != nil {
+			t.Fatal(err)
+		}
+		h.exec(`ALTER TABLE it_ad_users_r RENAME TO it_ad_users`)
+		if err := h.setConnOption(OptionStringRenameRekey, "false"); err != nil {
+			t.Fatal(err)
+		}
+		h.expectRows(`SELECT name, zip FROM it_ad_users WHERE __key = 'it:ad:user:bob'`, "Bob|NULL")
+		checkFlexRefusal(t, "DROP COLUMN", h.execErr(`ALTER TABLE it_ad_users DROP COLUMN zip`), "ALTER TABLE")
+	} else {
+		h.exec(`ALTER TABLE it_ad_users_r RENAME TO it_ad_users`)
+		h.exec(`ALTER TABLE it_ad_users DROP COLUMN zip`)
+	}
 	if v := f.raw.HGet(h.ctx, "it:ad:user:1", "zip").Val(); v != "00007" {
 		t.Errorf("DROP COLUMN changed source zip: %q", v)
 	}
@@ -200,7 +222,7 @@ func TestAdoptedUpdateRaces(t *testing.T) {
 	meta := &tableMeta{Schema: "public", Name: "it_ad_race", KeyPrefix: f.prefix, Adopted: true, KeyRows: true}
 	st := &store{client: f.raw}
 	ctx := f.h.ctx
-	if err := keyRowUpdateScript.Load(ctx, f.raw).Err(); err != nil {
+	if err := ensureRedisFunctions(ctx, f.raw); err != nil {
 		t.Fatal(err)
 	}
 	gone := rowChange{key: f.prefix + "2", set: []any{"n", "2"}}
@@ -305,7 +327,7 @@ func TestAdoptBlockers(t *testing.T) {
 // adopted table needs (driver reference).
 var (
 	aclAdoptCommands = []string{"+scan", "+hkeys"}
-	aclUpdateAdopted = []string{"+hlen", "+eval", "+evalsha", "+script|load"}
+	aclUpdateAdopted = []string{"+hlen", "+fcall", "+function|load"}
 )
 
 // A user with the driver's rules and adopt's adopts, and then queries; one
@@ -341,7 +363,7 @@ func TestACLAdopt(t *testing.T) {
 	copyMeta := a.inspectTable(a.raw, defaultSchema, "it_ad_acl")
 	copyGrant := snapshotAccessPrefix(copyMeta) + "*"
 	a.user("it_ad_reader", slices.Concat(a.readOnlyCommands(), []string{"%R~adbc:*", "%R~" + copyGrant, "%R~it:ad:acl:*"})...)
-	reader := a.connect("it_ad_reader", nil)
+	reader := a.connectReader("it_ad_reader", nil)
 	reader.expectRows(`SELECT name FROM it_ad_acl WHERE __key = 'it:ad:acl:2'`, "User 2")
 	reader.expectRows(`SELECT COUNT(*) FROM it_ad_acl WHERE active = 'true'`, "2")
 	a.expectNoDenials("it_ad_reader")

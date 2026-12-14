@@ -13,33 +13,69 @@ import (
 
 const unmanagedInsertPipelineRows = 128
 const unmanagedInsertPipelineBytes = 1 << 20
-const unmanagedInsertRowBytes = 64 << 20
 
 // Each script touches one application key, so pipelines can route arbitrary
 // source slots without involving managed row fences. Already submitted commands
 // can succeed after another command fails. Count all positive acknowledgments,
 // return the first failure, and never submit another pipeline or replay this one.
 func (s *store) writeUnmanagedKeyRows(ctx context.Context, meta *tableMeta, rows [][]Value) (int64, error) {
+	return s.writeSourceKeyRows(ctx, meta, rows)
+}
+
+// rowCallSize is the size rowCallBytes bounds for one row-carrying Redis
+// Function call: its RESP array header and each argument, with margins.
+func rowCallSize(command []any) int {
+	size := 32 // RESP array header and margin
+	for _, arg := range command {
+		size += len(fmt.Sprint(arg)) + 32
+	}
+	return size
+}
+
+// Live Arrow append shares the bounded source writer with unmanaged INSERT.
+// Callers validate the complete conversion slice before submitting any rows.
+func (s *store) writeSourceKeyRows(ctx context.Context, meta *tableMeta, rows [][]Value) (int64, error) {
+	mode := "unmanaged"
+	if meta.Live {
+		mode = "live"
+		if meta.Unmanaged || snapshotOf(ctx) != nil || !s.liveExecution {
+			return 0, errorf(adbc.StatusInvalidState, "live source writes require an isolated live execution")
+		}
+	} else if !meta.Unmanaged {
+		return 0, errorf(adbc.StatusInvalidState, "source INSERT requires an application-owned table")
+	}
 	ki, _ := meta.resolve(keyField)
 	var written int64
 	for start := 0; start < len(rows); {
+		if meta.Live {
+			if err := cancelled(ctx); err != nil {
+				return written, err
+			}
+			if err := s.checkWritable(ctx, meta); err != nil {
+				return written, err
+			}
+		}
 		var args [][]any
 		var keys []string
 		bytes := 0
 		for i := start; i < len(rows) && len(args) < unmanagedInsertPipelineRows; i++ {
 			row := rows[i]
-			command := []any{"EVAL", keyRowInsertLua, 1, row[ki].S}
+			command := []any{"FCALL", redisFunctionName(keyRowInsertLua), 1, row[ki].S}
 			for j, c := range meta.Columns {
 				if j != ki && !row[j].Null {
 					command = append(command, c.field(), c.encode(row[j], c.TextFormat))
 				}
 			}
-			size := 32 // RESP array header and margin
-			for _, arg := range command {
-				size += len(fmt.Sprint(arg)) + 32
+			size := rowCallSize(command)
+			if limit := s.rowCallBytes(); size > limit {
+				return written, errorf(adbc.StatusInvalidArgument, "%s INSERT row exceeds %d MiB", mode, limit>>20)
 			}
-			if size > unmanagedInsertRowBytes {
-				return written, errorf(adbc.StatusInvalidArgument, "unmanaged INSERT row exceeds 64 MiB")
+			// Search on Flex INKEYS could miss the new HASH, and unmanaged Flex
+			// reads would then fail on the row (see flexInkeysHashBytes). Live
+			// reads keep such a HASH as a candidate (liveCandidates), so live
+			// rows have no such bound, as for live SQL INSERT and UPDATE.
+			if s.flexEnabled() && !meta.Live && flexHashBytes((len(command)-4)/2, functionArgBytes(command[4:])) >= flexInkeysHashBytes {
+				return written, errorf(adbc.StatusInvalidArgument, "%s INSERT row reaches 8 MiB; Search on Flex FT.SEARCH INKEYS can miss such HASHes, so Flex reads could not return it", mode)
 			}
 			if len(args) > 0 && bytes+size > unmanagedInsertPipelineBytes {
 				break
@@ -50,6 +86,13 @@ func (s *store) writeUnmanagedKeyRows(ctx context.Context, meta *tableMeta, rows
 		rowCtx, err := unmanagedRowContext(ctx, meta, keys)
 		if err != nil {
 			return written, err
+		}
+		replacement, _ := ctx.Value(unmanagedReplaceKey{}).(*unmanagedReplaceProgress)
+		if replacement != nil {
+			if err := replacement.guard(ctx, keys); err != nil {
+				return written, err
+			}
+			replacement.outcome = "unknown"
 		}
 		pipe := s.client.Pipeline()
 		commands := make([]*goredis.Cmd, len(args))
@@ -70,18 +113,21 @@ func (s *store) writeUnmanagedKeyRows(ctx context.Context, meta *tableMeta, rows
 			}
 			switch {
 			case err != nil:
-				firstErr = wrapRedis(err, "unmanaged INSERT failed; source writes may be partially applied")
+				firstErr = wrapRedis(err, mode+" INSERT failed; source writes may be partially applied")
 			case n == 0:
 				firstErr = stateErrorf(stateUnique, "__key %q already exists", keys[i])
 			default:
-				firstErr = errorf(adbc.StatusIO, "unexpected unmanaged INSERT acknowledgment")
+				firstErr = errorf(adbc.StatusIO, "unexpected %s INSERT acknowledgment", mode)
 			}
 		}
 		if firstErr != nil {
 			return written, firstErr
 		}
 		if execErr != nil {
-			return written, wrapRedis(execErr, "unmanaged INSERT failed; source writes may be partially applied")
+			return written, wrapRedis(execErr, mode+" INSERT failed; source writes may be partially applied")
+		}
+		if replacement != nil {
+			replacement.outcome = "acknowledged"
 		}
 		start += len(args)
 	}

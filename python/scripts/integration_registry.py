@@ -21,17 +21,10 @@ class Profile:
 # Candidate aliases map to exact pytest selectors, not arbitrary shell code.
 CANDIDATES = {
     'driver': ('test_driver.py',),
-    'airflow': ('test_airflow_hook.py', 'test_airflow.py'),
-    'dagster': ('test_dagster.py', 'test_dagster_adbc.py'),
-    'dask': ('test_dask.py',),
     'duckdb': ('test_duckdb.py',),
     'pandas': ('test_pandas.py', 'test_pandas_direct_reads.py', 'test_pandas_writes.py'),
     'polars': ('test_polars.py',),
     'ml': ('test_ml_ingest.py',),
-    'ray': ('test_ray.py', 'test_ray_arrow.py', 'test_ray_datasource.py'),
-    'ray-tls': (),
-    'prefect': ('test_prefect.py',),
-    'dlt': ('test_dlt.py',),
     'jupyter': ('test_jupyter.py',),
     'datasets': ('test_hf_datasets.py',),
     'streamlit': ('test_streamlit.py',),
@@ -51,7 +44,6 @@ CANDIDATES = {
     'fivetran': ('test_orchestrator_candidates.py::test_fivetran_sdk_local_tester',),
     'sqlalchemy': ('test_sqlalchemy.py',),
     'arrow': ('test_arrays.py', 'test_ipc.py', 'test_union_stream.py', 'test_guide_output.py'),
-    'superset': ('test_superset.py',),
     'dbt': ('test_dbt_candidate.py',),
     'ibis': ('test_analysis_candidates.py::test_ibis_arrow_expressions',),
     'mlflow': ('test_analysis_candidates.py::test_mlflow_dataset_tracking', 'test_analysis_candidates.py::test_mlflow_default_empty_digest'),
@@ -68,48 +60,56 @@ STANDALONE_GUIDES = {
 
 PROFILES = {
     'core': Profile(
-        '3.12', 'test,candidate-tests',
-        ('driver', 'pandas', 'polars', 'ml', 'sqlalchemy', 'arrow', 'duckdb', 'dask',
-         'dagster', 'prefect', 'dlt', 'ray'),
-        ('pandas', 'polars', 'sqlalchemy', 'pyarrow', 'numpy', 'scikit-learn', 'dagster',
-         'dask', 'prefect', 'dlt', 'ray', 'duckdb'),
+        '3.14', 'test,candidate-tests',
+        ('driver', 'pandas', 'polars', 'ml', 'sqlalchemy', 'arrow', 'duckdb'),
+        ('pandas', 'polars', 'sqlalchemy', 'pyarrow', 'numpy', 'scikit-learn', 'duckdb'),
     ),
     'workflows': Profile(
-        '3.12', 'workflow-tests',
+        '3.14', 'workflow-tests',
         ('jupyter', 'datasets', 'streamlit', 'scipy'),
         ('jupyter', 'huggingface-datasets', 'streamlit', 'scipy'),
     ),
     'models': Profile(
-        '3.12', 'plotting-tests,model-tests',
+        '3.14', 'plotting-tests,model-tests',
         ('plotly', 'matplotlib', 'xgboost', 'pytorch', 'tensorflow', 'keras', 'transformers'),
         ('pytorch', 'tensorflow', 'keras', 'xgboost', 'transformers', 'plotly', 'matplotlib'),
     ),
     'orchestrators': Profile(
-        '3.12', 'orchestrator-tests',
+        '3.14', 'orchestrator-tests',
         ('kubeflow', 'metaflow', 'fivetran'),
         ('kubeflow', 'metaflow', 'fivetran'),
     ),
-    'spark': Profile('3.12', 'spark-tests', ('spark',), ('spark',)),
-    'airflow': Profile('3.14', 'airflow-tests', ('airflow',), ('airflow',)),
-    'superset': Profile('3.12', 'superset,test-runner', ('superset',), ('superset',)),
+    'spark': Profile('3.14', 'spark-tests', ('spark',), ('spark',)),
     'dbt': Profile('3.14', 'dbt-tests', ('dbt',), ('dbt',)),
-    'documents': Profile('3.12', 'workflow-tests', ('r', 'quarto'), ('r-dbi', 'rstudio', 'quarto')),
-    'analysis': Profile('3.12', 'analysis-tests', ('ibis', 'mlflow'), ('ibis', 'mlflow')),
-    'beam': Profile('3.12', 'beam-tests', ('beam',), ('beam',)),
-    'mage': Profile('3.12', 'mage-tests', ('mage',), ('mage',)),
-    'kestra': Profile('3.12', 'kestra-tests', ('kestra',), ('kestra',)),
-    'ray-tls': Profile('3.12', 'ray-tests', ('ray-tls',), ()),
+    'documents': Profile('3.14', 'workflow-tests', ('r', 'quarto'), ('r-dbi', 'rstudio', 'quarto')),
+    'analysis': Profile('3.14', 'analysis-tests', ('ibis', 'mlflow'), ('ibis', 'mlflow')),
+    'beam': Profile('3.14', 'beam-tests', ('beam',), ('beam',)),
+    'mage': Profile('3.14', 'mage-tests', ('mage',), ('mage',)),
+    'kestra': Profile('3.14', 'kestra-tests', ('kestra',), ('kestra',)),
 }
 
 # Guide execution historically visits spark before orchestrators, and analysis
 # before the document/server profiles. Keep that independent of candidate order.
 GUIDE_PROFILE_ORDER = ("core", "workflows", "models", "spark", "orchestrators",
                        "analysis", "beam", "mage", "kestra", "documents",
-                       "airflow", "superset", "dbt")
+                       "dbt")
 GUIDE_PROFILES = {name: PROFILES[name].guides for name in GUIDE_PROFILE_ORDER}
 GUIDES = tuple(guide for group in GUIDE_PROFILES.values() for guide in group)
 # These workflows do not provide the same output-write/read-back contract.
-READ_WRITE_GUIDES = frozenset(GUIDES) - {"fivetran", "superset"}
+READ_WRITE_GUIDES = frozenset(GUIDES) - {"fivetran"}
+
+
+MOVED_GUIDES = {
+    "airflow": "https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/airflow.md",
+    "dagster": "https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/dagster.md",
+    "dask": "https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/dask.md",
+    "ray": "https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/ray.md",
+    "prefect": "https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/prefect.md",
+    "dlt": "https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/dlt.md",
+    "superset": "https://github.com/Redislabs-Solution-Architects/redis-adbc-integrations/blob/main/docs/integrations/superset.md",
+}
+
+UNSUPPORTED_GUIDES = {name: f"{name} moved to {url}" for name, url in MOVED_GUIDES.items()}
 
 
 def main():
@@ -119,10 +119,14 @@ def main():
     sub.add_parser("profiles")
     sub.add_parser("tools")
     profile = sub.add_parser("profile")
-    profile.add_argument("name", choices=PROFILES)
+    profile.add_argument("name", choices=[*PROFILES, *UNSUPPORTED_GUIDES])
     tests = sub.add_parser("tests")
-    tests.add_argument("tools", nargs="+", choices=CANDIDATES)
+    tests.add_argument("tools", nargs="+", choices=[*CANDIDATES, *UNSUPPORTED_GUIDES])
     args = parser.parse_args()
+    selected = [args.name] if args.command == "profile" else args.tools if args.command == "tests" else []
+    for name in selected:
+        if name in UNSUPPORTED_GUIDES:
+            parser.error(UNSUPPORTED_GUIDES[name])
     if args.command == "profiles":
         print("\n".join(PROFILES))
     elif args.command == "tools":

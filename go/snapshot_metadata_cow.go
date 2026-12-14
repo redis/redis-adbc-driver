@@ -64,9 +64,15 @@ if w.metadata_ready then return 1 end
 local baseRaw=redis.call('HGET',KEYS[1],'w:'..ARGV[3])
 if not baseRaw then return redis.error_reply('snapshot metadata manifest unavailable') end
 local baseWork=cjson.decode(baseRaw)
+-- Bound the actual root before enumeration. A corrupted map must not turn a
+-- point mutation into an unbounded HGETALL, even with a matching manifest.
+if baseWork.state~='committed' or (baseWork.metadata_builds or 0)>0 or
+ type(baseWork.metadata_buckets)~='number' or baseWork.metadata_buckets<0 or baseWork.metadata_buckets>256 or
+ baseWork.metadata_buckets~=redis.call('HLEN',KEYS[2]) or baseWork.metadata_keys~=redis.call('ZCARD',KEYS[5]) then
+ return redis.error_reply('snapshot metadata base is incomplete')
+end
 local entries=redis.call('HGETALL',KEYS[2])
-if baseWork.state~='committed' or (baseWork.metadata_builds or 0)>0 or baseWork.metadata_buckets~=#entries/2 or baseWork.metadata_keys~=redis.call('ZCARD',KEYS[5]) then return redis.error_reply('snapshot metadata base is incomplete') end
-if #entries>512 then return redis.error_reply('invalid snapshot metadata root') end
+if #entries>512 or #entries/2~=baseWork.metadata_buckets then return redis.error_reply('invalid snapshot metadata root') end
 for i=1,#entries,2 do
  local field='b:'..entries[i+1]..':'..entries[i]
  if tonumber(redis.call('HGET',KEYS[4],field) or '0')<=0 then return redis.error_reply('snapshot metadata bucket unavailable') end
@@ -112,16 +118,40 @@ if owner~='' and redis.call('HINCRBY',KEYS[6],'v:'..KEYS[4],-1)==0 then redis.ca
 return 1
 `
 
-func (s *store) cloneSnapshotMetadata(baseCtx, ctx context.Context, base, id string) error {
-	if err := s.validateSnapshotMetadata(baseCtx, base); err != nil {
-		return err
-	}
-	return wrapRedis(once(ctx, s.client, "EVAL", snapshotMetadataCloneRoot, 5, snapshotCatalogKey, snapshotMetadataMap(base), snapshotMetadataMap(id), snapshotMetadataGraph, snapshotMetadataKeys(base), id, snapshotOf(ctx).pin.token, base).Err(), "failed to share snapshot metadata root")
+func (s *store) cloneSnapshotMetadata(_ context.Context, ctx context.Context, base, id string) error {
+	// The clone script checks the committed base's manifest, exact map and
+	// directory cardinalities, references and live pin before its first write.
+	// Repeating the weaker client-side manifest pipeline cannot strengthen
+	// that atomic proof, and adds a round trip to every managed mutation.
+	return wrapRedis(once(ctx, s.client, "FCALL", redisFunctionName(snapshotMetadataCloneRoot), 5, snapshotCatalogKey, snapshotMetadataMap(base), snapshotMetadataMap(id), snapshotMetadataGraph, snapshotMetadataKeys(base), id, snapshotOf(ctx).pin.token, base).Err(), "failed to share snapshot metadata root")
 }
 
 // Called only from the key-position hook. Internal protocol keys bypass this
 // resolver, so its Redis calls cannot recursively enter the metadata lock.
 func resolveSnapshotMetadata(ctx context.Context, suffix string, writing bool, command ...string) (string, error) {
+	return resolveSnapshotMetadataRead(ctx, suffix, writing, nil, command...)
+}
+
+// A committed descriptor GET can share the immutable value's presence/reference
+// proof pipeline. This returns the actual native GET reply, not a value cache;
+// native key/command ACLs still execute on every load and no live row is cached.
+func (s *store) readSnapshotMetadataString(ctx context.Context, key string) (string, error) {
+	scope := snapshotOf(ctx)
+	if scope == nil || scope.store != s || scope.write {
+		return s.redis(ctx).Get(ctx, key).Result()
+	}
+	var read *goredis.StringCmd
+	physical, err := resolveSnapshotMetadataRead(ctx, strings.TrimPrefix(key, metaPrefix), false, &read, "get")
+	if err != nil {
+		return "", err
+	}
+	if read != nil {
+		return read.Result()
+	}
+	return s.redis(ctx).Get(ctx, physical).Result()
+}
+
+func resolveSnapshotMetadataRead(ctx context.Context, suffix string, writing bool, read **goredis.StringCmd, command ...string) (string, error) {
 	scope := snapshotOf(ctx)
 	s := scope.store
 	scope.metadataMu.Lock()
@@ -188,8 +218,17 @@ func resolveSnapshotMetadata(ctx context.Context, suffix string, writing bool, c
 				count := p.HLen(ctx, snapshotMetadataBucket(owner, slot))
 				fields := p.ZCard(ctx, snapshotMetadataDirectory(owner, slot))
 				entry := p.HGet(ctx, snapshotMetadataBucket(owner, slot), suffix)
-				if _, err := p.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
-					return "", err
+				_, pipelineErr := p.Exec(ctx)
+				// Missing entry is the only accepted native refusal. Inspect all
+				// proof replies and the pipeline: a joined Nil/transport failure
+				// cannot establish either a valid bucket or metadata absence.
+				if pipelineErr != nil && !(pipelineErr == goredis.Nil && entry.Err() == goredis.Nil) {
+					return "", pipelineErr
+				}
+				for _, cmd := range []goredis.Cmder{proof, count, fields} {
+					if err := cmd.Err(); err != nil {
+						return "", err
+					}
 				}
 				values := proof.Val()
 				expected, e := strconv.ParseInt(fmt.Sprint(values[0]), 10, 64)
@@ -197,12 +236,15 @@ func resolveSnapshotMetadata(ctx context.Context, suffix string, writing bool, c
 				if e != nil || r != nil || refs <= 0 || expected != count.Val() || expected != fields.Val() {
 					return "", errorf(adbc.StatusIO, "snapshot metadata bucket is incomplete (valid proof=%t, expected=%d, references=%d, entries=%d, fields=%d)", e == nil && r == nil, expected, refs, count.Val(), fields.Val())
 				}
-				m.bucketChecked[slot] = true
 				value, err = entry.Result()
+				if err != nil && err != goredis.Nil {
+					return "", err
+				}
+				m.bucketChecked[slot] = true
 			} else {
 				value, err = s.redis(ctx).HGet(ctx, snapshotMetadataBucket(owner, slot), suffix).Result()
 			}
-			if err != nil && !errors.Is(err, goredis.Nil) {
+			if err != nil && err != goredis.Nil {
 				return "", err
 			}
 			if err == nil {
@@ -241,7 +283,7 @@ func resolveSnapshotMetadata(ctx context.Context, suffix string, writing bool, c
 			}
 			source := snapshotWorkspace(valueOwner) + suffix
 			target := snapshotWorkspace(scope.id) + suffix
-			if err := once(ctx, s.redis(ctx), "EVAL", snapshotMetadataOwnValue, 10, snapshotCatalogKey, snapshotMetadataMap(scope.id), snapshotMetadataBucket(scope.id, slot), source, target, snapshotMetadataGraph, snapshotMetadataValueQueue, snapshotMetadataKeys(scope.id), snapshotDataQueue, snapshotMetadataDirectory(scope.id, slot), scope.id, scope.pin.token, slot, suffix, valueOwner).Err(); err != nil {
+			if err := once(ctx, s.redis(ctx), "FCALL", redisFunctionName(snapshotMetadataOwnValue), 10, snapshotCatalogKey, snapshotMetadataMap(scope.id), snapshotMetadataBucket(scope.id, slot), source, target, snapshotMetadataGraph, snapshotMetadataValueQueue, snapshotMetadataKeys(scope.id), snapshotDataQueue, snapshotMetadataDirectory(scope.id, slot), scope.id, scope.pin.token, slot, suffix, valueOwner).Err(); err != nil {
 				return "", err
 			}
 			bucket[suffix] = scope.id
@@ -260,8 +302,17 @@ func resolveSnapshotMetadata(ctx context.Context, suffix string, writing bool, c
 		p := s.redis(ctx).Pipeline()
 		e := p.HMGet(ctx, snapshotMetadataGraph, "e:"+key, "v:"+key)
 		exists := p.Exists(ctx, key)
-		if _, err := p.Exec(ctx); err != nil {
-			return "", wrapRedis(err, "snapshot metadata object unavailable")
+		var fetched *goredis.StringCmd
+		if read != nil && !scope.write && !writing {
+			fetched = p.Get(ctx, key)
+		}
+		_, pipelineErr := p.Exec(ctx)
+		// A new GET refusal must not mask an invalid preexisting presence/ref
+		// proof. Only its exact complete native error may defer to the proof;
+		// an unknown pipeline/hook failure still aborts immediately.
+		getOnly := fetched != nil && e.Err() == nil && exists.Err() == nil && snapshotMetadataGetErrorOnly(pipelineErr, fetched.Err())
+		if pipelineErr != nil && !getOnly {
+			return "", wrapRedis(pipelineErr, "snapshot metadata object unavailable")
 		}
 		proof := e.Val()
 		expected, err := strconv.ParseInt(fmt.Sprint(proof[0]), 10, 64)
@@ -269,9 +320,40 @@ func resolveSnapshotMetadata(ctx context.Context, suffix string, writing bool, c
 		if err != nil || referr != nil || refs <= 0 || expected != exists.Val() {
 			return "", errorf(adbc.StatusIO, "snapshot metadata object is missing or corrupt")
 		}
+		if fetched != nil && fetched.Err() != nil {
+			if fetched.Err() != goredis.Nil {
+				return "", fetched.Err()
+			}
+			if expected != 0 {
+				return "", errorf(adbc.StatusIO, "snapshot metadata object is missing or corrupt")
+			}
+		}
 		m.checked[key] = true
+		if fetched != nil {
+			*read = fetched
+		}
 	}
 	return key, nil
+}
+
+// Match only direct native replies; wrapping/joining a refusal with a
+// transport error must never turn an incomplete pipeline into a valid proof.
+func snapshotMetadataGetErrorOnly(pipelineErr, getErr error) bool {
+	if getErr == nil {
+		return false
+	}
+	if pipelineErr == goredis.Nil && getErr == goredis.Nil {
+		return true
+	}
+	outer, ok := pipelineErr.(interface {
+		error
+		RedisError()
+	})
+	inner, native := getErr.(interface {
+		error
+		RedisError()
+	})
+	return ok && native && outer.Error() == inner.Error()
 }
 
 // Root retirement detaches references atomically. Empty-reference buckets and
@@ -335,7 +417,7 @@ redis.call('HDEL',KEYS[2],'v:'..KEYS[1],'e:'..KEYS[1],'t:'..KEYS[1]);redis.call(
 `
 
 func (s *store) retireSnapshotMetadata(ctx context.Context, id string) error {
-	return once(ctx, s.client, "EVAL", snapshotMetadataRetireRoot, 4, snapshotCatalogKey, snapshotMetadataMap(id), snapshotMetadataGraph, snapshotMetadataBucketQueue, id).Err()
+	return once(ctx, s.client, "FCALL", redisFunctionName(snapshotMetadataRetireRoot), 4, snapshotCatalogKey, snapshotMetadataMap(id), snapshotMetadataGraph, snapshotMetadataBucketQueue, id).Err()
 }
 func (s *store) collectSnapshotMetadata(ctx context.Context) error {
 	ids, err := s.client.ZRange(ctx, snapshotMetadataBucketQueue, 0, 15).Result()
@@ -350,7 +432,7 @@ func (s *store) collectSnapshotMetadata(ctx context.Context) error {
 		if _, err := strconv.ParseUint(parts[1], 16, 8); err != nil {
 			return err
 		}
-		if err := once(ctx, s.client, "EVAL", snapshotMetadataCollectBucket, 5, snapshotMetadataBucket(parts[0], parts[1]), snapshotMetadataGraph, snapshotMetadataBucketQueue, snapshotMetadataValueQueue, snapshotMetadataDirectory(parts[0], parts[1]), id).Err(); err != nil {
+		if err := once(ctx, s.client, "FCALL", redisFunctionName(snapshotMetadataCollectBucket), 5, snapshotMetadataBucket(parts[0], parts[1]), snapshotMetadataGraph, snapshotMetadataBucketQueue, snapshotMetadataValueQueue, snapshotMetadataDirectory(parts[0], parts[1]), id).Err(); err != nil {
 			return err
 		}
 	}
@@ -363,7 +445,7 @@ func (s *store) collectSnapshotMetadata(ctx context.Context) error {
 		if !ok || len(rest) < 34 || rest[32] != ':' || !snapshotMetadataID(rest[:32]) {
 			return errorf(adbc.StatusIO, "invalid retiring metadata object")
 		}
-		if err := once(ctx, s.client, "EVAL", snapshotMetadataCollectValue, 5, key, snapshotMetadataGraph, snapshotMetadataValueQueue, snapshotMetadataKeys(rest[:32]), snapshotDataQueue).Err(); err != nil {
+		if err := once(ctx, s.client, "FCALL", redisFunctionName(snapshotMetadataCollectValue), 5, key, snapshotMetadataGraph, snapshotMetadataValueQueue, snapshotMetadataKeys(rest[:32]), snapshotDataQueue).Err(); err != nil {
 			return err
 		}
 	}
@@ -386,7 +468,7 @@ func (s *store) snapshotDirtyTables(ctx context.Context) ([]*tableMeta, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, wrapRedis(err, "failed to read private snapshot table descriptor")
 		}
 		var m tableMeta
 		if err := json.Unmarshal(raw, &m); err != nil || metaKey(m.Schema, m.Name) != key {
@@ -428,9 +510,9 @@ func (s *store) pruneSnapshotMetadata(ctx context.Context) error {
 	defer scope.metadataMu.Unlock()
 	for suffix := range scope.metadata.prune {
 		slot := snapshotMetadataSlot(suffix)
-		n, err := once(ctx, s.redis(ctx), "EVAL", snapshotMetadataPruneValue, 6, snapshotCatalogKey, snapshotMetadataBucket(scope.id, slot), snapshotWorkspace(scope.id)+suffix, snapshotMetadataGraph, snapshotMetadataValueQueue, snapshotMetadataDirectory(scope.id, slot), scope.id, scope.pin.token, slot, suffix).Int()
+		n, err := once(ctx, s.redis(ctx), "FCALL", redisFunctionName(snapshotMetadataPruneValue), 6, snapshotCatalogKey, snapshotMetadataBucket(scope.id, slot), snapshotWorkspace(scope.id)+suffix, snapshotMetadataGraph, snapshotMetadataValueQueue, snapshotMetadataDirectory(scope.id, slot), scope.id, scope.pin.token, slot, suffix).Int()
 		if err != nil {
-			return err
+			return wrapRedis(err, "failed to prune private snapshot metadata")
 		}
 		if n == 1 {
 			delete(scope.metadata.buckets[slot], suffix)

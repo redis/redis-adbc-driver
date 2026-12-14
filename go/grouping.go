@@ -29,8 +29,8 @@ package redis
 // when its columns and the aggregates can be pushed down, otherwise the
 // driver), returning its grouping expressions and every aggregate call. If
 // several sets run in the driver, they share one read of the rows (filtered
-// by WHERE), so a ROLLUP the index can't compute reads the table once, not
-// once per level.
+// by WHERE). An exact prefix rollup can combine aggregate states from its
+// deepest level to obtain each subtotal.
 //
 // The groups of all sets are combined (UNION ALL) into an in-memory
 // relation, one row per group, with a column for each grouping expression
@@ -294,13 +294,10 @@ func usesGrouping(sel *SelectStmt) bool {
 }
 
 func hasGrouping(e Expr) bool {
-	found := false
-	walkExpr(e, func(x Expr) {
-		if f, ok := x.(*Func); ok && f.Name == "GROUPING" {
-			found = true
-		}
+	return exprContains(e, func(x Expr) bool {
+		f, ok := x.(*Func)
+		return ok && f.Name == "GROUPING"
 	})
-	return found
 }
 
 // slotOf returns the slot of a grouping expression, or -1. Constants only
@@ -769,8 +766,25 @@ func (e *executor) runGroupingSets(ctx context.Context, plan *selectPlan, params
 			}
 		}
 		if n > 1 {
+			prefixRollup := n == len(gp.sets) && gp.canReducePrefixRollup(meta.types(), e.paramTypes)
+			if prefixRollup {
+				rows, used, err := e.reduceProjectedPrefixRollup(ctx, gp, wp, params)
+				if err != nil {
+					return nil, err
+				}
+				if used {
+					return e.runGroupingOutput(ctx, plan, rows, params)
+				}
+			}
 			if input, err = e.groupingInput(ctx, gp, wp, params); err != nil {
 				return nil, err
+			}
+			if prefixRollup {
+				rows, err := e.reducePrefixRollup(ctx, gp, input, params)
+				if err != nil {
+					return nil, err
+				}
+				return e.runGroupingOutput(ctx, plan, rows, params)
 			}
 		}
 	}
@@ -795,20 +809,26 @@ func (e *executor) runGroupingSets(ctx context.Context, plan *selectPlan, params
 		}
 		rows = append(rows, groups...)
 	}
+	return e.runGroupingOutput(ctx, plan, rows, params)
+}
+
+func (e *executor) runGroupingOutput(ctx context.Context, plan *selectPlan, rows []map[string]Value, params []Value) ([][]Value, error) {
 	meta := *plan.meta
-	meta.mem = rows
+	meta.setMem(rows)
 	over := *plan
 	over.meta, over.grouping, over.aggregate = &meta, nil, false
-	over.sel = &SelectStmt{Where: gp.having, Limit: plan.sel.Limit, Offset: plan.sel.Offset}
+	over.sel = &SelectStmt{Where: plan.grouping.having, Limit: plan.sel.Limit, Offset: plan.sel.Offset}
 	return e.runSelect(ctx, &over, params)
 }
 
 // indexable reports whether the index can compute a grouping set, by the
 // conditions of indexAggregate. That still decides: a set misjudged here is
-// computed correctly, only the slower way.
+// computed correctly, only the slower way. Flex mode never aggregates in the
+// index (#830), so there every set is a driver set and they share one read.
 func (gp *groupingPlan) indexable(e *executor, wp wherePlan, set []int) bool {
 	meta := gp.base.meta
-	if e.pushdown == PushdownNone || wp.residual != nil || wp.keys != nil || meta.isMem || len(gp.base.extraNeed) > 0 {
+	if e.store.flexEnabled() || meta.Live || len(meta.PendingCleanup) > 0 || wp.none ||
+		e.pushdown == PushdownNone || wp.residual != nil || wp.keys != nil || meta.isMem || len(gp.base.extraNeed) > 0 {
 		return false
 	}
 	indexed := func(x Expr) (columnMeta, bool) {

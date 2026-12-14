@@ -13,8 +13,9 @@
 # limitations under the License.
 
 # Integration jobs use an authenticated TLS Redis Enterprise cluster.
-# Sensitive, nightly, release and manual runs retain both architectures.
-# Both architectures matter because floating-point behavior differs.
+# Pull requests run arm64 only; nightly, release and manual runs add amd64.
+# Both architectures matter because floating-point behavior differs, so an
+# amd64-only failure appears at the latest in the next nightly run.
 name: Test
 
 on:
@@ -29,13 +30,17 @@ on:
       - scripts/ci_test_matrix.py
       - scripts/test_ci_test_matrix.py
       - scripts/test_ci_parallel_suites.py
+      - scripts/ci_go_suites.py
+      - scripts/ci_go_timings.json
+      - scripts/test_ci_go_suites.py
+      - scripts/cluster_api_known_failures.txt
+      - scripts/no_result_lifecycle.py
       - scripts/test_ci_apt_retries.py
-      - scripts/pin_adbc_scanner_source.py
-      - scripts/test_pin_adbc_scanner_source.py
+      - scripts/flex_uri_suite.py
+      - scripts/test_flex_uri_suite.py
       - scripts/test_device_staging.c
       - scripts/test_acceptance_runner.py
       - scripts/test_integration_registry.py
-      - scripts/test_candidate_tls_runner.py
       - .github/workflows/acceptance.yml
       - .github/actions/build-adbc-scanner/**
       - .github/actions/duckdb-build-cache/**
@@ -80,37 +85,51 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
+      go_matrix: ${{ steps.select.outputs.go_matrix }}
+      snapshot_matrix: ${{ steps.select.outputs.snapshot_matrix }}
+      # Empty on pull requests, which skip the Cluster API jobs (#675).
+      cluster_api_matrix: ${{ steps.select.outputs.cluster_api_matrix }}
+      cluster_api_go_matrix: ${{ steps.select.outputs.cluster_api_go_matrix }}
+      cluster_api_snapshot_matrix: ${{ steps.select.outputs.cluster_api_snapshot_matrix }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Select Redis coverage from the complete PR diff
+      - name: Select Redis coverage for the event
         id: select
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          matrix=$(python3 scripts/ci_test_matrix.py --event "$EVENT" --base "$BASE" --head "$HEAD")
+          matrix=$(python3 scripts/ci_test_matrix.py --event "$EVENT")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "$matrix" >> "$GITHUB_STEP_SUMMARY"
+          echo "go_matrix=$(python3 scripts/ci_go_suites.py matrix --coverage "$matrix" --shards 3)" >> "$GITHUB_OUTPUT"
+          echo "snapshot_matrix=$(python3 scripts/ci_go_suites.py matrix --coverage "$matrix" --shards 4)" >> "$GITHUB_OUTPUT"
+          cluster=$(python3 scripts/ci_test_matrix.py --event "$EVENT" --cluster-api)
+          if [ "$cluster" != '{"include":[]}' ]; then
+            echo "cluster_api_matrix=$cluster" >> "$GITHUB_OUTPUT"
+            echo "cluster_api_go_matrix=$(python3 scripts/ci_go_suites.py matrix --coverage "$cluster" --shards 3)" >> "$GITHUB_OUTPUT"
+            echo "cluster_api_snapshot_matrix=$(python3 scripts/ci_go_suites.py matrix --coverage "$cluster" --shards 4)" >> "$GITHUB_OUTPUT"
+          fi
 
   helpers:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
       - name: Check Ubuntu package retries
         run: python3 -m unittest discover -s scripts -p test_ci_apt_retries.py -v
-      - name: Check scanner source pin
-        run: python3 -m unittest discover -s scripts -p test_pin_adbc_scanner_source.py -v
       - name: Check CI coverage selection
         run: python3 -m unittest discover -s scripts -p test_ci_test_matrix.py -v
       - name: Check parallel CI isolation and required gates
         run: python3 -m unittest discover -s scripts -p test_ci_parallel_suites.py -v
-      - name: Check integration registry and TLS runner lifecycle
+      - name: Check complete Go shard inventories and failure handling
+        run: python3 -m unittest discover -s scripts -p test_ci_go_suites.py -v
+      - name: Check the Flex REDIS_URI suite's known-failures checker
+        run: python3 -m unittest discover -s scripts -p test_flex_uri_suite.py -v
+      - name: Check integration registry
         run: |
           python3 -m unittest discover -s scripts -p test_integration_registry.py -v
-          python3 -m unittest discover -s scripts -p test_candidate_tls_runner.py -v
       - name: Check upstream acceptance runner
         run: python3 -m unittest discover -s scripts -p test_acceptance_runner.py -v
       - name: Check cluster readiness gate
@@ -123,7 +142,7 @@ jobs:
       - name: Check native installer lifecycle and failure recovery
         run: python3 -m unittest discover -s scripts -p test_install_driver.py -v
 
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Check ClickBench loading helpers
         run: |
@@ -176,7 +195,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       # The validation suite loads go/build/libadbc_driver_redis.so.
       - name: Build
@@ -186,18 +205,6 @@ jobs:
       - name: Start authenticated TLS Redis Enterprise cluster
         working-directory: go
         run: make redis-up
-
-      # Keep packages sequential against the shared database; -v records test timings.
-      - name: Go tests
-        working-directory: go
-        run: |
-          if [[ "${{ matrix.environment }}" == oss-* ]]; then
-            # Probe actual runtime limits; a fixed positive option would bypass
-            # discovery. The test saves/restores every OSS primary's setting.
-            env -u REDIS_PARTITION_SCAN_CAP REDIS_PARTITION_CAP_TEST=1 go test -v -count=1 -p 1 -timeout=30m ./...
-          else
-            go test -v -count=1 -p 1 -timeout=30m ./...
-          fi
 
       # Preserve authorization as a required failing gate, while allowing
       # independent native/platform checks to produce evidence after a refusal.
@@ -219,6 +226,25 @@ jobs:
       - name: Owned TLS fixture management fault checks
         if: matrix.integrations
         run: go/validation/.venv/bin/python -m unittest discover -s scripts -p 'test_*partition_tls.py' -v
+
+      - name: Native no-result permissions cancellation and Close
+        if: startsWith(matrix.environment, 'software-')
+        env:
+          NO_RESULT_SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          go/validation/.venv/bin/python -c 'import subprocess,sys; subprocess.run(sys.argv[1:], timeout=300, check=True)' \
+            go/validation/.venv/bin/python scripts/no_result_lifecycle.py \
+            --driver "$PWD/go/build/libadbc_driver_redis.so" \
+            --software-api-port 19443 --software-data-port 6379 --owned-software-fixture \
+            --output "$RUNNER_TEMP/no-result-lifecycle.json"
+
+      - name: Upload sanitized no-result lifecycle evidence
+        if: always() && startsWith(matrix.environment, 'software-')
+        uses: actions/upload-artifact@v7
+        with:
+          name: no-result-lifecycle-${{ matrix.arch }}-${{ matrix.environment }}
+          path: ${{ runner.temp }}/no-result-lifecycle.json
+          if-no-files-found: warn
 
       - name: Native C Device CPU ownership and binding
         env:
@@ -331,13 +357,95 @@ jobs:
         working-directory: go
         run: make redis-down
 
-  # Independent jobs shorten the critical path without sharing a mutable DB.
-  snapshots:
-    name: linux-${{ matrix.arch }}-${{ matrix.environment }}-snapshots
+  # No shared mutable databases between jobs; package execution stays sequential.
+  bridge:
     needs: coverage
+    name: linux-${{ matrix.arch }}-${{ matrix.environment }}-bridge
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.coverage.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      # Any gofmt output or vet finding fails this required gate.
+      - name: Go formatting and vet
+        working-directory: go
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt -l lists files that need formatting:"
+            echo "$unformatted"
+            exit 1
+          fi
+          go vet ./...
+          go vet -tags driverlib ./pkg
+          # pkg/duckdb.go builds only into the DuckDB extension's archive.
+          go vet -tags driverlib,duckdb ./pkg
+      # Regenerating driver.go would drop the C handle holders and other
+      # documented local additions (#655).
+      - name: Generated C bridge matches the pinned driverbase template plus local patch
+        working-directory: go
+        run: go run ./internal/cmd/ffitemplate
+      - name: C bridge holder ownership with strict pointer checks
+        working-directory: go
+        run: env -u REDIS_URI -u REDIS_SNAPSHOT_URI GOEXPERIMENT=cgocheck2 go test -count=1 -p 1 -race -gcflags=all=-d=checkptr=2 -tags driverlib ./pkg
+
+  go_tests:
+    needs: coverage
+    name: linux-${{ matrix.arch }}-${{ matrix.environment }}-go-${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage.outputs.go_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      REDIS_PARTITION_SCAN_CAP: "2147483648"
+      SSL_CERT_DIR: /etc/ssl/certs
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Start authenticated TLS Redis Enterprise cluster
+        working-directory: go
+        run: make redis-up
+      - name: Run complete ordinary Go test shard
+        working-directory: go
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+        run: |
+          unset REDIS_SNAPSHOT_URI
+          bash software-setup.sh --exec python3 ../scripts/ci_go_suites.py run \
+            --suite ordinary --shard "$SHARD" --shards "$SHARDS" --report build/ci-ordinary.json
+      - name: Upload sanitized Go execution inventory
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-ordinary-${{ matrix.shard }}
+          path: go/build/ci-ordinary.json
+          overwrite: true
+          if-no-files-found: warn
+      - name: Redis logs on failure
+        if: failure()
+        working-directory: go
+        run: docker compose logs --no-color redis-software
+      - name: Stop test Redis
+        if: always()
+        working-directory: go
+        run: make redis-down
+
+  # Independent jobs shorten the critical path without sharing a mutable DB.
+  snapshots:
+    name: linux-${{ matrix.arch }}-${{ matrix.environment }}-snapshots-${{ matrix.shard }}
+    needs: coverage
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage.outputs.snapshot_matrix) }}
     runs-on: ${{ matrix.runner }}
     env:
       REDIS_PARTITION_SCAN_CAP: "2147483648"
@@ -360,9 +468,22 @@ jobs:
       - name: Atomic statement snapshot regressions
         if: startsWith(matrix.environment, 'software-')
         working-directory: go
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
         run: |
           export REDIS_SNAPSHOT_URI="${REDIS_URI:?verified Software fixture required}"
-          make test-software TEST_ARGS="-race -v -run Snapshot"
+          bash software-setup.sh --exec python3 ../scripts/ci_go_suites.py run \
+            --suite snapshot --shard "$SHARD" --shards "$SHARDS" --report build/ci-snapshot.json
+
+      - name: Upload sanitized snapshot execution inventory
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-snapshot-${{ matrix.shard }}
+          path: go/build/ci-snapshot.json
+          overwrite: true
+          if-no-files-found: warn
 
       - name: Redis logs on failure
         if: failure()
@@ -392,7 +513,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Build
         working-directory: go
@@ -424,51 +545,11 @@ jobs:
           ADBC_SCANNER_EXTENSION: ${{ steps.scanner.outputs.extension }}
           QUERY_FARM_TELEMETRY_OPT_OUT: '1'
           RUN_DUCKDB_TESTS: '1'
-          PREFECT_SERVER_ANALYTICS_ENABLED: 'false'
-          PREFECT_HOME: /tmp/redis-prefect-home
         run: |
           /tmp/redis-python-tests/bin/python -m pytest -q python/tests/
           for tool in pandas polars sqlalchemy pyarrow; do
             /tmp/redis-python-tests/bin/python python/scripts/check_integration_guide.py "$tool" --require-read-write
           done
-
-      - name: Ray worker datasource
-        if: matrix.arch == 'amd64' && matrix.environment == 'software-cluster'
-        env:
-          REDIS_ADBC_LIBRARY: ${{ github.workspace }}/go/build/libadbc_driver_redis.so
-          RUN_RAY_TESTS: '1'
-          REQUIRE_RAY_TLS: '1'
-          RAY_USAGE_STATS_ENABLED: '0'
-        run: |
-          uv venv --python 3.12 /tmp/redis-ray-tests
-          uv pip install --python /tmp/redis-ray-tests/bin/python './python[ray]' 'pytest>=9.1.1'
-          # The Software fixture verified this CA; require the worker trust
-          # check instead of silently skipping it with an empty db_options.
-          : "${SSL_CERT_FILE:?verified Software fixture must provide its CA}"
-          test -s "$SSL_CERT_FILE"
-          export REDIS_TLS_CA_FILE="$SSL_CERT_FILE"
-          /tmp/redis-ray-tests/bin/python -m pytest -q python/tests/test_ray_datasource.py
-
-      - name: Airflow integration
-        if: matrix.arch == 'amd64' && matrix.environment == 'software-cluster'
-        env:
-          REDIS_ADBC_LIBRARY: ${{ github.workspace }}/go/build/libadbc_driver_redis.so
-          AIRFLOW_HOME: /tmp/redis-airflow-home
-        run: |
-          uv venv --python 3.12 /tmp/redis-airflow-tests
-          uv pip install --python /tmp/redis-airflow-tests/bin/python \
-            'apache-airflow==3.3.2' './python[airflow]' pytest
-          /tmp/redis-airflow-tests/bin/python -m pytest -q python/tests/test_airflow_hook.py
-
-      - name: dlt integration on Redis Software
-        if: matrix.environment == 'software-cluster'
-        env:
-          REDIS_ADBC_LIBRARY: ${{ github.workspace }}/go/build/libadbc_driver_redis.so
-          RUNTIME__DLTHUB_TELEMETRY: 'false'
-        run: |
-          uv venv --python 3.12 /tmp/redis-dlt-tests
-          uv pip install --python /tmp/redis-dlt-tests/bin/python './python[dlt]' pytest
-          /tmp/redis-dlt-tests/bin/python -m pytest -q python/tests/test_dlt.py
 
       - name: Redis logs on failure
         if: failure()
@@ -484,33 +565,105 @@ jobs:
   # always() prevents an upstream failure/cancellation becoming a skipped gate.
   linux:
     if: always() && needs.coverage.result == 'success'
-    needs: [coverage, driver, snapshots, integrations]
+    needs: [coverage, bridge, go_tests, driver, snapshots, integrations]
     name: linux-${{ matrix.arch }}-${{ matrix.environment }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.coverage.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     steps:
+      - uses: actions/checkout@v7
       - name: Require all Linux suites
         env:
+          BRIDGE_RESULT: ${{ needs.bridge.result }}
+          GO_RESULT: ${{ needs.go_tests.result }}
           DRIVER_RESULT: ${{ needs.driver.result }}
           SNAPSHOTS_RESULT: ${{ needs.snapshots.result }}
           INTEGRATIONS_RESULT: ${{ needs.integrations.result }}
         run: |
-          for result in "$DRIVER_RESULT" "$SNAPSHOTS_RESULT" "$INTEGRATIONS_RESULT"; do
+          for result in "$BRIDGE_RESULT" "$GO_RESULT" "$DRIVER_RESULT" "$SNAPSHOTS_RESULT" "$INTEGRATIONS_RESULT"; do
             if [ "$result" != success ]; then
               echo "::error::A required Linux suite failed, was cancelled, or was skipped."
               exit 1
             fi
           done
 
-  # Keep Superset's Python 3.12 / SQLAlchemy 1.4 environment and database
-  # independent so installation and tests can overlap the driver suites.
-  superset:
-    name: linux-amd64-superset
-    runs-on: ubuntu-24.04
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-*
+          path: go-results
+          merge-multiple: false
+      - name: Verify complete disjoint shard coverage
+        run: python3 scripts/ci_go_suites.py verify --reports go-results
+
+  # The Go suite on a Redis Software OSS Cluster API database (#675):
+  # SOFTWARE_OSS_CLUSTER=1 makes make redis-up create it, with 4x QPF verified,
+  # and the driver and tests use ClusterClient. One Software node advertises
+  # every slot at 127.0.0.1:12000, so clients see a single node. Nightly,
+  # release and manual runs only. The tests listed in
+  # scripts/cluster_api_known_failures.txt must fail; any other failure, or a
+  # listed test that passes, fails the shard and its gate.
+  cluster_api_go_tests:
+    needs: coverage
+    if: needs.coverage.outputs.cluster_api_matrix != ''
+    name: linux-${{ matrix.arch }}-${{ matrix.environment }}-go-${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage.outputs.cluster_api_go_matrix) }}
+    runs-on: ${{ matrix.runner }}
     env:
+      REDIS_PARTITION_SCAN_CAP: "2147483648"
       SSL_CERT_DIR: /etc/ssl/certs
+      SOFTWARE_OSS_CLUSTER: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Start authenticated TLS Redis Enterprise OSS Cluster API database
+        working-directory: go
+        run: make redis-up
+      - name: Run complete ordinary Go test shard on the Cluster API
+        working-directory: go
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+        run: |
+          unset REDIS_SNAPSHOT_URI
+          bash software-setup.sh --exec python3 ../scripts/ci_go_suites.py run \
+            --suite ordinary --shard "$SHARD" --shards "$SHARDS" --report build/ci-ordinary.json \
+            --known-failures ../scripts/cluster_api_known_failures.txt
+      - name: Upload sanitized Go execution inventory
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-ordinary-${{ matrix.shard }}
+          path: go/build/ci-ordinary.json
+          overwrite: true
+          if-no-files-found: warn
+      - name: Redis logs on failure
+        if: failure()
+        working-directory: go
+        run: docker compose logs --no-color redis-software
+      - name: Stop test Redis
+        if: always()
+        working-directory: go
+        run: make redis-down
+
+  cluster_api_snapshots:
+    needs: coverage
+    if: needs.coverage.outputs.cluster_api_matrix != ''
+    name: linux-${{ matrix.arch }}-${{ matrix.environment }}-snapshots-${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage.outputs.cluster_api_snapshot_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      REDIS_PARTITION_SCAN_CAP: "2147483648"
+      SSL_CERT_DIR: /etc/ssl/certs
+      SOFTWARE_OSS_CLUSTER: "1"
+      # Set only for the owned fixture verified by make redis-up below.
       REDIS_RETAINED_CONTROL_PERSISTENCE: guaranteed
     steps:
       - uses: actions/checkout@v7
@@ -518,33 +671,66 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - uses: astral-sh/setup-uv@v10.2.0
-
-      - name: Build
-        working-directory: go
-        run: make build
-
-      - name: Start authenticated TLS Redis Enterprise cluster
+      - name: Start authenticated TLS Redis Enterprise OSS Cluster API database
         working-directory: go
         run: make redis-up
-
-      - name: Superset integration
+      # These tests reset their database, which this job owns.
+      - name: Atomic statement snapshot regressions on the Cluster API
+        working-directory: go
         env:
-          REDIS_ADBC_LIBRARY: ${{ github.workspace }}/go/build/libadbc_driver_redis.so
-          RUN_SUPERSET_TESTS: '1'
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
         run: |
-          uv venv --python 3.12 /tmp/redis-superset-tests
-          # Superset 6.1 needs Python 3.12 and SQLAlchemy 1.4; keep it isolated.
-          uv pip install --python /tmp/redis-superset-tests/bin/python \
-            './python[superset]' 'pytest>=9.1.1'
-          /tmp/redis-superset-tests/bin/python -m pytest -q python/tests/test_sqlalchemy.py python/tests/test_superset.py
-
+          export REDIS_SNAPSHOT_URI="${REDIS_URI:?verified Software fixture required}"
+          bash software-setup.sh --exec python3 ../scripts/ci_go_suites.py run \
+            --suite snapshot --shard "$SHARD" --shards "$SHARDS" --report build/ci-snapshot.json \
+            --known-failures ../scripts/cluster_api_known_failures.txt
+      - name: Upload sanitized snapshot execution inventory
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-snapshot-${{ matrix.shard }}
+          path: go/build/ci-snapshot.json
+          overwrite: true
+          if-no-files-found: warn
       - name: Redis logs on failure
         if: failure()
         working-directory: go
         run: docker compose logs --no-color redis-software
-
       - name: Stop test Redis
         if: always()
         working-directory: go
-        run: docker compose down
+        run: make redis-down
+
+  linux_cluster_api:
+    if: always() && needs.coverage.result == 'success' && needs.coverage.outputs.cluster_api_matrix != ''
+    needs: [coverage, cluster_api_go_tests, cluster_api_snapshots]
+    name: linux-${{ matrix.arch }}-${{ matrix.environment }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage.outputs.cluster_api_matrix) }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require both Cluster API suites
+        env:
+          GO_RESULT: ${{ needs.cluster_api_go_tests.result }}
+          SNAPSHOTS_RESULT: ${{ needs.cluster_api_snapshots.result }}
+        run: |
+          for result in "$GO_RESULT" "$SNAPSHOTS_RESULT"; do
+            if [ "$result" != success ]; then
+              echo "::error::A Cluster API suite failed, was cancelled, or was skipped."
+              exit 1
+            fi
+          done
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: go-tests-${{ matrix.arch }}-${{ matrix.environment }}-*
+          path: go-results
+          merge-multiple: false
+      - name: Verify complete disjoint shard coverage and the known failures
+        run: |
+          python3 scripts/ci_go_suites.py verify --reports go-results \
+            --known-failures scripts/cluster_api_known_failures.txt
+
+  # Framework adapters are tested in Redislabs-Solution-Architects/redis-adbc-integrations.

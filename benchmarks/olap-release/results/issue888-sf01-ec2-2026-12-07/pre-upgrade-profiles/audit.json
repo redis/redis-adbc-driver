@@ -1,0 +1,41 @@
+{
+  "driver_source_commit": "48a639b6b1800caeae59500f57fc1465cc1024cf",
+  "pre_upgrade_profile_executions": 12,
+  "primary_profile_executions_counted_separately": 24,
+  "total_physical_profile_executions": 36,
+  "control_profiles_reused_for_validation_not_new_executions": true,
+  "checks": [
+    {
+      "suite": "tpch",
+      "query": "1",
+      "pre_upgrade_profile_executions": 3,
+      "exact_primary_control_typed_result_matched": true,
+      "native_query_hash_and_row_count_matched": true,
+      "profile_binary_sha256": "d7671dbafbaf74f488a43d8e16d53c4302406ad828b316830408d804cd1a0373"
+    },
+    {
+      "suite": "tpch",
+      "query": "9",
+      "pre_upgrade_profile_executions": 3,
+      "exact_primary_control_typed_result_matched": true,
+      "native_query_hash_and_row_count_matched": true,
+      "profile_binary_sha256": "d7671dbafbaf74f488a43d8e16d53c4302406ad828b316830408d804cd1a0373"
+    },
+    {
+      "suite": "tpcds",
+      "query": "4",
+      "pre_upgrade_profile_executions": 3,
+      "exact_primary_control_typed_result_matched": true,
+      "native_query_hash_and_row_count_matched": true,
+      "profile_binary_sha256": "d7671dbafbaf74f488a43d8e16d53c4302406ad828b316830408d804cd1a0373"
+    },
+    {
+      "suite": "tpcds",
+      "query": "76",
+      "pre_upgrade_profile_executions": 3,
+      "exact_primary_control_typed_result_matched": true,
+      "native_query_hash_and_row_count_matched": true,
+      "profile_binary_sha256": "d7671dbafbaf74f488a43d8e16d53c4302406ad828b316830408d804cd1a0373"
+    }
+  ]
+}

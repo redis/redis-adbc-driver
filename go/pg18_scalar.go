@@ -16,17 +16,18 @@ import (
 
 func pg18ScalarType(name string, args []ColType) (ColType, bool) {
 	switch name {
-	case "FORMAT":
+	case "FORMAT", "NORMALIZE", "UNISTR":
 		return typeString, true
-	case "SCALE":
+	case "SCALE", "MIN_SCALE":
 		return typeInt32, true
 	case "TO_NUMBER":
 		return decimalType(76, 16), true
-	case "DIV":
+	case "DIV", "FACTORIAL":
 		return decimalType(76, 0), true
 	case "GCD", "LCM":
 		if len(args) >= 2 {
-			return commonType(args[0], args[1]), true
+			t, _, _ := gcdLCMTypes(&Func{Name: name}, args)
+			return t, true
 		}
 		return typeInt32, true
 	case "TRIM_SCALE":
@@ -44,7 +45,7 @@ func pg18ScalarType(name string, args []ColType) (ColType, bool) {
 		return args[0], true
 	case "PG_INPUT_ERROR_INFO":
 		return inputErrorType(), true
-	case "__OVERLAPS", "PG_INPUT_IS_VALID", "ISFINITE":
+	case "__OVERLAPS", "PG_INPUT_IS_VALID", "ISFINITE", "IS_NORMALIZED":
 		return typeBool, true
 	case "CHR", "TRANSLATE", "ENCODE", "QUOTE_LITERAL", "QUOTE_NULLABLE":
 		return typeString, true
@@ -62,6 +63,31 @@ func pg18ScalarType(name string, args []ColType) (ColType, bool) {
 
 func pg18Scalar(f *Func, args []Value, z tzZone) (Value, error) {
 	typ, _ := pg18ScalarType(f.Name, argTypes(args))
+	if gcdLCMFunction(f.Name) {
+		var targets []ColType
+		var err error
+		typ, targets, err = gcdLCMTypes(f, argTypes(args))
+		if err != nil {
+			return Value{}, err
+		}
+		converted := make([]Value, len(args))
+		for i, arg := range args {
+			converted[i], err = coerceIn(arg, targets[i], z)
+			if err != nil {
+				return Value{}, err
+			}
+		}
+		args = converted
+	}
+	if unicodeFunction(f.Name) {
+		return pgUnicode(f, args)
+	}
+	if f.Name == "FACTORIAL" {
+		return pgFactorial(f, args[0], z)
+	}
+	if f.Name == "MIN_SCALE" {
+		return pgMinScale(f, args[0])
+	}
 	if f.Name == "__OVERLAPS" {
 		return pgOverlaps(f, args, z)
 	}
@@ -122,6 +148,28 @@ func pg18Scalar(f *Func, args []Value, z tzZone) (Value, error) {
 		}
 		return decimalValue(n.Quo(n, d), 76, 0), nil
 	case "GCD", "LCM":
+		if typ.Kind == KindDecimal {
+			a, as, aok := asDecimal(args[0])
+			b, bs, bok := asDecimal(args[1])
+			if !aok || !bok || !(args[0].T.Kind.isInteger() || args[0].T.Kind == KindDecimal) ||
+				!(args[1].T.Kind.isInteger() || args[1].T.Kind == KindDecimal) {
+				return Value{}, noSuchFunction(f.Name, false, argTypes(args))
+			}
+			// Rescaling copies each coefficient; the caller's values may be
+			// shared by other expressions or retained Arrow batches.
+			a = rescaleDecimal(a, as, typ.Scale)
+			b = rescaleDecimal(b, bs, typ.Scale)
+			v := new(big.Int).GCD(nil, nil, a, b)
+			if f.Name == "LCM" && v.Sign() != 0 {
+				v.Quo(a, v)
+				v.Mul(v, b)
+				v.Abs(v)
+			}
+			if decimalDigits(v) > typ.Precision {
+				return Value{}, stateErr(stateNumericRange, "numeric gcd/lcm result exceeds 76 digits")
+			}
+			return decimalValue(v, typ.Precision, typ.Scale), nil
+		}
 		if !typ.Kind.isInteger() {
 			return Value{}, stateErr(stateUndefinedFunction, "non-integer gcd/lcm is not supported")
 		}

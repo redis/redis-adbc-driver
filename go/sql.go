@@ -92,6 +92,9 @@ type Subquery struct {
 	outerUses int
 	// semi is set when the subquery runs as a semi-join (see semijoin.go).
 	semi *semiJoin
+	// scalar is set when a correlated scalar aggregate can be answered for
+	// many outer keys at once (see scalar_probe.go).
+	scalar *scalarProbe
 }
 
 type SubqueryKind int
@@ -146,6 +149,17 @@ type Binary struct {
 	// rows themselves (compareExpr): their records are compared, and rows of
 	// different lengths are an error only when evaluated, as in Postgres.
 	nested bool
+	// keyDemand marks the root OR of a streamed join's fact key demand
+	// (starFactDimensionDemand). With Flex its union may exceed
+	// maxUnionTerms, up to flexDemandTerms, or flexDemandTermsMax for a
+	// large fact (flexFactDemandLimit, unionTerm), or flexKeyTagTermsMax
+	// on a column with a TAG key mirror (keyTagUnionQuery).
+	keyDemand bool
+	// ramFactDemand opts this proven selective star demand into the larger RAM budget.
+	ramFactDemand   bool
+	starRangeDemand bool // one exact bound from a prepared inner dimension
+	// A bounded local join predicate can push literal unions inside its arms.
+	localJoinDisjunction bool
 }
 type IsNull struct {
 	X   Expr
@@ -494,7 +508,8 @@ type ColumnDef struct {
 	// PrimaryKeys are the column's PRIMARY KEY constraints, each of the
 	// column alone (more than one is an error; ADD COLUMN only: CREATE TABLE
 	// moves them to CreateTableStmt.PrimaryKeys).
-	PrimaryKeys []KeyDef
+	PrimaryKeys  []KeyDef
+	Declarations []DeclarationDef
 }
 
 // CheckDef is a CHECK constraint: its CONSTRAINT name ("" if it has none),
@@ -510,6 +525,15 @@ type CheckDef struct {
 type KeyDef struct {
 	Name    string
 	Columns []string
+}
+
+// DeclarationDef describes UNIQUE or FOREIGN KEY metadata; it does not enforce integrity.
+type DeclarationDef struct {
+	Name             string
+	Kind             string
+	Columns          []string
+	Reference        TableName
+	ReferenceColumns []string
 }
 
 type AlterAction int
@@ -555,11 +579,11 @@ type AlterCmd struct {
 	UsingText         string
 	IfColumnExists    bool
 	IfColumnNotExists bool
-	// Check is the CHECK of ADD CONSTRAINT, and Key its PRIMARY KEY (both
-	// nil for the UNIQUE and FOREIGN KEY constraints, which are accepted and
-	// ignored). Constraint is the name DROP CONSTRAINT drops.
+	// Check, Key and Declaration describe ADD CONSTRAINT. Constraint is the
+	// name DROP CONSTRAINT drops.
 	Check              *CheckDef
 	Key                *KeyDef
+	Declaration        *DeclarationDef
 	Constraint         string
 	IfConstraintExists bool
 }
@@ -576,11 +600,22 @@ type CreateTableStmt struct {
 	Checks []CheckDef
 	// PrimaryKeys are the PRIMARY KEY constraints, column and table ones, in
 	// the order written (more than one is an error).
-	PrimaryKeys []KeyDef
+	PrimaryKeys  []KeyDef
+	Declarations []DeclarationDef
 	// AsSelect is set for CREATE TABLE … AS SELECT.
 	AsSelect *SelectStmt
 	// Comment is the text of a table-level COMMENT [=] 'text' clause.
 	Comment string
+	// Options are WITH (name = value, …) storage parameters, in order. Only
+	// live tables accept any (prefix); managed tables refuse them.
+	Options []StorageOption
+}
+
+// StorageOption is one WITH (name = value) storage parameter. Name is
+// lowercased; Value is the string, number or identifier text as written.
+type StorageOption struct {
+	Name  string
+	Value string
 }
 
 type DropPartitionResultStmt struct {
@@ -681,6 +716,12 @@ type CreateSchemaStmt struct {
 	IfNotExists bool
 }
 
+// AlterSchemaStmt is ALTER SCHEMA name RENAME TO new_name.
+type AlterSchemaStmt struct {
+	Name    string
+	NewName string
+}
+
 type DropSchemaStmt struct {
 	Name     string
 	IfExists bool
@@ -726,6 +767,7 @@ func (*DeleteStmt) stmtNode()       {}
 func (*MergeStmt) stmtNode()        {}
 func (*CreateSchemaStmt) stmtNode() {}
 func (*DropSchemaStmt) stmtNode()   {}
+func (*AlterSchemaStmt) stmtNode()  {}
 func (*CreateViewStmt) stmtNode()   {}
 func (*DropViewStmt) stmtNode()     {}
 func (*TruncateStmt) stmtNode()     {}
@@ -998,11 +1040,14 @@ func lexQuoted(s string, q byte) (string, int, error) {
 // ---- parser ----
 
 type parser struct {
-	src       string
-	toks      []token
-	pos       int
-	numParams int
-	nextParam int
+	// restrictedExpr selects PostgreSQL b_expr for column DEFAULT clauses.
+	// Nested expression entry points (parentheses, calls, CASE) use a_expr.
+	restrictedExpr bool
+	src            string
+	toks           []token
+	pos            int
+	numParams      int
+	nextParam      int
 	// refs, when set, collects where each column reference is written (for
 	// CHECK expressions, see check.go).
 	refs *[]refSpan
@@ -1094,6 +1139,11 @@ func (p *parser) expectKeyword(kws ...string) error {
 		return syntaxErr("expected %s near %q", strings.Join(kws, " "), p.peek().text)
 	}
 	return nil
+}
+
+func (p *parser) isOpAt(n int, op string) bool {
+	t := p.peekAt(n)
+	return t.kind == tokOp && t.text == op
 }
 
 func (p *parser) isOp(op string) bool {
@@ -2006,18 +2056,6 @@ func (p *parser) parseFromList() ([]JoinClause, error) {
 	}
 }
 
-func (p *parser) parseCount() (int64, error) {
-	t := p.next()
-	if t.kind != tokNumber {
-		return 0, syntaxErr("expected a number near %q", t.text)
-	}
-	n, err := strconv.ParseInt(t.text, 10, 64)
-	if err != nil || n < 0 {
-		return 0, syntaxErr("invalid count %q", t.text)
-	}
-	return n, nil
-}
-
 func (p *parser) parseInsert() (Stmt, error) {
 	if err := p.expectKeyword("INSERT", "INTO"); err != nil {
 		return nil, err
@@ -2102,9 +2140,18 @@ func (p *parser) parseValue() (Expr, error) {
 
 // parseDefault parses the expression of a DEFAULT clause and returns it with
 // its source text.
-func (p *parser) parseDefault() (Expr, string, error) {
+func (p *parser) parseDefault(restricted bool) (Expr, string, error) {
 	start := p.peek().pos
-	e, err := p.parseExpr()
+	saved := p.restrictedExpr
+	p.restrictedExpr = restricted
+	var e Expr
+	var err error
+	if restricted {
+		e, err = p.parseComparison()
+	} else {
+		e, err = p.parseExpr()
+	}
+	p.restrictedExpr = saved
 	if err != nil {
 		return nil, "", err
 	}
@@ -2154,6 +2201,12 @@ func parseTypeText(src string) (ColType, error) {
 func (p *parser) parseCreate() (Stmt, error) {
 	if err := p.expectKeyword("CREATE"); err != nil {
 		return nil, err
+	}
+	if p.acceptKeyword("DATABASE") || p.acceptKeyword("CATALOG") {
+		st := &CreateCatalogStmt{IfNotExists: p.acceptKeyword("IF", "NOT", "EXISTS")}
+		name, err := p.parseIdent()
+		st.Name = name
+		return st, err
 	}
 	if p.acceptKeyword("SEQUENCE") {
 		return p.parseSequence("CREATE")
@@ -2228,6 +2281,14 @@ func (p *parser) parseCreate() (Stmt, error) {
 		return nil, err
 	}
 	st.Table = t
+	if p.isKeyword("WITH") && p.isOpAt(1, "(") {
+		if st.Options, err = p.parseStorageOptions(); err != nil {
+			return nil, err
+		}
+		if !p.isKeyword("AS") {
+			return nil, syntaxErr("expected AS after WITH (…) in CREATE TABLE")
+		}
+	}
 	if p.acceptKeyword("AS") {
 		parens := p.acceptOp("(")
 		sel, err := p.parseSelect()
@@ -2247,9 +2308,12 @@ func (p *parser) parseCreate() (Stmt, error) {
 	}
 	for {
 		if p.isTableConstraint() {
-			chk, key, err := p.parseTableConstraint(false)
+			chk, key, declaration, err := p.parseTableConstraint(false)
 			if err != nil {
 				return nil, err
+			}
+			if declaration != nil {
+				st.Declarations = append(st.Declarations, *declaration)
 			}
 			if chk != nil {
 				st.Checks = append(st.Checks, *chk)
@@ -2264,6 +2328,8 @@ func (p *parser) parseCreate() (Stmt, error) {
 			}
 			st.Checks = append(st.Checks, col.Checks...)
 			st.PrimaryKeys = append(st.PrimaryKeys, col.PrimaryKeys...)
+			st.Declarations = append(st.Declarations, col.Declarations...)
+			col.Declarations = nil
 			col.Checks, col.PrimaryKeys = nil, nil
 			st.Columns = append(st.Columns, col)
 		}
@@ -2274,6 +2340,11 @@ func (p *parser) parseCreate() (Stmt, error) {
 	if err := p.expectOp(")"); err != nil {
 		return nil, err
 	}
+	if p.isKeyword("WITH") && p.isOpAt(1, "(") {
+		if st.Options, err = p.parseStorageOptions(); err != nil {
+			return nil, err
+		}
+	}
 	// A table comment, MySQL / Snowflake style.
 	if p.acceptKeyword("COMMENT") {
 		p.acceptOp("=")
@@ -2282,6 +2353,39 @@ func (p *parser) parseCreate() (Stmt, error) {
 		}
 	}
 	return st, nil
+}
+
+// parseStorageOptions parses WITH (name [= value] [, …]) after CREATE TABLE.
+func (p *parser) parseStorageOptions() ([]StorageOption, error) {
+	if err := p.expectKeyword("WITH"); err != nil {
+		return nil, err
+	}
+	if err := p.expectOp("("); err != nil {
+		return nil, err
+	}
+	var out []StorageOption
+	for {
+		name, err := p.parseIdent()
+		if err != nil {
+			return nil, err
+		}
+		opt := StorageOption{Name: strings.ToLower(name)}
+		if p.acceptOp("=") {
+			t := p.peek()
+			switch t.kind {
+			case tokString, tokNumber, tokIdent:
+				opt.Value = t.text
+				p.pos++
+			default:
+				return nil, syntaxErr("expected a value for storage parameter %q", name)
+			}
+		}
+		out = append(out, opt)
+		if !p.acceptOp(",") {
+			break
+		}
+	}
+	return out, p.expectOp(")")
 }
 
 // parseCommentText parses the string of a COMMENT clause in CREATE TABLE.
@@ -2301,37 +2405,33 @@ func (p *parser) isTableConstraint() bool {
 		p.isKeyword("FOREIGN") || p.isKeyword("CHECK")
 }
 
-// parseTableConstraint parses a table constraint: `[CONSTRAINT name] CHECK
-// (expr)`, `[CONSTRAINT name] PRIMARY KEY (cols)`, or one of the UNIQUE and
-// FOREIGN KEY constraints, which are accepted and ignored. After PRIMARY
-// KEY's columns, and in place of the others, everything up to the next ','
-// or ')' (in ALTER TABLE … ADD, the end of the statement) is skipped: index
-// parameters (INCLUDE, WITH, USING INDEX TABLESPACE) and DEFERRABLE mean
-// nothing here. It returns the CHECK or the PRIMARY KEY, or neither.
-func (p *parser) parseTableConstraint(inAlter bool) (*CheckDef, *KeyDef, error) {
+// parseTableConstraint parses CHECK, PRIMARY KEY and declaration-only UNIQUE
+// and FOREIGN KEY constraints. Index parameters and deferral clauses are
+// skipped and do not change enforcement. EXCLUDE remains ignored.
+func (p *parser) parseTableConstraint(inAlter bool) (*CheckDef, *KeyDef, *DeclarationDef, error) {
 	name := ""
 	if p.acceptKeyword("CONSTRAINT") {
 		var err error
 		if name, err = p.parseIdent(); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if !p.isKeyword("CHECK") && !p.isKeyword("PRIMARY") && !p.isKeyword("UNIQUE") &&
 			!p.isKeyword("FOREIGN") && !p.isKeyword("EXCLUDE") {
-			return nil, nil, syntaxErr("expected a constraint after CONSTRAINT %s near %q", name, p.peek().text)
+			return nil, nil, nil, syntaxErr("expected a constraint after CONSTRAINT %s near %q", name, p.peek().text)
 		}
 	}
 	if p.acceptKeyword("PRIMARY", "KEY") {
 		key := &KeyDef{Name: name}
 		if err := p.expectOp("("); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if p.isOp(")") {
-			return nil, nil, pgSyntaxErr(")")
+			return nil, nil, nil, pgSyntaxErr(")")
 		}
 		for {
 			c, err := p.parseIdent()
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			key.Columns = append(key.Columns, c)
 			if !p.acceptOp(",") {
@@ -2339,27 +2439,48 @@ func (p *parser) parseTableConstraint(inAlter bool) (*CheckDef, *KeyDef, error) 
 			}
 		}
 		if err := p.expectOp(")"); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		return nil, key, p.skipBalanced(inAlter)
+		return nil, key, nil, p.skipBalanced(inAlter)
+	}
+	if p.isKeyword("UNIQUE") || p.isKeyword("FOREIGN") {
+		d := &DeclarationDef{Name: name, Kind: "UNIQUE"}
+		if p.acceptKeyword("FOREIGN", "KEY") {
+			d.Kind = "FOREIGN KEY"
+		} else {
+			p.acceptKeyword("UNIQUE")
+		}
+		var err error
+		if d.Columns, err = p.parseConstraintColumns(); err != nil {
+			return nil, nil, nil, err
+		}
+		if d.Kind == "FOREIGN KEY" {
+			if err = p.expectKeyword("REFERENCES"); err != nil {
+				return nil, nil, nil, err
+			}
+			if d.Reference, d.ReferenceColumns, err = p.parseReferenceDefinition(len(d.Columns)); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+		return nil, nil, d, p.skipBalanced(inAlter)
 	}
 	if !p.acceptKeyword("CHECK") {
-		return nil, nil, p.skipBalanced(inAlter)
+		return nil, nil, nil, p.skipBalanced(inAlter)
 	}
 	chk, err := p.parseCheck(name)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// Postgres's NO INHERIT and NOT VALID (which CREATE TABLE ignores) mean
 	// nothing here.
 	for p.acceptKeyword("NO", "INHERIT") || p.acceptKeyword("NOT", "VALID") {
 	}
-	return &chk, nil, nil
+	return &chk, nil, nil, nil
 }
 
 // parseColumnDef parses `name TYPE [constraint …]`, where each constraint
-// may be named with CONSTRAINT name. UNIQUE and REFERENCES are accepted and
-// ignored.
+// may be named with CONSTRAINT name. UNIQUE and REFERENCES retain declaration
+// metadata without enforcing integrity.
 func (p *parser) parseColumnDef() (ColumnDef, error) {
 	name, err := p.parseIdent()
 	if err != nil {
@@ -2389,13 +2510,6 @@ func (p *parser) parseColumnDef() (ColumnDef, error) {
 		return ColumnDef{}, &sqlError{msg: fmt.Sprintf("column %q has pseudo-type record", name), state: stateTableDefinition}
 	}
 	col := ColumnDef{Name: name, Type: ct, Serial: serial}
-	if p.acceptKeyword("COLLATE") {
-		coll, err := p.parseCollationName()
-		if err != nil {
-			return ColumnDef{}, err
-		}
-		col.Type.Collation = coll
-	}
 	for {
 		named, constraint := "", false
 		if p.acceptKeyword("CONSTRAINT") {
@@ -2405,6 +2519,15 @@ func (p *parser) parseColumnDef() (ColumnDef, error) {
 			constraint = true
 		}
 		switch {
+		case !constraint && p.acceptKeyword("COLLATE"):
+			if col.Type.Collation != "" {
+				return ColumnDef{}, syntaxErr("multiple COLLATE clauses")
+			}
+			coll, err := p.parseCollationName()
+			if err != nil {
+				return ColumnDef{}, err
+			}
+			col.Type.Collation = coll
 		case p.acceptKeyword("GENERATED"):
 			if col.Identity != "" || col.Serial {
 				return ColumnDef{}, syntaxErr("multiple identity specifications")
@@ -2426,15 +2549,18 @@ func (p *parser) parseColumnDef() (ColumnDef, error) {
 		case p.acceptKeyword("PRIMARY", "KEY"):
 			col.PrimaryKeys = append(col.PrimaryKeys, KeyDef{Name: named, Columns: []string{name}})
 		case p.acceptKeyword("UNIQUE"):
+			col.Declarations = append(col.Declarations, DeclarationDef{Name: named, Kind: "UNIQUE", Columns: []string{name}})
 		case p.acceptKeyword("REFERENCES"):
-			if err := p.parseReferences(); err != nil {
+			ref, cols, err := p.parseReferenceDefinition(1)
+			if err != nil {
 				return ColumnDef{}, err
 			}
+			col.Declarations = append(col.Declarations, DeclarationDef{Name: named, Kind: "FOREIGN KEY", Columns: []string{name}, Reference: ref, ReferenceColumns: cols})
 		case p.acceptKeyword("DEFAULT"):
 			if col.Default != nil {
 				return ColumnDef{}, &sqlError{msg: fmt.Sprintf("multiple default values specified for column %q", name)}
 			}
-			if col.Default, col.DefaultText, err = p.parseDefault(); err != nil {
+			if col.Default, col.DefaultText, err = p.parseDefault(true); err != nil {
 				return ColumnDef{}, err
 			}
 		case constraint:
@@ -2482,40 +2608,53 @@ func (p *parser) parseCheck(name string) (CheckDef, error) {
 	return CheckDef{Name: name, Expr: x, Text: text}, nil
 }
 
-// parseReferences parses what follows REFERENCES in a column definition:
-// t [(column)] [MATCH {FULL | PARTIAL | SIMPLE}] [ON DELETE action] [ON
-// UPDATE action], as in Postgres. Foreign keys aren't enforced, so nothing
-// is kept, and the table needn't exist.
-func (p *parser) parseReferences() error {
-	if _, err := p.parseTableName(); err != nil {
-		return err
+// parseConstraintColumns parses an ordered, nonempty column list.
+func (p *parser) parseConstraintColumns() ([]string, error) {
+	if err := p.expectOp("("); err != nil {
+		return nil, err
 	}
-	if p.acceptOp("(") {
-		n := 0
-		for {
-			if _, err := p.parseIdent(); err != nil {
-				return err
-			}
-			n++
-			if !p.acceptOp(",") {
-				break
-			}
+	var cols []string
+	for {
+		name, err := p.parseIdent()
+		if err != nil {
+			return nil, err
 		}
-		if err := p.expectOp(")"); err != nil {
-			return err
+		cols = append(cols, name)
+		if !p.acceptOp(",") {
+			break
 		}
-		if n != 1 {
-			return &sqlError{msg: "number of referencing and referenced columns for foreign key disagree"}
+	}
+	if err := p.expectOp(")"); err != nil {
+		return nil, err
+	}
+	return cols, nil
+}
+
+// parseReferenceDefinition retains the ordered target while accepting
+// referential actions without enforcing them. Target existence is not required.
+func (p *parser) parseReferenceDefinition(count int) (TableName, []string, error) {
+	ref, err := p.parseTableName()
+	if err != nil {
+		return TableName{}, nil, err
+	}
+	var cols []string
+	if p.isOp("(") {
+		cols, err = p.parseConstraintColumns()
+		if err != nil {
+			return TableName{}, nil, err
+		}
+		if len(cols) != count {
+			return TableName{}, nil, &sqlError{msg: "number of referencing and referenced columns for foreign key disagree"}
 		}
 	}
 	if p.acceptKeyword("MATCH") && !p.acceptKeyword("FULL") && !p.acceptKeyword("PARTIAL") && !p.acceptKeyword("SIMPLE") {
-		return syntaxErr("expected FULL, PARTIAL or SIMPLE after MATCH near %q", p.peek().text)
+		return TableName{}, nil, syntaxErr("expected FULL, PARTIAL or SIMPLE after MATCH near %q", p.peek().text)
 	}
 	seen := map[string]bool{}
 	for p.isKeyword("ON") && (p.isKeywordAt(1, "DELETE") || p.isKeywordAt(1, "UPDATE")) {
 		event := strings.ToUpper(p.peekAt(1).text)
 		if seen[event] {
-			return syntaxErr("ON %s specified more than once", event)
+			return TableName{}, nil, syntaxErr("ON %s specified more than once", event)
 		}
 		seen[event] = true
 		p.pos += 2
@@ -2526,21 +2665,21 @@ func (p *parser) parseReferences() error {
 			if p.acceptOp("(") {
 				for {
 					if _, err := p.parseIdent(); err != nil {
-						return err
+						return TableName{}, nil, err
 					}
 					if !p.acceptOp(",") {
 						break
 					}
 				}
 				if err := p.expectOp(")"); err != nil {
-					return err
+					return TableName{}, nil, err
 				}
 			}
 		default:
-			return syntaxErr("expected NO ACTION, RESTRICT, CASCADE, SET NULL or SET DEFAULT near %q", p.peek().text)
+			return TableName{}, nil, syntaxErr("expected NO ACTION, RESTRICT, CASCADE, SET NULL or SET DEFAULT near %q", p.peek().text)
 		}
 	}
-	return nil
+	return ref, cols, nil
 }
 
 // parseAlter parses ALTER TABLE [IF EXISTS] t followed by RENAME TO u, by
@@ -2558,6 +2697,20 @@ func (p *parser) parseAlter() (Stmt, error) {
 	}
 	if p.acceptKeyword("MATERIALIZED") {
 		return p.parseRenameMatView()
+	}
+	if p.acceptKeyword("SCHEMA") {
+		name, err := p.parseIdent()
+		if err != nil {
+			return nil, err
+		}
+		if !p.acceptKeyword("RENAME", "TO") {
+			return nil, &sqlError{msg: "ALTER SCHEMA supports only RENAME TO", state: stateFeatureNotSupported}
+		}
+		newName, err := p.parseIdent()
+		if err != nil {
+			return nil, err
+		}
+		return &AlterSchemaStmt{Name: name, NewName: newName}, nil
 	}
 	st := &AlterTableStmt{}
 	if p.acceptKeyword("VIEW") {
@@ -2647,7 +2800,7 @@ func (p *parser) parseAlterCmd(view bool) (AlterCmd, error) {
 	switch {
 	case p.acceptKeyword("ADD"):
 		if p.isTableConstraint() {
-			if cmd.Check, cmd.Key, err = p.parseTableConstraint(true); err != nil {
+			if cmd.Check, cmd.Key, cmd.Declaration, err = p.parseTableConstraint(true); err != nil {
 				return cmd, err
 			}
 			cmd.Action = AlterAddConstraint
@@ -2706,7 +2859,7 @@ func (p *parser) parseAlterCmd(view bool) (AlterCmd, error) {
 				return cmd, err
 			}
 		case p.acceptKeyword("SET", "DEFAULT"):
-			if cmd.Def.Default, cmd.Def.DefaultText, err = p.parseDefault(); err != nil {
+			if cmd.Def.Default, cmd.Def.DefaultText, err = p.parseDefault(false); err != nil {
 				return cmd, err
 			}
 			cmd.Action = AlterSetDefault
@@ -2799,6 +2952,13 @@ func (p *parser) skipBalanced(toEnd bool) error {
 func (p *parser) parseDrop() (Stmt, error) {
 	if err := p.expectKeyword("DROP"); err != nil {
 		return nil, err
+	}
+	if p.acceptKeyword("DATABASE") || p.acceptKeyword("CATALOG") {
+		st := &DropCatalogStmt{IfExists: p.acceptKeyword("IF", "EXISTS")}
+		name, err := p.parseIdent()
+		st.Name = name
+		st.Cascade = p.parseDropBehavior()
+		return st, err
 	}
 	if p.acceptKeyword("SEQUENCE") {
 		return p.parseSequence("DROP")
@@ -3576,7 +3736,12 @@ func (p *parser) parseCase() (Expr, error) {
 	return c, nil
 }
 
-func (p *parser) parseExpr() (Expr, error) { return p.parseOr() }
+func (p *parser) parseExpr() (Expr, error) {
+	saved := p.restrictedExpr
+	p.restrictedExpr = false
+	defer func() { p.restrictedExpr = saved }()
+	return p.parseOr()
+}
 
 func (p *parser) parseOr() (Expr, error) {
 	l, err := p.parseAnd()
@@ -3651,6 +3816,11 @@ func (p *parser) parseComparison() (Expr, error) {
 				continue
 			}
 		}
+		// b_expr permits symbolic comparisons and IS [NOT] DISTINCT FROM,
+		// but no other supported boolean keyword operators.
+		if p.restrictedExpr && !(p.isKeyword("IS") && (p.isKeywordAt(1, "DISTINCT") || (p.isKeywordAt(1, "NOT") && p.isKeywordAt(2, "DISTINCT")))) {
+			return l, nil
+		}
 		if p.isKeyword("ISNULL") || p.isKeyword("NOTNULL") {
 			l = isNullExpr(l, strings.EqualFold(p.next().text, "NOTNULL"))
 			continue
@@ -3660,6 +3830,20 @@ func (p *parser) parseComparison() (Expr, error) {
 			if p.isKeyword("TRUE") || p.isKeyword("FALSE") || p.isKeyword("UNKNOWN") {
 				op := "IS " + strings.ToUpper(p.next().text)
 				l = &Unary{Op: op, X: l}
+				if not {
+					l = &Unary{Op: "NOT", X: l}
+				}
+				continue
+			}
+			if p.isKeyword("NORMALIZED") || p.isKeyword("NFC") || p.isKeyword("NFD") || p.isKeyword("NFKC") || p.isKeyword("NFKD") {
+				args := []Expr{l}
+				if !p.isKeyword("NORMALIZED") {
+					args = append(args, &Literal{V: stringValue(strings.ToUpper(p.next().text))})
+				}
+				if err := p.expectKeyword("NORMALIZED"); err != nil {
+					return nil, err
+				}
+				l = &Func{Name: "IS_NORMALIZED", Args: args}
 				if not {
 					l = &Unary{Op: "NOT", X: l}
 				}
@@ -3820,7 +4004,7 @@ func (p *parser) parseOverlaps() (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	for p.acceptKeyword("OVERLAPS") {
+	for !p.restrictedExpr && p.acceptKeyword("OVERLAPS") {
 		r, err := p.parseOtherOp()
 		if err != nil {
 			return nil, err
@@ -3884,6 +4068,12 @@ func (p *parser) parseOtherOp() (Expr, error) {
 // operator op (ok is false if they don't follow). `= ANY` is IN and `<> ALL`
 // is NOT IN, so that they share IN's index unions, hash sets and semi-joins.
 func (p *parser) parseQuantified(x Expr, op string) (Expr, bool, error) {
+	if p.restrictedExpr {
+		if p.isKeyword("ANY") || p.isKeyword("SOME") || p.isKeyword("ALL") {
+			return nil, false, syntaxErr("unexpected %q in column DEFAULT", p.peek().text)
+		}
+		return nil, false, nil
+	}
 	all := p.isKeyword("ALL")
 	if !(all || p.isKeyword("ANY") || p.isKeyword("SOME")) || !(p.peekAt(1).kind == tokOp && p.peekAt(1).text == "(") {
 		return nil, false, nil
@@ -3988,7 +4178,7 @@ func (p *parser) parseAtTimeZone() (Expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	for p.isKeyword("AT") {
+	for !p.restrictedExpr && p.isKeyword("AT") {
 		switch {
 		case p.isKeywordAt(1, "TIME") && p.isKeywordAt(2, "ZONE"):
 			p.pos += 3
@@ -4077,7 +4267,7 @@ func (p *parser) parsePostfix(x Expr) (Expr, error) {
 				return nil, parseErr(err)
 			}
 			x = p.noteCast(&Cast{X: x, T: ct, typeName: castTypeName(spec, ct)})
-		case p.acceptKeyword("COLLATE"):
+		case !p.restrictedExpr && p.acceptKeyword("COLLATE"):
 			if err := p.parseCollation(); err != nil {
 				return nil, err
 			}
@@ -4290,6 +4480,11 @@ func (p *parser) parsePrimary() (Expr, error) {
 					return nil, err
 				}
 				return &Func{Name: "__EXTRACT", Args: []Expr{&Literal{V: stringValue(strings.ToLower(ft.text))}, x}}, nil
+			}
+		case "NORMALIZE":
+			if p.peekAt(1).kind == tokOp && p.peekAt(1).text == "(" {
+				p.pos += 2
+				return p.parseNormalize()
 			}
 		case "SUBSTRING", "POSITION", "TRIM":
 			// SUBSTRING(s FROM a FOR b), POSITION(a IN b), TRIM(BOTH x FROM s)
@@ -4507,6 +4702,28 @@ func (p *parser) parsePrimary() (Expr, error) {
 		return p.parseColumnRef(t.text)
 	}
 	return nil, syntaxErr("unexpected end of input")
+}
+
+// NORMALIZE is SQL syntax: its optional form is a keyword, not an expression.
+// Quoted/pg_catalog-qualified calls use the ordinary text-argument parser.
+func (p *parser) parseNormalize() (Expr, error) {
+	x, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	f := &Func{Name: "NORMALIZE", Args: []Expr{x}}
+	if p.acceptOp(",") {
+		t := p.next()
+		form := strings.ToUpper(t.text)
+		if t.kind != tokIdent || (form != "NFC" && form != "NFD" && form != "NFKC" && form != "NFKD") {
+			return nil, syntaxErr("expected NFC, NFD, NFKC or NFKD near %q", t.text)
+		}
+		f.Args = append(f.Args, &Literal{V: stringValue(form)})
+	}
+	if err := p.expectOp(")"); err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 // finishCall parses the remaining `, arg … )` of a function call whose first
@@ -4827,6 +5044,13 @@ func (p *parser) parseColumnRef(first string) (Expr, error) {
 }
 
 func (p *parser) parseFunctionCall(name string, quotedCase bool) (Expr, error) {
+	if name == "RANDOM_NORMAL" && !quotedCase {
+		return p.parseRandomNormal()
+	}
+	if name == "SETSEED" && !quotedCase && (p.peek().kind == tokIdent || p.peek().kind == tokQuotedIdent) && (p.peekAt(1).text == "=>" || p.peekAt(1).text == ":=") {
+		return nil, stateErr(stateUndefinedFunction, "setseed has no named argument %q", p.peek().text)
+	}
+
 	if name == "MAKE_INTERVAL" && !quotedCase {
 		return p.parseMakeInterval()
 	}

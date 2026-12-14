@@ -41,6 +41,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,7 +106,8 @@ type joinPlan struct {
 	err error
 	// unseen is the target table of UPDATE, DELETE or MERGE, which its
 	// FROM items can't read (see unseenRel).
-	unseen []unseenRel
+	unseen                []unseenRel
+	boundedSearchCostPure bool
 }
 
 // planJoin resolves the FROM items of a query with joins. It returns the
@@ -115,6 +117,11 @@ func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, [
 	first := JoinClause{Table: sel.From, Select: sel.FromSelect, Func: sel.FromFunc, Lateral: sel.FromLateral,
 		Alias: sel.FromAlias, Columns: sel.FromColumns, Group: sel.FromGroup}
 	items := append([]JoinClause{first}, sel.Joins...)
+	if target := e.arrowJoinedUnionTarget(ctx, sel); target != nil {
+		ctx = context.WithValue(ctx, arrowJoinedUnionSourceKey{}, target)
+	}
+	ctx = shareEmptyCountJoinProofs(ctx, items)
+	ctx = e.decimalCohortContext(ctx, items)
 	// Items that can't change the result, given the ON conditions that are
 	// never true, are only planned (see joinReads).
 	kinds := make([]string, len(items))
@@ -142,7 +149,7 @@ func (e *executor) addJoinItem(ctx context.Context, jp *joinPlan, kind string, t
 	if err != nil {
 		return err
 	}
-	if rel.meta.view != nil {
+	if rel.meta.view != nil && !rel.meta.view.unionDemand {
 		// Joins read each item fully; compute the view now (unless only
 		// planning).
 		var rows []map[string]Value
@@ -152,7 +159,8 @@ func (e *executor) addJoinItem(ctx context.Context, jp *joinPlan, kind string, t
 			}
 		}
 		m := *rel.meta
-		m.view, m.mem = nil, rows
+		m.view = nil
+		m.setMem(rows)
 		rel.meta = &m
 	}
 	if rel.name == "" {
@@ -450,6 +458,7 @@ func (jp *joinPlan) itemsOf(expr Expr) ([]int, bool) {
 // WHERE is still evaluated in full on the joined rows, so a pushed predicate
 // only has to be exact, not complete.
 func (jp *joinPlan) planPushdown(where Expr) {
+	jp.boundedSearchCostPure = boundedJoinSearchCostEnabled() && len(jp.items) == 2 && jp.safeCommonPredicate(where)
 	for _, it := range jp.items {
 		it.pushed, it.extra = nil, nil
 	}
@@ -466,7 +475,7 @@ func (jp *joinPlan) planPushdown(where Expr) {
 	if where == nil {
 		return
 	}
-	for _, c := range conjuncts(where, nil) {
+	for _, c := range jp.pushdownConjuncts(where) {
 		idx, ok := jp.itemsOf(c)
 		if !ok || len(idx) == 0 {
 			continue
@@ -489,7 +498,9 @@ func (jp *joinPlan) planPushdown(where Expr) {
 }
 
 // view returns the relation's columns renamed alias.column (reading the
-// original HASH fields), for scanning it as part of a join.
+// original HASH fields), for planning a join scan. An in-memory input's rows
+// are qualified only when that item is actually scanned (see scanJoinItem),
+// rather than keeping a full copy for every alias of a shared CTE at once.
 func (it *joinItem) view() *tableMeta {
 	v := *it.base
 	if v.group != nil {
@@ -506,17 +517,70 @@ func (it *joinItem) view() *tableMeta {
 		c.Name = it.prefix + c.Name
 		v.Columns[i] = c
 	}
-	if it.base.isMem {
-		v.mem = make([]map[string]Value, len(it.base.mem))
-		for r, row := range it.base.mem {
-			m := make(map[string]Value, len(row))
-			for k, val := range row {
-				m[it.prefix+k] = val
-			}
-			v.mem[r] = m
+	if v.view != nil && v.view.unionDemand {
+		lv := *v.view
+		lv.names = make([]string, len(v.view.names))
+		for i, name := range v.view.names {
+			lv.names[i] = it.prefix + name
 		}
+		v.view = &lv
+	}
+	if it.base.isMem {
+		v.setMem(nil)
 	}
 	return &v
+}
+
+// scanJoinItem owns the qualified row copies for just this input scan. The
+// returned matching maps stay alive independently of the full input slice;
+// dropping that slice releases unmatched copies and does not mutate the cached
+// relation, which another alias (or a later execution) may read again.
+func (e *executor) scanJoinItem(ctx context.Context, it *joinItem, req scanRequest, params []Value) ([]string, []map[string]Value, error) {
+	if !it.base.isMem || req.where.none {
+		if rows, handled, err := e.scanJoinItemFlexParallel(ctx, it, req, params); handled {
+			return nil, rows, err
+		}
+		return e.scan(ctx, req, params)
+	}
+	if err := cancelled(ctx); err != nil {
+		return nil, nil, err
+	}
+	rows, err := e.qualifyMemoryJoinRows(ctx, it, req, params)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.meta.setMem(rows)
+	defer func() { req.meta.setMem(nil) }()
+	return e.scan(ctx, req, params)
+}
+
+// With Flex, an eager join's large input whose filter Search cannot narrow
+// within the serial candidate budget, or that has no filter, was read whole
+// and serially (TPC-H Q19's lineitem, #636). It is read by the parallel chunk
+// readers instead: shared complete candidates when they fit, otherwise exact
+// directories, with the complete predicate checked on every row and rows in
+// row-ID order. It returns no keys, so the item's presence tag is true, as
+// for in-memory inputs; an input whose presence tag the query reads keeps
+// the serial scan (the snowflake planner uses the same rule).
+func (e *executor) scanJoinItemFlexParallel(ctx context.Context, it *joinItem, req scanRequest, params []Value) ([]map[string]Value, bool, error) {
+	if e.store == nil || !e.store.flexEnabled() || it.tag != "" && req.need[it.tag] || it.lateral != nil || req.where.none || req.where.keys != nil ||
+		req.ranges != nil || req.limit != nil || len(req.sortBy) != 0 || req.late != nil || req.ties != nil ||
+		len(req.dependencies) != 0 || len(req.visibility) != 0 || req.hashScan || req.authoritative || !e.parallelTableEligible(ctx, it.base) {
+		return nil, false, nil
+	}
+	if n, ok := starRows(it.base); !ok || n < snowflakeParallelDimensionRows {
+		return nil, false, nil
+	}
+	predicate := req.where.original
+	if !snowflakeParallelPredicate(predicate) {
+		return nil, false, nil
+	}
+	var rows []map[string]Value
+	handled, err := e.parallelTableRows(ctx, it.base, req.meta, req.where, predicate, req.need, params, math.MaxInt64, func(page []map[string]Value) error {
+		rows = append(rows, page...)
+		return nil
+	})
+	return rows, handled, err
 }
 
 // joinKey normalizes a value for hash-join equality: values that compare
@@ -588,16 +652,30 @@ type joinStep struct {
 }
 
 // joinOrder returns the steps of the join. Outer joins keep the written
-// order. Inner joins (INNER, CROSS, comma) start from the table whose pushed
-// filters match the fewest rows (counted by its index), then repeatedly add
-// the smallest table connected to the ones already joined; each condition is
-// applied at the first step where all its tables are available.
+// order, except that the inner joins before trailing LEFT JOINs are ordered
+// like a join of only inner joins. Inner joins (INNER, CROSS, comma) start
+// from the table whose pushed filters match the fewest rows (counted by its
+// index), then repeatedly add the smallest table connected to the ones
+// already joined, preferring one an equality joins as a hash key over one
+// only another condition reaches; each condition is applied at the first
+// step where all its tables are available.
 func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan) ([]joinStep, error) {
-	inner := true
-	for _, it := range jp.items {
-		// LATERAL items and table functions keep the written order too.
+	// The first n items are inner joins that may be reordered: all of them,
+	// or those before LEFT JOINs that end the FROM item (TPC-DS Q72). Each
+	// such LEFT JOIN reads every row the inner joins produce, whatever their
+	// order, so only it keeps its written place. Other outer joins, LATERAL
+	// items and table functions keep the written order.
+	n := len(jp.items)
+	for i, it := range jp.items {
 		if (it.kind != "" && it.kind != "INNER" && it.kind != "CROSS") || it.lateral != nil {
-			inner = false
+			n = i
+			break
+		}
+	}
+	for _, it := range jp.items[n:] {
+		if it.kind != "LEFT" || it.lateral != nil || it.isolated {
+			n = 0
+			break
 		}
 	}
 	condsOf := func(it *joinItem) []Expr {
@@ -607,15 +685,54 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 		}
 		return append(c, it.extra...)
 	}
-	if !inner {
+	written := func() []joinStep {
 		steps := make([]joinStep, len(jp.items))
 		for i, it := range jp.items {
 			steps[i] = joinStep{item: i, kind: it.kind, conds: condsOf(it)}
 		}
-		return steps, nil
+		return steps
+	}
+	if n == 0 || (n < len(jp.items) && n < 2) {
+		return written(), nil
+	}
+	type poolCond struct {
+		expr  Expr
+		items []int
+		used  bool
+	}
+	var pool []*poolCond
+	for i, it := range jp.items[:n] {
+		for _, c := range condsOf(it) {
+			idx, movable := jp.itemsOf(c)
+			if !movable {
+				// The columns its subqueries read aren't in idx: it waits
+				// for every item its ON may read (see bindJoin).
+				idx = nil
+				for j := jp.start(i); j <= i; j++ {
+					idx = append(idx, j)
+				}
+			}
+			if slices.ContainsFunc(idx, func(x int) bool { return x >= n }) {
+				// Never ready among the reordered items: keep every
+				// condition where it was written.
+				return written(), nil
+			}
+			pool = append(pool, &poolCond{expr: c, items: idx})
+		}
+	}
+	estimates, bounded, err := e.boundedJoinSearchCosts(ctx, jp, wps)
+	if err != nil {
+		return nil, err
 	}
 	counts := make([]int64, len(jp.items))
-	for i, it := range jp.items {
+	for i := n; i < len(jp.items); i++ {
+		counts[i] = -1 // joined in written order, never a candidate
+	}
+	for i, it := range jp.items[:n] {
+		if bounded {
+			counts[i] = estimates[i]
+			continue
+		}
 		switch {
 		case it.base.SnapshotOverlay:
 			if wps[i].none {
@@ -636,8 +753,11 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 					counts[i] += seg.Rows
 				}
 			}
+		case it.base.view != nil && it.base.view.unionDemand:
+			// Unknown deferred cardinality must not beat a selective dimension.
+			counts[i] = 1 << 60
 		case it.base.isMem:
-			counts[i] = int64(len(it.base.mem))
+			counts[i] = int64(it.base.memLen())
 		case wps[i].none:
 		case wps[i].keys != nil:
 			counts[i] = int64(len(wps[i].keys))
@@ -649,35 +769,20 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 			counts[i] = n
 		}
 	}
-	type poolCond struct {
-		expr  Expr
-		items []int
-		used  bool
-	}
-	var pool []*poolCond
-	for i, it := range jp.items {
-		for _, c := range condsOf(it) {
-			idx, movable := jp.itemsOf(c)
-			if !movable {
-				// The columns its subqueries read aren't in idx: it waits
-				// for every item its ON may read (see bindJoin).
-				idx = nil
-				for j := jp.start(i); j <= i; j++ {
-					idx = append(idx, j)
-				}
-			}
-			pool = append(pool, &poolCond{expr: c, items: idx})
-		}
-	}
 	chosen := map[int]bool{}
 	var steps []joinStep
-	for len(steps) < len(jp.items) {
-		best, bestConnected := -1, false
-		for i := range jp.items {
+	dimensionProduct := int64(1)
+	for len(steps) < n {
+		connectedItems := make([]bool, len(jp.items))
+		// An equality runJoin can hash on beats any other condition reading
+		// the joined tables, which only filters every pair (an OR or <> across
+		// tables, as in TPC-DS Q15/Q19/Q45), which beats no condition.
+		best, bestTier := -1, -1
+		for i := range jp.items[:n] {
 			if chosen[i] {
 				continue
 			}
-			connected := false
+			tier := 0
 			for _, pc := range pool {
 				if slices.Contains(pc.items, i) && len(pc.items) > 1 {
 					others := true
@@ -686,19 +791,28 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 							others = false
 						}
 					}
-					connected = connected || others
+					if others {
+						connectedItems[i] = true
+						tier = max(tier, 1)
+						if jp.hashJoinKey(pc.expr, i, chosen) {
+							tier = 2
+						}
+					}
 				}
 			}
-			better := best < 0 ||
-				(connected && !bestConnected) ||
-				(connected == bestConnected && counts[i] < counts[best])
+			better := best < 0 || tier > bestTier ||
+				(tier == bestTier && counts[i] < counts[best])
 			if len(steps) == 0 {
 				better = best < 0 || counts[i] < counts[best]
 			}
 			if better {
-				best, bestConnected = i, connected
+				best, bestTier = i, tier
 			}
 		}
+		if len(steps) > 0 {
+			best = e.boundedDeferredDimension(ctx, jp, counts, chosen, connectedItems, best, dimensionProduct)
+		}
+		dimensionProduct = boundedDimensionProduct(dimensionProduct, counts[best], nativeDimensionProductRows)
 		chosen[best] = true
 		st := joinStep{item: best, kind: "INNER"}
 		if len(steps) == 0 {
@@ -722,6 +836,10 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 		}
 		steps = append(steps, st)
 	}
+	for i, it := range jp.items[n:] {
+		steps = append(steps, joinStep{item: n + i, kind: it.kind, conds: condsOf(it)})
+	}
+	e.recordJoinOrderDiagnostics(ctx, jp, wps, counts, steps, bounded)
 	return steps, nil
 }
 
@@ -765,7 +883,7 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 	for i, it := range jp.items {
 		kinds[i], never[i] = readsKind(it.kind, it.comma), i > 0 && e.neverTrue(ctx, it.on)
 		empty[i] = it.lateral == nil && it.base.isMem && it.base.view == nil && it.base.join == nil && it.base.lazy == nil && it.base.group == nil &&
-			len(it.base.mem) == 0
+			it.base.memLen() == 0
 	}
 	read, none := joinReads(kinds, never, empty)
 	if none {
@@ -791,9 +909,16 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 	if read, none = joinReads(kinds, never, empty); none {
 		return nil, nil
 	}
+	if rows, handled, err := e.tryArrowComputeJoin(ctx, jp, views, wps, allNeed, params); handled {
+		return rows, err
+	}
 	steps, err := e.joinOrder(ctx, jp, wps)
 	if err != nil {
 		return nil, err
+	}
+
+	if rows, handled, err := e.tryMaterializedMaxJoin(ctx, jp, steps, views, wps, allNeed, env, params); handled {
+		return rows, err
 	}
 
 	// The rows of an isolated FROM-list item (see joinItem.isolated) are
@@ -901,45 +1026,30 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 			continue
 		}
 		if !first && innerLike && wp.keys == nil && !view.isMem && (!view.SnapshotOverlay || e.snapshotIndexable(ctx, view)) {
-			// Index lookup join: fetch only rows whose key matches the left.
-			for _, p := range pairs {
-				cm, ok := lookupColumn(view, p.right)
-				if !ok || !cm.Indexed || !simpleName(cm.field()) {
-					continue
-				}
-				seen := map[string]bool{}
-				var values []Value
-				for _, row := range left {
-					if err := cancelled(ctx); err != nil {
-						return nil, err
-					}
-					env.row = row
-					v, err := env.eval(p.left)
-					if err != nil {
-						return nil, invalidArg(err)
-					}
-					if key, ok := joinKey(v); ok && !seen[key] {
-						seen[key] = true
-						values = append(values, v)
-					}
-				}
-				if len(values) > maxUnionTerms {
-					continue
-				}
-				if q, ok := unionQuery(cm, values, e.zone()); ok {
-					switch {
-					case q == noMatchQuery:
-						wp.none = true // no key of the left rows can match
-					case wp.query == "*":
-						wp.query = q
-					default:
-						wp.query += " " + q
-					}
-				}
-				break
+			// Keep every independently safe source-key constraint. The real
+			// composite join still rechecks correlation and multiplicity.
+			var err error
+			wp, err = e.nativeJoinLookups(ctx, env, pairs, left, view, wp)
+			if err != nil {
+				return nil, err
 			}
 		}
-		keys, right, err := e.scan(ctx, scanRequest{meta: view, where: wp, need: itemNeed}, params)
+		if !first && innerLike && view.view != nil && view.view.unionDemand {
+			demand, err := e.deferredJoinDemand(ctx, env, pairs, left, view)
+			if err != nil {
+				return nil, err
+			}
+			if demand != nil {
+				// Keep the real join and the complete original residual. This
+				// predicate is only a necessary condition for a matching row.
+				wp.residual = andAll([]Expr{wp.residual, demand})
+			}
+		}
+		readCtx := ctx
+		if !first && innerLike {
+			readCtx = e.arrowJoinDemand(ctx, view, pairs, left)
+		}
+		keys, right, err := e.scanJoinItem(readCtx, it, scanRequest{meta: view, where: wp, need: itemNeed}, params)
 		if err != nil {
 			return nil, err
 		}
@@ -1025,6 +1135,22 @@ func within(idx []int, set map[int]bool) bool {
 
 func onlyItem(idx []int, i int) bool { return len(idx) == 1 && idx[0] == i }
 
+// hashJoinKey reports whether c is an equality that runJoin splits into a
+// hash key when item i joins the chosen items: one side reads only chosen
+// items and the other only item i.
+func (jp *joinPlan) hashJoinKey(c Expr, i int, chosen map[int]bool) bool {
+	b, ok := c.(*Binary)
+	if !ok || b.Op != "=" {
+		return false
+	}
+	li, lok := jp.itemsOf(b.L)
+	ri, rok := jp.itemsOf(b.R)
+	if !lok || !rok || len(li) == 0 || len(ri) == 0 {
+		return false
+	}
+	return within(li, chosen) && onlyItem(ri, i) || within(ri, chosen) && onlyItem(li, i)
+}
+
 func mergeRows(a, b map[string]Value) map[string]Value {
 	m := make(map[string]Value, len(a)+len(b))
 	for k, v := range a {
@@ -1096,8 +1222,32 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 	rightSide := func(p equiPair) Expr { return p.right }
 
 	// Bucket the right rows by key.
+	var fixed *fixedWidthJoinIndex
+	if kind == "FULL" && arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_FULL_JOIN") ||
+		(kind == "INNER" || kind == "LEFT") && arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_MATERIALIZED_JOIN") {
+		var err error
+		fixed, err = buildFixedWidthJoinIndex(env, left, right, pairs)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var triple *fixedWidthTripleJoinIndex
+	if fixed == nil && len(pairs) == 3 && (kind == "INNER" || kind == "LEFT") &&
+		arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_MATERIALIZED_JOIN") && os.Getenv(fixedWidthTripleJoinOption) == "1" {
+		var err error
+		triple, err = buildFixedWidthTripleJoinIndex(env, left, right, pairs)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var links []int
+	if fixed != nil {
+		links = fixed.next
+	} else if triple != nil {
+		links = triple.next
+	}
 	buckets := map[string][]int{}
-	if len(pairs) > 0 {
+	if fixed == nil && triple == nil && len(pairs) > 0 {
 		for j, r := range right {
 			if err := cancelled(env.ctx); err != nil {
 				return nil, err
@@ -1111,7 +1261,10 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			}
 		}
 	}
-	matchedRight := make([]bool, len(right))
+	var matchedRight []bool
+	if fixed == nil || !fixed.disjoint {
+		matchedRight = make([]bool, len(right))
+	}
 	var out []map[string]Value
 	passes := func(row map[string]Value) (bool, error) {
 		env.row = row
@@ -1137,8 +1290,17 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			return nil, err
 		}
 		var candidates []int
+		first := 0
 		switch {
-		case never:
+		case never || fixed != nil && fixed.disjoint:
+		case fixed != nil:
+			if key, matchable, _ := fixedJoinTuple(l, fixed.left); matchable {
+				first = fixed.head(key)
+			}
+		case triple != nil:
+			if key, matchable, _ := fixedJoinTriple(l, triple.left); matchable {
+				first = triple.first[key]
+			}
 		case len(pairs) > 0:
 			k, ok, err := keyOf(l, leftSide)
 			if err != nil {
@@ -1157,7 +1319,14 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 			}
 		}
 		matched := false
-		for _, j := range candidates {
+		for first != 0 || len(candidates) > 0 {
+			var j int
+			if first != 0 {
+				j = first - 1
+				first = links[j]
+			} else {
+				j, candidates = candidates[0], candidates[1:]
+			}
 			// Every pair, as one left row can meet many right ones.
 			if err := cancelled(env.ctx); err != nil {
 				return nil, err
@@ -1182,10 +1351,126 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 	}
 	if kind == "RIGHT" || kind == "FULL" {
 		for j, r := range right {
-			if !matchedRight[j] {
+			if fixed != nil && fixed.disjoint || !matchedRight[j] {
 				out = append(out, r)
 			}
 		}
 	}
+	if triple != nil && env.ctx != nil {
+		if metrics, _ := env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.fixedWidthTripleMaterializedJoinPlans.Add(1)
+			metrics.fixedWidthMaterializedJoinRows.Add(int64(len(left) + len(right)))
+		}
+	}
+	if fixed != nil && env.ctx != nil {
+		if metrics, _ := env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			if kind == "FULL" {
+				metrics.fixedWidthFullJoinRows.Add(int64(len(left) + len(right)))
+			} else {
+				metrics.fixedWidthMaterializedJoinRows.Add(int64(len(left) + len(right)))
+			}
+			if fixed.dense != nil {
+				metrics.denseJoinBuildRows.Add(int64(len(right)))
+			}
+			if fixed.disjoint {
+				metrics.disjointJoinInputs.Add(1)
+			}
+		}
+	}
 	return out, nil
+}
+
+// reduceOuterJoinsEnabled lets tests compare results with and without
+// reduceOuterJoins.
+var reduceOuterJoinsEnabled = true
+
+// reduceOuterJoins turns a LEFT JOIN into an inner join when a WHERE
+// conjunct is strict in a column of its NULL-supplying item: on a row the
+// outer join adds with NULLs for that item, the conjunct is NULL or false,
+// so WHERE removes every such row and the inner join has the same rows
+// (Postgres's reduce_outer_joins). TPC-DS Q49 and Q93, for example, LEFT
+// JOIN a returns table and then filter or join on its columns. The inner
+// join can then be reordered, have WHERE predicates pushed into its scan
+// and be streamed (planSnowflakeShape admits only inner joins).
+//
+// Only plain LEFT joins are reduced, and only for the outer query's WHERE:
+// not when the FROM clause has a RIGHT or FULL join or merges columns
+// (NATURAL FULL), nor for NATURAL or USING joins, LATERAL items or
+// parenthesized groups. A conjunct with a subquery is never used.
+func (jp *joinPlan) reduceOuterJoins(where Expr) {
+	if !reduceOuterJoinsEnabled || where == nil || len(jp.merged) != 0 {
+		return
+	}
+	for _, it := range jp.items {
+		if it.kind == "RIGHT" || it.kind == "FULL" || it.isolated {
+			return
+		}
+	}
+	var conds []Expr
+	for _, c := range conjuncts(where, nil) {
+		if !containsSubquery(c) {
+			conds = append(conds, c)
+		}
+	}
+	for _, it := range jp.items {
+		if it.kind != "LEFT" || !it.nullable || it.natural || len(it.using) != 0 || it.usingOn != nil ||
+			it.lateral != nil || len(it.scopeRels) != 0 || it.base == nil || it.base.group != nil {
+			continue
+		}
+		for _, c := range conds {
+			if strictIn(c, it.prefix) {
+				it.kind, it.nullable = "INNER", false
+				break
+			}
+		}
+	}
+}
+
+// containsSubquery reports whether e has a subquery anywhere.
+func containsSubquery(e Expr) bool {
+	return exprContains(e, func(x Expr) bool {
+		_, ok := x.(*Subquery)
+		return ok
+	})
+}
+
+// strictIn reports whether e is NULL or false whenever every column of the
+// join item with row-key prefix prefix is NULL. It is conservative: only
+// comparisons, arithmetic, NOT, unary minus, CAST, IS NOT NULL, LIKE and
+// ILIKE propagate a NULL column (BETWEEN is an AND of comparisons, an IN
+// list an OR of them); an AND needs one strict side, an OR both. Anything
+// else (COALESCE, CASE, IS NULL, IS DISTINCT FROM, other functions, row
+// comparisons, a whole-row reference) is not strict.
+func strictIn(e Expr, prefix string) bool {
+	switch v := e.(type) {
+	case *ColumnRef:
+		return v.Outer == 0 && v.whole == nil && v.outerAgg == nil && strings.HasPrefix(v.Name, prefix)
+	case *Binary:
+		if v.nested {
+			return false
+		}
+		switch v.Op {
+		case "=", "<>", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "AND":
+			return strictIn(v.L, prefix) || strictIn(v.R, prefix)
+		case "OR":
+			return strictIn(v.L, prefix) && strictIn(v.R, prefix)
+		}
+		return false
+	case *Unary:
+		switch v.Op {
+		case "NOT", "-", "+":
+			return strictIn(v.X, prefix)
+		}
+		return false
+	case *Cast:
+		return v.OnError == nil && strictIn(v.X, prefix)
+	case *IsNull:
+		return v.Not && !v.field && strictIn(v.X, prefix)
+	case *Func:
+		if (v.Name == "LIKE" || v.Name == "ILIKE") && len(v.Args) >= 2 {
+			return strictIn(v.Args[0], prefix) || strictIn(v.Args[1], prefix)
+		}
+		return false
+	}
+	return false
 }

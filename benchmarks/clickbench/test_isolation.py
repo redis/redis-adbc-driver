@@ -66,6 +66,23 @@ class Isolation(unittest.TestCase):
         self.assertEqual(json.loads(launches[0][1]['input']), {'uri': 'secret-connection'})
         self.assertNotIn('secret-connection', json.dumps(first))
 
+    def test_trials_receive_only_tls_trust_paths(self):
+        launches = []
+
+        def execute(args, **kwargs):
+            if args[0] == 'systemd-run':
+                launches.append(args)
+            return subprocess.CompletedProcess(args, 0, stdout='Result=success\n')
+
+        environment = {'SSL_CERT_FILE': '/opt/fixture/ca.pem', 'REDIS_URI': 'rediss://default:secret@localhost:12000'}
+        with patch.dict('isolation.os.environ', environment, clear=True), \
+                patch('isolation.subprocess.run', side_effect=execute):
+            run_isolated(['/bin/true'], 10, 64, credentials={'uri': 'secret'})
+        self.assertIn('--setenv=SSL_CERT_FILE=/opt/fixture/ca.pem', launches[0])
+        self.assertLess(launches[0].index('--setenv=SSL_CERT_FILE=/opt/fixture/ca.pem'), launches[0].index('--'))
+        self.assertNotIn('secret', ' '.join(launches[0]))
+        self.assertFalse(any(arg.startswith('--setenv=SSL_CERT_DIR') for arg in launches[0]))
+
     def test_timeout_stops_remote_unit_not_only_launcher(self):
         calls = []
 

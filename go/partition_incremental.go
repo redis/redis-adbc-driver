@@ -16,6 +16,7 @@ package redis
 
 import (
 	"context"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
@@ -32,6 +33,12 @@ type incrementalPartitions struct {
 }
 
 func (s *statementImpl) ExecutePartitions(ctx context.Context) (*arrow.Schema, adbc.Partitions, int64, error) {
+	if s.scanWithArrow {
+		return nil, adbc.Partitions{}, -1, errorf(adbc.StatusNotImplemented, "Arrow scan transport requires ExecuteQuery")
+	}
+	if s.arrowSearch != nil {
+		return nil, adbc.Partitions{}, -1, errorf(adbc.StatusNotImplemented, "ARROW.SEARCH does not support ExecutePartitions")
+	}
 	if s.conn.store.hasSharedReadView() {
 		return nil, adbc.Partitions{}, -1, sharedSnapshotUnsupported()
 	}
@@ -59,12 +66,27 @@ func (s *statementImpl) ExecutePartitions(ctx context.Context) (*arrow.Schema, a
 	if s.incremental && s.partitionExecution != nil {
 		return s.partitionExecution.schema, adbc.Partitions{}, -1, s.partitionExecution.err
 	}
+	// Planning is one execution with its own diagnostics file (#767): the
+	// statement's path, else a new file in the connection's directory.
+	ctx, slot := withDiagnosticsSlot(ctx, statementDiagnosticsPath(s, time.Now()), s.conn.clientCfg, s.diagOpts, "partition_planning")
+	schema, parts, n, err := s.planPartitions(ctx)
+	slot.endWith(err)
+	return schema, parts, n, err
+}
+
+func (s *statementImpl) planPartitions(ctx context.Context) (*arrow.Schema, adbc.Partitions, int64, error) {
 	previousSnapshot := s.partitionSnapshotID
 	ctx, transport := s.conn.executionContext(ctx, &s.streams, &s.conn.streams)
 	if transport != nil {
 		defer transport.finish()
 	}
 	if err := cancelled(ctx); err != nil {
+		if s.incremental {
+			s.partitionExecution = &incrementalPartitions{err: err}
+		}
+		return nil, adbc.Partitions{}, -1, err
+	}
+	if err := s.registerForeignReferences(ctx); err != nil {
 		if s.incremental {
 			s.partitionExecution = &incrementalPartitions{err: err}
 		}
@@ -83,7 +105,11 @@ func (s *statementImpl) ExecutePartitions(ctx context.Context) (*arrow.Schema, a
 	var parts adbc.Partitions
 	var n int64
 	var err error
-	if s.resultMode() == "retained" {
+	if s.sourcePartitionMode() != "managed" && s.resultMode() != "live" {
+		err = errorf(adbc.StatusInvalidArgument, "partition_source_mode applies only to live deferred partitions")
+	} else if s.sourcePartitionMode() == "unmanaged" {
+		schema, parts, n, err = s.executeUnmanagedPartitions(ctx)
+	} else if s.resultMode() == "retained" {
 		schema, parts, n, err = s.executeRetainedPartitions(ctx)
 	} else {
 		schema, parts, n, err = s.executePartitions(ctx)

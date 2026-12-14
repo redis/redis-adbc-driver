@@ -115,7 +115,8 @@ type SkippedPrefix struct {
 // deletions, partial errors and More. Active references and unregistered objects
 // are protected. Legacy catalogs use their historical released-prefix registry.
 // The options are the driver's database options.
-func SweepReleased(ctx context.Context, options map[string]string, o SweepOptions) (*Sweep, error) {
+func SweepReleased(ctx context.Context, options map[string]string, o SweepOptions) (_ *Sweep, err error) {
+	defer func() { err = callerStopped(err, "sweep stopped") }()
 	c, err := dialHashesMode(ctx, options, false)
 	if err != nil {
 		return nil, err
@@ -172,8 +173,14 @@ const (
 func (c *hashConn) sweepCandidates(ctx context.Context, res *Sweep) (map[string]*SweptPrefix, error) {
 	pipe := c.client.Pipeline()
 	released := pipe.HGetAll(ctx, releasedKey)
-	reserved := pipe.SMembers(ctx, prefixesKey)
-	dropped := pipe.SMembers(ctx, droppedAdoptedKey)
+	reserved := scanSet(ctx, c.client, prefixesKey)
+	if err := reserved.Err(); err != nil {
+		return nil, err
+	}
+	dropped := scanSet(ctx, c.client, droppedAdoptedKey)
+	if err := dropped.Err(); err != nil {
+		return nil, err
+	}
 	jobs := pipe.HGetAll(ctx, rekeyKey)
 	if _, err := pipe.Exec(ctx); err != nil {
 		return nil, wrapRedis(err, "failed to read the released key prefixes")
