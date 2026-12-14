@@ -115,9 +115,13 @@ func TestPositionalDecimalRatioHeldEvaluation(t *testing.T) {
 			if metrics.positionalDecimalRatioPlans.Load() != 0 {
 				t.Fatal("disabled proof fired")
 			}
-		} else if !reflect.DeepEqual(rows, ordinary) || metrics.positionalDecimalRatioPlans.Load() != 1 ||
+			continue
+		}
+		// The rounding boundary, NULL sales and UNKNOWN left conjunct all
+		// evaluate the original comparison. A zero AVG short-circuits it.
+		if !reflect.DeepEqual(rows, ordinary) || metrics.positionalDecimalRatioPlans.Load() != 1 ||
 			metrics.positionalDecimalRatioAccepted.Load() != 1 || metrics.positionalDecimalRatioRejected.Load() != 1 ||
-			metrics.positionalDecimalRatioFallbacks.Load() != 2 {
+			metrics.positionalDecimalRatioFallbacks.Load() != 3 {
 			t.Fatalf("wrong differential result or counters: %v, %s", rows, metrics.json())
 		}
 	}
