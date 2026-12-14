@@ -1103,7 +1103,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 }
 
 func arrowTableJoinError(ctx context.Context, command string, err error) (bool, error) {
+	m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	if command == arrowGroupedMembershipCommand {
+		m = nil
+	}
 	if errors.Is(err, errArrowFixedBudget) {
+		if m != nil {
+			m.managedJoinDriverFixedRefusals.Add(1)
+		}
 		return true, err
 	}
 	if automaticSegmentDenied(ctx, err) {
@@ -1117,7 +1124,22 @@ func arrowTableJoinError(ctx context.Context, command string, err error) (bool, 
 		return false, nil
 	}
 	switch err.Error() {
-	case "ERR Arrow segment table join unavailable", "ERR Arrow HASH aggregate value exceeds fixed-point budget", "ERR Arrow segment worker queue is full":
+	case "ERR Arrow segment table join unavailable":
+		if m != nil && command == arrowTableJoinCommand {
+			m.managedJoinProbeUnavailable.Add(1)
+		} else if m != nil {
+			m.managedJoinPrepareUnavailable.Add(1)
+		}
+		return false, nil
+	case "ERR Arrow HASH aggregate value exceeds fixed-point budget":
+		if m != nil {
+			m.managedJoinModuleFixedRefusals.Add(1)
+		}
+		return false, nil
+	case "ERR Arrow segment worker queue is full":
+		if m != nil {
+			m.managedJoinQueueRefusals.Add(1)
+		}
 		return false, nil
 	}
 	return true, arrowHashReadError(ctx, command, err)
