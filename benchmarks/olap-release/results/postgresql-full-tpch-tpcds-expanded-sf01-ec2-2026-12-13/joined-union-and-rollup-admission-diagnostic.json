@@ -13,6 +13,21 @@
     "baseline_four_engine_validation": true,
     "diagnostic_only": true,
     "exact_postgresql": true,
+    "module_reason_followup": {
+      "arm64_rust_64_65_test_passed": true,
+      "diagnostic_only": true,
+      "driver": "b34b684029e61853c82bea16b7da048a20c2023e",
+      "exact_postgresql": true,
+      "module": "41c43fe8597ebf39b0414797445ac76ed9b0f84e",
+      "module_refusal_deltas": {
+        "segment_join_build_fanout_refusals": 1,
+        "segment_join_build_range_refusals": 1,
+        "segment_join_probe_range_refusals": 0
+      },
+      "profile_sha256": "ef4d47e1042f8e20de3cd895bcd64c77233b30977d6d9a54fedf7afd64d968f1",
+      "rows": 100,
+      "software_package_test_passed": true
+    },
     "native_admission": {
       "managed_join_driver_fixed_refusals": 0,
       "managed_join_module_fixed_refusals": 1,
