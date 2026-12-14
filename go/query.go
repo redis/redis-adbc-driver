@@ -3296,6 +3296,12 @@ func (e *executor) serialDriverAggregate(ctx context.Context, plan *selectPlan, 
 			})
 		}
 	}
+	if !handled && len(plan.sel.GroupBy) == 0 && len(repNeed) == 0 {
+		handled, err = e.scanDecimalDistinctAggregate(ctx, req, params, aggs, groups[""].accs)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !handled && len(plan.sel.GroupBy) > 0 {
 		handled, err = e.scanGroupedAggregateValues(ctx, req, params, plan.sel.GroupBy, aggs, repNeed, func(values []Value) error {
 			if err := cancelled(ctx); err != nil {
