@@ -23,6 +23,7 @@ December 13, 2026. TPC-H SF 0.1 includes 22 queries. TPC-DS SF 0.1 includes 99 q
 | Same-fixture batched catalog checks, driver `f9bbc554`, module `13918162` | TPC-H | 1.026 s | 1.019 s | 1.166 s | 10/22 |
 | Same-fixture wider projection and integer SUM pivots, driver `92dbdda1`, module `647dd7b5` | TPC-DS | 24.116 s | 22.932 s | 35.159 s | 27/99 |
 | Filtered membership enabled in both cells, with a buffered lease completion switch, driver `9c0edadc`, module `13918162` | TPC-H | 0.984 s | 0.981 s | 1.158 s | 11/22 |
+| Positive membership bitmap and bounded Search estimates, driver `742154b5`, module `2a2802c4` | TPC-H | 1.007 s | 0.967 s | 1.175 s | 11/22 |
 | Same-fixture rollup, sales and returns, and integer range reductions, driver `122ff77f`, module `2ca6edc0` | TPC-DS | 24.170 s | 23.022 s | 35.552 s | 28/99 |
 
 The per-query margin is the larger of 20% and 5 ms above PostgreSQL. The overall comparison also requires both Redis suite totals to equal or beat PostgreSQL. The expanded profile is held constant between its baseline and candidate. The canonical profile is a separate historical comparison.
@@ -64,6 +65,8 @@ The next TPC-DS pair toggled only Q22, Q80 and Q99. Both settings used one loade
 Q66 and Q67 received prepare-unavailable on all four executions in both settings and used their exact fallback. In a separate sequence on that fixture, each query initially used V4. Four consecutive Q65 executions then hit the driver group budget, after which Q66 and Q67 both received prepare-unavailable with identical result digests. Two subsequent live Go checks for Q22 and Q80 failed to activate their native paths in that state. Their earlier independently scoped live checks passed. The next paired run exercises explicit release of acknowledged handles after a failed join.
 
 The DATE proof reduced full-suite Q95 from 760.350 ms to 12.342 ms in TPC-DS. Q23 remains the largest TPC-DS gap in the production run.
+
+The next TPC-H pair held buffered terminal completion and filtered Q16 membership enabled. Q4 fell from 58.808 ms to 44.066 ms with the bitmap, and Q19 fell from 51.639 ms to 16.976 ms with two capped advisory counts. PostgreSQL took 17.392 ms and 5.749 ms for those queries. Both settings recorded all 88 terminal acknowledgements and all 88 result digests for each of the four validators. All eight canonical source tables matched. Equal-scale decimal comparison was enabled throughout this pair. [Validation record](bitmap-bounded-estimates-paired-tpch-validation.json), [timing CSV](bitmap-bounded-estimates-paired-tpch-timings.csv)
 
 ## Targeted controls
 
@@ -113,6 +116,7 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Evaluate two positive local integer disjunctions on native join inputs | TPC-DS Q46 | 395.330 ms | 66.927 ms | 42.090 ms |
 | Evaluate a positive local integer disjunction on native join inputs | TPC-DS Q79 | 280.745 ms | 41.521 ms | 37.043 ms |
 | Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
+| Try a typed slot for direct AVG and COUNT DISTINCT | TPC-DS Q28 | 327.788 ms | 328.407 ms | 132.917 ms |
 
 Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
 
@@ -149,6 +153,8 @@ An untimed Q19 diagnostic on that loaded fixture matched PostgreSQL's exact deci
 In a dedicated paired Q19 run, both planner probes used the same Search command, index, predicate and principal as the original counts. Each bounded probe discarded its sample. The exact candidate scans were unchanged, with 67 Arrow compute rows, 14,288 IPC bytes and two Arrow exchanges in both settings. The result matched all four validators and all eight source tables matched. Five focused Go checks passed. [Targeted validation record](bounded-estimates-integer-or-targeted-validation.json), [Q19 driver PR](https://github.com/redis/redis-adbc-driver/pull/1078)
 
 Q46 and Q79 used one V12 grouped plan each, with two local integer OR groups for Q46 and one for Q79. Arrow IPC fell from 4.444 MB to 0.277 MB for Q46 and from 2.593 MB to 0.109 MB for Q79. All four result validators and all 24 source-table checks agreed. Dedicated Go and Rust tests exercised NULL semantics, fixed selector bounds and native SQL binding. Q79 met the per-query margin in the scoped run. The full-suite comparison is pending. [Targeted validation record](bounded-estimates-integer-or-targeted-validation.json), [V12 driver PR](https://github.com/redis/redis-adbc-driver/pull/1077), [V12 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/76)
+
+Q28 returned the same row across all four validators and all 24 canonical source checks matched. The typed slot stayed inactive in both settings. Both used six batches and processed 19,890 candidate rows, with 3.075 MB of Arrow IPC. The experimental route remains outside the cumulative build.
 
 The Q70 control and candidate each used the same rank path and returned three rows. The candidate recorded zero native non-NULL rollup activations, and both settings fetched 8,127,440 Arrow IPC bytes. This experiment stayed out of the cumulative build.
 
