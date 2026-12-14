@@ -125,6 +125,8 @@ type arrowHashScanMetrics struct {
 	nativeUnionAverageBranches                                                                                 atomic.Int64
 	compactJoinedSetArms                                                                                       atomic.Int64
 	compactFullJoinSetRows, compactFullJoinSetHits                                                             atomic.Int64
+	compactFullJoinArms                                                                                        [2]compactFullJoinArmMetrics
+	compactFullJoinIntersectionNanos                                                                           atomic.Int64
 	compactFullJoinHashProbes                                                                                  atomic.Int64
 	managedUnionJoinBranches                                                                                   atomic.Int64
 	managedSegmentPages, managedSegmentSkipped, managedSegmentFactReductions                                   atomic.Int64
@@ -182,6 +184,26 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
+		"compact_full_join_intersection_ns":      m.compactFullJoinIntersectionNanos.Load(),
+		"compact_full_join_left_batches":         m.compactFullJoinArms[0].batches.Load(),
+		"compact_full_join_left_first_rows":      m.compactFullJoinArms[0].firstRows.Load(),
+		"compact_full_join_left_max_rows":        m.compactFullJoinArms[0].maxRows.Load(),
+		"compact_full_join_left_raw_rows":        m.compactFullJoinArms[0].rawRows.Load(),
+		"compact_full_join_left_unique_rows":     m.compactFullJoinArms[0].uniqueRows.Load(),
+		"compact_full_join_left_first_capacity":  m.compactFullJoinArms[0].firstCapacity.Load(),
+		"compact_full_join_left_final_capacity":  m.compactFullJoinArms[0].finalCapacity.Load(),
+		"compact_full_join_left_growths":         m.compactFullJoinArms[0].growths.Load(),
+		"compact_full_join_left_capture_ns":      m.compactFullJoinArms[0].nanoseconds.Load(),
+		"compact_full_join_right_batches":        m.compactFullJoinArms[1].batches.Load(),
+		"compact_full_join_right_first_rows":     m.compactFullJoinArms[1].firstRows.Load(),
+		"compact_full_join_right_max_rows":       m.compactFullJoinArms[1].maxRows.Load(),
+		"compact_full_join_right_raw_rows":       m.compactFullJoinArms[1].rawRows.Load(),
+		"compact_full_join_right_unique_rows":    m.compactFullJoinArms[1].uniqueRows.Load(),
+		"compact_full_join_right_first_capacity": m.compactFullJoinArms[1].firstCapacity.Load(),
+		"compact_full_join_right_final_capacity": m.compactFullJoinArms[1].finalCapacity.Load(),
+		"compact_full_join_right_growths":        m.compactFullJoinArms[1].growths.Load(),
+		"compact_full_join_right_capture_ns":     m.compactFullJoinArms[1].nanoseconds.Load(),
+
 		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
 		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
 		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),
