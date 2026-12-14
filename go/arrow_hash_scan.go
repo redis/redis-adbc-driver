@@ -40,6 +40,9 @@ type arrowHashScanKey struct{}
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	segmentNativePositiveSizingSamples, segmentNativePositiveSizingRows, segmentNativePositiveSizingPlans atomic.Int64
+	segmentNativePositiveSizingSampleNanos                                                                atomic.Int64
+
 	startup *queryStartupMetrics
 
 	snapshotMetadataRootReads, snapshotMetadataBucketPipelines, snapshotMetadataValuePipelines                 atomic.Int64
@@ -175,6 +178,11 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	counters := map[string]int64{
+		"segment_native_positive_sizing_samples":   m.segmentNativePositiveSizingSamples.Load(),
+		"segment_native_positive_sizing_rows":      m.segmentNativePositiveSizingRows.Load(),
+		"segment_native_positive_sizing_plans":     m.segmentNativePositiveSizingPlans.Load(),
+		"segment_native_positive_sizing_sample_ns": m.segmentNativePositiveSizingSampleNanos.Load(),
+
 		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
 		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
 		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),

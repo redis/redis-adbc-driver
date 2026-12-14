@@ -2618,20 +2618,41 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 		return rows, err
 	}
 	meta := plan.meta
-	observeCtx, positive := observeNativePositivePlanWhere(ctx, plan)
-	var whereStart time.Time
-	if positive != nil {
-		whereStart = time.Now()
+	var aggs []*Func
+	var nativeAttempted bool
+	var earlyGroups []aggGroup
+	var earlyUsed bool
+	if e.canTryBoundedPositiveSizing(ctx, plan, params) {
+		aggs = plan.aggregateCalls()
+		groups, used, attempted, err := e.tryBoundedPositiveSizing(ctx, plan, aggs)
+		if err != nil {
+			return nil, err
+		}
+		earlyGroups, earlyUsed = groups, used
+		nativeAttempted = attempted
 	}
-	wp, err := e.planWhere(observeCtx, plan.sel.Where, meta, params)
-	if positive != nil {
-		positive.phase.planWhere = time.Since(whereStart)
-		positive.counting = false
+	observeCtx := ctx
+	var wp wherePlan
+	var err error
+	if !earlyUsed {
+		var positive *nativePositivePlanning
+		observeCtx, positive = observeNativePositivePlanWhere(ctx, plan)
+		var whereStart time.Time
+		if positive != nil {
+			whereStart = time.Now()
+		}
+		wp, err = e.planWhere(observeCtx, plan.sel.Where, meta, params)
+		if positive != nil {
+			positive.phase.planWhere = time.Since(whereStart)
+			positive.counting = false
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
-	if err != nil {
-		return nil, err
+	if aggs == nil {
+		aggs = plan.aggregateCalls()
 	}
-	aggs := plan.aggregateCalls()
 	if len(aggs) == 0 {
 		if rows, used, err := e.compactJoinedSet(ctx, plan, params); used || err != nil {
 			return rows, err
@@ -2640,9 +2661,12 @@ func (e *executor) selectAggregate(ctx context.Context, plan *selectPlan, params
 	types := meta.types()
 	env := e.newEnv(ctx, types, params)
 
-	groups, ok, err := e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
+	groups, ok := earlyGroups, earlyUsed
+	if !ok {
+		groups, ok, err = e.arrowWitnessGroupedOuterJoin(ctx, plan, wp, aggs, env, params)
+	}
 	if !ok && err == nil {
-		groups, ok, err = e.arrowGroupedProjectedExists(observeCtx, plan, aggs, params)
+		groups, ok, err = e.arrowGroupedProjectedExists(observeCtx, plan, aggs, params, nativeAttempted)
 	}
 	if !ok && err == nil {
 		groups, ok, err = e.arrowDerivedJoinAggregate(ctx, plan, aggs, params)

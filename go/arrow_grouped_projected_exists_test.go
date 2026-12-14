@@ -6,6 +6,7 @@ package redis
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -13,10 +14,10 @@ func TestArrowGroupedProjectedExists(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_KEY_WITNESS_EXTERNAL_TEST") != "1" {
 		t.Skip("set REDIS_ARROW_KEY_WITNESS_EXTERNAL_TEST=1 on Redis Software with ARROW.SEGMENT.KEYWITNESS")
 	}
-	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_group_exists_line:k,l,r;public.it_group_exists_order:d,k,priority:text")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_group_exists_line:k,l,r;public.it_group_exists_order:d,k,priority:text;public.it_group_exists_small:k,l,r")
 	t.Setenv("REDIS_ARROW_NATIVE_POSITIVE_EXISTS", "0")
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
-	for _, table := range []string{"it_group_exists_order", "it_group_exists_line"} {
+	for _, table := range []string{"it_group_exists_order", "it_group_exists_line", "it_group_exists_small"} {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
@@ -72,6 +73,27 @@ func TestArrowGroupedProjectedExists(t *testing.T) {
 		m := projectedJoinMetrics(t, h, query)
 		if m["segment_native_positive_join_plans"] != 1 || m["segment_semijoin_witness_pages"] != 0 {
 			t.Fatalf("expected native EXISTS with duplicate outer keys: %v", m)
+		}
+		if os.Getenv("REDIS_ARROW_NATIVE_POSITIVE_BOUNDED_SIZING_EXTERNAL_TEST") == "1" {
+			t.Setenv(nativePositiveBoundedSizingOption, "1")
+			t.Setenv(queryStartupObserverOption, "1")
+			t.Setenv(nativePositiveJoinPhaseOption, "1")
+			h.expectRows(query, fmt.Sprintf("NULL|%d", null), fmt.Sprintf("regular|%d", regular))
+			fast := projectedJoinMetrics(t, h, query)
+			if fast["segment_native_positive_join_plans"] != 1 || fast["segment_native_positive_sizing_samples"] != 1 ||
+				fast["segment_native_positive_sizing_rows"] != semiJoinEagerRows+1 ||
+				fast["segment_native_positive_sizing_plans"] != 1 || fast["segment_native_positive_sizing_count_calls"] != 0 {
+				t.Fatalf("unexpected native sizing receipt: %v", fast)
+			}
+
+			h.exec("CREATE TABLE it_group_exists_small (k BIGINT, l DATE, r DATE)")
+			h.exec("INSERT INTO it_group_exists_small VALUES (2, DATE '2000-01-01', DATE '2000-01-02'), (13, DATE '2000-01-01', DATE '2000-01-02')")
+			small := strings.Replace(query, "it_group_exists_line", "it_group_exists_small", 1)
+			h.expectRows(small, "regular|3")
+			fallback := projectedJoinMetrics(t, h, small)
+			if fallback["segment_native_positive_sizing_samples"] != 0 || fallback["segment_native_positive_sizing_plans"] != 0 {
+				t.Fatalf("small inner relation must use ordinary sizing: %v", fallback)
+			}
 		}
 	}
 }
