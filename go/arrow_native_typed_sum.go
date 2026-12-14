@@ -1,0 +1,113 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"context"
+	"errors"
+	"os"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow"
+)
+
+type nativeTypedSumKey struct {
+	key  int64
+	null bool
+}
+
+type nativeTypedSumGroup struct {
+	key nativeTypedSumKey
+	sum compactFixedCoefficient
+}
+
+func nativeTypedSumType(bound arrowFixedBinding, aggs []*Func, types map[string]ColType) (ColType, bool) {
+	if len(bound.groups) != 1 || !bound.groups[0].Type.Kind.isInteger() ||
+		len(aggs) != 1 || len(bound.types) != 1 || bound.types[0].kind != KindDecimal ||
+		len(bound.spec.Reductions) != 1 || bound.spec.Reductions[0].Op != "sum" ||
+		os.Getenv("REDIS_ARROW_NATIVE_TYPED_SUM_MERGE") != "1" {
+		return ColType{}, false
+	}
+	result, err := inferType(aggs[0], types, nil)
+	return result, err == nil && result.Kind == KindDecimal && result.Scale == bound.types[0].scale
+}
+
+// The native reply contains exact coefficients at the result scale. Keep
+// nullable integer keys and those coefficients until the ordinary executor
+// takes over for subtotal reuse, HAVING, ordering and output.
+func mergeNativeTypedSum(ctx context.Context, bound arrowFixedBinding, agg *Func, result ColType,
+	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]aggGroup, bool, error) {
+	keyColumn := bound.groups[0]
+	index := make(map[nativeTypedSumKey]int)
+	var groups []nativeTypedSumGroup
+	limit := max(arrowFixedGroupLimit, bound.groupLimit)
+	invalid := errorf(adbc.StatusInvalidData, "invalid Arrow fixed-point partial aggregates")
+	handled, err := read(func(batch arrow.RecordBatch, rows int) error {
+		columns, err := bound.partialColumns(batch, rows)
+		if err != nil {
+			return err
+		}
+		keys, counts, values := columns.keys[0], columns.counts[0], columns.values[0]
+		for row := range int(batch.NumRows()) {
+			if err := fixedJoinCheckpoint(ctx, row); err != nil {
+				return err
+			}
+			key := nativeTypedSumKey{null: keys.IsNull(row)}
+			if !key.null {
+				value, err := decodeStored(string(keys.Value(row)), keyColumn.Type)
+				if err != nil {
+					return invalid
+				}
+				key.key = value.I
+			}
+			count := counts.Value(row)
+			if counts.IsNull(row) || count < 0 || count > int64(rows) || values.IsNull(row) != (count == 0) {
+				return invalid
+			}
+			id, found := index[key]
+			if !found {
+				id = len(groups)
+				if id == limit {
+					return errArrowFixedBudget
+				}
+				index[key] = id
+				groups = append(groups, nativeTypedSumGroup{key: key})
+			}
+			if count > 0 {
+				groups[id].sum.add(values.Value(row))
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, errArrowFixedBudget) {
+		return nil, false, nil
+	}
+	if err != nil || !handled {
+		return nil, handled, err
+	}
+	out := make([]aggGroup, len(groups))
+	for i := range groups {
+		if err := cancelled(ctx); err != nil {
+			return nil, true, err
+		}
+		group := &groups[i]
+		key := nullValue(keyColumn.Type)
+		if !group.key.null {
+			key = intValue(keyColumn.Type, group.key.key)
+		}
+		out[i] = aggGroup{
+			rep:     map[string]Value{keyColumn.Name: key},
+			results: map[*Func]Value{agg: group.sum.value(result)},
+		}
+	}
+	return out, true, nil
+}
+
+func nativeGroupPhaseMetrics(ctx context.Context) *arrowHashScanMetrics {
+	m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+	if m != nil && os.Getenv("REDIS_ARROW_NATIVE_GROUP_PHASE_TIMING") == "1" {
+		return m
+	}
+	return nil
+}

@@ -129,6 +129,9 @@ type arrowHashScanMetrics struct {
 	computeFixedPages, computeGroupedPages, computeHashFilterPages, computeSemiJoinPages                       atomic.Int64
 	scalarCohortScans, scalarCohortMembers, cteUnionScans                                                      atomic.Int64
 	reusedGroupedDerived                                                                                       atomic.Int64
+	nativeTypedSumMergePlans, nativeTypedSumMergeGroups                                                        atomic.Int64
+	nativeGroupReceiveNanos, nativeGroupMergeNanos                                                             atomic.Int64
+	nativeGroupSubtotalNanos, nativeGroupHavingNanos, nativeGroupOutputNanos                                   atomic.Int64
 	reusedGroupedHavingSubtotal                                                                                atomic.Int64
 	cteDerivedUnionDistinctPushes                                                                              atomic.Int64
 	sharedUnionDistincts                                                                                       atomic.Int64
@@ -307,6 +310,13 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_reduction_pages": m.computeReductionPages.Load(), "compute_join_pages": m.computeJoinPages.Load(),
 		"scalar_cohort_scans": m.scalarCohortScans.Load(), "scalar_cohort_members": m.scalarCohortMembers.Load(),
 		"reused_grouped_derived":            m.reusedGroupedDerived.Load(),
+		"native_typed_sum_merge_plans":      m.nativeTypedSumMergePlans.Load(),
+		"native_typed_sum_merge_groups":     m.nativeTypedSumMergeGroups.Load(),
+		"native_group_receive_ns":           m.nativeGroupReceiveNanos.Load(),
+		"native_group_merge_ns":             m.nativeGroupMergeNanos.Load(),
+		"native_group_subtotal_ns":          m.nativeGroupSubtotalNanos.Load(),
+		"native_group_having_ns":            m.nativeGroupHavingNanos.Load(),
+		"native_group_output_ns":            m.nativeGroupOutputNanos.Load(),
 		"reused_grouped_having_subtotal":    m.reusedGroupedHavingSubtotal.Load(),
 		"cte_union_pushes":                  m.cteUnionScans.Load(),
 		"cte_derived_union_distinct_pushes": m.cteDerivedUnionDistinctPushes.Load(),
