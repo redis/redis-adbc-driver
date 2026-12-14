@@ -5,6 +5,7 @@ package redis
 import (
 	"context"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -74,6 +75,111 @@ func TestLocalJoinQ19PartDisjunction(t *testing.T) {
 	bindCommonFixture(missing)
 	if got := jp.localJoinDisjunctions(missing); len(got) != 0 {
 		t.Fatal("relation was restricted despite an arm with no predicate on it")
+	}
+}
+
+func TestQ19LocalJoinSearchRangeUnion(t *testing.T) {
+	t.Setenv(localJoinDisjunctionOption, "1")
+	sql, err := os.ReadFile("testdata/olap/tpch-q19.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts, err := ParseScript(string(sql))
+	if err != nil {
+		t.Fatal(err)
+	}
+	where := stmts[0].Stmt.(*SelectStmt).Where
+	jp := commonJoinFixture()
+	for i, name := range []string{"lineitem", "part"} {
+		jp.items[i].alias, jp.items[i].prefix = name, name+"."
+		for j := range jp.items[i].base.Columns {
+			col := &jp.items[i].base.Columns[j]
+			col.Indexed, col.TagsChecked = true, true
+		}
+	}
+	e := &executor{cache: newExecCache()}
+	e.pushScope([]relation{jp.items[0].rel(), jp.items[1].rel()}, "WHERE")
+	err = e.bind(t.Context(), where)
+	e.popScope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	jp.planPushdown(where)
+	if len(jp.items[1].extra) == 0 || jp.items[1].extra[0] != where {
+		t.Fatal("the joined-row SQL residual was lost")
+	}
+	var baseline [2]wherePlan
+	for _, gate := range []string{"0", "1"} {
+		t.Setenv(localJoinSearchRangeUnionOption, gate)
+		metrics := &arrowHashScanMetrics{}
+		ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
+		for i, item := range jp.items {
+			wp, err := e.planWhere(ctx, andAll(item.pushed), item.view(), nil)
+			if err != nil || wp.none || wp.residual == nil {
+				t.Fatalf("gate %s relation %s: invalid Search plan %+v, %v", gate, item.alias, wp, err)
+			}
+			if gate == "0" {
+				baseline[i] = wp
+				continue
+			}
+			if !reflect.DeepEqual(wp.residual, baseline[i].residual) {
+				t.Fatalf("gate changed the SQL residual for %s", item.alias)
+			}
+			if i == 1 {
+				if wp.query != baseline[i].query {
+					t.Fatalf("different part filters were merged: %s", wp.query)
+				}
+				continue
+			}
+			const quantity = "@l_quantity:["
+			if strings.Count(baseline[i].query, quantity) != 3 || strings.Count(wp.query, quantity) != 1 ||
+				strings.Count(baseline[i].query, "@l_shipmode:")-strings.Count(wp.query, "@l_shipmode:") != 2 ||
+				strings.Count(baseline[i].query, "@l_shipinstruct:")-strings.Count(wp.query, "@l_shipinstruct:") != 2 {
+				t.Fatalf("old and new LINEITEM query shapes differ unexpectedly: %s / %s", baseline[i].query, wp.query)
+			}
+			term := wp.query[strings.Index(wp.query, quantity):]
+			match := rangeTermPattern.FindStringSubmatch(term[:strings.IndexByte(term, ']')+1])
+			if match == nil {
+				t.Fatal("missing merged closed quantity interval")
+			}
+			lo, loOK := parseRangeBound(match[3], match[2] != "")
+			hi, hiOK := parseRangeBound(match[5], match[4] != "")
+			one, _ := parseRangeBound("1", false)
+			thirty, _ := parseRangeBound("30", false)
+			if !loOK || !hiOK || lo.excl || hi.excl || lo.cmp(one) != 0 || hi.cmp(thirty) != 0 {
+				t.Fatalf("wrong bounds on merged quantity interval: %s", match[0])
+			}
+		}
+		wantMerges, wantArms := int64(0), int64(0)
+		if gate == "1" {
+			wantMerges, wantArms = 1, 3
+		}
+		if metrics.localJoinSearchRangeMerges.Load() != wantMerges || metrics.localJoinSearchRangeInputArms.Load() != wantArms {
+			t.Fatalf("incorrect emitted range metrics with gate %s", gate)
+		}
+	}
+}
+
+func TestMergeLocalJoinSearchRanges(t *testing.T) {
+	tests := []struct {
+		arms [][]string
+		want []string
+	}{
+		{[][]string{{"@q:[10.0 20]", "@ship:{AIR}"}, {"@q:[1.0 11]", "@ship:{AIR}"},
+			{"@q:[20.00 30]", "@ship:{AIR}"}}, []string{"@q:[1.0 30]", "@ship:{AIR}"}},
+		{[][]string{{"@q:[1 11]", "@ship:{AIR}"}, {"@q:[10 20]", "@ship:{SHIP}"}}, nil},
+		{[][]string{{"@q:[1 10]", "@ship:{AIR}"}, {"@q:[10.0001 20]", "@ship:{AIR}"}}, nil},
+		{[][]string{{"@q:[1 10]", "@ship:{AIR}"}, {"@q:[(10 20]", "@ship:{AIR}"}}, nil},
+		{[][]string{{"@q:[1 +inf]", "@ship:{AIR}"}, {"@q:[10 20]", "@ship:{AIR}"}}, nil},
+		{[][]string{{"@q:[11 1]", "@ship:{AIR}"}, {"@q:[10 20]", "@ship:{AIR}"}}, nil},
+		{[][]string{{"@q:[1 11]", "@ship:{AIR}"}, {"@other:[10 20]", "@ship:{AIR}"}}, nil},
+		{[][]string{{"@q:[1 11]", "@y:[3 4]"}, {"@q:[10 20]", "@y:[3 4]"}}, nil},
+	}
+	for _, tc := range tests {
+		got, ok := mergeLocalJoinSearchRanges(tc.arms)
+		if ok != (tc.want != nil) || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("mergeLocalJoinSearchRanges(%v) = %v, %v; want %v", tc.arms, got, ok, tc.want)
+		}
 	}
 }
 

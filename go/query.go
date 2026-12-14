@@ -37,6 +37,7 @@ import (
 	"maps"
 	"math"
 	"math/big"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -377,6 +378,10 @@ func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (strin
 		return "", false
 	}
 	localUnions := b.localJoinDisjunction && len(disjuncts) <= localJoinDisjunctionBound
+	var localArms [][]string
+	if localUnions && os.Getenv(localJoinSearchRangeUnionOption) == "1" {
+		localArms = make([][]string, 0, len(disjuncts))
+	}
 	var parts []string
 	for _, d := range disjuncts {
 		var ands []string
@@ -395,7 +400,20 @@ func (e *executor) disjunctionTerm(c Expr, meta *tableMeta, env *evalEnv) (strin
 			}
 			ands = append(ands, term)
 		}
-		parts = append(parts, "("+strings.Join(mergeRangeTerms(ands), " ")+")")
+		terms := mergeRangeTerms(ands)
+		if localArms != nil {
+			localArms = append(localArms, terms)
+		}
+		parts = append(parts, "("+strings.Join(terms, " ")+")")
+	}
+	if terms, ok := mergeLocalJoinSearchRanges(localArms); ok {
+		if env.ctx != nil {
+			if metrics, _ := env.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+				metrics.localJoinSearchRangeMerges.Add(1)
+				metrics.localJoinSearchRangeInputArms.Add(int64(len(localArms)))
+			}
+		}
+		return "(" + strings.Join(terms, " ") + ")", true
 	}
 	return "(" + strings.Join(parts, " | ") + ")", true
 }
@@ -452,6 +470,65 @@ func (b rangeBound) String() string {
 		return "(" + b.text
 	}
 	return b.text
+}
+
+const localJoinSearchRangeUnionOption = "REDIS_ARROW_LOCAL_JOIN_SEARCH_RANGE_UNION"
+
+// Merge only fully rendered local join arms that share their other terms.
+// Their single same-field intervals must be finite, closed and overlapping.
+// The caller still checks the original SQL expression on the fetched rows.
+func mergeLocalJoinSearchRanges(arms [][]string) ([]string, bool) {
+	if len(arms) < 2 || len(arms) > localJoinDisjunctionBound {
+		return nil, false
+	}
+	type interval struct{ lo, hi rangeBound }
+	intervals := make([]interval, 0, len(arms))
+	var common []string
+	var field string
+	firstPosition := -1
+	for i, arm := range arms {
+		var atoms []string
+		rangePosition := -1
+		for j, term := range arm {
+			match := rangeTermPattern.FindStringSubmatch(term)
+			if match == nil {
+				if strings.Contains(term, ":[") {
+					return nil, false
+				}
+				atoms = append(atoms, term)
+				continue
+			}
+			if rangePosition >= 0 || match[2] != "" || match[4] != "" || field != "" && match[1] != field {
+				return nil, false
+			}
+			lo, loOK := parseRangeBound(match[3], false)
+			hi, hiOK := parseRangeBound(match[5], false)
+			if !loOK || !hiOK || lo.inf != 0 || hi.inf != 0 || lo.cmp(hi) > 0 {
+				return nil, false
+			}
+			field, rangePosition = match[1], j
+			intervals = append(intervals, interval{lo, hi})
+		}
+		if rangePosition < 0 || i > 0 && !slices.Equal(atoms, common) {
+			return nil, false
+		}
+		if i == 0 {
+			common, firstPosition = atoms, rangePosition
+		}
+	}
+	slices.SortFunc(intervals, func(a, b interval) int { return a.lo.cmp(b.lo) })
+	merged := intervals[0]
+	for _, next := range intervals[1:] {
+		if merged.hi.cmp(next.lo) < 0 {
+			return nil, false
+		}
+		if merged.hi.cmp(next.hi) < 0 {
+			merged.hi = next.hi
+		}
+	}
+	terms := slices.Clone(arms[0])
+	terms[firstPosition] = "@" + field + ":[" + merged.lo.text + " " + merged.hi.text + "]"
+	return terms, true
 }
 
 // mergeRangeTerms replaces a conjunction's plain range terms of the same
