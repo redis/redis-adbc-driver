@@ -16,15 +16,19 @@ type snapshotJoinValidationKey struct{}
 // source proofs during that loop, and finish them before a join plan can read
 // rows. The batch belongs to this loop and its exact pinned catalog root.
 type snapshotJoinValidation struct {
-	scope    *snapshotScope
-	sources  []snapshotSegment
-	metadata map[string]snapshotJoinDescriptor
-	closed   bool
+	scope                *snapshotScope
+	sources              []snapshotSegment
+	metadata             map[string]snapshotJoinDescriptor
+	closed, metadataOnly bool
 }
 
-func (e *executor) beginSnapshotJoinValidation(ctx context.Context, items []JoinClause, read []bool) (context.Context, *snapshotJoinValidation) {
-	if os.Getenv("REDIS_ARROW_BATCH_JOIN_READINESS") != "1" || len(items) < 2 || len(items) > snapshotJoinValidationMaxSources ||
-		e.store == nil || e.planOnly || e.retained != nil || e.partitionDirectTable != nil || e.arrowSearchTable != nil ||
+func (e *executor) beginSnapshotJoinValidation(ctx context.Context, items []JoinClause, read []bool, earlyEmpty bool) (context.Context, *snapshotJoinValidation) {
+	metadataOnly := earlyEmpty && e.planOnly && os.Getenv("REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA") == "1"
+	if !metadataOnly && (os.Getenv("REDIS_ARROW_BATCH_JOIN_READINESS") != "1" || e.planOnly) {
+		return ctx, nil
+	}
+	if len(items) < 2 || len(items) > snapshotJoinValidationMaxSources ||
+		e.store == nil || e.retained != nil || e.partitionDirectTable != nil || e.arrowSearchTable != nil ||
 		len(e.dmlSnapshots) != 0 || e.currentCatalog() != catalogName || logicalSchema(e.schema) != defaultSchema ||
 		e.store.tempSchema() != tempAlias || ctx.Value(snapshotJoinValidationKey{}) != nil {
 		return ctx, nil
@@ -48,8 +52,15 @@ func (e *executor) beginSnapshotJoinValidation(ctx context.Context, items []Join
 			}
 		}
 	}
-	batch := &snapshotJoinValidation{scope: scope}
-	batch.prefetchMetadata(ctx, items)
+	batch := &snapshotJoinValidation{scope: scope, metadataOnly: metadataOnly}
+	if metadataOnly {
+		batch.prefetchWarmMetadata(ctx, items)
+		if len(batch.metadata) == 0 {
+			return ctx, nil
+		}
+	} else {
+		batch.prefetchMetadata(ctx, items)
+	}
 	return context.WithValue(ctx, snapshotJoinValidationKey{}, batch), batch
 }
 
@@ -77,5 +88,8 @@ func (b *snapshotJoinValidation) finish(ctx context.Context) error {
 		return nil
 	}
 	b.closed = true
+	if b.metadataOnly {
+		return nil
+	}
 	return b.scope.store.validateSnapshotSegmentProofs(ctx, b.scope, b.sources, len(b.sources) > 1)
 }

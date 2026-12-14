@@ -79,7 +79,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 		}
 	}
 	probe.pendingSq = nil
-	joined, rels, jp, err := probe.planJoin(ctx, sel)
+	joined, rels, jp, err := probe.planJoin(ctx, sel, false)
 	if err != nil {
 		return false, cancelled(ctx)
 	}

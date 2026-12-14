@@ -40,7 +40,7 @@ func selectFromItems(items []JoinClause) *SelectStmt {
 // hides all inner namespaces; without one the inner namespaces remain visible.
 func (e *executor) addGroupedFrom(ctx context.Context, outer *joinPlan, jc JoinClause) error {
 	sel := selectFromItems(jc.Group)
-	meta, rels, inner, err := e.planJoin(ctx, sel)
+	meta, rels, inner, err := e.planJoin(ctx, sel, false)
 	if err != nil {
 		return err
 	}

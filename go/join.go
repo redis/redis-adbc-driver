@@ -110,7 +110,7 @@ type joinPlan struct {
 
 // planJoin resolves the FROM items of a query with joins. It returns the
 // joined relation (column names "alias.column") and the scope relations.
-func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, []relation, *joinPlan, error) {
+func (e *executor) planJoin(ctx context.Context, sel *SelectStmt, earlyEmpty bool) (*tableMeta, []relation, *joinPlan, error) {
 	jp := &joinPlan{}
 	first := JoinClause{Table: sel.From, Select: sel.FromSelect, Func: sel.FromFunc, Lateral: sel.FromLateral,
 		Alias: sel.FromAlias, Columns: sel.FromColumns, Group: sel.FromGroup}
@@ -124,7 +124,7 @@ func (e *executor) planJoin(ctx context.Context, sel *SelectStmt) (*tableMeta, [
 		kinds[i+1], never[i+1] = readsKind(jc.Kind, jc.Comma), e.neverTrue(ctx, jc.On)
 	}
 	read, _ := joinReads(kinds, never, make([]bool, len(items)))
-	ctx, proofs := e.beginSnapshotJoinValidation(ctx, items, read)
+	ctx, proofs := e.beginSnapshotJoinValidation(ctx, items, read, earlyEmpty)
 	for i, jc := range items {
 		restore := e.planningOnly(!read[i])
 		err := e.addFromItem(ctx, jp, jc)

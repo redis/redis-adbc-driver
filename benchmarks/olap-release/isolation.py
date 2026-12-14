@@ -879,6 +879,7 @@ def engine_worker(args):
                                     "managed_join_text_probe_dictionaries", "managed_expanded_join_plans",
                                     "managed_local_integer_or_plans", "managed_local_integer_or_groups",
                                     "managed_table_join_build_pruned_pages", "early_empty_joins", "prepared_snowflake_cap_skips", "prepared_snowflake_cap_hits",
+                                    "snapshot_early_empty_metadata_pipelines",
                                     "typed_aggregate_residuals",
                                     "window_order_reuse_partitions",
                                     "ordered_prefix_input_rows", "ordered_prefix_evaluated_rows", "ordered_prefix_partitions",

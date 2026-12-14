@@ -1182,7 +1182,7 @@ func (s *store) getTable(ctx context.Context, schema, table string) (*tableMeta,
 		return s.foreignTable(ctx, table)
 	}
 	meta, err := s.getTableMetadata(ctx, schema, table)
-	if proofs := snapshotJoinValidationOf(ctx, s); proofs != nil {
+	if proofs := snapshotJoinValidationOf(ctx, s); proofs != nil && !proofs.metadataOnly {
 		if err == nil && proofs.add(ctx, meta) {
 			return meta, nil
 		}

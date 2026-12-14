@@ -127,6 +127,51 @@ func (b *snapshotJoinValidation) prefetchMetadata(ctx context.Context, items []J
 	}
 }
 
+// The successful early proof has already resolved these immutable table
+// descriptors. Reissue the same native GETs in a read pipeline for the full
+// binding pass, with each reply consumed in written FROM order.
+func (b *snapshotJoinValidation) prefetchWarmMetadata(ctx context.Context, items []JoinClause) {
+	scope := b.scope
+	scope.metadataMu.Lock()
+	defer scope.metadataMu.Unlock()
+	m := &scope.metadata
+	logical := make([]string, len(items))
+	physical := make([]string, len(items))
+	seen := make(map[string]bool, len(items))
+	for i, item := range items {
+		suffix := "table:" + tableKeySuffix(defaultSchema, item.Table.Name)
+		slot := snapshotMetadataSlot(suffix)
+		owner := m.buckets[slot][suffix]
+		if seen[suffix] || !m.loaded[suffix] || !m.bucketChecked[slot] || !snapshotMetadataID(m.roots[slot]) ||
+			!snapshotMetadataID(owner) || m.reads[suffix] != owner {
+			return
+		}
+		seen[suffix] = true
+		logical[i], physical[i] = metaPrefix+suffix, snapshotWorkspace(owner)+suffix
+		if !m.checked[physical[i]] {
+			return
+		}
+	}
+	pipe := scope.store.redis(ctx).Pipeline()
+	gets := make([]*goredis.StringCmd, len(physical))
+	for i, key := range physical {
+		gets[i] = pipe.Get(ctx, key)
+	}
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		metrics.snapshotEarlyEmptyMetadataPipelines.Add(1)
+	}
+	cmds, err := pipe.Exec(ctx)
+	b.metadata = make(map[string]snapshotJoinDescriptor, len(gets))
+	if !snapshotMetadataCompleteBatch(cmds, len(gets), err) {
+		b.metadata[logical[0]] = snapshotJoinDescriptor{err: snapshotMetadataBatchTransportError(err)}
+		return
+	}
+	for i, get := range gets {
+		raw, err := get.Result()
+		b.metadata[logical[i]] = snapshotJoinDescriptor{raw: raw, err: err}
+	}
+}
+
 func (b *snapshotJoinValidation) takeMetadata(key string) (string, error, bool) {
 	item, ok := b.metadata[key]
 	if !ok {

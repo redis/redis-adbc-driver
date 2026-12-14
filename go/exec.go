@@ -1163,7 +1163,7 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 			e.arrowJoinAggregateFrom = e.arrowDerivedJoinFrom(ctx, sel)
 		}
 		joinCtx := e.markCompactFullJoinArms(ctx, sel)
-		joined, jrels, plan2, err := e.planJoin(joinCtx, sel)
+		joined, jrels, plan2, err := e.planJoin(joinCtx, sel, emptyJoin)
 		e.arrowJoinAggregateFrom = savedArrowJoin
 		if err != nil {
 			return nil, err

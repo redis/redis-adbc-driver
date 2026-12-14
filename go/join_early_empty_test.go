@@ -127,6 +127,15 @@ func TestEarlyEmptyJoinSkipsCTEMaterialization(t *testing.T) {
 			t.Fatalf("expected a dimension proof before a subquery, got %d for %s", got, query)
 		}
 	}
+	t.Setenv("REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA", "1")
+	for _, query := range []string{exists, membership} {
+		h.expectRows(query, "0|NULL")
+		metrics := projectedJoinMetrics(t, h, query)
+		if metrics["early_empty_joins"] != 1 || metrics["snapshot_early_empty_metadata_pipelines"] != 1 {
+			t.Fatalf("expected one proof and one full binding batch: %v", metrics)
+		}
+	}
+	t.Setenv("REDIS_ARROW_BATCH_EARLY_EMPTY_METADATA", "0")
 	const siblings = `SELECT * FROM
 		(SELECT COUNT(*) AS a FROM it_early_join_f f, it_early_join_i i, it_early_join_site s
 		 WHERE f.id=i.item_id AND f.id=s.site_id AND s.name='wanted' AND f.amount>5) x,

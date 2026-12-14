@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,5 +175,36 @@ func TestSnapshotJoinMetadataNativeAbsenceDeniedAndUncertain(t *testing.T) {
 				t.Fatalf("incorrect native refusal or missing-key proof: err=%v GETs=%v", err, replies.getKeys)
 			}
 		})
+	}
+}
+
+func TestSnapshotEarlyEmptyMetadataReissuesGET(t *testing.T) {
+	s, replies, items := newJoinMetadataFixture(t, "lineitem", "part")
+	scope := &snapshotScope{store: s, id: snapshotID(), pin: &snapshotPin{store: s}}
+	ctx := context.WithValue(context.Background(), snapshotContextKey{}, scope)
+	for _, item := range items {
+		name := item.Table.Name
+		if raw, err := s.readSnapshotMetadataString(ctx, metaKey(defaultSchema, name)); err != nil || raw != name {
+			t.Fatalf("first bind %s: %q %v", name, raw, err)
+		}
+	}
+	denied := directRedisError("NOPERM descriptor GET refused")
+	suffix := "table:" + tableKeySuffix(defaultSchema, "part")
+	replies.denied[snapshotWorkspace(replies.owners[suffix])+suffix] = denied
+	firstBindGETs := append([]string(nil), replies.getKeys...)
+	replies.getKeys, replies.batches, replies.direct = nil, nil, 0
+	batch := &snapshotJoinValidation{scope: scope, metadataOnly: true}
+	batch.prefetchWarmMetadata(ctx, items)
+	ctx = context.WithValue(ctx, snapshotJoinValidationKey{}, batch)
+	if raw, err := s.readSnapshotMetadataString(ctx, metaKey(defaultSchema, "lineitem")); err != nil || raw != "lineitem" {
+		t.Fatalf("second bind first descriptor: %q %v", raw, err)
+	}
+	if raw, err := s.readSnapshotMetadataString(ctx, metaKey(defaultSchema, "part")); err != denied || raw != "" {
+		t.Fatalf("second bind must retain native refusal: %q %v", raw, err)
+	}
+	if replies.direct != 0 || len(replies.batches) != 1 || replies.batches[0] != len(items) ||
+		!slices.Equal(firstBindGETs, replies.getKeys) {
+		t.Fatalf("changed descriptor GET order or dispatches: %v vs %v, batches %v",
+			firstBindGETs, replies.getKeys, replies.batches)
 	}
 }
