@@ -40,7 +40,7 @@ type snapshotCandidateSource struct {
 	done    bool
 	// width is the current row-ID window (0: open-ended keyset pages).
 	width int64
-	// tried is set once a large union's complete read was attempted.
+	// tried is set once a complete candidate read was attempted.
 	tried bool
 }
 
@@ -62,6 +62,9 @@ const snapshotUnionCompleteTerms = 64
 // union with more candidates keeps row-ID windows.
 const snapshotUnionCandidateCap = snapshotFlexCandidateCap
 const snapshotUnionCandidateBytes = snapshotFlexCandidateBytes
+
+const smallJoinCompleteLookupKeys = 128
+const smallJoinCompleteCandidateRows = 1024
 
 // unionAlternatives counts a pushed query's union alternatives beyond the
 // first of each union: numeric `(@c:[a a] | @c:[b b])` and TAG `@c:{a | b}`
@@ -109,8 +112,9 @@ type snapshotCandidateScan struct {
 	completeFlex bool // prefetched complete plain Search candidates; exact int64 identities
 	// completeUnion reads each source's candidates completely on first use
 	// (see snapshotUnionCompleteTerms); cap is the Search result cap.
-	completeUnion bool
-	cap           int64
+	completeUnion     bool
+	completeJoinLimit int64
+	cap               int64
 	// bound is an upper bound of the sources' row IDs (the table's row
 	// sequence, read once). Windows end there; 0 keeps open-ended pages.
 	bound     int64
@@ -190,6 +194,15 @@ func snapshotUnionReadRows(cap int64, prefix string) int64 {
 	return min(cap, snapshotUnionCandidateCap, snapshotUnionCandidateBytes/int64(len(prefix)+20))
 }
 
+func (d *snapshotCandidateScan) preferCompleteSmallJoin() {
+	if d.completeUnion || d.page <= 0 || len(d.sources) != 1 || d.sources[0].done {
+		return
+	}
+	if limit := min(smallJoinCompleteCandidateRows, snapshotUnionReadRows(d.cap, d.sources[0].segment.Prefix)); limit > 0 {
+		d.completeUnion, d.completeJoinLimit = true, limit
+	}
+}
+
 // readCompleteUnion reads every Search candidate of src in at most two
 // unsorted queries: one page-sized read, and a complete one when more match
 // (up to snapshotUnionCandidateCap). It reports false, leaving src
@@ -200,6 +213,14 @@ func snapshotUnionReadRows(cap int64, prefix string) int64 {
 func (d *snapshotCandidateScan) readCompleteUnion(ctx context.Context, src *snapshotCandidateSource) (bool, error) {
 	limit := int64(d.page)
 	maxRows := snapshotUnionReadRows(d.cap, src.segment.Prefix)
+	var metrics *arrowHashScanMetrics
+	if d.completeJoinLimit > 0 {
+		metrics, _ = ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+		limit, maxRows = d.completeJoinLimit, d.completeJoinLimit
+		if metrics != nil {
+			metrics.smallJoinCompleteReads.Add(1)
+		}
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := cancelled(ctx); err != nil {
 			return false, err
@@ -245,6 +266,9 @@ func (d *snapshotCandidateScan) readCompleteUnion(ctx context.Context, src *snap
 			}
 		}
 		src.ids, src.at, src.done = ids, 0, true
+		if metrics != nil {
+			metrics.smallJoinCompleteHits.Add(1)
+		}
 		return true, nil
 	}
 	return false, nil
@@ -253,6 +277,7 @@ func (d *snapshotCandidateScan) readCompleteUnion(ctx context.Context, src *snap
 func (d *snapshotCandidateScan) restrictRange(lo, hi int64) {
 	d.bound, d.rangeStop = hi, hi
 	d.completeUnion = false
+	d.completeJoinLimit = 0
 	for i := range d.sources {
 		d.sources[i].after = lo - 1
 		d.sources[i].width = hi - lo + 1
@@ -279,6 +304,9 @@ func (d *snapshotCandidateScan) head(ctx context.Context, i int) (string, error)
 		}
 		query, hi := d.candidateQuery(src)
 		lo := src.after
+		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+			metrics.snapshotCandidateWindowReads.Add(1)
+		}
 		reply, err := d.store.searchDo(ctx, src.segment.Index, "FT.SEARCH", src.segment.Index, query, "NOCONTENT", "SORTBY", rowIDField, "ASC", "LIMIT", 0, d.page, "TIMEOUT", 0, "DIALECT", 2).Result()
 		if err != nil {
 			return "", wrapRedis(err, "failed to read snapshot index candidates")

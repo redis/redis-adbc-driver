@@ -854,6 +854,8 @@ def engine_worker(args):
                                     "managed_cte_avg_branches", "managed_cte_fused_hits",
                                     "star_range_index_scans", "parallel_snowflake_candidate_chunks", "star_range_demands", "shard_cursor_pages",
                                     "shard_candidate_windows", "managed_cohort_pages", "columnar_join_input_rows",
+                                    "snapshot_candidate_window_reads", "small_join_complete_candidate_reads",
+                                    "small_join_complete_candidate_hits",
                                     "managed_star_join_pruned_pages", "compute_bitmap_pages", "segment_range_retained_groups",
                                     "managed_segment_parallel_batches", "cost_reoriented", "cost_index_preferred",
                                     "managed_cte_grouped_branches", "managed_table_join_plans", "managed_table_join_pipelines",
