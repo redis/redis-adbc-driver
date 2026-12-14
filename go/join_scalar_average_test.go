@@ -34,8 +34,10 @@ func TestArrowReusesJoinedScalarAverage(t *testing.T) {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
 	}
+	// Leave a gap in the selected dimension keys so the streamed test
+	// builds a membership union instead of a contiguous integer range.
 	h.exec(`CREATE TABLE it_join_avg_part AS SELECT * FROM (VALUES
-		(1,'yes','a'),(1,'yes','b'),(1,'no','c'),(2,'yes','d'),(3,'yes','e'),(4,'yes','no fact'),
+		(1,'yes','a'),(1,'yes','b'),(1,'no','c'),(2,'yes','d'),(3,'yes','e'),(6,'yes','no fact'),
 		(NULL,'yes','null key')) parts(k,kind,label)`)
 	// Part 1's exact AVG is 10. Both different fact IDs contribute twice
 	// because two selected dimension rows match. Part 2's AVG is NULL.
