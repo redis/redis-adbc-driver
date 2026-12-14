@@ -117,6 +117,7 @@ type arrowHashScanMetrics struct {
 	projectedJoinedExists                                                                                      atomic.Int64
 	earlyEmptyJoins                                                                                            atomic.Int64
 	boundedJoinSearchCostProbes, boundedJoinSearchCostCountsSkipped                                            atomic.Int64
+	smallJoinCompleteReads, smallJoinCompleteHits                                                              atomic.Int64
 	emptyFactKeyIntersections                                                                                  atomic.Int64
 	shardCandidateWindows, shardCandidateBytes, shardCandidateSearchSync, shardCandidateSearchAsync            atomic.Int64
 	shardCursorPages, shardCursorRows, shardCursorSearchPages, shardCursorAggregatePages                       atomic.Int64
@@ -296,6 +297,9 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"bounded_join_search_cost_probes":         m.boundedJoinSearchCostProbes.Load(),
 		"bounded_join_search_cost_counts_skipped": m.boundedJoinSearchCostCountsSkipped.Load(),
+
+		"small_join_complete_candidate_reads": m.smallJoinCompleteReads.Load(),
+		"small_join_complete_candidate_hits":  m.smallJoinCompleteHits.Load(),
 
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),

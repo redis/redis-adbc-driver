@@ -69,6 +69,7 @@ func (e *executor) nativeJoinLookups(ctx context.Context, env *evalEnv, pairs []
 		default:
 			wp.query += " " + q
 		}
+		wp.smallJoinLookup = wp.smallJoinLookup || len(values) > 0 && len(values) <= smallJoinCompleteLookupKeys
 	}
 	return wp, nil
 }
