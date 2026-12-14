@@ -623,6 +623,9 @@ func (e *executor) runView(ctx context.Context, lv *lazyView, outerWhere Expr, n
 	}
 	if lv.unionDemand && e.deferredLeftJoinSafe(ctx, lv.plan) {
 		base = deferredLeftJoinDemand(base, where)
+		if trace, _ := ctx.Value(deferredLeftUnionTraceKey{}).(*deferredLeftUnionTrace); trace != nil {
+			ctx = context.WithValue(ctx, deferredLeftUnionJoinKey{}, deferredLeftUnionJoin{base.join, trace.metrics})
+		}
 	}
 	wp, err := e.planWhere(ctx, where, base, params)
 	if err != nil {

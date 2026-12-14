@@ -90,8 +90,17 @@ func containsDeferredUnion(p *selectPlan) bool {
 // sequence. Names are consumer names; branches are matched by position.
 func (e *executor) runDeferredUnion(ctx context.Context, lv *lazyView, predicate Expr, need map[string]bool, params []Value) ([]map[string]Value, error) {
 	var out []map[string]Value
-	for _, p := range []*selectPlan{lv.plan.setop.left, lv.plan.setop.right} {
-		rows, err := e.runView(ctx, &lazyView{plan: p, names: lv.names, unionDemand: true}, predicate, need, params)
+	trace := e.observeDeferredLeftUnion(ctx, lv)
+	for arm, p := range []*selectPlan{lv.plan.setop.left, lv.plan.setop.right} {
+		readCtx := ctx
+		var finish func(int)
+		if trace != nil {
+			readCtx, finish = trace.arm(ctx, arm)
+		}
+		rows, err := e.runView(readCtx, &lazyView{plan: p, names: lv.names, unionDemand: true}, predicate, need, params)
+		if finish != nil {
+			finish(len(rows))
+		}
 		if err != nil {
 			return nil, err
 		}

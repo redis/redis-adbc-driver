@@ -168,6 +168,9 @@ type arrowHashScanMetrics struct {
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
+
+	deferredLeftUnionArms                                                                      [2]deferredLeftUnionArmMetrics
+	deferredLeftUnionPreservedRows, deferredLeftUnionNullableRows, deferredLeftUnionJoinedRows atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -429,6 +432,22 @@ func (m *arrowHashScanMetrics) json() string {
 		"segment_prefix_key_reply_bytes": m.segmentPrefixKeyReplyBytes.Load(),
 		"positional_full_join_rows":      m.positionalFullJoinRows.Load(),
 		"positional_select_rows":         m.positionalSelectRows.Load(),
+
+		"deferred_union_plain_arm_calls":        m.deferredLeftUnionArms[0].calls.Load(),
+		"deferred_union_plain_arm_ns":           m.deferredLeftUnionArms[0].nanos.Load(),
+		"deferred_union_plain_arm_rows":         m.deferredLeftUnionArms[0].rows.Load(),
+		"deferred_union_plain_arm_wire_batches": m.deferredLeftUnionArms[0].wire.Load(),
+		"deferred_union_plain_arm_ipc_bytes":    m.deferredLeftUnionArms[0].bytes.Load(),
+		"deferred_union_plain_arm_request_ns":   m.deferredLeftUnionArms[0].requestNanos.Load(),
+		"deferred_union_left_arm_calls":         m.deferredLeftUnionArms[1].calls.Load(),
+		"deferred_union_left_arm_ns":            m.deferredLeftUnionArms[1].nanos.Load(),
+		"deferred_union_left_arm_rows":          m.deferredLeftUnionArms[1].rows.Load(),
+		"deferred_union_left_arm_wire_batches":  m.deferredLeftUnionArms[1].wire.Load(),
+		"deferred_union_left_arm_ipc_bytes":     m.deferredLeftUnionArms[1].bytes.Load(),
+		"deferred_union_left_arm_request_ns":    m.deferredLeftUnionArms[1].requestNanos.Load(),
+		"deferred_union_left_preserved_rows":    m.deferredLeftUnionPreservedRows.Load(),
+		"deferred_union_left_nullable_rows":     m.deferredLeftUnionNullableRows.Load(),
+		"deferred_union_left_joined_rows":       m.deferredLeftUnionJoinedRows.Load(),
 	})
 	return string(b)
 }

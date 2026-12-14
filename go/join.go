@@ -835,6 +835,10 @@ func (e *executor) joinOrder(ctx context.Context, jp *joinPlan, wps []wherePlan)
 // runJoin executes the join, returning rows keyed alias.column. need lists
 // the (prefixed) columns the rest of the query reads.
 func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bool, params []Value) ([]map[string]Value, error) {
+	var unionMetrics *arrowHashScanMetrics
+	if trace, _ := ctx.Value(deferredLeftUnionJoinKey{}).(deferredLeftUnionJoin); trace.plan == jp {
+		unionMetrics = trace.metrics
+	}
 	// Every column read by join conditions must be fetched too.
 	allNeed := map[string]bool{}
 	for k := range need {
@@ -1038,6 +1042,13 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 		if err != nil {
 			return nil, err
 		}
+		if unionMetrics != nil {
+			if first {
+				unionMetrics.deferredLeftUnionPreservedRows.Add(int64(len(right)))
+			} else {
+				unionMetrics.deferredLeftUnionNullableRows.Add(int64(len(right)))
+			}
+		}
 		if it.tag != "" {
 			for r, row := range right {
 				if keys != nil {
@@ -1060,6 +1071,9 @@ func (e *executor) runJoin(ctx context.Context, jp *joinPlan, need map[string]bo
 		left, err = e.joinRows(env, st.kind, left, right, pairs, filters)
 		if err != nil {
 			return nil, err
+		}
+		if unionMetrics != nil {
+			unionMetrics.deferredLeftUnionJoinedRows.Add(int64(len(left)))
 		}
 		if err := jp.fillMerged(env, i, left); err != nil {
 			return nil, err

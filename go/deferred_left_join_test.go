@@ -4,6 +4,7 @@ package redis
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -155,5 +156,32 @@ func TestDeferredLeftNativeSourceRequiresPinnedPublished(t *testing.T) {
 	scope.pin = nil
 	if e.deferredLeftJoinSafe(ctx, leaf) {
 		t.Fatal("unpinned native source admitted")
+	}
+}
+
+func TestDeferredLeftUnionPhaseObserver(t *testing.T) {
+	e, _, view, _ := leftUnionPlan(t)
+	need := map[string]bool{"d": true, "site": true, "ret": true}
+	read := func(flag string) ([]map[string]Value, *arrowHashScanMetrics) {
+		t.Setenv("REDIS_ARROW_DEFERRED_LEFT_UNION_PHASES", flag)
+		m := &arrowHashScanMetrics{}
+		ctx := context.WithValue(context.Background(), arrowHashScanMetricsKey{}, m)
+		rows, err := e.runView(ctx, view, nil, need, nil)
+		if err != nil || len(rows) != 12 {
+			t.Fatalf("deferred union output count %d: %v", len(rows), err)
+		}
+		return rows, m
+	}
+	off, quiet := read("0")
+	on, observed := read("1")
+	if !reflect.DeepEqual(off, on) ||
+		quiet.deferredLeftUnionArms[0].calls.Load() != 0 || quiet.deferredLeftUnionArms[1].calls.Load() != 0 {
+		t.Fatal("observer changed ordinary result or emitted counters when disabled")
+	}
+	for arm, rows := range []int64{5, 7} {
+		m := &observed.deferredLeftUnionArms[arm]
+		if m.calls.Load() != 1 || m.rows.Load() != rows || m.wire.Load() != 0 || m.bytes.Load() != 0 {
+			t.Fatalf("unexpected observer receipt for arm %d", arm)
+		}
 	}
 }
