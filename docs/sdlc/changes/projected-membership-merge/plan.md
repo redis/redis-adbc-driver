@@ -20,3 +20,18 @@ Validation on 2026-12-13 (macOS, this checkout):
 Review: inspected the resolved probe ordering and client fields against both
 parents. This is agent verification, not human approval. No new benchmark runs
 or live Redis Software/Arrow execution are claimed by this fix.
+
+
+## Second merge update, 2026-12-13
+
+Main `9b2f434a` introduced the join-plan cleanup probe at position 24.
+Resolve the new conflict by retaining cleanup there and moving GROUPKEYS to
+position 25. Extend the name-based matrix to all 16 presence combinations and
+27 reply lengths, and preserve the cleanup regression with its positive-join
+capabilities explicitly advertised.
+
+Second validation: focused `TestArrowModule` tests passed (0.858 s); the full
+`env -u REDIS_URI go test -count=1 -p 1 ./...` suite passed (root 56.778 s),
+followed by a successful `env -u REDIS_URI go vet ./...`. Redis-dependent tests
+were skipped; no live Redis Software/Arrow rerun was performed. Changed Go
+files were formatted and `git diff --cached --check` passed.

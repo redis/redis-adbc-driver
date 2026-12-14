@@ -17,7 +17,7 @@ import (
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5 bool
-	compact, joinAnti                                                  bool
+	compact, joinAnti, joinDrop                                        bool
 	wideProjections                                                    bool
 	positivePlan, positiveJoin, groupKeys                              bool
 	optionalLimit                                                      int
@@ -59,6 +59,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.compact
 			case arrowTableJoinAntiPlanCommand:
 				present = h.joinAnti
+			case arrowTableJoinDropCommand:
+				present = h.joinDrop
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowPositiveJoinPlanCommand:
@@ -300,26 +302,45 @@ func TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent(t *testing.T)
 	}
 }
 
-// Probe by name so a merge cannot silently alias GROUPKEYS with either
-// positive-semijoin command. Every shortened reply must remain safe.
+// Probe by name so a merge cannot silently alias GROUPKEYS with positive
+// semijoin or join-plan cleanup. Every shortened reply must remain safe.
 func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testing.T) {
-	for mask := 0; mask < 8; mask++ {
-		for limit := 0; limit <= 25; limit++ {
+	for mask := 0; mask < 16; mask++ {
+		for limit := 0; limit <= 26; limit++ {
 			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
 				replies := &arrowModuleCapabilityReplies{positivePlan: mask&1 != 0,
-					positiveJoin: mask&2 != 0, groupKeys: mask&4 != 0, optionalLimit: limit}
+					positiveJoin: mask&2 != 0, groupKeys: mask&4 != 0, joinDrop: mask&8 != 0, optionalLimit: limit}
 				client := newDirectRedisClient(nil, timeouts{})
 				client.AddHook(replies)
 				if err := checkArrowModule(context.Background(), client); err != nil {
 					t.Fatal(err)
 				}
 				wantPositive := replies.positivePlan && replies.positiveJoin && limit >= 24
-				wantKeys := replies.groupKeys && limit >= 25
-				if replies.calls != 2 || client.segmentPositiveJoin != wantPositive || client.segmentGroupKeys != wantKeys {
-					t.Fatalf("calls=%d positive=%v group keys=%v, want calls=2 positive=%v group keys=%v",
-						replies.calls, client.segmentPositiveJoin, client.segmentGroupKeys, wantPositive, wantKeys)
+				wantDrop := replies.joinDrop && limit >= 25
+				wantKeys := replies.groupKeys && limit >= 26
+				if replies.calls != 2 || client.segmentPositiveJoin != wantPositive || client.segmentGroupKeys != wantKeys || client.segmentJoinDrop != wantDrop {
+					t.Fatalf("calls=%d positive=%v group keys=%v drop=%v, want calls=2 positive=%v group keys=%v drop=%v",
+						replies.calls, client.segmentPositiveJoin, client.segmentGroupKeys, client.segmentJoinDrop, wantPositive, wantKeys, wantDrop)
 				}
 			})
+		}
+	}
+}
+
+func TestArrowModuleTableJoinDropRequiresAdvertisement(t *testing.T) {
+	for _, tc := range []struct {
+		advertised bool
+		limit      int
+		want       bool
+	}{{true, 25, true}, {false, 25, false}, {true, 24, false}} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{positivePlan: true, positiveJoin: true, joinDrop: tc.advertised, optionalLimit: tc.limit})
+		if err := checkArrowModule(context.Background(), client); err != nil {
+			t.Fatal(err)
+		}
+		if got := client.segmentJoinDrop; got != tc.want || !client.segmentTableJoin || !client.segmentPositiveJoin {
+			t.Fatalf("DROP capability %v, want %v, ordinary join capability %v",
+				got, tc.want, client.segmentTableJoin)
 		}
 	}
 }

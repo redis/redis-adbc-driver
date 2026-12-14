@@ -9,7 +9,7 @@ import (
 
 // Only opt-in diagnostics allocates this sanitized plan. Input positions refer
 // to the existing SQL graph; no names, predicates, physical keys or URLs escape.
-func (e *executor) recordJoinOrderDiagnostics(ctx context.Context, jp *joinPlan, wps []wherePlan, counts []int64, steps []joinStep) {
+func (e *executor) recordJoinOrderDiagnostics(ctx context.Context, jp *joinPlan, wps []wherePlan, counts []int64, steps []joinStep, bounded bool) {
 	if e.diagnostics == nil || e.diagnostics.metricsOnly {
 		return
 	}
@@ -30,8 +30,12 @@ func (e *executor) recordJoinOrderDiagnostics(ctx context.Context, jp *joinPlan,
 			}
 		}
 		wp := wps[i]
+		candidates := counts[i]
+		if bounded {
+			candidates = -1
+		}
 		inputs[i] = map[string]any{
-			"input": i, "source_rows": sourceRows, "candidate_rows": counts[i],
+			"input": i, "source_rows": sourceRows, "candidate_rows": candidates,
 			"in_memory": m.isMem, "snapshot_overlay": m.SnapshotOverlay,
 			"index_filter": wp.query != "" && wp.query != "*", "residual_filter": wp.residual != nil,
 			"local_filter_count":     len(it.pushed),
@@ -59,5 +63,6 @@ func (e *executor) recordJoinOrderDiagnostics(ctx context.Context, jp *joinPlan,
 	if ctx != nil && ctx.Value(retainedAllocationKey{}) != nil {
 		scopeRead["retained"] = true
 	}
-	e.diagnostics.setPlan(map[string]any{"kind": "lookup_join_order", "inputs": inputs, "order": order, "scope": scopeRead})
+	e.diagnostics.setPlan(map[string]any{"kind": "lookup_join_order", "inputs": inputs, "order": order, "scope": scopeRead,
+		"bounded_search_cost": bounded})
 }
