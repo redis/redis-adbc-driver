@@ -1913,6 +1913,10 @@ func (e *executor) scanMem(ctx context.Context, req scanRequest, params []Value)
 	// join's rows are filtered here (TPC-H Q21).
 	probes := semiProbeSubqueries(req.where.residual)
 	sites := scalarProbeSites(req.where.residual)
+	if reused := e.reuseJoinedScalarAverage(ctx, req.meta.join, req.where.residual, source, env); reused != nil &&
+		len(sites) == 1 && sites[0].sq == reused {
+		sites = nil
+	}
 	// Every outer key is known here. With Flex, a semi-join built whole for
 	// Flex alone reads only these keys' inner rows when that costs less
 	// (semijoin_flex_keyed.go, TPC-H Q21). Otherwise, one with more distinct
