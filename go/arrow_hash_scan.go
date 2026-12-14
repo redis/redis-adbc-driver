@@ -162,6 +162,10 @@ type arrowHashScanMetrics struct {
 	compactFixedWindowBatches, compactFixedWindowRows, compactFixedWindowWideSums                              atomic.Int64
 	cohortSourceNanos, cohortEvalNanos                                                                         atomic.Int64
 	positionalFullJoinRows, positionalSelectRows                                                               atomic.Int64
+
+	scalarGroupedBindCalls, scalarGroupedBindNanos, scalarEmptyBindCalls, scalarEmptyBindNanos        atomic.Int64
+	joinedScalarAverageCollectNanos, joinedScalarAverageMemoNanos, joinedScalarAverageResidualNanos   atomic.Int64
+	joinedScalarAverageResidualRows, joinedScalarAverageResidualPassed, joinedScalarAveragePhaseScans atomic.Int64
 }
 
 func (m *arrowHashScanMetrics) json() string {
@@ -417,6 +421,17 @@ func (m *arrowHashScanMetrics) json() string {
 		"compute_bitmap_pages":                  m.computeBitmapPages.Load(),
 		"positional_full_join_rows":             m.positionalFullJoinRows.Load(),
 		"positional_select_rows":                m.positionalSelectRows.Load(),
+
+		"scalar_grouped_derivative_bind_calls":  m.scalarGroupedBindCalls.Load(),
+		"scalar_grouped_derivative_bind_ns":     m.scalarGroupedBindNanos.Load(),
+		"scalar_empty_derivative_bind_calls":    m.scalarEmptyBindCalls.Load(),
+		"scalar_empty_derivative_bind_ns":       m.scalarEmptyBindNanos.Load(),
+		"joined_scalar_average_phase_scans":     m.joinedScalarAveragePhaseScans.Load(),
+		"joined_scalar_average_collect_ns":      m.joinedScalarAverageCollectNanos.Load(),
+		"joined_scalar_average_memo_ns":         m.joinedScalarAverageMemoNanos.Load(),
+		"joined_scalar_average_residual_ns":     m.joinedScalarAverageResidualNanos.Load(),
+		"joined_scalar_average_residual_rows":   m.joinedScalarAverageResidualRows.Load(),
+		"joined_scalar_average_residual_passed": m.joinedScalarAverageResidualPassed.Load(),
 	}
 	if phase := m.segmentNativePositivePhase.Load(); phase != nil {
 		phase.appendCounters(counters)

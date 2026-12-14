@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Batched correlated scalar aggregates.
@@ -156,10 +157,26 @@ func (e *executor) planScalarProbe(ctx context.Context, sq *Subquery) {
 	// Plan them with no enclosing scopes: they read nothing from the outer row.
 	savedScopes, savedSq := e.scopes, e.pendingSq
 	e.scopes, e.pendingSq = nil, nil
+	phase := joinedScalarAveragePhaseMetrics(ctx)
+	var started time.Time
+	if phase != nil {
+		started = time.Now()
+	}
 	grouped, err := e.planSelect(ctx, gsel, e.paramTypes)
+	if phase != nil {
+		phase.scalarGroupedBindCalls.Add(1)
+		phase.scalarGroupedBindNanos.Add(time.Since(started).Nanoseconds())
+	}
 	var empty *selectPlan
 	if err == nil {
+		if phase != nil {
+			started = time.Now()
+		}
 		empty, err = e.planSelect(ctx, esel, e.paramTypes)
+		if phase != nil {
+			phase.scalarEmptyBindCalls.Add(1)
+			phase.scalarEmptyBindNanos.Add(time.Since(started).Nanoseconds())
+		}
 	}
 	e.scopes, e.pendingSq = savedScopes, savedSq
 	if err != nil || len(grouped.items) != len(pairs)+1 || len(empty.items) != 1 ||

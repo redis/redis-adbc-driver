@@ -76,3 +76,16 @@ func TestArrowReusesJoinedScalarAverage(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinedScalarAveragePhaseMetrics(t *testing.T) {
+	metrics := &arrowHashScanMetrics{}
+	ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
+	t.Setenv("REDIS_ARROW_JOINED_SCALAR_AVERAGE_PHASES", "0")
+	if joinedScalarAveragePhaseMetrics(ctx) != nil {
+		t.Fatal("disabled observer was attached")
+	}
+	t.Setenv("REDIS_ARROW_JOINED_SCALAR_AVERAGE_PHASES", "1")
+	if joinedScalarAveragePhaseMetrics(t.Context()) != nil || joinedScalarAveragePhaseMetrics(ctx) != metrics {
+		t.Fatal("observer was not restricted to the measured statement")
+	}
+}
