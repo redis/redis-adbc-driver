@@ -109,6 +109,10 @@ Each row uses the same fixture and projection between its Redis control and cand
 | Intersect two exact integer key sets for full join counts | TPC-DS Q97 | 443.494 ms | 72.744 ms | 57.284 ms |
 | Skip absent keys in the native positive semijoin using a bounded exact bitmap | TPC-H Q4 | 58.532 ms | 44.574 ms | 16.600 ms |
 | Compare equal-scale fixed decimal coefficients directly | TPC-H Q11 | 49.471 ms | 44.183 ms | 16.287 ms |
+| Bound advisory Search counts for a skewed pinned join | TPC-H Q19 | 52.498 ms | 17.246 ms | 5.767 ms |
+| Evaluate two positive local integer disjunctions on native join inputs | TPC-DS Q46 | 395.330 ms | 66.927 ms | 42.090 ms |
+| Evaluate a positive local integer disjunction on native join inputs | TPC-DS Q79 | 280.745 ms | 41.521 ms | 37.043 ms |
+| Remove NULL keys before exact prefix rollup finalization | TPC-DS Q70 | 411.085 ms | 411.417 ms | 62.598 ms |
 
 Q77 used five native table joins and one managed star reduction after the profile added the requested sales and returns columns. It fetched the same 10 rows in 33.659 ms on Redis and 28.263 ms on PostgreSQL. The projection differed from the full-suite profile in the table above.
 
@@ -141,6 +145,12 @@ A separate TPC-H Q16 control kept both catalog settings enabled and toggled only
 The exact Q4 bitmap used the same loaded TPC-H fixture and the V1 execution protocol in both settings. The V2 prepare admitted a 74,968-byte bitmap. All five rows matched, both settings used seven wire batches, and dedicated Go and Rust tests passed. [Q4 bitmap driver PR](https://github.com/redis/redis-adbc-driver/pull/1075), [Q4 bitmap module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/75)
 
 An untimed Q19 diagnostic on that loaded fixture matched PostgreSQL's exact decimal result. One Search count used to order joins took 34.074 ms during the 51.966 ms observation. The second count took 0.759 ms and Arrow requests took 0.666 ms. Twelve candidate-window exchanges took 0.336 to 1.654 ms each. The statement fetched 67 Arrow compute rows and 14,288 bytes of projected IPC.
+
+In a dedicated paired Q19 run, both planner probes used the same Search command, index, predicate and principal as the original counts. Each bounded probe discarded its sample. The exact candidate scans were unchanged, with 67 Arrow compute rows, 14,288 IPC bytes and two Arrow exchanges in both settings. The result matched all four validators and all eight source tables matched. Five focused Go checks passed. [Targeted validation record](bounded-estimates-integer-or-targeted-validation.json), [Q19 driver PR](https://github.com/redis/redis-adbc-driver/pull/1078)
+
+Q46 and Q79 used one V12 grouped plan each, with two local integer OR groups for Q46 and one for Q79. Arrow IPC fell from 4.444 MB to 0.277 MB for Q46 and from 2.593 MB to 0.109 MB for Q79. All four result validators and all 24 source-table checks agreed. Dedicated Go and Rust tests exercised NULL semantics, fixed selector bounds and native SQL binding. Q79 met the per-query margin in the scoped run. The full-suite comparison is pending. [Targeted validation record](bounded-estimates-integer-or-targeted-validation.json), [V12 driver PR](https://github.com/redis/redis-adbc-driver/pull/1077), [V12 module PR](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/76)
+
+The Q70 control and candidate each used the same rank path and returned three rows. The candidate recorded zero native non-NULL rollup activations, and both settings fetched 8,127,440 Arrow IPC bytes. This experiment stayed out of the cumulative build.
 
 The Q11 retry transferred its timing record before running the focused test. Both builds returned the same 2,541 rows and used one native join and two wire batches. Direct equal-scale comparisons reduced Go allocations from 16.976 MB to 13.168 MB. The dedicated comparator tests passed. [Q11 driver PR](https://github.com/redis/redis-adbc-driver/pull/1076)
 
