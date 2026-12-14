@@ -1244,15 +1244,34 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		return nil, used, err
 	}
 	if typedSum {
-		groups, used, err = mergeNativeTypedSum(ctx, bound, aggs, typedSumResult, read)
-		if used && err == nil {
-			if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
-				m.nativeTypedSumMergePlans.Add(1)
-				m.nativeTypedSumMergeGroups.Add(int64(len(groups)))
-				m.nativeTypedSumReductionsShared.Add(int64(len(aggs) - 1))
+		states, used, err := readNativeTypedSum(ctx, bound, read)
+		if err != nil || !used {
+			return nil, used, err
+		}
+		m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
+		if m != nil {
+			m.nativeTypedSumMergePlans.Add(1)
+			m.nativeTypedSumMergeGroups.Add(int64(len(states)))
+			m.nativeTypedSumReductionsShared.Add(int64(len(aggs) - 1))
+		}
+		if windowRows != nil {
+			if finish, eligible := e.bindNativeTypedSumFinish(ctx, plan, bound.groups[0], typedSumResult, aggs); eligible {
+				rows, finished, err := finish.rows(ctx, e, states, params)
+				if err != nil {
+					return nil, true, err
+				}
+				if finished {
+					*windowRows = rows
+					if m != nil {
+						m.nativeTypedSumFinishPlans.Add(1)
+						m.nativeTypedSumFinishRows.Add(int64(len(rows)))
+					}
+					return nil, true, nil
+				}
 			}
 		}
-		return groups, used, err
+		groups, err := finishNativeTypedSumGroups(ctx, bound.groups[0], aggs, typedSumResult, states)
+		return groups, true, err
 	}
 	if len(grouping) == 0 && windowRows != nil {
 		if layout, ok := bindCompactSharedDecimalGroups(ctx, plan, bound, program, aggs); ok {
