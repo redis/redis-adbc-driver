@@ -52,6 +52,7 @@ func (h *smallJoinSearchReplies) ProcessPipelineHook(_ goredis.ProcessPipelineHo
 }
 
 func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
+	t.Setenv(joinSearchCandidatePhaseOption, "1")
 	actualCandidateQuery := "@flag:[1 1] (@key:[7 7] | @key:[9 9])"
 	for _, tc := range []struct {
 		name      string
@@ -89,6 +90,7 @@ func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
 				sources: []snapshotCandidateSource{{segment: snapshotSegment{Prefix: "fact:", Index: "idx", Rows: 3}}},
 			}
 			d.preferCompleteSmallJoin()
+			d.completeJoinLookup = tc.name != "sorted exact"
 			logical, keys, err := d.nextKeys(ctx)
 			if !reflect.DeepEqual(keys, tc.keys) {
 				t.Fatalf("physical=%v want=%v err=%v", keys, tc.keys, err)
@@ -126,6 +128,20 @@ func TestSmallJoinCompleteCandidateReplies(t *testing.T) {
 			}
 			if len(hook.checks) != wantChecks {
 				t.Fatalf("directory checks=%v want=%d", hook.checks, wantChecks)
+			}
+			phases := &metrics.joinSearchCandidatePhases
+			active, inactive := &phases.first, &phases.lookup
+			if d.completeJoinLookup {
+				active, inactive = inactive, active
+			}
+			wantRows := int64(0)
+			if tc.hit == 1 {
+				wantRows = int64(len(tc.keys))
+			}
+			if active.calls.Load() != 1 || active.rows.Load() != wantRows ||
+				active.pairs.Load() != int64(len(tc.keys)) || active.directoryCalls.Load() != int64(wantChecks) ||
+				inactive.calls.Load() != 0 {
+				t.Fatalf("wrong per-role Search, row, key or directory receipt for %s", tc.name)
 			}
 		})
 	}
@@ -201,5 +217,34 @@ func TestSmallStreamFactKeyDemand(t *testing.T) {
 				t.Fatalf("admission=%t want %t", got, test.wanted)
 			}
 		})
+	}
+}
+
+func TestKeyTagLookupObserverRetainsCacheAndCommand(t *testing.T) {
+	t.Setenv(joinSearchCandidatePhaseOption, "1")
+	hook := &smallJoinSearchReplies{reply: map[string]any{"attributes": []any{}}}
+	client := goredis.NewClient(&goredis.Options{Addr: "unused.invalid:1"})
+	client.AddHook(hook)
+	t.Cleanup(func() { _ = client.Close() })
+	s := &store{client: client}
+	metrics := &arrowHashScanMetrics{}
+	ctx := context.WithValue(context.Background(), arrowHashScanMetricsKey{}, metrics)
+	phase := joinSearchPhaseMetrics(ctx)
+	if phase == nil {
+		t.Fatal("lookup observer unavailable")
+	}
+	observed := context.WithValue(ctx, joinLookupKeyTagPhaseKey{}, phase)
+	for _, scope := range []context.Context{observed, observed, ctx} {
+		if attrs, err := s.keyTagAttrs(scope, "idx"); err != nil || len(attrs) != 0 {
+			t.Fatalf("unexpected attributes: %v (%v)", attrs, err)
+		}
+	}
+	if !reflect.DeepEqual(hook.calls, [][]any{{"FT.INFO", "idx"}}) ||
+		phase.keyTagInfoCalls.Load() != 1 || phase.keyTagHits.Load() != 1 {
+		t.Fatalf("calls=%v observed calls=%d hits=%d", hook.calls, phase.keyTagInfoCalls.Load(), phase.keyTagHits.Load())
+	}
+	t.Setenv(joinSearchCandidatePhaseOption, "0")
+	if joinSearchPhaseMetrics(ctx) != nil || strings.Contains(metrics.json(), "join_search_lookup_key_tag") {
+		t.Fatal("disabled observer exported lookup data")
 	}
 }

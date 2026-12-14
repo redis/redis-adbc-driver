@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 )
@@ -111,14 +112,23 @@ func (s *store) keyTagIndexed(ctx context.Context, m *tableMeta, cm columnMeta) 
 
 // keyTagAttrs is the set of TAG key mirror attributes of index.
 func (s *store) keyTagAttrs(ctx context.Context, index string) (map[string]bool, error) {
+	phase, _ := ctx.Value(joinLookupKeyTagPhaseKey{}).(*joinSearchCandidatePhases)
 	c := &s.keyTags
 	c.mu.Lock()
 	attrs, ok := c.indexes[index]
 	c.mu.Unlock()
 	if ok {
+		if phase != nil {
+			phase.keyTagHits.Add(1)
+		}
 		return attrs, nil
 	}
+	start := queryStartupClock(phase != nil)
 	reply, err := s.searchDo(ctx, index, "FT.INFO", index).Result()
+	if phase != nil {
+		phase.keyTagInfoCalls.Add(1)
+		phase.keyTagInfoNanos.Add(time.Since(start).Nanoseconds())
+	}
 	if err != nil {
 		return nil, wrapRedis(err, "failed to read the search index attributes")
 	}

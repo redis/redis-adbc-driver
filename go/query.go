@@ -1079,6 +1079,7 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 			if req.where.completeJoinCandidates && req.ranges == nil && req.visibility == nil &&
 				req.limit == nil && req.ties == nil && req.late == nil && len(req.sortBy) == 0 {
 				it.candidates.preferCompleteSmallJoin()
+				it.candidates.completeJoinLookup = req.where.smallJoinLookup
 			}
 			if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
 				if req.where.starRange {

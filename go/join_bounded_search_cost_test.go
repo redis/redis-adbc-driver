@@ -135,6 +135,26 @@ func TestBoundedJoinSearchCost(t *testing.T) {
 	}
 }
 
+func TestJoinSearchCandidateAdvisoryPhases(t *testing.T) {
+	t.Setenv(boundedJoinSearchCostOption, "1")
+	for _, enabled := range []string{"0", "1"} {
+		t.Setenv(joinSearchCandidatePhaseOption, enabled)
+		e, jp, ctx, hook, wps, metrics := boundedSearchCostFixture(t)
+		_, used, err := e.boundedJoinSearchCosts(ctx, jp, wps)
+		if err != nil || !used || !reflect.DeepEqual(hook.calls, []string{"true", "true"}) {
+			t.Fatalf("mode %s changed mandatory Search calls: used=%t err=%v calls=%v", enabled, used, err, hook.calls)
+		}
+		for _, role := range []*joinSearchAdvisoryPhase{
+			&metrics.joinSearchCandidatePhases.advisorySmall, &metrics.joinSearchCandidatePhases.advisoryLarge,
+		} {
+			if (role.calls.Load() == 1) != (enabled == "1") ||
+				enabled == "0" && role.requestNanos.Load() != 0 {
+				t.Fatalf("unexpected advisory receipt for mode %s", enabled)
+			}
+		}
+	}
+}
+
 func TestBoundedJoinSearchCostGuards(t *testing.T) {
 	t.Setenv(boundedJoinSearchCostOption, "1")
 	for _, guard := range []string{"impure", "overlap", "left", "shared", "canceled"} {

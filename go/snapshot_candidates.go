@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -117,9 +118,11 @@ type snapshotCandidateScan struct {
 	completeFlex bool // prefetched complete plain Search candidates; exact int64 identities
 	// completeUnion reads each source's candidates completely on first use
 	// (see snapshotUnionCompleteTerms); cap is the Search result cap.
-	completeUnion     bool
-	completeJoinLimit int64
-	cap               int64
+	completeUnion      bool
+	completeJoinLimit  int64
+	completeJoinLookup bool
+	completeJoinPhase  *joinSearchCompletePhase
+	cap                int64
 	// bound is an upper bound of the sources' row IDs (the table's row
 	// sequence, read once). Windows end there; 0 keeps open-ended pages.
 	bound     int64
@@ -222,6 +225,12 @@ func (d *snapshotCandidateScan) readCompleteUnion(ctx context.Context, src *snap
 	if d.completeJoinLimit > 0 {
 		metrics, _ = ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics)
 		limit, maxRows = d.completeJoinLimit, d.completeJoinLimit
+		if phase := joinSearchPhaseMetrics(ctx); phase != nil {
+			d.completeJoinPhase = &phase.first
+			if d.completeJoinLookup {
+				d.completeJoinPhase = &phase.lookup
+			}
+		}
 		if metrics != nil {
 			metrics.smallJoinCompleteReads.Add(1)
 		}
@@ -230,7 +239,16 @@ func (d *snapshotCandidateScan) readCompleteUnion(ctx context.Context, src *snap
 		if err := cancelled(ctx); err != nil {
 			return false, err
 		}
+		var started time.Time
+		if d.completeJoinPhase != nil {
+			started = time.Now()
+		}
 		reply, err := d.store.searchDo(ctx, src.segment.Index, "FT.SEARCH", src.segment.Index, d.query, "NOCONTENT", "LIMIT", 0, limit, "TIMEOUT", 0, "DIALECT", 2).Result()
+		if d.completeJoinPhase != nil {
+			d.completeJoinPhase.calls.Add(1)
+			d.completeJoinPhase.requestNanos.Add(time.Since(started).Nanoseconds())
+			started = time.Now()
+		}
 		if err != nil {
 			return false, wrapRedis(err, "failed to read snapshot index candidates")
 		}
@@ -271,6 +289,10 @@ func (d *snapshotCandidateScan) readCompleteUnion(ctx context.Context, src *snap
 			}
 		}
 		src.ids, src.at, src.done = ids, 0, true
+		if d.completeJoinPhase != nil {
+			d.completeJoinPhase.rows.Add(int64(len(ids)))
+			d.completeJoinPhase.decodeNanos.Add(time.Since(started).Nanoseconds())
+		}
 		if metrics != nil {
 			metrics.smallJoinCompleteHits.Add(1)
 		}
@@ -462,7 +484,16 @@ func (d *snapshotCandidateScan) nextKeys(ctx context.Context) ([]string, []strin
 		winners = append(winners, winner)
 	}
 	if len(ids) == 0 {
-		if err := d.verify(ctx); err != nil {
+		var started time.Time
+		if d.completeJoinPhase != nil {
+			started = time.Now()
+		}
+		err := d.verify(ctx)
+		if d.completeJoinPhase != nil {
+			d.completeJoinPhase.directoryCalls.Add(1)
+			d.completeJoinPhase.directoryNanos.Add(time.Since(started).Nanoseconds())
+		}
+		if err != nil {
 			return nil, nil, err
 		}
 		return nil, nil, io.EOF
@@ -499,6 +530,10 @@ func (d *snapshotCandidateScan) nextKeys(ctx context.Context) ([]string, []strin
 		}
 	}
 	var logical, physical []string
+	var pairStart time.Time
+	if d.completeJoinPhase != nil {
+		pairStart = time.Now()
+	}
 	// Even a shadowed match must not hide a missing newest HASH. Validate its
 	// authoritative ID without transferring fields that failed the query.
 	check := d.store.redis(ctx).Pipeline()
@@ -530,6 +565,10 @@ func (d *snapshotCandidateScan) nextKeys(ctx context.Context) ([]string, []strin
 				return nil, nil, errorf(adbc.StatusIO, "newest snapshot candidate row identity changed")
 			}
 		}
+	}
+	if d.completeJoinPhase != nil {
+		d.completeJoinPhase.pairs.Add(int64(len(physical)))
+		d.completeJoinPhase.pairNanos.Add(time.Since(pairStart).Nanoseconds())
 	}
 	if len(physical) == 0 {
 		return nil, nil, nil

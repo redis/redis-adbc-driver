@@ -7,6 +7,9 @@ import "context"
 // A join's independently necessary source unions never replace its real
 // equality probes/residuals. Ignore unsafe or over-cap pairs independently.
 func (e *executor) nativeJoinLookups(ctx context.Context, env *evalEnv, pairs []equiPair, left []map[string]Value, view *tableMeta, wp wherePlan) (wherePlan, error) {
+	if phase := joinSearchPhaseMetrics(ctx); phase != nil {
+		ctx = context.WithValue(ctx, joinLookupKeyTagPhaseKey{}, phase)
+	}
 	for _, pair := range pairs {
 		cm, ok := lookupColumn(view, pair.right)
 		if !ok || !cm.Indexed || !simpleName(cm.field()) {
