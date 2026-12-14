@@ -37,6 +37,7 @@ import (
 	"maps"
 	"math"
 	"math/big"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -2491,6 +2492,11 @@ func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc sel
 	}
 	out := make([][]Value, 0, len(idx))
 	var expandedKeys [][]Value
+	if len(idx) >= 128 && os.Getenv(roundedDecimalProjectionOption) == "1" &&
+		e.outer == nil && !e.gpuRequested && e.retained == nil &&
+		ctx.Value(retainedAllocationKey{}) == nil && !plan.hasSetReturning() {
+		env.roundedDecimals = bindRoundedDecimalProjection(plan.items, env.types)
+	}
 	for _, i := range idx {
 		if err := cancelled(ctx); err != nil {
 			return nil, err
@@ -2518,11 +2524,17 @@ func (e *executor) selectRowSource(ctx context.Context, plan *selectPlan, sc sel
 		}
 		out = applyLimit(out, sel.Offset, sel.Limit)
 	}
+	if env.roundedDecimals != nil {
+		env.roundedDecimals.report(ctx)
+	}
 	return out, nil
 }
 
 // evalItems evaluates a select list on env's row.
 func evalItems(env *evalEnv, items []planItem) ([]Value, error) {
+	if p := env.roundedDecimals; p != nil && !p.disabled && len(p.sites) == len(items) {
+		return p.evaluate(env, items)
+	}
 	row := make([]Value, len(items))
 	for i, it := range items {
 		v, err := env.eval(it.expr)
