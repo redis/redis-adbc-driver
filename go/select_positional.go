@@ -102,18 +102,36 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 	// ordering or SELECT expressions. Keep that order and only hold indexes.
 	if residual := req.where.residual; residual != nil {
 		env := e.newEnv(ctx, plan.meta.types(), params)
+		var ratio *positionalDecimalRatio
+		if !joined {
+			ratio = bindPositionalDecimalRatio(plan, req.meta, residual)
+		}
 		kept := make([]int, 0, count)
 		for i := range count {
 			if err := cancelled(ctx); err != nil {
 				return nil, true, err
 			}
 			env.row = read(i)
-			v, err := env.eval(residual)
+			var v Value
+			var err error
+			if ratio != nil {
+				v, err = ratio.eval(env)
+			} else {
+				v, err = env.eval(residual)
+			}
 			if err != nil {
 				return nil, true, invalidArg(err)
 			}
 			if pass, valid := truthy(v); valid && pass {
 				kept = append(kept, i)
+			}
+		}
+		if ratio != nil {
+			if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+				m.positionalDecimalRatioPlans.Add(1)
+				m.positionalDecimalRatioAccepted.Add(ratio.accepted)
+				m.positionalDecimalRatioRejected.Add(ratio.rejected)
+				m.positionalDecimalRatioFallbacks.Add(ratio.fallback)
 			}
 		}
 		source := read
