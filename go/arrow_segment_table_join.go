@@ -74,8 +74,9 @@ type arrowTableJoinProgram struct {
 	Execution          *arrowTableJoinExecution     `json:"execution,omitempty"`
 	Witness            *arrowTableJoinWitness       `json:"witness,omitempty"`
 
-	IntegerAny [][]arrowLocalIntegerPredicate `json:"integer_any,omitempty"`
-	WhereArms  [][][]arrowMixedWhereAtom      `json:"where_arms,omitempty"`
+	IntegerAny       [][]arrowLocalIntegerPredicate `json:"integer_any,omitempty"`
+	WhereArms        [][][]arrowMixedWhereAtom      `json:"where_arms,omitempty"`
+	GroupKeyEncoding string                         `json:"group_key_encoding,omitempty"`
 }
 
 // Each accepted dictionary decision belongs to one predicate leaf on one
@@ -753,6 +754,21 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	if len(payload) > 32*1024 {
 		return nil, false, nil
 	}
+	capture := compactFullJoinCaptureFor(ctx, plan)
+	var typedPayload []byte
+	if capture != nil && keysOnly && prepare == arrowTableJoinExecutionCommand && direct.segmentJoinTypedGroups &&
+		os.Getenv(compactFullJoinTypedKeysOption) == "1" &&
+		compactFullJoinTypedProgram(bound, program, jp.items[choice.order[0]].view()) {
+		typed := program
+		typed.GroupKeyEncoding = arrowInt64GroupKeyEncoding
+		typedPayload, err = json.Marshal(typed)
+		if err != nil {
+			return nil, true, err
+		}
+		if len(typedPayload) > 32*1024 {
+			typedPayload = nil
+		}
+	}
 
 	windowInput := !keysOnly && len(plan.windows) > 0 && len(bound.groups) > 0
 	if (windowInput || keysOnly) && !multi && fixedGroups {
@@ -784,20 +800,39 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		for _, key := range witnessKeys {
 			args = append(args, key)
 		}
+		command := prepare
+		if typedPayload != nil {
+			command = arrowTableJoinTypedGroupsCommand
+			args[0], args[2] = command, string(typedPayload)
+		}
 		buildStart := time.Now()
 		ack, err := e.store.redis(ctx).Do(ctx, args...).Result()
+		if command == arrowTableJoinTypedGroupsCommand && compactTypedGroupPrepareRefused(err) {
+			// The server rejected V15 before retaining a handle. Retry
+			// only that refusal with the original PLAN.V2 and schema.
+			if err := cancelled(ctx); err != nil {
+				return true, err
+			}
+			command = prepare
+			token = snapshotID()
+			args[0], args[1], args[2] = command, token, string(payload)
+			ack, err = e.store.redis(ctx).Do(ctx, args...).Result()
+		}
 		buildNanos := time.Since(buildStart).Nanoseconds()
 		if err != nil {
 			if native != nil && (strings.HasPrefix(err.Error(), "ERR unknown command") ||
 				strings.HasPrefix(err.Error(), "NOPERM ") || err.Error() == "ERR invalid Arrow segment table join") {
 				return false, nil
 			}
-			return arrowTableJoinError(ctx, prepare, err)
+			return arrowTableJoinError(ctx, command, err)
 		}
 		unpruned := len(probePages)
 		probePages, retained, err := tableJoinProbeFieldPages(ack, program.ProbeBounds, probeTable.SnapshotArrow, probeField, probePages)
 		if err != nil {
 			return true, err
+		}
+		if capture != nil && keysOnly {
+			capture.typedKeys = command == arrowTableJoinTypedGroupsCommand
 		}
 		terminalConfirmed := !retained
 		if retained && direct.segmentJoinDrop && arrowTableJoinDropEnabled() {
@@ -1108,7 +1143,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 		return nil, used, err
 	}
-	if capture := compactFullJoinCaptureFor(ctx, plan); capture != nil && keysOnly {
+	if capture != nil && keysOnly {
 		used, err := capture.read(ctx, bound, read)
 		return nil, used, err
 	}

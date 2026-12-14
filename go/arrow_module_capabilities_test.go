@@ -20,6 +20,7 @@ type arrowModuleCapabilityReplies struct {
 	compact, joinAnti, joinDateSets                                    bool
 	joinIntRanges, joinDrop, joinLocalIntegerOR, joinMixedWhere        bool
 	wideProjections                                                    bool
+	typedGroups, missingJoinExecution                                  bool
 	prefixKeys                                                         bool
 	optionalLimit                                                      int
 	calls                                                              int
@@ -72,6 +73,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.joinLocalIntegerOR
 			case arrowTableJoinMixedWhereCommand:
 				present = h.joinMixedWhere
+			case arrowTableJoinExecutionCommand:
+				present = !h.missingJoinExecution
+			case arrowTableJoinTypedGroupsCommand:
+				present = h.typedGroups
 			case arrowTableJoinExpressionCommand:
 				present = !h.missingV5
 			case arrowSegmentPutWideCommand:
@@ -390,6 +395,30 @@ func TestArrowModulePrefixKeysCapabilityIsIndependent(t *testing.T) {
 			client.segmentPrefixAggregate != tc.aggregate || client.segmentDecimalCohort != (tc.replyLimit >= 28) ||
 			client.segmentJoinMixedWhere != (tc.mixed && tc.replyLimit >= 27) {
 			t.Fatalf("wrong PREFIXKEYS/PREFIXAGG/V13 negotiation for %+v", tc)
+		}
+	}
+}
+
+func TestArrowModuleTypedGroupCapabilityAppended(t *testing.T) {
+	for _, tc := range []struct {
+		limit             int
+		typed, noV2, want bool
+	}{
+		{29, true, false, false},
+		{30, true, false, false},
+		{31, true, false, true},
+		{31, false, false, false},
+		{31, true, true, false},
+	} {
+		client := newDirectRedisClient(nil, timeouts{})
+		client.AddHook(&arrowModuleCapabilityReplies{
+			optionalLimit: tc.limit, typedGroups: tc.typed, missingJoinExecution: tc.noV2, prefixKeys: true,
+		})
+		if err := checkArrowModule(t.Context(), client); err != nil {
+			t.Fatal(err)
+		}
+		if !client.segmentPrefixKeys || client.segmentJoinTypedGroups != tc.want {
+			t.Fatalf("wrong independent PREFIXKEYS or V15 slot for %+v", tc)
 		}
 	}
 }

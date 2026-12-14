@@ -116,6 +116,7 @@ type arrowHashScanMetrics struct {
 	managedCTESetBranches, managedCTEAvgBranches, managedCTEGroupedBranches                                    atomic.Int64
 	nativeUnionAverageBranches                                                                                 atomic.Int64
 	compactJoinedSetArms                                                                                       atomic.Int64
+	compactFullJoinTypedPlans, compactFullJoinTypedRows                                                        atomic.Int64
 	compactFullJoinSetRows, compactFullJoinSetHits                                                             atomic.Int64
 	compactFullJoinOrderBlocks, compactFullJoinOrderSlots                                                      atomic.Int64
 	compactFullJoinArms                                                                                        [2]compactFullJoinArmMetrics
@@ -339,6 +340,8 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_star_returned_groups":         m.managedStarReturnedGroups.Load(),
 		"managed_cte_set_branches":             m.managedCTESetBranches.Load(),
 		"compact_joined_set_arms":              m.compactJoinedSetArms.Load(),
+		"compact_full_join_typed_plans":        m.compactFullJoinTypedPlans.Load(),
+		"compact_full_join_typed_rows":         m.compactFullJoinTypedRows.Load(),
 		"compact_full_join_set_rows":           m.compactFullJoinSetRows.Load(),
 		"compact_full_join_set_hits":           m.compactFullJoinSetHits.Load(),
 		"compact_full_join_hash_probes":        m.compactFullJoinHashProbes.Load(),

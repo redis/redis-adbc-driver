@@ -922,6 +922,7 @@ def engine_worker(args):
                                     "managed_candidate_key_count_joins", "managed_candidate_key_count_keys",
                                     "weighted_average_rollup_plans", "weighted_average_rollup_keys",
                                     "weighted_average_rollup_groups",
+                                    "compact_full_join_typed_plans", "compact_full_join_typed_rows",
                                     "compact_full_join_set_rows", "compact_full_join_set_hits", "compact_full_join_hash_probes",
                                     "compact_full_join_intersection_ns", "compact_full_join_left_batches",
                                     "compact_full_join_left_first_rows", "compact_full_join_left_max_rows",
