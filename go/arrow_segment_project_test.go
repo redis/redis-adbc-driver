@@ -192,7 +192,7 @@ func TestSQLArrowTypedFilter(t *testing.T) {
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_typed_filter") })
 	h.exec("CREATE TABLE it_typed_filter (id BIGINT,n BIGINT,label TEXT)")
 	h.exec("INSERT INTO it_typed_filter VALUES (1,9223372036854775807,'a'),(2,NULL,''),(3,-7,NULL),(4,9007199254740993,'z')")
-	for _, mode := range []string{"0", "1"} {
+	for _, mode := range []string{"0", "1", ""} {
 		t.Setenv("REDIS_ARROW_TYPED_FILTER", mode)
 		stmt, r, _ := h.openStmtStream(h.ctx, h.conn, "SELECT id,n,label FROM it_typed_filter WHERE n IS NOT NULL AND ABS(n)>0", nil, map[string]string{OptionStringScanTransport: "arrow", OptionStringArrowCompute: "true", OptionIntStreamBatchRows: "1"})
 		logTypedOutputFixture(t, r)
@@ -218,7 +218,7 @@ func TestSQLArrowTypedFilter(t *testing.T) {
 		if err = json.Unmarshal([]byte(raw), &m); err != nil {
 			t.Fatal(err)
 		}
-		if (m["typed_filter_pages"] > 0) != (mode == "1") {
+		if (m["typed_filter_pages"] > 0) != (mode != "0") {
 			t.Fatalf("typed filter mode %s not selected: %v", mode, m)
 		}
 		if err = stmt.Close(h.ctx); err != nil {
