@@ -19,7 +19,6 @@ import (
 type segmentProjectDisabledKey struct{}
 
 type segmentProjectScan struct {
-	fallback     func() (*streamReader, error)
 	conn         *connectionImpl
 	fields       []string
 	types        []arrow.DataType
@@ -37,12 +36,12 @@ type segmentProjectPlan struct {
 // Existing pages are sorted by their first numeric field, NULLs first.
 // Default scans promise insertion order, so only an explicit matching SQL
 // ORDER BY can use this representation without inventing row identities.
-func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan, req scanRequest, params []Value, so *streamOpts) *streamReader {
+func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan, params []Value, so *streamOpts) *streamReader {
 	m := plan.meta
 	if ctx.Value(segmentProjectDisabledKey{}) != nil || m == nil || !managedSegmentReadsAllowed(ctx) || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PROJECT") ||
 		!e.scalarCohortSource(ctx, m) || m.SnapshotOverlay || len(m.SnapshotSegments) != 0 ||
 		m.SnapshotArrow == nil || m.SnapshotArrow.Data != snapshotDataID(m.prefix()) ||
-		req.ties != nil || req.late != nil || req.visibility != nil || req.ranges != nil || req.limit != nil || plan.sel.Where != nil || plan.sel.Limit != nil || plan.sel.Offset != nil || plan.sel.LimitExpr != nil || plan.sel.OffsetExpr != nil ||
+		plan.sel.Where != nil || plan.sel.Limit != nil || plan.sel.Offset != nil || plan.sel.LimitExpr != nil || plan.sel.OffsetExpr != nil ||
 		len(plan.extraNeed) != 0 || len(plan.outerAggs) != 0 || plan.distinct || so.distinct || plan.windowed() || len(plan.order) != 1 {
 		return nil
 	}
@@ -52,7 +51,7 @@ func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan
 		return nil
 	}
 	first, ok := m.column(ref.Name)
-	if !ok || tieBound(first.Type) != 0 || first.field() != m.SnapshotArrow.Filter || first.Nullable && !order.nullsFirst {
+	if !ok || first.field() != m.SnapshotArrow.Filter || first.Nullable && !order.nullsFirst {
 		return nil
 	}
 	direct, ok := e.store.client.(*directRedisClient)
@@ -191,22 +190,7 @@ func (r *streamReader) fillSegmentProject() (bool, error) {
 		if err := replies[0].err; err != nil {
 			if !scan.started {
 				if native, ok := err.(arrowSearchServerError); ok && (strings.HasPrefix(native.Error(), "NOPERM ") || strings.HasPrefix(native.Error(), "ERR unknown command")) {
-					next, err := scan.fallback()
-					if err != nil {
-						return true, err
-					}
-					if next.arrow == nil || next.it.projection == nil {
-						next.closeLocked()
-						return true, arrowHashReadError(r.ctx, req.args[0], replies[0].err)
-					}
-					// No rows/buffers have been consumed. Transfer the fully
-					// initialized ordinary iterator, keep this reader's context
-					// and cancellation chain, and dispose of the empty shell.
-					r.it = next.it
-					next.it = nil
-					r.segmentProject = nil
-					r.fallbackCancel = next.cancel
-					return false, nil
+					return true, errArrowComputeUnavailable
 				}
 			}
 			return true, arrowHashReadError(r.ctx, req.args[0], err)
