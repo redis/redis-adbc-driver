@@ -107,6 +107,7 @@ func (e *executor) newScanReader(ctx context.Context, plan *selectPlan, req scan
 	if it.projection != nil && !so.distinct {
 		r.arrow = &scanArrow{scratch: make([]Value, len(cols))}
 	}
+	r.segmentProject = e.bindSegmentProject(sctx, plan, req, r)
 	return r, nil
 }
 

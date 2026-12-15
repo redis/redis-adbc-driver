@@ -16,6 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	typedFilter, segmentProject                                                          bool
 	typedHash                                                                            bool
 	joinedEqual                                                                          bool
 	optionalCommands                                                                     []string
@@ -56,6 +57,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case "ARROW.HASHFILTER.TYPED":
+				present = h.typedFilter
+			case "ARROW.SEGMENT.PROJECT":
+				present = h.segmentProject
 			case "ARROW.HMGET.TYPED":
 				present = h.typedHash
 			case "ARROW.HASHFILTER.ANTIBITMAP":
@@ -566,7 +571,7 @@ func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 37 ||
+				if len(replies.optionalCommands) != 39 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
@@ -684,8 +689,27 @@ func TestArrowModuleTypedHashIndependentAndTruncated(t *testing.T) {
 			if c.typedHash != (present && limit >= 37) {
 				t.Fatalf("typed=%t present=%t limit=%d", c.typedHash, present, limit)
 			}
-			if len(h.optionalCommands) != 37 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
+			if len(h.optionalCommands) != 39 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
 				t.Fatal("typed probe disturbed inventory")
+			}
+		}
+	}
+}
+
+func TestArrowModuleTypedFilterSegmentCapabilities(t *testing.T) {
+	for mask := 0; mask < 8; mask++ {
+		for limit := 0; limit <= 39; limit++ {
+			c := newDirectRedisClient(nil, timeouts{})
+			h := &arrowModuleCapabilityReplies{typedHash: mask&1 != 0, typedFilter: mask&2 != 0, segmentProject: mask&4 != 0, optionalLimit: limit}
+			c.AddHook(h)
+			if err := checkArrowModule(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
+			if c.typedHash != (mask&1 != 0 && limit >= 37) || c.typedFilter != (mask&2 != 0 && limit >= 38) || c.segmentProject != (mask&4 != 0 && limit >= 39) {
+				t.Fatalf("capability overlap mask=%d limit=%d", mask, limit)
+			}
+			if len(h.optionalCommands) != 39 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != "ARROW.HASHFILTER.TYPED" || h.optionalCommands[38] != "ARROW.SEGMENT.PROJECT" {
+				t.Fatal("probe inventory moved")
 			}
 		}
 	}

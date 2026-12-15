@@ -43,6 +43,7 @@ var errArrowTypedHashUnavailable = errors.New("typed Arrow HASH export unavailab
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	typedFilterPages, segmentProjectPages, segmentProjectRows                                                  atomic.Int64
 	typedHashPages                                                                                             atomic.Int64
 	segmentNativePositiveSizingSamples, segmentNativePositiveSizingRows, segmentNativePositiveSizingPlans      atomic.Int64
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
@@ -459,6 +460,7 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
+		"typed_filter_pages": m.typedFilterPages.Load(), "segment_project_pages": m.segmentProjectPages.Load(), "segment_project_rows": m.segmentProjectRows.Load(),
 		"wire_batches": m.wireBatches.Load(), "typed_hash_pages": m.typedHashPages.Load(),
 		"columnar_pages":                      m.columnarPages.Load(),
 		"snapshot_candidate_window_reads":     m.snapshotCandidateWindowReads.Load(),

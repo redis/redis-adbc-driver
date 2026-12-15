@@ -323,14 +323,15 @@ type streamReader struct {
 
 	// pending are rows read and evaluated but not returned yet, and
 	// exhausted is set once the scan has no more.
-	batchSizer   *batchSizer
-	pendingBytes int64
-	pending      [][]Value
-	arrow        *scanArrow // direct simple-projection batches instead of pending rows
-	exhausted    bool
-	cur          arrow.RecordBatch
-	err          error
-	closed       bool
+	batchSizer     *batchSizer
+	pendingBytes   int64
+	pending        [][]Value
+	segmentProject *segmentProjectScan
+	arrow          *scanArrow // direct simple-projection batches instead of pending rows
+	exhausted      bool
+	cur            arrow.RecordBatch
+	err            error
+	closed         bool
 }
 
 // streamRowSource is a stream's source of finished rows other than a scan: a

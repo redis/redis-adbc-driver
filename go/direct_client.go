@@ -19,8 +19,9 @@ import (
 // The shared store uses go-redis command envelopes on both paths. The direct
 // client owns its sockets and fills those envelopes from its own RESP reader.
 type directRedisClient struct {
-	typedHash              bool
-	segmentJoinJoinedEqual bool
+	typedFilter, segmentProject bool
+	typedHash                   bool
+	segmentJoinJoinedEqual      bool
 	directCommandSet
 	cfg                                                                                                                                                                    *clientConfig
 	timeouts                                                                                                                                                               timeouts
