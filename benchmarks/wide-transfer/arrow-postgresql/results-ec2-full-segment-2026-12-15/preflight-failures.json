@@ -1,0 +1,33 @@
+{
+  "status": "resolved",
+  "excluded_warmups_per_host": 1,
+  "excluded_measured_repeats": 0,
+  "items": [
+    {
+      "phase": "initial scalar warmup",
+      "driver_revision": "8032fd63",
+      "cause": "Segment rows were missing from common scan-row accounting; worker assertion aborted.",
+      "resolution": "Fixed in 38569bcc; both excluded full IPC outputs validated post hoc. Complete scalar and final campaigns retained."
+    },
+    {
+      "phase": "setup",
+      "cause": "Candidate revision was pushed to a fork while the host fetched the upstream branch.",
+      "resolution": "Pushed intended source upstream; resumed before candidate tests or timed reads."
+    },
+    {
+      "phase": "private export controller",
+      "cause": "Nested newline quoting aborted the retention helper before exports.",
+      "resolution": "Uploaded a standalone helper and reused the complete fixture; no measured trial discarded."
+    },
+    {
+      "phase": "publication ACL validation",
+      "cause": "Management status changed during asynchronous ACL propagation after the initial readiness observation.",
+      "resolution": "Waited and reverified the same active Software/QPF gate before any test ingestion; both denial cases passed."
+    },
+    {
+      "phase": "offline environment collector",
+      "cause": "A placeholder replacement altered the lookup names for typed optimization environment variables.",
+      "resolution": "Restricted placeholder matching and recollected actual container environment receipts; timing data unchanged."
+    }
+  ]
+}

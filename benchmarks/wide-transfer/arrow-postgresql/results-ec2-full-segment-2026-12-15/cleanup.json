@@ -1,0 +1,16 @@
+{
+  "verified_utc": "2026-12-15T18:30:26.520685+00:00",
+  "owned_instances": 2,
+  "terminated_instances": 2,
+  "owned_root_volumes": 2,
+  "remaining_owned_root_volumes": 0,
+  "owned_network_interfaces": 2,
+  "remaining_owned_network_interfaces": 0,
+  "hourly_compute_usd_per_host": "0.3264000000",
+  "aggregate_instance_hours_upper_bound": 1.491678,
+  "compute_cost_usd_upper_bound": "0.4869",
+  "cost_exclusions": "EBS, network, taxes and billing adjustments",
+  "price_source": "AWS Pricing GetProducts API, OnDemand Linux Shared m7g.2xlarge in us-west-2",
+  "price_effective_date": "2026-12-01T00:00:00Z",
+  "existing_network_and_iam_preserved": true
+}

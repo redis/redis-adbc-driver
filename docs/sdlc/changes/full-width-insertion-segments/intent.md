@@ -1,6 +1,6 @@
 # Full-width insertion-ordered typed segments
 
-Requested by the user on 2026-12-15; implementation in progress. Follow-up to
+Requested by the user on 2026-12-15; implemented and verified. Follow-up to
 [typed output](../typed-filter-segment/intent.md).
 
 Serve the complete 100K × 105-column scan from immutable typed segments, including

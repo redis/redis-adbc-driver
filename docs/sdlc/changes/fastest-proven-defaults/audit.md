@@ -73,3 +73,18 @@ measured filtered query. Empty settings activate in fastest; explicit 0 disables
 1 forces eligible use, and standard retains its defaults. Coverage, immutable
 snapshot, SQL order/type and ACL gates remain mandatory. These gains do not
 apply to the 105-column wide scan, which retains HASH execution.
+
+
+## Full-width insertion segments (2026-12-15)
+
+Automatic fastest now captures covered insertion-ordered V3 pages during fresh
+eligible managed Arrow loads, including timestamps and up to 128 fields. The
+full 100K × 105 scan uses column-based output and zero row HASH accesses.
+Dedicated Software RAM / verified active 4× QPF: 1.011/1.046 s versus same final
+binaries/data with segment output disabled at 2.371/2.396 s and PostgreSQL
+1.351/1.358 s. Empty optimization overrides were verified on actual clients.
+Standard/disable controls, byte-budget fallback, array ownership, exact types,
+NULLs/order, writer fallback and ACLs passed. Extra capture/storage and bounded
+shared native capacity are the tradeoffs; loading is excluded and existing
+generations are not backfilled. Full method, intermediate results and failures:
+[full-width comparison](../../../../benchmarks/wide-transfer/arrow-postgresql/FULL_SEGMENTS.md).

@@ -1,0 +1,58 @@
+{
+  "status": "passed",
+  "wide_exports": 140,
+  "measured_exports": 120,
+  "warmup_exports": 20,
+  "excluded_initial_telemetry_warmups": 2,
+  "excluded_warmup_outputs_validated_posthoc": true,
+  "all_redis_insertion_order_validated": true,
+  "candidate_zero_row_hash_reads": true,
+  "same_candidate_control_binaries_and_data": true,
+  "matching_timing_boundaries": true,
+  "campaign_medians_seconds": {
+    "wide-a": {
+      "baseline": {
+        "redis_arrow": 2.277671684000012,
+        "postgresql": 1.3615207209999767
+      },
+      "scalar": {
+        "redis_arrow": 2.2764147405000585,
+        "postgresql": 1.3493902605000585
+      },
+      "scalar_hash_control": {
+        "redis_arrow": 2.3715850319999845,
+        "postgresql": 1.3620952054999407
+      },
+      "candidate": {
+        "redis_arrow": 1.0110596909999003,
+        "postgresql": 1.3514796300000853
+      },
+      "hash_control": {
+        "redis_arrow": 2.3708898284999123,
+        "postgresql": 1.3492539050000687
+      }
+    },
+    "wide-b": {
+      "baseline": {
+        "redis_arrow": 2.308200142500027,
+        "postgresql": 1.362033659500014
+      },
+      "scalar": {
+        "redis_arrow": 2.2991484729999456,
+        "postgresql": 1.3658824330000243
+      },
+      "scalar_hash_control": {
+        "redis_arrow": 2.3803142734999483,
+        "postgresql": 1.3512391519998346
+      },
+      "candidate": {
+        "redis_arrow": 1.0459249554999133,
+        "postgresql": 1.3577839790000326
+      },
+      "hash_control": {
+        "redis_arrow": 2.3964371130002746,
+        "postgresql": 1.3685828104999018
+      }
+    }
+  }
+}

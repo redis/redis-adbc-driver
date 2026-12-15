@@ -1,5 +1,9 @@
 # Typed filters and covered segment output
 
+Historical campaign: the later [full-width insertion-ordered follow-up](FULL_SEGMENTS.md)
+covers all 105 columns and timestamps. Results and limitations below describe
+this earlier revision.
+
 December 15 follow-up to [the compact typed HASH export](TYPED.md). This adds
 mixed typed output to existing HASH filters and a typed projection command over
 already-published immutable segment pages. Original PRs [driver #1161](https://github.com/redis/redis-adbc-driver/pull/1161)

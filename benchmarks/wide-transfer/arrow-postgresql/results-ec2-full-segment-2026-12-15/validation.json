@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-15",
+  "status": "passed",
+  "measured_driver_revision": "525cbde3dd51aacb0407e7363cc926317d8b9432",
+  "module_revision": "6f782177f853f07930ed4a535baf203e4f68e448",
+  "driver_selected_race_tests_per_host": 65,
+  "driver_selected_skips": 0,
+  "driver_vet": "passed on both hosts and locally",
+  "function_generation_inventory": "passed; no generated diff",
+  "rust_segment_unit_tests": {
+    "passed": 126,
+    "ignored_preexisting_executor_microbenchmarks": 8,
+    "filtered_non_segment_tests": 15
+  },
+  "module_package_registration_tests": {
+    "passed": 1
+  },
+  "wide_exports": 140,
+  "measured_exports": 120,
+  "warmups": 20,
+  "excluded_initial_telemetry_warmups": 2,
+  "all_successful_exports_values_types_multiplicity_validated": true,
+  "all_redis_insertion_order_validated": true,
+  "native_hash_fields_segment": 0,
+  "native_hash_fields_control": 10700000,
+  "review": "Agent self-review per REVIEW.md; not human maintainer approval",
+  "suite_scope": "Focused Software 4x QPF and Rust segment checks; not a claim that every repository suite ran"
+}

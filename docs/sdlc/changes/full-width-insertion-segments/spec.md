@@ -7,10 +7,15 @@ Int64, decimal128, dictionary strings and native Arrow timestamps. Older PUT
 commands keep their original limits and types. RDB and AOF retain the typed IPC.
 PROJECT returns the selected native types, NULLs and exact timestamp unit/time zone.
 
-Automatic managed Arrow ingestion captures a full supported projection within
+Fresh eligible managed Arrow ingestion in fastest captures a full supported projection within
 existing capture, page, byte and module memory budgets. Sorted reducer pages and
 separate insertion-ordered pages share the generation's registered ownership,
 write fences, pins, and reclamation. Unsupported or partial coverage stays on HASH.
+Insertion manifests retain scan coverage and page counts, without unused range
+bounds or reducer statistics. Compatible bare output columns retain decoded Arrow
+buffers; narrow integers/dates and dictionary strings convert once per column.
+Byte budgets or coercions keep the original scalar output path. Existing
+generations are not backfilled; reads without these pages keep HASH.
 No row ID is inferred from a public column or sorted segment position.
 
 Fastest eligible single-generation full scans use insertion pages with no extra
