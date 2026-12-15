@@ -6,6 +6,11 @@
 4. Run matched candidate and same-binary binary-export control; audit full values, source/binary/fixture and timing boundaries. Profile outside timing.
 5. Collect private raw diagnostics, verify teardown/storage removal, update public evidence/README, review and create linked draft module and driver PRs.
 
-Status: two fresh hosts preparing, module and driver changes under validation. Driver baseline includes the previous optimized driver rebased onto current main before timing; historical measurements retain their original revisions.
+Status: complete. Two dedicated Software hosts passed selected race/vet, protocol,
+ACL and full-value benchmark validation. Five campaigns (including the rejected
+prototype and same-binary controls) validated 140 exports. Final elapsed time is
+2.325/2.329 s vs fresh baseline 2.424/2.413 s and PostgreSQL 1.346/1.347 s.
+See [final evidence](../../../../benchmarks/wide-transfer/arrow-postgresql/TYPED.md).
+Self-review followed REVIEW.md; human maintainer approval remains a merge step.
 
 See [intent](intent.md) and [specification](spec.md).

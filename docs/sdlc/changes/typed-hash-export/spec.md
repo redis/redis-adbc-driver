@@ -7,3 +7,8 @@ Numeric fields return Int64 values only when strict signed-decimal parsing succe
 Repeat the same fresh-worker/connection/full-fetch/IPC-output/shutdown benchmark: two dedicated hosts, one warmup plus six alternating measured exports per engine per host, full typed-value equality, Software RAM active verified 4x QPF, original CPU/memory/namespace/TLS profiles. Preserve original results and report any upstream baseline changes honestly.
 
 See [intent](intent.md) and [plan](plan.md).
+
+Typed requests allow 1024 keys, 512 fields and 1 MiB request with the existing
+8 MiB IPC ceiling and bounded refusal splitting. Binary requests retain 256 keys.
+Numeric fallback arrays may use physical Arrow Null when no raw exceptions occur;
+consumers must handle that physical type explicitly.

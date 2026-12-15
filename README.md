@@ -301,19 +301,23 @@ one warmup; every field type and value was independently validated.
 
 | Managed wide export | Host A (s) | Host B (s) |
 |---|---:|---:|
-| Redis Arrow, one-pass module + optimized driver candidate | 2.437 | 2.425 |
-| Redis Arrow, same module/data + prior driver control | 3.008 | 3.031 |
-| PostgreSQL ADBC, binary COPY, final campaign | 1.359 | 1.359 |
+| Redis Arrow, streamed module + compact typed export | 2.325 | 2.329 |
+| Redis Arrow, fresh prior optimized baseline | 2.424 | 2.413 |
+| Redis Arrow, final same-binary typed-disabled control | 2.352 | 2.337 |
+| PostgreSQL ADBC, binary COPY, final campaign | 1.346 | 1.347 |
 
-The driver retains IPC batches through lookahead, parses numeric bytes without
-intermediate strings and fuses compatible typed output. This reduces Redis
-elapsed time another **19–20%**, allocated bytes **45%**, and allocation count
-**80%** against the fresh prior-driver control. PostgreSQL remains about
-**1.8× faster**. Redis Software used RAM, a 4 GiB noeviction database and verified
-active 4x QPF. Redis used TLS; local PostgreSQL did not. These are warm
-single-client exports using development driver/module candidates.
+Streamed HASH extraction and compact typed export reduce elapsed time another
+**3.5–4.1%** against the fresh baseline. Typed mode alone adds only **0.35–1.1%**
+over the final binary control; PostgreSQL remains about **1.73× faster**.
+The module's typed IPC payload is 25% smaller, but HASH traversal still dominates.
+Redis Software used RAM, a 4 GiB noeviction database and verified active 4x QPF.
+Redis used TLS; local PostgreSQL did not. These are warm single-client exports
+using development candidates. All 140 exports across five campaigns, including
+the slower rejected prototype, passed full typed-value validation.
 
-[Profiles, implementation, matched controls and audited results](benchmarks/wide-transfer/arrow-postgresql/PROFILE.md).
+[Implementation, matched controls, profiling and audited results](benchmarks/wide-transfer/arrow-postgresql/TYPED.md).
+The [previous driver-only profile](benchmarks/wide-transfer/arrow-postgresql/PROFILE.md)
+records the earlier 19–20% driver gain with its original revisions.
 The [earlier one-pass module comparison and PostgreSQL plan analysis](benchmarks/wide-transfer/arrow-postgresql/README.md)
 records the module's 52% reduction against its legacy reader. Its
 [historical table-mode results](benchmarks/wide-transfer/arrow-postgresql/README.md#historical-table-mode-results)

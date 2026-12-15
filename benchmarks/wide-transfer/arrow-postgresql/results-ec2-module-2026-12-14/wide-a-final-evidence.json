@@ -1,0 +1,358 @@
+{
+  "status": "passed",
+  "tests": {
+    "driver": {
+      "status": "passed",
+      "race": true,
+      "vet": true,
+      "passed_tests": [
+        "TestSQLArrowHashScan",
+        "TestTypedHashIPCValidation",
+        "TestTypedHashFallbackRequiresCompleteNativeRefusal",
+        "TestTypedHashCompactNullFallback",
+        "TestArrowModuleWideProjectionRequiresAdvertisedWriter",
+        "TestArrowModuleAntiJoinPlanRequiresAdvertisedVersion",
+        "TestArrowModuleConditionalAndAntiBitmapCapabilitiesAreIndependent",
+        "TestArrowModuleTextAnyCapabilityIsIndependent",
+        "TestArrowModulePrefixAndTextAnyCapabilitiesAreIndependent",
+        "TestArrowModulePrefixKeysCapabilityIsIndependent",
+        "TestArrowModuleRangeCountCapabilitiesAreIndependent",
+        "TestArrowModuleCompactWitnessAndTextAnyCapabilitiesAreIndependent",
+        "TestArrowModuleWitnessPrefixAndTextCapabilitiesAreIndependent",
+        "TestArrowModuleIntegerRangeAndPositiveJoinCapabilitiesAreIndependent",
+        "TestArrowModuleTableJoinDropRequiresAdvertisement",
+        "TestArrowModuleLocalIntegerORCapabilitiesAreIndependent",
+        "TestArrowModuleMixedWhereCapabilityIsIndependent",
+        "TestArrowModuleV10DateSetCapability",
+        "TestArrowModulePositiveJoinAndDateSetsAreIndependent",
+        "TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent",
+        "TestArrowModuleJoinedEqualCapabilityAppended",
+        "TestArrowModuleMixedWherePrefixCapability",
+        "TestArrowModuleTypedGroupCapabilityAppended",
+        "TestArrowModuleBuildBitmapCapabilityAppended",
+        "TestArrowModuleTypedHashIndependentAndTruncated",
+        "TestSQLArrowWidePrefetchKeepsColumns",
+        "TestSQLArrowTypedWidePrefetch",
+        "TestScanArrowValuesAndOwnership",
+        "TestScanArrowSkippedAndPartialErrors",
+        "TestScanArrowPartialBuilderError",
+        "TestHashPrefetchArrowOwnership",
+        "TestHashPrefetchArrowReceiveCancellation",
+        "TestHashPrefetchArrowConsumerErrorReleasesWholePage",
+        "TestPrefetchAvoidsSinglePageWorker",
+        "TestPrefetchDetectsDropAfterProducerEOF",
+        "TestHashPrefetchAdditionalLiveMemory",
+        "TestHashPrefetchOnePageAndReplyOwnership",
+        "TestHashPrefetchCancellation",
+        "TestHashPrefetchTerminalErrors",
+        "TestHashPrefetchCanceledClosedQueueIsNotEOF",
+        "TestHashPrefetchCancelDuringConsumerCallback",
+        "TestHashPrefetchTransportFinishWaitsForWorker",
+        "TestHashPrefetchConnectionCloseDuringInitialFillJoinsWorker",
+        "TestHashPrefetchJoinsBlockedNetworkWork",
+        "TestSQLScanProjectionBothAPIs",
+        "TestSQLScanArrowEarlyReleaseBothAPIs",
+        "TestTypedArrowAgainstGeneric",
+        "TestStoredBinaryDecodeMatchesStoredDecode",
+        "TestSnapshotPrefetchUpdateDeleteAfterDiscovery",
+        "TestScanArrowByteBudget"
+      ],
+      "skips": []
+    },
+    "module": {
+      "status": "passed",
+      "race": true,
+      "vet": true,
+      "passed_tests": [
+        "TestRedisWideHashRead"
+      ],
+      "skips": []
+    }
+  },
+  "module_protocol": {
+    "status": "passed",
+    "redis_software_4x_qpf_verified": true,
+    "checks": [
+      {
+        "fields": 12,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 13,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 24,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 25,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 105,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 512,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "wide_hashtable_and_unselected_field": true,
+        "fields": 512
+      },
+      {
+        "duplicate_requested_fields": true
+      },
+      {
+        "long_field_and_sparse_hash_fallback": true
+      },
+      {
+        "hash_field_expiration_fallback": true
+      },
+      {
+        "wrong_type_retains_native_error": true
+      },
+      {
+        "native_hmget_permission_denial": true,
+        "fields": 512
+      },
+      {
+        "native_hmget_grant_allows_wide_read": true,
+        "fields": 512
+      }
+    ],
+    "temporary_acl_resources_removed": true,
+    "skips": []
+  },
+  "typed_module_protocol": {
+    "status": "passed",
+    "redis_software_4x_qpf_verified": true,
+    "checks": [
+      {
+        "fields": 12,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 13,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 24,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 25,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 105,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 512,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "wide_hashtable_and_unselected_field": true,
+        "fields": 512
+      },
+      {
+        "duplicate_requested_fields": true
+      },
+      {
+        "long_field_and_sparse_hash_fallback": true
+      },
+      {
+        "hash_field_expiration_fallback": true
+      },
+      {
+        "wrong_type_retains_native_error": true
+      },
+      {
+        "typed_1024_row_limit_and_1025_refusal": true
+      },
+      {
+        "native_hmget_permission_denial": true,
+        "fields": 512
+      },
+      {
+        "native_hmget_grant_allows_wide_read": true,
+        "fields": 512
+      }
+    ],
+    "temporary_acl_resources_removed": true,
+    "skips": []
+  },
+  "profile": {
+    "status": "passed",
+    "module_loaded_sha256": "6bdb18b4edd324cf5c2db573798a4ef3acca824447a3f0004d7a883b4317ec29",
+    "driver_sha256": "c56961b5151b95d75b628533bd7b7cb1bc18d4132249bfba4b967a79effbbffd",
+    "module_source_sha256": {
+      "src/search.rs": "a0933d1071608055f303a318b224e9ec9ac58fe343152b4b3a8d1dc3e8d282bc",
+      "src/segment.rs": "a92fe4a9c1cc525d1b5f8a3fb1f9ce70df6dcf9e46610021b1a3dea7be6143eb",
+      "src/hash_read.rs": "65ae7153a08b74eb8df8b91bffd07671725c101b8411aa45c41d98fb2a9f6f28",
+      "src/hash_cursor.rs": "f2acc6de5ae1f2a525e2d05918a6114d00d7e89b2daa40204c6420d8b1256fa8",
+      "src/decode.rs": "75c66c73307af27db7ef20ac9dd8b8e5b732af0390ca94583cc21780ec9096af",
+      "src/hash_insert.rs": "3261aa959b0dbec278cfaf862a663f84255a6bd5282dc8d5cb6b05eb08f6f0b9",
+      "src/hash_aggregate.rs": "95a5a411806f70d156cbba7197a453825321fce39415b74a72d2c5a70f5f55fd",
+      "src/lib.rs": "3fad83d00686592fd07b21519b9da895ae83e7902f959435aac278d0fd8a3b94",
+      "src/hash_compute.rs": "f41316c9168a9cf6f03fe0bc5965514d027af882f0235de5636b522f8c604b87",
+      "src/hash_access.rs": "3f54f7f6e71a07ae978410fe4243c35e7178d4e2f4c956676e333b50621e3b97",
+      "src/segment/star.rs": "743c2e16e5669e817c4ebdda8be07c5f67a7f018d6c11b00ffbdfb3454b0b52a",
+      "src/segment/prefix_aggregate.rs": "ad2d3daf65258e81669b1c09d431f99f11b60d7ff116a98a1f72890f8f7f12b8",
+      "src/segment/key_witness.rs": "c9e3133e6b06b41eb6460c31ccd4d3f2f2144c0559de7a6e607f6d31f42be9c4",
+      "src/segment/range_count.rs": "f2e0c3caa5f1ff0bbff008cef12b949c057ae6b6c8c35eb2ee17c81ce6079820",
+      "src/segment/grouped_membership.rs": "378585625c0255e921125b85ee7876f6d2d571f2754271a8bc1f53024f2b9f20",
+      "src/segment/cohort.rs": "2e51d7851480f5e03f4576c5c7a572f0a0a928d29c33809cf09200ab76966712",
+      "src/segment/witness_postings.rs": "b9c1acaefd5e1ffec10f4c018e7e54eb126e251f4a295ebe4cf4d85b1a82455c",
+      "src/segment/table_join.rs": "306e6e042726bf5e7a14561ae5271cdf6cca5050dd8684eb349c22bba320bb0e",
+      "src/segment/keyset.rs": "15f1468947a45ea90578a1c1fb6a3f46fced29d81bcaca8fac868a3b5d8f00b6",
+      "src/segment/table_join/cost_parallel.rs": "96efc93a5576b7acff0b025b238c5d820356dd1b57116fd2aee79946ce10ef5d",
+      "src/segment/table_join/dense_lookup.rs": "fc36a6da9b18b7b2b3dc0fc43b17423a0c5d18dd25c5c2e753a6a6acc025c072",
+      "src/segment/table_join/filter_order.rs": "a8b8e6a430ecb40c9f86a481359153b684adc24d9a6b1a5e030009e2ce956c80",
+      "src/segment/table_join/required_slots_tests.rs": "7e43f99328fe4b99ca0a64a09ef937e766550843ca54ae9f9ba8c48c2526b448",
+      "src/segment/table_join/witness.rs": "f7bbd563f1b8aaf8e356bcc0047c7d94a21c53a7dcded44f8e1f93ec06c68d6a",
+      "src/segment/table_join/bloom.rs": "70c960bc3eaeb85b9d7fd027800a444e28e484dc831069cafea91fd80daadd7e",
+      "src/segment/table_join/build_bitmap_tests.rs": "20954a7a9d80e51801557df6bdd351fb8e070ed284977e0a757dccef9e4a8778",
+      "src/segment/table_join/next_five_tests.rs": "1ee8c87dc0c152bde4b1694839b171296f96b4f05c586ff50e5b6e38ee570017",
+      "src/segment/table_join/indexed_gather.rs": "470cfd8509fe776958f3b40cd70b99422abaf521a57a51c8f679e93497b7c337",
+      "src/segment/table_join/text_any_tests.rs": "811438c05347a2e5ade4f21d6cfc7f0bf141cf3bc8ad70d53070b4d5e4e02a26",
+      "src/segment/table_join/positive_semijoin.rs": "13f0c021494519aa4049a0b3c06d4da8f833d45c9425b2d9407a9091dc854e3c",
+      "src/segment/table_join/conditional_tests.rs": "8b066979a47a1f9e5dd3f0a92b8e49ca53eb57732d4cec51279d9a6a2a59f335",
+      "src/segment/table_join/typed_group_memo_tests.rs": "7a9f3848e5874eb2bda82c5d0e120ba7527f88363b6fd0faad9101f2e068f5c1",
+      "src/segment/table_join/probe_bench.rs": "f72b96eab8d5127e2ae986d5a21d03e4abbe06bf2639c121f35fdb91e334cdcf",
+      "src/segment/key_witness/compact.rs": "71c379ac1403ee79587b58aa3ac3e02619f56c2058c80881218a58c7aea8a3e7"
+    },
+    "profiling_disabled_after": true,
+    "direct_hash_enabled_after": true,
+    "profiles": {
+      "typed": {
+        "rows": 100000,
+        "diagnostic_seconds": 2.0102657150000596,
+        "gate": {
+          "distribution": "Redis Software",
+          "mode": "RAM",
+          "redis_version": "8.8.0",
+          "qpf_active": true,
+          "qpf_scaling_factor": 4,
+          "search_workers": 6,
+          "routing": "mnp",
+          "connections": 32,
+          "shards": 1,
+          "database_memory_bytes": 4294967296,
+          "eviction_policy": "noeviction",
+          "tls": true,
+          "resp": 3,
+          "modules": [
+            "arrow",
+            "bf",
+            "vectorset",
+            "ReJSON",
+            "search",
+            "timeseries"
+          ]
+        },
+        "metrics": {
+          "rows": 100000,
+          "ipc_bytes": 126335888,
+          "hmget_pages": 98,
+          "wire_batches": 25,
+          "columnar_pages": 98,
+          "typed_hash_pages": 98
+        },
+        "module_counters": {
+          "arrow_total_ns": 1657687408,
+          "arrow_read_ns": 1602006651,
+          "arrow_prepare_ns": 5155213,
+          "arrow_ipc_ns": 35449521,
+          "arrow_direct_rows": 100000,
+          "arrow_command_rows": 0,
+          "arrow_fields_read": 10700000
+        }
+      },
+      "binary": {
+        "rows": 100000,
+        "diagnostic_seconds": 2.0344356979999247,
+        "gate": {
+          "distribution": "Redis Software",
+          "mode": "RAM",
+          "redis_version": "8.8.0",
+          "qpf_active": true,
+          "qpf_scaling_factor": 4,
+          "search_workers": 6,
+          "routing": "mnp",
+          "connections": 32,
+          "shards": 1,
+          "database_memory_bytes": 4294967296,
+          "eviction_policy": "noeviction",
+          "tls": true,
+          "resp": 3,
+          "modules": [
+            "arrow",
+            "bf",
+            "vectorset",
+            "ReJSON",
+            "search",
+            "timeseries"
+          ]
+        },
+        "metrics": {
+          "rows": 100000,
+          "ipc_bytes": 168685048,
+          "hmget_pages": 391,
+          "wire_batches": 49,
+          "columnar_pages": 391,
+          "typed_hash_pages": 0
+        },
+        "module_counters": {
+          "arrow_total_ns": 1637580052,
+          "arrow_read_ns": 1534771734,
+          "arrow_prepare_ns": 15225997,
+          "arrow_ipc_ns": 71798554,
+          "arrow_direct_rows": 100000,
+          "arrow_command_rows": 0,
+          "arrow_fields_read": 10700000
+        }
+      }
+    },
+    "boundary": "Untimed full fetch without worker startup/IPC output; client CPUs 4-7, native Python outside 4 GiB benchmark container. Streamed typed read counter includes numeric parsing and builder append; compare total module time across modes."
+  },
+  "optional_acl_fallback": {
+    "status": "passed",
+    "typed_command_advertised": true,
+    "typed_command_native_permission_denied": true,
+    "binary_fallback_full_typed_values_validated": true,
+    "rows": 100000,
+    "typed_hash_pages": 0,
+    "temporary_acl_resources_removed": true,
+    "skips": []
+  },
+  "driver_revision": "28f345df5ac6f8f13fef1dc940ddca2fe2667b03",
+  "source_sha256": {
+    "go/scan_typed.go": "179fb3bf47917e2f73ccc7d3bd49f08672ba8b4c833e0e229cab39d00cca5851",
+    "go/arrow_native_typed_sum.go": "707a5ed73c19bc382a0ce2984fa39ca9a9f216bf49e1124df180dc7c51865c6f",
+    "go/scan_typed_wide_test.go": "bb07680e1522bf7f5b915fecb3982efc449e59bd588953af58f58b33716c3c3e",
+    "go/arrow_compact_typed_group_keys.go": "db639fe9f7cd5b910d5898bf33ed49ab18a555a6db02dc2cac56ceb3cfca6b8b",
+    "go/arrow_hash_typed_test.go": "46a61713af73596b9f985462e802222b541820cf4a4e5f1a68981b7bfe95baba",
+    "go/aggregate_partial_typed_test.go": "4f2a2c4cfdfd8e8e37cf3411ebbcf4ebd5d675ae0a43159d22ca05539b2c6d8c",
+    "go/scan_typed_test.go": "38c199beeded0dd2d1152123a4f7ac3d5920913292795ec373adb5f16b096df3",
+    "go/aggregate_partial_typed.go": "9732e1c0c9d610ad6164d3288abae4d6ffba8966dffd1a0691bf278a88f4d55b",
+    "go/arrow_native_typed_sum_finish.go": "4d90cb670084087affabe05616420bce2f866bc58d54695327075aac5107b4d8",
+    "go/arrow_native_typed_sum_test.go": "899e80996a1d2069269270d1916b6b66c77a30d1ffd0d602f25fbaad97c31160",
+    "go/arrow_compact_typed_group_keys_test.go": "469f2d4f8e21cbefcfcc2062c5f5837faa56a6ea4598fff6dc0af8269a8e092f"
+  },
+  "module_test_source_sha256": "434c9f131086150984c682626e1af2755b0ba81a3d59dc2bdced391fedb9e71c"
+}
