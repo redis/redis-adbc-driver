@@ -278,6 +278,7 @@ func (p *scanProjection) decodeHashInto(vals []any, row []Value) error {
 type hashProjectionRow struct {
 	native  []any
 	columns []*array.Binary
+	numbers []*array.Int64
 	typed   []*array.Int64
 	rowID   int64
 	index   int
@@ -331,7 +332,13 @@ func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Val
 		var v Value
 		var err error
 		present := false
-		if input.columns != nil && c.decodeBinary != nil {
+		if input.numbers != nil && input.numbers[p.hashPositions[i]] != nil && !input.numbers[p.hashPositions[i]].IsNull(input.index) {
+			if c.decodeBinary == nil {
+				return errorf(adbc.StatusInvalidData, "unexpected typed HASH scalar")
+			}
+			present = true
+			v = intValue(c.column.Type, input.numbers[p.hashPositions[i]].Value(input.index))
+		} else if input.columns != nil && c.decodeBinary != nil {
 			column := input.columns[p.hashPositions[i]]
 			present = !column.IsNull(input.index)
 			if present {
@@ -360,4 +367,29 @@ func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Val
 		}
 	}
 	return nil
+}
+
+// Only codecs already using the canonical integer decoder may use Int64 IPC.
+// Identity and default/NULL marker fields remain exact Binary values.
+func (p *scanProjection) numericHashKinds(fields []string) []byte {
+	if p == nil || p.keyRows {
+		return nil
+	}
+	flags := make([]byte, len(fields)+1)
+	any := false
+	for _, c := range p.columns {
+		if c.decodeBinary == nil {
+			continue
+		}
+		for i, field := range fields {
+			if field == c.field {
+				flags[i+1] = 1
+				any = true
+			}
+		}
+	}
+	if !any {
+		return nil
+	}
+	return flags
 }

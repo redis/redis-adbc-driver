@@ -16,6 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	typedHash                                                                            bool
 	joinedEqual                                                                          bool
 	optionalCommands                                                                     []string
 	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
@@ -55,6 +56,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case "ARROW.HMGET.TYPED":
+				present = h.typedHash
 			case "ARROW.HASHFILTER.ANTIBITMAP":
 				present = h.anti
 			case arrowTableJoinConditionalCommand:
@@ -563,7 +566,7 @@ func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 36 ||
+				if len(replies.optionalCommands) != 37 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
@@ -665,6 +668,25 @@ func TestArrowModuleBuildBitmapCapabilityAppended(t *testing.T) {
 		if client.segmentJoinBuildBitmap != tc.want || !client.segmentPositiveJoin ||
 			client.segmentJoinMixedWhere != (!tc.noV2 && !tc.noV4) {
 			t.Fatalf("incorrect independent capabilities for %+v", tc)
+		}
+	}
+}
+
+func TestArrowModuleTypedHashIndependentAndTruncated(t *testing.T) {
+	for _, present := range []bool{false, true} {
+		for _, limit := range []int{0, 35, 36, 37} {
+			c := newDirectRedisClient(nil, timeouts{})
+			h := &arrowModuleCapabilityReplies{typedHash: present, joinedEqual: true, optionalLimit: limit}
+			c.AddHook(h)
+			if err := checkArrowModule(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
+			if c.typedHash != (present && limit >= 37) {
+				t.Fatalf("typed=%t present=%t limit=%d", c.typedHash, present, limit)
+			}
+			if len(h.optionalCommands) != 37 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
+				t.Fatal("typed probe disturbed inventory")
+			}
 		}
 	}
 }

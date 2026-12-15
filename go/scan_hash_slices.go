@@ -167,13 +167,22 @@ func (it *scanIter) nextArrowHashValues(ctx context.Context, conn *connectionImp
 // The caller owns the IPC record through this call. Scratch SQL values and
 // output Arrow buffers never borrow its binary storage beyond consumption.
 func (it *scanIter) consumeArrowHashPage(ctx context.Context, keys []string, record arrow.RecordBatch, positions []int, snapshot bool, kept []string) ([]string, error) {
-	columns := make([]*array.Binary, int(record.NumCols())-1)
-	for i := range columns {
-		columns[i] = record.Column(i + 1).(*array.Binary)
+	columns := make([]*array.Binary, 0, int(record.NumCols())-1)
+	numbers := make([]*array.Int64, 0, cap(columns))
+	for i := 1; i < int(record.NumCols()); i++ {
+		columns = append(columns, record.Column(i).(*array.Binary))
+		numbers = append(numbers, nil)
+		if i+1 < int(record.NumCols()) {
+			if typed, ok := record.Column(i + 1).(*array.Int64); ok {
+				numbers[len(numbers)-1] = typed
+				i++
+			}
+		}
 	}
-	input := hashProjectionRow{columns: columns}
+	input := hashProjectionRow{columns: columns, numbers: numbers}
 	if snapshot {
 		input.columns = columns[:len(columns)-1]
+		input.numbers = numbers[:len(numbers)-1]
 	}
 	for row, pos := range positions {
 		if err := cancelled(it.env.ctx); err != nil {
