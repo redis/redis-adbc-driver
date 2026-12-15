@@ -8,3 +8,15 @@ explicitly not measured. All prior numerical table rows are preserved, including
 the newly pulled managed typed-segment exports. Existing study caveats remain.
 Local README links and diff whitespace were checked. No new benchmark results
 are claimed by this documentation change.
+
+
+## Readability follow-up
+
+Rewrote each workload to present the observed result before its methodology.
+Ordered bulk ingestion as matched COPY/Redis comparison, newer batching results,
+and the historical five-path comparison. Kept all table-mode results visible;
+moved configuration, source diagnostics and older export campaigns into optional
+details. Preserved every table row, source link, numerical result and prior
+workload anchor. Checked local README links, anchors, balanced details blocks,
+unchanged content outside performance, and diff whitespace. Documentation only;
+no benchmark or code tests were rerun for this editorial update.
