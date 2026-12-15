@@ -1,0 +1,30 @@
+[
+  {
+    "role": "postgresql",
+    "instance_type": "m7g.2xlarge",
+    "architecture": "arm64",
+    "task_exclusive": true,
+    "tenancy": "default",
+    "creation_tags_verified": true,
+    "imds_v2_required": true,
+    "encrypted_root_gib": 100,
+    "root_type": "gp3",
+    "iops": 3000,
+    "throughput_mib_s": 125,
+    "root_delete_on_termination": true
+  },
+  {
+    "role": "redis",
+    "instance_type": "m7g.2xlarge",
+    "architecture": "arm64",
+    "task_exclusive": true,
+    "tenancy": "default",
+    "creation_tags_verified": true,
+    "imds_v2_required": true,
+    "encrypted_root_gib": 100,
+    "root_type": "gp3",
+    "iops": 3000,
+    "throughput_mib_s": 125,
+    "root_delete_on_termination": true
+  }
+]

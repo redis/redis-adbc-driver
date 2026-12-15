@@ -317,39 +317,44 @@ managed comparison; a separate report covers larger Arrow batches.
 
 #### PostgreSQL COPY versus Redis inserts
 
-For **10,000 rows × 105 mixed-type fields**, PostgreSQL binary COPY was fastest.
-At 1,000-row API batches, live Arrow took **1.28×** the COPY time, while beating
-native ADBC **1.57×**. Adding MULTI/EXEC improved pipelined HSET **1.86×**.
+This fresh December 15 rerun uses merged driver `d586b4c6` and
+module `8d72f55f` (**0.12.0**), including configurable batching.
+Each cell inserts **10,000 rows × 105 mixed-type fields** and reports median
+durable-acknowledgment time across seven measured trials after one warmup.
 
 | Typed insert path | 128-row API batches (s) | 1,000-row API batches (s) | 10,000-row API batch (s) |
 |---|---:|---:|---:|
-| Redis Arrow ADBC, live, fastest | 3.680 | 2.783 | 2.682 |
-| Redis native ADBC, live, fastest | 5.514 | 4.362 | 4.306 |
-| Redis pipelined HSET | 9.452 | 9.079 | 9.069 |
-| Redis pipelined HSET + MULTI/EXEC | 5.301 | 4.884 | 4.956 |
-| PostgreSQL typed text COPY | 2.417 | 2.221 | 2.090 |
-| PostgreSQL typed binary COPY | 2.289 | 2.181 | 2.043 |
+| Redis Arrow ADBC, live, fastest | 3.650 | 2.430 | 2.305 |
+| Redis native ADBC, live, fastest | 5.396 | 4.288 | 4.218 |
+| Redis pipelined HSET | 9.357 | 9.009 | 8.972 |
+| Redis pipelined HSET + MULTI/EXEC | 5.271 | 4.866 | 4.915 |
+| PostgreSQL typed text COPY | 2.339 | 2.122 | 2.074 |
+| PostgreSQL typed binary COPY | 2.264 | 2.046 | 1.959 |
 
-This December 15 study used driver `dd9b136` and module `91af367`, before
-configurable internal batching. Both ADBC paths used `fastest`; Arrow split ten
-1,000-row API batches into **80 commands**, each capped at 128 rows.
+At 1,000-row API batches, Arrow ADBC takes **1.19×** the binary COPY time.
+Both ADBC backends use `fastest`. Arrow uses `auto`, requesting up to **4,096 rows
+per command**, further bounded by bytes/cells; the measured command counts for
+128-, 1,000- and 10,000-row API batches are **79 / 20 / 17**.
+API batch sizes and internal commands are distinct; COPY commits each API batch.
 
-The two hosts ran one engine each with matching CPU, memory and storage limits,
-verified TLS over loopback and indexes on every public field before timing.
-Redis used AOF always; PostgreSQL used logged tables, fsync and synchronous
-commit. Lookup coverage was comparable, with different physical index structures
-and uniqueness rules. COPY committed each API batch; Redis retained the recorded
-batch and partial-write semantics.
+Two task-exclusive ARM64 `m7g.2xlarge` EC2 hosts ran one engine each with matched
+CPU, memory and encrypted gp3 storage limits. Redis Software had verified active
+**4× QPF**. Both engines maintained lookup indexes on every public field before
+timing, used CA/hostname-verified TLS over Linux loopback through Docker published
+ports, and acknowledged local durable persistence: Redis AOF always; PostgreSQL
+logged tables with fsync and synchronous commit.
 
-Each cell is the median of seven trials after one warmup. Timing includes
-encoding/conversion, submission and durable acknowledgment. Connections, DDL,
-input construction/binding and exact independent validation are excluded, as is
-the later index/count check.
-[All 144 trials, readiness times and matched conditions](benchmarks/copy-hset/results/2026-12-15-merged/README.md).
+Timing includes encoding/conversion, submission and acknowledgment. Connections,
+DDL, input construction/binding and exact independent validation are excluded.
+Index/count readiness is a separate cumulative clock. Physical index structures,
+uniqueness and partial-write semantics differ between APIs.
+[All 144 trials, readiness times, exact source pins and cleanup](benchmarks/copy-hset/results/2026-12-15-latest/README.md).
+The [earlier comparison](benchmarks/copy-hset/results/2026-12-15-merged/README.md)
+retains its original pre-configurable-batching sources and timings.
 
 <a id="larger-arrow-batches"></a>
 
-For the newer batch-size study, configuration and latency tradeoffs, see
+For the batch-size selection study, configuration and latency tradeoffs, see
 [larger Arrow batches](benchmarks/larger-arrow-batches.md).
 
 <a id="historical-ingestion-across-all-table-modes--december-8"></a>

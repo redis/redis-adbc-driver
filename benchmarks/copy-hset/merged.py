@@ -66,6 +66,9 @@ class Redis(base.RedisTarget):
         assert raw[raw.index('appendfsync') + 1] == 'always'
         # Exclude nonessential internal Search settings from public evidence.
         value['search'] = {'search-workers': value['search']['search-workers']}
+        limits = self.reader.execute_command('ARROW.HINSERT.LIMITS', base.PREFIX + 'limit-probe')
+        assert limits == [1, 4096, 1048576, 65536], limits
+        value['insert_limits'] = limits
         value['native_aof'] = {'appendonly': 'yes', 'appendfsync': 'always'}
         return value
 
@@ -278,6 +281,7 @@ def main():
                             'client_cpu_set': '4-7', 'client_memory_gib': 4, 'swap': False,
                             'server_image': container['Config']['Image']},
               'driver_profile': 'fastest', 'driver_flex': False,
+              'arrow_insert_batch_rows': 'auto',
               'packages': {name: importlib.metadata.version(name) for name in
                            ('psycopg', 'redis', 'hiredis', 'pyarrow', 'adbc-driver-manager')},
               'scope': 'Typed inputs/binding and setup excluded; client encoding/submission through durable acknowledgment; independent count/visibility separately; exact validation excluded',
@@ -290,7 +294,7 @@ def main():
         cells = [(path, n) for path in paths for n in groups]
         random.Random(38197 + repeat).shuffle(cells)
         for path, n in cells:
-            target.gate()
+            trial_preflight = target.gate()
             target.setup(path) if redis else target.setup(True)
             client = ArrowClient(config, path.removeprefix('adbc_')) if path.startswith('adbc_') else None
             if client:
@@ -318,7 +322,7 @@ def main():
                 client.validate(expected)
                 client.unbind()
                 client.close()
-            target.gate()
+            trial_postflight = target.gate()
             commands = {k: v-before.get(k, 0) for k, v in after.items()
                         if v > before.get(k, 0) and (k.startswith('arrow.') or k in ('hset', 'multi', 'exec', 'fcall'))}
             trial = {'path': path, 'batch_rows': n, 'repeat': repeat, 'warmup': repeat < 0,
@@ -326,6 +330,8 @@ def main():
                      'visibility_seconds': (ready-ack)/1e9, 'validated': True,
                      'exact_typed_sql_validated': bool(client) or not redis,
                      'commands': commands}
+            trial['preflight'] = trial_preflight
+            trial['postflight'] = trial_postflight
             trial['index_proof'] = target.index_proof
             result['trials'].append(trial)
             base.save(output, result)
