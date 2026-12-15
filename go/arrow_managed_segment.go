@@ -28,6 +28,7 @@ const arrowManagedSegmentRows = 8192
 const arrowManagedSegmentPages = 256
 const arrowManagedSegmentColumns = 16
 const arrowManagedSegmentWideColumns = 24
+const arrowManagedSegmentScanColumns = 128
 const arrowSegmentPutWideCommand = "ARROW.SEGMENT.PUT.V2"
 const arrowManagedSegmentBytes = 1 << 20
 
@@ -53,6 +54,9 @@ type arrowSegmentBounds struct {
 }
 
 type arrowSegmentProjection struct {
+	// Scan owns contiguous insertion-ordered V3 pages after the sorted pages.
+	Scan                       *arrowSegmentProjection `json:",omitempty"`
+	PageStart                  int                     `json:",omitempty"`
 	Data, Filter, Value        string
 	Group, Price               string
 	PricePrecision, PriceScale int32
@@ -86,7 +90,8 @@ func arrowSegmentKey(prefix string, page int) string {
 const snapshotPutArrowSegmentLua = snapshotRowLayoutLua + `
 local workspace,token,data,page,payload=ARGV[1],ARGV[2],ARGV[3],ARGV[4],ARGV[5]
 local command = 'ARROW.SEGMENT.PUT'
-if ARGV[6] == 'wide' then command = '` + arrowSegmentPutWideCommand + `'
+if ARGV[6] == 'scan' then command = 'ARROW.SEGMENT.PUT.V3'
+elseif ARGV[6] == 'wide' then command = '` + arrowSegmentPutWideCommand + `'
 elseif ARGV[6] and ARGV[6] ~= 'narrow' then return redis.error_reply('invalid Arrow snapshot segment width') end
 if KEYS[1]~='` + snapshotCatalogKey + `' or KEYS[2]~='` + snapshotMetadataGraph + `' or
  KEYS[3]~='` + snapshotPrefix + `arrow-segments:'..data or
@@ -139,6 +144,7 @@ type arrowProjectionBuffer struct {
 	rows       int
 	pageRows   int
 	automatic  bool
+	insertion  bool
 }
 
 type arrowProjectionColumn struct {
@@ -284,6 +290,30 @@ func (s *store) newIngestArrowProjection(meta *tableMeta) (*arrowProjectionBuffe
 		return explicit, err
 	}
 	names := automaticArrowProjectionFields(meta)
+	direct, ok := s.client.(*directRedisClient)
+	if !ok {
+		return nil, nil
+	}
+	// Capture all supported public columns only when V3 is independently advertised.
+	// Keep the historical sorted projection for existing reducers.
+	if direct.segmentScan && direct.segmentProject && !s.flexEnabled() && len(meta.Columns) <= arrowManagedSegmentScanColumns {
+		all := append([]string(nil), names...)
+		seen := make(map[string]bool)
+		for _, name := range all {
+			seen[name] = true
+		}
+		for _, col := range meta.Columns {
+			if !seen[col.Name] {
+				all = append(all, col.Name)
+			}
+		}
+		if len(all) >= 2 {
+			if buffer, err := buildArrowProjection(meta, direct, all, true); err == nil {
+				buffer.insertion = true
+				return buffer, nil
+			}
+		}
+	}
 	if len(names) < 2 {
 		return nil, nil
 	}
@@ -322,7 +352,9 @@ func automaticArrowProjectionFields(meta *tableMeta) []string {
 
 func buildArrowProjection(meta *tableMeta, direct *directRedisClient, names []string, automatic bool) (*arrowProjectionBuffer, error) {
 	columnLimit := arrowManagedSegmentColumns
-	if direct.segmentProjectionWide {
+	if automatic && direct.segmentScan {
+		columnLimit = arrowManagedSegmentScanColumns
+	} else if direct.segmentProjectionWide {
 		columnLimit = arrowManagedSegmentWideColumns
 	}
 	if len(names) < 2 || len(names) > columnLimit {
@@ -350,7 +382,7 @@ func buildArrowProjection(meta *tableMeta, direct *directRedisClient, names []st
 		kind := col.Type.Kind
 		text := kind == KindString && !col.Type.Fixed && col.Type.Collation == ""
 		if col.MissingThrough != 0 || col.Encoding != "" || duplicate || p.Strings[col.field()] || len(col.field()) > 128 ||
-			!arrowFixedComparable(col.Type) && !text || wide && !text || i == 0 && kind != KindDate && !kind.isInteger() {
+			!arrowFixedComparable(col.Type) && !(automatic && direct.segmentScan && kind == KindTimestamp) && !text || wide && !text || i == 0 && kind != KindDate && !kind.isInteger() {
 			return nil, errorf(adbc.StatusInvalidArgument, "invalid managed Arrow projection column %q", name)
 		}
 		column := arrowProjectionColumn{meta: col, index: idx, wideText: wide}
@@ -548,33 +580,74 @@ func decodeArrowProjectionCell(raw any, typ ColType) (arrowProjectionCell, error
 }
 
 func (s *store) sealArrowProjection(ctx context.Context, meta *tableMeta, buffer *arrowProjectionBuffer) error {
+	var sorted *arrowSegmentProjection
+	if buffer.insertion {
+		legacy := *buffer
+		legacy.insertion = false
+		legacy.projection = &arrowSegmentProjection{Data: buffer.projection.Data, Scales: make(map[string]int32), Strings: make(map[string]bool)}
+		legacy.columns = nil
+		for _, name := range automaticArrowProjectionFields(meta) {
+			for _, col := range buffer.columns {
+				if col.meta.Name == name {
+					legacy.columns = append(legacy.columns, col)
+					if col.meta.Type.Kind == KindString {
+						legacy.projection.Strings[col.meta.field()] = true
+					} else {
+						legacy.projection.Scales[col.meta.field()] = col.meta.Type.Scale
+					}
+				}
+			}
+		}
+		if len(legacy.columns) >= 2 {
+			legacy.projection.Filter = legacy.columns[0].meta.field()
+			if legacy.columns[1].meta.Type.Kind.isInteger() {
+				legacy.projection.Value = legacy.columns[1].meta.field()
+			}
+			legacy.pageRows = legacy.automaticPageRows()
+			if legacy.pageRows > 0 && (buffer.rows+legacy.pageRows-1)/legacy.pageRows+(buffer.rows+buffer.pageRows-1)/buffer.pageRows <= arrowManagedSegmentPages {
+				if err := s.sealArrowProjection(ctx, meta, &legacy); err != nil {
+					return err
+				}
+				sorted = meta.SnapshotArrow
+			} else {
+				return nil
+			}
+		} else {
+			return nil
+		}
+		buffer.projection.PageStart = len(sorted.Pages)
+	}
 	order := make([]int, buffer.rows)
 	filter := buffer.columns[0].values
 	for i := range order {
 		order[i] = i
 	}
-	slices.SortFunc(order, func(a, b int) int {
-		left, right := filter[a], filter[b]
-		if left.valid != right.valid {
-			if left.valid {
-				return 1
+	if !buffer.insertion {
+		slices.SortFunc(order, func(a, b int) int {
+			left, right := filter[a], filter[b]
+			if left.valid != right.valid {
+				if left.valid {
+					return 1
+				}
+				return -1
 			}
-			return -1
-		}
-		return cmp.Compare(int64(left.value.LowBits()), int64(right.value.LowBits()))
-	})
+			return cmp.Compare(int64(left.value.LowBits()), int64(right.value.LowBits()))
+		})
+	}
 	projection := buffer.projection
 	schema := buffer.schema()
 	scope := snapshotOf(ctx)
 	width := "narrow"
-	if len(buffer.columns) > arrowManagedSegmentColumns {
+	if buffer.insertion {
+		width = "scan"
+	} else if len(buffer.columns) > arrowManagedSegmentColumns {
 		width = "wide"
 	}
 	for start := 0; start < len(order); start += buffer.pageRows {
 		if err := cancelled(ctx); err != nil {
 			return err
 		}
-		index := len(projection.Pages)
+		index := projection.PageStart + len(projection.Pages)
 		page := order[start:min(start+buffer.pageRows, len(order))]
 		payload, bounds, err := buffer.encodePage(schema, page)
 		if err != nil {
@@ -605,7 +678,12 @@ func (s *store) sealArrowProjection(ctx context.Context, meta *tableMeta, buffer
 	if err := buffer.collectCostStats(ctx); err != nil {
 		return err
 	}
-	meta.SnapshotArrow = projection
+	if sorted != nil {
+		sorted.Scan = projection
+		meta.SnapshotArrow = sorted
+	} else {
+		meta.SnapshotArrow = projection
+	}
 	return nil
 }
 
@@ -617,6 +695,8 @@ func (p *arrowProjectionBuffer) schema() *arrow.Schema {
 		switch ct.Kind {
 		case KindDecimal:
 			typ = &arrow.Decimal128Type{Precision: ct.Precision, Scale: ct.Scale}
+		case KindTimestamp:
+			typ = &arrow.TimestampType{Unit: ct.Unit, TimeZone: ct.TZ}
 		case KindString:
 			typ = &arrow.DictionaryType{IndexType: arrow.PrimitiveTypes.Int32, ValueType: arrow.BinaryTypes.String}
 		}
@@ -654,6 +734,15 @@ func (p *arrowProjectionBuffer) encodePage(schema *arrow.Schema, order []int) ([
 				bounds.Min, bounds.Max, bounds.HasFilter = numeric.Min, numeric.Max, seen
 			} else if seen {
 				bounds.IntegerBounds[column.meta.field()] = numeric
+			}
+		case *array.TimestampBuilder:
+			for _, row := range order {
+				cell := column.values[row]
+				if cell.valid {
+					b.Append(arrow.Timestamp(int64(cell.value.LowBits())))
+				} else {
+					b.AppendNull()
+				}
 			}
 		case *array.BinaryDictionaryBuilder:
 			for _, row := range order {

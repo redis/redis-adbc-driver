@@ -237,3 +237,124 @@ func logTypedOutputFixture(t *testing.T, reader array.RecordReader) {
 		t.Logf("projection=%t published_projection=%t overlay=%t segments=%d scalar_source=%t ranges=%t filter=%t segment_bound=%t direct=%t capabilities(segment/filter)=%t/%t", sr.it.projection != nil, m.SnapshotArrow != nil, m.SnapshotOverlay, len(m.SnapshotSegments), sr.exec.scalarCohortSource(sr.ctx, m), sr.it.rowIDRanges != nil, sr.it.hashFilter != nil, sr.segmentProject != nil, ok, d.segmentProject, d.typedFilter)
 	}
 }
+
+// Physical insertion order intentionally differs from every public numeric key.
+func TestSQLArrowFullInsertionSegment(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_SEGMENT_PROJECT_TEST") != "1" {
+		t.Skip("requires module-enabled Software with verified 4x QPF")
+	}
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "")
+	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringBackend: "arrow"})
+	h.dropTables("it_full_segment")
+	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_full_segment") })
+	fields := []arrow.Field{{Name: "id", Type: arrow.PrimitiveTypes.Int64, Nullable: true}}
+	for i := 0; i < 104; i++ {
+		var typ arrow.DataType = arrow.PrimitiveTypes.Int64
+		if i < 4 {
+			typ = &arrow.TimestampType{Unit: arrow.TimeUnit(i), TimeZone: "UTC"}
+		}
+		if i == 4 {
+			typ = arrow.BinaryTypes.String
+		}
+		fields = append(fields, arrow.Field{Name: "c" + strconv.Itoa(i), Type: typ, Nullable: true})
+	}
+	schema := arrow.NewSchema(fields, nil)
+	builder := array.NewRecordBuilder(memory.DefaultAllocator, schema)
+	const count = 5000
+	for row := 0; row < count; row++ {
+		for j := range fields {
+			if j > 0 && row%17 == 0 {
+				builder.Field(j).AppendNull()
+				continue
+			}
+			switch b := builder.Field(j).(type) {
+			case *array.Int64Builder:
+				n := int64(9007199254740993 + row*105 + j)
+				if j == 0 {
+					n = int64((row * 37) % count)
+				}
+				b.Append(n)
+			case *array.TimestampBuilder:
+				b.Append(arrow.Timestamp(-1000000000000 + int64(row*105+j)))
+			case *array.StringBuilder:
+				b.Append(string([]byte{'a', 0, 'b'}))
+			}
+		}
+	}
+	record := builder.NewRecordBatch()
+	builder.Release()
+	defer record.Release()
+	reader, err := array.NewRecordReader(schema, []arrow.RecordBatch{record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{adbc.OptionKeyIngestTargetTable: "it_full_segment", adbc.OptionKeyIngestMode: adbc.OptionValueIngestModeCreate} {
+		if err = st.SetOption(h.ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = st.BindStream(h.ctx, reader)
+	reader.Release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.ExecuteUpdate(h.ctx); err != nil || n != count {
+		t.Fatalf("ingest %d: %v", n, err)
+	}
+	if err = st.Close(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	read := func(wantSegment bool) {
+		t.Helper()
+		stmt, r, _ := h.openStmtStream(h.ctx, h.conn, "SELECT * FROM it_full_segment", nil, map[string]string{OptionIntStreamBatchRows: "127"})
+		seen := 0
+		for r.Next() {
+			batch := r.RecordBatch()
+			if !batch.Schema().Equal(schema) {
+				t.Fatalf("schema changed: %v", batch.Schema())
+			}
+			if batch.NumRows() > 127 {
+				t.Fatal("batch bound lost")
+			}
+			expected := record.NewSlice(int64(seen), int64(seen)+batch.NumRows())
+			if !array.RecordEqual(batch, expected) {
+				t.Fatalf("insertion order or value mismatch at %d", seen)
+			}
+			expected.Release()
+			seen += int(batch.NumRows())
+		}
+		if r.Err() != nil || seen != count {
+			t.Fatalf("rows=%d err=%v", seen, r.Err())
+		}
+		r.Release()
+		raw, err := stmt.(adbc.GetSetOptionsWithContext).GetOption(h.ctx, OptionStringArrowScanMetrics)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var metrics map[string]int64
+		if err = json.Unmarshal([]byte(raw), &metrics); err != nil {
+			t.Fatal(err)
+		}
+		if (metrics["segment_project_rows"] == count) != wantSegment {
+			t.Fatalf("unexpected route %v", metrics)
+		}
+		if wantSegment && (metrics["hmget_pages"] != 0 || metrics["hgetall_pages"] != 0) {
+			t.Fatalf("row HASH reads %v", metrics)
+		}
+		if err = stmt.Close(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(true)
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "0")
+	read(false)
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "")
+	// A no-op mutation still keeps the current published image valid.
+	h.exec("UPDATE it_full_segment SET c10=c10 WHERE id=0")
+	read(true)
+}

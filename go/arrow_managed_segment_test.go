@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/ipc"
 )
@@ -305,5 +306,60 @@ func TestArrowProjectionDictionaryPreservesNullAndEmptyText(t *testing.T) {
 		stringValue(strings.Repeat("a", arrowSegmentStringBytes+1))}})
 	if buffer.rows != -1 || buffer.columns != nil {
 		t.Fatal("retained an incomplete projection after a dictionary limit")
+	}
+}
+
+func TestInsertionProjectionWideTimestampEncoding(t *testing.T) {
+	meta := &tableMeta{Schema: "public", Name: "full", Columns: []columnMeta{{Name: "id", Type: typeInt64}}}
+	names := []string{"id"}
+	for i := 0; i < 104; i++ {
+		name := fmt.Sprintf("c%d", i)
+		typ := typeInt64
+		if i < 4 {
+			typ = timestampType(arrow.TimeUnit(i), "UTC")
+		}
+		meta.Columns = append(meta.Columns, columnMeta{Name: name, Type: typ, Nullable: true})
+		names = append(names, name)
+	}
+	b, err := buildArrowProjection(meta, &directRedisClient{segmentScan: true}, names, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.insertion = true
+	rows := make([][]Value, 3)
+	for i := range rows {
+		rows[i] = make([]Value, len(names))
+		for j, col := range meta.Columns {
+			rows[i][j] = intValue(col.Type, int64(9007199254740993+i*100+j))
+		}
+	}
+	rows[1][1] = nullValue(meta.Columns[1].Type)
+	b.capture(rows)
+	payload, _, err := b.encodePage(b.schema(), []int{0, 1, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr, err := ipc.NewReader(bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rr.Release()
+	if !rr.Next() || rr.RecordBatch().NumCols() != 105 {
+		t.Fatal("missing full projection")
+	}
+	for j := 1; j < 5; j++ {
+		a := rr.RecordBatch().Column(j).(*array.Timestamp)
+		if !arrow.TypeEqual(a.DataType(), meta.Columns[j].Type.ArrowType()) {
+			t.Fatal("timestamp unit/time zone changed")
+		}
+		if int64(a.Value(2)) != rows[2][j].I {
+			t.Fatal("timestamp precision lost")
+		}
+	}
+	if !rr.RecordBatch().Column(1).IsNull(1) {
+		t.Fatal("timestamp NULL lost")
+	}
+	if _, err := buildArrowProjection(meta, &directRedisClient{segmentProjectionWide: true}, names, true); err == nil {
+		t.Fatal("old module admitted V3")
 	}
 }
