@@ -1,0 +1,10 @@
+{
+  "redis_image": "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
+  "go": "go1.27.5 linux/arm64",
+  "rust": "1.100.1",
+  "rust_container": "rust:1.100.1-bookworm",
+  "module_build": "cargo test --locked; cargo build --release --locked; packaged Software module",
+  "host_class": "task-exclusive m7g.2xlarge, EC2 shared/default tenancy",
+  "transport": "verified TLS, Linux loopback via Docker published port",
+  "load": "single timed client; independent hosts; compiler container stopped"
+}

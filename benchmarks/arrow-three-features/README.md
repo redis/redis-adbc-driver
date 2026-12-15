@@ -1,5 +1,17 @@
 # Arrow module and driver comparison
 
+The [December 15 merged-head rerun](results/2026-12-15-merged/README.md) uses
+pulled driver `05ba0eb` and module `91af367`, two fresh task-exclusive EC2 hosts
+and verified active 4× QPF. It retains all 360 trials, exact-source manifests,
+loaded-library checks, two-host same-module controls and cleanup receipts.
+`merged_run.py` executes that matrix; `merged_report.py <results-directory>`
+audits its archived journals and regenerates the summary with standard-library
+Python. The controller requires the exclusive fixture and frozen baseline
+described in the result report. All feature paths are
+selected automatically by `fastest` on eligible inputs.
+
+## Historical development experiment — December 14
+
 Compare the current driver (including automatic source transaction batching)
 and module 0.10.0 with the candidate driver and module 0.11.0. Use task-exclusive
 EC2 hosts, Redis Software RAM, active verified 4× QPF, one primary/no replica,

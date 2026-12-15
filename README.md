@@ -239,12 +239,48 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-The December 14 benchmarks ran on dedicated Arm64 EC2 `m7g.2xlarge` hosts.
+The historical December 14 point-read and SQL benchmarks ran on dedicated
+Arm64 EC2 `m7g.2xlarge` hosts.
 Within each workload, the client and both servers shared a Docker bridge,
-with separate four-CPU sets for clients and servers. All Redis measurements
+with separate four-CPU sets for clients and servers. Those Redis measurements
 used plain TCP to the single Redis Software 8.8.0 RAM shard with verified
 active 4× QPF. PostgreSQL 18.7 clients also connected directly over plain TCP.
 [Table ownership and consistency](#how-tables-and-snapshots-work)
+
+### Merged driver/module rerun — December 15
+
+Driver `05ba0eb` and Arrow module `91af367` were pulled and rebuilt, then tested
+on two fresh task-exclusive `m7g.2xlarge` hosts with Redis Software 8.8.0 RAM and
+**verified active 4× QPF**. These trials used verified TLS and **AOF always**,
+matched indexes, identical CPU/memory limits and complete exact-value validation.
+All measured feature paths are automatic in `fastest`.
+
+| Workload | Rows | Columns | Original stack A (ms) | Merged A (ms) | Merged B (ms) | A speedup |
+|---|---:|---:|---:|---:|---:|---:|
+| Filtered derived top-K | 8,192 | 1 | 55.838 | 10.419 | 9.754 | 5.359× |
+| Filtered derived top-K | 100,000 | 1 | 567.794 | 28.901 | 28.520 | 19.646× |
+| Typed live append | 10,000 | 3 | 394.489 | 383.879 | 371.803 | 1.028× |
+| Typed live append | 10,000 | 105 | 3204.143 | 2951.640 | 2922.399 | 1.086× |
+| Managed projection | 2,048 | 3 | 19.123 | 19.058 | 18.066 | 1.003× |
+| Managed projection | 2,048 | 13 | 28.938 | 29.514 | 28.685 | 0.980× |
+| Managed projection | 2,048 | 32 | 51.253 | 52.825 | 50.815 | 0.970× |
+| Managed projection | 2,048 | 64 | 85.363 | 56.436 | 55.025 | 1.513× |
+| Managed projection | 2,048 | 105 | 156.660 | 72.129 | 69.829 | 2.172× |
+
+Values are medians of seven measured repetitions. Speedup compares original and
+merged stacks on host A; host B repeats the merged stack. Dense projections gain
+1.51–2.17×, top-K 5.36–19.65× and inserts 1.03–1.09×. The sparse 13/32-column
+controls are 2.0%/3.1% slower and retain their prior API. The complete 360-trial
+matrix includes shuffled original-driver controls against the merged module
+on both hosts, separating driver gains from upstream module improvements.
+
+Query timing covers ExecuteQuery through full fetch/materialization/release;
+insert timing covers bound ExecuteUpdate, conversion and acknowledgments.
+Setup, binding and exact validation are excluded. These synthetic shapes use
+2,048-row projections, 8,192/100,000-row top-K and 10,000-row live appends;
+they have different clocks/settings from the historical COPY and export tables
+below. PostgreSQL was not rerun in this matrix.
+[Full results, controls, pinned sources and verification](benchmarks/arrow-three-features/results/2026-12-15-merged/README.md).
 
 ### OLTP point reads
 
@@ -270,7 +306,8 @@ counters confirmed the snapshot and Search index checks.
 
 ### OLTP inserts
 
-One writer inserted 10,000 rows with 105 data columns and an ordinal field in
+The December 8 insert comparison used one writer to insert 10,000 rows with
+105 data columns and an ordinal field in
 ten 1,000-row batches. Each result is the median of three measured trials
 after one warmup. Write acknowledgement includes client conversion and
 submission. SQL visibility includes a successful count from a separate
