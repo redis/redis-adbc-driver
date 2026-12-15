@@ -33,6 +33,7 @@ type directRedisClient struct {
 	segmentJoinDateSets, segmentJoinIntRanges, segmentJoinAnti, segmentJoinIntegerSets, segmentJoinDrop, segmentJoinLocalIntegerOR, segmentJoinMixedWhere                  bool
 	segmentJoinBuildBitmap                                                                                                                                                 bool
 	segmentJoinTypedGroups                                                                                                                                                 bool
+	segmentCompositeIntermediate                                                                                                                                           bool
 	segmentJoinMixedWherePrefix                                                                                                                                            bool
 	segmentPositiveJoin                                                                                                                                                    bool
 	segmentGroupCount, segmentGroupKeys                                                                                                                                    bool
