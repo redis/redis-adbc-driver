@@ -1,0 +1,142 @@
+{
+  "phase": "smoke-b",
+  "host": "B",
+  "complete": true,
+  "started_utc": "2026-12-15T17:08:40.224129+00:00",
+  "server": "Redis Software RAM, verified active 4x QPF",
+  "module_version": 11,
+  "module_revision": "91af36704b257a981a408c501f4b9647f63d3645",
+  "module_library_sha256": "915e8f1aea8a2639dd91da046c41a5e432339f99125d7224df7352ddc94efc5d",
+  "loaded_library_sha256": "915e8f1aea8a2639dd91da046c41a5e432339f99125d7224df7352ddc94efc5d",
+  "source_pins": {
+    "driver": "05ba0ebcb2ce46d914dff59d658ded866a0ddf34",
+    "module": "91af36704b257a981a408c501f4b9647f63d3645",
+    "baseline_driver": "3538ccb4a54e6349f726308f52379b886e68ebe8",
+    "baseline_module": "d109dfbea6a12ff922a21add87cf27754fa74e1a"
+  },
+  "binaries_sha256": {
+    "merged": "7587057fd03f08effbcf596f8db9689ab62ab13780d2d0b1850d4a105dcedd83"
+  },
+  "controller_sha256": "996832a55f0956d3e5bfdc82919b9727e547f8be07aca235fefd7c1269c88529",
+  "client_os": "Linux",
+  "client_architecture": "aarch64",
+  "route": "Linux loopback via Docker published port; verified TLS/hostname",
+  "resources": {
+    "server_cpus": "0-3",
+    "server_limit_gib": 16,
+    "client_cpus": "4-7",
+    "client_limit_gib": 4,
+    "swap": false
+  },
+  "preflight": {
+    "version": "8.8.0",
+    "query_performance_factor": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "data_persistence": "aof",
+    "aof_policy": "appendfsync-always",
+    "shards_count": 1,
+    "replication": false,
+    "eviction_policy": "noeviction",
+    "sched_policy": "mnp",
+    "conns": 32,
+    "memory_size": 4294967296,
+    "tls_mode": "enabled",
+    "search_workers": 6,
+    "flex": false
+  },
+  "native_aof_preflight": {
+    "appendonly": "yes",
+    "appendfsync": "always"
+  },
+  "trials": [
+    {
+      "backend": "arrow",
+      "columns": 3,
+      "commands": {
+        "arrow.hinsert.typed.if": 79,
+        "exists": 12,
+        "ft.info": 1,
+        "hget": 15,
+        "hgetall": 1,
+        "sismember": 1
+      },
+      "indexes": "all public fields, created before timing",
+      "rows": 10000,
+      "scope": "ADBC ExecuteUpdate on bound Arrow batch, includes conversion and acknowledgment; excludes input construction, binding, setup and independent validation",
+      "seconds": 0.354273116,
+      "tagged": true,
+      "validated": true,
+      "shape": "typed",
+      "arm": "merged",
+      "repeat": 0,
+      "warmup": false,
+      "profile": "fastest"
+    },
+    {
+      "columns": 1,
+      "metrics": {
+        "segment_topk_candidates": 214,
+        "segment_topk_input_rows": 10000,
+        "segment_topk_pages": 2
+      },
+      "query": "SELECT c000 FROM arrow_three WHERE c001 >= 23 ORDER BY c000-c001 DESC,c000 DESC LIMIT 100 OFFSET 7",
+      "rows": 10000,
+      "scope": "ADBC ExecuteQuery through final fetch and release, includes output materialization; excludes setup, query assignment, independent exact-result validation",
+      "seconds": 0.011368999,
+      "shape": "topk",
+      "validated": true,
+      "arm": "merged",
+      "repeat": 0,
+      "warmup": false,
+      "profile": "fastest"
+    },
+    {
+      "columns": 105,
+      "metrics": {
+        "columnar_pages": 1,
+        "decode_ns": 880673,
+        "hmget_pages": 1,
+        "ipc_bytes": 147272,
+        "request_ns": 2539333,
+        "rows": 128,
+        "wide_hash_requests": 1,
+        "wire_batches": 1
+      },
+      "query": "SELECT c000,c001,c002,c003,c004,c005,c006,c007,c008,c009,c010,c011,c012,c013,c014,c015,c016,c017,c018,c019,c020,c021,c022,c023,c024,c025,c026,c027,c028,c029,c030,c031,c032,c033,c034,c035,c036,c037,c038,c039,c040,c041,c042,c043,c044,c045,c046,c047,c048,c049,c050,c051,c052,c053,c054,c055,c056,c057,c058,c059,c060,c061,c062,c063,c064,c065,c066,c067,c068,c069,c070,c071,c072,c073,c074,c075,c076,c077,c078,c079,c080,c081,c082,c083,c084,c085,c086,c087,c088,c089,c090,c091,c092,c093,c094,c095,c096,c097,c098,c099,c100,c101,c102,c103,c104 FROM arrow_three",
+      "rows": 128,
+      "scope": "ADBC ExecuteQuery through final fetch and release, includes output materialization; excludes setup, query assignment, independent exact-result validation",
+      "seconds": 0.021269765,
+      "shape": "wide",
+      "validated": true,
+      "arm": "merged",
+      "repeat": 0,
+      "warmup": false,
+      "profile": "fastest"
+    }
+  ],
+  "postflight": {
+    "version": "8.8.0",
+    "query_performance_factor": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "data_persistence": "aof",
+    "aof_policy": "appendfsync-always",
+    "shards_count": 1,
+    "replication": false,
+    "eviction_policy": "noeviction",
+    "sched_policy": "mnp",
+    "conns": 32,
+    "memory_size": 4294967296,
+    "tls_mode": "enabled",
+    "search_workers": 6,
+    "flex": false
+  },
+  "native_aof_postflight": {
+    "appendonly": "yes",
+    "appendfsync": "always"
+  },
+  "completed_utc": "2026-12-15T17:08:43.918367+00:00"
+}

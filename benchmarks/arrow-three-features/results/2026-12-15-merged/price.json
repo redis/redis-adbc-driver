@@ -1,0 +1,7 @@
+{
+  "instance_type": "m7g.2xlarge",
+  "linux_shared_on_demand_usd_per_hour": 0.3264,
+  "source": "AWS Price List API",
+  "retrieved_at_utc": "2026-12-15T16:57:13.017485+00:00",
+  "scope": "Compute estimate only; excludes EBS, data transfer, tax and credits; not an invoice"
+}
