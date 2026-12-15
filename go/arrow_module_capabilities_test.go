@@ -766,18 +766,18 @@ func TestArrowTailCapabilitiesAreIndependent(t *testing.T) {
 }
 
 func TestArrowModuleTypedFilterSegmentCapabilities(t *testing.T) {
-	for mask := 0; mask < 16; mask++ {
+	for mask := 0; mask < 32; mask++ {
 		for limit := 0; limit <= 48; limit++ {
 			c := newDirectRedisClient(nil, timeouts{})
-			h := &arrowModuleCapabilityReplies{typedHash: mask&1 != 0, typedFilter: mask&2 != 0, segmentProject: mask&4 != 0, segmentScan: mask&8 != 0, optionalLimit: limit}
+			h := &arrowModuleCapabilityReplies{typedHash: mask&1 != 0, typedFilter: mask&2 != 0, segmentProject: mask&4 != 0, segmentScan: mask&8 != 0, insertLimits: mask&16 != 0, optionalLimit: limit}
 			c.AddHook(h)
 			if err := checkArrowModule(t.Context(), c); err != nil {
 				t.Fatal(err)
 			}
-			if c.typedHash != (mask&1 != 0 && limit >= 37) || c.typedFilter != (mask&2 != 0 && limit >= 45) || c.segmentProject != (mask&4 != 0 && limit >= 46) || c.segmentScan != (mask&8 != 0 && limit >= 47) {
+			if c.typedHash != (mask&1 != 0 && limit >= 37) || c.typedFilter != (mask&2 != 0 && limit >= 45) || c.segmentProject != (mask&4 != 0 && limit >= 46) || c.segmentScan != (mask&8 != 0 && limit >= 47) || c.insertLimits != (mask&16 != 0 && limit >= 48) {
 				t.Fatalf("capability overlap mask=%d limit=%d", mask, limit)
 			}
-			if len(h.optionalCommands) != 48 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[43] != arrowCompositeIntermediateCommand || h.optionalCommands[44] != "ARROW.HASHFILTER.TYPED" || h.optionalCommands[45] != "ARROW.SEGMENT.PROJECT" {
+			if len(h.optionalCommands) != 48 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[43] != arrowCompositeIntermediateCommand || h.optionalCommands[44] != "ARROW.HASHFILTER.TYPED" || h.optionalCommands[45] != "ARROW.SEGMENT.PROJECT" || h.optionalCommands[46] != "ARROW.SEGMENT.PUT.V3" || h.optionalCommands[47] != arrowInsertLimitsCommand {
 				t.Fatal("probe inventory moved")
 			}
 		}
