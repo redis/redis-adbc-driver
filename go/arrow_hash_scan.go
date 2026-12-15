@@ -75,6 +75,7 @@ type arrowHashScanMetrics struct {
 	managedCompactAntiGroupPlans                                                                               atomic.Int64
 	managedCompactTextJoinCountPlans, managedCompactTextJoinCountGroups                                        atomic.Int64
 	compactItemHavingPlans, compactItemHavingPairs                                                             atomic.Int64
+	nativeCompositeIntermediatePlans, nativeCompositeIntermediatePairs, nativeCompositeIntermediateRows        atomic.Int64
 	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
 	preaggregatedLeftJoin                                                                                      atomic.Int64
 	orderedPrefixInputRows, orderedPrefixEvaluatedRows, orderedPrefixPartitions                                atomic.Int64
@@ -377,6 +378,9 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"compact_item_having_plans":            m.compactItemHavingPlans.Load(),
 		"compact_item_having_pairs":            m.compactItemHavingPairs.Load(),
+		"native_composite_intermediate_plans":  m.nativeCompositeIntermediatePlans.Load(),
+		"native_composite_intermediate_pairs":  m.nativeCompositeIntermediatePairs.Load(),
+		"native_composite_intermediate_rows":   m.nativeCompositeIntermediateRows.Load(),
 		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
 		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),
 		"managed_join_parallel_batches":        m.managedJoinParallelBatches.Load(),

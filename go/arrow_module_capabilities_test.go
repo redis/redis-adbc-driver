@@ -18,7 +18,7 @@ import (
 type arrowModuleCapabilityReplies struct {
 	wideHash, typedInsert, typedInsertIf, topK                                           bool
 	typedHash                                                                            bool
-	joinedEqual, groupedMembership                                                       bool
+	joinedEqual, groupedMembership, compositeIntermediate                                bool
 	optionalCommands                                                                     []string
 	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
@@ -90,6 +90,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.decimalCohort
 			case arrowTableJoinJoinedEqualCommand:
 				present = h.joinedEqual
+			case arrowCompositeIntermediateCommand:
+				present = h.compositeIntermediate
 			case arrowTableJoinGroupMembershipCommand:
 				present = h.groupedMembership
 			case arrowTableJoinMixedWhereCommand:
@@ -566,21 +568,21 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 	}
 }
 
-func TestArrowModuleGroupedJoinCapabilitiesAppended(t *testing.T) {
-	for mask := 0; mask < 16; mask++ {
-		for limit := 34; limit <= 43; limit++ {
+func TestArrowModuleGroupedJoinAndCompositeCapabilitiesAppended(t *testing.T) {
+	for mask := 0; mask < 32; mask++ {
+		for limit := 34; limit <= 44; limit++ {
 			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
 				client := newDirectRedisClient(nil, timeouts{})
 				replies := &arrowModuleCapabilityReplies{
 					optionalLimit: limit, joinedEqual: mask&1 != 0, buildBitmap: mask&2 != 0,
-					missingProjection: mask&4 != 0, mixedWhere: true, groupedMembership: mask&8 != 0,
+					missingProjection: mask&4 != 0, mixedWhere: true, groupedMembership: mask&8 != 0, compositeIntermediate: mask&16 != 0,
 					prefixKeys: true, joinMixedWherePrefix: true, typedGroups: true,
 				}
 				client.AddHook(replies)
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 43 ||
+				if len(replies.optionalCommands) != 44 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
@@ -589,11 +591,11 @@ func TestArrowModuleGroupedJoinCapabilitiesAppended(t *testing.T) {
 					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand ||
 					replies.optionalCommands[36] != "ARROW.HMGET.TYPED" ||
 					replies.optionalCommands[37] != arrowHashAggregateDistinctCommand ||
-					replies.optionalCommands[42] != arrowTableJoinGroupMembershipCommand {
+					replies.optionalCommands[42] != arrowTableJoinGroupMembershipCommand || replies.optionalCommands[43] != arrowCompositeIntermediateCommand {
 					t.Fatal("V18 disturbed the main capability order")
 				}
 				projection := !replies.missingProjection
-				if client.segmentJoinGroupMembership != (limit >= 43 && replies.groupedMembership && projection) ||
+				if client.segmentCompositeIntermediate != (limit >= 44 && replies.compositeIntermediate && projection) || client.segmentJoinGroupMembership != (limit >= 43 && replies.groupedMembership && projection) ||
 					client.segmentJoinJoinedEqual != (limit >= 36 && replies.joinedEqual && projection) ||
 					client.segmentJoinBuildBitmap != (limit >= 35 && replies.buildBitmap && projection) ||
 					client.segmentJoinMixedWhere != projection || !client.segmentPrefixKeys ||
@@ -702,7 +704,7 @@ func TestArrowModuleTypedHashIndependentAndTruncated(t *testing.T) {
 			if c.typedHash != (present && limit >= 37) {
 				t.Fatalf("typed=%t present=%t limit=%d", c.typedHash, present, limit)
 			}
-			if len(h.optionalCommands) != 43 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
+			if len(h.optionalCommands) != 44 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
 				t.Fatal("typed probe disturbed inventory")
 			}
 		}
@@ -732,21 +734,21 @@ func TestArrowModuleTypedHashDistinctAndMembershipCapabilitiesAreIndependent(t *
 	}
 }
 
-// Keep all seven optional capabilities independent when main grows the probe.
-func TestArrowThreeCapabilitiesAreIndependent(t *testing.T) {
-	for mask := 0; mask < 128; mask++ {
-		for _, limit := range []int{0, 36, 37, 38, 39, 40, 41, 42, 43, -1} {
-			h := &arrowModuleCapabilityReplies{typedHash: mask&16 != 0, exactDistinct: mask&32 != 0, wideHash: mask&1 != 0, typedInsert: mask&2 != 0, typedInsertIf: mask&4 != 0, topK: mask&8 != 0, groupedMembership: mask&64 != 0, optionalLimit: limit}
+// Keep all eight optional capabilities independent when main grows the probe.
+func TestArrowTailCapabilitiesAreIndependent(t *testing.T) {
+	for mask := 0; mask < 256; mask++ {
+		for _, limit := range []int{0, 36, 37, 38, 39, 40, 41, 42, 43, 44, -1} {
+			h := &arrowModuleCapabilityReplies{typedHash: mask&16 != 0, exactDistinct: mask&32 != 0, wideHash: mask&1 != 0, typedInsert: mask&2 != 0, typedInsertIf: mask&4 != 0, topK: mask&8 != 0, groupedMembership: mask&64 != 0, compositeIntermediate: mask&128 != 0, optionalLimit: limit}
 			c := newDirectRedisClient(nil, timeouts{})
 			c.AddHook(h)
 			if err := checkArrowModule(t.Context(), c); err != nil {
 				t.Fatal(err)
 			}
 			present := func(end int, enabled bool) bool { return enabled && (limit < 0 || limit >= end) }
-			if c.segmentJoinGroupMembership != present(43, h.groupedMembership) || c.typedHash != present(37, h.typedHash) || c.hashAggregateDistinct != present(38, h.exactDistinct) || c.hashWide != present(39, h.wideHash) || c.typedInsert != present(40, h.typedInsert) || c.typedInsertIf != present(41, h.typedInsertIf) || c.segmentTopK != present(42, h.topK) {
+			if c.segmentCompositeIntermediate != present(44, h.compositeIntermediate) || c.segmentJoinGroupMembership != present(43, h.groupedMembership) || c.typedHash != present(37, h.typedHash) || c.hashAggregateDistinct != present(38, h.exactDistinct) || c.hashWide != present(39, h.wideHash) || c.typedInsert != present(40, h.typedInsert) || c.typedInsertIf != present(41, h.typedInsertIf) || c.segmentTopK != present(42, h.topK) {
 				t.Fatalf("mask=%d limit=%d aliased or truncated capability", mask, limit)
 			}
-			if len(h.optionalCommands) != 43 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != arrowHashAggregateDistinctCommand || h.optionalCommands[38] != arrowWideHashCommand || h.optionalCommands[39] != arrowTypedInsertCommand || h.optionalCommands[40] != arrowTypedInsertIfCommand || h.optionalCommands[41] != arrowSegmentTopKCommand || h.optionalCommands[42] != arrowTableJoinGroupMembershipCommand {
+			if len(h.optionalCommands) != 44 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != arrowHashAggregateDistinctCommand || h.optionalCommands[38] != arrowWideHashCommand || h.optionalCommands[39] != arrowTypedInsertCommand || h.optionalCommands[40] != arrowTypedInsertIfCommand || h.optionalCommands[41] != arrowSegmentTopKCommand || h.optionalCommands[42] != arrowTableJoinGroupMembershipCommand || h.optionalCommands[43] != arrowCompositeIntermediateCommand {
 				t.Fatal("optional probe order changed")
 			}
 		}

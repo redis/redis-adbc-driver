@@ -38,6 +38,7 @@ type directRedisClient struct {
 	segmentJoinGroupMembership                                                                                                                                             bool
 	segmentJoinBuildBitmap                                                                                                                                                 bool
 	segmentJoinTypedGroups                                                                                                                                                 bool
+	segmentCompositeIntermediate                                                                                                                                           bool
 	segmentJoinMixedWherePrefix                                                                                                                                            bool
 	segmentPositiveJoin                                                                                                                                                    bool
 	segmentGroupCount, segmentGroupKeys                                                                                                                                    bool

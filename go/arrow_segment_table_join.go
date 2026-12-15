@@ -739,6 +739,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		buildRowsByRelation = append(buildRowsByRelation, rows)
 		buildBytesByRelation = append(buildBytesByRelation, bytes)
 	}
+	if capture, _ := ctx.Value(compactItemHavingKey{}).(*compactItemHavingCapture); direct.segmentCompositeIntermediate &&
+		capture != nil && capture.plan == plan {
+		if handled, err := e.arrowNativeCompositeIntermediate(ctx, capture, bound, program, probeTable, probePages, buildKeys, buildRows, buildIPCBytes); handled || err != nil {
+			return nil, handled, err
+		}
+	}
 	keys, firstLeft := program.Keys, program.Left
 	if multi {
 		keys, firstLeft = program.Dimensions[0].Keys, program.Dimensions[0].Left
