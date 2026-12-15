@@ -126,7 +126,8 @@ func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan
 		scan.fields = append(scan.fields, c.field)
 		scan.types = append(scan.types, dt)
 	}
-	if len(scan.fields) == 0 || len(scan.fields) > arrowManagedSegmentScanColumns {
+	encoded, err := json.Marshal(segmentProjectPlan{scan.fields, 0, 4096})
+	if err != nil || len(encoded) > 32768 || len(scan.fields) == 0 || len(scan.fields) > arrowManagedSegmentScanColumns {
 		cancel(nil)
 		return nil
 	}

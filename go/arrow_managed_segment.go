@@ -584,7 +584,10 @@ func (s *store) sealArrowProjection(ctx context.Context, meta *tableMeta, buffer
 	if buffer.insertion {
 		legacy := *buffer
 		legacy.insertion = false
-		legacy.projection = &arrowSegmentProjection{Data: buffer.projection.Data, Scales: make(map[string]int32), Strings: make(map[string]bool)}
+		copyProjection := *buffer.projection
+		legacy.projection = &copyProjection
+		legacy.projection.Scales = make(map[string]int32)
+		legacy.projection.Strings = make(map[string]bool)
 		legacy.columns = nil
 		for _, name := range automaticArrowProjectionFields(meta) {
 			for _, col := range buffer.columns {

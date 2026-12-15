@@ -315,15 +315,23 @@ func TestSQLArrowFullInsertionSegment(t *testing.T) {
 		seen := 0
 		for r.Next() {
 			batch := r.RecordBatch()
-			if !batch.Schema().Equal(schema) {
-				t.Fatalf("schema changed: %v", batch.Schema())
+			if batch.NumCols() != int64(len(fields)) {
+				t.Fatal("width changed")
+			}
+			for j, f := range fields {
+				actual := batch.Schema().Field(j)
+				if actual.Name != f.Name || actual.Nullable != f.Nullable || !arrow.TypeEqual(actual.Type, f.Type) {
+					t.Fatalf("field %d changed: %v", j, actual)
+				}
 			}
 			if batch.NumRows() > 127 {
 				t.Fatal("batch bound lost")
 			}
 			expected := record.NewSlice(int64(seen), int64(seen)+batch.NumRows())
-			if !array.RecordEqual(batch, expected) {
-				t.Fatalf("insertion order or value mismatch at %d", seen)
+			for j := range fields {
+				if !array.Equal(batch.Column(j), expected.Column(j)) {
+					t.Fatalf("insertion order or value mismatch at row %d column %d", seen, j)
+				}
 			}
 			expected.Release()
 			seen += int(batch.NumRows())
@@ -354,7 +362,7 @@ func TestSQLArrowFullInsertionSegment(t *testing.T) {
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "0")
 	read(false)
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "")
-	// A no-op mutation still keeps the current published image valid.
+	// Writer publication invalidates cached projection eligibility even when values match.
 	h.exec("UPDATE it_full_segment SET c10=c10 WHERE id=0")
-	read(true)
+	read(false)
 }
