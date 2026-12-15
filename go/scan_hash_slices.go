@@ -150,43 +150,9 @@ func (it *scanIter) nextArrowHashValues(ctx context.Context, conn *connectionImp
 	kept := make([]string, 0, len(keys))
 	fields = append([]string{rowIDField}, fields...)
 	err := conn.fetchArrowHashPages(ctx, physical, fields, func(record arrow.RecordBatch, positions []int) error {
-		columns := make([]*array.Binary, len(fields))
-		for i := range columns {
-			columns[i] = record.Column(i + 1).(*array.Binary)
-		}
-		input := hashProjectionRow{columns: columns}
-		if snapshot {
-			input.columns = columns[:len(columns)-1]
-		}
-		for row, pos := range positions {
-			if err := cancelled(it.env.ctx); err != nil {
-				return err
-			}
-			key := keys[pos]
-			if snapshot {
-				if columns[0].IsNull(row) || string(columns[0].Value(row)) != strings.TrimPrefix(key, it.meta.prefix()) {
-					return errorf(adbc.StatusIO, "snapshot directory references a missing or invalid row")
-				}
-				deleted := columns[len(columns)-1]
-				if !deleted.IsNull(row) && string(deleted.Value(row)) == "1" {
-					continue
-				}
-			} else if columns[0].IsNull(row) {
-				continue
-			}
-			input.index = row
-			if err := it.projection.consumeArrowHash(input); err != nil {
-				if err == errHashResidualRejected {
-					continue
-				}
-				return err
-			}
-			kept = append(kept, key)
-		}
-		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
-			metrics.columnarPages.Add(1)
-		}
-		return nil
+		var err error
+		kept, err = it.consumeArrowHashPage(ctx, keys, record, positions, snapshot, kept)
+		return err
 	})
 	if err != nil {
 		return nil, nil, err
@@ -196,4 +162,46 @@ func (it *scanIter) nextArrowHashValues(ctx context.Context, conn *connectionImp
 		it.diagnostics.matched.Add(int64(len(kept)))
 	}
 	return kept, nil, nil
+}
+
+// The caller owns the IPC record through this call. Scratch SQL values and
+// output Arrow buffers never borrow its binary storage beyond consumption.
+func (it *scanIter) consumeArrowHashPage(ctx context.Context, keys []string, record arrow.RecordBatch, positions []int, snapshot bool, kept []string) ([]string, error) {
+	columns := make([]*array.Binary, int(record.NumCols())-1)
+	for i := range columns {
+		columns[i] = record.Column(i + 1).(*array.Binary)
+	}
+	input := hashProjectionRow{columns: columns}
+	if snapshot {
+		input.columns = columns[:len(columns)-1]
+	}
+	for row, pos := range positions {
+		if err := cancelled(it.env.ctx); err != nil {
+			return kept, err
+		}
+		key := keys[pos]
+		if snapshot {
+			if columns[0].IsNull(row) || string(columns[0].Value(row)) != strings.TrimPrefix(key, it.meta.prefix()) {
+				return kept, errorf(adbc.StatusIO, "snapshot directory references a missing or invalid row")
+			}
+			deleted := columns[len(columns)-1]
+			if !deleted.IsNull(row) && string(deleted.Value(row)) == "1" {
+				continue
+			}
+		} else if columns[0].IsNull(row) {
+			continue
+		}
+		input.index = row
+		if err := it.projection.consumeArrowHash(input); err != nil {
+			if err == errHashResidualRejected {
+				continue
+			}
+			return kept, err
+		}
+		kept = append(kept, key)
+	}
+	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+		metrics.columnarPages.Add(1)
+	}
+	return kept, nil
 }

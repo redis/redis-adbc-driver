@@ -293,21 +293,32 @@ commits. [Fixture and original benchmark methodology](benchmarks/table-modes/sli
 
 ### OLAP wide scans by table mode
 
-Each scan fetched 100,000 rows and all 105 columns. The Redis fixture had a
-4 GiB memory limit. Each result is the median of three measured trials after
-one warmup. Timings include the full fetch and conversion to a typed Arrow
-table. The PostgreSQL client used psycopg and converted the fetched rows to
-Arrow. Every scan was checked against the same typed fixture.
+The December 14 follow-up exported the same 100,000 rows × 105 columns on
+**two fresh dedicated m7g.2xlarge EC2 hosts**. Both engines used ADBC, with matching
+clocks covering worker startup, connection, complete typed Arrow fetch, IPC
+file output and shutdown. Each cell is the median of six measured exports after
+one warmup; every field type and value was independently validated.
 
-| Direct scan path | Median (s) |
-|---|---:|
-| Redis Arrow ADBC, live | 12.555 |
-| Redis Arrow ADBC, managed | 5.829 |
-| Redis Arrow ADBC, unmanaged | 7.101 |
-| Redis client, Search cursor and pipelined `HMGET` | 18.107 |
-| PostgreSQL full-table `SELECT` | 2.345 |
+| Managed wide export | Host A (s) | Host B (s) |
+|---|---:|---:|
+| Redis Arrow, one-pass module + optimized driver candidate | 2.437 | 2.425 |
+| Redis Arrow, same module/data + prior driver control | 3.008 | 3.031 |
+| PostgreSQL ADBC, binary COPY, final campaign | 1.359 | 1.359 |
 
-[Fixture and original benchmark methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
+The driver retains IPC batches through lookahead, parses numeric bytes without
+intermediate strings and fuses compatible typed output. This reduces Redis
+elapsed time another **19–20%**, allocated bytes **45%**, and allocation count
+**80%** against the fresh prior-driver control. PostgreSQL remains about
+**1.8× faster**. Redis Software used RAM, a 4 GiB noeviction database and verified
+active 4x QPF. Redis used TLS; local PostgreSQL did not. These are warm
+single-client exports using development driver/module candidates.
+
+[Profiles, implementation, matched controls and audited results](benchmarks/wide-transfer/arrow-postgresql/PROFILE.md).
+The [earlier one-pass module comparison and PostgreSQL plan analysis](benchmarks/wide-transfer/arrow-postgresql/README.md)
+records the module's 52% reduction against its legacy reader. Its
+[historical table-mode results](benchmarks/wide-transfer/arrow-postgresql/README.md#historical-table-mode-results)
+retain the December 8 clients and timing boundaries. These follow-ups measure
+managed Arrow mode only.
 
 ### OLAP SQL on managed tables
 

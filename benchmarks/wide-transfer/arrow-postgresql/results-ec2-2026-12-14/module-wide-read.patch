@@ -1,0 +1,268 @@
+diff --git a/src/hash_access.rs b/src/hash_access.rs
+index 11f508a..4e9a357 100644
+--- a/src/hash_access.rs
++++ b/src/hash_access.rs
+@@ -3,7 +3,7 @@
+ use serde::de::DeserializeOwned;
+ use std::{
+     cell::OnceCell,
+-    collections::VecDeque,
++    collections::{HashMap, VecDeque},
+     ffi::{c_char, c_int, c_void},
+     ptr,
+     sync::{
+@@ -63,7 +63,6 @@ pub fn register_config(ctx: &Context) -> Status {
+                 c"segment-join-balanced-parallel",
+                 &SEGMENT_JOIN_BALANCED_PARALLEL,
+             ),
+-
+             (c"segment-join-filter-order", &SEGMENT_JOIN_FILTER_ORDER),
+             (
+                 c"segment-join-early-fact-filters",
+@@ -74,15 +73,11 @@ pub fn register_config(ctx: &Context) -> Status {
+                 c"segment-join-typed-group-memo",
+                 &SEGMENT_JOIN_TYPED_GROUP_MEMO,
+             ),
+-            (
+-                c"segment-join-required-slots",
+-                &SEGMENT_JOIN_REQUIRED_SLOTS,
+-            ),
++            (c"segment-join-required-slots", &SEGMENT_JOIN_REQUIRED_SLOTS),
+             (c"segment-join-build-semijoin", &SEGMENT_JOIN_BUILD_SEMIJOIN),
+             (c"segment-join-broad-semijoin", &SEGMENT_JOIN_BROAD_SEMIJOIN),
+             (c"segment-join-bloom-filter", &SEGMENT_JOIN_BLOOM_FILTER),
+             (c"segment-join-chain-semijoin", &SEGMENT_JOIN_CHAIN_SEMIJOIN),
+-
+             (c"segment-join-dense-lookup", &SEGMENT_JOIN_DENSE_LOOKUP),
+             (
+                 c"segment-join-sparse-membership",
+@@ -136,6 +131,7 @@ extern "C" fn set_flag(
+ const MANAGED: &[u8] = b":{meta}:snapshot:17:rows:";
+ const BAD_REPLY: RedisError = RedisError::Str("ERR invalid native HMGET reply");
+ const MAX_DIRECT_FIELDS: usize = 12;
++const MAX_DIRECT_COLUMNS: usize = 512;
+ 
+ // Cache only material the caller supplied in this request. This preserves
+ // snapshot and ACL semantics without a server-side handle or its lifecycle.
+@@ -190,6 +186,7 @@ pub struct Reader<'a> {
+     user: Option<User>,
+     _hmget: Option<RedisString>,
+     split: Option<Split>,
++    wide: Option<HashMap<Vec<u8>, Vec<usize>>>,
+ }
+ 
+ struct Split {
+@@ -269,7 +266,7 @@ impl<'a> Reader<'a> {
+     ) -> Self {
+         let args: Vec<_> = std::iter::once(first_key).chain(fields).collect();
+         let can_use_direct = DIRECT.load(Relaxed)
+-            && args.len() <= MAX_DIRECT_FIELDS + 1
++            && args.len() <= MAX_DIRECT_COLUMNS + 1
+             && args
+                 .get(1)
+                 .is_some_and(|field| field.as_slice() == b"__rowid");
+@@ -282,6 +279,18 @@ impl<'a> Reader<'a> {
+                 .chain(args.iter().map(|arg| arg.inner))
+                 .collect()
+         });
++        let wide = if user.is_some() && args.len() > MAX_DIRECT_FIELDS + 1 {
++            let mut positions: HashMap<Vec<u8>, Vec<usize>> = HashMap::new();
++            for (i, field) in args[1..].iter().enumerate() {
++                positions
++                    .entry(field.as_slice().to_vec())
++                    .or_default()
++                    .push(i);
++            }
++            Some(positions)
++        } else {
++            None
++        };
+         Self {
+             ctx,
+             options: CallOptionsBuilder::new()
+@@ -293,11 +302,13 @@ impl<'a> Reader<'a> {
+             user,
+             _hmget: command,
+             split: None,
++            wide,
+         }
+     }
+ 
+     pub fn predicate_first(mut self, first_fields: &[bool]) -> Self {
+         if self.user.is_none()
++            || self.args.len() > MAX_DIRECT_FIELDS + 1
+             || !PREDICATE_FIRST.load(Relaxed)
+             || first_fields.iter().all(|first| *first)
+         {
+@@ -385,10 +396,20 @@ impl<'a> Reader<'a> {
+                     }
+                 } else {
+                     let fields = &self.acl_args[2..];
+-                    if let Some(strings) = read_open_hash(self.ctx, &opened, fields) {
+-                        drop(opened);
+-                        profile.read(start, true, fields.len());
+-                        return emit(Row::Direct(&strings[..fields.len()]));
++                    if fields.len() <= MAX_DIRECT_FIELDS {
++                        if let Some(strings) = read_open_hash(self.ctx, &opened, fields) {
++                            drop(opened);
++                            profile.read(start, true, fields.len());
++                            return emit(Row::Direct(&strings[..fields.len()]));
++                        }
++                    } else if let Some(positions) = &self.wide {
++                        if let Some(strings) =
++                            read_open_hash_wide(self.ctx, &opened, fields, positions)
++                        {
++                            drop(opened);
++                            profile.read(start, true, fields.len());
++                            return emit(Row::Direct(&strings));
++                        }
+                     }
+                 }
+             }
+@@ -489,6 +510,136 @@ fn read_open_hash(
+     (rc == raw::REDISMODULE_OK as i32).then_some(strings)
+ }
+ 
++// The complete HMGET command/key ACL is checked before opening the key.
++// Wide listpacks otherwise search the same row once for every requested field.
++// Scan one bounded, unchanged HASH and retain only requested values. Unknown
++// fields never escape. Missing slots still use HashGet, preserving exact NULL
++// and fallback behavior even if the scan yields only part of the HASH.
++fn read_open_hash_wide(
++    ctx: &Context,
++    key: &OpenKey,
++    fields: &[*mut raw::RedisModuleString],
++    positions: &HashMap<Vec<u8>, Vec<usize>>,
++) -> Option<Vec<Option<RedisString>>> {
++    if fields.len() > MAX_DIRECT_COLUMNS {
++        return None;
++    }
++    let mut values: Vec<Option<RedisString>> = (0..fields.len()).map(|_| None).collect();
++    // Optional APIs, field expirations and sparse keys retain the existing bounded
++    // HashGet path. One synchronous command owns both the cursor and key.
++    unsafe {
++        if let (
++            Some(kind),
++            Some(len),
++            Some(expire),
++            Some(create),
++            Some(destroy),
++            Some(scan),
++            Some(_),
++            Some(_),
++        ) = (
++            raw::RedisModule_KeyType,
++            raw::RedisModule_ValueLength,
++            raw::RedisModule_HashFieldMinExpire,
++            raw::RedisModule_ScanCursorCreate,
++            raw::RedisModule_ScanCursorDestroy,
++            raw::RedisModule_ScanKey,
++            raw::RedisModule_StringPtrLen,
++            raw::RedisModule_HoldString,
++        ) {
++            if kind(key.0) == raw::REDISMODULE_KEYTYPE_HASH as i32
++                && len(key.0) <= fields.len() * 2
++                && expire(key.0) == raw::REDISMODULE_NO_EXPIRE as i64
++            {
++                let cursor = create();
++                if !cursor.is_null() {
++                    let mut state = WideRead {
++                        ctx,
++                        positions,
++                        values: &mut values,
++                        failed: false,
++                    };
++                    while scan(
++                        key.0,
++                        cursor,
++                        Some(collect_wide_field),
++                        &mut state as *mut _ as *mut c_void,
++                    ) != 0
++                    {}
++                    destroy(cursor);
++                    if state.failed {
++                        return None;
++                    }
++                }
++            }
++        }
++    }
++    let missing: Vec<_> = values
++        .iter()
++        .enumerate()
++        .filter_map(|(i, v)| v.is_none().then_some(i))
++        .collect();
++    for chunk in missing.chunks(MAX_DIRECT_FIELDS) {
++        let names: Vec<_> = chunk.iter().map(|&i| fields[i]).collect();
++        for (&slot, value) in chunk
++            .iter()
++            .zip(read_open_hash(ctx, key, &names)?.into_iter())
++        {
++            values[slot] = value;
++        }
++    }
++    Some(values)
++}
++
++struct WideRead<'a> {
++    ctx: &'a Context,
++    positions: &'a HashMap<Vec<u8>, Vec<usize>>,
++    values: &'a mut [Option<RedisString>],
++    failed: bool,
++}
++
++unsafe extern "C" fn collect_wide_field(
++    _key: *mut raw::RedisModuleKey,
++    field: *mut raw::RedisModuleString,
++    value: *mut raw::RedisModuleString,
++    private: *mut c_void,
++) {
++    // SAFETY: ScanKey calls this synchronously for the live HASH handle. The
++    // state, bindings and output slots outlive every callback. Redis owns the
++    // field/value arguments; HoldString gives each selected slot its own owned
++    // reference. Repeated scan entries replace/drop that slot's old reference.
++    unsafe {
++        let state = &mut *private.cast::<WideRead<'_>>();
++        if state.failed || field.is_null() || value.is_null() {
++            state.failed = true;
++            return;
++        }
++        let mut len = 0;
++        let bytes = raw::RedisModule_StringPtrLen.unwrap()(field, &mut len);
++        if bytes.is_null() {
++            state.failed = true;
++            return;
++        }
++        // Long field names can use the missing-slot HashGet fallback without
++        // hashing an unrequested large name during this optional scan.
++        if len > 1024 {
++            return;
++        }
++        let field = std::slice::from_raw_parts(bytes.cast::<u8>(), len);
++        if let Some(slots) = state.positions.get(field) {
++            for &slot in slots {
++                let held = raw::RedisModule_HoldString.unwrap()(state.ctx.ctx, value);
++                if held.is_null() {
++                    state.failed = true;
++                    return;
++                }
++                state.values[slot] =
++                    Some(RedisString::from_redis_module_string(state.ctx.ctx, held));
++            }
++        }
++    }
++}
++
+ static CALLS: AtomicU64 = AtomicU64::new(0);
+ static COMMAND_ROWS: AtomicU64 = AtomicU64::new(0);
+ static DIRECT_ROWS: AtomicU64 = AtomicU64::new(0);
+@@ -584,7 +735,8 @@ pub fn info(ctx: &InfoContext, crash: bool) {
+ }
+ 
+ fn counters() -> [(&'static str, u64); 18] {
+-    let (segment_build_hits, segment_build_misses) = crate::segment::table_join::build_cache_counts();
++    let (segment_build_hits, segment_build_misses) =
++        crate::segment::table_join::build_cache_counts();
+     [
+         ("direct_enabled", u64::from(DIRECT.load(Relaxed))),
+         ("profiling_enabled", u64::from(PROFILE.load(Relaxed))),

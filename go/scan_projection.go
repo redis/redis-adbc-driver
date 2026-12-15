@@ -88,11 +88,12 @@ func (p *scanProjection) decodeUnmanagedInto(key string, values []any, row []Val
 }
 
 type projectionColumn struct {
-	column    columnMeta
-	field     string
-	outputs   []int
-	decode    func(string) (Value, error)
-	predicate int // bound predicate input, or -1
+	column       columnMeta
+	field        string
+	outputs      []int
+	decode       func(string) (Value, error)
+	decodeBinary func([]byte) (Value, error)
+	predicate    int // bound predicate input, or -1
 }
 
 func newScanProjection(it *scanIter, items []planItem) *scanProjection {
@@ -115,7 +116,11 @@ func newScanProjectionWithManagedPredicate(it *scanIter, items []planItem, manag
 			if len(items) >= 64 && !unmanaged {
 				decode = bindStoredDecode(c)
 			}
-			p.columns = append(p.columns, projectionColumn{column: c, field: c.field(), decode: decode, predicate: -1})
+			bound := projectionColumn{column: c, field: c.field(), decode: decode, predicate: -1}
+			if len(items) >= 64 && !unmanaged {
+				bound.decodeBinary = bindStoredBinaryDecode(c)
+			}
+			p.columns = append(p.columns, bound)
 		}
 	}
 	for i, item := range items {
@@ -325,9 +330,18 @@ func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Val
 		c := &p.columns[i]
 		var v Value
 		var err error
-		if raw, ok := input.value(p.hashPositions[i]); ok {
+		present := false
+		if input.columns != nil && c.decodeBinary != nil {
+			column := input.columns[p.hashPositions[i]]
+			present = !column.IsNull(input.index)
+			if present {
+				v, err = c.decodeBinary(column.Value(input.index))
+			}
+		} else if raw, ok := input.value(p.hashPositions[i]); ok {
+			present = true
 			v, err = c.decode(raw)
-		} else {
+		}
+		if !present {
 			v = nullValue(c.column.Type)
 			if c.column.MissingThrough > 0 && !id.Null {
 				if _, explicitNull := input.value(p.hashNullPositions[i]); !explicitNull {

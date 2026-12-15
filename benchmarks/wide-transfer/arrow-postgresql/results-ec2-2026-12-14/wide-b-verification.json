@@ -1,0 +1,90 @@
+{
+  "module_loaded_sha256": "283f0891183cc35c85037633259726ea9c3a0fb35669eccaa40edc1449a79622",
+  "module_hash_access_sha256": "e8b64abb97844b380d13ec70396c5fac37da8030a21c8c1aa013a6f10c638307",
+  "module_cargo_lock_sha256": "f0afc98181b8a37d7bab9c060bdeaaeebaf7dc1c08007290cd2085cd07d2408d",
+  "module_patch_sha256": "e8b1ced8db6e8b184ea3422ad67003e52fb719d3f217cc93e4a011dc76d5423b",
+  "module_validation": {
+    "status": "passed",
+    "redis_software_4x_qpf_verified": true,
+    "checks": [
+      {
+        "fields": 12,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 13,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 24,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 25,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 105,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "fields": 512,
+        "rows": 3,
+        "binary_empty_null_exact_integer_missing": true
+      },
+      {
+        "wide_hashtable_and_unselected_field": true,
+        "fields": 512
+      },
+      {
+        "duplicate_requested_fields": true
+      },
+      {
+        "long_field_and_sparse_hash_fallback": true
+      },
+      {
+        "hash_field_expiration_fallback": true
+      },
+      {
+        "wrong_type_retains_native_error": true
+      },
+      {
+        "native_hmget_permission_denial": true,
+        "fields": 512
+      },
+      {
+        "native_hmget_grant_allows_wide_read": true,
+        "fields": 512
+      }
+    ],
+    "temporary_acl_resources_removed": true,
+    "skips": []
+  },
+  "go_race_regression": {
+    "status": "passed",
+    "parent_test": "TestRedisWideHashRead",
+    "subtests": [
+      "12",
+      "13",
+      "24",
+      "25",
+      "105",
+      "512"
+    ],
+    "skips": [],
+    "source_sha256": "4a63cd8eda14de8ef24a493617b462fc4a78977354fd764ebdc34505d90feb9c",
+    "compiled_with": "go test -c -race ./ingest; executed in Software network namespace",
+    "vet": "go vet ./... passed"
+  },
+  "module_mode_control": {
+    "before_fallback": false,
+    "restored_after_fallback": true,
+    "other_binary_data_and_driver_changes": false,
+    "before_primary": true
+  }
+}

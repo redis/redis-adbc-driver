@@ -1,0 +1,31 @@
+package redis
+
+import (
+ "testing"
+ "os"
+ "fmt"
+ "time"
+ "runtime"
+ "net/url"
+ "github.com/apache/arrow-adbc/go/adbc"
+)
+
+// Read-only diagnostic; full value validation belongs to the matched harness.
+func TestWideReadOnlyProfile(t *testing.T) {
+ uri,err:=url.Parse(os.Getenv("REDIS_URI"));if err!=nil{t.Fatal(err)};uri.Host="localhost:12000"
+ h:=openWith(t,uri.String(),map[string]string{OptionStringBackend:"arrow",OptionIntStreamBatchRows:"4096",OptionStringAggregatePushdown:PushdownNone,"adbc.redis.telemetry.enabled":"false"})
+ for repeat:=range 5 {
+  st,err:=h.conn.NewStatement(h.ctx);if err!=nil{t.Fatal(err)}
+  if err=st.SetSqlQuery(h.ctx,"SELECT * FROM bench.wide");err!=nil{t.Fatal(err)}
+  var before,after runtime.MemStats
+  runtime.ReadMemStats(&before)
+  start:=time.Now();r,_,err:=st.ExecuteQuery(h.ctx);if err!=nil{t.Fatal(err)}
+  var rows int64;for r.Next(){rows+=r.RecordBatch().NumRows()}
+  if r.Err()!=nil||rows!=100000{t.Fatalf("%d %v",rows,r.Err())}
+  r.Release()
+  runtime.ReadMemStats(&after)
+  metrics,_:=st.(adbc.GetSetOptionsWithContext).GetOption(h.ctx,OptionStringArrowScanMetrics)
+  fmt.Printf("repeat=%d elapsed=%v allocated_bytes=%d allocations=%d metrics=%s\n",repeat,time.Since(start),after.TotalAlloc-before.TotalAlloc,after.Mallocs-before.Mallocs,metrics)
+  if err=st.Close(h.ctx);err!=nil{t.Fatal(err)}
+ }
+}
