@@ -312,12 +312,12 @@ Arrow. Every scan was checked against the same typed fixture.
 ### OLAP SQL on managed tables
 
 At scale factor 0.1, each suite total sums the per-query medians of three timed
-full Arrow fetches following one warmup. TPC-H and TPC-DS ran in parallel on
-separate Graviton `m7g.2xlarge` EC2 instances after the managed Arrow changes
-merged. The SSB row comes from the earlier direct EC2 run on the same instance
-type. In each run, the clients connected directly to the Redis shard and to
-PostgreSQL over the same Docker bridge. PostgreSQL used its ADBC driver with
-JIT disabled and up to four parallel workers per gather.
+full Arrow fetches following one warmup. The default runs used separate Graviton
+`m7g.2xlarge` EC2 instances after the managed Arrow changes merged. TPC-H and
+TPC-DS ran in parallel, followed by SSB. In each run, the clients connected
+directly to the Redis shard and to PostgreSQL over the same Docker bridge.
+PostgreSQL used its ADBC driver with JIT disabled and up to four parallel
+workers per gather.
 
 The default runs selected the Arrow backend and inherited the `fastest`
 profile, automatic projections, exact aggregate pushdown, and result
@@ -327,22 +327,20 @@ optimizations. Each run measured its own PostgreSQL baseline.
 
 | Suite | Validated queries | Redis Arrow ADBC, main defaults | Redis Arrow ADBC, tuned | PostgreSQL ADBC, main run | PostgreSQL ADBC, tuned run |
 |---|---:|---:|---:|---:|---:|
-| SSB | 13 | 0.178 s | 0.169 s | 0.288 s | 0.287 s |
+| SSB | 13 | 0.186 s | 0.169 s | 0.287 s | 0.287 s |
 | TPC-H | 22 | 0.690 s | 0.762 s | 1.134 s | 1.169 s |
 | TPC-DS | 99 | 18.254 s | 18.348 s | 35.210 s | 35.212 s |
 
-All 121 TPC-H and TPC-DS queries matched PostgreSQL across the warmup and
-timed repeats. The main defaults took about 10% less time than tuned Redis on
-TPC-H and were within 1% on TPC-DS. Compared with the previous defaults,
-Arrow `HMGET` calls fell from 11,688 to 92 on TPC-H and from 92,538 to 17,040
-on TPC-DS. The tuned runs issued 92 and 16,012 calls, respectively. Shard
-counters confirmed managed projections and native Arrow segment execution in
-both suites.
+All 134 queries matched PostgreSQL across the warmup and timed repeats.
+The main defaults took about 10% longer than tuned Redis on SSB, about 10%
+less time on TPC-H, and were within 1% on TPC-DS. Compared with the previous
+defaults, Arrow `HMGET` calls fell from 11,688 to 92 on TPC-H and from 92,538
+to 17,040 on TPC-DS. The tuned runs issued 92 and 16,012 calls, respectively.
+Shard counters confirmed managed projections and native Arrow segment
+execution in all three suites.
 
-The TPC-H and TPC-DS default runs used
+The default runs used
 [driver `3538ccb`](https://github.com/redis/redis-adbc-driver/commit/3538ccb4a54e6349f726308f52379b886e68ebe8).
-The SSB default run used
-[driver `b395277`](https://github.com/redis/redis-adbc-driver/commit/b395277c5d8545236052b9df049d7ba8a103d469).
 The tuned runs used
 [driver `f043fa09`](https://github.com/redis/redis-adbc-driver/commit/f043fa095c1ed67348b21122acc7023667157bc6).
 All ran Redis Software 8.8.0 with
