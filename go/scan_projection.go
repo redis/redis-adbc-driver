@@ -88,11 +88,12 @@ func (p *scanProjection) decodeUnmanagedInto(key string, values []any, row []Val
 }
 
 type projectionColumn struct {
-	column    columnMeta
-	field     string
-	outputs   []int
-	decode    func(string) (Value, error)
-	predicate int // bound predicate input, or -1
+	column       columnMeta
+	field        string
+	outputs      []int
+	decode       func(string) (Value, error)
+	decodeBinary func([]byte) (Value, error)
+	predicate    int // bound predicate input, or -1
 }
 
 func newScanProjection(it *scanIter, items []planItem) *scanProjection {
@@ -115,7 +116,11 @@ func newScanProjectionWithManagedPredicate(it *scanIter, items []planItem, manag
 			if len(items) >= 64 && !unmanaged {
 				decode = bindStoredDecode(c)
 			}
-			p.columns = append(p.columns, projectionColumn{column: c, field: c.field(), decode: decode, predicate: -1})
+			bound := projectionColumn{column: c, field: c.field(), decode: decode, predicate: -1}
+			if len(items) >= 64 && !unmanaged {
+				bound.decodeBinary = bindStoredBinaryDecode(c)
+			}
+			p.columns = append(p.columns, bound)
 		}
 	}
 	for i, item := range items {
@@ -273,6 +278,7 @@ func (p *scanProjection) decodeHashInto(vals []any, row []Value) error {
 type hashProjectionRow struct {
 	native  []any
 	columns []*array.Binary
+	numbers []*array.Int64
 	typed   []*array.Int64
 	rowID   int64
 	index   int
@@ -284,7 +290,7 @@ func (r hashProjectionRow) value(i int) (string, bool) {
 		return value, ok
 	}
 	column := r.columns[i]
-	if column.IsNull(r.index) {
+	if column == nil || column.IsNull(r.index) {
 		return "", false
 	}
 	return string(column.Value(r.index)), true
@@ -325,9 +331,24 @@ func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Val
 		c := &p.columns[i]
 		var v Value
 		var err error
-		if raw, ok := input.value(p.hashPositions[i]); ok {
+		present := false
+		if input.numbers != nil && input.numbers[p.hashPositions[i]] != nil && !input.numbers[p.hashPositions[i]].IsNull(input.index) {
+			if c.decodeBinary == nil {
+				return errorf(adbc.StatusInvalidData, "unexpected typed HASH scalar")
+			}
+			present = true
+			v = intValue(c.column.Type, input.numbers[p.hashPositions[i]].Value(input.index))
+		} else if input.columns != nil && c.decodeBinary != nil {
+			column := input.columns[p.hashPositions[i]]
+			present = column != nil && !column.IsNull(input.index)
+			if present {
+				v, err = c.decodeBinary(column.Value(input.index))
+			}
+		} else if raw, ok := input.value(p.hashPositions[i]); ok {
+			present = true
 			v, err = c.decode(raw)
-		} else {
+		}
+		if !present {
 			v = nullValue(c.column.Type)
 			if c.column.MissingThrough > 0 && !id.Null {
 				if _, explicitNull := input.value(p.hashNullPositions[i]); !explicitNull {
@@ -346,4 +367,29 @@ func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Val
 		}
 	}
 	return nil
+}
+
+// Only codecs already using the canonical integer decoder may use Int64 IPC.
+// Identity and default/NULL marker fields remain exact Binary values.
+func (p *scanProjection) numericHashKinds(fields []string) []byte {
+	if p == nil || p.keyRows {
+		return nil
+	}
+	flags := make([]byte, len(fields)+1)
+	any := false
+	for _, c := range p.columns {
+		if c.decodeBinary == nil {
+			continue
+		}
+		for i, field := range fields {
+			if field == c.field {
+				flags[i+1] = 1
+				any = true
+			}
+		}
+	}
+	if !any {
+		return nil
+	}
+	return flags
 }

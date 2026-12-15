@@ -1,0 +1,526 @@
+diff --git a/go/scan_arrow.go b/go/scan_arrow.go
+index c01eaaf92..495450170 100644
+--- a/go/scan_arrow.go
++++ b/go/scan_arrow.go
+@@ -17,7 +17,7 @@ import (
+ type scanArrow struct {
+ 	builder *array.RecordBuilder
+ 	typed   []typedArrowColumn
+-	input   []func(*Value) error // explicit unmanaged output only
++	input   []func(*Value) error // compatible wide output without a byte budget
+ 	scratch []Value
+ 	rows    int
+ 	bytes   int64
+@@ -110,10 +110,10 @@ func (r *streamReader) appendDecodedArrow() error {
+ 		for j, c := range r.cols {
+ 			a.typed[j] = bindArrowColumn(a.builder.Field(j), c.Type)
+ 		}
+-		if r.it != nil && r.it.meta != nil && r.it.meta.Unmanaged && r.batchBytes == 0 {
++		if r.it != nil && r.it.meta != nil && r.batchBytes == 0 {
+ 			a.input = make([]func(*Value) error, len(r.cols))
+ 			for j, c := range r.cols {
+-				a.input[j] = bindUnmanagedArrowInput(a.builder.Field(j), c.Type, a.typed[j])
++				a.input[j] = bindWideArrowInput(a.builder.Field(j), c.Type, a.typed[j])
+ 			}
+ 		}
+ 	}
+diff --git a/go/scan_hash_slices.go b/go/scan_hash_slices.go
+index acd16662e..633c04813 100644
+--- a/go/scan_hash_slices.go
++++ b/go/scan_hash_slices.go
+@@ -150,43 +150,9 @@ func (it *scanIter) nextArrowHashValues(ctx context.Context, conn *connectionImp
+ 	kept := make([]string, 0, len(keys))
+ 	fields = append([]string{rowIDField}, fields...)
+ 	err := conn.fetchArrowHashPages(ctx, physical, fields, func(record arrow.RecordBatch, positions []int) error {
+-		columns := make([]*array.Binary, len(fields))
+-		for i := range columns {
+-			columns[i] = record.Column(i + 1).(*array.Binary)
+-		}
+-		input := hashProjectionRow{columns: columns}
+-		if snapshot {
+-			input.columns = columns[:len(columns)-1]
+-		}
+-		for row, pos := range positions {
+-			if err := cancelled(it.env.ctx); err != nil {
+-				return err
+-			}
+-			key := keys[pos]
+-			if snapshot {
+-				if columns[0].IsNull(row) || string(columns[0].Value(row)) != strings.TrimPrefix(key, it.meta.prefix()) {
+-					return errorf(adbc.StatusIO, "snapshot directory references a missing or invalid row")
+-				}
+-				deleted := columns[len(columns)-1]
+-				if !deleted.IsNull(row) && string(deleted.Value(row)) == "1" {
+-					continue
+-				}
+-			} else if columns[0].IsNull(row) {
+-				continue
+-			}
+-			input.index = row
+-			if err := it.projection.consumeArrowHash(input); err != nil {
+-				if err == errHashResidualRejected {
+-					continue
+-				}
+-				return err
+-			}
+-			kept = append(kept, key)
+-		}
+-		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+-			metrics.columnarPages.Add(1)
+-		}
+-		return nil
++		var err error
++		kept, err = it.consumeArrowHashPage(ctx, keys, record, positions, snapshot, kept)
++		return err
+ 	})
+ 	if err != nil {
+ 		return nil, nil, err
+@@ -197,3 +163,45 @@ func (it *scanIter) nextArrowHashValues(ctx context.Context, conn *connectionImp
+ 	}
+ 	return kept, nil, nil
+ }
++
++// The caller owns the IPC record through this call. Scratch SQL values and
++// output Arrow buffers never borrow its binary storage beyond consumption.
++func (it *scanIter) consumeArrowHashPage(ctx context.Context, keys []string, record arrow.RecordBatch, positions []int, snapshot bool, kept []string) ([]string, error) {
++	columns := make([]*array.Binary, int(record.NumCols())-1)
++	for i := range columns {
++		columns[i] = record.Column(i + 1).(*array.Binary)
++	}
++	input := hashProjectionRow{columns: columns}
++	if snapshot {
++		input.columns = columns[:len(columns)-1]
++	}
++	for row, pos := range positions {
++		if err := cancelled(it.env.ctx); err != nil {
++			return kept, err
++		}
++		key := keys[pos]
++		if snapshot {
++			if columns[0].IsNull(row) || string(columns[0].Value(row)) != strings.TrimPrefix(key, it.meta.prefix()) {
++				return kept, errorf(adbc.StatusIO, "snapshot directory references a missing or invalid row")
++			}
++			deleted := columns[len(columns)-1]
++			if !deleted.IsNull(row) && string(deleted.Value(row)) == "1" {
++				continue
++			}
++		} else if columns[0].IsNull(row) {
++			continue
++		}
++		input.index = row
++		if err := it.projection.consumeArrowHash(input); err != nil {
++			if err == errHashResidualRejected {
++				continue
++			}
++			return kept, err
++		}
++		kept = append(kept, key)
++	}
++	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
++		metrics.columnarPages.Add(1)
++	}
++	return kept, nil
++}
+diff --git a/go/scan_prefetch.go b/go/scan_prefetch.go
+index 68ea11fc7..5f602bbc0 100644
+--- a/go/scan_prefetch.go
++++ b/go/scan_prefetch.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 
+ 	"github.com/apache/arrow-adbc/go/adbc"
++	"github.com/apache/arrow-go/v18/arrow"
+ )
+ 
+ // The worker alone discovers and fetches pages; the consumer alone decodes and
+@@ -18,10 +19,26 @@ import (
+ type hashPage struct {
+ 	keys     []string
+ 	values   [][]any
++	records  []hashArrowPage
++	columnar bool
+ 	err      error
+ 	snapshot bool // values include the deletion marker and require exact row IDs
+ }
+ 
++// A page owns retained IPC records until handoff consumption or cancellation.
++type hashArrowPage struct {
++	record    arrow.RecordBatch
++	positions []int
++}
++
++func (p *hashPage) release() {
++	for i := range p.records {
++		p.records[i].record.Release()
++	}
++	clear(p.records)
++	p.records = nil
++}
++
+ type hashPagePrefetch struct {
+ 	pages  chan hashPage
+ 	done   chan struct{}
+@@ -68,6 +85,7 @@ func newHashPagePrefetchWithCleanup(ctx context.Context, fetch func(context.Cont
+ 			select {
+ 			case p.pages <- page:
+ 			case <-ctx.Done():
++				page.release()
+ 				return
+ 			}
+ 			if page.err != nil {
+@@ -86,6 +104,7 @@ func (p *hashPagePrefetch) next(ctx context.Context) hashPage {
+ 		// A canceled producer can close pages concurrently with the context.
+ 		// Do not turn cancellation into successful EOF (or deliver another page).
+ 		if ctx.Err() != nil {
++			page.release()
+ 			return hashPage{err: cancelled(ctx)}
+ 		}
+ 		if !ok {
+@@ -131,9 +150,13 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
+ 		// It never sees the consumer's mutable projection, env or Arrow builder.
+ 		worker := *it
+ 		worker.prefetch, worker.projection, worker.rejected = nil, nil, nil
+-		it.prefetch = newHashPagePrefetchWithCleanup(ctx, worker.fetchHashPage, worker.close)
++		columnar := it.projection.consumeArrowHash != nil
++		it.prefetch = newHashPagePrefetchWithCleanup(ctx, func(ctx context.Context) hashPage {
++			return worker.fetchHashPageMode(ctx, columnar)
++		}, worker.close)
+ 	}
+ 	page := it.prefetch.next(ctx)
++	defer page.release()
+ 	if errors.Is(page.err, io.EOF) {
+ 		// The worker may discover EOF while the consumer still converts
+ 		// its last page. Preserve the ordinary end-of-read readiness check
+@@ -145,6 +168,21 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
+ 	if page.err != nil {
+ 		return nil, nil, page.err
+ 	}
++	if page.columnar {
++		kept := make([]string, 0, len(page.keys))
++		for _, batch := range page.records {
++			var err error
++			kept, err = it.consumeArrowHashPage(ctx, page.keys, batch.record, batch.positions, page.snapshot, kept)
++			if err != nil {
++				return nil, nil, err
++			}
++		}
++		if it.diagnostics != nil {
++			it.diagnostics.processed.Add(int64(len(page.keys)))
++			it.diagnostics.matched.Add(int64(len(kept)))
++		}
++		return kept, nil, nil
++	}
+ 	if page.snapshot {
+ 		return it.consumeSnapshotHashValues(ctx, page.keys, page.values)
+ 	}
+@@ -152,6 +190,10 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
+ }
+ 
+ func (it *scanIter) fetchHashPage(ctx context.Context) hashPage {
++	return it.fetchHashPageMode(ctx, false)
++}
++
++func (it *scanIter) fetchHashPageMode(ctx context.Context, columnar bool) hashPage {
+ 	if it.candidates != nil || it.delta != nil {
+ 		var logical, physical []string
+ 		var err error
+@@ -164,8 +206,7 @@ func (it *scanIter) fetchHashPage(ctx context.Context) hashPage {
+ 			return hashPage{err: err}
+ 		}
+ 		fields := append(append([]string(nil), it.fetch...), snapshotDeletedField)
+-		values, err := it.store.fetchRowSlices(ctx, physical, fields, wideFetchChunk)
+-		return hashPage{keys: logical, values: values, err: err, snapshot: true}
++		return it.fetchHashPageInputs(ctx, logical, physical, fields, true, columnar)
+ 	}
+ 	if err := it.checkReadiness(ctx); err != nil {
+ 		return hashPage{err: err}
+@@ -183,6 +224,36 @@ func (it *scanIter) fetchHashPage(ctx context.Context) hashPage {
+ 			keys[i] = row["__key"]
+ 		}
+ 	}
+-	values, err := it.store.fetchRowSlices(ctx, keys, it.fetch, wideFetchChunk)
+-	return hashPage{keys: keys, values: values, err: err}
++	return it.fetchHashPageInputs(ctx, keys, keys, it.fetch, false, columnar)
++}
++
++// Preserve the bounded lookahead and wire windows without materializing every
++// IPC cell as an interface/string. The worker retains records; only the consumer
++// touches SQL projection and builders. Native backend callers keep owned rows.
++func (it *scanIter) fetchHashPageInputs(ctx context.Context, logical, physical, fields []string, snapshot, columnar bool) (page hashPage) {
++	if columnar {
++		if conn := it.store.arrowHashConnection(ctx, physical); conn != nil {
++			page = hashPage{keys: logical, snapshot: snapshot, columnar: true}
++			complete := false
++			defer func() {
++				if !complete {
++					page.release()
++				}
++			}()
++			fields = append([]string{rowIDField}, fields...)
++			err := conn.fetchArrowHashPages(ctx, physical, fields, func(record arrow.RecordBatch, positions []int) error {
++				record.Retain()
++				page.records = append(page.records, hashArrowPage{record: record, positions: append([]int(nil), positions...)})
++				return nil
++			})
++			if err != nil {
++				page.err = err
++				return page
++			}
++			complete = true
++			return page
++		}
++	}
++	values, err := it.store.fetchRowSlices(ctx, physical, fields, wideFetchChunk)
++	return hashPage{keys: logical, values: values, err: err, snapshot: snapshot}
+ }
+diff --git a/go/scan_projection.go b/go/scan_projection.go
+index ce1272bcb..adb3253b9 100644
+--- a/go/scan_projection.go
++++ b/go/scan_projection.go
+@@ -88,11 +88,12 @@ func (p *scanProjection) decodeUnmanagedInto(key string, values []any, row []Val
+ }
+ 
+ type projectionColumn struct {
+-	column    columnMeta
+-	field     string
+-	outputs   []int
+-	decode    func(string) (Value, error)
+-	predicate int // bound predicate input, or -1
++	column       columnMeta
++	field        string
++	outputs      []int
++	decode       func(string) (Value, error)
++	decodeBinary func([]byte) (Value, error)
++	predicate    int // bound predicate input, or -1
+ }
+ 
+ func newScanProjection(it *scanIter, items []planItem) *scanProjection {
+@@ -115,7 +116,11 @@ func newScanProjectionWithManagedPredicate(it *scanIter, items []planItem, manag
+ 			if len(items) >= 64 && !unmanaged {
+ 				decode = bindStoredDecode(c)
+ 			}
+-			p.columns = append(p.columns, projectionColumn{column: c, field: c.field(), decode: decode, predicate: -1})
++			bound := projectionColumn{column: c, field: c.field(), decode: decode, predicate: -1}
++			if len(items) >= 64 && !unmanaged {
++				bound.decodeBinary = bindStoredBinaryDecode(c)
++			}
++			p.columns = append(p.columns, bound)
+ 		}
+ 	}
+ 	for i, item := range items {
+@@ -325,9 +330,18 @@ func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Val
+ 		c := &p.columns[i]
+ 		var v Value
+ 		var err error
+-		if raw, ok := input.value(p.hashPositions[i]); ok {
++		present := false
++		if input.columns != nil && c.decodeBinary != nil {
++			column := input.columns[p.hashPositions[i]]
++			present = !column.IsNull(input.index)
++			if present {
++				v, err = c.decodeBinary(column.Value(input.index))
++			}
++		} else if raw, ok := input.value(p.hashPositions[i]); ok {
++			present = true
+ 			v, err = c.decode(raw)
+-		} else {
++		}
++		if !present {
+ 			v = nullValue(c.column.Type)
+ 			if c.column.MissingThrough > 0 && !id.Null {
+ 				if _, explicitNull := input.value(p.hashNullPositions[i]); !explicitNull {
+diff --git a/go/scan_typed.go b/go/scan_typed.go
+index 86e977c6f..ead4a301b 100644
+--- a/go/scan_typed.go
++++ b/go/scan_typed.go
+@@ -35,6 +35,26 @@ func bindStoredDecode(c columnMeta) func(string) (Value, error) {
+ 	return c.decode
+ }
+ 
++// Numeric IPC inputs need no owned string. Parse while the record is retained;
++// the returned scalar owns its value. Legacy encodings/errors keep the same
++// generic decoder, including float-form integers and text-encoded columns.
++func bindStoredBinaryDecode(c columnMeta) func([]byte) (Value, error) {
++	if c.Encoding == "text" {
++		return nil
++	}
++	t := c.Type
++	switch t.Kind {
++	case KindBool, KindInt16, KindInt32, KindInt64, KindDate, KindTime, KindTimestamp:
++		return func(raw []byte) (Value, error) {
++			if n, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
++				return intValue(t, n), nil
++			}
++			return c.decode(string(raw))
++		}
++	}
++	return nil
++}
++
+ type typedArrowColumn struct {
+ 	coerce func(Value) (Value, error)
+ 	append func(Value) error
+diff --git a/go/scan_typed_test.go b/go/scan_typed_test.go
+index 0d17006eb..53eb60f3b 100644
+--- a/go/scan_typed_test.go
++++ b/go/scan_typed_test.go
+@@ -5,6 +5,7 @@ package redis
+ 
+ import (
+ 	"fmt"
++	"reflect"
+ 	"testing"
+ 
+ 	"github.com/apache/arrow-go/v18/arrow"
+@@ -61,3 +62,25 @@ func TestTypedArrowAgainstGeneric(t *testing.T) {
+ 		})
+ 	}
+ }
++
++func TestStoredBinaryDecodeMatchesStoredDecode(t *testing.T) {
++	for _, typ := range []ColType{typeBool, typeInt16, typeInt32, typeInt64, typeDate, timeType(arrow.Microsecond), typeTimestamp} {
++		c := columnMeta{Type: typ}
++		decode := bindStoredBinaryDecode(c)
++		if decode == nil {
++			t.Fatalf("missing numeric binding for %v", typ)
++		}
++		for _, raw := range []string{"", "0", "1", "-1", "32768", "2147483648", "9007199254740993", "9223372036854775807", "-9223372036854775808", "9223372036854775808", "1.5", "1e2", "NaN", "bad", string([]byte{'1', 0, '2'})} {
++			got, err := decode([]byte(raw))
++			want, wantErr := bindStoredDecode(c)(raw)
++			if fmt.Sprint(err) != fmt.Sprint(wantErr) || err == nil && !reflect.DeepEqual(got, want) {
++				t.Fatalf("%v %q: got %v / %v, want %v / %v", typ, raw, got, err, want, wantErr)
++			}
++		}
++	}
++	for _, c := range []columnMeta{{Type: typeString}, {Type: typeBinary}, {Type: typeInt64, Encoding: "text"}} {
++		if bindStoredBinaryDecode(c) != nil {
++			t.Fatalf("unexpected scalar binding for %v", c)
++		}
++	}
++}
+diff --git a/go/scan_unmanaged_arrow.go b/go/scan_unmanaged_arrow.go
+index ca3ed53a2..53ca23e0e 100644
+--- a/go/scan_unmanaged_arrow.go
++++ b/go/scan_unmanaged_arrow.go
+@@ -5,10 +5,10 @@ package redis
+ 
+ import "github.com/apache/arrow-go/v18/arrow/array"
+ 
+-// bindUnmanagedArrowInput fuses the common already-compatible conversion and append.
++// bindWideArrowInput fuses the common already-compatible conversion and append.
+ // Input points into the reader's existing scratch row and is never retained.
+ // All required metadata is decoded and fitRow has run before this is called.
+-func bindUnmanagedArrowInput(b array.Builder, t ColType, c typedArrowColumn) func(*Value) error {
++func bindWideArrowInput(b array.Builder, t ColType, c typedArrowColumn) func(*Value) error {
+ 	switch out := b.(type) {
+ 	case *array.Int16Builder:
+ 		if !t.Kind.isInteger() {
+diff --git a/go/scan_unmanaged_arrow_test.go b/go/scan_unmanaged_arrow_test.go
+index 54735ce5a..56ec1eb5d 100644
+--- a/go/scan_unmanaged_arrow_test.go
++++ b/go/scan_unmanaged_arrow_test.go
+@@ -35,7 +35,7 @@ func TestUnmanagedArrowInputAgainstExistingBinding(t *testing.T) {
+ 			defer a.Release()
+ 			defer b.Release()
+ 			actual, control := bindArrowColumn(a.Field(0), typ), bindArrowColumn(b.Field(0), typ)
+-			inputFn := bindUnmanagedArrowInput(a.Field(0), typ, actual)
++			inputFn := bindWideArrowInput(a.Field(0), typ, actual)
+ 			for _, input := range values {
+ 				before := input
+ 				v, wantErr := control.coerce(input)
+@@ -147,7 +147,7 @@ func TestUnmanagedArrowInputCompleteRecords(t *testing.T) {
+ 						}
+ 					}
+ 				}
+-				wantInput := !positional && bytes == 0
++				wantInput := bytes == 0
+ 				if (r.arrow.input != nil) != wantInput {
+ 					t.Fatalf("specialization eligibility: got=%t want=%t", r.arrow.input != nil, wantInput)
+ 				}
+@@ -259,7 +259,7 @@ func TestUnmanagedArrowInputEligibility(t *testing.T) {
+ 		want      bool
+ 	}{
+ 		{"unmanaged", 64, true, 0, 0, true},
+-		{"managed", 64, false, 0, 0, false},
++		{"managed", 64, false, 0, 0, true},
+ 		{"narrow", 63, true, 0, 0, false},
+ 		{"byte budget", 64, true, 1 << 20, 0, false},
+ 		{"no iterator", 64, true, 0, 1, false},
+@@ -311,39 +311,43 @@ func TestUnmanagedArrowInputEligibility(t *testing.T) {
+ }
+ 
+ func TestUnmanagedArrowInputPartialErrorOrder(t *testing.T) {
+-	it, cols, raw := scopedInputProjection(64, true)
+-	cols[63].Type, raw["c63"] = typeInt16, "12"
+-	mem := memory.NewCheckedAllocator(memory.DefaultAllocator)
+-	defer mem.AssertSize(t, 0)
+-	r := &streamReader{it: it, cols: cols, zone: utcZone, batchRows: 1, left: -1,
+-		arrow: &scanArrow{scratch: make([]Value, 64), builder: array.NewRecordBuilder(mem, resultSchema(cols))}}
+-	defer r.arrow.release()
+-	if err := r.appendArrow(raw); err != nil {
+-		t.Fatal(err)
+-	}
+-	if len(r.arrow.input) != 64 || r.arrow.input[63] == nil {
+-		t.Fatal("unmanaged specialization absent")
+-	}
+-	retained := r.arrow.ready[0]
+-	retained.Retain()
+-	defer retained.Release()
+-	raw["c63"] = "32768"
+-	if err := r.appendArrow(raw); err == nil {
+-		t.Fatal("ignored late output overflow")
+-	}
+-	if r.arrow.rows != 0 || len(r.arrow.ready) != 1 {
+-		t.Fatal("partial row published")
+-	}
+-	// Complete input decode still wins over the already-invalid later output.
+-	raw["c62"] = "bad"
+-	if err := r.appendArrow(raw); err == nil || !strings.Contains(err.Error(), "c62") {
+-		t.Fatalf("wrong error order: %v", err)
+-	}
+-	r.arrow.release()
+-	if retained.Column(1).(*array.String).Value(0) != "a\x00b雪" {
+-		t.Fatal("retained string changed")
+-	}
+-	if retained.Column(63).(*array.Int16).Value(0) != 12 {
+-		t.Fatal("retained integer changed")
++	for _, unmanaged := range []bool{false, true} {
++		t.Run(fmt.Sprintf("unmanaged=%t", unmanaged), func(t *testing.T) {
++			it, cols, raw := scopedInputProjection(64, unmanaged)
++			cols[63].Type, raw["c63"] = typeInt16, "12"
++			mem := memory.NewCheckedAllocator(memory.DefaultAllocator)
++			defer mem.AssertSize(t, 0)
++			r := &streamReader{it: it, cols: cols, zone: utcZone, batchRows: 1, left: -1,
++				arrow: &scanArrow{scratch: make([]Value, 64), builder: array.NewRecordBuilder(mem, resultSchema(cols))}}
++			defer r.arrow.release()
++			if err := r.appendArrow(raw); err != nil {
++				t.Fatal(err)
++			}
++			if len(r.arrow.input) != 64 || r.arrow.input[63] == nil {
++				t.Fatal("wide specialization absent")
++			}
++			retained := r.arrow.ready[0]
++			retained.Retain()
++			defer retained.Release()
++			raw["c63"] = "32768"
++			if err := r.appendArrow(raw); err == nil {
++				t.Fatal("ignored late output overflow")
++			}
++			if r.arrow.rows != 0 || len(r.arrow.ready) != 1 {
++				t.Fatal("partial row published")
++			}
++			// Complete input decode still wins over the already-invalid later output.
++			raw["c62"] = "bad"
++			if err := r.appendArrow(raw); err == nil || !strings.Contains(err.Error(), "c62") {
++				t.Fatalf("wrong error order: %v", err)
++			}
++			r.arrow.release()
++			if retained.Column(1).(*array.String).Value(0) != "a\x00b雪" {
++				t.Fatal("retained string changed")
++			}
++			if retained.Column(63).(*array.Int16).Value(0) != 12 {
++				t.Fatal("retained integer changed")
++			}
++		})
+ 	}
+ }

@@ -1,0 +1,137 @@
+{
+  "status": "passed",
+  "validated_full_exports": 140,
+  "measured_exports": 120,
+  "campaigns": {
+    "baseline": [
+      {
+        "redis_arrow": {
+          "median_seconds": 2.42427629849999,
+          "min_seconds": 2.417123165000021,
+          "max_seconds": 2.43713497899995
+        },
+        "postgresql": {
+          "median_seconds": 1.3403679384999805,
+          "min_seconds": 1.3250668190000283,
+          "max_seconds": 1.3513836269999615
+        }
+      },
+      {
+        "redis_arrow": {
+          "median_seconds": 2.413226712000011,
+          "min_seconds": 2.4074085020000098,
+          "max_seconds": 2.4192617100000007
+        },
+        "postgresql": {
+          "median_seconds": 1.357345680499975,
+          "min_seconds": 1.3399438999999802,
+          "max_seconds": 1.3635568230000104
+        }
+      }
+    ],
+    "prototype-": [
+      {
+        "redis_arrow": {
+          "median_seconds": 2.5670356274999904,
+          "min_seconds": 2.5609960599999795,
+          "max_seconds": 2.588907122999899
+        },
+        "postgresql": {
+          "median_seconds": 1.3428261194999322,
+          "min_seconds": 1.3231117600000744,
+          "max_seconds": 1.348863731999927
+        }
+      },
+      {
+        "redis_arrow": {
+          "median_seconds": 2.5883207419999508,
+          "min_seconds": 2.5680819440001414,
+          "max_seconds": 2.6196115840000402
+        },
+        "postgresql": {
+          "median_seconds": 1.3456412929999715,
+          "min_seconds": 1.3324917939999068,
+          "max_seconds": 1.3515350380000655
+        }
+      }
+    ],
+    "prototype-binary-": [
+      {
+        "redis_arrow": {
+          "median_seconds": 2.396465367000019,
+          "min_seconds": 2.389788836999969,
+          "max_seconds": 2.409575804000042
+        },
+        "postgresql": {
+          "median_seconds": 1.345054780000055,
+          "min_seconds": 1.3341992010000467,
+          "max_seconds": 1.3543358519998492
+        }
+      },
+      {
+        "redis_arrow": {
+          "median_seconds": 2.3887017944999798,
+          "min_seconds": 2.3801385389999723,
+          "max_seconds": 2.408553471999994
+        },
+        "postgresql": {
+          "median_seconds": 1.3416423584999393,
+          "min_seconds": 1.3242235990001063,
+          "max_seconds": 1.3593926510000074
+        }
+      }
+    ],
+    "final-": [
+      {
+        "redis_arrow": {
+          "median_seconds": 2.324995705499987,
+          "min_seconds": 2.311512756999946,
+          "max_seconds": 2.3336610320002364
+        },
+        "postgresql": {
+          "median_seconds": 1.346178618500062,
+          "min_seconds": 1.3333353070001976,
+          "max_seconds": 1.3596317270003055
+        }
+      },
+      {
+        "redis_arrow": {
+          "median_seconds": 2.3289767989999746,
+          "min_seconds": 2.3155805040000814,
+          "max_seconds": 2.355542173000231
+        },
+        "postgresql": {
+          "median_seconds": 1.3469177865001711,
+          "min_seconds": 1.3339404489997833,
+          "max_seconds": 1.3623766959999557
+        }
+      }
+    ],
+    "fallback-": [
+      {
+        "redis_arrow": {
+          "median_seconds": 2.3518941679999443,
+          "min_seconds": 2.339967395000258,
+          "max_seconds": 2.36191848999988
+        },
+        "postgresql": {
+          "median_seconds": 1.353708266500007,
+          "min_seconds": 1.3477556749999167,
+          "max_seconds": 1.360681494000346
+        }
+      },
+      {
+        "redis_arrow": {
+          "median_seconds": 2.3371819945000425,
+          "min_seconds": 2.3302504949997456,
+          "max_seconds": 2.3481553960000383
+        },
+        "postgresql": {
+          "median_seconds": 1.3471508174998235,
+          "min_seconds": 1.3352108050003153,
+          "max_seconds": 1.360101024999949
+        }
+      }
+    ]
+  }
+}

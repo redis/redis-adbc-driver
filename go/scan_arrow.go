@@ -17,7 +17,7 @@ import (
 type scanArrow struct {
 	builder *array.RecordBuilder
 	typed   []typedArrowColumn
-	input   []func(*Value) error // explicit unmanaged output only
+	input   []func(*Value) error // compatible wide output without a byte budget
 	scratch []Value
 	rows    int
 	bytes   int64
@@ -110,10 +110,10 @@ func (r *streamReader) appendDecodedArrow() error {
 		for j, c := range r.cols {
 			a.typed[j] = bindArrowColumn(a.builder.Field(j), c.Type)
 		}
-		if r.it != nil && r.it.meta != nil && r.it.meta.Unmanaged && r.batchBytes == 0 {
+		if r.it != nil && r.it.meta != nil && r.batchBytes == 0 {
 			a.input = make([]func(*Value) error, len(r.cols))
 			for j, c := range r.cols {
-				a.input[j] = bindUnmanagedArrowInput(a.builder.Field(j), c.Type, a.typed[j])
+				a.input[j] = bindWideArrowInput(a.builder.Field(j), c.Type, a.typed[j])
 			}
 		}
 	}

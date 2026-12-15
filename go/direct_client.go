@@ -19,6 +19,7 @@ import (
 // The shared store uses go-redis command envelopes on both paths. The direct
 // client owns its sockets and fills those envelopes from its own RESP reader.
 type directRedisClient struct {
+	typedHash              bool
 	segmentJoinJoinedEqual bool
 	directCommandSet
 	cfg                                                                                                                                                                    *clientConfig
@@ -41,6 +42,7 @@ type directRedisClient struct {
 	segmentKeyset, segmentKeyWitness, segmentPrefixAggregate, segmentRangeCount, segmentCompactKeyWitness                                                                  bool
 	hashAggregate, hashAggregateBulk, hashFilter, hashFilterBitmap                                                                                                         bool // discovered before the endpoint is handed to the store
 	hashFilterAntiBitmap                                                                                                                                                   bool
+	hashAggregateDistinct                                                                                                                                                  bool
 	segmentFactReduce, segmentProjectionWide                                                                                                                               bool
 }
 

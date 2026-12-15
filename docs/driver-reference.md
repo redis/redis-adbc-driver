@@ -1763,6 +1763,24 @@ relations and the shared input for grouping sets retain their existing
 materialization. The [aggregation profile](../benchmarks/aggregate-pages/report.md)
 reports latency and memory across input sizes and group cardinalities.
 
+Modules advertising `ARROW.HASHAGGREGATE.DISTINCT` can push eligible
+single-column integer/date/exact-decimal `COUNT(DISTINCT col)` into native
+aggregation. Exact bounded sets are unioned across pages and partial replies;
+page-local distinct counts are never added. Text, floating point, expressions,
+multi-column inputs and retained execution keep existing strategies. The native
+reducer and complete driver union each cap retained entries at 65,536 across
+groups and aggregate calls. Budget refusal discards partial work before existing
+read-only fallback. Set `REDIS_ARROW_EXACT_COUNT_DISTINCT=0` to disable this path;
+`exact_distinct_partials`, `exact_distinct_values_received` and
+`exact_distinct_values_retained` expose activation and union work. Missing module
+capability retains the previous behavior. This is exact aggregation, not a
+cardinality sketch; original workload activation depends on the chosen plan.
+These counters can include an attempt later discarded for fallback, so positive
+counts alone do not prove that the final query completed natively.
+The [audited EC2 results](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/29399748789f015b160cb055d9d6e4026ecb2761/docs/performance/results/distinct-pruning-ec2-2026-12-14/README.md)
+show synthetic-only DISTINCT gains; the tested original profile had no parsed
+DISTINCT partials and full-suite totals were essentially unchanged.
+
 In `exact` and `all` modes, queries whose aggregates are all
 `COUNT(DISTINCT col[, …])` can deduplicate complete tuples in Redis and
 count them in the driver, without transferring every source row or retaining

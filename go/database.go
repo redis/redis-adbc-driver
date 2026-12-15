@@ -625,7 +625,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
 			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
-			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, arrowCompositeIntermediateCommand).Slice()
+			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowCompositeIntermediateCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -663,8 +663,10 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentJoinMixedWherePrefix = direct.segmentJoinProjection && len(optional) >= 33 && optional[32] != nil
 		direct.segmentJoinTypedGroups = direct.segmentJoinExecution && len(optional) >= 34 && optional[33] != nil
 		direct.segmentJoinBuildBitmap = direct.segmentJoinProjection && len(optional) >= 35 && optional[34] != nil
+		direct.typedHash = len(optional) >= 37 && optional[36] != nil
 		direct.segmentJoinJoinedEqual = direct.segmentJoinProjection && len(optional) >= 36 && optional[35] != nil
-		direct.segmentCompositeIntermediate = direct.segmentJoinProjection && len(optional) >= 37 && optional[36] != nil
+		direct.segmentCompositeIntermediate = direct.segmentJoinProjection && len(optional) >= 39 && optional[38] != nil
+		direct.hashAggregateDistinct = direct.hashAggregate && len(optional) >= 38 && optional[37] != nil
 	}
 	return nil
 }

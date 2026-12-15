@@ -35,7 +35,7 @@ func TestUnmanagedArrowInputAgainstExistingBinding(t *testing.T) {
 			defer a.Release()
 			defer b.Release()
 			actual, control := bindArrowColumn(a.Field(0), typ), bindArrowColumn(b.Field(0), typ)
-			inputFn := bindUnmanagedArrowInput(a.Field(0), typ, actual)
+			inputFn := bindWideArrowInput(a.Field(0), typ, actual)
 			for _, input := range values {
 				before := input
 				v, wantErr := control.coerce(input)
@@ -147,7 +147,7 @@ func TestUnmanagedArrowInputCompleteRecords(t *testing.T) {
 						}
 					}
 				}
-				wantInput := !positional && bytes == 0
+				wantInput := bytes == 0
 				if (r.arrow.input != nil) != wantInput {
 					t.Fatalf("specialization eligibility: got=%t want=%t", r.arrow.input != nil, wantInput)
 				}
@@ -259,7 +259,7 @@ func TestUnmanagedArrowInputEligibility(t *testing.T) {
 		want      bool
 	}{
 		{"unmanaged", 64, true, 0, 0, true},
-		{"managed", 64, false, 0, 0, false},
+		{"managed", 64, false, 0, 0, true},
 		{"narrow", 63, true, 0, 0, false},
 		{"byte budget", 64, true, 1 << 20, 0, false},
 		{"no iterator", 64, true, 0, 1, false},
@@ -311,39 +311,43 @@ func TestUnmanagedArrowInputEligibility(t *testing.T) {
 }
 
 func TestUnmanagedArrowInputPartialErrorOrder(t *testing.T) {
-	it, cols, raw := scopedInputProjection(64, true)
-	cols[63].Type, raw["c63"] = typeInt16, "12"
-	mem := memory.NewCheckedAllocator(memory.DefaultAllocator)
-	defer mem.AssertSize(t, 0)
-	r := &streamReader{it: it, cols: cols, zone: utcZone, batchRows: 1, left: -1,
-		arrow: &scanArrow{scratch: make([]Value, 64), builder: array.NewRecordBuilder(mem, resultSchema(cols))}}
-	defer r.arrow.release()
-	if err := r.appendArrow(raw); err != nil {
-		t.Fatal(err)
-	}
-	if len(r.arrow.input) != 64 || r.arrow.input[63] == nil {
-		t.Fatal("unmanaged specialization absent")
-	}
-	retained := r.arrow.ready[0]
-	retained.Retain()
-	defer retained.Release()
-	raw["c63"] = "32768"
-	if err := r.appendArrow(raw); err == nil {
-		t.Fatal("ignored late output overflow")
-	}
-	if r.arrow.rows != 0 || len(r.arrow.ready) != 1 {
-		t.Fatal("partial row published")
-	}
-	// Complete input decode still wins over the already-invalid later output.
-	raw["c62"] = "bad"
-	if err := r.appendArrow(raw); err == nil || !strings.Contains(err.Error(), "c62") {
-		t.Fatalf("wrong error order: %v", err)
-	}
-	r.arrow.release()
-	if retained.Column(1).(*array.String).Value(0) != "a\x00b雪" {
-		t.Fatal("retained string changed")
-	}
-	if retained.Column(63).(*array.Int16).Value(0) != 12 {
-		t.Fatal("retained integer changed")
+	for _, unmanaged := range []bool{false, true} {
+		t.Run(fmt.Sprintf("unmanaged=%t", unmanaged), func(t *testing.T) {
+			it, cols, raw := scopedInputProjection(64, unmanaged)
+			cols[63].Type, raw["c63"] = typeInt16, "12"
+			mem := memory.NewCheckedAllocator(memory.DefaultAllocator)
+			defer mem.AssertSize(t, 0)
+			r := &streamReader{it: it, cols: cols, zone: utcZone, batchRows: 1, left: -1,
+				arrow: &scanArrow{scratch: make([]Value, 64), builder: array.NewRecordBuilder(mem, resultSchema(cols))}}
+			defer r.arrow.release()
+			if err := r.appendArrow(raw); err != nil {
+				t.Fatal(err)
+			}
+			if len(r.arrow.input) != 64 || r.arrow.input[63] == nil {
+				t.Fatal("wide specialization absent")
+			}
+			retained := r.arrow.ready[0]
+			retained.Retain()
+			defer retained.Release()
+			raw["c63"] = "32768"
+			if err := r.appendArrow(raw); err == nil {
+				t.Fatal("ignored late output overflow")
+			}
+			if r.arrow.rows != 0 || len(r.arrow.ready) != 1 {
+				t.Fatal("partial row published")
+			}
+			// Complete input decode still wins over the already-invalid later output.
+			raw["c62"] = "bad"
+			if err := r.appendArrow(raw); err == nil || !strings.Contains(err.Error(), "c62") {
+				t.Fatalf("wrong error order: %v", err)
+			}
+			r.arrow.release()
+			if retained.Column(1).(*array.String).Value(0) != "a\x00b雪" {
+				t.Fatal("retained string changed")
+			}
+			if retained.Column(63).(*array.Int16).Value(0) != 12 {
+				t.Fatal("retained integer changed")
+			}
+		})
 	}
 }

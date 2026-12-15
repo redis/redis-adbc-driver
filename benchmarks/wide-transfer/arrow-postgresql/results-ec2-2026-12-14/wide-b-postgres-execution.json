@@ -1,0 +1,1307 @@
+{
+  "query": "SELECT \"id\",\"i32_0\",\"i32_1\",\"i32_2\",\"i32_3\",\"i32_4\",\"i32_5\",\"i32_6\",\"i32_7\",\"i32_8\",\"i32_9\",\"i32_10\",\"i32_11\",\"i32_12\",\"i32_13\",\"i32_14\",\"i32_15\",\"i32_16\",\"i32_17\",\"i32_18\",\"i32_19\",\"i32_20\",\"i32_21\",\"i32_22\",\"i32_23\",\"i64_0\",\"i64_1\",\"i64_2\",\"i64_3\",\"i64_4\",\"i64_5\",\"i64_6\",\"i64_7\",\"i64_8\",\"i64_9\",\"i64_10\",\"i64_11\",\"i64_12\",\"i64_13\",\"i64_14\",\"i64_15\",\"i64_16\",\"i64_17\",\"i64_18\",\"i64_19\",\"i64_20\",\"i64_21\",\"i64_22\",\"i64_23\",\"text_0\",\"text_1\",\"text_2\",\"text_3\",\"text_4\",\"text_5\",\"text_6\",\"text_7\",\"text_8\",\"text_9\",\"text_10\",\"text_11\",\"text_12\",\"text_13\",\"text_14\",\"text_15\",\"text_16\",\"text_17\",\"text_18\",\"text_19\",\"text_20\",\"text_21\",\"text_22\",\"text_23\",\"text_24\",\"text_25\",\"text_26\",\"text_27\",\"text_28\",\"text_29\",\"text_30\",\"text_31\",\"date_0\",\"date_1\",\"date_2\",\"date_3\",\"date_4\",\"date_5\",\"date_6\",\"date_7\",\"date_8\",\"date_9\",\"date_10\",\"date_11\",\"timestamp_0\",\"timestamp_1\",\"timestamp_2\",\"timestamp_3\",\"timestamp_4\",\"timestamp_5\",\"timestamp_6\",\"timestamp_7\",\"timestamp_8\",\"timestamp_9\",\"timestamp_10\",\"timestamp_11\" FROM bench.wide",
+  "timed_export_results_unchanged": true,
+  "plans": [
+    {
+      "repeat": -1,
+      "warmup": true,
+      "serialization": "NONE",
+      "explain": [
+        {
+          "Plan": {
+            "Node Type": "Seq Scan",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Relation Name": "wide",
+            "Alias": "wide",
+            "Startup Cost": 0.0,
+            "Total Cost": 13544.0,
+            "Plan Rows": 100000,
+            "Plan Width": 888,
+            "Actual Startup Time": 0.013,
+            "Actual Total Time": 14.14,
+            "Actual Rows": 100000.0,
+            "Actual Loops": 1,
+            "Disabled": false,
+            "Shared Hit Blocks": 12544,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Settings": {},
+          "Planning": {
+            "Shared Hit Blocks": 332,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Planning Time": 0.481,
+          "Triggers": [],
+          "Execution Time": 18.329
+        }
+      ]
+    },
+    {
+      "repeat": -1,
+      "warmup": true,
+      "serialization": "BINARY",
+      "explain": [
+        {
+          "Plan": {
+            "Node Type": "Seq Scan",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Relation Name": "wide",
+            "Alias": "wide",
+            "Startup Cost": 0.0,
+            "Total Cost": 13544.0,
+            "Plan Rows": 100000,
+            "Plan Width": 888,
+            "Actual Startup Time": 0.01,
+            "Actual Total Time": 11.788,
+            "Actual Rows": 100000.0,
+            "Actual Loops": 1,
+            "Disabled": false,
+            "Shared Hit Blocks": 12544,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Settings": {},
+          "Planning": {
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Planning Time": 0.067,
+          "Triggers": [],
+          "Serialization": {
+            "Time": 503.295,
+            "Output Volume": 124805,
+            "Format": "binary",
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Execution Time": 523.998
+        }
+      ]
+    },
+    {
+      "repeat": 0,
+      "warmup": false,
+      "serialization": "BINARY",
+      "explain": [
+        {
+          "Plan": {
+            "Node Type": "Seq Scan",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Relation Name": "wide",
+            "Alias": "wide",
+            "Startup Cost": 0.0,
+            "Total Cost": 13544.0,
+            "Plan Rows": 100000,
+            "Plan Width": 888,
+            "Actual Startup Time": 0.007,
+            "Actual Total Time": 11.902,
+            "Actual Rows": 100000.0,
+            "Actual Loops": 1,
+            "Disabled": false,
+            "Shared Hit Blocks": 12544,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Settings": {},
+          "Planning": {
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Planning Time": 0.069,
+          "Triggers": [],
+          "Serialization": {
+            "Time": 503.426,
+            "Output Volume": 124805,
+            "Format": "binary",
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Execution Time": 524.2
+        }
+      ]
+    },
+    {
+      "repeat": 0,
+      "warmup": false,
+      "serialization": "NONE",
+      "explain": [
+        {
+          "Plan": {
+            "Node Type": "Seq Scan",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Relation Name": "wide",
+            "Alias": "wide",
+            "Startup Cost": 0.0,
+            "Total Cost": 13544.0,
+            "Plan Rows": 100000,
+            "Plan Width": 888,
+            "Actual Startup Time": 0.007,
+            "Actual Total Time": 9.36,
+            "Actual Rows": 100000.0,
+            "Actual Loops": 1,
+            "Disabled": false,
+            "Shared Hit Blocks": 12544,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Settings": {},
+          "Planning": {
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Planning Time": 0.066,
+          "Triggers": [],
+          "Execution Time": 13.439
+        }
+      ]
+    },
+    {
+      "repeat": 1,
+      "warmup": false,
+      "serialization": "NONE",
+      "explain": [
+        {
+          "Plan": {
+            "Node Type": "Seq Scan",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Relation Name": "wide",
+            "Alias": "wide",
+            "Startup Cost": 0.0,
+            "Total Cost": 13544.0,
+            "Plan Rows": 100000,
+            "Plan Width": 888,
+            "Actual Startup Time": 0.006,
+            "Actual Total Time": 9.147,
+            "Actual Rows": 100000.0,
+            "Actual Loops": 1,
+            "Disabled": false,
+            "Shared Hit Blocks": 12544,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Settings": {},
+          "Planning": {
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Planning Time": 0.066,
+          "Triggers": [],
+          "Execution Time": 13.234
+        }
+      ]
+    },
+    {
+      "repeat": 1,
+      "warmup": false,
+      "serialization": "BINARY",
+      "explain": [
+        {
+          "Plan": {
+            "Node Type": "Seq Scan",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Relation Name": "wide",
+            "Alias": "wide",
+            "Startup Cost": 0.0,
+            "Total Cost": 13544.0,
+            "Plan Rows": 100000,
+            "Plan Width": 888,
+            "Actual Startup Time": 0.006,
+            "Actual Total Time": 11.832,
+            "Actual Rows": 100000.0,
+            "Actual Loops": 1,
+            "Disabled": false,
+            "Shared Hit Blocks": 12544,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Settings": {},
+          "Planning": {
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Planning Time": 0.064,
+          "Triggers": [],
+          "Serialization": {
+            "Time": 503.364,
+            "Output Volume": 124805,
+            "Format": "binary",
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Execution Time": 524.083
+        }
+      ]
+    },
+    {
+      "repeat": 2,
+      "warmup": false,
+      "serialization": "BINARY",
+      "explain": [
+        {
+          "Plan": {
+            "Node Type": "Seq Scan",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Relation Name": "wide",
+            "Alias": "wide",
+            "Startup Cost": 0.0,
+            "Total Cost": 13544.0,
+            "Plan Rows": 100000,
+            "Plan Width": 888,
+            "Actual Startup Time": 0.006,
+            "Actual Total Time": 11.873,
+            "Actual Rows": 100000.0,
+            "Actual Loops": 1,
+            "Disabled": false,
+            "Shared Hit Blocks": 12544,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Settings": {},
+          "Planning": {
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Planning Time": 0.069,
+          "Triggers": [],
+          "Serialization": {
+            "Time": 503.636,
+            "Output Volume": 124805,
+            "Format": "binary",
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Execution Time": 524.449
+        }
+      ]
+    },
+    {
+      "repeat": 2,
+      "warmup": false,
+      "serialization": "NONE",
+      "explain": [
+        {
+          "Plan": {
+            "Node Type": "Seq Scan",
+            "Parallel Aware": false,
+            "Async Capable": false,
+            "Relation Name": "wide",
+            "Alias": "wide",
+            "Startup Cost": 0.0,
+            "Total Cost": 13544.0,
+            "Plan Rows": 100000,
+            "Plan Width": 888,
+            "Actual Startup Time": 0.006,
+            "Actual Total Time": 9.424,
+            "Actual Rows": 100000.0,
+            "Actual Loops": 1,
+            "Disabled": false,
+            "Shared Hit Blocks": 12544,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Settings": {},
+          "Planning": {
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Dirtied Blocks": 0,
+            "Local Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Shared I/O Read Time": 0.0,
+            "Shared I/O Write Time": 0.0,
+            "Local I/O Read Time": 0.0,
+            "Local I/O Write Time": 0.0,
+            "Temp I/O Read Time": 0.0,
+            "Temp I/O Write Time": 0.0
+          },
+          "Planning Time": 0.065,
+          "Triggers": [],
+          "Execution Time": 13.527
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "name": "block_size",
+      "setting": "8192",
+      "unit": null
+    },
+    {
+      "name": "default_table_access_method",
+      "setting": "heap",
+      "unit": null
+    },
+    {
+      "name": "jit",
+      "setting": "on",
+      "unit": null
+    },
+    {
+      "name": "max_parallel_workers",
+      "setting": "8",
+      "unit": null
+    },
+    {
+      "name": "max_parallel_workers_per_gather",
+      "setting": "2",
+      "unit": null
+    },
+    {
+      "name": "min_parallel_table_scan_size",
+      "setting": "1024",
+      "unit": "8kB"
+    },
+    {
+      "name": "random_page_cost",
+      "setting": "4",
+      "unit": null
+    },
+    {
+      "name": "seq_page_cost",
+      "setting": "1",
+      "unit": null
+    },
+    {
+      "name": "server_version",
+      "setting": "18.7 (Debian 18.7-1.pgdg13+5)",
+      "unit": null
+    },
+    {
+      "name": "shared_buffers",
+      "setting": "16384",
+      "unit": "8kB"
+    },
+    {
+      "name": "track_io_timing",
+      "setting": "on",
+      "unit": null
+    },
+    {
+      "name": "work_mem",
+      "setting": "4096",
+      "unit": "kB"
+    }
+  ],
+  "table": {
+    "heap_pages": 12544,
+    "estimated_rows": 100000,
+    "heap_bytes": 102760448,
+    "table_bytes": 102825984,
+    "total_bytes": 102825984,
+    "index_count": 0
+  },
+  "column_storage": [
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "integer",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "bigint",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "text",
+      "length": -1,
+      "by_value": false,
+      "storage": "x"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "date",
+      "length": 4,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    },
+    {
+      "sql_type": "timestamp without time zone",
+      "length": 8,
+      "by_value": true,
+      "storage": "p"
+    }
+  ],
+  "median_execution_ms": {
+    "NONE": 13.439,
+    "BINARY": 524.2
+  },
+  "logical_type_counts": {
+    "int64": 25,
+    "int32": 24,
+    "string": 32,
+    "date32[day]": 12,
+    "timestamp[us]": 12
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "race": true,
+  "passed_tests": [
+    "TestUnmanagedArrowInputActualNULSoftware",
+    "TestUnmanagedArrowInputSchemaChecks"
+  ],
+  "skips": [],
+  "redis_software_4x_qpf_gate_verified": true,
+  "ran_separately_after_all_benchmark_and_profile_collection": true,
+  "database_disposable_for_flush_and_index_cleanup": true
+}
