@@ -351,7 +351,7 @@ func TestSQLArrowFullInsertionSegment(t *testing.T) {
 		if (metrics["segment_project_rows"] == count) != wantSegment {
 			t.Fatalf("unexpected route %v", metrics)
 		}
-		if wantSegment && (metrics["hmget_pages"] != 0 || metrics["hgetall_pages"] != 0) {
+		if wantSegment && (metrics["rows"] != count || metrics["hmget_pages"] != 0 || metrics["hgetall_pages"] != 0) {
 			t.Fatalf("row HASH reads %v", metrics)
 		}
 		if err = stmt.Close(h.ctx); err != nil {

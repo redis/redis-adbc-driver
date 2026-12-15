@@ -225,6 +225,7 @@ func (r *streamReader) fillSegmentProject() (bool, error) {
 		if m, _ := r.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 			m.segmentProjectPages.Add(1)
 			m.segmentProjectRows.Add(int64(rows))
+			m.rows.Add(int64(rows))
 			m.ipcBytes.Add(int64(replies[0].bytes))
 		}
 		if r.left == 0 {
