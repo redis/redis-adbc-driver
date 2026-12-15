@@ -36,6 +36,9 @@ const (
 )
 
 type arrowHashScanKey struct{}
+type arrowHashKindsKey struct{}
+
+var errArrowTypedHashUnavailable = errors.New("typed Arrow HASH export unavailable")
 
 // Set only by a managed scan whose requested projection is dense enough to
 // benefit from one traversal. Sparse projections retain their existing API.
@@ -45,6 +48,7 @@ type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
 	wideHashRequests, segmentTopKPages, segmentTopKInputRows, segmentTopKCandidates                            atomic.Int64
+	typedHashPages                                                                                             atomic.Int64
 	segmentNativePositiveSizingSamples, segmentNativePositiveSizingRows, segmentNativePositiveSizingPlans      atomic.Int64
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
@@ -464,7 +468,8 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"rows": m.rows.Load(), "ipc_bytes": m.ipcBytes.Load(),
 		"request_ns": m.requestNanos.Load(), "decode_ns": m.decodeNanos.Load(),
-		"wire_batches": m.wireBatches.Load(), "columnar_pages": m.columnarPages.Load(),
+		"wire_batches": m.wireBatches.Load(), "typed_hash_pages": m.typedHashPages.Load(),
+		"columnar_pages":                      m.columnarPages.Load(),
 		"snapshot_candidate_window_reads":     m.snapshotCandidateWindowReads.Load(),
 		"small_join_complete_candidate_reads": m.smallJoinCompleteReads.Load(),
 		"small_join_complete_candidate_hits":  m.smallJoinCompleteHits.Load(),
@@ -616,12 +621,31 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 	if err != nil {
 		return err
 	}
+	overhead := len(packed)
+	if kinds, _ := ctx.Value(arrowHashKindsKey{}).([]byte); kinds != nil {
+		fits := overhead+len(kinds) < arrowHashScanRequestBytes
+		for _, key := range keys {
+			if overhead+len(kinds)+len(key) > arrowHashScanRequestBytes {
+				fits = false
+				break
+			}
+		}
+		if fits {
+			overhead += len(kinds)
+		} else {
+			ctx = context.WithValue(ctx, arrowHashKindsKey{}, []byte(nil))
+		}
+	}
+	pageRows := arrowHashScanRows
+	if kinds, _ := ctx.Value(arrowHashKindsKey{}).([]byte); kinds != nil {
+		pageRows = 1024
+	}
 	requests := make([]arrowHashRequest, 0, arrowHashPipelinePages)
 	batchBytes := 0
 	for start := 0; start < len(keys); {
-		end, size := start, len(packed)
-		positions := make([]int, 0, min(arrowHashScanRows, len(keys)-start))
-		for end < len(keys) && len(positions) < arrowHashScanRows && size+len(keys[end]) <= arrowHashScanRequestBytes {
+		end, size := start, overhead
+		positions := make([]int, 0, min(pageRows, len(keys)-start))
+		for end < len(keys) && len(positions) < pageRows && size+len(keys[end]) <= arrowHashScanRequestBytes {
 			if keys[end] != "" {
 				size += len(keys[end])
 				positions = append(positions, end)
@@ -640,7 +664,7 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 				requests, batchBytes = requests[:0], 0
 			}
 			request := projectedArrowHashRequest(packed, keys, positions)
-			if direct, ok := c.store.client.(*directRedisClient); ok && direct.hashWide && !direct.wideReadUnavailable.Load() && !c.store.standardArrowProfile && len(fields) > 12 && ctx.Value(arrowWideHashProjectionKey{}) != nil {
+			if direct, ok := c.store.client.(*directRedisClient); ok && direct.hashWide && !direct.wideReadUnavailable.Load() && !c.store.standardArrowProfile && len(fields) > 12 && ctx.Value(arrowWideHashProjectionKey{}) != nil && ctx.Value(arrowHashKindsKey{}) == nil {
 				request.args[0] = arrowWideHashCommand
 				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 					m.wideHashRequests.Add(1)
@@ -663,9 +687,20 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 			}
 		}
 	}()
-	replies, err := c.requestArrowHashBatch(ctx, requests, func(i int, payload io.Reader) error {
+	kinds, _ := ctx.Value(arrowHashKindsKey{}).([]byte)
+	wireRequests := requests
+	if kinds != nil {
+		if len(kinds) != fields {
+			return errorf(adbc.StatusInternal, "invalid typed HASH field bindings")
+		}
+		wireRequests = append([]arrowHashRequest(nil), requests...)
+		for i, req := range requests {
+			wireRequests[i].args = append([]string{"ARROW.HMGET.TYPED", packed, string(kinds)}, req.args[2:]...)
+		}
+	}
+	replies, err := c.requestArrowHashBatch(ctx, wireRequests, func(i int, payload io.Reader) error {
 		var err error
-		records[i], err = readArrowHashPageFrom(payload, keys, requests[i].positions, fields)
+		records[i], err = readArrowHashSelectionTypes(payload, keys, requests[i].positions, fields, nil, kinds)
 		return err
 	})
 	if err != nil {
@@ -674,7 +709,12 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 	for i, reply := range replies {
 		positions := requests[i].positions
 		if reply.err != nil {
-			if requests[i].args[0] == arrowWideHashCommand && wideHashCommandRefused(reply.err) {
+			if kinds != nil {
+				if native, ok := reply.err.(arrowSearchServerError); ok && (strings.HasPrefix(native.Error(), "NOPERM ") || strings.HasPrefix(native.Error(), "ERR unknown command")) {
+					return errArrowTypedHashUnavailable
+				}
+			}
+			if kinds == nil && requests[i].args[0] == arrowWideHashCommand && wideHashCommandRefused(reply.err) {
 				if direct, ok := c.store.client.(*directRedisClient); ok {
 					direct.wideReadUnavailable.Store(true)
 				}
@@ -700,6 +740,11 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 			return arrowHashReadError(ctx, "ARROW.HMGET", reply.err)
 		}
 		recordArrowHashMetrics(ctx, true, len(positions), reply.bytes, reply.decode)
+		if kinds != nil {
+			if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+				m.typedHashPages.Add(1)
+			}
+		}
 		if err := consume(records[i], positions); err != nil {
 			return err
 		}
@@ -845,8 +890,15 @@ func readArrowHashPageFrom(payload io.Reader, keys []string, positions []int, fi
 }
 
 func readArrowHashSelection(payload io.Reader, keys []string, positions []int, fields int, selected *[]int) (arrow.RecordBatch, error) {
+	return readArrowHashSelectionTypes(payload, keys, positions, fields, selected, nil)
+}
+
+func readArrowHashSelectionTypes(payload io.Reader, keys []string, positions []int, fields int, selected *[]int, kinds []byte) (arrow.RecordBatch, error) {
 	invalid := func() (arrow.RecordBatch, error) {
 		return nil, errorf(adbc.StatusInvalidData, "invalid ARROW.HMGET IPC page")
+	}
+	if fields < 1 {
+		return invalid()
 	}
 	wire, reader, err := readHashScanIPC(payload)
 	if err != nil {
@@ -854,13 +906,36 @@ func readArrowHashSelection(payload io.Reader, keys []string, positions []int, f
 	}
 	defer reader.Release()
 	schema := reader.Schema()
-	if schema.NumFields() != fields+1 || schema.Field(0).Name != "__key" || schema.Field(0).Nullable {
+	count := fields + 1
+	if kinds != nil {
+		if len(kinds) != fields || kinds[0] != 0 {
+			return invalid()
+		}
+		for _, kind := range kinds {
+			if kind > 1 {
+				return invalid()
+			}
+			count += int(kind)
+		}
+	}
+	if schema.NumFields() != count || schema.Field(0).Name != "__key" || schema.Field(0).Nullable || !arrow.TypeEqual(schema.Field(0).Type, arrow.BinaryTypes.Binary) {
 		return invalid()
 	}
-	for i, field := range schema.Fields() {
-		if !arrow.TypeEqual(field.Type, arrow.BinaryTypes.Binary) ||
-			i > 0 && (field.Name != strconv.Itoa(i-1) || !field.Nullable) {
+	numericPositions := []int{}
+	for logical, physical := 0, 1; logical < fields; logical, physical = logical+1, physical+1 {
+		f := schema.Field(physical)
+		binary := arrow.TypeEqual(f.Type, arrow.BinaryTypes.Binary)
+		compactNull := kinds != nil && kinds[logical] == 1 && arrow.TypeEqual(f.Type, arrow.Null)
+		if f.Name != strconv.Itoa(logical) || !f.Nullable || !binary && !compactNull {
 			return invalid()
+		}
+		if kinds != nil && kinds[logical] == 1 {
+			numericPositions = append(numericPositions, physical)
+			physical++
+			f = schema.Field(physical)
+			if f.Name != strconv.Itoa(logical)+".int64" || !f.Nullable || !arrow.TypeEqual(f.Type, arrow.PrimitiveTypes.Int64) {
+				return invalid()
+			}
 		}
 	}
 	if !reader.Next() || reader.RecordBatch().NumRows() > int64(len(positions)) ||
@@ -868,6 +943,15 @@ func readArrowHashSelection(payload io.Reader, keys []string, positions []int, f
 		return invalid()
 	}
 	record := reader.RecordBatch()
+	for _, pos := range numericPositions {
+		raw, _ := record.Column(pos).(*array.Binary)
+		numeric := record.Column(pos + 1).(*array.Int64)
+		for row := range int(record.NumRows()) {
+			if raw != nil && !raw.IsNull(row) && !numeric.IsNull(row) {
+				return invalid()
+			}
+		}
+	}
 	keyColumn := record.Column(0).(*array.Binary)
 	remaining := positions
 	for row := range keyColumn.Len() {

@@ -1,0 +1,103 @@
+// Copyright (c) 2026 ADBC Drivers Contributors
+// Licensed under the Apache License, Version 2.0.
+
+package redis
+
+import (
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/apache/arrow-go/v18/arrow/memory"
+)
+
+// A wide scan spanning several discovery pages must consume module IPC columns
+// directly instead of materializing the prefetch worker's [][]any replies.
+func TestSQLArrowWideProjectionKeepsColumnarPages(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_HASH_TEST") != "1" {
+		t.Skip("requires the module-enabled Software fixture")
+	}
+	h := newSQLHarness(t)
+	const table = "it_arrow_wide_projection"
+	const count = 5000
+	h.dropTables(table)
+	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })
+	b := array.NewInt64Builder(memory.DefaultAllocator)
+	defer b.Release()
+	for row := range count {
+		b.Append(int64(row))
+	}
+	ids := b.NewArray()
+	defer ids.Release()
+	for row := range count {
+		if row%7 == 0 {
+			b.AppendNull()
+		} else {
+			b.Append(9007199254740993 + int64(row))
+		}
+	}
+	values := b.NewArray()
+	defer values.Release()
+	fields, columns := make([]arrow.Field, 64), make([]arrow.Array, 64)
+	for col := range fields {
+		fields[col] = arrow.Field{Name: fmt.Sprintf("c%d", col), Type: arrow.PrimitiveTypes.Int64, Nullable: true}
+		columns[col] = values
+	}
+	columns[0] = ids
+	record := array.NewRecordBatch(arrow.NewSchema(fields, nil), columns, count)
+	defer record.Release()
+	st, err := h.conn.NewStatement(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetOption(h.ctx, adbc.OptionKeyIngestTargetTable, table); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Bind(h.ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ExecuteUpdate(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := h.openStream(h.ctx, h.conn, "SELECT * FROM "+table, nil, map[string]string{
+		OptionStringScanTransport: "arrow", OptionIntStreamBatchRows: "128",
+	})
+	defer r.Release()
+	sr, ok := inspectionReader(r).(*streamReader)
+	if !ok || sr.it == nil || sr.it.projection == nil {
+		t.Fatalf("expected a projected stream, got %T", r)
+	}
+	if sr.it.prefetch != nil {
+		t.Fatal("wide Arrow projection materializes row replies through prefetch")
+	}
+	seen := make([]bool, count)
+	rows := 0
+	for r.Next() {
+		rec := r.RecordBatch()
+		for row := range int(rec.NumRows()) {
+			id := rec.Column(0).(*array.Int64).Value(row)
+			if id < 0 || id >= count || seen[id] {
+				t.Fatalf("invalid or duplicate id %d", id)
+			}
+			seen[id], rows = true, rows+1
+			for col := 1; col < 64; col++ {
+				a := rec.Column(col).(*array.Int64)
+				if a.IsNull(row) != (id%7 == 0) || !a.IsNull(row) && a.Value(row) != 9007199254740993+id {
+					t.Fatalf("wrong exact integer/NULL at row %d column %d", id, col)
+				}
+			}
+		}
+	}
+	if r.Err() != nil || rows != count {
+		t.Fatalf("rows=%d error=%v", rows, r.Err())
+	}
+	if sr.it.prefetch != nil {
+		t.Fatal("started row materialization after the first Arrow batch")
+	}
+}

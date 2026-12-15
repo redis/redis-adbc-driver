@@ -17,6 +17,7 @@ import (
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
 	wideHash, typedInsert, typedInsertIf, topK                                           bool
+	typedHash                                                                            bool
 	joinedEqual                                                                          bool
 	optionalCommands                                                                     []string
 	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
@@ -64,6 +65,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.typedInsertIf
 			case arrowSegmentTopKCommand:
 				present = h.topK
+			case "ARROW.HMGET.TYPED":
+				present = h.typedHash
 			case "ARROW.HASHFILTER.ANTIBITMAP":
 				present = h.anti
 			case arrowTableJoinConditionalCommand:
@@ -572,7 +575,7 @@ func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 40 ||
+				if len(replies.optionalCommands) != 41 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
@@ -678,16 +681,35 @@ func TestArrowModuleBuildBitmapCapabilityAppended(t *testing.T) {
 	}
 }
 
+func TestArrowModuleTypedHashIndependentAndTruncated(t *testing.T) {
+	for _, present := range []bool{false, true} {
+		for _, limit := range []int{0, 35, 36, 37} {
+			c := newDirectRedisClient(nil, timeouts{})
+			h := &arrowModuleCapabilityReplies{typedHash: present, joinedEqual: true, optionalLimit: limit}
+			c.AddHook(h)
+			if err := checkArrowModule(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
+			if c.typedHash != (present && limit >= 37) {
+				t.Fatalf("typed=%t present=%t limit=%d", c.typedHash, present, limit)
+			}
+			if len(h.optionalCommands) != 41 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
+				t.Fatal("typed probe disturbed inventory")
+			}
+		}
+	}
+}
+
 func TestArrowThreeCapabilitiesAreIndependent(t *testing.T) {
-	for mask := 0; mask < 16; mask++ {
-		for _, limit := range []int{36, 37, 38, 39, 40} {
-			h := &arrowModuleCapabilityReplies{wideHash: mask&1 != 0, typedInsert: mask&2 != 0, typedInsertIf: mask&4 != 0, topK: mask&8 != 0, optionalLimit: limit}
+	for mask := 0; mask < 32; mask++ {
+		for _, limit := range []int{36, 37, 38, 39, 40, 41} {
+			h := &arrowModuleCapabilityReplies{typedHash: mask&16 != 0, wideHash: mask&1 != 0, typedInsert: mask&2 != 0, typedInsertIf: mask&4 != 0, topK: mask&8 != 0, optionalLimit: limit}
 			c := newDirectRedisClient(nil, timeouts{})
 			c.AddHook(h)
 			if err := checkArrowModule(t.Context(), c); err != nil {
 				t.Fatal(err)
 			}
-			if c.hashWide != (limit >= 37 && h.wideHash) || c.typedInsert != (limit >= 38 && h.typedInsert) || c.typedInsertIf != (limit >= 39 && h.typedInsertIf) || c.segmentTopK != (limit >= 40 && h.topK) {
+			if c.typedHash != (limit >= 37 && h.typedHash) || c.hashWide != (limit >= 38 && h.wideHash) || c.typedInsert != (limit >= 39 && h.typedInsert) || c.typedInsertIf != (limit >= 40 && h.typedInsertIf) || c.segmentTopK != (limit >= 41 && h.topK) {
 				t.Fatalf("mask=%d limit=%d aliased or truncated capability", mask, limit)
 			}
 		}

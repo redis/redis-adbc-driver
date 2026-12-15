@@ -23,6 +23,7 @@ type directRedisClient struct {
 	wideReadUnavailable, typedSourceUnavailable       atomic.Bool
 	hashWide, typedInsert, typedInsertIf, segmentTopK bool
 	segmentJoinJoinedEqual                            bool
+	typedHash                                         bool
 	directCommandSet
 	cfg                                                                                                                                                                    *clientConfig
 	timeouts                                                                                                                                                               timeouts

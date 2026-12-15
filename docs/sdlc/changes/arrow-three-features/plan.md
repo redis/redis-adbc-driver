@@ -46,3 +46,10 @@ EC2 measurements remain labeled by their measured revisions; they do not claim
 that the later main page-density/grouped-join changes were rebenchmarked. Go
 unit/vet and module packaging are rechecked after integration. Internal module
 source snapshots and prototype patches stay in the internal companion PR.
+
+The subsequent main PR #1161 added typed HASH export during PR preparation. Its
+existing capability position 36 is retained; the four new probes use positions
+37–40, with independent-presence and truncation tests covering all five APIs.
+Typed HASH export takes precedence over the wide binary alias, preserving main's
+fastest path and avoiding a misleading wide-request metric on typed frames.
+The companion module PR reuses main's shared streaming reader for HMGET.WIDE.
