@@ -627,12 +627,16 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 			ctx = context.WithValue(ctx, arrowHashKindsKey{}, []byte(nil))
 		}
 	}
+	pageRows := arrowHashScanRows
+	if kinds, _ := ctx.Value(arrowHashKindsKey{}).([]byte); kinds != nil {
+		pageRows = 1024
+	}
 	requests := make([]arrowHashRequest, 0, arrowHashPipelinePages)
 	batchBytes := 0
 	for start := 0; start < len(keys); {
 		end, size := start, overhead
-		positions := make([]int, 0, min(arrowHashScanRows, len(keys)-start))
-		for end < len(keys) && len(positions) < arrowHashScanRows && size+len(keys[end]) <= arrowHashScanRequestBytes {
+		positions := make([]int, 0, min(pageRows, len(keys)-start))
+		for end < len(keys) && len(positions) < pageRows && size+len(keys[end]) <= arrowHashScanRequestBytes {
 			if keys[end] != "" {
 				size += len(keys[end])
 				positions = append(positions, end)

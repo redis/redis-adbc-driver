@@ -136,6 +136,16 @@ def main():
         except redis.ResponseError as error:
             assert 'WRONGTYPE' in str(error), str(error)
         checks.append({'wrong_type_retains_native_error': True})
+        one = struct.pack('!H', 7) + b'__rowid'
+        batch = pa.ipc.open_stream(admin.execute_command('ARROW.HMGET.TYPED', one, bytes(1), *([keys[0]] * 1024))).read_all()
+        assert batch.num_rows == 1024
+        try:
+            admin.execute_command('ARROW.HMGET.TYPED', one, bytes(1), *([keys[0]] * 1025))
+            raise AssertionError('Oversized typed row request accepted')
+        except redis.ResponseError as error:
+            assert 'request budget' in str(error)
+        checks.append({'typed_1024_row_limit_and_1025_refusal': True})
+
         # A module-command grant alone must never authorize native HASH access.
         name = 'wide-read-' + uuid.uuid4().hex[:12]
         password = secrets.token_urlsafe(32)
