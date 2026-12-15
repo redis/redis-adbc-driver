@@ -104,6 +104,9 @@ func TestSQLArrowSegmentProject(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err = stmt.SetOption(h.ctx, OptionIntStreamBatchRows, "128"); err != nil {
+			t.Fatal(err)
+		}
 		if err = stmt.SetSqlQuery(h.ctx, sql); err != nil {
 			t.Fatal(err)
 		}
@@ -113,6 +116,7 @@ func TestSQLArrowSegmentProject(t *testing.T) {
 		}
 		defer stmt.Close(h.ctx)
 		defer r.Release()
+		logTypedOutputFixture(t, r)
 		seen := map[int64]bool{}
 		for r.Next() {
 			rec := r.RecordBatch()
@@ -175,7 +179,8 @@ func TestSQLArrowTypedFilter(t *testing.T) {
 	h.exec("INSERT INTO it_typed_filter VALUES (1,9223372036854775807,'a'),(2,NULL,''),(3,-7,NULL),(4,9007199254740993,'z')")
 	for _, mode := range []string{"0", "1"} {
 		t.Setenv("REDIS_ARROW_TYPED_FILTER", mode)
-		stmt, r, _ := h.openStmtStream(h.ctx, h.conn, "SELECT id,n,label FROM it_typed_filter WHERE n IS NOT NULL AND ABS(n)>0", nil, map[string]string{OptionStringScanTransport: "arrow", OptionStringArrowCompute: "true"})
+		stmt, r, _ := h.openStmtStream(h.ctx, h.conn, "SELECT id,n,label FROM it_typed_filter WHERE n IS NOT NULL AND ABS(n)>0", nil, map[string]string{OptionStringScanTransport: "arrow", OptionStringArrowCompute: "true", OptionIntStreamBatchRows: "1"})
+		logTypedOutputFixture(t, r)
 		seen := map[int64]int64{}
 		for r.Next() {
 			rec := r.RecordBatch()
@@ -204,5 +209,16 @@ func TestSQLArrowTypedFilter(t *testing.T) {
 		if err = stmt.Close(h.ctx); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func logTypedOutputFixture(t *testing.T, reader array.RecordReader) {
+	t.Helper()
+	inspected := inspectionReader(reader)
+	t.Logf("typed output reader=%T", inspected)
+	if sr, ok := inspected.(*streamReader); ok && sr.it != nil {
+		m := sr.it.meta
+		d, ok := sr.exec.store.client.(*directRedisClient)
+		t.Logf("projection=%t published_projection=%t overlay=%t segments=%d scalar_source=%t ranges=%t filter=%t segment_bound=%t direct=%t capabilities(segment/filter)=%t/%t", sr.it.projection != nil, m.SnapshotArrow != nil, m.SnapshotOverlay, len(m.SnapshotSegments), sr.exec.scalarCohortSource(sr.ctx, m), sr.it.rowIDRanges != nil, sr.it.hashFilter != nil, sr.segmentProject != nil, ok, d.segmentProject, d.typedFilter)
 	}
 }
