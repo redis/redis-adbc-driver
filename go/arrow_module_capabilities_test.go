@@ -23,6 +23,7 @@ type arrowModuleCapabilityReplies struct {
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
 	buildBitmap, typedGroups, missingJoinExecution                                       bool
 	wideProjections                                                                      bool
+	exactDistinct                                                                        bool
 	intRanges, positivePlan, positiveExecute, missingProjection                          bool
 	optionalLimit                                                                        int
 	calls                                                                                int
@@ -55,6 +56,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case arrowHashAggregateDistinctCommand:
+				present = h.exactDistinct
 			case "ARROW.HASHFILTER.ANTIBITMAP":
 				present = h.anti
 			case arrowTableJoinConditionalCommand:
@@ -563,13 +566,14 @@ func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 36 ||
+				if len(replies.optionalCommands) != 37 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
 					replies.optionalCommands[33] != arrowTableJoinTypedGroupsCommand ||
 					replies.optionalCommands[34] != arrowTableJoinBuildBitmapCommand ||
-					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand {
+					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand ||
+					replies.optionalCommands[36] != arrowHashAggregateDistinctCommand {
 					t.Fatal("V17 disturbed the main capability order")
 				}
 				projection := !replies.missingProjection
