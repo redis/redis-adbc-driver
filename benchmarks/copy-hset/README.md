@@ -1,5 +1,14 @@
 # COPY, pipelined HSET and Arrow bulk ingestion
 
+The [December 15 merged-source rerun](results/2026-12-15-merged/README.md) compares
+PostgreSQL typed text/binary COPY, merged fastest Arrow/native live ADBC and raw
+pipelined HSET with/without MULTI/EXEC. It retains all 144 matrix trials, exact
+validation, command-path evidence, matched settings and cleanup. Run `merged.py`
+only on verified exclusive fixtures; `merged_report.py <result-directory>` audits
+the archived journals locally.
+
+## Historical December 14 campaign
+
 This campaign uses two fresh, task-exclusive EC2 m7g.2xlarge instances (shared
 AWS tenancy). PostgreSQL and Redis Software each get a 16-GiB container on CPUs
 0–3. Each persistent local Python client gets CPUs 4–7 and a 4-GiB memory limit.

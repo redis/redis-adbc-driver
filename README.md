@@ -247,6 +247,44 @@ used plain TCP to the single Redis Software 8.8.0 RAM shard with verified
 active 4× QPF. PostgreSQL 18.7 clients also connected directly over plain TCP.
 [Table ownership and consistency](#how-tables-and-snapshots-work)
 
+### Matched PostgreSQL COPY versus Redis inserts — December 15
+
+A fresh comparison uses merged driver `dd9b136` and module `91af367` on two
+task-exclusive ARM64 `m7g.2xlarge` EC2 instances, one engine per host. Redis
+Software 8.8.0 RAM has **verified active 4× QPF**. Both sides maintain indexes
+on all 105 fields before timing, use verified TLS over loopback, matching
+CPU/memory/storage limits, and acknowledge local durable persistence (Redis
+AOF always; PostgreSQL logged tables with synchronous commit and fsync).
+
+Each cell inserts the same 10,000 rows and is the median of seven measured
+trials after one discarded warmup. These are typed APIs: Arrow batches or
+Python rows are prepared before timing; client encoding/conversion, submission
+and acknowledgments are timed. Connections, DDL/setup, input construction/binding
+and exact independent value validation are excluded on both engines.
+
+| Typed insert path | 128-row batches (s) | 1,000-row batches (s) | 10,000-row batch (s) |
+|---|---:|---:|---:|
+| Redis Arrow ADBC, live, fastest | 3.680 | 2.783 | 2.682 |
+| Redis native ADBC, live, fastest | 5.514 | 4.362 | 4.306 |
+| Redis pipelined HSET | 9.452 | 9.079 | 9.069 |
+| Redis pipelined HSET + MULTI/EXEC | 5.301 | 4.884 | 4.956 |
+| PostgreSQL typed text COPY | 2.417 | 2.221 | 2.090 |
+| PostgreSQL typed binary COPY | 2.289 | 2.181 | 2.043 |
+
+At 1,000-row API batches, Arrow ADBC takes **1.28×** the binary COPY time;
+MULTI/EXEC makes raw HSET **1.86×** faster, and Arrow ADBC is **1.57×** faster
+than native ADBC. Both ADBC backends select their measured optimizations through
+`fastest`. PostgreSQL primary-key/B-tree indexes and Redis key dictionary/Search
+indexes provide comparable lookup coverage with different physical structures
+and uniqueness rules. COPY commits each API batch; Arrow ADBC retains its
+128-row internal limit (80 commands for ten 1,000-row API batches).
+
+Acknowledgment does not include the subsequent independent index/count check.
+The [full report](benchmarks/copy-hset/results/2026-12-15-merged/README.md) includes
+readiness times, all 144 validated trials, matched settings, execution-path
+receipts and cleanup. The historical SQL INSERT/COPY table below uses different
+inputs, durability and timing boundaries and remains labeled separately.
+
 ### Merged driver/module rerun — December 15
 
 Driver `05ba0eb` and Arrow module `91af367` were pulled and rebuilt, then tested

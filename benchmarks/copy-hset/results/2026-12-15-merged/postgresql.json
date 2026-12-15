@@ -1,0 +1,933 @@
+{
+  "engine": "postgresql",
+  "complete": true,
+  "rows": 10000,
+  "columns": 105,
+  "started_utc": "2026-12-15T17:51:01.075971+00:00",
+  "source_pins": {
+    "driver": "dd9b1364fb23b4a295d14a2e02bffd45261c1fc8",
+    "module": "91af36704b257a981a408c501f4b9647f63d3645"
+  },
+  "source_sha256": {
+    "merged.py": "db55d3305368c745d3248cb0d0e9b44db506175532634b539046037c32d66769",
+    "benchmark.py": "409aaa67084c9720b0f9a39aa0fe0e6e255aff4c6f965f8880461c449a42fdeb"
+  },
+  "fixture_sha256": "80861067806888dacc229e8c306b567b03c8acc75ee96150a40dcbe9acfb907b",
+  "transport": "Verified CA/hostname TLS over Linux loopback via Docker published port",
+  "resources": {
+    "server_cpu_set": "0-3",
+    "server_memory_gib": 16,
+    "client_cpu_set": "4-7",
+    "client_memory_gib": 4,
+    "swap": false,
+    "server_image": "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+  },
+  "driver_profile": "fastest",
+  "driver_flex": false,
+  "packages": {
+    "psycopg": "3.3.9",
+    "redis": "8.2.0",
+    "hiredis": "3.5.0",
+    "pyarrow": "26.0.1",
+    "adbc-driver-manager": "1.13.0"
+  },
+  "scope": "Typed inputs/binding and setup excluded; client encoding/submission through durable acknowledgment; independent count/visibility separately; exact validation excluded",
+  "preflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "trials": [
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.106609291,
+      "ready_seconds": 2.111859697,
+      "visibility_seconds": 0.005250406,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.197008956,
+      "ready_seconds": 2.200934122,
+      "visibility_seconds": 0.003925166,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.037148915,
+      "ready_seconds": 2.041312091,
+      "visibility_seconds": 0.004163176,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.407582339,
+      "ready_seconds": 2.411590095,
+      "visibility_seconds": 0.004007756,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.250784527,
+      "ready_seconds": 2.254703243,
+      "visibility_seconds": 0.003918716,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.213163615,
+      "ready_seconds": 2.217324203,
+      "visibility_seconds": 0.004160588,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.276403392,
+      "ready_seconds": 2.280340643,
+      "visibility_seconds": 0.003937251,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.239761191,
+      "ready_seconds": 2.243681438,
+      "visibility_seconds": 0.003920247,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.113986532,
+      "ready_seconds": 2.117883934,
+      "visibility_seconds": 0.003897402,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 1.985216718,
+      "ready_seconds": 1.989180877,
+      "visibility_seconds": 0.003964159,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.093734077,
+      "ready_seconds": 2.097666089,
+      "visibility_seconds": 0.003932012,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.492948898,
+      "ready_seconds": 2.496787675,
+      "visibility_seconds": 0.003838777,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.320731123,
+      "ready_seconds": 2.324589591,
+      "visibility_seconds": 0.003858468,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.249392153,
+      "ready_seconds": 2.253317197,
+      "visibility_seconds": 0.003925044,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.042764742,
+      "ready_seconds": 2.046719767,
+      "visibility_seconds": 0.003955025,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.027678315,
+      "ready_seconds": 2.031615508,
+      "visibility_seconds": 0.003937193,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.451000739,
+      "ready_seconds": 2.454845134,
+      "visibility_seconds": 0.003844395,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.182212708,
+      "ready_seconds": 2.186089757,
+      "visibility_seconds": 0.003877049,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.28423402,
+      "ready_seconds": 2.288088184,
+      "visibility_seconds": 0.003854164,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.14312349,
+      "ready_seconds": 2.147704157,
+      "visibility_seconds": 0.004580667,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.04823415,
+      "ready_seconds": 2.052224839,
+      "visibility_seconds": 0.003990689,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 1.979650389,
+      "ready_seconds": 1.983555476,
+      "visibility_seconds": 0.003905087,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.427976563,
+      "ready_seconds": 2.431859473,
+      "visibility_seconds": 0.00388291,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.180629653,
+      "ready_seconds": 2.184537792,
+      "visibility_seconds": 0.003908139,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.277635622,
+      "ready_seconds": 2.281541432,
+      "visibility_seconds": 0.00390581,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.30572024,
+      "ready_seconds": 2.309593153,
+      "visibility_seconds": 0.003872913,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.147857001,
+      "ready_seconds": 2.151736812,
+      "visibility_seconds": 0.003879811,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.413289025,
+      "ready_seconds": 2.417137951,
+      "visibility_seconds": 0.003848926,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.187972094,
+      "ready_seconds": 2.191885699,
+      "visibility_seconds": 0.003913605,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.164631428,
+      "ready_seconds": 2.168480923,
+      "visibility_seconds": 0.003849495,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.221157657,
+      "ready_seconds": 2.225100556,
+      "visibility_seconds": 0.003942899,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.175059186,
+      "ready_seconds": 2.179001501,
+      "visibility_seconds": 0.003942315,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.077315399,
+      "ready_seconds": 2.081239158,
+      "visibility_seconds": 0.003923759,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.109211761,
+      "ready_seconds": 2.113158538,
+      "visibility_seconds": 0.003946777,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.410644592,
+      "ready_seconds": 2.414496883,
+      "visibility_seconds": 0.003852291,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.283214453,
+      "ready_seconds": 2.287107138,
+      "visibility_seconds": 0.003892685,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.09022531,
+      "ready_seconds": 2.094134671,
+      "visibility_seconds": 0.003909361,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.084435234,
+      "ready_seconds": 2.088321661,
+      "visibility_seconds": 0.003886427,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.218807567,
+      "ready_seconds": 2.222728287,
+      "visibility_seconds": 0.00392072,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.304602585,
+      "ready_seconds": 2.308522288,
+      "visibility_seconds": 0.003919703,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.202514292,
+      "ready_seconds": 2.206626431,
+      "visibility_seconds": 0.004112139,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.417348763,
+      "ready_seconds": 2.421242495,
+      "visibility_seconds": 0.003893732,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.194574389,
+      "ready_seconds": 2.19847391,
+      "visibility_seconds": 0.003899521,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 1.927148819,
+      "ready_seconds": 1.931213151,
+      "visibility_seconds": 0.004064332,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.046363737,
+      "ready_seconds": 2.050319615,
+      "visibility_seconds": 0.003955878,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.407915974,
+      "ready_seconds": 2.411772959,
+      "visibility_seconds": 0.003856985,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.288656534,
+      "ready_seconds": 2.292555145,
+      "visibility_seconds": 0.003898611,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.186496683,
+      "ready_seconds": 2.190429358,
+      "visibility_seconds": 0.003932675,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    }
+  ],
+  "postflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "completed_utc": "2026-12-15T17:53:03.122194+00:00",
+  "client_memory_events": {
+    "low": "0",
+    "high": "0",
+    "max": "0",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0",
+    "sock_throttled": "0"
+  }
+}

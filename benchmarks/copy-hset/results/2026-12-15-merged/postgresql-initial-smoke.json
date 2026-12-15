@@ -1,0 +1,82 @@
+{
+  "engine": "postgresql",
+  "complete": true,
+  "rows": 10000,
+  "columns": 105,
+  "started_utc": "2026-12-15T17:38:17.376547+00:00",
+  "source_pins": {
+    "driver": "dd9b1364fb23b4a295d14a2e02bffd45261c1fc8",
+    "module": "91af36704b257a981a408c501f4b9647f63d3645"
+  },
+  "source_sha256": {
+    "merged.py": "c87ae16ded53c75032960e87d6f1fafcf7d349bf74f919394b40706bfc61d35c",
+    "benchmark.py": "409aaa67084c9720b0f9a39aa0fe0e6e255aff4c6f965f8880461c449a42fdeb"
+  },
+  "fixture_sha256": "80861067806888dacc229e8c306b567b03c8acc75ee96150a40dcbe9acfb907b",
+  "packages": {
+    "psycopg": "3.3.9",
+    "redis": "8.2.0",
+    "hiredis": "3.5.0",
+    "pyarrow": "26.0.1",
+    "adbc-driver-manager": "1.13.0"
+  },
+  "scope": "Typed inputs/binding and setup excluded; client encoding/submission through durable acknowledgment; independent count/visibility separately; exact validation excluded",
+  "preflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "trials": [
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.093589225,
+      "ready_seconds": 2.099140226,
+      "visibility_seconds": 0.005551001,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {}
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.216330204,
+      "ready_seconds": 2.220520185,
+      "visibility_seconds": 0.004189981,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {}
+    }
+  ],
+  "postflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "completed_utc": "2026-12-15T17:38:22.667257+00:00",
+  "client_memory_events": {
+    "low": "0",
+    "high": "0",
+    "max": "0",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0",
+    "sock_throttled": "0"
+  }
+}
