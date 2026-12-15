@@ -10,3 +10,6 @@ Record this persistent requirement in the repository instructions.
 
 Keep supplementary exports and operator diagnostics in a separate Markdown report,
 linked from the README, with working relative evidence links.
+
+Keep the larger Arrow batch study and its configuration/latency tradeoffs in a
+separate Markdown report linked from the bulk-ingestion section.

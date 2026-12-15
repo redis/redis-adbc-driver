@@ -33,3 +33,8 @@ anchors, balanced details blocks and diff whitespace. Documentation only.
 Arrow query optimizations were subsequently split into their own report,
 `benchmarks/arrow-query-optimizations.md`, with a direct README link. The
 supplementary report now contains wide-export measurements only.
+
+Moved the larger Arrow batch study into `benchmarks/larger-arrow-batches.md`,
+retaining a short README link and its existing anchor. Checked table preservation
+across both files, relative links, details blocks and diff whitespace. No new
+measurements or code changes.
