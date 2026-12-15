@@ -22,3 +22,6 @@ TPC-H) and bulk ingestion, comparing the five paths with explicit evidence gaps.
 Move OLTP inserts and point reads, including their coverage rows and actual test
 conditions, into `benchmarks/oltp.md` and link it from the README. This supersedes
 the original requirement to display OLTP results in the README itself.
+
+Keep the historical table-mode ingestion comparison in its own Markdown report,
+linked from bulk ingestion with its original persistence and timing caveats.
