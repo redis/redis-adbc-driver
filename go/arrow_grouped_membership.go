@@ -5,7 +5,96 @@ package redis
 
 import (
 	"context"
+	"slices"
 )
+
+const (
+	arrowTableJoinGroupMembershipCommand = "ARROW.SEGMENT.TABLEJOIN.PLAN.V18"
+	arrowNativeGroupedMembershipOption   = "REDIS_ARROW_NATIVE_GROUP_MEMBERSHIP"
+	arrowNativeGroupedMembershipPages    = 32
+	arrowNativeGroupedMembershipRows     = 65536
+	arrowNativeGroupedMembershipBytes    = 16 << 20
+)
+
+type arrowGroupMembershipProgram struct {
+	Field     int      `json:"field"`
+	RHSKey    string   `json:"rhs_key"`
+	RHSFilter string   `json:"rhs_filter"`
+	Values    []string `json:"values"`
+	Pages     int      `json:"pages"`
+}
+
+type arrowNativeGroupMembership struct {
+	program arrowGroupMembershipProgram
+	keys    []string
+	rows    int64
+}
+
+func bindNativeGroupMembershipFilter(rhs *selectPlan) (columnMeta, columnMeta, []string, bool) {
+	key, ok := arrowFixedColumn(rhs.meta, rhs.items[0].expr)
+	if !ok || !key.Type.Kind.isInteger() || key.Type.Fixed || key.Type.Collation != "" || key.Encoding != "" {
+		return columnMeta{}, columnMeta{}, nil, false
+	}
+	filter, predicate, ok := bindArrowMultiJoinText(rhs.meta, rhs.sel.Where, true)
+	if !ok || filter.Encoding != "" || predicate.Op != "eq" && predicate.Op != "in" {
+		return columnMeta{}, columnMeta{}, nil, false
+	}
+	values := predicate.Values
+	if predicate.Op == "eq" {
+		values = []string{*predicate.Value}
+	}
+	slices.Sort(values)
+	values = slices.Compact(values)
+	if len(values) > 8 {
+		return columnMeta{}, columnMeta{}, nil, false
+	}
+	return key, filter, values, true
+}
+
+func (e *executor) nativeGroupMembership(ctx context.Context, rhs *selectPlan) (*arrowNativeGroupMembership, error) {
+	direct, ok := e.store.client.(*directRedisClient)
+	if !ok || !direct.segmentJoinGroupMembership || e.store.restrictedReader ||
+		!arrowProfileOptimization(ctx, arrowNativeGroupedMembershipOption) {
+		return nil, nil
+	}
+	key, filter, values, ok := bindNativeGroupMembershipFilter(rhs)
+	m := rhs.meta
+	if !ok || !e.scalarCohortSource(ctx, m) || m.SnapshotOverlay || len(m.SnapshotSegments) != 0 ||
+		m.SnapshotArrow == nil || m.SnapshotArrow.Data != snapshotDataID(m.prefix()) ||
+		*m.SnapshotRows < 1 || *m.SnapshotRows > arrowNativeGroupedMembershipRows {
+		return nil, nil
+	}
+	projection := m.SnapshotArrow
+	scale, found := projection.columnScale(key.field())
+	if !found || scale != 0 || !projection.Strings[filter.field()] ||
+		len(projection.Pages) > arrowNativeGroupedMembershipPages {
+		return nil, nil
+	}
+	pages, err := projection.allPages(*m.SnapshotRows)
+	if err != nil {
+		return nil, err
+	}
+	var bytes int64
+	keys := make([]string, len(pages))
+	for i, page := range pages {
+		size := projection.Pages[page].IPCBytes
+		if size <= 0 {
+			return nil, nil
+		}
+		bytes += int64(size)
+		keys[i] = arrowSegmentKey(m.prefix(), page)
+	}
+	if bytes > arrowNativeGroupedMembershipBytes {
+		return nil, nil
+	}
+	return &arrowNativeGroupMembership{
+		program: arrowGroupMembershipProgram{
+			RHSKey: key.field(), RHSFilter: filter.field(), Values: values, Pages: len(pages),
+		},
+		keys: keys,
+		rows: *m.SnapshotRows,
+	}, nil
+}
 
 // A positive uncorrelated IN on the only grouping key has one truth value
 // per group. For a direct exact SUM, filter raw native groups before any
@@ -64,7 +153,7 @@ func (e *executor) arrowGroupedMembership(ctx context.Context, plan *selectPlan,
 		return nil, false, nil
 	}
 	private, membership, ok := bindArrowGroupedMembership(plan, wp, aggs)
-	if !ok || !e.publishedJoinSource(ctx, membership.plan.meta) || *membership.plan.meta.SnapshotRows > 4096 {
+	if !ok || !e.publishedJoinSource(ctx, membership.plan.meta) {
 		return nil, false, nil
 	}
 	sum := aggs[0]
@@ -72,21 +161,43 @@ func (e *executor) arrowGroupedMembership(ctx context.Context, plan *selectPlan,
 	if err != nil {
 		return nil, false, nil
 	}
-	// Obtain the exact RHS through the ordinary subquery path before
-	// pushing the predicate past the join. An unsuccessful speculative
-	// read leaves the original query to determine whether it needs the RHS.
-	env := e.newEnv(ctx, plan.meta.types(), params)
-	members, err := e.subqueryRows(ctx, membership, env)
-	if err != nil {
-		return nil, false, cancelled(ctx)
-	}
-	set := e.cachedInSet(membership, members)
 	shape, sel := *plan, *plan.sel
 	sel.Where = private.residual
 	shape.sel = &sel
-	partials, used, err := e.readProjectedRollupStates(ctx, &shape, private, sum, params, false)
-	if !used || err != nil {
-		return nil, used, err
+	var partials []*arrowFixedGroupState
+	var used bool
+	native, err := e.nativeGroupMembership(ctx, membership.plan)
+	if err != nil {
+		return nil, true, err
+	}
+	if native != nil {
+		capture := projectedRollupStates{plan: &shape, membership: native}
+		_, used, err = e.arrowSegmentTableJoin(context.WithValue(ctx, projectedRollupStatesKey{}, &capture),
+			&shape, private, aggs, params)
+		if err != nil {
+			return nil, used, err
+		}
+		partials = capture.groups
+	}
+
+	env := e.newEnv(ctx, plan.meta.types(), params)
+	var set *inSet
+	if !used {
+		if *membership.plan.meta.SnapshotRows > 4096 {
+			return nil, false, nil
+		}
+		// The prior path remains available for unsupported native shapes
+		// and older modules. An unsuccessful speculative RHS read leaves
+		// ordinary execution to determine whether it needs the RHS.
+		members, readErr := e.subqueryRows(ctx, membership, env)
+		if readErr != nil {
+			return nil, false, cancelled(ctx)
+		}
+		set = e.cachedInSet(membership, members)
+		partials, used, err = e.readProjectedRollupStates(ctx, &shape, private, sum, params, false)
+		if !used || err != nil {
+			return nil, used, err
+		}
 	}
 	out := make([]aggGroup, 0, len(partials))
 	for _, partial := range partials {
@@ -94,12 +205,14 @@ func (e *executor) arrowGroupedMembership(ctx context.Context, plan *selectPlan,
 			return nil, true, err
 		}
 		env.row = partial.rep
-		key, err := env.eval(membership.X)
-		if err != nil {
-			return nil, false, nil
-		}
-		if included, valid := truthy(set.eval(key, false)); !valid || !included {
-			continue
+		if set != nil {
+			key, err := env.eval(membership.X)
+			if err != nil {
+				return nil, false, nil
+			}
+			if included, valid := truthy(set.eval(key, false)); !valid || !included {
+				continue
+			}
 		}
 		value, err := partial.accs[0].result(env, typ)
 		if err != nil {

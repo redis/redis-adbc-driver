@@ -16,7 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
-	joinedEqual                                                                          bool
+	joinedEqual, groupedMembership                                                       bool
 	optionalCommands                                                                     []string
 	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
@@ -75,6 +75,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.decimalCohort
 			case arrowTableJoinJoinedEqualCommand:
 				present = h.joinedEqual
+			case arrowTableJoinGroupMembershipCommand:
+				present = h.groupedMembership
 			case arrowTableJoinMixedWhereCommand:
 				present = h.mixedWhere
 			case arrowTableJoinMixedWherePrefixCommand:
@@ -549,35 +551,37 @@ func TestArrowModuleGroupKeysAndPositiveJoinCapabilitiesAreIndependent(t *testin
 	}
 }
 
-func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
-	for mask := 0; mask < 8; mask++ {
-		for limit := 34; limit <= 36; limit++ {
+func TestArrowModuleGroupedJoinCapabilitiesAppended(t *testing.T) {
+	for mask := 0; mask < 16; mask++ {
+		for limit := 34; limit <= 37; limit++ {
 			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
 				client := newDirectRedisClient(nil, timeouts{})
 				replies := &arrowModuleCapabilityReplies{
 					optionalLimit: limit, joinedEqual: mask&1 != 0, buildBitmap: mask&2 != 0,
-					missingProjection: mask&4 != 0, mixedWhere: true,
+					missingProjection: mask&4 != 0, mixedWhere: true, groupedMembership: mask&8 != 0,
 					prefixKeys: true, joinMixedWherePrefix: true, typedGroups: true,
 				}
 				client.AddHook(replies)
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 36 ||
+				if len(replies.optionalCommands) != 37 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
 					replies.optionalCommands[33] != arrowTableJoinTypedGroupsCommand ||
 					replies.optionalCommands[34] != arrowTableJoinBuildBitmapCommand ||
-					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand {
-					t.Fatal("V17 disturbed the main capability order")
+					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand ||
+					replies.optionalCommands[36] != arrowTableJoinGroupMembershipCommand {
+					t.Fatal("V18 disturbed the main capability order")
 				}
 				projection := !replies.missingProjection
-				if client.segmentJoinJoinedEqual != (limit >= 36 && replies.joinedEqual && projection) ||
+				if client.segmentJoinGroupMembership != (limit >= 37 && replies.groupedMembership && projection) ||
+					client.segmentJoinJoinedEqual != (limit >= 36 && replies.joinedEqual && projection) ||
 					client.segmentJoinBuildBitmap != (limit >= 35 && replies.buildBitmap && projection) ||
 					client.segmentJoinMixedWhere != projection || !client.segmentPrefixKeys ||
 					client.segmentJoinMixedWherePrefix != projection || !client.segmentJoinTypedGroups {
-					t.Fatalf("incorrect independent V16/V17 or prior capabilities for %+v", replies)
+					t.Fatalf("incorrect independent V16/V17/V18 or prior capabilities for %+v", replies)
 				}
 			})
 		}
