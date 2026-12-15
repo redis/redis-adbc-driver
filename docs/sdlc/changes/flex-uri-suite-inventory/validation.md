@@ -76,7 +76,7 @@ Run 3 skipped 1,092 tests and subtests:
 
 ## (b) failures
 
-Run 3's five failures are all (b). Each is filed or drafted, and each test is left as it was.
+Run 3's five failures are all (b). Each is filed, and each test is left as it was.
 
 | Test | Run-3 failure | Filed |
 |---|---|---|
@@ -84,7 +84,7 @@ Run 3's five failures are all (b). Each is filed or drafted, and each test is le
 | `TestSQLEmptyReadsNothing` | `… WHERE id IN (SELECT t_id FROM it_empty_u WHERE false)` read rows: `map[hmget:4]` | [#829](https://github.com/redis/redis-adbc-driver/issues/829) |
 | `TestSQLRowValuePushdown` | `… WHERE (k1, k2) IN (SELECT k1, k2 FROM it_rv_s WHERE false)` read rows: `map[hmget:6]` | [#829](https://github.com/redis/redis-adbc-driver/issues/829) |
 | `TestSQLGroupingSetsPushdown` | `GROUP BY GROUPING SETS ((region), ())`: `set [0] predicted in the index true, is false` | [#830](https://github.com/redis/redis-adbc-driver/issues/830) |
-| `TestSQLTagLongValues` | `INSERT INTO it_tag_long8 …`: `snapshot index contains indexing failures` | upstream; a ticket for the internal tracker is drafted |
+| `TestSQLTagLongValues` | `INSERT INTO it_tag_long8 …`: `snapshot index contains indexing failures` | upstream: MOD-22185 in the internal tracker |
 
 ### A single published baseline without ORDER BY or LIMIT (#831)
 
@@ -113,7 +113,7 @@ No test fails on this one. A reviewing agent found it in `prepareScan`, which tu
 | `w`×4094 + `€x` | 4,098 | yes | 1 |
 | `€`×1400 | 4,200 | yes | 1 |
 
-The driver correctly refuses to publish an index with failures, so no wrong result is returned. Search defects on Flex go to the internal tracker, not to this repository. The drafted ticket is in the requesting session's notes and has not been filed.
+The driver correctly refuses to publish an index with failures, so no wrong result is returned. Search defects on Flex go to the internal tracker, not to this repository. The ticket was filed there on 2026-12-15 as MOD-22185.
 
 ### Search on Flex refusals behind (a) expectations
 

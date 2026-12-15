@@ -65,6 +65,10 @@ The two core requests were submitted through the user's signed-in browser after
 API credentials refused creation. All four new issue bodies and open states
 were verified through GitHub after submission.
 
+On 2026-12-15, Redis #16180, #16184 and #16185 and Search #12219 and #12220
+were still open with no maintainer response. They were brought to the internal
+tracker for triage as one ticket, MOD-22186. #16048 is not part of it.
+
 These requests are proposals, not accepted implementation commitments. Do not
 publish an unsupported Redis bug claim for the unexplained metadata recovery
 failure: it still requires driver-level diagnosis. SQL/Arrow semantics, managed
