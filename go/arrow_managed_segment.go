@@ -442,13 +442,16 @@ func (s *store) buildArrowSegmentProjection(ctx context.Context, meta *tableMeta
 }
 
 // Use actual compact dictionary sizes and a per-row bound for wide text.
+// Arrow stores one validity bit per row per column. Keep a fixed allowance
+// for rounding and padding the individual IPC buffers.
 func (p *arrowProjectionBuffer) automaticPageRows() int {
 	rowBytes, headerBytes := 0, 8192
 	for _, column := range p.columns {
+		headerBytes += 64
 		switch column.meta.Type.Kind {
 		case KindString:
-			rowBytes += 5
-			headerBytes += 128
+			rowBytes += 4
+			headerBytes += 128 + 4 // Dictionary message and final string offset.
 			if column.wideText {
 				rowBytes += column.textWidth + 4
 			} else {
@@ -457,12 +460,13 @@ func (p *arrowProjectionBuffer) automaticPageRows() int {
 				}
 			}
 		case KindDecimal:
-			rowBytes += 17
+			rowBytes += 16
 		default:
-			rowBytes += 9
+			rowBytes += 8
 		}
 	}
-	return min(arrowManagedSegmentRows, (arrowManagedSegmentBytes-headerBytes)/rowBytes)
+	rowBits := 8*rowBytes + len(p.columns)
+	return min(arrowManagedSegmentRows, 8*(arrowManagedSegmentBytes-headerBytes)/rowBits)
 }
 
 func (s *store) readArrowProjection(ctx context.Context, buffer *arrowProjectionBuffer) error {

@@ -210,6 +210,62 @@ func TestArrowManagedSegmentAboveLegacyPageLimit(t *testing.T) {
 	}
 }
 
+func TestAutomaticArrowProjectionPacksBitmapsWithinPageLimit(t *testing.T) {
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "")
+	s := &store{client: &directRedisClient{segmentReduce: true, segmentProjectionWide: true}}
+	decimal := ColType{Kind: KindDecimal, Precision: 24, Scale: 2}
+	columns := []columnMeta{{Name: "day", Type: typeDate}, {Name: "amount", Type: decimal}}
+	for i := range 11 {
+		columns = append(columns, columnMeta{Name: fmt.Sprintf("number_%02d", i), Type: typeInt64})
+	}
+	for i := range 3 {
+		columns = append(columns, columnMeta{Name: fmt.Sprintf("label_%02d", i), Type: typeString})
+	}
+	for _, wide := range []bool{false, true} {
+		t.Run(fmt.Sprintf("wide_text_%t", wide), func(t *testing.T) {
+			meta := &tableMeta{Schema: "public", Name: "fact", Columns: columns}
+			projection, err := s.newIngestArrowProjection(meta)
+			if err != nil || projection == nil {
+				t.Fatalf("build projection: %v", err)
+			}
+			rows := make([][]Value, arrowManagedSegmentRows)
+			for i := range rows {
+				row := make([]Value, len(columns))
+				label := "short"
+				if wide {
+					label = fmt.Sprintf("%0*d", arrowSegmentWideStringBytes, i)
+				}
+				for j, col := range columns {
+					switch {
+					case (i+j)%64 == 0:
+						row[j] = nullValue(col.Type)
+					case col.Type.Kind == KindString:
+						row[j] = stringValue(label)
+					case col.Type.Kind == KindDecimal:
+						row[j] = decimalValue(big.NewInt(int64(i)), 24, 2)
+					default:
+						row[j] = intValue(col.Type, int64(i))
+					}
+				}
+				rows[i] = row
+			}
+			projection.capture(rows)
+			got := projection.automaticPageRows()
+			if got <= 0 || !wide && got != arrowManagedSegmentRows || wide && got >= arrowManagedSegmentRows {
+				t.Fatalf("unexpected page size: %d", got)
+			}
+			order := make([]int, got)
+			for i := range order {
+				order[i] = i
+			}
+			payload, bounds, err := projection.encodePage(projection.schema(), order)
+			if err != nil || len(payload) > arrowManagedSegmentBytes || bounds.Rows != got {
+				t.Fatalf("encoded page: %d bytes, %d rows, %v", len(payload), bounds.Rows, err)
+			}
+		})
+	}
+}
+
 func TestArrowProjectionDictionaryPreservesNullAndEmptyText(t *testing.T) {
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.fact:day,key,label")
 	s := &store{client: &directRedisClient{segmentReduce: true, segmentGroup: true}}
