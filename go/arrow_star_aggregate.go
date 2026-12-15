@@ -171,6 +171,17 @@ func (e *executor) arrowStarAggregate(ctx context.Context, plan *selectPlan, wp 
 	return e.arrowPreparedStarAggregate(ctx, plan, lowered, aggs, params, false)
 }
 
+// Bind before streamJoinPrepared performs any dimension reads.
+func bindPreparedStarAggregate(plan *selectPlan, residual Expr, aggs []*Func, env *evalEnv, advanced bool) (arrowFixedBinding, bool) {
+	// New DISTINCT admission must not load dimensions only to discover that
+	// the fact callback cannot encode an unlowered membership/subquery.
+	// Existing compact anti consumers handle these shapes later.
+	if slices.ContainsFunc(aggs, func(f *Func) bool { return f.Distinct }) && containsSubquery(residual) {
+		return arrowFixedBinding{}, false
+	}
+	return bindArrowFixedPlan(plan, wherePlan{}, aggs, env, advanced, false)
+}
+
 func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value, segmentOnly bool) ([]aggGroup, bool, error) {
 	if wp.none || len(plan.outerAggs) != 0 || len(aggs) == 0 || plan.meta.join == nil {
 		return nil, false, nil
@@ -193,7 +204,7 @@ func (e *executor) arrowPreparedStarAggregate(ctx context.Context, plan *selectP
 	types := plan.meta.types()
 	env := e.newEnv(ctx, types, params)
 	allowAdvanced := !segmentOnly && allowSegment && e.advancedSegmentStarAvailable()
-	binding, ok := bindArrowFixedPlan(plan, wherePlan{}, aggs, env, allowAdvanced, false)
+	binding, ok := bindPreparedStarAggregate(plan, residual, aggs, env, allowAdvanced)
 	if !ok {
 		return nil, false, nil
 	}

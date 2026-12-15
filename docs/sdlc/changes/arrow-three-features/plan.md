@@ -53,3 +53,10 @@ existing capability position 36 is retained; the four new probes use positions
 Typed HASH export takes precedence over the wide binary alias, preserving main's
 fastest path and avoiding a misleading wide-request metric on typed frames.
 The companion module PR reuses main's shared streaming reader for HMGET.WIDE.
+
+Conflict follow-up: main PR #1162 added exact DISTINCT after typed HASH export.
+The merge preserves typed HASH at position 36 and exact DISTINCT at position 37;
+wide HASH, typed insert, guarded typed insert and top-K now occupy positions
+38–41. A 64-mask matrix exercises all six capabilities across nine full/truncated
+reply lengths and verifies the complete request order. Frozen benchmark source
+inventories are unchanged.
