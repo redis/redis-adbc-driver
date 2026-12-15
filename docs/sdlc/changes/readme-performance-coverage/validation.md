@@ -38,3 +38,13 @@ Moved the larger Arrow batch study into `benchmarks/larger-arrow-batches.md`,
 retaining a short README link and its existing anchor. Checked table preservation
 across both files, relative links, details blocks and diff whitespace. No new
 measurements or code changes.
+
+
+## OLAP and bulk-ingestion scope
+
+Moved both OLTP sections and their coverage rows to `benchmarks/oltp.md` with a
+README link and compatibility anchors. Updated AGENTS.md to focus README
+comparisons on OLAP SSB/TPC-DS/TPC-H and bulk ingestion. Preserved existing
+point-read values, unmeasured insert status and actual Software/QPF/environment
+labels. Checked table preservation across files, local links/anchors, scope and
+whitespace. Documentation only; no new timings.

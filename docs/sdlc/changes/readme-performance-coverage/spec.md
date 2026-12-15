@@ -13,3 +13,12 @@ linked from the README, with working relative evidence links.
 
 Keep the larger Arrow batch study and its configuration/latency tradeoffs in a
 separate Markdown report linked from the bulk-ingestion section.
+
+
+## Revised README scope
+
+The latest user instruction narrows README performance to OLAP (SSB, TPC-DS,
+TPC-H) and bulk ingestion, comparing the five paths with explicit evidence gaps.
+Move OLTP inserts and point reads, including their coverage rows and actual test
+conditions, into `benchmarks/oltp.md` and link it from the README. This supersedes
+the original requirement to display OLTP results in the README itself.

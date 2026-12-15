@@ -239,9 +239,9 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-Performance depends on the workload and table mode. The comparisons below cover
-**live, unmanaged and managed Arrow**, a **native Redis client**, and
-**PostgreSQL**. The coverage table shows which paths have measured results.
+This section focuses on **OLAP and bulk ingestion**, comparing live, unmanaged
+and managed Arrow with a native Redis client and PostgreSQL. The coverage table
+shows measured paths and missing comparisons.
 
 The studies used task-exclusive ARM64 EC2 `m7g.2xlarge` hosts and Redis Software
 8.8.0 RAM with active, verified **4× QPF**. PostgreSQL comparisons used 18.7.
@@ -251,48 +251,20 @@ study; the linked reports preserve full samples and validation.
 
 | Workload | Live Arrow | Unmanaged Arrow | Managed Arrow | Native Redis client | PostgreSQL |
 |---|---|---|---|---|---|
-| [OLTP inserts](#oltp-inserts), individual transactions | Not measured | Not measured | Not measured | Not measured | Not measured |
-| [OLTP point reads](#oltp-point-reads) | Measured | Measured | Measured | HMGET | Prepared/unprepared |
 | [OLAP SSB](#olap-sql-ssb-tpc-ds-and-tpc-h), SF 0.1 | Not measured | Not measured | Measured | Not measured | Measured |
 | [OLAP TPC-DS](#olap-sql-ssb-tpc-ds-and-tpc-h), SF 0.1 | Not measured | Not measured | Measured | Not measured | Measured |
 | [OLAP TPC-H](#olap-sql-ssb-tpc-ds-and-tpc-h), SF 0.1 | Not measured | Not measured | Measured | Not measured | Measured |
 | [Bulk ingestion](#bulk-ingestion) | Measured | Historical only | Historical only | HSET, with/without MULTI/EXEC | COPY |
 
+<a id="oltp-inserts"></a>
+<a id="oltp-point-reads"></a>
+
+For individual insert transactions and point-read latency, see the separate
+[OLTP report](benchmarks/oltp.md).
+
 “Historical only” means the December 8 ingestion study, which used different
 persistence settings between engines. The later matched-durability ingestion
 comparison covers live Arrow, native Redis clients and PostgreSQL.
-
-### OLTP inserts
-
-Individual insert transactions are **not measured** across these five paths.
-The available batched append and COPY comparisons appear under
-[bulk ingestion](#bulk-ingestion).
-
-### OLTP point reads
-
-For warm three-field lookups, the native Redis client had the lowest latency.
-ADBC includes SQL execution and a complete typed fetch; native `HMGET` returns
-the requested HASH fields directly.
-
-| Direct request path | p50 (µs) | p95 (µs) |
-|---|---:|---:|
-| Redis Arrow ADBC, live | 430.2 | 609.9 |
-| Redis Arrow ADBC, managed | 498.8 | 646.9 |
-| Redis Arrow ADBC, unmanaged | 527.0 | 684.7 |
-| Redis `HMGET` (redis-py 8.2.0 + hiredis 3.5.0) | 52.4 | 67.2 |
-| PostgreSQL prepared (psycopg 3.3.9) | 62.1 | 77.9 |
-| PostgreSQL unprepared (psycopg 3.3.9) | 87.1 | 108.4 |
-
-The December 14 study pooled **6,912 reads per path across 12 interleaved trials**
-on 1,000 rows, fetching two integers and a string and checking every value.
-PostgreSQL used a primary-key index scan. Clients used plain TCP on the same
-Docker bridge, with separate four-CPU sets for clients and servers.
-
-Live Arrow retained its registration guard and Search index check.
-Managed/unmanaged Arrow used experimental builds returning IPC inside the atomic
-snapshot read; receipts and shard counters verified execution.
-[Methodology and reproduction](benchmarks/table-modes/oltp-point-latency.md#reproduce) ·
-[Earlier local proxy control](https://github.com/redis/redis-adbc-driver/blob/f043fa095c1ed67348b21122acc7023667157bc6/README.md#oltp-point-reads).
 
 <a id="olap-sql-on-managed-tables"></a>
 
