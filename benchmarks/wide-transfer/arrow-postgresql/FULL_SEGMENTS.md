@@ -3,7 +3,9 @@
 December 15, 2026 follow-up to [typed filters and covered ordered output](SEGMENTS.md).
 The earlier driver PR #1166 and module PR #102 are merged. This follow-up extends
 coverage to the **complete 100,000 × 105-column fixture**, including its 12 timestamp
-columns, while preserving the driver's insertion order.
+columns, while preserving the driver's insertion order. Draft follow-ups:
+[driver #1168](https://github.com/redis/redis-adbc-driver/pull/1168) and
+[module #103](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/103).
 
 ## Matched full-process results
 
