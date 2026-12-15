@@ -65,7 +65,13 @@ read optimizations.
 ## Managed module compute
 
 The `fastest` profile selects eligible native joins, grouped reductions, and
-HASH filters. On a definite optional HASH filter refusal, the driver reads the
+HASH filters. Eligible grouped SUM joins with a positive uncorrelated integer
+membership predicate automatically use V18 when the module advertises it and
+the pinned RHS projection fits the existing limits. Neither
+`REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP=1` nor
+`REDIS_ARROW_NATIVE_GROUP_MEMBERSHIP=1` is required. Explicit `0` overrides still
+disable the corresponding optimization, and unsupported inputs retain the
+existing execution path. On a definite optional HASH filter refusal, the driver reads the
 same pinned snapshot page and applies the SQL checks in the driver. Set
 `adbc.redis.arrow_compute=true` to explicitly request the full module compute
 path, including streaming typed HASH reads, alongside the Arrow database
