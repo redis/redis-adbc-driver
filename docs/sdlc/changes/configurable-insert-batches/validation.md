@@ -50,3 +50,17 @@ strict TLS, exclusive fixtures and private artifacts); intent/evidence (automati
 fastest defaults, admitted/excluded results and complete provenance). No actionable
 findings remain from this review. Seven samples per cell and a single outstanding
 canary GET limit statistical/tail generalization.
+
+## Post-pull integration checks
+
+Rebased the driver onto main `1b71d26e` and the companion module onto main
+`e7fcf9d`. Preserved the upstream full-width segment capability at optional reply
+46 and appended insert-limit discovery at reply 47 (zero based). The expanded
+independence test checks all 32 presence combinations and truncated replies.
+Local unit-only Go tests (`env -u REDIS_URI -u REDIS_SNAPSHOT_URI go test -count=1
+-p 1 ./...`), focused capability tests and `go vet ./...` passed. Redis integration
+coverage is the earlier verified Software campaign, not a post-rebase rerun.
+The rebased module's local `cargo test --locked` passed 143 tests, with eight
+ignored. The offline benchmark audit passed unchanged. Benchmark results remain
+pinned to the archived measured sources; these integration checks do not relabel
+the EC2 timings as measurements of the rebased sources.
