@@ -5,6 +5,7 @@ package redis
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/apache/arrow-go/v18/arrow"
@@ -59,5 +60,27 @@ func TestTypedArrowAgainstGeneric(t *testing.T) {
 				t.Fatalf("typed/generic differ: %v / %v", x, y)
 			}
 		})
+	}
+}
+
+func TestStoredBinaryDecodeMatchesStoredDecode(t *testing.T) {
+	for _, typ := range []ColType{typeBool, typeInt16, typeInt32, typeInt64, typeDate, timeType(arrow.Microsecond), typeTimestamp} {
+		c := columnMeta{Type: typ}
+		decode := bindStoredBinaryDecode(c)
+		if decode == nil {
+			t.Fatalf("missing numeric binding for %v", typ)
+		}
+		for _, raw := range []string{"", "0", "1", "-1", "32768", "2147483648", "9007199254740993", "9223372036854775807", "-9223372036854775808", "9223372036854775808", "1.5", "1e2", "NaN", "bad", string([]byte{'1', 0, '2'})} {
+			got, err := decode([]byte(raw))
+			want, wantErr := bindStoredDecode(c)(raw)
+			if fmt.Sprint(err) != fmt.Sprint(wantErr) || err == nil && !reflect.DeepEqual(got, want) {
+				t.Fatalf("%v %q: got %v / %v, want %v / %v", typ, raw, got, err, want, wantErr)
+			}
+		}
+	}
+	for _, c := range []columnMeta{{Type: typeString}, {Type: typeBinary}, {Type: typeInt64, Encoding: "text"}} {
+		if bindStoredBinaryDecode(c) != nil {
+			t.Fatalf("unexpected scalar binding for %v", c)
+		}
 	}
 }

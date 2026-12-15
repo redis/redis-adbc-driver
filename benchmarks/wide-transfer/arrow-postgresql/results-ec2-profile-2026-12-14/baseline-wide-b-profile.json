@@ -1,0 +1,90 @@
+{
+  "phase": "baseline",
+  "client_cpu_set": "4-7",
+  "GOMAXPROCS": 4,
+  "profile_binary_sha256": "70e4cf33171576d5653977e0bf0e64ba17267572b1179d423a767bb1ce0f35c8",
+  "boundary": "Five read-only Go execute/full-fetch/release diagnostics, outside primary clocks. CPU/allocation profile includes test-process setup. Not timed Python IPC exports.",
+  "samples": [
+    {
+      "repeat": 0,
+      "seconds": 2.662141322,
+      "allocated_bytes": 994370504,
+      "allocations": 22897880,
+      "metrics": {
+        "rows": 100000,
+        "columnar_pages": 0,
+        "ipc_bytes": 168685048,
+        "hmget_pages": 391,
+        "wire_batches": 49,
+        "request_ns": 259847832,
+        "decode_ns": 1714264774
+      }
+    },
+    {
+      "repeat": 1,
+      "seconds": 2.654846351,
+      "allocated_bytes": 993918128,
+      "allocations": 22894938,
+      "metrics": {
+        "rows": 100000,
+        "columnar_pages": 0,
+        "ipc_bytes": 168685048,
+        "hmget_pages": 391,
+        "wire_batches": 49,
+        "request_ns": 254552868,
+        "decode_ns": 1716773995
+      }
+    },
+    {
+      "repeat": 2,
+      "seconds": 2.644052111,
+      "allocated_bytes": 993904408,
+      "allocations": 22894861,
+      "metrics": {
+        "rows": 100000,
+        "columnar_pages": 0,
+        "ipc_bytes": 168685048,
+        "hmget_pages": 391,
+        "wire_batches": 49,
+        "request_ns": 257891622,
+        "decode_ns": 1717613923
+      }
+    },
+    {
+      "repeat": 3,
+      "seconds": 2.652412909,
+      "allocated_bytes": 993936864,
+      "allocations": 22895307,
+      "metrics": {
+        "rows": 100000,
+        "columnar_pages": 0,
+        "ipc_bytes": 168685048,
+        "hmget_pages": 391,
+        "wire_batches": 49,
+        "request_ns": 259896754,
+        "decode_ns": 1737339586
+      }
+    },
+    {
+      "repeat": 4,
+      "seconds": 2.669176164,
+      "allocated_bytes": 993885728,
+      "allocations": 22895275,
+      "metrics": {
+        "rows": 100000,
+        "columnar_pages": 0,
+        "ipc_bytes": 168685048,
+        "hmget_pages": 391,
+        "wire_batches": 49,
+        "request_ns": 257476735,
+        "decode_ns": 1732116663
+      }
+    }
+  ],
+  "median_allocated_bytes": 993918128,
+  "median_allocations": 22895275,
+  "median_diagnostic_seconds": 2.654846351,
+  "diagnostic_source_sha256": "a856f92d2375dbdf8d4ae8334eb8cce0ec6a956a1c5fc683ace777c9d8d4c542",
+  "cpu_top": "File: profile.test\nBuild ID: 15869a92a83101b06f85f309542105ae779ffe20\nType: cpu\nTime: 2026-12-15 04:54:37 UTC\nDuration: 13.30s, Total samples = 16.18s (121.70%)\nShowing nodes accounting for 11.83s, 73.11% of 16.18s total\nDropped 360 nodes (cum <= 0.08s)\nShowing top 30 nodes out of 181\n      flat  flat%   sum%        cum   cum%\n     1.84s 11.37% 11.37%      2.21s 13.66%  runtime.tryDeferToSpanScan\n     1.79s 11.06% 22.44%      4.97s 30.72%  github.com/adbc-drivers/redis/go.(*streamReader).appendDecodedArrow\n     1.04s  6.43% 28.86%      3.27s 20.21%  github.com/adbc-drivers/redis/go.(*scanProjection).decodeHashProjection\n     0.59s  3.65% 32.51%      0.59s  3.65%  internal/strconv.ParseUint\n     0.56s  3.46% 35.97%      0.56s  3.46%  github.com/adbc-drivers/redis/go.hashProjectionRow.value\n     0.43s  2.66% 38.63%      1.33s  8.22%  runtime.scanObjectsSmall\n     0.42s  2.60% 41.22%      0.78s  4.82%  runtime.mallocgcSmallScanNoHeaderSC2\n     0.41s  2.53% 43.76%      1.27s  7.85%  github.com/adbc-drivers/redis/go.bindStoredDecode.func1\n     0.35s  2.16% 45.92%      0.35s  2.16%  internal/runtime/syscall/linux.Syscall6\n     0.33s  2.04% 47.96%      0.33s  2.04%  github.com/apache/arrow-go/v18/arrow/array.(*Binary).Value (inline)\n     0.32s  1.98% 49.94%      0.32s  1.98%  runtime.memmove\n     0.27s  1.67% 51.61%      0.54s  3.34%  github.com/adbc-drivers/redis/go.coerceIn\n     0.25s  1.55% 53.15%      1.02s  6.30%  github.com/adbc-drivers/redis/go.bindArrowColumn.func1\n     0.25s  1.55% 54.70%      0.35s  2.16%  github.com/adbc-drivers/redis/go.bindArrowColumn.func2\n     0.24s  1.48% 56.18%      0.49s  3.03%  runtime.mallocgcTinySC2\n     0.23s  1.42% 57.60%      0.23s  1.42%  crypto/internal/fips140/aes/gcm.gcmAesDec\n     0.23s  1.42% 59.02%      0.77s  4.76%  github.com/adbc-drivers/redis/go.Coerce\n     0.23s  1.42% 60.44%      0.24s  1.48%  runtime.(*spanInlineMarkBits).tryAcquire\n     0.22s  1.36% 61.80%      1.82s 11.25%  runtime.scanObject\n     0.22s  1.36% 63.16%      0.29s  1.79%  runtime.typePointers.next\n     0.21s  1.30% 64.46%      0.21s  1.30%  github.com/apache/arrow-go/v18/arrow/bitutil.SetBit (inline)\n     0.21s  1.30% 65.76%      0.21s  1.30%  runtime.markBits.setMarked (inline)\n     0.20s  1.24% 67.00%      0.20s  1.24%  github.com/adbc-drivers/redis/go.intValue (inline)\n     0.18s  1.11% 68.11%      0.77s  4.76%  internal/strconv.ParseInt\n     0.15s  0.93% 69.04%      1.66s 10.26%  github.com/adbc-drivers/redis/go.bindArrowColumn.func15\n     0.15s  0.93% 69.96%      0.31s  1.92%  github.com/apache/arrow-go/v18/arrow/array.(*BinaryBuilder).appendNextOffset\n     0.14s  0.87% 70.83%      0.94s  5.81%  runtime.convTstring\n     0.13s   0.8% 71.63%      0.13s   0.8%  internal/runtime/atomic.(*Uint64).Add (inline)\n     0.12s  0.74% 72.37%      0.12s  0.74%  github.com/adbc-drivers/redis/go.bindArrowColumn.func3\n     0.12s  0.74% 73.11%      2.31s 14.28%  github.com/adbc-drivers/redis/go.materializeArrowHashRows\n",
+  "sampled_allocation_space_top": "File: profile.test\nBuild ID: 15869a92a83101b06f85f309542105ae779ffe20\nType: alloc_space\nTime: 2026-12-15 04:54:51 UTC\nShowing nodes accounting for 4711.07MB, 97.64% of 4825.01MB total\nDropped 175 nodes (cum <= 24.13MB)\nShowing top 20 nodes out of 103\n      flat  flat%   sum%        cum   cum%\n    2363MB 48.97% 48.97%     2363MB 48.97%  github.com/adbc-drivers/redis/go.materializeArrowHashRows\n 1870.45MB 38.77% 87.74%  1870.45MB 38.77%  github.com/apache/arrow-go/v18/arrow/memory.(*GoAllocator).Allocate\n   79.51MB  1.65% 89.39%   115.01MB  2.38%  github.com/adbc-drivers/redis/go.snapshotRowPrefix\n   63.55MB  1.32% 90.70%   164.63MB  3.41%  github.com/adbc-drivers/redis/go.(*snapshotDeltaScan).nextDirectoryKeys\n   56.51MB  1.17% 91.88%  1034.49MB 21.44%  github.com/adbc-drivers/redis/go.readArrowHashSelection\n   49.51MB  1.03% 92.90%    49.51MB  1.03%  github.com/adbc-drivers/redis/go.snapshotKeyPair (inline)\n   45.64MB  0.95% 93.85%    45.64MB  0.95%  github.com/adbc-drivers/redis/go.(*directReplyReader).reply\n      40MB  0.83% 94.68%       40MB  0.83%  github.com/apache/arrow-go/v18/arrow/memory.SliceBuffer (inline)\n   28.50MB  0.59% 95.27%    35.50MB  0.74%  github.com/adbc-drivers/redis/go.escapeKeyPart\n   22.66MB  0.47% 95.74%    55.91MB  1.16%  github.com/apache/arrow-go/v18/arrow/ipc.schemaFromFB\n   22.65MB  0.47% 96.21%   813.94MB 16.87%  github.com/apache/arrow-go/v18/arrow/ipc.(*messageReader).Message\n   20.69MB  0.43% 96.64%    32.25MB  0.67%  github.com/apache/arrow-go/v18/arrow.NewSchemaWithEndian\n   13.51MB  0.28% 96.92%    93.52MB  1.94%  github.com/apache/arrow-go/v18/arrow/ipc.newRecordBatch\n   11.96MB  0.25% 97.16%  3547.42MB 73.52%  github.com/adbc-drivers/redis/go.(*store).fetchRowSlices\n   10.42MB  0.22% 97.38%  3420.45MB 70.89%  github.com/adbc-drivers/redis/go.(*connectionImpl).fetchArrowHashValues\n    8.51MB  0.18% 97.56%  1096.18MB 22.72%  github.com/adbc-drivers/redis/go.(*scanIter).consumeSnapshotHashValues\n    2.50MB 0.052% 97.61%  3410.04MB 70.67%  github.com/adbc-drivers/redis/go.(*connectionImpl).fetchArrowHashPages\n       1MB 0.021% 97.63%    64.94MB  1.35%  github.com/apache/arrow-go/v18/arrow/ipc.NewReader\n    0.50MB  0.01% 97.64%  1096.68MB 22.73%  github.com/adbc-drivers/redis/go.(*streamReader).fillArrow\n         0     0% 97.64%  3420.45MB 70.89%  github.com/adbc-drivers/redis/go.(*arrowHashWindow).fetch\n"
+}

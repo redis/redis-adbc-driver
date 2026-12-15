@@ -1,0 +1,8 @@
+{
+  "driver_revision": "c775ae2fe23e781478a9341f42113560e13fc335",
+  "test": "TestSQLArrowWideProjectionKeepsColumnarPages",
+  "test_sha256": "1ae80b70a5ae4e0be68b2b5e2b58036c765052e21c31f35570dfa3e8eeb1b22e",
+  "result": "failed as expected before correction",
+  "failure": "wide Arrow projection materializes row replies through prefetch",
+  "redis_software_4x_qpf_verified": true
+}
