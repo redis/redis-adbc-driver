@@ -12,3 +12,13 @@ prerequisite and retain the prior grouped join capability checks. Run the full
 unit-only suite, vet, formatting and whitespace checks.
 
 See [intent](intent.md) and [plan and evidence](plan.md).
+
+## Fastest profile
+
+With both grouped membership environment overrides absent, an eligible fastest
+statement automatically selects V18 on a capable module. Standard retains its
+prior default, and explicit zero overrides remain respected. Keep the existing
+native capability, immutable projection, shape and resource-limit checks.
+The external V18 integration regression must exercise the fastest profile with
+both overrides empty, retaining its explicit-disable control and exact row and
+activation-metric assertions. It must not explicitly enable either gate.
