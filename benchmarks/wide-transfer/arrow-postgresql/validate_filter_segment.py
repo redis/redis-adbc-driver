@@ -100,6 +100,33 @@ def main():
         for bad in [dict(plan, offset=3), dict(plan, rows=4097), dict(plan, fields=['n', 'n']), dict(plan, fields=['missing']), dict(plan, unexpected=True)]:
             fails('ARROW.SEGMENT.PROJECT', segment, json.dumps(bad))
         checks.append({'segment_exact_int64_dictionary_nul_null_slice_order_bounds': True})
+        wide_key, restored_key = segment + '-wide', segment + '-restored'
+        try:
+            for width in (105, 128):
+                arrays = [pa.array([9007199254740993, None, -7], type=pa.int64()).cast(pa.timestamp(unit, tz=tz))
+                          for unit, tz in ([('s', None), ('ms', 'UTC'), ('us', 'America/Los_Angeles'), ('ns', 'UTC')] * 32)[:width]]
+                wide = pa.Table.from_arrays(arrays, names=[f'c{i}' for i in range(width)])
+                sink = pa.BufferOutputStream()
+                with pa.ipc.new_stream(sink, wide.schema) as writer: writer.write_table(wide)
+                payload = sink.getvalue().to_pybytes()
+                fails('ARROW.SEGMENT.PUT.V2', wide_key, payload)
+                assert client.execute_command('ARROW.SEGMENT.PUT.V3', wide_key, payload) == 3
+                wide_plan = {'fields': list(reversed(wide.column_names)), 'offset': 1, 'rows': 2}
+                expected_wide = wide.select(wide_plan['fields']).slice(1, 2)
+                assert query('ARROW.SEGMENT.PROJECT', wide_key, json.dumps(wide_plan)).equals(expected_wide)
+                # Exercise the actual native RDB save/load callbacks, not just IPC export.
+                dump = client.dump(wide_key)
+                client.restore(restored_key, 0, dump)
+                assert query('ARROW.SEGMENT.PROJECT', restored_key, json.dumps(wide_plan)).equals(expected_wide)
+                client.delete(wide_key, restored_key)
+                checks.append({'wide_segment_fields': width, 'timestamp_units_timezones_exact_null_slice_rdb_roundtrip': True})
+            oversized = pa.Table.from_arrays([pa.array([1], pa.int64())] * 129, names=[f'c{i}' for i in range(129)])
+            sink = pa.BufferOutputStream()
+            with pa.ipc.new_stream(sink, oversized.schema) as writer: writer.write_table(oversized)
+            fails('ARROW.SEGMENT.PUT.V3', wide_key, sink.getvalue().to_pybytes())
+            checks.append({'v3_129_fields_refused': True})
+        finally:
+            client.delete(wide_key, restored_key)
         api = requests.Session()
         api.auth = ('admin@example.com', cfg['credentials']['admin'])
         api.verify = False  # disposable management plane; data TLS stays verified
