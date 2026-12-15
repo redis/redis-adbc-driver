@@ -20,3 +20,12 @@ details. Preserved every table row, source link, numerical result and prior
 workload anchor. Checked local README links, anchors, balanced details blocks,
 unchanged content outside performance, and diff whitespace. Documentation only;
 no benchmark or code tests were rerun for this editorial update.
+
+
+## Supplementary report extraction
+
+Moved wide exports, earlier export campaigns and Arrow operator diagnostics to
+`benchmarks/supplementary-measurements.md`. The README retains a short link and
+compatibility anchors. Rebased relative evidence links for the new location;
+preserved all numerical table rows across both files. Verified local file links,
+anchors, balanced details blocks and diff whitespace. Documentation only.
