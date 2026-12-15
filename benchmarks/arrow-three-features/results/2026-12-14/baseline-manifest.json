@@ -1,0 +1,10 @@
+{
+  "driver_parent": "3538ccb4a54e6349f726308f52379b886e68ebe8",
+  "driver_patch_sha256": "c7295666178bfd7438a2bfa0bc26e1722ef45ccd082688b369def2d7cd0dfdf5",
+  "driver_extra_sources": {
+    "go/source_insert_transaction_test.go": "09202f0aeceeac9504880862533a5aecf1a6f1874e68dbb3a7a3d2b7a8f773d6",
+    "go/source_insert_transaction_integration_test.go": "25d37bc74e01ef65e53043771904c7f1b2eff13ffb81c67f42a08ea34c0ac63e",
+    "go/source_insert_transaction_profile_test.go": "da68f5108892d0b29d77fcfa14a30cc1fb9941a76fcad28b6c09410f0286f2d8"
+  },
+  "module_parent": "d109dfbea6a12ff922a21add87cf27754fa74e1a"
+}

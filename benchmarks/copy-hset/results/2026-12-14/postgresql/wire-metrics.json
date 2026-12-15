@@ -1,0 +1,11 @@
+{
+  "rows": 10000,
+  "columns": 105,
+  "batch_rows": 128,
+  "scope": "Application data-request bytes only; excludes TLS, responses, setup and PostgreSQL COPY/control frame headers",
+  "fixture_sha256": "80861067806888dacc229e8c306b567b03c8acc75ee96150a40dcbe9acfb907b",
+  "hset_resp_bytes": 30996883,
+  "postgresql_copy_text_bytes": 13195734,
+  "hinsert_resp_bytes": 14829044,
+  "arrow_ingest_resp_bytes": 15739678
+}

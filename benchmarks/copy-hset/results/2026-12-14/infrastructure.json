@@ -1,0 +1,20 @@
+{
+  "task_exclusive_instances": 2,
+  "aws_tenancy": "default (shared AWS hardware)",
+  "instance_type": "m7g.2xlarge",
+  "architecture": "arm64",
+  "server_cpu_set": "0-3",
+  "server_memory_gib": 16,
+  "client_cpu_set": "4-7",
+  "client_memory_gib": 4,
+  "root_volume_gib_each": 100,
+  "root_volume_type": "gp3",
+  "root_volume_iops_each": 3000,
+  "root_volume_throughput_mib_s_each": 125,
+  "encrypted_roots": true,
+  "delete_on_termination": true,
+  "creation_tags_verified": true,
+  "shutdown_fallback_minutes": 180,
+  "policy_and_owner_values": "Kept private",
+  "instance_on_demand_usd_per_hour": 0.3264
+}

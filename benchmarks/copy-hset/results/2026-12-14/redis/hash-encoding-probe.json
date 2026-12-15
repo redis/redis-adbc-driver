@@ -1,0 +1,202 @@
+{
+  "scope": "Exploratory preencoded HINSERT layout control; one warmup and three measured runs per cell; memory figures describe one representative HASH, not total server memory",
+  "original_hash_max_listpack_entries": 512,
+  "fixture_sha256": "80861067806888dacc229e8c306b567b03c8acc75ee96150a40dcbe9acfb907b",
+  "preflight": {
+    "version": "8.8.0",
+    "data_persistence": "aof",
+    "aof_policy": "appendfsync-always",
+    "replication": false,
+    "shards_count": 1,
+    "query_performance_factor": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "search": {
+      "search-workers": 6
+    },
+    "sched_policy": "mnp",
+    "conns": 32,
+    "memory_size": 4294967296
+  },
+  "trials": [
+    {
+      "repeat": -1,
+      "warmup": true,
+      "indexed": false,
+      "hash_max_listpack_entries": 512,
+      "encoding": "listpack",
+      "ack_seconds": 1.029538443,
+      "ready_seconds": 1.029540891,
+      "representative_hash_bytes": 1759,
+      "validated": true
+    },
+    {
+      "repeat": -1,
+      "warmup": true,
+      "indexed": true,
+      "hash_max_listpack_entries": 512,
+      "encoding": "listpack",
+      "ack_seconds": 2.359025863,
+      "ready_seconds": 2.361822404,
+      "representative_hash_bytes": 1767,
+      "validated": true
+    },
+    {
+      "repeat": -1,
+      "warmup": true,
+      "indexed": false,
+      "hash_max_listpack_entries": 0,
+      "encoding": "hashtable",
+      "ack_seconds": 0.705671173,
+      "ready_seconds": 0.705672389,
+      "representative_hash_bytes": 5821,
+      "validated": true
+    },
+    {
+      "repeat": -1,
+      "warmup": true,
+      "indexed": true,
+      "hash_max_listpack_entries": 0,
+      "encoding": "hashtable",
+      "ack_seconds": 1.74289605,
+      "ready_seconds": 1.745614455,
+      "representative_hash_bytes": 5829,
+      "validated": true
+    },
+    {
+      "repeat": 0,
+      "warmup": false,
+      "indexed": false,
+      "hash_max_listpack_entries": 0,
+      "encoding": "hashtable",
+      "ack_seconds": 0.711907066,
+      "ready_seconds": 0.711908089,
+      "representative_hash_bytes": 5821,
+      "validated": true
+    },
+    {
+      "repeat": 0,
+      "warmup": false,
+      "indexed": true,
+      "hash_max_listpack_entries": 0,
+      "encoding": "hashtable",
+      "ack_seconds": 1.726946618,
+      "ready_seconds": 1.729662165,
+      "representative_hash_bytes": 5829,
+      "validated": true
+    },
+    {
+      "repeat": 0,
+      "warmup": false,
+      "indexed": false,
+      "hash_max_listpack_entries": 512,
+      "encoding": "listpack",
+      "ack_seconds": 1.036856101,
+      "ready_seconds": 1.036857321,
+      "representative_hash_bytes": 1759,
+      "validated": true
+    },
+    {
+      "repeat": 0,
+      "warmup": false,
+      "indexed": true,
+      "hash_max_listpack_entries": 512,
+      "encoding": "listpack",
+      "ack_seconds": 2.36978061,
+      "ready_seconds": 2.372461158,
+      "representative_hash_bytes": 1767,
+      "validated": true
+    },
+    {
+      "repeat": 1,
+      "warmup": false,
+      "indexed": false,
+      "hash_max_listpack_entries": 512,
+      "encoding": "listpack",
+      "ack_seconds": 1.025715808,
+      "ready_seconds": 1.02571699,
+      "representative_hash_bytes": 1759,
+      "validated": true
+    },
+    {
+      "repeat": 1,
+      "warmup": false,
+      "indexed": true,
+      "hash_max_listpack_entries": 512,
+      "encoding": "listpack",
+      "ack_seconds": 2.361820216,
+      "ready_seconds": 2.364533327,
+      "representative_hash_bytes": 1767,
+      "validated": true
+    },
+    {
+      "repeat": 1,
+      "warmup": false,
+      "indexed": false,
+      "hash_max_listpack_entries": 0,
+      "encoding": "hashtable",
+      "ack_seconds": 0.699750953,
+      "ready_seconds": 0.69975224,
+      "representative_hash_bytes": 5821,
+      "validated": true
+    },
+    {
+      "repeat": 1,
+      "warmup": false,
+      "indexed": true,
+      "hash_max_listpack_entries": 0,
+      "encoding": "hashtable",
+      "ack_seconds": 1.713612154,
+      "ready_seconds": 1.716331945,
+      "representative_hash_bytes": 5829,
+      "validated": true
+    },
+    {
+      "repeat": 2,
+      "warmup": false,
+      "indexed": false,
+      "hash_max_listpack_entries": 0,
+      "encoding": "hashtable",
+      "ack_seconds": 0.703983787,
+      "ready_seconds": 0.703984997,
+      "representative_hash_bytes": 5821,
+      "validated": true
+    },
+    {
+      "repeat": 2,
+      "warmup": false,
+      "indexed": true,
+      "hash_max_listpack_entries": 0,
+      "encoding": "hashtable",
+      "ack_seconds": 1.718934114,
+      "ready_seconds": 1.721697094,
+      "representative_hash_bytes": 5829,
+      "validated": true
+    },
+    {
+      "repeat": 2,
+      "warmup": false,
+      "indexed": false,
+      "hash_max_listpack_entries": 512,
+      "encoding": "listpack",
+      "ack_seconds": 1.03955344,
+      "ready_seconds": 1.03955432,
+      "representative_hash_bytes": 1759,
+      "validated": true
+    },
+    {
+      "repeat": 2,
+      "warmup": false,
+      "indexed": true,
+      "hash_max_listpack_entries": 512,
+      "encoding": "listpack",
+      "ack_seconds": 2.351170561,
+      "ready_seconds": 2.353863947,
+      "representative_hash_bytes": 1767,
+      "validated": true
+    }
+  ],
+  "original_parameter_restored": true,
+  "complete": true
+}

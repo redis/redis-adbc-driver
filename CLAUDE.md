@@ -39,6 +39,12 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.5).
 
 ## Architecture and invariants
 
+- Performance policy (user instruction, 2026-12-14): any feature shown by a
+  benchmark to make queries faster automatically belongs in the `fastest`
+  profile. Do not add a separate opt-in for such optimizations. Keep correctness,
+  routing and supported-environment checks; document measured tradeoffs and
+  retain `standard` as the previous-strategy control.
+
 - `go/pkg/` exposes the ADBC C boundary; `driver.go`, `database.go`,
   `connection.go`, `statement.go` implement handle lifecycle and options.
 - `sql.go`, `query.go`, `eval.go` implement SQL; `store.go` owns the HASH/index
