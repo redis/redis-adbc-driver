@@ -1,0 +1,10 @@
+{
+  "instance_type": "m7g.2xlarge",
+  "linux_shared_on_demand_usd_per_hour": 0.3264,
+  "source": "AWS Price List API",
+  "retrieved_at_utc": "2026-12-15T18:40:30.881051+00:00",
+  "scope": "Compute estimate only; excludes EBS, data transfer, tax and credits; not an invoice",
+  "aggregate_instance_hours_upper_bound": 1.8573682133333334,
+  "compute_estimate_usd_upper_bound": 0.6062449848320001,
+  "window": "EC2 launch through verified cleanup; conservative upper bound, not billed seconds"
+}

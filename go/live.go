@@ -705,7 +705,7 @@ func (s *store) liveExecutionStore(ctx context.Context) *store {
 	// The connection's mode carries over: live statements in Flex mode keep its
 	// plain-index planning (no TAG prefix queries), INKEYS size checks and
 	// Redis Function size ceiling.
-	return &store{client: s.redis(ctx), flex: s.flex, flexUndecided: s.flexUndecided, liveTables: true, liveExecution: true, standardArrowProfile: s.standardArrowProfile, liveResolve: func(c context.Context, schema string) (liveRef, bool, error) {
+	return &store{client: s.redis(ctx), flex: s.flex, flexUndecided: s.flexUndecided, liveTables: true, liveExecution: true, standardArrowProfile: s.standardArrowProfile, arrowInsertBatchRows: s.arrowInsertBatchRows, liveResolve: func(c context.Context, schema string) (liveRef, bool, error) {
 		return parent.liveSchemaRef(context.WithValue(c, snapshotContextKey{}, (*snapshotScope)(nil)), schema)
 	}}
 }

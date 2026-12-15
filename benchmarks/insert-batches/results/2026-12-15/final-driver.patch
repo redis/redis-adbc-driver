@@ -1,0 +1,879 @@
+diff --git a/go/arrow_insert_batch.go b/go/arrow_insert_batch.go
+new file mode 100644
+index 00000000..24749f7e
+--- /dev/null
++++ b/go/arrow_insert_batch.go
+@@ -0,0 +1,88 @@
++// Copyright (c) 2026 ADBC Drivers Contributors.
++// Licensed under the Apache License, Version 2.0.
++package redis
++
++import (
++	"context"
++	"strconv"
++	"strings"
++
++	"github.com/apache/arrow-adbc/go/adbc"
++)
++
++const arrowInsertLimitsCommand = "ARROW.HINSERT.LIMITS"
++const maxArrowInsertBatchRows = 8192
++const fastestArrowInsertBatchRows = 4096 // Two-host Software 4x QPF throughput/latency evidence: benchmarks/insert-batches.
++
++func parseArrowInsertBatchRows(value string) (int, error) {
++	if value == "auto" {
++		return 0, nil
++	}
++	n, err := strconv.Atoi(value)
++	if err != nil || n < 1 || n > maxArrowInsertBatchRows {
++		return 0, errorf(adbc.StatusInvalidArgument, "%s must be auto or 1 through %d", OptionStringArrowInsertBatchRows, maxArrowInsertBatchRows)
++	}
++	return n, nil
++}
++
++func arrowInsertBatchRowsName(rows int) string {
++	if rows == 0 {
++		return "auto"
++	}
++	return strconv.Itoa(rows)
++}
++
++func (s *store) requestedArrowInsertRows() int {
++	if s.arrowInsertBatchRows > 0 {
++		return s.arrowInsertBatchRows
++	}
++	if s.standardArrowProfile {
++		return packedHashRows
++	}
++	return fastestArrowInsertBatchRows
++}
++
++// Negotiate before any write. Old modules or an ACL-hidden optional capability
++// retain 128; transport failures/malformed replies stop instead of guessing.
++// The declared destination key routes this read to the write's owning shard.
++func (s *store) arrowInsertLimits(ctx context.Context, meta *tableMeta, key string, fields int, advertised bool) (int, int, error) {
++	rows := s.requestedArrowInsertRows()
++	if rows <= packedHashRows || !advertised {
++		return min(rows, packedHashRows), packedHashRequestBytes, nil
++	}
++	route, err := unmanagedRowContext(ctx, meta, []string{key})
++	if err != nil {
++		return 0, 0, err
++	}
++	reply, err := once(route, s.redis(route), arrowInsertLimitsCommand, key).Slice()
++	if err != nil {
++		if arrowInsertLimitsRefused(err) {
++			return min(rows, packedHashRows), packedHashRequestBytes, nil
++		}
++		return 0, 0, wrapRedis(transportContextError(ctx, err), "failed to read Arrow insert limits")
++	}
++	if len(reply) != 4 {
++		return 0, 0, errorf(adbc.StatusIO, "invalid Arrow insert limits reply")
++	}
++	version, vok := reply[0].(int64)
++	limit, lok := reply[1].(int64)
++	bytes, bok := reply[2].(int64)
++	cells, cok := reply[3].(int64)
++	if fields < 1 || fields > packedHashFields || !vok || !lok || !bok || !cok || cells < 16384 || cells > 65536 || version != 1 || limit < 128 || limit > maxArrowInsertBatchRows || bytes < 1 || bytes > packedHashRequestBytes {
++		return 0, 0, errorf(adbc.StatusIO, "invalid Arrow insert limits reply")
++	}
++	return min(rows, int(limit), int(cells)/fields), int(bytes), nil
++}
++
++func arrowInsertLimitsRefused(err error) bool {
++	native, ok := err.(interface {
++		error
++		RedisError()
++	})
++	if !ok {
++		return false
++	}
++	text := strings.ToLower(native.Error())
++	return strings.HasPrefix(text, "err unknown command 'arrow.hinsert.limits'") ||
++		strings.HasPrefix(text, "noperm ") && strings.HasSuffix(text, "'arrow.hinsert.limits' command")
++}
+diff --git a/go/arrow_insert_batch_integration_test.go b/go/arrow_insert_batch_integration_test.go
+new file mode 100644
+index 00000000..82d2d068
+--- /dev/null
++++ b/go/arrow_insert_batch_integration_test.go
+@@ -0,0 +1,218 @@
++// Copyright (c) 2026 ADBC Drivers Contributors.
++// Licensed under the Apache License, Version 2.0.
++package redis
++
++import (
++	"encoding/binary"
++	"fmt"
++	"os"
++	"strconv"
++	"strings"
++	"testing"
++
++	"github.com/apache/arrow-adbc/go/adbc"
++	"github.com/apache/arrow-go/v18/arrow"
++)
++
++func TestArrowInsertBatchConfig(t *testing.T) {
++	if os.Getenv("REDIS_ARROW_BATCH_TEST") != "1" {
++		t.Skip("requires exclusive Software 4x QPF fixture")
++	}
++	h, raw, _ := newSnapshotHarnessOptions(t, true, false, map[string]string{OptionStringBackend: "arrow", OptionStringFlex: "false"})
++	admin, err := newSoftwareACLs(t, h.ctx)
++	if err != nil {
++		t.Fatal(err)
++	}
++	limits, err := raw.Do(h.ctx, arrowInsertLimitsCommand, "{batch}:probe").Slice()
++	if err != nil || len(limits) != 4 {
++		t.Fatalf("limits %v %v", limits, err)
++	}
++	set := func(value int) {
++		t.Helper()
++		replies, err := admin.shards("CONFIG", "SET", "arrow.hash-insert-max-rows", strconv.Itoa(value))
++		if err != nil {
++			t.Fatal(err)
++		}
++		for _, r := range replies {
++			if r != "OK" {
++				t.Fatalf("configuration rejected: %s", r)
++			}
++		}
++	}
++	t.Cleanup(func() { set(int(limits[1].(int64))) })
++	set(256)
++	for _, value := range []string{"0", "127", "8193"} {
++		replies, err := admin.shards("CONFIG", "SET", "arrow.hash-insert-max-rows", value)
++		if err == nil {
++			for _, r := range replies {
++				if r == "OK" {
++					t.Fatalf("accepted invalid config %s", value)
++				}
++			}
++		}
++	}
++	const rows = 512
++	payload := []byte{1, 0, 1, 0, 1, 'n'}
++	keys := make([]any, rows)
++	for i := range rows {
++		v := strconv.FormatInt(9007199254740993+int64(i), 10)
++		payload = binary.BigEndian.AppendUint32(payload, uint32(len(v)))
++		payload = append(payload, v...)
++		keys[i] = fmt.Sprintf("{batch}:row:%d", i)
++	}
++	args := append([]any{packedHashInsert, payload}, keys...)
++	if err := raw.Do(h.ctx, args...).Err(); err == nil || !strings.Contains(err.Error(), "row limit exceeded") {
++		t.Fatalf("row ceiling not enforced: %v", err)
++	}
++	if raw.Exists(h.ctx, "{batch}:row:0", "{batch}:row:511").Val() != 0 {
++		t.Fatal("oversized request mutated rows")
++	}
++	set(1024)
++	r, err := raw.Do(h.ctx, args...).Slice()
++	if err != nil || r[0] != int64(rows) {
++		t.Fatalf("large packed insert: %v %v", r, err)
++	}
++	for i := range rows {
++		key := fmt.Sprintf("{batch}:row:%d", i)
++		if raw.HGet(h.ctx, key, "n").Val() != strconv.FormatInt(9007199254740993+int64(i), 10) {
++			t.Fatal("large integer changed")
++		}
++	}
++	// A complete large typed request must retain the guarded stop/partial outcome.
++	b := liveArrowRecord(t, []arrow.Field{{Name: "n", Type: arrow.PrimitiveTypes.Int64}}, func() [][]any {
++		v := make([][]any, rows)
++		for i := range v {
++			v[i] = []any{int64(9007199254740993 + i)}
++		}
++		return v
++	}()...)
++	p, ok := encodeTypedSource([]typedSourceColumn{{meta: columnMeta{Name: "n"}, values: b.Column(0), kind: 1}}, 0, rows, 1<<20)
++	if !ok {
++		t.Fatal("encode")
++	}
++	if err := raw.HSet(h.ctx, "{batch}:registry", "t", "current").Err(); err != nil {
++		t.Fatal(err)
++	}
++	typedKeys := make([]any, rows)
++	for i := range rows {
++		typedKeys[i] = fmt.Sprintf("{batch}:typed:%d", i)
++	}
++	raw.HSet(h.ctx, typedKeys[300].(string), "n", "preserve")
++	a := append([]any{arrowTypedInsertIfCommand, "stop", "t", "current", p, "{batch}:registry"}, typedKeys...)
++	r, err = raw.Do(h.ctx, a...).Slice()
++	if err != nil || r[0] != int64(300) || r[1] != "collision" || r[2] != int64(300) {
++		t.Fatalf("large partial outcome: %v %v", r, err)
++	}
++	if raw.Exists(h.ctx, typedKeys[299].(string)).Val() != 1 || raw.Exists(h.ctx, typedKeys[301].(string)).Val() != 0 || raw.HGet(h.ctx, typedKeys[300].(string), "n").Val() != "preserve" {
++		t.Fatal("partial boundary violated")
++	}
++	// Malformed/byte-heavy requests still reject before all mutation.
++	if raw.Do(h.ctx, arrowTypedInsertCommand, make([]byte, (1<<20)+1), "{batch}:oversize").Err() == nil || raw.Exists(h.ctx, "{batch}:oversize").Val() != 0 {
++		t.Fatal("byte guard failed")
++	}
++	// Exercise the advertised maximum on Software, beyond the live appender's
++	// separate 4096-row validation window. The 8193rd key must reject pre-write.
++	set(8192)
++	large := make([][]any, 8192)
++	largeKeys := make([]any, len(large))
++	for i := range large {
++		large[i] = []any{int64(9007199254740993 + i)}
++		largeKeys[i] = fmt.Sprintf("{batch}:maximum:%d", i)
++	}
++	largeRecord := liveArrowRecord(t, []arrow.Field{{Name: "n", Type: arrow.PrimitiveTypes.Int64}}, large...)
++	largePayload, fits := encodeTypedSource([]typedSourceColumn{{meta: columnMeta{Name: "n"}, values: largeRecord.Column(0), kind: 1}}, 0, len(large), 1<<20)
++	if !fits {
++		t.Fatal("maximum encode failed")
++	}
++	largeArgs := append([]any{arrowTypedInsertCommand, largePayload}, largeKeys...)
++	r, err = raw.Do(h.ctx, largeArgs...).Slice()
++	if err != nil || r[0] != int64(8192) {
++		t.Fatalf("maximum request: %v %v", r, err)
++	}
++	for i, key := range largeKeys {
++		if raw.HGet(h.ctx, key.(string), "n").Val() != strconv.FormatInt(9007199254740993+int64(i), 10) {
++			t.Fatal("maximum request changed an exact integer")
++		}
++	}
++	tooMany := []any{arrowTypedInsertCommand, largePayload}
++	for i := 0; i < 8193; i++ {
++		tooMany = append(tooMany, fmt.Sprintf("{batch}:excess:%d", i))
++	}
++	if err := raw.Do(h.ctx, tooMany...).Err(); err == nil || !strings.Contains(err.Error(), "row limit exceeded") {
++		t.Fatalf("8193 rows accepted: %v", err)
++	}
++	if raw.Exists(h.ctx, "{batch}:excess:0", "{batch}:excess:8192").Val() != 0 {
++		t.Fatal("over-limit command wrote a row")
++	}
++}
++
++func TestArrowInsertBatchDriverClampAndReduction(t *testing.T) {
++	if os.Getenv("REDIS_ARROW_BATCH_TEST") != "1" {
++		t.Skip("requires exclusive Software 4x QPF fixture")
++	}
++	for _, mode := range []string{"clamp", "reduce"} {
++		t.Run(mode, func(t *testing.T) {
++			h, raw, _ := newSnapshotHarnessOptions(t, true, false, map[string]string{OptionStringBackend: "arrow", OptionStringFlex: "false", OptionStringLiveTables: "true", OptionStringArrowInsertBatchRows: "1024"})
++			admin, err := newSoftwareACLs(t, h.ctx)
++			if err != nil {
++				t.Fatal(err)
++			}
++			old, err := raw.Do(h.ctx, arrowInsertLimitsCommand, "{source_profile}:probe").Slice()
++			if err != nil {
++				t.Fatal(err)
++			}
++			set := func(n int) {
++				t.Helper()
++				r, err := admin.shards("CONFIG", "SET", "arrow.hash-insert-max-rows", strconv.Itoa(n))
++				if err != nil {
++					t.Fatal(err)
++				}
++				for _, v := range r {
++					if v != "OK" {
++						t.Fatal(v)
++					}
++				}
++			}
++			t.Cleanup(func() { set(int(old[1].(int64))) })
++			set(512)
++			const prefix = "batch-driver:{source_profile}:"
++			f := &hashFixture{h: h, raw: raw, opts: retainedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}), prefix: prefix}
++			f.hset(prefix+"seed", "n", "0", "payload", "seed")
++			registerLive(t, h, h.ctx, f.opts, HashAdoptOptions{Prefix: prefix, Table: "batch_driver", Apply: true, Types: map[string]string{"n": "BIGINT"}})
++			values := make([][]any, 1536)
++			for i := range values {
++				values[i] = []any{fmt.Sprintf("%srow%d", prefix, i), int64(9007199254740993 + i), "a\x00z"}
++			}
++			st := liveArrowStatement(t, f, "batch_driver", adbc.OptionValueIngestModeAppend)
++			bindLiveArrow(t, f, st, liveArrowRecord(t, []arrow.Field{{Name: keyField, Type: arrow.BinaryTypes.String}, {Name: "n", Type: arrow.PrimitiveTypes.Int64}, {Name: "payload", Type: arrow.BinaryTypes.String}}, values...))
++			hook := &arrowThreeOutcomeHook{}
++			if mode == "reduce" {
++				hook.before = func(n int) {
++					if n == 2 {
++						set(128)
++					}
++				}
++			}
++			n, err := st.ExecuteUpdate(liveArrowExecution(t, f, st, hook))
++			want := int64(1536)
++			calls := 3
++			if mode == "reduce" {
++				want = 512
++				calls = 2
++			}
++			if n != want || hook.calls != calls || (err != nil) != (mode == "reduce") {
++				t.Fatalf("n=%d calls=%d err=%v", n, hook.calls, err)
++			}
++			for i := range values {
++				key := values[i][0].(string)
++				if i < int(want) {
++					if raw.HGet(h.ctx, key, "n").Val() != strconv.FormatInt(9007199254740993+int64(i), 10) {
++						t.Fatal("typed value changed")
++					}
++				} else if raw.Exists(h.ctx, key).Val() != 0 {
++					t.Fatal("unacknowledged tail replayed")
++				}
++			}
++		})
++	}
++}
+diff --git a/go/arrow_insert_batch_profile_test.go b/go/arrow_insert_batch_profile_test.go
+new file mode 100644
+index 00000000..bdbb66a3
+--- /dev/null
++++ b/go/arrow_insert_batch_profile_test.go
+@@ -0,0 +1,82 @@
++// Copyright (c) 2026 ADBC Drivers Contributors.
++// Licensed under the Apache License, Version 2.0.
++package redis
++
++import (
++	"fmt"
++	"testing"
++	"time"
++
++	goredis "github.com/redis/go-redis/v9"
++)
++
++type insertProbeSample struct {
++	start   int64
++	elapsed int64
++}
++type insertLatencyProbe struct {
++	stop, done chan struct{}
++	samples    []insertProbeSample
++	err        error
++	client     *goredis.Client
++}
++
++// A native GET must reach the shard; proxy-local PING would hide shard stalls.
++func startInsertLatencyProbe(t *testing.T, f *hashFixture) *insertLatencyProbe {
++	t.Helper()
++	client, ok := f.raw.(*goredis.Client)
++	if !ok {
++		t.Fatal("latency probe requires the single-endpoint Software fixture")
++	}
++	opts := *client.Options()
++	opts.MaxRetries = -1
++	p := &insertLatencyProbe{stop: make(chan struct{}), done: make(chan struct{}), client: goredis.NewClient(&opts)}
++	const key = "probe:{source_profile}:canary"
++	if err := p.client.Set(f.h.ctx, key, "ready", 0).Err(); err != nil {
++		t.Fatal(err)
++	}
++	if value, err := p.client.Get(f.h.ctx, key).Result(); err != nil || value != "ready" {
++		t.Fatalf("probe warmup %q %v", value, err)
++	}
++	go func() {
++		defer close(p.done)
++		ticker := time.NewTicker(5 * time.Millisecond)
++		defer ticker.Stop()
++		for {
++			select {
++			case <-p.stop:
++				return
++			case <-ticker.C:
++				start := time.Now()
++				value, err := p.client.Get(f.h.ctx, key).Result()
++				elapsed := time.Since(start)
++				if err != nil || value != "ready" {
++					p.err = fmt.Errorf("canary GET %q: %v", value, err)
++					return
++				}
++				p.samples = append(p.samples, insertProbeSample{start.UnixNano(), elapsed.Nanoseconds()})
++			}
++		}
++	}()
++	return p
++}
++
++func (p *insertLatencyProbe) finish(t *testing.T, start, end time.Time) []int64 {
++	t.Helper()
++	close(p.stop)
++	<-p.done
++	_ = p.client.Close()
++	if p.err != nil {
++		t.Fatal(p.err)
++	}
++	out := []int64{}
++	for _, v := range p.samples {
++		if v.start >= start.UnixNano() && v.start <= end.UnixNano() {
++			out = append(out, v.elapsed)
++		}
++	}
++	if len(out) == 0 {
++		t.Fatal("no latency probes overlapped insert")
++	}
++	return out
++}
+diff --git a/go/arrow_insert_batch_test.go b/go/arrow_insert_batch_test.go
+new file mode 100644
+index 00000000..b165b60c
+--- /dev/null
++++ b/go/arrow_insert_batch_test.go
+@@ -0,0 +1,134 @@
++// Copyright (c) 2026 ADBC Drivers Contributors.
++// Licensed under the Apache License, Version 2.0.
++package redis
++
++import (
++	"context"
++	"errors"
++	"io"
++	"testing"
++
++	goredis "github.com/redis/go-redis/v9"
++)
++
++type insertLimitsHook struct {
++	calls int
++	reply []any
++	err   error
++}
++
++func (*insertLimitsHook) DialHook(next goredis.DialHook) goredis.DialHook { return next }
++func (*insertLimitsHook) ProcessPipelineHook(next goredis.ProcessPipelineHook) goredis.ProcessPipelineHook {
++	return next
++}
++func (h *insertLimitsHook) ProcessHook(goredis.ProcessHook) goredis.ProcessHook {
++	return func(_ context.Context, cmd goredis.Cmder) error {
++		h.calls++
++		if cmd.Name() != "arrow.hinsert.limits" {
++			panic("unexpected command")
++		}
++		cmd.(interface{ SetVal(any) }).SetVal(h.reply)
++		cmd.SetErr(h.err)
++		return h.err
++	}
++}
++
++func TestArrowInsertBatchNegotiation(t *testing.T) {
++	for _, tc := range []struct {
++		name  string
++		reply []any
++		err   error
++		want  int
++		fail  bool
++	}{
++		{"clamp", []any{int64(1), int64(512), int64(1 << 20), int64(65536)}, nil, 512, false},
++		{"requested", []any{int64(1), int64(8192), int64(1 << 20), int64(65536)}, nil, 1024, false},
++		{"old", nil, directRedisError("ERR unknown command 'ARROW.HINSERT.LIMITS'"), 128, false},
++		{"optional_acl", nil, directRedisError("NOPERM no permissions to run the 'arrow.hinsert.limits' command"), 128, false},
++		{"key_acl", nil, directRedisError("NOPERM no permissions to access a key"), 0, true},
++		{"lost_reply", nil, io.EOF, 0, true},
++		{"joined", nil, errors.Join(directRedisError("ERR unknown command 'ARROW.HINSERT.LIMITS'"), io.EOF), 0, true},
++		{"short", []any{int64(1), int64(512)}, nil, 0, true},
++		{"version", []any{int64(2), int64(512), int64(1 << 20), int64(65536)}, nil, 0, true},
++		{"zero", []any{int64(1), int64(0), int64(1 << 20), int64(65536)}, nil, 0, true},
++		{"excess", []any{int64(1), int64(8193), int64(1 << 20), int64(65536)}, nil, 0, true},
++		{"bytes", []any{int64(1), int64(512), int64(2 << 20), int64(65536)}, nil, 0, true},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			h := &insertLimitsHook{reply: tc.reply, err: tc.err}
++			d := newDirectRedisClient(nil, timeouts{})
++			d.insertLimits = true
++			d.AddHook(h)
++			s := &store{client: d, arrowInsertBatchRows: 1024}
++			n, b, err := s.arrowInsertLimits(t.Context(), &tableMeta{}, "{batch}:1", 3, d.insertLimits)
++			if (err != nil) != tc.fail || !tc.fail && (n != tc.want || b != 1<<20) || h.calls != 1 {
++				t.Fatalf("rows=%d bytes=%d err=%v calls=%d", n, b, err, h.calls)
++			}
++		})
++	}
++	for _, requested := range []int{1, 128, 8192} {
++		d := newDirectRedisClient(nil, timeouts{})
++		s := &store{client: d, arrowInsertBatchRows: requested}
++		n, _, err := s.arrowInsertLimits(t.Context(), &tableMeta{}, "{batch}:1", 3, d.insertLimits)
++		if err != nil || n != min(requested, 128) {
++			t.Fatalf("legacy rows=%d err=%v", n, err)
++		}
++	}
++}
++
++func TestArrowInsertBatchOptions(t *testing.T) {
++	d := &databaseImpl{}
++	for _, value := range []string{"auto", "1", "128", "512", "8192"} {
++		if err := d.SetOption(t.Context(), OptionStringArrowInsertBatchRows, value); err != nil {
++			t.Fatal(err)
++		}
++		got, err := d.GetOption(t.Context(), OptionStringArrowInsertBatchRows)
++		if err != nil || got != value {
++			t.Fatalf("database %s %v", got, err)
++		}
++		c := &connectionImpl{store: &store{}}
++		if err := c.SetOption(t.Context(), OptionStringArrowInsertBatchRows, value); err != nil {
++			t.Fatal(err)
++		}
++		got, err = c.GetOption(t.Context(), OptionStringArrowInsertBatchRows)
++		if err != nil || got != value {
++			t.Fatalf("connection %s %v", got, err)
++		}
++	}
++	for _, value := range []string{"", "0", "-1", "8193", "1.5", "AUTO"} {
++		if _, err := parseArrowInsertBatchRows(value); err == nil {
++			t.Fatalf("accepted %q", value)
++		}
++	}
++	s := &store{}
++	if s.requestedArrowInsertRows() != fastestArrowInsertBatchRows {
++		t.Fatal("automatic fastest default")
++	}
++	s.standardArrowProfile = true
++	if s.requestedArrowInsertRows() != 128 {
++		t.Fatal("standard changed")
++	}
++	s.arrowInsertBatchRows = 512
++	if s.requestedArrowInsertRows() != 512 {
++		t.Fatal("override ignored")
++	}
++	if s.liveExecutionStore(t.Context()).arrowInsertBatchRows != 512 {
++		t.Fatal("live execution lost the connection's batch setting")
++	}
++}
++
++func TestArrowInsertBatchCapabilityIndependent(t *testing.T) {
++	for _, available := range []bool{false, true} {
++		for _, limit := range []int{46, 47} {
++			h := &arrowModuleCapabilityReplies{insertLimits: available, optionalLimit: limit}
++			d := newDirectRedisClient(nil, timeouts{})
++			d.AddHook(h)
++			if err := checkArrowModule(t.Context(), d); err != nil {
++				t.Fatal(err)
++			}
++			if d.insertLimits != (available && limit >= 47) || h.optionalCommands[46] != arrowInsertLimitsCommand {
++				t.Fatal("independent insert capability lost")
++			}
++		}
++	}
++}
+diff --git a/go/arrow_module_capabilities_test.go b/go/arrow_module_capabilities_test.go
+index be11343f..5589c900 100644
+--- a/go/arrow_module_capabilities_test.go
++++ b/go/arrow_module_capabilities_test.go
+@@ -16,6 +16,7 @@ import (
+ // position. This catches independent optional capabilities sharing an index.
+ // The hook answers both probes without opening a Redis connection.
+ type arrowModuleCapabilityReplies struct {
++	insertLimits                                                                         bool
+ 	typedFilter, segmentProject                                                          bool
+ 	wideHash, typedInsert, typedInsertIf, topK                                           bool
+ 	typedHash                                                                            bool
+@@ -59,6 +60,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
+ 			name := strings.ToUpper(fmt.Sprint(argument))
+ 			present := true
+ 			switch name {
++			case arrowInsertLimitsCommand:
++				present = h.insertLimits
+ 			case "ARROW.HASHFILTER.TYPED":
+ 				present = h.typedFilter
+ 			case "ARROW.SEGMENT.PROJECT":
+@@ -587,7 +590,7 @@ func TestArrowModuleGroupedJoinAndCompositeCapabilitiesAppended(t *testing.T) {
+ 				if err := checkArrowModule(t.Context(), client); err != nil {
+ 					t.Fatal(err)
+ 				}
+-				if len(replies.optionalCommands) != 46 ||
++				if len(replies.optionalCommands) != 47 ||
+ 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
+ 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
+ 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
+@@ -709,7 +712,7 @@ func TestArrowModuleTypedHashIndependentAndTruncated(t *testing.T) {
+ 			if c.typedHash != (present && limit >= 37) {
+ 				t.Fatalf("typed=%t present=%t limit=%d", c.typedHash, present, limit)
+ 			}
+-			if len(h.optionalCommands) != 46 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
++			if len(h.optionalCommands) != 47 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
+ 				t.Fatal("typed probe disturbed inventory")
+ 			}
+ 		}
+@@ -753,7 +756,7 @@ func TestArrowTailCapabilitiesAreIndependent(t *testing.T) {
+ 			if c.segmentCompositeIntermediate != present(44, h.compositeIntermediate) || c.segmentJoinGroupMembership != present(43, h.groupedMembership) || c.typedHash != present(37, h.typedHash) || c.hashAggregateDistinct != present(38, h.exactDistinct) || c.hashWide != present(39, h.wideHash) || c.typedInsert != present(40, h.typedInsert) || c.typedInsertIf != present(41, h.typedInsertIf) || c.segmentTopK != present(42, h.topK) {
+ 				t.Fatalf("mask=%d limit=%d aliased or truncated capability", mask, limit)
+ 			}
+-			if len(h.optionalCommands) != 46 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != arrowHashAggregateDistinctCommand || h.optionalCommands[38] != arrowWideHashCommand || h.optionalCommands[39] != arrowTypedInsertCommand || h.optionalCommands[40] != arrowTypedInsertIfCommand || h.optionalCommands[41] != arrowSegmentTopKCommand || h.optionalCommands[42] != arrowTableJoinGroupMembershipCommand || h.optionalCommands[43] != arrowCompositeIntermediateCommand {
++			if len(h.optionalCommands) != 47 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != arrowHashAggregateDistinctCommand || h.optionalCommands[38] != arrowWideHashCommand || h.optionalCommands[39] != arrowTypedInsertCommand || h.optionalCommands[40] != arrowTypedInsertIfCommand || h.optionalCommands[41] != arrowSegmentTopKCommand || h.optionalCommands[42] != arrowTableJoinGroupMembershipCommand || h.optionalCommands[43] != arrowCompositeIntermediateCommand {
+ 				t.Fatal("optional probe order changed")
+ 			}
+ 		}
+@@ -772,7 +775,7 @@ func TestArrowModuleTypedFilterSegmentCapabilities(t *testing.T) {
+ 			if c.typedHash != (mask&1 != 0 && limit >= 37) || c.typedFilter != (mask&2 != 0 && limit >= 45) || c.segmentProject != (mask&4 != 0 && limit >= 46) {
+ 				t.Fatalf("capability overlap mask=%d limit=%d", mask, limit)
+ 			}
+-			if len(h.optionalCommands) != 46 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[43] != arrowCompositeIntermediateCommand || h.optionalCommands[44] != "ARROW.HASHFILTER.TYPED" || h.optionalCommands[45] != "ARROW.SEGMENT.PROJECT" {
++			if len(h.optionalCommands) != 47 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[43] != arrowCompositeIntermediateCommand || h.optionalCommands[44] != "ARROW.HASHFILTER.TYPED" || h.optionalCommands[45] != "ARROW.SEGMENT.PROJECT" {
+ 				t.Fatal("probe inventory moved")
+ 			}
+ 		}
+diff --git a/go/arrow_three_features_integration_test.go b/go/arrow_three_features_integration_test.go
+index cbeb5d35..855e67a3 100644
+--- a/go/arrow_three_features_integration_test.go
++++ b/go/arrow_three_features_integration_test.go
+@@ -292,7 +292,7 @@ func TestArrowThreeTypedDriverOutcomes(t *testing.T) {
+ 	}
+ 	for _, mode := range []string{"success", "unknown", "collision", "cancel", "fallback", "tail_fallback", "invalid", "standard"} {
+ 		t.Run(mode, func(t *testing.T) {
+-			options := map[string]string{OptionStringBackend: "arrow", OptionStringFlex: "false", OptionStringLiveTables: "true"}
++			options := map[string]string{OptionStringBackend: "arrow", OptionStringFlex: "false", OptionStringLiveTables: "true", OptionStringArrowInsertBatchRows: "128"}
+ 			if mode == "standard" {
+ 				options[OptionStringArrowProfile] = "standard"
+ 			}
+diff --git a/go/arrow_three_typed_profile_test.go b/go/arrow_three_typed_profile_test.go
+index d9d5f3c9..b51b317a 100644
+--- a/go/arrow_three_typed_profile_test.go
++++ b/go/arrow_three_typed_profile_test.go
+@@ -36,6 +36,9 @@ func TestArrowThreeTypedProfile(t *testing.T) {
+ 	const count = 10000
+ 	options := map[string]string{OptionStringLiveTables: "true", OptionStringBackend: "arrow", OptionStringFlex: "false"}
+ 	options[OptionStringArrowProfile] = "fastest"
++	if value := os.Getenv("REDIS_SOURCE_INSERT_BATCH_ROWS"); value != "" {
++		options[OptionStringArrowInsertBatchRows] = value
++	}
+ 	h := newSQLHarnessWithOptions(t, options)
+ 	prefix := "profile:source:"
+ 	if tagged {
+@@ -112,9 +115,18 @@ func TestArrowThreeTypedProfile(t *testing.T) {
+ 	observer := &arrowThreeCommandObserver{counts: map[string]int{}}
+ 	execCtx := liveArrowExecution(t, f, st, observer)
+ 	before := f.raw.Info(h.ctx, "commandstats").Val()
++	var probe *insertLatencyProbe
++	if os.Getenv("REDIS_SOURCE_INSERT_PROBE") == "1" {
++		probe = startInsertLatencyProbe(t, f)
++	}
+ 	start := time.Now()
+ 	n, err := st.ExecuteUpdate(execCtx)
+ 	elapsed := time.Since(start)
++	end := time.Now()
++	var probeNS []int64
++	if probe != nil {
++		probeNS = probe.finish(t, start, end)
++	}
+ 	after := f.raw.Info(h.ctx, "commandstats").Val()
+ 	if err != nil || n != count {
+ 		t.Fatalf("insert n=%d err=%v", n, err)
+@@ -132,6 +144,8 @@ func TestArrowThreeTypedProfile(t *testing.T) {
+ 		}
+ 	}
+ 	value := map[string]any{"rows": count, "columns": columns, "tagged": tagged, "backend": "arrow", "indexes": "all public fields, created before timing", "seconds": elapsed.Seconds(), "validated": true, "commands": observer.counts, "commandstats_before": before, "commandstats_after": after, "scope": "ADBC ExecuteUpdate on bound Arrow batch, includes conversion and acknowledgment; excludes input construction, binding, setup and independent validation"}
++	value["insert_batch_rows"] = os.Getenv("REDIS_SOURCE_INSERT_BATCH_ROWS")
++	value["probe_ns"] = probeNS
+ 	data, err := json.MarshalIndent(value, "", "  ")
+ 	if err != nil {
+ 		t.Fatal(err)
+diff --git a/go/arrow_typed_insert.go b/go/arrow_typed_insert.go
+index 3a1898ce..bdef9780 100644
+--- a/go/arrow_typed_insert.go
++++ b/go/arrow_typed_insert.go
+@@ -251,14 +251,18 @@ func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, met
+ 			}
+ 		}
+ 	}
++	batchRows, batchBytes, err := s.arrowInsertLimits(ctx, meta, keys[0], len(columns), direct.insertLimits)
++	if err != nil {
++		return 0, true, err
++	}
+ 	for first := 0; first < len(keys); {
+ 		if err := cancelled(ctx); err != nil {
+ 			return written, true, err
+ 		}
+-		n := min(packedHashRows, len(keys)-first)
++		n := min(batchRows, len(keys)-first)
+ 		var payload []byte
+ 		for n > 0 {
+-			budget := packedHashRequestBytes - len(registry) - len(image) - len(meta.Name) - 32*(n+8)
++			budget := batchBytes - len(registry) - len(image) - len(meta.Name) - 32*(n+8)
+ 			for _, key := range keys[first : first+n] {
+ 				budget -= len(key)
+ 			}
+diff --git a/go/connection.go b/go/connection.go
+index ea8eee21..bac20836 100644
+--- a/go/connection.go
++++ b/go/connection.go
+@@ -98,6 +98,9 @@ func (c *connectionImpl) executor() *executor {
+ }
+ 
+ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, error) {
++	if key == OptionStringArrowInsertBatchRows {
++		return arrowInsertBatchRowsName(c.store.arrowInsertBatchRows), nil
++	}
+ 	if key == OptionStringBackend {
+ 		return backendName(c.directArrowBackend()), nil
+ 	}
+@@ -169,6 +172,14 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
+ }
+ 
+ func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error {
++	if key == OptionStringArrowInsertBatchRows {
++		n, err := parseArrowInsertBatchRows(value)
++		if err != nil {
++			return err
++		}
++		c.store.arrowInsertBatchRows = n
++		return nil
++	}
+ 	if key == OptionStringStatementSnapshots {
+ 		if value == "true" && c.store != nil && c.store.snapshots {
+ 			return nil
+diff --git a/go/database.go b/go/database.go
+index 11fec674..4b79a549 100644
+--- a/go/database.go
++++ b/go/database.go
+@@ -78,6 +78,7 @@ type databaseImpl struct {
+ 	diagOpts               diagnosticsOptions
+ 	hashBatchReadsDisabled bool
+ 	standardArrowProfile   bool
++	arrowInsertBatchRows   int
+ 	// stream is adbc.redis.stream_results and adbc.redis.stream_batch_rows.
+ 	stream streamSettings
+ 	// timeouts are adbc.redis.read_timeout and write_timeout (see
+@@ -374,6 +375,7 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
+ 		return nil, err
+ 	}
+ 	st := &store{client: client, readerNamespace: snapshotReaderNamespace(cfg.single.Username), writerDomain: cfg.writerDomain, liveTables: d.liveTables, schemaOwnershipLive: d.schemaOwnershipLive, hashBatchReadsDisabled: d.hashBatchReadsDisabled, standardArrowProfile: d.standardArrowProfile}
++	st.arrowInsertBatchRows = d.arrowInsertBatchRows
+ 	if !d.readerOnly {
+ 		if err := st.searchDo(ctx, "", "FT._LIST").Err(); err != nil {
+ 			_ = client.Close()
+@@ -625,7 +627,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
+ 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
+ 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
+ 			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
+-			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowWideHashCommand, arrowTypedInsertCommand, arrowTypedInsertIfCommand, arrowSegmentTopKCommand, arrowTableJoinGroupMembershipCommand, arrowCompositeIntermediateCommand, "ARROW.HASHFILTER.TYPED", "ARROW.SEGMENT.PROJECT").Slice()
++			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowWideHashCommand, arrowTypedInsertCommand, arrowTypedInsertIfCommand, arrowSegmentTopKCommand, arrowTableJoinGroupMembershipCommand, arrowCompositeIntermediateCommand, "ARROW.HASHFILTER.TYPED", "ARROW.SEGMENT.PROJECT", arrowInsertLimitsCommand).Slice()
+ 		if err != nil {
+ 			return wrapRedis(err, "failed to check Arrow module query optimizations")
+ 		}
+@@ -665,6 +667,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
+ 		direct.segmentJoinBuildBitmap = direct.segmentJoinProjection && len(optional) >= 35 && optional[34] != nil
+ 		direct.typedFilter = len(optional) >= 45 && optional[44] != nil
+ 		direct.segmentProject = len(optional) >= 46 && optional[45] != nil
++		direct.insertLimits = len(optional) >= 47 && optional[46] != nil
+ 		direct.typedHash = len(optional) >= 37 && optional[36] != nil
+ 		direct.segmentJoinJoinedEqual = direct.segmentJoinProjection && len(optional) >= 36 && optional[35] != nil
+ 		direct.segmentCompositeIntermediate = direct.segmentJoinProjection && len(optional) >= 44 && optional[43] != nil
+@@ -767,6 +770,8 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
+ 		return strconv.Itoa(effectiveQueryWorkers(d.connectionQueryWorkers(flex))), nil
+ 	case OptionStringTLSCAFile:
+ 		return d.tlsCAFile, nil
++	case OptionStringArrowInsertBatchRows:
++		return arrowInsertBatchRowsName(d.arrowInsertBatchRows), nil
+ 	case OptionStringCluster:
+ 		return d.cluster, nil
+ 	case OptionStringRenameRekey:
+@@ -978,6 +983,12 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
+ 		d.pushdown = value
+ 	case OptionStringTLSCAFile:
+ 		d.tlsCAFile = value
++	case OptionStringArrowInsertBatchRows:
++		n, err := parseArrowInsertBatchRows(value)
++		if err != nil {
++			return err
++		}
++		d.arrowInsertBatchRows = n
+ 	case OptionStringCluster:
+ 		switch value {
+ 		case "auto", "true", "false":
+diff --git a/go/direct_client.go b/go/direct_client.go
+index ff908b1a..c7404813 100644
+--- a/go/direct_client.go
++++ b/go/direct_client.go
+@@ -20,6 +20,7 @@ import (
+ // The shared store uses go-redis command envelopes on both paths. The direct
+ // client owns its sockets and fills those envelopes from its own RESP reader.
+ type directRedisClient struct {
++	insertLimits                                      bool
+ 	typedFilter, segmentProject                       bool
+ 	wideReadUnavailable, typedSourceUnavailable       atomic.Bool
+ 	hashWide, typedInsert, typedInsertIf, segmentTopK bool
+diff --git a/go/driver.go b/go/driver.go
+index b433639c..04cfad86 100644
+--- a/go/driver.go
++++ b/go/driver.go
+@@ -102,6 +102,9 @@ const (
+ 	// Fastest is the default on the Arrow backend. Standard preserves the
+ 	// earlier read defaults and only creates explicitly requested projections.
+ 	OptionStringArrowProfile = "adbc.redis.arrow_profile"
++	// OptionStringArrowInsertBatchRows (database/connection) is auto or 1..8192.
++	// Packed/typed source inserts also obey module limits and a 1 MiB budget.
++	OptionStringArrowInsertBatchRows = "adbc.redis.arrow_insert_batch_rows"
+ 
+ 	// OptionStringTLSCAFile (database) selects a PEM trust bundle for rediss.
+ 	// Empty uses system roots; a nonempty file supplies the exclusive trust roots.
+diff --git a/go/live.go b/go/live.go
+index 9883ca10..d2d06ff2 100644
+--- a/go/live.go
++++ b/go/live.go
+@@ -705,7 +705,7 @@ func (s *store) liveExecutionStore(ctx context.Context) *store {
+ 	// The connection's mode carries over: live statements in Flex mode keep its
+ 	// plain-index planning (no TAG prefix queries), INKEYS size checks and
+ 	// Redis Function size ceiling.
+-	return &store{client: s.redis(ctx), flex: s.flex, flexUndecided: s.flexUndecided, liveTables: true, liveExecution: true, standardArrowProfile: s.standardArrowProfile, liveResolve: func(c context.Context, schema string) (liveRef, bool, error) {
++	return &store{client: s.redis(ctx), flex: s.flex, flexUndecided: s.flexUndecided, liveTables: true, liveExecution: true, standardArrowProfile: s.standardArrowProfile, arrowInsertBatchRows: s.arrowInsertBatchRows, liveResolve: func(c context.Context, schema string) (liveRef, bool, error) {
+ 		return parent.liveSchemaRef(context.WithValue(c, snapshotContextKey{}, (*snapshotScope)(nil)), schema)
+ 	}}
+ }
+diff --git a/go/packed_hash_insert.go b/go/packed_hash_insert.go
+index 1a532a19..e9146a2e 100644
+--- a/go/packed_hash_insert.go
++++ b/go/packed_hash_insert.go
+@@ -40,6 +40,11 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
+ 	if !ok || len(meta.Columns) <= 1 || len(meta.Columns)-1 > packedHashFields {
+ 		return 0, nil
+ 	}
++	direct, _ := conn.store.client.(*directRedisClient)
++	batchRows, batchBytes, err := s.arrowInsertLimits(ctx, meta, rows[0][ki].S, len(meta.Columns)-1, direct != nil && direct.insertLimits)
++	if err != nil {
++		return 0, err
++	}
+ 	header := binary.BigEndian.AppendUint16([]byte{1}, uint16(len(meta.Columns)-1))
+ 	names := make(map[string]struct{}, len(meta.Columns)-1)
+ 	for i, col := range meta.Columns {
+@@ -59,7 +64,7 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
+ 	}
+ 	var prefix []any
+ 	var registry string
+-	budget := packedHashRequestBytes
++	budget := batchBytes
+ 	if meta.Live {
+ 		registry = liveRefOf(meta).registry()
+ 		image := meta.liveRegistrationImage
+@@ -85,7 +90,7 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
+ 
+ 	var written int64
+ 	payload := make([]byte, 0, min(256<<10, budget))
+-	keys := make([]string, 0, packedHashRows)
++	keys := make([]string, 0, batchRows)
+ 	for start := 0; start < len(rows); {
+ 		if err := cancelled(ctx); err != nil {
+ 			return written, err
+@@ -93,7 +98,7 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
+ 		payload = append(payload[:0], header...)
+ 		keys = keys[:0]
+ 		keyBytes := 0
+-		for _, row := range rows[start:min(start+packedHashRows, len(rows))] {
++		for _, row := range rows[start:min(start+batchRows, len(rows))] {
+ 			if err := cancelled(ctx); err != nil {
+ 				return written, err
+ 			}
+diff --git a/go/software-setup.sh b/go/software-setup.sh
+index f4cfb01a..4b067cf8 100644
+--- a/go/software-setup.sh
++++ b/go/software-setup.sh
+@@ -189,7 +189,8 @@ if [ -n "${SOFTWARE_ARROW_MODULE_DIR:-}" ]; then
+               or (.version == 8 and .semantic_version == "0.8.0")
+               or (.version == 9 and .semantic_version == "0.9.0")
+               or (.version == 10 and .semantic_version == "0.10.0")
+-              or (.version == 11 and .semantic_version == "0.11.0"))
++              or (.version == 11 and .semantic_version == "0.11.0")
++              or (.version == 12 and .semantic_version == "0.12.0"))
+         | .version' "$arrow_config")
+     test -s "$arrow_artifact"
+ 
+diff --git a/go/store.go b/go/store.go
+index cdfa205b..0084102e 100644
+--- a/go/store.go
++++ b/go/store.go
+@@ -1092,6 +1092,7 @@ type store struct {
+ 	atomicUnmanagedRoutingUnavailable atomic.Bool
+ 	hashBatchReadsDisabled            bool
+ 	standardArrowProfile              bool
++	arrowInsertBatchRows              int
+ 	compactionScript                  snapshotControlExecutor
+ 	snapshots                         bool
+ 	compactor                         *snapshotCompactor

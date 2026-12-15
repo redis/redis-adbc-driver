@@ -37,6 +37,8 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.5).
 - Format changed Go files with `gofmt`; there is no Makefile lint target. CI
   fails on `gofmt -l` output and `go vet` findings.
 
+README performance coverage and comparison rules are recorded in [AGENTS.md](AGENTS.md).
+
 ## Architecture and invariants
 
 - Performance policy (user instruction, 2026-12-14): any feature shown by a

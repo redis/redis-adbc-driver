@@ -1092,6 +1092,7 @@ type store struct {
 	atomicUnmanagedRoutingUnavailable atomic.Bool
 	hashBatchReadsDisabled            bool
 	standardArrowProfile              bool
+	arrowInsertBatchRows              int
 	compactionScript                  snapshotControlExecutor
 	snapshots                         bool
 	compactor                         *snapshotCompactor

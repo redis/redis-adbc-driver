@@ -3,6 +3,7 @@
 Read [CLAUDE.md](CLAUDE.md) for repository commands and invariants.
 
 - Any feature that makes queries faster in a benchmark must automatically be enabled in the `fastest` profile, without a separate opt-in. Preserve correctness and supported-environment invariants; record the benchmark evidence and measured tradeoffs.
+- Organize README performance results by workload: OLTP inserts and reads; OLAP SSB, TPC-DS and TPC-H; and bulk ingestion. Compare live, unmanaged and managed Arrow modes with a native Redis client and PostgreSQL. Keep every comparison visible, marking missing measurements explicitly; do not substitute bulk-ingestion timings for OLTP inserts or mix incompatible settings/timing boundaries.
 - Submit every GitHub issue with at least one existing repository label. When using the CLI or API, include labels in the creation request; do not submit an unlabeled issue and label it afterward.
 - Develop and run Redis Software tests with **Redis Software and active, verified 4x QPF**. Use `make -C go redis-up`; verify effective configuration before tests.
 - Run ClickBench only on Redis Software with verified 4x QPF, never Redis Community. For repeat query runs, restore a verified compatible full-scale backup; do not reload unless loading performance is explicitly requested.

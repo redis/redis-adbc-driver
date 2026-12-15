@@ -78,6 +78,7 @@ type databaseImpl struct {
 	diagOpts               diagnosticsOptions
 	hashBatchReadsDisabled bool
 	standardArrowProfile   bool
+	arrowInsertBatchRows   int
 	// stream is adbc.redis.stream_results and adbc.redis.stream_batch_rows.
 	stream streamSettings
 	// timeouts are adbc.redis.read_timeout and write_timeout (see
@@ -374,6 +375,7 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
 		return nil, err
 	}
 	st := &store{client: client, readerNamespace: snapshotReaderNamespace(cfg.single.Username), writerDomain: cfg.writerDomain, liveTables: d.liveTables, schemaOwnershipLive: d.schemaOwnershipLive, hashBatchReadsDisabled: d.hashBatchReadsDisabled, standardArrowProfile: d.standardArrowProfile}
+	st.arrowInsertBatchRows = d.arrowInsertBatchRows
 	if !d.readerOnly {
 		if err := st.searchDo(ctx, "", "FT._LIST").Err(); err != nil {
 			_ = client.Close()
@@ -625,7 +627,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
 			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
-			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowWideHashCommand, arrowTypedInsertCommand, arrowTypedInsertIfCommand, arrowSegmentTopKCommand, arrowTableJoinGroupMembershipCommand, arrowCompositeIntermediateCommand, "ARROW.HASHFILTER.TYPED", "ARROW.SEGMENT.PROJECT", "ARROW.SEGMENT.PUT.V3").Slice()
+			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowWideHashCommand, arrowTypedInsertCommand, arrowTypedInsertIfCommand, arrowSegmentTopKCommand, arrowTableJoinGroupMembershipCommand, arrowCompositeIntermediateCommand, "ARROW.HASHFILTER.TYPED", "ARROW.SEGMENT.PROJECT", "ARROW.SEGMENT.PUT.V3", arrowInsertLimitsCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -666,6 +668,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.typedFilter = len(optional) >= 45 && optional[44] != nil
 		direct.segmentProject = len(optional) >= 46 && optional[45] != nil
 		direct.segmentScan = len(optional) >= 47 && optional[46] != nil
+		direct.insertLimits = len(optional) >= 48 && optional[47] != nil
 		direct.typedHash = len(optional) >= 37 && optional[36] != nil
 		direct.segmentJoinJoinedEqual = direct.segmentJoinProjection && len(optional) >= 36 && optional[35] != nil
 		direct.segmentCompositeIntermediate = direct.segmentJoinProjection && len(optional) >= 44 && optional[43] != nil
@@ -768,6 +771,8 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
 		return strconv.Itoa(effectiveQueryWorkers(d.connectionQueryWorkers(flex))), nil
 	case OptionStringTLSCAFile:
 		return d.tlsCAFile, nil
+	case OptionStringArrowInsertBatchRows:
+		return arrowInsertBatchRowsName(d.arrowInsertBatchRows), nil
 	case OptionStringCluster:
 		return d.cluster, nil
 	case OptionStringRenameRekey:
@@ -979,6 +984,12 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 		d.pushdown = value
 	case OptionStringTLSCAFile:
 		d.tlsCAFile = value
+	case OptionStringArrowInsertBatchRows:
+		n, err := parseArrowInsertBatchRows(value)
+		if err != nil {
+			return err
+		}
+		d.arrowInsertBatchRows = n
 	case OptionStringCluster:
 		switch value {
 		case "auto", "true", "false":

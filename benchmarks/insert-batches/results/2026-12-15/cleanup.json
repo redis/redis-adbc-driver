@@ -1,0 +1,7 @@
+{
+  "instances_terminated": 2,
+  "root_volumes_deleted": 2,
+  "primary_network_interfaces_deleted": 2,
+  "existing_shared_infrastructure_unchanged": true,
+  "verified_at_utc": "2026-12-15T19:21:39.762784+00:00"
+}

@@ -292,7 +292,7 @@ func TestArrowThreeTypedDriverOutcomes(t *testing.T) {
 	}
 	for _, mode := range []string{"success", "unknown", "collision", "cancel", "fallback", "tail_fallback", "invalid", "standard"} {
 		t.Run(mode, func(t *testing.T) {
-			options := map[string]string{OptionStringBackend: "arrow", OptionStringFlex: "false", OptionStringLiveTables: "true"}
+			options := map[string]string{OptionStringBackend: "arrow", OptionStringFlex: "false", OptionStringLiveTables: "true", OptionStringArrowInsertBatchRows: "128"}
 			if mode == "standard" {
 				options[OptionStringArrowProfile] = "standard"
 			}

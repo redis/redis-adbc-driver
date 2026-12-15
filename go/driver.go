@@ -102,6 +102,9 @@ const (
 	// Fastest is the default on the Arrow backend. Standard preserves the
 	// earlier read defaults and only creates explicitly requested projections.
 	OptionStringArrowProfile = "adbc.redis.arrow_profile"
+	// OptionStringArrowInsertBatchRows (database/connection) is auto or 1..8192.
+	// Packed/typed source inserts also obey module limits and a 1 MiB budget.
+	OptionStringArrowInsertBatchRows = "adbc.redis.arrow_insert_batch_rows"
 
 	// OptionStringTLSCAFile (database) selects a PEM trust bundle for rediss.
 	// Empty uses system roots; a nonempty file supplies the exclusive trust roots.
