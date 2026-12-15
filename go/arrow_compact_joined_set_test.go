@@ -26,7 +26,7 @@ func TestBindCompactJoinedSet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lower, _, fields, ok := bindCompactJoinedSet(plan)
+		lower, _, fields, ok := bindCompactJoinedSet(context.Background(), plan)
 		return lower, fields, ok
 	}
 	lower, fields, ok := bind(query)

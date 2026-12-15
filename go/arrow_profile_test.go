@@ -102,22 +102,44 @@ func TestArrowProfileOptionalComputeRefusal(t *testing.T) {
 }
 
 func TestArrowProfileOptimizationRespectsOverrides(t *testing.T) {
-	const option = "REDIS_ARROW_MIXED_WHERE_ARMS"
-	standard := context.Background()
-	fastest := context.WithValue(standard, fastestArrowOptimizationsKey{}, true)
-	for _, test := range []struct {
-		override          string
-		standard, fastest bool
-	}{
-		{"", false, true},
-		{"0", false, false},
-		{"1", true, true},
+	for _, option := range []string{
+		"REDIS_ARROW_MIXED_WHERE_ARMS",
+		"REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP",
+		arrowNativeGroupedMembershipOption,
+		nativeGroupedDecimalAnchorOption,
+		nativeGroupedDecimalTopKOption,
+		arrowMultiJoinIntegerDemandOption,
+		positionalDecimalRatioOption,
+		positionalDecimalTopKOption,
+		sharedCTERankNeighborsOption,
+		windowPartitionDecimalAverageOption,
+		arrowMixedWherePrefixOption,
+		"REDIS_ARROW_RELEASE_FAILED_TABLE_JOIN",
+		filteredTailCountOption,
+		filteredTailClosedRangeOption,
+		deferredUnionTwoDimensionOption,
+		localJoinDisjunctionOption,
+		boundedJoinSearchCostOption,
+		fixedWidthTripleJoinOption,
 	} {
-		t.Setenv(option, test.override)
-		if arrowProfileOptimization(standard, option) != test.standard ||
-			arrowProfileOptimization(fastest, option) != test.fastest {
-			t.Fatalf("unexpected profile behavior with %s=%q", option, test.override)
-		}
+		t.Run(option, func(t *testing.T) {
+			standard := context.Background()
+			fastest := context.WithValue(standard, fastestArrowOptimizationsKey{}, true)
+			for _, test := range []struct {
+				override          string
+				standard, fastest bool
+			}{
+				{"", false, true},
+				{"0", false, false},
+				{"1", true, true},
+			} {
+				t.Setenv(option, test.override)
+				if arrowProfileOptimization(standard, option) != test.standard ||
+					arrowProfileOptimization(fastest, option) != test.fastest {
+					t.Fatalf("unexpected profile behavior with %s=%q", option, test.override)
+				}
+			}
+		})
 	}
 }
 

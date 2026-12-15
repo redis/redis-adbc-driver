@@ -4,6 +4,7 @@
 package redis
 
 import (
+	"context"
 	"strconv"
 	"testing"
 )
@@ -13,7 +14,7 @@ func nativeGroupedDecimalAnchorFixture(t *testing.T) (*nativeGroupedDecimalGroup
 	t.Setenv(nativeGroupedDecimalAnchorOption, "1")
 	columns := []columnMeta{{Name: "id", Type: typeInt64}, {Name: "label", Type: typeString},
 		{Name: "detail", Type: typeString}, {Name: "amount", Type: decimalType(38, 2)}}
-	index := newNativeGroupedDecimalGroupIndex(arrowFixedBinding{groups: columns, memoPartialGroups: true})
+	index := newNativeGroupedDecimalGroupIndex(context.Background(), arrowFixedBinding{groups: columns, memoPartialGroups: true})
 	row := func(id int64, label, coefficient string, nulls uint8) []Value {
 		t.Helper()
 		amount, err := decodeStored(coefficient, columns[3].Type)
@@ -96,7 +97,7 @@ func TestNativeGroupedDecimalAnchorSpillFallback(t *testing.T) {
 func TestNativeGroupedDecimalAnchorRefusesDuplicateGroupNames(t *testing.T) {
 	index, _ := nativeGroupedDecimalAnchorFixture(t)
 	index.columns[1].Name = index.columns[0].Name
-	refused := newNativeGroupedDecimalGroupIndex(arrowFixedBinding{groups: index.columns, memoPartialGroups: true})
+	refused := newNativeGroupedDecimalGroupIndex(context.Background(), arrowFixedBinding{groups: index.columns, memoPartialGroups: true})
 	if refused.direct != nil {
 		t.Fatal("ambiguous grouping slots admitted")
 	}

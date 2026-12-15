@@ -101,10 +101,11 @@ func TestPositionalDecimalRatioHeldEvaluation(t *testing.T) {
 	sc.req.where.residual = plan.sel.Where
 	t.Setenv("REDIS_POSITIONAL_SELECT", "1")
 	var ordinary [][]Value
-	for _, mode := range []string{"0", "1"} {
+	for _, mode := range []string{"0", "1", ""} {
 		t.Setenv(positionalDecimalRatioOption, mode)
 		metrics := &arrowHashScanMetrics{}
-		ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
+		ctx := context.WithValue(t.Context(), fastestArrowOptimizationsKey{}, true)
+		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, metrics)
 		var e executor
 		rows, used, err := e.selectPositional(ctx, plan, sc, nil)
 		if err != nil || !used || len(rows) != 2 || rows[0][0].I != 2 || rows[1][0].I != 0 {
@@ -139,7 +140,7 @@ func TestPositionalDecimalRatioRefusesDifferentExpressions(t *testing.T) {
 	} {
 		stmt := positionalRatioTestPlan(t, sql)
 		plan.sel.Where = stmt.Where
-		if bindPositionalDecimalRatio(plan, sc.req.meta, stmt.Where) != nil {
+		if bindPositionalDecimalRatio(context.Background(), plan, sc.req.meta, stmt.Where) != nil {
 			t.Fatalf("admitted a different ratio expression: %s", sql)
 		}
 	}
@@ -149,7 +150,7 @@ func TestPositionalDecimalRatioRefusesDifferentExpressions(t *testing.T) {
 			sc.req.meta.Columns[i].Type.Alias = "other_numeric_type"
 		}
 	}
-	if bindPositionalDecimalRatio(plan, sc.req.meta, plan.sel.Where) != nil {
+	if bindPositionalDecimalRatio(context.Background(), plan, sc.req.meta, plan.sel.Where) != nil {
 		t.Fatal("admitted a column with different SQL type identity")
 	}
 }

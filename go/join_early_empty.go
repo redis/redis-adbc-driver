@@ -109,7 +109,7 @@ func (e *executor) earlyEmptyJoin(ctx context.Context, sel *SelectStmt) (bool, e
 	if !ok || !snowflakePurePredicate(where, types) {
 		return false, nil
 	}
-	jp.planPushdown(where)
+	jp.planPushdown(ctx, where)
 	items, limit := jp.items, earlyEmptyJoinProbeLimit
 	if deferred || reuse {
 		// A semijoin may already be cheap. Try the smallest filtered

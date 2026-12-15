@@ -56,7 +56,7 @@ func TestDeferredLeftDemandClonesAndPushesOnlyPreservedSide(t *testing.T) {
 	_, _, _, leaf := leftUnionPlan(t)
 	jp := leaf.meta.join
 	where := &Binary{Op: "AND", L: &Binary{Op: "=", L: &ColumnRef{Name: jp.items[0].prefix + "d"}, R: &Literal{V: intValue(typeInt32, 1)}}, R: &Binary{Op: "=", L: &ColumnRef{Name: jp.items[1].prefix + "site"}, R: &Literal{V: intValue(typeInt32, 7)}}}
-	cloned := deferredLeftJoinDemand(leaf.meta, where)
+	cloned := deferredLeftJoinDemand(context.Background(), leaf.meta, where)
 	if cloned == leaf.meta || cloned.join == jp || cloned.join.items[0] == jp.items[0] || len(cloned.join.items[0].pushed) != 1 || len(cloned.join.items[1].pushed) != 0 {
 		t.Fatal("left demand not isolated or nullable right filter pushed")
 	}

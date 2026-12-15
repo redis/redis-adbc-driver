@@ -110,6 +110,7 @@ type arrowTableJoinProgram struct {
 	DateSets           []arrowTableJoinDateSet      `json:"date_in,omitempty"`
 	TextAny            [][]arrowMultiJoinTextFilter `json:"text_any,omitempty"`
 	Comparisons        []arrowJoinComparison        `json:"comparisons,omitempty"`
+	GroupMembership    *arrowGroupMembershipProgram `json:"group_membership,omitempty"`
 	JoinedEqual        []arrowJoinedEqual           `json:"joined_equal,omitempty"`
 	GroupYears         []int                        `json:"group_years,omitempty"`
 	PreaggregateCounts bool                         `json:"preaggregate_counts,omitempty"`
@@ -616,7 +617,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			direct.segmentJoinLocalIntegerOR && arrowProfileOptimization(ctx, "REDIS_ARROW_LOCAL_INTEGER_OR"),
 			direct.segmentJoinMixedWhere && arrowProfileOptimization(ctx, "REDIS_ARROW_MIXED_WHERE_ARMS"),
 			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
-			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(ctx), direct.mixedWherePrefixEnabled(), order)
+			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(ctx), direct.mixedWherePrefixEnabled(ctx), order)
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -738,6 +739,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		buildRowsByRelation = append(buildRowsByRelation, rows)
 		buildBytesByRelation = append(buildBytesByRelation, bytes)
 	}
+	if capture, _ := ctx.Value(compactItemHavingKey{}).(*compactItemHavingCapture); direct.segmentCompositeIntermediate &&
+		capture != nil && capture.plan == plan {
+		if handled, err := e.arrowNativeCompositeIntermediate(ctx, capture, bound, program, probeTable, probePages, buildKeys, buildRows, buildIPCBytes); handled || err != nil {
+			return nil, handled, err
+		}
+	}
 	keys, firstLeft := program.Keys, program.Left
 	if multi {
 		keys, firstLeft = program.Dimensions[0].Keys, program.Dimensions[0].Left
@@ -836,6 +843,27 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, false, nil
 		}
 		prepare = arrowTableJoinBuildBitmapCommand
+	}
+	buildPageCount := len(buildKeys)
+	var groupMembership *arrowNativeGroupMembership
+	if rollup != nil && rollup.plan == plan && rollup.membership != nil {
+		groupMembership = rollup.membership
+		if prepare != arrowTableJoinExecutionCommand && prepare != arrowTableJoinProjectionCommand ||
+			len(program.Aggregate.Groups) != 1 || !fixedGroups || !bound.groups[0].Type.Kind.isInteger() {
+			return nil, false, nil
+		}
+		slot := program.Aggregate.Groups[0]
+		groupField := program.Fields[slot]
+		if !groupField.Build && groupField.Relation == 0 {
+			return nil, false, nil
+		}
+		membership := groupMembership.program
+		membership.Field = slot
+		program.GroupMembership = &membership
+		prepare = arrowTableJoinGroupMembershipCommand
+		// Keep all RHS pages in the handle inventory so prepare, probe,
+		// and explicit release authorize the same exact immutable keys.
+		buildKeys = append(buildKeys, groupMembership.keys...)
 	}
 	wire := e.store.arrowHashConnection(ctx, nil)
 	if wire == nil {
@@ -940,6 +968,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				(strings.HasPrefix(err.Error(), "ERR unknown command ") || err.Error() == "ERR invalid Arrow segment table join") {
 				return false, nil
 			}
+			if groupMembership != nil && isDirectServerError(err) &&
+				(strings.HasPrefix(err.Error(), "ERR unknown command ") ||
+					strings.HasPrefix(err.Error(), "NOPERM ") || err.Error() == "ERR invalid Arrow segment table join") {
+				// Re-enter the ordinary grouped plan only after a native
+				// refusal that cannot have retained a handle.
+				return false, nil
+			}
 			if native != nil && (strings.HasPrefix(err.Error(), "ERR unknown command") ||
 				strings.HasPrefix(err.Error(), "NOPERM ") || err.Error() == "ERR invalid Arrow segment table join") {
 				return false, nil
@@ -955,7 +990,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			capture.typedKeys = command == arrowTableJoinTypedGroupsCommand
 		}
 		terminalConfirmed := !retained
-		if retained && direct.segmentJoinDrop && arrowTableJoinDropEnabled() {
+		if retained && direct.segmentJoinDrop && arrowTableJoinDropEnabled(ctx) {
 			defer func() {
 				if !terminalConfirmed {
 					wire.releaseAbandonedArrowTableJoin(ctx, token, routeKey, buildKeys)
@@ -988,10 +1023,12 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
 		var deepPipelines, probeRequests int64
 		var earlyProbes, sparseMembershipSkips int64
+		var blockPagesSkipped, blockBlocksSkipped, blockRowsSkipped, blockMetadataBytes, blockMetadataBuilds int64
 		var groupMemoHits, typedGroupMemoHits, numericSlotReads, bloomChecks, bloomRejections, broadSemijoinRowsPruned int64
 		var buildDictionaries, probeDictionaries int64
+		var groupMembershipKeys, groupMembershipRowsPruned int64
 		var witnessReceipt arrowNativeWitnessReceipt
-		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(len(buildKeys))
+		buildDictionaryLimit, probeDictionariesPerPage := program.textDictionaryBounds(buildPageCount)
 		probeDepth := 1
 		if arrowReadOptimizationEnabled(arrowTableJoinProbePipelineOption) {
 			probeDepth = arrowTableJoinProbePipeline
@@ -1032,6 +1069,14 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				if native != nil {
 					if err := witnessReceipt.read(batch.Schema(), len(witnessKeys), *probeTable.SnapshotRows, int64(rowCounts[i])); err != nil {
 						return err
+					}
+				}
+				if groupMembership != nil {
+					if raw, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_group_membership_keys"); ok {
+						groupMembershipKeys = arrowOptionalBuildCount(raw, groupMembershipKeys, groupMembership.rows)
+					}
+					if raw, ok := batch.Schema().Metadata().GetValue("redis.arrow.join_group_membership_rows_pruned"); ok {
+						groupMembershipRowsPruned = arrowOptionalBuildCount(raw, groupMembershipRowsPruned, buildRows)
 					}
 				}
 				partialGroups += batch.NumRows()
@@ -1094,6 +1139,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 					{"redis.arrow.join_bloom_checks", &bloomChecks, 1 << 30},
 					{"redis.arrow.join_bloom_rejections", &bloomRejections, 1 << 30},
 					{"redis.arrow.join_sparse_membership_skips", &sparseMembershipSkips, 1 << 30},
+					{"redis.arrow.join_block_pages_skipped", &blockPagesSkipped, 1 << 20},
+					{"redis.arrow.join_block_blocks_skipped", &blockBlocksSkipped, 1 << 24},
+					{"redis.arrow.join_block_rows_skipped", &blockRowsSkipped, 1 << 30},
+					{"redis.arrow.join_block_metadata_bytes", &blockMetadataBytes, 24 << 20},
+					{"redis.arrow.join_block_metadata_builds", &blockMetadataBuilds, 1 << 20},
 				} {
 					if raw, ok := batch.Schema().Metadata().GetValue(counter.name); ok {
 						if count, err := strconv.ParseInt(raw, 10, 64); err == nil && count >= 0 && count <= counter.maximum {
@@ -1167,7 +1217,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 				"bloom_checks": bloomChecks, "bloom_rejections": bloomRejections,
 				"broad_semijoin_rows_pruned": broadSemijoinRowsPruned,
 				"probe_pages":                len(probePages), "probe_rows_scanned": actualProbeRows, "probe_ipc_bytes": probeIPCBytes,
-				"build_pages": len(buildKeys), "build_pruned_pages": buildPrunedPages, "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
+				"build_pages": buildPageCount, "build_pruned_pages": buildPrunedPages, "build_rows_scanned": buildRows, "build_ipc_bytes": buildIPCBytes,
 				"build_rows_by_relation": buildRowsByRelation, "build_ipc_bytes_by_relation": buildBytesByRelation,
 				"partial_groups": partialGroups, "build_ns": buildNanos,
 				"probe_and_merge_ns": time.Since(probeStart).Nanoseconds()})
@@ -1204,6 +1254,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedJoinBloomChecks.Add(bloomChecks)
 			m.managedJoinBloomRejections.Add(bloomRejections)
 			m.managedJoinBroadSemijoinRowsPruned.Add(broadSemijoinRowsPruned)
+			m.managedJoinBlockPagesSkipped.Add(blockPagesSkipped)
+			m.managedJoinBlockBlocksSkipped.Add(blockBlocksSkipped)
+			m.managedJoinBlockRowsSkipped.Add(blockRowsSkipped)
+			m.managedJoinBlockMetadataBytes.Add(blockMetadataBytes)
+			m.managedJoinBlockMetadataBuilds.Add(blockMetadataBuilds)
 			m.managedJoinEarlyProbes.Add(earlyProbes)
 			m.managedJoinSparseMembershipSkips.Add(sparseMembershipSkips)
 			m.managedJoinIndexPages.Add(indexedPages)
@@ -1253,7 +1308,13 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			if prepare == arrowTableJoinProjectionCommand {
 				m.managedV4JoinPlans.Add(1)
 			}
-			m.managedTableJoinBuildPages.Add(int64(len(buildKeys)))
+			if groupMembership != nil {
+				m.managedNativeGroupMembershipPlans.Add(1)
+				m.managedNativeGroupMembershipRHSPages.Add(int64(len(groupMembership.keys)))
+				m.managedNativeGroupMembershipKeys.Add(groupMembershipKeys)
+				m.managedNativeGroupMembershipPrunedRows.Add(groupMembershipRowsPruned)
+			}
+			m.managedTableJoinBuildPages.Add(int64(buildPageCount))
 			m.managedTableJoinBuildPrunedPages.Add(buildPrunedPages)
 			m.managedTableJoinProbePages.Add(int64(len(probePages)))
 			m.managedTableJoinPrunedPages.Add(int64(unpruned - len(probePages)))
@@ -1389,7 +1450,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			var finish *nativeGroupedDecimalTopK
 			if windowRows != nil && e.retained == nil && ctx.Value(retainedAllocationKey{}) == nil &&
 				compactCapture(ctx, plan) == nil {
-				finish = bindNativeGroupedDecimalTopK(plan, bound.groups, aggs[0], result)
+				finish = bindNativeGroupedDecimalTopK(ctx, plan, bound.groups, aggs[0], result)
 			}
 			groups, used, err := mergeNativeGroupedDecimalSum(ctx, bound, aggs[0], result, read, finish)
 			if used && err == nil && finish != nil {

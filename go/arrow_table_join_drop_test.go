@@ -38,7 +38,7 @@ func TestArrowTableJoinDropAcknowledgedPlan(t *testing.T) {
 	}
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_drop_join_fact:k,v;public.it_drop_join_dim:k,flag")
-	t.Setenv("REDIS_ARROW_RELEASE_FAILED_TABLE_JOIN", "1")
+	t.Setenv("REDIS_ARROW_RELEASE_FAILED_TABLE_JOIN", "")
 	for _, table := range []string{"it_drop_join_fact", "it_drop_join_dim"} {
 		h.exec("DROP TABLE IF EXISTS " + table)
 		t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS " + table) })

@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	goredis "github.com/redis/go-redis/v9"
@@ -14,8 +15,9 @@ import (
 const unmanagedInsertPipelineRows = 128
 const unmanagedInsertPipelineBytes = 1 << 20
 
-// Each script touches one application key, so pipelines can route arbitrary
-// source slots without involving managed row fences. Already submitted commands
+// Each script touches one application key. Batches with a common nonempty Redis
+// hash tag use MULTI/EXEC in the fastest profile; other batches retain arbitrary-slot pipelining. Neither
+// path involves managed row fences or promises rollback. Already submitted commands
 // can succeed after another command fails. Count all positive acknowledgments,
 // return the first failure, and never submit another pipeline or replay this one.
 func (s *store) writeUnmanagedKeyRows(ctx context.Context, meta *tableMeta, rows [][]Value) (int64, error) {
@@ -101,7 +103,7 @@ func (s *store) writeSourceKeyRows(ctx context.Context, meta *tableMeta, rows []
 			}
 			replacement.outcome = "unknown"
 		}
-		pipe := s.client.Pipeline()
+		pipe := s.sourceInsertPipeline(keys)
 		commands := make([]*goredis.Cmd, len(args))
 		for i, command := range args {
 			commands[i] = goredis.NewCmd(rowCtx, command...)
@@ -139,4 +141,46 @@ func (s *store) writeSourceKeyRows(ctx context.Context, meta *tableMeta, rows []
 		start += len(args)
 	}
 	return written, s.checkKeys(ctx, meta, true)
+}
+
+// Only opt into a transaction when co-location is proven from the keys. A
+// single endpoint may be a sharded Software proxy; it does not prove that
+// arbitrary keys can participate in one transaction. Preserve input order and
+// the existing bounds rather than regrouping or retrying rejected writes.
+func (s *store) sourceInsertPipeline(keys []string) goredis.Pipeliner {
+	if !s.standardArrowProfile && sourceInsertTransaction(keys) {
+		return s.client.TxPipeline()
+	}
+	return s.client.Pipeline()
+}
+
+func sourceInsertTransaction(keys []string) bool {
+	if len(keys) < 2 {
+		return false
+	}
+	tag := sourceInsertHashTag(keys[0])
+	if tag == "" {
+		return false
+	}
+	for _, key := range keys[1:] {
+		if sourceInsertHashTag(key) != tag {
+			return false
+		}
+	}
+	return true
+}
+
+// Redis uses the first opening brace and the first closing brace after it;
+// an empty first pair disables tagging, even if a later pair is nonempty.
+func sourceInsertHashTag(key string) string {
+	start := strings.IndexByte(key, '{')
+	if start < 0 {
+		return ""
+	}
+	rest := key[start+1:]
+	end := strings.IndexByte(rest, '}')
+	if end <= 0 {
+		return ""
+	}
+	return rest[:end]
 }

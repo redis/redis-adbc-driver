@@ -3,7 +3,7 @@
 package redis
 
 import (
-	"os"
+	"context"
 	"slices"
 	"strings"
 )
@@ -17,7 +17,7 @@ const localJoinDisjunctionTerms = 16
 // equality and ship filters in three branches. Keeping the OR as a residual
 // preserves its complete SQL semantics; planPushdown still checks null-supplying
 // and isolated join boundaries for each additional condition.
-func (jp *joinPlan) pushdownConjuncts(where Expr) []Expr {
+func (jp *joinPlan) pushdownConjuncts(ctx context.Context, where Expr) []Expr {
 	out := conjuncts(where, nil)
 	for _, c := range out {
 		b, ok := c.(*Binary)
@@ -25,7 +25,7 @@ func (jp *joinPlan) pushdownConjuncts(where Expr) []Expr {
 			continue
 		}
 		implied := impliedJoinConjuncts(c)
-		if os.Getenv(localJoinDisjunctionOption) == "1" {
+		if arrowProfileOptimization(ctx, localJoinDisjunctionOption) {
 			implied = append(implied, jp.localJoinDisjunctions(c)...)
 		}
 		for _, common := range implied {

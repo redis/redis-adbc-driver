@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -19,9 +20,11 @@ import (
 // The shared store uses go-redis command envelopes on both paths. The direct
 // client owns its sockets and fills those envelopes from its own RESP reader.
 type directRedisClient struct {
-	typedFilter, segmentProject bool
-	typedHash                   bool
-	segmentJoinJoinedEqual      bool
+	typedFilter, segmentProject                       bool
+	wideReadUnavailable, typedSourceUnavailable       atomic.Bool
+	hashWide, typedInsert, typedInsertIf, segmentTopK bool
+	segmentJoinJoinedEqual                            bool
+	typedHash                                         bool
 	directCommandSet
 	cfg                                                                                                                                                                    *clientConfig
 	timeouts                                                                                                                                                               timeouts
@@ -33,8 +36,10 @@ type directRedisClient struct {
 	segmentJoinExpanded                                                                                                                                                    bool
 	segmentJoinProjection, segmentJoinExpressions, segmentJoinConditionalSums, segmentJoinTextAny, segmentJoinWitness                                                      bool
 	segmentJoinDateSets, segmentJoinIntRanges, segmentJoinAnti, segmentJoinIntegerSets, segmentJoinDrop, segmentJoinLocalIntegerOR, segmentJoinMixedWhere                  bool
+	segmentJoinGroupMembership                                                                                                                                             bool
 	segmentJoinBuildBitmap                                                                                                                                                 bool
 	segmentJoinTypedGroups                                                                                                                                                 bool
+	segmentCompositeIntermediate                                                                                                                                           bool
 	segmentJoinMixedWherePrefix                                                                                                                                            bool
 	segmentPositiveJoin                                                                                                                                                    bool
 	segmentGroupCount, segmentGroupKeys                                                                                                                                    bool
@@ -42,6 +47,7 @@ type directRedisClient struct {
 	segmentKeyset, segmentKeyWitness, segmentPrefixAggregate, segmentRangeCount, segmentCompactKeyWitness                                                                  bool
 	hashAggregate, hashAggregateBulk, hashFilter, hashFilterBitmap                                                                                                         bool // discovered before the endpoint is handed to the store
 	hashFilterAntiBitmap                                                                                                                                                   bool
+	hashAggregateDistinct                                                                                                                                                  bool
 	segmentFactReduce, segmentProjectionWide                                                                                                                               bool
 }
 

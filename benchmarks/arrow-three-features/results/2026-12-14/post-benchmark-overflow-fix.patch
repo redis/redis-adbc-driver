@@ -1,0 +1,11 @@
+--- a/go/arrow_segment_topk.go
++++ b/go/arrow_segment_topk.go
+@@ -236,7 +236,7 @@
+ 				return nil, false, nil
+ 			}
+ 			if text == "ERR Arrow top-K integer overflow" {
+-				return nil, true, stateErr(stateNumericRange, "bigint out of range")
++				return nil, true, stateErrorf(stateNumericRange, "bigint out of range")
+ 			}
+ 			return nil, true, arrowHashReadError(ctx, arrowSegmentTopKCommand, err)
+ 		}

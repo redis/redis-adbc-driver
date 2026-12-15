@@ -186,6 +186,14 @@ func incrementalScan(plan *selectPlan, sc selectScan) bool {
 // batch of rows, and returns the result whole if that was all of it, or
 // else a stream of it.
 func (e *executor) streamSelect(ctx context.Context, plan *selectPlan, params []Value, so *streamOpts) (execResult, error) {
+	if !so.required && !so.distinct {
+		if rows, handled, err := e.tryArrowSegmentTopK(ctx, plan, params); handled {
+			if err != nil {
+				return execResult{}, err
+			}
+			return e.fitResult(execResult{isQuery: true, cols: plan.columns(), rows: rows, affected: int64(len(rows))}, nil)
+		}
+	}
 	limits := plan.sel
 	if plan.distinct {
 		inner, sel := *plan, *plan.sel

@@ -3,7 +3,9 @@
 
 package redis
 
-import "os"
+import (
+	"context"
+)
 
 const nativeGroupedDecimalAnchorOption = "REDIS_ARROW_NATIVE_GROUPED_DECIMAL_ANCHOR"
 const nativeGroupedDecimalAnchorSpillLimit = 64
@@ -26,9 +28,9 @@ type nativeGroupedDecimalGroupKey struct {
 	typed  bool
 }
 
-func newNativeGroupedDecimalGroupIndex(bound arrowFixedBinding) nativeGroupedDecimalGroupIndex {
+func newNativeGroupedDecimalGroupIndex(ctx context.Context, bound arrowFixedBinding) nativeGroupedDecimalGroupIndex {
 	index := nativeGroupedDecimalGroupIndex{columns: bound.groups}
-	if bound.memoPartialGroups && os.Getenv(nativeGroupedDecimalAnchorOption) == "1" {
+	if bound.memoPartialGroups && arrowProfileOptimization(ctx, nativeGroupedDecimalAnchorOption) {
 		anchor := -1
 		names := make(map[string]bool, len(bound.groups))
 		for i, col := range bound.groups {

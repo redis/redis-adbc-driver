@@ -42,7 +42,7 @@ func (e *executor) compactJoinedSet(ctx context.Context, plan *selectPlan, param
 	if cache == nil || !e.managedSegmentStarAvailable(ctx) || plan.meta == nil {
 		return nil, false, nil
 	}
-	lower, dimension, cols, ok := bindCompactJoinedSet(plan)
+	lower, dimension, cols, ok := bindCompactJoinedSet(ctx, plan)
 	if !ok || !e.scalarCohortSource(ctx, dimension) || dimension.SnapshotOverlay || len(dimension.SnapshotSegments) != 0 ||
 		*dimension.SnapshotRows > compactSetDimensionRows || dimension.SnapshotArrow == nil ||
 		dimension.SnapshotArrow.Data != snapshotDataID(dimension.prefix()) {
@@ -112,7 +112,7 @@ func (c *compactJoinedSetCache) load(ctx context.Context, e *executor, source *t
 	return c.dict, nil
 }
 
-func bindCompactJoinedSet(plan *selectPlan) (*selectPlan, *tableMeta, [3]columnMeta, bool) {
+func bindCompactJoinedSet(ctx context.Context, plan *selectPlan) (*selectPlan, *tableMeta, [3]columnMeta, bool) {
 	var dictionary [3]columnMeta
 	sel, jp := plan.sel, plan.meta.join
 	if jp == nil || len(jp.items) != 3 || len(jp.merged) != 0 || len(jp.unseen) != 0 ||
@@ -209,7 +209,7 @@ func bindCompactJoinedSet(plan *selectPlan) (*selectPlan, *tableMeta, [3]columnM
 	s := *sel
 	s.Where, s.GroupBy, s.Joins = andAll(where), []Expr{factKey, dateRef}, sel.Joins[:1]
 	s.Items = []SelectItem{{Expr: factKey}, {Expr: dateRef}}
-	narrowJoin.planPushdown(s.Where)
+	narrowJoin.planPushdown(ctx, s.Where)
 	lower := *plan
 	lower.meta, lower.sel = &narrowMeta, &s
 	lower.items = []planItem{{name: factKey.Name, expr: factKey, typ: factKeyType}, {name: dateRef.Name, expr: dateRef, typ: plan.items[2].typ}}

@@ -1,0 +1,13 @@
+{
+  "instance_type": "m7g.2xlarge",
+  "architecture": "aarch64",
+  "host_logical_cpus": 8,
+  "server_cpu_set": "0-3",
+  "server_memory_limit_bytes": 17179869184,
+  "server_memory_swap_limit_bytes": 17179869184,
+  "client_cpu_set": "4-7",
+  "client_memory_limit_bytes": 4294967296,
+  "server_image": "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+  "network_route": "Linux loopback via Docker published port; certificate/hostname-verified TLS",
+  "aws_tenancy": "default (task-exclusive instances, shared AWS tenancy)"
+}

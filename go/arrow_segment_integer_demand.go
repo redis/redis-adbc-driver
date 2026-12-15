@@ -3,8 +3,6 @@
 
 package redis
 
-import "os"
-
 const arrowMultiJoinIntegerDemandOption = "REDIS_ARROW_SEGMENT_JOIN_INTEGER_DEMAND"
 const arrowMultiJoinIntegerDemandArms = 8
 
@@ -15,7 +13,7 @@ const arrowMultiJoinIntegerDemandArms = 8
 // statement predicate intact for legacy planning and fallback.
 func arrowMultiJoinFactoredIntegerBounds(meta *tableMeta, expr Expr, env *evalEnv) (common, low, high Expr, ok bool) {
 	root, ok := expr.(*Binary)
-	if !ok || root.Op != "OR" || os.Getenv(arrowMultiJoinIntegerDemandOption) != "1" {
+	if !ok || root.Op != "OR" || !arrowProfileOptimization(env.ctx, arrowMultiJoinIntegerDemandOption) {
 		return nil, nil, nil, false
 	}
 	var nodes [2*arrowMultiJoinIntegerDemandArms - 1]Expr

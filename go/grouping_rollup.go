@@ -157,6 +157,7 @@ func (e *executor) reduceProjectedPrefixRollup(ctx context.Context, gp *grouping
 type projectedRollupStatesKey struct{}
 
 type projectedRollupStates struct {
+	membership *arrowNativeGroupMembership
 	plan       *selectPlan
 	groups     []*arrowFixedGroupState
 	groupLimit int

@@ -1,0 +1,228 @@
+{
+  "suites": [
+    {
+      "suite": "ssb",
+      "queries": 13,
+      "baseline_redis_seconds": 0.159996296,
+      "baseline_postgresql_seconds": 0.281892436,
+      "baseline_driver": "fe0906590c45c562bccabbfd0db3f20bb339b14c",
+      "baseline_module": "d109dfbea6a12ff922a21add87cf27754fa74e1a",
+      "baseline_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "baseline_paircount_calls": 0,
+      "candidate_redis_seconds": 0.158371144,
+      "candidate_postgresql_seconds": 0.283622181,
+      "candidate_driver": "98b71e2a7a7c08ddc36d24753e520ae5a15b9bc8",
+      "candidate_module": "417bd6ca7aac9fe82cd67856f90509d9e2e4ea1e",
+      "candidate_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "candidate_paircount_calls": 0,
+      "candidate_within_threshold_queries": 11,
+      "candidate_change_percent": -1.015743514462375,
+      "candidate_vs_postgresql_percent": -44.161227643898556
+    },
+    {
+      "suite": "tpch",
+      "queries": 22,
+      "baseline_redis_seconds": 0.686352001,
+      "baseline_postgresql_seconds": 1.165623442,
+      "baseline_driver": "fe0906590c45c562bccabbfd0db3f20bb339b14c",
+      "baseline_module": "d109dfbea6a12ff922a21add87cf27754fa74e1a",
+      "baseline_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "baseline_paircount_calls": 0,
+      "candidate_redis_seconds": 0.696452864,
+      "candidate_postgresql_seconds": 1.179965207,
+      "candidate_driver": "98b71e2a7a7c08ddc36d24753e520ae5a15b9bc8",
+      "candidate_module": "417bd6ca7aac9fe82cd67856f90509d9e2e4ea1e",
+      "candidate_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "candidate_paircount_calls": 0,
+      "candidate_within_threshold_queries": 19,
+      "candidate_change_percent": 1.4716738619954706,
+      "candidate_vs_postgresql_percent": -40.97683051429159
+    },
+    {
+      "suite": "tpcds",
+      "queries": 99,
+      "baseline_redis_seconds": 18.353432225,
+      "baseline_postgresql_seconds": 35.005144378,
+      "baseline_driver": "fe0906590c45c562bccabbfd0db3f20bb339b14c",
+      "baseline_module": "d109dfbea6a12ff922a21add87cf27754fa74e1a",
+      "baseline_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "baseline_paircount_calls": 0,
+      "candidate_redis_seconds": 18.208647429,
+      "candidate_postgresql_seconds": 35.036752503,
+      "candidate_driver": "98b71e2a7a7c08ddc36d24753e520ae5a15b9bc8",
+      "candidate_module": "417bd6ca7aac9fe82cd67856f90509d9e2e4ea1e",
+      "candidate_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "candidate_paircount_calls": 4,
+      "candidate_within_threshold_queries": 29,
+      "candidate_change_percent": -0.788870409768816,
+      "candidate_vs_postgresql_percent": -48.02986541791825
+    }
+  ],
+  "tpcds_q23": {
+    "suite_row": {
+      "query": "23",
+      "rows": 1,
+      "control_redis_ms": 535.86386,
+      "control_postgresql_ms": 344.532329,
+      "candidate_redis_ms": 476.225826,
+      "candidate_postgresql_ms": 341.914567,
+      "candidate_pg_threshold_ms": 410.2974804,
+      "candidate_within_pg_threshold": false,
+      "sql_sha256": "afdd5ba77df18df4ba7d901fe65089ee4e186fde97a335d3d720abc6a58dfff4",
+      "pg_sql_sha256": "1c5ba787106d40bb9045af631d81baee3605c3559fdec49598bb19f728920da3"
+    },
+    "baseline_coverage": {
+      "columnar_join_input_rows": 30087,
+      "columnar_pages": 123,
+      "compact_item_having_pairs": 149377,
+      "compact_item_having_plans": 1,
+      "compute_bitmap_pages": 1,
+      "compute_filter_pages": 1,
+      "compute_hashfilter_pages": 1,
+      "compute_input_rows": 2,
+      "compute_pages": 1,
+      "compute_rows": 2,
+      "compute_semijoin_pages": 1,
+      "decode_ns": 11298622,
+      "hmget_pages": 131,
+      "ipc_bytes": 5237216,
+      "managed_join_bloom_checks": 8192,
+      "managed_join_early_probes": 906511,
+      "managed_join_group_memo_hits": 391496,
+      "managed_join_memo_hits": 388367,
+      "managed_join_numeric_slot_reads": 1974243,
+      "managed_multi_join_attempts": 1,
+      "managed_multi_join_plans": 1,
+      "managed_singleton_cross_plans": 1,
+      "managed_table_join_build_pages": 8,
+      "managed_table_join_build_pruned_pages": 26,
+      "managed_table_join_deep_pipelines": 10,
+      "managed_table_join_pipelines": 13,
+      "managed_table_join_plans": 3,
+      "managed_table_join_probe_pages": 204,
+      "managed_table_join_probe_requests": 52,
+      "managed_table_join_pruned_pages": 33,
+      "managed_v4_join_plans": 1,
+      "prepared_snowflake_cap_skips": 1,
+      "request_ns": 136516192,
+      "rows": 31887,
+      "snapshot_candidate_window_reads": 9,
+      "star_range_demands": 3,
+      "star_range_index_scans": 4,
+      "wire_batches": 39
+    },
+    "candidate_coverage": {
+      "columnar_join_input_rows": 30087,
+      "columnar_pages": 123,
+      "compact_item_having_pairs": 6,
+      "compact_item_having_plans": 1,
+      "compute_bitmap_pages": 1,
+      "compute_filter_pages": 1,
+      "compute_hashfilter_pages": 1,
+      "compute_input_rows": 2,
+      "compute_pages": 1,
+      "compute_rows": 2,
+      "compute_semijoin_pages": 1,
+      "decode_ns": 12469364,
+      "hmget_pages": 131,
+      "ipc_bytes": 5238184,
+      "managed_join_bloom_checks": 8192,
+      "managed_join_early_probes": 739223,
+      "managed_join_group_memo_hits": 390639,
+      "managed_join_memo_hits": 388367,
+      "managed_join_numeric_slot_reads": 1475838,
+      "managed_multi_join_attempts": 1,
+      "managed_multi_join_plans": 1,
+      "managed_singleton_cross_plans": 1,
+      "managed_table_join_build_pages": 7,
+      "managed_table_join_build_pruned_pages": 13,
+      "managed_table_join_deep_pipelines": 8,
+      "managed_table_join_pipelines": 10,
+      "managed_table_join_plans": 2,
+      "managed_table_join_probe_pages": 158,
+      "managed_table_join_probe_requests": 40,
+      "managed_v4_join_plans": 1,
+      "native_composite_intermediate_pairs": 149377,
+      "native_composite_intermediate_plans": 1,
+      "native_composite_intermediate_rows": 6,
+      "prepared_snowflake_cap_skips": 1,
+      "request_ns": 139719532,
+      "rows": 31887,
+      "snapshot_candidate_window_reads": 9,
+      "star_range_demands": 3,
+      "star_range_index_scans": 4,
+      "wire_batches": 35
+    },
+    "crossover_0": {
+      "samples": 24,
+      "median_ms": 528.1772095,
+      "client_peak_rss_kib_median": 211902.0,
+      "features": [
+        {},
+        {},
+        {},
+        {}
+      ],
+      "paircount_calls": 0
+    },
+    "crossover_1": {
+      "samples": 24,
+      "median_ms": 473.2597515,
+      "client_peak_rss_kib_median": 188410.0,
+      "features": [
+        {
+          "native_composite_intermediate_pairs": 149377,
+          "native_composite_intermediate_plans": 1,
+          "native_composite_intermediate_rows": 6
+        },
+        {
+          "native_composite_intermediate_pairs": 149377,
+          "native_composite_intermediate_plans": 1,
+          "native_composite_intermediate_rows": 6
+        },
+        {
+          "native_composite_intermediate_pairs": 149377,
+          "native_composite_intermediate_plans": 1,
+          "native_composite_intermediate_rows": 6
+        },
+        {
+          "native_composite_intermediate_pairs": 149377,
+          "native_composite_intermediate_plans": 1,
+          "native_composite_intermediate_rows": 6
+        }
+      ],
+      "paircount_calls": 28
+    },
+    "driver_focused_test": "passed"
+  }
+}

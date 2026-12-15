@@ -107,7 +107,7 @@ func (e *executor) planDMLJoin(ctx context.Context, table TableName, alias strin
 // rows runs the join and returns the joined rows that satisfy where (bound
 // in the join's scope). need lists the columns the statement reads.
 func (dj *dmlJoin) rows(ctx context.Context, e *executor, where Expr, need map[string]bool, params []Value) ([]map[string]Value, error) {
-	dj.jp.planPushdown(where)
+	dj.jp.planPushdown(ctx, where)
 	wp := wherePlan{residual: where, none: e.neverTrue(ctx, where)}
 	_, rows, err := e.scan(ctx, scanRequest{meta: dj.joined, where: wp, need: need}, params)
 	return rows, err

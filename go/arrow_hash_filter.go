@@ -264,7 +264,7 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 	antiBitmap := slices.ContainsFunc(plan, func(t arrowHashFilter) bool { return t.Op == "anti_member_bitmap" })
 	bitmap := antiBitmap || slices.ContainsFunc(plan, func(t arrowHashFilter) bool { return t.Op == "member_bitmap" })
 	scan := &arrowHashFilterScan{conn: conn, fields: physical, packed: packed, plan: string(data), membership: membership, bitmap: bitmap, antiBitmap: antiBitmap}
-	if e.store.client.(*directRedisClient).typedFilter && arrowReadOptimizationEnabled("REDIS_ARROW_TYPED_FILTER") {
+	if e.store.client.(*directRedisClient).typedFilter && arrowProfileOptimization(ctx, "REDIS_ARROW_TYPED_FILTER") {
 		scan.kinds = make([]byte, len(physical))
 		for _, c := range req.meta.Columns {
 			if c.Type.Kind.isInteger() && c.Encoding == "" && bindStoredBinaryDecode(c) != nil {

@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"math"
-	"os"
 	"slices"
 )
 
@@ -104,7 +103,7 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 		env := e.newEnv(ctx, plan.meta.types(), params)
 		var ratio *positionalDecimalRatio
 		if !joined {
-			ratio = bindPositionalDecimalRatio(plan, req.meta, residual)
+			ratio = bindPositionalDecimalRatio(ctx, plan, req.meta, residual)
 		}
 		kept := make([]int, 0, count)
 		for i := range count {
@@ -147,7 +146,7 @@ func (e *executor) selectPositional(ctx context.Context, plan *selectPlan, sc se
 		}
 	}
 	k := aggregateTopLimit(plan, math.MaxInt)
-	decimalTopK := !joined && os.Getenv(positionalDecimalTopKOption) == "1" &&
+	decimalTopK := !joined && arrowProfileOptimization(ctx, positionalDecimalTopKOption) &&
 		positionalDecimalTopK(plan, sc, count, k)
 	if decimalTopK || selectTopKShape(plan, sc, k) {
 		rows, err := e.selectTopKRows(ctx, plan, params, k, func(visit func(map[string]Value) error) error {

@@ -1763,6 +1763,24 @@ relations and the shared input for grouping sets retain their existing
 materialization. The [aggregation profile](../benchmarks/aggregate-pages/report.md)
 reports latency and memory across input sizes and group cardinalities.
 
+Modules advertising `ARROW.HASHAGGREGATE.DISTINCT` can push eligible
+single-column integer/date/exact-decimal `COUNT(DISTINCT col)` into native
+aggregation. Exact bounded sets are unioned across pages and partial replies;
+page-local distinct counts are never added. Text, floating point, expressions,
+multi-column inputs and retained execution keep existing strategies. The native
+reducer and complete driver union each cap retained entries at 65,536 across
+groups and aggregate calls. Budget refusal discards partial work before existing
+read-only fallback. Set `REDIS_ARROW_EXACT_COUNT_DISTINCT=0` to disable this path;
+`exact_distinct_partials`, `exact_distinct_values_received` and
+`exact_distinct_values_retained` expose activation and union work. Missing module
+capability retains the previous behavior. This is exact aggregation, not a
+cardinality sketch; original workload activation depends on the chosen plan.
+These counters can include an attempt later discarded for fallback, so positive
+counts alone do not prove that the final query completed natively.
+The [audited EC2 results](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/29399748789f015b160cb055d9d6e4026ecb2761/docs/performance/results/distinct-pruning-ec2-2026-12-14/README.md)
+show synthetic-only DISTINCT gains; the tested original profile had no parsed
+DISTINCT partials and full-suite totals were essentially unchanged.
+
 In `exact` and `all` modes, queries whose aggregates are all
 `COUNT(DISTINCT col[, …])` can deduplicate complete tuples in Redis and
 count them in the driver, without transferring every source row or retaining
@@ -4740,7 +4758,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `adbc.redis.stream_results` | database, statement | `true` (default): [stream](#streamed-results) the results of queries that can be. `false`: build every result whole before `ExecuteQuery` returns. The statement option overrides the database's |
 | `adbc.redis.stream_batch_rows` | database, statement | Rows per record batch of a streamed result (default 65,536). A result that fits in the first batch is returned whole. Also an integer option on the statement |
 | `adbc.redis.backend` | database | `native` (default, go-redis) or `arrow` (direct RESP3 with module-backed HASH scans for managed, live, and unmanaged tables). See [Arrow database backend](sdlc/changes/arrow-backed-scans/spec.md#database-backend). |
-| `adbc.redis.arrow_profile` | database | `fastest` (default) enables automatic managed projections on eligible Arrow bulk loads and additional native compute on supported direct shards. `standard` retains the previous automatic Arrow read behavior. See [Managed Arrow profiles](sdlc/changes/arrow-backed-scans/spec.md#managed-arrow-profiles). |
+| `adbc.redis.arrow_profile` | database | `fastest` (default) automatically includes benchmark-proven speed improvements: managed projections on eligible Arrow bulk loads, additional native compute on supported direct shards (including eligible V18 grouped SUM membership joins without a separate opt-in), the [audited benchmark-proven defaults](sdlc/changes/fastest-proven-defaults/audit.md) for native Decimal aggregation/top-K, positional and CTE reads, exact predicate planning and failed-plan cleanup, bounded MULTI/EXEC for co-located native source insert batches, and module 0.11 acceleration for dense wide managed projections, exact-type columnar source append and filtered derived Int64 top-K. Mixed-slot inputs retain pipelines; transaction command ACL permissions are required. `standard` retains the previous automatic Arrow read behavior, packed source transport and ordinary native source insert pipelines. New module capabilities are optional and discovered independently; unsupported schemas and visibility/routing cases retain their existing paths. See [Managed Arrow profiles](sdlc/changes/arrow-backed-scans/spec.md#managed-arrow-profiles). |
 | `adbc.redis.arrow_compute` | statement | Omit to use the database profile. Use `true` to explicitly request the full module compute path, including streaming typed HASH reads and HASH filters. Use `false` to disable automatic compute and segment read optimizations for this statement. |
 | `adbc.redis.scan_transport` | statement | `native` (default on the native backend) or `arrow` for module-backed HASH reads used by eligible SQL SELECT statements. See [Arrow-backed scans](sdlc/changes/arrow-backed-scans/spec.md). |
 | `adbc.redis.arrow_scan_metrics` | statement, read-only | JSON counters for Arrow pages, rows, IPC bytes, cumulative request nanoseconds, and decode nanoseconds for the latest SELECT. Read after the final fetch. |

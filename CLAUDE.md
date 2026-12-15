@@ -39,6 +39,12 @@ repository root; its toolchain is declared in `go/go.mod` (currently Go 1.27.5).
 
 ## Architecture and invariants
 
+- Performance policy (user instruction, 2026-12-14): any feature shown by a
+  benchmark to make queries faster automatically belongs in the `fastest`
+  profile. Do not add a separate opt-in for such optimizations. Keep correctness,
+  routing and supported-environment checks; document measured tradeoffs and
+  retain `standard` as the previous-strategy control.
+
 - `go/pkg/` exposes the ADBC C boundary; `driver.go`, `database.go`,
   `connection.go`, `statement.go` implement handle lifecycle and options.
 - `sql.go`, `query.go`, `eval.go` implement SQL; `store.go` owns the HASH/index
@@ -347,6 +353,13 @@ For NUL/zero-byte coverage, construct bytes explicitly (for example,
 A Go literal `"\\x00"` contains printable backslash text and does not prove NUL
 handling. Label test-only follow-ups separately from frozen benchmark sources;
 never relabel historical measurements with new coverage.
+
+Benchmark-proven optimizations selected by `fastest` use
+`arrowProfileOptimization(ctx, option)` with the original statement context,
+including planning helpers. Do not require a second environment opt-in.
+Keep unproven or slower experiments explicitly gated; record the measured
+basis in the [defaults audit](docs/sdlc/changes/fastest-proven-defaults/audit.md).
+The automatic/standard/override regressions are in `go/arrow_fastest_proven_test.go`.
 
 Use [REVIEW.md](REVIEW.md); record change-specific intent/spec/plan and evidence as
 described in [the workflow](docs/sdlc/README.md). Historical measurements are not

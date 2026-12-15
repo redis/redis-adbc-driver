@@ -1,0 +1,5 @@
+psycopg[binary]==3.3.9
+redis==8.2.0
+hiredis==3.5.0
+pyarrow==26.0.1
+adbc-driver-manager==1.13.0

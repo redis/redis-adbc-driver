@@ -40,16 +40,24 @@ type arrowHashKindsKey struct{}
 
 var errArrowTypedHashUnavailable = errors.New("typed Arrow HASH export unavailable")
 
+// Set only by a managed scan whose requested projection is dense enough to
+// benefit from one traversal. Sparse projections retain their existing API.
+type arrowWideHashProjectionKey struct{}
+
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
 	typedFilterPages, segmentProjectPages, segmentProjectRows                                                  atomic.Int64
+	wideHashRequests, segmentTopKPages, segmentTopKInputRows, segmentTopKCandidates                            atomic.Int64
 	typedHashPages                                                                                             atomic.Int64
 	segmentNativePositiveSizingSamples, segmentNativePositiveSizingRows, segmentNativePositiveSizingPlans      atomic.Int64
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
 	rollupNativeInternedGroups                                                                                 atomic.Int64
 	managedJoinBloomChecks, managedJoinBloomRejections, managedJoinBroadSemijoinRowsPruned                     atomic.Int64
+	managedJoinBlockPagesSkipped, managedJoinBlockBlocksSkipped, managedJoinBlockRowsSkipped                   atomic.Int64
+	managedJoinBlockMetadataBytes, managedJoinBlockMetadataBuilds                                              atomic.Int64
+	exactDistinctPartials, exactDistinctValuesReceived, exactDistinctValuesRetained                            atomic.Int64
 	managedJoinTypedGroupMemoHits, managedJoinNumericSlotReads                                                 atomic.Int64
 	managedJoinRangeCostFilters, managedJoinOrCostFilters, managedJoinSetPairCostPairs                         atomic.Int64
 	projectedDistinctAntiGroups                                                                                atomic.Int64
@@ -68,6 +76,7 @@ type arrowHashScanMetrics struct {
 	managedCompactAntiGroupPlans                                                                               atomic.Int64
 	managedCompactTextJoinCountPlans, managedCompactTextJoinCountGroups                                        atomic.Int64
 	compactItemHavingPlans, compactItemHavingPairs                                                             atomic.Int64
+	nativeCompositeIntermediatePlans, nativeCompositeIntermediatePairs, nativeCompositeIntermediateRows        atomic.Int64
 	managedJoinTextBuild, managedJoinTextProbe                                                                 atomic.Int64
 	preaggregatedLeftJoin                                                                                      atomic.Int64
 	orderedPrefixInputRows, orderedPrefixEvaluatedRows, orderedPrefixPartitions                                atomic.Int64
@@ -128,6 +137,8 @@ type arrowHashScanMetrics struct {
 	segmentPrefixKeyMatches, segmentPrefixKeyReplyBytes                                                        atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
 	managedDecimalCohortScans, managedDecimalCohortPages, managedDecimalCohortLanes                            atomic.Int64
+	managedNativeGroupMembershipPlans, managedNativeGroupMembershipRHSPages                                    atomic.Int64
+	managedNativeGroupMembershipKeys, managedNativeGroupMembershipPrunedRows                                   atomic.Int64
 	managedGroupedMembershipPlans, managedGroupedMembershipGroupsRead, managedGroupedMembershipGroupsKept      atomic.Int64
 	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
@@ -211,6 +222,10 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
+		"wide_hash_requests":                   m.wideHashRequests.Load(),
+		"segment_topk_pages":                   m.segmentTopKPages.Load(),
+		"segment_topk_input_rows":              m.segmentTopKInputRows.Load(),
+		"segment_topk_candidates":              m.segmentTopKCandidates.Load(),
 		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
 		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
 		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),
@@ -264,6 +279,14 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_bloom_checks":               m.managedJoinBloomChecks.Load(),
 		"managed_join_bloom_rejections":           m.managedJoinBloomRejections.Load(),
 		"managed_join_broad_semijoin_rows_pruned": m.managedJoinBroadSemijoinRowsPruned.Load(),
+		"managed_join_block_pages_skipped":        m.managedJoinBlockPagesSkipped.Load(),
+		"managed_join_block_blocks_skipped":       m.managedJoinBlockBlocksSkipped.Load(),
+		"managed_join_block_rows_skipped":         m.managedJoinBlockRowsSkipped.Load(),
+		"managed_join_block_metadata_bytes":       m.managedJoinBlockMetadataBytes.Load(),
+		"managed_join_block_metadata_builds":      m.managedJoinBlockMetadataBuilds.Load(),
+		"exact_distinct_partials":                 m.exactDistinctPartials.Load(),
+		"exact_distinct_values_received":          m.exactDistinctValuesReceived.Load(),
+		"exact_distinct_values_retained":          m.exactDistinctValuesRetained.Load(),
 
 		"managed_local_integer_or_plans":  m.managedLocalIntegerORPlans.Load(),
 		"managed_local_integer_or_groups": m.managedLocalIntegerORGroups.Load(),
@@ -349,8 +372,16 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_compact_text_join_count_plans":  m.managedCompactTextJoinCountPlans.Load(),
 		"managed_compact_text_join_count_groups": m.managedCompactTextJoinCountGroups.Load(),
 
+		"managed_native_group_membership_plans":       m.managedNativeGroupMembershipPlans.Load(),
+		"managed_native_group_membership_rhs_pages":   m.managedNativeGroupMembershipRHSPages.Load(),
+		"managed_native_group_membership_keys":        m.managedNativeGroupMembershipKeys.Load(),
+		"managed_native_group_membership_pruned_rows": m.managedNativeGroupMembershipPrunedRows.Load(),
+
 		"compact_item_having_plans":            m.compactItemHavingPlans.Load(),
 		"compact_item_having_pairs":            m.compactItemHavingPairs.Load(),
+		"native_composite_intermediate_plans":  m.nativeCompositeIntermediatePlans.Load(),
+		"native_composite_intermediate_pairs":  m.nativeCompositeIntermediatePairs.Load(),
+		"native_composite_intermediate_rows":   m.nativeCompositeIntermediateRows.Load(),
 		"managed_join_index_pages":             m.managedJoinIndexPages.Load(),
 		"managed_join_index_skipped":           m.managedJoinIndexSkipped.Load(),
 		"managed_join_parallel_batches":        m.managedJoinParallelBatches.Load(),
@@ -656,7 +687,14 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 				clear(requests)
 				requests, batchBytes = requests[:0], 0
 			}
-			requests = append(requests, projectedArrowHashRequest(packed, keys, positions))
+			request := projectedArrowHashRequest(packed, keys, positions)
+			if direct, ok := c.store.client.(*directRedisClient); ok && direct.hashWide && !direct.wideReadUnavailable.Load() && !c.store.standardArrowProfile && len(fields) > 12 && ctx.Value(arrowWideHashProjectionKey{}) != nil && ctx.Value(arrowHashKindsKey{}) == nil {
+				request.args[0] = arrowWideHashCommand
+				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+					m.wideHashRequests.Add(1)
+				}
+			}
+			requests = append(requests, request)
 			batchBytes += size
 		}
 		start = end
@@ -699,6 +737,16 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 				if native, ok := reply.err.(arrowSearchServerError); ok && (strings.HasPrefix(native.Error(), "NOPERM ") || strings.HasPrefix(native.Error(), "ERR unknown command")) {
 					return errArrowTypedHashUnavailable
 				}
+			}
+			if kinds == nil && requests[i].args[0] == arrowWideHashCommand && wideHashCommandRefused(reply.err) {
+				if direct, ok := c.store.client.(*directRedisClient); ok {
+					direct.wideReadUnavailable.Store(true)
+				}
+				fallback := projectedArrowHashRequest(packed, keys, positions)
+				if err := c.consumeArrowHashRequests(ctx, packed, keys, fields, []arrowHashRequest{fallback}, consume); err != nil {
+					return err
+				}
+				continue
 			}
 			if reply.err.Error() == "ERR Arrow HASH read exceeds reply budget" && len(positions) > 1 {
 				// The socket has already been drained. Split only the command
@@ -1119,4 +1167,15 @@ func (w *arrowSearchWire) readArrowHashFrame(command string, decode func(io.Read
 		return 0, errArrowSearchRESP
 	}
 	return size, nil
+}
+
+// Only a complete native command refusal permits the legacy read. The batch
+// reader must have drained every reply; a transport/composed error stops above.
+func wideHashCommandRefused(err error) bool {
+	native, ok := err.(arrowSearchServerError)
+	if !ok {
+		return false
+	}
+	text := strings.ToLower(native.Error())
+	return strings.HasPrefix(text, "err unknown command 'arrow.hmget.wide'") || strings.HasPrefix(text, "noperm ") && strings.HasSuffix(text, "'arrow.hmget.wide' command")
 }

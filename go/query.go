@@ -916,27 +916,28 @@ func (e *executor) scan(ctx context.Context, req scanRequest, params []Value) ([
 // scanIter reads the rows of a scan: decodes them and applies the residual
 // predicate, a cursor page at a time for a scan through the index.
 type scanIter struct {
-	hashFilter    *arrowHashFilterScan
-	hashCursor    *arrowHashCursor
-	rowCapacity   int
-	livePartition *livePartitionScan
-	liveScan      *liveCollectionScan
-	flexUnmanaged *flexUnmanagedScan
-	ordered       *snapshotOrderedScan
-	candidates    *snapshotCandidateScan
-	delta         *snapshotDeltaScan
-	subBudget     *subWork // nil for ordinary SQL
-	gpu           *cudaPredicate
-	allowPrefetch bool
-	prefetch      *hashPagePrefetch // experimental; joined before cursor cleanup
-	projection    *scanProjection   // optional bare-column stream output
-	rowIDRanges   *rowIDRanges
-	directKeys    []string
-	directOffset  int
-	diagnostics   *executionDiagnostics
-	meta          *tableMeta
-	need          map[string]bool
-	residual      Expr
+	preferWideArrow bool
+	hashFilter      *arrowHashFilterScan
+	hashCursor      *arrowHashCursor
+	rowCapacity     int
+	livePartition   *livePartitionScan
+	liveScan        *liveCollectionScan
+	flexUnmanaged   *flexUnmanagedScan
+	ordered         *snapshotOrderedScan
+	candidates      *snapshotCandidateScan
+	delta           *snapshotDeltaScan
+	subBudget       *subWork // nil for ordinary SQL
+	gpu             *cudaPredicate
+	allowPrefetch   bool
+	prefetch        *hashPagePrefetch // experimental; joined before cursor cleanup
+	projection      *scanProjection   // optional bare-column stream output
+	rowIDRanges     *rowIDRanges
+	directKeys      []string
+	directOffset    int
+	diagnostics     *executionDiagnostics
+	meta            *tableMeta
+	need            map[string]bool
+	residual        Expr
 	// semiProbes are the residual's decorrelated subqueries (probeSemiJoin)
 	// and scalarSites its batched correlated aggregates (probeScalar).
 	semiProbes      []*Subquery
@@ -1034,6 +1035,11 @@ func (e *executor) newScanIter(ctx context.Context, req scanRequest, params []Va
 		it.subBudget, _ = ctx.Value(subBudgetKey{}).(*subWork)
 	}
 	it.gpu = e.gpu
+	if e.store != nil {
+		if direct, ok := e.store.client.(*directRedisClient); ok && direct.hashWide && !direct.wideReadUnavailable.Load() && !e.store.standardArrowProfile && managedRowIDTable(meta) && wideArrowProjection(len(fields), len(meta.Columns)) {
+			it.preferWideArrow = true
+		}
+	}
 	return it, fields, exactly
 }
 
@@ -1332,6 +1338,9 @@ func (e *executor) openScan(ctx context.Context, req scanRequest, params []Value
 // next returns the matching rows of the next cursor page, which may be
 // none, and their keys; io.EOF after the last page.
 func (it *scanIter) next(ctx context.Context) ([]string, []map[string]Value, error) {
+	if it.preferWideArrow {
+		ctx = context.WithValue(ctx, arrowWideHashProjectionKey{}, true)
+	}
 	if it.late != nil && it.left == 0 {
 		it.close(ctx)
 		return nil, nil, io.EOF
@@ -1701,6 +1710,9 @@ func snapshotHashFetch(req scanRequest) bool {
 }
 
 func wideHashFetch(req scanRequest, it *scanIter, ar *aggRequest) bool {
+	if it.preferWideArrow {
+		return false
+	}
 	if !ar.loadAll || !managedRowIDTable(req.meta) || len(it.need) < 64 ||
 		len(it.need)*2 <= len(req.meta.Columns) || req.where.residual != nil ||
 		req.ties != nil || req.late != nil || req.limit != nil {
@@ -2094,6 +2106,9 @@ func (e *executor) runSelect(ctx context.Context, plan *selectPlan, params []Val
 	}
 	if plan.aggregate {
 		return e.selectAggregate(ctx, plan, params)
+	}
+	if rows, handled, err := e.tryArrowSegmentTopK(ctx, plan, params); handled {
+		return rows, err
 	}
 	if rows, handled, err := e.selectOrderedPrefix(ctx, plan, params); handled {
 		return rows, err

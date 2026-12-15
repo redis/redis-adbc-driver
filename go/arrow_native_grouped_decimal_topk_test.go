@@ -80,7 +80,7 @@ func TestNativeGroupedDecimalTopKExactOrder(t *testing.T) {
 	for _, tc := range cases {
 		plan.sel.Limit = &tc.limit
 		plan.order[0] = planOrder{expr: sum, desc: tc.desc, nullsFirst: tc.nullFirst, nullsLast: tc.nullLast}
-		finish := bindNativeGroupedDecimalTopK(plan, bound.groups, sum, typ)
+		finish := bindNativeGroupedDecimalTopK(context.Background(), plan, bound.groups, sum, typ)
 		if finish == nil {
 			t.Fatal("eligible terminal plan was refused")
 		}
@@ -110,7 +110,7 @@ func TestNativeGroupedDecimalTopKExactOrder(t *testing.T) {
 			}
 		}
 	}
-	finish := bindNativeGroupedDecimalTopK(plan, bound.groups, sum, typ)
+	finish := bindNativeGroupedDecimalTopK(context.Background(), plan, bound.groups, sum, typ)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, _, err := mergeNativeGroupedDecimalSum(ctx, bound, sum, typ, read, finish); err == nil || finish.rows != nil {
@@ -126,14 +126,14 @@ func TestNativeGroupedDecimalTopKRefusesUnsupportedOrder(t *testing.T) {
 		{{expr: &ColumnRef{Name: "key"}}},
 	} {
 		plan.order = sort
-		if bindNativeGroupedDecimalTopK(plan, bound.groups, sum, typ) != nil {
+		if bindNativeGroupedDecimalTopK(context.Background(), plan, bound.groups, sum, typ) != nil {
 			t.Fatal("accepted a different or extra sort key")
 		}
 	}
 	plan.order = order
 	limit := int64(513)
 	plan.sel.Limit = &limit
-	if bindNativeGroupedDecimalTopK(plan, bound.groups, sum, typ) != nil {
+	if bindNativeGroupedDecimalTopK(context.Background(), plan, bound.groups, sum, typ) != nil {
 		t.Fatal("accepted an unbounded heap")
 	}
 }

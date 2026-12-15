@@ -1,0 +1,134 @@
+{
+  "safety_tests": [
+    "TestArrowHashDecodeInsideReadOnlyFunction",
+    "TestArrowSnapshotGuardedPublicationAndUnknownReply",
+    "TestArrowSnapshotBindStream",
+    "TestArrowSnapshotPackedPreflightRejectsBeforeMutation",
+    "TestSnapshotInsertBatchOutcomesAndAtomicity",
+    "TestSnapshotInsertBatchRejectsBeforeMutation"
+  ],
+  "safety_subtests_passed": 13,
+  "skipped_safety_tests": 0,
+  "safety_complete": true,
+  "profile_complete": true,
+  "driver_transport": {
+    "scope": "Guarded staged image writes only; persistent direct client; identical native writes and durable outcomes; encoding included, setup and exact validation excluded",
+    "samples": [
+      {
+        "round": -1,
+        "packed": false,
+        "seconds": 2.232674775,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": -1,
+        "packed": true,
+        "seconds": 2.39899348,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 0,
+        "packed": true,
+        "seconds": 2.404240116,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 0,
+        "packed": false,
+        "seconds": 2.242286664,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 1,
+        "packed": false,
+        "seconds": 2.242772578,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 1,
+        "packed": true,
+        "seconds": 2.406816111,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 2,
+        "packed": true,
+        "seconds": 2.4274526610000002,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 2,
+        "packed": false,
+        "seconds": 2.271786406,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 3,
+        "packed": false,
+        "seconds": 2.25270645,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 3,
+        "packed": true,
+        "seconds": 2.391077894,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 4,
+        "packed": true,
+        "seconds": 2.356039195,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 4,
+        "packed": false,
+        "seconds": 2.206025788,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 5,
+        "packed": false,
+        "seconds": 2.255336567,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 5,
+        "packed": true,
+        "seconds": 2.368475659,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 6,
+        "packed": true,
+        "seconds": 2.389978181,
+        "rows": 10000,
+        "validated": true
+      },
+      {
+        "round": 6,
+        "packed": false,
+        "seconds": 2.22220539,
+        "rows": 10000,
+        "validated": true
+      }
+    ]
+  },
+  "driver_library_sha256": "9f8b9ebd18cebbb0aaa389f9c41070d77b78234af80911281deedbbcaf8d3c74",
+  "test_binary_sha256": "66d617db8d980d7c82789735ed4ae0ec0229baeafc11310721816ac92e7a7911",
+  "module_package_sha256": "f3d1c1679edf0587d99e5e76ce50392ae36049beefa5741b671a41f8a2def08a"
+}

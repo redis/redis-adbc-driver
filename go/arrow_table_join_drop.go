@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"time"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -14,8 +13,8 @@ import (
 const arrowTableJoinDropCommand = "ARROW.SEGMENT.TABLEJOIN.DROP.V1"
 const arrowTableJoinDropTimeout = 250 * time.Millisecond
 
-func arrowTableJoinDropEnabled() bool {
-	return os.Getenv("REDIS_ARROW_RELEASE_FAILED_TABLE_JOIN") == "1"
+func arrowTableJoinDropEnabled(ctx context.Context) bool {
+	return arrowProfileOptimization(ctx, "REDIS_ARROW_RELEASE_FAILED_TABLE_JOIN")
 }
 
 // Try only once after an acknowledged plan whose terminal reply was never

@@ -1,0 +1,11 @@
+{
+  "instances_terminated": 1,
+  "root_volumes_deleted": 1,
+  "primary_network_interfaces_deleted": 1,
+  "existing_shared_infrastructure_unchanged": true,
+  "verified_at_utc": "2026-12-15T05:15:49.381099+00:00",
+  "aggregate_instance_hours_upper_bound": 0.6365,
+  "instance_usd_per_hour": 0.3264,
+  "estimated_instance_compute_usd": 0.2078,
+  "cost_scope": "On-demand compute estimate through deletion verification, excludes storage/tax; not an invoice"
+}

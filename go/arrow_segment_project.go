@@ -15,7 +15,7 @@ import (
 
 // This cursor reads complete columns from an already-published single generation.
 // Segment positions are never treated as row IDs. Overlays and partial coverage
-// stay on authoritative HASH scans, as do bounded/ordered/partitioned sources.
+// stay on authoritative HASH scans, as do bounded/partitioned sources and insertion-order scans.
 type segmentProjectDisabledKey struct{}
 
 type segmentProjectScan struct {
@@ -38,7 +38,7 @@ type segmentProjectPlan struct {
 // ORDER BY can use this representation without inventing row identities.
 func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan, params []Value, so *streamOpts) *streamReader {
 	m := plan.meta
-	if ctx.Value(segmentProjectDisabledKey{}) != nil || m == nil || !managedSegmentReadsAllowed(ctx) || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PROJECT") ||
+	if ctx.Value(segmentProjectDisabledKey{}) != nil || m == nil || !managedSegmentReadsAllowed(ctx) || !arrowProfileOptimization(ctx, "REDIS_ARROW_SEGMENT_PROJECT") ||
 		!e.scalarCohortSource(ctx, m) || m.SnapshotOverlay || len(m.SnapshotSegments) != 0 ||
 		m.SnapshotArrow == nil || m.SnapshotArrow.Data != snapshotDataID(m.prefix()) ||
 		plan.sel.Where != nil || plan.sel.Limit != nil || plan.sel.Offset != nil || plan.sel.LimitExpr != nil || plan.sel.OffsetExpr != nil ||
