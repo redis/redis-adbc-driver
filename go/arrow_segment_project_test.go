@@ -359,6 +359,12 @@ func TestSQLArrowFullInsertionSegment(t *testing.T) {
 		}
 	}
 	read(true)
+	standard := newSQLHarnessWithOptions(t, map[string]string{OptionStringBackend: "arrow", OptionStringArrowProfile: "standard"})
+	fastestConn := h.conn
+	h.conn = standard.conn
+	read(false)
+	h.conn = fastestConn
+	read(true)
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "0")
 	read(false)
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "")

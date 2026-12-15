@@ -67,7 +67,7 @@ func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan
 	}
 
 	direct, ok := e.store.client.(*directRedisClient)
-	if !ok || !direct.segmentProject || len(plan.order) == 0 && (!direct.segmentScan || p.PageStart != len(m.SnapshotArrow.Pages) || p.PageStart+len(p.Pages) > arrowManagedSegmentPages) {
+	if !ok || !direct.segmentProject || len(plan.order) == 0 && (!direct.segmentScan || p.Data != snapshotDataID(m.prefix()) || p.PageStart != len(m.SnapshotArrow.Pages) || p.PageStart+len(p.Pages) > arrowManagedSegmentPages) {
 		return nil
 	}
 	if _, err := p.allPages(*m.SnapshotRows); err != nil {
