@@ -4,7 +4,9 @@ December 15 follow-up to [the compact typed HASH export](TYPED.md). This adds
 mixed typed output to existing HASH filters and a typed projection command over
 already-published immutable segment pages. Original PRs [driver #1161](https://github.com/redis/redis-adbc-driver/pull/1161)
 and [module #98](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/98)
-were merged before this work; linked follow-up PRs carry these changes.
+were merged before this work; follow-up [driver #1166](https://github.com/redis/redis-adbc-driver/pull/1166)
+and [module #102](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/102)
+carry these changes.
 
 The unchanged **100,000 × 105-column export** exceeds the existing 24-column
 segment projection ceiling and includes unsupported projection types. It still

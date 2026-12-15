@@ -68,7 +68,7 @@ December 15 typed output follow-up: `REDIS_ARROW_SEGMENT_PROJECT` and
 `REDIS_ARROW_TYPED_FILTER` use `arrowProfileOptimization` with the original
 statement context. The [dedicated Software/QPF evidence](../../../../benchmarks/wide-transfer/arrow-postgresql/SEGMENTS.md)
 shows automatic covered ordered output at 0.0755/0.0757 s versus HASH controls
-1.334/1.342 s, with zero HASH reads. Typed filters save a modest 0.9–1.4% on the
+1.334/1.342 s, with zero row HASH reads. Typed filters save a modest 0.9–1.4% on the
 measured filtered query. Empty settings activate in fastest; explicit 0 disables,
 1 forces eligible use, and standard retains its defaults. Coverage, immutable
 snapshot, SQL order/type and ACL gates remain mandatory. These gains do not

@@ -316,7 +316,7 @@ Redis used TLS; local PostgreSQL did not.
 
 A **separate covered-column diagnostic** on the same dataset,
 `SELECT id,i32_0 FROM bench.wide ORDER BY date_0 NULLS FIRST`, improved from
-1.334/1.342 s to 0.0755/0.0757 s (**about 17.7×**) with zero HASH reads.
+1.334/1.342 s to 0.0755/0.0757 s (**about 17.7×**) with zero row HASH reads.
 Typed filter output improved another filtered query by a modest 0.9–1.4%.
 Both activate automatically in `fastest` when eligible. These diagnostic clocks
 cover execute/full fetch and exclude connection/startup/IPC output; they are
