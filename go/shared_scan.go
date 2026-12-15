@@ -86,6 +86,15 @@ func managedRowIDTable(m *tableMeta) bool {
 // APIs. Attach stream owners only once ordinary execution's first fill proves
 // that a live reader must be returned; partition reads attach immediately.
 func (e *executor) newScanReader(ctx context.Context, plan *selectPlan, req scanRequest, params []Value, so *streamOpts) (*streamReader, error) {
+	if projected := e.newSegmentProjectReader(ctx, plan, req, params, so); projected != nil {
+		projected.segmentProject.fallback = func() (*streamReader, error) {
+			// Remove only this optional route while rebuilding the unchanged
+			// request. The page has not contributed any output on refusal.
+			next := *so
+			return e.newScanReader(context.WithValue(projected.ctx, segmentProjectDisabledKey{}, true), plan, req, params, &next)
+		}
+		return projected, nil
+	}
 	cols := so.cols
 	if cols == nil {
 		cols = plan.columns()
@@ -107,7 +116,6 @@ func (e *executor) newScanReader(ctx context.Context, plan *selectPlan, req scan
 	if it.projection != nil && !so.distinct {
 		r.arrow = &scanArrow{scratch: make([]Value, len(cols))}
 	}
-	r.segmentProject = e.bindSegmentProject(sctx, plan, req, r)
 	return r, nil
 }
 

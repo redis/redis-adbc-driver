@@ -326,6 +326,7 @@ type streamReader struct {
 	batchSizer     *batchSizer
 	pendingBytes   int64
 	pending        [][]Value
+	fallbackCancel context.CancelCauseFunc
 	segmentProject *segmentProjectScan
 	arrow          *scanArrow // direct simple-projection batches instead of pending rows
 	exhausted      bool
@@ -640,6 +641,10 @@ func (r *streamReader) closeLocked() {
 		p.rows = nil
 	}
 	r.cancel(nil)
+	if r.fallbackCancel != nil {
+		r.fallbackCancel(nil)
+		r.fallbackCancel = nil
+	}
 	for _, o := range r.owners {
 		o.remove(r)
 	}

@@ -200,9 +200,10 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 	fact, _ := ctx.Value(arrowFactFilterKey{}).(arrowFactFilter)
 	regular := e.arrowFilterAvailable(ctx)
 	anti := fact.anti && fact.prefix == req.meta.prefix()
+	ordered := len(req.sortBy) == 1 && req.sortBy[0].field == rowIDField && !req.sortBy[0].desc && regular && e.store.client.(*directRedisClient).typedFilter
 	if !regular && !anti || !managedRowIDTable(req.meta) || len(fields) == 0 ||
 		req.where.keys != nil || req.visibility != nil || req.late != nil || req.ties != nil || req.limit != nil ||
-		(len(req.sortBy) != 0 && (!anti || !arrowAntiHashSortSupported(req.sortBy))) ||
+		(len(req.sortBy) != 0 && !ordered && (!anti || !arrowAntiHashSortSupported(req.sortBy))) ||
 		req.meta.Live || req.meta.Unmanaged || snapshotOwns(ctx, req.meta.prefix()) {
 		return nil
 	}

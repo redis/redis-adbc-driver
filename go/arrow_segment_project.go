@@ -16,7 +16,10 @@ import (
 // This cursor reads complete columns from an already-published single generation.
 // Segment positions are never treated as row IDs. Overlays and partial coverage
 // stay on authoritative HASH scans, as do bounded/ordered/partitioned sources.
+type segmentProjectDisabledKey struct{}
+
 type segmentProjectScan struct {
+	fallback     func() (*streamReader, error)
 	conn         *connectionImpl
 	fields       []string
 	types        []arrow.DataType
@@ -31,16 +34,25 @@ type segmentProjectPlan struct {
 	Rows   int      `json:"rows"`
 }
 
-func (e *executor) bindSegmentProject(ctx context.Context, plan *selectPlan, req scanRequest, r *streamReader) *segmentProjectScan {
-	m := req.meta
-	if !managedSegmentReadsAllowed(ctx) || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PROJECT") ||
-		r.arrow == nil || r.it.projection == nil || r.it.projection.predicate != nil ||
+// Existing pages are sorted by their first numeric field, NULLs first.
+// Default scans promise insertion order, so only an explicit matching SQL
+// ORDER BY can use this representation without inventing row identities.
+func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan, req scanRequest, params []Value, so *streamOpts) *streamReader {
+	m := plan.meta
+	if ctx.Value(segmentProjectDisabledKey{}) != nil || m == nil || !managedSegmentReadsAllowed(ctx) || !arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_PROJECT") ||
 		!e.scalarCohortSource(ctx, m) || m.SnapshotOverlay || len(m.SnapshotSegments) != 0 ||
 		m.SnapshotArrow == nil || m.SnapshotArrow.Data != snapshotDataID(m.prefix()) ||
-		req.where.query != "*" || req.where.keys != nil || req.where.none || r.it.residual != nil ||
-		req.ranges != nil || req.visibility != nil || req.late != nil || req.ties != nil || req.limit != nil || len(req.sortBy) != 0 ||
-		len(plan.extraNeed) != 0 || len(plan.outerAggs) != 0 || plan.distinct || plan.windowed() ||
-		len(r.it.projection.rowID) != 0 || len(r.it.projection.key) != 0 {
+		req.ties != nil || req.late != nil || req.visibility != nil || req.ranges != nil || req.limit != nil || plan.sel.Where != nil || plan.sel.Limit != nil || plan.sel.Offset != nil || plan.sel.LimitExpr != nil || plan.sel.OffsetExpr != nil ||
+		len(plan.extraNeed) != 0 || len(plan.outerAggs) != 0 || plan.distinct || so.distinct || plan.windowed() || len(plan.order) != 1 {
+		return nil
+	}
+	order := plan.order[0]
+	ref, ok := order.expr.(*ColumnRef)
+	if !ok || ref.Outer != 0 || ref.item != "" || order.desc {
+		return nil
+	}
+	first, ok := m.column(ref.Name)
+	if !ok || tieBound(first.Type) != 0 || first.field() != m.SnapshotArrow.Filter || first.Nullable && !order.nullsFirst {
 		return nil
 	}
 	direct, ok := e.store.client.(*directRedisClient)
@@ -55,35 +67,59 @@ func (e *executor) bindSegmentProject(ctx context.Context, plan *selectPlan, req
 	if scan.conn == nil {
 		return nil
 	}
-	for _, c := range r.it.projection.columns {
+	need := map[string]bool{ref.Name: true}
+	for _, item := range plan.items {
+		columnRefs(item.expr, need)
+	}
+	sctx, cancel := context.WithCancelCause(ctx)
+	it := &scanIter{store: e.store, meta: m, need: need, env: e.newEnv(sctx, m.types(), params)}
+	it.projection = newScanProjection(it, plan.items)
+	if it.projection == nil || len(it.projection.rowID) != 0 || len(it.projection.key) != 0 {
+		cancel(nil)
+		return nil
+	}
+	for _, c := range it.projection.columns {
 		if c.column.MissingThrough != 0 || c.column.Encoding != "" {
+			cancel(nil)
 			return nil
 		}
 		var dt arrow.DataType = arrow.PrimitiveTypes.Int64
 		switch kind := c.column.Type.Kind; {
 		case kind == KindString:
 			if !p.Strings[c.field] || c.column.Type.Fixed || c.column.Type.Collation != "" {
+				cancel(nil)
 				return nil
 			}
 			dt = &arrow.DictionaryType{IndexType: arrow.PrimitiveTypes.Int32, ValueType: arrow.BinaryTypes.String}
 		case kind.isInteger() || kind == KindDate || kind == KindDecimal:
 			scale, found := p.columnScale(c.field)
 			if !found || scale != c.column.Type.Scale {
+				cancel(nil)
 				return nil
 			}
 			if kind == KindDecimal {
 				dt = &arrow.Decimal128Type{Precision: c.column.Type.Precision, Scale: scale}
 			}
 		default:
+			cancel(nil)
 			return nil
 		}
 		scan.fields = append(scan.fields, c.field)
 		scan.types = append(scan.types, dt)
 	}
 	if len(scan.fields) == 0 || len(scan.fields) > arrowManagedSegmentWideColumns {
+		cancel(nil)
 		return nil
 	}
-	return scan
+	cols := so.cols
+	if cols == nil {
+		cols = plan.columns()
+	}
+	r := &streamReader{ctx: sctx, cancel: cancel, exec: e, cache: e.cache, items: plan.items, it: it,
+		env: it.env, zone: e.zone(), cols: cols, schema: resultSchema(cols), mem: so.mem, batchRows: so.batchRows, batchBytes: so.batchBytes, left: -1,
+		arrow: &scanArrow{scratch: make([]Value, len(cols))}, segmentProject: scan}
+	r.refs.Store(1)
+	return r
 }
 
 func readSegmentProject(payload io.Reader, fields []string, types []arrow.DataType, rows int) (arrow.RecordBatch, error) {
@@ -155,7 +191,21 @@ func (r *streamReader) fillSegmentProject() (bool, error) {
 		if err := replies[0].err; err != nil {
 			if !scan.started {
 				if native, ok := err.(arrowSearchServerError); ok && (strings.HasPrefix(native.Error(), "NOPERM ") || strings.HasPrefix(native.Error(), "ERR unknown command")) {
+					next, err := scan.fallback()
+					if err != nil {
+						return true, err
+					}
+					if next.arrow == nil || next.it.projection == nil {
+						next.closeLocked()
+						return true, arrowHashReadError(r.ctx, req.args[0], replies[0].err)
+					}
+					// No rows/buffers have been consumed. Transfer the fully
+					// initialized ordinary iterator, keep this reader's context
+					// and cancellation chain, and dispose of the empty shell.
+					r.it = next.it
+					next.it = nil
 					r.segmentProject = nil
+					r.fallbackCancel = next.cancel
 					return false, nil
 				}
 			}

@@ -91,13 +91,13 @@ func TestSQLArrowSegmentProject(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_SEGMENT_PROJECT_TEST") != "1" {
 		t.Skip("requires module-enabled Software with verified 4x QPF")
 	}
-	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_segment_output:id,n,label:text")
+	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_segment_output:day,id,n,label:text")
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "1")
 	h := newSQLHarnessWithOptions(t, map[string]string{OptionStringBackend: "arrow"})
 	h.dropTables("it_segment_output")
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_segment_output") })
-	h.exec("CREATE TABLE it_segment_output (id BIGINT, n BIGINT, label TEXT, extra BIGINT)")
-	h.exec("INSERT INTO it_segment_output SELECT x, CASE WHEN x%7=0 THEN NULL ELSE 9007199254740993+x END, CASE WHEN x%11=0 THEN NULL ELSE 'group-' || CAST(x%9 AS TEXT) END, x*2 FROM generate_series(0,4999) s(x)")
+	h.exec("CREATE TABLE it_segment_output (day DATE, id BIGINT, n BIGINT, label TEXT, extra BIGINT)")
+	h.exec("INSERT INTO it_segment_output SELECT DATE '2020-01-01' + CAST(x AS INTEGER), x, CASE WHEN x%7=0 THEN NULL ELSE 9007199254740993+x END, CASE WHEN x%11=0 THEN NULL ELSE 'group-' || CAST(x%9 AS TEXT) END, x*2 FROM generate_series(0,4999) s(x)")
 	read := func(sql string, wantSegment bool, updated bool) {
 		t.Helper()
 		stmt, err := h.conn.NewStatement(h.ctx)
@@ -158,13 +158,13 @@ func TestSQLArrowSegmentProject(t *testing.T) {
 			t.Fatalf("segment output revisited HASHes: %v", m)
 		}
 	}
-	read("SELECT id,n,label FROM it_segment_output", true, false)
+	read("SELECT id,n,label FROM it_segment_output ORDER BY day NULLS FIRST", true, false)
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "0")
-	read("SELECT id,n,label FROM it_segment_output", false, false)
+	read("SELECT id,n,label FROM it_segment_output ORDER BY day NULLS FIRST", false, false)
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "1")
-	read("SELECT id,n,label,extra FROM it_segment_output", false, false)
+	read("SELECT id,n,label,extra FROM it_segment_output ORDER BY day NULLS FIRST", false, false)
 	h.exec("UPDATE it_segment_output SET n=42 WHERE id=1")
-	read("SELECT id,n,label FROM it_segment_output", false, true)
+	read("SELECT id,n,label FROM it_segment_output ORDER BY day NULLS FIRST", false, true)
 }
 
 func TestSQLArrowTypedFilter(t *testing.T) {
