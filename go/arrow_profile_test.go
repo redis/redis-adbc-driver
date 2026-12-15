@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -121,11 +122,23 @@ func TestArrowProfileOptimizationRespectsOverrides(t *testing.T) {
 }
 
 func TestSnapshotManagedArrowProfile(t *testing.T) {
+	testSnapshotManagedArrowProfile(t, "native")
+}
+
+func TestSnapshotManagedArrowModuleProfile(t *testing.T) {
+	if os.Getenv("REDIS_ARROW_EXTERNAL_TEST") != "1" || os.Getenv("REDIS_SNAPSHOT_URI") == "" {
+		t.Skip("set REDIS_ARROW_EXTERNAL_TEST=1 and REDIS_SNAPSHOT_URI for a disposable Redis Software endpoint with the Arrow segment module")
+	}
+	testSnapshotManagedArrowProfile(t, "arrow")
+}
+
+func testSnapshotManagedArrowProfile(t *testing.T, backend string) {
+	t.Helper()
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "")
 	for _, profile := range []string{"fastest", "standard"} {
 		t.Run(profile, func(t *testing.T) {
 			opts := map[string]string{
-				OptionStringBackend: "arrow", OptionStringFlex: "false",
+				OptionStringBackend: backend, OptionStringFlex: "false",
 				OptionStringAggregatePushdown: PushdownNone,
 			}
 			if profile == "standard" {
@@ -166,7 +179,7 @@ func TestSnapshotManagedArrowProfile(t *testing.T) {
 			if err := json.Unmarshal([]byte(raw), &metrics); err != nil {
 				t.Fatal(err)
 			}
-			if used := metrics["managed_segment_pages"] > 0; used != (profile == "fastest") {
+			if used := metrics["managed_segment_pages"] > 0; used != (backend == "arrow" && profile == "fastest") {
 				t.Fatalf("managed projection active = %v with profile %q: %s", used, profile, raw)
 			}
 		})

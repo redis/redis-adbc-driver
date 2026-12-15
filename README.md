@@ -312,40 +312,41 @@ Arrow. Every scan was checked against the same typed fixture.
 ### OLAP SQL on managed tables
 
 At scale factor 0.1, each suite total sums the per-query medians of three timed
-full Arrow fetches following one warmup. The three suites ran in parallel on
-separate Graviton `m7g.2xlarge` EC2 instances. Each client connected directly to
-the Redis shard or the PostgreSQL server over the same Docker bridge.
+full Arrow fetches following one warmup. The default runs used separate Graviton
+`m7g.2xlarge` EC2 instances after the managed Arrow changes merged. TPC-H and
+TPC-DS ran in parallel, followed by SSB. In each run, the clients connected
+directly to the Redis shard and to PostgreSQL over the same Docker bridge.
 PostgreSQL used its ADBC driver with JIT disabled and up to four parallel
 workers per gather.
 
-The main run selected the Arrow backend and inherited the `fastest` profile.
-The driver chose projection columns at load time and used its default
-statement settings, including exact aggregate pushdown and result streaming.
-The tuned run supplied workload-specific projections, explicitly enabled
-module compute, disabled streaming, and used the saved suite-specific
+The default runs selected the Arrow backend and inherited the `fastest`
+profile, automatic projections, exact aggregate pushdown, and result
+streaming. The tuned runs supplied workload-specific projections, explicitly
+enabled module compute, disabled streaming, and used the saved suite-specific
 optimizations. Each run measured its own PostgreSQL baseline.
 
 | Suite | Validated queries | Redis Arrow ADBC, main defaults | Redis Arrow ADBC, tuned | PostgreSQL ADBC, main run | PostgreSQL ADBC, tuned run |
 |---|---:|---:|---:|---:|---:|
-| SSB | 13 | 0.178 s | 0.169 s | 0.288 s | 0.287 s |
-| TPC-H | 22 | 5.231 s | 0.762 s | 1.119 s | 1.169 s |
-| TPC-DS | 99 | 37.146 s | 18.348 s | 34.952 s | 35.212 s |
+| SSB | 13 | 0.186 s | 0.169 s | 0.287 s | 0.287 s |
+| TPC-H | 22 | 0.690 s | 0.762 s | 1.134 s | 1.169 s |
+| TPC-DS | 99 | 18.254 s | 18.348 s | 35.210 s | 35.212 s |
 
-All 134 queries matched PostgreSQL across the warmup and timed repeats in both
-runs. The main defaults took 5% longer than tuned Redis on SSB, 6.9× as long
-on TPC-H, and 2.0× as long on TPC-DS. Both runs published managed projections
-and executed native Arrow segment commands. The main run issued 11,688 Arrow
-`HMGET` calls on TPC-H and 92,538 on TPC-DS, compared with 92 and 16,012 in
-the tuned run.
+All 134 queries matched PostgreSQL across the warmup and timed repeats.
+The main defaults took about 10% longer than tuned Redis on SSB, about 10%
+less time on TPC-H, and were within 1% on TPC-DS. Compared with the previous
+defaults, Arrow `HMGET` calls fell from 11,688 to 92 on TPC-H and from 92,538
+to 17,040 on TPC-DS. The tuned runs issued 92 and 16,012 calls, respectively.
+Shard counters confirmed managed projections and native Arrow segment
+execution in all three suites.
 
-The main run used
-[driver `b395277`](https://github.com/redis/redis-adbc-driver/commit/b395277c5d8545236052b9df049d7ba8a103d469).
-The tuned run used
+The default runs used
+[driver `3538ccb`](https://github.com/redis/redis-adbc-driver/commit/3538ccb4a54e6349f726308f52379b886e68ebe8).
+The tuned runs used
 [driver `f043fa09`](https://github.com/redis/redis-adbc-driver/commit/f043fa095c1ed67348b21122acc7023667157bc6).
-Both ran Redis Software 8.8.0 with
+All ran Redis Software 8.8.0 with
 [Arrow module `d109dfbe`](https://github.com/Redislabs-Solution-Architects/apachearrow-module/commit/d109dfbea6a12ff922a21add87cf27754fa74e1a)
 and PostgreSQL 18.7.
-[Direct EC2 results before the managed Arrow default change](https://github.com/redis/redis-adbc-driver/blob/94e63e66a6ce1b43843db3e3badc2eb35bc75818/README.md#olap-sql-on-managed-tables) ·
+[Direct EC2 results before the native join and filter changes](https://github.com/redis/redis-adbc-driver/blob/146543e2a195d5c71a3c281dbd987dc107b221b6/README.md#olap-sql-on-managed-tables) ·
 [Historical tuned EC2 results over TLS](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-sql-on-managed-tables)
 
 ## Compatibility and validation

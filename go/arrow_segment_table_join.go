@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -996,7 +995,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		probeDepth := 1
 		if arrowReadOptimizationEnabled(arrowTableJoinProbePipelineOption) {
 			probeDepth = arrowTableJoinProbePipeline
-			if native == nil && os.Getenv(arrowTableJoinProbeDeepPipelineOption) == "1" {
+			if native == nil && arrowProfileOptimization(ctx, arrowTableJoinProbeDeepPipelineOption) {
 				probeDepth = arrowTableJoinProbeDeepPipeline
 			}
 		}
