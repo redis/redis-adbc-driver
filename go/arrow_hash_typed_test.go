@@ -164,3 +164,37 @@ func TestTypedHashFallbackRequiresCompleteNativeRefusal(t *testing.T) {
 		})
 	}
 }
+
+func TestTypedHashCompactNullFallback(t *testing.T) {
+	schema := arrow.NewSchema([]arrow.Field{{Name: "__key", Type: arrow.BinaryTypes.Binary}, {Name: "0", Type: arrow.BinaryTypes.Binary, Nullable: true}, {Name: "1", Type: arrow.Null, Nullable: true}, {Name: "1.int64", Type: arrow.PrimitiveTypes.Int64, Nullable: true}}, nil)
+	b := array.NewRecordBuilder(memory.DefaultAllocator, schema)
+	defer b.Release()
+	b.Field(0).(*array.BinaryBuilder).Append([]byte("a"))
+	b.Field(1).(*array.BinaryBuilder).Append([]byte("1"))
+	b.Field(2).AppendNull()
+	b.Field(3).(*array.Int64Builder).Append(9007199254740993)
+	rec := b.NewRecordBatch()
+	defer rec.Release()
+	var out bytes.Buffer
+	w := ipc.NewWriter(&out, ipc.WithSchema(schema))
+	if err := w.Write(rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := readArrowHashSelectionTypes(bytes.NewReader(out.Bytes()), []string{"a"}, []int{0}, 2, nil, []byte{0, 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parsed.Release()
+	p := &scanProjection{hashFields: []string{"v"}, hashPositions: []int{1}, columns: []projectionColumn{{column: columnMeta{Name: "v", Type: typeInt64}, decodeBinary: bindStoredBinaryDecode(columnMeta{Type: typeInt64}), outputs: []int{0}}}}
+	row := make([]Value, 1)
+	input := hashProjectionRow{columns: []*array.Binary{parsed.Column(1).(*array.Binary), nil}, numbers: []*array.Int64{nil, parsed.Column(3).(*array.Int64)}}
+	if err := p.decodeHashProjection(input, row); err != nil {
+		t.Fatal(err)
+	}
+	if row[0].Null || row[0].I != 9007199254740993 {
+		t.Fatal(row[0])
+	}
+}

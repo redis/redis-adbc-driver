@@ -290,7 +290,7 @@ func (r hashProjectionRow) value(i int) (string, bool) {
 		return value, ok
 	}
 	column := r.columns[i]
-	if column.IsNull(r.index) {
+	if column == nil || column.IsNull(r.index) {
 		return "", false
 	}
 	return string(column.Value(r.index)), true
@@ -340,7 +340,7 @@ func (p *scanProjection) decodeHashProjection(input hashProjectionRow, row []Val
 			v = intValue(c.column.Type, input.numbers[p.hashPositions[i]].Value(input.index))
 		} else if input.columns != nil && c.decodeBinary != nil {
 			column := input.columns[p.hashPositions[i]]
-			present = !column.IsNull(input.index)
+			present = column != nil && !column.IsNull(input.index)
 			if present {
 				v, err = c.decodeBinary(column.Value(input.index))
 			}

@@ -894,7 +894,9 @@ func readArrowHashSelectionTypes(payload io.Reader, keys []string, positions []i
 	numericPositions := []int{}
 	for logical, physical := 0, 1; logical < fields; logical, physical = logical+1, physical+1 {
 		f := schema.Field(physical)
-		if f.Name != strconv.Itoa(logical) || !f.Nullable || !arrow.TypeEqual(f.Type, arrow.BinaryTypes.Binary) {
+		binary := arrow.TypeEqual(f.Type, arrow.BinaryTypes.Binary)
+		compactNull := kinds != nil && kinds[logical] == 1 && arrow.TypeEqual(f.Type, arrow.Null)
+		if f.Name != strconv.Itoa(logical) || !f.Nullable || !binary && !compactNull {
 			return invalid()
 		}
 		if kinds != nil && kinds[logical] == 1 {
@@ -912,10 +914,10 @@ func readArrowHashSelectionTypes(payload io.Reader, keys []string, positions []i
 	}
 	record := reader.RecordBatch()
 	for _, pos := range numericPositions {
-		raw := record.Column(pos).(*array.Binary)
+		raw, _ := record.Column(pos).(*array.Binary)
 		numeric := record.Column(pos + 1).(*array.Int64)
 		for row := range int(record.NumRows()) {
-			if !raw.IsNull(row) && !numeric.IsNull(row) {
+			if raw != nil && !raw.IsNull(row) && !numeric.IsNull(row) {
 				return invalid()
 			}
 		}

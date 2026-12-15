@@ -170,7 +170,8 @@ func (it *scanIter) consumeArrowHashPage(ctx context.Context, keys []string, rec
 	columns := make([]*array.Binary, 0, int(record.NumCols())-1)
 	numbers := make([]*array.Int64, 0, cap(columns))
 	for i := 1; i < int(record.NumCols()); i++ {
-		columns = append(columns, record.Column(i).(*array.Binary))
+		binary, _ := record.Column(i).(*array.Binary)
+		columns = append(columns, binary)
 		numbers = append(numbers, nil)
 		if i+1 < int(record.NumCols()) {
 			if typed, ok := record.Column(i + 1).(*array.Int64); ok {
