@@ -17,6 +17,7 @@ import (
 
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
 )
 
 const arrowFilterRows = 1024
@@ -185,6 +186,7 @@ func bindArrowHashPredicate(meta *tableMeta, expr Expr) (arrowHashPredicate, boo
 }
 
 type arrowHashFilterScan struct {
+	kinds      []byte
 	conn       *connectionImpl
 	fields     []string
 	packed     string
@@ -198,9 +200,10 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 	fact, _ := ctx.Value(arrowFactFilterKey{}).(arrowFactFilter)
 	regular := e.arrowFilterAvailable(ctx)
 	anti := fact.anti && fact.prefix == req.meta.prefix()
+	ordered := len(req.sortBy) == 1 && req.sortBy[0].field == rowIDField && !req.sortBy[0].desc && regular && e.store.client.(*directRedisClient).typedFilter
 	if !regular && !anti || !managedRowIDTable(req.meta) || len(fields) == 0 ||
 		req.where.keys != nil || req.visibility != nil || req.late != nil || req.ties != nil || req.limit != nil ||
-		(len(req.sortBy) != 0 && (!anti || !arrowAntiHashSortSupported(req.sortBy))) ||
+		(len(req.sortBy) != 0 && !ordered && (!anti || !arrowAntiHashSortSupported(req.sortBy))) ||
 		req.meta.Live || req.meta.Unmanaged || snapshotOwns(ctx, req.meta.prefix()) {
 		return nil
 	}
@@ -260,12 +263,26 @@ func (e *executor) bindArrowHashFilter(ctx context.Context, req scanRequest, fie
 	}
 	antiBitmap := slices.ContainsFunc(plan, func(t arrowHashFilter) bool { return t.Op == "anti_member_bitmap" })
 	bitmap := antiBitmap || slices.ContainsFunc(plan, func(t arrowHashFilter) bool { return t.Op == "member_bitmap" })
-	return &arrowHashFilterScan{conn: conn, fields: physical, packed: packed, plan: string(data), membership: membership, bitmap: bitmap, antiBitmap: antiBitmap}
+	scan := &arrowHashFilterScan{conn: conn, fields: physical, packed: packed, plan: string(data), membership: membership, bitmap: bitmap, antiBitmap: antiBitmap}
+	if e.store.client.(*directRedisClient).typedFilter && arrowProfileOptimization(ctx, "REDIS_ARROW_TYPED_FILTER") {
+		scan.kinds = make([]byte, len(physical))
+		for _, c := range req.meta.Columns {
+			if c.Type.Kind.isInteger() && c.Encoding == "" && bindStoredBinaryDecode(c) != nil {
+				if at := slices.Index(physical, c.field()); at >= 2 {
+					scan.kinds[at] = 1
+				}
+			}
+		}
+	}
+	return scan
 }
 
 func (s *arrowHashFilterScan) makeRequest(physical []string, positions []int) arrowHashRequest {
 	args := make([]string, 3, 3+len(positions))
 	args[0], args[1], args[2] = "ARROW.HASHFILTER", s.packed, s.plan
+	if s.kinds != nil {
+		args = []string{"ARROW.HASHFILTER.TYPED", s.packed, string(s.kinds), s.plan}
+	}
 	for _, at := range positions {
 		args = append(args, physical[at])
 	}
@@ -299,7 +316,7 @@ func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string
 		}
 		// Preserve the inline plan's per-page limit so recovery always fits.
 		planSize := max(len(s.plan), len(wirePlan))
-		end, size := start, len(s.packed)+planSize
+		end, size := start, len(s.packed)+planSize+len(s.kinds)
 		for end < len(keys) && end-start < pageRows && size+len(physical[end]) <= arrowHashScanRequestBytes {
 			size += len(physical[end])
 			end++
@@ -321,7 +338,7 @@ func (s *arrowHashFilterScan) fetch(ctx context.Context, keys, physical []string
 			positions[i] = start + i
 		}
 		request := s.makeRequest(physical, positions)
-		request.args[2] = wirePlan
+		request.args[s.planIndex()] = wirePlan
 		requests = append(requests, request)
 		batchBytes += size
 		start = end
@@ -355,7 +372,7 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 	}()
 	replies, err := s.conn.requestArrowHashBatch(ctx, requests, func(i int, payload io.Reader) error {
 		var err error
-		records[i], err = readArrowHashSelection(payload, physical, requests[i].positions, len(s.fields), &selections[i])
+		records[i], err = readArrowHashSelectionTypes(payload, physical, requests[i].positions, len(s.fields), &selections[i], s.kinds)
 		return err
 	})
 	if err != nil {
@@ -364,11 +381,23 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 	for i, reply := range replies {
 		positions := requests[i].positions
 		if reply.err != nil {
+			if s.kinds != nil {
+				if native, ok := reply.err.(arrowSearchServerError); ok && (strings.HasPrefix(native.Error(), "NOPERM ") || strings.HasPrefix(native.Error(), "ERR unknown command")) {
+					// Every reply has been decoded/drained. Output is still private.
+					binary := *s
+					binary.kinds = nil
+					retry := make([]arrowHashRequest, len(requests))
+					for j, req := range requests {
+						retry[j] = binary.makeRequest(physical, req.positions)
+					}
+					return binary.fetchBatch(ctx, retry, physical, out)
+				}
+			}
 			if automaticArrowCompute(ctx) && ctx.Err() == nil && optionalArrowComputeRefusal(reply.err) {
 				return errArrowComputeUnavailable
 			}
 			reason := reply.err.Error()
-			if strings.HasPrefix(requests[i].args[2], "@") &&
+			if strings.HasPrefix(requests[i].args[s.planIndex()], "@") &&
 				(reason == "ERR Arrow filter plan handle missing" || reason == "ERR invalid Arrow HASH filter") {
 				// The pipeline is drained. Retry only the refused page with its
 				// complete inline plan, preserving other pages' results.
@@ -390,7 +419,11 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 			}
 			continue
 		}
-		materializeArrowHashRows(records[i], selections[i], out)
+		if s.kinds == nil {
+			materializeArrowHashRows(records[i], selections[i], out)
+		} else {
+			materializeTypedFilterRows(records[i], selections[i], s.kinds, out)
+		}
 		records[i].Release()
 		records[i] = nil
 		if m, ok := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); ok {
@@ -401,6 +434,9 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 			m.ipcBytes.Add(int64(reply.bytes))
 			m.decodeNanos.Add(int64(reply.decode))
 			m.computeHashFilterPages.Add(1)
+			if s.kinds != nil {
+				m.typedFilterPages.Add(1)
+			}
 			if s.antiBitmap {
 				m.segmentSemiHashFilteredRows.Add(int64(len(positions) - len(selections[i])))
 			}
@@ -474,4 +510,36 @@ func (e *executor) arrowJoinDemand(ctx context.Context, view *tableMeta, pairs [
 	}
 	pred := arrowHashPredicate{fields: fields, test: test}
 	return context.WithValue(ctx, arrowFactFilterKey{}, arrowFactFilter{prefix: view.prefix(), tests: []arrowHashPredicate{pred}})
+}
+
+func (s *arrowHashFilterScan) planIndex() int {
+	if s.kinds != nil {
+		return 3
+	}
+	return 2
+}
+
+// Only internal typed command consumers create this marker. Legacy row-map
+// consumers can still render its exact decimal form; the positional decoder
+// consumes it directly under the same canonical-integer metadata proof.
+type typedFilterInteger int64
+
+func materializeTypedFilterRows(record arrow.RecordBatch, positions []int, kinds []byte, out [][]any) {
+	for row, pos := range positions {
+		values := make([]any, len(kinds))
+		for i, col := 0, 1; i < len(kinds); i, col = i+1, col+1 {
+			raw, _ := record.Column(col).(*array.Binary)
+			if raw != nil && !raw.IsNull(row) {
+				values[i] = string(raw.Value(row))
+			}
+			if kinds[i] == 1 {
+				col++
+				n := record.Column(col).(*array.Int64)
+				if !n.IsNull(row) {
+					values[i] = typedFilterInteger(n.Value(row))
+				}
+			}
+		}
+		out[pos] = values
+	}
 }

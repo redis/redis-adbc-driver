@@ -16,6 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	typedFilter, segmentProject                                                          bool
 	wideHash, typedInsert, typedInsertIf, topK                                           bool
 	typedHash                                                                            bool
 	joinedEqual, groupedMembership, compositeIntermediate                                bool
@@ -58,6 +59,10 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case "ARROW.HASHFILTER.TYPED":
+				present = h.typedFilter
+			case "ARROW.SEGMENT.PROJECT":
+				present = h.segmentProject
 			case arrowWideHashCommand:
 				present = h.wideHash
 			case arrowTypedInsertCommand:
@@ -582,7 +587,7 @@ func TestArrowModuleGroupedJoinAndCompositeCapabilitiesAppended(t *testing.T) {
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 44 ||
+				if len(replies.optionalCommands) != 46 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
@@ -704,7 +709,7 @@ func TestArrowModuleTypedHashIndependentAndTruncated(t *testing.T) {
 			if c.typedHash != (present && limit >= 37) {
 				t.Fatalf("typed=%t present=%t limit=%d", c.typedHash, present, limit)
 			}
-			if len(h.optionalCommands) != 44 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
+			if len(h.optionalCommands) != 46 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
 				t.Fatal("typed probe disturbed inventory")
 			}
 		}
@@ -748,8 +753,27 @@ func TestArrowTailCapabilitiesAreIndependent(t *testing.T) {
 			if c.segmentCompositeIntermediate != present(44, h.compositeIntermediate) || c.segmentJoinGroupMembership != present(43, h.groupedMembership) || c.typedHash != present(37, h.typedHash) || c.hashAggregateDistinct != present(38, h.exactDistinct) || c.hashWide != present(39, h.wideHash) || c.typedInsert != present(40, h.typedInsert) || c.typedInsertIf != present(41, h.typedInsertIf) || c.segmentTopK != present(42, h.topK) {
 				t.Fatalf("mask=%d limit=%d aliased or truncated capability", mask, limit)
 			}
-			if len(h.optionalCommands) != 44 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != arrowHashAggregateDistinctCommand || h.optionalCommands[38] != arrowWideHashCommand || h.optionalCommands[39] != arrowTypedInsertCommand || h.optionalCommands[40] != arrowTypedInsertIfCommand || h.optionalCommands[41] != arrowSegmentTopKCommand || h.optionalCommands[42] != arrowTableJoinGroupMembershipCommand || h.optionalCommands[43] != arrowCompositeIntermediateCommand {
+			if len(h.optionalCommands) != 46 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != arrowHashAggregateDistinctCommand || h.optionalCommands[38] != arrowWideHashCommand || h.optionalCommands[39] != arrowTypedInsertCommand || h.optionalCommands[40] != arrowTypedInsertIfCommand || h.optionalCommands[41] != arrowSegmentTopKCommand || h.optionalCommands[42] != arrowTableJoinGroupMembershipCommand || h.optionalCommands[43] != arrowCompositeIntermediateCommand {
 				t.Fatal("optional probe order changed")
+			}
+		}
+	}
+}
+
+func TestArrowModuleTypedFilterSegmentCapabilities(t *testing.T) {
+	for mask := 0; mask < 8; mask++ {
+		for limit := 0; limit <= 46; limit++ {
+			c := newDirectRedisClient(nil, timeouts{})
+			h := &arrowModuleCapabilityReplies{typedHash: mask&1 != 0, typedFilter: mask&2 != 0, segmentProject: mask&4 != 0, optionalLimit: limit}
+			c.AddHook(h)
+			if err := checkArrowModule(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
+			if c.typedHash != (mask&1 != 0 && limit >= 37) || c.typedFilter != (mask&2 != 0 && limit >= 45) || c.segmentProject != (mask&4 != 0 && limit >= 46) {
+				t.Fatalf("capability overlap mask=%d limit=%d", mask, limit)
+			}
+			if len(h.optionalCommands) != 46 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[43] != arrowCompositeIntermediateCommand || h.optionalCommands[44] != "ARROW.HASHFILTER.TYPED" || h.optionalCommands[45] != "ARROW.SEGMENT.PROJECT" {
+				t.Fatal("probe inventory moved")
 			}
 		}
 	}

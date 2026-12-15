@@ -20,6 +20,7 @@ import (
 // The shared store uses go-redis command envelopes on both paths. The direct
 // client owns its sockets and fills those envelopes from its own RESP reader.
 type directRedisClient struct {
+	typedFilter, segmentProject                       bool
 	wideReadUnavailable, typedSourceUnavailable       atomic.Bool
 	hashWide, typedInsert, typedInsertIf, segmentTopK bool
 	segmentJoinJoinedEqual                            bool

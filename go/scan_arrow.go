@@ -43,6 +43,9 @@ func (r *streamReader) fillArrow() error {
 	if a.builder == nil && !r.exhausted {
 		a.builder = array.NewRecordBuilder(r.mem, r.schema)
 	}
+	if handled, err := r.fillSegmentProject(); handled || err != nil {
+		return err
+	}
 	p := r.it.projection
 	p.consume = r.appendArrow
 	if p.predicate != nil {

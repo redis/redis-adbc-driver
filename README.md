@@ -330,33 +330,41 @@ commits. [Fixture and original benchmark methodology](benchmarks/table-modes/sli
 
 ### OLAP wide scans by table mode
 
-The December 14 follow-up exported the same 100,000 rows × 105 columns on
-**two fresh dedicated m7g.2xlarge EC2 hosts**. Both engines used ADBC, with matching
-clocks covering worker startup, connection, complete typed Arrow fetch, IPC
-file output and shutdown. Each cell is the median of six measured exports after
-one warmup; every field type and value was independently validated.
+The December 15 follow-up exported the same 100,000 rows × 105 columns on
+**two dedicated m7g.2xlarge EC2 hosts**, after pulling and merging current main.
+Both engines used ADBC with matching clocks: worker startup/imports, source
+schema read, connection, complete typed Arrow fetch, IPC file output and shutdown.
+Each cell is the median of six measured exports after one warmup; every field
+type, value and multiplicity was independently validated.
 
 | Managed wide export | Host A (s) | Host B (s) |
 |---|---:|---:|
-| Redis Arrow, streamed module + compact typed export | 2.325 | 2.329 |
-| Redis Arrow, fresh prior optimized baseline | 2.424 | 2.413 |
-| Redis Arrow, final same-binary typed-disabled control | 2.352 | 2.337 |
-| PostgreSQL ADBC, binary COPY, final campaign | 1.346 | 1.347 |
+| Redis Arrow, current candidate | 2.258 | 2.276 |
+| Redis Arrow, fresh main baseline | 2.325 | 2.324 |
+| Redis Arrow, same binaries/data, new features disabled | 2.263 | 2.282 |
+| PostgreSQL ADBC, binary COPY, candidate campaign | 1.330 | 1.342 |
 
-Streamed HASH extraction and compact typed export reduce elapsed time another
-**3.5–4.1%** against the fresh baseline. Typed mode alone adds only **0.35–1.1%**
-over the final binary control; PostgreSQL remains about **1.73× faster**.
-The module's typed IPC payload is 25% smaller, but HASH traversal still dominates.
-Redis Software used RAM, a 4 GiB noeviction database and verified active 4x QPF.
-Redis used TLS; local PostgreSQL did not. These are warm single-client exports
-using development candidates. All 140 exports across five campaigns, including
-the slower rejected prototype, passed full typed-value validation.
+The full wide scan still uses HASHes: 105 columns exceed the existing 24-column
+segment limit and include unsupported projection types. Its observed 2.1–2.9%
+change against main cannot be attributed to the new operators; disabling them
+has little effect on this query. PostgreSQL remains about **1.70× faster**.
+Software used RAM, a 4 GiB noeviction database and active verified 4x QPF.
+Redis used TLS; local PostgreSQL did not.
 
-[Implementation, matched controls, profiling and audited results](benchmarks/wide-transfer/arrow-postgresql/TYPED.md).
-The [previous driver-only profile](benchmarks/wide-transfer/arrow-postgresql/PROFILE.md)
-records the earlier 19–20% driver gain with its original revisions.
-The [earlier one-pass module comparison and PostgreSQL plan analysis](benchmarks/wide-transfer/arrow-postgresql/README.md)
-records the module's 52% reduction against its legacy reader. Its
+A **separate covered-column diagnostic** on the same dataset,
+`SELECT id,i32_0 FROM bench.wide ORDER BY date_0 NULLS FIRST`, improved from
+1.334/1.342 s to 0.0755/0.0757 s (**about 17.7×**) with zero row HASH reads.
+Typed filter output improved another filtered query by a modest 0.9–1.4%.
+Both activate automatically in `fastest` when eligible. These diagnostic clocks
+cover execute/full fetch and exclude connection/startup/IPC output; they are
+separate from the wide comparison. Default insertion-order scans retain HASH
+execution. All 112 wide exports and 56 secondary reads passed full validation.
+
+[Implementation, exact eligibility, controls and audited results](benchmarks/wide-transfer/arrow-postgresql/SEGMENTS.md).
+The [earlier typed HASH export](benchmarks/wide-transfer/arrow-postgresql/TYPED.md),
+[driver profile](benchmarks/wide-transfer/arrow-postgresql/PROFILE.md), and
+[one-pass module/PostgreSQL execution analysis](benchmarks/wide-transfer/arrow-postgresql/README.md)
+retain their original revisions and results. The
 [historical table-mode results](benchmarks/wide-transfer/arrow-postgresql/README.md#historical-table-mode-results)
 retain the December 8 clients and timing boundaries. These follow-ups measure
 managed Arrow mode only.

@@ -204,6 +204,15 @@ func (e *executor) streamSelect(ctx context.Context, plan *selectPlan, params []
 		opts.distinct = true
 		so = &opts
 	}
+	if projected := e.newSegmentProjectReader(ctx, plan, params, so); projected != nil {
+		result, err := e.finishScanReader(ctx, projected, so)
+		if err == errArrowComputeUnavailable {
+			// A complete native optional-command refusal before any rows.
+			// Re-enter the unchanged planner; it may need a materializing sort.
+			return e.streamSelect(context.WithValue(ctx, segmentProjectDisabledKey{}, true), plan, params, so)
+		}
+		return result, err
+	}
 	sc, err := e.prepareScan(ctx, plan, params)
 	if err != nil {
 		return execResult{}, err
@@ -249,7 +258,6 @@ func (e *executor) streamSelect(ctx context.Context, plan *selectPlan, params []
 	if err != nil {
 		return execResult{}, err
 	}
-	cols := r.cols
 	if !sc.pushLimit && sc.req.late == nil {
 		if off := limits.Offset; off != nil {
 			r.skip = *off
@@ -258,6 +266,11 @@ func (e *executor) streamSelect(ctx context.Context, plan *selectPlan, params []
 			r.left = *lim
 		}
 	}
+	return e.finishScanReader(ctx, r, so)
+}
+
+func (e *executor) finishScanReader(ctx context.Context, r *streamReader, so *streamOpts) (execResult, error) {
+	cols := r.cols
 	if err := r.fill(); err != nil {
 		r.closeLocked()
 		return execResult{}, err
@@ -331,14 +344,15 @@ type streamReader struct {
 
 	// pending are rows read and evaluated but not returned yet, and
 	// exhausted is set once the scan has no more.
-	batchSizer   *batchSizer
-	pendingBytes int64
-	pending      [][]Value
-	arrow        *scanArrow // direct simple-projection batches instead of pending rows
-	exhausted    bool
-	cur          arrow.RecordBatch
-	err          error
-	closed       bool
+	batchSizer     *batchSizer
+	pendingBytes   int64
+	pending        [][]Value
+	segmentProject *segmentProjectScan
+	arrow          *scanArrow // direct simple-projection batches instead of pending rows
+	exhausted      bool
+	cur            arrow.RecordBatch
+	err            error
+	closed         bool
 }
 
 // streamRowSource is a stream's source of finished rows other than a scan: a

@@ -1,0 +1,42 @@
+{
+  "failures": [
+    {
+      "phase": "local capability regression",
+      "cause": "inventory length assertion required update after appending independent probes",
+      "resolution": "retained all preceding positions; expanded truncation/presence coverage to 46 commands"
+    },
+    {
+      "phase": "pre-pull SQL integration",
+      "driver_revision": "1bb56e4a",
+      "module_revision": "0bcb2f6",
+      "cause": "new commands worked but SQL eligibility retained HASH reads",
+      "resolution": "preserve implicit insertion order, admit ordered row-ID filter inputs and explicit matching native segment order"
+    },
+    {
+      "phase": "pre-pull expanded NULL/order regression",
+      "driver_revision": "06d5b80a",
+      "cause": "Search sort fallback bypassed the new stream constructor for NULL-first ordering",
+      "resolution": "select complete ordered immutable segment output before Search sort planning"
+    },
+    {
+      "phase": "controller readiness check",
+      "cause": "missing WIDE_REPO environment aborted the focused gate before tests",
+      "resolution": "set the original harness environment and rerun the untimed gate"
+    },
+    {
+      "phase": "controller baseline dispatch",
+      "hosts": 2,
+      "completed_timed_exports": 0,
+      "cause": "dispatch resolved a retiring pre-pull fixture; loading was interrupted by its retirement",
+      "resolution": "use explicit stage roots and require baseline collection before fixture retirement; no uncertain input or timed export replayed"
+    },
+    {
+      "phase": "secondary filter diagnostic warmup collection",
+      "hosts": 2,
+      "measured_repeats_collected": 0,
+      "cause": "collector used compute_hash_filter_pages and compute_inputs instead of the existing metric names",
+      "resolution": "corrected collector names; repeated only the secondary filter diagnostic and remaining untimed ACL checks; primary exports and completed covered-segment diagnostics unchanged"
+    }
+  ],
+  "primary_timed_exports_in_failed_attempts": 0
+}

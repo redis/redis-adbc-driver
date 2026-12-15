@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -23,6 +24,9 @@ import (
 func hashReplyRow(fields []string, vals []any) aggRow {
 	row := make(aggRow, len(fields))
 	for j, v := range vals {
+		if n, ok := v.(typedFilterInteger); ok {
+			v = strconv.FormatInt(int64(n), 10)
+		}
 		if sv, ok := v.(string); ok {
 			row[fields[j]] = sv
 		}
@@ -35,6 +39,9 @@ func hashReplyRow(fields []string, vals []any) aggRow {
 func replyString(vals []any, i int) (string, bool) {
 	if i < 0 || i >= len(vals) {
 		return "", false
+	}
+	if n, ok := vals[i].(typedFilterInteger); ok {
+		return strconv.FormatInt(int64(n), 10), true
 	}
 	s, ok := vals[i].(string)
 	return s, ok
@@ -109,7 +116,13 @@ func (l *hashReplyLayout) decodeInto(vals []any, out map[string]Value) error {
 		rc := &l.columns[i]
 		var v Value
 		var err error
-		if raw, ok := replyString(vals, rc.value); ok {
+		numeric, typed := typedFilterInteger(0), false
+		if rc.value >= 0 && rc.value < len(vals) {
+			numeric, typed = vals[rc.value].(typedFilterInteger)
+		}
+		if typed && rc.col.Type.Kind.isInteger() && rc.col.Encoding == "" && bindStoredBinaryDecode(rc.col) != nil {
+			v = intValue(rc.col.Type, int64(numeric))
+		} else if raw, ok := replyString(vals, rc.value); ok {
 			v, err = rc.col.decode(raw)
 		} else {
 			_, marked := replyString(vals, rc.marker)
