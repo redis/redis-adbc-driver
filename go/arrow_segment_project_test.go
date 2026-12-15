@@ -309,9 +309,14 @@ func TestSQLArrowFullInsertionSegment(t *testing.T) {
 	if err = st.Close(h.ctx); err != nil {
 		t.Fatal(err)
 	}
+	var byteBudget int64
 	read := func(wantSegment bool) {
 		t.Helper()
-		stmt, r, _ := h.openStmtStream(h.ctx, h.conn, "SELECT * FROM it_full_segment", nil, map[string]string{OptionIntStreamBatchRows: "127"})
+		opts := map[string]string{OptionIntStreamBatchRows: "127"}
+		if byteBudget > 0 {
+			opts[OptionIntStreamBatchBytes] = strconv.FormatInt(byteBudget, 10)
+		}
+		stmt, r, _ := h.openStmtStream(h.ctx, h.conn, "SELECT * FROM it_full_segment", nil, opts)
 		seen := 0
 		for r.Next() {
 			batch := r.RecordBatch()
@@ -359,6 +364,9 @@ func TestSQLArrowFullInsertionSegment(t *testing.T) {
 		}
 	}
 	read(true)
+	byteBudget = 4096
+	read(true)
+	byteBudget = 0
 	standard := newSQLHarnessWithOptions(t, map[string]string{OptionStringBackend: "arrow", OptionStringArrowProfile: "standard"})
 	fastestConn := h.conn
 	h.conn = standard.conn

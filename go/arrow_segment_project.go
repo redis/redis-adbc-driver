@@ -246,6 +246,9 @@ func (r *streamReader) fillSegmentProject() (bool, error) {
 }
 
 func (r *streamReader) appendSegmentProject(record arrow.RecordBatch) error {
+	if handled, err := r.appendSegmentArrays(record); handled || err != nil {
+		return err
+	}
 	for row := 0; row < int(record.NumRows()); row++ {
 		if err := cancelled(r.ctx); err != nil {
 			return err
