@@ -625,7 +625,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
 			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
-			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowTableJoinGroupMembershipCommand).Slice()
+			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowWideHashCommand, arrowTypedInsertCommand, arrowTypedInsertIfCommand, arrowSegmentTopKCommand, arrowTableJoinGroupMembershipCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}
@@ -665,8 +665,12 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		direct.segmentJoinBuildBitmap = direct.segmentJoinProjection && len(optional) >= 35 && optional[34] != nil
 		direct.typedHash = len(optional) >= 37 && optional[36] != nil
 		direct.segmentJoinJoinedEqual = direct.segmentJoinProjection && len(optional) >= 36 && optional[35] != nil
-		direct.segmentJoinGroupMembership = direct.segmentJoinProjection && len(optional) >= 39 && optional[38] != nil
+		direct.segmentJoinGroupMembership = direct.segmentJoinProjection && len(optional) >= 43 && optional[42] != nil
 		direct.hashAggregateDistinct = direct.hashAggregate && len(optional) >= 38 && optional[37] != nil
+		direct.hashWide = len(optional) >= 39 && optional[38] != nil
+		direct.typedInsert = len(optional) >= 40 && optional[39] != nil
+		direct.typedInsertIf = len(optional) >= 41 && optional[40] != nil
+		direct.segmentTopK = len(optional) >= 42 && optional[41] != nil
 	}
 	return nil
 }

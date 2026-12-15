@@ -1,0 +1,9 @@
+{
+  "module_version": 11,
+  "artifact_library_sha256": "b87114168b8cc71dc6bf3c888d01266252ddb10a98df3c6019516c15a45d91c1",
+  "loaded_library_sha256": "b87114168b8cc71dc6bf3c888d01266252ddb10a98df3c6019516c15a45d91c1",
+  "loaded_binary_matches_artifact": true,
+  "wide_scan_rows": [
+    "arrow_wide_scan_rows:99088"
+  ]
+}

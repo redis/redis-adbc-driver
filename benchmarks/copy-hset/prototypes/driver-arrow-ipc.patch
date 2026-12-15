@@ -1,0 +1,918 @@
+diff --git a/docs/driver-reference.md b/docs/driver-reference.md
+index 9718c540..2496e6a2 100644
+--- a/docs/driver-reference.md
++++ b/docs/driver-reference.md
+@@ -4740,6 +4740,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
+ | `adbc.redis.stream_results` | database, statement | `true` (default): [stream](#streamed-results) the results of queries that can be. `false`: build every result whole before `ExecuteQuery` returns. The statement option overrides the database's |
+ | `adbc.redis.stream_batch_rows` | database, statement | Rows per record batch of a streamed result (default 65,536). A result that fits in the first batch is returned whole. Also an integer option on the statement |
+ | `adbc.redis.backend` | database | `native` (default, go-redis) or `arrow` (direct RESP3 with module-backed HASH scans for managed, live, and unmanaged tables). See [Arrow database backend](sdlc/changes/arrow-backed-scans/spec.md#database-backend). |
++| `adbc.redis.arrow_ingest` | database | `false` (default). `true` uses bounded Arrow IPC for eligible managed row images inside the existing guarded write function. Requires `backend=arrow`, module 0.11 with `ARROW.HASHDECODE`, and permission to execute that command. Oversized/ineligible batches retain native framing; uncertain writes are never replayed. |
+ | `adbc.redis.arrow_profile` | database | `fastest` (default) enables automatic managed projections on eligible Arrow bulk loads and additional native compute on supported direct shards. `standard` retains the previous automatic Arrow read behavior. See [Managed Arrow profiles](sdlc/changes/arrow-backed-scans/spec.md#managed-arrow-profiles). |
+ | `adbc.redis.arrow_compute` | statement | Omit to use the database profile. Use `true` to explicitly request the full module compute path, including streaming typed HASH reads and HASH filters. Use `false` to disable automatic compute and segment read optimizations for this statement. |
+ | `adbc.redis.scan_transport` | statement | `native` (default on the native backend) or `arrow` for module-backed HASH reads used by eligible SQL SELECT statements. See [Arrow-backed scans](sdlc/changes/arrow-backed-scans/spec.md). |
+diff --git a/go/arrow_module_capabilities_test.go b/go/arrow_module_capabilities_test.go
+index 26645767..948fd7fc 100644
+--- a/go/arrow_module_capabilities_test.go
++++ b/go/arrow_module_capabilities_test.go
+@@ -17,6 +17,7 @@ import (
+ // The hook answers both probes without opening a Redis connection.
+ type arrowModuleCapabilityReplies struct {
+ 	joinedEqual                                                                          bool
++	hashDecode                                                                           bool
+ 	optionalCommands                                                                     []string
+ 	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
+ 	anti, conditional, textAny, prefixAggregate, rangeCount, missingV5                   bool
+@@ -73,6 +74,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
+ 				present = h.joinDateSets
+ 			case arrowDecimalCohortCommand:
+ 				present = h.decimalCohort
++			case arrowHashDecodeCommand:
++				present = h.hashDecode
+ 			case arrowTableJoinJoinedEqualCommand:
+ 				present = h.joinedEqual
+ 			case arrowTableJoinMixedWhereCommand:
+@@ -563,13 +566,13 @@ func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
+ 				if err := checkArrowModule(t.Context(), client); err != nil {
+ 					t.Fatal(err)
+ 				}
+-				if len(replies.optionalCommands) != 36 ||
++				if len(replies.optionalCommands) != 37 ||
+ 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
+ 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
+ 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
+ 					replies.optionalCommands[33] != arrowTableJoinTypedGroupsCommand ||
+ 					replies.optionalCommands[34] != arrowTableJoinBuildBitmapCommand ||
+-					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand {
++					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand || replies.optionalCommands[36] != arrowHashDecodeCommand {
+ 					t.Fatal("V17 disturbed the main capability order")
+ 				}
+ 				projection := !replies.missingProjection
+diff --git a/go/database.go b/go/database.go
+index 3205e3f4..e10ed72a 100644
+--- a/go/database.go
++++ b/go/database.go
+@@ -32,6 +32,7 @@ import (
+ 
+ type databaseImpl struct {
+ 	direct                     bool
++	arrowIngest                bool
+ 	writerAdmissionQueue       bool // process-local managed writer scheduling, opt-in
+ 	snapshotCompactionDisabled bool // internal deterministic protocol-test fixture only
+ 	// flexOption is adbc.redis.flex: "" (auto, the default), "true" or
+@@ -340,6 +341,9 @@ func (d *databaseImpl) Open(ctx context.Context) (_ adbc.ConnectionWithContext,
+ 
+ // Shared connection initialization for ADBC and native managed-table readers.
+ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, error) {
++	if d.arrowIngest && !d.direct {
++		return nil, errorf(adbc.StatusInvalidArgument, "%s requires backend=arrow", OptionStringArrowIngest)
++	}
+ 	if d.liveTables && d.readerOnly {
+ 		return nil, errorf(adbc.StatusInvalidArgument, "live tables cannot be enabled on a retained-result-only connection")
+ 	}
+@@ -373,7 +377,14 @@ func (d *databaseImpl) openConnection(ctx context.Context) (*connectionImpl, err
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	st := &store{client: client, readerNamespace: snapshotReaderNamespace(cfg.single.Username), writerDomain: cfg.writerDomain, liveTables: d.liveTables, schemaOwnershipLive: d.schemaOwnershipLive, hashBatchReadsDisabled: d.hashBatchReadsDisabled, standardArrowProfile: d.standardArrowProfile}
++	if d.arrowIngest {
++		direct, ok := client.(*directRedisClient)
++		if !ok || !direct.hashDecode {
++			_ = client.Close()
++			return nil, errorf(adbc.StatusNotImplemented, "%s requires ARROW.HASHDECODE", OptionStringArrowIngest)
++		}
++	}
++	st := &store{client: client, arrowHashIngest: d.arrowIngest, readerNamespace: snapshotReaderNamespace(cfg.single.Username), writerDomain: cfg.writerDomain, liveTables: d.liveTables, schemaOwnershipLive: d.schemaOwnershipLive, hashBatchReadsDisabled: d.hashBatchReadsDisabled, standardArrowProfile: d.standardArrowProfile}
+ 	if !d.readerOnly {
+ 		if err := st.searchDo(ctx, "", "FT._LIST").Err(); err != nil {
+ 			_ = client.Close()
+@@ -625,7 +636,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
+ 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
+ 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
+ 			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
+-			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand).Slice()
++			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, arrowHashDecodeCommand).Slice()
+ 		if err != nil {
+ 			return wrapRedis(err, "failed to check Arrow module query optimizations")
+ 		}
+@@ -664,6 +675,7 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
+ 		direct.segmentJoinTypedGroups = direct.segmentJoinExecution && len(optional) >= 34 && optional[33] != nil
+ 		direct.segmentJoinBuildBitmap = direct.segmentJoinProjection && len(optional) >= 35 && optional[34] != nil
+ 		direct.segmentJoinJoinedEqual = direct.segmentJoinProjection && len(optional) >= 36 && optional[35] != nil
++		direct.hashDecode = len(optional) >= 37 && optional[36] != nil
+ 	}
+ 	return nil
+ }
+@@ -706,6 +718,8 @@ func (d *databaseImpl) GetOption(ctx context.Context, key string) (string, error
+ 	switch key {
+ 	case OptionStringStatementSnapshots:
+ 		return "true", nil
++	case OptionStringArrowIngest:
++		return strconv.FormatBool(d.arrowIngest), nil
+ 	case OptionStringWriterAdmissionQueue:
+ 		return strconv.FormatBool(d.writerAdmissionQueue), nil
+ 	case OptionStringPartitionControlPersistence:
+@@ -830,6 +844,11 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
+ 		return d.usage.set(key, value)
+ 	}
+ 	switch key {
++	case OptionStringArrowIngest:
++		if value != "true" && value != "false" {
++			return errorf(adbc.StatusInvalidArgument, "%s must be true or false", key)
++		}
++		d.arrowIngest = value == "true"
+ 	case OptionStringWriterAdmissionQueue:
+ 		if value != "true" && value != "false" {
+ 			return errorf(adbc.StatusInvalidArgument, "%s must be true or false", key)
+diff --git a/go/direct_client.go b/go/direct_client.go
+index edc3739b..2709ca9e 100644
+--- a/go/direct_client.go
++++ b/go/direct_client.go
+@@ -20,6 +20,7 @@ import (
+ // client owns its sockets and fills those envelopes from its own RESP reader.
+ type directRedisClient struct {
+ 	segmentJoinJoinedEqual bool
++	hashDecode             bool
+ 	directCommandSet
+ 	cfg                                                                                                                                                                    *clientConfig
+ 	timeouts                                                                                                                                                               timeouts
+diff --git a/go/driver.go b/go/driver.go
+index b433639c..b6b3d70c 100644
+--- a/go/driver.go
++++ b/go/driver.go
+@@ -97,6 +97,9 @@ const (
+ 	// OptionStringBackend selects native or direct RESP3 with Arrow scans and
+ 	// optional packed source HASH inserts on eligible RAM databases.
+ 	OptionStringBackend = "adbc.redis.backend"
++	// OptionStringArrowIngest opts managed row-image transport into Arrow IPC.
++	// Requires backend=arrow and ARROW.HASHDECODE. Default false.
++	OptionStringArrowIngest = "adbc.redis.arrow_ingest"
+ 
+ 	// OptionStringArrowProfile selects automatic managed Arrow optimizations.
+ 	// Fastest is the default on the Arrow backend. Standard preserves the
+diff --git a/go/snapshot_write_batch.go b/go/snapshot_write_batch.go
+index d9cf1410..57431f0d 100644
+--- a/go/snapshot_write_batch.go
++++ b/go/snapshot_write_batch.go
+@@ -21,8 +21,11 @@ const snapshotIngestConvertRows = 4096
+ // An uncertain reply is resolved by reading that outcome, never replaying input.
+ const snapshotWriteBatchLua = snapshotRowLayoutLua + snapshotImportCaptureProof + `
+ -- snapshot insert row batch
++local args=ARGV
+ local catalog,graph,directory=KEYS[1],KEYS[2],KEYS[3]
+-local workspace,token,data,operation,mode=ARGV[1],ARGV[2],ARGV[3],ARGV[4],ARGV[5]
++local workspace,token,data,operation,mode=args[1],args[2],args[3],args[4],args[5]
++local packed=string.sub(mode,1,6)=='arrow:'
++if packed then mode=string.sub(mode,7) end
+ local importing=mode=='import'
+ local lastrow=#KEYS
+ if importing then lastrow=#KEYS-3;mode='insert' end
+@@ -77,18 +80,31 @@ if importing then
+ end
+ local dirtype=redis.call('TYPE',directory).ok
+ if dirtype~='none' and dirtype~='zset' then return redis.error_reply('invalid snapshot row directory type') end
++-- Decode only after workspace and ownership proofs, before any mutation. All
++-- original row/ACL/directory/import/outcome checks below consume the same bytes.
++if packed then
++ if #args~=lastrow+3 then return redis.error_reply('invalid Arrow snapshot insert batch') end
++ local wire=args
++ local decoded=redis.call('ARROW.HASHDECODE',wire[6],lastrow-3)
++ if #decoded~=lastrow-3 then return redis.error_reply('invalid Arrow snapshot row count') end
++ args={wire[1],wire[2],wire[3],wire[4],wire[5]}
++ for i,fields in ipairs(decoded) do
++  args[#args+1]=wire[6+i];args[#args+1]=tostring(#fields)
++  for _,value in ipairs(fields) do args[#args+1]=value end
++ end
++end
+ local rows,members,seen,sources,source_seen={},{},{},{},{}
+ local offset,bytes=6,0
+ for _,key in ipairs(KEYS) do bytes=bytes+#key end
+-for _,value in ipairs(ARGV) do bytes=bytes+#value end
++for _,value in ipairs(args) do bytes=bytes+#value end
+ if bytes>67108864 or (lastrow>4 and bytes>1048576) then
+  return redis.error_reply('snapshot insert batch byte limit exceeded')
+ end
+ for i=4,lastrow do
+- local member,count=ARGV[offset],tonumber(ARGV[offset+1])
++ local member,count=args[offset],tonumber(args[offset+1])
+  if not member or #member~=20 or not string.match(member,'^%d+$') or
+     member=='00000000000000000000' or member>'09223372036854775807' or seen[member] or
+-    not count or count<2 or count%2~=0 or count>#ARGV-offset-1 then
++    not count or count<2 or count%2~=0 or count>#args-offset-1 then
+   return redis.error_reply('invalid snapshot insert row')
+  end
+  seen[member]=true
+@@ -105,7 +121,7 @@ for i=4,lastrow do
+   return redis.error_reply('snapshot insert row identity unavailable')
+  end
+  local fields={}
+- for n=1,count do fields[n]=ARGV[offset+1+n] end
++ for n=1,count do fields[n]=args[offset+1+n] end
+  if importing then
+   local source
+   for n=1,count,2 do
+@@ -132,7 +148,7 @@ for i=4,lastrow do
+  members[#members+1]=member
+  offset=offset+2+count
+ end
+-if offset~=#ARGV+1 then return redis.error_reply('invalid snapshot insert batch arguments') end
++if offset~=#args+1 then return redis.error_reply('invalid snapshot insert batch arguments') end
+ w.row_batch={id=operation,rows=#rows}
+ local remaining
+ if importing then
+@@ -224,10 +240,18 @@ func (s *store) snapshotRowBatch(ctx context.Context, prefix string, rows []snap
+ 	if replace {
+ 		mode = "replace"
+ 	}
+-	args = append(args, scope.id, scope.pin.token, data, operation, mode)
+-	for _, row := range rows {
+-		args = append(args, row.member, len(row.fields))
+-		args = append(args, row.fields...)
++	payload, packed := s.arrowSnapshotPayload(rows)
++	if packed {
++		args = append(args, scope.id, scope.pin.token, data, operation, "arrow:"+mode, payload)
++		for _, row := range rows {
++			args = append(args, row.member)
++		}
++	} else {
++		args = append(args, scope.id, scope.pin.token, data, operation, mode)
++		for _, row := range rows {
++			args = append(args, row.member, len(row.fields))
++			args = append(args, row.fields...)
++		}
+ 	}
+ 	// The function applies the 64 MiB ceiling itself. Flex accepts less, so
+ 	// refuse a larger call here: nothing is sent and no outcome needs reading.
+diff --git a/go/snapshot_write_batch_integration_test.go b/go/snapshot_write_batch_integration_test.go
+index 50329337..b7092e8b 100644
+--- a/go/snapshot_write_batch_integration_test.go
++++ b/go/snapshot_write_batch_integration_test.go
+@@ -123,6 +123,7 @@ type snapshotInsertBatchInterruption struct {
+ 	snapshotHook
+ 	after                bool
+ 	calls, rows, maxRows int
++	packed               int
+ }
+ 
+ func (h *snapshotInsertBatchInterruption) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
+@@ -132,6 +133,11 @@ func (h *snapshotInsertBatchInterruption) ProcessHook(next goredis.ProcessHook)
+ 			return next(ctx, cmd)
+ 		}
+ 		h.calls++
++		args := cmd.Args()
++		keyCount, _ := strconv.Atoi(fmt.Sprint(args[2]))
++		if len(args) > 3+keyCount+4 && strings.HasPrefix(fmt.Sprint(args[3+keyCount+4]), "arrow:") {
++			h.packed++
++		}
+ 		h.rows += len(keys)
+ 		h.maxRows = max(h.maxRows, len(keys))
+ 		if h.calls == 2 && !h.after {
+diff --git a/go/software-setup.sh b/go/software-setup.sh
+index a2569e5e..f4cfb01a 100644
+--- a/go/software-setup.sh
++++ b/go/software-setup.sh
+@@ -188,7 +188,8 @@ if [ -n "${SOFTWARE_ARROW_MODULE_DIR:-}" ]; then
+               or (.version == 7 and .semantic_version == "0.7.0")
+               or (.version == 8 and .semantic_version == "0.8.0")
+               or (.version == 9 and .semantic_version == "0.9.0")
+-              or (.version == 10 and .semantic_version == "0.10.0"))
++              or (.version == 10 and .semantic_version == "0.10.0")
++              or (.version == 11 and .semantic_version == "0.11.0"))
+         | .version' "$arrow_config")
+     test -s "$arrow_artifact"
+ 
+diff --git a/go/store.go b/go/store.go
+index cdfa205b..a2c603b9 100644
+--- a/go/store.go
++++ b/go/store.go
+@@ -1069,9 +1069,10 @@ func sameNativeRedisError(a, b error) bool {
+ // ---- store ----
+ 
+ type store struct {
+-	liveTables    bool
+-	livePointHint atomic.Pointer[livePointIndexHint]
+-	liveExecution bool // isolated executor for live DML
++	arrowHashIngest bool
++	liveTables      bool
++	livePointHint   atomic.Pointer[livePointIndexHint]
++	liveExecution   bool // isolated executor for live DML
+ 	// liveResolve resolves named live schemas for the isolated live executor,
+ 	// which has no catalog access of its own.
+ 	liveResolve func(context.Context, string) (liveRef, bool, error)
+diff --git a/go/arrow_hash_ingest.go b/go/arrow_hash_ingest.go
+new file mode 100644
+index 00000000..8a7d6ff6
+--- /dev/null
++++ b/go/arrow_hash_ingest.go
+@@ -0,0 +1,95 @@
++// Copyright (c) 2026 ADBC Drivers Contributors
++// Licensed under the Apache License, Version 2.0.
++
++package redis
++
++import (
++	"bytes"
++	"unicode/utf8"
++
++	"github.com/apache/arrow-go/v18/arrow"
++	"github.com/apache/arrow-go/v18/arrow/array"
++	"github.com/apache/arrow-go/v18/arrow/ipc"
++	"github.com/apache/arrow-go/v18/arrow/memory"
++)
++
++const arrowHashDecodeCommand = "ARROW.HASHDECODE"
++const arrowHashIngestBytes = 512 << 10
++
++// Encode already-authoritative stored bytes, never logical SQL values. The
++// existing writer function still owns all validation, native HSETs and outcomes.
++// Small or unsupported batches choose native framing before anything is sent.
++func (s *store) arrowSnapshotPayload(rows []snapshotInsertRow) ([]byte, bool) {
++	direct, ok := s.client.(*directRedisClient)
++	if !ok || !s.arrowHashIngest || !direct.hashDecode || len(rows) < 32 || len(rows) > snapshotWriteBatchRows {
++		return nil, false
++	}
++	names := make([]string, 0, 128)
++	positions := make(map[string]int)
++	values := make([]map[string]string, len(rows))
++	total := 0
++	for i, row := range rows {
++		if len(row.fields) < 2 || len(row.fields)%2 != 0 || row.fields[0] != rowIDField {
++			return nil, false
++		}
++		values[i] = make(map[string]string, len(row.fields)/2)
++		for j := 0; j < len(row.fields); j += 2 {
++			name, ok := row.fields[j].(string)
++			if !ok || name == "" || name == "__arrow_empty" || len(name) > 1024 || !utf8.ValidString(name) {
++				return nil, false
++			}
++			value, ok := row.fields[j+1].(string)
++			if !ok {
++				return nil, false
++			}
++			if _, exists := values[i][name]; exists {
++				return nil, false
++			}
++			values[i][name] = value
++			total += len(name) + len(value)
++			if total > snapshotWriteBatchBytes {
++				return nil, false
++			}
++			if _, exists := positions[name]; !exists {
++				if len(names) == 128 {
++					return nil, false
++				}
++				positions[name] = len(names)
++				names = append(names, name)
++			}
++		}
++	}
++	if len(names) < 8 {
++		return nil, false
++	}
++	fields := make([]arrow.Field, len(names))
++	for i, name := range names {
++		fields[i] = arrow.Field{Name: name, Type: arrow.BinaryTypes.Binary, Nullable: true}
++	}
++	schema := arrow.NewSchema(fields, nil)
++	builder := array.NewRecordBuilder(memory.DefaultAllocator, schema)
++	defer builder.Release()
++	for col, name := range names {
++		b := builder.Field(col).(*array.BinaryBuilder)
++		b.Reserve(len(rows))
++		for _, row := range values {
++			if value, exists := row[name]; exists {
++				b.Append([]byte(value))
++			} else {
++				b.AppendNull()
++			}
++		}
++	}
++	record := builder.NewRecordBatch()
++	defer record.Release()
++	var output bytes.Buffer
++	writer := ipc.NewWriter(&output, ipc.WithSchema(schema))
++	if err := writer.Write(record); err != nil {
++		_ = writer.Close()
++		return nil, false
++	}
++	if err := writer.Close(); err != nil || output.Len() > arrowHashIngestBytes {
++		return nil, false
++	}
++	return output.Bytes(), true
++}
+diff --git a/go/arrow_hash_ingest_integration_test.go b/go/arrow_hash_ingest_integration_test.go
+new file mode 100644
+index 00000000..6bd9d2e6
+--- /dev/null
++++ b/go/arrow_hash_ingest_integration_test.go
+@@ -0,0 +1,224 @@
++// Copyright (c) 2026 ADBC Drivers Contributors
++// Licensed under the Apache License, Version 2.0.
++package redis
++
++import (
++	"fmt"
++	"os"
++	"strings"
++	"testing"
++
++	"github.com/apache/arrow-adbc/go/adbc"
++)
++
++func arrowIngestHarness(t *testing.T) (*sqlHarness, *store) {
++	t.Helper()
++	if os.Getenv("REDIS_ARROW_HASH_INGEST_TEST") != "1" {
++		t.Skip("set REDIS_ARROW_HASH_INGEST_TEST=1 with the HASHDECODE Software fixture")
++	}
++	h, _, _ := newSnapshotHarnessOptions(t, false, false, map[string]string{OptionStringBackend: "arrow", OptionStringArrowIngest: "true", OptionStringFlex: "false"})
++	st, err := h.conn.NewStatement(h.ctx)
++	if err != nil {
++		t.Fatal(err)
++	}
++	s := st.(*statementImpl).conn.store
++	if err := st.Close(h.ctx); err != nil {
++		t.Fatal(err)
++	}
++	direct, ok := s.client.(*directRedisClient)
++	if !ok || !direct.hashDecode {
++		t.Fatal("required HASHDECODE capability absent")
++	}
++	return h, s
++}
++
++func TestArrowHashDecodeInsideReadOnlyFunction(t *testing.T) {
++	h, s := arrowIngestHarness(t)
++	rows := arrowIngestTestRows()
++	binary := string([]byte{'a', 0, 255, 'z'})
++	rows[0].fields = append(rows[0].fields, "binary", binary, "empty", "")
++	payload, ok := s.arrowSnapshotPayload(rows)
++	if !ok {
++		t.Fatal("payload not selected")
++	}
++	body := "#!lua name=hash_decode_test\nredis.register_function{function_name='hash_decode_test',callback=function(keys,args) return redis.call('ARROW.HASHDECODE',args[1],args[2]) end,flags={'no-writes'}}"
++	if err := s.client.Do(h.ctx, "FUNCTION", "LOAD", "REPLACE", body).Err(); err != nil {
++		t.Fatal(err)
++	}
++	defer s.client.Do(h.ctx, "FUNCTION", "DELETE", "hash_decode_test")
++	reply, err := s.client.Do(h.ctx, "FCALL_RO", "hash_decode_test", 0, payload, 64).Slice()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(reply) != 64 {
++		t.Fatal("wrong decoded count")
++	}
++	first := reply[0].([]any)
++	decoded := map[string]string{}
++	for i := 0; i < len(first); i += 2 {
++		decoded[first[i].(string)] = first[i+1].(string)
++	}
++	if decoded["binary"] != binary || decoded["empty"] != "" {
++		t.Fatal("decoder changed binary bytes")
++	}
++	for _, args := range [][]any{{payload, 63}, {payload[:len(payload)-1], 64}, {[]byte("bad IPC"), 64}, {payload, 257}, {payload, 0}} {
++		if err := s.client.Do(h.ctx, append([]any{arrowHashDecodeCommand}, args...)...).Err(); err == nil {
++			t.Fatal("malformed payload/count admitted")
++		}
++	}
++}
++
++func TestArrowSnapshotGuardedPublicationAndUnknownReply(t *testing.T) {
++	for _, after := range []bool{false, true} {
++		t.Run(fmt.Sprint("after_execution_", after), func(t *testing.T) {
++			h, s := arrowIngestHarness(t)
++			columns := []string{"id BIGINT"}
++			expressions := []string{"i"}
++			for n := range 8 {
++				columns = append(columns, fmt.Sprintf("v%d VARCHAR", n))
++				expressions = append(expressions, "'original'")
++			}
++			h.exec("CREATE TABLE t(" + strings.Join(columns, ",") + ")")
++			h.exec("INSERT INTO t SELECT " + strings.Join(expressions, ",") + " FROM generate_series(1,64) AS g(i)")
++			h.expectRows("SELECT COUNT(*),MIN(v0),MAX(v7) FROM t", "64|original|original")
++			ctx, pin, err := s.acquireSnapshot(h.ctx, true)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer pin.release()
++			wctx, id, err := s.beginSnapshotWrite(ctx, pin)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer s.abortSnapshot(pin, id)
++			if err = s.prepareSnapshotTable(wctx, "public", "t"); err != nil {
++				t.Fatal(err)
++			}
++			meta := snapshotTableTest(t, s, wctx, "t")
++			rows := make([][]Value, 600)
++			for i := range rows {
++				rows[i] = []Value{intValue(typeInt64, int64(i+65))}
++				for n := range 8 {
++					if n == 3 && i%2 == 0 {
++						rows[i] = append(rows[i], nullValue(typeString))
++					} else {
++						rows[i] = append(rows[i], stringValue("new"))
++					}
++				}
++			}
++			observer := &snapshotInsertBatchInterruption{after: after}
++			addTestHook(s.client, observer)
++			n, err := s.insertRows(wctx, meta, rows)
++			if observer.packed != observer.calls {
++				t.Fatalf("packed transport not exercised: %+v", observer)
++			}
++			h.expectRows("SELECT COUNT(*) FROM t", "64")
++			if !after {
++				if err == nil || n != 0 || observer.calls != 2 {
++					t.Fatalf("unknown outcome replayed: n=%d err=%v calls=%d", n, err, observer.calls)
++				}
++				return
++			}
++			if err != nil || n != 600 || observer.calls != 3 {
++				t.Fatalf("lost acknowledgment not resolved: n=%d err=%v calls=%d", n, err, observer.calls)
++			}
++			if err = s.publishSnapshot(wctx, pin, id); err != nil {
++				t.Fatal(err)
++			}
++			h.expectRows("SELECT COUNT(*),COUNT(v3) FROM t", "664|364")
++			// Replacement removes omitted fields while retaining the same guarded path.
++			h.exec("UPDATE t SET v0=NULL")
++			h.expectRows("SELECT COUNT(*),COUNT(v0),COUNT(v3) FROM t", "664|0|364")
++		})
++	}
++}
++
++// Ensure this fixture continues to use the actual ADBC ingestion API as well as SQL.
++func TestArrowSnapshotBindStream(t *testing.T) {
++	h, _ := arrowIngestHarness(t)
++	h.exec("CREATE TABLE t(id BIGINT,v0 VARCHAR,v1 VARCHAR,v2 VARCHAR,v3 VARCHAR,v4 VARCHAR,v5 VARCHAR,v6 VARCHAR,v7 VARCHAR)")
++	st, err := h.conn.NewStatement(h.ctx)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer st.Close(h.ctx)
++	// SELECT-generated Arrow data supplies an independent typed stream.
++	src, err := h.conn.NewStatement(h.ctx)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer src.Close(h.ctx)
++	if err = src.SetSqlQuery(h.ctx, "SELECT i AS id,'x' AS v0,'y' AS v1,'z' AS v2,'a' AS v3,'b' AS v4,'c' AS v5,'d' AS v6,'e' AS v7 FROM generate_series(1,64) AS g(i)"); err != nil {
++		t.Fatal(err)
++	}
++	reader, _, err := src.ExecuteQuery(h.ctx)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer reader.Release()
++	for k, v := range map[string]string{adbc.OptionKeyIngestTargetTable: "t", adbc.OptionKeyIngestMode: adbc.OptionValueIngestModeAppend} {
++		if err = st.SetOption(h.ctx, k, v); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err = st.BindStream(h.ctx, reader); err != nil {
++		t.Fatal(err)
++	}
++	if n, err := st.ExecuteUpdate(h.ctx); err != nil || n != 64 {
++		t.Fatalf("BindStream wrote %d: %v", n, err)
++	}
++	h.expectRows("SELECT COUNT(*),MIN(v0),MAX(v7) FROM t", "64|x|e")
++}
++
++func TestArrowSnapshotPackedPreflightRejectsBeforeMutation(t *testing.T) {
++	for _, mode := range []string{"key", "rowid", "duplicate", "wrong_type"} {
++		t.Run(mode, func(t *testing.T) {
++			h, s := arrowIngestHarness(t)
++			ctx, pin, err := s.acquireSnapshot(h.ctx, true)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer pin.release()
++			wctx, id, err := s.beginSnapshotWrite(ctx, pin)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer s.abortSnapshot(pin, id)
++			meta := &tableMeta{Schema: "public", Name: "packed_preflight"}
++			for n := range 8 {
++				meta.Columns = append(meta.Columns, columnMeta{Name: fmt.Sprint("field_", n), Type: typeString, Nullable: true})
++			}
++			if _, err = s.createTable(wctx, meta, false); err != nil {
++				t.Fatal(err)
++			}
++			rows := arrowIngestTestRows()
++			for i := range rows {
++				rows[i].key = meta.prefix() + fmt.Sprint(i+1)
++			}
++			switch mode {
++			case "key":
++				rows[10].key = meta.prefix() + "999"
++			case "rowid":
++				rows[10].fields[1] = "999"
++			case "duplicate":
++				rows[10] = rows[9]
++			case "wrong_type":
++				if err := s.client.Set(h.ctx, rows[10].key, "external", 0).Err(); err != nil {
++					t.Fatal(err)
++				}
++			}
++			if _, packed := s.arrowSnapshotPayload(rows); !packed {
++				t.Fatal("rejection fixture did not exercise packed framing")
++			}
++			if err := s.insertSnapshotBatch(wctx, meta.prefix(), rows); err == nil {
++				t.Fatal("malformed row images were admitted")
++			}
++			if s.client.Exists(h.ctx, rows[0].key).Val() != 0 || s.client.ZCard(h.ctx, snapshotMembers(snapshotDataID(meta.prefix()))).Val() != 0 {
++				t.Fatal("failed preflight wrote rows or directory entries")
++			}
++			if mode == "wrong_type" && s.client.Get(h.ctx, rows[10].key).Val() != "external" {
++				t.Fatal("existing key changed")
++			}
++		})
++	}
++}
+diff --git a/go/arrow_hash_ingest_profile_test.go b/go/arrow_hash_ingest_profile_test.go
+new file mode 100644
+index 00000000..d2a1de90
+--- /dev/null
++++ b/go/arrow_hash_ingest_profile_test.go
+@@ -0,0 +1,133 @@
++// Copyright (c) 2026 ADBC Drivers Contributors
++// Licensed under the Apache License, Version 2.0.
++package redis
++
++import (
++	"encoding/json"
++	"fmt"
++	goredis "github.com/redis/go-redis/v9"
++	"os"
++	"testing"
++	"time"
++)
++
++// Isolate the row transport on the same direct client, server and guarded
++// function. This is a staged-image phase measurement, not end-to-end ADBC time.
++func TestArrowSnapshotTransportComparison(t *testing.T) {
++	path := os.Getenv("REDIS_ARROW_INGEST_COMPARISON")
++	if path == "" {
++		t.Skip("set REDIS_ARROW_INGEST_COMPARISON on an owned HASHDECODE Software fixture")
++	}
++	type sample struct {
++		Round     int     `json:"round"`
++		Packed    bool    `json:"packed"`
++		Seconds   float64 `json:"seconds"`
++		Rows      int     `json:"rows"`
++		Validated bool    `json:"validated"`
++	}
++	output := struct {
++		Scope   string   `json:"scope"`
++		Samples []sample `json:"samples"`
++	}{Scope: "Guarded staged image writes only; persistent direct client; identical native writes and durable outcomes; encoding included, setup and exact validation excluded"}
++	for round := -1; round < 7; round++ {
++		order := []bool{false, true}
++		if round%2 == 0 {
++			order = []bool{true, false}
++		}
++		for _, packed := range order {
++			t.Run(fmt.Sprintf("round_%d/packed_%t", round, packed), func(t *testing.T) {
++				h, s := arrowIngestHarness(t)
++				direct := s.client.(*directRedisClient)
++				direct.hashDecode = packed
++				ctx, pin, err := s.acquireSnapshot(h.ctx, true)
++				if err != nil {
++					t.Fatal(err)
++				}
++				defer pin.release()
++				wctx, id, err := s.beginSnapshotWrite(ctx, pin)
++				if err != nil {
++					t.Fatal(err)
++				}
++				defer s.abortSnapshot(pin, id)
++				names := []string{"id"}
++				for _, group := range []struct {
++					prefix string
++					count  int
++				}{{"i32_", 24}, {"i64_", 24}, {"text_", 32}, {"date_", 12}, {"timestamp_", 12}} {
++					for n := range group.count {
++						names = append(names, fmt.Sprint(group.prefix, n))
++					}
++				}
++				meta := &tableMeta{Schema: "public", Name: "transport_probe"}
++				for _, name := range names {
++					meta.Columns = append(meta.Columns, columnMeta{Name: name, Type: typeString, Nullable: true})
++				}
++				if _, err = s.createTable(wctx, meta, false); err != nil {
++					t.Fatal(err)
++				}
++				images := make([]snapshotInsertRow, 10000)
++				for row := range images {
++					i := row + 1
++					values := []string{fmt.Sprint(i)}
++					for n := range 24 {
++						values = append(values, fmt.Sprint((i*(n+1))%1000000))
++					}
++					for n := range 24 {
++						values = append(values, fmt.Sprint(int64(i)*int64(n+1)*100003))
++					}
++					for n := range 32 {
++						values = append(values, fmt.Sprintf("value-%02d-%04d", n, i%1000))
++					}
++					for n := range 12 {
++						values = append(values, fmt.Sprint(18262+(i+n)%366))
++					}
++					for n := range 12 {
++						values = append(values, fmt.Sprint(1577836800000000+int64(i)*1000003+int64(n)))
++					}
++					fields := []any{rowIDField, fmt.Sprint(i)}
++					for col, name := range names {
++						fields = append(fields, name, values[col])
++					}
++					images[row] = snapshotInsertRow{key: meta.prefix() + fmt.Sprint(i), member: fmt.Sprintf("%020d", i), fields: fields}
++				}
++				begin := time.Now()
++				err = s.writeSnapshotImages(wctx, meta.prefix(), images, false)
++				elapsed := time.Since(begin).Seconds()
++				if err != nil {
++					t.Fatal(err)
++				}
++				if count := s.client.ZCard(h.ctx, snapshotMembers(snapshotDataID(meta.prefix()))).Val(); count != 10000 {
++					t.Fatalf("wrong exact directory count %d", count)
++				}
++				for start := 0; start < len(images); start += 128 {
++					end := min(start+128, len(images))
++					pipe := s.client.Pipeline()
++					for _, image := range images[start:end] {
++						pipe.HGetAll(h.ctx, image.key)
++					}
++					commands, err := pipe.Exec(h.ctx)
++					if err != nil {
++						t.Fatal(err)
++					}
++					for j, command := range commands {
++						actual := command.(*goredis.MapStringStringCmd).Val()
++						want := images[start+j].fields
++						if len(actual) != len(want)/2 {
++							t.Fatal("wrong HASH field count")
++						}
++						for n := 0; n < len(want); n += 2 {
++							if value, exists := actual[want[n].(string)]; !exists || value != want[n+1].(string) {
++								t.Fatal("stored image changed")
++							}
++						}
++					}
++				}
++				output.Samples = append(output.Samples, sample{Round: round, Packed: packed, Seconds: elapsed, Rows: 10000, Validated: true})
++				raw, _ := json.MarshalIndent(output, "", "  ")
++				if err := os.WriteFile(path, raw, 0600); err != nil {
++					t.Fatal(err)
++				}
++			})
++		}
++	}
++}
+diff --git a/go/arrow_hash_ingest_test.go b/go/arrow_hash_ingest_test.go
+new file mode 100644
+index 00000000..a8277b74
+--- /dev/null
++++ b/go/arrow_hash_ingest_test.go
+@@ -0,0 +1,142 @@
++// Copyright (c) 2026 ADBC Drivers Contributors
++// Licensed under the Apache License, Version 2.0.
++package redis
++
++import (
++	"bytes"
++	"context"
++	"fmt"
++	"github.com/apache/arrow-adbc/go/adbc"
++	"strings"
++	"testing"
++
++	"github.com/apache/arrow-go/v18/arrow/array"
++	"github.com/apache/arrow-go/v18/arrow/ipc"
++)
++
++func arrowIngestTestRows() []snapshotInsertRow {
++	rows := make([]snapshotInsertRow, 64)
++	for i := range rows {
++		rows[i] = snapshotInsertRow{key: fmt.Sprint("row:", i+1), member: fmt.Sprintf("%020d", i+1), fields: []any{rowIDField, fmt.Sprint(i + 1)}}
++		for n := range 8 {
++			rows[i].fields = append(rows[i].fields, fmt.Sprint("field_", n), fmt.Sprintf("%d:%d", i, n))
++		}
++	}
++	return rows
++}
++
++func TestArrowSnapshotPayloadPreservesStoredBytesAndOmissions(t *testing.T) {
++	s := &store{arrowHashIngest: true, client: &directRedisClient{hashDecode: true}}
++	rows := arrowIngestTestRows()
++	binary := string([]byte{'a', 0, 255, 'z'})
++	rows[0].fields = append(rows[0].fields, "opaque", binary, "empty", "", snapshotSourceKeyField, binary)
++	rows[1].fields = append(rows[1].fields, "large_integer", "9223372036854775807")
++	payload, ok := s.arrowSnapshotPayload(rows)
++	if !ok {
++		t.Fatal("eligible wide images were not encoded")
++	}
++	reader, err := ipc.NewReader(bytes.NewReader(payload))
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer reader.Release()
++	if !reader.Next() {
++		t.Fatal(reader.Err())
++	}
++	record := reader.RecordBatch()
++	for row, image := range rows {
++		want := map[string]string{}
++		for n := 0; n < len(image.fields); n += 2 {
++			want[image.fields[n].(string)] = image.fields[n+1].(string)
++		}
++		got := map[string]string{}
++		for col, field := range record.Schema().Fields() {
++			values := record.Column(col).(*array.Binary)
++			if !values.IsNull(row) {
++				got[field.Name] = string(values.Value(row))
++			}
++		}
++		if len(got) != len(want) {
++			t.Fatalf("row %d lost omissions: %v", row, got)
++		}
++		for name, value := range want {
++			if actual, exists := got[name]; !exists || actual != value {
++				t.Fatalf("row %d field %q lost stored bytes", row, name)
++			}
++		}
++	}
++	if reader.Next() || reader.Err() != nil {
++		t.Fatal("invalid stream ending", reader.Err())
++	}
++}
++
++func TestArrowSnapshotPayloadBoundsAndFallback(t *testing.T) {
++	for _, tc := range []string{"default_off", "absent_capability", "small", "duplicate", "bad_identity_order", "reserved_field", "wide", "oversized"} {
++		t.Run(tc, func(t *testing.T) {
++			s := &store{arrowHashIngest: true, client: &directRedisClient{hashDecode: true}}
++			rows := arrowIngestTestRows()
++			switch tc {
++			case "default_off":
++				s.arrowHashIngest = false
++			case "absent_capability":
++				s.client = &directRedisClient{}
++			case "small":
++				rows = rows[:1]
++			case "duplicate":
++				rows[1].fields = append(rows[1].fields, "field_0", "overwrite")
++			case "bad_identity_order":
++				rows[1].fields[0] = "other"
++			case "reserved_field":
++				rows[0].fields = append(rows[0].fields, "__arrow_empty", "x")
++			case "wide":
++				for i := range 129 {
++					rows[0].fields = append(rows[0].fields, fmt.Sprint("wide_", i), "x")
++				}
++			case "oversized":
++				rows[0].fields = append(rows[0].fields, "large", strings.Repeat("x", arrowHashIngestBytes))
++			}
++			if _, ok := s.arrowSnapshotPayload(rows); ok {
++				t.Fatal("unsupported framing must use native path before sending")
++			}
++		})
++	}
++}
++
++func TestArrowHashDecodeCapabilityIndependentAndTruncated(t *testing.T) {
++	for _, present := range []bool{false, true} {
++		for _, limit := range []int{36, 37} {
++			hook := &arrowModuleCapabilityReplies{hashDecode: present, optionalLimit: limit, joinedEqual: !present}
++			c := newDirectRedisClient(nil, timeouts{})
++			// The production probe discovers flags only on the direct client. Forward
++			// its command envelopes to the name-based offline reply hook.
++			c.AddHook(hook)
++			if err := checkArrowModule(context.Background(), c); err != nil {
++				t.Fatal(err)
++			}
++			if c.hashDecode != (present && limit >= 37) {
++				t.Fatalf("present=%v limit=%d capability=%v", present, limit, c.hashDecode)
++			}
++		}
++	}
++}
++
++func TestArrowIngestOptionExplicit(t *testing.T) {
++	d := &databaseImpl{}
++	if value, err := d.GetOption(t.Context(), OptionStringArrowIngest); err != nil || value != "false" {
++		t.Fatalf("default=%q err=%v", value, err)
++	}
++	for _, value := range []string{"", "auto", "TRUE", "1"} {
++		if err := d.SetOption(t.Context(), OptionStringArrowIngest, value); !isStatus(err, adbc.StatusInvalidArgument) {
++			t.Fatalf("accepted invalid value %q: %v", value, err)
++		}
++	}
++	if err := d.SetOption(t.Context(), OptionStringArrowIngest, "true"); err != nil {
++		t.Fatal(err)
++	}
++	if value, err := d.GetOption(t.Context(), OptionStringArrowIngest); err != nil || value != "true" {
++		t.Fatalf("enabled=%q err=%v", value, err)
++	}
++	if _, err := d.openConnection(t.Context()); !isStatus(err, adbc.StatusInvalidArgument) {
++		t.Fatal("native backend accepted Arrow ingest", err)
++	}
++}

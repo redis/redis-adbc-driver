@@ -1,0 +1,19 @@
+{
+  "parent_revision": "3538ccb4a54e6349f726308f52379b886e68ebe8",
+  "toolchain": "go version go1.27.5 linux/arm64",
+  "candidate_production_patch_sha256": "c7295666178bfd7438a2bfa0bc26e1722ef45ccd082688b369def2d7cd0dfdf5",
+  "candidate_source_sha256": {
+    "go/live.go": "e7ef6449b2bd72d6f7f7ca63c2528d600d1427266b90c0a48c7b739feea2743c",
+    "go/unmanaged_insert.go": "4de87ea6e9572c9cc0927b8bf40911d17e1a5ed76e571121a9c1874486a25bea",
+    "go/go.mod": "9aa79005632578842e71cfa96c7d4babd19af597b1d8f62924732f4d3e10fd2e",
+    "go/go.sum": "ab8ae80f591d448bd322b05c8c7c71e8fe4b76a51a901da540750151cb4b8ba3",
+    "go/source_insert_transaction_test.go": "09202f0aeceeac9504880862533a5aecf1a6f1874e68dbb3a7a3d2b7a8f773d6",
+    "go/source_insert_transaction_integration_test.go": "25d37bc74e01ef65e53043771904c7f1b2eff13ffb81c67f42a08ea34c0ac63e",
+    "go/source_insert_transaction_profile_test.go": "da68f5108892d0b29d77fcfa14a30cc1fb9941a76fcad28b6c09410f0286f2d8"
+  },
+  "controller_sha256": "c0d9c74e8d9209b6043fac0d8a6bf9174965003794a268338bf112a92955caf9",
+  "binaries_sha256": {
+    "baseline": "0036791fba9ab9e8682fb24ac7a2962a13b1aa3a86590cfb0316f737c89b2466",
+    "candidate": "87275aa57df8f0d17e91b71abbe09fb57c0fed01fc7acd34c17301fed2dcd0ff"
+  }
+}

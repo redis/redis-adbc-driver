@@ -1,0 +1,62 @@
+[
+  {
+    "persistence": "aof",
+    "columns": 3,
+    "tagged": true,
+    "medians": {
+      "baseline": 0.943570814,
+      "candidate": 0.515677929
+    },
+    "percent_change": -45.34825353341206
+  },
+  {
+    "persistence": "aof",
+    "columns": 3,
+    "tagged": false,
+    "medians": {
+      "baseline": 0.939417012,
+      "candidate": 0.942741886
+    },
+    "percent_change": 0.35392950708028614
+  },
+  {
+    "persistence": "aof",
+    "columns": 105,
+    "tagged": true,
+    "medians": {
+      "baseline": 9.579724377,
+      "candidate": 4.393629656
+    },
+    "percent_change": -54.136157961405615
+  },
+  {
+    "persistence": "aof",
+    "columns": 105,
+    "tagged": false,
+    "medians": {
+      "baseline": 9.569781045,
+      "candidate": 9.519907432
+    },
+    "percent_change": -0.5211573051199236
+  },
+  {
+    "persistence": "disabled",
+    "columns": 3,
+    "tagged": true,
+    "medians": {
+      "baseline": 0.241874542,
+      "candidate": 0.258658961
+    },
+    "percent_change": 6.939307816859874
+  },
+  {
+    "persistence": "disabled",
+    "columns": 105,
+    "tagged": true,
+    "medians": {
+      "baseline": 3.3988677689999998,
+      "candidate": 3.743254747
+    },
+    "percent_change": 10.132402947271002
+  }
+]

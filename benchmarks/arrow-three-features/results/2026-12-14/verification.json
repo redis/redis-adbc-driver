@@ -1,0 +1,71 @@
+[
+  {
+    "version": "8.8.0",
+    "status": "active",
+    "memory_size": 4294967296,
+    "query_performance_factor": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "data_persistence": "aof",
+    "aof_policy": "appendfsync-always",
+    "tls_mode": "enabled",
+    "replication": false,
+    "shards_count": 1,
+    "eviction_policy": "noeviction",
+    "sched_policy": "mnp",
+    "conns": 32,
+    "search_workers": 6,
+    "flex": false,
+    "native_aof_verified": true,
+    "strict_tls_verified": true,
+    "verification_binary_sha256": "e93cba41838e2eec73a2bd6e21a2c66e53aa7038bf837f72c4348b081b7688e2",
+    "role": "baseline"
+  },
+  {
+    "version": "8.8.0",
+    "status": "active",
+    "memory_size": 4294967296,
+    "query_performance_factor": {
+      "active": true,
+      "scaling_factor": 4
+    },
+    "data_persistence": "aof",
+    "aof_policy": "appendfsync-always",
+    "tls_mode": "enabled",
+    "replication": false,
+    "shards_count": 1,
+    "eviction_policy": "noeviction",
+    "sched_policy": "mnp",
+    "conns": 32,
+    "search_workers": 6,
+    "flex": false,
+    "native_aof_verified": true,
+    "strict_tls_verified": true,
+    "software_tests": [
+      "--- PASS: TestSnapshotManagedArrowProfile",
+      "    --- PASS: TestSnapshotManagedArrowProfile/fastest",
+      "    --- PASS: TestSnapshotManagedArrowProfile/standard",
+      "--- PASS: TestArrowThreeTypedProtocol",
+      "--- PASS: TestArrowThreeWideNativeParity",
+      "--- PASS: TestArrowThreeTopKVisibility",
+      "--- PASS: TestArrowThreeDiagnostic",
+      "--- PASS: TestArrowThreeTypedDriverOutcomes",
+      "    --- PASS: TestArrowThreeTypedDriverOutcomes/success",
+      "    --- PASS: TestArrowThreeTypedDriverOutcomes/unknown",
+      "    --- PASS: TestArrowThreeTypedDriverOutcomes/collision",
+      "    --- PASS: TestArrowThreeTypedDriverOutcomes/cancel",
+      "    --- PASS: TestArrowThreeTypedDriverOutcomes/fallback",
+      "    --- PASS: TestArrowThreeTypedDriverOutcomes/tail_fallback",
+      "    --- PASS: TestArrowThreeTypedDriverOutcomes/invalid",
+      "    --- PASS: TestArrowThreeTypedDriverOutcomes/standard",
+      "--- PASS: TestArrowThreeUnmanagedTyped",
+      "--- PASS: TestArrowThreeNativeACLs",
+      "--- PASS: TestArrowThreeTypedPrimitiveBuffers",
+      "--- PASS: TestPackedHashInsertGuardAndPartialAcknowledgments"
+    ],
+    "software_tests_complete": true,
+    "verification_binary_sha256": "e93cba41838e2eec73a2bd6e21a2c66e53aa7038bf837f72c4348b081b7688e2",
+    "role": "candidate"
+  }
+]

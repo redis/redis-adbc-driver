@@ -28,3 +28,19 @@ are outside this merge-only repair. Unit-suite Redis skips do not establish
 server compatibility; the PR's benchmark records retain their measured sources.
 
 See [intent](intent.md) and [spec](spec.md).
+
+
+## Concurrent main update
+
+Main advanced to `947d110c` (PR #1163) during the first push. Merge that revision
+as well, preserving its wide HASH, typed insert, conditional insert and top-K
+capabilities at indices 38–41 and appending V18 at index 42. Extend the shared
+regression to all 128 availability combinations of the seven tail capabilities,
+including truncation at each tail position. Extend the typed HASH/DISTINCT/V18
+regression through all 43 optional reply lengths. Repeat unit-only tests and vet
+on this final combined tree before pushing.
+
+Final combined-tree validation passed: all unit-only packages (root 49.617 s),
+`go vet ./...`, formatting and `git diff --check origin/main`. Redis endpoint
+variables were unset. Review confirmed all seven tail probes have unique reply
+positions; no live integration or benchmark was rerun.
