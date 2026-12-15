@@ -12,3 +12,6 @@ The frozen driver baseline includes the previous MULTI/EXEC fastest change on
 parent `3538ccb4`; the module parent is `d109dfb`. Preserve earlier changes and
 historical reports. Operational identifiers, policy, ownership and credentials
 remain private.
+
+Review: [driver draft PR #1163](https://github.com/redis/redis-adbc-driver/pull/1163)
+and [internal module draft PR #101](https://github.com/Redislabs-Solution-Architects/apachearrow-module/pull/101).
