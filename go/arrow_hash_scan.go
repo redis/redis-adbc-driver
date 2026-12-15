@@ -135,6 +135,8 @@ type arrowHashScanMetrics struct {
 	segmentPrefixKeyMatches, segmentPrefixKeyReplyBytes                                                        atomic.Int64
 	managedCohortPages, columnarJoinRows, columnarJoinProbeRows, columnarTypedJoinKeyLookups                   atomic.Int64
 	managedDecimalCohortScans, managedDecimalCohortPages, managedDecimalCohortLanes                            atomic.Int64
+	managedNativeGroupMembershipPlans, managedNativeGroupMembershipRHSPages                                    atomic.Int64
+	managedNativeGroupMembershipKeys, managedNativeGroupMembershipPrunedRows                                   atomic.Int64
 	managedGroupedMembershipPlans, managedGroupedMembershipGroupsRead, managedGroupedMembershipGroupsKept      atomic.Int64
 	snowflakeDateSidewaysDemands, snowflakeCrossKeyLookups, snowflakeCrossKeyBuildRows                         atomic.Int64
 	managedStarPlans, managedStarJoinPlans, managedStarPages, managedStarReturnedGroups                        atomic.Int64
@@ -367,6 +369,11 @@ func (m *arrowHashScanMetrics) json() string {
 
 		"managed_compact_text_join_count_plans":  m.managedCompactTextJoinCountPlans.Load(),
 		"managed_compact_text_join_count_groups": m.managedCompactTextJoinCountGroups.Load(),
+
+		"managed_native_group_membership_plans":       m.managedNativeGroupMembershipPlans.Load(),
+		"managed_native_group_membership_rhs_pages":   m.managedNativeGroupMembershipRHSPages.Load(),
+		"managed_native_group_membership_keys":        m.managedNativeGroupMembershipKeys.Load(),
+		"managed_native_group_membership_pruned_rows": m.managedNativeGroupMembershipPrunedRows.Load(),
 
 		"compact_item_having_plans":            m.compactItemHavingPlans.Load(),
 		"compact_item_having_pairs":            m.compactItemHavingPairs.Load(),
