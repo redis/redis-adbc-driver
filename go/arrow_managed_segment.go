@@ -612,6 +612,11 @@ func (s *store) sealArrowProjection(ctx context.Context, meta *tableMeta, buffer
 					return err
 				}
 				sorted = meta.SnapshotArrow
+				// An automatic optional-command permission refusal leaves no
+				// projection. Preserve the original HASH-compatible ingestion.
+				if sorted == nil {
+					return nil
+				}
 			} else {
 				return nil
 			}
