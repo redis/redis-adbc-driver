@@ -18,7 +18,7 @@ Every leaf test that failed in run 1 is in the [inventory](inventory.md), with i
   - [#829](https://github.com/redis/redis-adbc-driver/issues/829): an empty uncorrelated `IN (SELECT …)` still reads every row of a Flex overlay table.
   - [#830](https://github.com/redis/redis-adbc-driver/issues/830): grouping sets read the table once per set, because `groupingPlan.indexable` predicts index aggregation in Flex mode.
   - [#831](https://github.com/redis/redis-adbc-driver/issues/831): a filtered scan of a single published baseline without ORDER BY or LIMIT reads every row. No test in the suite fails on it; a reviewing agent found it in the code, and a throwaway probe confirmed it (see [validation](validation.md#b-failures)).
-  - `TestSQLTagLongValues`: Search on Flex fails to index a TAG value whose 4,096-byte cut splits a UTF-8 character. This is upstream, so it goes to the internal tracker rather than to this repository. See [validation](validation.md#b-failures).
+  - `TestSQLTagLongValues`: Search on Flex fails to index a TAG value whose 4,096-byte cut splits a UTF-8 character. This is upstream, so it goes to the internal tracker rather than to this repository; it is filed there as MOD-22185. See [validation](validation.md#b-failures).
 
 ## Flex expectations
 

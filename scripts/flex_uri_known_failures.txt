@@ -4,4 +4,4 @@
 # with its open bug. These tests run and must fail: a listed test that passes,
 # is skipped or doesn't run fails the check. Remove its line in the change
 # that fixes it. Never list a test bug: fix the test.
-TestSQLTagLongValues Search on Flex fails to index a TAG value whose 4,096-byte cut splits a UTF-8 character (upstream)
+TestSQLTagLongValues Search on Flex fails to index a TAG value whose 4,096-byte cut splits a UTF-8 character (upstream: MOD-22185)
