@@ -1,0 +1,38 @@
+{
+  "unit_suite_passed": true,
+  "go_vet_passed": true,
+  "verified_active_4x_qpf": true,
+  "search_workers": 6,
+  "aof_policy": "appendfsync-always",
+  "software_tests": [
+    "--- PASS: TestSnapshotManagedArrowProfile",
+    "    --- PASS: TestSnapshotManagedArrowProfile/fastest",
+    "    --- PASS: TestSnapshotManagedArrowProfile/standard",
+    "--- PASS: TestArrowThreeTypedProtocol",
+    "--- PASS: TestArrowThreeWideNativeParity",
+    "--- PASS: TestArrowThreeTopKVisibility",
+    "--- PASS: TestArrowThreeDiagnostic",
+    "--- PASS: TestArrowThreeTypedDriverOutcomes",
+    "    --- PASS: TestArrowThreeTypedDriverOutcomes/success",
+    "    --- PASS: TestArrowThreeTypedDriverOutcomes/unknown",
+    "    --- PASS: TestArrowThreeTypedDriverOutcomes/collision",
+    "    --- PASS: TestArrowThreeTypedDriverOutcomes/cancel",
+    "    --- PASS: TestArrowThreeTypedDriverOutcomes/fallback",
+    "    --- PASS: TestArrowThreeTypedDriverOutcomes/tail_fallback",
+    "    --- PASS: TestArrowThreeTypedDriverOutcomes/invalid",
+    "    --- PASS: TestArrowThreeTypedDriverOutcomes/standard",
+    "--- PASS: TestArrowThreeUnmanagedTyped",
+    "--- PASS: TestArrowThreeNativeACLs",
+    "--- PASS: TestArrowThreeTypedPrimitiveBuffers",
+    "--- PASS: TestPackedHashInsertGuardAndPartialAcknowledgments"
+  ],
+  "test_binary_sha256": "7587057fd03f08effbcf596f8db9689ab62ab13780d2d0b1850d4a105dcedd83",
+  "client_python": "3.12.3",
+  "client_architecture": "aarch64",
+  "kernel": "7.0.0-1021-aws",
+  "postgresql_client": {
+    "python": "3.12.3",
+    "architecture": "aarch64",
+    "kernel": "7.0.0-1021-aws"
+  }
+}

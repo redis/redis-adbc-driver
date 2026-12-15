@@ -1,0 +1,18 @@
+{
+  "before_timed_matrix": true,
+  "failed_attempts": [
+    {
+      "stage": "Redis Python/ADBC connection initialization",
+      "trial_started": false,
+      "error": "certificate signed by unknown authority",
+      "correction": "Pass the documented adbc.redis.tls_ca_file option explicitly; preserve CA and hostname verification."
+    }
+  ],
+  "harness_isolation_correction": "Initial successful smoke kept idle ADBC clients open during raw HSET. Command receipts showed unrelated FCALL activity. Final harness opens ADBC clients only for their trial and closes them outside timing; final raw smoke shows HSET only (plus MULTI/EXEC for its transaction control).",
+  "final_smoke_expected_trials": {
+    "redis": 4,
+    "postgresql": 2
+  },
+  "preliminary_successful_smokes_are_not_in_matrix": true,
+  "initial_postgresql_source_provenance": "Reconstructed by reversing later harness-only edits; SHA-256 exactly matches the original smoke journal. Initial Redis controller also matches its recorded SHA-256."
+}
