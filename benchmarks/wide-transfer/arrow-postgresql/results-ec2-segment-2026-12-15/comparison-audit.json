@@ -1,0 +1,89 @@
+{
+  "status": "passed",
+  "validated_primary_wide_exports": 84,
+  "validated_pre_pull_calibration_exports": 28,
+  "validated_all_wide_exports": 112,
+  "measured_primary_exports": 72,
+  "validated_supplemental_covered_reads": 28,
+  "validated_supplemental_filter_reads": 28,
+  "campaigns": {
+    "latest-": [
+      {
+        "redis_arrow": {
+          "median_seconds": 2.3250105954998617,
+          "min_seconds": 2.3094387780001853,
+          "max_seconds": 2.3305104569999457
+        },
+        "postgresql": {
+          "median_seconds": 1.3364904119998755,
+          "min_seconds": 1.3192880250003327,
+          "max_seconds": 1.3423959420001665
+        }
+      },
+      {
+        "redis_arrow": {
+          "median_seconds": 2.3236878815000637,
+          "min_seconds": 2.319039155000155,
+          "max_seconds": 2.335092481999709
+        },
+        "postgresql": {
+          "median_seconds": 1.3375224454998715,
+          "min_seconds": 1.3227775909999764,
+          "max_seconds": 1.3541192439997758
+        }
+      }
+    ],
+    "final-": [
+      {
+        "redis_arrow": {
+          "median_seconds": 2.2579959330000747,
+          "min_seconds": 2.2440461060000416,
+          "max_seconds": 2.2695457570002873
+        },
+        "postgresql": {
+          "median_seconds": 1.3296063509999385,
+          "min_seconds": 1.317762786000003,
+          "max_seconds": 1.3340743950002434
+        }
+      },
+      {
+        "redis_arrow": {
+          "median_seconds": 2.275715194500208,
+          "min_seconds": 2.2686603430001924,
+          "max_seconds": 2.289876334999917
+        },
+        "postgresql": {
+          "median_seconds": 1.341903801500166,
+          "min_seconds": 1.3371523559999332,
+          "max_seconds": 1.362081594999836
+        }
+      }
+    ],
+    "fallback-": [
+      {
+        "redis_arrow": {
+          "median_seconds": 2.2626410400000623,
+          "min_seconds": 2.2412156219997996,
+          "max_seconds": 2.271317575000012
+        },
+        "postgresql": {
+          "median_seconds": 1.3277545859998554,
+          "min_seconds": 1.3197113369997169,
+          "max_seconds": 1.341382091000014
+        }
+      },
+      {
+        "redis_arrow": {
+          "median_seconds": 2.2818544889998975,
+          "min_seconds": 2.270624303999739,
+          "max_seconds": 2.2888844170001903
+        },
+        "postgresql": {
+          "median_seconds": 1.3410210834999816,
+          "min_seconds": 1.321965932999774,
+          "max_seconds": 1.3556607669997902
+        }
+      }
+    ]
+  }
+}

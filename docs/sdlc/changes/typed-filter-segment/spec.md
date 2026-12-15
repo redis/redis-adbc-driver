@@ -7,8 +7,15 @@ row image; preserve predicate-first behavior and native HMGET authorization.
 Add bounded readonly SEGMENT.PROJECT output from existing immutable typed pages.
 Use published, pinned, single-generation projections only when all requested
 columns are covered; reject overlays, private output, partial coverage and
-unsupported residual/order/partition semantics. Original HASH scans remain the
+unsupported residual/partition semantics. Require an explicit ascending order
+matching the first stored field and NULLs-first page order; preserve ordinary
+insertion order through HASH reads. Original HASH scans remain the
 fallback. Never infer row identity from sorted segment positions.
+
+Keep each optional capability independent of the 44 existing probes after the
+main merge; typed filters and segment projection occupy slots 45 and 46.
+Benchmark-proven paths activate automatically in fastest via the original
+statement context, retaining explicit diagnostic overrides.
 
 The matched wide export keeps its original schema, source, SQL, timing and
 resources. Existing projection width/type limits are unchanged, so its full
