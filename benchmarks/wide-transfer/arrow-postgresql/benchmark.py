@@ -105,9 +105,10 @@ def worker(engine, cfg, output):
             raw_metrics = json.loads(cur.adbc_statement.get_option('adbc.redis.arrow_scan_metrics'))
             metrics = {key: raw_metrics[key] for key in
                        ['rows', 'ipc_bytes', 'request_ns', 'decode_ns', 'wire_batches', 'columnar_pages', 'hmget_pages', 'hgetall_pages']}
+            metrics.update({key: raw_metrics.get(key, 0) for key in ['segment_project_pages', 'segment_project_rows']})
         if engine == 'redis_arrow':
             assert metrics['rows'] == 100000 and metrics['ipc_bytes'] > 0
-            assert metrics['wire_batches'] > 0 and metrics['hmget_pages'] + metrics['hgetall_pages'] > 0, metrics
+            assert metrics['wire_batches'] > 0 and metrics['hmget_pages'] + metrics['hgetall_pages'] + metrics['segment_project_pages'] > 0, metrics
     assert rows == 100000 and first is not None
     return {'rows': rows, 'output_batches': batches, 'first_batch_at': first,
             'execute_fetch_ipc_seconds': fetch_seconds, 'arrow_metrics': metrics,
@@ -192,10 +193,12 @@ def main():
                 actual = pa.ipc.open_stream(output).read_all()
                 assert actual.schema.equals(expected.schema, check_metadata=False)
                 assert actual.sort_by([('id', 'ascending')]).combine_chunks().equals(expected, check_metadata=False)
+                if engine == 'redis_arrow':
+                    assert actual.combine_chunks().equals(expected, check_metadata=False), 'insertion order changed'
                 first = measured.pop('first_batch_at') - start
                 result['trials'].append({'engine': engine, 'repeat': repeat, 'warmup': repeat < 0,
                                          'seconds': seconds, 'first_batch_seconds': first,
-                                         'validated': True, **measured})
+                                         'validated': True, 'insertion_order_validated': engine == 'redis_arrow', **measured})
                 save()
                 print(engine, repeat, round(seconds, 6), 'validated', flush=True)
                 Path(output).unlink()

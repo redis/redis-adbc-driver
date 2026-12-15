@@ -15,7 +15,7 @@ import (
 
 // This cursor reads complete columns from an already-published single generation.
 // Segment positions are never treated as row IDs. Overlays and partial coverage
-// stay on authoritative HASH scans, as do bounded/partitioned sources and insertion-order scans.
+// stay on authoritative HASH scans, as do bounded/partitioned sources.
 type segmentProjectDisabledKey struct{}
 
 type segmentProjectScan struct {
@@ -24,6 +24,7 @@ type segmentProjectScan struct {
 	types        []arrow.DataType
 	pages        []arrowSegmentBounds
 	page, offset int
+	pageStart    int
 	started      bool
 }
 
@@ -34,39 +35,48 @@ type segmentProjectPlan struct {
 }
 
 // Existing pages are sorted by their first numeric field, NULLs first.
-// Default scans promise insertion order, so only an explicit matching SQL
-// ORDER BY can use this representation without inventing row identities.
+// Default scans use separately captured insertion-ordered V3 pages. Explicit
+// matching SQL ORDER BY continues to use the existing sorted representation.
 func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan, params []Value, so *streamOpts) *streamReader {
 	m := plan.meta
 	if ctx.Value(segmentProjectDisabledKey{}) != nil || m == nil || !managedSegmentReadsAllowed(ctx) || !arrowProfileOptimization(ctx, "REDIS_ARROW_SEGMENT_PROJECT") ||
 		!e.scalarCohortSource(ctx, m) || m.SnapshotOverlay || len(m.SnapshotSegments) != 0 ||
 		m.SnapshotArrow == nil || m.SnapshotArrow.Data != snapshotDataID(m.prefix()) ||
 		plan.sel.Where != nil || plan.sel.Limit != nil || plan.sel.Offset != nil || plan.sel.LimitExpr != nil || plan.sel.OffsetExpr != nil ||
-		len(plan.extraNeed) != 0 || len(plan.outerAggs) != 0 || plan.distinct || so.distinct || plan.windowed() || len(plan.order) != 1 {
-		return nil
-	}
-	order := plan.order[0]
-	ref, ok := order.expr.(*ColumnRef)
-	if !ok || ref.Outer != 0 || ref.item != "" || order.desc {
-		return nil
-	}
-	first, ok := m.column(ref.Name)
-	if !ok || first.field() != m.SnapshotArrow.Filter || first.Nullable && !order.nullsFirst {
-		return nil
-	}
-	direct, ok := e.store.client.(*directRedisClient)
-	if !ok || !direct.segmentProject {
+		len(plan.extraNeed) != 0 || len(plan.outerAggs) != 0 || plan.distinct || so.distinct || plan.windowed() || len(plan.order) > 1 {
 		return nil
 	}
 	p := m.SnapshotArrow
+	need := make(map[string]bool)
+	if len(plan.order) == 0 {
+		p = p.Scan
+		if p == nil {
+			return nil
+		}
+	} else {
+		order := plan.order[0]
+		ref, ok := order.expr.(*ColumnRef)
+		if !ok || ref.Outer != 0 || ref.item != "" || order.desc {
+			return nil
+		}
+		first, ok := m.column(ref.Name)
+		if !ok || first.field() != p.Filter || first.Nullable && !order.nullsFirst {
+			return nil
+		}
+		need[ref.Name] = true
+	}
+
+	direct, ok := e.store.client.(*directRedisClient)
+	if !ok || !direct.segmentProject || len(plan.order) == 0 && (!direct.segmentScan || p.Data != snapshotDataID(m.prefix()) || p.PageStart != len(m.SnapshotArrow.Pages) || p.PageStart+len(p.Pages) > arrowManagedSegmentPages) {
+		return nil
+	}
 	if _, err := p.allPages(*m.SnapshotRows); err != nil {
 		return nil
 	}
-	scan := &segmentProjectScan{conn: e.store.arrowHashConnection(ctx, nil), pages: append([]arrowSegmentBounds(nil), p.Pages...)}
+	scan := &segmentProjectScan{conn: e.store.arrowHashConnection(ctx, nil), pages: append([]arrowSegmentBounds(nil), p.Pages...), pageStart: p.PageStart}
 	if scan.conn == nil {
 		return nil
 	}
-	need := map[string]bool{ref.Name: true}
 	for _, item := range plan.items {
 		columnRefs(item.expr, need)
 	}
@@ -90,6 +100,16 @@ func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan
 				return nil
 			}
 			dt = &arrow.DictionaryType{IndexType: arrow.PrimitiveTypes.Int32, ValueType: arrow.BinaryTypes.String}
+		case kind == KindTimestamp:
+			if p != m.SnapshotArrow.Scan {
+				cancel(nil)
+				return nil
+			}
+			if _, found := p.columnScale(c.field); !found {
+				cancel(nil)
+				return nil
+			}
+			dt = &arrow.TimestampType{Unit: c.column.Type.Unit, TimeZone: c.column.Type.TZ}
 		case kind.isInteger() || kind == KindDate || kind == KindDecimal:
 			scale, found := p.columnScale(c.field)
 			if !found || scale != c.column.Type.Scale {
@@ -106,7 +126,8 @@ func (e *executor) newSegmentProjectReader(ctx context.Context, plan *selectPlan
 		scan.fields = append(scan.fields, c.field)
 		scan.types = append(scan.types, dt)
 	}
-	if len(scan.fields) == 0 || len(scan.fields) > arrowManagedSegmentWideColumns {
+	encoded, err := json.Marshal(segmentProjectPlan{scan.fields, 0, 4096})
+	if err != nil || len(encoded) > 32768 || len(scan.fields) == 0 || len(scan.fields) > arrowManagedSegmentScanColumns {
 		cancel(nil)
 		return nil
 	}
@@ -174,7 +195,7 @@ func (r *streamReader) fillSegmentProject() (bool, error) {
 		if err != nil {
 			return true, err
 		}
-		req := arrowHashRequest{args: []string{"ARROW.SEGMENT.PROJECT", arrowSegmentKey(r.it.meta.prefix(), scan.page), string(plan)}}
+		req := arrowHashRequest{args: []string{"ARROW.SEGMENT.PROJECT", arrowSegmentKey(r.it.meta.prefix(), scan.pageStart+scan.page), string(plan)}}
 		var record arrow.RecordBatch
 		replies, err := scan.conn.requestArrowHashBatch(r.ctx, []arrowHashRequest{req}, func(_ int, payload io.Reader) error {
 			var err error
@@ -204,6 +225,7 @@ func (r *streamReader) fillSegmentProject() (bool, error) {
 		if m, _ := r.ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
 			m.segmentProjectPages.Add(1)
 			m.segmentProjectRows.Add(int64(rows))
+			m.rows.Add(int64(rows))
 			m.ipcBytes.Add(int64(replies[0].bytes))
 		}
 		if r.left == 0 {
@@ -224,6 +246,9 @@ func (r *streamReader) fillSegmentProject() (bool, error) {
 }
 
 func (r *streamReader) appendSegmentProject(record arrow.RecordBatch) error {
+	if handled, err := r.appendSegmentArrays(record); handled || err != nil {
+		return err
+	}
 	for row := 0; row < int(record.NumRows()); row++ {
 		if err := cancelled(r.ctx); err != nil {
 			return err
