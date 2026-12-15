@@ -36,6 +36,9 @@ func TestArrowThreeTypedProfile(t *testing.T) {
 	const count = 10000
 	options := map[string]string{OptionStringLiveTables: "true", OptionStringBackend: "arrow", OptionStringFlex: "false"}
 	options[OptionStringArrowProfile] = "fastest"
+	if value := os.Getenv("REDIS_SOURCE_INSERT_BATCH_ROWS"); value != "" {
+		options[OptionStringArrowInsertBatchRows] = value
+	}
 	h := newSQLHarnessWithOptions(t, options)
 	prefix := "profile:source:"
 	if tagged {
@@ -112,9 +115,18 @@ func TestArrowThreeTypedProfile(t *testing.T) {
 	observer := &arrowThreeCommandObserver{counts: map[string]int{}}
 	execCtx := liveArrowExecution(t, f, st, observer)
 	before := f.raw.Info(h.ctx, "commandstats").Val()
+	var probe *insertLatencyProbe
+	if os.Getenv("REDIS_SOURCE_INSERT_PROBE") == "1" {
+		probe = startInsertLatencyProbe(t, f)
+	}
 	start := time.Now()
 	n, err := st.ExecuteUpdate(execCtx)
 	elapsed := time.Since(start)
+	end := time.Now()
+	var probeNS []int64
+	if probe != nil {
+		probeNS = probe.finish(t, start, end)
+	}
 	after := f.raw.Info(h.ctx, "commandstats").Val()
 	if err != nil || n != count {
 		t.Fatalf("insert n=%d err=%v", n, err)
@@ -132,6 +144,8 @@ func TestArrowThreeTypedProfile(t *testing.T) {
 		}
 	}
 	value := map[string]any{"rows": count, "columns": columns, "tagged": tagged, "backend": "arrow", "indexes": "all public fields, created before timing", "seconds": elapsed.Seconds(), "validated": true, "commands": observer.counts, "commandstats_before": before, "commandstats_after": after, "scope": "ADBC ExecuteUpdate on bound Arrow batch, includes conversion and acknowledgment; excludes input construction, binding, setup and independent validation"}
+	value["insert_batch_rows"] = os.Getenv("REDIS_SOURCE_INSERT_BATCH_ROWS")
+	value["probe_ns"] = probeNS
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		t.Fatal(err)

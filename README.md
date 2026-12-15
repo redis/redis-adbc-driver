@@ -239,30 +239,68 @@ For Flight SQL or JDBC, see the separate
 
 ## Performance benchmarks
 
-The historical December 14 point-read and SQL benchmarks ran on dedicated
-Arm64 EC2 `m7g.2xlarge` hosts.
-Within each workload, the client and both servers shared a Docker bridge,
-with separate four-CPU sets for clients and servers. Those Redis measurements
-used plain TCP to the single Redis Software 8.8.0 RAM shard with verified
-active 4× QPF. PostgreSQL 18.7 clients also connected directly over plain TCP.
-[Table ownership and consistency](#how-tables-and-snapshots-work)
+The studies below measure bulk inserts, point reads, wide exports and SQL
+analytics on task-exclusive ARM64 EC2 `m7g.2xlarge` hosts. Redis used Software
+8.8.0 RAM with verified active **4× QPF**. PostgreSQL comparisons used 18.7.
+Each study records its own source revisions, indexes, durability, transport and
+timing boundary; compare results within a table. Full samples, exact validation
+and resource cleanup are linked with each study.
 
-### Matched PostgreSQL COPY versus Redis inserts — December 15
+[Bulk inserts](#oltp-inserts) · [Point reads](#oltp-point-reads) ·
+[Wide exports](#olap-wide-scans-by-table-mode) ·
+[Arrow query paths](#arrow-query-optimizations) · [SQL analytics](#olap-sql-on-managed-tables)
 
-A fresh comparison uses merged driver `dd9b136` and module `91af367` on two
-task-exclusive ARM64 `m7g.2xlarge` EC2 instances, one engine per host. Redis
-Software 8.8.0 RAM has **verified active 4× QPF**. Both sides maintain indexes
-on all 105 fields before timing, use verified TLS over loopback, matching
-CPU/memory/storage limits, and acknowledge local durable persistence (Redis
-AOF always; PostgreSQL logged tables with synchronous commit and fsync).
+### OLTP inserts
 
-Each cell inserts the same 10,000 rows and is the median of seven measured
-trials after one discarded warmup. These are typed APIs: Arrow batches or
-Python rows are prepared before timing; client encoding/conversion, submission
-and acknowledgments are timed. Connections, DDL/setup, input construction/binding
-and exact independent value validation are excluded on both engines.
+#### Current batching default — December 15
 
-| Typed insert path | 128-row batches (s) | 1,000-row batches (s) | 10,000-row batch (s) |
+With Arrow module **0.12.0**, `fastest` automatically requests a **4,096-row
+ceiling** for eligible typed/packed source HASH inserts. The final two-host
+confirmation inserted 10,000 rows per call, with seven measured repetitions
+per cell. Values below are median durable-acknowledgment times. The full sweep
+and final confirmation contain 288 trials; every stored field was validated.
+
+| Insert fixture | 128 rows A (s) | Auto A (s) | Speedup A | 128 rows B (s) | Auto B (s) | Speedup B |
+|---|---:|---:|---:|---:|---:|---:|
+| 10,000 rows × 3 fields | 0.378 | 0.128 | 2.95× | 0.379 | 0.130 | 2.91× |
+| 10,000 rows × 105 fields | 2.920 | 2.672 | 1.09× | 2.931 | 2.680 | 1.09× |
+
+The gain comes with more blocking time for other clients. Same-shard native GET
+p99 rose from roughly **5 to 40 ms** for narrow inserts and **37 to 87–88 ms**
+for wide inserts. The selected default met the study's declared **100-ms p99 /
+250-ms maximum** bounds. Those bounds describe this experiment; workloads with
+stricter latency needs can request 128 rows explicitly. A 512-row ceiling was
+faster for wide inserts but exceeded the p99 bound.
+
+Set `adbc.redis.arrow_insert_batch_rows=auto|1..8192` on the database or connection.
+`auto` uses 4,096 in `fastest` and 128 in `standard`. The module setting
+`arrow.hash-insert-max-rows` accepts 128..8192 and defaults to 4,096. Older modules
+and unavailable optional limit probes retain 128-row requests. Commands also obey
+**1 MiB**, **128-field** and **65,536 decoded-cell** budgets; live appends retain
+4,096-row validation windows. The requested ceiling can therefore produce smaller
+commands.
+
+These Go ADBC trials used integer/string fixtures, all public fields indexed
+before timing, verified TLS and AOF always. They timed bound ExecuteUpdate through
+conversion, framing and acknowledgment, with a concurrent GET canary. Setup,
+input construction/binding and independent validation were excluded.
+[Configuration, complete sweep, latency samples and source evidence](benchmarks/insert-batches/results/2026-12-15/README.md).
+
+#### PostgreSQL COPY and Redis APIs — December 15
+
+This earlier comparison measured driver `dd9b136` and module `91af367`, before
+the configurable batching change. It used **10,000 rows × 105 mixed-type fields**
+on two hosts, one engine per host, with matching CPU/memory/storage limits and
+verified TLS over loopback. Both sides maintained indexes on every public field
+before timing and acknowledged local durable persistence: Redis AOF always;
+PostgreSQL logged tables with fsync and synchronous commit.
+
+Each cell is the median of seven measured trials after one warmup. Typed Arrow
+batches/Python rows were prepared before timing; encoding/conversion, submission
+and acknowledgments were timed. Connections, DDL, construction/binding and exact
+independent validation were excluded.
+
+| Typed insert path | 128-row API batches (s) | 1,000-row API batches (s) | 10,000-row API batch (s) |
 |---|---:|---:|---:|
 | Redis Arrow ADBC, live, fastest | 3.680 | 2.783 | 2.682 |
 | Redis native ADBC, live, fastest | 5.514 | 4.362 | 4.306 |
@@ -271,60 +309,47 @@ and exact independent value validation are excluded on both engines.
 | PostgreSQL typed text COPY | 2.417 | 2.221 | 2.090 |
 | PostgreSQL typed binary COPY | 2.289 | 2.181 | 2.043 |
 
-At 1,000-row API batches, Arrow ADBC takes **1.28×** the binary COPY time;
-MULTI/EXEC makes raw HSET **1.86×** faster, and Arrow ADBC is **1.57×** faster
-than native ADBC. Both ADBC backends select their measured optimizations through
-`fastest`. PostgreSQL primary-key/B-tree indexes and Redis key dictionary/Search
-indexes provide comparable lookup coverage with different physical structures
-and uniqueness rules. COPY commits each API batch; Arrow ADBC retains its
-128-row internal limit (80 commands for ten 1,000-row API batches).
+At 1,000-row API batches, Arrow ADBC took **1.28×** the binary COPY time.
+MULTI/EXEC improved raw HSET **1.86×**, and Arrow ADBC improved on native ADBC
+**1.57×**. Both ADBC paths used `fastest`. The measured Arrow build split ten
+1,000-row API batches into **80 internal commands**, each capped at 128 rows.
+The current default's Go/canary results above use a different fixture and clock.
 
-Acknowledgment does not include the subsequent independent index/count check.
-The [full report](benchmarks/copy-hset/results/2026-12-15-merged/README.md) includes
-readiness times, all 144 validated trials, matched settings, execution-path
-receipts and cleanup. The historical SQL INSERT/COPY table below uses different
-inputs, durability and timing boundaries and remains labeled separately.
+PostgreSQL primary-key/B-tree indexes and Redis key dictionary/Search indexes
+provide comparable lookup coverage with different physical structures and
+uniqueness rules. COPY commits each API batch; the Redis APIs have their recorded
+batch and partial-write semantics. Acknowledgment excludes the later independent
+index/count check. [All 144 trials, readiness times and matched conditions](benchmarks/copy-hset/results/2026-12-15-merged/README.md).
 
-### Merged driver/module rerun — December 15
+#### Historical SQL INSERT comparison — December 8
 
-Driver `05ba0eb` and Arrow module `91af367` were pulled and rebuilt, then tested
-on two fresh task-exclusive `m7g.2xlarge` hosts with Redis Software 8.8.0 RAM and
-**verified active 4× QPF**. These trials used verified TLS and **AOF always**,
-matched indexes, identical CPU/memory limits and complete exact-value validation.
-All measured feature paths are automatic in `fastest`.
+This table retains the original table-mode comparison: 10,000 rows with 105 data
+columns plus an ordinal, in ten 1,000-row batches. Values are medians of three
+measured trials after one warmup. Write acknowledgment includes conversion and
+submission; SQL visibility extends through a count on a separate connection,
+with Redis Search readiness or PostgreSQL commit completed.
 
-| Workload | Rows | Columns | Original stack A (ms) | Merged A (ms) | Merged B (ms) | A speedup |
-|---|---:|---:|---:|---:|---:|---:|
-| Filtered derived top-K | 8,192 | 1 | 55.838 | 10.419 | 9.754 | 5.359× |
-| Filtered derived top-K | 100,000 | 1 | 567.794 | 28.901 | 28.520 | 19.646× |
-| Typed live append | 10,000 | 3 | 394.489 | 383.879 | 371.803 | 1.028× |
-| Typed live append | 10,000 | 105 | 3204.143 | 2951.640 | 2922.399 | 1.086× |
-| Managed projection | 2,048 | 3 | 19.123 | 19.058 | 18.066 | 1.003× |
-| Managed projection | 2,048 | 13 | 28.938 | 29.514 | 28.685 | 0.980× |
-| Managed projection | 2,048 | 32 | 51.253 | 52.825 | 50.815 | 0.970× |
-| Managed projection | 2,048 | 64 | 85.363 | 56.436 | 55.025 | 1.513× |
-| Managed projection | 2,048 | 105 | 156.660 | 72.129 | 69.829 | 2.172× |
+| Direct write path | Write acknowledged (s) | SQL visibility (s) |
+|---|---:|---:|
+| Redis Arrow ADBC, live | 2.318 | 2.644 |
+| Redis Arrow ADBC, managed | 5.159 | 5.224 |
+| Redis Arrow ADBC, unmanaged | 2.199 | 2.221 |
+| Redis client, pipelined `HSET` | 3.978 | 4.001 |
+| PostgreSQL `COPY FROM STDIN` | 0.708 | 0.709 |
 
-Values are medians of seven measured repetitions. Speedup compares original and
-merged stacks on host A; host B repeats the merged stack. Dense projections gain
-1.51–2.17×, top-K 5.36–19.65× and inserts 1.03–1.09×. The sparse 13/32-column
-controls are 2.0%/3.1% slower and retain their prior API. The complete 360-trial
-matrix includes shuffled original-driver controls against the merged module
-on both hosts, separating driver gains from upstream module improvements.
-
-Query timing covers ExecuteQuery through full fetch/materialization/release;
-insert timing covers bound ExecuteUpdate, conversion and acknowledgments.
-Setup, binding and exact validation are excluded. These synthetic shapes use
-2,048-row projections, 8,192/100,000-row top-K and 10,000-row live appends;
-they have different clocks/settings from the historical COPY and export tables
-below. PostgreSQL was not rerun in this matrix.
-[Full results, controls, pinned sources and verification](benchmarks/arrow-three-features/results/2026-12-15-merged/README.md).
+Redis persistence was **disabled**. PostgreSQL used a logged table with a primary
+key, an ordinal index and synchronous commits. Managed append includes snapshot
+publication. Every stored value was checked outside timing, and shard counters
+confirmed packed HASH writes for live/unmanaged append.
+[Original fixture, clients and timing boundaries](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries).
 
 ### OLTP point reads
 
-Warm three-field lookups used a 1,000-row fixture. PostgreSQL used a primary-key
-index scan. Each case pooled 6,912 reads across 12 interleaved trials. The
-client fetched two integers and a string and verified every returned value.
+The December 14 study used warm three-field lookups on 1,000 rows. PostgreSQL
+used a primary-key index scan. Each case pooled **6,912 reads across 12 interleaved
+trials**, fetching two integers and a string and verifying every value. Clients
+connected over plain TCP on the same Docker bridge, with separate four-CPU sets
+for servers and clients.
 
 | Direct request path | p50 (µs) | p95 (µs) |
 |---|---:|---:|
@@ -335,36 +360,12 @@ client fetched two integers and a string and verified every returned value.
 | PostgreSQL prepared (psycopg 3.3.9) | 62.1 | 77.9 |
 | PostgreSQL unprepared (psycopg 3.3.9) | 87.1 | 108.4 |
 
-The Arrow ADBC timings include SQL execution and a full typed fetch. Live
-reads retained the registration guard and Search index check. Managed and unmanaged reads used experimental driver and module builds that
-returned Arrow IPC inside the atomic snapshot read. Driver receipts and shard
-counters confirmed the snapshot and Search index checks.
-[Point-read workload and methodology](benchmarks/table-modes/oltp-point-latency.md#reproduce) ·
-[Historical local proxy control](https://github.com/redis/redis-adbc-driver/blob/f043fa095c1ed67348b21122acc7023667157bc6/README.md#oltp-point-reads)
-
-### OLTP inserts
-
-The December 8 insert comparison used one writer to insert 10,000 rows with
-105 data columns and an ordinal field in
-ten 1,000-row batches. Each result is the median of three measured trials
-after one warmup. Write acknowledgement includes client conversion and
-submission. SQL visibility includes a successful count from a separate
-connection, with Search readiness checked for Redis and commit completed
-for PostgreSQL.
-
-| Direct write path | Write acknowledged (s) | SQL visibility (s) |
-|---|---:|---:|
-| Redis Arrow ADBC, live | 2.318 | 2.644 |
-| Redis Arrow ADBC, managed | 5.159 | 5.224 |
-| Redis Arrow ADBC, unmanaged | 2.199 | 2.221 |
-| Redis client, pipelined `HSET` | 3.978 | 4.001 |
-| PostgreSQL `COPY FROM STDIN` | 0.708 | 0.709 |
-
-Managed append includes snapshot publication. Shard counters confirmed packed
-HASH writes for live and unmanaged append. Every trial verified the stored
-values outside the timed interval. Redis persistence was disabled. PostgreSQL
-used a logged table with a primary key, an ordinal index, and synchronous
-commits. [Fixture and original benchmark methodology](benchmarks/table-modes/slide4-live-ec2-2026-12-08/README.md#fixtures-validation-and-timing-boundaries)
+ADBC timings include SQL execution and a complete typed fetch. Live reads retained
+the registration guard and Search index check. Managed/unmanaged reads used
+experimental builds returning Arrow IPC inside the atomic snapshot read; driver
+receipts and shard counters verified those paths.
+[Workload and methodology](benchmarks/table-modes/oltp-point-latency.md#reproduce) ·
+[Earlier local proxy control](https://github.com/redis/redis-adbc-driver/blob/f043fa095c1ed67348b21122acc7023667157bc6/README.md#oltp-point-reads).
 
 ### OLAP wide scans by table mode
 
@@ -409,21 +410,44 @@ retain their original revisions and results. The
 retain the December 8 clients and timing boundaries. These follow-ups measure
 managed Arrow mode only.
 
+### Arrow query optimizations
+
+A separate December 15 comparison measured driver `05ba0eb` and module `91af367`
+against the original stack, using synthetic query shapes. Both hosts used verified
+TLS, AOF always, matched indexes/resources and active verified 4× QPF. Eligible
+paths were automatic in `fastest`. Query clocks cover ExecuteQuery through final
+fetch, materialization and release; setup, assignment and exact validation are
+excluded. Values are medians of seven measured repetitions.
+
+| Workload | Rows | Columns | Original stack A (ms) | Merged A (ms) | Merged B (ms) | A speedup |
+|---|---:|---:|---:|---:|---:|---:|
+| Filtered derived top-K | 8,192 | 1 | 55.838 | 10.419 | 9.754 | 5.359× |
+| Filtered derived top-K | 100,000 | 1 | 567.794 | 28.901 | 28.520 | 19.646× |
+| Managed projection | 2,048 | 3 | 19.123 | 19.058 | 18.066 | 1.003× |
+| Managed projection | 2,048 | 13 | 28.938 | 29.514 | 28.685 | 0.980× |
+| Managed projection | 2,048 | 32 | 51.253 | 52.825 | 50.815 | 0.970× |
+| Managed projection | 2,048 | 64 | 85.363 | 56.436 | 55.025 | 1.513× |
+| Managed projection | 2,048 | 105 | 156.660 | 72.129 | 69.829 | 2.172× |
+
+The same-host gains are **1.51–2.17×** for dense projections and **5.36–19.65×**
+for filtered top-K. Sparse 13/32-column controls were **2.0%/3.1% slower** and
+retained their prior API. Same-module original-driver controls on both hosts
+separate driver path selection from upstream module improvements.
+[All 360 trials, including the earlier append comparison, source pins and controls](benchmarks/arrow-three-features/results/2026-12-15-merged/README.md).
+
 ### OLAP SQL on managed tables
 
-At scale factor 0.1, each suite total sums the per-query medians of three timed
-full Arrow fetches following one warmup. The default runs used separate Graviton
-`m7g.2xlarge` EC2 instances after the managed Arrow changes merged. TPC-H and
-TPC-DS ran in parallel, followed by SSB. In each run, the clients connected
-directly to the Redis shard and to PostgreSQL over the same Docker bridge.
-PostgreSQL used its ADBC driver with JIT disabled and up to four parallel
-workers per gather.
+The December 14 suite comparison ran at **scale factor 0.1**. Each total sums
+per-query medians of three timed complete Arrow fetches after one warmup. Clients
+connected directly to Redis and PostgreSQL over the same Docker bridge using
+plain TCP and separate four-CPU client/server sets. TPC-H and TPC-DS ran on
+separate hosts in parallel, followed by SSB. PostgreSQL ADBC used JIT disabled
+and up to four parallel workers per gather.
 
-The default runs selected the Arrow backend and inherited the `fastest`
-profile, automatic projections, exact aggregate pushdown, and result
-streaming. The tuned runs supplied workload-specific projections, explicitly
-enabled module compute, disabled streaming, and used the saved suite-specific
-optimizations. Each run measured its own PostgreSQL baseline.
+Main-default runs inherited the Arrow backend's `fastest` profile, automatic
+projections, exact aggregate pushdown and streaming. Tuned runs supplied explicit
+projections, module compute, disabled streaming and saved suite-specific options.
+Each run measured its own PostgreSQL baseline.
 
 | Suite | Validated queries | Redis Arrow ADBC, main defaults | Redis Arrow ADBC, tuned | PostgreSQL ADBC, main run | PostgreSQL ADBC, tuned run |
 |---|---:|---:|---:|---:|---:|
@@ -431,23 +455,19 @@ optimizations. Each run measured its own PostgreSQL baseline.
 | TPC-H | 22 | 0.690 s | 0.762 s | 1.134 s | 1.169 s |
 | TPC-DS | 99 | 18.254 s | 18.348 s | 35.210 s | 35.212 s |
 
-All 134 queries matched PostgreSQL across the warmup and timed repeats.
-The main defaults took about 10% longer than tuned Redis on SSB, about 10%
-less time on TPC-H, and were within 1% on TPC-DS. Compared with the previous
-defaults, Arrow `HMGET` calls fell from 11,688 to 92 on TPC-H and from 92,538
-to 17,040 on TPC-DS. The tuned runs issued 92 and 16,012 calls, respectively.
-Shard counters confirmed managed projections and native Arrow segment
-execution in all three suites.
+All **134 queries** matched PostgreSQL across warmup and measured repeats.
+Main defaults took about 10% longer than tuned Redis on SSB, about 10% less time
+on TPC-H and were within 1% on TPC-DS. Against earlier defaults, Arrow HMGET
+calls fell from 11,688 to 92 on TPC-H and 92,538 to 17,040 on TPC-DS; tuned
+runs issued 92 and 16,012 calls. Shard counters confirmed managed projections
+and native Arrow segment execution.
 
-The default runs used
-[driver `3538ccb`](https://github.com/redis/redis-adbc-driver/commit/3538ccb4a54e6349f726308f52379b886e68ebe8).
-The tuned runs used
-[driver `f043fa09`](https://github.com/redis/redis-adbc-driver/commit/f043fa095c1ed67348b21122acc7023667157bc6).
-All ran Redis Software 8.8.0 with
-[Arrow module `d109dfbe`](https://github.com/Redislabs-Solution-Architects/apachearrow-module/commit/d109dfbea6a12ff922a21add87cf27754fa74e1a)
-and PostgreSQL 18.7.
-[Direct EC2 results before the native join and filter changes](https://github.com/redis/redis-adbc-driver/blob/146543e2a195d5c71a3c281dbd987dc107b221b6/README.md#olap-sql-on-managed-tables) ·
-[Historical tuned EC2 results over TLS](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-sql-on-managed-tables)
+Main-default runs used [driver `3538ccb`](https://github.com/redis/redis-adbc-driver/commit/3538ccb4a54e6349f726308f52379b886e68ebe8);
+tuned runs used [driver `f043fa09`](https://github.com/redis/redis-adbc-driver/commit/f043fa095c1ed67348b21122acc7023667157bc6).
+Both used Redis Software 8.8.0, Arrow module `d109dfbe` and PostgreSQL 18.7.
+[Earlier direct EC2 results](https://github.com/redis/redis-adbc-driver/blob/146543e2a195d5c71a3c281dbd987dc107b221b6/README.md#olap-sql-on-managed-tables) ·
+[Historical tuned results over TLS](https://github.com/redis/redis-adbc-driver/blob/1c917b4a54a1062485320a4e60f53e20ea489a53/README.md#olap-sql-on-managed-tables) ·
+[Table ownership and consistency](#how-tables-and-snapshots-work).
 
 ## Compatibility and validation
 

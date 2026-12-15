@@ -251,14 +251,18 @@ func (s *store) tryTypedSourceRecord(ctx context.Context, c *connectionImpl, met
 			}
 		}
 	}
+	batchRows, batchBytes, err := s.arrowInsertLimits(ctx, meta, keys[0], len(columns), direct.insertLimits)
+	if err != nil {
+		return 0, true, err
+	}
 	for first := 0; first < len(keys); {
 		if err := cancelled(ctx); err != nil {
 			return written, true, err
 		}
-		n := min(packedHashRows, len(keys)-first)
+		n := min(batchRows, len(keys)-first)
 		var payload []byte
 		for n > 0 {
-			budget := packedHashRequestBytes - len(registry) - len(image) - len(meta.Name) - 32*(n+8)
+			budget := batchBytes - len(registry) - len(image) - len(meta.Name) - 32*(n+8)
 			for _, key := range keys[first : first+n] {
 				budget -= len(key)
 			}

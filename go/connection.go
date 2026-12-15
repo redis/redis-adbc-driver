@@ -98,6 +98,9 @@ func (c *connectionImpl) executor() *executor {
 }
 
 func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, error) {
+	if key == OptionStringArrowInsertBatchRows {
+		return arrowInsertBatchRowsName(c.store.arrowInsertBatchRows), nil
+	}
 	if key == OptionStringBackend {
 		return backendName(c.directArrowBackend()), nil
 	}
@@ -169,6 +172,14 @@ func (c *connectionImpl) GetOption(ctx context.Context, key string) (string, err
 }
 
 func (c *connectionImpl) SetOption(ctx context.Context, key, value string) error {
+	if key == OptionStringArrowInsertBatchRows {
+		n, err := parseArrowInsertBatchRows(value)
+		if err != nil {
+			return err
+		}
+		c.store.arrowInsertBatchRows = n
+		return nil
+	}
 	if key == OptionStringStatementSnapshots {
 		if value == "true" && c.store != nil && c.store.snapshots {
 			return nil

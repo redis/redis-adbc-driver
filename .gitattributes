@@ -18,3 +18,7 @@ benchmarks/arrow-three-features/**/*.patch -text -whitespace
 benchmarks/copy-hset/results/**/sources/** linguist-generated=true
 benchmarks/source-insert-transactions/results/**/sources/** linguist-generated=true
 benchmarks/arrow-three-features/results/**/sources/** linguist-generated=true
+
+# Preserve exact insert-batch benchmark overlays and prioritize live code in review.
+benchmarks/insert-batches/**/*.patch -text -whitespace
+benchmarks/insert-batches/results/**/sources/** linguist-generated=true

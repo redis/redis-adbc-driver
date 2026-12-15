@@ -40,6 +40,11 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
 	if !ok || len(meta.Columns) <= 1 || len(meta.Columns)-1 > packedHashFields {
 		return 0, nil
 	}
+	direct, _ := conn.store.client.(*directRedisClient)
+	batchRows, batchBytes, err := s.arrowInsertLimits(ctx, meta, rows[0][ki].S, len(meta.Columns)-1, direct != nil && direct.insertLimits)
+	if err != nil {
+		return 0, err
+	}
 	header := binary.BigEndian.AppendUint16([]byte{1}, uint16(len(meta.Columns)-1))
 	names := make(map[string]struct{}, len(meta.Columns)-1)
 	for i, col := range meta.Columns {
@@ -59,7 +64,7 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
 	}
 	var prefix []any
 	var registry string
-	budget := packedHashRequestBytes
+	budget := batchBytes
 	if meta.Live {
 		registry = liveRefOf(meta).registry()
 		image := meta.liveRegistrationImage
@@ -85,7 +90,7 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
 
 	var written int64
 	payload := make([]byte, 0, min(256<<10, budget))
-	keys := make([]string, 0, packedHashRows)
+	keys := make([]string, 0, batchRows)
 	for start := 0; start < len(rows); {
 		if err := cancelled(ctx); err != nil {
 			return written, err
@@ -93,7 +98,7 @@ func (s *store) writePackedSourceRows(ctx context.Context, meta *tableMeta, rows
 		payload = append(payload[:0], header...)
 		keys = keys[:0]
 		keyBytes := 0
-		for _, row := range rows[start:min(start+packedHashRows, len(rows))] {
+		for _, row := range rows[start:min(start+batchRows, len(rows))] {
 			if err := cancelled(ctx); err != nil {
 				return written, err
 			}

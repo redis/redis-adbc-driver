@@ -1,0 +1,9 @@
+{
+  "driver_base": "5eeac38dbd4ca065862848dd312ca256e3a911ff",
+  "driver_tree": "db6a56bceebad542746536424f6e8ba868dfd831",
+  "driver_patch_sha256": "ed7958ccca520030603ed6ac49028c2c79135f01a5bb6c1216d02ca7fb9b921c",
+  "module_base": "1120c4f8875db73ccbea13dd072b30cd08e138dd",
+  "module_tree": "f719a93871f1aecb5992278e881be8626e6fcd25",
+  "module_patch_sha256": "33a85e537bf039e11e3ad5804cb468a7531a6606257ecd7e21b429f82057409c",
+  "selected_default_rows": 4096
+}

@@ -1,0 +1,26 @@
+{
+  "timed_matrix_started_after_checks": true,
+  "software_tests_per_host": 24,
+  "rust_tests_passed": 142,
+  "rust_tests_ignored": 8,
+  "preflight_corrections": [
+    "Accepted native module version 12 / semantic version 0.12.0 in the Software setup allowlist before loading the package.",
+    "Copied the batch setting into isolated live execution stores and used the original connection capability during negotiation; covered by unit and Software regression checks."
+  ],
+  "limits": {
+    "max_request_bytes": 1048576,
+    "max_fields": 128,
+    "max_decoded_cells": 65536,
+    "row_ceiling_range": [
+      128,
+      8192
+    ]
+  },
+  "live_validation_window_rows": 4096,
+  "equivalent_live_ceilings": [
+    4096,
+    8192
+  ],
+  "alias_selection_rule": "Treat identical live command layouts as one implementation and prefer the lower ceiling; retain all measurements.",
+  "final_fixture_refresh": "Software does not support DELETE of the uploaded module through the attempted endpoint (HTTP 405). After sweep collection, both owned Software containers/volumes were recreated through redis-up to load the rebuilt same-version package, followed by DSO hash, QPF and 24-group Software verification before final timing."
+}
