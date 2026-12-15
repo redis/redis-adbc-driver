@@ -88,11 +88,12 @@ func TestFixedWidthTripleMaterializedJoinSQL(t *testing.T) {
 	for _, tc := range []struct {
 		mode  string
 		plans int64
-	}{{"0", 0}, {"1", 2}} {
+	}{{"0", 0}, {"1", 2}, {"", 2}} {
 		t.Setenv(fixedWidthTripleJoinOption, tc.mode)
 		exec, plan := deferredTestPlan(t, q)
 		metrics := &arrowHashScanMetrics{}
-		ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
+		ctx := context.WithValue(t.Context(), fastestArrowOptimizationsKey{}, true)
+		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, metrics)
 		rows, err := exec.runSelect(ctx, plan, nil)
 		if err != nil || len(rows) != 1 || len(rows[0]) != 3 ||
 			rows[0][0].I != 1024 || rows[0][1].I != 768 || rows[0][2].I != 512 ||

@@ -10,7 +10,7 @@ import (
 )
 
 func TestLocalJoinQ19PartDisjunction(t *testing.T) {
-	t.Setenv(localJoinDisjunctionOption, "1")
+	t.Setenv(localJoinDisjunctionOption, "")
 	where := parseTestExpr(t, `(l_partkey=p_partkey AND p_brand='small' AND p_container IN ('box','case') AND p_size BETWEEN 1 AND 5)
 		OR (l_partkey=p_partkey AND p_brand='large' AND p_container IN ('bag','crate') AND p_size BETWEEN 1 AND 10)`)
 	bindCommonFixture(where)
@@ -19,7 +19,7 @@ func TestLocalJoinQ19PartDisjunction(t *testing.T) {
 		c := &jp.items[1].base.Columns[i]
 		c.Indexed, c.TagsChecked = true, true
 	}
-	jp.planPushdown(where)
+	jp.planPushdown(context.WithValue(t.Context(), fastestArrowOptimizationsKey{}, true), where)
 	if jp.items[1].extra[0] != where {
 		t.Fatal("original OR must remain a joined-row residual")
 	}
@@ -114,7 +114,7 @@ func TestJoinCommonQ19Plan(t *testing.T) {
 	where := stmts[0].Stmt.(*SelectStmt).Where
 	bindCommonFixture(where)
 	jp := commonJoinFixture()
-	jp.planPushdown(where)
+	jp.planPushdown(context.Background(), where)
 	var equality bool
 	for _, e := range jp.items[1].extra {
 		b, ok := e.(*Binary)
@@ -130,7 +130,7 @@ func TestJoinCommonQ19Plan(t *testing.T) {
 		t.Fatal("original OR must remain an exact residual")
 	}
 	jp.items[0].nullable = true
-	jp.planPushdown(where)
+	jp.planPushdown(context.Background(), where)
 	if len(jp.items[0].pushed) != 0 || len(jp.items[1].extra) != 0 {
 		t.Fatal("common WHERE conditions crossed a null-supplying join boundary")
 	}
@@ -143,7 +143,7 @@ func TestJoinCommonSafety(t *testing.T) {
 	} {
 		expr := parseTestExpr(t, "(p_partkey=l_partkey AND p_size=1) OR (p_partkey=l_partkey AND "+tail+")")
 		bindCommonFixture(expr)
-		if got := commonJoinFixture().pushdownConjuncts(expr); len(got) != 1 || got[0] != expr {
+		if got := commonJoinFixture().pushdownConjuncts(context.Background(), expr); len(got) != 1 || got[0] != expr {
 			t.Errorf("unsafe OR extracted conditions for %s", tail)
 		}
 	}
@@ -152,7 +152,7 @@ func TestJoinCommonSafety(t *testing.T) {
 	// The join equality is absent from one branch and must not be extracted.
 	// Both branches do restrict p_size to literals, which implies exactly the
 	// disjunction p_size=1 OR p_size=2 (and nothing else).
-	got := commonJoinFixture().pushdownConjuncts(expr)
+	got := commonJoinFixture().pushdownConjuncts(context.Background(), expr)
 	if len(got) != 2 || got[0] != expr {
 		t.Fatalf("extracted %d conditions, want the OR and one implied list", len(got))
 	}
@@ -195,13 +195,13 @@ func TestImpliedJoinConjunctsInListIsItself(t *testing.T) {
 	if got := impliedJoinConjuncts(list); len(got) != 1 || got[0] != list {
 		t.Fatalf("IN list implied %d conjuncts, want only itself", len(got))
 	}
-	if got := commonJoinFixture().pushdownConjuncts(list); len(got) != 1 || got[0] != list {
+	if got := commonJoinFixture().pushdownConjuncts(context.Background(), list); len(got) != 1 || got[0] != list {
 		t.Fatalf("IN list pushed %d conjuncts, want only itself", len(got))
 	}
 	expr := parseTestExpr(t, "(p_partkey=l_partkey AND p_size IN (1, 2)) OR (p_partkey=l_partkey AND p_size IN (3, 4))")
 	bindCommonFixture(expr)
 	var join, sizes bool
-	for _, c := range commonJoinFixture().pushdownConjuncts(expr)[1:] {
+	for _, c := range commonJoinFixture().pushdownConjuncts(context.Background(), expr)[1:] {
 		b, _ := c.(*Binary)
 		join = join || b != nil && b.Op == "=" && exprEqual(b.L, &ColumnRef{Name: "p.p_partkey"})
 		col, ok := literalDisjunctionColumn(c)

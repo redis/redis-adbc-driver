@@ -72,10 +72,11 @@ func TestPositionalDecimalTopKExactOrder(t *testing.T) {
 	} {
 		plan.order[0].nullsFirst = tc.nullsFirst
 		var exec executor
-		for _, flag := range []string{"0", "1"} {
+		for _, flag := range []string{"0", "1", ""} {
 			t.Setenv(positionalDecimalTopKOption, flag)
 			m := &arrowHashScanMetrics{}
-			ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, m)
+			ctx := context.WithValue(t.Context(), fastestArrowOptimizationsKey{}, true)
+			ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, m)
 			out, used, err := exec.selectPositional(ctx, plan, sc, nil)
 			if !used || err != nil {
 				t.Fatalf("mode %s: used=%t err=%v", flag, used, err)
@@ -88,7 +89,7 @@ func TestPositionalDecimalTopKExactOrder(t *testing.T) {
 				t.Fatalf("mode %s NULLS FIRST=%t: got %v want %v", flag, tc.nullsFirst, got, tc.want)
 			}
 			if m.positionalSelectRows.Load() != 143 ||
-				flag == "1" && (m.positionalDecimalTopKPlans.Load() != 1 ||
+				flag != "0" && (m.positionalDecimalTopKPlans.Load() != 1 ||
 					m.positionalDecimalTopKInputRows.Load() != 143 || m.positionalDecimalTopKRetainedRows.Load() != 4) ||
 				flag == "0" && m.positionalDecimalTopKPlans.Load() != 0 {
 				t.Fatalf("mode %s: unexpected positional route: %s", flag, m.json())
@@ -103,7 +104,7 @@ func TestPositionalDecimalTopKPreservesLateOrderError(t *testing.T) {
 	plan, sc := positionalDecimalOrderFixture(t, input, 4)
 	t.Setenv("REDIS_POSITIONAL_SELECT", "1")
 	var exec executor
-	for _, flag := range []string{"0", "1"} {
+	for _, flag := range []string{"0", "1", ""} {
 		t.Setenv(positionalDecimalTopKOption, flag)
 		out, used, err := exec.selectPositional(t.Context(), plan, sc, nil)
 		if !used || len(out) != 0 || err == nil || !strings.Contains(err.Error(), "numeric result scale") {

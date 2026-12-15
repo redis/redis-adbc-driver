@@ -41,7 +41,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -457,8 +456,8 @@ func (jp *joinPlan) itemsOf(expr Expr) ([]int, bool) {
 // planPushdown distributes WHERE and ON predicates (see the file comment).
 // WHERE is still evaluated in full on the joined rows, so a pushed predicate
 // only has to be exact, not complete.
-func (jp *joinPlan) planPushdown(where Expr) {
-	jp.boundedSearchCostPure = boundedJoinSearchCostEnabled() && len(jp.items) == 2 && jp.safeCommonPredicate(where)
+func (jp *joinPlan) planPushdown(ctx context.Context, where Expr) {
+	jp.boundedSearchCostPure = boundedJoinSearchCostEnabled(ctx) && len(jp.items) == 2 && jp.safeCommonPredicate(where)
 	for _, it := range jp.items {
 		it.pushed, it.extra = nil, nil
 	}
@@ -475,7 +474,7 @@ func (jp *joinPlan) planPushdown(where Expr) {
 	if where == nil {
 		return
 	}
-	for _, c := range jp.pushdownConjuncts(where) {
+	for _, c := range jp.pushdownConjuncts(ctx, where) {
 		idx, ok := jp.itemsOf(c)
 		if !ok || len(idx) == 0 {
 			continue
@@ -1233,7 +1232,7 @@ func (e *executor) joinRows(env *evalEnv, kind string, left, right []map[string]
 	}
 	var triple *fixedWidthTripleJoinIndex
 	if fixed == nil && len(pairs) == 3 && (kind == "INNER" || kind == "LEFT") &&
-		arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_MATERIALIZED_JOIN") && os.Getenv(fixedWidthTripleJoinOption) == "1" {
+		arrowReadOptimizationEnabled("REDIS_FIXED_WIDTH_MATERIALIZED_JOIN") && arrowProfileOptimization(env.ctx, fixedWidthTripleJoinOption) {
 		var err error
 		triple, err = buildFixedWidthTripleJoinIndex(env, left, right, pairs)
 		if err != nil {

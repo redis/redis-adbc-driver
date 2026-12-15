@@ -106,6 +106,21 @@ func TestArrowProfileOptimizationRespectsOverrides(t *testing.T) {
 		"REDIS_ARROW_MIXED_WHERE_ARMS",
 		"REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP",
 		arrowNativeGroupedMembershipOption,
+		nativeGroupedDecimalAnchorOption,
+		nativeGroupedDecimalTopKOption,
+		arrowMultiJoinIntegerDemandOption,
+		positionalDecimalRatioOption,
+		positionalDecimalTopKOption,
+		sharedCTERankNeighborsOption,
+		windowPartitionDecimalAverageOption,
+		arrowMixedWherePrefixOption,
+		"REDIS_ARROW_RELEASE_FAILED_TABLE_JOIN",
+		filteredTailCountOption,
+		filteredTailClosedRangeOption,
+		deferredUnionTwoDimensionOption,
+		localJoinDisjunctionOption,
+		boundedJoinSearchCostOption,
+		fixedWidthTripleJoinOption,
 	} {
 		t.Run(option, func(t *testing.T) {
 			standard := context.Background()

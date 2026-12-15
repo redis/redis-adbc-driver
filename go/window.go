@@ -1135,7 +1135,7 @@ func (ws *windowSet) compute(env *evalEnv, c windowCall, args [][]Value, keep []
 		}
 	}
 
-	if ws.wholePartitionDecimalAverage(c, args, keep) {
+	if ws.wholePartitionDecimalAverage(env.ctx, c, args, keep) {
 		agg := newFrameAgg(f, false, c.typ, args[0], ws.zone)
 		return ws.partitionDecimalAverage(env.ctx, agg, vals)
 	}

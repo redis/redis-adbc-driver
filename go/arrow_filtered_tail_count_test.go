@@ -113,7 +113,7 @@ func TestFilteredTailHouseholdCountLive(t *testing.T) {
 		t.Skip("requires Redis Software with native V12 integer OR")
 	}
 	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
-	t.Setenv("REDIS_ARROW_LOCAL_INTEGER_OR", "1")
+	t.Setenv("REDIS_ARROW_LOCAL_INTEGER_OR", "")
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_ft_f:d,s,h,t,c;public.it_ft_d:k,dom,y;"+
 		"public.it_ft_s:k,county;public.it_ft_h:k,dep,veh,pot:text")
 	tables := []string{"it_ft_f", "it_ft_d", "it_ft_s", "it_ft_h", "it_ft_c"}
@@ -136,23 +136,23 @@ func TestFilteredTailHouseholdCountLive(t *testing.T) {
 		AND (h.pot='Unknown' OR h.pot='>10000') AND h.veh>0
 		AND (CASE WHEN h.veh>0 THEN h.dep*1.000/h.veh ELSE NULL END)>1.2
 		GROUP BY f.t,f.c) dn,it_ft_c c WHERE dn.c=c.k AND dn.n BETWEEN 4 AND 5 ORDER BY c.name,dn.t`
-	for _, gate := range []string{"0", "1"} {
+	for _, gate := range []string{"0", "1", ""} {
 		t.Setenv(filteredTailCountOption, gate)
 		h.expectRows(query, "customer|10|7|5")
 		m := projectedJoinMetrics(t, h, query)
-		if (m["filtered_tail_count_plans"] == 1) != (gate == "1") ||
-			gate == "1" && (m["filtered_tail_count_groups"] != 2 || m["managed_local_integer_or_plans"] != 1) {
+		if (m["filtered_tail_count_plans"] == 1) != (gate != "0") ||
+			gate != "0" && (m["filtered_tail_count_groups"] != 2 || m["managed_local_integer_or_plans"] != 1) {
 			t.Fatalf("gate %s: incorrect exact grouping receipt: %v", gate, m)
 		}
 	}
-	t.Setenv(filteredTailCountOption, "1")
+	t.Setenv(filteredTailCountOption, "")
 	closed := strings.Replace(query, "(d.dom BETWEEN 1 AND 3 OR d.dom BETWEEN 25 AND 28)", "d.dom BETWEEN 1 AND 3", 1)
 	closed = strings.Replace(closed, "s.county='Williamson County'", "s.county IN ('Williamson County','Missing')", 1)
-	for _, gate := range []string{"0", "1"} {
+	for _, gate := range []string{"0", "1", ""} {
 		t.Setenv(filteredTailClosedRangeOption, gate)
 		h.expectRows(closed, "customer|10|7|5")
 		m := projectedJoinMetrics(t, h, closed)
-		if (m["filtered_tail_count_plans"] == 1) != (gate == "1") {
+		if (m["filtered_tail_count_plans"] == 1) != (gate != "0") {
 			t.Fatalf("closed range gate %s: expected exact routing, got %v", gate, m)
 		}
 	}

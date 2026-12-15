@@ -4,7 +4,7 @@
 package redis
 
 import (
-	"os"
+	"context"
 	"slices"
 )
 
@@ -14,8 +14,8 @@ const arrowMixedWhereLeaves = 32
 const arrowMixedWherePrefixTerms = 12
 const arrowMixedWherePrefixOption = "REDIS_ARROW_MIXED_WHERE_PREFIX_ARMS"
 
-func (c *directRedisClient) mixedWherePrefixEnabled() bool {
-	return c.segmentJoinMixedWherePrefix && os.Getenv(arrowMixedWherePrefixOption) == "1"
+func (c *directRedisClient) mixedWherePrefixEnabled(ctx context.Context) bool {
+	return c.segmentJoinMixedWherePrefix && arrowProfileOptimization(ctx, arrowMixedWherePrefixOption)
 }
 
 type arrowMixedWhereAtom struct {

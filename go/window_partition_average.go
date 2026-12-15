@@ -5,18 +5,17 @@ package redis
 
 import (
 	"context"
-	"os"
 )
 
 const windowPartitionDecimalAverageOption = "REDIS_WINDOW_PARTITION_DECIMAL_AVERAGE"
 
-func (ws *windowSet) wholePartitionDecimalAverage(c windowCall, args [][]Value, keep []bool) bool {
+func (ws *windowSet) wholePartitionDecimalAverage(ctx context.Context, c windowCall, args [][]Value, keep []bool) bool {
 	f := c.fn.Func
 	return f.Name == "AVG" && c.typ.Kind == KindDecimal && c.typ.Alias == "" &&
 		ws.no == 0 && len(c.fn.Over.OrderBy) == 0 && c.fn.Over.Frame == nil &&
 		len(args) == 1 && keep == nil && !f.Star && !f.Distinct && f.Filter == nil &&
 		!f.WithinGroup && len(f.OrderBy) == 0 && f.Nulls == NullsUnspecified &&
-		os.Getenv(windowPartitionDecimalAverageOption) == "1"
+		arrowProfileOptimization(ctx, windowPartitionDecimalAverageOption)
 }
 
 // With no ORDER BY, all rows are peers and the default frame covers the

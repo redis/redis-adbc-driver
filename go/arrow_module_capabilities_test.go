@@ -629,12 +629,12 @@ func TestArrowModuleMixedWherePrefixCapability(t *testing.T) {
 		}
 		if client.segmentJoinMixedWhere != !tc.missingProjection || client.segmentJoinLocalIntegerOR != !tc.missingProjection ||
 			!client.segmentGroupKeys || !client.segmentDecimalCohort || client.segmentPrefixKeys != (tc.keys && tc.limit >= 32) ||
-			client.mixedWherePrefixEnabled() != (tc.prefix && !tc.missingProjection && tc.limit >= 33) {
+			client.mixedWherePrefixEnabled(context.Background()) != (tc.prefix && !tc.missingProjection && tc.limit >= 33) {
 			t.Fatalf("wrong mixed prefix capability or preceding offsets for %+v", tc)
 		}
 	}
 	t.Setenv(arrowMixedWherePrefixOption, "0")
-	if (&directRedisClient{segmentJoinMixedWherePrefix: true}).mixedWherePrefixEnabled() {
+	if (&directRedisClient{segmentJoinMixedWherePrefix: true}).mixedWherePrefixEnabled(context.Background()) {
 		t.Fatal("mixed prefix capability must not enable the opt-in route alone")
 	}
 }

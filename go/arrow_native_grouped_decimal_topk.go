@@ -6,7 +6,6 @@ package redis
 import (
 	"container/heap"
 	"context"
-	"os"
 	"time"
 )
 
@@ -20,9 +19,9 @@ type nativeGroupedDecimalTopK struct {
 	rows    [][]Value
 }
 
-func bindNativeGroupedDecimalTopK(plan *selectPlan, columns []columnMeta, sum *Func, result ColType) *nativeGroupedDecimalTopK {
+func bindNativeGroupedDecimalTopK(ctx context.Context, plan *selectPlan, columns []columnMeta, sum *Func, result ColType) *nativeGroupedDecimalTopK {
 	sel := plan.sel
-	if os.Getenv(nativeGroupedDecimalTopKOption) != "1" || plan.grouping != nil || plan.having != nil ||
+	if !arrowProfileOptimization(ctx, nativeGroupedDecimalTopKOption) || plan.grouping != nil || plan.having != nil ||
 		plan.qualify != nil || plan.windowed() || plan.hasSetReturning() || plan.distinct || len(plan.distinctOn) != 0 ||
 		sel.Distinct || len(sel.DistinctOn) != 0 || len(plan.outerAggs) != 0 || len(plan.extraNeed) != 0 ||
 		sel.Limit == nil || *sel.Limit < 1 || *sel.Limit > 512 || sel.Offset != nil ||

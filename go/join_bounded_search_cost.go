@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"strconv"
 	"strings"
 
@@ -17,7 +16,9 @@ const boundedJoinSearchCostOption = "REDIS_ARROW_BOUNDED_JOIN_SEARCH_COST"
 const boundedJoinSearchSmallRows = 32 * 1024
 const boundedJoinSearchSizeRatio = 16
 
-func boundedJoinSearchCostEnabled() bool { return os.Getenv(boundedJoinSearchCostOption) == "1" }
+func boundedJoinSearchCostEnabled(ctx context.Context) bool {
+	return arrowProfileOptimization(ctx, boundedJoinSearchCostOption)
+}
 
 func (e *executor) boundedJoinSearchCosts(ctx context.Context, jp *joinPlan, wps []wherePlan) ([2]int64, bool, error) {
 	var rows [2]int64

@@ -617,7 +617,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			direct.segmentJoinLocalIntegerOR && arrowProfileOptimization(ctx, "REDIS_ARROW_LOCAL_INTEGER_OR"),
 			direct.segmentJoinMixedWhere && arrowProfileOptimization(ctx, "REDIS_ARROW_MIXED_WHERE_ARMS"),
 			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
-			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(ctx), direct.mixedWherePrefixEnabled(), order)
+			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(ctx), direct.mixedWherePrefixEnabled(ctx), order)
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -984,7 +984,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			capture.typedKeys = command == arrowTableJoinTypedGroupsCommand
 		}
 		terminalConfirmed := !retained
-		if retained && direct.segmentJoinDrop && arrowTableJoinDropEnabled() {
+		if retained && direct.segmentJoinDrop && arrowTableJoinDropEnabled(ctx) {
 			defer func() {
 				if !terminalConfirmed {
 					wire.releaseAbandonedArrowTableJoin(ctx, token, routeKey, buildKeys)
@@ -1444,7 +1444,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			var finish *nativeGroupedDecimalTopK
 			if windowRows != nil && e.retained == nil && ctx.Value(retainedAllocationKey{}) == nil &&
 				compactCapture(ctx, plan) == nil {
-				finish = bindNativeGroupedDecimalTopK(plan, bound.groups, aggs[0], result)
+				finish = bindNativeGroupedDecimalTopK(ctx, plan, bound.groups, aggs[0], result)
 			}
 			groups, used, err := mergeNativeGroupedDecimalSum(ctx, bound, aggs[0], result, read, finish)
 			if used && err == nil && finish != nil {
