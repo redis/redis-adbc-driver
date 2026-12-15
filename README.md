@@ -438,8 +438,9 @@ confirmed packed HASH writes for live/unmanaged append.
 <a id="olap-wide-scans-by-table-mode"></a>
 <a id="arrow-query-optimizations"></a>
 
-For wide exports and Arrow operator diagnostics, see
-[supplementary measurements](benchmarks/supplementary-measurements.md).
+See [wide-export measurements](benchmarks/supplementary-measurements.md) and
+[Arrow query optimizations](benchmarks/arrow-query-optimizations.md) for additional
+benchmarks.
 
 ## Compatibility and validation
 

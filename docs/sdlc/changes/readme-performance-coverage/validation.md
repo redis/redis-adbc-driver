@@ -29,3 +29,7 @@ Moved wide exports, earlier export campaigns and Arrow operator diagnostics to
 compatibility anchors. Rebased relative evidence links for the new location;
 preserved all numerical table rows across both files. Verified local file links,
 anchors, balanced details blocks and diff whitespace. Documentation only.
+
+Arrow query optimizations were subsequently split into their own report,
+`benchmarks/arrow-query-optimizations.md`, with a direct README link. The
+supplementary report now contains wide-export measurements only.
