@@ -29,4 +29,6 @@ fallback before producing results; malformed protocol data remains an error.
 Counters exact_distinct_partials, exact_distinct_values_received and
 exact_distinct_values_retained identify partial-set rows, received cardinalities
 and newly retained union members. They do not directly measure source rows
-avoided. No scalar cardinality approximation is used.
+avoided. Counters can include a native attempt whose later capacity refusal
+causes whole-query fallback; positive counts alone do not prove that the final
+query completed natively. No scalar cardinality approximation is used.

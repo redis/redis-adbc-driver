@@ -1776,6 +1776,8 @@ read-only fallback. Set `REDIS_ARROW_EXACT_COUNT_DISTINCT=0` to disable this pat
 `exact_distinct_values_retained` expose activation and union work. Missing module
 capability retains the previous behavior. This is exact aggregation, not a
 cardinality sketch; original workload activation depends on the chosen plan.
+These counters can include an attempt later discarded for fallback, so positive
+counts alone do not prove that the final query completed natively.
 
 `COUNT(DISTINCT col[, …])` can deduplicate complete tuples in Redis and
 count them in the driver, without transferring every source row or retaining
