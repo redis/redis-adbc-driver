@@ -10,3 +10,11 @@ benchmarks/olap-release/results/managed-raw-sf01-ec2-2026-12-07/**/queries/*.sql
 benchmarks/olap-release/results/issue887-sf01-ec2-2026-12-07/**/queries/*.sql linguist-generated=true -text -whitespace
 benchmarks/olap-release/results/issue888-sf01-ec2-2026-12-07/**/queries/*.sql linguist-generated=true -text -whitespace
 benchmarks/olap-release/results/issue888-sf01-ec2-2026-12-07/upstream/*.patch linguist-generated=true -text -whitespace
+
+# Preserve exact benchmark patch bytes and reduce frozen-source review noise.
+benchmarks/copy-hset/**/*.patch -text -whitespace
+benchmarks/source-insert-transactions/**/*.patch -text -whitespace
+benchmarks/arrow-three-features/**/*.patch -text -whitespace
+benchmarks/copy-hset/results/**/sources/** linguist-generated=true
+benchmarks/source-insert-transactions/results/**/sources/** linguist-generated=true
+benchmarks/arrow-three-features/results/**/sources/** linguist-generated=true

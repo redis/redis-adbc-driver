@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -19,8 +20,10 @@ import (
 // The shared store uses go-redis command envelopes on both paths. The direct
 // client owns its sockets and fills those envelopes from its own RESP reader.
 type directRedisClient struct {
-	typedHash              bool
-	segmentJoinJoinedEqual bool
+	wideReadUnavailable, typedSourceUnavailable       atomic.Bool
+	hashWide, typedInsert, typedInsertIf, segmentTopK bool
+	segmentJoinJoinedEqual                            bool
+	typedHash                                         bool
 	directCommandSet
 	cfg                                                                                                                                                                    *clientConfig
 	timeouts                                                                                                                                                               timeouts

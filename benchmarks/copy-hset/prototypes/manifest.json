@@ -1,0 +1,14 @@
+{
+  "driver": {
+    "parent_revision": "3538ccb4a54e6349f726308f52379b886e68ebe8",
+    "patch_sha256": "dd784ed4c48c46025d5d399825b7bf8d61b28ce563b50252a50b7e974a2739ac",
+    "status": "Rejected for production after local staged-write regression; retained for reproducibility"
+  },
+  "module": {
+    "parent_revision": "d109dfbea6a12ff922a21add87cf27754fa74e1a",
+    "patch_sha256": "c79391bfd5bfd7bf2872df28932d4434553e5217e5abda760573ab2a7279f4f8",
+    "status": "Rejected for production after local staged-write regression; retained for reproducibility"
+  },
+  "build_normalization": "The ARM64 Rust builder ran cargo fmt --all with Rust 1.100.1 before locked tests/release build. The artifact source hash inventory records the normalized files.",
+  "result_scope": "Guarded staged native image writes; 10,000 rows x 105 fields plus row ID, encoding included, setup/validation/publication excluded; same direct client and function; 7 measured trials plus warmup per arm."
+}

@@ -16,6 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	wideHash, typedInsert, typedInsertIf, topK                                           bool
 	typedHash                                                                            bool
 	joinedEqual                                                                          bool
 	optionalCommands                                                                     []string
@@ -57,6 +58,14 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case arrowWideHashCommand:
+				present = h.wideHash
+			case arrowTypedInsertCommand:
+				present = h.typedInsert
+			case arrowTypedInsertIfCommand:
+				present = h.typedInsertIf
+			case arrowSegmentTopKCommand:
+				present = h.topK
 			case arrowHashAggregateDistinctCommand:
 				present = h.exactDistinct
 			case "ARROW.HMGET.TYPED":
@@ -569,7 +578,7 @@ func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 38 ||
+				if len(replies.optionalCommands) != 42 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
@@ -689,7 +698,7 @@ func TestArrowModuleTypedHashIndependentAndTruncated(t *testing.T) {
 			if c.typedHash != (present && limit >= 37) {
 				t.Fatalf("typed=%t present=%t limit=%d", c.typedHash, present, limit)
 			}
-			if len(h.optionalCommands) != 38 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
+			if len(h.optionalCommands) != 42 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
 				t.Fatal("typed probe disturbed inventory")
 			}
 		}
@@ -714,6 +723,27 @@ func TestArrowModuleTypedHashAndDistinctCapabilitiesAreIndependent(t *testing.T)
 					t.Fatalf("typed=%t distinct=%t, want typed=%t distinct=%t", c.typedHash, c.hashAggregateDistinct, wantTyped, wantDistinct)
 				}
 			})
+		}
+	}
+}
+
+// Keep all six optional capabilities independent when main grows the probe.
+func TestArrowThreeCapabilitiesAreIndependent(t *testing.T) {
+	for mask := 0; mask < 64; mask++ {
+		for _, limit := range []int{0, 36, 37, 38, 39, 40, 41, 42, -1} {
+			h := &arrowModuleCapabilityReplies{typedHash: mask&16 != 0, exactDistinct: mask&32 != 0, wideHash: mask&1 != 0, typedInsert: mask&2 != 0, typedInsertIf: mask&4 != 0, topK: mask&8 != 0, optionalLimit: limit}
+			c := newDirectRedisClient(nil, timeouts{})
+			c.AddHook(h)
+			if err := checkArrowModule(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
+			present := func(end int, enabled bool) bool { return enabled && (limit < 0 || limit >= end) }
+			if c.typedHash != present(37, h.typedHash) || c.hashAggregateDistinct != present(38, h.exactDistinct) || c.hashWide != present(39, h.wideHash) || c.typedInsert != present(40, h.typedInsert) || c.typedInsertIf != present(41, h.typedInsertIf) || c.segmentTopK != present(42, h.topK) {
+				t.Fatalf("mask=%d limit=%d aliased or truncated capability", mask, limit)
+			}
+			if len(h.optionalCommands) != 42 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[37] != arrowHashAggregateDistinctCommand || h.optionalCommands[38] != arrowWideHashCommand || h.optionalCommands[39] != arrowTypedInsertCommand || h.optionalCommands[40] != arrowTypedInsertIfCommand || h.optionalCommands[41] != arrowSegmentTopKCommand {
+				t.Fatal("optional probe order changed")
+			}
 		}
 	}
 }

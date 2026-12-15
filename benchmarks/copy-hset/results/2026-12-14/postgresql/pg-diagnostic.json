@@ -1,0 +1,783 @@
+{
+  "scope": "Separate diagnostic, one run per case; WAL inspection and stats sampling excluded from ingestion clock",
+  "fixture_sha256": "80861067806888dacc229e8c306b567b03c8acc75ee96150a40dcbe9acfb907b",
+  "preflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "cases": [
+    {
+      "indexed": false,
+      "batch_rows": 1,
+      "rows": 10000,
+      "seconds": 12.876687426999979,
+      "commits_requested": 10000,
+      "wal_io_delta": {
+        "writes": 10009.0,
+        "write_time": 0.0,
+        "fsyncs": 10009.0,
+        "fsync_time": 0.0
+      },
+      "wal_records": [
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_LEAF",
+          "count": 10114,
+          "record_bytes": 647296,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_UPPER",
+          "count": 26,
+          "record_bytes": 1872,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "META_CLEANUP",
+          "count": 2,
+          "record_bytes": 144,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "NEWROOT",
+          "count": 2,
+          "record_bytes": 212,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_R",
+          "count": 27,
+          "record_bytes": 20304,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "VACUUM",
+          "count": 5,
+          "record_bytes": 902,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap",
+          "record_type": "HOT_UPDATE",
+          "count": 54,
+          "record_bytes": 12142,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap",
+          "record_type": "INPLACE",
+          "count": 17,
+          "record_bytes": 4688,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap",
+          "record_type": "INSERT",
+          "count": 90,
+          "record_bytes": 101242,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap",
+          "record_type": "INSERT+INIT",
+          "count": 15,
+          "record_bytes": 19253,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap",
+          "record_type": "LOCK",
+          "count": 37,
+          "record_bytes": 1998,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap",
+          "record_type": "UPDATE",
+          "count": 36,
+          "record_bytes": 13598,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT",
+          "count": 8750,
+          "record_bytes": 8295000,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT+INIT",
+          "count": 1250,
+          "record_bytes": 1182500,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "PRUNE_ON_ACCESS",
+          "count": 5,
+          "record_bytes": 422,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "PRUNE_VACUUM_CLEANUP",
+          "count": 31,
+          "record_bytes": 2186,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "PRUNE_VACUUM_SCAN",
+          "count": 29,
+          "record_bytes": 2218,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "VISIBLE",
+          "count": 563,
+          "record_bytes": 41414,
+          "full_page_image_bytes": 8192
+        },
+        {
+          "resource_manager": "Standby",
+          "record_type": "INVALIDATIONS",
+          "count": 2,
+          "record_bytes": 228,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Standby",
+          "record_type": "LOCK",
+          "count": 1,
+          "record_bytes": 42,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Storage",
+          "record_type": "TRUNCATE",
+          "count": 1,
+          "record_bytes": 46,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Transaction",
+          "record_type": "COMMIT",
+          "count": 10006,
+          "record_bytes": 344107,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "XLOG",
+          "record_type": "FPI",
+          "count": 2,
+          "record_bytes": 16482,
+          "full_page_image_bytes": 16384
+        },
+        {
+          "resource_manager": "XLOG",
+          "record_type": "FPI_FOR_HINT",
+          "count": 3,
+          "record_bytes": 24723,
+          "full_page_image_bytes": 24576
+        }
+      ],
+      "validated": true
+    },
+    {
+      "indexed": false,
+      "batch_rows": 128,
+      "rows": 10000,
+      "seconds": 0.3404236320000109,
+      "commits_requested": 79,
+      "wal_io_delta": {
+        "writes": 79.0,
+        "write_time": 0.0,
+        "fsyncs": 79.0,
+        "fsync_time": 0.0
+      },
+      "wal_records": [
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_LEAF",
+          "count": 9973,
+          "record_bytes": 638272,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_UPPER",
+          "count": 26,
+          "record_bytes": 1872,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "NEWROOT",
+          "count": 2,
+          "record_bytes": 212,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_R",
+          "count": 27,
+          "record_bytes": 20304,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT",
+          "count": 153,
+          "record_bytes": 676660,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT+INIT",
+          "count": 1250,
+          "record_bytes": 8354980,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Standby",
+          "record_type": "RUNNING_XACTS",
+          "count": 1,
+          "record_bytes": 54,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Transaction",
+          "record_type": "COMMIT",
+          "count": 79,
+          "record_bytes": 2686,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "XLOG",
+          "record_type": "FPI_FOR_HINT",
+          "count": 3,
+          "record_bytes": 24723,
+          "full_page_image_bytes": 24576
+        }
+      ],
+      "validated": true
+    },
+    {
+      "indexed": false,
+      "batch_rows": 1000,
+      "rows": 10000,
+      "seconds": 0.18254536799986454,
+      "commits_requested": 10,
+      "wal_io_delta": {
+        "writes": 12.0,
+        "write_time": 0.0,
+        "fsyncs": 12.0,
+        "fsync_time": 0.0
+      },
+      "wal_records": [
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_LEAF",
+          "count": 9973,
+          "record_bytes": 638272,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_UPPER",
+          "count": 26,
+          "record_bytes": 1872,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "NEWROOT",
+          "count": 2,
+          "record_bytes": 212,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_R",
+          "count": 27,
+          "record_bytes": 20304,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT",
+          "count": 166,
+          "record_bytes": 611756,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT+INIT",
+          "count": 1250,
+          "record_bytes": 8420388,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Transaction",
+          "record_type": "COMMIT",
+          "count": 10,
+          "record_bytes": 340,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "XLOG",
+          "record_type": "FPI_FOR_HINT",
+          "count": 3,
+          "record_bytes": 24723,
+          "full_page_image_bytes": 24576
+        }
+      ],
+      "validated": true
+    },
+    {
+      "indexed": false,
+      "batch_rows": 10000,
+      "rows": 10000,
+      "seconds": 0.15950243299994327,
+      "commits_requested": 1,
+      "wal_io_delta": {
+        "writes": 1.0,
+        "write_time": 0.0,
+        "fsyncs": 1.0,
+        "fsync_time": 0.0
+      },
+      "wal_records": [
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_LEAF",
+          "count": 9973,
+          "record_bytes": 638272,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_UPPER",
+          "count": 26,
+          "record_bytes": 1872,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "NEWROOT",
+          "count": 2,
+          "record_bytes": 212,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_R",
+          "count": 27,
+          "record_bytes": 20304,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT",
+          "count": 187,
+          "record_bytes": 674768,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT+INIT",
+          "count": 1250,
+          "record_bytes": 8358564,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Transaction",
+          "record_type": "COMMIT",
+          "count": 1,
+          "record_bytes": 34,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "XLOG",
+          "record_type": "FPI_FOR_HINT",
+          "count": 3,
+          "record_bytes": 24723,
+          "full_page_image_bytes": 24576
+        }
+      ],
+      "validated": true
+    },
+    {
+      "indexed": true,
+      "batch_rows": 1,
+      "rows": 10000,
+      "seconds": 17.640154345000155,
+      "commits_requested": 10000,
+      "wal_io_delta": {
+        "writes": 10015.0,
+        "write_time": 0.0,
+        "fsyncs": 10015.0,
+        "fsync_time": 0.0
+      },
+      "wal_records": [
+        {
+          "resource_manager": "Btree",
+          "record_type": "DEDUP",
+          "count": 9032,
+          "record_bytes": 1494048,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_LEAF",
+          "count": 1047697,
+          "record_bytes": 69608512,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_UPPER",
+          "count": 2198,
+          "record_bytes": 162096,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "NEWROOT",
+          "count": 210,
+          "record_bytes": 22516,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_L",
+          "count": 327,
+          "record_bytes": 1125896,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_R",
+          "count": 1976,
+          "record_bytes": 2233048,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT",
+          "count": 8750,
+          "record_bytes": 8295000,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT+INIT",
+          "count": 1250,
+          "record_bytes": 1182500,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Standby",
+          "record_type": "RUNNING_XACTS",
+          "count": 1,
+          "record_bytes": 54,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Transaction",
+          "record_type": "COMMIT",
+          "count": 10000,
+          "record_bytes": 340000,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "XLOG",
+          "record_type": "FPI_FOR_HINT",
+          "count": 1,
+          "record_bytes": 8241,
+          "full_page_image_bytes": 8192
+        }
+      ],
+      "validated": true
+    },
+    {
+      "indexed": true,
+      "batch_rows": 128,
+      "rows": 10000,
+      "seconds": 2.4153174509999644,
+      "commits_requested": 79,
+      "wal_io_delta": {
+        "writes": 95.0,
+        "write_time": 0.0,
+        "fsyncs": 95.0,
+        "fsync_time": 0.0
+      },
+      "wal_records": [
+        {
+          "resource_manager": "Btree",
+          "record_type": "DEDUP",
+          "count": 9032,
+          "record_bytes": 1494048,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_LEAF",
+          "count": 1047697,
+          "record_bytes": 69608512,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_UPPER",
+          "count": 2198,
+          "record_bytes": 162096,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "NEWROOT",
+          "count": 210,
+          "record_bytes": 22516,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_L",
+          "count": 327,
+          "record_bytes": 1125896,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_R",
+          "count": 1976,
+          "record_bytes": 2233048,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT",
+          "count": 153,
+          "record_bytes": 676660,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT+INIT",
+          "count": 1250,
+          "record_bytes": 8354980,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Transaction",
+          "record_type": "COMMIT",
+          "count": 79,
+          "record_bytes": 2686,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "XLOG",
+          "record_type": "FPI_FOR_HINT",
+          "count": 3,
+          "record_bytes": 24723,
+          "full_page_image_bytes": 24576
+        }
+      ],
+      "validated": true
+    },
+    {
+      "indexed": true,
+      "batch_rows": 1000,
+      "rows": 10000,
+      "seconds": 2.1038786770000115,
+      "commits_requested": 10,
+      "wal_io_delta": {
+        "writes": 26.0,
+        "write_time": 0.0,
+        "fsyncs": 26.0,
+        "fsync_time": 0.0
+      },
+      "wal_records": [
+        {
+          "resource_manager": "Btree",
+          "record_type": "DEDUP",
+          "count": 9032,
+          "record_bytes": 1494048,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_LEAF",
+          "count": 1047697,
+          "record_bytes": 69608512,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_UPPER",
+          "count": 2198,
+          "record_bytes": 162096,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "NEWROOT",
+          "count": 210,
+          "record_bytes": 22516,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_L",
+          "count": 327,
+          "record_bytes": 1125896,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_R",
+          "count": 1976,
+          "record_bytes": 2233048,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT",
+          "count": 166,
+          "record_bytes": 611756,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT+INIT",
+          "count": 1250,
+          "record_bytes": 8420388,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Standby",
+          "record_type": "RUNNING_XACTS",
+          "count": 1,
+          "record_bytes": 54,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Transaction",
+          "record_type": "COMMIT",
+          "count": 10,
+          "record_bytes": 340,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "XLOG",
+          "record_type": "FPI_FOR_HINT",
+          "count": 3,
+          "record_bytes": 24723,
+          "full_page_image_bytes": 24576
+        }
+      ],
+      "validated": true
+    },
+    {
+      "indexed": true,
+      "batch_rows": 10000,
+      "rows": 10000,
+      "seconds": 2.0098226200000227,
+      "commits_requested": 1,
+      "wal_io_delta": {
+        "writes": 12.0,
+        "write_time": 0.0,
+        "fsyncs": 12.0,
+        "fsync_time": 0.0
+      },
+      "wal_records": [
+        {
+          "resource_manager": "Btree",
+          "record_type": "DEDUP",
+          "count": 9032,
+          "record_bytes": 1494048,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_LEAF",
+          "count": 1047697,
+          "record_bytes": 69608512,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "INSERT_UPPER",
+          "count": 2198,
+          "record_bytes": 162096,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "NEWROOT",
+          "count": 210,
+          "record_bytes": 22516,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_L",
+          "count": 327,
+          "record_bytes": 1125896,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Btree",
+          "record_type": "SPLIT_R",
+          "count": 1976,
+          "record_bytes": 2233048,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT",
+          "count": 187,
+          "record_bytes": 674768,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Heap2",
+          "record_type": "MULTI_INSERT+INIT",
+          "count": 1250,
+          "record_bytes": 8358564,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "Transaction",
+          "record_type": "COMMIT",
+          "count": 1,
+          "record_bytes": 34,
+          "full_page_image_bytes": 0
+        },
+        {
+          "resource_manager": "XLOG",
+          "record_type": "FPI_FOR_HINT",
+          "count": 3,
+          "record_bytes": 24723,
+          "full_page_image_bytes": 24576
+        }
+      ],
+      "validated": true
+    }
+  ],
+  "complete": true
+}
