@@ -1,0 +1,252 @@
+{
+  "suites": [
+    {
+      "suite": "ssb",
+      "queries": 13,
+      "baseline_redis_seconds": 0.170555211,
+      "baseline_postgresql_seconds": 0.287052714,
+      "baseline_driver": "fe0906590c45c562bccabbfd0db3f20bb339b14c",
+      "baseline_module": "d109dfbea6a12ff922a21add87cf27754fa74e1a",
+      "baseline_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "baseline_v18_calls": 0,
+      "candidate_redis_seconds": 0.166958247,
+      "candidate_postgresql_seconds": 0.288333521,
+      "candidate_driver": "6e56fcc42d198da213d2a025076f37d08aab08ef",
+      "candidate_module": "2883b2830141be0731ffb6ba5db98686504a53d9",
+      "candidate_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "candidate_v18_calls": 0,
+      "candidate_within_threshold_queries": 11,
+      "candidate_change_percent": -2.1089733810595868,
+      "candidate_vs_postgresql_percent": -42.09544335290796
+    },
+    {
+      "suite": "tpch",
+      "queries": 22,
+      "baseline_redis_seconds": 0.660543201,
+      "baseline_postgresql_seconds": 1.127318507,
+      "baseline_driver": "fe0906590c45c562bccabbfd0db3f20bb339b14c",
+      "baseline_module": "d109dfbea6a12ff922a21add87cf27754fa74e1a",
+      "baseline_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "baseline_v18_calls": 0,
+      "candidate_redis_seconds": 0.655491409,
+      "candidate_postgresql_seconds": 1.120182247,
+      "candidate_driver": "6e56fcc42d198da213d2a025076f37d08aab08ef",
+      "candidate_module": "2883b2830141be0731ffb6ba5db98686504a53d9",
+      "candidate_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "candidate_v18_calls": 0,
+      "candidate_within_threshold_queries": 18,
+      "candidate_change_percent": -0.7647935808516415,
+      "candidate_vs_postgresql_percent": -41.4835031749972
+    },
+    {
+      "suite": "tpcds",
+      "queries": 99,
+      "baseline_redis_seconds": 17.781507426,
+      "baseline_postgresql_seconds": 35.026414904,
+      "baseline_driver": "fe0906590c45c562bccabbfd0db3f20bb339b14c",
+      "baseline_module": "d109dfbea6a12ff922a21add87cf27754fa74e1a",
+      "baseline_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "baseline_v18_calls": 0,
+      "candidate_redis_seconds": 17.67452829,
+      "candidate_postgresql_seconds": 34.852538874,
+      "candidate_driver": "6e56fcc42d198da213d2a025076f37d08aab08ef",
+      "candidate_module": "2883b2830141be0731ffb6ba5db98686504a53d9",
+      "candidate_statement_defaults": {
+        "scan_transport": "arrow",
+        "aggregate_pushdown": "exact",
+        "arrow_compute": "false",
+        "stream_results": "true"
+      },
+      "candidate_v18_calls": 8,
+      "candidate_within_threshold_queries": 29,
+      "candidate_change_percent": -0.6016314221120256,
+      "candidate_vs_postgresql_percent": -49.287687895858845
+    }
+  ],
+  "tpcds_q33": {
+    "suite_row": {
+      "query": "33",
+      "rows": 100,
+      "control_redis_ms": 119.311241,
+      "control_postgresql_ms": 35.748331,
+      "candidate_redis_ms": 113.897209,
+      "candidate_postgresql_ms": 36.061676,
+      "candidate_pg_threshold_ms": 43.2740112,
+      "candidate_within_pg_threshold": false,
+      "sql_sha256": "947bbb2cd3db4fb94ea833e16c3330df368ade50a32cd74c62cf2915605f1150",
+      "pg_sql_sha256": "3e374741418159a19b3c077c028231dea9ef95815c37aa61084504cca92a499e"
+    },
+    "baseline_coverage": {
+      "columnar_join_input_rows": 9177,
+      "columnar_pages": 43,
+      "decode_ns": 2420933,
+      "hmget_pages": 49,
+      "ipc_bytes": 1377736,
+      "managed_grouped_membership_kept": 223,
+      "managed_grouped_membership_plans": 2,
+      "managed_grouped_membership_read": 727,
+      "managed_join_bloom_checks": 5091,
+      "managed_join_bloom_rejections": 3316,
+      "managed_join_early_probes": 12087,
+      "managed_join_group_memo_hits": 303,
+      "managed_join_index_pages": 1,
+      "managed_join_index_skipped": 3533,
+      "managed_join_memo_hits": 6974,
+      "managed_join_numeric_slot_reads": 6980,
+      "managed_multi_join_attempts": 2,
+      "managed_multi_join_plans": 2,
+      "managed_segment_skipped": 16,
+      "managed_star_pages": 1,
+      "managed_star_plans": 1,
+      "managed_star_returned_groups": 73,
+      "managed_table_join_build_pages": 6,
+      "managed_table_join_build_pruned_pages": 26,
+      "managed_table_join_plans": 2,
+      "managed_table_join_probe_pages": 3,
+      "managed_table_join_probe_requests": 2,
+      "managed_table_join_pruned_pages": 109,
+      "request_ns": 18447113,
+      "rows": 10411,
+      "snapshot_candidate_window_reads": 15,
+      "star_range_demands": 3,
+      "wire_batches": 15
+    },
+    "candidate_coverage": {
+      "columnar_join_input_rows": 9177,
+      "columnar_pages": 43,
+      "decode_ns": 1806922,
+      "hmget_pages": 47,
+      "ipc_bytes": 1327544,
+      "managed_grouped_membership_kept": 223,
+      "managed_grouped_membership_plans": 2,
+      "managed_grouped_membership_read": 223,
+      "managed_join_bloom_checks": 5091,
+      "managed_join_bloom_rejections": 3316,
+      "managed_join_early_probes": 11709,
+      "managed_join_group_memo_hits": 204,
+      "managed_join_index_pages": 1,
+      "managed_join_index_skipped": 3533,
+      "managed_join_memo_hits": 6486,
+      "managed_join_numeric_slot_reads": 2490,
+      "managed_multi_join_attempts": 2,
+      "managed_multi_join_plans": 2,
+      "managed_native_group_membership_keys": 330,
+      "managed_native_group_membership_plans": 2,
+      "managed_native_group_membership_pruned_rows": 2308,
+      "managed_native_group_membership_rhs_pages": 2,
+      "managed_segment_skipped": 16,
+      "managed_star_pages": 1,
+      "managed_star_plans": 1,
+      "managed_star_returned_groups": 73,
+      "managed_table_join_build_pages": 6,
+      "managed_table_join_build_pruned_pages": 26,
+      "managed_table_join_plans": 2,
+      "managed_table_join_probe_pages": 3,
+      "managed_table_join_probe_requests": 2,
+      "managed_table_join_pruned_pages": 109,
+      "request_ns": 16651119,
+      "rows": 10019,
+      "snapshot_candidate_window_reads": 11,
+      "star_range_demands": 3,
+      "wire_batches": 13
+    },
+    "crossover_0": {
+      "samples": 24,
+      "median_ms": 119.048647,
+      "client_peak_rss_kib_median": 150388.0,
+      "features": [
+        {
+          "managed_grouped_membership_kept": 223,
+          "managed_grouped_membership_plans": 2,
+          "managed_grouped_membership_read": 727
+        },
+        {
+          "managed_grouped_membership_kept": 223,
+          "managed_grouped_membership_plans": 2,
+          "managed_grouped_membership_read": 727
+        },
+        {
+          "managed_grouped_membership_kept": 223,
+          "managed_grouped_membership_plans": 2,
+          "managed_grouped_membership_read": 727
+        },
+        {
+          "managed_grouped_membership_kept": 223,
+          "managed_grouped_membership_plans": 2,
+          "managed_grouped_membership_read": 727
+        }
+      ],
+      "v18_calls": 0
+    },
+    "crossover_1": {
+      "samples": 24,
+      "median_ms": 111.8787245,
+      "client_peak_rss_kib_median": 149966.0,
+      "features": [
+        {
+          "managed_grouped_membership_kept": 223,
+          "managed_grouped_membership_plans": 2,
+          "managed_grouped_membership_read": 223,
+          "managed_native_group_membership_keys": 330,
+          "managed_native_group_membership_plans": 2,
+          "managed_native_group_membership_pruned_rows": 2308,
+          "managed_native_group_membership_rhs_pages": 2
+        },
+        {
+          "managed_grouped_membership_kept": 223,
+          "managed_grouped_membership_plans": 2,
+          "managed_grouped_membership_read": 223,
+          "managed_native_group_membership_keys": 330,
+          "managed_native_group_membership_plans": 2,
+          "managed_native_group_membership_pruned_rows": 2308,
+          "managed_native_group_membership_rhs_pages": 2
+        },
+        {
+          "managed_grouped_membership_kept": 223,
+          "managed_grouped_membership_plans": 2,
+          "managed_grouped_membership_read": 223,
+          "managed_native_group_membership_keys": 330,
+          "managed_native_group_membership_plans": 2,
+          "managed_native_group_membership_pruned_rows": 2308,
+          "managed_native_group_membership_rhs_pages": 2
+        },
+        {
+          "managed_grouped_membership_kept": 223,
+          "managed_grouped_membership_plans": 2,
+          "managed_grouped_membership_read": 223,
+          "managed_native_group_membership_keys": 330,
+          "managed_native_group_membership_plans": 2,
+          "managed_native_group_membership_pruned_rows": 2308,
+          "managed_native_group_membership_rhs_pages": 2
+        }
+      ],
+      "v18_calls": 56
+    },
+    "driver_focused_test": "passed"
+  }
+}
