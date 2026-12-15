@@ -186,7 +186,7 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 			clone := *item
 			joined.items[i] = &clone
 		}
-		joined.planPushdown(where)
+		joined.planPushdown(ctx, where)
 		ctx = context.WithValue(ctx, streamedDistinctAntiKey{}, true)
 		used, err = e.streamJoin(ctx, &joined, need, where, params, true, nil, consume)
 	}

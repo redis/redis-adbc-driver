@@ -4,8 +4,8 @@
 package redis
 
 import (
+	"context"
 	"math/big"
-	"os"
 )
 
 const positionalDecimalRatioOption = "REDIS_POSITIONAL_DECIMAL_RATIO"
@@ -33,8 +33,8 @@ func positionalRatioBinary(expr Expr, op string) (*Binary, bool) {
 	return b, ok && !b.nested && b.Op == op
 }
 
-func bindPositionalDecimalRatio(plan *selectPlan, meta *tableMeta, residual Expr) *positionalDecimalRatio {
-	if os.Getenv(positionalDecimalRatioOption) != "1" || plan.aggregate || plan.windowed() ||
+func bindPositionalDecimalRatio(ctx context.Context, plan *selectPlan, meta *tableMeta, residual Expr) *positionalDecimalRatio {
+	if !arrowProfileOptimization(ctx, positionalDecimalRatioOption) || plan.aggregate || plan.windowed() ||
 		plan.grouping != nil || plan.hasCorrelated() {
 		return nil
 	}

@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"slices"
 	"strings"
 )
@@ -237,7 +236,7 @@ func (b *sharedCTERankNeighbors) run(ctx context.Context) ([][]Value, bool, erro
 }
 
 func (e *executor) selectSharedCTERankNeighbors(ctx context.Context, plan *selectPlan, req scanRequest, params []Value) ([][]Value, bool, error) {
-	if os.Getenv(sharedCTERankNeighborsOption) != "1" || e.outer != nil || e.gpuRequested || e.retained != nil ||
+	if !arrowProfileOptimization(ctx, sharedCTERankNeighborsOption) || e.outer != nil || e.gpuRequested || e.retained != nil ||
 		len(params) != 0 || ctx.Value(retainedAllocationKey{}) != nil {
 		return nil, false, nil
 	}

@@ -602,7 +602,7 @@ func (e *executor) probeScalarValues(ctx context.Context, sq *Subquery, st *scal
 				clone := *item
 				joined.items[i] = &clone
 			}
-			joined.planPushdown(sel.Where)
+			joined.planPushdown(ctx, sel.Where)
 			meta := *plan.meta
 			meta.join = &joined
 			plan.meta = &meta

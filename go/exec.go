@@ -1381,7 +1381,7 @@ func (e *executor) planSelect(ctx context.Context, sel *SelectStmt, paramTypes [
 	}
 	if jp != nil {
 		jp.reduceOuterJoins(sel.Where)
-		jp.planPushdown(sel.Where)
+		jp.planPushdown(ctx, sel.Where)
 	}
 	for _, o := range sel.OrderBy {
 		expr := o.Expr

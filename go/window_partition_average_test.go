@@ -32,7 +32,8 @@ func TestWindowPartitionDecimalAverageMatchesFrames(t *testing.T) {
 		t.Helper()
 		t.Setenv(windowPartitionDecimalAverageOption, flag)
 		measures := &arrowHashScanMetrics{}
-		ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, measures)
+		ctx := context.WithValue(t.Context(), fastestArrowOptimizationsKey{}, true)
+		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, measures)
 		var exec executor
 		env := exec.newEnv(ctx, map[string]ColType{"partition": typeString, "amount": inputType, "ordinal": typeInt64}, nil)
 		env.win = map[*WindowFunc][]Value{}
@@ -61,6 +62,7 @@ func TestWindowPartitionDecimalAverageMatchesFrames(t *testing.T) {
 	}
 	want, got := run("0", 0, 0), run("1", 8, 3)
 	compare(got, want)
+	compare(run("", 8, 3), want)
 	if got[0].Null || got[0].D.String() != "-1" || got[0].T.Scale != 17 || !got[2].Null || !got[5].Null {
 		t.Fatal("negative tie rounding or all-NULL partition changed")
 	}

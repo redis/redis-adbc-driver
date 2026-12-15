@@ -354,6 +354,13 @@ A Go literal `"\\x00"` contains printable backslash text and does not prove NUL
 handling. Label test-only follow-ups separately from frozen benchmark sources;
 never relabel historical measurements with new coverage.
 
+Benchmark-proven optimizations selected by `fastest` use
+`arrowProfileOptimization(ctx, option)` with the original statement context,
+including planning helpers. Do not require a second environment opt-in.
+Keep unproven or slower experiments explicitly gated; record the measured
+basis in the [defaults audit](docs/sdlc/changes/fastest-proven-defaults/audit.md).
+The automatic/standard/override regressions are in `go/arrow_fastest_proven_test.go`.
+
 Use [REVIEW.md](REVIEW.md); record change-specific intent/spec/plan and evidence as
 described in [the workflow](docs/sdlc/README.md). Historical measurements are not
 current validation. Markdown instructions are advisory, not installed hooks.

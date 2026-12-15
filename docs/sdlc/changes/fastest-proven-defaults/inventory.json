@@ -1,0 +1,568 @@
+{
+  "date": "2026-12-15",
+  "baseline": "100bbd65",
+  "scope": "Directly named common-policy optimization gates in production root Go files; remaining checks are classified in audit.md.",
+  "policies": {
+    "arrowProfileOptimization": {
+      "count": 71,
+      "switches": {
+        "REDIS_ARROW_BOUNDED_DATE_MEMBERSHIP": [
+          "go/arrow_bounded_date_membership.go"
+        ],
+        "REDIS_ARROW_BOUNDED_JOIN_SEARCH_COST": [
+          "go/join_bounded_search_cost.go"
+        ],
+        "REDIS_ARROW_BOUNDED_WINDOW_RANK": [
+          "go/window_rank_bound.go"
+        ],
+        "REDIS_ARROW_CANDIDATE_KEY_COUNT_JOIN": [
+          "go/arrow_candidate_key_count_join.go"
+        ],
+        "REDIS_ARROW_CHECKED_THIRD_JOIN_KEY": [
+          "go/arrow_checked_third_join_key.go"
+        ],
+        "REDIS_ARROW_COMPACT_DISTINCT_ANTI_FINISH": [
+          "go/arrow_compact_distinct_anti_finish.go"
+        ],
+        "REDIS_ARROW_COMPACT_FULL_JOIN_SETS": [
+          "go/arrow_compact_full_join_sets.go"
+        ],
+        "REDIS_ARROW_COMPACT_FULL_JOIN_SMALLER_PROBE": [
+          "go/arrow_compact_full_join_sets.go"
+        ],
+        "REDIS_ARROW_COMPACT_FULL_JOIN_TYPED_KEYS": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_COMPACT_ITEM_HAVING": [
+          "go/arrow_compact_item_having.go"
+        ],
+        "REDIS_ARROW_COMPACT_JOINED_SET": [
+          "go/setop.go"
+        ],
+        "REDIS_ARROW_COMPACT_PROJECTED_DISTINCT_ANTI": [
+          "go/arrow_compact_distinct_anti.go"
+        ],
+        "REDIS_ARROW_COMPACT_SHARED_DECIMAL_GROUPS": [
+          "go/grouped_derived_reuse.go"
+        ],
+        "REDIS_ARROW_COMPACT_TEXT_JOIN_COUNTS": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_COMPLETE_STREAM_FACT_CANDIDATES": [
+          "go/star_fact_demand.go"
+        ],
+        "REDIS_ARROW_DEFERRED_UNION_TWO_DIMENSIONS": [
+          "go/deferred_dimension_order.go"
+        ],
+        "REDIS_ARROW_DERIVED_DECIMAL_COHORT": [
+          "go/arrow_decimal_cohort.go"
+        ],
+        "REDIS_ARROW_DISJOINT_GROUP_BRANCHES": [
+          "go/arrow_disjoint_group_branches.go"
+        ],
+        "REDIS_ARROW_EXPANDED_SINGLETON_GROUPS": [
+          "go/arrow_singleton_cross_group.go"
+        ],
+        "REDIS_ARROW_FILTERED_MEMBERSHIP": [
+          "go/arrow_segment_group_keys.go"
+        ],
+        "REDIS_ARROW_FILTERED_TAIL_CLOSED_RANGE": [
+          "go/arrow_filtered_tail_count.go"
+        ],
+        "REDIS_ARROW_FILTERED_TAIL_COUNT": [
+          "go/arrow_filtered_tail_count.go"
+        ],
+        "REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP": [
+          "go/arrow_grouped_membership.go"
+        ],
+        "REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_GROUPED_SUM_PIVOT": [
+          "go/arrow_grouped_sum_pivot.go"
+        ],
+        "REDIS_ARROW_IDENTICAL_RANK_MEMBERSHIP": [
+          "go/arrow_identical_rank_membership.go"
+        ],
+        "REDIS_ARROW_INTEGER_RANGE_GROUPS": [
+          "go/arrow_integer_range_grouped_join.go"
+        ],
+        "REDIS_ARROW_INTERN_NATIVE_ROLLUP_KEYS": [
+          "go/grouping_rollup.go"
+        ],
+        "REDIS_ARROW_JOINED_EXISTS_BUILD_BITMAP": [
+          "go/arrow_joined_exists_bitmap.go"
+        ],
+        "REDIS_ARROW_JOINED_UNION_FOUR_SUMS": [
+          "go/arrow_joined_union_four_sums.go",
+          "go/arrow_joined_union_sum.go",
+          "go/bind.go"
+        ],
+        "REDIS_ARROW_JOINED_UNION_SUM": [
+          "go/arrow_joined_union_sum.go"
+        ],
+        "REDIS_ARROW_JOINED_UNION_WIDE_GROUP_DIMENSION": [
+          "go/arrow_joined_union_four_sums.go"
+        ],
+        "REDIS_ARROW_LOCAL_INTEGER_OR": [
+          "go/arrow_filtered_tail_count.go",
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_LOCAL_JOIN_DISJUNCTION": [
+          "go/join_common.go"
+        ],
+        "REDIS_ARROW_MATERIALIZED_MAX_JOIN": [
+          "go/join_materialized_max.go"
+        ],
+        "REDIS_ARROW_MIXED_WHERE_ARMS": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_MIXED_WHERE_PREFIX_ARMS": [
+          "go/arrow_mixed_where_arms.go"
+        ],
+        "REDIS_ARROW_NATIVE_DATE_MEMBERSHIP": [
+          "go/arrow_bounded_date_membership.go"
+        ],
+        "REDIS_ARROW_NATIVE_GROUPED_DECIMAL_ANCHOR": [
+          "go/arrow_native_grouped_decimal_anchor.go"
+        ],
+        "REDIS_ARROW_NATIVE_GROUPED_DECIMAL_SUM": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_NATIVE_GROUPED_DECIMAL_TOPK": [
+          "go/arrow_native_grouped_decimal_topk.go"
+        ],
+        "REDIS_ARROW_NATIVE_GROUP_MEMBERSHIP": [
+          "go/arrow_grouped_membership.go"
+        ],
+        "REDIS_ARROW_NATIVE_POSITIVE_BOUNDED_SIZING": [
+          "go/arrow_positive_bounded_sizing.go"
+        ],
+        "REDIS_ARROW_NATIVE_POSITIVE_EXISTS": [
+          "go/arrow_positive_bounded_sizing.go",
+          "go/arrow_positive_join.go"
+        ],
+        "REDIS_ARROW_NATIVE_TYPED_SUM_FINISH": [
+          "go/arrow_native_typed_sum_finish.go"
+        ],
+        "REDIS_ARROW_NATIVE_TYPED_SUM_MERGE": [
+          "go/arrow_native_typed_sum.go"
+        ],
+        "REDIS_ARROW_NATIVE_UNION_AVERAGE": [
+          "go/arrow_segment_cte.go"
+        ],
+        "REDIS_ARROW_OUTER_FACT_FIXED_SUMS": [
+          "go/arrow_outer_fact_fixed_sums.go"
+        ],
+        "REDIS_ARROW_OUTER_LEAF_DEMAND": [
+          "go/join_outer_leaf_demand.go"
+        ],
+        "REDIS_ARROW_PREFIX_ROLLUP_EXCLUDE_NULL_KEY": [
+          "go/grouping_rollup.go"
+        ],
+        "REDIS_ARROW_PREFIX_ROLLUP_FACT_PROBE": [
+          "go/grouping_rollup_nonnull.go"
+        ],
+        "REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM": [
+          "go/grouping_rollup_nonnull.go"
+        ],
+        "REDIS_ARROW_PREFIX_ROLLUP_SHARE_REPEATED_SUM": [
+          "go/grouping_rollup.go"
+        ],
+        "REDIS_ARROW_PREFLIGHT_COMPOSITE_STAR_KEYS": [
+          "go/join_stream.go"
+        ],
+        "REDIS_ARROW_PROJECTED_DISTINCT_ANTI": [
+          "go/stream_join_distinct_anti.go"
+        ],
+        "REDIS_ARROW_PROJECTED_EXISTS_INPUT_DEMAND": [
+          "go/arrow_joined_exists_bitmap.go",
+          "go/arrow_joined_exists_demand.go",
+          "go/arrow_joined_semi_keys.go"
+        ],
+        "REDIS_ARROW_PROJECTED_UNION_OPERANDS": [
+          "go/set_union_distinct.go"
+        ],
+        "REDIS_ARROW_RELEASE_FAILED_TABLE_JOIN": [
+          "go/arrow_table_join_drop.go"
+        ],
+        "REDIS_ARROW_REUSE_GROUPED_DERIVED": [
+          "go/grouped_derived_reuse.go"
+        ],
+        "REDIS_ARROW_REUSE_JOINED_SCALAR_AVERAGE": [
+          "go/join_scalar_average.go"
+        ],
+        "REDIS_ARROW_REUSE_JOINED_SCALAR_MINIMUM": [
+          "go/join_scalar_minimum.go"
+        ],
+        "REDIS_ARROW_SEGMENT_JOIN_INTEGER_DEMAND": [
+          "go/arrow_segment_integer_demand.go"
+        ],
+        "REDIS_ARROW_SEGMENT_PREFIX_KEYS": [
+          "go/arrow_segment_prefix_keys.go"
+        ],
+        "REDIS_ARROW_SEGMENT_PREFIX_ROLLUP_AVG": [
+          "go/grouping_rollup.go"
+        ],
+        "REDIS_ARROW_SEGMENT_TABLE_JOIN_DEEP_PIPELINE": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_WEIGHTED_AVERAGE_ROLLUP": [
+          "go/arrow_weighted_average_rollup.go"
+        ],
+        "REDIS_FIXED_WIDTH_TRIPLE_MATERIALIZED_JOIN": [
+          "go/join.go"
+        ],
+        "REDIS_POSITIONAL_DECIMAL_RATIO": [
+          "go/select_positional_decimal_ratio.go"
+        ],
+        "REDIS_POSITIONAL_DECIMAL_TOPK": [
+          "go/select_positional.go"
+        ],
+        "REDIS_SHARED_CTE_RANK_NEIGHBORS": [
+          "go/shared_cte_rank_neighbors.go"
+        ],
+        "REDIS_WINDOW_PARTITION_DECIMAL_AVERAGE": [
+          "go/window_partition_average.go"
+        ]
+      }
+    },
+    "arrowReadOptimizationEnabled": {
+      "count": 105,
+      "switches": {
+        "REDIS_AGGREGATE_PREPARED_TUPLES": [
+          "go/aggregate_tuple_layout.go"
+        ],
+        "REDIS_ARROW_COLUMNAR_PROBE": [
+          "go/join_stream.go"
+        ],
+        "REDIS_ARROW_COLUMNAR_TYPED_JOIN_KEYS": [
+          "go/join_columnar.go"
+        ],
+        "REDIS_ARROW_COMPACT_ANTI_GROUPS": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_COMPACT_KEY_WITNESS": [
+          "go/arrow_grouped_projected_exists.go",
+          "go/arrow_semijoin_witness.go"
+        ],
+        "REDIS_ARROW_COMPACT_WITNESS_COUNTS": [
+          "go/arrow_witness_grouped_outer_join.go"
+        ],
+        "REDIS_ARROW_CTE_DERIVED_UNION_DISTINCT": [
+          "go/cte_pushdown.go"
+        ],
+        "REDIS_ARROW_DERIVED_CONDITIONAL_SHARE": [
+          "go/arrow_segment_conditional_share.go"
+        ],
+        "REDIS_ARROW_DISJOINT_JOIN_BRANCHES": [
+          "go/arrow_segment_derived_join.go"
+        ],
+        "REDIS_ARROW_EARLY_EMPTY_JOIN": [
+          "go/join_early_empty.go"
+        ],
+        "REDIS_ARROW_EXACT_COUNT_DISTINCT": [
+          "go/arrow_exact_distinct.go"
+        ],
+        "REDIS_ARROW_GROUPED_PROJECTED_EXISTS": [
+          "go/arrow_grouped_projected_exists.go"
+        ],
+        "REDIS_ARROW_GROUP_WITNESS_OUTER": [
+          "go/arrow_witness_grouped_outer_join.go"
+        ],
+        "REDIS_ARROW_INDEXED_PROBE": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_JOIN_FACT_KEY_INTERSECTION": [
+          "go/join_fact_key_intersection.go"
+        ],
+        "REDIS_ARROW_JOIN_MEMOIZE": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_MANAGED_SEGMENTS": [
+          "go/arrow_managed_segment.go"
+        ],
+        "REDIS_ARROW_NATIVE_WITNESS_JOIN": [
+          "go/arrow_native_witness_join.go"
+        ],
+        "REDIS_ARROW_NULL_CANDIDATES": [
+          "go/arrow_null_candidates.go"
+        ],
+        "REDIS_ARROW_ORDERED_ANTI_HASHFILTER": [
+          "go/arrow_anti_hash_filter.go"
+        ],
+        "REDIS_ARROW_OR_COST_STATS": [
+          "go/arrow_predicate_cost.go"
+        ],
+        "REDIS_ARROW_PAIR_COST_STATS": [
+          "go/arrow_segment_multi_join.go"
+        ],
+        "REDIS_ARROW_PARALLEL_JOIN": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_PARALLEL_SNOWFLAKE_INDEX_RANGES": [
+          "go/join_snowflake.go"
+        ],
+        "REDIS_ARROW_PLAN_COST": [
+          "go/arrow_plan_cost.go",
+          "go/arrow_segment_multi_join.go",
+          "go/join_stream.go"
+        ],
+        "REDIS_ARROW_PREFIX_AGGREGATE_PIPELINE": [
+          "go/arrow_segment_prefix_aggregate.go"
+        ],
+        "REDIS_ARROW_PREPARED_SNOWFLAKE_CAP_PROOF": [
+          "go/join_stream.go"
+        ],
+        "REDIS_ARROW_PROJECTED_JOINED_EXISTS": [
+          "go/arrow_joined_semi_keys.go"
+        ],
+        "REDIS_ARROW_PROJECTED_LEFT_HISTOGRAM": [
+          "go/arrow_left_count_histogram.go",
+          "go/arrow_segment_derived_join.go"
+        ],
+        "REDIS_ARROW_RANGE_COST_STATS": [
+          "go/arrow_predicate_cost.go"
+        ],
+        "REDIS_ARROW_REUSE_GROUPED_JOIN": [
+          "go/arrow_join_preaggregate.go"
+        ],
+        "REDIS_ARROW_SEGMENT_ANTI_HASHFILTER": [
+          "go/arrow_anti_hash_filter.go"
+        ],
+        "REDIS_ARROW_SEGMENT_COHORT": [
+          "go/arrow_segment_cohort.go"
+        ],
+        "REDIS_ARROW_SEGMENT_CTE": [
+          "go/arrow_segment_cte.go"
+        ],
+        "REDIS_ARROW_SEGMENT_CTE_FUSION": [
+          "go/arrow_segment_fusion.go"
+        ],
+        "REDIS_ARROW_SEGMENT_FACTREDUCE": [
+          "go/arrow_segment_star.go"
+        ],
+        "REDIS_ARROW_SEGMENT_FIXED_AGGREGATE": [
+          "go/arrow_managed_segment.go",
+          "go/arrow_segment_union_group.go"
+        ],
+        "REDIS_ARROW_SEGMENT_GROUP_COUNT": [
+          "go/arrow_left_count_histogram.go",
+          "go/arrow_segment_group_count.go"
+        ],
+        "REDIS_ARROW_SEGMENT_JOIN_ANTI": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_JOIN_ANTI_ORDER": [
+          "go/arrow_segment_multi_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_JOIN_CONDITIONAL_SUMS": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_JOIN_GROUP_KEYS": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_JOIN_PROBE_PREDICATES": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_KEYSET": [
+          "go/arrow_left_count_histogram.go",
+          "go/arrow_segment_keyset.go"
+        ],
+        "REDIS_ARROW_SEGMENT_KEYSET_REUSE": [
+          "go/arrow_segment_keyset.go",
+          "go/hash_reply_rows.go"
+        ],
+        "REDIS_ARROW_SEGMENT_KEY_WITNESS": [
+          "go/arrow_grouped_projected_exists.go",
+          "go/arrow_semijoin_witness.go",
+          "go/arrow_witness_grouped_outer_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_KEY_WITNESS_PRUNING": [
+          "go/arrow_semijoin_witness.go"
+        ],
+        "REDIS_ARROW_SEGMENT_LEFT_PAIR_COUNT": [
+          "go/arrow_range_count_aggregate.go"
+        ],
+        "REDIS_ARROW_SEGMENT_MULTI_JOIN": [
+          "go/arrow_segment_derived_join.go",
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_PREAGGREGATE": [
+          "go/arrow_left_join_counts.go",
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_PREFIX_AGGREGATE": [
+          "go/arrow_segment_prefix_aggregate.go",
+          "go/arrow_segment_prefix_anti_aggregate.go"
+        ],
+        "REDIS_ARROW_SEGMENT_PREFIX_ANTI_AGGREGATE": [
+          "go/arrow_segment_prefix_anti_aggregate.go"
+        ],
+        "REDIS_ARROW_SEGMENT_PREFIX_MEAN": [
+          "go/arrow_segment_prefix_aggregate.go"
+        ],
+        "REDIS_ARROW_SEGMENT_PREFIX_ROLLUP": [
+          "go/grouping_rollup.go"
+        ],
+        "REDIS_ARROW_SEGMENT_RANGE_COUNT": [
+          "go/arrow_range_count_aggregate.go"
+        ],
+        "REDIS_ARROW_SEGMENT_RANGE_RETAINED_GROUPS": [
+          "go/arrow_range_count_aggregate.go"
+        ],
+        "REDIS_ARROW_SEGMENT_SPARSE_PROBE": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_STAR_JOIN": [
+          "go/arrow_star_aggregate.go"
+        ],
+        "REDIS_ARROW_SEGMENT_TABLE_JOIN": [
+          "go/arrow_segment_derived_join.go",
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_TABLE_JOIN_PIPELINE": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_TABLE_JOIN_PRUNING": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SEGMENT_UNION_GROUPS": [
+          "go/arrow_segment_union_group.go"
+        ],
+        "REDIS_ARROW_SEGMENT_UNION_JOIN_REDUCE": [
+          "go/arrow_segment_union_join_reduce.go"
+        ],
+        "REDIS_ARROW_SET_COST_STATS": [
+          "go/arrow_predicate_cost.go",
+          "go/arrow_segment_multi_join.go",
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_ARROW_SET_PAIR_COST_STATS": [
+          "go/arrow_predicate_cost.go"
+        ],
+        "REDIS_ARROW_SHARED_EMPTY_JOIN": [
+          "go/join_early_empty.go"
+        ],
+        "REDIS_ARROW_SHARED_UNION_DISTINCT": [
+          "go/setop.go"
+        ],
+        "REDIS_ARROW_SINGLETON_CROSS_GROUP": [
+          "go/arrow_singleton_cross_group.go"
+        ],
+        "REDIS_ARROW_SNOWFLAKE_CROSS_KEY_PROBE": [
+          "go/join_snowflake_cross_probe.go"
+        ],
+        "REDIS_ARROW_SNOWFLAKE_DIMENSION_BOUNDS": [
+          "go/join_snowflake_dimension_bounds.go"
+        ],
+        "REDIS_ARROW_SNOWFLAKE_EARLY_INTEGER_RESIDUAL": [
+          "go/join_columnar_residual.go"
+        ],
+        "REDIS_ARROW_SNOWFLAKE_KEY_COUNTS": [
+          "go/join_snowflake_projected_keys.go"
+        ],
+        "REDIS_ARROW_SNOWFLAKE_RANGE_FILTER": [
+          "go/join_snowflake_range.go"
+        ],
+        "REDIS_ARROW_STAR_RANGE_DEMAND": [
+          "go/star_fact_demand.go"
+        ],
+        "REDIS_ARROW_STREAMED_DISTINCT_ANTI": [
+          "go/stream_join_distinct_anti.go"
+        ],
+        "REDIS_ARROW_TYPED_HASH": [
+          "go/scan_prefetch.go"
+        ],
+        "REDIS_ARROW_TYPED_TEXT_RESIDUAL": [
+          "go/scan_projection.go"
+        ],
+        "REDIS_ARROW_WITNESS_ADAPTIVE_PIPELINE": [
+          "go/arrow_semijoin_witness.go"
+        ],
+        "REDIS_ARROW_WITNESS_ORDERED_VALIDATION": [
+          "go/arrow_semijoin_witness.go"
+        ],
+        "REDIS_ARROW_WITNESS_STREAM_REPLY": [
+          "go/arrow_semijoin_witness.go"
+        ],
+        "REDIS_COMPACT_FIXED_WINDOW_SUM": [
+          "go/arrow_segment_table_join.go"
+        ],
+        "REDIS_DENSE_MATERIALIZED_JOIN": [
+          "go/join_fixed_width.go"
+        ],
+        "REDIS_DISJOINT_MATERIALIZED_JOIN": [
+          "go/join_fixed_width.go"
+        ],
+        "REDIS_FIXED_WIDTH_FULL_JOIN": [
+          "go/join.go"
+        ],
+        "REDIS_FIXED_WIDTH_MATERIALIZED_JOIN": [
+          "go/join.go"
+        ],
+        "REDIS_JOINED_SCALAR_PROBE": [
+          "go/scalar_probe.go"
+        ],
+        "REDIS_ORDERED_PREFIX_ARM_SUMS": [
+          "go/bind.go"
+        ],
+        "REDIS_ORDERED_PREFIX_FULL_JOIN": [
+          "go/bind.go"
+        ],
+        "REDIS_ORDERED_PREFIX_WINDOW_LIMIT": [
+          "go/bind.go"
+        ],
+        "REDIS_POSITIONAL_FULL_JOIN": [
+          "go/bind.go",
+          "go/select_positional.go"
+        ],
+        "REDIS_POSITIONAL_SELECT": [
+          "go/select_positional.go"
+        ],
+        "REDIS_ROLLUP_INTERNED_KEYS": [
+          "go/rollup_interned_keys.go"
+        ],
+        "REDIS_ROLLUP_PREPARED_INPUTS": [
+          "go/grouping_rollup.go"
+        ],
+        "REDIS_TYPED_SET_KEYS": [
+          "go/set_keys.go"
+        ],
+        "REDIS_WINDOW_COMPACT_PREFIX_SUM": [
+          "go/window.go"
+        ],
+        "REDIS_WINDOW_FIXED_WIDTH_SORT": [
+          "go/window.go"
+        ],
+        "REDIS_WINDOW_INTEGER_PARTITIONS": [
+          "go/window.go"
+        ],
+        "REDIS_WINDOW_ORDER_REUSE": [
+          "go/window.go"
+        ],
+        "REDIS_WINDOW_PREFIX_AGGREGATES": [
+          "go/window.go"
+        ],
+        "REDIS_WINDOW_RADIX_SORT": [
+          "go/window.go"
+        ],
+        "REDIS_WINDOW_RUNNING_EXTREMA": [
+          "go/window.go"
+        ],
+        "REDIS_WINDOW_SHARED_FRAME": [
+          "go/window.go"
+        ],
+        "REDIS_WINDOW_SKIP_PREFIX_PEERS": [
+          "go/window.go"
+        ]
+      }
+    }
+  }
+}

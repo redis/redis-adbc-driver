@@ -24,6 +24,7 @@ func TestArrowMultiJoinFactoredIntegerBounds(t *testing.T) {
 		want                  []string
 	}{
 		{"disabled", shape, "0", nil},
+		{"automatic fastest", shape, "", []string{"yr:eq:2000", "q:ge:1", "q:le:3"}},
 		{"shared demand", shape, "1", []string{"yr:eq:2000", "q:ge:1", "q:le:3"}},
 		{"signed edge and duplicate", "(d.yr=2000 AND d.q=-32768) OR (d.yr=2000 AND d.q=-32767) OR (d.yr=2000 AND d.q=-32767)", "1", []string{"yr:eq:2000", "q:ge:-32768", "q:le:-32767"}},
 		{"width overflow", "(d.yr=2000 AND d.q=-32768) OR (d.yr=2000 AND d.q=-32769)", "1", nil},
@@ -50,7 +51,8 @@ func TestArrowMultiJoinFactoredIntegerBounds(t *testing.T) {
 				}
 				item.base.SnapshotArrow = projection
 			}
-			env := e.newEnv(context.Background(), p.meta.types(), nil)
+			ctx := context.WithValue(t.Context(), fastestArrowOptimizationsKey{}, true)
+			env := e.newEnv(ctx, p.meta.types(), nil)
 			_, program, _, ok := bindArrowMultiJoin(p, wherePlan{residual: p.sel.Where}, p.aggregateCalls(), env, true)
 			if ok != (tc.want != nil) {
 				t.Fatalf("native binder admitted=%t, filters %+v", ok, program.Aggregate.Filters)

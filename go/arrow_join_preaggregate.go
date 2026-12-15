@@ -223,7 +223,7 @@ func (e *executor) reuseArrowJoinGroupedMembership(ctx context.Context, plan *se
 	}
 	stmt := *plan.sel
 	stmt.Where = andAll(rest)
-	joined.planPushdown(stmt.Where)
+	joined.planPushdown(ctx, stmt.Where)
 	outer := *plan
 	outer.sel, outer.meta = &stmt, &meta
 	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {

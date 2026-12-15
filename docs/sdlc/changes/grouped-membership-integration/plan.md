@@ -44,3 +44,19 @@ Final combined-tree validation passed: all unit-only packages (root 49.617 s),
 `go vet ./...`, formatting and `git diff --check origin/main`. Redis endpoint
 variables were unset. Review confirmed all seven tail probes have unique reply
 positions; no live integration or benchmark was rerun.
+
+## Fastest-profile follow-up
+
+Verified that both grouped membership gates already use the fastest statement
+context via `arrowProfileOptimization`; no production dispatch change is needed.
+Extend profile override coverage to both gates and change the external V18
+regression to use neither opt-in, keeping the disabled control, exact results,
+activation counters and empty-RHS case. Document automatic selection in the
+public option reference and profile specification.
+
+Follow-up validation on 2026-12-15: focused profile override and native membership
+predicate tests passed; `go vet ./...`, formatting and whitespace checks passed.
+`TestArrowNativeGroupMembershipLive` skipped because the external V18 fixture was
+not configured. Its automatic-activation assertions are updated but no new live
+activation or performance result is claimed. The full unit suite passed on the
+preceding repair; this follow-up changes tests and documentation only.

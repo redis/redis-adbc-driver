@@ -38,7 +38,7 @@ type nativeGroupedDecimalSumGroup struct {
 // previously validated partial tuples. Result rows follow the existing route.
 func mergeNativeGroupedDecimalSum(ctx context.Context, bound arrowFixedBinding, agg *Func, result ColType,
 	read func(func(arrow.RecordBatch, int) error) (bool, error), finish *nativeGroupedDecimalTopK) ([]aggGroup, bool, error) {
-	index := newNativeGroupedDecimalGroupIndex(bound)
+	index := newNativeGroupedDecimalGroupIndex(ctx, bound)
 	var groups []nativeGroupedDecimalSumGroup
 	memo := newArrowFixedPartialGroupMemo[int](bound)
 	groupValues := make([]Value, len(bound.groups))

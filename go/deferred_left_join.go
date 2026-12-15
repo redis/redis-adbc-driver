@@ -65,7 +65,7 @@ func (e *executor) deferredLeftJoinSafe(ctx context.Context, p *selectPlan) bool
 // Recompute only proven preserved-left pushdown on a private copy. Mutating the
 // cached join would contaminate another consumer/execution; merely attaching a
 // residual to its memory metadata would not narrow the left scan at all.
-func deferredLeftJoinDemand(base *tableMeta, where Expr) *tableMeta {
+func deferredLeftJoinDemand(ctx context.Context, base *tableMeta, where Expr) *tableMeta {
 	source := base.join
 	clone := *source
 	clone.items = make([]*joinItem, len(source.items))
@@ -79,7 +79,7 @@ func deferredLeftJoinDemand(base *tableMeta, where Expr) *tableMeta {
 			left = andAll([]Expr{left, part})
 		}
 	}
-	clone.planPushdown(left)
+	clone.planPushdown(ctx, left)
 	meta := *base
 	meta.join = &clone
 	return &meta

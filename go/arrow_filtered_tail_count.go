@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"math"
-	"os"
 	"slices"
 	"strings"
 )
@@ -30,7 +29,7 @@ type filteredTailCount struct {
 func (e *executor) arrowFilteredTailCount(ctx context.Context, plan *selectPlan, wp wherePlan,
 	aggs []*Func, params []Value,
 ) ([]aggGroup, bool, error) {
-	if os.Getenv(filteredTailCountOption) != "1" || wp.none || wp.keys != nil || len(params) != 0 ||
+	if !arrowProfileOptimization(ctx, filteredTailCountOption) || wp.none || wp.keys != nil || len(params) != 0 ||
 		e.outer != nil || !e.managedSegmentStarAvailable(ctx) || e.store.restrictedReader {
 		return nil, false, nil
 	}
@@ -164,7 +163,7 @@ func (e *executor) bindFilteredTailCount(ctx context.Context, plan *selectPlan, 
 		}
 		nativePreds = append(nativePreds, term)
 	}
-	if rangeOwner == 0 && os.Getenv(filteredTailClosedRangeOption) == "1" {
+	if rangeOwner == 0 && arrowProfileOptimization(ctx, filteredTailClosedRangeOption) {
 		rangeOwner = filteredTailClosedRangeOwner(plan.meta, nativePreds)
 	}
 	if !guarded || b.key.Name == "" || factEdges[1].Name == "" || factEdges[2].Name == "" || rangeOwner == 0 {

@@ -4,7 +4,6 @@ package redis
 
 import (
 	"context"
-	"os"
 )
 
 // Saturate before multiplication: counts are cardinality estimates, not an
@@ -48,7 +47,7 @@ func (e *executor) boundedDeferredDimension(ctx context.Context, jp *joinPlan, c
 	limit := int64(maxUnionTerms)
 	if nativeLarge {
 		limit = nativeDimensionProductRows
-	} else if len(chosen) == 1 && os.Getenv(deferredUnionTwoDimensionOption) == "1" {
+	} else if len(chosen) == 1 && arrowProfileOptimization(ctx, deferredUnionTwoDimensionOption) {
 		limit = deferredUnionTwoDimensionRows
 	}
 	if product > limit {

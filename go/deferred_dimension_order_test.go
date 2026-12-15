@@ -67,12 +67,14 @@ func TestDeferredUnionTwoDimensionsCollectsBothExactKeys(t *testing.T) {
 	}{
 		{"0", 31, 47, []int{1, 0, 2}, 0},
 		{"1", 31, 47, []int{1, 2, 0}, 1},
+		{"", 31, 47, []int{1, 2, 0}, 1},
 		{"1", 41, 50, []int{1, 0, 2}, 0},
 	} {
 		t.Setenv(deferredUnionTwoDimensionOption, tc.mode)
 		e, jp, wp := deferredOrderFixture(t, tc.days, tc.stores)
 		metrics := &arrowHashScanMetrics{}
-		ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
+		ctx := context.WithValue(t.Context(), fastestArrowOptimizationsKey{}, true)
+		ctx = context.WithValue(ctx, arrowHashScanMetricsKey{}, metrics)
 		steps, err := e.joinOrder(ctx, jp, wp)
 		if err != nil {
 			t.Fatal(err)

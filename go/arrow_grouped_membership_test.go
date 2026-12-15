@@ -74,9 +74,9 @@ func TestArrowNativeGroupMembershipLive(t *testing.T) {
 	if os.Getenv("REDIS_ARROW_NATIVE_GROUP_MEMBERSHIP_EXTERNAL_TEST") != "1" {
 		t.Skip("requires Redis Software with ARROW.SEGMENT.TABLEJOIN.PLAN.V18")
 	}
-	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow"}))
+	h := openWith(t, os.Getenv("REDIS_URI"), retainedTestDatabaseOptions(map[string]string{OptionStringBackend: "arrow", OptionStringArrowProfile: "fastest"}))
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECTION", "public.it_v18_member_fact:k,amount;public.it_v18_member_dim:k,maker,category")
-	t.Setenv("REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP", "1")
+	t.Setenv("REDIS_ARROW_FILTER_NATIVE_GROUP_MEMBERSHIP", "")
 	names := []string{"it_v18_member_fact", "it_v18_member_dim"}
 	h.dropTables(names...)
 	t.Cleanup(func() { h.dropTables(names...) })
@@ -94,7 +94,8 @@ func TestArrowNativeGroupMembershipLive(t *testing.T) {
 	if got := projectedJoinMetrics(t, h, query); got["managed_native_group_membership_plans"] != 0 {
 		t.Fatalf("disabled V18 used native membership: %v", got)
 	}
-	t.Setenv(arrowNativeGroupedMembershipOption, "1")
+	// The fastest profile must select V18 without either environment opt-in.
+	t.Setenv(arrowNativeGroupedMembershipOption, "")
 	h.expectRows(query, "101|16.00", "103|NULL", "104|100.00")
 	if got := projectedJoinMetrics(t, h, query); got["managed_native_group_membership_plans"] != 1 ||
 		got["managed_native_group_membership_rhs_pages"] != 1 ||

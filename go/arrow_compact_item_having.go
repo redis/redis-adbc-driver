@@ -189,7 +189,7 @@ func bindCompactItemHaving(ctx context.Context, plan *selectPlan) (*selectPlan, 
 	s := *sel
 	s.Where, s.GroupBy, s.Joins, s.Having = andAll(where), []Expr{key, date}, sel.Joins[:1], nil
 	s.Items = []SelectItem{{Expr: key}, {Expr: date}}
-	narrowJoin.planPushdown(s.Where)
+	narrowJoin.planPushdown(ctx, s.Where)
 	lower := *plan
 	lower.meta, lower.sel, lower.having = &meta, &s, nil
 	lower.items = []planItem{{name: key.Name, expr: key, typ: cols[1].Type}, {name: date.Name, expr: date, typ: cols[2].Type}}
