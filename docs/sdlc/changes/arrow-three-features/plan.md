@@ -40,3 +40,9 @@ Both instances, their root volumes and primary interfaces were deleted after
 complete evidence collection; the
 final [cleanup receipt](../../../../benchmarks/arrow-three-features/results/2026-12-14/cleanup.json)
 records termination and root-volume/primary-interface deletion checks.
+
+PR preparation merged current main into both repositories. The original frozen
+EC2 measurements remain labeled by their measured revisions; they do not claim
+that the later main page-density/grouped-join changes were rebenchmarked. Go
+unit/vet and module packaging are rechecked after integration. Internal module
+source snapshots and prototype patches stay in the internal companion PR.
