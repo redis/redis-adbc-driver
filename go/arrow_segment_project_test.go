@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -97,7 +99,7 @@ func TestSQLArrowSegmentProject(t *testing.T) {
 	h.dropTables("it_segment_output")
 	t.Cleanup(func() { h.exec("DROP TABLE IF EXISTS it_segment_output") })
 	h.exec("CREATE TABLE it_segment_output (day DATE, id BIGINT, n BIGINT, label TEXT, extra BIGINT)")
-	h.exec("INSERT INTO it_segment_output SELECT DATE '2020-01-01' + CAST(x AS INTEGER), x, CASE WHEN x%7=0 THEN NULL ELSE 9007199254740993+x END, CASE WHEN x%11=0 THEN NULL ELSE 'group-' || CAST(x%9 AS TEXT) END, x*2 FROM generate_series(0,4999) s(x)")
+	h.exec("INSERT INTO it_segment_output SELECT CASE WHEN x=17 THEN NULL ELSE DATE '2020-01-01' + CAST(4999-x AS INTEGER) END, x, CASE WHEN x%7=0 THEN NULL ELSE 9007199254740993+x END, CASE WHEN x%11=0 THEN NULL ELSE 'group-' || CAST(x%9 AS TEXT) END, x*2 FROM generate_series(0,4999) s(x)")
 	read := func(sql string, wantSegment bool, updated bool) {
 		t.Helper()
 		stmt, err := h.conn.NewStatement(h.ctx)
@@ -118,6 +120,7 @@ func TestSQLArrowSegmentProject(t *testing.T) {
 		defer r.Release()
 		logTypedOutputFixture(t, r)
 		seen := map[int64]bool{}
+		last := int64(-2)
 		for r.Next() {
 			rec := r.RecordBatch()
 			for row := range int(rec.NumRows()) {
@@ -126,6 +129,17 @@ func TestSQLArrowSegmentProject(t *testing.T) {
 					t.Fatalf("invalid id %d", id)
 				}
 				seen[id] = true
+				rank := id
+				if strings.Contains(sql, "ORDER BY") {
+					rank = 4999 - id
+					if id == 17 {
+						rank = -1
+					}
+				}
+				if rank <= last {
+					t.Fatalf("lost requested/insertion order at id %d", id)
+				}
+				last = rank
 				n := rec.Column(1).(*array.Int64)
 				if updated && id == 1 {
 					if n.IsNull(row) || n.Value(row) != 42 {
@@ -135,7 +149,7 @@ func TestSQLArrowSegmentProject(t *testing.T) {
 					t.Fatal("lost exact n")
 				}
 				label := rec.Column(2).(*array.String)
-				if label.IsNull(row) != (id%11 == 0) {
+				if label.IsNull(row) != (id%11 == 0) || !label.IsNull(row) && label.Value(row) != "group-"+strconv.FormatInt(id%9, 10) {
 					t.Fatal("lost string null")
 				}
 			}
@@ -159,6 +173,7 @@ func TestSQLArrowSegmentProject(t *testing.T) {
 		}
 	}
 	read("SELECT id,n,label FROM it_segment_output ORDER BY day NULLS FIRST", true, false)
+	read("SELECT id,n,label FROM it_segment_output", false, false)
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "0")
 	read("SELECT id,n,label FROM it_segment_output ORDER BY day NULLS FIRST", false, false)
 	t.Setenv("REDIS_ARROW_SEGMENT_PROJECT", "1")
