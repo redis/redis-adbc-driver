@@ -1,8 +1,8 @@
-# Issue drafts (2026-11-24, not filed)
+# Issue drafts (2026-11-24, all filed)
 
-Drafts for review. Nothing here has been posted to GitHub. Each file starts with a header (`Target`, `Title`, `Labels`, sometimes `Status`) followed by `---` and the body to post.
+Drafts written for review on 2026-11-24. Every one was posted that day: see [Filed 2026-11-24](#filed-2026-11-24) and [Upstream reports posted 2026-11-24](#upstream-reports-posted-2026-11-24) for the links. Each file starts with a header (`Target`, `Title`, `Labels`, sometimes `Status`) followed by `---` and the body that was posted.
 
-Checked against `origin/main` 682fae1f. Re-check upstream states on the day you file: several depend on releases that hadn't shipped as of 2026-11-24.
+Checked against `origin/main` 682fae1f. The Status notes below are the pre-posting review from 2026-11-24 and aren't kept current; several depended on releases that hadn't shipped then.
 
 ## New issues in redis/redis-adbc-driver
 
@@ -100,3 +100,5 @@ Order that matters:
 | adbi-difftime-time-binding.md | https://github.com/r-dbi/adbi/issues/130 |
 | nanoarrow-r-posixct-int64-double.md | https://github.com/apache/arrow-nanoarrow/issues/1031 |
 | sqlalchemy-suite-requirement-gates.md | https://github.com/sqlalchemy/sqlalchemy/discussions/13815 (Usage Questions) |
+
+The two RediSearch reports are tracked in the internal tracker as MOD-21858 (#12531) and MOD-21859 (#12532).
