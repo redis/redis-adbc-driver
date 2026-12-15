@@ -34,9 +34,11 @@ func testSQLArrowWidePrefetch(t *testing.T, typed bool) {
 	if os.Getenv("REDIS_ARROW_HASH_TEST") != "1" {
 		t.Skip("requires the module-enabled Software fixture")
 	}
-	h := newSQLHarness(t)
+	var h *sqlHarness
 	if typed {
 		h = newSQLHarnessWithOptions(t, map[string]string{OptionStringBackend: "arrow"})
+	} else {
+		h = newSQLHarness(t)
 	}
 	const table = "it_arrow_wide_projection"
 	const count = 5000
