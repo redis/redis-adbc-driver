@@ -1,0 +1,55 @@
+{
+  "status": "passed",
+  "same_binary_control": {
+    "a": {
+      "identity_keys_verified": [
+        "driver_revision",
+        "module_revision",
+        "driver_sha256",
+        "module_sha256",
+        "module_patch_sha256",
+        "harness_sha256",
+        "worker_sha256",
+        "generator_sha256",
+        "fixture"
+      ],
+      "identical_transport_counts": true,
+      "redis_optimized_seconds": 3.006676141499838,
+      "redis_legacy_seconds": 6.271239119500024,
+      "postgresql_seconds": 1.3439037634998385,
+      "redis_elapsed_reduction_percent": 52.05610750591908,
+      "speedup": 2.0857714048217058
+    },
+    "b": {
+      "identity_keys_verified": [
+        "driver_revision",
+        "module_revision",
+        "driver_sha256",
+        "module_sha256",
+        "module_patch_sha256",
+        "harness_sha256",
+        "worker_sha256",
+        "generator_sha256",
+        "fixture"
+      ],
+      "identical_transport_counts": true,
+      "redis_optimized_seconds": 3.0546394294999573,
+      "redis_legacy_seconds": 6.351723711000204,
+      "postgresql_seconds": 1.3613223909997032,
+      "redis_elapsed_reduction_percent": 51.90849652024704,
+      "speedup": 2.0793693847001697
+    }
+  },
+  "diagnostic_only_module_profile": {
+    "rows": 100000,
+    "hash_encoding": "listpack",
+    "hash_fields": 106,
+    "direct_rows": 100000,
+    "command_rows": 0,
+    "fields_read": 10700000,
+    "read_ns": 1358956661,
+    "ipc_ns": 92136370,
+    "total_ns": 1757480065,
+    "boundary": "Module counters for a separate read-only diagnostic; excludes worker startup, client conversion and output. Not a primary timing."
+  }
+}

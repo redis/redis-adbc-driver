@@ -93,3 +93,22 @@ checks, accepted native pruning's 3,520 checks, and seven release checks are
 separate. Both task EC2 instances and their owned root volumes/network
 interfaces were verified deleted. Final documentation-only commits do not
 change measured corrected driver runtime 86496094.
+
+## 2026-12-15 main integration and capability regression
+
+Merged main `06bd40d2` to resolve PR #1162 conflicts. Its new optional typed
+HASH export occupies index 36; DISTINCT now appends at index 37 of 38 commands.
+Both commands and name-based test replies remain independent, with old/truncated
+replies safely disabling only unavailable capabilities. The new cross-capability
+matrix reproduced the unsafe shared-index result before correction (six failing
+cases), including typed-only modules incorrectly enabling DISTINCT and
+DISTINCT-only modules being missed. It passes after assigning separate positions.
+Existing order checks and the DISTINCT truncation boundary were updated.
+
+Post-merge validation: full sequential unit-only `env -u REDIS_URI go test
+-count=1 -p 1 ./...` passed (root 49.859 seconds and every subpackage), and
+`go vet ./...` passed. Formatting and diff checks against current main passed.
+Integration skips in this local unit-only pass do not establish Software
+compatibility; the pushed merge starts a fresh CI Software run. Historical
+benchmark sources and evidence remain unchanged and are not relabeled as this
+integration revision.

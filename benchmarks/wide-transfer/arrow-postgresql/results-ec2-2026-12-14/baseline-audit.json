@@ -1,0 +1,35 @@
+{
+  "status": "passed",
+  "validated_full_exports": 28,
+  "measured_exports": 24,
+  "file_sha256": [
+    "c178320620d3042d9b0858238d711cee7afd72f1d8d6a98a901bedc8251b8ecd",
+    "8aeaca37bb702c6f118ba23a8be79f5d0b68c48f728f94441693ebee7d580d84"
+  ],
+  "hosts": {
+    "host_1": {
+      "redis_arrow": {
+        "median_seconds": 6.273731316500005,
+        "min_seconds": 6.256482713999958,
+        "max_seconds": 6.285611734999975
+      },
+      "postgresql": {
+        "median_seconds": 1.3348225835000562,
+        "min_seconds": 1.3241096310000557,
+        "max_seconds": 1.363063737999937
+      }
+    },
+    "host_2": {
+      "redis_arrow": {
+        "median_seconds": 6.312579332999974,
+        "min_seconds": 6.277721963999966,
+        "max_seconds": 6.340304164999907
+      },
+      "postgresql": {
+        "median_seconds": 1.35094703850001,
+        "min_seconds": 1.3344304519999923,
+        "max_seconds": 1.3759555699999737
+      }
+    }
+  }
+}

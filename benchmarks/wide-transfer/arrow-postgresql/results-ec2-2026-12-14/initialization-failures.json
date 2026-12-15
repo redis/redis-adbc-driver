@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    {
+      "phase": "preflight",
+      "error_type": "KeyError",
+      "harness_sha256": "ffed1577ce93cba5ce38d915962317950afcf9e08420c1c23a4d02cdf4304f6b",
+      "trial_count": 0,
+      "fixture_generation_started": false,
+      "reason": "Management API search settings omitted without explicit fields query"
+    },
+    {
+      "phase": "preflight",
+      "error_type": "KeyError",
+      "harness_sha256": "ffed1577ce93cba5ce38d915962317950afcf9e08420c1c23a4d02cdf4304f6b",
+      "trial_count": 0,
+      "fixture_generation_started": false,
+      "reason": "Management API search settings omitted without explicit fields query"
+    }
+  ],
+  "timed_trials_replayed": 0
+}

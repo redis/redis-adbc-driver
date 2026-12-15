@@ -1,0 +1,17 @@
+{
+  "attempts": [
+    {
+      "phase": "client launch before benchmark initialization",
+      "reason": "Shared Python runtime was outside the new container mount",
+      "timed_trials": 0,
+      "fixture_generation_started": false
+    },
+    {
+      "phase": "client launch before benchmark initialization",
+      "reason": "Shared Python runtime was outside the new container mount",
+      "timed_trials": 0,
+      "fixture_generation_started": false
+    }
+  ],
+  "timed_trials_replayed": 0
+}

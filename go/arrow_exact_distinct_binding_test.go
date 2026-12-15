@@ -14,7 +14,7 @@ func TestArrowExactDistinctCapabilityIsIndependent(t *testing.T) {
 	}{
 		{"advertised", true, -1, true},
 		{"older module", false, -1, false},
-		{"truncated reply", true, 36, false},
+		{"truncated reply", true, 37, false},
 		{"empty reply", true, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

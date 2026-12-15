@@ -1,0 +1,249 @@
+diff --git a/go/scan_hash_slices.go b/go/scan_hash_slices.go
+index acd16662..633c0481 100644
+--- a/go/scan_hash_slices.go
++++ b/go/scan_hash_slices.go
+@@ -150,43 +150,9 @@ func (it *scanIter) nextArrowHashValues(ctx context.Context, conn *connectionImp
+ 	kept := make([]string, 0, len(keys))
+ 	fields = append([]string{rowIDField}, fields...)
+ 	err := conn.fetchArrowHashPages(ctx, physical, fields, func(record arrow.RecordBatch, positions []int) error {
+-		columns := make([]*array.Binary, len(fields))
+-		for i := range columns {
+-			columns[i] = record.Column(i + 1).(*array.Binary)
+-		}
+-		input := hashProjectionRow{columns: columns}
+-		if snapshot {
+-			input.columns = columns[:len(columns)-1]
+-		}
+-		for row, pos := range positions {
+-			if err := cancelled(it.env.ctx); err != nil {
+-				return err
+-			}
+-			key := keys[pos]
+-			if snapshot {
+-				if columns[0].IsNull(row) || string(columns[0].Value(row)) != strings.TrimPrefix(key, it.meta.prefix()) {
+-					return errorf(adbc.StatusIO, "snapshot directory references a missing or invalid row")
+-				}
+-				deleted := columns[len(columns)-1]
+-				if !deleted.IsNull(row) && string(deleted.Value(row)) == "1" {
+-					continue
+-				}
+-			} else if columns[0].IsNull(row) {
+-				continue
+-			}
+-			input.index = row
+-			if err := it.projection.consumeArrowHash(input); err != nil {
+-				if err == errHashResidualRejected {
+-					continue
+-				}
+-				return err
+-			}
+-			kept = append(kept, key)
+-		}
+-		if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
+-			metrics.columnarPages.Add(1)
+-		}
+-		return nil
++		var err error
++		kept, err = it.consumeArrowHashPage(ctx, keys, record, positions, snapshot, kept)
++		return err
+ 	})
+ 	if err != nil {
+ 		return nil, nil, err
+@@ -197,3 +163,45 @@ func (it *scanIter) nextArrowHashValues(ctx context.Context, conn *connectionImp
+ 	}
+ 	return kept, nil, nil
+ }
++
++// The caller owns the IPC record through this call. Scratch SQL values and
++// output Arrow buffers never borrow its binary storage beyond consumption.
++func (it *scanIter) consumeArrowHashPage(ctx context.Context, keys []string, record arrow.RecordBatch, positions []int, snapshot bool, kept []string) ([]string, error) {
++	columns := make([]*array.Binary, int(record.NumCols())-1)
++	for i := range columns {
++		columns[i] = record.Column(i + 1).(*array.Binary)
++	}
++	input := hashProjectionRow{columns: columns}
++	if snapshot {
++		input.columns = columns[:len(columns)-1]
++	}
++	for row, pos := range positions {
++		if err := cancelled(it.env.ctx); err != nil {
++			return kept, err
++		}
++		key := keys[pos]
++		if snapshot {
++			if columns[0].IsNull(row) || string(columns[0].Value(row)) != strings.TrimPrefix(key, it.meta.prefix()) {
++				return kept, errorf(adbc.StatusIO, "snapshot directory references a missing or invalid row")
++			}
++			deleted := columns[len(columns)-1]
++			if !deleted.IsNull(row) && string(deleted.Value(row)) == "1" {
++				continue
++			}
++		} else if columns[0].IsNull(row) {
++			continue
++		}
++		input.index = row
++		if err := it.projection.consumeArrowHash(input); err != nil {
++			if err == errHashResidualRejected {
++				continue
++			}
++			return kept, err
++		}
++		kept = append(kept, key)
++	}
++	if metrics, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); metrics != nil {
++		metrics.columnarPages.Add(1)
++	}
++	return kept, nil
++}
+diff --git a/go/scan_prefetch.go b/go/scan_prefetch.go
+index 68ea11fc..5f602bbc 100644
+--- a/go/scan_prefetch.go
++++ b/go/scan_prefetch.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 
+ 	"github.com/apache/arrow-adbc/go/adbc"
++	"github.com/apache/arrow-go/v18/arrow"
+ )
+ 
+ // The worker alone discovers and fetches pages; the consumer alone decodes and
+@@ -18,10 +19,26 @@ import (
+ type hashPage struct {
+ 	keys     []string
+ 	values   [][]any
++	records  []hashArrowPage
++	columnar bool
+ 	err      error
+ 	snapshot bool // values include the deletion marker and require exact row IDs
+ }
+ 
++// A page owns retained IPC records until handoff consumption or cancellation.
++type hashArrowPage struct {
++	record    arrow.RecordBatch
++	positions []int
++}
++
++func (p *hashPage) release() {
++	for i := range p.records {
++		p.records[i].record.Release()
++	}
++	clear(p.records)
++	p.records = nil
++}
++
+ type hashPagePrefetch struct {
+ 	pages  chan hashPage
+ 	done   chan struct{}
+@@ -68,6 +85,7 @@ func newHashPagePrefetchWithCleanup(ctx context.Context, fetch func(context.Cont
+ 			select {
+ 			case p.pages <- page:
+ 			case <-ctx.Done():
++				page.release()
+ 				return
+ 			}
+ 			if page.err != nil {
+@@ -86,6 +104,7 @@ func (p *hashPagePrefetch) next(ctx context.Context) hashPage {
+ 		// A canceled producer can close pages concurrently with the context.
+ 		// Do not turn cancellation into successful EOF (or deliver another page).
+ 		if ctx.Err() != nil {
++			page.release()
+ 			return hashPage{err: cancelled(ctx)}
+ 		}
+ 		if !ok {
+@@ -131,9 +150,13 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
+ 		// It never sees the consumer's mutable projection, env or Arrow builder.
+ 		worker := *it
+ 		worker.prefetch, worker.projection, worker.rejected = nil, nil, nil
+-		it.prefetch = newHashPagePrefetchWithCleanup(ctx, worker.fetchHashPage, worker.close)
++		columnar := it.projection.consumeArrowHash != nil
++		it.prefetch = newHashPagePrefetchWithCleanup(ctx, func(ctx context.Context) hashPage {
++			return worker.fetchHashPageMode(ctx, columnar)
++		}, worker.close)
+ 	}
+ 	page := it.prefetch.next(ctx)
++	defer page.release()
+ 	if errors.Is(page.err, io.EOF) {
+ 		// The worker may discover EOF while the consumer still converts
+ 		// its last page. Preserve the ordinary end-of-read readiness check
+@@ -145,6 +168,21 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
+ 	if page.err != nil {
+ 		return nil, nil, page.err
+ 	}
++	if page.columnar {
++		kept := make([]string, 0, len(page.keys))
++		for _, batch := range page.records {
++			var err error
++			kept, err = it.consumeArrowHashPage(ctx, page.keys, batch.record, batch.positions, page.snapshot, kept)
++			if err != nil {
++				return nil, nil, err
++			}
++		}
++		if it.diagnostics != nil {
++			it.diagnostics.processed.Add(int64(len(page.keys)))
++			it.diagnostics.matched.Add(int64(len(kept)))
++		}
++		return kept, nil, nil
++	}
+ 	if page.snapshot {
+ 		return it.consumeSnapshotHashValues(ctx, page.keys, page.values)
+ 	}
+@@ -152,6 +190,10 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
+ }
+ 
+ func (it *scanIter) fetchHashPage(ctx context.Context) hashPage {
++	return it.fetchHashPageMode(ctx, false)
++}
++
++func (it *scanIter) fetchHashPageMode(ctx context.Context, columnar bool) hashPage {
+ 	if it.candidates != nil || it.delta != nil {
+ 		var logical, physical []string
+ 		var err error
+@@ -164,8 +206,7 @@ func (it *scanIter) fetchHashPage(ctx context.Context) hashPage {
+ 			return hashPage{err: err}
+ 		}
+ 		fields := append(append([]string(nil), it.fetch...), snapshotDeletedField)
+-		values, err := it.store.fetchRowSlices(ctx, physical, fields, wideFetchChunk)
+-		return hashPage{keys: logical, values: values, err: err, snapshot: true}
++		return it.fetchHashPageInputs(ctx, logical, physical, fields, true, columnar)
+ 	}
+ 	if err := it.checkReadiness(ctx); err != nil {
+ 		return hashPage{err: err}
+@@ -183,6 +224,36 @@ func (it *scanIter) fetchHashPage(ctx context.Context) hashPage {
+ 			keys[i] = row["__key"]
+ 		}
+ 	}
+-	values, err := it.store.fetchRowSlices(ctx, keys, it.fetch, wideFetchChunk)
+-	return hashPage{keys: keys, values: values, err: err}
++	return it.fetchHashPageInputs(ctx, keys, keys, it.fetch, false, columnar)
++}
++
++// Preserve the bounded lookahead and wire windows without materializing every
++// IPC cell as an interface/string. The worker retains records; only the consumer
++// touches SQL projection and builders. Native backend callers keep owned rows.
++func (it *scanIter) fetchHashPageInputs(ctx context.Context, logical, physical, fields []string, snapshot, columnar bool) (page hashPage) {
++	if columnar {
++		if conn := it.store.arrowHashConnection(ctx, physical); conn != nil {
++			page = hashPage{keys: logical, snapshot: snapshot, columnar: true}
++			complete := false
++			defer func() {
++				if !complete {
++					page.release()
++				}
++			}()
++			fields = append([]string{rowIDField}, fields...)
++			err := conn.fetchArrowHashPages(ctx, physical, fields, func(record arrow.RecordBatch, positions []int) error {
++				record.Retain()
++				page.records = append(page.records, hashArrowPage{record: record, positions: append([]int(nil), positions...)})
++				return nil
++			})
++			if err != nil {
++				page.err = err
++				return page
++			}
++			complete = true
++			return page
++		}
++	}
++	values, err := it.store.fetchRowSlices(ctx, physical, fields, wideFetchChunk)
++	return hashPage{keys: logical, values: values, err: err, snapshot: snapshot}
+ }
