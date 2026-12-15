@@ -1017,6 +1017,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		var memoHits, indexedPages, indexedRowsSkipped, parallelBatches, pipelines int64
 		var deepPipelines, probeRequests int64
 		var earlyProbes, sparseMembershipSkips int64
+		var blockPagesSkipped, blockBlocksSkipped, blockRowsSkipped, blockMetadataBytes, blockMetadataBuilds int64
 		var groupMemoHits, typedGroupMemoHits, numericSlotReads, bloomChecks, bloomRejections, broadSemijoinRowsPruned int64
 		var buildDictionaries, probeDictionaries int64
 		var groupMembershipKeys, groupMembershipRowsPruned int64
@@ -1132,6 +1133,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 					{"redis.arrow.join_bloom_checks", &bloomChecks, 1 << 30},
 					{"redis.arrow.join_bloom_rejections", &bloomRejections, 1 << 30},
 					{"redis.arrow.join_sparse_membership_skips", &sparseMembershipSkips, 1 << 30},
+					{"redis.arrow.join_block_pages_skipped", &blockPagesSkipped, 1 << 20},
+					{"redis.arrow.join_block_blocks_skipped", &blockBlocksSkipped, 1 << 24},
+					{"redis.arrow.join_block_rows_skipped", &blockRowsSkipped, 1 << 30},
+					{"redis.arrow.join_block_metadata_bytes", &blockMetadataBytes, 24 << 20},
+					{"redis.arrow.join_block_metadata_builds", &blockMetadataBuilds, 1 << 20},
 				} {
 					if raw, ok := batch.Schema().Metadata().GetValue(counter.name); ok {
 						if count, err := strconv.ParseInt(raw, 10, 64); err == nil && count >= 0 && count <= counter.maximum {
@@ -1242,6 +1248,11 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			m.managedJoinBloomChecks.Add(bloomChecks)
 			m.managedJoinBloomRejections.Add(bloomRejections)
 			m.managedJoinBroadSemijoinRowsPruned.Add(broadSemijoinRowsPruned)
+			m.managedJoinBlockPagesSkipped.Add(blockPagesSkipped)
+			m.managedJoinBlockBlocksSkipped.Add(blockBlocksSkipped)
+			m.managedJoinBlockRowsSkipped.Add(blockRowsSkipped)
+			m.managedJoinBlockMetadataBytes.Add(blockMetadataBytes)
+			m.managedJoinBlockMetadataBuilds.Add(blockMetadataBuilds)
 			m.managedJoinEarlyProbes.Add(earlyProbes)
 			m.managedJoinSparseMembershipSkips.Add(sparseMembershipSkips)
 			m.managedJoinIndexPages.Add(indexedPages)

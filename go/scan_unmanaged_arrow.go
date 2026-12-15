@@ -5,10 +5,10 @@ package redis
 
 import "github.com/apache/arrow-go/v18/arrow/array"
 
-// bindUnmanagedArrowInput fuses the common already-compatible conversion and append.
+// bindWideArrowInput fuses the common already-compatible conversion and append.
 // Input points into the reader's existing scratch row and is never retained.
 // All required metadata is decoded and fitRow has run before this is called.
-func bindUnmanagedArrowInput(b array.Builder, t ColType, c typedArrowColumn) func(*Value) error {
+func bindWideArrowInput(b array.Builder, t ColType, c typedArrowColumn) func(*Value) error {
 	switch out := b.(type) {
 	case *array.Int16Builder:
 		if !t.Kind.isInteger() {

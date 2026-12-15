@@ -1,0 +1,74 @@
+diff --git a/src/hash_access.rs b/src/hash_access.rs
+index 11f508a..9b703d8 100644
+--- a/src/hash_access.rs
++++ b/src/hash_access.rs
+@@ -136,6 +136,7 @@ extern "C" fn set_flag(
+ const MANAGED: &[u8] = b":{meta}:snapshot:17:rows:";
+ const BAD_REPLY: RedisError = RedisError::Str("ERR invalid native HMGET reply");
+ const MAX_DIRECT_FIELDS: usize = 12;
++const MAX_DIRECT_COLUMNS: usize = 512;
+ 
+ // Cache only material the caller supplied in this request. This preserves
+ // snapshot and ACL semantics without a server-side handle or its lifecycle.
+@@ -269,7 +270,7 @@ impl<'a> Reader<'a> {
+     ) -> Self {
+         let args: Vec<_> = std::iter::once(first_key).chain(fields).collect();
+         let can_use_direct = DIRECT.load(Relaxed)
+-            && args.len() <= MAX_DIRECT_FIELDS + 1
++            && args.len() <= MAX_DIRECT_COLUMNS + 1
+             && args
+                 .get(1)
+                 .is_some_and(|field| field.as_slice() == b"__rowid");
+@@ -298,6 +299,7 @@ impl<'a> Reader<'a> {
+ 
+     pub fn predicate_first(mut self, first_fields: &[bool]) -> Self {
+         if self.user.is_none()
++            || self.args.len() > MAX_DIRECT_FIELDS + 1
+             || !PREDICATE_FIRST.load(Relaxed)
+             || first_fields.iter().all(|first| *first)
+         {
+@@ -385,10 +387,16 @@ impl<'a> Reader<'a> {
+                     }
+                 } else {
+                     let fields = &self.acl_args[2..];
+-                    if let Some(strings) = read_open_hash(self.ctx, &opened, fields) {
++                    if fields.len() <= MAX_DIRECT_FIELDS {
++                        if let Some(strings) = read_open_hash(self.ctx, &opened, fields) {
++                            drop(opened);
++                            profile.read(start, true, fields.len());
++                            return emit(Row::Direct(&strings[..fields.len()]));
++                        }
++                    } else if let Some(strings) = read_open_hash_wide(self.ctx, &opened, fields) {
+                         drop(opened);
+                         profile.read(start, true, fields.len());
+-                        return emit(Row::Direct(&strings[..fields.len()]));
++                        return emit(Row::Direct(&strings));
+                     }
+                 }
+             }
+@@ -489,6 +497,25 @@ fn read_open_hash(
+     (rc == raw::REDISMODULE_OK as i32).then_some(strings)
+ }
+ 
++// The complete HMGET command/key ACL is checked before opening the key.
++// Chunk only the variadic HashGet API, keeping every field read within the
++// same synchronous command and key handle. Failed chunks drop their owned
++// strings before the existing native-command fallback runs.
++fn read_open_hash_wide(
++    ctx: &Context,
++    key: &OpenKey,
++    fields: &[*mut raw::RedisModuleString],
++) -> Option<Vec<Option<RedisString>>> {
++    if fields.len() > MAX_DIRECT_COLUMNS {
++        return None;
++    }
++    let mut values = Vec::with_capacity(fields.len());
++    for chunk in fields.chunks(MAX_DIRECT_FIELDS) {
++        values.extend(read_open_hash(ctx, key, chunk)?.into_iter().take(chunk.len()));
++    }
++    Some(values)
++}
++
+ static CALLS: AtomicU64 = AtomicU64::new(0);
+ static COMMAND_ROWS: AtomicU64 = AtomicU64::new(0);
+ static DIRECT_ROWS: AtomicU64 = AtomicU64::new(0);

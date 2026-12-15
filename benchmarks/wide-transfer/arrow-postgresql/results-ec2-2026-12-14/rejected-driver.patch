@@ -1,0 +1,15 @@
+diff --git a/go/query.go b/go/query.go
+index e141489f..b3e2d49a 100644
+--- a/go/query.go
++++ b/go/query.go
+@@ -1363,7 +1363,10 @@ func (it *scanIter) nextPage(ctx context.Context) ([]string, []map[string]Value,
+ 		}
+ 		return it.keep(keys, rows)
+ 	}
++	// Row lookahead materializes module IPC as [][]any. Keep an active Arrow
++	// projection on its direct path, which already pipelines bounded HASH pages.
+ 	if it.allowPrefetch && it.gpu == nil && it.hashFetch && len(it.need) >= 64 && it.projection != nil && it.projection.consumeHash != nil &&
++		(it.projection.consumeArrowHash == nil || it.store.arrowHashConnection(ctx, nil) == nil) &&
+ 		it.directKeys == nil && it.ties == nil && it.late == nil &&
+ 		it.hasHashLookahead() {
+ 		return it.nextPrefetchedHash(ctx)

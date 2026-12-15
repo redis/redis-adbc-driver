@@ -35,6 +35,26 @@ func bindStoredDecode(c columnMeta) func(string) (Value, error) {
 	return c.decode
 }
 
+// Numeric IPC inputs need no owned string. Parse while the record is retained;
+// the returned scalar owns its value. Legacy encodings/errors keep the same
+// generic decoder, including float-form integers and text-encoded columns.
+func bindStoredBinaryDecode(c columnMeta) func([]byte) (Value, error) {
+	if c.Encoding == "text" {
+		return nil
+	}
+	t := c.Type
+	switch t.Kind {
+	case KindBool, KindInt16, KindInt32, KindInt64, KindDate, KindTime, KindTimestamp:
+		return func(raw []byte) (Value, error) {
+			if n, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
+				return intValue(t, n), nil
+			}
+			return c.decode(string(raw))
+		}
+	}
+	return nil
+}
+
 type typedArrowColumn struct {
 	coerce func(Value) (Value, error)
 	append func(Value) error

@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/apache/arrow-adbc/go/adbc"
+	"github.com/apache/arrow-go/v18/arrow"
 )
 
 // The worker alone discovers and fetches pages; the consumer alone decodes and
@@ -18,8 +19,24 @@ import (
 type hashPage struct {
 	keys     []string
 	values   [][]any
+	records  []hashArrowPage
+	columnar bool
 	err      error
 	snapshot bool // values include the deletion marker and require exact row IDs
+}
+
+// A page owns retained IPC records until handoff consumption or cancellation.
+type hashArrowPage struct {
+	record    arrow.RecordBatch
+	positions []int
+}
+
+func (p *hashPage) release() {
+	for i := range p.records {
+		p.records[i].record.Release()
+	}
+	clear(p.records)
+	p.records = nil
 }
 
 type hashPagePrefetch struct {
@@ -68,6 +85,7 @@ func newHashPagePrefetchWithCleanup(ctx context.Context, fetch func(context.Cont
 			select {
 			case p.pages <- page:
 			case <-ctx.Done():
+				page.release()
 				return
 			}
 			if page.err != nil {
@@ -86,6 +104,7 @@ func (p *hashPagePrefetch) next(ctx context.Context) hashPage {
 		// A canceled producer can close pages concurrently with the context.
 		// Do not turn cancellation into successful EOF (or deliver another page).
 		if ctx.Err() != nil {
+			page.release()
 			return hashPage{err: cancelled(ctx)}
 		}
 		if !ok {
@@ -131,9 +150,14 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
 		// It never sees the consumer's mutable projection, env or Arrow builder.
 		worker := *it
 		worker.prefetch, worker.projection, worker.rejected = nil, nil, nil
-		it.prefetch = newHashPagePrefetchWithCleanup(ctx, worker.fetchHashPage, worker.close)
+		columnar := it.projection.consumeArrowHash != nil
+		kinds := it.projection.numericHashKinds(it.fetch)
+		it.prefetch = newHashPagePrefetchWithCleanup(ctx, func(ctx context.Context) hashPage {
+			return worker.fetchHashPageMode(ctx, columnar, kinds)
+		}, worker.close)
 	}
 	page := it.prefetch.next(ctx)
+	defer page.release()
 	if errors.Is(page.err, io.EOF) {
 		// The worker may discover EOF while the consumer still converts
 		// its last page. Preserve the ordinary end-of-read readiness check
@@ -145,6 +169,21 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
 	if page.err != nil {
 		return nil, nil, page.err
 	}
+	if page.columnar {
+		kept := make([]string, 0, len(page.keys))
+		for _, batch := range page.records {
+			var err error
+			kept, err = it.consumeArrowHashPage(ctx, page.keys, batch.record, batch.positions, page.snapshot, kept)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		if it.diagnostics != nil {
+			it.diagnostics.processed.Add(int64(len(page.keys)))
+			it.diagnostics.matched.Add(int64(len(kept)))
+		}
+		return kept, nil, nil
+	}
 	if page.snapshot {
 		return it.consumeSnapshotHashValues(ctx, page.keys, page.values)
 	}
@@ -152,6 +191,10 @@ func (it *scanIter) nextPrefetchedHash(ctx context.Context) ([]string, []map[str
 }
 
 func (it *scanIter) fetchHashPage(ctx context.Context) hashPage {
+	return it.fetchHashPageMode(ctx, false, nil)
+}
+
+func (it *scanIter) fetchHashPageMode(ctx context.Context, columnar bool, kinds []byte) hashPage {
 	if it.candidates != nil || it.delta != nil {
 		var logical, physical []string
 		var err error
@@ -164,8 +207,7 @@ func (it *scanIter) fetchHashPage(ctx context.Context) hashPage {
 			return hashPage{err: err}
 		}
 		fields := append(append([]string(nil), it.fetch...), snapshotDeletedField)
-		values, err := it.store.fetchRowSlices(ctx, physical, fields, wideFetchChunk)
-		return hashPage{keys: logical, values: values, err: err, snapshot: true}
+		return it.fetchHashPageInputs(ctx, logical, physical, fields, true, columnar, kinds)
 	}
 	if err := it.checkReadiness(ctx); err != nil {
 		return hashPage{err: err}
@@ -183,6 +225,47 @@ func (it *scanIter) fetchHashPage(ctx context.Context) hashPage {
 			keys[i] = row["__key"]
 		}
 	}
-	values, err := it.store.fetchRowSlices(ctx, keys, it.fetch, wideFetchChunk)
-	return hashPage{keys: keys, values: values, err: err}
+	return it.fetchHashPageInputs(ctx, keys, keys, it.fetch, false, columnar, kinds)
+}
+
+// Preserve the bounded lookahead and wire windows without materializing every
+// IPC cell as an interface/string. The worker retains records; only the consumer
+// touches SQL projection and builders. Native backend callers keep owned rows.
+func (it *scanIter) fetchHashPageInputs(ctx context.Context, logical, physical, fields []string, snapshot, columnar bool, kinds []byte) (page hashPage) {
+	if columnar {
+		if conn := it.store.arrowHashConnection(ctx, physical); conn != nil {
+			page = hashPage{keys: logical, snapshot: snapshot, columnar: true}
+			complete := false
+			defer func() {
+				if !complete {
+					page.release()
+				}
+			}()
+			baseCtx := ctx
+			fields = append([]string{rowIDField}, fields...)
+			if direct, ok := conn.store.client.(*directRedisClient); ok && direct.typedHash && len(kinds) != 0 && arrowReadOptimizationEnabled("REDIS_ARROW_TYPED_HASH") {
+				flags := make([]byte, len(fields))
+				copy(flags, kinds)
+				ctx = context.WithValue(ctx, arrowHashKindsKey{}, flags)
+			}
+			collect := func(record arrow.RecordBatch, positions []int) error {
+				record.Retain()
+				page.records = append(page.records, hashArrowPage{record: record, positions: append([]int(nil), positions...)})
+				return nil
+			}
+			err := conn.fetchArrowHashPages(ctx, physical, fields, collect)
+			if err == errArrowTypedHashUnavailable {
+				page.release()
+				err = conn.fetchArrowHashPages(baseCtx, physical, fields, collect)
+			}
+			if err != nil {
+				page.err = err
+				return page
+			}
+			complete = true
+			return page
+		}
+	}
+	values, err := it.store.fetchRowSlices(ctx, physical, fields, wideFetchChunk)
+	return hashPage{keys: logical, values: values, err: err, snapshot: snapshot}
 }

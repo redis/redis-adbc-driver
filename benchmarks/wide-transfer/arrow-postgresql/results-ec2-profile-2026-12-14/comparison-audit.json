@@ -1,0 +1,115 @@
+{
+  "status": "passed",
+  "validated_full_exports": 84,
+  "measured_exports": 72,
+  "hosts": {
+    "wide-a": {
+      "medians_seconds": {
+        "baseline": {
+          "redis_arrow": 3.008142585999991,
+          "postgresql": 1.3443155815000125
+        },
+        "columnar": {
+          "redis_arrow": 2.51508583399999,
+          "postgresql": 1.3656134240000029
+        },
+        "typed": {
+          "redis_arrow": 2.437383057500085,
+          "postgresql": 1.3592039645000114
+        }
+      },
+      "redis_elapsed_reduction_percent": 18.973818965771173,
+      "redis_to_postgresql_ratio": 1.7932430460476816,
+      "profiles": {
+        "baseline": {
+          "median_allocated_bytes": 993904480,
+          "median_allocations": 22895088,
+          "median_diagnostic_seconds": 2.65184672
+        },
+        "columnar": {
+          "median_allocated_bytes": 627406808,
+          "median_allocations": 11893425,
+          "median_diagnostic_seconds": 2.140789721
+        },
+        "typed": {
+          "median_allocated_bytes": 545842616,
+          "median_allocations": 4592854,
+          "median_diagnostic_seconds": 2.113921198
+        }
+      },
+      "allocated_byte_reduction_percent": 45.080978405490235,
+      "allocation_count_reduction_percent": 79.93956607635664,
+      "typed_test_skips": [
+        "TestUnmanagedArrowInputActualNULSoftware (0.00s)",
+        "TestUnmanagedArrowInputSchemaChecks (0.00s)"
+      ],
+      "module_counters": {
+        "arrow_direct_rows": 100000,
+        "arrow_command_rows": 0,
+        "arrow_total_ns": 1719265405,
+        "arrow_prepare_ns": 15674235,
+        "arrow_read_ns": 1345879956,
+        "arrow_ipc_ns": 79771992,
+        "arrow_fields_read": 10700000
+      }
+    },
+    "wide-b": {
+      "medians_seconds": {
+        "baseline": {
+          "redis_arrow": 3.0312793495000108,
+          "postgresql": 1.3589015110000275
+        },
+        "columnar": {
+          "redis_arrow": 2.512372603000017,
+          "postgresql": 1.3640783315000249
+        },
+        "typed": {
+          "redis_arrow": 2.424753722500043,
+          "postgresql": 1.3591105454999592
+        }
+      },
+      "redis_elapsed_reduction_percent": 20.008899117133836,
+      "redis_to_postgresql_ratio": 1.7840739522833138,
+      "profiles": {
+        "baseline": {
+          "median_allocated_bytes": 993918128,
+          "median_allocations": 22895275,
+          "median_diagnostic_seconds": 2.654846351
+        },
+        "columnar": {
+          "median_allocated_bytes": 627397816,
+          "median_allocations": 11893372,
+          "median_diagnostic_seconds": 2.129028113
+        },
+        "typed": {
+          "median_allocated_bytes": 545867712,
+          "median_allocations": 4593189,
+          "median_diagnostic_seconds": 2.102224465
+        }
+      },
+      "allocated_byte_reduction_percent": 45.07920757030403,
+      "allocation_count_reduction_percent": 79.93826673844275,
+      "typed_test_skips": [
+        "TestUnmanagedArrowInputActualNULSoftware (0.00s)",
+        "TestUnmanagedArrowInputSchemaChecks (0.00s)"
+      ],
+      "module_counters": {
+        "arrow_direct_rows": 100000,
+        "arrow_command_rows": 0,
+        "arrow_total_ns": 1740119636,
+        "arrow_prepare_ns": 15376181,
+        "arrow_read_ns": 1362994703,
+        "arrow_ipc_ns": 78721499,
+        "arrow_fields_read": 10700000
+      }
+    }
+  },
+  "file_sha256": {
+    "wide-a.json": "6dc18b9d525743d5c3526378dce802e3a3d2197978aa1d2fc3ba91a8e72a6f37",
+    "candidate-wide-a.json": "d742e8938a22c964b9e630db736a60c87e072b624a84f79a8110dc37390d9a5d",
+    "typed-wide-a.json": "470cb084da644f2eb99561208de36ce9d5a876dff18c15852f0d17232b0f4361",
+    "wide-b.json": "f8382e00a6e62fc4270e25b25cddc0664d6d5565d3c665a4404749b22102491d",
+    "candidate-wide-b.json": "ea781a996eb54fb08c7c9784e16e9edbb4fbdd7029971b1c623aa525a72a48cc",
+    "typed-wide-b.json": "9b361bcc5a9ec4fdd39ff8184d9e7d16d31b425d40c25f46ad44bfff979ba329"
+  }
+}
