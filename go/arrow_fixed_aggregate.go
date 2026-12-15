@@ -6,6 +6,7 @@ package redis
 import (
 	"context"
 	"errors"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,6 +66,8 @@ type arrowFixedShape struct {
 }
 
 type arrowFixedBinding struct {
+	distinctContext context.Context
+	distinctBudget  *int
 	fields          []string
 	groups          []columnMeta
 	types           []arrowFixedShape
@@ -325,12 +328,23 @@ func bindArrowFixedPlanRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env 
 	if len(repNeed) != 0 {
 		return b, false
 	}
-	decimal := false
+	decimal, exactDistinct := false, false
 	for _, f := range aggs {
 		var shape arrowFixedShape
 		var when *int
-		if f.Distinct || f.Filter != nil || len(f.OrderBy) != 0 || f.WithinGroup {
+		if f.Filter != nil || len(f.OrderBy) != 0 || f.WithinGroup {
 			return b, false
+		}
+		if f.Distinct {
+			var ok bool
+			shape, ok = b.exactDistinctShape(meta, f, env)
+			if !ok {
+				return b, false
+			}
+			exactDistinct = true
+			b.types = append(b.types, shape)
+			b.spec.Reductions = append(b.spec.Reductions, arrowFixedReduction{Op: "count_distinct", Input: shape.expr})
+			continue
 		}
 		op := strings.ToLower(f.Name)
 		switch op {
@@ -363,7 +377,7 @@ func bindArrowFixedPlanRanges(plan *selectPlan, wp wherePlan, aggs []*Func, env 
 		b.types = append(b.types, shape)
 		b.spec.Reductions = append(b.spec.Reductions, arrowFixedReduction{Op: op, Input: shape.expr, When: when})
 	}
-	return b, (decimal || b.star || factGroups && len(b.groups) != 0) && len(b.fields)+2 <= arrowHashScanFields
+	return b, (decimal || exactDistinct || b.star || factGroups && len(b.groups) != 0) && len(b.fields)+2 <= arrowHashScanFields
 }
 
 func (e *executor) arrowFixedAggregate(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
@@ -433,6 +447,9 @@ type arrowFixedGroupState struct {
 
 func mergeArrowFixedGroupStates(ctx context.Context, bound arrowFixedBinding, aggs []*Func,
 	read func(func(arrow.RecordBatch, int) error) (bool, error)) ([]*arrowFixedGroupState, bool, error) {
+	distinctEntries := 0
+	bound.distinctBudget = &distinctEntries
+	bound.distinctContext = ctx
 	groups := map[string]*arrowFixedGroupState{}
 	var order []*arrowFixedGroupState
 	memo := bound.partialGroupMemo()
@@ -512,9 +529,10 @@ func (e *executor) mergeArrowFixedGroups(ctx context.Context, bound arrowFixedBi
 }
 
 type arrowFixedPartialColumns struct {
-	keys   []*array.Binary
-	counts []*array.Int64
-	values []*array.Decimal128
+	keys     []*array.Binary
+	counts   []*array.Int64
+	values   []*array.Decimal128
+	distinct []*array.Binary
 }
 
 func (b arrowFixedBinding) partialColumns(batch arrow.RecordBatch, rows int) (arrowFixedPartialColumns, error) {
@@ -532,10 +550,18 @@ func (b arrowFixedBinding) partialColumns(batch arrow.RecordBatch, rows int) (ar
 			return arrowFixedPartialColumns{}, invalid
 		}
 	}
+	distinct := make([]*array.Binary, len(b.types))
 	for i := range b.types {
 		var okCount, okValue bool
 		j := len(keys) + 2*i
 		counts[i], okCount = batch.Column(j).(*array.Int64)
+		if i < len(b.spec.Reductions) && b.spec.Reductions[i].Op == "count_distinct" {
+			distinct[i], okValue = batch.Column(j + 1).(*array.Binary)
+			if !okCount || !okValue || batch.Schema().Field(j).Name != "count_"+strconv.Itoa(i) || batch.Schema().Field(j+1).Name != "value_"+strconv.Itoa(i) {
+				return arrowFixedPartialColumns{}, invalid
+			}
+			continue
+		}
 		values[i], okValue = batch.Column(j + 1).(*array.Decimal128)
 		if !okCount || !okValue || batch.Schema().Field(j).Name != "count_"+strconv.Itoa(i) ||
 			batch.Schema().Field(j+1).Name != "value_"+strconv.Itoa(i) ||
@@ -543,10 +569,14 @@ func (b arrowFixedBinding) partialColumns(batch arrow.RecordBatch, rows int) (ar
 			return arrowFixedPartialColumns{}, invalid
 		}
 	}
-	return arrowFixedPartialColumns{keys: keys, counts: counts, values: values}, nil
+	return arrowFixedPartialColumns{keys: keys, counts: counts, values: values, distinct: distinct}, nil
 }
 
 func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, memo *arrowFixedPartialGroupMemo[[]*accumulator], accumulators func([]Value) []*accumulator) error {
+	ctx := b.distinctContext
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	columns, err := b.partialColumns(batch, rows)
 	if err != nil {
 		return err
@@ -572,6 +602,76 @@ func (b arrowFixedBinding) read(batch arrow.RecordBatch, rows int, memo *arrowFi
 		for i, t := range b.types {
 			acc := accs[i]
 			n := counts[i].Value(row)
+			if columns.distinct[i] != nil {
+				if err := cancelled(ctx); err != nil {
+					return err
+				}
+				binary := columns.distinct[i]
+				raw := binary.Value(row)
+				if counts[i].IsNull(row) || binary.IsNull(row) || n < 0 || n > 65536 || int64(len(raw)) != n*16 {
+					return invalid
+				}
+				if acc.distinct == nil {
+					acc.distinct = map[string]bool{}
+				}
+				var previous big.Int
+				havePrevious := false
+				limit := new(big.Int).Exp(big.NewInt(10), big.NewInt(38), nil)
+				if b.types[i].kind == KindDecimal && b.types[i].width > 0 {
+					limit.Exp(big.NewInt(10), big.NewInt(int64(min(38, b.types[i].width))), nil)
+				}
+				var value, absolute big.Int
+				var reversed [16]byte
+				modulus := new(big.Int).Lsh(big.NewInt(1), 128)
+				for offset := 0; offset < len(raw); offset += 16 {
+					if offset%16384 == 0 {
+						if err := cancelled(ctx); err != nil {
+							return err
+						}
+					}
+					cell := raw[offset : offset+16]
+					for j := range reversed {
+						reversed[15-j] = cell[j]
+					}
+					value.SetBytes(reversed[:])
+					if cell[15]&128 != 0 {
+						value.Sub(&value, modulus)
+					}
+					if absolute.Abs(&value).Cmp(limit) >= 0 || havePrevious && previous.Cmp(&value) >= 0 {
+						return invalid
+					}
+					if b.types[i].kind != KindDecimal && !value.IsInt64() {
+						return invalid
+					}
+					previous.Set(&value)
+					havePrevious = true
+					key := string(cell)
+					if !acc.distinct[key] {
+						if b.distinctBudget != nil {
+							if *b.distinctBudget >= 65536 {
+								return errArrowFixedBudget
+							}
+							*b.distinctBudget++
+						}
+						if len(acc.distinct) >= 65536 {
+							return errArrowFixedBudget
+						}
+						if err := retainedAllocate(ctx, 1, 96); err != nil {
+							return err
+						}
+						acc.distinct[key] = true
+						acc.count++
+						if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+							m.exactDistinctValuesRetained.Add(1)
+						}
+					}
+				}
+				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+					m.exactDistinctPartials.Add(1)
+					m.exactDistinctValuesReceived.Add(n)
+				}
+				continue
+			}
 			if counts[i].IsNull(row) || n < 0 || n > int64(rows) || values[i].IsNull(row) != (n == 0 || acc.fn.Name == "COUNT") {
 				return invalid
 			}

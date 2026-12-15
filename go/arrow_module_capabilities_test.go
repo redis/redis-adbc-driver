@@ -24,6 +24,7 @@ type arrowModuleCapabilityReplies struct {
 	compact, joinAnti, joinDrop, localIntegerOR, mixedWhere, joinDateSets, decimalCohort bool
 	buildBitmap, typedGroups, missingJoinExecution                                       bool
 	wideProjections                                                                      bool
+	exactDistinct                                                                        bool
 	intRanges, positivePlan, positiveExecute, missingProjection                          bool
 	optionalLimit                                                                        int
 	calls                                                                                int
@@ -56,6 +57,8 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case arrowHashAggregateDistinctCommand:
+				present = h.exactDistinct
 			case "ARROW.HMGET.TYPED":
 				present = h.typedHash
 			case "ARROW.HASHFILTER.ANTIBITMAP":
@@ -566,13 +569,15 @@ func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 37 ||
+				if len(replies.optionalCommands) != 38 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
 					replies.optionalCommands[33] != arrowTableJoinTypedGroupsCommand ||
 					replies.optionalCommands[34] != arrowTableJoinBuildBitmapCommand ||
-					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand {
+					replies.optionalCommands[35] != arrowTableJoinJoinedEqualCommand ||
+					replies.optionalCommands[36] != "ARROW.HMGET.TYPED" ||
+					replies.optionalCommands[37] != arrowHashAggregateDistinctCommand {
 					t.Fatal("V17 disturbed the main capability order")
 				}
 				projection := !replies.missingProjection
@@ -684,9 +689,31 @@ func TestArrowModuleTypedHashIndependentAndTruncated(t *testing.T) {
 			if c.typedHash != (present && limit >= 37) {
 				t.Fatalf("typed=%t present=%t limit=%d", c.typedHash, present, limit)
 			}
-			if len(h.optionalCommands) != 37 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
+			if len(h.optionalCommands) != 38 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" {
 				t.Fatal("typed probe disturbed inventory")
 			}
+		}
+	}
+}
+
+// Main's typed HASH export and the new DISTINCT sentinel must each use their
+// own COMMAND INFO reply, including when an older module truncates the tail.
+func TestArrowModuleTypedHashAndDistinctCapabilitiesAreIndependent(t *testing.T) {
+	for mask := 0; mask < 4; mask++ {
+		for _, limit := range []int{0, 36, 37, 38, -1} {
+			t.Run(fmt.Sprintf("capabilities=%d/reply=%d", mask, limit), func(t *testing.T) {
+				c := newDirectRedisClient(nil, timeouts{})
+				h := &arrowModuleCapabilityReplies{typedHash: mask&1 != 0, exactDistinct: mask&2 != 0, optionalLimit: limit}
+				c.AddHook(h)
+				if err := checkArrowModule(t.Context(), c); err != nil {
+					t.Fatal(err)
+				}
+				wantTyped := h.typedHash && (limit < 0 || limit >= 37)
+				wantDistinct := h.exactDistinct && (limit < 0 || limit >= 38)
+				if c.typedHash != wantTyped || c.hashAggregateDistinct != wantDistinct {
+					t.Fatalf("typed=%t distinct=%t, want typed=%t distinct=%t", c.typedHash, c.hashAggregateDistinct, wantTyped, wantDistinct)
+				}
+			})
 		}
 	}
 }

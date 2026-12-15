@@ -41,6 +41,7 @@ type directRedisClient struct {
 	segmentKeyset, segmentKeyWitness, segmentPrefixAggregate, segmentRangeCount, segmentCompactKeyWitness                                                                  bool
 	hashAggregate, hashAggregateBulk, hashFilter, hashFilterBitmap                                                                                                         bool // discovered before the endpoint is handed to the store
 	hashFilterAntiBitmap                                                                                                                                                   bool
+	hashAggregateDistinct                                                                                                                                                  bool
 	segmentFactReduce, segmentProjectionWide                                                                                                                               bool
 }
 

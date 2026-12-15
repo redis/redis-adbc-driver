@@ -49,6 +49,9 @@ type arrowHashScanMetrics struct {
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
 	rollupNativeInternedGroups                                                                                 atomic.Int64
 	managedJoinBloomChecks, managedJoinBloomRejections, managedJoinBroadSemijoinRowsPruned                     atomic.Int64
+	managedJoinBlockPagesSkipped, managedJoinBlockBlocksSkipped, managedJoinBlockRowsSkipped                   atomic.Int64
+	managedJoinBlockMetadataBytes, managedJoinBlockMetadataBuilds                                              atomic.Int64
+	exactDistinctPartials, exactDistinctValuesReceived, exactDistinctValuesRetained                            atomic.Int64
 	managedJoinTypedGroupMemoHits, managedJoinNumericSlotReads                                                 atomic.Int64
 	managedJoinRangeCostFilters, managedJoinOrCostFilters, managedJoinSetPairCostPairs                         atomic.Int64
 	projectedDistinctAntiGroups                                                                                atomic.Int64
@@ -263,6 +266,14 @@ func (m *arrowHashScanMetrics) json() string {
 		"managed_join_bloom_checks":               m.managedJoinBloomChecks.Load(),
 		"managed_join_bloom_rejections":           m.managedJoinBloomRejections.Load(),
 		"managed_join_broad_semijoin_rows_pruned": m.managedJoinBroadSemijoinRowsPruned.Load(),
+		"managed_join_block_pages_skipped":        m.managedJoinBlockPagesSkipped.Load(),
+		"managed_join_block_blocks_skipped":       m.managedJoinBlockBlocksSkipped.Load(),
+		"managed_join_block_rows_skipped":         m.managedJoinBlockRowsSkipped.Load(),
+		"managed_join_block_metadata_bytes":       m.managedJoinBlockMetadataBytes.Load(),
+		"managed_join_block_metadata_builds":      m.managedJoinBlockMetadataBuilds.Load(),
+		"exact_distinct_partials":                 m.exactDistinctPartials.Load(),
+		"exact_distinct_values_received":          m.exactDistinctValuesReceived.Load(),
+		"exact_distinct_values_retained":          m.exactDistinctValuesRetained.Load(),
 
 		"managed_local_integer_or_plans":  m.managedLocalIntegerORPlans.Load(),
 		"managed_local_integer_or_groups": m.managedLocalIntegerORGroups.Load(),
