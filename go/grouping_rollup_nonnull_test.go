@@ -4,6 +4,7 @@
 package redis
 
 import (
+	"context"
 	"math"
 	"os"
 	"slices"
@@ -44,7 +45,7 @@ func TestBindProjectedNonNullRollup(t *testing.T) {
 			}
 			_, plan := deferredTestPlan(t, projectedNonNullRollupSources+sql)
 			where := plan.grouping.base.sel.Where
-			private, key, ok := bindProjectedRollupNonNull(plan.grouping, wherePlan{residual: where})
+			private, key, ok := bindProjectedRollupNonNull(context.Background(), plan.grouping, wherePlan{residual: where})
 			if ok != tc.want || ok && (private.residual != nil || !exprEqual(plan.grouping.base.sel.Where, where) ||
 				(tc.name == "second deep key") != (key == 1)) {
 				t.Fatalf("unexpected NULL exclusion: key=%d, accepted=%v, predicate=%+v", key, ok, private)
@@ -64,17 +65,17 @@ func TestBindProjectedNonNullRollupRepeatedSum(t *testing.T) {
 	}
 	wp := wherePlan{residual: gp.base.sel.Where}
 	t.Setenv("REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM", "0")
-	if _, _, ok := bindProjectedRollupNonNull(gp, wp); ok {
+	if _, _, ok := bindProjectedRollupNonNull(context.Background(), gp, wp); ok {
 		t.Fatal("repeated sums should require the shared route")
 	}
 	t.Setenv("REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM", "1")
-	if _, _, ok := bindProjectedRollupNonNull(gp, wp); !ok {
+	if _, _, ok := bindProjectedRollupNonNull(context.Background(), gp, wp); !ok {
 		t.Fatal("equivalent output and window sums should share a state")
 	}
 	query = strings.Replace(query, rank, "RANK() OVER (ORDER BY SUM(f.k) DESC)", 1)
 	_, plan = deferredTestPlan(t, projectedNonNullRollupSources+query)
 	gp = plan.grouping
-	if _, _, ok := bindProjectedRollupNonNull(gp, wherePlan{residual: gp.base.sel.Where}); ok {
+	if _, _, ok := bindProjectedRollupNonNull(context.Background(), gp, wherePlan{residual: gp.base.sel.Where}); ok {
 		t.Fatal("different input columns must retain separate accumulators")
 	}
 }

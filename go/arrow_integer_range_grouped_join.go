@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"math"
-	"os"
 	"slices"
 )
 
@@ -17,7 +16,7 @@ type arrowRangePrefixGroup struct {
 }
 
 func (e *executor) arrowIntegerRangeGroupedJoin(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	if os.Getenv("REDIS_ARROW_INTEGER_RANGE_GROUPS") != "1" || wp.none || wp.keys != nil ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_INTEGER_RANGE_GROUPS") || wp.none || wp.keys != nil ||
 		len(params) != 0 || e.outer != nil || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentJoinIntRanges ||
 		plan.meta.join == nil || len(plan.meta.join.items) < 3 ||

@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -19,7 +18,7 @@ const arrowSegmentGroupKeysMaxRows = 32 * 1024
 // Scalar IN and NOT IN depend only on the distinct values and on whether
 // the RHS contains NULL. The module returns NULL as an ordinary group key.
 func (e *executor) projectedMembershipRows(ctx context.Context, sq *Subquery) ([][]Value, bool, error) {
-	if sq.Kind != SubqueryIn || sq.rowCompare || os.Getenv("REDIS_ARROW_FILTERED_MEMBERSHIP") != "1" ||
+	if sq.Kind != SubqueryIn || sq.rowCompare || !arrowProfileOptimization(ctx, "REDIS_ARROW_FILTERED_MEMBERSHIP") ||
 		e.store == nil || !managedSegmentReadsAllowed(ctx) {
 		return nil, false, nil
 	}

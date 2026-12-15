@@ -614,10 +614,10 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			direct.segmentJoinTextAny && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_TEXT_ANY"),
 			direct.segmentJoinExpressions && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_EXPRESSIONS"),
 			direct.segmentJoinAnti && arrowReadOptimizationEnabled("REDIS_ARROW_SEGMENT_JOIN_ANTI"),
-			direct.segmentJoinLocalIntegerOR && os.Getenv("REDIS_ARROW_LOCAL_INTEGER_OR") == "1",
-			direct.segmentJoinMixedWhere && os.Getenv("REDIS_ARROW_MIXED_WHERE_ARMS") == "1",
+			direct.segmentJoinLocalIntegerOR && arrowProfileOptimization(ctx, "REDIS_ARROW_LOCAL_INTEGER_OR"),
+			direct.segmentJoinMixedWhere && arrowProfileOptimization(ctx, "REDIS_ARROW_MIXED_WHERE_ARMS"),
 			direct.segmentJoinIntRanges && ctx.Value(arrowIntRangeJoinKey{}) != nil,
-			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(), direct.mixedWherePrefixEnabled(), order)
+			direct.segmentJoinDateSets && arrowNativeDateMembershipEnabled(ctx), direct.mixedWherePrefixEnabled(), order)
 		prepare = arrowMultiJoinPlanCommand
 	} else {
 		build := 1
@@ -680,7 +680,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	var typedSum bool
 	if multi && !keysOnly && len(grouping) == 0 && plan.grouping == nil && plan.having != nil &&
 		!plan.windowed() && native == nil && compact == nil && rollup == nil {
-		typedSumResult, typedSum = nativeTypedSumType(bound, aggs, types)
+		typedSumResult, typedSum = nativeTypedSumType(ctx, bound, aggs, types)
 		if typedSum {
 			// SELECT and HAVING can own distinct AST nodes for the same SUM.
 			// Reduce the shared fixed-point input once on the native wire.
@@ -690,7 +690,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 	}
 	compactTextCount := !multi && grouping == nil && compact == nil && native == nil &&
-		ctx.Value(projectedRollupStatesKey{}) == nil && os.Getenv(compactTextJoinCountsOption) == "1" &&
+		ctx.Value(projectedRollupStatesKey{}) == nil && arrowProfileOptimization(ctx, compactTextJoinCountsOption) &&
 		bindCompactTextJoinCount(plan, bound, program, aggs)
 	if compactTextCount {
 		// Separate SELECT and HAVING calls both read the same COUNT(*).
@@ -852,7 +852,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 	capture := compactFullJoinCaptureFor(ctx, plan)
 	var typedPayload []byte
 	if capture != nil && keysOnly && prepare == arrowTableJoinExecutionCommand && direct.segmentJoinTypedGroups &&
-		os.Getenv(compactFullJoinTypedKeysOption) == "1" &&
+		arrowProfileOptimization(ctx, compactFullJoinTypedKeysOption) &&
 		compactFullJoinTypedProgram(bound, program, jp.items[choice.order[0]].view()) {
 		typed := program
 		typed.GroupKeyEncoding = arrowInt64GroupKeyEncoding
@@ -1331,7 +1331,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 			return nil, used, err
 		}
 	}
-	bound.memoPartialGroups = multi && os.Getenv("REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO") == "1"
+	bound.memoPartialGroups = multi && arrowProfileOptimization(ctx, "REDIS_ARROW_FIXED_PARTIAL_GROUP_MEMO")
 	if capture, _ := ctx.Value(projectedRollupStatesKey{}).(*projectedRollupStates); capture != nil && capture.plan == plan {
 		if capture.groupLimit > 0 {
 			bound.groupLimit = min(max(arrowFixedGroupLimit, bound.groupLimit), capture.groupLimit)
@@ -1385,7 +1385,7 @@ func (e *executor) arrowSegmentTableJoinGroups(ctx context.Context, plan *select
 		}
 	}
 	if multi && !keysOnly && len(grouping) == 0 && plan.grouping == nil && !plan.windowed() &&
-		native == nil && compact == nil && os.Getenv(nativeGroupedDecimalSumOption) == "1" {
+		native == nil && compact == nil && arrowProfileOptimization(ctx, nativeGroupedDecimalSumOption) {
 		if result, eligible := nativeGroupedDecimalSumType(bound, aggs, types); eligible {
 			var finish *nativeGroupedDecimalTopK
 			if windowRows != nil && e.retained == nil && ctx.Value(retainedAllocationKey{}) == nil &&

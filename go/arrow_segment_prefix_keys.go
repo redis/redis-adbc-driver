@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"io"
 	"math/bits"
-	"os"
 	"slices"
 	"strings"
 
@@ -96,7 +95,7 @@ func mergeArrowSegmentPrefixKeysReply(in io.Reader, present []byte, prefixes, ro
 // the exact matching keys from the projected segments. The other set
 // operand, type coercion and duplicate rules stay in the normal executor.
 func (e *executor) segmentPrefixKeyRows(ctx context.Context, plan *selectPlan, params []Value) ([][]Value, bool, error) {
-	if os.Getenv(arrowSegmentPrefixKeysOption) != "1" || len(params) != 0 || e.store == nil || e.gpuRequested ||
+	if !arrowProfileOptimization(ctx, arrowSegmentPrefixKeysOption) || len(params) != 0 || e.store == nil || e.gpuRequested ||
 		e.store.flexEnabled() || !managedSegmentReadsAllowed(ctx) {
 		return nil, false, nil
 	}

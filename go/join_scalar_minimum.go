@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"slices"
 	"strings"
 )
@@ -209,7 +208,7 @@ func joinedMinimumOuterPredicate(term Expr, types map[string]ColType) bool {
 // can duplicate a key's matches or remove the whole key, but cannot remove a
 // subset of its inner rows. MIN is unchanged by that duplication.
 func (e *executor) reuseJoinedScalarMinimum(ctx context.Context, jp *joinPlan, residual Expr, rows []map[string]Value, env *evalEnv) *Subquery {
-	if os.Getenv(reuseJoinedScalarMinimumOption) != "1" || jp == nil || len(rows) == 0 || len(rows) > reuseJoinedScalarMinimumRows {
+	if !arrowProfileOptimization(ctx, reuseJoinedScalarMinimumOption) || jp == nil || len(rows) == 0 || len(rows) > reuseJoinedScalarMinimumRows {
 		return nil
 	}
 	b := e.bindJoinedScalarMinimum(ctx, jp, residual, env.types)

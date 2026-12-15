@@ -148,6 +148,8 @@ type arrowProjectionColumn struct {
 	values    []arrowProjectionCell
 	stringIDs map[string]int
 	strings   []string
+	textBytes int
+	textWidth int
 }
 
 type arrowProjectionCell struct {
@@ -176,13 +178,37 @@ func (c *arrowProjectionColumn) stringCell(text string) (arrowProjectionCell, bo
 	return arrowProjectionCell{value: decimal128.FromI64(int64(id)), valid: true}, true
 }
 
+// Small dictionaries keep their dictionary IDs across the ingest. When a
+// column outgrows that dictionary, retain its values for per-page encoding.
+// Previously captured IDs stay valid in both modes.
+func (c *arrowProjectionColumn) automaticStringCell(text string, budget int) (arrowProjectionCell, bool) {
+	if id, ok := c.stringIDs[text]; ok {
+		return arrowProjectionCell{value: decimal128.FromI64(int64(id)), valid: true}, true
+	}
+	if len(text) > arrowSegmentWideStringBytes || !utf8.ValidString(text) ||
+		c.textBytes+len(text)+16 > budget {
+		return arrowProjectionCell{}, false
+	}
+	c.wideText = c.wideText || len(c.strings) >= arrowSegmentStringValues || len(text) > arrowSegmentStringBytes
+	id := len(c.strings)
+	if !c.wideText {
+		c.stringIDs[text] = id
+	}
+	c.strings = append(c.strings, text)
+	c.textBytes += len(text) + 16
+	c.textWidth = max(c.textWidth, len(text))
+	return arrowProjectionCell{value: decimal128.FromI64(int64(id)), valid: true}, true
+}
+
 func (p *arrowProjectionBuffer) capture(rows [][]Value) {
 	if p.rows < 0 {
 		return
 	}
 	limit := arrowManagedSegmentPages * p.pageRows
+	var textBudget int
 	if p.automatic {
-		limit = min(limit, automaticArrowProjectionBytes/(24*len(p.columns)+8))
+		limit = min(limit, (automaticArrowProjectionBytes*3/4)/(24*len(p.columns)+8))
+		textBudget = automaticArrowProjectionBytes / (4 * len(p.columns))
 	}
 	if p.rows+len(rows) > limit {
 		p.rows = -1
@@ -201,7 +227,11 @@ func (p *arrowProjectionBuffer) capture(rows [][]Value) {
 				switch column.meta.Type.Kind {
 				case KindString:
 					var ok bool
-					cell, ok = column.stringCell(v.S)
+					if p.automatic {
+						cell, ok = column.automaticStringCell(v.S, textBudget)
+					} else {
+						cell, ok = column.stringCell(v.S)
+					}
 					if !ok {
 						if !p.automatic {
 							p.rows, p.columns = -1, nil
@@ -411,8 +441,7 @@ func (s *store) buildArrowSegmentProjection(ctx context.Context, meta *tableMeta
 	return s.sealArrowProjection(ctx, meta, buffer)
 }
 
-// Compute the same conservative IPC envelope as explicit publication, using
-// the actual compact dictionaries instead of reserving their maximum sizes.
+// Use actual compact dictionary sizes and a per-row bound for wide text.
 func (p *arrowProjectionBuffer) automaticPageRows() int {
 	rowBytes, headerBytes := 0, 8192
 	for _, column := range p.columns {
@@ -420,8 +449,12 @@ func (p *arrowProjectionBuffer) automaticPageRows() int {
 		case KindString:
 			rowBytes += 5
 			headerBytes += 128
-			for _, entry := range column.strings {
-				headerBytes += len(entry) + 4
+			if column.wideText {
+				rowBytes += column.textWidth + 4
+			} else {
+				for _, entry := range column.strings {
+					headerBytes += len(entry) + 4
+				}
 			}
 		case KindDecimal:
 			rowBytes += 17

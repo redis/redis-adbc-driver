@@ -569,6 +569,43 @@ func TestArrowHashFilterHandleSendsOneBoundedPageAtATime(t *testing.T) {
 	}
 }
 
+func TestAutomaticArrowHashFilterCanFallBackOnCommandRefusal(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	ctx = context.WithValue(ctx, automaticArrowComputeKey{}, true)
+	client, server := net.Pipe()
+	defer server.Close()
+	defer client.Close()
+	wire := &arrowSearchWire{Conn: client, reader: bufio.NewReader(client), writer: bufio.NewWriter(client)}
+	wire.watch(ctx)
+	conn := &connectionImpl{store: &store{}}
+	t.Cleanup(conn.arrowSearchPool.close)
+	if _, err := conn.arrowSearchPool.acquire(ctx); err != nil {
+		t.Fatal(err)
+	}
+	conn.arrowSearchPool.release(wire, true)
+	requests := []arrowHashRequest{{args: []string{"ARROW.HASHFILTER", "fields", "plan", "row"}, positions: []int{0}}}
+	done := make(chan error, 1)
+	go func() {
+		args, err := readRESPArray(bufio.NewReader(server))
+		if err == nil && !slices.Equal(args, requests[0].args) {
+			err = fmt.Errorf("unexpected filter request: %q", args)
+		}
+		if err == nil {
+			_, err = io.WriteString(server, "-NOPERM this user has no access to ARROW.HASHFILTER\r\n")
+		}
+		done <- err
+	}()
+	scan := &arrowHashFilterScan{conn: conn, fields: []string{"value"}}
+	out := make([][]any, 1)
+	if err := scan.fetchBatch(ctx, requests, []string{"row"}, out); err != errArrowComputeUnavailable || out[0] != nil {
+		t.Fatalf("an optional refusal must leave the page available for fallback: %v, %v", out, err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func BenchmarkArrowHashColumnInput(b *testing.B) {
 	const fields = 8
 	const rows = arrowHashScanRows

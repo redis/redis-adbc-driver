@@ -103,7 +103,7 @@ func TestCompactProjectedDistinctAntiWaves(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			metrics := &arrowHashScanMetrics{}
 			ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
-			capture := bindCompactDistinctAnti(plan, groups, supplier, tc.blocked, count)
+			capture := bindCompactDistinctAnti(context.Background(), plan, groups, supplier, tc.blocked, count)
 			result, used, err := capture.run(ctx, plan, bound, native, waveRead)
 			if err != nil || !used {
 				t.Fatalf("prepared read declined: %v", err)
@@ -122,7 +122,7 @@ func TestCompactProjectedDistinctAntiWaves(t *testing.T) {
 
 	metrics := &arrowHashScanMetrics{}
 	ctx := context.WithValue(t.Context(), arrowHashScanMetricsKey{}, metrics)
-	capture := bindCompactDistinctAnti(plan, groups, supplier, nil, count)
+	capture := bindCompactDistinctAnti(context.Background(), plan, groups, supplier, nil, count)
 	result, used, err := capture.run(ctx, plan, bound, native, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		if err := consume(waves[0], 10); err != nil {
 			return true, err
@@ -158,7 +158,7 @@ func TestCompactProjectedDistinctAntiRawBudgetIncludesBlockedTuples(t *testing.T
 		tuples[i] = [4]Value{stringValue("B"), stringValue("T"), intValue(typeInt64, 1), intValue(typeInt64, key)}
 	}
 	batch := compactDistinctAntiTestBatch(t, tuples, 1, true)
-	capture := bindCompactDistinctAnti(plan, groups, supplier, blocked, &Func{Name: "COUNT", Distinct: true})
+	capture := bindCompactDistinctAnti(context.Background(), plan, groups, supplier, blocked, &Func{Name: "COUNT", Distinct: true})
 	result, used, err := capture.run(t.Context(), plan, bound, native, func(consume func(arrow.RecordBatch, int) error) (bool, error) {
 		return true, consume(batch, len(tuples))
 	})

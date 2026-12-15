@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"strings"
 )
 
@@ -152,7 +151,7 @@ func (e *executor) bindJoinedScalarAverage(ctx context.Context, jp *joinPlan, re
 // its original residual and aggregates the original joined rows.
 func (e *executor) reuseJoinedScalarAverage(ctx context.Context, jp *joinPlan, residual Expr, rows []map[string]Value, env *evalEnv) *Subquery {
 	if jp == nil || len(rows) == 0 || len(rows) > reuseJoinedScalarAverageRows ||
-		os.Getenv(reuseJoinedScalarAverageOption) != "1" {
+		!arrowProfileOptimization(ctx, reuseJoinedScalarAverageOption) {
 		return nil
 	}
 	b := e.bindJoinedScalarAverage(ctx, jp, residual, env.types)

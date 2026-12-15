@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"errors"
-	"os"
 	"strconv"
 
 	"github.com/apache/arrow-adbc/go/adbc"
@@ -21,7 +20,7 @@ type compactFullJoinArmsKey struct{}
 type compactFullJoinCaptureKey struct{}
 
 func (e *executor) markCompactFullJoinArms(ctx context.Context, sel *SelectStmt) context.Context {
-	if os.Getenv(compactFullJoinSetsOption) != "1" || e.planOnly || e.gpuRequested || e.retained != nil ||
+	if !arrowProfileOptimization(ctx, compactFullJoinSetsOption) || e.planOnly || e.gpuRequested || e.retained != nil ||
 		ctx.Value(retainedAllocationKey{}) != nil || !e.managedSegmentStarAvailable(ctx) ||
 		len(sel.With) == 0 || sel.Where != nil || sel.Having != nil || sel.Qualify != nil ||
 		len(sel.GroupBy) != 0 || len(sel.GroupingSets) != 0 || len(sel.Windows) != 0 || len(sel.Items) == 0 || len(sel.Items) > 8 ||
@@ -308,7 +307,7 @@ func compactFullJoinCounts(ctx context.Context, sets [2]*compactFullJoinSet, slo
 		return counts, err
 	}
 	probe := 0
-	if os.Getenv(compactFullJoinSmallerProbeOption) == "1" && len(sets[1].order) < len(sets[0].order) {
+	if arrowProfileOptimization(ctx, compactFullJoinSmallerProbeOption) && len(sets[1].order) < len(sets[0].order) {
 		probe = 1
 	}
 	lookup := sets[1-probe].keys

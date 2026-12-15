@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"maps"
-	"os"
 )
 
 const projectedExistsDemandOption = "REDIS_ARROW_PROJECTED_EXISTS_INPUT_DEMAND"
@@ -83,7 +82,7 @@ func combineJoinedExistsDemands(op string, left, right joinedExistsDemand) joine
 }
 
 func (e *executor) withProjectedJoinedExistsDemand(ctx context.Context, meta *tableMeta, residual Expr) context.Context {
-	if os.Getenv(projectedExistsDemandOption) != "1" || !e.arrowFilterAvailable(ctx) || !containsSubquery(residual) {
+	if !arrowProfileOptimization(ctx, projectedExistsDemandOption) || !e.arrowFilterAvailable(ctx) || !containsSubquery(residual) {
 		return ctx
 	}
 	probes := semiProbeSubqueries(residual)

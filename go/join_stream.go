@@ -8,7 +8,6 @@ import (
 	"github.com/apache/arrow-adbc/go/adbc"
 	"maps"
 	"math"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -594,7 +593,7 @@ func (e *executor) streamJoinPrepared(ctx context.Context, jp *joinPlan, reqNeed
 	if !ok {
 		return false, nil
 	}
-	if prepared != nil && os.Getenv("REDIS_ARROW_PREFLIGHT_COMPOSITE_STAR_KEYS") == "1" &&
+	if prepared != nil && arrowProfileOptimization(ctx, "REDIS_ARROW_PREFLIGHT_COMPOSITE_STAR_KEYS") &&
 		slices.ContainsFunc(shape.dims, func(dim starDimension) bool { return len(dim.factCols) > arrowStarMaxKeyColumns }) {
 		// The prepared star protocol cannot represent this key. Preserve
 		// the normal streaming join without preparing its dimensions twice.

@@ -74,12 +74,12 @@ func TestNativeTypedSumSharesRepeatedHavingAggregate(t *testing.T) {
 		types:  []arrowFixedShape{{kind: KindDecimal, scale: typ.Scale}, {kind: KindDecimal, scale: typ.Scale}},
 		spec:   arrowFixedPlan{Reductions: []arrowFixedReduction{{Op: "sum"}, {Op: "sum"}}},
 	}
-	if result, ok := nativeTypedSumType(bound, aggs, plan.meta.types()); !ok || result != typ {
+	if result, ok := nativeTypedSumType(context.Background(), bound, aggs, plan.meta.types()); !ok || result != typ {
 		t.Fatalf("repeated exact SUM declined: %v", result)
 	}
 	different := *aggs[1]
 	different.Args = []Expr{&ColumnRef{Name: "cost"}}
-	if _, ok := nativeTypedSumType(bound, []*Func{aggs[0], &different}, plan.meta.types()); ok {
+	if _, ok := nativeTypedSumType(context.Background(), bound, []*Func{aggs[0], &different}, plan.meta.types()); ok {
 		t.Fatal("different SUM operands were merged")
 	}
 	stage := bound

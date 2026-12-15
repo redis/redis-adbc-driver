@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"slices"
 )
 
@@ -75,7 +74,7 @@ func bindArrowDisjointGroupBranches(plan *selectPlan, wp wherePlan, env *evalEnv
 }
 
 func (e *executor) arrowDisjointGroupBranches(ctx context.Context, plan *selectPlan, wp wherePlan, aggs []*Func, params []Value) ([]aggGroup, bool, error) {
-	if os.Getenv("REDIS_ARROW_DISJOINT_GROUP_BRANCHES") != "1" || !e.managedSegmentStarAvailable(ctx) {
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_DISJOINT_GROUP_BRANCHES") || !e.managedSegmentStarAvailable(ctx) {
 		return nil, false, nil
 	}
 	branches := bindArrowDisjointGroupBranches(plan, wp, e.newEnv(ctx, plan.meta.types(), params))

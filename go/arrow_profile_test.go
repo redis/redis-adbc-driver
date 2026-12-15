@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -41,7 +42,17 @@ func TestArrowProfileProjectsEligibleManagedColumns(t *testing.T) {
 		{intValue(typeInt64, 1), stringValue("short"), intValue(typeInt64, 11), nullValue(typeInt64)},
 		{intValue(typeInt64, 2), stringValue(strings.Repeat("a", arrowSegmentStringBytes+1)), intValue(typeInt64, 12), nullValue(typeInt64)},
 	})
-	if got := fields(); !reflect.DeepEqual(got, []string{"sale_date", "id"}) || projection.rows != 2 ||
+	if got := fields(); len(got) != 3 || !projection.columns[2].wideText ||
+		projection.columns[2].strings[projection.columns[2].values[0].value.LowBits()] != "short" {
+		t.Fatalf("wide text must preserve previously captured values: %v", got)
+	}
+	if encoded, _, err := projection.encodePage(projection.schema(), []int{1, 0}); err != nil || len(encoded) == 0 {
+		t.Fatalf("encode widened text: %v", err)
+	}
+	projection.capture([][]Value{
+		{intValue(typeInt64, 3), stringValue(strings.Repeat("a", arrowSegmentWideStringBytes+1)), intValue(typeInt64, 13), nullValue(typeInt64)},
+	})
+	if got := fields(); !reflect.DeepEqual(got, []string{"sale_date", "id"}) || projection.rows != 3 ||
 		projection.projection.Strings["label"] || projection.automaticPageRows() <= 0 {
 		t.Fatalf("oversized text damaged the eligible projection: %v / %d", got, projection.rows)
 	}
@@ -50,7 +61,15 @@ func TestArrowProfileProjectsEligibleManagedColumns(t *testing.T) {
 	if err != nil || dim == nil || len(dim.columns) != 2 {
 		t.Fatalf("expected a key and text projection for the dimension: %v, %v", dim, err)
 	}
-	dim.capture([][]Value{{intValue(typeInt64, 1), stringValue(strings.Repeat("a", arrowSegmentStringBytes+1))}})
+	var batch [][]Value
+	for i := range arrowSegmentStringValues + 5 {
+		batch = append(batch, []Value{intValue(typeInt64, int64(i)), stringValue(strconv.Itoa(i))})
+	}
+	dim.capture(batch)
+	if dim.rows != len(batch) || !dim.columns[1].wideText {
+		t.Fatal("high-cardinality text must remain projected")
+	}
+	dim.capture([][]Value{{intValue(typeInt64, 1), stringValue(strings.Repeat("a", arrowSegmentWideStringBytes+1))}})
 	if dim.rows >= 0 {
 		t.Fatal("projection must be abandoned when its only non-key field is omitted")
 	}
@@ -78,6 +97,26 @@ func TestArrowProfileOptionalComputeRefusal(t *testing.T) {
 		optionalArrowComputeRefusal(errors.New("NOPERM unclassified error")) ||
 		optionalArrowComputeRefusal(arrowSearchServerError("ERR corrupt input")) {
 		t.Fatal("only definite native module refusals should opt out of automatic compute")
+	}
+}
+
+func TestArrowProfileOptimizationRespectsOverrides(t *testing.T) {
+	const option = "REDIS_ARROW_MIXED_WHERE_ARMS"
+	standard := context.Background()
+	fastest := context.WithValue(standard, fastestArrowOptimizationsKey{}, true)
+	for _, test := range []struct {
+		override          string
+		standard, fastest bool
+	}{
+		{"", false, true},
+		{"0", false, false},
+		{"1", true, true},
+	} {
+		t.Setenv(option, test.override)
+		if arrowProfileOptimization(standard, option) != test.standard ||
+			arrowProfileOptimization(fastest, option) != test.fastest {
+			t.Fatalf("unexpected profile behavior with %s=%q", option, test.override)
+		}
 	}
 }
 

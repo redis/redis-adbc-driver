@@ -6,7 +6,6 @@ package redis
 import (
 	"container/heap"
 	"context"
-	"os"
 	"sort"
 )
 
@@ -28,7 +27,7 @@ type rankDemand struct {
 // place. The exact SELECT pointer keeps the demand out of nested sources.
 func (e *executor) derivedRankDemand(ctx context.Context, sel *SelectStmt) context.Context {
 	if sel.FromSelect == nil || len(sel.Joins) != 0 || sel.FromLateral || sel.FromColumns != nil ||
-		os.Getenv(boundedWindowRankOption) != "1" || e.planOnly || e.retained != nil || e.gpuRequested ||
+		!arrowProfileOptimization(ctx, boundedWindowRankOption) || e.planOnly || e.retained != nil || e.gpuRequested ||
 		ctx.Value(retainedAllocationKey{}) != nil {
 		return ctx
 	}

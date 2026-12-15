@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 )
 
 // An EXISTS with one integer correlation key only needs to know which keys
@@ -37,7 +36,7 @@ func (e *executor) buildProjectedJoinedSemiKeys(ctx context.Context, sq *Subquer
 		return false
 	}
 	var keys map[int64]struct{}
-	if os.Getenv(projectedExistsDemandOption) == "1" {
+	if arrowProfileOptimization(ctx, projectedExistsDemandOption) {
 		keys = make(map[int64]struct{}, len(groups))
 	}
 	builder := newSemiBuilder(e, sq, result)

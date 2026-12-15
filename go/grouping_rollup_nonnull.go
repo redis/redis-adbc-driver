@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 )
 
 const projectedRepeatedRollupFactProbeOption = "REDIS_ARROW_PREFIX_ROLLUP_FACT_PROBE"
@@ -39,8 +38,8 @@ func canShareProjectedRollupSum(gp *groupingPlan, wp wherePlan) bool {
 // text key's IS NOT NULL after the deepest reduction, since every row
 // in that group has the same nullness. Keep the public predicate intact
 // and move only this term for the private native scan.
-func bindProjectedRollupNonNull(gp *groupingPlan, wp wherePlan) (wherePlan, int, bool) {
-	if len(gp.aggs) > 1 && os.Getenv("REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM") != "1" ||
+func bindProjectedRollupNonNull(ctx context.Context, gp *groupingPlan, wp wherePlan) (wherePlan, int, bool) {
+	if len(gp.aggs) > 1 && !arrowProfileOptimization(ctx, "REDIS_ARROW_PREFIX_ROLLUP_REUSE_SUM") ||
 		!canShareProjectedRollupSum(gp, wp) {
 		return wherePlan{}, 0, false
 	}
@@ -73,7 +72,7 @@ func bindProjectedRollupNonNull(gp *groupingPlan, wp wherePlan) (wherePlan, int,
 func (e *executor) reduceProjectedPrefixRollupNonNull(ctx context.Context, gp *groupingPlan, wp wherePlan,
 	params []Value,
 ) ([]map[string]Value, bool, error) {
-	private, exclusion, ok := bindProjectedRollupNonNull(gp, wp)
+	private, exclusion, ok := bindProjectedRollupNonNull(ctx, gp, wp)
 	if !ok {
 		return nil, false, nil
 	}
@@ -91,7 +90,7 @@ func (e *executor) reduceProjectedPrefixRollupSharedSum(ctx context.Context, gp 
 	if exclusion >= 0 {
 		plan.sel.Where = wp.residual
 	}
-	factProbe := exclusion < 0 && len(gp.aggs) > 1 && os.Getenv(projectedRepeatedRollupFactProbeOption) == "1"
+	factProbe := exclusion < 0 && len(gp.aggs) > 1 && arrowProfileOptimization(ctx, projectedRepeatedRollupFactProbeOption)
 	partials, used, err := e.readProjectedRollupStates(ctx, plan, wp, gp.aggs[0].fn, params, factProbe)
 	if !used || err != nil {
 		return nil, used, err

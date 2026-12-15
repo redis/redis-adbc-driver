@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"math"
-	"os"
 	"slices"
 	"strings"
 )
@@ -23,7 +22,7 @@ type arrowCandidateKeyCountJoin struct {
 }
 
 func (e *executor) arrowCandidateKeyCountRows(ctx context.Context, plan *selectPlan, wp wherePlan, params []Value) ([]map[string]Value, bool, error) {
-	if plan.meta == nil || plan.meta.join == nil || os.Getenv("REDIS_ARROW_CANDIDATE_KEY_COUNT_JOIN") != "1" ||
+	if plan.meta == nil || plan.meta.join == nil || !arrowProfileOptimization(ctx, "REDIS_ARROW_CANDIDATE_KEY_COUNT_JOIN") ||
 		wp.none || wp.keys != nil || len(params) != 0 || e.outer != nil ||
 		!e.managedSegmentStarAvailable(ctx) || !e.store.client.(*directRedisClient).segmentRangeCount {
 		return nil, false, nil

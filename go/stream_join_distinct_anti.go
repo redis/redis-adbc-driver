@@ -6,7 +6,6 @@ package redis
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 )
@@ -115,7 +114,7 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 
 	where := andAll(terms)
 	projection := e.projectedDistinctAntiPlan(ctx, plan, key, columns)
-	if compact := bindCompactDistinctAnti(projection, columns, key, blocked, count); compact != nil {
+	if compact := bindCompactDistinctAnti(ctx, projection, columns, key, blocked, count); compact != nil {
 		if finish, _ := ctx.Value(compactDistinctAntiFinishKey{}).(*compactDistinctAntiFinish); finish != nil && finish.plan == plan {
 			compact.finish = finish
 		}
@@ -213,7 +212,7 @@ func (e *executor) streamJoinedDistinctAnti(ctx context.Context, plan *selectPla
 // The grouped native join can return a single tuple per distinct supplier
 // and group. The driver keeps the ordinary NULL-aware NOT IN and COUNT rules.
 func (e *executor) projectedDistinctAntiPlan(ctx context.Context, plan *selectPlan, key columnMeta, columns []columnMeta) *selectPlan {
-	if os.Getenv("REDIS_ARROW_PROJECTED_DISTINCT_ANTI") != "1" || len(columns) > 3 ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_PROJECTED_DISTINCT_ANTI") || len(columns) > 3 ||
 		len(plan.meta.join.items) != 2 || !e.managedSegmentStarAvailable(ctx) ||
 		!e.store.client.(*directRedisClient).segmentJoinIntegerSets ||
 		slices.ContainsFunc(columns, func(col columnMeta) bool { return col.Name == key.Name }) {

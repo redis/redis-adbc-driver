@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"strings"
 )
 
@@ -19,7 +18,7 @@ func (e *executor) arrowSingletonCrossGroupedJoin(ctx context.Context, plan *sel
 	if !ok {
 		return nil, false, nil
 	}
-	if os.Getenv("REDIS_ARROW_EXPANDED_SINGLETON_GROUPS") == "1" {
+	if arrowProfileOptimization(ctx, "REDIS_ARROW_EXPANDED_SINGLETON_GROUPS") {
 		ctx = context.WithValue(ctx, expandedSingletonGroupsKey{}, true)
 	}
 	groups, used, err := e.arrowSegmentTableJoin(ctx, lower, wp, calls, params)

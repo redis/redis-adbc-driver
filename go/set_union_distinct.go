@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 )
 
 const maxSharedUnionDistinctLeaves = 8
@@ -67,7 +66,7 @@ func (e *executor) runSharedUnionDistinct(ctx context.Context, root *selectPlan,
 		return nil
 	}
 	var proof projectedUnionConstant
-	projected := os.Getenv("REDIS_ARROW_PROJECTED_UNION_OPERANDS") == "1"
+	projected := arrowProfileOptimization(ctx, "REDIS_ARROW_PROJECTED_UNION_OPERANDS")
 	for _, leaf := range leaves {
 		if projected {
 			rows, used, err := e.projectedUnionOperandRows(ctx, leaf, params, &proof)

@@ -782,8 +782,12 @@ func (s *statementImpl) run(ctx context.Context, stream bool) (result execResult
 			ctx = withSegmentFusion(ctx)
 		}
 		_, pointKey := simplePointSelect(parsed[0].Stmt)
-		automatic := !s.arrowComputeSet && pointKey == "" && s.conn.directArrowBackend() &&
+		fastest := (!s.arrowComputeSet || s.arrowCompute) && pointKey == "" && s.conn.directArrowBackend() &&
 			s.conn.rbac == nil && s.conn.store.fastestArrowProfile()
+		if fastest {
+			ctx = context.WithValue(ctx, fastestArrowOptimizationsKey{}, true)
+		}
+		automatic := fastest && !s.arrowComputeSet
 		if automatic {
 			ctx = context.WithValue(ctx, automaticArrowComputeKey{}, true)
 		}

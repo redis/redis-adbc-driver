@@ -5,7 +5,6 @@ package redis
 
 import (
 	"context"
-	"os"
 	"slices"
 )
 
@@ -46,7 +45,7 @@ type decimalCohort struct {
 }
 
 func (e *executor) decimalCohortContext(ctx context.Context, items []JoinClause) context.Context {
-	if os.Getenv("REDIS_ARROW_DERIVED_DECIMAL_COHORT") != "1" || e.planOnly || e.store == nil ||
+	if !arrowProfileOptimization(ctx, "REDIS_ARROW_DERIVED_DECIMAL_COHORT") || e.planOnly || e.store == nil ||
 		len(e.params) != 0 || len(e.paramTypes) != 0 || len(items) < 3 || len(items) > 8 ||
 		!managedSegmentReadsAllowed(ctx) {
 		return ctx

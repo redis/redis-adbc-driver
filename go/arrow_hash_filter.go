@@ -48,9 +48,7 @@ type arrowFactFilter struct {
 }
 
 func (e *executor) arrowFilterAvailable(ctx context.Context) bool {
-	// HASHFILTER can be part of a streamed join scan. The ordinary
-	// managed candidate path remains available without explicit compute.
-	return ctx.Value(arrowComputeKey{}) != nil && !automaticArrowCompute(ctx) && e.arrowHashFilterSupported(ctx)
+	return ctx.Value(arrowComputeKey{}) != nil && e.arrowHashFilterSupported(ctx)
 }
 
 func (e *executor) arrowIndexCandidatesAvailable(ctx context.Context) bool {
@@ -366,6 +364,9 @@ func (s *arrowHashFilterScan) fetchBatch(ctx context.Context, requests []arrowHa
 	for i, reply := range replies {
 		positions := requests[i].positions
 		if reply.err != nil {
+			if automaticArrowCompute(ctx) && ctx.Err() == nil && optionalArrowComputeRefusal(reply.err) {
+				return errArrowComputeUnavailable
+			}
 			reason := reply.err.Error()
 			if strings.HasPrefix(requests[i].args[2], "@") &&
 				(reason == "ERR Arrow filter plan handle missing" || reason == "ERR invalid Arrow HASH filter") {
