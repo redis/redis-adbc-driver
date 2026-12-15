@@ -680,11 +680,18 @@ func (s *store) sealArrowProjection(ctx context.Context, meta *tableMeta, buffer
 		if n != len(page) {
 			return errorf(adbc.StatusInvalidData, "native Arrow segment row count mismatch")
 		}
+		// Insertion pages are never range-pruned or reduced. Their per-field
+		// bounds would only enlarge every snapshot descriptor/read.
+		if buffer.insertion {
+			bounds = arrowSegmentBounds{Rows: len(page)}
+		}
 		bounds.IPCBytes = len(payload)
 		projection.Pages = append(projection.Pages, bounds)
 	}
-	if err := buffer.collectCostStats(ctx); err != nil {
-		return err
+	if !buffer.insertion {
+		if err := buffer.collectCostStats(ctx); err != nil {
+			return err
+		}
 	}
 	if sorted != nil {
 		sorted.Scan = projection
