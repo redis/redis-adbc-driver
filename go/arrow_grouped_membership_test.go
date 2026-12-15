@@ -63,7 +63,7 @@ func TestArrowNativeGroupMembershipPredicate(t *testing.T) {
 			if ok != (tc.want != nil) || !slices.Equal(got, tc.want) {
 				t.Fatalf("bound=%v values=%q want %q", ok, got, tc.want)
 			}
-			if ok && (key.field() != "k" || filter.field() != "category") {
+			if ok && (key.field() != "d.k" || filter.field() != "d.category") {
 				t.Fatalf("incorrect physical RHS fields %q, %q", key.field(), filter.field())
 			}
 		})
