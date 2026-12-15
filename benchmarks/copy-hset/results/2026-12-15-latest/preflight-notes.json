@@ -1,0 +1,5 @@
+{
+  "setup_only_postgresql_matrix_refusal": "Nonempty table left by successful smoke; refused before timing and before journal creation. Task-owned fixture cleared, failed unit reset, then full matrix started.",
+  "timed_trials_retried": 0,
+  "production_source_patches": false
+}

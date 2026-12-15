@@ -1,0 +1,1990 @@
+{
+  "engine": "postgresql",
+  "complete": true,
+  "rows": 10000,
+  "columns": 105,
+  "started_utc": "2026-12-15T20:05:28.511505+00:00",
+  "source_pins": {
+    "driver": "d586b4c61fad57ddb1ea8ce25f7bfae87f8caf71",
+    "module": "8d72f55f7adb5bc136fcf79504f0cbdc1ca7f1c6"
+  },
+  "source_sha256": {
+    "merged.py": "7d9ec929423d7ad55b91eab3b1e97b47023b28d5fe7ad722e21a9fc12ec14ae6",
+    "benchmark.py": "409aaa67084c9720b0f9a39aa0fe0e6e255aff4c6f965f8880461c449a42fdeb"
+  },
+  "fixture_sha256": "80861067806888dacc229e8c306b567b03c8acc75ee96150a40dcbe9acfb907b",
+  "transport": "Verified CA/hostname TLS over Linux loopback via Docker published port",
+  "resources": {
+    "server_cpu_set": "0-3",
+    "server_memory_gib": 16,
+    "client_cpu_set": "4-7",
+    "client_memory_gib": 4,
+    "swap": false,
+    "server_image": "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+  },
+  "driver_profile": "fastest",
+  "driver_flex": false,
+  "arrow_insert_batch_rows": "auto",
+  "packages": {
+    "psycopg": "3.3.9",
+    "redis": "8.2.0",
+    "hiredis": "3.5.0",
+    "pyarrow": "26.0.1",
+    "adbc-driver-manager": "1.13.0"
+  },
+  "scope": "Typed inputs/binding and setup excluded; client encoding/submission through durable acknowledgment; independent count/visibility separately; exact validation excluded",
+  "preflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "trials": [
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 1.951900618,
+      "ready_seconds": 1.957333751,
+      "visibility_seconds": 0.005433133,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.046791118,
+      "ready_seconds": 2.050827255,
+      "visibility_seconds": 0.004036137,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.099191744,
+      "ready_seconds": 2.103378278,
+      "visibility_seconds": 0.004186534,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.336761342,
+      "ready_seconds": 2.340846794,
+      "visibility_seconds": 0.004085452,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.239752651,
+      "ready_seconds": 2.243770797,
+      "visibility_seconds": 0.004018146,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": -1,
+      "warmup": true,
+      "ack_seconds": 2.093746182,
+      "ready_seconds": 2.097971631,
+      "visibility_seconds": 0.004225449,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.252021012,
+      "ready_seconds": 2.256087088,
+      "visibility_seconds": 0.004066076,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.108275685,
+      "ready_seconds": 2.112243645,
+      "visibility_seconds": 0.00396796,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.028343873,
+      "ready_seconds": 2.032315978,
+      "visibility_seconds": 0.003972105,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 1.943449847,
+      "ready_seconds": 1.947532182,
+      "visibility_seconds": 0.004082335,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.097080472,
+      "ready_seconds": 2.101084085,
+      "visibility_seconds": 0.004003613,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.324526237,
+      "ready_seconds": 2.328614402,
+      "visibility_seconds": 0.004088165,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.266271215,
+      "ready_seconds": 2.270265544,
+      "visibility_seconds": 0.003994329,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.130283634,
+      "ready_seconds": 2.134246579,
+      "visibility_seconds": 0.003962945,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 1.956806838,
+      "ready_seconds": 1.960772181,
+      "visibility_seconds": 0.003965343,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.066059533,
+      "ready_seconds": 2.070080061,
+      "visibility_seconds": 0.004020528,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.334355548,
+      "ready_seconds": 2.338329566,
+      "visibility_seconds": 0.003974018,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 1,
+      "warmup": false,
+      "ack_seconds": 2.046194875,
+      "ready_seconds": 2.050197092,
+      "visibility_seconds": 0.004002217,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.288152645,
+      "ready_seconds": 2.292069534,
+      "visibility_seconds": 0.003916889,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.12642077,
+      "ready_seconds": 2.130673159,
+      "visibility_seconds": 0.004252389,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.046628544,
+      "ready_seconds": 2.050674969,
+      "visibility_seconds": 0.004046425,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.002759786,
+      "ready_seconds": 2.006786342,
+      "visibility_seconds": 0.004026556,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.338796886,
+      "ready_seconds": 2.34286713,
+      "visibility_seconds": 0.004070244,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 2,
+      "warmup": false,
+      "ack_seconds": 2.035103884,
+      "ready_seconds": 2.039180405,
+      "visibility_seconds": 0.004076521,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.122345109,
+      "ready_seconds": 2.126383731,
+      "visibility_seconds": 0.004038622,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.26375902,
+      "ready_seconds": 2.267802348,
+      "visibility_seconds": 0.004043328,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 1.944982471,
+      "ready_seconds": 1.949003399,
+      "visibility_seconds": 0.004020928,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.387857147,
+      "ready_seconds": 2.391913501,
+      "visibility_seconds": 0.004056354,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.086660873,
+      "ready_seconds": 2.090699692,
+      "visibility_seconds": 0.004038819,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 3,
+      "warmup": false,
+      "ack_seconds": 2.058530804,
+      "ready_seconds": 2.062554544,
+      "visibility_seconds": 0.00402374,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.115675793,
+      "ready_seconds": 2.119679279,
+      "visibility_seconds": 0.004003486,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.031707415,
+      "ready_seconds": 2.035749202,
+      "visibility_seconds": 0.004041787,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 1.958521793,
+      "ready_seconds": 1.962584204,
+      "visibility_seconds": 0.004062411,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.089584159,
+      "ready_seconds": 2.093709082,
+      "visibility_seconds": 0.004124923,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.30127012,
+      "ready_seconds": 2.305297802,
+      "visibility_seconds": 0.004027682,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 4,
+      "warmup": false,
+      "ack_seconds": 2.236286568,
+      "ready_seconds": 2.240941644,
+      "visibility_seconds": 0.004655076,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.073612028,
+      "ready_seconds": 2.077722008,
+      "visibility_seconds": 0.00410998,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 1.960737587,
+      "ready_seconds": 1.964790945,
+      "visibility_seconds": 0.004053358,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.105309838,
+      "ready_seconds": 2.109383127,
+      "visibility_seconds": 0.004073289,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.15532803,
+      "ready_seconds": 2.159332625,
+      "visibility_seconds": 0.004004595,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.071885605,
+      "ready_seconds": 2.07613007,
+      "visibility_seconds": 0.004244465,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 5,
+      "warmup": false,
+      "ack_seconds": 2.451430593,
+      "ready_seconds": 2.455456489,
+      "visibility_seconds": 0.004025896,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.047844065,
+      "ready_seconds": 2.051844131,
+      "visibility_seconds": 0.004000066,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 1.970614171,
+      "ready_seconds": 1.974719544,
+      "visibility_seconds": 0.004105373,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.030198388,
+      "ready_seconds": 2.034173554,
+      "visibility_seconds": 0.003975166,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 128,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.370070959,
+      "ready_seconds": 2.374099868,
+      "visibility_seconds": 0.004028909,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.296345203,
+      "ready_seconds": 2.300324444,
+      "visibility_seconds": 0.003979241,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 6,
+      "warmup": false,
+      "ack_seconds": 2.173979006,
+      "ready_seconds": 2.178007126,
+      "visibility_seconds": 0.00402812,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    }
+  ],
+  "postflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "completed_utc": "2026-12-15T20:07:27.603856+00:00",
+  "client_memory_events": {
+    "low": "0",
+    "high": "0",
+    "max": "0",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0",
+    "sock_throttled": "0"
+  }
+}

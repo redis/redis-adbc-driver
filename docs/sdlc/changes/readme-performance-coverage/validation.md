@@ -48,3 +48,13 @@ comparisons on OLAP SSB/TPC-DS/TPC-H and bulk ingestion. Preserved existing
 point-read values, unmeasured insert status and actual Software/QPF/environment
 labels. Checked table preservation across files, local links/anchors, scope and
 whitespace. Documentation only; no new timings.
+
+
+## Historical ingestion extraction
+
+Moved the December 8 table-mode ingestion comparison to
+`benchmarks/historical-ingestion.md`, leaving a README link and compatibility
+anchor. Preserved every timing row, actual persistence settings, methodology and
+source link. Checked numerical table preservation across files, local file links
+and anchors, unchanged content outside the extraction and diff whitespace.
+Documentation only; no new measurements.

@@ -1,0 +1,765 @@
+{
+  "source_pins": {
+    "driver": "d586b4c61fad57ddb1ea8ce25f7bfae87f8caf71",
+    "module": "8d72f55f7adb5bc136fcf79504f0cbdc1ca7f1c6"
+  },
+  "fixture_sha256": "80861067806888dacc229e8c306b567b03c8acc75ee96150a40dcbe9acfb907b",
+  "timed_trials": 144,
+  "measured_trials": 126,
+  "discarded_warmups": 18,
+  "cells": [
+    {
+      "engine": "redis",
+      "path": "adbc_arrow",
+      "batch_rows": 128,
+      "commands": [
+        {
+          "arrow.hinsert.limits": 79,
+          "hset": 10080,
+          "arrow.hinsert.typed.if": 79,
+          "arrow.hgetall": 10000,
+          "fcall": 281
+        },
+        {
+          "arrow.hinsert.limits": 79,
+          "hset": 10080,
+          "arrow.hinsert.typed.if": 79,
+          "arrow.hgetall": 10000,
+          "fcall": 281
+        },
+        {
+          "arrow.hinsert.limits": 79,
+          "hset": 10080,
+          "arrow.hinsert.typed.if": 79,
+          "arrow.hgetall": 10000,
+          "fcall": 281
+        },
+        {
+          "arrow.hinsert.limits": 79,
+          "hset": 10080,
+          "arrow.hinsert.typed.if": 79,
+          "arrow.hgetall": 10000,
+          "fcall": 273
+        },
+        {
+          "arrow.hinsert.limits": 79,
+          "hset": 10080,
+          "arrow.hinsert.typed.if": 79,
+          "arrow.hgetall": 10000,
+          "fcall": 281
+        },
+        {
+          "arrow.hinsert.limits": 79,
+          "hset": 10080,
+          "arrow.hinsert.typed.if": 79,
+          "arrow.hgetall": 10000,
+          "fcall": 281
+        },
+        {
+          "arrow.hinsert.limits": 79,
+          "hset": 10080,
+          "arrow.hinsert.typed.if": 79,
+          "arrow.hgetall": 10000,
+          "fcall": 281
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 3.65015829,
+      "ready_median_seconds": 4.368765794,
+      "ack_min_seconds": 3.439429766,
+      "ack_max_seconds": 3.688613696,
+      "visibility_median_seconds": 0.7152703,
+      "ack_ratio_to_fastest_copy": 1.6124323559846045,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "adbc_arrow",
+      "batch_rows": 1000,
+      "commands": [
+        {
+          "arrow.hinsert.limits": 10,
+          "hset": 10011,
+          "arrow.hinsert.typed.if": 20,
+          "arrow.hgetall": 10000,
+          "fcall": 58
+        },
+        {
+          "arrow.hinsert.limits": 10,
+          "hset": 10011,
+          "arrow.hinsert.typed.if": 20,
+          "arrow.hgetall": 10000,
+          "fcall": 58
+        },
+        {
+          "arrow.hinsert.limits": 10,
+          "hset": 10011,
+          "arrow.hinsert.typed.if": 20,
+          "arrow.hgetall": 10000,
+          "fcall": 58
+        },
+        {
+          "arrow.hinsert.limits": 10,
+          "hset": 10011,
+          "arrow.hinsert.typed.if": 20,
+          "arrow.hgetall": 10000,
+          "fcall": 58
+        },
+        {
+          "arrow.hinsert.limits": 10,
+          "hset": 10011,
+          "arrow.hinsert.typed.if": 20,
+          "arrow.hgetall": 10000,
+          "fcall": 58
+        },
+        {
+          "arrow.hinsert.limits": 10,
+          "hset": 10011,
+          "arrow.hinsert.typed.if": 20,
+          "arrow.hgetall": 10000,
+          "fcall": 58
+        },
+        {
+          "arrow.hinsert.limits": 10,
+          "hset": 10011,
+          "arrow.hinsert.typed.if": 20,
+          "arrow.hgetall": 10000,
+          "fcall": 58
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 2.429551142,
+      "ready_median_seconds": 3.143275718,
+      "ack_min_seconds": 2.39879004,
+      "ack_max_seconds": 2.453096324,
+      "visibility_median_seconds": 0.715030973,
+      "ack_ratio_to_fastest_copy": 1.1873508098782626,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "adbc_arrow",
+      "batch_rows": 10000,
+      "commands": [
+        {
+          "arrow.hinsert.limits": 3,
+          "hset": 10002,
+          "arrow.hinsert.typed.if": 17,
+          "arrow.hgetall": 10000,
+          "fcall": 31
+        },
+        {
+          "arrow.hinsert.limits": 3,
+          "hset": 10002,
+          "arrow.hinsert.typed.if": 17,
+          "arrow.hgetall": 10000,
+          "fcall": 31
+        },
+        {
+          "arrow.hinsert.limits": 3,
+          "hset": 10002,
+          "arrow.hinsert.typed.if": 17,
+          "arrow.hgetall": 10000,
+          "fcall": 31
+        },
+        {
+          "arrow.hinsert.limits": 3,
+          "hset": 10002,
+          "arrow.hinsert.typed.if": 17,
+          "arrow.hgetall": 10000,
+          "fcall": 31
+        },
+        {
+          "arrow.hinsert.limits": 3,
+          "hset": 10002,
+          "arrow.hinsert.typed.if": 17,
+          "arrow.hgetall": 10000,
+          "fcall": 31
+        },
+        {
+          "arrow.hinsert.limits": 3,
+          "hset": 10002,
+          "arrow.hinsert.typed.if": 17,
+          "arrow.hgetall": 10000,
+          "fcall": 31
+        },
+        {
+          "arrow.hinsert.limits": 3,
+          "hset": 10002,
+          "arrow.hinsert.typed.if": 17,
+          "arrow.hgetall": 10000,
+          "fcall": 31
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 2.305310253,
+      "ready_median_seconds": 3.01266934,
+      "ack_min_seconds": 2.291101445,
+      "ack_max_seconds": 2.330733057,
+      "visibility_median_seconds": 0.703486356,
+      "ack_ratio_to_fastest_copy": 1.1770664289973514,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "adbc_native",
+      "batch_rows": 128,
+      "commands": [
+        {
+          "hset": 10080,
+          "fcall": 10289,
+          "multi": 157,
+          "exec": 157
+        },
+        {
+          "hset": 10080,
+          "fcall": 10289,
+          "multi": 157,
+          "exec": 157
+        },
+        {
+          "hset": 10080,
+          "fcall": 10289,
+          "multi": 157,
+          "exec": 157
+        },
+        {
+          "hset": 10080,
+          "fcall": 10289,
+          "multi": 157,
+          "exec": 157
+        },
+        {
+          "hset": 10080,
+          "fcall": 10289,
+          "multi": 157,
+          "exec": 157
+        },
+        {
+          "hset": 10080,
+          "fcall": 10289,
+          "multi": 157,
+          "exec": 157
+        },
+        {
+          "hset": 10080,
+          "fcall": 10289,
+          "multi": 157,
+          "exec": 157
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 5.395613392,
+      "ready_median_seconds": 5.728625387,
+      "ack_min_seconds": 5.367028635,
+      "ack_max_seconds": 5.439950379,
+      "visibility_median_seconds": 0.335155282,
+      "ack_ratio_to_fastest_copy": 2.3834751598250943,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "adbc_native",
+      "batch_rows": 1000,
+      "commands": [
+        {
+          "hset": 10011,
+          "fcall": 10074,
+          "multi": 90,
+          "exec": 90
+        },
+        {
+          "hset": 10011,
+          "fcall": 10074,
+          "multi": 90,
+          "exec": 90
+        },
+        {
+          "hset": 10011,
+          "fcall": 10074,
+          "multi": 90,
+          "exec": 90
+        },
+        {
+          "hset": 10011,
+          "fcall": 10074,
+          "multi": 90,
+          "exec": 90
+        },
+        {
+          "hset": 10011,
+          "fcall": 10074,
+          "multi": 90,
+          "exec": 90
+        },
+        {
+          "hset": 10011,
+          "fcall": 10074,
+          "multi": 90,
+          "exec": 90
+        },
+        {
+          "hset": 10011,
+          "fcall": 10074,
+          "multi": 90,
+          "exec": 90
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 4.288314184,
+      "ready_median_seconds": 4.629831858,
+      "ack_min_seconds": 4.169060884,
+      "ack_max_seconds": 4.332713356,
+      "visibility_median_seconds": 0.333645207,
+      "ack_ratio_to_fastest_copy": 2.0957506229703564,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "adbc_native",
+      "batch_rows": 10000,
+      "commands": [
+        {
+          "hset": 10002,
+          "fcall": 10047,
+          "multi": 86,
+          "exec": 86
+        },
+        {
+          "hset": 10002,
+          "fcall": 10047,
+          "multi": 86,
+          "exec": 86
+        },
+        {
+          "hset": 10002,
+          "fcall": 10047,
+          "multi": 86,
+          "exec": 86
+        },
+        {
+          "hset": 10002,
+          "fcall": 10047,
+          "multi": 86,
+          "exec": 86
+        },
+        {
+          "hset": 10002,
+          "fcall": 10047,
+          "multi": 86,
+          "exec": 86
+        },
+        {
+          "hset": 10002,
+          "fcall": 10047,
+          "multi": 86,
+          "exec": 86
+        },
+        {
+          "hset": 10002,
+          "fcall": 10047,
+          "multi": 86,
+          "exec": 86
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 4.217607735,
+      "ready_median_seconds": 4.552276273,
+      "ack_min_seconds": 4.184323692,
+      "ack_max_seconds": 4.254071885,
+      "visibility_median_seconds": 0.333289668,
+      "ack_ratio_to_fastest_copy": 2.1534647968045353,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "hset",
+      "batch_rows": 128,
+      "commands": [
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 9.356986249,
+      "ready_median_seconds": 9.35982534,
+      "ack_min_seconds": 9.351375613,
+      "ack_max_seconds": 9.400746868,
+      "visibility_median_seconds": 0.002839091,
+      "ack_ratio_to_fastest_copy": 4.133384413416937,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "hset",
+      "batch_rows": 1000,
+      "commands": [
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 9.008874666,
+      "ready_median_seconds": 9.011756847,
+      "ack_min_seconds": 8.999812094,
+      "ack_max_seconds": 9.027914591,
+      "visibility_median_seconds": 0.002872842,
+      "ack_ratio_to_fastest_copy": 4.4027452008939285,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "hset",
+      "batch_rows": 10000,
+      "commands": [
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        },
+        {
+          "hset": 10000
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 8.972403766,
+      "ready_median_seconds": 8.975333987,
+      "ack_min_seconds": 8.963968394,
+      "ack_max_seconds": 8.996099469,
+      "visibility_median_seconds": 0.002930818,
+      "ack_ratio_to_fastest_copy": 4.581212115212852,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "hset_multi",
+      "batch_rows": 128,
+      "commands": [
+        {
+          "hset": 10000,
+          "multi": 79,
+          "exec": 79
+        },
+        {
+          "hset": 10000,
+          "multi": 79,
+          "exec": 79
+        },
+        {
+          "hset": 10000,
+          "multi": 79,
+          "exec": 79
+        },
+        {
+          "hset": 10000,
+          "multi": 79,
+          "exec": 79
+        },
+        {
+          "hset": 10000,
+          "multi": 79,
+          "exec": 79
+        },
+        {
+          "hset": 10000,
+          "multi": 79,
+          "exec": 79
+        },
+        {
+          "hset": 10000,
+          "multi": 79,
+          "exec": 79
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 5.270802523,
+      "ready_median_seconds": 5.273787565,
+      "ack_min_seconds": 5.168632094,
+      "ack_max_seconds": 5.301721817,
+      "visibility_median_seconds": 0.002796155,
+      "ack_ratio_to_fastest_copy": 2.3283408156226804,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "hset_multi",
+      "batch_rows": 1000,
+      "commands": [
+        {
+          "hset": 10000,
+          "multi": 10,
+          "exec": 10
+        },
+        {
+          "hset": 10000,
+          "multi": 10,
+          "exec": 10
+        },
+        {
+          "hset": 10000,
+          "multi": 10,
+          "exec": 10
+        },
+        {
+          "hset": 10000,
+          "multi": 10,
+          "exec": 10
+        },
+        {
+          "hset": 10000,
+          "multi": 10,
+          "exec": 10
+        },
+        {
+          "hset": 10000,
+          "multi": 10,
+          "exec": 10
+        },
+        {
+          "hset": 10000,
+          "multi": 10,
+          "exec": 10
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 4.866153878,
+      "ready_median_seconds": 4.86910908,
+      "ack_min_seconds": 4.838102242,
+      "ack_max_seconds": 4.879346566,
+      "visibility_median_seconds": 0.002912392,
+      "ack_ratio_to_fastest_copy": 2.3781478183987734,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "redis",
+      "path": "hset_multi",
+      "batch_rows": 10000,
+      "commands": [
+        {
+          "hset": 10000,
+          "multi": 1,
+          "exec": 1
+        },
+        {
+          "hset": 10000,
+          "multi": 1,
+          "exec": 1
+        },
+        {
+          "hset": 10000,
+          "multi": 1,
+          "exec": 1
+        },
+        {
+          "hset": 10000,
+          "multi": 1,
+          "exec": 1
+        },
+        {
+          "hset": 10000,
+          "multi": 1,
+          "exec": 1
+        },
+        {
+          "hset": 10000,
+          "multi": 1,
+          "exec": 1
+        },
+        {
+          "hset": 10000,
+          "multi": 1,
+          "exec": 1
+        }
+      ],
+      "samples": 7,
+      "ack_median_seconds": 4.914614405,
+      "ready_median_seconds": 4.917589,
+      "ack_min_seconds": 4.899885462,
+      "ack_max_seconds": 4.935571096,
+      "visibility_median_seconds": 0.002974595,
+      "ack_ratio_to_fastest_copy": 2.5093488479757755,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "postgresql",
+      "path": "copy_binary",
+      "batch_rows": 128,
+      "commands": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "samples": 7,
+      "ack_median_seconds": 2.26375902,
+      "ready_median_seconds": 2.267802348,
+      "ack_min_seconds": 2.15532803,
+      "ack_max_seconds": 2.296345203,
+      "visibility_median_seconds": 0.004004595,
+      "ack_ratio_to_fastest_copy": 1.0,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "postgresql",
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "commands": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "samples": 7,
+      "ack_median_seconds": 2.046194875,
+      "ready_median_seconds": 2.050197092,
+      "ack_min_seconds": 2.028343873,
+      "ack_max_seconds": 2.071885605,
+      "visibility_median_seconds": 0.00402374,
+      "ack_ratio_to_fastest_copy": 1.0,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "postgresql",
+      "path": "copy_binary",
+      "batch_rows": 10000,
+      "commands": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "samples": 7,
+      "ack_median_seconds": 1.958521793,
+      "ready_median_seconds": 1.962584204,
+      "ack_min_seconds": 1.943449847,
+      "ack_max_seconds": 2.002759786,
+      "visibility_median_seconds": 0.004053358,
+      "ack_ratio_to_fastest_copy": 1.0,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "postgresql",
+      "path": "copy_text",
+      "batch_rows": 128,
+      "commands": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "samples": 7,
+      "ack_median_seconds": 2.338796886,
+      "ready_median_seconds": 2.34286713,
+      "ack_min_seconds": 2.30127012,
+      "ack_max_seconds": 2.451430593,
+      "visibility_median_seconds": 0.004028909,
+      "ack_ratio_to_fastest_copy": 1.0331474619590912,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "postgresql",
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "commands": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "samples": 7,
+      "ack_median_seconds": 2.122345109,
+      "ready_median_seconds": 2.126383731,
+      "ack_min_seconds": 2.105309838,
+      "ack_max_seconds": 2.173979006,
+      "visibility_median_seconds": 0.00402812,
+      "ack_ratio_to_fastest_copy": 1.03721553354003,
+      "fastest_copy_path": "copy_binary"
+    },
+    {
+      "engine": "postgresql",
+      "path": "copy_text",
+      "batch_rows": 10000,
+      "commands": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+      ],
+      "samples": 7,
+      "ack_median_seconds": 2.073612028,
+      "ready_median_seconds": 2.077722008,
+      "ack_min_seconds": 2.030198388,
+      "ack_max_seconds": 2.097080472,
+      "visibility_median_seconds": 0.004038819,
+      "ack_ratio_to_fastest_copy": 1.0587638265815302,
+      "fastest_copy_path": "copy_binary"
+    }
+  ]
+}

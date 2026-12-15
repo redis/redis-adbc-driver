@@ -1,0 +1,150 @@
+{
+  "engine": "postgresql",
+  "complete": true,
+  "rows": 10000,
+  "columns": 105,
+  "started_utc": "2026-12-15T20:03:44.148826+00:00",
+  "source_pins": {
+    "driver": "d586b4c61fad57ddb1ea8ce25f7bfae87f8caf71",
+    "module": "8d72f55f7adb5bc136fcf79504f0cbdc1ca7f1c6"
+  },
+  "source_sha256": {
+    "merged.py": "7d9ec929423d7ad55b91eab3b1e97b47023b28d5fe7ad722e21a9fc12ec14ae6",
+    "benchmark.py": "409aaa67084c9720b0f9a39aa0fe0e6e255aff4c6f965f8880461c449a42fdeb"
+  },
+  "fixture_sha256": "80861067806888dacc229e8c306b567b03c8acc75ee96150a40dcbe9acfb907b",
+  "transport": "Verified CA/hostname TLS over Linux loopback via Docker published port",
+  "resources": {
+    "server_cpu_set": "0-3",
+    "server_memory_gib": 16,
+    "client_cpu_set": "4-7",
+    "client_memory_gib": 4,
+    "swap": false,
+    "server_image": "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+  },
+  "driver_profile": "fastest",
+  "driver_flex": false,
+  "arrow_insert_batch_rows": "auto",
+  "packages": {
+    "psycopg": "3.3.9",
+    "redis": "8.2.0",
+    "hiredis": "3.5.0",
+    "pyarrow": "26.0.1",
+    "adbc-driver-manager": "1.13.0"
+  },
+  "scope": "Typed inputs/binding and setup excluded; client encoding/submission through durable acknowledgment; independent count/visibility separately; exact validation excluded",
+  "preflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "trials": [
+    {
+      "path": "copy_binary",
+      "batch_rows": 1000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.036865251,
+      "ready_seconds": 2.042344602,
+      "visibility_seconds": 0.005479351,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    },
+    {
+      "path": "copy_text",
+      "batch_rows": 1000,
+      "repeat": 0,
+      "warmup": false,
+      "ack_seconds": 2.113227539,
+      "ready_seconds": 2.117617325,
+      "visibility_seconds": 0.004389786,
+      "validated": true,
+      "exact_typed_sql_validated": true,
+      "commands": {},
+      "preflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "postflight": {
+        "checkpoint_timeout": "900",
+        "fsync": "on",
+        "full_page_writes": "on",
+        "max_wal_size": "4096",
+        "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+        "shared_buffers": "131072",
+        "ssl": "on",
+        "synchronous_commit": "on",
+        "wal_level": "replica"
+      },
+      "index_proof": {
+        "public_fields": 105,
+        "primary_key": "id",
+        "valid_ready_indexes": 105,
+        "created_before_timing": true
+      }
+    }
+  ],
+  "postflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "completed_utc": "2026-12-15T20:03:49.346414+00:00",
+  "client_memory_events": {
+    "low": "0",
+    "high": "0",
+    "max": "0",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0",
+    "sock_throttled": "0"
+  }
+}
