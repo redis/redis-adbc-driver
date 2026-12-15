@@ -3,12 +3,18 @@
 package redis
 
 import (
+	"bufio"
 	"bytes"
+	"context"
+	"fmt"
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/ipc"
 	"github.com/apache/arrow-go/v18/arrow/memory"
+	"io"
+	"net"
 	"testing"
+	"time"
 )
 
 func typedHashPayload(t *testing.T, both bool) []byte {
@@ -95,6 +101,65 @@ func TestTypedHashIPCValidation(t *testing.T) {
 			}
 			if err == nil {
 				t.Fatal("accepted invalid typed IPC")
+			}
+		})
+	}
+}
+
+func TestTypedHashFallbackRequiresCompleteNativeRefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply  string
+		wantFallback bool
+	}{
+		{"complete refusal", "-NOPERM typed denied\r\n-NOPERM typed denied\r\n", true},
+		{"transport loss after refusal", "-NOPERM typed denied\r\n$100\r\nx", false},
+		{"invalid IPC after refusal", "-NOPERM typed denied\r\n$3\r\nbad\r\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			ctx = context.WithValue(ctx, arrowHashKindsKey{}, []byte{0, 1})
+			client, server := net.Pipe()
+			defer client.Close()
+			wire := &arrowSearchWire{Conn: client, reader: bufio.NewReader(client), writer: bufio.NewWriter(client)}
+			wire.watch(ctx)
+			conn := &connectionImpl{store: &store{}}
+			defer conn.arrowSearchPool.close()
+			if _, err := conn.arrowSearchPool.acquire(ctx); err != nil {
+				t.Fatal(err)
+			}
+			conn.arrowSearchPool.release(wire, true)
+			done := make(chan error, 1)
+			go func() {
+				defer server.Close()
+				r := bufio.NewReader(server)
+				for range 2 {
+					args, err := readRESPArray(r)
+					if err != nil {
+						done <- err
+						return
+					}
+					if args[0] != "ARROW.HMGET.TYPED" {
+						done <- fmt.Errorf("wrong command %v", args)
+						return
+					}
+				}
+				_, err := io.WriteString(server, tc.reply)
+				done <- err
+			}()
+			packed, err := packArrowHashFields([]string{rowIDField, "f"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys := []string{"a", "b"}
+			requests := []arrowHashRequest{projectedArrowHashRequest(packed, keys, []int{0}), projectedArrowHashRequest(packed, keys, []int{1})}
+			err = conn.consumeArrowHashRequests(ctx, packed, keys, 2, requests, func(arrow.RecordBatch, []int) error { t.Fatal("consumed an invalid page"); return nil })
+			if (err == errArrowTypedHashUnavailable) != tc.wantFallback || err == nil {
+				t.Fatalf("got %v fallback=%t", err, tc.wantFallback)
+			}
+			_ = client.Close()
+			if err := <-done; err != nil && tc.wantFallback {
+				t.Fatal(err)
 			}
 		})
 	}
