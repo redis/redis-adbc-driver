@@ -23,3 +23,16 @@ diff checks against main `947d110c`. Local unit tests do not establish live Soft
 compatibility; Redis-dependent tests skip without REDIS_URI. The externally
 gated native composite integration test also requires a supporting Arrow module.
 No benchmarks were rerun or historical evidence relabeled.
+
+## Follow-up after PR 1159 merged
+
+The user's 2026-12-15 "fix again" request follows main `100bbd65` adding
+V18 grouped membership at index 42, conflicting with the earlier composite
+count append. Preserve V18 at 42 and append composite counts at 43 of 44.
+Both remain projection-dependent and independently negotiated. Extend the
+projection prerequisite matrix to both capabilities and the tail matrix to
+all 256 combinations, including truncation at each command boundary.
+Follow-up `env -u REDIS_URI go test -count=1 -p 1 ./...` passed (root
+49.568 seconds and every subpackage); `go vet ./...`, formatting and diff
+checks against `100bbd65` passed. Local Redis-dependent tests skipped;
+live Software coverage still requires CI. Historical evidence is unchanged.
