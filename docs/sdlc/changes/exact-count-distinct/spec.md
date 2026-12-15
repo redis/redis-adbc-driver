@@ -1,6 +1,6 @@
 # Contract
 
-Date: 2026-12-14. Status: implementation.
+Date: 2026-12-14. Status: validated.
 [Intent](intent.md) · [Plan](plan.md)
 
 An independent ARROW.HASHAGGREGATE.DISTINCT capability and default-on

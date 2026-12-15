@@ -1763,7 +1763,6 @@ relations and the shared input for grouping sets retain their existing
 materialization. The [aggregation profile](../benchmarks/aggregate-pages/report.md)
 reports latency and memory across input sizes and group cardinalities.
 
-In `exact` and `all` modes, queries whose aggregates are all
 Modules advertising `ARROW.HASHAGGREGATE.DISTINCT` can push eligible
 single-column integer/date/exact-decimal `COUNT(DISTINCT col)` into native
 aggregation. Exact bounded sets are unioned across pages and partial replies;
@@ -1778,7 +1777,11 @@ capability retains the previous behavior. This is exact aggregation, not a
 cardinality sketch; original workload activation depends on the chosen plan.
 These counters can include an attempt later discarded for fallback, so positive
 counts alone do not prove that the final query completed natively.
+The [audited EC2 results](https://github.com/Redislabs-Solution-Architects/apachearrow-module/blob/29399748789f015b160cb055d9d6e4026ecb2761/docs/performance/results/distinct-pruning-ec2-2026-12-14/README.md)
+show synthetic-only DISTINCT gains; the tested original profile had no parsed
+DISTINCT partials and full-suite totals were essentially unchanged.
 
+In `exact` and `all` modes, queries whose aggregates are all
 `COUNT(DISTINCT col[, …])` can deduplicate complete tuples in Redis and
 count them in the driver, without transferring every source row or retaining
 client distinct sets. Eligible grouping and argument columns are indexed
