@@ -1,0 +1,13 @@
+{
+  "instance_type": "m7g.2xlarge",
+  "architecture": "aarch64",
+  "host_logical_cpus": 8,
+  "server_cpu_set": "0-3",
+  "server_memory_limit_bytes": 17179869184,
+  "server_memory_swap_limit_bytes": 17179869184,
+  "client_cpu_set": "4-7",
+  "client_memory_limit_bytes": 4294967296,
+  "server_image": "redislabs/redis@sha256:679d117a56fc26cf94a394e2c2e619a51235b109254b189ae65f9da499b293e6",
+  "network_route": "Linux loopback via Docker published port; certificate/hostname-verified TLS",
+  "aws_tenancy": "default (task-exclusive instances, shared AWS tenancy)"
+}

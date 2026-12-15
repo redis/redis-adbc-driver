@@ -620,6 +620,17 @@ rows in the already submitted pipeline. The error detail
 `adbc.redis.ingest.acknowledged_rows` counts positive acknowledgments across that
 pipeline and earlier ones. A lost reply can leave additional rows applied, so
 the count is a lower bound; do not blindly retry the input after a failure.
+
+In `adbc.redis.arrow_profile=fastest` (the default), native source batches of two
+or more rows sharing the same nonempty Redis hash tag use `MULTI`/`EXEC`, within the existing 128-row and 1-MiB bounds. For example,
+`orders:{tenant42}:1` and `orders:{tenant42}:2` qualify. Untagged/mixed-tag keys
+and singletons retain ordinary pipelines; packed module batches already have a
+server execution boundary. The `standard` profile retains ordinary pipelines. This optimization requires
+`MULTI` and `EXEC` ACL
+permissions and does not add rollback or statement-level transactions. Unknown
+transaction outcomes stop without replay. Do not change application keys solely
+for this optimization without considering the resulting shard concentration.
+
 Shared snapshots, retained execution, temporary targets and
 `adbc.redis.ingest.unmanaged_source` configuration cannot be used for live
 ingestion.
@@ -776,3 +787,16 @@ use `ResumeLiveHashesInSchema`, `UnregisterLiveHashesInSchema` and
 `CancelLiveHashEvolutionInSchema` for its tables). `AdoptHashes`, `CopyHashes` and foreign-index imports keep
 their existing managed-copy behavior. See the [ownership comparison](managed-vs-unmanaged-tables.md)
 and [managed statement snapshots](snapshots.md).
+
+### Typed columnar append
+
+With Arrow module 0.11 and the default `fastest` profile, a bound Arrow batch can
+use `ARROW.HINSERT.TYPED.IF` without building Go row/value/string images. The
+initial route accepts exact native integer, Boolean, string/binary and temporal
+Arrow types, explicit `__key`, complete schemas and no row CHECK work. It retains
+registration guards, native indexing/persistence, collision checks and bounded
+128-row/1-MiB commands. NULL omits a field; an empty string remains present.
+Unsupported encodings, coercions, replacements and older modules use the prior
+path. Confirmed command or routing refusals may fall back only on rows that have
+not been acknowledged; uncertain writes are never replayed. `standard` retains
+the previous packed transport. See the [benchmark protocol](../benchmarks/arrow-three-features/README.md).

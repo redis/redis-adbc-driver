@@ -344,6 +344,24 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 		scope.ingestProjection = projection
 	}
 	writeRecord := func(rec arrow.RecordBatch) (int64, error) {
+		var typed int64
+		if meta.Unmanaged && checks == nil {
+			var used bool
+			var err error
+			typed, used, err = st.tryTypedSourceRecord(ctx, s.conn, meta, rec, mapping)
+			if used || err != nil {
+				return typed, err
+			}
+			if typed > 0 {
+				rest := rec.NewSlice(typed, rec.NumRows())
+				defer rest.Release()
+				rec = rest
+			}
+		}
+		failureCount := int64(-1)
+		if typed > 0 {
+			failureCount = typed
+		}
 		n := int(rec.NumRows())
 		rows := make([][]Value, n)
 		values := make([]Value, n*len(meta.Columns))
@@ -351,7 +369,7 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 			start, end := r*len(meta.Columns), (r+1)*len(meta.Columns)
 			row := values[start:end:end]
 			if err := defs.fill(row, given); err != nil {
-				return -1, err
+				return failureCount, err
 			}
 			rows[r] = row
 		}
@@ -359,21 +377,21 @@ func (s *statementImpl) executeIngest(ctx context.Context) (count int64, resultE
 			col := meta.Columns[mapping[c]]
 			arr := rec.Column(c)
 			if err := ingestColumn(arr, col.Type, zone, rows, mapping[c]); err != nil {
-				return -1, columnErr(col.Name, err)
+				return failureCount, columnErr(col.Name, err)
 			}
 		}
 		// Each conversion slice is checked before writing. Snapshot slices stay
 		// private until the entire input succeeds and publishes once.
 		for _, row := range rows {
 			if err := checkNewRow(meta, checks, row); err != nil {
-				return -1, err
+				return failureCount, err
 			}
 		}
 		written, err := st.insertRows(ctx, meta, rows)
 		if err == nil && projection != nil && written == int64(n) {
 			projection.capture(rows)
 		}
-		return written, err
+		return typed + written, err
 	}
 	for {
 		if meta.Unmanaged && ctx.Err() != nil {

@@ -381,3 +381,22 @@ permissions, and large source values avoid an extra Lua copy. Requests retain bo
 pipeline sizes. Unknown command/pipeline outcomes fail without replay; application
 HASHes/indexes are not modified, and permissions/values are not cached across
 statements. See [the current concurrency work](sdlc/changes/unmanaged-concurrency-20261114/validation.md).
+
+### Native insert batching
+
+In the default `fastest` profile, the native source writer shared with live
+Arrow append uses `MULTI`/`EXEC` for
+bounded batches of at least two keys sharing an identical nonempty Redis hash
+tag. Mixed-tag/untagged keys and singletons keep ordinary pipelining. Packed
+module writes retain their existing path. The `standard` profile keeps ordinary
+pipelines. This requires transaction command ACL
+permissions; runtime command errors can leave other rows applied. Acknowledged
+row counts remain lower bounds after lost replies, and no input is replayed.
+This does not change managed publication or enable multi-statement transactions.
+
+With Arrow module 0.11, `fastest` automatically uses typed columnar transport for
+eligible exact-type, complete-schema source appends. It keeps the catalog pin,
+source-prefix checks, writable/foreign-filter restrictions and collision rules.
+Requests remain bounded to 128 rows/1 MiB; unknown write outcomes stop without
+replay. `standard`, replacement, incompatible input and older modules retain the
+existing source writer. See the [comparison](../benchmarks/arrow-three-features/README.md).

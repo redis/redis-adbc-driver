@@ -37,9 +37,14 @@ const (
 
 type arrowHashScanKey struct{}
 
+// Set only by a managed scan whose requested projection is dense enough to
+// benefit from one traversal. Sparse projections retain their existing API.
+type arrowWideHashProjectionKey struct{}
+
 type arrowHashScanMetricsKey struct{}
 
 type arrowHashScanMetrics struct {
+	wideHashRequests, segmentTopKPages, segmentTopKInputRows, segmentTopKCandidates                            atomic.Int64
 	segmentNativePositiveSizingSamples, segmentNativePositiveSizingRows, segmentNativePositiveSizingPlans      atomic.Int64
 	preparedAggregateTuples, reusedAggregateGroupKeys                                                          atomic.Int64
 	rollupInternedRows, rollupInternedMerges, rollupKeyFallbacks, rollupPreparedInputRows                      atomic.Int64
@@ -206,6 +211,10 @@ func (m *arrowHashScanMetrics) json() string {
 		return "{}"
 	}
 	b, _ := json.Marshal(map[string]int64{
+		"wide_hash_requests":                   m.wideHashRequests.Load(),
+		"segment_topk_pages":                   m.segmentTopKPages.Load(),
+		"segment_topk_input_rows":              m.segmentTopKInputRows.Load(),
+		"segment_topk_candidates":              m.segmentTopKCandidates.Load(),
 		"compact_fixed_window_batches":         m.compactFixedWindowBatches.Load(),
 		"compact_fixed_window_rows":            m.compactFixedWindowRows.Load(),
 		"compact_fixed_window_wide_sums":       m.compactFixedWindowWideSums.Load(),
@@ -630,7 +639,14 @@ func (c *connectionImpl) fetchArrowHashPages(ctx context.Context, keys, fields [
 				clear(requests)
 				requests, batchBytes = requests[:0], 0
 			}
-			requests = append(requests, projectedArrowHashRequest(packed, keys, positions))
+			request := projectedArrowHashRequest(packed, keys, positions)
+			if direct, ok := c.store.client.(*directRedisClient); ok && direct.hashWide && !direct.wideReadUnavailable.Load() && !c.store.standardArrowProfile && len(fields) > 12 && ctx.Value(arrowWideHashProjectionKey{}) != nil {
+				request.args[0] = arrowWideHashCommand
+				if m, _ := ctx.Value(arrowHashScanMetricsKey{}).(*arrowHashScanMetrics); m != nil {
+					m.wideHashRequests.Add(1)
+				}
+			}
+			requests = append(requests, request)
 			batchBytes += size
 		}
 		start = end
@@ -658,6 +674,16 @@ func (c *connectionImpl) consumeArrowHashRequests(ctx context.Context, packed st
 	for i, reply := range replies {
 		positions := requests[i].positions
 		if reply.err != nil {
+			if requests[i].args[0] == arrowWideHashCommand && wideHashCommandRefused(reply.err) {
+				if direct, ok := c.store.client.(*directRedisClient); ok {
+					direct.wideReadUnavailable.Store(true)
+				}
+				fallback := projectedArrowHashRequest(packed, keys, positions)
+				if err := c.consumeArrowHashRequests(ctx, packed, keys, fields, []arrowHashRequest{fallback}, consume); err != nil {
+					return err
+				}
+				continue
+			}
 			if reply.err.Error() == "ERR Arrow HASH read exceeds reply budget" && len(positions) > 1 {
 				// The socket has already been drained. Split only the command
 				// that Redis explicitly refused and preserve input row order.
@@ -1033,4 +1059,15 @@ func (w *arrowSearchWire) readArrowHashFrame(command string, decode func(io.Read
 		return 0, errArrowSearchRESP
 	}
 	return size, nil
+}
+
+// Only a complete native command refusal permits the legacy read. The batch
+// reader must have drained every reply; a transport/composed error stops above.
+func wideHashCommandRefused(err error) bool {
+	native, ok := err.(arrowSearchServerError)
+	if !ok {
+		return false
+	}
+	text := strings.ToLower(native.Error())
+	return strings.HasPrefix(text, "err unknown command 'arrow.hmget.wide'") || strings.HasPrefix(text, "noperm ") && strings.HasSuffix(text, "'arrow.hmget.wide' command")
 }

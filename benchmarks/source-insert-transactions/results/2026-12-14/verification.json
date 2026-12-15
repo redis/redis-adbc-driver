@@ -1,0 +1,31 @@
+{
+  "software_selected_tests": [
+    "TestLiveArrowBoundsAndPartialFailure",
+    "TestLiveArrowUnknownReplyDoesNotReplay",
+    "TestLiveArrowSubmittedCollisionAndCancellation",
+    "TestLiveArrowByteBudget",
+    "TestLiveArrowConnectionClose",
+    "TestLiveArrowSharedUnmanagedWriter",
+    "TestSourceInsertTransactionOutcomes",
+    "TestUnmanagedSourceInsertTransaction",
+    "TestUnmanagedArrowCreateUnknownReply",
+    "TestUnmanagedArrowCreatePartialInput",
+    "TestUnmanagedArrowCreateCancellation"
+  ],
+  "subtests_passed": 11,
+  "skipped_selected_tests": 0,
+  "active_4x_qpf_verified": true,
+  "aof_every_write_verified_before_tests": true,
+  "complete": true,
+  "local_unit_command": "env -u REDIS_URI go test -count=1 -p 1 ./...",
+  "local_unit_exit_code": 0,
+  "local_integration_skips": "Expected without REDIS_URI; Software checks are separately recorded above",
+  "go_vet_exit_code": 0,
+  "evidence_tamper_checks": [
+    "missing trial rejected",
+    "duplicate trial rejected",
+    "unvalidated trial rejected",
+    "wrong profile rejected"
+  ],
+  "review_scope": "Correctness/lifecycle, ownership/ACL, bounded non-replaying mutation, profile propagation and benchmark provenance; no live Cluster API run"
+}

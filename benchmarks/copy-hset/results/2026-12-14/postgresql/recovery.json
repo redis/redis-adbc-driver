@@ -1,0 +1,39 @@
+{
+  "engine": "postgresql",
+  "rows": 10000,
+  "columns": 105,
+  "fixture_sha256": "80861067806888dacc229e8c306b567b03c8acc75ee96150a40dcbe9acfb907b",
+  "kill_signal": "SIGKILL",
+  "scope": "Acknowledged data survives process/container restart; no VM/storage/zone-loss test",
+  "preflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "tls": {
+    "protocol": "TLSv1.3",
+    "cipher": "TLS_AES_256_GCM_SHA384",
+    "bits": 256
+  },
+  "postflight": {
+    "checkpoint_timeout": "900",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_wal_size": "4096",
+    "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+    "shared_buffers": "131072",
+    "ssl": "on",
+    "synchronous_commit": "on",
+    "wal_level": "replica"
+  },
+  "stable_container_addresses": true,
+  "indexes_ready": true,
+  "all_values_validated": true,
+  "complete": true
+}

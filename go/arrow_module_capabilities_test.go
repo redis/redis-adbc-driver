@@ -16,6 +16,7 @@ import (
 // position. This catches independent optional capabilities sharing an index.
 // The hook answers both probes without opening a Redis connection.
 type arrowModuleCapabilityReplies struct {
+	wideHash, typedInsert, typedInsertIf, topK                                           bool
 	joinedEqual                                                                          bool
 	optionalCommands                                                                     []string
 	groupKeys, prefixKeys, joinMixedWherePrefix                                          bool
@@ -55,6 +56,14 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			name := strings.ToUpper(fmt.Sprint(argument))
 			present := true
 			switch name {
+			case arrowWideHashCommand:
+				present = h.wideHash
+			case arrowTypedInsertCommand:
+				present = h.typedInsert
+			case arrowTypedInsertIfCommand:
+				present = h.typedInsertIf
+			case arrowSegmentTopKCommand:
+				present = h.topK
 			case "ARROW.HASHFILTER.ANTIBITMAP":
 				present = h.anti
 			case arrowTableJoinConditionalCommand:
@@ -563,7 +572,7 @@ func TestArrowModuleJoinedEqualCapabilityAppended(t *testing.T) {
 				if err := checkArrowModule(t.Context(), client); err != nil {
 					t.Fatal(err)
 				}
-				if len(replies.optionalCommands) != 36 ||
+				if len(replies.optionalCommands) != 40 ||
 					replies.optionalCommands[30] != arrowTableJoinMixedWhereCommand ||
 					replies.optionalCommands[31] != arrowSegmentPrefixKeysCommand ||
 					replies.optionalCommands[32] != arrowTableJoinMixedWherePrefixCommand ||
@@ -665,6 +674,22 @@ func TestArrowModuleBuildBitmapCapabilityAppended(t *testing.T) {
 		if client.segmentJoinBuildBitmap != tc.want || !client.segmentPositiveJoin ||
 			client.segmentJoinMixedWhere != (!tc.noV2 && !tc.noV4) {
 			t.Fatalf("incorrect independent capabilities for %+v", tc)
+		}
+	}
+}
+
+func TestArrowThreeCapabilitiesAreIndependent(t *testing.T) {
+	for mask := 0; mask < 16; mask++ {
+		for _, limit := range []int{36, 37, 38, 39, 40} {
+			h := &arrowModuleCapabilityReplies{wideHash: mask&1 != 0, typedInsert: mask&2 != 0, typedInsertIf: mask&4 != 0, topK: mask&8 != 0, optionalLimit: limit}
+			c := newDirectRedisClient(nil, timeouts{})
+			c.AddHook(h)
+			if err := checkArrowModule(t.Context(), c); err != nil {
+				t.Fatal(err)
+			}
+			if c.hashWide != (limit >= 37 && h.wideHash) || c.typedInsert != (limit >= 38 && h.typedInsert) || c.typedInsertIf != (limit >= 39 && h.typedInsertIf) || c.segmentTopK != (limit >= 40 && h.topK) {
+				t.Fatalf("mask=%d limit=%d aliased or truncated capability", mask, limit)
+			}
 		}
 	}
 }
