@@ -384,9 +384,17 @@ Source builds after v0.0.31 add SQL schema DDL for live tables. Check release no
 for packaged availability. Besides the built-in `redis_live`, you can create named
 **live schemas**: SQL namespaces that hold only live registrations.
 
-Set `adbc.redis.schema_ownership=live` (database or connection option, together
-with `adbc.redis.live_tables=true`) so `CREATE SCHEMA` creates live schemas. The
-default, `managed`, keeps `CREATE SCHEMA` creating managed schemas.
+Current source builds default to `adbc.redis.live_tables=true`,
+`adbc.redis.schema_ownership=live`, and default schema `redis_live`. SQL
+`CREATE SCHEMA` creates live schemas. Existing schemas and tables retain their
+ownership. OLAP workloads and benchmarks explicitly select
+`adbc.redis.schema_ownership=managed`, `adbc.redis.default_schema=public`, and
+`adbc.redis.live_tables=false`. Retained-result-only connections keep managed
+defaults. Older releases retain their original defaults.
+
+A default live destination still requires precreation with SQL before Arrow
+append, or an explicit `ingest.live_source` empty prefix for Arrow creation.
+Changing the default does not relax replacement consent or ownership checks.
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS analytics;   -- a live schema

@@ -377,6 +377,9 @@ def identifier(value):
 
 def redis_options(config):
     return {**config.get("db_kwargs", {}),
+            "adbc.redis.schema_ownership": "managed",
+            "adbc.redis.live_tables": "false",
+            "adbc.redis.default_schema": "public",
             "adbc.redis.statement_timeout": "60s",
             "adbc.redis.telemetry.enabled": "false"}
 

@@ -114,7 +114,7 @@ func TestRedisFunctionsRejectEvalOnlySoftware(t *testing.T) {
 	if n, err := operator.Eval(h.ctx, "return 1", nil).Int64(); err != nil || n != 1 {
 		t.Fatal("fixture does not permit EVAL", err)
 	}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{adbc.OptionKeyURI: uri, OptionStringTelemetryEnabled: "false"})
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringTelemetryEnabled: "false"}))
 	if err != nil {
 		t.Fatal(err)
 	}

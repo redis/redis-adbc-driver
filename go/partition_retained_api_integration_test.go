@@ -25,6 +25,7 @@ import (
 // Explicit fixture roots and verified control persistence remain test-local.
 // Managed fixtures set the declaration only after their API verifies policy.
 func retainedTestDatabaseOptions(options map[string]string) map[string]string {
+	options = managedTestDatabaseOptions(options)
 	if flex := os.Getenv("REDIS_ADBC_FLEX"); flex != "" {
 		options[OptionStringFlex] = flex
 	}
@@ -658,4 +659,19 @@ func TestRetainedPartitionAPICloseBeforeReaderRegistration(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Close did not join interrupted partition read")
 	}
+}
+
+// Existing snapshot/OLAP tests exercise managed semantics explicitly. Preserve
+// options supplied by live-specific fixtures; only the default-mode regression
+// suite relies on the public constructor's live defaults.
+func managedTestDatabaseOptions(options map[string]string) map[string]string {
+	result := map[string]string{
+		OptionStringDefaultSchema:   defaultSchema,
+		OptionStringSchemaOwnership: "managed",
+		OptionStringLiveTables:      "false",
+	}
+	for key, value := range options {
+		result[key] = value
+	}
+	return result
 }

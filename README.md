@@ -52,10 +52,19 @@ See [connection and ACL requirements](docs/driver-reference.md#acl-users).
 
 ## How tables and snapshots work
 
+Current source builds default to **live mode**: `adbc.redis.live_tables=true`,
+`adbc.redis.schema_ownership=live`, and default schema `redis_live`. New SQL
+schemas are live; existing schemas and tables retain their ownership. For OLAP
+workloads and benchmarks, explicitly set `adbc.redis.schema_ownership=managed`,
+`adbc.redis.default_schema=public`, and `adbc.redis.live_tables=false` (enable live
+visibility only for a deliberately labeled comparison). Retained-result-only
+connections keep managed defaults. This changes source-build defaults; historical
+results and previously released drivers keep their recorded behavior.
+
 The driver has **three table modes**. The main difference is who owns the HASHes
 and who maintains the Search indexes.
 
-| | Managed (default) | Live HASH tables | Unmanaged |
+| | Managed | Live HASH tables (default) | Unmanaged |
 |---|---|---|---|
 | HASH owner | Driver | Application | Application |
 | Index manager | Driver | Driver | Application |
@@ -73,7 +82,7 @@ read-only. Ordinary Redis reads of physical managed keys do not resolve table
 snapshots, row versions, or tombstones.
 
 **Choose managed tables** when the driver should own both data and indexes.
-They are the default for SQL/Arrow pipelines and consistent analytical reads.
+Select this mode explicitly for OLAP workloads and benchmarks.
 Supported writes go through the driver; importing application HASHes creates a
 private copy that needs explicit refresh. See the
 [managed-table walkthrough](docs/sql-redis-example.md) and
@@ -113,7 +122,8 @@ or the [ownership comparison](docs/managed-vs-unmanaged-tables.md) for more deta
 ## Quick start
 
 This walkthrough builds the current source, starts a disposable Redis Software
-fixture, and queries sample managed tables.
+fixture, and queries sample managed tables. Its shared connection helper selects
+managed mode explicitly because the sample includes analytical benchmarks.
 
 You need Git, Make, the Go toolchain declared in [go/go.mod](go/go.mod), a C compiler,
 Python 3.14+, Docker with Compose, OpenSSL, `curl`, and `jq`. For a packaged release instead,

@@ -8,6 +8,14 @@ import pyarrow as pa
 from adbc_driver_redis import dbapi
 
 
+# These analytical examples use managed Arrow creation and statement snapshots.
+MANAGED_DB_OPTIONS = {
+    "adbc.redis.schema_ownership": "managed",
+    "adbc.redis.default_schema": "public",
+    "adbc.redis.live_tables": "false",
+}
+
+
 @contextmanager
 def example_table():
     name = "guide_" + uuid4().hex
@@ -17,7 +25,7 @@ def example_table():
         "amount": pa.array([2.5, None, 7.5], type=pa.float64()),
         "active": pa.array([True, None, False], type=pa.bool_()),
     })
-    with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+    with dbapi.connect(os.environ["REDIS_URI"], db_kwargs=MANAGED_DB_OPTIONS) as conn, conn.cursor() as cur:
         try:
             cur.adbc_ingest(name, rows, mode="create")
             yield name
@@ -28,7 +36,7 @@ def example_table():
 def read_rows(name, minimum=1):
     if not re.fullmatch(r"guide_[0-9a-f]{32}", name):
         raise ValueError("expected an example-owned table name")
-    with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+    with dbapi.connect(os.environ["REDIS_URI"], db_kwargs=MANAGED_DB_OPTIONS) as conn, conn.cursor() as cur:
         cur.execute(f'SELECT * FROM "{name}" WHERE id >= ? ORDER BY id', (minimum,))
         return cur.fetch_arrow_table()
 
@@ -47,11 +55,11 @@ def write_result(table):
     name = "guide_output_" + uuid4().hex
     columns = ", ".join('"' + column.replace('"', '""') + '"' for column in table.column_names)
     ordered = table.append_column("guide_row_order", pa.array(range(table.num_rows), type=pa.int64()))
-    with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+    with dbapi.connect(os.environ["REDIS_URI"], db_kwargs=MANAGED_DB_OPTIONS) as conn, conn.cursor() as cur:
         try:
             count = cur.adbc_ingest(name, ordered, mode="create")
             assert count == table.num_rows, (count, table.num_rows)
-            with dbapi.connect(os.environ["REDIS_URI"]) as reader, reader.cursor() as read:
+            with dbapi.connect(os.environ["REDIS_URI"], db_kwargs=MANAGED_DB_OPTIONS) as reader, reader.cursor() as read:
                 read.execute(f'SELECT {columns} FROM "{name}" ORDER BY guide_row_order')
                 result = read.fetch_arrow_table()
                 assert result.equals(table, check_metadata=False), (result, table)

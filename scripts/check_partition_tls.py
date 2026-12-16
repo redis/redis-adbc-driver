@@ -35,7 +35,12 @@ import adbc_driver_manager.dbapi as dbapi
 import pyarrow as pa
 p = json.load(sys.stdin)
 assert not any(name in os.environ for name in ('REDIS_TLS_ADMIN_URI', 'REDIS_URI', 'REDIS_ADMIN_URI', 'REDIS_WORKER_URI'))
-with dbapi.connect(driver=p['driver'], db_kwargs={'uri':p['uri'], 'adbc.redis.tls_ca_file':p['ca_file'], 'adbc.redis.stream_batch_rows':'10', 'adbc.redis.cluster':p['cluster_mode']}, autocommit=True) as conn:
+with dbapi.connect(driver=p['driver'], db_kwargs={
+    'adbc.redis.schema_ownership': 'managed',
+    'adbc.redis.default_schema': 'public', 'adbc.redis.live_tables': 'false',
+    'uri':p['uri'], 'adbc.redis.tls_ca_file':p['ca_file'],
+    'adbc.redis.stream_batch_rows':'10', 'adbc.redis.cluster':p['cluster_mode'],
+}, autocommit=True) as conn:
     with conn.cursor() as cur:
         cur.adbc_read_partition(base64.b64decode(p['partition']))
         if p.get('cancel') or p.get('release'):
@@ -307,8 +312,12 @@ def main(argv=None, cloud_principals_factory=None):
         if args.cloud_fixture:
             print('Cloud partition check passed: ' + name, flush=True)
     def connect(uri):
-        return dbapi.connect(driver=driver, db_kwargs={'uri': uri, 'adbc.redis.tls_ca_file':str(ca),
-            'adbc.redis.cluster': args.cluster_mode}, autocommit=True)
+        return dbapi.connect(driver=driver, db_kwargs={
+            'adbc.redis.schema_ownership': 'managed',
+            'adbc.redis.default_schema': 'public', 'adbc.redis.live_tables': 'false',
+            'uri': uri, 'adbc.redis.tls_ca_file': str(ca),
+            'adbc.redis.cluster': args.cluster_mode,
+        }, autocommit=True)
     def invoke(part, cancel=False, release=False, uri=worker_uri, env=None, ca_file=None):
         # Workers receive only their own principal in stdin. Do not inherit
         # planner/admin connection variables or unrelated host credentials.

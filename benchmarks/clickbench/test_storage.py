@@ -15,6 +15,13 @@ class StorageIntent(unittest.TestCase):
         self.assertEqual(storage_mode(FULL_ROWS, "ram"), "ram")
         self.assertEqual(storage_mode(100_000, "flex"), "flex")
 
+    def test_olap_connections_explicitly_select_managed(self):
+        for mode in ("ram", "flex"):
+            options = driver_options(mode)
+            self.assertEqual(options["adbc.redis.schema_ownership"], "managed")
+            self.assertEqual(options["adbc.redis.live_tables"], "false")
+            self.assertEqual(options["adbc.redis.default_schema"], "public")
+
     def test_reject_unknown_storage(self):
         with self.assertRaises(ValueError):
             driver_options("unknown")

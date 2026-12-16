@@ -73,7 +73,7 @@ func TestDefaultQueryWorkers(t *testing.T) {
 func TestQueryWorkersOption(t *testing.T) {
 	d := NewDriver(memory.DefaultAllocator)
 	for _, opts := range []map[string]string{{}, {OptionStringQueryWorkers: "auto"}} {
-		db, err := d.NewDatabaseWithContext(context.Background(), opts)
+		db, err := d.NewDatabaseWithContext(context.Background(), managedTestDatabaseOptions(opts))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,11 +83,11 @@ func TestQueryWorkersOption(t *testing.T) {
 		}
 	}
 	for _, v := range []string{"0", "33", "-1", "bad"} {
-		if _, err := d.NewDatabaseWithContext(context.Background(), map[string]string{OptionStringQueryWorkers: v}); err == nil {
+		if _, err := d.NewDatabaseWithContext(context.Background(), managedTestDatabaseOptions(map[string]string{OptionStringQueryWorkers: v})); err == nil {
 			t.Fatalf("accepted %q", v)
 		}
 	}
-	db, err := d.NewDatabaseWithContext(context.Background(), map[string]string{OptionStringQueryWorkers: "4"})
+	db, err := d.NewDatabaseWithContext(context.Background(), managedTestDatabaseOptions(map[string]string{OptionStringQueryWorkers: "4"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestSQLParallelAggregates(t *testing.T) {
 	h.expectAffected("DELETE FROM it_parallel_aggregate WHERE __rowid IN (2500,5001)", 2)
 	h.expectRows("SELECT COUNT(*),COUNT(v),COUNT(f),SUM(v) FROM it_parallel_aggregate", "10001|8001|8001|9007199214723489")
 	newHarness := func(workers string) *sqlHarness {
-		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringQueryWorkers: workers, OptionStringAggregatePushdown: PushdownNone})
+		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringQueryWorkers: workers, OptionStringAggregatePushdown: PushdownNone}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -161,10 +161,10 @@ func TestSQLParallelAggregates(t *testing.T) {
 	}
 	// Four connections from one database share two tokens, including the
 	// explicit ceiling (four) which must never bypass the shared limit.
-	shared, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, map[string]string{
+	shared, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringQueryWorkers: "4",
 		OptionStringQueryWorkerBudget: "2", OptionStringAggregatePushdown: PushdownNone,
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}

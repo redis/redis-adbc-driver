@@ -58,7 +58,7 @@ func openWith(t *testing.T, uri string, opts map[string]string) *sqlHarness {
 	for k, v := range opts {
 		all[k] = v
 	}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, all)
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(all))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestClientURIClusterParamsConnect(t *testing.T) {
 		for k, v := range opts {
 			all[k] = v
 		}
-		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, all)
+		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(all))
 		if err != nil {
 			t.Fatal(err)
 		}

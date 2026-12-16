@@ -65,7 +65,11 @@ README performance coverage and comparison rules are recorded in [AGENTS.md](AGE
   unmanaged reads; older Flex builds are unsupported. Only a direct native
   refusal decides; never resend the probe. See [Flex scope](docs/redis-flex.md). Do not imply full
   PostgreSQL compatibility or support for Valkey / Redis 7.2 derivatives.
-- Opt-in live HASH tables (`adbc.redis.live_tables`, `redis_live`) are a separate
+- Live HASH tables are the default (`adbc.redis.live_tables=true`,
+  `adbc.redis.schema_ownership=live`, default schema `redis_live`). OLAP workloads
+  and benchmarks explicitly select `schema_ownership=managed` and default schema
+  `public`; preserve explicitly labeled mode comparisons and historical results.
+  Existing schemas/tables keep their ownership. Live tables are a separate
   application-owned mode; see [live tables](docs/live-hash-tables.md). Their
   driver-owned indexes/definitions use a separate control namespace. SQL DML
   updates original HASHes per row, without managed publication. Never register

@@ -58,7 +58,7 @@ func TestLiveHashPartitionProfile(t *testing.T) {
 			options[k] = v
 		}
 		options[OptionStringLiveTables] = "true"
-		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(f.h.ctx, options)
+		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(f.h.ctx, managedTestDatabaseOptions(options))
 		if err != nil {
 			t.Fatal(err)
 		}

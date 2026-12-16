@@ -81,7 +81,7 @@ def main():
         ordered = strategies[offset:] + strategies[:offset]
         for label, driver, workers, prefetch in ordered:
             namespace = 'loadprofile_' + uuid.uuid4().hex[:12]
-            with dbapi.connect(driver=str(driver.resolve()), autocommit=True, db_kwargs={'uri':uri}) as conn:
+            with dbapi.connect(driver=str(driver.resolve()), autocommit=True, db_kwargs={'adbc.redis.schema_ownership':'managed', 'adbc.redis.live_tables':'false', 'adbc.redis.default_schema':'public', 'uri':uri}) as conn:
                 with conn.cursor() as cur:
                     cur.execute('CREATE SCHEMA '+namespace)
                     cur.execute('SET search_path TO '+namespace)
@@ -90,7 +90,7 @@ def main():
                         cur.execute(ddl)
                         @contextmanager
                         def writer():
-                            with dbapi.connect(driver=str(driver.resolve()), autocommit=True, db_kwargs={'uri':uri}) as c:
+                            with dbapi.connect(driver=str(driver.resolve()), autocommit=True, db_kwargs={'adbc.redis.schema_ownership':'managed', 'adbc.redis.live_tables':'false', 'adbc.redis.default_schema':'public', 'uri':uri}) as c:
                                 with c.cursor() as cursor:
                                     yield lambda batch: cursor.adbc_ingest('hits',batch,mode='append',db_schema_name=namespace)
                         if prefetch:

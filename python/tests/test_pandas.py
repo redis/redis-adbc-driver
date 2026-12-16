@@ -4,6 +4,7 @@ import warnings
 import pandas as pd
 import pyarrow as pa
 import pytest
+from mode_options import MANAGED_DB_OPTIONS
 from sqlalchemy import create_engine, text
 
 
@@ -66,7 +67,7 @@ def test_read_sql_adbc(connection, pandas_table):
 
 
 def test_read_sql_sqlalchemy(uri, pandas_table):
-    engine = create_engine(uri.replace("://", "+adbc://", 1), future=True)
+    engine = create_engine(uri.replace("://", "+adbc://", 1), connect_args={"db_kwargs": MANAGED_DB_OPTIONS}, future=True)
     try:
         with engine.connect() as conn:
             frame = pd.read_sql(

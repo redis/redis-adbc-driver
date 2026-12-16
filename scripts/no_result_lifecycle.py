@@ -56,6 +56,9 @@ def invoke(cursor, execution, sql, parameters=None):
 
 def connect(driver, uri, ca):
     return dbapi.connect(driver=str(driver), autocommit=True, db_kwargs={
+        # This suite proves managed snapshots and explicit unmanaged writes.
+        'adbc.redis.schema_ownership': 'managed',
+        'adbc.redis.default_schema': 'public', 'adbc.redis.live_tables': 'false',
         'uri': uri, 'adbc.redis.tls_ca_file': str(ca),
     })
 

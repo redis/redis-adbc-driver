@@ -62,10 +62,10 @@ func TestParseUnconstrainedNumeric(t *testing.T) {
 // changing the current one; opening a connection isn't needed.
 func TestUnconstrainedNumericDatabaseOption(t *testing.T) {
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyURI:                "redis://default:pass@localhost:1/0",
 		OptionStringUnconstrainedNumeric: "decimal(38, 16)",
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,10 +94,10 @@ func TestUnconstrainedNumericDatabaseOption(t *testing.T) {
 	if got := get(); got != "" {
 		t.Errorf("unset GetOption = %q, want empty", got)
 	}
-	if _, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
+	if _, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyURI:                "redis://default:pass@localhost:1/0",
 		OptionStringUnconstrainedNumeric: "BIGINT",
-	}); !isStatus(err, adbc.StatusInvalidArgument) {
+	})); !isStatus(err, adbc.StatusInvalidArgument) {
 		t.Errorf("NewDatabase with BIGINT: %v, want INVALID_ARGUMENT", err)
 	}
 }

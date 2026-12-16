@@ -21,6 +21,8 @@ import adbc_driver_manager.dbapi as dbapi
 import pyarrow as pa
 p = json.loads(sys.stdin.readline())
 with dbapi.connect(driver=p['driver'], db_kwargs={
+    'adbc.redis.schema_ownership': 'managed',
+    'adbc.redis.default_schema': 'public', 'adbc.redis.live_tables': 'false',
     'uri':p['uri'], 'adbc.redis.tls_ca_file':p['ca'],
     'adbc.redis.cluster':p['cluster_mode'], **p.get('options', {})}, autocommit=True) as conn:
     for line in sys.stdin:

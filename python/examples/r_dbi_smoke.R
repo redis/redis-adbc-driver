@@ -4,7 +4,7 @@ redis_adbc_r_smoke <- function() {
   library(DBI)
   library(adbi)
   driver <- adbcdrivermanager::adbc_driver(Sys.getenv("REDIS_ADBC_LIBRARY"))
-  con <- dbConnect(adbi(driver), uri = Sys.getenv("REDIS_URI"))
+  con <- dbConnect(adbi(driver), uri = Sys.getenv("REDIS_URI"), adbc.redis.schema_ownership="managed", adbc.redis.default_schema="public", adbc.redis.live_tables="false")
   name <- Sys.getenv("REDIS_ADBC_TEST_TABLE")
   created <- !nzchar(name)
   if (created) name <- paste0("it_r_session_", Sys.getpid())

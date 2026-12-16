@@ -18,6 +18,9 @@ The driver executes supported SQL over Redis data; Redis must run separately
 with the Query Engine (Search). Existing arbitrary Redis keys do not automatically
 become SQL tables. Create, ingest, or adopt tables through the driver first.
 
+The analytical examples explicitly select managed mode for Arrow creation and
+consistent reads. The driver itself defaults to live mode.
+
 ## Install and connect
 
 ```sh
@@ -58,11 +61,17 @@ from uuid import uuid4
 
 import polars as pl
 from adbc_driver_redis import dbapi
+
+MANAGED_DB_OPTIONS = {
+    "adbc.redis.schema_ownership": "managed",
+    "adbc.redis.default_schema": "public",
+    "adbc.redis.live_tables": "false",
+}
 from polars.testing import assert_frame_equal
 
 name = "polars_example_" + uuid4().hex
 source = pl.DataFrame({"id": [1, 2], "amount": [10.5, 20.0]})
-with dbapi.connect(os.environ["REDIS_URI"]) as connection:
+with dbapi.connect(os.environ["REDIS_URI"], db_kwargs=MANAGED_DB_OPTIONS) as connection:
     try:
         source.write_database(name, connection, engine="adbc")
         result = pl.read_database(f'SELECT * FROM "{name}" ORDER BY id', connection)

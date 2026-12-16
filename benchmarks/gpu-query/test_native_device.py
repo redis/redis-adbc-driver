@@ -8,6 +8,7 @@ import threading
 import time
 
 import pyarrow as pa
+from run import managed_database_options
 
 
 class Schema(c.Structure):
@@ -73,7 +74,8 @@ class Native:
             function = getattr(library, name)
             function.argtypes, function.restype = args, c.c_uint8
         self.call("RedisDatabaseNew", c.byref(self.db))
-        self.call("RedisDatabaseSetOption", c.byref(self.db), b"uri", uri.encode())
+        for key, value in managed_database_options(uri).items():
+            self.call("RedisDatabaseSetOption", c.byref(self.db), key.encode(), value.encode())
         self.call("RedisDatabaseInit", c.byref(self.db))
         self.call("RedisConnectionNew", c.byref(self.conn))
         self.call("RedisConnectionInit", c.byref(self.conn), c.byref(self.db))

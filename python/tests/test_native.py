@@ -13,7 +13,7 @@ def test_native_hash_reads_and_snapshots(uri):
     name = "it_native_" + uuid4().hex
     items = name + "_items"
     options = {"adbc.redis.telemetry.enabled": "false"}
-    with dbapi.connect(uri, db_kwargs=options) as writer:
+    with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false", **(options or {})}) as writer:
         with writer.cursor() as cur:
             cur.execute(f'CREATE TABLE "{items}" (label TEXT)')
             cur.execute(f"INSERT INTO \"{items}\" VALUES ('old item')")
@@ -94,7 +94,7 @@ def test_native_identifiers_are_not_sql(uri):
     name = 'native; SELECT "雪" ' + uuid4().hex
     quoted = '"' + name.replace('"', '""') + '"'
     options = {"adbc.redis.telemetry.enabled": "false"}
-    with dbapi.connect(uri, db_kwargs=options) as writer:
+    with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false", **(options or {})}) as writer:
         with writer.cursor() as cur:
             cur.execute(f'CREATE TABLE {quoted} ("odd;field" TEXT)')
             cur.execute(f"INSERT INTO {quoted} VALUES ('exact')")

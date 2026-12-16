@@ -10,7 +10,7 @@ from adbc_driver_redis import dbapi
 
 def test_shared_read_snapshot_full_refresh(uri):
     orders, items = ("it_shared_" + uuid4().hex for _ in range(2))
-    with dbapi.connect(uri) as reader, dbapi.connect(uri) as writer:
+    with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as reader, dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as writer:
         with writer.cursor() as cur:
             cur.execute(f'CREATE TABLE "{orders}"(id INTEGER, value BIGINT)')
             cur.execute(f'CREATE TABLE "{items}"(id INTEGER, label VARCHAR)')

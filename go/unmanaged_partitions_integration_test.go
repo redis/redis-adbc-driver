@@ -319,7 +319,7 @@ func TestUnmanagedPartitionProcessHelper(t *testing.T) {
 	if flex == "" {
 		flex = "false"
 	}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: flex}))
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: flex})))
 	if err != nil {
 		t.Fatal(err)
 	}

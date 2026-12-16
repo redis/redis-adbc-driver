@@ -3,11 +3,13 @@ name: Analytical harness checks
 on:
   pull_request:
     paths:
+      - .github/actions/public-docker/**
       - .github/workflows/olap-harness.yml
       - benchmarks/olap-release/*.py
   push:
     branches: [main]
     paths:
+      - .github/actions/public-docker/**
       - .github/workflows/olap-harness.yml
       - benchmarks/olap-release/*.py
 
@@ -33,6 +35,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/public-docker
       - name: Check a worker OOM cannot kill the coordinator
         run: >-
           docker run --rm --privileged --memory 512m --memory-swap 512m --shm-size 256m

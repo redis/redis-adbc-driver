@@ -373,7 +373,7 @@ func TestSharedSnapshotProcessHelper(t *testing.T) {
 		t.Skip("separate-process helper")
 	}
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}))
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")})))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,9 @@ lacks it, build the native driver from this checkout and install the relevant
 extra from `./python`; set `REDIS_ADBC_LIBRARY` to the built library. Do not infer
 that an older published wheel contains every helper documented here.
 
+The analytical examples explicitly select managed mode for Arrow creation and
+consistent reads. The driver itself defaults to live mode.
+
 ## pandas SQL reads
 
 Install `adbc-driver-redis[dbapi]` and pandas to pass an open ADBC
@@ -22,7 +25,13 @@ import os
 import pandas as pd
 from adbc_driver_redis import dbapi
 
-with dbapi.connect(os.environ["REDIS_URI"]) as conn:
+MANAGED_DB_OPTIONS = {
+    "adbc.redis.schema_ownership": "managed",
+    "adbc.redis.default_schema": "public",
+    "adbc.redis.live_tables": "false",
+}
+
+with dbapi.connect(os.environ["REDIS_URI"], db_kwargs=MANAGED_DB_OPTIONS) as conn:
     df = pd.read_sql_query("SELECT 42 AS answer", conn, dtype_backend="pyarrow")
     print(df)
 ```
@@ -51,10 +60,16 @@ import uuid
 import pandas as pd
 from adbc_driver_redis import dbapi
 
+MANAGED_DB_OPTIONS = {
+    "adbc.redis.schema_ownership": "managed",
+    "adbc.redis.default_schema": "public",
+    "adbc.redis.live_tables": "false",
+}
+
 table = "pandas_demo_" + uuid.uuid4().hex
 source = pd.DataFrame({"id": [1, 2, 3], "amount": [10.5, 20.0, 30.25]})
 
-with dbapi.connect(os.environ["REDIS_URI"]) as conn:
+with dbapi.connect(os.environ["REDIS_URI"], db_kwargs=MANAGED_DB_OPTIONS) as conn:
     try:
         source.to_sql(table, conn, index=False)
         result = pd.read_sql(f'SELECT * FROM "{table}" ORDER BY id', conn)

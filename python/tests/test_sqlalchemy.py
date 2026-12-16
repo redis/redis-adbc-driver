@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import UUID
 
 import pytest
+from mode_options import MANAGED_DB_OPTIONS
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import ArgumentError, InvalidRequestError
 
@@ -31,7 +32,7 @@ def test_typed_bindings_returning_and_reflection(uri):
                   Column("id", Integer, primary_key=True, autoincrement=False),
                   Column("amount", Numeric(15, 4)), Column("ratio", Float),
                   Column("payload", LargeBinary), Column("token", Uuid))
-    engine = create_engine(uri.replace("://", "+adbc://", 1))
+    engine = create_engine(uri.replace("://", "+adbc://", 1), connect_args={"db_kwargs": MANAGED_DB_OPTIONS})
     token = UUID("12345678-1234-5678-1234-567812345678")
     try:
         with engine.connect() as conn:
@@ -62,7 +63,7 @@ def test_typed_bindings_returning_and_reflection(uri):
 def test_decimal_division_with_bound_nullif(uri):
     from sqlalchemy import Numeric, cast, func, literal_column, select
 
-    engine = create_engine(uri.replace("://", "+adbc://", 1))
+    engine = create_engine(uri.replace("://", "+adbc://", 1), connect_args={"db_kwargs": MANAGED_DB_OPTIONS})
     try:
         with engine.connect() as conn:
             for left, right, typ, expected in [
@@ -77,7 +78,7 @@ def test_decimal_division_with_bound_nullif(uri):
 
 
 def test_engine_reflection_and_charts(uri):
-    engine = create_engine(uri.replace("://", "+adbc://", 1), future=True)
+    engine = create_engine(uri.replace("://", "+adbc://", 1), connect_args={"db_kwargs": MANAGED_DB_OPTIONS}, future=True)
     try:
         with engine.connect() as conn:
             conn.exec_driver_sql("DROP SCHEMA IF EXISTS it_python_sa CASCADE")

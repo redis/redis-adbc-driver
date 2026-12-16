@@ -14,6 +14,8 @@ python -m pip install pyarrow
 Save the following as `example.py` in your working directory and run
 `python example.py`. The shared helper creates a unique Redis table with three
 rows, including NULLs and Unicode, and removes it when the example finishes.
+The helper explicitly selects managed mode for this Arrow workflow; the driver
+defaults to live mode.
 
 ```python
 import os

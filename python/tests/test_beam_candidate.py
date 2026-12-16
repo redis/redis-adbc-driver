@@ -25,7 +25,7 @@ def test_beam_native_worker(uri, workflow_rows, tmp_path, empty):
         class NativeRead(beam.DoFn):
             def process(self, minimum):
                 from adbc_driver_redis import dbapi
-                with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+                with dbapi.connect(os.environ["REDIS_URI"], db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
                     name = os.environ["REDIS_ADBC_TEST_TABLE"]
                     cur.execute(f'SELECT * FROM "{name}" WHERE id >= ? ORDER BY id', (minimum,))
                     table = cur.fetch_arrow_table()
