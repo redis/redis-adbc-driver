@@ -349,7 +349,7 @@ func TestACLAdopt(t *testing.T) {
 	f.users(5)
 	// Adopting only reads the HASHes.
 	a.user("it_ad_acl", slices.Concat(a.driverCommands(), aclAdoptCommands, []string{"~adbc:*", "~public:*", "%R~it:ad:acl:*"})...)
-	res, err := AdoptHashes(a.ctx, map[string]string{adbc.OptionKeyURI: a.userURI("it_ad_acl")},
+	res, err := AdoptHashes(a.ctx, map[string]string{adbc.OptionKeyURI: a.userURI("it_ad_acl"), OptionStringDefaultSchema: defaultSchema},
 		HashAdoptOptions{Prefix: f.prefix, Table: "it_ad_acl", Apply: true})
 	if err != nil || !res.Applied {
 		t.Fatalf("%+v, %v", res, err)

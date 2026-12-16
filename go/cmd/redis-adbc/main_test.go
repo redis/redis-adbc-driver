@@ -186,7 +186,7 @@ func TestCheckCommand(t *testing.T) {
 	for _, want := range []string{
 		"Collection it:cli:user: on Redis",
 		"20 HASH keys; the columns are guessed from 20 of them",
-		"Guessed columns (as table public.it_cli_user):",
+		"Guessed columns (as table redis_managed.it_cli_user):",
 		"COLUMN  COPY TYPE",
 		"SQL, copied into a driver table (redis-adbc copy): READY",
 		"run: redis-adbc copy -prefix it:cli:user: -table it_cli_user",
@@ -218,7 +218,7 @@ func TestCheckCommand(t *testing.T) {
 func TestCopyCommand(t *testing.T) {
 	uri, _ := fixture(t, "it:cli:cp:", 20, "it_cli_cp")
 	out, _, err := runCmd(t, "copy", "-uri", uri, "-prefix", "it:cli:cp:", "-table", "it_cli_cp")
-	if err != nil || out != "20 rows copied into public.it_cli_cp\n" {
+	if err != nil || out != "20 rows copied into redis_managed.it_cli_cp\n" {
 		t.Fatalf("copy: %v, %q", err, out)
 	}
 	// i = 2, 4, 6, 8: ages 22 + 24 + 26 + 28.
@@ -230,7 +230,7 @@ func TestCopyCommand(t *testing.T) {
 		t.Errorf("copy again: %v", err)
 	}
 	out, _, err = runCmd(t, "copy", "-uri", uri, "-prefix", "it:cli:cp:", "-table", "it_cli_cp", "-mode", "replace")
-	if err != nil || out != "20 rows copied into public.it_cli_cp\n" {
+	if err != nil || out != "20 rows copied into redis_managed.it_cli_cp\n" {
 		t.Errorf("copy -mode replace: %v, %q", err, out)
 	}
 	if n := sqlInt(t, uri, "SELECT COUNT(*) FROM it_cli_cp"); n != 20 {
@@ -263,13 +263,13 @@ func TestAdoptCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "Imported: public.it_cli_ad is a managed copy of HASHes under it:cli:ad:. Repeat -apply to refresh; application HASHes and indexes are unchanged."; !strings.Contains(out, want) {
+	if want := "Imported: redis_managed.it_cli_ad is a managed copy of HASHes under it:cli:ad:. Repeat -apply to refresh; application HASHes and indexes are unchanged."; !strings.Contains(out, want) {
 		t.Errorf("adopt -apply output lacks %q:\n%s", want, out)
 	}
 	if n := sqlInt(t, uri, "SELECT COUNT(*) FROM "+table); n != 5 {
 		t.Errorf("%d rows", n)
 	}
-	if n := sqlInt(t, uri, "SELECT COUNT(*) FROM information_schema.tables WHERE table_name='it_cli_ad' AND key_prefix LIKE '%~public:{meta}:snapshot:17:rows:%'"); n != 1 {
+	if n := sqlInt(t, uri, "SELECT COUNT(*) FROM information_schema.tables WHERE table_name='it_cli_ad' AND key_prefix LIKE '%~redis_managed:{meta}:snapshot:17:rows:%'"); n != 1 {
 		t.Fatal("CLI import did not create a private managed layout")
 	}
 	// Application changes become visible only after an explicit refresh.

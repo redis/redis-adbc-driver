@@ -1,0 +1,20 @@
+# Schema default CI follow-up plan and evidence
+
+See [intent](intent.md) and [spec](spec.md).
+
+1. Inspect all failed jobs in [#1177 Test run](https://github.com/redis/redis-adbc-driver/actions/runs/49919939727).
+2. Fix CLI copy/check/adopt expectations and sweep metadata schema; explicitly
+   select the harness schema in ACL and NaN import tests.
+3. Verify affected tests on an isolated Redis Software fixture via
+   `make -C go redis-up` and the setup script's verified `--exec` path.
+
+Initial failures: TestCopyCommand, TestSweepCommand, TestACLAdopt,
+TestACLHashTools, TestSQLNaNNoOrphans. The first two retain old public-schema
+expectations; the latter three import into the new managed default while their
+SQL harness/ACL grants use public. This is independent of scanner-cache changes.
+
+Local verification: Redis Software 8.8.0, three shards, active 4x QPF verified by
+software-setup.sh before tests; affected tests plus TestCheckCommand and
+TestAdoptCommand pass with `-count=1 -p 1` in both packages. Diff whitespace and
+Go formatting checked. CI completion remains pending. No changes to runtime,
+command names, permissions or supported environments; test assertions retained.

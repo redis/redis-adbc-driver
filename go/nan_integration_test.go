@@ -633,7 +633,7 @@ func TestSQLNaNNoOrphans(t *testing.T) {
 	t.Cleanup(func() { _ = raw.Del(h.ctx, key).Err() })
 	h.dropTables("it_nan_legacy_copy")
 	result, err := CopyHashes(h.ctx, map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI")},
-		HashCopyOptions{Prefix: prefix, Table: "it_nan_legacy_copy", Types: map[string]string{"id": "INTEGER", "x": "DOUBLE PRECISION"}})
+		HashCopyOptions{Prefix: prefix, Schema: defaultSchema, Table: "it_nan_legacy_copy", Types: map[string]string{"id": "INTEGER", "x": "DOUBLE PRECISION"}})
 	if err != nil || result.Rows != 1 {
 		t.Fatalf("capture raw NaN: %v %v", result, err)
 	}

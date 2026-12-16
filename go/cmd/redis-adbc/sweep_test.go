@@ -78,7 +78,7 @@ func TestSweepCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := query.SetSqlQuery(ctx, "SELECT key_prefix FROM information_schema.tables WHERE table_schema='public' AND table_name='it_cli_sw'"); err != nil {
+	if err := query.SetSqlQuery(ctx, "SELECT key_prefix FROM information_schema.tables WHERE table_schema='redis_managed' AND table_name='it_cli_sw'"); err != nil {
 		t.Fatal(err)
 	}
 	result, _, err := query.ExecuteQuery(ctx)
@@ -86,7 +86,7 @@ func TestSweepCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !result.Next() || result.RecordBatch().NumRows() != 1 {
-		t.Fatal("missing public prefix metadata", result.Err())
+		t.Fatal("missing managed prefix metadata", result.Err())
 	}
 	prefix := result.RecordBatch().Column(0).(*array.String).Value(0)
 	result.Release()
