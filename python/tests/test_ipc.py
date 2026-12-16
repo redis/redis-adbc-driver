@@ -8,6 +8,7 @@ import adbc_driver_manager as adbc
 import pyarrow as pa
 import pytest
 from adbc_driver_redis import connect
+from mode_options import MANAGED_DB_OPTIONS
 
 
 @pytest.mark.parametrize("format", ["stream", "file"])
@@ -66,7 +67,7 @@ def test_native_ipc_roundtrip(uri, tmp_path, format, empty):
         for batch in table.to_batches(max_chunksize=2):
             writer.write_batch(batch)
 
-    with connect(uri) as db, adbc.AdbcConnection(db) as conn:
+    with connect(uri, db_kwargs=MANAGED_DB_OPTIONS) as db, adbc.AdbcConnection(db) as conn:
         try:
             with adbc.AdbcStatement(conn) as st:
                 st.set_options(
@@ -125,7 +126,7 @@ def test_native_ipc_roundtrip(uri, tmp_path, format, empty):
 
 def test_native_ipc_rejects_invalid_execution(uri, tmp_path):
     with (
-        connect(uri) as db,
+        connect(uri, db_kwargs=MANAGED_DB_OPTIONS) as db,
         adbc.AdbcConnection(db) as conn,
         adbc.AdbcStatement(conn) as st,
     ):
@@ -159,7 +160,7 @@ def test_native_ipc_late_input_error(uri, tmp_path, existing):
     # Truncate inside the second batch body, not just its optional EOS marker.
     data = path.read_bytes()
     path.write_bytes(data[:-24])
-    with connect(uri) as db, adbc.AdbcConnection(db) as conn:
+    with connect(uri, db_kwargs=MANAGED_DB_OPTIONS) as db, adbc.AdbcConnection(db) as conn:
         try:
             if existing:
                 with adbc.AdbcStatement(conn) as st:
@@ -200,7 +201,7 @@ def test_native_ipc_cancel_and_reuse(uri, tmp_path):
 
     path = tmp_path / "cancelled.arrow"
     with (
-        connect(uri) as db,
+        connect(uri, db_kwargs=MANAGED_DB_OPTIONS) as db,
         adbc.AdbcConnection(db) as conn,
         adbc.AdbcStatement(conn) as st,
     ):
@@ -245,7 +246,7 @@ def test_native_ipc_import_cancel(uri, tmp_path):
     ):
         for _ in range(1000):
             writer.write_batch(batch)
-    with connect(uri) as db, adbc.AdbcConnection(db) as conn:
+    with connect(uri, db_kwargs=MANAGED_DB_OPTIONS) as db, adbc.AdbcConnection(db) as conn:
         try:
             with adbc.AdbcStatement(conn) as st:
                 st.set_options(

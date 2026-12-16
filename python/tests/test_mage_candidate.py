@@ -52,7 +52,7 @@ def test_mage_native_pipeline(uri, workflow_rows, tmp_path, empty):
 
         @data_loader
         def load_native(*args, **kwargs):
-            with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+            with dbapi.connect(os.environ["REDIS_URI"], db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
                 name = os.environ["REDIS_ADBC_TEST_TABLE"]
                 cur.execute(f'SELECT * FROM "{name}" WHERE id >= ? ORDER BY id',
                             (int(os.environ["REDIS_ADBC_MINIMUM"]),))

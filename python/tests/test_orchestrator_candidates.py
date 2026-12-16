@@ -44,7 +44,7 @@ def test_metaflow_local_flow(uri, workflow_rows, tmp_path):
             @step
             def start(self):
                 from adbc_driver_redis import dbapi
-                with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+                with dbapi.connect(os.environ["REDIS_URI"], db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
                     name = os.environ["REDIS_ADBC_TEST_TABLE"]
                     cur.execute(f'SELECT * FROM "{name}" ORDER BY id')
                     self.rows = cur.fetch_arrow_table().to_pylist()
@@ -99,7 +99,7 @@ def test_fivetran_sdk_local_tester(uri, workflow_rows, tmp_path):
             }}]
 
         def update(configuration, state):
-            with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+            with dbapi.connect(os.environ["REDIS_URI"], db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
                 name = os.environ["REDIS_ADBC_TEST_TABLE"]
                 cur.execute(f'SELECT * FROM "{name}" ORDER BY id')
                 for row in cur.fetch_arrow_table().to_pylist():

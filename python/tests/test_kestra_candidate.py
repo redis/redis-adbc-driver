@@ -96,7 +96,7 @@ def test_kestra_native_tasks(uri, workflow_rows, kestra_server, empty):
         import os
         from adbc_driver_redis import dbapi
         from kestra import Kestra
-        with dbapi.connect(os.environ["REDIS_URI"]) as conn, conn.cursor() as cur:
+        with dbapi.connect(os.environ["REDIS_URI"], db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
             name = os.environ["REDIS_ADBC_TEST_TABLE"]
             cur.execute(f'SELECT * FROM "{name}" WHERE id >= ? ORDER BY id', (MINIMUM,))
             table = cur.fetch_arrow_table()

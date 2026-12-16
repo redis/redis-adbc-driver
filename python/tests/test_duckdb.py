@@ -9,6 +9,7 @@ import os
 from decimal import Decimal
 
 import pytest
+from mode_options import MANAGED_DB_OPTIONS
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_DUCKDB_TESTS") != "1",
@@ -35,6 +36,11 @@ def test_duckdb_read_join_ingest_execute_and_transaction_rejection(
     def literal(s):
         return "'" + s.replace("'", "''") + "'"
 
+    managed_options = ", ".join(
+        f'"{key}" {literal(value)}' for key, value in MANAGED_DB_OPTIONS.items()
+    )
+    attach_options = f"TYPE adbc, driver 'redis', {managed_options}"
+
     try:
         if scanner:
             db.execute(f"LOAD {literal(scanner)}")
@@ -46,7 +52,7 @@ def test_duckdb_read_join_ingest_execute_and_transaction_rejection(
             )
             db.execute("INSTALL adbc_scanner FROM query_farm")
             db.execute("LOAD adbc_scanner FROM query_farm")
-        db.execute(f"ATTACH {literal(uri)} AS r (TYPE adbc, driver 'redis')")
+        db.execute(f"ATTACH {literal(uri)} AS r ({attach_options})")
         db.execute(
             "CALL adbc_execute('r', 'DROP TABLE IF EXISTS it_python_duckdb')"
         ).fetchall()
@@ -113,7 +119,7 @@ def test_duckdb_read_join_ingest_execute_and_transaction_rejection(
             ).fetchall()
             db.execute("DETACH r")
             db.execute(
-                f"ATTACH {literal(uri)} AS r (TYPE adbc, driver 'redis', READ_ONLY)"
+                f"ATTACH {literal(uri)} AS r ({attach_options}, READ_ONLY)"
             )
             assert db.execute(
                 "SELECT count(*) FROM r.public.it_python_duckdb"

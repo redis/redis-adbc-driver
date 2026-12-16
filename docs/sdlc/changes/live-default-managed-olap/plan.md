@@ -56,3 +56,14 @@ API defaults, benchmark pinning and source-vs-release documentation. No remainin
 finding was identified in those passes; this is agent review, not maintainer
 approval. No performance benchmark
 was run; no historical measurement is relabeled.
+
+
+## Full integration follow-up
+
+On 2026-12-16 Albert requested the full SQL and Python integration suites,
+fixes for failures, and an update to PR #1174. See the
+[full validation record](full-integration-validation.md) for final scope,
+commands, counts, skips and failure analysis; it supersedes the incomplete-suite
+qualification above. SQL: 451 passed / 33 skipped / zero failures. Expanded
+Python: 98 passed / 22 skipped / 6 expected upstream failures. ADBC validation:
+583 passed / 1 skipped / 3 subtests passed. All four CI read/write guides pass.
