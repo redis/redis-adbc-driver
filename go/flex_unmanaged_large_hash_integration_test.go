@@ -37,7 +37,7 @@ func TestFlexUnmanagedLargeHashes(t *testing.T) {
 		n, err := (&store{client: raw}).countMatches(h.ctx, "app_idx", "*")
 		return err == nil && n == int64(len(sizes))
 	})
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: strconv.FormatBool(flex)}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema, OptionStringFlex: strconv.FormatBool(flex)}
 	if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Mode: "unmanaged", Prefix: "app:", Index: "app_idx", Table: "t", Apply: true}); err != nil {
 		t.Fatal(err)
 	}

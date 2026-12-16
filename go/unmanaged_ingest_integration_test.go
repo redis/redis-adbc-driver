@@ -22,7 +22,7 @@ import (
 )
 
 func unmanagedArrowDatabaseOptions() map[string]string {
-	return map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: fmt.Sprint(os.Getenv("REDIS_SNAPSHOT_FLEX") == "true")}
+	return map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema, OptionStringFlex: fmt.Sprint(os.Getenv("REDIS_SNAPSHOT_FLEX") == "true")}
 }
 
 func unmanagedIngestFixture(t *testing.T, foreign bool) (*sqlHarness, *goredis.Client, string) {

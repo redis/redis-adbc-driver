@@ -20,7 +20,7 @@ func TestSnapshotImportedSourceKeyIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}
 	adopt := func(table string) {
 		t.Helper()
 		result, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Prefix: "app:", Table: table, Apply: true, OwnIndex: true})
@@ -130,7 +130,7 @@ func TestSnapshotImportedSourceKeyLateProjection(t *testing.T) {
 	if err := raw.HSet(h.ctx, "app:origin", "v", "1", "a", "a", "b", "b", "c", "c").Err(); err != nil {
 		t.Fatal(err)
 	}
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}
 	if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Prefix: "app:", Table: "copied", Apply: true, OwnIndex: true}); err != nil {
 		t.Fatal(err)
 	}

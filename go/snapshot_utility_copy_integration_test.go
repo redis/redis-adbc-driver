@@ -66,7 +66,7 @@ func snapshotUtilitySourceUnchanged(t *testing.T, h *sqlHarness, raw *goredis.Cl
 }
 
 func snapshotUtilityCopyOptions() (map[string]string, HashCopyOptions) {
-	return testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}), HashCopyOptions{
+	return testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}), HashCopyOptions{
 		Prefix: snapshotUtilitySource, Sample: 2, Table: "utility_copy",
 		Types:        map[string]string{"id": "BIGINT", "exact": "BIGINT", "payload": "VARCHAR", "optional": "VARCHAR"},
 		IndexColumns: []string{"id", "payload"},

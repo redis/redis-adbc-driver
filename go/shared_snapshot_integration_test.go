@@ -81,7 +81,7 @@ func TestSharedSnapshotMetadataAndSequentialReads(t *testing.T) {
 	}
 	for i := range expectedObjects {
 		if !array.RecordEqual(expectedObjects[i], actualObjects[i]) {
-			t.Fatal("GetObjects schema, columns or constraints changed")
+			t.Fatalf("GetObjects schema, columns or constraints changed: before=%s after=%s", expectedObjects[i], actualObjects[i])
 		}
 	}
 	h.expectRows("SELECT id,v FROM item_view ORDER BY id", "1|10", "1|10", "2|20")

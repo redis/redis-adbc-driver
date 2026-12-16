@@ -16,5 +16,13 @@ SQL harness/ACL grants use public. This is independent of scanner-cache changes.
 Local verification: Redis Software 8.8.0, three shards, active 4x QPF verified by
 software-setup.sh before tests; affected tests plus TestCheckCommand and
 TestAdoptCommand pass with `-count=1 -p 1` in both packages. Diff whitespace and
-Go formatting checked. CI completion remains pending. No changes to runtime,
+Go formatting checked. All four original snapshot shards also failed, primarily through shared import
+fixtures with the same missing explicit schema. Added explicit harness defaults to
+the shared unmanaged options and direct snapshot import fixtures. All 69 failed
+snapshot test functions passed in two focused reruns (31 and 38 tests), alongside
+the seven ordinary/CLI tests above. Flex-only subcases are skipped on this RAM
+Software fixture; the false/Flex-emulation paths retain their assertions. The
+shared-snapshot metadata equality failure did not reproduce locally; retain a
+before/after record diagnostic to make a recurrence actionable. Full follow-up CI
+remains pending. No changes to runtime,
 command names, permissions or supported environments; test assertions retained.
