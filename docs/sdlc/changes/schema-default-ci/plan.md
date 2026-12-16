@@ -29,3 +29,12 @@ JSON metadata field (including nulls, tables, columns and constraints), signific
 column order and an independent exact Arrow-schema assertion. All 20 repeats pass
 after the fix. Full follow-up CI remains pending. No changes to runtime,
 command names, permissions or supported environments; test assertions retained.
+
+## Default-behavior fixture isolation
+
+The full follow-up run on fbc5decf passed all ordinary Go shards, bridge, driver,
+integrations and snapshot shards 0/2/3. Snapshot shard 1 exposed two default-mode
+tests that also used the now-explicit import helper. Introduce endpoint-only
+`snapshotEndpointOptions` for those tests; leave schema-pinned import fixtures
+unchanged. Both failing tests, unmanaged append (adopt/foreign) and the metadata
+comparison passed locally on the verified 4x QPF Software fixture afterward.

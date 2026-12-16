@@ -47,7 +47,7 @@ func TestLiveDatabaseDefaults(t *testing.T) {
 func TestLiveDefaultSQLAndArrow(t *testing.T) {
 	_, raw, _ := newSnapshotHarness(t)
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, testUsageOptions(unmanagedArrowDatabaseOptions()))
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, testUsageOptions(snapshotEndpointOptions()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestLiveDefaultsWithDeferredOptions(t *testing.T) {
 func TestHashToolDefaultsRemainManaged(t *testing.T) {
 	h, raw, _ := newSnapshotHarness(t)
 	ctx := h.ctx
-	opts := unmanagedArrowDatabaseOptions()
+	opts := snapshotEndpointOptions()
 	before := len(opts)
 	const prefix = "live-default-tools:"
 	if err := raw.HSet(ctx, prefix+"one", "n", "42").Err(); err != nil {
@@ -164,7 +164,7 @@ func TestHashToolDefaultsRemainManaged(t *testing.T) {
 	}
 	h.expectRows("SELECT n FROM redis_unmanaged.default_tool_unmanaged", "42")
 	for _, mode := range []string{"managed", "unmanaged"} {
-		defaults := unmanagedArrowDatabaseOptions()
+		defaults := snapshotEndpointOptions()
 		defaults[OptionStringSchemaOwnership] = "managed"
 		defaults[OptionStringLiveTables] = "false"
 		defaults[OptionStringForeignIndexesMode] = mode
