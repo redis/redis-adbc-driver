@@ -9,3 +9,7 @@ The NaN legacy-copy and snapshot import tests must import into their harness
 schema. Shared unmanaged options used for registration, ingestion, cancellation
 and replacement must select the same schema as the SQL harness. Keep all assertions
 and ACL permissions intact; no production changes or broader skip conditions.
+
+Snapshot metadata comparisons must tolerate concurrent schema completion order
+while checking all field values and Arrow types. Keep column and table payloads
+intact; do not filter out the new built-in schemas or serialize production reads.

@@ -21,8 +21,11 @@ fixtures with the same missing explicit schema. Added explicit harness defaults 
 the shared unmanaged options and direct snapshot import fixtures. All 69 failed
 snapshot test functions passed in two focused reruns (31 and 38 tests), alongside
 the seven ordinary/CLI tests above. No tests or subcases were reported skipped in these focused reruns. This is a
-RAM Software fixture; it does not establish native Flex compatibility. The
-shared-snapshot metadata equality failure did not reproduce locally; retain a
-before/after record diagnostic to make a recurrence actionable. Full follow-up CI
-remains pending. No changes to runtime,
+RAM Software fixture; it does not establish native Flex compatibility. A subsequent 20-run stress check reproduced the shared-snapshot metadata equality
+failure 10 times. Diagnostics showed identical metadata with different schema
+entry order: driverbase collects concurrently enumerated schemas in completion
+order. Normalize only schema/catalog ordering in the comparison, retaining every
+JSON metadata field (including nulls, tables, columns and constraints), significant
+column order and an independent exact Arrow-schema assertion. All 20 repeats pass
+after the fix. Full follow-up CI remains pending. No changes to runtime,
 command names, permissions or supported environments; test assertions retained.

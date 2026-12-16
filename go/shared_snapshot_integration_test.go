@@ -4,17 +4,19 @@
 package redis
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/apache/arrow-adbc/go/adbc"
-	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	goredis "github.com/redis/go-redis/v9"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,11 +38,6 @@ func TestSharedSnapshotMetadataAndSequentialReads(t *testing.T) {
 	defer other.Close(h.ctx)
 	writer := &sqlHarness{t: t, ctx: h.ctx, conn: other}
 	expectedObjects := sharedSnapshotObjects(t, h)
-	defer func() {
-		for _, r := range expectedObjects {
-			r.Release()
-		}
-	}()
 	before, err := h.conn.GetTableSchema(h.ctx, nil, nil, "items")
 	if err != nil {
 		t.Fatal(err)
@@ -71,16 +68,11 @@ func TestSharedSnapshotMetadataAndSequentialReads(t *testing.T) {
 		t.Fatalf("schema changed: %v != %v", schema, before)
 	}
 	actualObjects := sharedSnapshotObjects(t, h)
-	defer func() {
-		for _, r := range actualObjects {
-			r.Release()
-		}
-	}()
 	if len(actualObjects) != len(expectedObjects) {
 		t.Fatal("metadata batch count changed")
 	}
 	for i := range expectedObjects {
-		if !array.RecordEqual(expectedObjects[i], actualObjects[i]) {
+		if expectedObjects[i] != actualObjects[i] {
 			t.Fatalf("GetObjects schema, columns or constraints changed: before=%s after=%s", expectedObjects[i], actualObjects[i])
 		}
 	}
@@ -319,22 +311,52 @@ func TestSharedSnapshotRejectsUnsupportedUse(t *testing.T) {
 	h.expectRows("SELECT COUNT(*) FROM t", "0")
 }
 
-func sharedSnapshotObjects(t *testing.T, h *sqlHarness) []arrow.RecordBatch {
+// Keep all metadata fields and column order, but normalize the schema order:
+// driverbase collects concurrently enumerated schemas in completion order.
+func sharedSnapshotObjects(t *testing.T, h *sqlHarness) []string {
 	t.Helper()
 	r, err := h.conn.GetObjects(h.ctx, adbc.ObjectDepthAll, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Release()
-	var out []arrow.RecordBatch
+	if !r.Schema().Equal(adbc.GetObjectsSchema) {
+		t.Fatalf("unexpected GetObjects Arrow schema: %s", r.Schema())
+	}
+	var out []string
 	for r.Next() {
-		b := r.RecordBatch()
-		b.Retain()
-		out = append(out, b)
+		var buf bytes.Buffer
+		if err := array.RecordToJSON(r.RecordBatch(), &buf); err != nil {
+			t.Fatal(err)
+		}
+		decoder := json.NewDecoder(&buf)
+		for {
+			var catalog map[string]json.RawMessage
+			if err := decoder.Decode(&catalog); err == io.EOF {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			var schemas []json.RawMessage
+			if err := json.Unmarshal(catalog["catalog_db_schemas"], &schemas); err != nil {
+				t.Fatal(err)
+			}
+			slices.SortFunc(schemas, func(a, b json.RawMessage) int { return bytes.Compare(a, b) })
+			catalog["catalog_db_schemas"], err = json.Marshal(schemas)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := json.Marshal(catalog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, string(encoded))
+		}
 	}
 	if r.Err() != nil {
 		t.Fatal(r.Err())
 	}
+	slices.Sort(out)
 	return out
 }
 
