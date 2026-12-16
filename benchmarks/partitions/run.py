@@ -66,7 +66,8 @@ def main():
     client = redis.Redis.from_url(uri, protocol=3, **({"ssl_ca_certs": args.tls_ca_file} if args.tls_ca_file else {}))
     table = "partition_bench_" + uuid.uuid4().hex
     namespace = "bench_" + uuid.uuid4().hex
-    options = {"uri": uri}
+    options = {"uri": uri, "adbc.redis.schema_ownership": "managed",
+               "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}
     if args.tls_ca_file:
         options["adbc.redis.tls_ca_file"] = args.tls_ca_file
     if args.mode == "retained":

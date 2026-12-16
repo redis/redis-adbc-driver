@@ -18,6 +18,12 @@ NAMES = ["bucket", "n", "lo", "hi", "total"]
 MAX_INT64 = 2**63 - 1
 
 
+def managed_database_options(uri):
+    # Analytical fixtures and comparisons explicitly retain managed semantics.
+    return {"uri": uri, "adbc.redis.schema_ownership": "managed",
+            "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}
+
+
 def identifier(value):
     if not value or "\x00" in value:
         raise ValueError("invalid SQL identifier")
@@ -172,7 +178,7 @@ def main(argv=None):
         versions["adbc_driver_manager"] = importlib.metadata.version("adbc-driver-manager")
         connection = dbapi.connect(
             driver=os.path.abspath(args.driver), autocommit=True,
-            db_kwargs={"uri": os.environ["REDIS_URI"]},
+            db_kwargs=managed_database_options(os.environ["REDIS_URI"]),
         )
     else:
         source = fixture(args.rows, args.groups)

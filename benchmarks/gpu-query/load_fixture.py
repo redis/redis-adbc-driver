@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import adbc_driver_manager.dbapi as dbapi
 
-from run import fixture, queries
+from run import fixture, queries, managed_database_options
 
 
 def main():
@@ -27,7 +27,7 @@ def main():
         parser.error("REDIS_URI must name a disposable local Redis Software database /0")
     table = fixture(args.rows, args.groups)
     with dbapi.connect(driver=os.path.abspath(args.driver), autocommit=True,
-                       db_kwargs={"uri": uri}) as conn, conn.cursor() as cur:
+                       db_kwargs=managed_database_options(uri)) as conn, conn.cursor() as cur:
         cur.adbc_ingest(args.table, table, mode="create")
         cur.execute(queries("public", args.table)[0])
         actual = cur.fetch_arrow_table()

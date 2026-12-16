@@ -69,17 +69,19 @@ class PublicDockerTests(unittest.TestCase):
             "release.yml": {"linux": "docker/setup-buildx-action", "platforms": "docker pull"},
             "olap-harness.yml": {"worker-memory-cgroup": "docker run"},
             "flex-uri-suite.yml": {"flex-uri-suite": "bash flex-uri-suite.sh"},
+            "wheel-client.yml": {"validate": "run: bash scripts/start_partition_tls.sh"},
         }
         for workflow, selected in jobs.items():
             source = (ROOT / ".github/workflows" / workflow).read_text()
-            self.assertIn(".github/actions/public-docker/**", source)
+            if workflow != "wheel-client.yml":
+                self.assertIn(".github/actions/public-docker/**", source)
             for name, first_pull in selected.items():
                 with self.subTest(workflow=workflow, job=name):
                     match = re.search(r"^  " + re.escape(name) + r":\n.*?(?=^  [\w-]+:|\Z)", source, re.M | re.S)
                     self.assertIsNotNone(match)
                     job = match.group()
                     self.assertLess(job.index("/public-docker"), job.index(first_pull))
-                    if workflow in ("release.yml", "flex-uri-suite.yml"):
+                    if workflow in ("release.yml", "flex-uri-suite.yml", "wheel-client.yml"):
                         self.assertIn("ref: ${{ github.workflow_sha }}", job)
                         self.assertIn("uses: ./.workflow/.github/actions/public-docker", job)
 

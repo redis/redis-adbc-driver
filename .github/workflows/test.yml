@@ -28,6 +28,7 @@ on:
     paths:
       - .github/actions/public-docker/**
       - .github/workflows/test.yml
+      - .github/workflows/wheel-client.yml
       - scripts/ci_test_matrix.py
       - scripts/test_ci_test_matrix.py
       - scripts/test_ci_public_docker.py

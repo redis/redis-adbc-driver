@@ -44,3 +44,30 @@ and [GitHub-hosted public image limits](https://docs.github.com/en/actions/refer
   credential-only change; the Software/QPF test gates themselves are unchanged.
 - Hosted execution/retries and the final PR check status are recorded in the PR.
   Local checks alone do not establish that a hosted rerun is green.
+
+
+## Subsequent hosted findings
+
+The `9f07558a` run passed Docker image setup, the worker-memory job, helper and
+Python integration checks, and both Linux release builds. The separate Linux
+wheel-client reusable jobs still inherited their own ambient credentials: job
+environment isolation does not propagate across workflow/job boundaries. Apply
+the same action in each Linux wheel-client job, loading it from workflow_sha for
+historical-ref compatibility; leave native macOS jobs alone. Extend the placement
+regression test to cover this called workflow as well.
+
+The now-running driver job next exposed two CPU C Device binding tests using the
+old implicit managed default. Centralize explicit managed database options in the
+active GPU-query benchmark harness and use them in its runner, loader, native C
+fixture and public-manager binding fixture. CUDA capability gates are unchanged;
+no GPU or performance result is claimed. Local Software validation passed 29
+device tests with 10 existing hardware/platform skips, and 7 runner tests with
+one CUDA skip.
+
+Audit of the following driver steps also reproduced the stock PostgreSQL catalog
+reflection script's managed-constraint fixture refusal. Select managed mode there
+and in the conditional partition smoke producer/worker options. Stock reflection
+then passed, as did the exact-schema/value 1,000-row partition smoke in all four
+requested partition/worker configurations. These checks ran on the owned Software
+8.8.0 three-shard verified 4x QPF fixture. Images, ACLs, ownership semantics,
+existing assertions and capability gates are unchanged.
