@@ -224,7 +224,7 @@ func statisticTables(t *testing.T, h *sqlHarness, schema string) []string {
 
 func openSnapshotPeer(t *testing.T, h *sqlHarness) *sqlHarness {
 	t.Helper()
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, testUsageOptions(unmanagedArrowDatabaseOptions()))
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(testUsageOptions(unmanagedArrowDatabaseOptions())))
 	if err != nil {
 		t.Fatal(err)
 	}

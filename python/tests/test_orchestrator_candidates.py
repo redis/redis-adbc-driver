@@ -21,7 +21,7 @@ def test_kubeflow_local_component(uri, workflow_rows, tmp_path, monkeypatch):
     def read_redis(redis_uri: str, table_name: str) -> int:
         from adbc_driver_redis import dbapi
 
-        with dbapi.connect(redis_uri) as conn, conn.cursor() as cur:
+        with dbapi.connect(redis_uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
             cur.execute(f'SELECT * FROM "{table_name}" ORDER BY id')
             rows = cur.fetch_arrow_table().to_pylist()
         assert [r["label"] for r in rows] == ["alpha", None, "雪"]

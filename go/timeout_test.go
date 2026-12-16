@@ -111,8 +111,8 @@ func TestTimeoutResolve(t *testing.T) {
 
 	// The database options, before any connection.
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
-		adbc.OptionKeyURI: "redis://localhost:1/0?write_timeout=7s"})
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI: "redis://localhost:1/0?write_timeout=7s"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,8 +267,8 @@ func TestClientURIClusterParams(t *testing.T) {
 		"redis://localhost:1/0?max_redirects=5":                  `max_redirects applies`,
 		"redis://localhost:1/0?addr=localhost:2&max_redirects=5": `addr, max_redirects apply`,
 	} {
-		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
-			adbc.OptionKeyUsername: "test-user", adbc.OptionKeyPassword: "test-password", adbc.OptionKeyURI: uri, OptionStringCluster: "false"})
+		db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(map[string]string{
+			adbc.OptionKeyUsername: "test-user", adbc.OptionKeyPassword: "test-password", adbc.OptionKeyURI: uri, OptionStringCluster: "false"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -454,12 +454,12 @@ func TestTimeoutNoReply(t *testing.T) {
 		}
 	}()
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyUsername:  "test-user",
 		adbc.OptionKeyPassword:  "test-password",
 		adbc.OptionKeyURI:       "redis://" + ln.Addr().String() + "/0",
 		OptionStringReadTimeout: "200ms",
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}

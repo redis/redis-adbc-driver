@@ -129,7 +129,7 @@ func liveHashWorkerRows(t *testing.T, f *hashFixture, batchRows string) adbc.Con
 	}
 	opts[OptionStringLiveTables] = "true"
 	opts[OptionIntStreamBatchRows] = batchRows
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(f.h.ctx, opts)
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(f.h.ctx, managedTestDatabaseOptions(opts))
 	if err != nil {
 		t.Fatal(err)
 	}

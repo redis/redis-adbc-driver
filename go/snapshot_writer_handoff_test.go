@@ -253,7 +253,7 @@ func waitWriterRegistryRequests(t *testing.T, n int) {
 
 func TestSnapshotWriterHandoffOption(t *testing.T) {
 	ctx := context.Background()
-	d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: "redis://unused.invalid:1/0?protocol=3"}))
+	d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: "redis://unused.invalid:1/0?protocol=3"})))
 	if err != nil {
 		t.Fatal(err)
 	}

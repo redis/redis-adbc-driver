@@ -89,9 +89,10 @@ func flexBenchCPU() (float64, uint64) {
 func flexBenchConn(t *testing.T, flex bool) (*sqlHarness, *connectionImpl) {
 	t.Helper()
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(map[string]string{
+		OptionStringSchemaOwnership: "managed", OptionStringLiveTables: "false",
 		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringFlex: strconv.FormatBool(flex), OptionStringTelemetryEnabled: "false", OptionStringQueryWorkers: "1", OptionStringQueryWorkerBudget: "1",
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}

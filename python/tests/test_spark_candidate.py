@@ -13,7 +13,7 @@ def test_spark_from_redis_arrow(uri, workflow_rows, tmp_path, monkeypatch):
     monkeypatch.setenv("SPARK_LOCAL_IP", "127.0.0.1")
     monkeypatch.setenv("PYSPARK_PYTHON", sys.executable)
     name, expected = workflow_rows
-    with dbapi.connect(uri) as conn, conn.cursor() as cur:
+    with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
         cur.execute(f'SELECT * FROM "{name}" ORDER BY id')
         table = cur.fetch_arrow_table()
     spark = (

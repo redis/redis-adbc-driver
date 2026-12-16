@@ -79,7 +79,7 @@ func TestSnapshotImportRejectsLegacyStorage(t *testing.T) {
 					t.Fatalf("legacy import attempt %d: %+v, %v", attempt, result, err)
 				}
 			}
-			db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, options)
+			db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(options))
 			if err != nil {
 				t.Fatal(err)
 			}

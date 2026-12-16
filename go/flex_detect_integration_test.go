@@ -143,7 +143,7 @@ func TestFlexAutoDetectOnFlex(t *testing.T) {
 	}
 
 	// Explicit false keeps default mode, which can't create a table here.
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringFlex: "false"}))
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringFlex: "false"})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestACLFlexDetection(t *testing.T) {
 		if u.decided && flexDB {
 			want = "true"
 		}
-		impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(a.ctx, testUsageOptions(map[string]string{adbc.OptionKeyURI: a.userURI(u.name)}))
+		impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(a.ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: a.userURI(u.name)})))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -93,6 +93,11 @@ been run by that test. No recipe below configures ongoing change-data capture.
 
 ### What “Redis HASHes” means here
 
+The driver now defaults to live mode. This guide explicitly selects managed
+mode in its connection configuration to preserve its validated managed workflow;
+it is not a live-mode Sling validation. `direct_insert` controls Sling staging,
+not Redis ownership. OLAP workloads and benchmarks must select managed mode.
+
 A destination such as `demo.inbound` is a driver-managed SQL table whose rows
 are stored in Redis HASHes, with driver metadata, private physical keys and
 Search indexes. A SQL `id` column is data; it does not instruct Sling to generate
@@ -180,6 +185,9 @@ print(json.dumps({
     "driver": os.environ["REDIS_ADBC_LIBRARY"],
     "uri": os.environ["REDIS_URI"],
     "adbc.redis.tls_ca_file": os.environ["SSL_CERT_FILE"],
+    "adbc.redis.schema_ownership": "managed",
+    "adbc.redis.default_schema": "public",
+    "adbc.redis.live_tables": "false",
     "adbc.redis.partition_control_persistence": "guaranteed",
     "insert_concurrency": 1,
 }))

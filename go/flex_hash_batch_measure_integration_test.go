@@ -253,7 +253,7 @@ func fbmOpen(t *testing.T, extra map[string]string) (adbc.DatabaseWithContext, a
 		opts[k] = v
 	}
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, opts)
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(opts))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -96,7 +96,7 @@ var (
 
 func TestFlexOptionValues(t *testing.T) {
 	ctx := context.Background()
-	d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, map[string]string{adbc.OptionKeyURI: "redis://default:unused@unused.invalid:1/0"})
+	d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: "redis://default:unused@unused.invalid:1/0"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestFlexDetectionRemembered(t *testing.T) {
 	newDB := func(t *testing.T, opts map[string]string) *databaseImpl {
 		t.Helper()
 		opts[adbc.OptionKeyURI] = "redis://default:unused@unused.invalid:1/0"
-		d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, opts)
+		d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(opts))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -379,7 +379,7 @@ func TestFlexDetectedWorkerDefaults(t *testing.T) {
 		{"undecided", map[string]string{}, redisErr("NOPERM denied"), auto, autoBudget},
 	} {
 		tc.opts[adbc.OptionKeyURI] = "redis://default:unused@unused.invalid:1/0"
-		d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, tc.opts)
+		d, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(tc.opts))
 		if err != nil {
 			t.Fatal(err)
 		}

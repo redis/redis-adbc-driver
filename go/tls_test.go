@@ -31,7 +31,7 @@ func TestExplicitTLSRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	uri := "rediss://" + server.Listener.Addr().String()
-	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(context.Background(), map[string]string{adbc.OptionKeyURI: uri, OptionStringTLSCAFile: path})
+	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(context.Background(), managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringTLSCAFile: path}))
 	if err != nil {
 		t.Fatal(err)
 	}

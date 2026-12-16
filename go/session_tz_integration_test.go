@@ -437,8 +437,8 @@ func TestSessionTimeZoneIndexAndIsolation(t *testing.T) {
 		t.Errorf("SetOption(Mars/Base): %v", err)
 	}
 	hz.expectRows(`SHOW timezone`, "America/Los_Angeles")
-	if _, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{
-		adbc.OptionKeyURI: "redis://localhost:1", OptionStringTimeZone: "Mars/Base"}); err == nil ||
+	if _, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI: "redis://localhost:1", OptionStringTimeZone: "Mars/Base"})); err == nil ||
 		!strings.Contains(err.Error(), `invalid value for parameter "TimeZone": "Mars/Base"`) {
 		t.Errorf("database option Mars/Base: %v", err)
 	}

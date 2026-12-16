@@ -56,7 +56,7 @@ def test_arrow_dataset_save_reload_and_filter(
     monkeypatch.setenv("HF_HOME", str(tmp_path / "cache"))
     datasets = pytest.importorskip("datasets")
     predicate = " WHERE FALSE" if empty else ""
-    with dbapi.connect(uri) as conn, conn.cursor() as cur:
+    with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
         cur.execute(f'SELECT * FROM "{name}"{predicate} ORDER BY id')
         table = cur.fetch_arrow_table()
     expected = expected.slice(0, 0) if empty else expected

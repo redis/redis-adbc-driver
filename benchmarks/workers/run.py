@@ -93,7 +93,8 @@ def check_result(actual, expected):
 def child(args):
     """A fresh client process isolates each block's memory high-water mark."""
     query = QUERIES[args.query]
-    kwargs = {"uri": args.uri, PREFIX + "query_workers": args.workers,
+    kwargs = {PREFIX + "schema_ownership": "managed", PREFIX + "live_tables": "false",
+              PREFIX + "default_schema": "public", "uri": args.uri, PREFIX + "query_workers": args.workers,
               PREFIX + "query_worker_budget": "auto"}
     with adbc_driver_manager.dbapi.connect(driver=DRIVER, db_kwargs=kwargs, autocommit=True) as conn, conn.cursor() as cur:
         resolved = {key: int(conn.adbc_connection.get_option(PREFIX + key))

@@ -215,7 +215,7 @@ func TestUnmanagedArrowCreateUnknownReply(t *testing.T) {
 }
 func TestUnmanagedArrowCreateAppendConcurrent(t *testing.T) {
 	h, raw, _ := newSnapshotHarness(t)
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, unmanagedArrowDatabaseOptions())
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(unmanagedArrowDatabaseOptions()))
 	if err != nil {
 		t.Fatal(err)
 	}

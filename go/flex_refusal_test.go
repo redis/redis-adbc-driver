@@ -48,11 +48,11 @@ func TestFlexRefusalSQLState(t *testing.T) {
 	// A refusal of a database option before any Redis connection: Open with
 	// adbc.redis.flex=true refuses managed foreign indexes at once.
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyURI:          "redis://default:unused@localhost:1/0",
 		OptionStringFlex:           "true",
 		OptionStringForeignIndexes: "true",
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -65,8 +65,8 @@ type rekeyChildBoundary struct {
 func rekeyChild(args string) int {
 	from, to, _ := strings.Cut(args, " ")
 	ctx := context.Background()
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, map[string]string{
-		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringRenameRekey: "true"})
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(map[string]string{
+		adbc.OptionKeyURI: os.Getenv("REDIS_URI"), OptionStringRenameRekey: "true"}))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
@@ -265,7 +265,7 @@ func TestSQLRekeyKilled(t *testing.T) {
 			expireRekeyControl(t, h, raw, "p:"+boundary.Token)
 			if mode == "private_open" {
 				// Opening then immediately closing still performs ownership recovery.
-				db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI")})
+				db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI")}))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -425,7 +425,7 @@ func TestSQLRekeyTakeoverWait(t *testing.T) {
 	}
 	// Opening another connection and its recovery must finish while the first
 	// collector is still held. This uses bounded context instead of sleep timing.
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI")})
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_URI")}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ def test_dbapi_and_polars(uri):
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        with dbapi.connect(uri) as conn, conn.cursor() as cur:
+        with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
             cur.execute("SELECT 1 AS one")
             assert cur.fetchall() == [(1,)]
         assert pl.read_database_uri(
@@ -24,7 +24,7 @@ def test_dbapi_and_polars(uri):
 
 def test_autocommit_rejected():
     with pytest.raises(manager.NotSupportedError, match="autocommit=True"):
-        dbapi.connect("redis://localhost:1/0", autocommit=False)
+        dbapi.connect("redis://localhost:1/0", autocommit=False, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"})
 
 
 def test_manifest_discovery(uri, tmp_path, monkeypatch):
@@ -35,7 +35,7 @@ def test_manifest_discovery(uri, tmp_path, monkeypatch):
     monkeypatch.setenv("ADBC_DRIVER_PATH", str(tmp_path))
     for driver in (None, "redis", str(paths[0])):
         with (
-            manager.connect(driver=driver, uri=uri, autocommit=True) as conn,
+            manager.connect(driver=driver, uri=uri, autocommit=True, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn,
             conn.cursor() as cur,
         ):
             cur.execute("SELECT 1")
@@ -66,3 +66,23 @@ def test_collation(connection):
             assert error.value.sqlstate == "42704"
         finally:
             cur.execute("DROP TABLE it_python_collation")
+
+
+def test_live_mode_is_native_default(uri):
+    from uuid import uuid4
+
+    name = "it_live_default_" + uuid4().hex
+    with dbapi.connect(uri) as conn, conn.cursor() as cur:
+        cur.execute("SELECT current_schema()")
+        assert cur.fetchone() == ("redis_live",)
+        cur.execute(f"CREATE TABLE {name} (n BIGINT)")
+        try:
+            cur.execute(f"INSERT INTO {name} (n) VALUES (42)")
+            cur.execute(f"SELECT __key,n FROM {name}")
+            key, value = cur.fetchone()
+            assert key.startswith(f"redis_live:{name}-")
+            assert value == 42
+        finally:
+            # Live DROP preserves data: explicitly delete sample HASHes first.
+            cur.execute(f"DELETE FROM {name}")
+            cur.execute(f"DROP TABLE {name}")

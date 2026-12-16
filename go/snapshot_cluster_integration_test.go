@@ -80,7 +80,7 @@ func snapshotClusterHarness(t *testing.T) (*sqlHarness, *goredis.ClusterClient, 
 		}
 		_ = raw.Close()
 	})
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, map[string]string{adbc.OptionKeyURI: uri, OptionStringCluster: "true"})
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(map[string]string{adbc.OptionKeyURI: uri, OptionStringCluster: "true"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -938,13 +938,13 @@ func TestSnapshotClusterAutoAndPartitionProduction(t *testing.T) {
 	h.exec("UPDATE t SET v=25 WHERE id=2")
 	h.exec("DELETE FROM t WHERE id=1")
 	storage := retainedFixture(t, raw, defaultRetainedLimits())
-	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, map[string]string{
+	impl, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(map[string]string{
 		adbc.OptionKeyURI:                    os.Getenv("REDIS_SNAPSHOT_CLUSTER_URI"),
 		OptionStringCluster:                  "auto",
 		OptionStringPartitionResultNamespace: storage.namespace,
 		// The owned orchestrator verifies noeviction before invoking this test.
 		OptionStringPartitionControlPersistence: "guaranteed",
-	})
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}

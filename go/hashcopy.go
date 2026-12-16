@@ -102,6 +102,7 @@ const (
 func CopyHashes(ctx context.Context, options map[string]string, o HashCopyOptions) (_ *HashCopy, err error) {
 	// A stopped caller is CANCELLED/TIMEOUT with SQLSTATE 57014.
 	defer func() { err = callerStopped(err, "hash copy stopped") }()
+	options = managedDatabaseOptions(options)
 	s, err := scanHashes(ctx, options, o)
 	if err != nil {
 		return nil, err

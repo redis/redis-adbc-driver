@@ -1,13 +1,22 @@
 # Table modes: who owns the data and indexes?
 
+Current source builds default to **live mode**: `adbc.redis.live_tables=true`,
+`adbc.redis.schema_ownership=live`, and default schema `redis_live`. New SQL
+schemas are live; existing schemas and tables retain their ownership. For OLAP
+workloads and benchmarks, explicitly set `adbc.redis.schema_ownership=managed`,
+`adbc.redis.default_schema=public`, and `adbc.redis.live_tables=false` (enable live
+visibility only for a deliberately labeled comparison). Retained-result-only
+connections keep managed defaults. This changes source-build defaults; historical
+results and previously released drivers keep their recorded behavior.
+
 The driver has three ownership modes. All three support SQL reads and writes;
 what changes is who owns the HASH data, who maintains the Search indexes, and
 which consistency guarantees apply.
 
 | Mode | HASH data owner | Search index owner | Redis-style access |
 |---|---|---|---|
-| **Managed (default)** | Driver | Driver | Experimental [native client](native-client.md) for reads; writes use SQL/Arrow |
-| **Live HASH tables** | Application | Driver | Yes, on the original HASHes |
+| **Managed** | Driver | Driver | Experimental [native client](native-client.md) for reads; writes use SQL/Arrow |
+| **Live HASH tables (default)** | Application | Driver | Yes, on the original HASHes |
 | **Unmanaged** | Application | Application | Yes, on the original HASHes |
 
 All HASHes and Search indexes reside on the Redis server. Ownership describes
@@ -23,8 +32,8 @@ names the mode with application-owned data and driver-owned indexes specifically
 
 | Choose | When it fits | Main tradeoff |
 |---|---|---|
-| **Managed (default): driver owns data + indexes** | SQL/Arrow pipelines and analytics that need statement snapshots and atomic supported writes | Write through the driver; importing application data creates a private copy |
-| **Live: application owns data + driver owns indexes** | You want to inspect and edit HASHes with Redis clients, use SQL on the same data, and let the driver handle indexes | Per-row writes and live source reads replace managed statement guarantees; initial features are narrower |
+| **Managed: driver owns data + indexes** | SQL/Arrow pipelines and analytics that need statement snapshots and atomic supported writes | Write through the driver; importing application data creates a private copy |
+| **Live (default): application owns data + driver owns indexes** | You want to inspect and edit HASHes with Redis clients, use SQL on the same data, and let the driver handle indexes | Per-row writes and live source reads replace managed statement guarantees; initial features are narrower |
 | **Unmanaged: application owns data + indexes** | Your application already has a compatible Search index and wants to retain its configuration and lifecycle | The application manages schema compatibility, indexing, and coordination |
 
 Use **live HASH tables** when the requirement is: “I want to access and change my
@@ -33,7 +42,7 @@ matters more than direct access to application keys.
 
 ## At a glance
 
-| Aspect | Managed (default) | Live HASH tables | Unmanaged |
+| Aspect | Managed | Live HASH tables (default) | Unmanaged |
 |---|---|---|---|
 | SQL data source | Driver-owned rows | Original application HASHes | Original application HASHes |
 | Index management | Driver creates and maintains private indexes | Driver creates and maintains its own index over the source prefix | Application provides and maintains a compatible index |
@@ -56,7 +65,7 @@ query faster; benchmark the actual workload and definitions.
 
 ## Managed: driver owns the data and indexes
 
-Managed tables are the default for SQL and Arrow workflows. Applications write
+OLAP workloads and benchmarks explicitly select managed tables. Applications write
 through supported driver APIs. The driver controls SQL types, defaults,
 constraints, row versions, indexes, and publication.
 

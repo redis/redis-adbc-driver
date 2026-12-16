@@ -1373,7 +1373,7 @@ func TestPackageAPICallerStopAtEveryCommand(t *testing.T) {
 			}
 			switch api {
 			case "open":
-				db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, options)
+				db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(h.ctx, managedTestDatabaseOptions(options))
 				if err != nil {
 					t.Fatal(err)
 				}

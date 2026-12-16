@@ -49,7 +49,7 @@ def main():
     parsed=urlsplit(os.environ['REDIS_URI'])
     uri=urlunsplit(parsed._replace(netloc='127.0.0.1:'+str(proxy.port)))
     with dbapi.connect(driver=str(a.driver.resolve()),autocommit=True,
-                      db_kwargs={'uri':uri,'adbc.redis.aggregate_pushdown':'exact'}) as conn:
+                      db_kwargs={'adbc.redis.schema_ownership':'managed', 'adbc.redis.live_tables':'false', 'adbc.redis.default_schema':'public', 'uri':uri,'adbc.redis.aggregate_pushdown':'exact'}) as conn:
         with conn.cursor() as cur:
             before=proxy.snapshot();cpu=resource.getrusage(resource.RUSAGE_SELF)
             start=time.perf_counter();cur.execute(sql);table=cur.fetch_arrow_table()

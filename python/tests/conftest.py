@@ -14,7 +14,7 @@ def uri():
 
 @pytest.fixture
 def connection(uri):
-    with dbapi.connect(uri) as conn:
+    with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn:
         yield conn
 
 

@@ -10,7 +10,11 @@ from . import _driver_path
 # Table ownership mode -> (label, the connection options that mode's users set).
 # Unmanaged discovery is "existing": doctor must not register application indexes.
 MODES = {
-    "managed": ("managed tables", {}),
+    "managed": ("managed tables", {
+        "adbc.redis.schema_ownership": "managed",
+        "adbc.redis.default_schema": "public",
+        "adbc.redis.live_tables": "false",
+    }),
     "live": ("live HASH tables", {"adbc.redis.live_tables": "true"}),
     "unmanaged": ("unmanaged registrations", {
         "adbc.redis.foreign_indexes_mode": "unmanaged",
@@ -49,7 +53,7 @@ def connection_hint(error):
     return "Connection/query failed. Check REDIS_URI, network access, server requirements and ACL permissions."
 
 
-def _query(uri, driver=None, *, ca_file=None, mode="managed"):
+def _query(uri, driver=None, *, ca_file=None, mode="live"):
     from . import dbapi
 
     options = {"adbc.redis.read_timeout": "5s", "adbc.redis.write_timeout": "5s", **MODES[mode][1]}
@@ -69,7 +73,7 @@ def _query(uri, driver=None, *, ca_file=None, mode="managed"):
             raise ValueError("Unexpected SELECT 1 result")
 
 
-def diagnose(*, uri=None, check_manifests=False, ca_file=None, mode="managed", output=None):
+def diagnose(*, uri=None, check_manifests=False, ca_file=None, mode="live", output=None):
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     output = output or sys.stdout
@@ -106,7 +110,7 @@ def diagnose(*, uri=None, check_manifests=False, ca_file=None, mode="managed", o
         report("SKIP", "Connection and manifest discovery not tested. Set REDIS_URI and rerun doctor --check-manifests.")
         return 0
     query_options = {"ca_file": ca_file} if ca_file is not None else {}
-    if mode != "managed":
+    if mode != "live":
         query_options["mode"] = mode
     try:
         _query(uri, **query_options)

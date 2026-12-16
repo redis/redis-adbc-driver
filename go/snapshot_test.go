@@ -94,7 +94,7 @@ func TestSnapshotContextDeadlines(t *testing.T) {
 
 func TestSnapshotAlwaysEnabled(t *testing.T) {
 	ctx := context.Background()
-	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, nil)
+	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(ctx, managedTestDatabaseOptions(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

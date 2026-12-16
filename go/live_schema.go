@@ -17,7 +17,7 @@ import (
 
 const (
 	// OptionStringSchemaOwnership selects the ownership of schemas created by
-	// SQL CREATE SCHEMA: "managed" (default) or "live". Existing schemas keep
+	// SQL CREATE SCHEMA: "live" (default) or "managed". Existing schemas keep
 	// their ownership; live requires live_tables=true and the redis catalog.
 	OptionStringSchemaOwnership = "adbc.redis.schema_ownership"
 	// The live schema name map is managed catalog metadata, published together
@@ -606,4 +606,19 @@ func (s *store) confirmLiveReservation(ctx context.Context, meta *tableMeta, raw
 		return wrapRedis(err, "live schema was dropped during registration; withdrawal outcome is uncertain")
 	}
 	return stateErrorf("40001", "live schema was dropped during registration")
+}
+
+// managedDatabaseOptions supplies explicit defaults for APIs whose contract is
+// managed-only (native snapshot reads and managed HASH copies). It never mutates
+// the caller's options or changes explicitly selected schemas/ownership.
+func managedDatabaseOptions(options map[string]string) map[string]string {
+	result := map[string]string{
+		OptionStringDefaultSchema:   defaultSchema,
+		OptionStringSchemaOwnership: "managed",
+		OptionStringLiveTables:      "false",
+	}
+	for key, value := range options {
+		result[key] = value
+	}
+	return result
 }

@@ -50,6 +50,9 @@ type databaseImpl struct {
 	foreignDiscovery            string
 	liveTables                  bool
 	schemaOwnershipLive         bool
+	liveTablesExplicit          bool
+	schemaOwnershipExplicit     bool
+	schemaExplicit              bool
 	driverbase.DatabaseImplBase
 
 	partitionCount int // default copied into newly opened connections
@@ -879,6 +882,7 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 			return errorf(adbc.StatusInvalidArgument, "partition_reader_only must be true or false")
 		}
 		d.readerOnly = value == "true"
+		d.resolveOwnershipDefaults()
 	case OptionStringPartitionResultLimits:
 		limits := defaultRetainedLimits()
 		if err := retainedDecodeOptions(value, &limits); err != nil {
@@ -902,12 +906,16 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 			return errorf(adbc.StatusInvalidArgument, "live_tables must be true or false")
 		}
 		d.liveTables = value == "true"
+		d.liveTablesExplicit = true
+		d.resolveOwnershipDefaults()
 	case OptionStringSchemaOwnership:
 		live, err := parseSchemaOwnership(value)
 		if err != nil {
 			return err
 		}
 		d.schemaOwnershipLive = live
+		d.schemaOwnershipExplicit = true
+		d.resolveOwnershipDefaults()
 	case OptionStringForeignIndexes:
 		v, err := parseForeignIndexes(value)
 		if err != nil {
@@ -951,6 +959,7 @@ func (d *databaseImpl) SetOption(ctx context.Context, key, value string) error {
 			return errorf(adbc.StatusInvalidArgument, "%s: schema name %q is reserved for temporary tables and views", key, value)
 		}
 		d.schema = value
+		d.schemaExplicit = true
 	case OptionIntPartitionCount:
 		n, err := parsePartitionCount(value)
 		if err != nil {
@@ -1091,4 +1100,21 @@ func (d *databaseImpl) applyFlexWorkers(flex bool) {
 	d.flexWorkers.Do(func() {
 		_ = d.workerBudget.configure(strconv.Itoa(flexQueryWorkers))
 	})
+}
+
+// ADBC clients may set options after database creation (including through the C
+// ABI). Recompute only implicit defaults, independent of option setting order.
+func (d *databaseImpl) resolveOwnershipDefaults() {
+	if !d.liveTablesExplicit {
+		d.liveTables = !d.readerOnly
+	}
+	if !d.schemaOwnershipExplicit {
+		d.schemaOwnershipLive = d.liveTables && !d.readerOnly
+	}
+	if !d.schemaExplicit {
+		d.schema = liveSchema
+		if !d.schemaOwnershipLive {
+			d.schema = defaultSchema
+		}
+	}
 }

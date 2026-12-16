@@ -332,7 +332,7 @@ func TestRBACConfigAndTLS(t *testing.T) {
 		t.Fatal("accepted untrusted certificate")
 	}
 	// Configuration cannot be fetched back with its embedded management password.
-	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(context.Background(), map[string]string{OptionStringRBAC: raw})
+	db, err := newDriverImpl(memory.DefaultAllocator).newDatabaseImpl(context.Background(), managedTestDatabaseOptions(map[string]string{OptionStringRBAC: raw}))
 	if err != nil {
 		t.Fatal(err)
 	}

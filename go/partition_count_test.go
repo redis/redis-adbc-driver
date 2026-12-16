@@ -23,7 +23,7 @@ func TestPartitionCountDatabaseOptionsAtCreation(t *testing.T) {
 				want, _ = strconv.ParseInt(configured, 10, 64)
 			}
 			// Public wrapped database creation consumes options without connecting.
-			db, err := NewDriver(nil).NewDatabaseWithContext(ctx, opts)
+			db, err := NewDriver(nil).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(opts))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,7 +54,7 @@ func TestPartitionCountDatabaseOptionsAtCreation(t *testing.T) {
 func TestPartitionCountConnectionNewStatementSnapshotAndOverride(t *testing.T) {
 	ctx := context.Background()
 	d := newDriverImpl(nil)
-	db, err := d.newDatabaseImpl(ctx, nil)
+	db, err := d.newDatabaseImpl(ctx, managedTestDatabaseOptions(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

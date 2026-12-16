@@ -166,7 +166,7 @@ func openWithErr(uri string, opts map[string]string) error {
 	for k, v := range opts {
 		all[k] = v
 	}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, all)
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(all))
 	if err != nil {
 		return err
 	}

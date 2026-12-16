@@ -46,10 +46,10 @@ def test_native_dbt_build_and_catalog(uri, tmp_path):
                 stderr=subprocess.STDOUT, timeout=180,
             )
             assert result.returncode == 0, result.stdout
-        with dbapi.connect(uri) as conn, conn.cursor() as cur:
+        with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
             cur.execute(f'SELECT id, label, doubled FROM "{schema}".result ORDER BY id')
             assert cur.fetchall() == [(2, None, 40), (3, "雪", 60)]
         assert (tmp_path / "target" / "catalog.json").exists()
     finally:
-        with dbapi.connect(uri) as conn, conn.cursor() as cur:
+        with dbapi.connect(uri, db_kwargs={"adbc.redis.schema_ownership": "managed", "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}) as conn, conn.cursor() as cur:
             cur.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
