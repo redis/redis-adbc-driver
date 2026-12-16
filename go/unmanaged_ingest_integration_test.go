@@ -21,8 +21,15 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-func unmanagedArrowDatabaseOptions() map[string]string {
+// snapshotEndpointOptions leaves mode and schema unset for default-behavior tests.
+func snapshotEndpointOptions() map[string]string {
 	return map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: fmt.Sprint(os.Getenv("REDIS_SNAPSHOT_FLEX") == "true")}
+}
+
+func unmanagedArrowDatabaseOptions() map[string]string {
+	opts := snapshotEndpointOptions()
+	opts[OptionStringDefaultSchema] = defaultSchema
+	return opts
 }
 
 func unmanagedIngestFixture(t *testing.T, foreign bool) (*sqlHarness, *goredis.Client, string) {

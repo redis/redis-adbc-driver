@@ -319,7 +319,7 @@ func TestUnmanagedPartitionProcessHelper(t *testing.T) {
 	if flex == "" {
 		flex = "false"
 	}
-	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: flex})))
+	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(ctx, managedTestDatabaseOptions(testUsageOptions(map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema, OptionStringFlex: flex})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -603,7 +603,7 @@ func TestUnmanagedPartitionsAdoptedPrefixAndEmptyBuckets(t *testing.T) {
 	if err := (&store{client: raw}).awaitIndexReady(h.ctx, "adopt_source"); err != nil {
 		t.Fatal(err)
 	}
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}
 	if value := os.Getenv("REDIS_SNAPSHOT_FLEX"); value != "" {
 		options[OptionStringFlex] = value
 	}

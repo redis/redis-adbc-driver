@@ -42,7 +42,7 @@ func TestAtomicSnapshotPointObservesCurrentManagedAndUnmanagedRows(t *testing.T)
 		t.Fatal(err)
 	}
 	_, err := AdoptHashes(h.ctx, map[string]string{
-		adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: "false",
+		adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema, OptionStringFlex: "false",
 	}, HashAdoptOptions{
 		Mode: "unmanaged", Apply: true, Prefix: "atomic-app:", Index: "atomic_point_index",
 		Table: "atomic_unmanaged", Types: map[string]string{"v": "BIGINT"},

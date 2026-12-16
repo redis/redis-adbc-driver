@@ -110,7 +110,7 @@ func TestSnapshotStatUserTablesUnmanagedIndexCount(t *testing.T) {
 	if err := (&store{client: raw}).awaitIndexReady(h.ctx, "it_stat_app_idx"); err != nil {
 		t.Fatal(err)
 	}
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}
 	if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Mode: "unmanaged", Prefix: "it_stat_app:", Index: "it_stat_app_idx", Table: "it_stat_app", Apply: true}); err != nil {
 		t.Fatal(err)
 	}

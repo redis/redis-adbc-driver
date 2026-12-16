@@ -445,7 +445,7 @@ func TestACLHashTools(t *testing.T) {
 	// The users can't create the detection index: on a Flex database they set
 	// Flex mode (docs/redis-flex.md), as connectReader does.
 	userOptions := func(name string) map[string]string {
-		opts := map[string]string{adbc.OptionKeyURI: a.userURI(name)}
+		opts := map[string]string{adbc.OptionKeyURI: a.userURI(name), OptionStringDefaultSchema: defaultSchema}
 		if a.searchOnFlex() {
 			opts[OptionStringFlex] = "true"
 		}

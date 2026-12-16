@@ -33,7 +33,7 @@ func TestFlexUnmanagedSourceWrites(t *testing.T) {
 				t.Fatal(err)
 			}
 			table := "live"
-			opts := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: "true"}
+			opts := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema, OptionStringFlex: "true"}
 			if foreign {
 				setter := h.conn.(adbc.GetSetOptionsWithContext)
 				if err := setter.SetOption(h.ctx, OptionStringForeignIndexesMode, "unmanaged"); err != nil {
@@ -97,7 +97,7 @@ func TestFlexUnmanagedForeignMembership(t *testing.T) {
 		n, err := (&store{client: raw}).countMatches(h.ctx, "filtered", "*")
 		return err == nil && n == 3
 	})
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: "true", OptionStringForeignIndexes: "true", OptionStringForeignIndexesMode: "unmanaged"}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema, OptionStringFlex: "true", OptionStringForeignIndexes: "true", OptionStringForeignIndexesMode: "unmanaged"}
 	db, err := NewDriver(memory.DefaultAllocator).NewDatabaseWithContext(h.ctx, managedTestDatabaseOptions(options))
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestFlexUnmanagedLookupChecksIndex(t *testing.T) {
 		n, err := (&store{client: raw}).countMatches(h.ctx, "app_idx", "*")
 		return err == nil && n == 2
 	})
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: "true"}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema, OptionStringFlex: "true"}
 	if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Mode: "unmanaged", Prefix: "app:", Index: "app_idx", Table: "live", Apply: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func flexUnmanagedFixture(t *testing.T) (*sqlHarness, *store, context.Context, *
 		n, err := (&store{client: raw}).countMatches(h.ctx, "app_idx", "*")
 		return err == nil && n == 2
 	})
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringFlex: "true"}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema, OptionStringFlex: "true"}
 	o := HashAdoptOptions{Mode: "unmanaged", Prefix: "app:", Index: "app_idx", Table: "live", Apply: true, Types: map[string]string{"enabled": "BOOLEAN"}, Encodings: map[string]string{"enabled": "text"}}
 	if _, err := AdoptHashes(h.ctx, options, o); err != nil {
 		t.Fatal(err)

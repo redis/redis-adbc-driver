@@ -21,7 +21,7 @@ func TestUnmanagedLiveSourceWrites(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			h, raw, _ := newSnapshotHarness(t)
-			options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
+			options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}
 			for _, key := range []string{"app:1", "app:2"} {
 				if err := raw.HSet(h.ctx, key, "n", "10", "extra", "keep").Err(); err != nil {
 					t.Fatal(err)
@@ -204,7 +204,7 @@ func TestUnmanagedEncodingAndMissingIndexDrop(t *testing.T) {
 	if err := (&store{client: raw}).awaitIndexReady(h.ctx, "app_idx"); err != nil {
 		t.Fatal(err)
 	}
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}
 	o := HashAdoptOptions{Mode: "unmanaged", Prefix: "app:", Table: "live",
 		Types: map[string]string{"enabled": "BOOLEAN"}, Encodings: map[string]string{"enabled": "text"}, Renames: map[string]string{"n": "number"}}
 	root := raw.HGet(h.ctx, snapshotCatalogKey, "root").Val()

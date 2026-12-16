@@ -29,7 +29,7 @@ func TestUnmanagedStatementChecksIndexOncePerFreshPin(t *testing.T) {
 		}
 	}
 	create("live_once:")
-	if _, err := AdoptHashes(h.ctx, map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}, HashAdoptOptions{Mode: "unmanaged", Prefix: "live_once:", Table: "live_once", Apply: true}); err != nil {
+	if _, err := AdoptHashes(h.ctx, map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}, HashAdoptOptions{Mode: "unmanaged", Prefix: "live_once:", Table: "live_once", Apply: true}); err != nil {
 		t.Fatal(err)
 	}
 	profile := &compactionPhaseProfile{phase: "read", phases: map[string]*compactionProfilePhase{"read": {RoundTrips: map[string]*compactionProfileRoundTrips{}}}}

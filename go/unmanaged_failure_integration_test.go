@@ -89,7 +89,7 @@ func TestUnmanagedUnknownWriteDoesNotReplay(t *testing.T) {
 	if err := s.awaitIndexReady(h.ctx, "app_idx"); err != nil {
 		t.Fatal(err)
 	}
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}
 	if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Mode: "unmanaged", Prefix: "app:", Table: "live", Apply: true}); err != nil {
 		t.Fatal(err)
 	}

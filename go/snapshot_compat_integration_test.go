@@ -54,7 +54,7 @@ func TestSnapshotAlterCompatibility(t *testing.T) {
 
 func TestSnapshotExternalCopyCompatibility(t *testing.T) {
 	h, raw, _ := newSnapshotHarness(t)
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}
 	for key, v := range map[string]string{"app:1": "10", "app:2": "20"} {
 		if err := raw.HSet(h.ctx, key, "v", v).Err(); err != nil {
 			t.Fatal(err)
@@ -336,7 +336,7 @@ func TestSnapshotImportStartsBesideExternalData(t *testing.T) {
 	if err := raw.HSet(h.ctx, "source:1", "v", "5").Err(); err != nil {
 		t.Fatal(err)
 	}
-	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI")}
+	options := map[string]string{adbc.OptionKeyURI: os.Getenv("REDIS_SNAPSHOT_URI"), OptionStringDefaultSchema: defaultSchema}
 	if _, err := AdoptHashes(h.ctx, options, HashAdoptOptions{Prefix: "source:", Table: "imported", Apply: true, OwnIndex: true}); err != nil {
 		t.Fatal(err)
 	}
