@@ -73,7 +73,8 @@ def main():
         public = "it_acl_scope_" + suffix
         created_reserved = False
         with adbc_driver_manager.dbapi.connect(
-            driver=str(args.driver.resolve()), db_kwargs={"uri": uri}, autocommit=True
+            driver=str(args.driver.resolve()), db_kwargs={"uri": uri, "adbc.redis.schema_ownership": "managed",
+                "adbc.redis.default_schema": "public", "adbc.redis.live_tables": "false"}, autocommit=True
         ) as conn, conn.cursor() as cur:
             try:
                 cur.execute(f"CREATE SCHEMA {schema}")

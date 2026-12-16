@@ -122,3 +122,43 @@ func TestLiveDefaultsWithDeferredOptions(t *testing.T) {
 		}
 	}
 }
+
+// HASH import/check APIs retain their managed-catalog contract even when the
+// ordinary ADBC default is live. Use URI-only options, as the CLI and ACL clients
+// do, so managed fixture options cannot mask a regression here.
+func TestHashToolDefaultsRemainManaged(t *testing.T) {
+	h, raw, _ := newSnapshotHarness(t)
+	ctx := h.ctx
+	opts := unmanagedArrowDatabaseOptions()
+	before := len(opts)
+	const prefix = "live-default-tools:"
+	if err := raw.HSet(ctx, prefix+"one", "n", "42").Err(); err != nil {
+		t.Fatal(err)
+	}
+	report, err := InspectHashes(ctx, opts, HashInspectOptions{Prefix: prefix, Table: "default_tool_adopt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Schema != defaultSchema {
+		t.Fatalf("inspection default schema %q", report.Schema)
+	}
+	adopted, err := AdoptHashes(ctx, opts, HashAdoptOptions{Prefix: prefix, Table: "default_tool_adopt", Apply: true})
+	if err != nil || !adopted.Applied || adopted.Table != "public.default_tool_adopt" {
+		t.Fatalf("adopt %+v: %v", adopted, err)
+	}
+	copied, err := CopyHashes(ctx, opts, HashCopyOptions{Prefix: prefix, Table: "default_tool_copy"})
+	if err != nil || copied.Table != "public.default_tool_copy" {
+		t.Fatalf("copy %+v: %v", copied, err)
+	}
+	h.expectRows("SELECT n FROM public.default_tool_adopt", "42")
+	h.expectRows("SELECT n FROM public.default_tool_copy", "42")
+	if raw.HGet(ctx, prefix+"one", "n").Val() != "42" {
+		t.Fatal("managed tools modified source HASH")
+	}
+	if len(opts) != before {
+		t.Fatal("managed tools mutated caller options")
+	}
+	if _, ok := opts[OptionStringDefaultSchema]; ok {
+		t.Fatal("managed tools wrote default schema into caller options")
+	}
+}

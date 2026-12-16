@@ -67,3 +67,11 @@ commands, counts, skips and failure analysis; it supersedes the incomplete-suite
 qualification above. SQL: 451 passed / 33 skipped / zero failures. Expanded
 Python: 98 passed / 22 skipped / 6 expected upstream failures. ADBC validation:
 583 passed / 1 skipped / 3 subtests passed. All four CI read/write guides pass.
+
+
+## CI follow-up
+
+GitHub Actions exposed managed default-destination bugs in HASH inspect/adopt and
+standalone harness paths missed by the directory suites. See the
+[CI follow-up record](ci-follow-up.md) for the six failed-job root causes, fixes,
+regression cases and installed-wheel/permission/TLS verification.

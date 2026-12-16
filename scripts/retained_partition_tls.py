@@ -49,7 +49,9 @@ def check_retained_tls(principals, control, schema, planner_uri, worker_name,
     namespace = 'tls_' + secrets.token_hex(12)
     prefixes = [f'adbc:{{retained:{namespace}}}:']
     table = schema + '.retained_rows'
-    options = {'uri': planner_uri, 'adbc.redis.tls_ca_file': str(ca),
+    options = {'adbc.redis.schema_ownership': 'managed',
+               'adbc.redis.default_schema': 'public', 'adbc.redis.live_tables': 'false',
+               'uri': planner_uri, 'adbc.redis.tls_ca_file': str(ca),
                'adbc.redis.cluster': cluster_mode,
                'adbc.redis.partition_result_namespace': namespace}
     verified_policy = getattr(principals, 'config', {}).get('verified_eviction_policy')

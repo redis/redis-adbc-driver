@@ -608,9 +608,9 @@ func (s *store) confirmLiveReservation(ctx context.Context, meta *tableMeta, raw
 	return stateErrorf("40001", "live schema was dropped during registration")
 }
 
-// managedDatabaseOptions supplies explicit defaults for APIs whose contract is
-// managed-only (native snapshot reads and managed HASH copies). It never mutates
-// the caller's options or changes explicitly selected schemas/ownership.
+// managedDatabaseOptions supplies explicit defaults for managed catalog APIs:
+// native snapshot reads and HASH inspection/copy/adoption. It never mutates the
+// caller's options or changes explicitly selected schemas/ownership.
 func managedDatabaseOptions(options map[string]string) map[string]string {
 	result := map[string]string{
 		OptionStringDefaultSchema:   defaultSchema,
