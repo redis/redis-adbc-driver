@@ -1,6 +1,6 @@
 # Redis-style Arrow command migration: plan
 
-Date: 2026-12-16. Status: implementation complete; full default integration run in progress.
+Date: 2026-12-16. Status: implementation and validation complete; draft review pending.
 See [intent](intent.md) and [spec](spec.md).
 
 1. Check merged module commit ancestry; recover the omitted hash-policy packaging
