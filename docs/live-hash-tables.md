@@ -388,7 +388,7 @@ Current source builds default to `adbc.redis.live_tables=true`,
 `adbc.redis.schema_ownership=live`, and default schema `redis_live`. SQL
 `CREATE SCHEMA` creates live schemas. Existing schemas and tables retain their
 ownership. OLAP workloads and benchmarks explicitly select
-`adbc.redis.schema_ownership=managed`, `adbc.redis.default_schema=public`, and
+`adbc.redis.schema_ownership=managed`, `adbc.redis.default_schema=redis_managed`, and
 `adbc.redis.live_tables=false`. Retained-result-only connections keep managed
 defaults. Older releases retain their original defaults.
 

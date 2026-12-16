@@ -47,7 +47,7 @@ func TestValidLiveSchemaName(t *testing.T) {
 	if !strings.ContainsRune(nul, 0) {
 		t.Fatal("fixture has no zero byte")
 	}
-	for _, name := range []string{"", nul, string([]byte{0xff}), strings.Repeat("x", 1025), defaultSchema, liveSchema, foreignSchema, pgCatalog, infoSchema, "pg_temp", tempSchemaBase + "x", catalogSchema("other", "s")} {
+	for _, name := range []string{"", nul, string([]byte{0xff}), strings.Repeat("x", 1025), defaultSchema, managedSchema, unmanagedSchema, liveSchema, foreignSchema, pgCatalog, infoSchema, "pg_temp", tempSchemaBase + "x", catalogSchema("other", "s")} {
 		if err := validLiveSchemaName(name); err == nil {
 			t.Fatalf("accepted %q", name)
 		}

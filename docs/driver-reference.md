@@ -4637,7 +4637,7 @@ Tables can be qualified as `schema.table` or `redis.schema.table`, and
 `pg_temp.table` is the connection's temporary table. Strings are written
 `'…'` (`''` for a quote) or dollar-quoted, `$$…$$` or `$tag$…$tag$`, as in
 Postgres. Schemas are key
-namespaces (default `redis_live`, or `public` in managed mode; `SET search_path` changes it for the
+namespaces (default `redis_live`, `redis_managed` with managed ownership, or `redis_unmanaged` with unmanaged foreign-index mode; `SET search_path` changes it for the
 connection). String comparison uses byte order, matching a Postgres database
 created with the `C` or `POSIX` collation. `COLLATE "C"`, `COLLATE "POSIX"`
 and `COLLATE "default"` are accepted on expressions and column types; other
@@ -4740,7 +4740,7 @@ before opting in; unsupported CUDA operations return errors without fallback.
 | `username`, `password` | database | Explicit ACL username and password required; credentials override the URI |
 | `adbc.redis.address`, `adbc.redis.db` | database | Used when no URI is given |
 | `adbc.redis.cluster` | database | `auto` (default) / `true` / `false`: OSS Cluster API client or single endpoint |
-| `adbc.redis.default_schema` | database | Schema for unqualified names (default `redis_live`; `public` when managed ownership is selected). `SET search_path` and the ADBC current schema change it for one connection; `RESET search_path` goes back to it |
+| `adbc.redis.default_schema` | database | Schema for unqualified names (default `redis_live`; `redis_managed` when managed ownership is selected; `redis_unmanaged` when `foreign_indexes_mode=unmanaged` is selected, taking precedence over ownership). `SET search_path` and the ADBC current schema change it for one connection; `RESET search_path` goes back to it |
 | `adbc.redis.hash_batch_reads` | database (connection readback) | `false` (default) retains per-row `HMGET` pipelines. `true` opts into bounded `FCALL_RO` projected reads for pinned, published managed RAM rows. The EC2 experiment regressed broad reads, so batching is experimental and opt-in. External rows, Flex, writers and maintenance retain the existing reader. See [bounded HASH reads](hash-batch-reads.md). |
 | `adbc.redis.aggregate_pushdown` | database, statement | `exact` / `all` / `none` |
 | `adbc.redis.query_workers` | database | Per-query ceiling: `auto` (default) permits measured exploration up to `min(32, 2 × GOMAXPROCS)`; explicit values are 1 through 32. In Flex mode (detected, or `adbc.redis.flex=true`) the unset default is 32 ([Flex](redis-flex.md#statement-snapshot-implementation)). Eligible ungrouped COUNT/SUM/AVG/MIN/MAX over direct columns on driver-owned tables scan disjoint row-ID ranges. Native managed Flex/nonindexable/high-ID layouts use exact immutable directory ranges with full predicate rechecks and newest-version/tombstone resolution, or on Flex a Search filter's complete candidates when they fit the shared candidate budget, with the same rechecks; Search-safe layouts retain their existing path. The shared worker budget may grant fewer workers. DISTINCT, FILTER, grouped queries, complex expressions and small tables retain the serial path. Exact SUM/AVG results are preserved. Each worker owns a cursor and bounded pages. |

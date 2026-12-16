@@ -79,7 +79,7 @@ func validLiveSchemaName(name string) error {
 	if err := refuseSystemSchemaName(name); err != nil {
 		return err
 	}
-	if name == defaultSchema || name == liveSchema || name == foreignSchema || isInfoSchema(name) {
+	if isBuiltinManagedSchema(name) || name == liveSchema || name == foreignSchema || isInfoSchema(name) {
 		return errorf(adbc.StatusInvalidArgument, "schema name %q is reserved", name)
 	}
 	return nil
@@ -88,6 +88,11 @@ func validLiveSchemaName(name string) error {
 // namedLiveCandidate cheaply excludes schemas that can never be named live
 // schemas, so managed and catalog-qualified lookups never read the live map.
 func namedLiveCandidate(schema string) bool {
+	// These names were valid named live schemas before becoming defaults.
+	// Keep resolving any existing registration without allowing new live ones.
+	if schema == managedSchema || schema == unmanagedSchema {
+		return true
+	}
 	return validLiveSchemaName(schema) == nil
 }
 
@@ -613,7 +618,7 @@ func (s *store) confirmLiveReservation(ctx context.Context, meta *tableMeta, raw
 // caller's options or changes explicitly selected schemas/ownership.
 func managedDatabaseOptions(options map[string]string) map[string]string {
 	result := map[string]string{
-		OptionStringDefaultSchema:   defaultSchema,
+		OptionStringDefaultSchema:   managedSchema,
 		OptionStringSchemaOwnership: "managed",
 		OptionStringLiveTables:      "false",
 	}
