@@ -261,7 +261,7 @@ func (*arrowThreeOutcomeHook) ProcessPipelineHook(next goredis.ProcessPipelineHo
 }
 func (o *arrowThreeOutcomeHook) ProcessHook(next goredis.ProcessHook) goredis.ProcessHook {
 	return func(ctx context.Context, cmd goredis.Cmder) error {
-		if !strings.HasPrefix(strings.ToLower(cmd.Name()), "arrow.hinsert.typed") {
+		if !strings.HasPrefix(strings.ToLower(cmd.Name()), "arrow.hset.typed") {
 			return next(ctx, cmd)
 		}
 		o.calls++
@@ -269,7 +269,7 @@ func (o *arrowThreeOutcomeHook) ProcessHook(next goredis.ProcessHook) goredis.Pr
 			o.before(o.calls)
 		}
 		if o.calls == o.refuse {
-			err := directRedisError("ERR unknown command 'ARROW.HINSERT.TYPED.IF'")
+			err := directRedisError("ERR unknown command 'ARROW.HSET.TYPED.IF'")
 			cmd.SetErr(err)
 			return err
 		}

@@ -603,7 +603,7 @@ func (d *databaseImpl) connect(ctx context.Context, cfg *clientConfig, t timeout
 }
 
 func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error {
-	commands, err := client.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HASHAGGREGATE", "ARROW.HASHAGGREGATE.BULK", "ARROW.HASHFILTER", "ARROW.SEGMENT.PUT", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand).Slice()
+	commands, err := client.Do(ctx, "COMMAND", "INFO", "ARROW.HMGET", "ARROW.HGETALL", "ARROW.HAGGREGATE", "ARROW.HAGGREGATE.BULK", "ARROW.HFILTER", "ARROW.SEGMENT.SET", "ARROW.SEGMENT.REDUCE", "ARROW.SEGMENT.GROUPSUM", "ARROW.SEGMENT.STAR.PLAN", "ARROW.SEGMENT.STAR", "ARROW.SEGMENT.STAR.FUSEDPLAN", arrowSegmentFactReduceCommand, arrowSegmentPutWideCommand).Slice()
 	if err != nil {
 		return wrapRedis(err, "failed to check for the Apache Arrow Redis module")
 	}
@@ -623,11 +623,11 @@ func checkArrowModule(ctx context.Context, client goredis.UniversalClient) error
 		// Keep the established module command-info probe bounded as
 		// additional optimizations are discovered on the same connection.
 		optional, err := client.Do(ctx, "COMMAND", "INFO",
-			"ARROW.HASHFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT",
+			"ARROW.HFILTER.BITMAP", "ARROW.SEGMENT.STAR.JOINPLAN", "ARROW.SEGMENT.COHORT",
 			arrowTableJoinPlanCommand, arrowTableJoinCommand, arrowMultiJoinPlanCommand, arrowGroupedMembershipCommand, arrowTableJoinExecutionCommand,
 			arrowSegmentGroupCountCommand, arrowTableJoinExpandedCommand, arrowSegmentKeysetCommand, arrowTableJoinProjectionCommand,
-			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HASHFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
-			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowWideHashCommand, arrowTypedInsertCommand, arrowTypedInsertIfCommand, arrowSegmentTopKCommand, arrowTableJoinGroupMembershipCommand, arrowCompositeIntermediateCommand, "ARROW.HASHFILTER.TYPED", "ARROW.SEGMENT.PROJECT", "ARROW.SEGMENT.PUT.V3", arrowInsertLimitsCommand).Slice()
+			arrowTableJoinExpressionCommand, arrowSegmentKeyWitnessCommand, "ARROW.HFILTER.ANTIBITMAP", arrowTableJoinConditionalCommand, arrowTableJoinTextAnyCommand, arrowSegmentPrefixAggregateCommand, arrowSegmentRangeCountCommand, arrowSegmentCompactKeyWitnessCommand, arrowTableJoinAntiPlanCommand, arrowTableJoinIntegerSetCommand,
+			arrowPositiveJoinPlanCommand, arrowPositiveJoinCommand, arrowTableJoinIntRangeCommand, arrowTableJoinDropCommand, arrowDecimalCohortCommand, arrowTableJoinDateSetCommand, arrowSegmentGroupKeysCommand, arrowTableJoinIntegerORCommand, arrowTableJoinMixedWhereCommand, arrowSegmentPrefixKeysCommand, arrowTableJoinMixedWherePrefixCommand, arrowTableJoinTypedGroupsCommand, arrowTableJoinBuildBitmapCommand, arrowTableJoinJoinedEqualCommand, "ARROW.HMGET.TYPED", arrowHashAggregateDistinctCommand, arrowWideHashCommand, arrowTypedInsertCommand, arrowTypedInsertIfCommand, arrowSegmentTopKCommand, arrowTableJoinGroupMembershipCommand, arrowCompositeIntermediateCommand, "ARROW.HFILTER.TYPED", "ARROW.SEGMENT.PROJECT", "ARROW.SEGMENT.SET.V3", arrowInsertLimitsCommand).Slice()
 		if err != nil {
 			return wrapRedis(err, "failed to check Arrow module query optimizations")
 		}

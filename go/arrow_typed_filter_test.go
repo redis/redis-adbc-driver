@@ -57,7 +57,7 @@ func TestTypedFilterRefusalRequiresDrainedReplies(t *testing.T) {
 						done <- err
 						return
 					}
-					if args[0] != "ARROW.HASHFILTER.TYPED" {
+					if args[0] != "ARROW.HFILTER.TYPED" {
 						done <- fmt.Errorf("wrong typed request %v", args)
 						return
 					}
@@ -80,7 +80,7 @@ func TestTypedFilterRefusalRequiresDrainedReplies(t *testing.T) {
 						done <- err
 						return
 					}
-					if args[0] != "ARROW.HASHFILTER" || args[2] != "[]" {
+					if args[0] != "ARROW.HFILTER" || args[2] != "[]" {
 						done <- fmt.Errorf("wrong binary retry %v", args)
 						return
 					}

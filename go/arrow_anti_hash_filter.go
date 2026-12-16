@@ -5,7 +5,7 @@ package redis
 
 import "context"
 
-// Exact snapshot candidates and directories emit ascending row IDs. HASHFILTER
+// Exact snapshot candidates and directories emit ascending row IDs. HFILTER
 // removes rows by input position, so it preserves this order across pages.
 func arrowAntiHashSortSupported(order []sortKey) bool {
 	return len(order) == 0 || len(order) == 1 &&

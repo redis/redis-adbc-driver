@@ -791,7 +791,7 @@ and [managed statement snapshots](snapshots.md).
 ### Typed columnar append
 
 With Arrow module 0.11 and the default `fastest` profile, a bound Arrow batch can
-use `ARROW.HINSERT.TYPED.IF` without building Go row/value/string images. The
+use `ARROW.HSET.TYPED.IF` without building Go row/value/string images. The
 initial route accepts exact native integer, Boolean, string/binary and temporal
 Arrow types, explicit `__key`, complete schemas and no row CHECK work. It retains
 registration guards, native indexing/persistence, collision checks and bounded

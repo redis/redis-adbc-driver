@@ -62,9 +62,9 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 			switch name {
 			case arrowInsertLimitsCommand:
 				present = h.insertLimits
-			case "ARROW.HASHFILTER.TYPED":
+			case "ARROW.HFILTER.TYPED":
 				present = h.typedFilter
-			case "ARROW.SEGMENT.PUT.V3":
+			case "ARROW.SEGMENT.SET.V3":
 				present = h.segmentScan
 			case "ARROW.SEGMENT.PROJECT":
 				present = h.segmentProject
@@ -80,7 +80,7 @@ func (h *arrowModuleCapabilityReplies) ProcessHook(goredis.ProcessHook) goredis.
 				present = h.exactDistinct
 			case "ARROW.HMGET.TYPED":
 				present = h.typedHash
-			case "ARROW.HASHFILTER.ANTIBITMAP":
+			case "ARROW.HFILTER.ANTIBITMAP":
 				present = h.anti
 			case arrowTableJoinConditionalCommand:
 				present = h.conditional
@@ -777,7 +777,7 @@ func TestArrowModuleTypedFilterSegmentCapabilities(t *testing.T) {
 			if c.typedHash != (mask&1 != 0 && limit >= 37) || c.typedFilter != (mask&2 != 0 && limit >= 45) || c.segmentProject != (mask&4 != 0 && limit >= 46) || c.segmentScan != (mask&8 != 0 && limit >= 47) || c.insertLimits != (mask&16 != 0 && limit >= 48) {
 				t.Fatalf("capability overlap mask=%d limit=%d", mask, limit)
 			}
-			if len(h.optionalCommands) != 48 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[43] != arrowCompositeIntermediateCommand || h.optionalCommands[44] != "ARROW.HASHFILTER.TYPED" || h.optionalCommands[45] != "ARROW.SEGMENT.PROJECT" || h.optionalCommands[46] != "ARROW.SEGMENT.PUT.V3" || h.optionalCommands[47] != arrowInsertLimitsCommand {
+			if len(h.optionalCommands) != 48 || h.optionalCommands[36] != "ARROW.HMGET.TYPED" || h.optionalCommands[43] != arrowCompositeIntermediateCommand || h.optionalCommands[44] != "ARROW.HFILTER.TYPED" || h.optionalCommands[45] != "ARROW.SEGMENT.PROJECT" || h.optionalCommands[46] != "ARROW.SEGMENT.SET.V3" || h.optionalCommands[47] != arrowInsertLimitsCommand {
 				t.Fatal("probe inventory moved")
 			}
 		}
