@@ -43,6 +43,7 @@ on:
         type: string
   pull_request:
     paths:
+      - .github/actions/public-docker/**
       - .github/workflows/flex-uri-suite.yml
       - go/flex-uri-suite.sh
       - go/flex-setup.sh
@@ -74,6 +75,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workflow
+          sparse-checkout: .github/actions/public-docker
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: ./.workflow/.github/actions/public-docker
       - name: Detect the suite at the selected ref
         id: capability
         run: |

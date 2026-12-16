@@ -75,3 +75,11 @@ GitHub Actions exposed managed default-destination bugs in HASH inspect/adopt an
 standalone harness paths missed by the directory suites. See the
 [CI follow-up record](ci-follow-up.md) for the six failed-job root causes, fixes,
 regression cases and installed-wheel/permission/TLS verification.
+
+## Docker Hub authentication follow-up
+
+The user requested repair and hosted reruns until green. The
+[credential-isolation record](docker-auth-ci.md) describes the public-image job
+contract, non-mutating implementation, helper/config regression tests, anonymous
+manifest probes and workflow lint. Monitor the PR's current head checks after
+pushing, fix subsequent actionable failures, and retain every test/QPF gate.
