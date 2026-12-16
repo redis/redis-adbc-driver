@@ -20,6 +20,9 @@ runs:
         [[ "$SCANNER_DUCKDB_VERSION" =~ ^2\.0\.[0-9]+$ ]]
         # Include the compiler/linker identity as well as the pinned source,
         # toolchain and build flags (hashed below via this action's source).
+        # Print the exact identity hashed below to explain future image rollouts.
+        c++ --version
+        ld --version
         toolchain=$({ c++ --version; ld --version; } | sha256sum | cut -d ' ' -f 1)
         echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
         echo "extension=$RUNNER_TEMP/adbc-scanner-extension/adbc_scanner.duckdb_extension" >> "$GITHUB_OUTPUT"
@@ -42,9 +45,11 @@ runs:
         submodules: recursive
         persist-credentials: false
     - uses: ./.github/actions/duckdb-build-cache
+      id: compiler-cache
       if: steps.binary-cache.outputs.cache-hit != 'true'
       with:
         variant: adbc-scanner-v2
+        identity: ${{ inputs.duckdb-version }}-${{ steps.prepare.outputs.toolchain }}
     - name: Install scanner build dependencies
       if: steps.binary-cache.outputs.cache-hit != 'true'
       shell: bash
@@ -89,6 +94,16 @@ runs:
         test -s "$extension"
         mkdir -p "$(dirname "$CACHED_EXTENSION")"
         cp "$extension" "$CACHED_EXTENSION"
+    - name: Report compiler cache reuse
+      if: steps.binary-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: ccache --show-stats
+    - name: Save compiler output before integration tests
+      if: steps.binary-cache.outputs.cache-hit != 'true' && steps.compiler-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/duckdb-ccache
+        key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
     # Save before integration tests: a later test failure must not discard a
     # successful, expensive upstream build.
     - uses: actions/cache/save@v4

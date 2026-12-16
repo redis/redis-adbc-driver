@@ -4,6 +4,16 @@ inputs:
   variant:
     description: Separate compiler caches by build target
     required: true
+  identity:
+    description: Toolchain and engine identity; permit new entries when a runner image rolls without a source change
+    default: default
+outputs:
+  cache-hit:
+    description: Whether the compiler cache matched its primary key
+    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-primary-key:
+    description: Key to save after a successful build
+    value: ${{ steps.restore.outputs.cache-primary-key }}
 runs:
   using: composite
   steps:
@@ -26,17 +36,23 @@ runs:
             done
           fi
         fi
-    - uses: actions/cache@v4
+    - uses: actions/cache/restore@v4
+      id: restore
       with:
         path: ${{ runner.temp }}/duckdb-ccache
-        key: duckdb-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.variant }}-${{ github.sha }}
+        key: duckdb-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.variant }}-${{ inputs.identity }}-${{ github.sha }}
         restore-keys: |
+          duckdb-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.variant }}-${{ inputs.identity }}-
           duckdb-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.variant }}-
     - name: Configure compiler cache and workers
       shell: bash
       run: |
         echo "CCACHE_DIR=$RUNNER_TEMP/duckdb-ccache" >> "$GITHUB_ENV"
         echo 'CCACHE_MAXSIZE=1G' >> "$GITHUB_ENV"
+        # Hosted images reinstall identical compilers with different mtimes.
+        # Hash their contents instead; do not disable compiler validation.
+        echo 'CCACHE_COMPILERCHECK=content' >> "$GITHUB_ENV"
+        echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
         # DuckDB discovers ccache automatically. Keep its compiler/flag checks
         # enabled; cache only compiler output, never a configured build tree.
         python3 - <<'PY'

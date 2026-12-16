@@ -1,0 +1,56 @@
+name: Warm scanner caches
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/actions/build-adbc-scanner/**
+      - .github/actions/duckdb-build-cache/**
+      - .github/workflows/scanner-cache.yml
+  schedule:
+    # Populate default-branch caches as hosted images and DuckDB wheels roll.
+    - cron: '43 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scanner-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      QUERY_FARM_TELEMETRY_OPT_OUT: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Resolve the integration DuckDB version
+        shell: bash
+        run: |
+          uv venv --python 3.14 /tmp/scanner-cache-python
+          uv pip install --python /tmp/scanner-cache-python/bin/python 'duckdb==2.0.*'
+          echo "DUCKDB_TEST_VERSION=$(/tmp/scanner-cache-python/bin/python -c 'import duckdb; print(duckdb.__version__)')" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/build-adbc-scanner
+        id: scanner
+        with:
+          duckdb-version: ${{ env.DUCKDB_TEST_VERSION }}
+      - name: Verify the cached extension loads into the matching wheel
+        env:
+          ADBC_SCANNER_EXTENSION: ${{ steps.scanner.outputs.extension }}
+        run: |
+          /tmp/scanner-cache-python/bin/python - <<'PY'
+          import os
+          import duckdb
+          connection = duckdb.connect(config={"allow_unsigned_extensions": "true"})
+          extension = os.environ["ADBC_SCANNER_EXTENSION"].replace("'", "''")
+          connection.execute(f"LOAD '{extension}'")
+          connection.close()
+          PY
